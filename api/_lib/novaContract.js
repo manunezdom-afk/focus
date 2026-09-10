@@ -539,7 +539,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         if (a.done !== requestedDone) { reject('completion_state_conflict'); continue }
         action = { type: 'complete_task', id: targetTask, done: a.done }
       } else {
-        if (!hasExplicitEditIntent(scope)) { reject('missing_edit_intent'); continue }
+        // A grounded existing task can receive a time with the plain imperative «pon la tarea…».
+        const explicitTaskTimeEdit = a.time && /\bpon\s+la\s+tarea\b/.test(scopeNorm)
+        if (!hasExplicitEditIntent(scope) && !explicitTaskTimeEdit) { reject('missing_edit_intent'); continue }
         const original = tasks.find(task => task.id === targetTask)
         if (a.time && !expectedDate && !validCivilDate(original.date)) { reject('missing_task_date'); continue }
         if (a.dateISO && !expectedDate && a.dateISO !== original.date) { reject('task_date_changed_without_request'); continue }
