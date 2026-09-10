@@ -1407,3 +1407,41 @@ final class FocusExperienceRefinementTests: XCTestCase {
         service.cancel()
     }
 }
+
+@MainActor
+final class NovaRelativeCaptureTests: XCTestCase {
+    func testSpokenRelativeRequestsStayOnSemanticRoute() {
+        for message in ["Hoy día como dos horas más tengo que salir a jugar fútbol", "en dos horas tengo fútbol",
+                        "como en dos horas salgo a jugar", "dos horas más y tengo que salir", "en una hora más me voy",
+                        "como media hora más tengo que salir", "tipo en 20 minutos me voy",
+                        "hoy más rato como a las 5 salgo", "mañana como a las 8 tengo fútbol"] {
+            XCTAssertEqual(NovaLocalRoutingPolicy.decide(message).route, .remoteAI, message)
+        }
+    }
+
+    func testValidatedRelativeEventKeepsItsTimeThroughPersistenceAndReplay() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("RelativeCapture-" + UUID().uuidString)
+        FocusLocalStore.useTestingDirectory(directory)
+        defer { FocusLocalStore.flush(); FocusLocalStore.clearAll(); try? FileManager.default.removeItem(at: directory) }
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        store.events = []; store.tasks = []; store.novaMessages = []
+        let message = "Hoy día como dos horas más tengo que salir a jugar fútbol"
+        let event = BackendEventCreate(title: "Jugar fútbol", timeString: "12:13 PM", endTimeString: nil,
+            dateString: "2026-09-10", section: "evening", icon: "event", reminderOffsets: nil,
+            reminderNotes: nil, location: nil, notes: nil, subtitle: nil)
+        let validation = NovaActionValidator.validate(actions: [.addEvent(event)], userText: message)
+        XCTAssertFalse(validation.shouldAsk)
+        let id = UUID().uuidString + ":0"
+        let first = store.applyBackendActions(validation.safeActions, userText: message, actionIDs: [id])
+        XCTAssertTrue(first.didMutate)
+        let saved = try XCTUnwrap(store.events.first)
+        XCTAssertEqual(Calendar.current.component(.hour, from: saved.startTime), 12)
+        XCTAssertEqual(Calendar.current.component(.minute, from: saved.startTime), 13)
+        FocusLocalStore.flush()
+        let restored = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        XCTAssertEqual(restored.events.map(\.id), [saved.id])
+        XCTAssertEqual(restored.events.first?.startTime, saved.startTime)
+        _ = restored.applyBackendActions(validation.safeActions, userText: message, actionIDs: [id])
+        XCTAssertEqual(restored.events.count, 1)
+    }
+}

@@ -344,3 +344,45 @@ final class HomeRCMicrophoneTests: XCTestCase {
         #endif
     }
 }
+
+/// Opt-in, one real request using the signed-in iPhone. Never part of routine
+/// fixture tests: it creates the requested football event in the user's agenda.
+final class HilanteP0LiveUITests: XCTestCase {
+    func testRealRelativeCaptureAppearsImmediatelyAndSurvivesRelaunch() throws {
+        guard ProcessInfo.processInfo.environment["FOCUS_P0_LIVE_QA"] == "1" else {
+            throw XCTSkip("Requires explicit live iPhone QA authorization")
+        }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = []
+        app.launch()
+        let home = app.tabBars.buttons["Hoy"]
+        XCTAssertTrue(home.waitForExistence(timeout: 15)); home.tap()
+        let input = app.textViews["capture.input"]
+        for _ in 0..<3 where !input.isHittable { app.swipeDown() }
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertTrue((input.value as? String ?? "").isEmpty, "Preserve any existing draft")
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.event."))
+        let before = Set(rows.allElementsBoundByIndex.map(\.identifier))
+        input.tap(); input.typeText("Hoy día como dos horas más tengo que salir a jugar fútbol")
+        app.buttons["capture.send"].tap()
+        let reply = app.staticTexts["capture.result"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 60))
+        XCTAssertTrue(reply.label.lowercased().contains("fútbol"), "Expected a saved football receipt")
+        let added = rows.allElementsBoundByIndex.filter { !before.contains($0.identifier) }
+        XCTAssertFalse(added.isEmpty, "New event must appear immediately in Home")
+        let eventID = try XCTUnwrap(added.first?.identifier)
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+        }
+        capture("P0 real Home event")
+        app.tabBars.buttons["Agenda"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "fútbol")).firstMatch.waitForExistence(timeout: 8)
+            || app.buttons.containing(NSPredicate(format: "label CONTAINS[c] %@", "fútbol")).firstMatch.exists)
+        capture("P0 real Agenda event")
+        app.terminate(); app.launch(); app.tabBars.buttons["Hoy"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)[eventID].waitForExistence(timeout: 10))
+        capture("P0 real persisted event")
+    }
+}

@@ -3,6 +3,7 @@ import { hasExplicitEditIntent, hasExplicitDeleteIntent } from './calendarIntent
 import { userMentionedExplicitDuration, userAskedToBlockTime } from './durations.js'
 import { addCivilDays, validTimezone, buildDateContext } from './dateContext.js'
 import { activePendingProposal, pendingProposalSchedules, pendingReplacementIssues } from './novaPendingProposal.js'
+import { relativeTimeEvidence } from './novaTemporalEvidence.js'
 
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
@@ -52,7 +53,7 @@ const detailAddsWords = (title, detail) => {
 const plainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const bounded = (value, max, allowEmpty = false) => typeof value === 'string' && value.length <= max && (allowEmpty || value.trim().length > 0)
 const pastClaim = /\b(?:guard[eé]|agend[eé]|cre[eé]|borr[eé]|elimin[eé]|mov[ií]|actualic[eé]|registr[eé]|complet[eé]|he (?:creado|guardado|borrado)|te (?:lo )?recordar[eé]|te (?:voy a |lo voy a )?recordar|te avisar[eé]|voy a avisarte)\b/i
-const defaultQuestion = 'No pude preparar ese cambio con seguridad. ¿Me das un poco más de detalle?'
+const defaultQuestion = 'No alcancé a preparar el cambio. Inténtalo de nuevo; no se guardó nada.'
 const negativeMutation = text => /\b(?:no|nunca|jamas)\s+(?:lo\s+|la\s+|me\s+)?(?:borres?|elimin\w*|cancel\w*|quit\w*|muev\w*|cambi\w*|edit\w*|guard\w*|agend\w*|crees?|olvides?)\b/.test(norm(text))
 const speculative = text => /\b(?:quizas|tal vez|podriamos|creo que deberia|si pudiera|a lo mejor|estaba pensando|pensaba en|algun dia)\b/.test(norm(text))
 const memoryIntent = text => /\b(?:recuerda que|recuerda:|guarda (?:que|esto|mi)|aprende que|prefiero|me gusta|no me gusta|mi \w+ (?:se llama|es)|\w+ es mi \w+|cuando diga|tengo un[ao]? \w+ llamad[oa])\b/.test(norm(text))
@@ -63,24 +64,22 @@ export function relativeMotionMinutes(text) {
   const value = norm(text)
   if (!/\b(?:salgo|voy|salir|irme|ir)\b/.test(value) || speculative(value)
     || /[?¿]|\b(?:no|nunca|jamas|manana|ayer|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b|\d{4}-\d{2}-\d{2}/.test(value)) return null
-  const explicit = [...value.matchAll(/\ben\s+(?:(\d{1,3})\s*(minutos?|mins?)|media\s+hora|una?\s+hora)\b/g)]
+  const explicit = relativeTimeEvidence(value)
   const matches = [...value.matchAll(/\ben\s+(\d{1,3})(?=\s+(?:me\s+voy|voy|salgo|tengo\s+que\s+(?:ir|salir)|(?:pa|para|a)\s+(?:la|el|las|los|donde)|al\b)\b|[.!]?$)/g)]
-  if (explicit.length + matches.length !== 1) return null
-  if (explicit.length === 1) {
-    const minutes = explicit[0][1] ? Number(explicit[0][1]) : /media/.test(explicit[0][0]) ? 30 : 60
-    return minutes > 0 && minutes <= 180 ? minutes : null
-  }
+  if (explicit) return matches.length === 0 ? explicit.minutes : null
+  if (/\b(?:minutos?|mins?|horas?|hrs?)\b/.test(value)) return null
   const minutes = matches.length === 1 ? Number(matches[0][1]) : 0
   return minutes > 0 && minutes <= 180 ? minutes : null
 }
 export function relativeDepartureSchedule(text, context) {
-  const relativeMinutes = relativeMotionMinutes(text)
+  const relativeMinutes = /\b(?:salgo|voy|salir|irme|ir)\b/.test(norm(text))
+    ? relativeMotionMinutes(text) : relativeTimeEvidence(text)?.minutes ?? null
   const now = Date.parse(context?.nowISO)
   if (relativeMinutes === null || !Number.isFinite(now)) return null
   const target = buildDateContext(now + relativeMinutes * 60_000, context.tz)
   return { source: 'relative_departure', relativeMinutes, dateISO: target.todayISO, time: target.currentTime24 }
 }
-const anyTimeSignal = text => relativeMotionMinutes(text) !== null || /\b(?:[012]?\d:[0-5]\d|a las? \w+|de \d{1,2} a \d{1,2}|tipo \w+|en (?:\d+|un[ao]?|dos|tres|media) (?:min\w*|hora\w*)|mediodia|medianoche|\d{1,2}\s*(?:am|pm)|(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|manana|hoy)\s+\d{1,2})\b/.test(norm(text))
+const anyTimeSignal = text => relativeTimeEvidence(text) !== null || relativeMotionMinutes(text) !== null || /\b(?:[012]?\d:[0-5]\d|a las? \w+|de \d{1,2} a \d{1,2}|tipo \w+|en (?:\d+|un[ao]?|dos|tres|media) (?:min\w*|hora\w*)|mediodia|medianoche|\d{1,2}\s*(?:am|pm)|(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|manana|hoy)\s+\d{1,2})\b/.test(norm(text))
 const hasLocationTrigger = text => /\bcuando (?:llegue|llegues|salga|salgas|este|estes)\b/.test(norm(text))
 function negatedAction(text, type) {
   const verbs = type.startsWith('delete_') ? 'borr|elimin|cancel|quit|desagend'
@@ -231,10 +230,13 @@ function planningIssues(schedules, events, scope, dateContext) {
   }
   return [...issues]
 }
+// Infinitive/reflexive forms share evidence only for creation titles. This
+// never broadens ID/reference matching for edits or destructive actions.
+const creationActivityNorm = value => activityNorm(value).replace(/\b(?:me voy|salgo|irme|irse)\b/g, 'salir')
 function groundedTitle(title, source, memories) {
   const ignored = new Set(['para','con','sin','una','uno','las','los','del','que','por','hoy','manana','tarea','evento','recordatorio','reunion'])
-  const words = activityNorm(title).match(/[a-z0-9]{3,}/g)?.filter(w => !ignored.has(w)) || []
-  const evidence = activityNorm(source + ' ' + memories.map(m => typeof m === 'string' ? m : m?.content || '').join(' '))
+  const words = creationActivityNorm(title).match(/[a-z0-9]{3,}/g)?.filter(w => !ignored.has(w)) || []
+  const evidence = creationActivityNorm(source + ' ' + memories.map(m => typeof m === 'string' ? m : m?.content || '').join(' '))
   return words.length > 0 ? words.some(word => evidence.includes(word)
     || evidence.split(/\W+/).some(candidate => oneTypoApart(word, candidate))) : evidence.includes(norm(title))
 }
@@ -414,7 +416,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     const shortConfirmation = source === norm(userMessage) && confirmedPendingOffer(userMessage, history) !== null
     if (!source || (source.length < 3 && !shortConfirmation) || !scopeNorm.includes(source)) { reject('missing_intent_evidence'); continue }
     const recentDateCorrection = scope !== userMessage && incoming.length === 1 ? expectedCivilDate(userMessage, dateContext) : null
-    const expectedDate = recentDateCorrection || expectedCivilDate(a.sourceText, dateContext)
+    const relative = relativeDepartureSchedule(incoming.length === 1 ? scope : a.sourceText, dateContext)
+      || (incoming.length === 1 && scope !== userMessage ? relativeDepartureSchedule(userMessage, dateContext) : null)
+    const expectedDate = recentDateCorrection || relative?.dateISO || expectedCivilDate(a.sourceText, dateContext)
     if (a.dateISO && expectedDate && a.dateISO !== expectedDate) { reject('date_changed_intent'); continue }
     if (a.dateISO && a.time && dateContext?.tz) {
       const occurrences = civilTimeOccurrences(a.dateISO, a.time, dateContext.tz)
@@ -509,7 +513,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         if (informational(scope) || conversational(scope)) { reject('unrequested_creation'); continue }
         // A task would silently discard an explicit departure time. Ask the
         // reserved recovery model to interpret it; never fabricate an event.
-        if (relativeMotionMinutes(incoming.length === 1 ? scope : a.sourceText) !== null) { reject('timed_departure_as_task'); continue }
+        if (relative) { reject('timed_departure_as_task'); continue }
         if (!createIntent(scope)) { reject('missing_create_intent'); continue }
         if (a.time) { reject('task_with_invented_time'); continue }
         const reminderScope = incoming.length === 1 ? scopeNorm : source
@@ -522,9 +526,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
           linkedEventId: null, parentTaskId: null, date: a.dateISO || null } }
       } else {
         if (!a.dateISO || !a.time) { reject('missing_event_schedule'); continue }
-        const relative = relativeDepartureSchedule(incoming.length === 1 ? scope : a.sourceText, dateContext)
         if (relative && (a.dateISO !== relative.dateISO || a.time !== relative.time)) { reject('relative_time_conflict'); continue }
-        if (hasLocationTrigger(scope) || (!planning && !anyTimeSignal(scope.replace(/\balas?\s*(?=\d)/gi, 'a las ')))) { reject('missing_exact_time'); continue }
+        if (hasLocationTrigger(scope) || (!planning && !relative && !anyTimeSignal(scope.replace(/\balas?\s*(?=\d)/gi, 'a las ')))) { reject('missing_exact_time'); continue }
         const reminderSource = incoming.length === 1 ? scopeNorm : source
         if (a.type === 'create_event' && a.reminderOffsetMinutes == null
           && /^(?:por favor[, ]+)?(?:avis\w*|recuerd\w*|acuerd\w*)\b/.test(reminderSource)) {
@@ -555,6 +558,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     pendingReplacementIssues(pending, actions, events).forEach(reject)
   }
   if (issues.includes('reminder_needs_time')) return empty('¿A qué hora quieres que te avise?')
+  if (issues.some(issue => ['missing_exact_time', 'missing_event_schedule'].includes(issue))) return empty('¿A qué hora más o menos?')
   if (issues.length) return empty(bounded(payload.clarificationQuestion, 400) && /\?/.test(payload.clarificationQuestion)
     && !pastClaim.test(norm(payload.clarificationQuestion)) ? payload.clarificationQuestion : defaultQuestion)
   const implicitQuestion = actions.length === 0 && captureRequest(userMessage)
