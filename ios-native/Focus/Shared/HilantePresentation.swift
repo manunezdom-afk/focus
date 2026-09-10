@@ -123,6 +123,10 @@ struct HilanteTextInput: UIViewRepresentable {
     @Binding var height: CGFloat
     var placeholder: String
     var identifier: String
+    var isEditable = true
+    var accessibilityLabel = "Escribe a Hilante"
+    var textStyle: UIFont.TextStyle = .body
+    var maximumHeight: CGFloat = 160
     @Environment(\.sizeCategory) private var sizeCategory
 
     func makeUIView(context: Context) -> ComposerTextView {
@@ -137,8 +141,10 @@ struct HilanteTextInput: UIViewRepresentable {
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.keyboardDismissMode = .interactive
         view.returnKeyType = .default
-        view.accessibilityLabel = "Escribe a Hilante"
+        view.accessibilityLabel = accessibilityLabel
         view.accessibilityIdentifier = identifier
+        view.text = text
+        view.isScrollEnabled = false
         view.heightChanged = { [weak coordinator = context.coordinator] value in
             DispatchQueue.main.async {
                 guard let coordinator, abs(coordinator.parent.height - value) > 0.5 else { return }
@@ -151,23 +157,28 @@ struct HilanteTextInput: UIViewRepresentable {
     func updateUIView(_ view: ComposerTextView, context: Context) {
         context.coordinator.parent = self
         // Resetting font/text during marked-text composition can invalidate glyph layout.
-        let font = UIFont.preferredFont(forTextStyle: .body)
+        let font = UIFont.preferredFont(forTextStyle: textStyle)
         if view.font != font { view.font = font }
+        view.isEditable = isEditable
+        view.accessibilityLabel = accessibilityLabel
+        view.maximumHeight = maximumHeight
         // End editing before applying an external clear (send/dictation).
         if !focused && view.isFirstResponder { view.resignFirstResponder() }
         // While editing, UIKit is authoritative. A queued SwiftUI height update
         // can carry an older binding value; replaying it here duplicates glyphs
         // or restores characters that the user just deleted.
-        if text.isEmpty && !view.text.isEmpty {
-            // Sending is an explicit clear, including any pending marked text.
-            view.unmarkText()
-            view.text = ""
-        } else if !view.isFirstResponder && view.text != text && view.markedTextRange == nil {
-            view.text = text
+        if !view.isFirstResponder && view.text != text {
+            if text.isEmpty { view.unmarkText() }
+            if view.markedTextRange == nil {
+                let selection = view.selectedRange
+                view.text = text
+                let length = (text as NSString).length
+                view.selectedRange = NSRange(location: min(selection.location, length), length: 0)
+            }
         }
         view.placeholderLabel.text = sizeCategory.isAccessibilityCategory ? "Escribe aquí…" : placeholder
         view.refreshLayout()
-        if focused && !view.isFirstResponder { view.becomeFirstResponder() }
+        if focused && isEditable && !view.isFirstResponder { view.becomeFirstResponder() }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -185,6 +196,9 @@ struct HilanteTextInput: UIViewRepresentable {
     final class ComposerTextView: UITextView {
         let placeholderLabel = UILabel()
         var heightChanged: ((CGFloat) -> Void)?
+        var maximumHeight: CGFloat = 160
+        private var measuredHeight: CGFloat = 0
+        private var updatingLayout = false
         override init(frame: CGRect, textContainer: NSTextContainer?) {
             super.init(frame: frame, textContainer: textContainer)
             font = .preferredFont(forTextStyle: .body)
@@ -200,6 +214,9 @@ struct HilanteTextInput: UIViewRepresentable {
             refreshLayout()
         }
         func refreshLayout() {
+            guard !updatingLayout else { return }
+            updatingLayout = true
+            defer { updatingLayout = false }
             // Hidden synchronously with UIKit's edit, without a SwiftUI removal transition.
             placeholderLabel.isHidden = !text.isEmpty
             placeholderLabel.font = font
@@ -208,86 +225,133 @@ struct HilanteTextInput: UIViewRepresentable {
             let placeholderHeight = text.isEmpty
                 ? placeholderLabel.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height + 14 : 0
             let natural = max(placeholderHeight, sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
-            let target = min(min(160, line * 5 + 14), max(line + 14, natural))
+            let viewportHeight = window?.bounds.height ?? 700
+            let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+            let cap = min(accessible ? max(maximumHeight, 220) : maximumHeight,
+                          viewportHeight * (accessible ? 0.32 : 0.24))
+            let target = min(min(cap, line * 5 + 14), max(line + 14, natural))
+            let needsScroll = natural > target + 1
+            if isScrollEnabled != needsScroll { isScrollEnabled = needsScroll }
             placeholderLabel.frame = CGRect(x: 0, y: 7, width: bounds.width,
                 height: placeholderLabel.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
-            heightChanged?(ceil(target))
+            if abs(measuredHeight - ceil(target)) > 0.5 {
+                measuredHeight = ceil(target)
+                heightChanged?(measuredHeight)
+            }
         }
     }
 }
 
-/// Focus's two interlaced strokes. Listening geometry is driven only by measured
-/// energy; autonomous movement is reserved for processing, while visible/active.
+/// The same interlaced Focus strokes accompany capture, work and its receipt.
+/// Breathing conveys availability; only the measured microphone level adds
+/// energy. Silence never generates pretend audio peaks.
 struct HilanteLivingMark: View {
     enum Phase { case resting, listening, processing, ready, unavailable }
     let phase: Phase
     var level: Float = 0
     var size: CGFloat = 84
+    var quiet = false
+    @State private var visible = false
+    @State private var inViewport = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
+    private var moving: Bool {
+        visible && inViewport && scenePhase == .active && !reduceMotion && (phase == .listening || phase == .processing)
+    }
     private var energy: CGFloat {
-        guard phase == .listening, !reduceMotion, level.isFinite else { return 0 }
+        guard moving, phase == .listening, level.isFinite else { return 0 }
         return CGFloat(min(max(level, 0), 1))
     }
 
     var body: some View {
-        ZStack {
-            Ellipse()
-                .fill(Theme.Colors.accentGradient.opacity(phase == .resting ? 0.09 : 0.12 + energy * 0.16))
-                .frame(width: size * (1.3 + energy * 0.25), height: size * (0.9 + energy * 0.3))
-                .blur(radius: size * 0.3)
-            if phase == .processing && !reduceMotion && scenePhase == .active {
-                HilanteProcessingGlyph(size: size)
+        Group {
+            if moving {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+                    symbol(at: timeline.date.timeIntervalSinceReferenceDate)
+                }
             } else {
-                HilanteMarkGlyph(size: size, energy: energy, sweep: 0)
-                    .scaleEffect(phase == .ready && !reduceMotion ? 0.92 : 1)
-            }
-            if phase == .ready || phase == .unavailable || (phase == .listening && reduceMotion) {
-                Image(systemName: phase == .ready ? "checkmark" : phase == .unavailable ? "mic.slash" : "mic.fill")
-                    .font(.system(size: size * 0.17, weight: .semibold))
-                    .foregroundStyle(Theme.Colors.focusAccent)
-                    .padding(6).background(Theme.Colors.background, in: Circle())
-                    .offset(x: size * 0.4, y: size * 0.3)
+                symbol(at: 0)
             }
         }
         .frame(width: size, height: size)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: energy)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: phase)
+        .animation(moving ? .easeOut(duration: 0.22) : nil, value: energy)
+        .animation(moving ? .easeInOut(duration: 0.22) : nil, value: phase)
+        .onGeometryChange(for: Bool.self) { geometry in
+            // Eager scroll content can remain mounted after leaving the screen.
+            guard let viewport = geometry.bounds(of: .scrollView(axis: .vertical)) else { return true }
+            return CGRect(origin: .zero, size: geometry.size).intersects(viewport)
+        } action: { inViewport = $0 }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
         .accessibilityHidden(true)
+    }
+
+    private func symbol(at time: TimeInterval) -> some View {
+        let motion = HilanteMarkMotion(phase: phase, energy: energy, quiet: quiet,
+                                       time: time, animated: moving)
+        return ZStack {
+            Ellipse()
+                .fill(Theme.Colors.accentGradient.opacity(phase == .resting ? 0.09 : 0.13 + energy * 0.15))
+                .frame(width: size * 1.18, height: size * 0.9)
+                .scaleEffect(motion.haloScale)
+                .blur(radius: size * 0.25)
+            HilanteMarkGlyph(size: size, motion: motion)
+            if phase == .ready || phase == .unavailable || (!moving && phase != .resting) {
+                Image(systemName: phase == .ready ? "checkmark" : phase == .unavailable ? "mic.slash" : phase == .processing ? "ellipsis" : "mic.fill")
+                    .font(.system(size: size * 0.15, weight: .semibold))
+                    .foregroundStyle(Theme.Colors.focusAccent)
+                    .padding(size * 0.07).background(Theme.Colors.background, in: Circle())
+                    .offset(x: size * 0.37, y: size * 0.3)
+            }
+        }
+    }
+}
+
+/// Deterministic geometry makes motion and Reduce Motion testable without
+/// recording audio. Listening expands together; processing weaves in opposition.
+struct HilanteMarkMotion {
+    let expansion: CGFloat
+    let weave: CGFloat
+    let lift: CGFloat
+    let haloScale: CGFloat
+    let energy: CGFloat
+
+    init(phase: HilanteLivingMark.Phase, energy: CGFloat, quiet: Bool,
+         time: TimeInterval, animated: Bool) {
+        self.energy = animated && phase == .listening ? min(max(energy, 0), 1) : 0
+        let breath = animated ? sin(time * 2 * .pi / (quiet ? 5.4 : 3.8)) : 0
+        let working = animated && phase == .processing
+        let cycle = working ? sin(time * 2 * .pi / 2.5) : 0
+        expansion = phase == .listening
+            ? 1 + breath * (quiet ? 0.035 : 0.065) + self.energy * 0.15
+            : phase == .ready ? 0.94 : 1
+        weave = working ? cycle : 0
+        lift = working ? cos(time * 2 * .pi / 2.5) : 0
+        haloScale = working ? 1.03 + cycle * 0.13 : expansion
     }
 }
 
 private struct HilanteMarkGlyph: View {
     let size: CGFloat
-    let energy: CGFloat
-    let sweep: CGFloat
+    let motion: HilanteMarkMotion
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * (0.18 + energy * 0.06), style: .continuous)
+            RoundedRectangle(cornerRadius: size * (0.18 + motion.energy * 0.055), style: .continuous)
                 .stroke(Theme.Colors.accentGradient, style: StrokeStyle(lineWidth: size * 0.054, lineCap: .round))
-                .frame(width: size * (0.47 + energy * 0.06), height: size * (0.61 + energy * 0.12))
-                .rotationEffect(.degrees(38 + energy * 13 + sweep * 9))
-            RoundedRectangle(cornerRadius: size * (0.18 + energy * 0.04), style: .continuous)
+                .frame(width: size * (0.47 + motion.energy * 0.06), height: size * (0.61 + motion.energy * 0.1))
+                .rotationEffect(.degrees(38 + motion.energy * 9 + motion.weave * 21))
+                .scaleEffect(x: 1 + motion.weave * 0.09, y: 1 - motion.weave * 0.06)
+                .offset(x: size * motion.weave * 0.095, y: size * motion.lift * 0.055)
+            RoundedRectangle(cornerRadius: size * (0.18 + motion.energy * 0.04), style: .continuous)
                 .trim(from: 0.08, to: 0.78)
                 .stroke(Theme.Colors.accentGradient, style: StrokeStyle(lineWidth: size * 0.054, lineCap: .round))
-                .frame(width: size * (0.47 + energy * 0.08), height: size * (0.61 + energy * 0.06))
-                .rotationEffect(.degrees(-38 - energy * 11 + sweep * 9))
+                .frame(width: size * (0.47 + motion.energy * 0.08), height: size * (0.61 + motion.energy * 0.06))
+                .rotationEffect(.degrees(-38 - motion.energy * 8 - motion.weave * 21))
+                .scaleEffect(x: 1 - motion.weave * 0.09, y: 1 + motion.weave * 0.06)
+                .offset(x: -size * motion.weave * 0.095, y: -size * motion.lift * 0.055)
         }
-    }
-}
-
-private struct HilanteProcessingGlyph: View {
-    let size: CGFloat
-    var body: some View {
-        // Date-driven drawing survives insertion and parent transactions. The
-        // timeline exists only while processing, foreground and motion-enabled.
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
-            let breath = sin(timeline.date.timeIntervalSinceReferenceDate * .pi / 1.4)
-            HilanteMarkGlyph(size: size, energy: 0, sweep: breath)
-                .scaleEffect(1 + breath * 0.045)
-                .opacity(0.88 + breath * 0.12)
-        }
+        .scaleEffect(motion.expansion)
     }
 }
 
@@ -298,9 +362,52 @@ struct HilanteThinkingMark: View {
 }
 
 #if DEBUG
+struct HilanteQABadge: View {
+    var body: some View {
+        if CommandLine.arguments.contains("--ui-testing"),
+           CommandLine.arguments.contains(where: { $0.contains("-preview") }) {
+            Text("QA · datos locales")
+                .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(Theme.Colors.background, in: Capsule())
+                .accessibilityIdentifier("hilante.qa")
+        }
+    }
+}
+
 /// Opt-in synthetic UI states in the isolated UI-test partition. No transport.
 @MainActor
 enum HilantePresentationFixture {
+    /// This fixed scenario is intentionally not a local conversational parser.
+    /// Production requests never enter it; QA receives a real local execution
+    /// receipt from the same validator and persistence path, without a provider.
+    static func submitIfNeeded(in store: FocusDataStore, text: String) -> Bool {
+        let args = CommandLine.arguments
+        guard args.contains("--ui-testing"), args.contains("--nova-preview-flow") else { return false }
+        guard !store.isNovaTyping else { return true }
+        let message = NovaMessage(role: .user, content: text)
+        store.novaMessages.append(message)
+        store.isNovaTyping = true
+        Task { @MainActor [weak store] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, let store, store.isNovaTyping,
+                  store.novaMessages.last(where: { $0.role == .user })?.id == message.id else { return }
+            store.isNovaTyping = false
+            store.receiveNovaResult(result(mode: .chatWithAction), userText: "Hoy tengo fútbol a las 21:00")
+        }
+        return true
+    }
+
+    private static func result(mode: NovaService.Mode, blocked: Bool = false) -> NovaService.Result {
+        let action = BackendAction.addEvent(BackendEventCreate(title: "QA · Fútbol", timeString: "21:00",
+            endTimeString: "22:00", dateString: NovaTimeFormatter.formatISODate(from: NovaResponder.referenceNow),
+            section: "evening", icon: "sports_soccer", reminderOffsets: nil, reminderNotes: nil,
+            location: nil, notes: nil, subtitle: nil))
+        return NovaService.Result(reply: "", actions: mode == .chatWithAction ? [action] : [],
+            smartActionsBlocked: blocked, smartActionsMessage: nil, confidence: 1, shouldAskUser: false,
+            mode: mode, proposedActions: mode == .proposal ? [action] : [], requestId: UUID().uuidString)
+    }
+
     static func install(in store: FocusDataStore) {
         let args = CommandLine.arguments
         if args.contains("--ui-testing") {
@@ -310,8 +417,17 @@ enum HilantePresentationFixture {
         if args.contains("--ui-testing"), let preview = args.first(where: { $0.hasPrefix("--home-preview=") }) {
             let day = Calendar.current.startOfDay(for: Date())
             NovaResponder.testReferenceDate = day.addingTimeInterval(10 * 3600)
+            let mode = String(preview.split(separator: "=").last ?? "")
+            if mode == "loading" { store.syncState = .syncing }
+            if mode == "sync-error" {
+                store.syncState = .error("QA · No hay conexión. Tus cambios locales siguen en este iPhone.")
+            }
+            if mode == "calendar-permission" {
+                // Presentation preference in the isolated QA store only. Never
+                // request, grant or reset the device's actual calendar permission.
+                store.settings.showSystemCalendar = true
+            }
             if store.tasks.isEmpty && store.events.isEmpty && store.novaMessages.isEmpty {
-                let mode = String(preview.split(separator: "=").last ?? "")
                 let count = ["three", "activities"].contains(mode) ? 3 : mode == "one" ? 1 : 0
                 for title in ["Cerrar la propuesta", "Revisar el presupuesto", "Preparar la reunión"].prefix(count) {
                     _ = store.addTask(FocusTask(title: title, priority: .alta, dueDate: day))
@@ -325,6 +441,12 @@ enum HilantePresentationFixture {
         guard args.contains("--ui-testing"), let flag = args.first(where: { $0.hasPrefix("--hilante-preview=") }),
               store.novaMessages.isEmpty else { return }
         let mode = String(flag.split(separator: "=").last ?? "")
+        if ["receipt", "proposal", "error"].contains(mode) {
+            store.novaMessages = [NovaMessage(role: .user, content: "QA · Hoy tengo fútbol a las 21:00")]
+            store.receiveNovaResult(result(mode: mode == "proposal" ? .proposal : .chatWithAction,
+                                           blocked: mode == "error"), userText: "Hoy tengo fútbol a las 21:00")
+            return
+        }
         let content = mode == "short" ? "Tu siguiente paso: **revisar la propuesta**." : """
         ### Un paso a la vez
         Empieza por **revisar la propuesta**. Tienes espacio para avanzar con calma.

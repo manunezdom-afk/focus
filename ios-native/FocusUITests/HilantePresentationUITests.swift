@@ -71,9 +71,13 @@ final class HilantePresentationUITests: XCTestCase {
         capture("Home compact reply")
         app.terminate(); launch("expiring")
         XCTAssertTrue(result.waitForExistence(timeout: 5))
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: result)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 22), .completed)
-        capture("Home expired in place")
+        // Expiration does not remove visible reading; leaving resolves the deadline.
+        Thread.sleep(forTimeInterval: 21)
+        XCTAssertTrue(result.exists)
+        capture("Home mantiene la lectura vencida")
+        openHilante()
+        app.tabBars.buttons["Hoy"].tap()
+        XCTAssertFalse(result.exists)
         openHilante()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Un paso a la vez")).firstMatch.waitForExistence(timeout: 5))
     }
@@ -223,9 +227,9 @@ final class HomeReleaseCandidateUITests: XCTestCase {
         for _ in 0..<3 where reply.frame.maxY >= app.tabBars.firstMatch.frame.minY { app.swipeUp() }
         // A partial swipe exposes the explicit, non-destructive action.
         reply.swipeLeft()
-        XCTAssertTrue(app.buttons["Quitar"].waitForExistence(timeout: 3))
-        shot("Home Quitar solo respuesta")
-        app.buttons["Quitar"].tap()
+        XCTAssertTrue(app.buttons["Ocultar"].waitForExistence(timeout: 3))
+        shot("Home Ocultar solo respuesta")
+        app.buttons["Ocultar"].tap()
         XCTAssertFalse(reply.exists)
         XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Salir")).firstMatch.exists)
         lifecycle()
@@ -268,7 +272,7 @@ final class HomeReleaseCandidateUITests: XCTestCase {
                 app.launch()
                 XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 10))
                 XCTAssertTrue(app.buttons["capture.voice"].isHittable)
-                if ["empty", "reply"].contains(mode) { XCTAssertTrue(app.otherElements["today.priority.empty"].exists) }
+                if mode == "empty" { XCTAssertTrue(app.otherElements["today.priority.empty"].exists) }
                 if mode == "agenda" { XCTAssertFalse(app.staticTexts["Lo importante"].exists) }
                 shot("RC Home \(mode) \(appearance)")
                 app.terminate()
@@ -321,6 +325,171 @@ final class HomeReleaseCandidateUITests: XCTestCase {
                 app.terminate()
             }
         }
+    }
+}
+
+/// Explicit synthetic transport: never uses the user's account or an AI provider.
+final class HilanteFinalInteractionUITests: XCTestCase {
+    private let app = XCUIApplication()
+    override func setUpWithError() throws { continueAfterFailure = false }
+    private func launch(_ flags: [String] = [], reset: Bool = true) {
+        app.launchArguments = ["--ui-testing", "--nova-preview-flow"]
+            + (flags.contains(where: { $0.hasPrefix("--home-preview=") }) ? [] : ["--home-preview=empty"]) + flags
+        if reset { app.launchArguments.append("--reset-fixture") }
+        app.launch()
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 12))
+    }
+    private func shot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "QA · " + name; attachment.lifetime = .keepAlways; add(attachment)
+    }
+    func testReviewedVoiceSendsThroughProcessingToReceipt() {
+        launch(["--voice-preview=review"])
+        app.buttons["capture.voice"].tap()
+        let transcript = app.textViews["voice.transcript"]
+        XCTAssertTrue(transcript.waitForExistence(timeout: 5))
+        transcript.tap(); transcript.typeText(" · QA")
+        XCTAssertTrue((transcript.value as? String)?.contains("QA") == true)
+        shot("revisión editada con teclado")
+        app.buttons["voice.use"].tap()
+        XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["capture.result"].exists)
+        shot("procesando sin éxito anticipado")
+        let result = app.staticTexts["capture.result"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertTrue(result.label.contains("Fútbol"), result.label)
+        XCTAssertFalse(result.label.contains("sincronizado"))
+        XCTAssertEqual(app.textViews["capture.input"].value as? String, "")
+        shot("comprobante local")
+        result.swipeLeft()
+        XCTAssertTrue(app.buttons["Ocultar"].waitForExistence(timeout: 3))
+        app.buttons["Ocultar"].tap()
+        XCTAssertFalse(result.exists)
+        app.tabBars.buttons["Hilante"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Fútbol")).firstMatch.waitForExistence(timeout: 5))
+        app.tabBars.buttons["Hoy"].tap()
+        XCUIDevice.shared.press(.home); app.activate()
+        XCTAssertFalse(result.exists)
+        app.terminate(); launch(reset: false)
+        XCTAssertFalse(result.exists)
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Fútbol")).firstMatch.exists)
+        shot("descarte persiste y evento se conserva")
+    }
+    func testCancelProcessingReturnsEditableDraft() {
+        launch()
+        let input = app.textViews["capture.input"]
+        input.tap(); input.typeText("QA · Fútbol hoy a las 21")
+        app.buttons["capture.send"].tap()
+        XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 5))
+        app.buttons["Cancelar"].tap()
+        XCTAssertFalse(app.otherElements["nova.progress"].exists)
+        XCTAssertEqual(input.value as? String, "QA · Fútbol hoy a las 21")
+        XCTAssertFalse(app.staticTexts["capture.result"].exists)
+        shot("cancelación conserva borrador")
+    }
+    func testSilenceBackgroundAndRecoveryNeverSendAutomatically() {
+        launch(["--voice-preview=silence"])
+        app.buttons["capture.voice"].tap()
+        XCTAssertTrue(app.buttons["voice.stop"].waitForExistence(timeout: 5))
+        shot("silencio con micrófono abierto")
+        XCUIDevice.shared.press(.home); app.activate()
+        XCTAssertTrue(app.buttons["voice.retry"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["voice.stop"].exists)
+        XCTAssertFalse(app.staticTexts["capture.result"].exists)
+        shot("interrupción cierra captura")
+        app.buttons["voice.cancel"].tap()
+        XCTAssertTrue(app.buttons["capture.voice"].isHittable)
+    }
+    func testAccessibilityAuditOfComposer() throws {
+        launch()
+        try app.performAccessibilityAudit(for: [.textClipped, .hitRegion, .sufficientElementDescription]) { issue in
+            print("QA accessibility: \(issue.compactDescription) · \(issue.element?.debugDescription ?? "no element")")
+            return false // No audit findings are suppressed.
+        }
+        shot("auditoría de accesibilidad")
+    }
+    func testContrastOfHomeAndVoiceInBothAppearances() throws {
+        for appearance in ["light", "dark"] {
+            launch(["--voice-preview=review", "--appearance=\(appearance)"])
+            try app.performAccessibilityAudit(for: [.contrast]) { issue in
+                print("QA contrast: \(issue.compactDescription) · \(issue.element?.debugDescription ?? "no element")")
+                return false
+            }
+            app.buttons["capture.voice"].tap()
+            XCTAssertTrue(app.buttons["voice.use"].waitForExistence(timeout: 5))
+            try app.performAccessibilityAudit(for: [.contrast]) { issue in
+                print("QA contrast: \(issue.compactDescription) · \(issue.element?.debugDescription ?? "no element")")
+                return false
+            }
+            shot("contraste de voz · \(appearance)")
+            app.terminate()
+        }
+    }
+    func testProposalAndErrorRemainDistinctFromSavedResults() {
+        launch(["--hilante-preview=proposal"])
+        for _ in 0..<2 where !app.buttons["nova.confirm"].exists { app.swipeUp() }
+        XCTAssertTrue(app.buttons["nova.confirm"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["capture.result"].exists)
+        shot("propuesta pendiente")
+        app.tabBars.buttons["Hilante"].tap()
+        app.tabBars.buttons["Hoy"].tap()
+        XCUIDevice.shared.press(.home); app.activate()
+        XCTAssertTrue(app.buttons["nova.confirm"].exists)
+        app.buttons["nova.discard"].tap()
+        XCTAssertFalse(app.buttons["nova.confirm"].exists)
+        app.terminate()
+        launch(["--hilante-preview=error"])
+        XCTAssertTrue(app.buttons["nova.retry"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["capture.result"].exists)
+        shot("error recuperable sin comprobante")
+    }
+    func testLoadingAndSyncErrorDoNotClaimAnEmptyDay() {
+        launch(["--home-preview=loading"])
+        XCTAssertTrue(app.otherElements["today.loading"].exists || app.activityIndicators["today.loading"].exists)
+        XCTAssertFalse(app.staticTexts["Sin actividades para hoy"].exists)
+        shot("actualización en curso")
+        app.terminate()
+        launch(["--home-preview=sync-error"])
+        XCTAssertTrue(app.buttons["today.syncError.retry"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Sin actividades para hoy"].exists)
+        shot("sincronización fallida")
+    }
+
+    func testSystemReduceMotionKeepsListeningSymbolStill() throws {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.activate()
+        let toggle = settings.switches["Reducir movimiento"]
+        guard toggle.waitForExistence(timeout: 5) else {
+            throw XCTSkip("Abre Configuración > Accesibilidad > Movimiento en el simulador antes de esta prueba de sistema.")
+        }
+        let original = toggle.value as? String
+        defer {
+            settings.activate()
+            if original != "1", toggle.value as? String == "1" { toggle.tap() }
+        }
+        if original != "1" { toggle.tap() }
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+        launch(["--voice-preview=listening", "--appearance=dark"])
+        app.buttons["capture.voice"].tap()
+        let transcript = app.textViews["voice.transcript"]
+        let completed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "21:00"), object: transcript)
+        XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 8), .completed)
+        let status = app.staticTexts["voice.status"]
+        XCTAssertEqual(status.label, "Te escucho")
+        func pixels() throws -> Data {
+            let screenshot = app.screenshot().image
+            let source = try XCTUnwrap(screenshot.cgImage)
+            let scale = CGFloat(source.width) / app.frame.width
+            let rect = CGRect(x: (app.frame.midX - 70) * scale, y: (status.frame.minY - 150) * scale,
+                              width: 140 * scale, height: 140 * scale)
+            return try XCTUnwrap(source.cropping(to: rect)).dataProvider!.data! as Data
+        }
+        let first = try pixels()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertEqual(first, try pixels(), "Reduce Motion debe detener transformaciones incluso con energía de audio QA")
+        shot("Reduce Motion del sistema con señal estática")
+        app.buttons["voice.cancel"].tap()
     }
 }
 

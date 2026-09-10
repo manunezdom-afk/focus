@@ -33,6 +33,22 @@ final class HilantePresentationTests: XCTestCase {
         XCTAssertEqual(String(attributed.characters), "Empieza aquí")
         XCTAssertTrue(attributed.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
     }
+
+    func testListeningBreathAudioAndProcessingHaveDistinctGeometry() {
+        let quiet = HilanteMarkMotion(phase: .listening, energy: 0, quiet: true, time: 1, animated: true)
+        let speech = HilanteMarkMotion(phase: .listening, energy: 0.8, quiet: false, time: 1, animated: true)
+        let processing = HilanteMarkMotion(phase: .processing, energy: 0.8, quiet: false, time: 1, animated: true)
+        XCTAssertEqual(quiet.energy, 0)
+        XCTAssertGreaterThan(speech.expansion, quiet.expansion)
+        XCTAssertEqual(speech.weave, 0)
+        XCTAssertNotEqual(processing.weave, 0)
+        XCTAssertEqual(processing.energy, 0, "Processing never claims microphone energy")
+        let stillA = HilanteMarkMotion(phase: .listening, energy: 0.8, quiet: false, time: 1, animated: false)
+        let stillB = HilanteMarkMotion(phase: .listening, energy: 0.8, quiet: false, time: 4, animated: false)
+        XCTAssertEqual(stillA.expansion, stillB.expansion)
+        XCTAssertEqual(stillA.energy, 0)
+        XCTAssertEqual(stillA.weave, 0)
+    }
 }
 
 
@@ -80,6 +96,9 @@ final class ScheduledCommitmentTests: XCTestCase {
             let expected = Calendar.current.date(byAdding: .day, value: dayOffset, to: NovaResponder.referenceNow)!
             XCTAssertTrue(Calendar.current.isDate(event.startTime, inSameDayAs: expected))
             XCTAssertTrue(subject.novaMessages.last?.content.contains(title) == true)
+            XCTAssertTrue(subject.novaMessages.last?.actionLabels.contains(FocusDataStore.savedEventLabel(event)) == true)
+            XCTAssertTrue(FocusDataStore.savedEventLabel(event).contains(String(format: "%02d:%02d", hour, minute)))
+            XCTAssertFalse(FocusDataStore.savedEventLabel(event).contains("Aviso"))
             XCTAssertNil(subject.novaErrorMessage)
         }
         FocusLocalStore.flush()
@@ -226,5 +245,79 @@ final class HomeReplyPersistenceTests: XCTestCase {
         let subject = store()
         XCTAssertEqual(subject.novaMessages.count, 1)
         XCTAssertNil(subject.homeReply)
+    }
+
+    func testReadingKeepsReplyUntilLeavingAndCannotUndoDismissal() throws {
+        let subject = store()
+        subject.recordInlineNovaTurn(userText: "Hola", assistantReply: "Texto para leer")
+        let reply = try XCTUnwrap(subject.homeReply)
+        subject.setHomeReplyReading(reply.id, reading: true)
+        subject.refreshHomeReply(now: reply.timestamp.addingTimeInterval(601))
+        XCTAssertEqual(subject.homeReply?.id, reply.id)
+        XCTAssertTrue(subject.dismissHomeReply(reply.id))
+        subject.setHomeReplyReading(reply.id, reading: false)
+        subject.setHomeReplyReading(reply.id, reading: true)
+        XCTAssertNil(subject.homeReply)
+        XCTAssertNil(store().homeReply)
+    }
+
+    func testReadingHoldDoesNotCrossResponseOrAccountIdentity() throws {
+        let subject = store()
+        subject.recordInlineNovaTurn(userText: "Uno", assistantReply: "Primero")
+        let first = try XCTUnwrap(subject.homeReply)
+        subject.setHomeReplyReading(first.id, reading: true)
+        subject.recordInlineNovaTurn(userText: "Dos", assistantReply: "Segundo")
+        let second = try XCTUnwrap(subject.homeReply)
+        subject.setHomeReplyReading(first.id, reading: false)
+        subject.refreshHomeReply(now: second.timestamp.addingTimeInterval(601))
+        XCTAssertNil(subject.homeReply)
+        subject.applyAuthChange(accessToken: "synthetic", userId: UUID())
+        subject.setHomeReplyReading(first.id, reading: true)
+        XCTAssertNil(subject.homeReply)
+    }
+
+    func testCancellingVisibleProcessingReturnsDraftWithoutCreatingActions() {
+        let subject = store()
+        subject.novaMessages = [NovaMessage(role: .user, content: "Borrador QA")]
+        subject.isNovaTyping = true
+        subject.cancelNovaRequest(preservingProposal: true, preservingInput: true)
+        XCTAssertEqual(subject.novaLastFailedInput, "Borrador QA")
+        XCTAssertFalse(subject.isNovaTyping)
+        XCTAssertTrue(subject.events.isEmpty)
+        XCTAssertTrue(subject.tasks.isEmpty)
+        subject.cancelNovaRequest()
+        XCTAssertNil(subject.novaLastFailedInput)
+    }
+
+    func testCompletedTaskUsesExecutorReceiptWithoutTrustingModelText() throws {
+        let subject = store()
+        let task = FocusTask(title: "QA lectura")
+        XCTAssertTrue(subject.addTask(task))
+        let result = NovaService.Result(reply: "Texto del modelo que no es un comprobante", actions: [.completeTask(id: task.id.uuidString, done: true)],
+            smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1, shouldAskUser: false,
+            mode: .chatWithAction, proposedActions: [], requestId: UUID().uuidString)
+        subject.receiveNovaResult(result, userText: "Completa la tarea QA lectura")
+        XCTAssertTrue(subject.tasks.first?.done == true)
+        let reply = try XCTUnwrap(subject.homeReply)
+        XCTAssertFalse(reply.actionLabels.isEmpty)
+        XCTAssertFalse(reply.actionLabels.contains(result.reply))
+    }
+
+    func testMixedCompletionAndDuplicateDoesNotPromoteDuplicateAsSaved() throws {
+        let subject = store()
+        let task = FocusTask(title: "QA lectura")
+        let existing = FocusTask(title: "QA pan")
+        XCTAssertTrue(subject.addTask(task))
+        XCTAssertTrue(subject.addTask(existing))
+        let duplicate = BackendTaskCreate(label: existing.title, priority: nil, category: nil,
+                                         linkedEventId: nil, parentTaskId: nil)
+        let result = NovaService.Result(reply: "Todo guardado", actions: [
+            .completeTask(id: task.id.uuidString, done: true), .addTask(duplicate)
+        ], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1, shouldAskUser: false,
+           mode: .chatWithAction, proposedActions: [], requestId: UUID().uuidString)
+        subject.receiveNovaResult(result, userText: "Completa QA lectura y agrega QA pan")
+        XCTAssertTrue(subject.tasks.first(where: { $0.id == task.id })?.done == true)
+        XCTAssertEqual(subject.tasks.filter { $0.title == existing.title }.count, 1)
+        XCTAssertTrue(try XCTUnwrap(subject.homeReply).actionLabels.isEmpty)
     }
 }

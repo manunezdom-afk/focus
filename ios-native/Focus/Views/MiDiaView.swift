@@ -58,8 +58,9 @@ struct MiDiaView: View {
             && (priorityPlan.items.isEmpty || dayEvents[0].startTime.timeIntervalSince(homeNow) <= 90 * 60)
     }
 
-    private var feedbackBelowAgenda: Bool {
-        agendaLeads && !store.isNovaTyping && store.novaPendingProposal == nil && store.novaErrorMessage == nil
+    private var feedbackNeedsAttention: Bool {
+        store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil
+            || (store.homeReply != nil && store.homeReplyPhase == .fresh)
     }
 
     private var quietDay: Bool {
@@ -70,63 +71,55 @@ struct MiDiaView: View {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil || store.homeReply != nil
     }
 
-    private var headline: String {
-        if priorityPlan.items.contains(where: { $0.tone == .urgent }) { return "Primero, lo esencial." }
-        if agendaLeads { return "Tu día está en marcha." }
-        if !priorityPlan.items.isEmpty { return "Un paso a la vez." }
-        return "Hoy, con espacio."
+    private var calendarNeedsPermission: Bool {
+        store.settings.systemCalendarOn && !SystemCalendarService.shared.isAuthorized
+    }
+
+    private var isUpdatingDay: Bool {
+        store.syncState == .syncing || store.syncState == .loggedOut
+    }
+
+    private var dayStatusTitle: String {
+        if case .error = store.syncState { return "No se pudo actualizar tu día" }
+        if isUpdatingDay { return "Actualizando tu día" }
+        if calendarNeedsPermission { return "Falta acceso a tu calendario" }
+        return "Sin actividades para hoy"
+    }
+
+    private var dayStatusDetail: String {
+        if case .error(let message) = store.syncState { return message }
+        if isUpdatingDay { return "Tus actividades aparecerán aquí al terminar." }
+        if calendarNeedsPermission { return "Revisa el acceso al calendario del iPhone en Ajustes." }
+        return "Guarda una idea, un pendiente o un plan con Hilante."
     }
 
     var body: some View {
         NavigationStack {
             GeometryReader { viewport in
-            ScrollViewReader { proxy in
             List {
                 Group {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Hoy")
+                            .font(.largeTitle.weight(.semibold))
+                            .tracking(-0.8)
+                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
                         Text(dateLabel)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Theme.Colors.textSecondary)
                             .accessibilityIdentifier("today.date")
-                        Text(headline)
-                            .font(.largeTitle.weight(.semibold))
-                            .tracking(-0.8)
-                            .foregroundStyle(Theme.Colors.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
+                        #if DEBUG
+                        HilanteQABadge()
+                        #endif
                     }
-                    .padding(.top, 16)
+                    .padding(.top, 4)
 
-                    if quietDay && !captureFocused {
-                        quietPresence(compact: hasFeedback, height: viewport.size.height)
+                    if quietDay && !captureFocused && !hasFeedback {
+                        quietPresence(height: viewport.size.height)
                     }
 
-                        NovaCaptureField(text: $draft, identifier: "capture", placeholder: "¿Qué tienes en mente?",
-                                         onFocusChange: { captureFocused = $0 }) {}
-                            .background {
-                                GeometryReader { geometry in
-                                    Color.clear.preference(key: HomeCaptureHeightKey.self, value: geometry.size.height)
-                                }
-                            }
-                            .onPreferenceChange(HomeCaptureHeightKey.self) { _ in
-                                if captureFocused { proxy.scrollTo("today.capture", anchor: .top) }
-                            }
-                            .id("today.capture")
-                    if quietDay && !hasFeedback && draft.isEmpty && !captureFocused {
-                        Button {
-                            draft = "Recuérdame llamar mañana a las 10"
-                        } label: {
-                            Text("Prueba: “Recuérdame llamar mañana a las 10”")
-                                .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Escribe el ejemplo en el composer para que puedas editarlo")
-                        .accessibilityIdentifier("today.capture.suggestion")
-                    }
-                    if !feedbackBelowAgenda && hasFeedback { NovaFeedbackView(showLatestReply: true) }
-
-                    syncNotice
+                    if !quietDay || hasFeedback || captureFocused { syncNotice }
+                    if feedbackNeedsAttention { NovaFeedbackView(showLatestReply: true) }
 
                     if let id = lastCompletedTask, let task = store.tasks.first(where: { $0.id == id && $0.done }) {
                         HStack {
@@ -140,13 +133,14 @@ struct MiDiaView: View {
                     }
 
                     if agendaLeads {
-                        agendaSection
-                        if feedbackBelowAgenda && hasFeedback { NovaFeedbackView(showLatestReply: true) }
+                        nextActivitySection
                     }
                     if !priorityPlan.items.isEmpty || priorityPlan.recommendation != nil {
                         importantSection
                     }
-                    if !agendaLeads && !dayEvents.isEmpty { agendaSection }
+                    if !agendaLeads && !dayEvents.isEmpty { nextActivitySection }
+                    if !feedbackNeedsAttention && hasFeedback { NovaFeedbackView(showLatestReply: true) }
+                    if dayEvents.count > 1 { laterActivitiesSection }
                         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: homeNow) ?? homeNow
                         let next = store.eventsFor(date: tomorrow).filter { $0.status != .cancelled && $0.status != .done }
                         if let first = next.first {
@@ -160,7 +154,7 @@ struct MiDiaView: View {
                                     }
                                     Spacer()
                                     Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                                }.padding(16).background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 22))
+                                }.padding(.vertical, 12)
                             }.buttonStyle(.plain)
                         }
                 }
@@ -171,12 +165,6 @@ struct MiDiaView: View {
             #if DEBUG
             .onAppear { HilantePresentationFixture.install(in: store); homeNow = NovaResponder.referenceNow }
             #endif
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                guard captureFocused else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                    proxy.scrollTo("today.capture", anchor: .top)
-                }
-            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { homeNow = NovaResponder.referenceNow }
             }
@@ -213,6 +201,7 @@ struct MiDiaView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
                 if let receipt = deletedEvent, receipt.generation == store.accountGeneration {
                     HStack {
                         Text("Evento eliminado").font(.subheadline)
@@ -224,11 +213,21 @@ struct MiDiaView: View {
                             .accessibilityIdentifier("today.undoDelete")
                     }
                     .padding(.horizontal, 16).background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 16))
-                    .padding(.horizontal, 20)
                     .task(id: receipt.id) {
                         try? await Task.sleep(nanoseconds: 10_000_000_000)
                         if !Task.isCancelled, deletedEvent?.id == receipt.id { deletedEvent = nil }
                     }
+                }
+                    NovaCaptureField(text: $draft, identifier: "capture", placeholder: "¿Qué tienes en mente?",
+                                     onFocusChange: { captureFocused = $0 }) {}
+                        .id("today.capture")
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+                .background {
+                    Theme.Colors.background.opacity(0.97)
+                        .ignoresSafeArea(edges: .bottom)
                 }
             }
             .alert("Evento del calendario del iPhone", isPresented: $externalDeletionNotice) {
@@ -252,7 +251,6 @@ struct MiDiaView: View {
                 }
             }
             }
-            }
         }
     }
 
@@ -268,39 +266,102 @@ struct MiDiaView: View {
         return saved
     }
 
-    private func quietPresence(compact: Bool, height: CGFloat) -> some View {
+    private func quietPresence(height: CGFloat) -> some View {
         let smallViewport = height < 650
-        return VStack(alignment: .leading, spacing: 18) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                HilanteLivingMark(phase: .resting, size: compact ? 62 : smallViewport ? 72 : 94)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, compact ? 8 : smallViewport ? 4 : 18)
-            }
-            if !compact {
-                Text("Sin actividades para hoy")
-                    .font(.title3.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                Text(dynamicTypeSize.isAccessibilitySize ? "Dile a Hilante qué quieres guardar."
-                     : "Una idea, un pendiente o un plan.\nDile a Hilante qué quieres guardar.")
-                    .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+        return VStack(spacing: 22) {
+            HilanteLivingMark(phase: .resting, size: dynamicTypeSize.isAccessibilitySize ? 54 : smallViewport ? 82 : 104)
+                .padding(.bottom, 2)
+            VStack(spacing: 8) {
+                Text(dayStatusTitle)
+                    .font(.title3.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(dayStatusDetail)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if case .error = store.syncState {
+                Button("Reintentar actualización", systemImage: "arrow.clockwise") {
+                    Task { await store.fetchRemoteAndMerge() }
+                }
+                .font(.subheadline.weight(.medium))
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("today.syncError.retry")
+            } else if isUpdatingDay {
+                ProgressView().accessibilityLabel("Actualizando actividades")
+                    .accessibilityIdentifier("today.loading")
+            } else if calendarNeedsPermission {
+                Button("Revisar acceso", systemImage: "calendar.badge.exclamationmark") { nav.openSettings() }
+                    .font(.subheadline.weight(.medium))
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("today.calendarPermission")
+            } else {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                layout { emptyDayActions }
+            }
         }
-        .padding(.top, compact || smallViewport || dynamicTypeSize.isAccessibilitySize ? 0 : min(36, height * 0.045))
-        .padding(.bottom, compact ? 0 : 6)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 10 : smallViewport ? 18 : 36)
+        .frame(minHeight: dynamicTypeSize.isAccessibilitySize ? nil : min(360, height * 0.52))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.priority.empty")
     }
 
-    @ViewBuilder private var agendaSection: some View {
+    @ViewBuilder private var emptyDayActions: some View {
+        Button { showNewTask = true } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "checkmark.circle").accessibilityHidden(true)
+                Text("Crear tarea").fixedSize(horizontal: false, vertical: true)
+            }
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Theme.Colors.surface.opacity(0.75), in: Capsule())
+        }
+        .font(.subheadline.weight(.medium))
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("today.empty.newTask")
+        Button { showNewEvent = true } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "calendar.badge.plus").accessibilityHidden(true)
+                Text("Crear evento").fixedSize(horizontal: false, vertical: true)
+            }
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Theme.Colors.surface.opacity(0.75), in: Capsule())
+        }
+        .font(.subheadline.weight(.medium))
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("today.empty.newEvent")
+    }
+
+    @ViewBuilder private var nextActivitySection: some View {
+        if let next = dayEvents.first {
         HStack {
-            sectionTitle("Tu agenda", count: dayEvents.count)
+            Text(next.startTime <= homeNow ? "Ahora" : "Lo próximo")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             Button { nav.openCalendar(on: homeNow) } label: {
-                Image(systemName: "arrow.up.right").font(.subheadline.weight(.semibold))
-                    .frame(width: 44, height: 44)
+                HStack(spacing: 5) {
+                    Text("Agenda")
+                    Image(systemName: "arrow.up.right").font(.caption.weight(.semibold))
+                }
+                .font(.subheadline.weight(.medium))
+                .frame(minHeight: 44)
             }.accessibilityLabel("Ver agenda")
         }
-        ForEach(Array(dayEvents.enumerated()), id: \.element.id) { index, event in
-            eventRow(event, featured: agendaLeads && index == 0)
+        eventRow(next, featured: agendaLeads)
+        }
+    }
+
+    @ViewBuilder private var laterActivitiesSection: some View {
+        sectionTitle("Después", count: dayEvents.count - 1)
+        ForEach(dayEvents.dropFirst()) { event in
+            eventRow(event)
         }
     }
 
@@ -309,13 +370,33 @@ struct MiDiaView: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "icloud.slash").foregroundStyle(Theme.Colors.warning)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Atención al guardar").font(.subheadline.weight(.semibold))
+                    Text("No se pudo actualizar").font(.subheadline.weight(.semibold))
                     Text(message).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 Button("Reintentar") { Task { await store.fetchRemoteAndMerge() } }
                     .font(.caption.weight(.semibold)).frame(minHeight: 44)
             }.accessibilityIdentifier("today.syncError")
+        } else if isUpdatingDay {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Actualizando actividades…")
+                    .font(.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }.accessibilityIdentifier("today.loading")
+        }
+        if calendarNeedsPermission {
+            HStack(spacing: 12) {
+                Image(systemName: "calendar.badge.exclamationmark")
+                    .foregroundStyle(Theme.Colors.warning)
+                    .accessibilityHidden(true)
+                Text("Falta acceso al calendario del iPhone")
+                    .font(.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                Spacer(minLength: 0)
+                Button("Revisar") { nav.openSettings() }
+                    .font(.caption.weight(.semibold)).frame(minHeight: 44)
+            }.accessibilityIdentifier("today.calendarPermission")
         }
     }
 
@@ -535,8 +616,7 @@ struct MiDiaView: View {
                     if event.effectiveSource != .local {
                         Text("Calendario del iPhone").font(.caption).foregroundStyle(.secondary)
                     } else if let offsets = event.reminderOffsets, !offsets.isEmpty {
-                        Label(offsets.map { $0 == 0 ? "A la hora" : "\($0) min antes" }.joined(separator: " · "), systemImage: "bell")
-                            .font(.caption).foregroundStyle(.secondary)
+                        reminderDetails(event, offsets: offsets)
                     }
                 }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }.buttonStyle(.plain)
@@ -574,9 +654,45 @@ struct MiDiaView: View {
             }
         }
     }
-}
 
-private struct HomeCaptureHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    @ViewBuilder private func reminderDetails(_ event: FocusEvent, offsets: [Int]) -> some View {
+        let hasCustomNotes = offsets.indices.contains { event.reminderNote(at: $0) != nil }
+        if hasCustomNotes {
+            VStack(alignment: .leading, spacing: 9) {
+                ForEach(Array(offsets.enumerated()), id: \.offset) { index, minutes in
+                    if minutes >= 0 {
+                        let date = event.startTime.addingTimeInterval(-Double(minutes) * 60)
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "bell")
+                                .font(.caption)
+                                .foregroundStyle(event.accentColor)
+                                .padding(.top, 2)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                if let note = event.reminderNote(at: index) {
+                                    Text(note)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(Theme.Colors.textPrimary)
+                                }
+                                // Offsets describe the saved configuration. They
+                                // are not a receipt from UNUserNotificationCenter.
+                                Text("Aviso configurado · \(date.formatted(.dateTime.hour().minute()))")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.Colors.textSecondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.top, 7)
+        } else {
+            Label(offsets.map { $0 == 0 ? "A la hora" : "\($0) min antes" }.joined(separator: " · "), systemImage: "bell")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        if !store.settings.remindersEnabled || store.notificationPermissionDenied {
+            Text(store.notificationPermissionDenied ? "Sin permiso para avisarte" : "Avisos desactivados")
+                .font(.caption)
+                .foregroundStyle(Theme.Colors.warning)
+        }
+    }
 }

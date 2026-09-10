@@ -122,6 +122,7 @@ final class NovaLiveService: ObservableObject {
     /// (buffer 1024 @ 44.1kHz). Publicar cada vez es exagerado, cada 3°
     /// callback da ~14fps que es suficiente para animación fluida.
     private var bufferTickCounter: Int = 0
+    private var smoothedAudioLevel: Float = 0
 
     init(permissions: Permissions = .system) {
         self.permissions = permissions
@@ -233,6 +234,7 @@ final class NovaLiveService: ObservableObject {
         transcript = ""
         notice = nil
         audioLevel = 0
+        smoothedAudioLevel = 0
         isSpeaking = false
         lastHighEnergyAt = nil
         bufferTickCounter = 0
@@ -327,8 +329,17 @@ final class NovaLiveService: ObservableObject {
         recognitionRequest?.endAudio()
         removeInputTap()
         audioEngine?.stop()
+        audioLevel = 0
+        smoothedAudioLevel = 0
         isSpeaking = false
         isPausedForSilence = false
+        // Capture is already closed; final recognition uses buffered audio.
+        // Release the recording session immediately, rather than retaining the
+        // microphone indicator through the recognition finishing timeout.
+        if audioSessionIsActive {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            audioSessionIsActive = false
+        }
         // No tearDown inmediato — esperamos al `isFinal` del recognizer.
         // Si el recognizer no llega a final (raro), forzamos teardown a los
         // 2 segundos.
@@ -446,6 +457,7 @@ final class NovaLiveService: ObservableObject {
         lastHighEnergyAt = nil
         captureStartedAt = nil
         audioLevel = 0
+        smoothedAudioLevel = 0
         audioSamples = Array(repeating: 0, count: 24)
         isPausedForSilence = false
         isSpeaking = false
@@ -551,11 +563,14 @@ final class NovaLiveService: ObservableObject {
     func receiveAudioLevel(_ rawLevel: Float, generation: UUID, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard sessionGeneration == generation, state == .listening else { return }
         let level = rawLevel.isFinite ? min(max(rawLevel, 0), 1) : 0
-        let smoothed = Self.audioLevelSmoothing * level + (1 - Self.audioLevelSmoothing) * audioLevel
+        // Filter every measured buffer, not just the throttled display samples.
+        // A slower release keeps natural speech gaps from trembling in the mark.
+        let smoothing: Float = level > smoothedAudioLevel ? Self.audioLevelSmoothing : 0.14
+        smoothedAudioLevel = smoothing * level + (1 - smoothing) * smoothedAudioLevel
         bufferTickCounter += 1
         if bufferTickCounter % 3 == 0 {
-            audioLevel = smoothed
-            audioSamples = Array(audioSamples.dropFirst()) + [smoothed]
+            audioLevel = smoothedAudioLevel
+            audioSamples = Array(audioSamples.dropFirst()) + [smoothedAudioLevel]
         }
         if level >= Self.speechEnergyThreshold { lastHighEnergyAt = uptime }
         isSpeaking = lastHighEnergyAt.map { uptime - $0 < 0.2 } ?? false

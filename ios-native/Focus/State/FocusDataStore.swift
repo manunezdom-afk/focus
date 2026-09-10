@@ -5068,6 +5068,7 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var homeReplyPhase: HomeReplyPhase = .hidden
     private var restoringHomeReply = true
     private var homeReplyDeadlineTask: Task<Void, Never>?
+    private var homeReplyBeingRead: UUID?
 
     var homeReply: NovaMessage? {
         guard homeReplyPhase != .hidden, let id = homeReplyState?.messageID else { return nil }
@@ -5555,6 +5556,7 @@ final class FocusDataStore: ObservableObject {
 
     private func restoreHomeReply() {
         // Legacy history is deliberately not promoted into Home on launch.
+        homeReplyBeingRead = nil
         homeReplyState = FocusLocalStore.load(HomeReplyState.self, forKey: .homeReply)
         restoringHomeReply = false
         refreshHomeReply()
@@ -5575,6 +5577,10 @@ final class FocusDataStore: ObservableObject {
     func refreshHomeReply(now: Date = Date()) {
         guard !restoringHomeReply else { return }
         guard let state = homeReplyState else { homeReplyPhase = .hidden; return }
+        // A deadline or a background refresh must not remove the text under
+        // someone's eyes. Explicit dismissal/new turns still take effect.
+        if state.hiddenReason == nil, homeReplyBeingRead == state.messageID,
+           novaMessages.contains(where: { $0.id == state.messageID }) { return }
         if state.hiddenReason == nil {
             if state.phase(at: now) == .hidden { hideHomeReply(reason: .expired) }
             else if state.context != homeReplyContext { hideHomeReply(reason: .contextChanged) }
@@ -5601,6 +5607,19 @@ final class FocusDataStore: ObservableObject {
     func dismissHomeReply(_ messageID: UUID) -> Bool {
         guard homeReplyState?.messageID == messageID else { return false }
         return hideHomeReply(reason: .dismissed)
+    }
+
+    /// View visibility is ephemeral; persisted deadlines and terminal dismissal
+    /// remain scoped to the original account and reply identity.
+    func setHomeReplyReading(_ messageID: UUID, reading: Bool) {
+        if reading {
+            guard homeReplyState?.messageID == messageID, homeReplyPhase != .hidden else { return }
+            homeReplyBeingRead = messageID
+        } else if homeReplyBeingRead == messageID {
+            homeReplyBeingRead = nil
+            refreshHomeReply()
+            scheduleHomeReplyDeadline()
+        }
     }
 
     private func scheduleHomeReplyDeadline() {
@@ -7450,13 +7469,15 @@ final class FocusDataStore: ObservableObject {
     private var novaRequestTask: Task<Void, Never>?
     private var novaRequestID: UUID?
 
-    func cancelNovaRequest(preservingProposal: Bool = false) {
+    func cancelNovaRequest(preservingProposal: Bool = false, preservingInput: Bool = false) {
+        let cancelledInput = preservingInput && isNovaTyping
+            ? novaMessages.last(where: { $0.role == .user })?.content : nil
         novaRequestTask?.cancel()
         novaRequestTask = nil
         novaRequestID = nil
         if !preservingProposal { novaPendingProposal = nil }
         novaErrorMessage = nil
-        novaLastFailedInput = nil
+        novaLastFailedInput = cancelledInput
         novaConsentPendingText = nil
         lastNovaSubmission = nil
         currentNovaActionID = nil
@@ -7853,14 +7874,29 @@ final class FocusDataStore: ObservableObject {
         }
         if outcome.didMutate {
             FocusTelemetry.record(.novaActionSuccess)
+            let createdLabels = outcome.createdTasks.map(\.title) + outcome.createdEvents.map(Self.savedEventLabel)
+            // Edits/completions also have a verified local outcome. Their
+            // executor summary is a receipt only when nothing was ignored: a
+            // duplicate in a mixed batch may replace it with a no-change summary.
+            let receiptLabels = createdLabels.isEmpty && outcome.ignored.isEmpty
+                ? [outcome.summary].compactMap { $0 } : createdLabels
             appendNovaReply([outcome.summary, outcome.details,
                 outcome.ignored.isEmpty ? nil : "Algunos cambios no se pudieron aplicar. Revisa tus pendientes antes de repetirlos."]
-                .compactMap { $0 }.joined(separator: "\n"), actionLabels: outcome.createdTasks.map(\.title) + outcome.createdEvents.map(\.title))
+                .compactMap { $0 }.joined(separator: "\n"), actionLabels: receiptLabels)
         } else if let summary = outcome.summary {
             appendNovaReply(summary)
         } else {
             failNova("No pude aplicar los cambios. Revisa los datos e inténtalo de nuevo.", input: userText)
         }
+    }
+
+    /// Derived only from the persisted execution receipt. Keep the date explicit
+    /// so the same label remains truthful when read in history on another day.
+    static func savedEventLabel(_ event: FocusEvent) -> String {
+        let time = DateFormatter()
+        time.dateFormat = "HH:mm"
+        let date = event.startTime.formatted(.dateTime.day().month(.abbreviated))
+        return "\(event.title) · \(date), \(time.string(from: event.startTime))"
     }
 
     private func executeLocalNovaIntents(_ intents: [NovaIntent], userText: String, confirmed: Bool = false,
