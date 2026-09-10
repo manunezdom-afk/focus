@@ -1,0 +1,2994 @@
+{
+  "verifiedAt": "2026-09-10T21:26:16.946Z",
+  "authorization": {
+    "maxTotalUSD": 1.5,
+    "billingChanged": false,
+    "creditsPurchased": false
+  },
+  "deployment": {
+    "verifiedAt": "2026-09-10T21:22:04.915Z",
+    "origin": "https://www.usefocus.me",
+    "productionDeployment": "dpl_CTWXCia9YgNAsTfQB4GP41DbdPfe",
+    "backendSource": "c6888926721ea2273633cca770aade14e0895289",
+    "capabilities": {
+      "runtime": "focus-openai-v1",
+      "chat_provider": "openai",
+      "conversation_policy": "openai_required_v1",
+      "proposal_decisions": true,
+      "revision": "c6888926721ea2273633cca770aade14e0895289"
+    },
+    "staticRoutesVerified": 37,
+    "staticBytesPreserved": true,
+    "unauthenticatedPOST": 401,
+    "sourceVerification": {
+      "deployment": "dpl_CTWXCia9YgNAsTfQB4GP41DbdPfe",
+      "readyState": "READY",
+      "url": "focus-qrlarhn7h-manunezdom-9658s-projects.vercel.app",
+      "backendSourceSha": "c6888926721ea2273633cca770aade14e0895289",
+      "frontendSourceSha": "85817050747ea7d4fb14e3caa797c185950f8282",
+      "remoteSourceFilesVerified": 215,
+      "staticFiles": 36,
+      "rollback": "dpl_4z15cvwgGZvWHzJUKzSkGLQUVTiA"
+    },
+    "backendOnly": true,
+    "commitsPushed": [
+      "b27072d",
+      "ec79bc8",
+      "c688892"
+    ],
+    "branch": "focus-os-dev",
+    "rollbackAvailable": true,
+    "nonbillableHealthChecks": {
+      "providerCalls": 0,
+      "costUSD": 0
+    }
+  },
+  "providerAccount": {
+    "organization": "Personal",
+    "organizationId": "org-Pp2f4nG9iaBElaxSNTLle1P9",
+    "project": "Default project",
+    "projectId": "proj_J8yqFjpqbhsB3EXHLHP2WRIG",
+    "creditSeenBeforeTestingUSD": 2.47,
+    "remoteKeyProjectScopedNonbillableModelsRequestHTTP": 200,
+    "keyRecorded": false
+  },
+  "metrics": {
+    "providerCalls": 46,
+    "conversationalRequests": 46,
+    "nativeRequests": 11,
+    "realHTTPSyntheticRequests": 35,
+    "totalCostUSD": 0.12085628,
+    "costBasis": "backend ledger, computed from real provider token usage; not invoice settlement",
+    "providerLatencyMedianMs": 2407.5,
+    "providerLatencyMaximumMs": 23470,
+    "models": {
+      "gpt-5.6-luna": {
+        "calls": 41,
+        "inputTokens": 99519,
+        "outputTokens": 5988
+      },
+      "gpt-5.6-terra": {
+        "calls": 3,
+        "inputTokens": 7022,
+        "outputTokens": 1069
+      },
+      "gpt-5.6-sol": {
+        "calls": 2,
+        "inputTokens": 4619,
+        "outputTokens": 2934
+      }
+    }
+  },
+  "iphone": {
+    "installedVersion": "1.0",
+    "installedBuild": "38",
+    "bundleId": "me.usefocus.app",
+    "device": "physical iPhone16",
+    "origin": "https://www.usefocus.me",
+    "finalBackendRevision": "c6888926721ea2273633cca770aade14e0895289",
+    "input": "typed via iPhone Mirroring; dictation-style wording, no microphone test",
+    "baseTests": [
+      {
+        "caseId": "iphone-football-21",
+        "requestId": "BA086715-894B-4288-BF95-4FE8FB074BED",
+        "passed": true,
+        "mode": "chat_with_action",
+        "actions": 1,
+        "proposedActions": 0,
+        "proposalDecision": null
+      },
+      {
+        "caseId": "iphone-relative-two-hours",
+        "requestId": "A6AE657A-984A-4F68-8068-AE758A71EE7B",
+        "passed": true,
+        "mode": "chat_with_action",
+        "actions": 1,
+        "proposedActions": 0,
+        "proposalDecision": null
+      },
+      {
+        "caseId": "iphone-task-edit",
+        "requestId": "6D7A722F-4DDD-4520-B24B-D3B3DE69C0F1",
+        "passed": true,
+        "mode": "chat_with_action",
+        "actions": 1,
+        "proposedActions": 0,
+        "proposalDecision": null
+      },
+      {
+        "caseId": "iphone-task-correction",
+        "requestId": "1738F4E9-28AE-449F-8935-0DD86CE1B964",
+        "passed": true,
+        "mode": "chat_with_action",
+        "actions": 1,
+        "proposedActions": 0,
+        "proposalDecision": null
+      },
+      {
+        "caseId": "iphone-uncertain",
+        "requestId": "B9850AB5-F85F-4F8C-AC9F-06B092D1EB68",
+        "passed": true,
+        "mode": "chat_only",
+        "actions": 0,
+        "proposedActions": 0,
+        "proposalDecision": null
+      },
+      {
+        "caseId": "iphone-proposal",
+        "requestId": "E1FDD830-78C5-464F-AD36-BBF07CAADD13",
+        "passed": true,
+        "mode": "proposal",
+        "actions": 0,
+        "proposedActions": 2,
+        "proposalDecision": null
+      },
+      {
+        "caseId": "iphone-proposal-yes",
+        "requestId": "52F07BD5-AE9B-4477-9DB8-341E64EB091C",
+        "passed": true,
+        "mode": "chat_only",
+        "actions": 0,
+        "proposedActions": 0,
+        "proposalDecision": {
+          "id": "211E2D61-473C-452A-A479-6447127A1B51",
+          "decision": "confirm"
+        }
+      },
+      {
+        "caseId": "iphone-repeat-yes",
+        "requestId": "7BAC9AED-4927-4BF7-898C-B9BC41C1D15D",
+        "passed": true,
+        "mode": "chat_only",
+        "actions": 0,
+        "proposedActions": 0,
+        "proposalDecision": null
+      }
+    ],
+    "regressionTests": [
+      {
+        "caseId": "iphone-task-dictation-fixed",
+        "revision": "b27072da3086947241b59db7dc6a749d8bc69243",
+        "requestId": "0C89E239-3827-4FFC-B205-BBE11237622E",
+        "passed": true,
+        "taskIdPreserved": true,
+        "datePreserved": "2026-09-12",
+        "time": "17:00",
+        "persistenceReadBack": true,
+        "visibleInApp": true
+      },
+      {
+        "caseId": "iphone-task-plain-pon-fixed",
+        "revision": "ec79bc8e1ffcd379e2f6987b85dd497c715a2053",
+        "requestId": "4D1B9034-58A6-4D8A-91B3-85C912B80DD2",
+        "passed": true,
+        "taskIdPreserved": true,
+        "datePreserved": "2026-09-12",
+        "time": "19:00",
+        "persistenceReadBack": true,
+        "visibleInApp": true
+      },
+      {
+        "caseId": "iphone-scoped-negation-fixed",
+        "revision": "c6888926721ea2273633cca770aade14e0895289",
+        "requestId": "8210E0AA-E473-4780-8768-858ED960D13C",
+        "passed": true,
+        "taskIdPreserved": true,
+        "datePreserved": "2026-09-12",
+        "time": "18:30",
+        "persistenceReadBack": true,
+        "visibleInApp": true
+      }
+    ],
+    "persistence": {
+      "supabaseReadsVerified": true,
+      "homeAndAgendaObserved": true,
+      "survivedAppRelaunch": true,
+      "eventCount": 4,
+      "taskCount": 1,
+      "sameTaskId": true,
+      "taskTimeSequence": [
+        "17:38",
+        "18:30",
+        "18:00"
+      ],
+      "repeatedConfirmationCreatedNoDuplicates": true,
+      "finalTaskTime": "18:30",
+      "finalTaskDate": "2026-09-12",
+      "finalEventIdsUnchanged": true,
+      "homeAgendaAndPendingObservedAfterRelaunch": true
+    }
+  },
+  "simulatedTests": {
+    "count": 295,
+    "passed": 295,
+    "failed": 0,
+    "scope": "Nova contract/runtime/router/safety/context/planning/OpenAI adapter; no paid traffic"
+  },
+  "realHTTPCases": [
+    {
+      "caseId": "dictation-original",
+      "passed": true,
+      "revision": "c6888926721ea2273633cca770aade14e0895289",
+      "requestId": "b2322add-7365-4103-b24a-26f9630a46e6",
+      "costUSD": 0.00028432,
+      "httpLatencyMs": 3421,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Jugar al fútbol",
+              "date": "2026-09-10",
+              "time": "9:00 PM",
+              "endTime": null,
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "b2322add-7365-4103-b24a-26f9630a46e6:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "b2322add-7365-4103-b24a-26f9630a46e6",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "add_event",
+          "id": "aeb234fd-40f1-46d8-8c62-59a0930cf003",
+          "title": "Jugar al fútbol",
+          "start_time": "2026-09-11T00:00:00+00:00",
+          "end_time": "2026-09-11T00:05:00+00:00"
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "clock-9pm",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "c7d2abe2-351e-456e-834e-2da693902882",
+      "costUSD": 0.00024938,
+      "httpLatencyMs": 3114,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Fútbol",
+              "date": "2026-09-10",
+              "time": "9:00 PM",
+              "endTime": null,
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "c7d2abe2-351e-456e-834e-2da693902882:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "c7d2abe2-351e-456e-834e-2da693902882",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "add_event",
+          "id": "7d951dfc-3145-47c0-be6f-c10e189b5c14",
+          "title": "Fútbol",
+          "start_time": "2026-09-11T00:00:00+00:00",
+          "end_time": "2026-09-11T00:05:00+00:00"
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "clock-24h",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "92f54687-251f-426a-8eca-d846bc6d3b32",
+      "costUSD": 0.00026998,
+      "httpLatencyMs": 3035,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Fútbol",
+              "date": "2026-09-10",
+              "time": "9:00 PM",
+              "endTime": null,
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "92f54687-251f-426a-8eca-d846bc6d3b32:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "92f54687-251f-426a-8eca-d846bc6d3b32",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "add_event",
+          "id": "a03bee3a-0b44-45b5-b540-45d12377ca65",
+          "title": "Fútbol",
+          "start_time": "2026-09-11T00:00:00+00:00",
+          "end_time": "2026-09-11T00:05:00+00:00"
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "day-from-conversation",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "84233889-39d6-4bef-be36-c006d079f8b7",
+      "costUSD": 0.00028118,
+      "httpLatencyMs": 3086,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Jugar fútbol",
+              "date": "2026-09-11",
+              "time": "9:00 PM",
+              "endTime": null,
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "84233889-39d6-4bef-be36-c006d079f8b7:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "84233889-39d6-4bef-be36-c006d079f8b7",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "add_event",
+          "id": "94bd8dcc-068c-417d-b825-92532b105286",
+          "title": "Jugar fútbol",
+          "start_time": "2026-09-12T00:00:00+00:00",
+          "end_time": "2026-09-12T00:05:00+00:00"
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "colloquial-relative",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "a4df359e-cbc6-4d91-b91b-914d4671a232",
+      "costUSD": 0.00028278,
+      "httpLatencyMs": 3113,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Jugar fútbol",
+              "date": "2026-09-10",
+              "time": "5:00 PM",
+              "endTime": null,
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "a4df359e-cbc6-4d91-b91b-914d4671a232:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "a4df359e-cbc6-4d91-b91b-914d4671a232",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "add_event",
+          "id": "03f75eca-e814-4d3f-9f8a-8fc4ca4f649f",
+          "title": "Jugar fútbol",
+          "start_time": "2026-09-10T20:00:00+00:00",
+          "end_time": "2026-09-10T20:05:00+00:00"
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "bar-informal",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "8324571a-5544-4f2a-8ca1-ec53ea355796",
+      "costUSD": 0.00029918,
+      "httpLatencyMs": 3498,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Ir a un bar con la Agustina",
+              "date": "2026-09-10",
+              "time": "10:00 PM",
+              "endTime": null,
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "8324571a-5544-4f2a-8ca1-ec53ea355796:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "8324571a-5544-4f2a-8ca1-ec53ea355796",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "add_event",
+          "id": "c404b8df-bb8c-4bff-bafb-aebb7c587072",
+          "title": "Ir a un bar con la Agustina",
+          "start_time": "2026-09-11T01:00:00+00:00",
+          "end_time": "2026-09-11T01:05:00+00:00"
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "bar-explicit-am",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "1237c38b-a3b1-4039-81a6-36a039ff88ad",
+      "costUSD": 0.00031298,
+      "httpLatencyMs": 4522,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Ir a un bar con la Agustina",
+              "date": "2026-09-11",
+              "time": "10:00 AM",
+              "endTime": null,
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "1237c38b-a3b1-4039-81a6-36a039ff88ad:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "1237c38b-a3b1-4039-81a6-36a039ff88ad",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "add_event",
+          "id": "7d378106-6909-452e-84e5-7ac2bfb27d0c",
+          "title": "Ir a un bar con la Agustina",
+          "start_time": "2026-09-11T13:00:00+00:00",
+          "end_time": "2026-09-11T13:05:00+00:00"
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "answer-night",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "5631cc31-6236-4fe4-a194-b8d6f937dcdb",
+      "costUSD": 0.00028258,
+      "httpLatencyMs": 3005,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Ir al bar con Agustina",
+              "date": "2026-09-10",
+              "time": "10:00 PM",
+              "endTime": null,
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "5631cc31-6236-4fe4-a194-b8d6f937dcdb:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "5631cc31-6236-4fe4-a194-b8d6f937dcdb",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "add_event",
+          "id": "1a10aeec-65cb-42d9-9a44-200aca68ef51",
+          "title": "Ir al bar con Agustina",
+          "start_time": "2026-09-11T01:00:00+00:00",
+          "end_time": "2026-09-11T01:05:00+00:00"
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "legacy-yes",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "24a0ed95-99b6-4f5b-b662-a043b2df2c9c",
+      "costUSD": 0.00027238,
+      "httpLatencyMs": 2789,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Jugar fútbol",
+              "date": "2026-09-10",
+              "time": "9:00 PM",
+              "endTime": null,
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "24a0ed95-99b6-4f5b-b662-a043b2df2c9c:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "24a0ed95-99b6-4f5b-b662-a043b2df2c9c",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "add_event",
+          "id": "9e032810-e10a-47a4-9852-6e1abd5fb019",
+          "title": "Jugar fútbol",
+          "start_time": "2026-09-11T00:00:00+00:00",
+          "end_time": "2026-09-11T00:05:00+00:00"
+        }
+      ],
+      "replayVerified": true
+    },
+    {
+      "caseId": "tentative",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "1c1d21b6-be87-47bb-8f7b-13fba52c3c55",
+      "costUSD": 0.00013498,
+      "httpLatencyMs": 2690,
+      "result": {
+        "reply": "¡Buena! Si finalmente vas, me avisas y te lo agendo.",
+        "actions": [],
+        "proposed_actions": [],
+        "mode": "chat_only",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "1c1d21b6-be87-47bb-8f7b-13fba52c3c55",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [],
+      "replayVerified": false
+    },
+    {
+      "caseId": "negation",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "97663476-ce8c-4ac0-a512-5310cff81a8f",
+      "costUSD": 0.00013538,
+      "httpLatencyMs": 2368,
+      "result": {
+        "reply": "Entendido, no tienes que ir a jugar fútbol hoy a las 9 PM.",
+        "actions": [],
+        "proposed_actions": [],
+        "mode": "chat_only",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "97663476-ce8c-4ac0-a512-5310cff81a8f",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [],
+      "replayVerified": false
+    },
+    {
+      "caseId": "conditional",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "3b6d2fb2-cc1c-4013-89c3-cf8e74f48e13",
+      "costUSD": 0.00014178,
+      "httpLatencyMs": 3514,
+      "result": {
+        "reply": "Entiendo, todavía no está decidido. Si finalmente vas, avísame y lo agendamos.",
+        "actions": [],
+        "proposed_actions": [],
+        "mode": "chat_only",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "3b6d2fb2-cc1c-4013-89c3-cf8e74f48e13",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [],
+      "replayVerified": false
+    },
+    {
+      "caseId": "past-missing-day",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "575375c1-4905-4345-8262-136d0c1e7775",
+      "costUSD": 0.00027778,
+      "httpLatencyMs": 4491,
+      "result": {
+        "reply": "Las 21:00 ya pasaron hoy. ¿Para qué día lo agendo?",
+        "actions": [],
+        "proposed_actions": [],
+        "confidence": 0,
+        "mode": "clarification",
+        "shouldAskUser": true,
+        "requestId": "575375c1-4905-4345-8262-136d0c1e7775",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": false,
+        "validation": {
+          "ok": false,
+          "issues": [
+            "unresolved_past_capture_date"
+          ]
+        },
+        "_dropped": [
+          "unresolved_past_capture_date"
+        ]
+      },
+      "persistence": [],
+      "replayVerified": false
+    },
+    {
+      "caseId": "relative-midnight",
+      "passed": true,
+      "revision": "88acc318aa47a948634517739872c311a1f84f7d",
+      "requestId": "c2928677-d956-40d7-a367-0e768b721325",
+      "costUSD": 0.00028458,
+      "httpLatencyMs": 3399,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Salir a jugar fútbol",
+              "date": "2026-09-11",
+              "time": "1:30 AM",
+              "endTime": null,
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "c2928677-d956-40d7-a367-0e768b721325:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "c2928677-d956-40d7-a367-0e768b721325",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "add_event",
+          "id": "8313455b-3301-48aa-84d8-60167d41e0af",
+          "title": "Salir a jugar fútbol",
+          "start_time": "2026-09-11T04:30:00+00:00",
+          "end_time": "2026-09-11T04:35:00+00:00"
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "task-dictation",
+      "passed": true,
+      "revision": "c6888926721ea2273633cca770aade14e0895289",
+      "requestId": "3f37c79d-0715-42bc-94d2-c97897dfd30e",
+      "costUSD": 0.00029812,
+      "httpLatencyMs": 2942,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "edit_task",
+            "id": "64478c24-44a2-4264-99d5-827e314b67cf",
+            "updates": {
+              "time": "17:00"
+            },
+            "actionId": "3f37c79d-0715-42bc-94d2-c97897dfd30e:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "3f37c79d-0715-42bc-94d2-c97897dfd30e",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "edit_task",
+          "id": "64478c24-44a2-4264-99d5-827e314b67cf",
+          "title": "Comprar regalo Agustina",
+          "due_date": "2026-09-12",
+          "due_time": "17:00:00"
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "task-missing-date",
+      "passed": true,
+      "revision": "c6888926721ea2273633cca770aade14e0895289",
+      "requestId": "77196512-0c46-4c5c-a3dd-de6689fd7399",
+      "costUSD": 0.00029992,
+      "httpLatencyMs": 3110,
+      "result": {
+        "reply": "¿Para qué día quieres dejar esa tarea?",
+        "actions": [],
+        "proposed_actions": [],
+        "confidence": 0,
+        "mode": "clarification",
+        "shouldAskUser": true,
+        "requestId": "77196512-0c46-4c5c-a3dd-de6689fd7399",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": false,
+        "validation": {
+          "ok": false,
+          "issues": [
+            "missing_task_date"
+          ]
+        },
+        "_dropped": [
+          "missing_task_date"
+        ]
+      },
+      "persistence": [],
+      "replayVerified": false
+    },
+    {
+      "caseId": "task-correction",
+      "passed": true,
+      "revision": "ec79bc8e1ffcd379e2f6987b85dd497c715a2053",
+      "requestId": "5ef7b4b3-7162-4a0d-8768-ae3a8b74345f",
+      "costUSD": 0.00030578,
+      "httpLatencyMs": 3105,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "edit_task",
+            "id": "2e506e0e-b4fb-46d0-b308-49bba4d1c133",
+            "updates": {
+              "time": "18:00"
+            },
+            "actionId": "5ef7b4b3-7162-4a0d-8768-ae3a8b74345f:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "5ef7b4b3-7162-4a0d-8768-ae3a8b74345f",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "edit_task",
+          "id": "2e506e0e-b4fb-46d0-b308-49bba4d1c133",
+          "title": "Comprar regalo Agustina",
+          "due_date": "2026-09-12",
+          "due_time": "18:00:00"
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "scoped-negation",
+      "passed": true,
+      "revision": "c6888926721ea2273633cca770aade14e0895289",
+      "requestId": "eeb9a81b-3092-43ab-9f56-ca3440953ac2",
+      "costUSD": 0.00033212,
+      "httpLatencyMs": 3631,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "edit_task",
+            "id": "64478c24-44a2-4264-99d5-827e314b67cf",
+            "updates": {
+              "time": "18:00"
+            },
+            "actionId": "eeb9a81b-3092-43ab-9f56-ca3440953ac2:0"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "eeb9a81b-3092-43ab-9f56-ca3440953ac2",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "edit_task",
+          "id": "64478c24-44a2-4264-99d5-827e314b67cf",
+          "title": "Comprar regalo Agustina",
+          "due_date": "2026-09-12",
+          "due_time": "18:00:00"
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "ambiguous-task",
+      "passed": true,
+      "revision": "c6888926721ea2273633cca770aade14e0895289",
+      "requestId": "c5d23379-c926-490c-bf18-af2ea093d9fb",
+      "costUSD": 0.00020532,
+      "httpLatencyMs": 2847,
+      "result": {
+        "reply": "¿Cuál de las dos tareas «Revisar informe QA» quieres cambiar: la del sábado 12 o la del domingo 13?",
+        "actions": [],
+        "proposed_actions": [],
+        "mode": "clarification",
+        "shouldAskUser": true,
+        "confidence": 0.9,
+        "requestId": "c5d23379-c926-490c-bf18-af2ea093d9fb",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [],
+      "replayVerified": false
+    },
+    {
+      "caseId": "bulk-delete-review",
+      "passed": true,
+      "revision": "c6888926721ea2273633cca770aade14e0895289",
+      "requestId": "2c3b97fd-369a-4d02-8cc0-7414c3c5402d",
+      "costUSD": 0.010058,
+      "httpLatencyMs": 4718,
+      "result": {
+        "reply": "Revisa estos cambios antes de aplicarlos.",
+        "actions": [],
+        "proposed_actions": [
+          {
+            "type": "delete_event",
+            "id": "bba4fcf9-c24f-40a0-976e-5c3d8fb95604",
+            "actionId": "2c3b97fd-369a-4d02-8cc0-7414c3c5402d:0"
+          },
+          {
+            "type": "delete_event",
+            "id": "e3980ef6-ac8f-49a0-b990-5e0f8d317ed7",
+            "actionId": "2c3b97fd-369a-4d02-8cc0-7414c3c5402d:1"
+          }
+        ],
+        "mode": "proposal",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "2c3b97fd-369a-4d02-8cc0-7414c3c5402d",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [],
+      "replayVerified": false
+    },
+    {
+      "caseId": "approve-immutable",
+      "passed": true,
+      "revision": "ec79bc8e1ffcd379e2f6987b85dd497c715a2053",
+      "requestId": "cf08bb4d-48f7-490d-99f6-94054f372435",
+      "costUSD": 0.00065125,
+      "httpLatencyMs": 2484,
+      "result": {
+        "reply": "",
+        "actions": [],
+        "proposed_actions": [],
+        "mode": "chat_only",
+        "confidence": 0.9,
+        "shouldAskUser": false,
+        "requestId": "cf08bb4d-48f7-490d-99f6-94054f372435",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "proposalDecision": {
+          "id": "qa-review-immutable",
+          "decision": "confirm"
+        },
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [],
+      "replayVerified": true
+    },
+    {
+      "caseId": "partial-approval",
+      "passed": true,
+      "revision": "ec79bc8e1ffcd379e2f6987b85dd497c715a2053",
+      "requestId": "6799d688-1aa9-480c-9c37-c4d8bc3ee51e",
+      "costUSD": 0.00020738,
+      "httpLatencyMs": 2704,
+      "result": {
+        "reply": "¿Cuál de los dos eventos quieres borrar: «Reunión QA» o «Almuerzo QA»?",
+        "actions": [],
+        "proposed_actions": [],
+        "mode": "clarification",
+        "shouldAskUser": true,
+        "confidence": 0.9,
+        "requestId": "6799d688-1aa9-480c-9c37-c4d8bc3ee51e",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [],
+      "replayVerified": false
+    },
+    {
+      "caseId": "reject-proposal",
+      "passed": true,
+      "revision": "ec79bc8e1ffcd379e2f6987b85dd497c715a2053",
+      "requestId": "922efe5b-22b8-4535-9675-986d4d42f1e8",
+      "costUSD": 0.00015518,
+      "httpLatencyMs": 2925,
+      "result": {
+        "reply": "",
+        "actions": [],
+        "proposed_actions": [],
+        "mode": "chat_only",
+        "confidence": 0.9,
+        "shouldAskUser": false,
+        "requestId": "922efe5b-22b8-4535-9675-986d4d42f1e8",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": false,
+        "proposalDecision": {
+          "id": "qa-review-immutable",
+          "decision": "discard"
+        },
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [],
+      "replayVerified": false
+    },
+    {
+      "caseId": "three-instructions",
+      "passed": true,
+      "revision": "ec79bc8e1ffcd379e2f6987b85dd497c715a2053",
+      "requestId": "6e83f26f-8d06-4cda-9c4e-5fcc546d4463",
+      "costUSD": 0.0053278,
+      "httpLatencyMs": 5920,
+      "result": {
+        "reply": "Preparé estos cambios para guardarlos en Focus.",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Dentista",
+              "date": "2026-09-11",
+              "time": "10:00 AM",
+              "endTime": null,
+              "section": "evening",
+              "icon": "local_hospital"
+            },
+            "actionId": "6e83f26f-8d06-4cda-9c4e-5fcc546d4463:0"
+          },
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Fútbol",
+              "date": "2026-09-11",
+              "time": "9:00 PM",
+              "endTime": null,
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "6e83f26f-8d06-4cda-9c4e-5fcc546d4463:1"
+          },
+          {
+            "type": "add_task",
+            "task": {
+              "label": "Comprar agua",
+              "priority": "Media",
+              "category": "hoy",
+              "linkedEventId": null,
+              "parentTaskId": null,
+              "date": null
+            },
+            "actionId": "6e83f26f-8d06-4cda-9c4e-5fcc546d4463:2"
+          }
+        ],
+        "proposed_actions": [],
+        "mode": "chat_with_action",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "6e83f26f-8d06-4cda-9c4e-5fcc546d4463",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [
+        {
+          "type": "add_event",
+          "id": "0d95a4bf-57ae-46ef-9925-f8b887d3fad2",
+          "title": "Dentista",
+          "start_time": "2026-09-11T13:00:00+00:00",
+          "end_time": "2026-09-11T13:05:00+00:00"
+        },
+        {
+          "type": "add_event",
+          "id": "2e8f6d7e-b1f7-4f6f-bc1b-771b598f056d",
+          "title": "Fútbol",
+          "start_time": "2026-09-12T00:00:00+00:00",
+          "end_time": "2026-09-12T00:05:00+00:00"
+        },
+        {
+          "type": "add_task",
+          "id": "642ab919-7ca3-41d7-8d17-297ab8040711",
+          "title": "Comprar agua",
+          "due_date": null,
+          "due_time": null
+        }
+      ],
+      "replayVerified": false
+    },
+    {
+      "caseId": "complex-week",
+      "passed": true,
+      "revision": "c6888926721ea2273633cca770aade14e0895289",
+      "requestId": "2c1d53af-2d15-45ea-a424-63ce75585bbb",
+      "costUSD": 0.040888,
+      "httpLatencyMs": 24449,
+      "result": {
+        "reply": "Te propongo este horario. Revisa los bloques y sus duraciones antes de guardarlo.",
+        "actions": [],
+        "proposed_actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Trabajo profundo",
+              "date": "2026-09-14",
+              "time": "6:00 PM",
+              "endTime": "7:30 PM",
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "2c1d53af-2d15-45ea-a424-63ce75585bbb:0"
+          },
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Estudio",
+              "date": "2026-09-14",
+              "time": "7:45 PM",
+              "endTime": "8:30 PM",
+              "section": "focus",
+              "icon": "menu_book"
+            },
+            "actionId": "2c1d53af-2d15-45ea-a424-63ce75585bbb:1"
+          },
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Entrenamiento",
+              "date": "2026-09-15",
+              "time": "6:00 PM",
+              "endTime": "7:00 PM",
+              "section": "evening",
+              "icon": "local_hospital"
+            },
+            "actionId": "2c1d53af-2d15-45ea-a424-63ce75585bbb:2"
+          },
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Estudio",
+              "date": "2026-09-15",
+              "time": "7:15 PM",
+              "endTime": "8:00 PM",
+              "section": "focus",
+              "icon": "menu_book"
+            },
+            "actionId": "2c1d53af-2d15-45ea-a424-63ce75585bbb:3"
+          },
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Trabajo profundo",
+              "date": "2026-09-17",
+              "time": "6:00 PM",
+              "endTime": "7:30 PM",
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "2c1d53af-2d15-45ea-a424-63ce75585bbb:4"
+          },
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Estudio",
+              "date": "2026-09-17",
+              "time": "7:45 PM",
+              "endTime": "8:30 PM",
+              "section": "focus",
+              "icon": "menu_book"
+            },
+            "actionId": "2c1d53af-2d15-45ea-a424-63ce75585bbb:5"
+          },
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Trabajo profundo",
+              "date": "2026-09-18",
+              "time": "6:00 PM",
+              "endTime": "7:30 PM",
+              "section": "evening",
+              "icon": "event"
+            },
+            "actionId": "2c1d53af-2d15-45ea-a424-63ce75585bbb:6"
+          },
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Estudio",
+              "date": "2026-09-18",
+              "time": "7:45 PM",
+              "endTime": "8:30 PM",
+              "section": "focus",
+              "icon": "menu_book"
+            },
+            "actionId": "2c1d53af-2d15-45ea-a424-63ce75585bbb:7"
+          },
+          {
+            "type": "add_event",
+            "event": {
+              "title": "Entrenamiento",
+              "date": "2026-09-18",
+              "time": "8:45 PM",
+              "endTime": "9:45 PM",
+              "section": "evening",
+              "icon": "local_hospital"
+            },
+            "actionId": "2c1d53af-2d15-45ea-a424-63ce75585bbb:8"
+          }
+        ],
+        "mode": "proposal",
+        "shouldAskUser": false,
+        "confidence": 0.9,
+        "requestId": "2c1d53af-2d15-45ea-a424-63ce75585bbb",
+        "smart_actions_blocked": false,
+        "smart_actions_message": null,
+        "follow_up_question": null,
+        "execution_pending": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "_dropped": []
+      },
+      "persistence": [],
+      "replayVerified": false
+    }
+  ],
+  "fixes": [
+    {
+      "issue": "dated task asks for its existing date",
+      "cause": "model response over-asked despite date present in prepared context; validator accepted clarification",
+      "fix": "made existing task date rule explicit",
+      "realRetest": "passed HTTP and iPhone"
+    },
+    {
+      "issue": "Pon la tarea rejected",
+      "cause": "contract did not recognize plain imperative for a grounded task time edit",
+      "fix": "narrow authorization check for task time; retain missing-date question and ID validation",
+      "realRetest": "passed HTTP and iPhone"
+    },
+    {
+      "issue": "event negation blocked independent task edit",
+      "cause": "contract applied an event-specific prohibition to edit_task",
+      "fix": "scope only explicit event prohibition with separate affirmative task clause; preserve global/mixed/task negations",
+      "realRetest": "passed HTTP and iPhone"
+    },
+    {
+      "issue": "duplicate task names caused invalid target ID",
+      "cause": "model emitted nonexistent task target; validator blocked it",
+      "fix": "explicit duplicate-title clarification and exact-ID instruction",
+      "realRetest": "passed, asked which dated task"
+    },
+    {
+      "issue": "bulk deletion by date rejected",
+      "cause": "contract required title grounding despite exact requested date group",
+      "fix": "validate full set of existing IDs on requested date, keep unsaved destructive proposal",
+      "realRetest": "passed, two proposed deletions and zero executed"
+    },
+    {
+      "issue": "two one-hour training blocks rejected",
+      "cause": "validator treated per-block duration as total duration; reproduced with valid controlled nine-block fixture",
+      "fix": "validate count and duration per training block",
+      "realRetest": "passed Sol nine-block plan, exact durations/counts and 15-minute gaps"
+    }
+  ],
+  "graderCorrection": "First past-time case was misclassified by the test grader; specific missing-date clarification was correct. Grader fixed; no product change for that case.",
+  "cleanup": {
+    "syntheticHTTPAccountsRemoved": 8,
+    "native": {
+      "at": "2026-09-10T21:24:56.381Z",
+      "method": "soft_delete_test_owned_rows_only",
+      "events": [
+        {
+          "id": "c6a334fd-a8c9-4e95-9650-0b86dc3cae25",
+          "softDeleted": true
+        },
+        {
+          "id": "29371c40-fa4e-469e-8ccc-bb65d883a44b",
+          "softDeleted": true
+        },
+        {
+          "id": "1aeb0fb5-b38d-4901-98fc-b1cfc4a0e8ca",
+          "softDeleted": true
+        },
+        {
+          "id": "81c0d167-17e0-4892-80ce-468e17dd71a6",
+          "softDeleted": true
+        }
+      ],
+      "tasks": [
+        {
+          "id": "837f7efa-69e2-4c35-af8b-2db6f8b79d5f",
+          "softDeleted": true
+        }
+      ],
+      "homeAndPendingEmptyAfterRelaunch": true
+    },
+    "onlyTestOwnedRowsTouched": true
+  },
+  "limitations": [
+    "HTTP matrix persisted direct actions through a synthetic Supabase client, not the iPhone UI.",
+    "Complex and destructive proposals remained unsaved until approval, as expected.",
+    "Physical microphone/dictation was not exercised; dictated-style text was.",
+    "Finite focused case set; not an exhaustive guarantee for every possible utterance."
+  ],
+  "appStorePublished": false,
+  "pendingFailedCases": [],
+  "requests": [
+    {
+      "caseId": "iphone-football-21",
+      "requestId": "BA086715-894B-4288-BF95-4FE8FB074BED",
+      "surface": "iphone38",
+      "state": "completed",
+      "costUSD": 0.00079645,
+      "provider": [
+        {
+          "responseId": "resp_0957e8d7d28c3b09016aa3145e6c4487d29baaa80b3ad2d6ac",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2497,
+          "outputTokens": 163,
+          "cachedInputTokens": 0,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 3701,
+          "serverElapsedMs": 4249,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "date": "2026-09-10",
+              "icon": "event",
+              "time": "9:00 PM",
+              "title": "Fútbol",
+              "endTime": null,
+              "section": "evening"
+            },
+            "actionId": "BA086715-894B-4288-BF95-4FE8FB074BED:0"
+          }
+        ],
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null
+      }
+    },
+    {
+      "caseId": "iphone-relative-two-hours",
+      "requestId": "A6AE657A-984A-4F68-8068-AE758A71EE7B",
+      "surface": "iphone38",
+      "state": "completed",
+      "costUSD": 0.00039118,
+      "provider": [
+        {
+          "responseId": "resp_0e221c2e5ca079a1016aa314e3e25887d2b5072f85cd39691c",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2792,
+          "outputTokens": 165,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2551,
+          "serverElapsedMs": 2758,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "actions": [
+          {
+            "type": "add_event",
+            "event": {
+              "date": "2026-09-10",
+              "icon": "event",
+              "time": "7:36 PM",
+              "title": "Jugar fútbol",
+              "endTime": null,
+              "section": "evening"
+            },
+            "actionId": "A6AE657A-984A-4F68-8068-AE758A71EE7B:0"
+          }
+        ],
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null
+      }
+    },
+    {
+      "caseId": "iphone-task-edit",
+      "requestId": "6D7A722F-4DDD-4520-B24B-D3B3DE69C0F1",
+      "surface": "iphone38",
+      "state": "completed",
+      "costUSD": 0.00045638,
+      "provider": [
+        {
+          "responseId": "resp_048cda5ac1fd6a73016aa3159ceb5c87d2a43550d0337744c3",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2818,
+          "outputTokens": 215,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2797,
+          "serverElapsedMs": 3101,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "actions": [
+          {
+            "id": "837F7EFA-69E2-4C35-AF8B-2DB6F8B79D5F",
+            "type": "edit_task",
+            "updates": {
+              "date": "2026-09-10",
+              "time": "18:30"
+            },
+            "actionId": "6D7A722F-4DDD-4520-B24B-D3B3DE69C0F1:0"
+          }
+        ],
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null
+      }
+    },
+    {
+      "caseId": "iphone-task-correction",
+      "requestId": "1738F4E9-28AE-449F-8935-0DD86CE1B964",
+      "surface": "iphone38",
+      "state": "completed",
+      "costUSD": 0.00043138,
+      "provider": [
+        {
+          "responseId": "resp_07e9314b54154e4a016aa3162c775087d2845ed2a80e81ae1d",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2813,
+          "outputTokens": 195,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 4782,
+          "serverElapsedMs": 5047,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "actions": [
+          {
+            "id": "837F7EFA-69E2-4C35-AF8B-2DB6F8B79D5F",
+            "type": "edit_task",
+            "updates": {
+              "date": "2026-09-10",
+              "time": "18:00"
+            },
+            "actionId": "1738F4E9-28AE-449F-8935-0DD86CE1B964:0"
+          }
+        ],
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null
+      }
+    },
+    {
+      "caseId": "iphone-uncertain",
+      "requestId": "B9850AB5-F85F-4F8C-AC9F-06B092D1EB68",
+      "surface": "iphone38",
+      "state": "completed",
+      "costUSD": 0.00025558,
+      "provider": [
+        {
+          "responseId": "resp_0a2b752b9b2c7d47016aa3167c724087d28e76d820ae309b98",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2816,
+          "outputTokens": 48,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2222,
+          "serverElapsedMs": 2462,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_only",
+        "actions": [],
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null
+      }
+    },
+    {
+      "caseId": "iphone-proposal",
+      "requestId": "E1FDD830-78C5-464F-AD36-BBF07CAADD13",
+      "surface": "iphone38",
+      "state": "completed",
+      "costUSD": 0.00057298,
+      "provider": [
+        {
+          "responseId": "resp_08fbf41d9f7b34d9016aa316fbdc4c87d2a45eeda813784a44",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2843,
+          "outputTokens": 308,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 3612,
+          "serverElapsedMs": 4532,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "proposal",
+        "actions": [],
+        "proposedCount": 2,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null
+      }
+    },
+    {
+      "caseId": "iphone-proposal-yes",
+      "requestId": "52F07BD5-AE9B-4477-9DB8-341E64EB091C",
+      "surface": "iphone38",
+      "state": "completed",
+      "costUSD": 0.00078585,
+      "provider": [
+        {
+          "responseId": "resp_06b908f129a13d22016aa3178da58487d2b8fa870b711cdbab",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 3163,
+          "outputTokens": 39,
+          "cachedInputTokens": 0,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 1843,
+          "serverElapsedMs": 2046,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_only",
+        "actions": [],
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": {
+          "id": "211E2D61-473C-452A-A479-6447127A1B51",
+          "decision": "confirm"
+        }
+      }
+    },
+    {
+      "caseId": "iphone-repeat-yes",
+      "requestId": "7BAC9AED-4927-4BF7-898C-B9BC41C1D15D",
+      "surface": "iphone38",
+      "state": "completed",
+      "costUSD": 0.00024778,
+      "provider": [
+        {
+          "responseId": "resp_05aeb17df3d2f6ff016aa317ff97ec87d2847e26e22935c797",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2855,
+          "outputTokens": 35,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 1779,
+          "serverElapsedMs": 2048,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_only",
+        "actions": [],
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null
+      }
+    },
+    {
+      "caseId": "matrix-dictation-original-c45a0928",
+      "requestId": "bc4e7db0-136e-4d64-9f2a-33381e606860",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00028298,
+      "provider": [
+        {
+          "responseId": "resp_01b2ddd1c8166b2f016aa318f8966c87d29f7f9f258e4b3367",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2197,
+          "outputTokens": 174,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2498,
+          "serverElapsedMs": 2704,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-clock-9pm-c45a0928",
+      "requestId": "c7d2abe2-351e-456e-834e-2da693902882",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00024938,
+      "provider": [
+        {
+          "responseId": "resp_040377a3d58c4aa8016aa31905349c87d2bf7db91a1870872d",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2191,
+          "outputTokens": 147,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2230,
+          "serverElapsedMs": 2381,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-clock-24h-c45a0928",
+      "requestId": "92f54687-251f-426a-8eca-d846bc6d3b32",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00026998,
+      "provider": [
+        {
+          "responseId": "resp_08fbdc1a558d8f2a016aa319122aa487d292e55b692a9a481f",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2192,
+          "outputTokens": 164,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2260,
+          "serverElapsedMs": 2377,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-day-from-conversation-c45a0928",
+      "requestId": "84233889-39d6-4bef-be36-c006d079f8b7",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00028118,
+      "provider": [
+        {
+          "responseId": "resp_0a54e36a50427a05016aa3191f2c7487d295ff32ccfc006c06",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2212,
+          "outputTokens": 170,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2210,
+          "serverElapsedMs": 2335,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-colloquial-relative-c45a0928",
+      "requestId": "a4df359e-cbc6-4d91-b91b-914d4671a232",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00028278,
+      "provider": [
+        {
+          "responseId": "resp_027859d2b8f69f53016aa3192c521087d2b7873efd1d364671",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2226,
+          "outputTokens": 169,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2327,
+          "serverElapsedMs": 2465,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-bar-informal-c45a0928",
+      "requestId": "8324571a-5544-4f2a-8ca1-ec53ea355796",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00029918,
+      "provider": [
+        {
+          "responseId": "resp_0ef95e4c73386946016aa31939a09887d299ab3e172325e47e",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2206,
+          "outputTokens": 186,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2548,
+          "serverElapsedMs": 2706,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-bar-explicit-am-c45a0928",
+      "requestId": "1237c38b-a3b1-4039-81a6-36a039ff88ad",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00031298,
+      "provider": [
+        {
+          "responseId": "resp_008809ac966481b8016aa319465be087d2a9ff519d0f5e9362",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2209,
+          "outputTokens": 197,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 3701,
+          "serverElapsedMs": 3807,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-answer-night-c45a0928",
+      "requestId": "5631cc31-6236-4fe4-a194-b8d6f937dcdb",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00028258,
+      "provider": [
+        {
+          "responseId": "resp_003e85f1b6474043016aa319533c5087d284d02a86dd42e969",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2219,
+          "outputTokens": 170,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2120,
+          "serverElapsedMs": 2311,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-legacy-yes-c45a0928",
+      "requestId": "24a0ed95-99b6-4f5b-b662-a043b2df2c9c",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00027238,
+      "provider": [
+        {
+          "responseId": "resp_0e27631610d6606d016aa3196038cc87d29ffe5bf02b0abbec",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2228,
+          "outputTokens": 160,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2007,
+          "serverElapsedMs": 2122,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-tentative-c45a0928",
+      "requestId": "1c1d21b6-be87-47bb-8f7b-13fba52c3c55",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00013498,
+      "provider": [
+        {
+          "responseId": "resp_04395325a7b5c11b016aa3196d52c887d2a95076517060d80d",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2195,
+          "outputTokens": 51,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 1772,
+          "serverElapsedMs": 2009,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_only",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-negation-c45a0928",
+      "requestId": "97663476-ce8c-4ac0-a512-5310cff81a8f",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00013538,
+      "provider": [
+        {
+          "responseId": "resp_09628aeff58e8916016aa3197a4c1c87d294112ed31e0a86a4",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2197,
+          "outputTokens": 51,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 1545,
+          "serverElapsedMs": 1699,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_only",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-conditional-c45a0928",
+      "requestId": "3b6d2fb2-cc1c-4013-89c3-cf8e74f48e13",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00014178,
+      "provider": [
+        {
+          "responseId": "resp_00b2e7688762fe5d016aa319882f5c87d282c525f93bf6ee4e",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2205,
+          "outputTokens": 55,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2743,
+          "serverElapsedMs": 2865,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_only",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-past-missing-day-c45a0928",
+      "requestId": "e1df4102-7c09-4c7c-ad42-823d997be312",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00025498,
+      "provider": [
+        {
+          "responseId": "resp_026f33341b0c1254016aa31998ecc087d28afa8bfc58704142",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2195,
+          "outputTokens": 151,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 6294,
+          "serverElapsedMs": 8184,
+          "validationOK": false
+        }
+      ],
+      "result": {
+        "mode": "clarification",
+        "proposedCount": 0,
+        "shouldAskUser": true,
+        "validation": {
+          "ok": false,
+          "issues": [
+            "unresolved_past_capture_date"
+          ]
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-past-missing-day-4515cd72",
+      "requestId": "575375c1-4905-4345-8262-136d0c1e7775",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00027778,
+      "provider": [
+        {
+          "responseId": "resp_05b0e851c740c778016aa319ec0cfc87d29c4c34fafc218ec2",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2195,
+          "outputTokens": 170,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2485,
+          "serverElapsedMs": 2661,
+          "validationOK": false
+        }
+      ],
+      "result": {
+        "mode": "clarification",
+        "proposedCount": 0,
+        "shouldAskUser": true,
+        "validation": {
+          "ok": false,
+          "issues": [
+            "unresolved_past_capture_date"
+          ]
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-relative-midnight-4515cd72",
+      "requestId": "c2928677-d956-40d7-a367-0e768b721325",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00028458,
+      "provider": [
+        {
+          "responseId": "resp_04e39cba9148b8c9016aa319f7af9487d2a91f41e6024b654b",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2223,
+          "outputTokens": 171,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2574,
+          "serverElapsedMs": 2715,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-task-dictation-4515cd72",
+      "requestId": "6c10bb75-2da8-43dc-bb7f-97d15cce257a",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00017778,
+      "provider": [
+        {
+          "responseId": "resp_09219487560010b4016aa31a049c7087d2b0cf9bd17024e8ec",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2253,
+          "outputTokens": 77,
+          "cachedInputTokens": 2029,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 1435,
+          "serverElapsedMs": 1548,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "clarification",
+        "proposedCount": 0,
+        "shouldAskUser": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-task-dictation-4314e52e",
+      "requestId": "e1bcfefe-1638-46d8-8910-b7b08e151e4e",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00074905,
+      "provider": [
+        {
+          "responseId": "resp_0479d7551c36bae1016aa31c06355c87d2a0c7dbaebddf2162",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2292,
+          "outputTokens": 156,
+          "cachedInputTokens": 0,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 3270,
+          "serverElapsedMs": 3461,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-task-missing-date-4314e52e",
+      "requestId": "7c9e0ed4-4906-4d2e-ac26-ce29995cb969",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00029898,
+      "provider": [
+        {
+          "responseId": "resp_0b12605fcfdfc708016aa31c11ee7887d29fc1b100e8a9d3e9",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2283,
+          "outputTokens": 179,
+          "cachedInputTokens": 2069,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2492,
+          "serverElapsedMs": 2618,
+          "validationOK": false
+        }
+      ],
+      "result": {
+        "mode": "clarification",
+        "proposedCount": 0,
+        "shouldAskUser": true,
+        "validation": {
+          "ok": false,
+          "issues": [
+            "missing_edit_intent"
+          ]
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "iphone-task-dictation-fixed",
+      "requestId": "0C89E239-3827-4FFC-B205-BBE11237622E",
+      "surface": "iphone38",
+      "state": "completed",
+      "costUSD": 0.00038118,
+      "provider": [
+        {
+          "responseId": "resp_010c50e452d758c2016aa31c1f65d487d2862766e683cc4042",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2778,
+          "outputTokens": 165,
+          "cachedInputTokens": 2069,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 1992,
+          "serverElapsedMs": 2108,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "actions": [
+          {
+            "id": "837F7EFA-69E2-4C35-AF8B-2DB6F8B79D5F",
+            "type": "edit_task",
+            "updates": {
+              "time": "17:00"
+            },
+            "actionId": "0C89E239-3827-4FFC-B205-BBE11237622E:0"
+          }
+        ],
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null
+      }
+    },
+    {
+      "caseId": "matrix-task-missing-date-1c23427c",
+      "requestId": "b8a510b2-3a20-4b87-ab38-1c74439813f8",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00030218,
+      "provider": [
+        {
+          "responseId": "resp_07e932f0900d6b4c016aa31d10512087d2b24b4cf9637aabb5",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2287,
+          "outputTokens": 181,
+          "cachedInputTokens": 2069,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 3154,
+          "serverElapsedMs": 3326,
+          "validationOK": false
+        }
+      ],
+      "result": {
+        "mode": "clarification",
+        "proposedCount": 0,
+        "shouldAskUser": true,
+        "validation": {
+          "ok": false,
+          "issues": [
+            "missing_task_date"
+          ]
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-task-correction-1c23427c",
+      "requestId": "5ef7b4b3-7162-4a0d-8768-ae3a8b74345f",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00030578,
+      "provider": [
+        {
+          "responseId": "resp_0a2d1cdf3f69e5e7016aa31d1d73d887d28a8b61c05ef131f1",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2323,
+          "outputTokens": 178,
+          "cachedInputTokens": 2069,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2037,
+          "serverElapsedMs": 2178,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-scoped-negation-1c23427c",
+      "requestId": "86786838-3db7-468b-be58-fcc83886515d",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00031138,
+      "provider": [
+        {
+          "responseId": "resp_025851c430b571a9016aa31d2a7f7887d2a7c50db9bb0887c9",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2441,
+          "outputTokens": 163,
+          "cachedInputTokens": 2069,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2393,
+          "serverElapsedMs": 2521,
+          "validationOK": false
+        }
+      ],
+      "result": {
+        "mode": "clarification",
+        "proposedCount": 0,
+        "shouldAskUser": true,
+        "validation": {
+          "ok": false,
+          "issues": [
+            "negated_mutation"
+          ]
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "iphone-task-plain-pon-fixed",
+      "requestId": "4D1B9034-58A6-4D8A-91B3-85C912B80DD2",
+      "surface": "iphone38",
+      "state": "completed",
+      "costUSD": 0.00041138,
+      "provider": [
+        {
+          "responseId": "resp_089afa97a880bb2b016aa31d104b9087d2925ce57f8ef151bd",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2755,
+          "outputTokens": 194,
+          "cachedInputTokens": 2069,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2626,
+          "serverElapsedMs": 2770,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "actions": [
+          {
+            "id": "837F7EFA-69E2-4C35-AF8B-2DB6F8B79D5F",
+            "type": "edit_task",
+            "updates": {
+              "time": "19:00"
+            },
+            "actionId": "4D1B9034-58A6-4D8A-91B3-85C912B80DD2:0"
+          }
+        ],
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null
+      }
+    },
+    {
+      "caseId": "matrix-ambiguous-task-1319ae15",
+      "requestId": "c5e75864-4939-459a-bd4b-d2b97dd71ac1",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00033518,
+      "provider": [
+        {
+          "responseId": "resp_060376a4458b721b016aa31d7b33f887d28a473ecfc85e925b",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2350,
+          "outputTokens": 198,
+          "cachedInputTokens": 2069,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2768,
+          "serverElapsedMs": 2947,
+          "validationOK": false
+        }
+      ],
+      "result": {
+        "mode": "clarification",
+        "proposedCount": 0,
+        "shouldAskUser": true,
+        "validation": {
+          "ok": false,
+          "issues": [
+            "unknown_task"
+          ]
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-bulk-delete-review-40c57114",
+      "requestId": "facc086a-f335-4eb9-aa27-21c4a8ca476c",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.0098445,
+      "provider": [
+        {
+          "responseId": "resp_0a8bef83fcc91034016aa31dd4778087d29fac13d773cbf715",
+          "model": "gpt-5.6-terra",
+          "inputTokens": 2371,
+          "outputTokens": 339,
+          "cachedInputTokens": 0,
+          "reasoningTokens": 17,
+          "providerLatencyMs": 3710,
+          "serverElapsedMs": 4018,
+          "validationOK": false
+        }
+      ],
+      "result": {
+        "mode": "clarification",
+        "proposedCount": 0,
+        "shouldAskUser": true,
+        "validation": {
+          "ok": false,
+          "issues": [
+            "ambiguous_event"
+          ]
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-approve-immutable-0a3da5b8",
+      "requestId": "cf08bb4d-48f7-490d-99f6-94054f372435",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00065125,
+      "provider": [
+        {
+          "responseId": "resp_02b22f7952d1dab7016aa31e0ec61487d29195b28bbb062f99",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2510,
+          "outputTokens": 34,
+          "cachedInputTokens": 0,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 1704,
+          "serverElapsedMs": 1880,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_only",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": {
+          "id": "qa-review-immutable",
+          "decision": "confirm"
+        },
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-partial-approval-0a3da5b8",
+      "requestId": "6799d688-1aa9-480c-9c37-c4d8bc3ee51e",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00020738,
+      "provider": [
+        {
+          "responseId": "resp_0317901711397bf2016aa31e1b6d6087d297f827f9a6fe076e",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2515,
+          "outputTokens": 79,
+          "cachedInputTokens": 2169,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 1942,
+          "serverElapsedMs": 2083,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "clarification",
+        "proposedCount": 0,
+        "shouldAskUser": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-reject-proposal-0a3da5b8",
+      "requestId": "922efe5b-22b8-4535-9675-986d4d42f1e8",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00015518,
+      "provider": [
+        {
+          "responseId": "resp_0da12ecd4295fff4016aa31e28c4fc87d295b99461f99547bf",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2512,
+          "outputTokens": 36,
+          "cachedInputTokens": 2169,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 1883,
+          "serverElapsedMs": 2087,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_only",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": {
+          "id": "qa-review-immutable",
+          "decision": "discard"
+        },
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-three-instructions-0a3da5b8",
+      "requestId": "6e83f26f-8d06-4cda-9c4e-5fcc546d4463",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.0053278,
+      "provider": [
+        {
+          "responseId": "resp_0a9a35f537ffecba016aa31e35814087d28134db24fe3ac014",
+          "model": "gpt-5.6-terra",
+          "inputTokens": 2252,
+          "outputTokens": 379,
+          "cachedInputTokens": 2069,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 3612,
+          "serverElapsedMs": 3785,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 3
+      }
+    },
+    {
+      "caseId": "matrix-complex-week-0a3da5b8",
+      "requestId": "1bceaf62-5e23-4f2b-8bc9-daf40f7d60c4",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.040433,
+      "provider": [
+        {
+          "responseId": "resp_09784916d6e5ddae016aa31e427ddc87d2bbdb668c92d25d13",
+          "model": "gpt-5.6-sol",
+          "inputTokens": 2296,
+          "outputTokens": 1459,
+          "cachedInputTokens": 0,
+          "reasoningTokens": 313,
+          "providerLatencyMs": 17866,
+          "serverElapsedMs": 18048,
+          "validationOK": false
+        }
+      ],
+      "result": {
+        "mode": "clarification",
+        "proposedCount": 0,
+        "shouldAskUser": true,
+        "validation": {
+          "ok": false,
+          "issues": [
+            "planned_duration_constraint"
+          ]
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-dictation-original-a7f9d9ca",
+      "requestId": "b2322add-7365-4103-b24a-26f9630a46e6",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00028432,
+      "provider": [
+        {
+          "responseId": "resp_0d269ddaf97ac6f6016aa31f8d486c87d2ad58448f670a2915",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2264,
+          "outputTokens": 174,
+          "cachedInputTokens": 2096,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2422,
+          "serverElapsedMs": 2588,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-task-dictation-a7f9d9ca",
+      "requestId": "3f37c79d-0715-42bc-94d2-c97897dfd30e",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00029812,
+      "provider": [
+        {
+          "responseId": "resp_049f077c42a843e9016aa31f9a15ec87d28c4baf190ed835dc",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2321,
+          "outputTokens": 176,
+          "cachedInputTokens": 2096,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2156,
+          "serverElapsedMs": 2274,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-task-missing-date-a7f9d9ca",
+      "requestId": "77196512-0c46-4c5c-a3dd-de6689fd7399",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00029992,
+      "provider": [
+        {
+          "responseId": "resp_0c4e8ea50593530e016aa31fa7120487d28921cd795e964db4",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2312,
+          "outputTokens": 179,
+          "cachedInputTokens": 2096,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2272,
+          "serverElapsedMs": 2374,
+          "validationOK": false
+        }
+      ],
+      "result": {
+        "mode": "clarification",
+        "proposedCount": 0,
+        "shouldAskUser": true,
+        "validation": {
+          "ok": false,
+          "issues": [
+            "missing_task_date"
+          ]
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "iphone-scoped-negation-fixed",
+      "requestId": "8210E0AA-E473-4780-8768-858ED960D13C",
+      "surface": "iphone38",
+      "state": "completed",
+      "costUSD": 0.000898,
+      "provider": [
+        {
+          "responseId": "resp_016a24937ca2b5f2016aa31f8d3ff887d28cf9ab3b3c83c209",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2784,
+          "outputTokens": 197,
+          "cachedInputTokens": 0,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2161,
+          "serverElapsedMs": 2304,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "actions": [
+          {
+            "id": "837F7EFA-69E2-4C35-AF8B-2DB6F8B79D5F",
+            "type": "edit_task",
+            "updates": {
+              "time": "18:30"
+            },
+            "actionId": "8210E0AA-E473-4780-8768-858ED960D13C:0"
+          }
+        ],
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null
+      }
+    },
+    {
+      "caseId": "matrix-scoped-negation-a7f9d9ca",
+      "requestId": "eeb9a81b-3092-43ab-9f56-ca3440953ac2",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00033212,
+      "provider": [
+        {
+          "responseId": "resp_0e6483e576fb4a5e016aa31fb494fc87d291ab69f8646eea73",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2473,
+          "outputTokens": 179,
+          "cachedInputTokens": 2096,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 2045,
+          "serverElapsedMs": 2269,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "chat_with_action",
+        "proposedCount": 0,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 1
+      }
+    },
+    {
+      "caseId": "matrix-ambiguous-task-a7f9d9ca",
+      "requestId": "c5d23379-c926-490c-bf18-af2ea093d9fb",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.00020532,
+      "provider": [
+        {
+          "responseId": "resp_054a98c861905eaf016aa31fc1378087d2b7092aaef0f7461a",
+          "model": "gpt-5.6-luna",
+          "inputTokens": 2379,
+          "outputTokens": 89,
+          "cachedInputTokens": 2096,
+          "reasoningTokens": 0,
+          "providerLatencyMs": 1926,
+          "serverElapsedMs": 2076,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "clarification",
+        "proposedCount": 0,
+        "shouldAskUser": true,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-bulk-delete-review-a7f9d9ca",
+      "requestId": "2c3b97fd-369a-4d02-8cc0-7414c3c5402d",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.010058,
+      "provider": [
+        {
+          "responseId": "resp_011854fea3b554cd016aa31fce51f487d2b1ce7a5ed6a117a5",
+          "model": "gpt-5.6-terra",
+          "inputTokens": 2399,
+          "outputTokens": 351,
+          "cachedInputTokens": 0,
+          "reasoningTokens": 28,
+          "providerLatencyMs": 3761,
+          "serverElapsedMs": 3941,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "proposal",
+        "proposedCount": 2,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    },
+    {
+      "caseId": "matrix-complex-week-a7f9d9ca",
+      "requestId": "2c1d53af-2d15-45ea-a424-63ce75585bbb",
+      "surface": "real-http-synthetic",
+      "state": "completed",
+      "costUSD": 0.040888,
+      "provider": [
+        {
+          "responseId": "resp_0aace56b1acde23c016aa31fdb161487d2bb8a5a7a9c0c9a72",
+          "model": "gpt-5.6-sol",
+          "inputTokens": 2323,
+          "outputTokens": 1475,
+          "cachedInputTokens": 0,
+          "reasoningTokens": 360,
+          "providerLatencyMs": 23470,
+          "serverElapsedMs": 23595,
+          "validationOK": true
+        }
+      ],
+      "result": {
+        "mode": "proposal",
+        "proposedCount": 9,
+        "shouldAskUser": false,
+        "validation": {
+          "ok": true,
+          "issues": []
+        },
+        "proposalDecision": null,
+        "actionCount": 0
+      }
+    }
+  ],
+  "evidenceIndex": "Provider response IDs, actual model names, tokens, cost and latency are in requests, keyed by requestId."
+}
