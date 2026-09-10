@@ -85,10 +85,19 @@ const anyTimeSignal = text => relativeTimeEvidence(text) !== null || relativeMot
 const hasLocationTrigger = text => /\bcuando (?:llegue|llegues|salga|salgas|este|estes)\b/.test(norm(text))
 function negatedAction(text, type) {
   const verbs = type.startsWith('delete_') ? 'borr|elimin|cancel|quit|desagend'
-    : type.startsWith('edit_') ? 'muev|mov|cambi|edit|modific|reagend'
+    : type.startsWith('edit_') ? 'muev|mov|cambi|edit|modific|reagend|pon|pong'
       : type === 'complete_task' ? 'complet|termin|marc'
         : type === 'forget_memory' ? 'olvid|borr|elimin' : 'guard|agend|crea|crees|anot'
-  return new RegExp(`\\b(?:no|nunca|jamas)\\s+(?:(?:lo|la|los|las|me|quiero|quieras|debes|debemos|he|hemos|voy a|vayas a)\\s+){0,3}(?:${verbs})[a-z]*\\b`).test(norm(text))
+  const pattern = new RegExp(`\\b(?:no|nunca|jamas)\\s+(?:(?:lo|la|los|las|me|quiero|quieras|debes|debemos|he|hemos|voy a|vayas a)\\s+){0,3}(?:${verbs})[a-z]*\\b([^.!?;]*)`, 'g')
+  return [...norm(text).matchAll(pattern)].some(match => {
+    // «No cambies los eventos. Solo cambia la tarea…» protects events, not
+    // the independently requested task. Unscoped or mixed prohibitions remain.
+    const eventsOnly = /^\s+(?:(?:los|mis|esos)\s+)?eventos?\b/.test(match[1])
+      && !/\b(?:tareas?|pendientes?|nada|todo|todos|toda|todas)\b/.test(match[1])
+    const explicitTaskClause = norm(text).split(/[.!?;]/).some(clause =>
+      /^(?:solo\s+)?(?:cambia\w*|modifica\w*|edita\w*|pon)\s+la\s+tarea\b/.test(clause.trim()))
+    return !(type === 'edit_task' && eventsOnly && explicitTaskClause)
+  })
 }
 function oneTypoApart(left, right) {
   if (Math.min(left.length, right.length) < 5 || Math.abs(left.length - right.length) > 1) return false
@@ -220,7 +229,7 @@ function planningIssues(schedules, events, scope, dateContext) {
     const matching = schedules.filter(item => subjectStem ? activityNorm(item.title).includes(subjectStem) : activityNorm(item.title) === candidate.title)
     const minutes = matching.reduce((sum,item) => sum+item.duration,0)
     const prefix = text.slice(Math.max(start,match.index-30),match.index)
-    const sessions = prefix.match(/\b(\d{1,2}|una|un|dos|tres|cuatro|cinco|seis)\s+sesiones?\s+de\s*$/)
+    const sessions = prefix.match(/\b(\d{1,2}|una|un|dos|tres|cuatro|cinco|seis)\s+(?:sesion(?:es)?|entrenamientos?|bloques?)\s+de\s*$/)
     if (sessions) {
       const count = numbers[sessions[1]] || Number(sessions[1])
       if (matching.length !== count) issues.add('planned_session_count')
@@ -435,6 +444,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const eventIds = new Set(events.map(event => event?.id).filter(Boolean))
   const taskIds = new Set(tasks.map(task => task?.id).filter(Boolean))
   const discussedTasks = recentlyEditedTaskIds(userMessage, history, tasks)
+  const bulkEventDate = /\b(?:borra\w*|elimina\w*)\s+todos\s+(?:los|mis)\s+eventos\b/.test(scopeNorm)
+    && !/\b(?:excepto|menos|salvo|solo|pero|si|cuando)\b/.test(scopeNorm)
+    ? expectedCivilDate(scope, dateContext) : null
+  const bulkEventIds = new Set(bulkEventDate ? events.filter(event => event.date === bulkEventDate).map(event => event.id) : [])
   const actions = []
   const questions = []
   let destructive = false
@@ -494,7 +507,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     if (['edit_event', 'delete_event'].includes(a.type)) {
       if (!eventIds.has(targetId)) { reject('unknown_event'); continue }
       const referencedCorrection = incoming.length === 1 && groundedClockCorrection(a, userMessage, events, discussedEventIds)
-      if ((!planning || a.type === 'delete_event') && !groundedTarget(targetId, events, scope, discussedEventIds)
+      const groundedBulkDeletion = a.type === 'delete_event' && bulkEventIds.has(targetId)
+      if (!groundedBulkDeletion && (!planning || a.type === 'delete_event') && !groundedTarget(targetId, events, scope, discussedEventIds)
         && !referencedCorrection) { reject('ambiguous_event'); continue }
       if (a.type === 'delete_event') {
         if (!hasExplicitDeleteIntent(scope)) { reject('missing_delete_intent'); continue }
@@ -620,6 +634,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     fingerprints.add(fingerprint)
     if (id) action.actionId = `${id}:${index}`
     actions.push(action)
+  }
+  if (bulkEventDate && incoming.some(action => action.type === 'delete_event')) {
+    const requested = new Set(incoming.filter(action => action.type === 'delete_event').map(action => action.targetEventId))
+    if (!bulkEventIds.size || requested.size !== bulkEventIds.size || [...requested].some(id => !bulkEventIds.has(id))) reject('incomplete_event_group')
   }
   if (planning) planningIssues(plannedSchedules, events, scope, dateContext).forEach(reject)
   if (pending && actions.length) {

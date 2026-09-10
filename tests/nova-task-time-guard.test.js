@@ -30,3 +30,21 @@ test('plain pon cannot bypass target ambiguity, negation, doubt, or deletion aut
     validate([task], message, 'delete_task'),
   ]) assert.equal(out.actions.length + out.proposed_actions.length, 0)
 })
+test('an event-only prohibition allows the separately requested task time edit', () => {
+  const out = validate([task], 'No cambies los eventos. Solo cambia la tarea Comprar regalo Agustina a las 17:00.')
+  assert.equal(out.validation.ok, true, JSON.stringify(out.validation))
+  assert.deepEqual(out.actions[0].updates, { time: '17:00' })
+})
+test('global, task, mixed and plain-pon negations remain protected', () => {
+  for (const message of [
+    'No cambies nada. Solo cambia la tarea Comprar regalo Agustina a las 17:00.',
+    'No cambies la tarea Comprar regalo Agustina a las 17:00.',
+    'No cambies los eventos ni la tarea Comprar regalo Agustina a las 17:00.',
+    'No pon la tarea Comprar regalo Agustina a las 17:00.',
+    'No cambies los eventos. La tarea Comprar regalo Agustina tiene hora 17:00.',
+  ]) {
+    const out = validate([task], message)
+    assert.equal(out.actions.length + out.proposed_actions.length, 0, message)
+    assert.ok(out.validation.issues.includes('negated_mutation'), JSON.stringify(out.validation))
+  }
+})
