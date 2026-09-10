@@ -45,4 +45,8 @@ Presupuesto máximo de QA: US$1. Consumo/reserva observada total aproximada US$0
 
 ## Entrega
 
-Código aislado de cambios preexistentes mediante worktree limpio. Build de release 37 y promoción de producción se verifican en el informe de entrega de la tarea. Sin publicación en App Store ni continuación del pulido visual.
+Código `85817050747ea7d4fb14e3caa797c185950f8282`, subido a `focus-os-dev`, aislado de cambios preexistentes mediante worktree limpio. Producción `www.usefocus.me` resuelve al deployment `dpl_2egygbSqmTYbyeR97Bhhhmjzh2XZ`, cuya metadata confirma ese SHA. Capabilities: `focus-openai-v1` / OpenAI.
+
+Smoke público posterior a la promoción: Luna, `everyday_request`, hoy 12:13; persistencia real y replay correctos. El primer smoke encontró un timeout de 3 segundos en `focus_ai_admit`, antes de OpenAI y sin registro de petición; la repetición pasó. No se alteraron tiempos de seguridad ni límites para evitarlo. Consumo/reserva total observado: US$0,01184372.
+
+Release 1.0 (37) compilada e instalada en el iPhone físico; `devicectl device info apps` confirma versión y build. El lanzamiento fue rechazado con `Locked`; Home/Agenda físicos siguen sin certificarse y la prueba optativa no pudo ejecutarse. Hace falta desbloquear el dispositivo para completarla. Sin publicación en App Store ni continuación del pulido visual.
