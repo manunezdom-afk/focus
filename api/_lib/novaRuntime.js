@@ -1,7 +1,7 @@
 import { ASSISTANT_NAME } from './assistantBrand.js'
 import { buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText } from './openaiNova.js'
-import { activeIntentText, validateNovaPlan, relativeDepartureSchedule } from './novaContract.js'
+import { activeIntentText, validateNovaPlan, relativeDepartureSchedule, recentlyEditedTaskIds } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { ACTION_TYPES, messageForLimit } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
@@ -40,8 +40,10 @@ function relevantContext(body, dateContext, route) {
   const text = normalize(body.message)
   const terms = text.match(/[a-z0-9]{3,}/g) || []
   const planning = route.decision?.signals.planning
+  const discussedTasks = recentlyEditedTaskIds(body.message, body.history, body.tasks)
   const score = (item, title) => terms.filter(term => normalize(title).includes(term)).length * 100
     + (body.discussedEventIds.includes(item.id) ? 1000 : 0)
+    + (discussedTasks.includes(item.id) ? 1000 : 0)
     + (item.date === dateContext.todayISO ? 10 : item.date === dateContext.tomorrow ? 8 : 0)
   const events = [...body.events].sort((a,b) => score(b,b.title)-score(a,a.title)).slice(0, route.events)
   const tasks = [...body.tasks].sort((a,b) => score(b,b.label)-score(a,a.label)).slice(0, route.tasks)
@@ -58,7 +60,7 @@ export function prepareNovaRoute(body, dateContext, route) {
     || relativeDepartureSchedule(activeIntentText(body.message, body.history), dateContext)
   while (true) {
     const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, temporalHints, discussedEventIds: body.discussedEventIds,
-      pendingProposal: activePendingProposal(body.message, body.pendingProposal, body.events) })
+      pendingProposal: activePendingProposal(body.message, body.pendingProposal, body.events), repairing: route.repairing === true })
     try {
       const history = boundNovaInput({ systemPrompt, message: body.message, history: body.history,
         schema: NOVA_OPENAI_SCHEMA.schema, maxInputTokens: route.maxInputTokens })
@@ -93,7 +95,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
     }
     routes = routes.filter(route => getModelPricing(route.model, { requireCurrent: true }))
     if (!routes.length) return unavailable(requestId)
-    routes = routes.map(route => prepareNovaRoute(body, dateContext, route))
+    routes = routes.map((route, index) => prepareNovaRoute(body, dateContext, { ...route, repairing: index > 0 }))
     try { reserveUSD = reserveRequestCost(routes) } catch (error) {
       if (error.code !== 'request_cost_limit' || routes.length < 2) throw error
       routes = routes.slice(0, 1); reserveUSD = reserveRequestCost(routes)
@@ -132,6 +134,14 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
   let premiumDenied = false
   for (let index = 0; index < routes.length; index++) {
     let route = routes[index]
+    if (index > 0 && previousError === 'redundant_capture_clarification') {
+      // Repair over-asking on the primary tier. The pre-admitted recovery
+      // reservation remains an upper bound; no new attempt or quota is added.
+      const repair = prepareNovaRoute(body, dateContext, { ...novaTierRoute(routes[0].tier),
+        decision: route.decision, routeReason: 'clarification_repair', repairing: true })
+      if (reserveAttemptCost(repair) > reserveAttemptCost(route)) break
+      route = repair
+    }
     if (signal.aborted || Date.now() - started >= 40000 || !paidAICallsEnabled()) break
     if ((admission.budget_level === 'economy' && route.tier === 'sol') || premiumDenied) {
       route = prepareNovaRoute(body, dateContext, { ...novaTierRoute(premiumDenied ? 'luna' : 'terra'), decision: route.decision, routeReason: 'economic_downgrade' })
@@ -208,7 +218,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
     const settled = await settleNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: index,
       actualUSD: recorded?.ok === true ? estimate : Math.max(estimate, attemptReserve), outcome: error || recorded?.ok !== true ? 'failed' : 'success' })
     trackingOK = recorded?.ok === true && settled.status === 'settled'
-    previousError = error ? errorCode(error) : result?.shouldAskUser ? 'resolvable_clarification' : 'none'
+    previousError = result?.validation?.issues.includes('redundant_capture_clarification') ? 'redundant_capture_clarification'
+      : error ? errorCode(error) : result?.shouldAskUser ? 'resolvable_clarification' : 'none'
     if (!trackingOK) { response = unavailable(requestId); break }
     if (result) response = { httpStatus: 200, body: { ...result,
       processing: { route: 'remote_ai', model: route.model, reason: route.routeReason } } }

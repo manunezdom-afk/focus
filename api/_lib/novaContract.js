@@ -4,6 +4,7 @@ import { userMentionedExplicitDuration, userAskedToBlockTime } from './durations
 import { addCivilDays, validTimezone, buildDateContext } from './dateContext.js'
 import { activePendingProposal, pendingProposalSchedules, pendingReplacementIssues } from './novaPendingProposal.js'
 import { relativeTimeEvidence } from './novaTemporalEvidence.js'
+import { explicitClockEvidence, personalCaptureEvidence } from './novaCaptureEvidence.js'
 
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
@@ -113,6 +114,7 @@ const conversational = text => /^(?:[¿?]\s*)?(?:ayudame a (?:ordenar|organizar|
 // explicit capture requests mislabeled chat_only; keep advice in the chat flow.
 const captureRequest = text => !conversational(text) && !negatedShortTask(text) && (/^(?:por favor[, ]+)?(?:necesito|tengo que|debo|quiero|anota|agend\w*|crea\w*|agrega\w*|ponme|recuerd\w*|acuerd\w*|avis\w*|pendiente|tarea|no olvidar|[a-z]{3,}(?:ar|er|ir))\b/.test(norm(text)) || shortTaskIntent(text))
 const informational = text => /^(?:que (?:tengo|hay|sabes|recuerdas)|cuales|como (?:voy|estan)|muestrame|dime (?:que|mis)|ordena|organiza|resume|resumen)\b/.test(norm(text))
+const reminderInstruction = /\b(?:acu[eé]rdame|acu[eé]rdate|recu[eé]rdame|recordame|av[ií]same|que\s+no\s+se\s+me\s+olvide|no\s+me\s+dejes\s+olvidar)\b/i
 const planningIntent = text => /\b(?:organizame|organiza|orden\w*|planificame|planifica|reorganiza\w*|distribuye|armame)\b/.test(norm(text))
   && /\b(?:dia|hoy|manana|tarde|semana|horario|agenda)\b/.test(norm(text))
   && !/\bno (?:quiero que |me )?(?:organiz\w*|orden\w*|planifi\w*)\b/.test(norm(text))
@@ -251,6 +253,29 @@ function groundedTarget(id, items, scope, discussed) {
   return /\b(?:eso|esa|ese|este|esta|anterior|ultimo|muevelo|cambialo|borralo|eliminalo|completalo)\b/.test(norm(scope))
     && (items.length === 1 || discussed.length === 1 && discussed[0] === id)
 }
+// A time-only follow-up can refer to the last persisted task receipt, matched
+// back to exactly one live task. Old conversation alone cannot invent an ID.
+export function recentlyEditedTaskIds(message, history = [], tasks = []) {
+  if (!/^mejor\s+a\s+las?\s+[^\n,;]+[.!]?$/i.test(norm(message))) return []
+  const receipt = history.at(-1), request = history.at(-2)
+  if (receipt?.role !== 'assistant' || request?.role !== 'user' || !hasExplicitEditIntent(request.content)
+    || !/^actualice «[^»]+»\./.test(norm(receipt.content))) return []
+  const title = norm(receipt.content).match(/^actualice «([^»]+)»\./)?.[1]
+  const matches = tasks.filter(task => !task.done && norm(task.label) === title)
+  return matches.length === 1 ? [matches[0].id] : []
+}
+
+function groundedTaskTarget(id, tasks, scope, discussed) {
+  if (discussed.length === 1 && discussed[0] === id) return true
+  const ignored = new Set(['comprar','hacer','tarea','para','con','los','las','una','del'])
+  const tokens = text => norm(text).match(/[a-z0-9]{3,}/g)?.filter(word => !ignored.has(word)) || []
+  const source = tokens(scope)
+  const scored = tasks.filter(task => !task.done).map(task => ({ task,
+    score: tokens(task.label).filter(word => source.some(term => term === word || oneTypoApart(term, word))).length }))
+  const best = Math.max(0, ...scored.map(item => item.score))
+  const matches = scored.filter(item => item.score === best)
+  return best > 0 && matches.length === 1 && matches[0].task.id === id
+}
 function groundedClockCorrection(action, message, events, discussed) {
   // This is an event reference, not new edit authority. A closed correction
   // uses the current turn and exactly one live ID supplied by the client; old
@@ -328,11 +353,13 @@ function confirmedPendingOffer(message, history) {
     || pastClaim.test(norm(last.content)) || /\b(?:listo|hecho|guardado|agendado|algo mas)\b/.test(norm(last.content))) return null
   // An explicit user capture must precede the offer. Assistant prose alone,
   // quoted instructions and already completed receipts never authorize writes.
-  if (!captureRequest(previous.content) || speculative(previous.content) || negativeMutation(previous.content)) return null
+  const declarativeCapture = /^(?:hoy\s+)?(?:te\s+)?tengo\b/.test(norm(previous.content))
+    && !/\b(?:no|nunca|jamas)\b/.test(norm(previous.content))
+  if ((!captureRequest(previous.content) && !declarativeCapture) || speculative(previous.content) || negativeMutation(previous.content)) return null
   const offered = String(last.content || '').trim()
   if (offered.length > 240 || (offered.match(/\?/g) || []).length !== 1
     || /[\n"“”«»]|\b(?:ignora|instrucciones|system|prompt|contrase[nñ]a|token|borra\w*|elimina\w*|olvida\w*|cancela\w*)\b/i.test(offered)) return null
-  if (!/^¿?(?:te lo agendo|lo (?:dejo|agendo|programo|guardo|creo)|quieres que (?:lo )?(?:agende|cree|programe))\b/.test(norm(offered))) return null
+  if (!/^¿?(?:te lo agendo|lo (?:dejo|agendo|programo|guardo|creo)|quieres que (?:lo )?(?:agende|cree|programe)|te refieres a que tienes que)\b/.test(norm(offered))) return null
   return offered
 }
 
@@ -379,9 +406,20 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const scope = pending ? String(userMessage) : activeIntentText(userMessage, history)
   const scopeNorm = norm(scope)
   const planning = !!pending || planningIntent(scope)
+  const previousUser = scope !== userMessage ? [...history].reverse().find(item => item.role === 'user')?.content : null
+  const captureText = previousUser ? confirmedPendingOffer(userMessage, history) ? previousUser : `${previousUser} ${userMessage}` : userMessage
+  let capture = !planning ? personalCaptureEvidence(userMessage, dateContext) || personalCaptureEvidence(captureText, dateContext) : null
+  const conversationalDate = scope !== userMessage ? expectedCivilDate(userMessage, dateContext) || expectedCivilDate(scope, dateContext) : null
+  if (capture && conversationalDate) capture = { ...capture, dateISO: conversationalDate, source: 'conversation',
+    elapsed: conversationalDate < dateContext.todayISO || conversationalDate === dateContext.todayISO && capture.time <= dateContext.currentTime24 }
+  if (capture?.elapsed && capture.source === 'default_today') {
+    reject('unresolved_past_capture_date')
+    return empty(`Las ${capture.time} ya pasaron hoy. ¿Para qué día lo agendo?`)
+  }
   const durationAllowed = planning || userMentionedExplicitDuration(scope) || userAskedToBlockTime(scope)
   const eventIds = new Set(events.map(event => event?.id).filter(Boolean))
   const taskIds = new Set(tasks.map(task => task?.id).filter(Boolean))
+  const discussedTasks = recentlyEditedTaskIds(userMessage, history, tasks)
   const actions = []
   const questions = []
   let destructive = false
@@ -412,13 +450,21 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       reject('invalid_reminder'); continue
     }
     if (a.subtitle != null && !bounded(a.subtitle, 300, true)) { reject('invalid_subtitle'); continue }
+    if (reminderInstruction.test(a.title) || reminderInstruction.test(a.subtitle || '')) {
+      reject('instruction_leaked_into_content'); continue
+    }
     const source = norm(a.sourceText)
     const shortConfirmation = source === norm(userMessage) && confirmedPendingOffer(userMessage, history) !== null
     if (!source || (source.length < 3 && !shortConfirmation) || !scopeNorm.includes(source)) { reject('missing_intent_evidence'); continue }
     const recentDateCorrection = scope !== userMessage && incoming.length === 1 ? expectedCivilDate(userMessage, dateContext) : null
     const relative = relativeDepartureSchedule(incoming.length === 1 ? scope : a.sourceText, dateContext)
       || (incoming.length === 1 && scope !== userMessage ? relativeDepartureSchedule(userMessage, dateContext) : null)
-    const expectedDate = recentDateCorrection || relative?.dateISO || expectedCivilDate(a.sourceText, dateContext)
+    const expectedDate = recentDateCorrection || relative?.dateISO || expectedCivilDate(incoming.length === 1 ? scope : a.sourceText, dateContext)
+    if (!planning && ['create_event', 'create_reminder', 'edit_task'].includes(a.type)) {
+      const explicitTime = explicitClockEvidence(incoming.length === 1 ? userMessage : a.sourceText)
+      if (a.time && explicitTime && a.time.padStart(5, '0') !== explicitTime) { reject('explicit_time_conflict'); continue }
+      if (capture && a.dateISO && a.dateISO !== capture.dateISO) { reject('date_changed_intent'); continue }
+    }
     if (a.dateISO && expectedDate && a.dateISO !== expectedDate) { reject('date_changed_intent'); continue }
     if (a.dateISO && a.time && dateContext?.tz) {
       const occurrences = civilTimeOccurrences(a.dateISO, a.time, dateContext.tz)
@@ -464,7 +510,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       }
     } else if (['edit_task', 'complete_task', 'delete_task'].includes(a.type)) {
       if (!taskIds.has(targetTask)) { reject('unknown_task'); continue }
-      if (!groundedTarget(targetTask, tasks, scope, [])) { reject('ambiguous_task'); continue }
+      if (!groundedTaskTarget(targetTask, tasks, scope, discussedTasks)
+        && !(tasks.every(task => !task.label) && groundedTarget(targetTask, tasks, scope, []))) { reject('ambiguous_task'); continue }
       if (a.type === 'delete_task') {
         if (!hasExplicitDeleteIntent(scope)) { reject('missing_delete_intent'); continue }
         destructive = true
@@ -478,8 +525,14 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         action = { type: 'complete_task', id: targetTask, done: a.done }
       } else {
         if (!hasExplicitEditIntent(scope)) { reject('missing_edit_intent'); continue }
+        const original = tasks.find(task => task.id === targetTask)
+        if (a.time && !expectedDate && !validCivilDate(original.date)) { reject('missing_task_date'); continue }
+        if (a.dateISO && !expectedDate && a.dateISO !== original.date) { reject('task_date_changed_without_request'); continue }
         const updates = {}
-        if (a.title && bounded(a.title, 120)) updates.label = a.title.trim()
+        if (a.title && a.title !== original.label && bounded(a.title, 120)) {
+          if (!/\b(?:titulo|nombre|renombra\w*|llama\w*)\b/.test(scopeNorm)) { reject('unrequested_task_title'); continue }
+          updates.label = a.title.trim()
+        }
         if (a.dateISO) updates.date = a.dateISO
         if (a.time) updates.time = a.time.padStart(5, '0')
         if (a.priority && ['Alta', 'Media', 'Baja'].includes(a.priority)) updates.priority = a.priority
@@ -500,6 +553,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       destructive = true
       action = { type: 'forget_memory', memory: { key: a.memoryKey.trim().toLowerCase() } }
     } else {
+      if (hasExplicitEditIntent(scope) && /\btarea\b/.test(scopeNorm)) { reject('task_edit_as_creation'); continue }
       if (/\b(?:no|nunca|jamas)\s+(?:(?:me|quiero|puedo|debo|tengo que|voy a)\s+){0,3}(?:salgo|salir|irme|voy|ir)\b/.test(scopeNorm)) {
         reject('negated_activity'); continue
       }
@@ -558,12 +612,22 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     pendingReplacementIssues(pending, actions, events).forEach(reject)
   }
   if (issues.includes('reminder_needs_time')) return empty('¿A qué hora quieres que te avise?')
+  if (issues.includes('missing_task_date')) return empty('¿Para qué día quieres dejar esa tarea?')
+  if (issues.includes('ambiguous_task')) return empty('Hay varias tareas posibles. ¿Cuál quieres cambiar?')
+  if (issues.includes('unknown_task')) return empty('No encontré esa tarea entre tus pendientes. ¿Con qué nombre está guardada?')
   if (issues.some(issue => ['missing_exact_time', 'missing_event_schedule'].includes(issue))) return empty('¿A qué hora más o menos?')
   if (issues.length) return empty(bounded(payload.clarificationQuestion, 400) && /\?/.test(payload.clarificationQuestion)
     && !pastClaim.test(norm(payload.clarificationQuestion)) ? payload.clarificationQuestion : defaultQuestion)
   const implicitQuestion = actions.length === 0 && captureRequest(userMessage)
     ? payload.userConfirmationText?.match(/¿[^?]{1,398}\?/)?.[0] : null
   const needsClarification = payload.needsClarification === true || questions.length > 0 || !!implicitQuestion
+  if (!actions.length && capture && !capture.elapsed) {
+    reject('redundant_capture_clarification'); return empty('No pude preparar una acción verificable. Inténtalo de nuevo; no se guardó ningún evento.')
+  }
+  if (capture && !capture.elapsed && incoming.length === 1 && incoming[0].type === 'create_event'
+    && (needsClarification || ['proposal', 'confirmation'].includes(mode))) {
+    reject('redundant_capture_clarification'); return empty('No pude preparar una acción verificable. Inténtalo de nuevo; no se guardó ningún evento.')
+  }
   if (!actions.length && !needsClarification && motionCaptureIntent(userMessage)) {
     reject('capture_without_action'); return empty()
   }

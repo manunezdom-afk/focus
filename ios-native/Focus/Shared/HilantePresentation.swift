@@ -279,13 +279,15 @@ private struct HilanteMarkGlyph: View {
 
 private struct HilanteProcessingGlyph: View {
     let size: CGFloat
-    @State private var moving = false
     var body: some View {
-        HilanteMarkGlyph(size: size, energy: 0, sweep: moving ? 1 : -1)
-            .scaleEffect(moving ? 1.04 : 0.96)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { moving = true }
-            }
+        // Date-driven drawing survives insertion and parent transactions. The
+        // timeline exists only while processing, foreground and motion-enabled.
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+            let breath = sin(timeline.date.timeIntervalSinceReferenceDate * .pi / 1.4)
+            HilanteMarkGlyph(size: size, energy: 0, sweep: breath)
+                .scaleEffect(1 + breath * 0.045)
+                .opacity(0.88 + breath * 0.12)
+        }
     }
 }
 

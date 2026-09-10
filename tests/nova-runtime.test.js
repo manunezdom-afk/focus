@@ -25,6 +25,45 @@ function environment(overrides = {}) {
 }
 const response = plan => ({ status: 'completed', output_text: JSON.stringify(plan), usage: { input_tokens: 1000, output_tokens: 200, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } })
 
+test('redundant clarification repairs on Luna with the same request, bounded attempts and a durable action', async () => {
+  const restore = environment(), admin = database(), seen = [], logs = []
+  const message = 'Te tengo que ir a jugar al fútbol a las nueve P.M.'
+  const question = '¿Te refieres a que tienes que ir a jugar fútbol hoy a las 21:00?'
+  try {
+    const out = await executeNovaRequest({ admin, userId: 'synthetic-user', requestId: 'capture-repair', body: body(message), plan: 'free',
+      track: async entry => { logs.push(entry); return { ok: true } }, callProviders: { openai: async args => {
+        seen.push(args)
+        return response(seen.length === 1 ? wirePlan([], { mode: 'clarification', needsClarification: true,
+          clarificationQuestion: question, userConfirmationText: question }) : wirePlan([wireAction({ type: 'create_event',
+          title: 'Fútbol', sourceText: message, dateISO: '2026-09-08', time: '21:00' })]))
+      } } })
+    assert.deepEqual(seen.map(call => call.model), ['gpt-5.6-luna', 'gpt-5.6-luna'])
+    assert.ok(seen.every(call => call.reqId === 'capture-repair'))
+    assert.match(seen[1].systemPrompt, /REVISIÓN:/)
+    assert.equal(out.body.actions.length, 1)
+    assert.equal(out.body.mode, 'chat_with_action')
+    assert.equal(out.body.actions[0].actionId, 'capture-repair:0')
+    assert.deepEqual(admin.calls.at(-1).args.p_response, out)
+    assert.equal(logs[0].error_type, 'invalid_plan')
+    assert.equal(logs[1].metadata.routing_reason, 'clarification_repair')
+    assert.ok(admin.calls.at(-1).args.p_actual_usd <= admin.calls[0].args.p_reserve_usd)
+  } finally { restore() }
+})
+
+test('a repeated empty clarification fails without a success claim or a third provider attempt', async () => {
+  const restore = environment(); let calls = 0
+  const message = 'Hoy tengo fútbol a las nueve P.M.'
+  try {
+    const out = await invoke({ message, provider: async () => { calls++; return response(wirePlan([], {
+      mode: 'clarification', needsClarification: true, clarificationQuestion: '¿Confirmas fútbol hoy a las 21:00?',
+      userConfirmationText: '¿Confirmas fútbol hoy a las 21:00?' })) } })
+    assert.equal(calls, 2)
+    assert.equal(out.body.actions.length, 0)
+    assert.equal(out.body.execution_pending, false)
+    assert.doesNotMatch(out.body.reply, /Listo|Agendado/)
+  } finally { restore() }
+})
+
 test('pending refinement reaches the provider as unsaved context and returns only a durably finished replacement', async () => {
   const restore = environment(); const admin = database(); let calls = 0
   const message = 'No quiero estudiar después de las 8 PM'

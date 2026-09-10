@@ -88,6 +88,34 @@ final class HilantePresentationUITests: XCTestCase {
         XCTAssertFalse(app.otherElements["nova.progress"].exists)
         XCTAssertFalse(result.exists)
     }
+
+    func testThinkingSymbolMovesInHomeAndHilanteUntilCancelled() throws {
+        launch("thinking")
+        for surface in ["Hoy", "Hilante"] {
+            if surface == "Hilante" { openHilante() }
+            let progress = app.otherElements["nova.progress"]
+            XCTAssertTrue(progress.waitForExistence(timeout: 5))
+            let bounds = progress.frame
+            func glyphPixels() throws -> Data {
+                let screenshot = app.screenshot().image
+                let image = try XCTUnwrap(screenshot.cgImage)
+                let scale = CGFloat(image.width) / app.frame.width
+                let crop = CGRect(x: (bounds.minX + 12) * scale, y: bounds.minY * scale,
+                                  width: 58 * scale, height: bounds.height * scale)
+                return try XCTUnwrap(image.cropping(to: crop)).dataProvider!.data! as Data
+            }
+            let first = try glyphPixels()
+            Thread.sleep(forTimeInterval: 0.47)
+            let second = try glyphPixels()
+            Thread.sleep(forTimeInterval: 0.31)
+            let third = try glyphPixels()
+            XCTAssertTrue(first != second || second != third, "El símbolo está inmóvil en \(surface)")
+            capture("\(surface) movimiento observado")
+        }
+        app.buttons["Cancelar"].tap()
+        XCTAssertFalse(app.otherElements["nova.progress"].exists)
+        XCTAssertFalse(result.exists)
+    }
 }
 
 final class HomeCommitmentUITests: XCTestCase {

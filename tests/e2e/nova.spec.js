@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test'
 import { parseTimeRange } from '../../src/utils/eventDuration.js'
+import { validateNovaPlan } from '../../api/_lib/novaContract.js'
+import { buildDateContext } from '../../api/_lib/dateContext.js'
+import { wireAction, wirePlan } from '../helpers/novaFixtures.js'
 
 // Every provider request is mocked; unrelated external HTTP is blocked.
 // These tests verify UI receipts, not claims written by the simulated model.
@@ -224,6 +227,43 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
     await expect(page.getByText('Eliminé el evento en este dispositivo.', { exact: true })).toBeVisible()
     expect((await savedEvents(page)).some(event => event.id === created.id)).toBe(false)
   })
+
+  for (const legacyQuestion of [false, true]) {
+    test(`fútbol explícito guarda y aparece en Agenda/Home ${legacyQuestion ? 'tras sí a una pregunta pendiente' : 'sin reconfirmación'}`, async ({ page }) => {
+      await page.clock.install({ time: new Date('2026-09-10T18:00:00Z') })
+      let calls = 0
+      const original = 'Te tengo que ir a jugar al fútbol a las nueve P.M.'
+      const question = '¿Te refieres a que tienes que ir a jugar fútbol hoy a las 21:00?'
+      await mockAssistant(page, ({ requestId, body }) => {
+        calls++
+        if (legacyQuestion && calls === 1) return { body: { ...reply(requestId, question), mode: 'clarification', shouldAskUser: true } }
+        const payload = wirePlan([wireAction({ type: 'create_event', title: 'Fútbol', dateISO: '2026-09-10',
+          time: '21:00', sourceText: body.message })])
+        return { body: validateNovaPlan({ payload, userMessage: body.message, history: body.history,
+          dateContext: buildDateContext(body.clientNow, 'America/Santiago'), requestId }) }
+      })
+      await openHilante(page)
+      await send(page, original)
+      if (legacyQuestion) {
+        await expect(page.getByText(question, { exact: true })).toBeVisible()
+        expect(await savedEvents(page)).toHaveLength(0)
+        await send(page, 'sí')
+      }
+      await expect(page.getByText('Añadí Fútbol en este dispositivo.', { exact: true }).first()).toBeVisible()
+      expect(calls).toBe(legacyQuestion ? 2 : 1)
+      await expect(page.getByRole('button', { name: /Abrir bandeja/ })).toHaveCount(0)
+      const stored = (await savedEvents(page)).filter(event => event.title === 'Fútbol')
+      expect(stored).toHaveLength(1)
+      expect(stored[0].date).toBe('2026-09-10')
+      expect(parseTimeRange(stored[0].time).startH).toBe(21)
+      await page.getByRole('button', { name: 'Cerrar Hilante', exact: true }).click()
+      await page.getByRole('button', { name: 'JUE 10', exact: true }).click()
+      await expect(page.getByText('Fútbol', { exact: true }).first()).toBeVisible()
+      await page.getByRole('button', { name: 'Mi Día', exact: true }).click()
+      await expect(page.getByText('Fútbol', { exact: true }).first()).toBeVisible()
+      expect((await savedEvents(page)).filter(event => event.title === 'Fútbol').map(event => event.id)).toEqual([stored[0].id])
+    })
+  }
 
   test('una continuación usa el ID del recibo real y conserva el mismo evento', async ({ page }) => {
     const requests = []

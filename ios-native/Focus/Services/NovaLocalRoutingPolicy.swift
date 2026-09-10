@@ -54,7 +54,7 @@ enum NovaLocalRoutingPolicy {
     static func scheduledCommitmentTitle(_ message: String) -> String? {
         let original = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let folded = original.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_CL"))
-        let excluded = #"[?¿!¡;\n]|\b(?:si|no|quizas|tal vez|podria|deberia|puede|puedo|cuando|antes|despues|pero|o|y|eso|ahi|alli|entonces|pa|donde)\b"#
+        let excluded = #"[?¿!¡;\n]|\b(?:si|no|quizas|tal vez|podria|deberia|puede|puedo|cuando|antes|despues|pero|o|y|eso|ahi|alli|entonces|pa|donde|acuerdame|recuerdame|avisame)\b"#
         guard folded.range(of: excluded, options: .regularExpression) == nil else { return nil }
         let clock = #"\ba las?\s+(?:[01]?\d|2[0-3])(?::[0-5]\d)?(?:\s*(?:am|pm|de la mañana|de la manana|de la tarde|de la noche))?\b"#
         guard let expression = try? NSRegularExpression(pattern: clock, options: .caseInsensitive),

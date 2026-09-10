@@ -20,6 +20,7 @@ import { hasAIConsent, grantAIConsent } from '../lib/aiConsent'
 import AIConsentCard from './AIConsentCard'
 import { advanceAccountEpoch } from '../utils/verifiedMutation.js'
 import { assistantSessionKey, readAssistantHistory, prepareLogicalRequest, clearLogicalRequest } from '../utils/assistantSession.js'
+import { assistantTaskContext } from '../utils/assistantTaskContext.js'
 
 // En Safari iPhone webkitSpeechRecognition existe desde iOS 14.5 y sí funciona
 // en Safari regular con permiso concedido. Antes gateábamos SR=null
@@ -684,7 +685,7 @@ function NovaWidget({
         body: JSON.stringify({
           message: msg,
           events,
-          tasks,
+          tasks: assistantTaskContext(tasks, msg, historyRef.current.slice(0, -1)),
           history: historyRef.current.slice(0, -1).slice(-20),
           discussedEventIds,
           pendingProposal: sentContext.pendingProposal || undefined,

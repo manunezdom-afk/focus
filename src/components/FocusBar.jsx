@@ -16,6 +16,7 @@ import { hasAIConsent, grantAIConsent } from '../lib/aiConsent'
 import AIConsentCard from './AIConsentCard'
 import { advanceAccountEpoch } from '../utils/verifiedMutation.js'
 import { assistantSessionKey, readAssistantHistory, prepareLogicalRequest, clearLogicalRequest } from '../utils/assistantSession.js'
+import { assistantTaskContext } from '../utils/assistantTaskContext.js'
 
 // En Safari iPhone webkitSpeechRecognition existe desde iOS 14.5 y sí funciona
 // en muchos contextos (Safari regular con permiso concedido). Antes gateábamos
@@ -39,7 +40,7 @@ async function callFocusAssistant({ message, events, tasks, memories, history, r
       body: JSON.stringify({
         message,
         events,
-        tasks,
+        tasks: assistantTaskContext(tasks, message, history),
         history,
         discussedEventIds,
         pendingProposal: pendingProposal || undefined,

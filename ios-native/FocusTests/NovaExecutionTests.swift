@@ -32,6 +32,69 @@ final class NovaExecutionTests: XCTestCase {
         return store
     }
 
+    func testExplicitFootballResponsePersistsInHomeAgendaAndReplaysOnce() throws {
+        let now = ISO8601DateFormatter().date(from: "2027-09-10T18:00:00Z")!
+        NovaResponder.testReferenceDate = now
+        NovaResponder.testTimeZone = TimeZone(identifier: "America/Santiago")!
+        let store = store()
+        let message = "Te tengo que ir a jugar al fútbol a las nueve P.M."
+        XCTAssertEqual(NovaLocalRoutingPolicy.decide(message).route, .remoteAI)
+        let event = BackendEventCreate(title: "Fútbol", timeString: "21:00", endTimeString: nil,
+            dateString: "2027-09-10", section: nil, icon: "event", reminderOffsets: nil,
+            reminderNotes: nil, location: nil, notes: nil, subtitle: nil)
+        let result = response([.addEvent(event)], reply: "Preparé el evento.", requestID: UUID().uuidString)
+        store.receiveNovaResult(result, userText: message)
+        XCTAssertNil(store.novaPendingProposal)
+        let saved = try XCTUnwrap(store.events.first)
+        XCTAssertEqual(saved.title, "Fútbol")
+        XCTAssertEqual(Calendar.current.component(.hour, from: saved.startTime), 21)
+        XCTAssertTrue(store.novaMessages.last?.content.contains("Fútbol") == true)
+        XCTAssertNotNil(store.homeReply)
+        FocusLocalStore.flush()
+        let restored = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        restored.receiveNovaResult(result, userText: message)
+        XCTAssertEqual(restored.events.map(\.id), [saved.id])
+        XCTAssertEqual(FocusLocalStore.load(FocusSyncSnapshot.self, forKey: .syncSnapshot)?.events.map(\.id), [saved.id])
+    }
+
+    func testTaskTimeEditAndContinuationKeepIdentityContentAndDateAfterRestart() throws {
+        let store = store()
+        let date = NovaTimeFormatter.parseISODate("2027-09-10")!
+        let task = FocusTask(title: "Comprar regalo Agustina", notes: "Conservar este detalle", priority: .alta, dueDate: date)
+        XCTAssertTrue(store.addTask(task))
+        for (time, message) in [("17:00", "El en la tarea comprar regalo Agustina pónmela a las cinco"), ("18:00", "mejor a las seis")] {
+            let result = response([.editTask(id: task.id.uuidString, updates: BackendTaskUpdates(time: time))], reply: "Preparé el cambio.", requestID: UUID().uuidString)
+            store.receiveNovaResult(result, userText: message)
+            XCTAssertEqual(store.tasks.count, 1)
+            XCTAssertEqual(store.tasks[0].id, task.id)
+            XCTAssertEqual(store.tasks[0].dueDate, date)
+            XCTAssertEqual(store.tasks[0].notes, task.notes)
+            XCTAssertEqual(store.tasks[0].priority, task.priority)
+            XCTAssertEqual(store.novaContext.lastTaskId, task.id)
+            store.receiveNovaResult(result, userText: message)
+            XCTAssertEqual(store.tasks.count, 1)
+        }
+        FocusLocalStore.flush()
+        let restored = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        XCTAssertEqual(restored.tasks[0].id, task.id)
+        XCTAssertEqual(Calendar.current.component(.hour, from: try XCTUnwrap(restored.tasks[0].dueTime)), 18)
+        XCTAssertTrue(restored.events.isEmpty)
+    }
+
+    func testReminderCaptureUsesSemanticRouteAndKeepsTheValidatedEveningTime() throws {
+        let message = "tengo que ir a un bar con la agustina a las 10 acuérdame"
+        XCTAssertEqual(NovaLocalRoutingPolicy.decide(message).route, .remoteAI)
+        let store = store()
+        let event = BackendEventCreate(title: "Ir a un bar con Agustina", timeString: "22:00", endTimeString: nil,
+            dateString: "2027-09-10", section: nil, icon: "event", reminderOffsets: nil,
+            reminderNotes: nil, location: nil, notes: nil, subtitle: nil)
+        store.receiveNovaResult(response([.addEvent(event)], reply: "Preparé el evento."), userText: message)
+        let saved = try XCTUnwrap(store.events.first)
+        XCTAssertEqual(saved.title, "Ir a un bar con Agustina")
+        XCTAssertEqual(Calendar.current.component(.hour, from: saved.startTime), 22)
+        XCTAssertNil(saved.reminderOffsets) // Existing notification-at-start policy; no invented advance.
+    }
+
     private func event(_ title: String = "Dentista") -> BackendAction {
         .addEvent(BackendEventCreate(title: title, timeString: "11:00 AM", endTimeString: nil,
             dateString: "2027-09-10", section: nil, icon: "event",
@@ -41,10 +104,10 @@ final class NovaExecutionTests: XCTestCase {
     private func response(_ actions: [BackendAction], mode: NovaService.Mode = .chatWithAction,
                           confidence: Double = 0.95, ask: Bool = false,
                           proposed: [BackendAction] = [], reply: String = "Listo, agendé todo.",
-                          blocked: Bool = false, blockedMessage: String? = nil) -> NovaService.Result {
+                          blocked: Bool = false, blockedMessage: String? = nil, requestID: String = "test") -> NovaService.Result {
         NovaService.Result(reply: reply, actions: actions,
             smartActionsBlocked: blocked, smartActionsMessage: blockedMessage, confidence: confidence,
-            shouldAskUser: ask, mode: mode, proposedActions: proposed, requestId: "test")
+            shouldAskUser: ask, mode: mode, proposedActions: proposed, requestId: requestID)
     }
 
     func testMemoryForgetAllAfterStoreRestartRequiresReviewAndPersistsEmptyMemory() throws {

@@ -6721,6 +6721,7 @@ final class FocusDataStore: ObservableObject {
                 outcome.didMutate = true
                 outcome.summary = "Actualicé «\(task.title)»."
                 outcome.primaryTaskId = id
+                updateNovaContext(from: userText, title: task.title, date: task.dueDate, kind: .task, taskId: id)
 
             case .toggleTask(let idString):
                 guard let id = parseEventId(idString),
@@ -7654,7 +7655,18 @@ final class FocusDataStore: ObservableObject {
             return
         }
         let sentEvents = Array(contextEvents.prefix(80))
-        let sentTasks = Array(tasks.filter { !$0.done }.prefix(50))
+        let taskQuery = (trimmed + " " + (novaMessages.suffix(3).map(\.content).joined(separator: " ")))
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_CL"))
+        func taskRelevance(_ task: FocusTask) -> Int {
+            let words = task.title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_CL"))
+                .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).filter { $0.count >= 3 }
+            return words.filter { taskQuery.contains($0) }.count
+        }
+        let sentTasks = Array(tasks.filter { !$0.done }.sorted {
+            let leftScore = taskRelevance($0), rightScore = taskRelevance($1)
+            if leftScore != rightScore { return leftScore > rightScore }
+            return $0.id.uuidString < $1.id.uuidString
+        }.prefix(50))
         isNovaTyping = true
         novaRequestID = requestID
         novaRequestTask = Task { [weak self] in
