@@ -3,6 +3,23 @@ const fields = ['title', 'date', 'time', 'endTime', 'location', 'subtitle', 'rem
 const clone = value => JSON.parse(JSON.stringify(value))
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right)
 
+export function pendingReviewContext(suggestions = []) {
+  const groups = new Map()
+  for (const item of suggestions) {
+    if (!item.batchId) continue
+    groups.set(item.batchId, [...(groups.get(item.batchId) || []), item])
+  }
+  for (const [id, items] of groups) {
+    if (!items.length || items.length > 12 || items.some(item => item.status !== 'pending')) continue
+    const originalRequest = items[0].payload?.proposalContext?.originalRequest
+    if (!originalRequest || originalRequest.length > 4000 || items.some(item => item.payload?.proposalContext?.id !== id ||
+        item.payload.proposalContext.originalRequest !== originalRequest)) continue
+    return { id, originalRequest, actionLabels: items.map(item => [item.previewTitle, item.previewBody].filter(Boolean).join(' · ').slice(0, 400)),
+      items: clone(items) }
+  }
+  return null
+}
+
 export const PROPOSAL_CONTEXT_LIMIT = 'La propuesta llegó al límite de ajustes. La conservé sin aplicar; descártala y pide una planificación nueva con todos tus requisitos.'
 
 // JS string length counts UTF-16 units, matching the native/wire limit.

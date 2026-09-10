@@ -7446,6 +7446,7 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var novaPendingProposal: NovaPendingProposal?
     @Published private(set) var novaErrorMessage: String?
     @Published private(set) var novaLastFailedInput: String?
+    @Published private(set) var novaConsentPendingText: String?
     private var novaRequestTask: Task<Void, Never>?
     private var novaRequestID: UUID?
 
@@ -7456,6 +7457,7 @@ final class FocusDataStore: ObservableObject {
         if !preservingProposal { novaPendingProposal = nil }
         novaErrorMessage = nil
         novaLastFailedInput = nil
+        novaConsentPendingText = nil
         lastNovaSubmission = nil
         currentNovaActionID = nil
         FocusLocalStore.clear(.novaPendingRequest)
@@ -7465,6 +7467,17 @@ final class FocusDataStore: ObservableObject {
     func retryNovaMessage() {
         guard let text = novaLastFailedInput else { return }
         sendNovaMessage(text, retrying: true)
+    }
+
+    func resumeNovaMessageAfterConsent() {
+        guard NovaAIConsent.granted, let text = novaConsentPendingText else { return }
+        novaConsentPendingText = nil
+        sendNovaMessage(text, retrying: true, recordTelemetry: false)
+    }
+
+    func cancelNovaConsentRequest() {
+        novaConsentPendingText = nil
+        lastNovaSubmission = nil
     }
 
     func cancelNovaProposal() {
@@ -7514,27 +7527,12 @@ final class FocusDataStore: ObservableObject {
     /// a plan until its mode, arguments and account snapshot have been checked.
     func sendNovaMessage(_ text: String) { sendNovaMessage(text, retrying: false) }
 
-    private func sendNovaMessage(_ text: String, retrying: Bool) {
+    private func sendNovaMessage(_ text: String, retrying: Bool, recordTelemetry: Bool = true) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isNovaTyping else { return }
         guard trimmed.count <= 4000 else {
             novaErrorMessage = "El mensaje es demasiado largo. Acórtalo un poco."
-            return
-        }
-        if novaPendingProposal != nil {
-            let answer = trimmed.lowercased().trimmingCharacters(in: .punctuationCharacters)
-            if ["sí", "si", "confirmar", "confirmo", "aplicar", "hazlo"].contains(answer) {
-                confirmNovaProposal()
-                return
-            }
-            if ["no", "cancelar", "cancela", "descartar"].contains(answer) {
-                cancelNovaProposal()
-                return
-            }
-        }
-        if let proposal = novaPendingProposal,
-           !proposal.reviewedEvents.allSatisfy({ reviewed in events.first(where: { $0.id == reviewed.id }) == reviewed }) {
-            failNova("Los eventos cambiaron desde la propuesta. Conservé tus cambios; descarta esa propuesta y pide un plan nuevo.", input: trimmed)
+            novaLastFailedInput = trimmed
             return
         }
         let pendingProposalContext = novaPendingProposal.flatMap { proposal in
@@ -7542,14 +7540,8 @@ final class FocusDataStore: ObservableObject {
                 ? NovaService.PendingProposal(id: proposal.id.uuidString, originalRequest: proposal.userText, actions: proposal.actions)
                 : nil
         }
-        if novaPendingProposal != nil && pendingProposalContext == nil {
-            appendNovaReply("Esta propuesta se puede aplicar o descartar. Para pedir otra, descártala primero.")
-            return
-        }
-        if let pending = pendingProposalContext,
-           NovaService.PendingProposal.appending(trimmed, to: pending.originalRequest) == nil {
-            failNova("La propuesta llegó al límite de ajustes. La conservé sin aplicar; descártala y pide una planificación nueva con todos tus requisitos.", input: trimmed)
-            return
+        let pendingReviewContext = novaPendingProposal.map {
+            NovaService.PendingReview(id: $0.id.uuidString, originalRequest: $0.userText, actionLabels: $0.actionLabels)
         }
         if !retrying, let last = lastNovaSubmission, last.text == trimmed,
            Date().timeIntervalSince(last.timestamp) < 0.8 { return }
@@ -7560,7 +7552,7 @@ final class FocusDataStore: ObservableObject {
         }
         novaErrorMessage = nil
         novaLastFailedInput = nil
-        FocusTelemetry.record(.novaRequest)
+        if recordTelemetry { FocusTelemetry.record(.novaRequest) }
         let history = novaMessages.suffix(12).map {
             NovaService.HistoryEntry(role: $0.role == .user ? .user : .assistant, content: $0.content)
         }
@@ -7568,71 +7560,22 @@ final class FocusDataStore: ObservableObject {
         persistNovaMessages()
         HapticManager.shared.tap()
 
-        if NovaResponder.invalidTemporalInput(trimmed) {
-            appendNovaReply("Esa fecha u hora no es válida o coincide con un cambio de horario. Dime una fecha y hora exactas antes de guardar.")
-            return
-        }
-        if NovaActionValidator.requiresLocationTrigger(trimmed) {
-            let base = trimmed.replacingOccurrences(of: #"(?i)\s+(?:cuando|al)\s+(?:lleg|sal|volv).*$"#, with: "", options: .regularExpression)
-            let title = NovaActionNormalizer.cleanTitle(base)
-            setPendingClarification(PendingClarification(
-                originalInput: base, kind: .reminder, proposedTitle: title, wantsReminder: true,
-                missingFields: [.time], questionAsked: "¿A qué hora quieres que te avise?", source: .novaChat
-            ))
-            appendNovaReply("Los avisos por ubicación todavía no están disponibles. ¿A qué hora quieres que te avise?")
-            return
-        }
-        if pendingProposalContext == nil, let memoryReply = handleMemoryCommand(trimmed: trimmed) {
-            appendNovaReply(memoryReply)
-            return
-        }
-        if NovaMemoryPrivacy.isSensitive(trimmed), !NovaMemoryPrivacy.canRemember(trimmed, userText: trimmed),
-           trimmed.range(of: #"(?i)^(?:.+ es mi .+|mi .+ (?:es|se llama) .+|(?:prefiero|me gusta|no me gusta) .+)$"#, options: .regularExpression) != nil {
-            appendNovaReply("Entendido. No guardaré esa información en tu memoria.")
-            return
-        }
-        let expanded = settings.novaMemoryEnabled
-            ? NovaMemoryStore.shared.expandAliases(in: trimmed) : trimmed
-        let intents = pendingProposalContext == nil ? NovaResponder.parseAll(expanded, context: novaContext) : []
-        // Learning a personal fact must not swallow another instruction.
-        if pendingProposalContext == nil, settings.novaMemoryEnabled, intents.count == 1,
-           !NovaActionNormalizer.userMentionedAnyTimeOfDay(in: trimmed),
-           !trimmed.lowercased().contains(" y ") {
-            if let learned = NovaMemoryStore.shared.tryLearnFromUserText(trimmed) {
-                appendNovaReply(replyForLearnedMemory(learned))
-                return
-            }
-            if !NovaMemoryStore.shared.lastPersistenceSucceeded {
-                failNova("No pude guardar la memoria en este iPhone. Inténtalo de nuevo.", input: trimmed)
-                return
-            }
-        }
-        if pendingProposalContext != nil && syncCredentials == nil {
-            failNova("Necesitas conexión y una sesión para ajustar esta propuesta. La conservé sin aplicar.", input: trimmed)
-            return
-        }
-        let localDecision = NovaLocalRoutingPolicy.decide(trimmed,
-            hasPendingClarification: novaContext.pendingIsActive)
-        let exactDeletion: Bool = {
-            guard intents.count == 1, case .deleteEventByActivity(let activity) = intents[0] else { return false }
-            let matches = events.filter { $0.title.compare(activity, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
-            return matches.count == 1 && trimmed.range(of: #"(?i)^(?:borra|elimina)\s+(?:lo de\s+)?"# + NSRegularExpression.escapedPattern(for: activity) + #"$"#, options: .regularExpression) != nil
-        }()
-        let canExecuteLocally = pendingProposalContext == nil && (localDecision.permitsLocalMutation || exactDeletion)
-            && intents.count == 1
-        NovaRouteTrace.selected(canExecuteLocally ? localDecision
-            : .init(route: .remoteAI, reason: "semantic_interpretation_required"))
-        if canExecuteLocally {
-            executeLocalNovaIntents(intents, userText: trimmed)
-            return
-        }
+        // All conversational interpretation, including memory and short follow-ups,
+        // belongs to OpenAI. Local code validates the returned plan and persistence.
+        NovaRouteTrace.selected(.init(route: .remoteAI, reason: "openai_required"))
         guard syncCredentials != nil else {
-            failNova("Para entender bien esta frase necesito la IA. Inicia sesión y vuelve a enviarla; también puedes crear el pendiente manualmente.", input: trimmed)
+            failNova("Inicia sesión para enviar tu mensaje a Hilante. Tu borrador sigue aquí.", input: trimmed)
             return
         }
-        if let first = intents.first, case .clarify(let reason) = first,
-           let pending = buildChatPendingClarification(from: reason, userText: trimmed) {
-            setPendingClarification(pending)
+        guard NovaAIConsent.granted else {
+            if novaMessages.last?.role == .user, novaMessages.last?.content == trimmed {
+                novaMessages.removeLast()
+                persistNovaMessages()
+            }
+            novaConsentPendingText = trimmed
+            novaErrorMessage = nil
+            novaLastFailedInput = nil
+            return
         }
         detectAndPromoteMentions(in: trimmed)
         let calendar = Calendar.current
@@ -7687,7 +7630,7 @@ final class FocusDataStore: ObservableObject {
                     surface: .novaChat, discussedEventIds: discussedIds,
                     userMemories: self.settings.novaMemoryEnabled
                         ? NovaMemoryStore.shared.contextForRequest(trimmed) : [], requestID: requestID,
-                    pendingProposal: pendingProposalContext
+                    pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext
                 ))
                 guard !Task.isCancelled, self.accountGeneration == generation,
                       self.novaRequestID == requestID else { return }
@@ -7696,7 +7639,23 @@ final class FocusDataStore: ObservableObject {
                     FocusLocalStore.clear(.novaPendingRequest)
                     return
                 }
-                self.receiveNovaResult(result, userText: trimmed)
+                if let decision = result.proposalDecision {
+                    guard let sent = pendingReviewContext,
+                          decision.id.lowercased() == sent.id.lowercased(),
+                          self.novaPendingProposal?.id.uuidString.lowercased() == sent.id.lowercased(),
+                          result.actions.isEmpty, result.proposedActions.isEmpty,
+                          !result.smartActionsBlocked, !result.shouldAskUser, result.confidence >= 0.8 else {
+                        self.failNova("La propuesta cambió. Revisa la versión actual antes de aplicarla.", input: trimmed)
+                        return
+                    }
+                    self.isNovaTyping = false
+                    switch decision.decision {
+                    case .confirm: self.confirmNovaProposal()
+                    case .discard: self.cancelNovaProposal()
+                    }
+                } else {
+                    self.receiveNovaResult(result, userText: trimmed)
+                }
             } catch {
                 guard !Task.isCancelled, self.accountGeneration == generation,
                       self.novaRequestID == requestID else { return }

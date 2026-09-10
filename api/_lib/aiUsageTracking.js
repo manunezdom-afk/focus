@@ -128,6 +128,8 @@ const ALLOWED_METADATA_KEYS = new Set([
   // reportes de `ai_usage_events`. Neutrales (no identifican al usuario).
   'tier',
   'provider',
+  'provider_response_id',
+  'provider_model',
   // Voice AI / Whisper: duración del audio transcrito en segundos. No
   // identifica al usuario; solo permite reportes de costo por minuto.
   'audio_seconds',

@@ -1,3 +1,5 @@
+import { pendingReviewContext } from './utils/pendingProposal.js'
+import { resolveProposalDecision } from './utils/resolveProposalDecision.js'
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion'
 import { useNativeSwipe } from './lib/useNativeSwipe'
@@ -8,7 +10,7 @@ import { useTasks }         from './hooks/useTasks'
 import { useNotifications } from './hooks/useNotifications'
 import { useAppBadge }      from './hooks/useAppBadge'
 import { useNovaPersonalitySync } from './hooks/useNovaPersonalitySync'
-import { pendingCalendarProposal, pendingCalendarAction, appendProposalRequest } from './utils/pendingProposal.js'
+import { pendingCalendarProposal, appendProposalRequest } from './utils/pendingProposal.js'
 import { useSuggestions }   from './hooks/useSuggestions'
 import { useUserMemories }  from './hooks/useUserMemories'
 import { useAuth }          from './context/AuthContext'
@@ -362,6 +364,7 @@ export default function App() {
     clearResolved: clearResolvedSuggestions,
   } = useSuggestions()
 
+  const pendingReview = useMemo(() => pendingReviewContext(suggestions), [suggestions])
   const pendingProposal = useMemo(() => pendingCalendarProposal(suggestions), [suggestions])
 
   const [inboxOpen, setInboxOpen] = useState(false)
@@ -400,6 +403,11 @@ export default function App() {
     onAddTask: addTask,
     onToggleTask: toggleTask,
     onDeleteTask: deleteTask,
+  }
+
+  function handleResolveProposal(decision, expected) {
+    return resolveProposalDecision(decision, expected, { suggestions, handlers: suggestionHandlers,
+      approve: approveSuggestion, reject: rejectSuggestion })
   }
 
   function handleApproveSuggestion(id) {
@@ -493,8 +501,8 @@ export default function App() {
   const handleProposeActions = useCallback((actions, { reply, originalRequest, replacesProposalId, expectedProposal } = {}) => {
     const batchId = `proposal-${actions[0]?.actionId?.split(':')[0] || crypto.randomUUID()}`
     const goal = replacesProposalId ? appendProposalRequest(expectedProposal?.originalRequest, originalRequest) : originalRequest
-    const calendarOnly = actions.length <= 12 && actions.every(action => pendingCalendarAction(action))
-    const metadata = calendarOnly && typeof goal === 'string' && goal.trim() && goal.length <= 4000
+    const reviewable = actions.length > 0 && actions.length <= 12
+    const metadata = reviewable && typeof goal === 'string' && goal.trim() && goal.length <= 4000
       ? { id: batchId, originalRequest: goal } : null
     const incoming = actions.map(action => {
       const suggestion = actionToSuggestion(action, { reason: reply, batchId, events, tasks, memories })
@@ -733,7 +741,7 @@ export default function App() {
     onAddTask:         addTask,
     onUpdateTask:      updateTask,
     onProposeActions:  handleProposeActions,
-    pendingProposal,
+    pendingProposal, pendingReview, onResolveProposal: handleResolveProposal,
     onToggleTask:      toggleTask,
     onDeleteTask:      deleteTask,
     onEveningShutdown: () => setShowEveningShutdown(true),
@@ -1002,6 +1010,8 @@ export default function App() {
             onDeleteTask={deleteTask}
             onProposeActions={handleProposeActions}
             pendingProposal={pendingProposal}
+            pendingReview={pendingReview}
+            onResolveProposal={handleResolveProposal}
             onOpenInbox={openInbox}
             proposeMode={false}
             isDesktop={isDesktop}

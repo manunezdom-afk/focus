@@ -9,7 +9,7 @@ import Foundation
 /// hace acá adentro para no contaminar el resto de la app.
 ///
 /// Auth: el endpoint EXIGE Bearer válido. Sin sesión devuelve 401, y el
-/// caller debe usar fallback local (`NovaResponder`).
+/// caller conserva el borrador y pide iniciar sesión, sin fallback local.
 ///
 /// Privacidad: NUNCA loguear el accessToken completo ni los prompts/replies
 /// del usuario. Los logs solo dicen `name` o `status` del error.
@@ -89,6 +89,19 @@ enum NovaService {
         let requestId: String?
         var followUpQuestion: String? = nil
         var replacesProposalId: String? = nil
+        var proposalDecision: ProposalDecision? = nil
+    }
+
+    struct ProposalDecision: Decodable {
+        enum Decision: String, Decodable { case confirm, discard }
+        let id: String
+        let decision: Decision
+    }
+
+    struct PendingReview: Encodable {
+        let id: String
+        let originalRequest: String
+        let actionLabels: [String]
     }
 
     /// Review context is distinct from saved events. Only remote calendar
@@ -157,6 +170,7 @@ enum NovaService {
         let userMemories: [String]
         let requestID: UUID
         var pendingProposal: PendingProposal? = nil
+        var pendingReview: PendingReview? = nil
     }
 
     static func send(_ request: Request) async throws -> Result {
@@ -164,7 +178,7 @@ enum NovaService {
                        history: request.history, accessToken: request.accessToken,
                        personality: request.personality, surface: request.surface,
                        discussedEventIds: request.discussedEventIds, userMemories: request.userMemories,
-                       requestID: request.requestID, pendingProposal: request.pendingProposal)
+                       requestID: request.requestID, pendingProposal: request.pendingProposal, pendingReview: request.pendingReview)
     }
 
     /// Prospective model text cannot act as an execution receipt. Reject an
@@ -175,7 +189,7 @@ enum NovaService {
     }
 
     /// Llama al backend. Lanza `NovaServiceError` para que el caller
-    /// decida si cae al parser local.
+    /// conserve el borrador y comunique el estado real sin fallback local.
     static func send(
         message: String,
         events: [FocusEvent],
@@ -190,6 +204,7 @@ enum NovaService {
         userMemories: [String] = [],
         requestID: UUID = UUID(),
         pendingProposal: PendingProposal? = nil,
+        pendingReview: PendingReview? = nil,
         session: URLSession = .shared
     ) async throws -> Result {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -197,7 +212,7 @@ enum NovaService {
         guard trimmed.count <= 4000 else { throw NovaServiceError.messageTooLong }
 
         let deadline = ProcessInfo.processInfo.systemUptime + 55
-        try await requireOpenAIChatRuntime(session: session, deadline: deadline)
+        try await requireOpenAIChatRuntime(session: session, deadline: deadline, requiresReview: pendingReview != nil)
         try Task.checkCancellation()
 
         let url = FocusConfig.apiOrigin.appendingPathComponent("api/focus-assistant")
@@ -224,7 +239,7 @@ enum NovaService {
             clientTimezone: timezone.identifier,
             discussedEventIds: discussedEventIds.map { $0.uuidString },
             userMemories: userMemories.isEmpty ? nil : userMemories,
-            pendingProposal: pendingProposal
+            pendingProposal: pendingProposal, pendingReview: pendingReview
         )
 
         do {
@@ -256,6 +271,9 @@ enum NovaService {
                 if let trace = decoded.processing, trace.route == "remote_ai",
                    ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"].contains(trace.model) {
                     debugLog("[NovaRoute] route=remote_ai model=\(trace.model) reason=\(trace.reason)")
+                    if let provider = trace.provider, provider.responseId.hasPrefix("resp_") {
+                        debugLog("[NovaProvider] id=\(provider.responseId) model=\(provider.model) inputTokens=\(provider.inputTokens) outputTokens=\(provider.outputTokens)")
+                    }
                 }
                 #endif
                 if let returnedID = decoded.requestId, returnedID.lowercased() != requestID.uuidString.lowercased() {
@@ -286,7 +304,7 @@ enum NovaService {
                     proposedActions: decoded.proposedActions,
                     requestId: requestID.uuidString,
                     followUpQuestion: decoded.followUpQuestion,
-                    replacesProposalId: decoded.replacesProposalId
+                    replacesProposalId: decoded.replacesProposalId, proposalDecision: decoded.proposalDecision
                 )
             } catch {
                 throw NovaServiceError.decoding(error)
@@ -308,7 +326,7 @@ enum NovaService {
 
     /// Check the deployed chat contract before transmitting any user content.
     /// No stored positive result: every send also covers server rollbacks.
-    private static func requireOpenAIChatRuntime(session: URLSession, deadline: TimeInterval) async throws {
+    private static func requireOpenAIChatRuntime(session: URLSession, deadline: TimeInterval, requiresReview: Bool) async throws {
         let url = FocusConfig.apiOrigin.appendingPathComponent("api/ai-capabilities")
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
         request.httpMethod = "GET"
@@ -325,7 +343,8 @@ enum NovaService {
                   data.count <= 1024,
                   let capability = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   capability["runtime"] as? String == "focus-openai-v1",
-                  capability["chat_provider"] as? String == "openai" else {
+                  capability["chat_provider"] as? String == "openai",
+                  !requiresReview || capability["proposal_decisions"] as? Bool == true else {
                 throw NovaServiceError.runtimeUpdating
             }
         } catch {
@@ -562,6 +581,7 @@ private struct BackendRequestPayload: Encodable {
     /// Solo se incluyen las memorias pertinentes para esta petición.
     let userMemories: [String]?
     let pendingProposal: NovaService.PendingProposal?
+    let pendingReview: NovaService.PendingReview?
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -575,6 +595,7 @@ private struct BackendRequestPayload: Encodable {
         case discussedEventIds
         case userMemories
         case pendingProposal
+        case pendingReview
     }
 }
 
@@ -632,7 +653,13 @@ private struct BackendTaskDTO: Encodable {
 // MARK: - DTOs response
 
 private struct BackendResponsePayload: Decodable {
-    struct Processing: Decodable { let route: String; let model: String; let reason: String }
+    struct Processing: Decodable {
+        struct Provider: Decodable {
+            let responseId: String; let model: String; let inputTokens: Int; let outputTokens: Int
+        }
+        let route: String; let model: String; let reason: String
+        let provider: Provider?
+    }
     let processing: Processing?
     let reply: String
     let actions: [BackendAction]
@@ -645,6 +672,7 @@ private struct BackendResponsePayload: Decodable {
     let requestId: String?
     let followUpQuestion: String?
     let replacesProposalId: String?
+    let proposalDecision: NovaService.ProposalDecision?
 
     enum CodingKeys: String, CodingKey {
         case processing
@@ -659,6 +687,7 @@ private struct BackendResponsePayload: Decodable {
         case requestId
         case followUpQuestion = "follow_up_question"
         case replacesProposalId
+        case proposalDecision
     }
 
     init(from decoder: Decoder) throws {
@@ -673,6 +702,7 @@ private struct BackendResponsePayload: Decodable {
         self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
         self.followUpQuestion = try c.decodeIfPresent(String.self, forKey: .followUpQuestion)
         self.replacesProposalId = try c.decodeIfPresent(String.self, forKey: .replacesProposalId)
+        self.proposalDecision = try c.decodeIfPresent(NovaService.ProposalDecision.self, forKey: .proposalDecision)
         // Decodificar actions de forma resiliente: si un item falla por type
         // desconocido o shape inesperado, lo saltamos en vez de tumbar todo.
         if let raw = try? c.decode([RawAction].self, forKey: .actions) {

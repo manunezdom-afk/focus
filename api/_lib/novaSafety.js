@@ -1,3 +1,4 @@
+import { sanitizePendingReview } from './novaPendingReview.js'
 import { randomUUID } from 'node:crypto'
 import { validTimezone } from './dateContext.js'
 import { sanitizePendingProposal } from './novaPendingProposal.js'
@@ -43,6 +44,7 @@ export function sanitizeNovaRequest(raw) {
     // Calendar capture does not need the address book or behavioral profile.
     contacts: [], profile: null, behavior: null, location: null,
   }
+  result.pendingReview = sanitizePendingReview(raw.pendingReview)
   result.pendingProposal = sanitizePendingProposal(raw.pendingProposal, result.events)
   return { body: result }
 }

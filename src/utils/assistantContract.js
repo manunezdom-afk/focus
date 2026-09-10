@@ -135,6 +135,13 @@ export function targetsUnchanged(action, { events = [], tasks = [], memories = [
 export function prepareAssistantResponse(data, context = {}, { requestId, forceReview = false } = {}) {
   if (!object(data) || (data.requestId && String(data.requestId).toLowerCase() !== String(requestId).toLowerCase())) return failure('No pude verificar la respuesta. Inténtalo de nuevo.')
   if (data.smartActionsBlocked || data.smart_actions_blocked) return failure('Las acciones de IA no están disponibles con tu límite actual. Puedes crear el pendiente manualmente.')
+  if (data.proposalDecision) {
+    const decision = data.proposalDecision
+    if (!context.pendingReview || decision.id !== context.pendingReview.id || !['confirm', 'discard'].includes(decision.decision) ||
+        data.actions?.length || data.proposed_actions?.length || data.proposedActions?.length || data.shouldAskUser ||
+        !Number.isFinite(data.confidence) || data.confidence < 0.8) return failure('No pude verificar la confirmación de la propuesta.')
+    return { ok: true, kind: 'proposal_decision', decision, actions: [] }
+  }
   const mode = data.mode || (data.shouldAskUser ? 'clarification' : data.actions?.length ? 'chat_with_action' : 'chat_only')
   const reply = typeof data.reply === 'string' ? data.reply : ''
   if (!['chat_only', 'chat_with_action', 'clarification', 'proposal'].includes(mode)) return failure('No pude verificar la respuesta.')
@@ -143,6 +150,7 @@ export function prepareAssistantResponse(data, context = {}, { requestId, forceR
     return { ok: true, kind: 'chat', message: reply, actions: [] }
   }
   if (data.replacesProposalId && (mode !== 'proposal' || data.replacesProposalId !== context.pendingProposal?.id)) return failure('La propuesta cambió mientras la ajustaba. Conservé la versión actual sin aplicar.')
+  if (context.pendingReview && !context.pendingProposal) return failure('Conservé la propuesta anterior. Revisa o descarta ese lote antes de aplicar otros cambios.')
   if (context.pendingProposal && (mode !== 'proposal' || data.replacesProposalId !== context.pendingProposal.id)) return failure('No pude verificar el ajuste. Conservé la propuesta anterior sin aplicar.')
   const raw = mode === 'proposal' ? data.proposed_actions ?? data.proposedActions : data.actions
   if (!Array.isArray(raw) || !raw.length) return failure('La respuesta no contiene cambios que pueda aplicar.')
@@ -207,7 +215,7 @@ export function applyConfirmedAction(action, handlers = {}, { reviewed = false }
       break
     case 'edit_task':
       saved = handlers.onUpdateTask?.(action.id, action.updates)
-      if (saved?.id === action.id) return receipt('Actualicé la tarea en este dispositivo.', saved)
+      if (saved?.id === action.id) return receipt(`Actualicé «${saved.label}».`, saved)
       break
     case 'delete_task':
       if (handlers.onDeleteTask?.(action.id) === true) return receipt('Eliminé la tarea en este dispositivo.', action.id)

@@ -14,6 +14,7 @@ final class NovaExecutionTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        NovaAIConsent.revoke()
         NovaResponder.testReferenceDate = nil
         NovaResponder.testTimeZone = nil
         FocusLocalStore.testRejectSynchronousWrite = nil
@@ -110,25 +111,52 @@ final class NovaExecutionTests: XCTestCase {
             shouldAskUser: ask, mode: mode, proposedActions: proposed, requestId: requestID)
     }
 
-    func testMemoryForgetAllAfterStoreRestartRequiresReviewAndPersistsEmptyMemory() throws {
-        let original = store()
+    func testSimpleFirstUseRequiresConsentAndNeverExecutesLocally() {
+        var remoteCalls = 0
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { _ in
+            remoteCalls += 1
+            return NovaService.Result(reply: "No debe llamarse.", actions: [], smartActionsBlocked: false,
+                smartActionsMessage: nil, confidence: 1, shouldAskUser: false, mode: .chatOnly,
+                proposedActions: [], requestId: "unexpected")
+        })
+        store.events = []
+        store.tasks = []
+        store.novaMessages = []
+        store.settings.novaMemoryEnabled = false
+        let account = UUID()
+        FocusLocalStore.activateAccount(account)
+        store.syncCredentials = .init(accessToken: "test-only", userId: account)
+        NovaAIConsent.revoke()
+        defer {
+            NovaAIConsent.revoke()
+            FocusLocalStore.activateAccount(nil)
+        }
+
+        store.sendNovaMessage("comprar pan")
+        XCTAssertEqual(store.novaConsentPendingText, "comprar pan")
+        XCTAssertEqual(remoteCalls, 0)
+        XCTAssertTrue(store.tasks.isEmpty)
+    }
+
+    func testMemoryForgetAllAfterStoreRestartRequiresReviewAndPersistsEmptyMemory() async throws {
+        let original = fixtureStore([response([.saveMemory(key: "Cata", value: "mi polola", category: "personAlias")])])
         original.settings.novaMemoryEnabled = true
-        original.sendNovaMessage("Cata es mi polola")
+        await sendFixture(original, "Cata es mi polola")
+        if original.novaPendingProposal != nil { original.confirmNovaProposal() }
         XCTAssertEqual(NovaMemoryStore.shared.activeMemories.count, 1)
         FocusLocalStore.flush()
         NovaMemoryStore.shared.reloadForCurrentAccount()
-        let restored = store()
+        let restored = fixtureStore([response([], mode: .chatOnly, reply: "Cata es tu polola."), response([], mode: .proposal, proposed: [.forgetMemory(key: "__all__")])])
         restored.settings.novaMemoryEnabled = true
-        restored.sendNovaMessage("Qué sabes de mí")
+        await sendFixture(restored, "Qué sabes de mí")
         XCTAssertTrue(restored.novaMessages.last?.content.contains("Cata") == true)
-        restored.sendNovaMessage("Olvida todo")
+        await sendFixture(restored, "Olvida todo")
         XCTAssertNotNil(restored.novaPendingProposal)
         XCTAssertEqual(NovaMemoryStore.shared.activeMemories.count, 1)
         restored.confirmNovaProposal()
-        XCTAssertNil(restored.novaErrorMessage, restored.novaMessages.map(\.content).joined(separator: "\n"))
+        XCTAssertNil(restored.novaErrorMessage)
         XCTAssertTrue(NovaMemoryStore.shared.lastPersistenceSucceeded)
         XCTAssertTrue(NovaMemoryStore.shared.activeMemories.isEmpty)
-        XCTAssertEqual(restored.novaMessages.last?.content, "Listo, borré todas las memorias.")
         NovaMemoryStore.shared.reloadForCurrentAccount()
         XCTAssertTrue(NovaMemoryStore.shared.activeMemories.isEmpty)
     }
@@ -249,11 +277,10 @@ final class NovaExecutionTests: XCTestCase {
         XCTAssertNotNil(store.novaErrorMessage)
     }
 
-    func testLocationReminderNeverCreatesArbitraryTime() {
-        let store = store()
-        store.sendNovaMessage("recuérdame pagar cuando llegue a casa")
-        XCTAssertTrue(store.tasks.isEmpty)
-        XCTAssertTrue(store.events.isEmpty)
+    func testLocationReminderNeverCreatesArbitraryTime() async {
+        let store = fixtureStore([question("Los avisos por ubicación no están disponibles. ¿A qué hora quieres el aviso?")])
+        await sendFixture(store, "recuérdame pagar cuando llegue a casa")
+        XCTAssertTrue(store.tasks.isEmpty); XCTAssertTrue(store.events.isEmpty)
         XCTAssertTrue(store.novaMessages.last?.content.contains("ubicación") == true)
     }
 
@@ -270,20 +297,22 @@ final class NovaExecutionTests: XCTestCase {
         XCTAssertTrue(store.events.isEmpty)
     }
 
-    func testLocalTaskForTomorrowKeepsDateWithoutTime() {
-        let store = store()
-        store.sendNovaMessage("mañana tengo que estudiar economía")
-        XCTAssertEqual(store.tasks.count, 1, store.novaMessages.last?.content ?? "")
-        XCTAssertTrue(store.events.isEmpty)
-        XCTAssertTrue(store.tasks.first?.title.localizedCaseInsensitiveContains("economía") == true)
+    func testRemoteTaskForTomorrowKeepsDateWithoutTime() async {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+        let task = BackendTaskCreate(label: "Estudiar economía", priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil,
+            dateString: NovaTimeFormatter.formatISODate(from: tomorrow))
+        let store = fixtureStore([response([.addTask(task)])])
+        await sendFixture(store, "mañana tengo que estudiar economía")
+        XCTAssertEqual(store.tasks.count, 1); XCTAssertTrue(store.events.isEmpty)
         XCTAssertTrue(store.tasks.first?.dueDate.map(Calendar.current.isDateInTomorrow) == true)
         XCTAssertNil(store.tasks.first?.dueTime)
     }
 
-    func testLocalDeadlineBeforeFriday() {
-        let store = store()
-        store.sendNovaMessage("tengo que entregar el informe antes del viernes")
-        XCTAssertEqual(store.tasks.count, 1, store.novaMessages.last?.content ?? "")
+    func testRemoteDeadlineBeforeFriday() async {
+        let task = BackendTaskCreate(label: "Entregar informe", priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil, dateString: "2027-09-10")
+        let store = fixtureStore([response([.addTask(task)])])
+        await sendFixture(store, "tengo que entregar el informe antes del viernes")
+        XCTAssertEqual(store.tasks.count, 1)
         XCTAssertEqual(store.tasks.first?.dueDate.map { Calendar.current.component(.weekday, from: $0) }, 6)
         XCTAssertNil(store.tasks.first?.dueTime)
     }
@@ -299,22 +328,25 @@ final class NovaExecutionTests: XCTestCase {
         }
     }
 
-    func testLocalTimeClarificationCompletesOriginalEvent() {
-        let store = store()
-        store.sendNovaMessage("mañana tengo dentista")
+    func testRemoteTimeClarificationCompletesOriginalEvent() async {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+        let store = fixtureStore([question("¿A qué hora tienes dentista mañana?"), response([fixtureEvent(day: tomorrow, hour: 11)])])
+        await sendFixture(store, "mañana tengo dentista")
         XCTAssertTrue(store.events.isEmpty)
-        store.sendNovaMessage("a las 11 de la mañana")
-        XCTAssertEqual(store.events.count, 1, store.novaMessages.last?.content ?? "")
-        XCTAssertTrue(store.events.first?.title.localizedCaseInsensitiveContains("dentista") == true, store.events.first?.title ?? "missing")
+        await sendFixture(store, "a las 11 de la mañana")
+        XCTAssertEqual(store.events.count, 1)
+        XCTAssertEqual(store.events.first?.title, "Dentista")
         XCTAssertEqual(store.events.first.map { Calendar.current.component(.hour, from: $0.startTime) }, 11)
+        XCTAssertTrue(store.events.first.map { Calendar.current.isDateInTomorrow($0.startTime) } == true)
     }
 
-    func testLocalLocationLimitationCanBeResolvedWithTime() {
-        let store = store()
-        store.sendNovaMessage("recuérdame pagar cuando llegue a casa")
-        store.sendNovaMessage("mañana a las 7 de la tarde")
-        XCTAssertEqual(store.events.count, 1, store.novaMessages.last?.content ?? "")
-        XCTAssertTrue(store.events.first?.title.localizedCaseInsensitiveContains("pagar") == true)
+    func testRemoteLocationLimitationCanBeResolvedWithTime() async {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+        let store = fixtureStore([question("¿A qué hora quieres que te avise?"), response([fixtureEvent("Pagar", day: tomorrow, hour: 19)])])
+        await sendFixture(store, "recuérdame pagar cuando llegue a casa")
+        await sendFixture(store, "mañana a las 7 de la tarde")
+        XCTAssertEqual(store.events.count, 1)
+        XCTAssertEqual(store.events.first?.title, "Pagar")
     }
 
     func testLocalOrganizingAndEmotionalMessagesDoNotCreateItems() {
@@ -326,11 +358,13 @@ final class NovaExecutionTests: XCTestCase {
         }
     }
 
-    func testLocalRepeatedTaskDoesNotDuplicate() {
+    func testRepeatedTaskResponseDoesNotDuplicate() {
         let store = store()
-        store.sendNovaMessage("comprar pan")
-        store.sendNovaMessage("comprar pan")
-        XCTAssertEqual(store.tasks.count, 1, store.novaMessages.last?.content ?? "")
+        let task = BackendTaskCreate(label: "Comprar pan", priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil)
+        let result = response([.addTask(task)], requestID: UUID().uuidString)
+        store.receiveNovaResult(result, userText: "comprar pan")
+        store.receiveNovaResult(result, userText: "comprar pan")
+        XCTAssertEqual(store.tasks.count, 1)
     }
 
     func testDisabledMemoryDoesNotLearnFromCapture() {
@@ -547,11 +581,11 @@ extension NovaExecutionTests {
         XCTAssertNotNil(store.novaErrorMessage)
     }
 
-    func testLocalDeletionNeverResolvesAReplacementAfterReview() throws {
+    func testReviewedDeletionNeverResolvesAReplacement() throws {
         let store = store()
         let first = FocusEvent(title: "Gym", startTime: Date().addingTimeInterval(7200))
         XCTAssertTrue(store.addEvent(first))
-        store.sendNovaMessage("borra gym")
+        store.receiveNovaResult(response([], mode: .proposal, proposed: [.deleteEvent(id: first.id.uuidString)]), userText: "borra gym")
         XCTAssertNotNil(store.novaPendingProposal)
         XCTAssertTrue(store.deleteEvent(first.id))
         let replacement = FocusEvent(title: "Gym", startTime: first.startTime.addingTimeInterval(86400))
@@ -796,56 +830,57 @@ extension NovaExecutionTests {
 
 
 extension NovaExecutionTests {
-    func testPendingDentistAcceptsExactMorningReplyFromUI() {
-        let calendar = NovaTimeFormatter.calendar()
-        let day = calendar.startOfDay(for: Date())
+    func testPendingDentistAcceptsExactMorningReplyFromUI() async {
+        let calendar = NovaTimeFormatter.calendar(), day = Calendar.current.startOfDay(for: Date())
         NovaResponder.testReferenceDate = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: day)
-        let store = store()
-        store.sendNovaMessage("Ponme dentista")
+        let store = fixtureStore([question("¿A qué hora tienes dentista?"), response([fixtureEvent(day: day, hour: 11)])])
+        await sendFixture(store, "Ponme dentista")
         XCTAssertTrue(store.events.isEmpty)
-        XCTAssertEqual(store.novaContext.pendingClarification?.proposedTitle, "Dentista", store.novaMessages.map(\.content).joined(separator: "\n"))
-        store.sendNovaMessage("A las 11 de la mañana")
-        XCTAssertEqual(store.events.count, 1, store.novaMessages.map(\.content).joined(separator: "\n"))
+        XCTAssertEqual(store.novaMessages.last?.content, "¿A qué hora tienes dentista?")
+        await sendFixture(store, "A las 11 de la mañana")
+        XCTAssertEqual(store.events.count, 1)
         XCTAssertEqual(store.events.first?.title, "Dentista")
         XCTAssertEqual(store.events.first.map { calendar.component(.hour, from: $0.startTime) }, 11)
         XCTAssertEqual(store.events.first.map { calendar.startOfDay(for: $0.startTime) }, day)
     }
 
-    func testPastMorningReplyAsksForDayAndHonorsEachExplicitChoice() throws {
-        let calendar = NovaTimeFormatter.calendar()
-        let day = calendar.startOfDay(for: Date())
-        NovaResponder.testReferenceDate = try XCTUnwrap(calendar.date(bySettingHour: 14, minute: 0, second: 0, of: day))
-        for (reply, dayOffset) in [("hoy", 0), ("mañana", 1)] {
-            let store = store()
-            store.sendNovaMessage("Ponme dentista")
-            store.sendNovaMessage("A las 11 de la mañana")
-            XCTAssertTrue(store.events.isEmpty, "A past hour without a day must not create tomorrow silently")
-            XCTAssertEqual(store.novaContext.pendingClarification?.missingFields, [.date])
-            XCTAssertEqual(store.novaContext.pendingClarification?.proposedTitle, "Dentista")
-            XCTAssertTrue(store.novaMessages.last?.content.contains("hoy o mañana") == true)
-            store.sendNovaMessage("sí")
-            XCTAssertTrue(store.events.isEmpty, "An affirmative answer does not choose a missing day")
-            store.sendNovaMessage(reply)
-            let saved = try XCTUnwrap(store.events.first, store.novaMessages.map(\.content).joined(separator: "\n"))
+    func testPastMorningReplyAsksForDayAndHonorsEachExplicitChoice() async throws {
+        let calendar = NovaTimeFormatter.calendar(), day = Calendar.current.startOfDay(for: Date())
+        NovaResponder.testReferenceDate = calendar.date(bySettingHour: 14, minute: 0, second: 0, of: day)
+        for (reply, offset) in [("hoy", 0), ("mañana", 1)] {
+            let selectedDay = calendar.date(byAdding: .day, value: offset, to: day)!
+            let selected = fixtureEvent(day: selectedDay, hour: 11)
+            let result = offset == 0 ? response([], mode: .proposal, proposed: [selected]) : response([selected])
+            let store = fixtureStore([question("¿A qué hora tienes dentista?"), question("Las 11 ya pasaron. ¿Para qué día?"), question("¿Para qué día?"), result])
+            store.events = []
+            await sendFixture(store, "Ponme dentista")
+            await sendFixture(store, "A las 11 de la mañana")
+            XCTAssertTrue(store.events.isEmpty)
+            XCTAssertTrue(store.novaMessages.last?.content.contains("Para qué día") == true)
+            await sendFixture(store, "sí")
+            XCTAssertTrue(store.events.isEmpty)
+            await sendFixture(store, reply)
+            if offset == 0 { XCTAssertNotNil(store.novaPendingProposal); store.confirmNovaProposal() }
+            let saved = try XCTUnwrap(store.events.first)
             XCTAssertEqual(store.events.count, 1)
             XCTAssertEqual(saved.title, "Dentista")
             XCTAssertEqual(calendar.component(.hour, from: saved.startTime), 11)
-            XCTAssertEqual(calendar.startOfDay(for: saved.startTime), calendar.date(byAdding: .day, value: dayOffset, to: day))
+            XCTAssertEqual(calendar.startOfDay(for: saved.startTime), selectedDay)
         }
     }
 
-    func testPastNineAMClarificationKeepsNineAsAnExplicitTime() throws {
-        let calendar = NovaTimeFormatter.calendar()
-        let day = calendar.startOfDay(for: Date())
+    func testPastNineAMClarificationKeepsNineAsAnExplicitTime() async throws {
+        let calendar = NovaTimeFormatter.calendar(), day = Calendar.current.startOfDay(for: Date())
         NovaResponder.testReferenceDate = calendar.date(bySettingHour: 14, minute: 0, second: 0, of: day)
-        let store = store()
-        store.sendNovaMessage("Ponme dentista")
-        store.sendNovaMessage("A las 9 de la mañana")
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: day)!
+        let store = fixtureStore([question("¿A qué hora?"), question("Las 9 ya pasaron. ¿Para qué día?"), response([fixtureEvent(day: tomorrow, hour: 9)])])
+        await sendFixture(store, "Ponme dentista")
+        await sendFixture(store, "A las 9 de la mañana")
         XCTAssertTrue(store.events.isEmpty)
-        store.sendNovaMessage("mañana")
+        await sendFixture(store, "mañana")
         let saved = try XCTUnwrap(store.events.first)
         XCTAssertEqual(calendar.component(.hour, from: saved.startTime), 9)
-        XCTAssertEqual(calendar.startOfDay(for: saved.startTime), calendar.date(byAdding: .day, value: 1, to: day))
+        XCTAssertEqual(calendar.startOfDay(for: saved.startTime), tomorrow)
     }
 
     func testRemoteExplicitPastDateIsNeverShiftedDuringPersistence() throws {
@@ -902,12 +937,12 @@ extension NovaExecutionTests {
         }
     }
 
-    func testMorningFollowUpPreservesThePreviouslyRequestedDay() {
-        let store = store()
-        store.sendNovaMessage("mañana tengo dentista")
-        store.sendNovaMessage("a las 11 de la mañana")
-        XCTAssertTrue(store.events.first.map { Calendar.current.isDateInTomorrow($0.startTime) } == true,
-                      store.novaMessages.map(\.content).joined(separator: "\n"))
+    func testMorningFollowUpPreservesThePreviouslyRequestedDay() async {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+        let store = fixtureStore([question("¿A qué hora?"), response([fixtureEvent(day: tomorrow, hour: 11)])])
+        await sendFixture(store, "mañana tengo dentista")
+        await sendFixture(store, "a las 11 de la mañana")
+        XCTAssertTrue(store.events.first.map { Calendar.current.isDateInTomorrow($0.startTime) } == true)
     }
 
     func testSecretsAreNeverLearnedEvenIfUserExplicitlyAsks() {
@@ -989,10 +1024,10 @@ extension NovaExecutionTests {
         XCTAssertNil(FocusLocalStore.load(FocusSyncSnapshot.self, forKey: .syncSnapshot))
     }
 
-    func testAnotherLocalGoalAndCompletedChatInvalidateOldRetryIdentity() throws {
-        let store = store()
+    func testAnotherRemoteGoalAndCompletedChatInvalidateOldRetryIdentity() async throws {
+        let store = fixtureStore([response([], mode: .chatOnly, reply: "Podemos continuar.")])
         let first = try XCTUnwrap(store.prepareNovaRequestID(for: "plan anterior"))
-        store.sendNovaMessage("comprar leche")
+        await sendFixture(store, "comprar leche")
         XCTAssertNotEqual(store.prepareNovaRequestID(for: "plan anterior"), first)
         let chat = try XCTUnwrap(store.prepareNovaRequestID(for: "hola"))
         store.receiveNovaResult(response([], mode: .chatOnly, reply: "Hola, ¿en qué te ayudo?"), userText: "hola")
@@ -1281,7 +1316,7 @@ extension NovaExecutionTests {
         XCTAssertNotNil(store.novaPendingProposal)
     }
 
-    func testPendingConstraintCapUsesUTF16AndStopsBeforeNetworkWithoutDiscardingPlan() async throws {
+    func testPendingConstraintCapStillCallsModelAndChecksReplacementWithoutDiscardingPlan() async throws {
         var calls = 0
         let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { _ in
             calls += 1
@@ -1298,9 +1333,9 @@ extension NovaExecutionTests {
         defer { store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
         store.sendNovaMessage("No quiero estudiar después de las 20")
         for _ in 0..<20 { await Task.yield() }
-        XCTAssertEqual(calls, 0)
+        XCTAssertEqual(calls, 1)
         XCTAssertEqual(store.novaPendingProposal?.id, id)
-        XCTAssertTrue(store.novaErrorMessage?.contains("límite de ajustes") == true)
+        XCTAssertNotNil(store.novaErrorMessage)
         XCTAssertTrue(store.events.isEmpty)
         XCTAssertNil(NovaService.PendingProposal(id: id.uuidString, originalRequest: String(repeating: "😀", count: 2001), actions: [event()]))
         XCTAssertEqual(NovaService.PendingProposal.appending("x", to: String(repeating: "a", count: 3998))?.utf16.count, 4000)
@@ -1400,7 +1435,7 @@ final class FocusExperienceRefinementTests: XCTestCase {
             XCTAssertFalse(NovaLocalRoutingPolicy.decide(message).permitsLocalMutation, message)
             XCTAssertFalse(NovaLocalRoutingPolicy.decide(message, hasPendingClarification: true).permitsLocalMutation, message)
         }
-        XCTAssertTrue(NovaLocalRoutingPolicy.decide("gym mañana 18:00").permitsLocalMutation)
+        XCTAssertFalse(NovaLocalRoutingPolicy.decide("gym mañana 18:00").permitsLocalMutation)
         XCTAssertFalse(NovaLocalRoutingPolicy.decide("quizás gym mañana 18:00").permitsLocalMutation)
         let store = FocusDataStore()
         store.sendNovaMessage(variants[0])
@@ -1506,5 +1541,151 @@ final class NovaRelativeCaptureTests: XCTestCase {
         XCTAssertEqual(restored.events.first?.startTime, saved.startTime)
         _ = restored.applyBackendActions(validation.safeActions, userText: message, actionIDs: [id])
         XCTAssertEqual(restored.events.count, 1)
+    }
+}
+
+extension NovaExecutionTests {
+    func testEveryNewConversationIncludingMemoryAndShortAnswersUsesRemoteTransport() async {
+        var requests: [NovaService.Request] = []
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+            requests.append(request)
+            return NovaService.Result(reply: "Respuesta simulada.", actions: [], smartActionsBlocked: false,
+                smartActionsMessage: nil, confidence: 1, shouldAskUser: false, mode: .chatOnly,
+                proposedActions: [], requestId: request.requestID.uuidString)
+        })
+        store.events = []; store.tasks = []; store.novaMessages = []
+        store.settings.novaMemoryEnabled = true
+        store.syncCredentials = .init(accessToken: "synthetic-only", userId: UUID())
+        NovaAIConsent.grant()
+        defer { store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
+        let messages = ["comprar pan", "gym mañana 18:00", "Te tengo que ir a jugar al fútbol a las nueve P.M.",
+            "tengo que ir a un bar con la agustina a las 10 acuérdame", "El en la tarea comprar regalo Agustina pónmela a las cinco",
+            "hoy día como dos horas más tengo que salir a jugar fútbol", "sí", "de la noche", "mejor a las seis",
+            "Cata es mi polola", "Qué sabes de mí", "Olvida todo", "no", "cuando llegue a casa avísame"]
+        for message in messages {
+            store.sendNovaMessage(message)
+            XCTAssertTrue(store.isNovaTyping, message)
+            for _ in 0..<200 where store.isNovaTyping { await Task.yield() }
+            XCTAssertFalse(store.isNovaTyping, message)
+        }
+        XCTAssertEqual(requests.map(\.message), messages)
+        XCTAssertTrue(requests.dropFirst().allSatisfy { !$0.history.isEmpty })
+        XCTAssertTrue(store.events.isEmpty); XCTAssertTrue(store.tasks.isEmpty)
+        XCTAssertTrue(NovaMemoryStore.shared.activeMemories.isEmpty)
+    }
+
+    func testModelApprovedProposalUsesOriginalIdentityAndCannotDuplicateOnAnotherYes() async throws {
+        var requests: [NovaService.Request] = []
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+            requests.append(request)
+            var result = NovaService.Result(reply: "Respuesta simulada.", actions: [], smartActionsBlocked: false,
+                smartActionsMessage: nil, confidence: 1, shouldAskUser: false, mode: .chatOnly,
+                proposedActions: [], requestId: request.requestID.uuidString)
+            if let pending = request.pendingReview { result.proposalDecision = .init(id: pending.id, decision: .confirm) }
+            return result
+        })
+        store.events = []; store.tasks = []; store.novaMessages = []
+        store.receiveNovaResult(response([], mode: .proposal, proposed: [event("Fútbol")], requestID: UUID().uuidString), userText: "Organiza fútbol mañana a las 11")
+        let original = try XCTUnwrap(store.novaPendingProposal)
+        store.syncCredentials = .init(accessToken: "synthetic-only", userId: UUID())
+        NovaAIConsent.grant()
+        defer { store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
+        store.sendNovaMessage("sí")
+        XCTAssertTrue(store.events.isEmpty)
+        for _ in 0..<200 where store.isNovaTyping { await Task.yield() }
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests[0].pendingReview?.id, original.id.uuidString)
+        XCTAssertEqual(requests[0].pendingReview?.actionLabels, original.actionLabels)
+        XCTAssertNil(store.novaPendingProposal)
+        let saved = try XCTUnwrap(store.events.first)
+        XCTAssertEqual(store.events.count, 1)
+        store.sendNovaMessage("confirmo")
+        for _ in 0..<200 where store.isNovaTyping { await Task.yield() }
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertNil(requests[1].pendingReview)
+        XCTAssertEqual(store.events.map(\.id), [saved.id])
+        FocusLocalStore.flush()
+        XCTAssertEqual(FocusDataStore(restoreAccount: false, schedulesNotifications: false).events.map(\.id), [saved.id])
+    }
+
+    func testModelCannotConfirmAReplacedProposal() async throws {
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+            var result = NovaService.Result(reply: "", actions: [], smartActionsBlocked: false, smartActionsMessage: nil,
+                confidence: 1, shouldAskUser: false, mode: .chatOnly, proposedActions: [], requestId: request.requestID.uuidString)
+            result.proposalDecision = .init(id: UUID().uuidString, decision: .confirm)
+            return result
+        })
+        store.events = []; store.tasks = []
+        store.receiveNovaResult(response([], mode: .proposal, proposed: [event()]), userText: "Organiza dentista mañana a las 11")
+        let pending = try XCTUnwrap(store.novaPendingProposal?.id)
+        store.syncCredentials = .init(accessToken: "synthetic-only", userId: UUID())
+        NovaAIConsent.grant()
+        defer { store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
+        store.sendNovaMessage("sí")
+        for _ in 0..<200 where store.isNovaTyping { await Task.yield() }
+        XCTAssertEqual(store.novaPendingProposal?.id, pending)
+        XCTAssertTrue(store.events.isEmpty)
+        XCTAssertEqual(store.novaLastFailedInput, "sí")
+    }
+
+    func testSimpleRequestTransportFailureKeepsDraftAndNeverFallsBack() async {
+        var calls = 0
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { _ in
+            calls += 1; throw URLError(.notConnectedToInternet)
+        })
+        store.events = []; store.tasks = []
+        store.syncCredentials = .init(accessToken: "synthetic-only", userId: UUID())
+        NovaAIConsent.grant()
+        defer { store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
+        store.sendNovaMessage("comprar pan")
+        for _ in 0..<200 where store.isNovaTyping { await Task.yield() }
+        XCTAssertEqual(calls, 1); XCTAssertTrue(store.tasks.isEmpty)
+        XCTAssertEqual(store.novaLastFailedInput, "comprar pan")
+        XCTAssertNotNil(store.novaErrorMessage)
+    }
+
+    func testOldBackendCannotReceiveAReviewDecisionMessage() async throws {
+        NovaCapabilityURLProtocol.configure(.init())
+        let session = capabilitySession()
+        defer { session.invalidateAndCancel() }
+        do {
+            _ = try await NovaService.send(message: "sí", events: [], tasks: [], history: [], accessToken: "synthetic-only",
+                pendingReview: .init(id: "proposal-1", originalRequest: "Borra la tarea", actionLabels: ["Eliminar tarea"]), session: session)
+            XCTFail("The old backend cannot interpret a bound review decision")
+        } catch let error as NovaServiceError {
+            guard case .runtimeUpdating = error else { return XCTFail("Wrong error") }
+        }
+        XCTAssertEqual(NovaCapabilityURLProtocol.requests.map { $0.httpMethod }, ["GET"])
+    }
+}
+
+extension NovaExecutionTests {
+    // Predetermined model responses: these test client execution, not model quality.
+    private func fixtureStore(_ replies: [NovaService.Result]) -> FocusDataStore {
+        var pending = replies
+        let subject = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+            guard !pending.isEmpty else { XCTFail("Unexpected additional provider call"); throw NovaServiceError.offline }
+            let next = pending.removeFirst()
+            return NovaService.Result(reply: next.reply, actions: next.actions, smartActionsBlocked: next.smartActionsBlocked,
+                smartActionsMessage: next.smartActionsMessage, confidence: next.confidence, shouldAskUser: next.shouldAskUser,
+                mode: next.mode, proposedActions: next.proposedActions, requestId: request.requestID.uuidString)
+        })
+        subject.settings.novaMemoryEnabled = false
+        subject.syncCredentials = .init(accessToken: "synthetic-only", userId: UUID())
+        NovaAIConsent.grant()
+        return subject
+    }
+    private func sendFixture(_ subject: FocusDataStore, _ message: String) async {
+        subject.sendNovaMessage(message)
+        for _ in 0..<200 where subject.isNovaTyping { await Task.yield() }
+        XCTAssertFalse(subject.isNovaTyping)
+    }
+    private func fixtureEvent(_ title: String = "Dentista", day: Date, hour: Int) -> BackendAction {
+        .addEvent(BackendEventCreate(title: title, timeString: String(format: "%02d:00", hour), endTimeString: nil,
+            dateString: NovaTimeFormatter.formatISODate(from: day), section: nil, icon: "event", reminderOffsets: nil,
+            reminderNotes: nil, location: nil, notes: nil, subtitle: nil))
+    }
+    private func question(_ text: String) -> NovaService.Result {
+        response([], mode: .clarification, ask: true, reply: text)
     }
 }

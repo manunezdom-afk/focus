@@ -1,3 +1,4 @@
+import { sanitizePendingReview } from './novaPendingReview.js'
 import { ASSISTANT_NAME } from './assistantBrand.js'
 import { buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText } from './openaiNova.js'
@@ -7,7 +8,6 @@ import { ACTION_TYPES, messageForLimit } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
 import { selectNovaRoutes, novaTierRoute, shouldEscalateNova } from './novaRouter.js'
-import { activePendingProposal } from './novaPendingProposal.js'
 import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost,
   beginNovaAttempt, settleNovaAttempt, recoverNovaReplay } from './novaAdmission.js'
 export { selectNovaRoutes } from './novaRouter.js'
@@ -16,12 +16,21 @@ function usageFor(data) {
   const usage = data?.usage
   const input = usage?.input_tokens, output = usage?.output_tokens
   const cached = usage?.input_tokens_details?.cached_tokens
-  const written = usage?.input_tokens_details?.cache_write_tokens
+  const written = usage?.input_tokens_details?.cache_write_tokens ?? 0
   const reasoning = usage?.output_tokens_details?.reasoning_tokens ?? 0
   if (![input, output, cached, written, reasoning].every(value => Number.isSafeInteger(value) && value >= 0)
     || cached + written > input || reasoning > output) return { input_tokens: 0, output_tokens: 0, source: 'unavailable' }
   return { input_tokens: input, output_tokens: output, cached_input_tokens: cached,
     cache_creation_input_tokens: written, reasoning_tokens: reasoning, source: 'openai_usage' }
+}
+// Only fields actually returned by Responses count as provider evidence.
+// A selected route/model alone is never a successful provider call.
+export function providerEvidence(data) {
+  const usage = usageFor(data)
+  if (typeof data?.id !== 'string' || !/^resp_[a-zA-Z0-9_-]{1,110}$/.test(data.id) ||
+      typeof data?.model !== 'string' || !/^[a-zA-Z0-9._-]{1,100}$/.test(data.model) || usage.source === 'unavailable') return null
+  return { responseId: data.id, model: data.model, inputTokens: usage.input_tokens,
+    outputTokens: usage.output_tokens, cachedInputTokens: usage.cached_input_tokens, reasoningTokens: usage.reasoning_tokens }
 }
 const unavailable = requestId => ({ httpStatus: 503, body: { error: 'assistant_unavailable', requestId,
   message: `${ASSISTANT_NAME} no está disponible por un momento. Puedes crear tus pendientes manualmente y volver a intentarlo.`, actions: [], proposed_actions: [] } })
@@ -60,7 +69,7 @@ export function prepareNovaRoute(body, dateContext, route) {
     || relativeDepartureSchedule(activeIntentText(body.message, body.history), dateContext)
   while (true) {
     const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, temporalHints, discussedEventIds: body.discussedEventIds,
-      pendingProposal: activePendingProposal(body.message, body.pendingProposal, body.events), repairing: route.repairing === true })
+      pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true })
     try {
       const history = boundNovaInput({ systemPrompt, message: body.message, history: body.history,
         schema: NOVA_OPENAI_SCHEMA.schema, maxInputTokens: route.maxInputTokens })
@@ -185,7 +194,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
       try { payload = JSON.parse(output) } catch { throw Object.assign(new Error('invalid_json'), { code: 'invalid_json' }) }
       result = validateNovaPlan({ payload, userMessage: body.message, history: route.history,
         events: body.events, tasks: body.tasks, memories: route.memories, discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, dateContext, requestId })
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId })
       if (!result.validation.ok) error = Object.assign(new Error('invalid_plan'), { code: 'invalid_plan' })
     } catch (failure) { error = failure }
     const usage = usageFor(data)
@@ -200,7 +209,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
       recorded = await track({ admin, userId, action_type: ACTION_TYPES.NOVA_MESSAGE, endpoint: 'focus-assistant', model: route.model,
         usage, cost_override_usd: estimate, success: !error, error_type: error ? errorCode(error) : null,
         duration_ms: Date.now() - attemptStarted, metadata: { request_id: requestId, admission_lease_id: leaseId,
-          provider: 'openai', tier: route.tier, reasoning_effort: route.reasoningEffort, service_tier: 'default',
+          provider: 'openai', provider_response_id: providerEvidence(data)?.responseId, provider_model: providerEvidence(data)?.model, tier: route.tier, reasoning_effort: route.reasoningEffort, service_tier: 'default',
           retry_attempt: index, escalated: index > 0 && route.tier !== routes[0].tier,
           routing_reason: route.routeReason, escalation_reason: previousError || 'none', complexity: route.decision.tier,
           budget_level: authorization.budget_level || admission.budget_level,
@@ -222,7 +231,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
       : error ? errorCode(error) : result?.shouldAskUser ? 'resolvable_clarification' : 'none'
     if (!trackingOK) { response = unavailable(requestId); break }
     if (result) response = { httpStatus: 200, body: { ...result,
-      processing: { route: 'remote_ai', model: route.model, reason: route.routeReason } } }
+      processing: { route: 'remote_ai', model: route.model, reason: route.routeReason,
+        provider: providerEvidence(data), durationMs: Date.now() - attemptStarted, estimatedCostUSD: estimate } } }
     if (shouldEscalateNova({ error, result, route, nextRoute: routes[index+1], body }) && !premiumDenied) continue
     break
   }

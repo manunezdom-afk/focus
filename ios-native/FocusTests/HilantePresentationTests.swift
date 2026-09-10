@@ -52,19 +52,27 @@ final class ScheduledCommitmentTests: XCTestCase {
     }
     private func store() -> FocusDataStore {
         FocusDataStore(restoreAccount: false, schedulesNotifications: false, novaTransport: { _ in
-            XCTFail("A certified commitment must not call Luna, Terra or Sol")
+            XCTFail("This persistence fixture must not perform network calls")
             throw URLError(.notConnectedToInternet)
         })
     }
-    func testConcreteCommitmentsPersistAndKeepActionTitles() throws {
+    func testValidatedCommitmentsPersistAndKeepActionTitles() throws {
         let cases = [("tengo que salir a las 3:20", "Salir", 15, 20, 0),
                      ("a las 5 tengo que irme", "Salir", 17, 0, 0),
                      ("mañana tengo que estar en la U a las 10", "Estar en la U", 10, 0, 1),
                      ("a las 7 paso a buscar a Juan", "Pasar a buscar a Juan", 19, 0, 0)]
         let subject = store()
+        var responses: [NovaService.Result] = []
         for (message, title, hour, minute, dayOffset) in cases {
-            XCTAssertEqual(NovaLocalRoutingPolicy.decide(message).reason, "explicit_scheduled_commitment")
-            subject.sendNovaMessage(message)
+            XCTAssertEqual(NovaLocalRoutingPolicy.decide(message).reason, "openai_required")
+            let day = Calendar.current.date(byAdding: .day, value: dayOffset, to: NovaResponder.referenceNow)!
+            let action = BackendAction.addEvent(BackendEventCreate(title: title, timeString: String(format: "%02d:%02d", hour, minute),
+                endTimeString: nil, dateString: NovaTimeFormatter.formatISODate(from: day), section: nil, icon: "event",
+                reminderOffsets: nil, reminderNotes: nil, location: nil, notes: nil, subtitle: nil))
+            let result = NovaService.Result(reply: "Preparado.", actions: [action], smartActionsBlocked: false, smartActionsMessage: nil,
+                confidence: 1, shouldAskUser: false, mode: .chatWithAction, proposedActions: [], requestId: UUID().uuidString)
+            responses.append(result)
+            subject.receiveNovaResult(result, userText: message)
             let event = try XCTUnwrap(subject.events.first { $0.title == title && Calendar.current.component(.hour, from: $0.startTime) == hour })
             XCTAssertEqual(event.title, title)
             XCTAssertEqual(Calendar.current.component(.hour, from: event.startTime), hour)
@@ -78,7 +86,7 @@ final class ScheduledCommitmentTests: XCTestCase {
         let reloaded = store()
         XCTAssertEqual(reloaded.events.count, 4)
         XCTAssertEqual(Set(reloaded.events.map(\.title)), Set(cases.map { $0.1 }))
-        subject.sendNovaMessage(cases[0].0)
+        subject.receiveNovaResult(responses[0], userText: cases[0].0)
         XCTAssertEqual(subject.events.count, 4)
     }
     func testQuestionsHypothesesAndReferencesDoNotAuthorizeMutation() {
@@ -96,10 +104,20 @@ final class ScheduledCommitmentTests: XCTestCase {
     func testCommitmentDoesNotClaimSuccessWhenPersistenceFails() {
         let subject = store()
         FocusLocalStore.testRejectSynchronousWrite = { $0 == .syncSnapshot }
-        subject.sendNovaMessage("tengo que salir a las 3:20")
+        simulatedCapture(subject, title: "Salir", hour: 15)
         XCTAssertTrue(subject.events.isEmpty)
         XCTAssertFalse(subject.novaMessages.last?.content.contains("Te dejé") == true)
     }
+}
+
+@MainActor
+private func simulatedCapture(_ subject: FocusDataStore, title: String, hour: Int) {
+    let action = BackendAction.addEvent(BackendEventCreate(title: title, timeString: String(format: "%02d:00", hour),
+        endTimeString: nil, dateString: NovaTimeFormatter.formatISODate(from: NovaResponder.referenceNow), section: nil,
+        icon: "event", reminderOffsets: nil, reminderNotes: nil, location: nil, notes: nil, subtitle: nil))
+    let result = NovaService.Result(reply: "Preparado.", actions: [action], smartActionsBlocked: false, smartActionsMessage: nil,
+        confidence: 1, shouldAskUser: false, mode: .chatWithAction, proposedActions: [], requestId: UUID().uuidString)
+    subject.receiveNovaResult(result, userText: "\(title) hoy a las \(hour):00")
 }
 
 @MainActor
@@ -127,7 +145,7 @@ final class HomeReplyPersistenceTests: XCTestCase {
     func testDismissalKeepsEventTasksHistoryAndOutboxAcrossRelaunch() throws {
         let subject = store()
         _ = subject.addTask(FocusTask(title: "Tarea que se conserva"))
-        subject.sendNovaMessage("a las 5 tengo que irme")
+        simulatedCapture(subject, title: "Salir", hour: 17)
         let reply = try XCTUnwrap(subject.homeReply)
         let events = subject.events, tasks = subject.tasks, history = subject.novaMessages
         let outbox = subject.pendingSyncCount
@@ -143,7 +161,7 @@ final class HomeReplyPersistenceTests: XCTestCase {
         XCTAssertEqual(restored.novaMessages.map(\.id), history.map(\.id))
         XCTAssertEqual(restored.pendingSyncCount, outbox)
         XCTAssertEqual(Calendar.current.component(.hour, from: try XCTUnwrap(restored.events.first).startTime), 17)
-        restored.sendNovaMessage("a las 7 paso a buscar a Juan")
+        simulatedCapture(restored, title: "Buscar a Juan", hour: 19)
         XCTAssertNotNil(restored.homeReply)
         XCTAssertNotEqual(restored.homeReply?.id, reply.id)
         XCTAssertFalse(restored.dismissHomeReply(reply.id))
@@ -151,7 +169,7 @@ final class HomeReplyPersistenceTests: XCTestCase {
     }
     func testNewReplySurvivesReconstructionAndSemanticNoOpSync() throws {
         let subject = store()
-        subject.sendNovaMessage("a las 5 tengo que irme")
+        simulatedCapture(subject, title: "Salir", hour: 17)
         let id = try XCTUnwrap(subject.homeReply?.id)
         subject.events[0].lastSyncedAt = Date()
         XCTAssertEqual(subject.homeReply?.id, id)

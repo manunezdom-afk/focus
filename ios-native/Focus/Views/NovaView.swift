@@ -234,14 +234,27 @@ struct NovaCaptureField: View {
                 text = transcript; sendAfterDictation = true
             })
         }
-        .sheet(isPresented: $showConsent, onDismiss: { pendingText = nil }) {
+        .onChange(of: store.novaLastFailedInput) { _, failed in
+            if text.isEmpty, let failed { text = failed }
+        }
+        .sheet(isPresented: $showConsent, onDismiss: {
+            store.cancelNovaConsentRequest()
+            pendingText = nil
+        }) {
             NovaAIConsentSheet {
+                guard store.novaConsentPendingText != nil else {
+                    showConsent = false
+                    return
+                }
                 NovaAIConsent.grant()
-                let value = pendingText
-                pendingText = nil; showConsent = false
-                if let value { send(value) }
+                pendingText = nil
+                showConsent = false
+                text = ""
+                store.resumeNovaMessageAfterConsent()
             } onDecline: {
-                pendingText = nil; showConsent = false
+                store.cancelNovaConsentRequest()
+                pendingText = nil
+                showConsent = false
             }
         }
     }
@@ -281,17 +294,20 @@ struct NovaCaptureField: View {
     private func submit() {
         guard canSend else { return }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if store.syncCredentials != nil && !NovaAIConsent.granted {
-            pendingText = value; focused = false; showConsent = true
-        } else { send(value) }
+        send(value)
     }
 
     private func send(_ value: String) {
         guard !store.isNovaTyping else { return }
         focused = false
-        text = ""
         onSend()
         store.sendNovaMessage(value)
+        if store.novaConsentPendingText == value {
+            pendingText = value
+            showConsent = true
+        } else if store.novaLastFailedInput != value {
+            text = ""
+        }
     }
 }
 

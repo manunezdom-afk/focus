@@ -44,7 +44,7 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
       return ['localhost', '127.0.0.1'].includes(url.hostname) ? route.continue() : route.abort()
     })
     await page.route('**/api/ai-capabilities', route => route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify({ runtime: 'focus-openai-v1', chat_provider: 'openai' }) }))
+      body: JSON.stringify({ runtime: 'focus-openai-v1', chat_provider: 'openai', proposal_decisions: true }) }))
     await page.addInitScript(() => {
       localStorage.setItem('focus_onboarding_completed_v1', '1')
       localStorage.setItem('focus_welcome_last', new Date().toISOString().slice(0, 10))
@@ -264,6 +264,118 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
       expect((await savedEvents(page)).filter(event => event.title === 'Fútbol').map(event => event.id)).toEqual([stored[0].id])
     })
   }
+
+  for (const scenario of [
+    { message: 'tengo que ir a un bar con la agustina a las 10 acuérdame', title: 'Ir a un bar con Agustina', hour: '22:00', home: true, reminder: 0 },
+    { message: 'hoy día como dos horas más tengo que salir a jugar fútbol', title: 'Salir a jugar fútbol', hour: '17:00', home: false, reminder: null },
+  ]) test(`OpenAI requerido: ${scenario.home ? 'bar desde Home' : 'en dos horas desde chat'} guarda y aparece en Home/Agenda`, async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-09-10T18:00Z') })
+    let calls = 0
+    await mockAssistant(page, ({ requestId, body }) => {
+      calls++
+      expect(body.message).toBe(scenario.message)
+      const payload = wirePlan([wireAction({ type: 'create_event', title: scenario.title, dateISO: '2026-09-10',
+        time: scenario.hour, reminderOffsetMinutes: scenario.reminder, sourceText: body.message })])
+      return { body: validateNovaPlan({ payload, userMessage: body.message, history: body.history,
+        dateContext: buildDateContext(body.clientNow, 'America/Santiago'), requestId }) }
+    })
+    if (scenario.home) {
+      await page.setViewportSize({ width: 393, height: 852 })
+      await page.goto('/')
+      await page.evaluate(() => localStorage.setItem('focus_ai_consent_v3:guest:chat', '1'))
+      await page.getByRole('textbox').first().fill(scenario.message)
+      await page.getByRole('textbox').first().press('Enter')
+    } else {
+      await openHilante(page)
+      await send(page, scenario.message)
+    }
+    await expect(page.getByText(`Añadí ${scenario.title} en este dispositivo.`, { exact: true }).first()).toBeVisible()
+    expect(calls).toBe(1)
+    const saved = (await savedEvents(page))[0]
+    expect(parseTimeRange(saved.time).startH).toBe(Number(scenario.hour.slice(0, 2)))
+    expect(saved.title).toBe(scenario.title)
+    if (!scenario.home) await page.getByRole('button', { name: 'Cerrar Hilante', exact: true }).click()
+    else await page.getByRole('button', { name: 'Calendario', exact: true }).click()
+    await page.getByRole('button', { name: 'JUE 10', exact: true }).click()
+    await expect(page.getByText(scenario.title, { exact: true }).first()).toBeVisible()
+    await page.getByRole('button', { name: 'Mi Día', exact: true }).click()
+    await expect(page.getByText(scenario.title, { exact: true }).first()).toBeVisible()
+    expect((await savedEvents(page)).map(event => event.id)).toEqual([saved.id])
+  })
+
+  test('OpenAI requerido: sí aplica la propuesta exacta una sola vez', async ({ page }) => {
+    const requests = []
+    await mockAssistant(page, ({ requestId, body }) => {
+      requests.push(body)
+      if (body.message === 'Organiza fútbol mañana') return { body: { requestId, mode: 'proposal', confidence: 1,
+        reply: 'Revisa el evento.', actions: [], proposed_actions: [{ type: 'add_event', event: { title: 'Fútbol propuesta', date: '2027-09-10', time: '21:00' } }] } }
+      if (!body.pendingReview) return { body: reply(requestId, 'No queda una propuesta pendiente.') }
+      return { body: validateNovaPlan({ payload: wirePlan([], { mode: 'confirmation' }), userMessage: body.message,
+        pendingReview: body.pendingReview, dateContext: buildDateContext(body.clientNow, 'America/Santiago'), requestId }) }
+    })
+    await openHilante(page)
+    await send(page, 'Organiza fútbol mañana')
+    await expect(page.getByText('Preparé una propuesta. Revisa los cambios en la bandeja antes de aplicarlos.', { exact: true })).toBeVisible()
+    expect(await savedEvents(page)).toHaveLength(0)
+    await send(page, 'sí')
+    await expect(page.getByText('Añadí Fútbol propuesta en este dispositivo.', { exact: true }).first()).toBeVisible()
+    const saved = (await savedEvents(page))[0]
+    expect(requests).toHaveLength(2)
+    expect(requests[1].pendingReview.originalRequest).toBe('Organiza fútbol mañana')
+    expect(requests[1].pendingReview.items).toBeUndefined()
+    await send(page, 'confirmo')
+    await expect(page.getByText('No queda una propuesta pendiente.', { exact: true })).toBeVisible()
+    expect(requests).toHaveLength(3)
+    expect((await savedEvents(page)).map(event => event.id)).toEqual([saved.id])
+  })
+
+  test('OpenAI requerido: JSON inválido conserva el borrador y muestra el fallo real', async ({ page }) => {
+    await page.route('**/api/focus-assistant', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{incompleto' }))
+    await openHilante(page)
+    await send(page, 'comprar pan')
+    await expect(page.getByText('No pude verificar la respuesta de Hilante. Tu mensaje sigue aquí.', { exact: true })).toBeVisible()
+    await expect(input(page)).toHaveValue('comprar pan')
+    expect(await savedEvents(page)).toHaveLength(0)
+  })
+
+  test('OpenAI requerido: cuota conserva el borrador sin ejecución local', async ({ page }) => {
+    let calls = 0
+    await mockAssistant(page, () => { calls++; return { status: 429, body: { error: 'ai_budget_reached', message: 'Se alcanzó el presupuesto de IA.' } } })
+    await openHilante(page)
+    await send(page, 'comprar pan')
+    await expect(page.getByText('Se alcanzó el presupuesto de IA.', { exact: true })).toBeVisible()
+    await expect(input(page)).toHaveValue('comprar pan')
+    expect(calls).toBe(1)
+    expect(await savedEvents(page)).toHaveLength(0)
+  })
+
+  test('OpenAI requerido: editar Comprar regalo Agustina y mejor a las seis conserva ID', async ({ page }) => {
+    const requests = []
+    await mockAssistant(page, ({ requestId, body }) => {
+      requests.push(body)
+      if (requests.length === 1) return { body: { requestId, mode: 'chat_with_action', confidence: 1, reply: 'Preparado.',
+        actions: [{ type: 'add_task', task: { label: 'Comprar regalo Agustina', date: '2026-09-10' } }] } }
+      const payload = wirePlan([wireAction({ type: 'edit_task', title: '', targetTaskId: body.tasks.find(task => task.label === 'Comprar regalo Agustina').id,
+        time: requests.length === 2 ? '17:00' : '18:00', sourceText: body.message })])
+      return { body: validateNovaPlan({ payload, userMessage: body.message, history: body.history, tasks: body.tasks,
+        dateContext: buildDateContext(Date.parse('2026-09-10T18:00Z'), 'America/Santiago'), requestId }) }
+    })
+    await page.clock.install({ time: new Date('2026-09-10T18:00Z') })
+    await openHilante(page)
+    const tasks = () => page.evaluate(() => Object.keys(localStorage).filter(key => /^focus_tasks/.test(key))
+      .flatMap(key => { try { const rows = JSON.parse(localStorage.getItem(key)); return Array.isArray(rows) ? rows : [] } catch { return [] } }))
+    await send(page, 'Comprar regalo Agustina hoy')
+    await expect.poll(async () => (await tasks()).length).toBe(1)
+    const id = (await tasks())[0].id
+    await send(page, 'El en la tarea comprar regalo Agustina pónmela a las cinco')
+    await expect.poll(async () => parseTimeRange((await tasks())[0].time)?.startH).toBe(17)
+    await send(page, 'mejor a las seis')
+    await expect.poll(async () => parseTimeRange((await tasks())[0].time)?.startH).toBe(18)
+    expect(requests).toHaveLength(3)
+    expect((await tasks()).map(task => task.id)).toEqual([id])
+    expect((await tasks())[0].date).toBe('2026-09-10')
+    expect(await savedEvents(page)).toHaveLength(0)
+  })
 
   test('una continuación usa el ID del recibo real y conserva el mismo evento', async ({ page }) => {
     const requests = []

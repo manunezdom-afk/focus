@@ -1,3 +1,4 @@
+import { sanitizePendingReview, permitsProposalDecision } from './novaPendingReview.js'
 import { createHash } from 'node:crypto'
 import { hasExplicitEditIntent, hasExplicitDeleteIntent } from './calendarIntent.js'
 import { userMentionedExplicitDuration, userAskedToBlockTime } from './durations.js'
@@ -9,7 +10,7 @@ import { explicitClockEvidence, personalCaptureEvidence } from './novaCaptureEvi
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
   'save_memory', 'forget_memory', 'chat_only', 'clarify'])
-export const NOVA_MODES = Object.freeze(['chat_only', 'chat_with_action', 'proposal', 'clarification', 'confirmation'])
+export const NOVA_MODES = Object.freeze(['chat_only', 'chat_with_action', 'proposal', 'clarification', 'confirmation', 'proposal_discard'])
 const nullableString = { type: ['string', 'null'] }
 const actionProperties = {
   type: { type: 'string', enum: NOVA_ACTION_TYPES }, title: { type: 'string' },
@@ -379,7 +380,7 @@ export function activeIntentText(message, history = []) {
 
 /** Single, provider-independent gate. Returns a plan; persistence happens in Focus. */
 export function validateNovaPlan({ payload, userMessage = '', history = [], events = [], tasks = [],
-  memories = [], discussedEventIds = [], pendingProposal = null, requestId, reqId, dateContext, strict = true } = {}) {
+  memories = [], discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true } = {}) {
   const id = requestId || reqId || null
   const issues = []
   const reject = code => { issues.push(code) }
@@ -402,6 +403,20 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     reject('mode_action_conflict'); return empty()
   }
   if (!bounded(payload.userConfirmationText ?? '', 2000, true)) { reject('invalid_reply'); return empty() }
+  if (pendingReview && mode === 'confirmation' && incoming.length) {
+    reject('invalid_proposal_decision'); return empty('No pude verificar la aprobación del lote original. La propuesta sigue pendiente.')
+  }
+  if ((mode === 'confirmation' && !incoming.length) || mode === 'proposal_discard') {
+    const reviewed = sanitizePendingReview(pendingReview)
+    const decision = mode === 'confirmation' ? 'confirm' : 'discard'
+    if (!reviewed || incoming.length || payload.needsClarification || !permitsProposalDecision(userMessage, decision)) {
+      reject('invalid_proposal_decision'); return empty('¿Quieres aplicar o descartar la propuesta que revisaste?')
+    }
+    return { reply: '', actions: [], proposed_actions: [], mode: 'chat_only', confidence: 0.9,
+      shouldAskUser: false, requestId: id, smart_actions_blocked: false, smart_actions_message: null,
+      follow_up_question: null, execution_pending: decision === 'confirm',
+      proposalDecision: { id: reviewed.id, decision }, validation: { ok: true, issues: [] }, _dropped: [] }
+  }
   const pending = activePendingProposal(userMessage, pendingProposal, events)
   const scope = pending ? String(userMessage) : activeIntentText(userMessage, history)
   const scopeNorm = norm(scope)

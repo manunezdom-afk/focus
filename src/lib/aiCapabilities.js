@@ -4,8 +4,8 @@ const updating = () => Object.assign(new Error(ASSISTANT_UPDATING_MESSAGE), { co
 
 export async function fetchWithAICompatibility(url, options = {}, fetchImpl = globalThis.fetch) {
   const target = new URL(url, globalThis.location?.href || 'https://www.usefocus.me')
-  let readOnlyContext = false
-  try { readOnlyContext = JSON.parse(options.body)?.mode === 'today-context' } catch {}
+  let readOnlyContext = false, requiresReview = false
+  try { const body = JSON.parse(options.body); readOnlyContext = body?.mode === 'today-context'; requiresReview = !!body?.pendingReview } catch {}
   if (String(options.method || 'GET').toUpperCase() === 'POST' && target.pathname === '/api/focus-assistant' && !readOnlyContext) {
     const capabilityURL = new URL('/api/ai-capabilities', target.origin)
     try {
@@ -13,7 +13,7 @@ export async function fetchWithAICompatibility(url, options = {}, fetchImpl = gl
         headers: { Accept: 'application/json' }, signal: options.signal })
       if (response.status !== 200 || !response.headers.get('content-type')?.toLowerCase().includes('application/json')) throw updating()
       const data = await response.json()
-      if (data?.runtime !== 'focus-openai-v1' || data?.chat_provider !== 'openai') throw updating()
+      if (data?.runtime !== 'focus-openai-v1' || data?.chat_provider !== 'openai' || requiresReview && data?.proposal_decisions !== true) throw updating()
     } catch (error) {
       if (options.signal?.aborted) throw error
       throw updating()

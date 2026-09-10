@@ -1,5 +1,7 @@
 # Reglas para agentes IA en Focus
 
+**Decisión 2026-09-10:** toda nueva petición conversacional válida, con sesión y consentimiento, desde Home o Hilante (texto/dictado y continuaciones) pasa por OpenAI. No usar parser, aprendizaje de memoria ni respuestas locales como atajo. Las reglas locales solo validan/calculan; las acciones manuales siguen sin IA. Conservar borrador y explicar fallos de autorización/red/presupuesto; replay no repite llamadas. Confirmar por texto requiere interpretación del modelo y ejecución del lote revisado con sus IDs y snapshots originales. Evidencia real exige ID de Responses, modelo devuelto y tokens; una etiqueta de routing o un mock no basta.
+
 > Versión 2026-05-26. Reglas nuevas arriba, protocolo Claude × Codex preservado abajo.
 
 ## 0. Estado actual del repo (lee esto primero)

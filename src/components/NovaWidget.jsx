@@ -1,13 +1,12 @@
 import { clearEventReference, rememberEventReceipt, consumeEventReference } from '../utils/assistantEventReference.js'
 import { assistantTransportFailure } from '../utils/assistantTransportFailure.js'
-import { appendProposalRequest, PROPOSAL_CONTEXT_LIMIT } from '../utils/pendingProposal.js'
+import { callFocusAssistant } from '../services/hilanteClient.js'
 import { useState, useRef, useEffect, useCallback, memo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useUserProfile } from '../hooks/useUserProfile'
 import { useUserMemories } from '../hooks/useUserMemories'
 import MicButton from './MicButton'
 import { logSignal } from '../services/signalsService'
-import { getCachedBehavior } from '../services/behaviorAnalysis'
 import { apiFetch } from '../lib/apiClient'
 import { isIOSSafari } from '../lib/permissions'
 import { createVAD } from '../lib/voiceActivityDetector'
@@ -20,7 +19,6 @@ import { hasAIConsent, grantAIConsent } from '../lib/aiConsent'
 import AIConsentCard from './AIConsentCard'
 import { advanceAccountEpoch } from '../utils/verifiedMutation.js'
 import { assistantSessionKey, readAssistantHistory, prepareLogicalRequest, clearLogicalRequest } from '../utils/assistantSession.js'
-import { assistantTaskContext } from '../utils/assistantTaskContext.js'
 
 // En Safari iPhone webkitSpeechRecognition existe desde iOS 14.5 y sí funciona
 // en Safari regular con permiso concedido. Antes gateábamos SR=null
@@ -76,6 +74,8 @@ function NovaWidget({
   events = [],
   tasks = [],
   pendingProposal = null,
+  pendingReview = null,
+  onResolveProposal,
   onAddEvent,
   onEditEvent,
   onDeleteEvent,
@@ -102,7 +102,7 @@ function NovaWidget({
   const epochRef = useRef(null)
   epochRef.current = advanceAccountEpoch(epochRef.current, user?.id)
   const liveRef = useRef(null)
-  liveRef.current = { epoch: epochRef.current, userId: user?.id, events, tasks, memories, pendingProposal, onAddEvent, onEditEvent, onDeleteEvent,
+  liveRef.current = { epoch: epochRef.current, userId: user?.id, events, tasks, memories, pendingProposal, pendingReview, onResolveProposal, onAddEvent, onEditEvent, onDeleteEvent,
     onAddTask, onUpdateTask, onDeleteTask, onAddMemory: addMemory, onDeleteMemory: deleteMemory, onDeleteMemories: deleteMemories }
   const busyRef = useRef(false)
   const requestRef = useRef(null)
@@ -646,17 +646,14 @@ function NovaWidget({
     }
 
     const sentContext = liveRef.current
-    if (sentContext.pendingProposal && appendProposalRequest(sentContext.pendingProposal.originalRequest, msg) === null) {
-      setReply(PROPOSAL_CONTEXT_LIMIT)
-      return
-    }
+    historyRef.current = readAssistantHistory(sessionStorage, sentContext.userId)
     const discussedEventIds = consumeEventReference(sessionStorage, sentContext.userId, {
       message: msg, events: sentContext.events, history: historyRef.current, pendingProposal: sentContext.pendingProposal,
     })
     busyRef.current = true
     let requestId
     try {
-      requestRef.current = await prepareLogicalRequest(localStorage, sentContext.userId, 'widget', msg)
+      requestRef.current = await prepareLogicalRequest(localStorage, sentContext.userId, 'conversation', msg)
       requestId = requestRef.current.id
     } catch {
       busyRef.current = false
@@ -679,58 +676,14 @@ function NovaWidget({
     })
 
     try {
-      const res = await apiFetch('/api/focus-assistant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId },
-        body: JSON.stringify({
-          message: msg,
-          events,
-          tasks: assistantTaskContext(tasks, msg, historyRef.current.slice(0, -1)),
-          history: historyRef.current.slice(0, -1).slice(-20),
-          discussedEventIds,
-          pendingProposal: sentContext.pendingProposal || undefined,
-          location,
-          profile,
-          memories,
-          behavior: getCachedBehavior(),
-          clientNow: Date.now(),
-          clientTimezone: (typeof Intl !== 'undefined' && Intl.DateTimeFormat().resolvedOptions().timeZone) || 'UTC',
-          // Personalidad local del usuario → el backend la inyecta en el
-          // system prompt del LLM para que el tono del reply la refleje.
-          // readPreferenceSync toma el valor justo antes de enviar (sin lag
-          // por re-render) y sanea valores inválidos al default 'focus'.
-          novaPersonality: readPreferenceSync('novaPersonality'),
-        }),
-      })
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        const code = data?.error
-        // quota_exceeded ahora trae un message ya armado por plan
-        // (free / early_access). Lo preferimos al texto genérico.
-        const statusMsg = code === 'quota_exceeded' && data?.message
-          ? data.message
-          : ({
-              rate_limit:           'Muchos mensajes seguidos. Espera unos segundos.',
-              upstream_rate_limit:  'Muchos mensajes seguidos. Espera unos segundos.',
-              upstream_overloaded:  'El servicio está sobrecargado. Reintenta.',
-              invalid_api_key:      'Servicio no disponible en este momento.',
-              no_api_key:           'Servicio no disponible en este momento.',
-              message_too_long:     'Mensaje demasiado largo.',
-              llm_bad_output:       'No pude procesarlo. Repite por favor.',
-              auth_required:        'Inicia sesión para hablar con Hilante.',
-              quota_exceeded:       'Llegaste al límite diario de mensajes. Vuelve mañana.',
-            }[code] || data?.message || `Error ${res.status}`)
-        const err = new Error(statusMsg)
-        err.code = code
-        err.completedRetryable = completedRetryableFailure(res.status, data, requestId)
-        throw err
-      }
-
-      const data = await res.json()
+      const data = await callFocusAssistant({ message: msg, events, tasks, memories,
+        history: historyRef.current.slice(0, -1).slice(-12), requestId, discussedEventIds,
+        pendingProposal: sentContext.pendingProposal, pendingReview: sentContext.pendingReview })
       if (!mountedRef.current || liveRef.current.epoch !== sentContext.epoch) return
       const prepared = prepareAssistantResponse(data, sentContext, { requestId, forceReview: proposeMode })
       let outcome = prepared
+      if (prepared.ok && prepared.kind === 'proposal_decision') outcome = liveRef.current.onResolveProposal?.(prepared.decision, sentContext.pendingReview)
+        || { ok: false, message: 'La propuesta ya no está disponible. Revisa su estado.' }
       if (prepared.ok && prepared.kind === 'review') outcome = enqueueAssistantReview(prepared.actions, onProposeActions, { originalRequest: msg, replacesProposalId: data.replacesProposalId, expectedProposal: sentContext.pendingProposal })
       if (prepared.ok && prepared.kind === 'execute') outcome = applyAssistantActions(prepared.actions, liveRef.current)
       rememberEventReceipt(sessionStorage, sentContext.userId, outcome, prepared.kind)
@@ -739,20 +692,21 @@ function NovaWidget({
       } else {
         setChips((outcome.receipts || []).map(receipt => ({ id: receipt.action.actionId, icon: 'check_circle', label: receipt.message, done: true })))
       }
+      if (!outcome.ok) setInput(current => current || msg)
       const message = outcome.message || 'No pude aplicar la respuesta.'
       historyRef.current = [...historyRef.current, { role: 'assistant', content: message }]
       setChatHistory([...historyRef.current])
       setReply('')
       try { sessionStorage.setItem(assistantSessionKey('history', sentContext.userId), JSON.stringify(historyRef.current.slice(-40))) } catch {}
-      if (outcome.ok || !prepared.ok) { requestRef.current = null; clearLogicalRequest(localStorage, sentContext.userId, 'widget') }
+      if (outcome.ok || !prepared.ok) { requestRef.current = null; clearLogicalRequest(localStorage, sentContext.userId, 'conversation') }
     } catch (err) {
       if (!mountedRef.current || liveRef.current.epoch !== sentContext.epoch) return
       const transportMessage = assistantTransportFailure(err)
-      if (err.code === 'assistant_updating' || transportMessage) setInput(msg)
-      if (err.completedRetryable) { requestRef.current = null; clearLogicalRequest(localStorage, sentContext.userId, 'widget') }
+      setInput(current => current || msg)
+      if (err.completedRetryable) { requestRef.current = null; clearLogicalRequest(localStorage, sentContext.userId, 'conversation') }
       const errMsg = transportMessage || (err?.message && typeof err.message === 'string' && err.message.length < 200
         ? err.message
-        : novaSay('error_connection', readPreferenceSync('novaPersonality')))
+        : 'Hilante no está disponible. Tu mensaje sigue aquí.')
       historyRef.current = [...historyRef.current, { role: 'assistant', content: errMsg }]
       setChatHistory([...historyRef.current])
       setReply('')

@@ -1,6 +1,6 @@
 import { clearEventReference, rememberEventReceipt, consumeEventReference } from '../utils/assistantEventReference.js'
 import { assistantTransportFailure } from '../utils/assistantTransportFailure.js'
-import { appendProposalRequest, PROPOSAL_CONTEXT_LIMIT } from '../utils/pendingProposal.js'
+import { callFocusAssistant } from '../services/hilanteClient.js'
 import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useUserMemories } from '../hooks/useUserMemories'
@@ -16,7 +16,6 @@ import { hasAIConsent, grantAIConsent } from '../lib/aiConsent'
 import AIConsentCard from './AIConsentCard'
 import { advanceAccountEpoch } from '../utils/verifiedMutation.js'
 import { assistantSessionKey, readAssistantHistory, prepareLogicalRequest, clearLogicalRequest } from '../utils/assistantSession.js'
-import { assistantTaskContext } from '../utils/assistantTaskContext.js'
 
 // En Safari iPhone webkitSpeechRecognition existe desde iOS 14.5 y sí funciona
 // en muchos contextos (Safari regular con permiso concedido). Antes gateábamos
@@ -31,68 +30,6 @@ const SR = typeof window !== 'undefined' &&
 
 function describeAction(action) { return action.receiptMessage || actionLabel(action) }
 
-async function callFocusAssistant({ message, events, tasks, memories, history, requestId, pendingProposal, discussedEventIds }) {
-  let res
-  try {
-    res = await apiFetch('/api/focus-assistant', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId },
-      body: JSON.stringify({
-        message,
-        events,
-        tasks: assistantTaskContext(tasks, message, history),
-        history,
-        discussedEventIds,
-        pendingProposal: pendingProposal || undefined,
-        memories,
-        clientNow: Date.now(),
-        clientTimezone: (typeof Intl !== 'undefined' && Intl.DateTimeFormat().resolvedOptions().timeZone) || 'UTC',
-        // Personalidad local → system prompt del LLM. Lectura síncrona de la
-        // preferencia para que el valor enviado corresponda al estado de
-        // Ajustes en este instante, sin depender de re-renders.
-        novaPersonality: readPreferenceSync('novaPersonality'),
-      }),
-    })
-  } catch (netErr) {
-    if (netErr?.code === 'assistant_updating') throw netErr
-    // Sin esto, una desconexión de red o un AbortController por timeout dejaba
-    // al cliente colgado en "Focus está pensando…". Ahora propagamos un código
-    // que el caller mapea a un mensaje útil.
-    const aborted = ['AbortError', 'TimeoutError'].includes(netErr?.name)
-    const err = new Error(aborted ? 'timeout' : 'network_error')
-    err.code = aborted ? 'timeout' : 'network_error'
-    throw err
-  }
-
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}))
-    const code = data?.error
-    // El backend ya devuelve un mensaje específico por plan en quota_exceeded
-    // (ej. "Llegaste al límite diario en el plan gratis…"). Si vino, lo usamos
-    // tal cual; si no, caemos al diccionario local.
-    const friendly = code === 'quota_exceeded' && data?.message
-      ? data.message
-      : {
-          auth_required:       'Inicia sesión para hablar con Hilante.',
-          quota_exceeded:      'Llegaste al límite diario de mensajes con Hilante. Vuelve mañana.',
-          rate_limit:          'Muchos mensajes seguidos. Espera unos segundos.',
-          upstream_rate_limit: 'Muchos mensajes seguidos. Espera unos segundos.',
-          upstream_overloaded: 'El servicio está sobrecargado. Reintenta.',
-          timeout:             'La respuesta tardó demasiado. Intenta otra vez.',
-          no_api_key:          'Servicio no configurado. Vuelve a intentarlo en un rato.',
-          invalid_api_key:     'Servicio temporalmente no disponible. Reintenta más tarde.',
-          llm_bad_output:      'Tuve un problema procesando la respuesta. Repite el mensaje.',
-          internal_error:      'Error interno. Reintenta en un momento.',
-        }[code]
-    const err = new Error(friendly || code || 'error')
-    err.code = code
-    err.status = res.status
-    err.completedRetryable = completedRetryableFailure(res.status, data, requestId)
-    throw err
-  }
-  return res.json()
-}
-
 export default function FocusBar({
   onAddEvent,
   onEditEvent,
@@ -105,6 +42,8 @@ export default function FocusBar({
   events = [],
   tasks = [],
   pendingProposal = null,
+  pendingReview = null,
+  onResolveProposal,
   inline = false,
   seed = null,
   onShowUndo,
@@ -122,7 +61,7 @@ export default function FocusBar({
   const epochRef = useRef(null)
   epochRef.current = advanceAccountEpoch(epochRef.current, user?.id)
   const liveRef = useRef(null)
-  liveRef.current = { epoch: epochRef.current, userId: user?.id, events, tasks, memories, pendingProposal, onAddEvent, onEditEvent, onDeleteEvent,
+  liveRef.current = { epoch: epochRef.current, userId: user?.id, events, tasks, memories, pendingProposal, pendingReview, onResolveProposal, onAddEvent, onEditEvent, onDeleteEvent,
     onAddTask, onUpdateTask, onDeleteTask, onAddMemory: addMemory, onDeleteMemory: deleteMemory, onDeleteMemories: deleteMemories }
   const busyRef = useRef(false)
   const requestRef = useRef(null)
@@ -403,6 +342,7 @@ export default function FocusBar({
   async function handleSend(input, consentGranted = false) {
     const msg = (input ?? text).trim()
     if (!msg || busyRef.current) return
+    if (msg.length > 4000) { setReply({ content: 'El mensaje es demasiado largo. Acórtalo un poco.', actions: [] }); return }
 
     // Primer uso de Nova en este dispositivo: retener el mensaje y pedir
     // consentimiento para el envío a proveedores de IA antes de transmitir.
@@ -412,17 +352,14 @@ export default function FocusBar({
     }
 
     const sentContext = liveRef.current
-    if (sentContext.pendingProposal && appendProposalRequest(sentContext.pendingProposal.originalRequest, msg) === null) {
-      setReply({ content: PROPOSAL_CONTEXT_LIMIT, actions: [] })
-      return
-    }
+    historyRef.current = readAssistantHistory(sessionStorage, sentContext.userId)
     const discussedEventIds = consumeEventReference(sessionStorage, sentContext.userId, {
       message: msg, events: sentContext.events, history: historyRef.current, pendingProposal: sentContext.pendingProposal,
     })
     busyRef.current = true
     let requestId
     try {
-      requestRef.current = await prepareLogicalRequest(localStorage, sentContext.userId, 'focusbar', msg)
+      requestRef.current = await prepareLogicalRequest(localStorage, sentContext.userId, 'conversation', msg)
       requestId = requestRef.current.id
     } catch {
       busyRef.current = false
@@ -455,11 +392,13 @@ export default function FocusBar({
         events,
         tasks,
         memories,
-        history: historyRef.current.slice(0, -1).slice(-20), requestId, discussedEventIds, pendingProposal: sentContext.pendingProposal,
+        history: historyRef.current.slice(0, -1).slice(-12), requestId, discussedEventIds, pendingProposal: sentContext.pendingProposal, pendingReview: sentContext.pendingReview,
       })
       if (!mountedRef.current || liveRef.current.epoch !== sentContext.epoch) return
       const prepared = prepareAssistantResponse(result, sentContext, { requestId })
       let outcome = prepared
+      if (prepared.ok && prepared.kind === 'proposal_decision') outcome = liveRef.current.onResolveProposal?.(prepared.decision, sentContext.pendingReview)
+        || { ok: false, message: 'La propuesta ya no está disponible. Revisa su estado.' }
       if (prepared.ok && prepared.kind === 'review') outcome = enqueueAssistantReview(prepared.actions, onProposeActions, { originalRequest: msg, replacesProposalId: result.replacesProposalId, expectedProposal: sentContext.pendingProposal })
       if (prepared.ok && prepared.kind === 'execute') outcome = applyAssistantActions(prepared.actions, liveRef.current)
       rememberEventReceipt(sessionStorage, sentContext.userId, outcome, prepared.kind)
@@ -467,24 +406,25 @@ export default function FocusBar({
       const actions = receipts.map(item => ({ ...item.action, receiptMessage: item.message }))
       const undoable = receipts.filter(item => item.undo)
       if (undoable.length) onShowUndo?.(receipts.map(item => item.message).join(' '), () => undoable.forEach(item => item.undo()))
+      if (!outcome.ok) setText(current => current || msg)
       const message = outcome.message || 'No pude aplicar la respuesta.'
       historyRef.current = [...historyRef.current, { role: 'assistant', content: message }]
       try { sessionStorage.setItem(assistantSessionKey('history', sentContext.userId), JSON.stringify(historyRef.current.slice(-40))) } catch {}
       setReply({ content: message, actions })
-      if (outcome.ok || !prepared.ok) { requestRef.current = null; clearLogicalRequest(localStorage, sentContext.userId, 'focusbar') }
+      if (outcome.ok || !prepared.ok) { requestRef.current = null; clearLogicalRequest(localStorage, sentContext.userId, 'conversation') }
     } catch (err) {
       if (!mountedRef.current || liveRef.current.epoch !== sentContext.epoch) return
       const transportMessage = assistantTransportFailure(err)
-      if (err.code === 'assistant_updating' || transportMessage) setText(msg)
-      if (err.completedRetryable) { requestRef.current = null; clearLogicalRequest(localStorage, sentContext.userId, 'focusbar') }
+      setText(current => current || msg)
+      if (err.completedRetryable) { requestRef.current = null; clearLogicalRequest(localStorage, sentContext.userId, 'conversation') }
       // Mensaje preciso por código. Si callFocusAssistant ya armó un texto
       // amigable, usamos ese; si no, caemos al fallback genérico de Nova.
       // Siempre liberamos isThinking en el finally — el spinner no debe
       // sobrevivir a un error.
-      console.warn('[Nova] focus-assistant fallo:', err?.code || err?.message || err)
+      console.warn('[Nova] focus-assistant fallo:', err?.code || 'transport_error')
       const errMsg = transportMessage || (err?.message && err.message !== 'error' && err.message !== err.code
         ? err.message
-        : novaSay('error_connection', readPreferenceSync('novaPersonality')))
+        : 'Hilante no está disponible. Tu mensaje sigue aquí.')
       setReply({ content: errMsg, actions: [] })
     } finally {
       busyRef.current = false

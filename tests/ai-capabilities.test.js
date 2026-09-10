@@ -11,7 +11,7 @@ async function invoke(method='GET') {
 test('capability identifies OpenAI code without exposing credentials or claiming availability',async()=>{
   const result=await invoke()
   assert.equal(result.status,200)
-  assert.deepEqual(result.body,{runtime:'focus-openai-v1',chat_provider:'openai'})
+  assert.deepEqual(result.body,{runtime:'focus-openai-v1',chat_provider:'openai',conversation_policy:'openai_required_v1',proposal_decisions:true,revision:process.env.VERCEL_GIT_COMMIT_SHA || null})
   assert.match(result.headers['Cache-Control'],/no-store/)
 })
 test('capability is read-only and supports CORS preflight',async()=>{
