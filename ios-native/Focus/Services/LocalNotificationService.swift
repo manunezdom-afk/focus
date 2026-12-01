@@ -1,41 +1,40 @@
 import Foundation
 import UserNotifications
+import Combine
 
 extension Notification.Name {
     /// Disparado cuando el usuario toca una notificación local de Focus
     /// (recordatorio puntual o aviso de evento). `userInfo["eventId"]`
     /// contiene el UUID del evento como String. La UI escucha esto para
     /// saltar a la tab Mi Día.
+    static let focusNotificationDelivered = Notification.Name("focus.notification.delivered")
     static let focusReminderTapped = Notification.Name("focus.reminder.tapped")
 }
 
-/// Servicio de notificaciones LOCALES (UserNotifications framework).
-///
-/// Programa avisos puntuales en el iPhone para `FocusEvent` que sean
-/// recordatorios (`isReminder == true`). NO usa APNs remoto, NO requiere
-/// servidor, NO requiere entitlements especiales.
-///
-/// Reglas:
-/// - Identifier estable por evento: `focus-reminder-event-<UUID>`. Si se
-///   re-llama `schedule(for:)` con el mismo id, iOS reemplaza la pendiente.
-/// - No programa si el evento ya pasó (iOS lo ignoraría igual, pero
-///   evitamos llenar el log).
-/// - No programa si el toggle `remindersEnabled` está apagado.
-/// - `cancel(for:)` borra silenciosamente — si no existía, no crashea.
-/// - `requestAuthorization()` pide permiso una sola vez (iOS recuerda la
-///   decisión); si ya está concedido, devuelve `.authorized` inmediato.
-///
-/// Privacidad: el contenido de la notificación incluye el título del
-/// evento + ubicación si la tiene. No incluye `id`, no incluye tokens,
-/// no incluye datos sensibles. El cuerpo cumple con la regla del usuario
-/// de mensajes cortos y útiles.
+/// Local notification queue for explicit event reminders and optional Hilante
+/// suggestions. Both work from the device's snapshot, including while offline.
 @MainActor
-final class LocalNotificationService: NSObject, UNUserNotificationCenterDelegate {
+final class LocalNotificationService: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
 
     static let shared = LocalNotificationService()
-    private var revisions: [UUID: UUID] = [:]
-    private var generation = UUID()
-    private var desiredEvents: [FocusEvent] = []
+    private struct QueueSnapshot {
+        let revision = UUID()
+        let owner: String
+        let events: [FocusEvent]
+        let advice: [ProactiveAdvice]
+    }
+    private var latest: QueueSnapshot?
+    private var syncing = false
+    private var revision = UUID()
+
+    struct AdviceTap: Equatable {
+        let destination: ProactiveAdvice.Destination
+        let taskID: UUID?
+        let expiresAt: Date
+        let owner: String
+    }
+    @Published var pendingAdviceTap: AdviceTap?
+
 
     private override init() {
         super.init()
@@ -100,123 +99,30 @@ final class LocalNotificationService: NSObject, UNUserNotificationCenterDelegate
 
     // MARK: - Scheduling
 
-    /// Programa una notificación local para el evento si:
-    /// - es recordatorio puntual (`isReminder == true`), **O**
-    /// - tiene `reminderOffsets` configurados (≥ 1 offset) — caso típico:
-    ///   evento regular tipo "Ducharme 10:00" al que el usuario le pegó
-    ///   un aviso de "10 min antes" → `reminderOffsets=[10]`, isReminder
-    ///   sigue false porque el evento en sí no es un compromiso de aviso.
-    ///   El usuario igual quiere recibir la notif a las 09:50.
-    /// - su `startTime` está en el futuro,
-    /// - el toggle global lo permite (lo chequea el caller),
-    /// - el permiso está concedido (lo chequea el caller).
-    ///
-    /// Idempotente: usar la misma id reemplaza la pendiente anterior, así
-    /// que es seguro llamarla varias veces (por ejemplo en `mergeRemoteEvents`).
-    private func scheduleReminder(for event: FocusEvent, allowedFireDates: Set<Date>) async {
-        let isReminderEvent = event.isReminder == true
-        let hasOffsets = !(event.reminderOffsets?.isEmpty ?? true)
-        guard isReminderEvent || hasOffsets else {
-            // Ni recordatorio puntual ni con offsets → no programamos.
-            // El caller (FocusDataStore.syncLocalNotification) garantiza
-            // que cualquier pendiente previa se cancela.
-            return
+    private func reminderRequest(for event: FocusEvent, at fireDate: Date) -> UNNotificationRequest {
+        let title = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayTitle = title.isEmpty ? "Focus" : title
+        let content = UNMutableNotificationContent()
+        let offset = Int(round(event.startTime.timeIntervalSince(fireDate) / 60))
+        let note = event.reminderOffsets?.firstIndex(of: offset).flatMap { event.reminderNote(at: $0) }
+        let when = subtitle(forFireDate: fireDate, eventStart: event.startTime)
+        if let note, !note.isEmpty {
+            content.title = note
+            content.subtitle = "\(displayTitle) — \(when)"
+        } else {
+            content.title = displayTitle
+            content.subtitle = when
         }
-        guard event.startTime > Date() else {
-            // Fecha ya pasó — iOS la rechazaría. Nos saltamos para no
-            // ensuciar logs.
-            return
-        }
+        content.body = event.location?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        content.sound = .default
+        content.userInfo = ["eventId": event.id.uuidString]
+        let id = Self.identifier(for: event.id) + "-" + String(Int(fireDate.timeIntervalSince1970))
+        return UNNotificationRequest(identifier: id, content: content, trigger: Self.trigger(at: fireDate))
+    }
 
-        // Antes de programar la nueva, cancelamos cualquier pendiente de
-        // este evento (puede haber múltiples si tiene varios offsets).
-        let revision = UUID()
-        revisions[event.id] = revision
-        let scheduledGeneration = generation
-        let pending = await UNUserNotificationCenter.current().pendingNotificationRequests()
-        guard revisions[event.id] == revision, generation == scheduledGeneration else { return }
-        let prefix = Self.identifier(for: event.id)
-        UNUserNotificationCenter.current().removePendingNotificationRequests(
-            withIdentifiers: pending.map(\.identifier).filter { $0 == prefix || $0.hasPrefix(prefix + "-") }
-        )
-
-        // Calculamos las fechas en que dispararán las notificaciones.
-        // - Si hay `reminderOffsets`, programamos uno por cada offset
-        //   (startTime - offset). Filtramos los que ya pasaron.
-        // - Si no hay offsets, programamos una sola al startTime.
-        let fireDates = Self.plannedFireDates(for: event, now: Date()).filter { allowedFireDates.contains($0) }
-        guard !fireDates.isEmpty else { return }
-
-        let center = UNUserNotificationCenter.current()
-        let cleanTitle = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let displayTitle = cleanTitle.isEmpty ? "Focus" : cleanTitle
-
-        // Mapeamos cada fireDate a su offset original para poder anclar
-        // la nota custom (reminderNotes[i] está alineado a reminderOffsets[i]).
-        let noteForFire = noteMapForFires(event: event, fireDates: fireDates)
-
-        for (index, fireDate) in fireDates.enumerated() {
-            let content = UNMutableNotificationContent()
-            // Si hay nota custom para esta fire date, ESA es el título de la
-            // notif (la ACCIÓN concreta que el user quiere recordar). El
-            // título del evento pasa al subtitle como contexto. Caso user:
-            // "tengo partido 3 PM acuérdame 20 min antes de echar zapatillas":
-            //   - title = "Echar las zapatillas a la mochila"
-            //   - subtitle = "Partido — En 20 min"
-            //   - body = location si la hay
-            // Si NO hay nota custom → comportamiento legacy:
-            //   - title = título del evento (ej. "Ducharme")
-            //   - subtitle = "En 10 min"
-            //   - body = location
-            // Dictionary[Int: String?] devuelve String?? por nested optional;
-            // doble flatMap → String? con la nota efectiva.
-            let note = noteForFire[index].flatMap { $0 }
-            if let note = note, !note.isEmpty {
-                content.title = note
-                content.subtitle = "\(displayTitle) — \(subtitle(forFireDate: fireDate, eventStart: event.startTime))"
-            } else {
-                content.title = displayTitle
-                content.subtitle = subtitle(forFireDate: fireDate, eventStart: event.startTime)
-            }
-            // Body = ubicación (si la hay) o vacío. NO repetimos el título
-            // porque ya está en `content.title` o `subtitle`.
-            if let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !location.isEmpty {
-                content.body = location
-            } else {
-                content.body = ""
-            }
-            content.sound = .default
-            content.userInfo = ["eventId": event.id.uuidString]
-
-            let components = Calendar.current.dateComponents(
-                [.year, .month, .day, .hour, .minute, .second, .timeZone],
-                from: fireDate
-            )
-            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-
-            // Identifier por offset para poder cancelar individualmente.
-            // El primer fire usa el id base (compatibilidad con cancelReminder).
-            // Each scheduling revision has its own identifier. A late completion
-            // can remove its own request without cancelling a newer edit's alert.
-            let identifier = "\(Self.identifier(for: event.id))-\(revision.uuidString)-\(index)"
-
-            let request = UNNotificationRequest(
-                identifier: identifier,
-                content: content,
-                trigger: trigger
-            )
-
-            do {
-                try await center.add(request)
-                guard revisions[event.id] == revision, generation == scheduledGeneration else {
-                    center.removePendingNotificationRequests(withIdentifiers: [identifier])
-                    return
-                }
-            } catch {
-                debugLog("[LocalNotificationService] schedule failed: \(error.localizedDescription)")
-            }
-        }
+    private static func trigger(at date: Date) -> UNCalendarNotificationTrigger {
+        let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second, .timeZone], from: date)
+        return UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
     }
 
     struct PlannedReminder: Equatable {
@@ -238,26 +144,115 @@ final class LocalNotificationService: NSObject, UNUserNotificationCenterDelegate
         return Array(candidates.prefix(max(0, min(64, capacity))))
     }
 
-    /// Reconcile the whole queue whenever data changes or the app becomes active.
-    /// Existing non-Focus requests also consume the app's 64 available slots.
-    func synchronizeReminders(for events: [FocusEvent]) async {
-        desiredEvents = events
-        generation = UUID()
-        let currentGeneration = generation
-        revisions.removeAll()
+    /// One writer owns the device queue. If another edit arrives during an
+    /// await, drain the newest account snapshot before this writer exits.
+    func synchronizeReminders(for events: [FocusEvent], advice: [ProactiveAdvice] = []) async {
+        let snapshot = QueueSnapshot(owner: FocusLocalStore.scopedStorageKey(for: "advice"), events: events, advice: advice)
+        revision = snapshot.revision
+        latest = snapshot
+        guard !syncing else { return }
+        syncing = true
+        defer { syncing = false }
+        while let next = latest {
+            latest = nil
+            await reconcile(next)
+        }
+    }
+
+    private func current(_ snapshot: QueueSnapshot) -> Bool {
+        snapshot.revision == revision && snapshot.owner == FocusLocalStore.scopedStorageKey(for: "advice")
+    }
+
+    private func reconcile(_ snapshot: QueueSnapshot) async {
         let center = UNUserNotificationCenter.current()
         let pending = await center.pendingNotificationRequests()
-        guard generation == currentGeneration else { return }
-        let own = pending.filter { $0.identifier.hasPrefix(Self.eventReminderPrefix) }
-        let available = max(0, 64 - (pending.count - own.count))
-        let window = Self.plannedWindow(events: events, now: Date(), capacity: available)
-        center.removePendingNotificationRequests(withIdentifiers: own.map(\.identifier))
-        let datesByEvent = Dictionary(grouping: window, by: \.eventID)
-        for event in events where datesByEvent[event.id] != nil {
-            guard generation == currentGeneration else { return }
-            let dates = Set((datesByEvent[event.id] ?? []).map(\.fireDate))
-            await scheduleReminder(for: event, allowedFireDates: dates)
+        guard current(snapshot) else { return }
+        let ours = pending.filter {
+            $0.identifier.hasPrefix(Self.eventReminderPrefix) || $0.identifier.hasPrefix(ProactiveAdvice.identifierPrefix)
         }
+        let now = Date()
+        let available = max(0, 64 - (pending.count - ours.count))
+        let window = Self.plannedWindow(events: snapshot.events, now: now, capacity: available)
+        let byID = Dictionary(snapshot.events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var desired = window.compactMap { slot in
+            byID[slot.eventID].map { reminderRequest(for: $0, at: slot.fireDate) }
+        }
+        // Persist scheduled times per account. Clearing a delivered notification
+        // while Focus is closed must not release that day's allowance again.
+        let bookings = FocusLocalStore.load([String: Date].self, forKey: .adviceBookings) ?? [:]
+        let tips = Self.availableAdvice(snapshot.advice, bookings: bookings, now: now, capacity: available - desired.count)
+        var reserved = bookings.filter { $0.value <= now && now.timeIntervalSince($0.value) < 2 * 86_400 }
+        for tip in tips { reserved[tip.id] = tip.fireDate }
+        if bookings == reserved || FocusLocalStore.saveSync(reserved, forKey: .adviceBookings) {
+            desired.append(contentsOf: tips.map { Self.adviceRequest($0, owner: snapshot.owner) })
+        }
+
+        let changes = Self.queueChanges(pending: ours, desired: desired)
+        if !changes.remove.isEmpty { center.removePendingNotificationRequests(withIdentifiers: changes.remove) }
+        // Manual reminders are first. A task edit never removes an unchanged
+        // imminent reminder, including a request with the older identifier format.
+        for request in changes.add {
+            guard current(snapshot) else { return }
+            guard let trigger = request.trigger as? UNCalendarNotificationTrigger, trigger.nextTriggerDate() != nil else { continue }
+            do { try await center.add(request) }
+            catch {
+                if current(snapshot), request.identifier.hasPrefix(ProactiveAdvice.identifierPrefix) {
+                    reserved.removeValue(forKey: request.identifier)
+                    FocusLocalStore.saveSync(reserved, forKey: .adviceBookings)
+                }
+                debugLog("[LocalNotificationService] scheduling failed")
+            }
+        }
+        let delivered = await center.deliveredNotifications()
+        guard current(snapshot) else { return }
+        // Once Focus is open the user sees the latest agenda. Remove old lock-screen tips.
+        let old = delivered.map { $0.request.identifier }.filter { $0.hasPrefix(ProactiveAdvice.identifierPrefix) }
+        if !old.isEmpty { center.removeDeliveredNotifications(withIdentifiers: old) }
+    }
+
+    static func queueChanges(pending: [UNNotificationRequest], desired: [UNNotificationRequest])
+        -> (remove: [String], add: [UNNotificationRequest]) {
+        var remaining = pending
+        var add: [UNNotificationRequest] = []
+        for wanted in desired {
+            if let index = remaining.firstIndex(where: { existing in
+                // Previous builds used a revision suffix per reminder. Compare
+                // the payload and delivery time to retain a matching old request.
+                let sameEvent = wanted.identifier.hasPrefix(eventReminderPrefix) && existing.identifier.hasPrefix(eventReminderPrefix)
+                guard wanted.identifier == existing.identifier || sameEvent else { return false }
+                return existing.content.title == wanted.content.title && existing.content.body == wanted.content.body &&
+                    existing.content.subtitle == wanted.content.subtitle &&
+                    (existing.content.userInfo as NSDictionary).isEqual(wanted.content.userInfo as NSDictionary) &&
+                    (existing.trigger as? UNCalendarNotificationTrigger)?.dateComponents == (wanted.trigger as? UNCalendarNotificationTrigger)?.dateComponents
+            }) {
+                remaining.remove(at: index)
+            } else {
+                add.append(wanted)
+            }
+        }
+        return (remaining.map(\.identifier), add)
+    }
+
+    static func availableAdvice(_ tips: [ProactiveAdvice], bookings: [String: Date], now: Date,
+                                capacity: Int) -> [ProactiveAdvice] {
+        var seen = Set<String>()
+        return Array(tips.sorted { $0.fireDate < $1.fireDate }.filter { tip in
+            tip.fireDate > now && tip.expiresAt > tip.fireDate &&
+                bookings[tip.id].map { $0 > now } != false && seen.insert(tip.id).inserted
+        }.prefix(max(0, capacity)))
+    }
+
+    static func adviceRequest(_ tip: ProactiveAdvice, owner: String) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = tip.title
+        content.body = tip.body
+        content.interruptionLevel = .passive
+        content.threadIdentifier = "focus-hilante-advice"
+        var info: [String: Any] = ["dayID": tip.id, "owner": owner, "destination": tip.destination.rawValue,
+                                   "fire": tip.fireDate.timeIntervalSince1970, "expiry": tip.expiresAt.timeIntervalSince1970]
+        if let task = tip.taskID { info["task"] = task.uuidString }
+        content.userInfo = info
+        return UNNotificationRequest(identifier: tip.id, content: content, trigger: trigger(at: tip.fireDate))
     }
 
     /// Calcula las fechas reales en las que se van a disparar las notifs
@@ -277,27 +272,6 @@ final class LocalNotificationService: NSObject, UNUserNotificationCenterDelegate
             .sorted()
     }
 
-    /// Mapea cada índice de la lista de fireDates (ya filtradas + ordenadas)
-    /// al note custom correspondiente. Por la complejidad de filtrar
-    /// (futuras) y reordenar, mapeamos cada fireDate de vuelta al offset
-    /// original y luego al note en `reminderNotes[i]`. Si el evento no
-    /// tiene offsets ni notas, retorna [:] vacío.
-    private func noteMapForFires(event: FocusEvent, fireDates: [Date]) -> [Int: String?] {
-        guard let offsets = event.reminderOffsets, !offsets.isEmpty else { return [:] }
-        var map: [Int: String?] = [:]
-        for (fireIdx, fireDate) in fireDates.enumerated() {
-            let deltaMinutes = Int(round(event.startTime.timeIntervalSince(fireDate) / 60))
-            // Buscar offset original que matchee ese delta. Si hay duplicados
-            // (raro), tomamos el primero.
-            if let offsetIdx = offsets.firstIndex(of: deltaMinutes) {
-                map[fireIdx] = event.reminderNote(at: offsetIdx)
-            } else {
-                map[fireIdx] = nil
-            }
-        }
-        return map
-    }
-
     /// Genera el subtitle según la relación entre el fireDate y el startTime
     /// del evento. Si la diferencia es ≥ 1 min, decimos "En N min".
     /// Si es 0 (o casi), decimos "Empieza a las HH:MM".
@@ -314,42 +288,6 @@ final class LocalNotificationService: NSObject, UNUserNotificationCenterDelegate
         fmt.locale = Locale(identifier: "es_CL")
         fmt.dateFormat = "HH:mm"
         return "Empieza a las \(fmt.string(from: eventStart))"
-    }
-
-    // MARK: - Cancellation
-
-    /// Cancela TODAS las notifs pendientes asociadas al evento — la base
-    /// (`focus-reminder-event-<id>`) y todas las variantes con sufijo
-    /// `-0`, `-1`, etc. cuando hay múltiples offsets. Silencioso si no
-    /// había nada pendiente.
-    func cancelReminder(eventId: UUID) {
-        let revision = UUID()
-        revisions[eventId] = revision
-        let base = Self.identifier(for: eventId)
-        Task { [weak self] in
-            let center = UNUserNotificationCenter.current()
-            let pending = await center.pendingNotificationRequests()
-            guard self?.revisions[eventId] == revision else { return }
-            let ids = pending.map(\.identifier).filter { $0 == base || $0.hasPrefix(base + "-") }
-            center.removePendingNotificationRequests(withIdentifiers: ids)
-        }
-    }
-
-    /// Limpia TODAS las notificaciones de recordatorio (las que comienzan
-    /// con `focus-reminder-event-`). Útil para "Reset local" en Ajustes y
-    /// para signOut. NO toca otras notificaciones del sistema.
-    func cancelAllReminders() async {
-        desiredEvents = []
-        generation = UUID()
-        let cancellationGeneration = generation
-        revisions.removeAll()
-        let center = UNUserNotificationCenter.current()
-        let pending = await center.pendingNotificationRequests()
-        guard generation == cancellationGeneration else { return }
-        let ourIds = pending
-            .map(\.identifier)
-            .filter { $0.hasPrefix(Self.eventReminderPrefix) }
-        center.removePendingNotificationRequests(withIdentifiers: ourIds)
     }
 
     // MARK: - Debug
@@ -376,12 +314,14 @@ final class LocalNotificationService: NSObject, UNUserNotificationCenterDelegate
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .sound, .list])
-        // While the app is running, replenish the next reminder after delivery.
-        // A background/suspended app replenishes when it becomes active again.
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.synchronizeReminders(for: self.desiredEvents)
+        let isAdvice = notification.request.identifier.hasPrefix(ProactiveAdvice.identifierPrefix)
+        completionHandler(isAdvice ? [.list] : [.banner, .sound, .list])
+        // Let a foreground tip remain in Notification Center until the next edit
+        // or activation. Explicit reminders should refill the finite queue.
+        if !isAdvice {
+            Task { @MainActor in
+                NotificationCenter.default.post(name: .focusNotificationDelivered, object: nil)
+            }
         }
     }
 
@@ -400,6 +340,17 @@ final class LocalNotificationService: NSObject, UNUserNotificationCenterDelegate
         // Solo respondemos al action default (tap del banner). Dismiss
         // y otras acciones del system no deberían navegar.
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else {
+            completionHandler()
+            return
+        }
+        let info = response.notification.request.content.userInfo
+        if response.notification.request.identifier.hasPrefix(ProactiveAdvice.identifierPrefix) {
+            if let value = info["destination"] as? String, let destination = ProactiveAdvice.Destination(rawValue: value),
+               let expiry = info["expiry"] as? Double, let owner = info["owner"] as? String {
+                let tap = AdviceTap(destination: destination, taskID: (info["task"] as? String).flatMap(UUID.init(uuidString:)),
+                                    expiresAt: Date(timeIntervalSince1970: expiry), owner: owner)
+                Task { @MainActor in self.pendingAdviceTap = tap }
+            }
             completionHandler()
             return
         }

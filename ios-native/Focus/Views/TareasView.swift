@@ -9,6 +9,7 @@ private enum TaskFilter: String, CaseIterable, Identifiable {
 struct TareasView: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
+    @EnvironmentObject private var nav: NavigationCoordinator
     @State private var filter: TaskFilter = .pending
     @State private var showCreate = false
     @State private var editingTask: FocusTask?
@@ -90,6 +91,14 @@ struct TareasView: View {
                     }
                     .accessibilityLabel("Nueva tarea")
                     .accessibilityIdentifier("task.new")
+                }
+            }
+            .task(id: nav.pendingAdviceTaskID) {
+                guard let id = nav.pendingAdviceTaskID else { return }
+                nav.pendingAdviceTaskID = nil
+                filter = .pending
+                if let task = store.tasks.first(where: { $0.id == id && !$0.done }) {
+                    editingTask = task
                 }
             }
             .sheet(isPresented: $showCreate) {

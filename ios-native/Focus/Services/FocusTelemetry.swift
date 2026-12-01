@@ -12,6 +12,7 @@ enum FocusTelemetry {
         case novaActionSuccess = "nova_action_success"
         case novaActionFailure = "nova_action_failure"
         case taskCompleted = "task_completed"
+        case adviceOpened = "advice_opened"
         case reminderCreated = "reminder_created"
     }
 

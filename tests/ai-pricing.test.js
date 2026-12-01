@@ -151,6 +151,36 @@ test('admisión falla cerrada si venció revisión, fecha inválida o modelo ret
   assert.equal(getModelPricing('gpt-5.6-luna', { at: PRICING_REVIEW_UNTIL }).stale, true)
 })
 
+test('la revalidación de diciembre admite únicamente los modelos de chat y foto hasta su próximo corte', () => {
+  const reviewed = ['gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol', 'claude-haiku-4-5']
+  for (const model of Object.keys(pricingInternals.PRICING_PER_MILLION)) {
+    const options = { at: '2026-12-01T00:00:00Z', requireCurrent: true }
+    const price = getModelPricing(model, options)
+    assert.equal(!!price, reviewed.includes(model), model)
+    if (price) {
+      assert.equal(price.verifiedAt, '2026-12-01T00:00:00.000Z')
+      assert.equal(getModelPricing(model, { ...options, at: '2027-02-28T23:59:59Z' }).stale, false)
+      assert.equal(getModelPricing(model, { ...options, at: '2027-03-01T00:00:00Z' }), null)
+    }
+  }
+})
+
+test('Sol conserva la contabilidad promocional y usa la tarifa estándar en diciembre', () => {
+  const model = 'gpt-5.6-sol'
+  const before = getModelPricing(model, { at: '2026-11-30T23:59:59Z' })
+  const at = '2026-12-01T00:00:00Z'
+  const current = getModelPricing(model, { at, requireCurrent: true })
+  const prices = rate => [rate.input, rate.cachedInput, rate.cacheWrite, rate.output]
+  assert.deepEqual(prices(before), [4, 0.4, 5, 20])
+  assert.equal(before.stale, true)
+  assert.equal(before.verifiedAt, '2026-09-08T00:00:00.000Z')
+  assert.deepEqual(prices(current), [5, 0.5, 6.25, 30])
+  assert.deepEqual(prices(getModelPricing(model, { at, inputTokens: 272_001 })), [10, 1, 12.5, 45])
+  const usage = { model, input_tokens: 1000, cached_input_tokens: 500, cache_creation_input_tokens: 100, output_tokens: 200 }
+  assert.equal(calculateAICost({ ...usage, at: '2026-09-09' }).cost_usd, 0.0063)
+  assert.equal(calculateAICost({ ...usage, at }).cost_usd, 0.008875)
+})
+
 test('OpenAI cache reads/writes no se cobran dos veces como input ordinario', () => {
   const result = calculateAICost({ model: 'gpt-5.6-luna', at: verifiedDate,
     input_tokens: 15_000, cached_input_tokens: 12_000, cache_creation_input_tokens: 3_000,

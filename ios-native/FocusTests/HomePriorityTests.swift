@@ -77,6 +77,47 @@ final class HomePriorityTests: XCTestCase {
         XCTAssertFalse(plan.items.contains { $0.taskID == linkedTask.id })
     }
 
+    func testTodaysTimedDeadlineStaysVisibleAboveThreeTasksWithoutAnHour() throws {
+        let today = try date(day: 9)
+        let deadline = FocusTask(title: "Entregar informe", dueDate: today,
+                                 dueTime: now.addingTimeInterval(15 * 60))
+        let flexible = [
+            FocusTask(title: "Archivar", priority: .baja, dueDate: today),
+            FocusTask(title: "Comprar", priority: .media, dueDate: today),
+            FocusTask(title: "Revisar", priority: .alta, dueDate: today)
+        ]
+        let tasks = flexible + [deadline]
+        let plan = HomePriorityPlanner.makePlan(tasks: tasks, events: [], now: now, calendar: calendar)
+
+        XCTAssertEqual(taskTitles(in: plan), ["Entregar informe", "Revisar", "Comprar"])
+        XCTAssertEqual(plan.hiddenTaskCount, 1)
+        XCTAssertEqual(HomePriorityPlanner.visibleTaskIDs(tasks, now: now, timezone: calendar.timeZone),
+                       Set(plan.items.compactMap(\.taskID)))
+    }
+
+    func testPendingTaskReturnsAfterItsAgendaBlockEnds() throws {
+        let start = try date(day: 9, hour: 13)
+        let end = try date(day: 9, hour: 15)
+        let block = FocusEvent(title: "Preparar informe", startTime: start, endTime: end)
+        let task = FocusTask(title: "Preparar informe", priority: .alta, linkedEventId: block.id)
+
+        let during = HomePriorityPlanner.makePlan(tasks: [task], events: [block], now: now, calendar: calendar)
+        XCTAssertTrue(during.items.isEmpty)
+        let after = HomePriorityPlanner.makePlan(tasks: [task], events: [block],
+                                                 now: end.addingTimeInterval(60), calendar: calendar)
+        XCTAssertEqual(after.items.compactMap(\.taskID), [task.id])
+    }
+
+    func testOverdueReminderAndItsLinkedTaskStillOccupyOnlyOneSlotAfterMidnight() throws {
+        let reminder = FocusEvent(title: "Llamar", startTime: try date(day: 8, hour: 16), isReminder: true)
+        let task = FocusTask(title: "Llamar", priority: .alta, linkedEventId: reminder.id)
+        let plan = HomePriorityPlanner.makePlan(tasks: [task], events: [reminder], now: now, calendar: calendar)
+
+        XCTAssertEqual(plan.totalReminderCount, 1)
+        XCTAssertEqual(plan.totalTaskCount, 0)
+        XCTAssertEqual(plan.items.count, 1)
+    }
+
     func testRecommendationAppearsOnlyWhenCurrentUsefulAndNotDuplicated() throws {
         let currentHigh = NovaSuggestion(
             title: "Deja aire antes de la reunión", detail: "Dos bloques están pegados.",

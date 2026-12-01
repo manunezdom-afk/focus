@@ -1,7 +1,7 @@
 {
-  "name": "Focus",
+  "name": "Focus · Agenda y tareas con Hilante",
   "short_name": "Focus",
-  "description": "Tu calendario con Nova, la IA que propone y nunca cambia nada sin tu aprobación.",
+  "description": "Revisa tus tareas y los eventos de hoy en un solo lugar. Inicia sesión para pedirle a Hilante que agende una reunión o guarde un pendiente.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

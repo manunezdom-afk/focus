@@ -31,6 +31,7 @@ struct FocusApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        _ = LocalNotificationService.shared
         #if DEBUG
         if CommandLine.arguments.contains("--ui-testing") {
             UserDefaults.standard.set(!CommandLine.arguments.contains("--onboarding"), forKey: "focus.v1.hasSeenOnboarding")
@@ -108,6 +109,9 @@ struct FocusApp: App {
             .environmentObject(authStore)
             .preferredColorScheme(preferredColorScheme)
             .tint(Theme.Colors.focusAccent)
+            .onReceive(NotificationCenter.default.publisher(for: .focusNotificationDelivered)) { _ in
+                dataStore.bootstrapLocalNotifications()
+            }
             .onChange(of: dataStore.settings.remindersEnabled) { _, enabled in
                 PushRegistrationService.shared.setEnabled(enabled)
             }

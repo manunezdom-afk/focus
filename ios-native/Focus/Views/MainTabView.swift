@@ -32,6 +32,7 @@ final class NavigationCoordinator: ObservableObject {
     @Published var selectedTab: MainTab = .miDia
     @Published var novaSegment: NovaSegment = .chat
     @Published var pendingNovaPrompt: String?
+    @Published var pendingAdviceTaskID: UUID?
     @Published var pendingCalendarDate: Date?
     @Published var showSettings = false
 
@@ -48,6 +49,18 @@ final class NavigationCoordinator: ObservableObject {
         selectedTab = .calendario
     }
 
+    func openAdvice(_ tap: LocalNotificationService.AdviceTap, tasks: [FocusTask], now: Date = Date()) {
+        showSettings = false
+        pendingAdviceTaskID = nil
+        if tap.expiresAt > now, tap.destination == .tasks, let id = tap.taskID,
+           tasks.contains(where: { $0.id == id && !$0.done }) {
+            pendingAdviceTaskID = id
+            selectedTab = .tareas
+        } else {
+            selectedTab = .miDia
+        }
+    }
+
     func openSettings() { showSettings = true }
 }
 
@@ -55,6 +68,7 @@ struct MainTabView: View {
     @EnvironmentObject private var store: FocusDataStore
     @StateObject private var nav = NavigationCoordinator()
     @StateObject private var toast = ToastManager()
+    @ObservedObject private var notificationService = LocalNotificationService.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -104,6 +118,13 @@ struct MainTabView: View {
                 nav.selectedTab = oldValue == .ajustes ? .miDia : oldValue
                 nav.openSettings()
             }
+        }
+        .onChange(of: notificationService.pendingAdviceTap, initial: true) { _, tap in
+            guard let tap else { return }
+            notificationService.pendingAdviceTap = nil
+            guard tap.owner == FocusLocalStore.scopedStorageKey(for: "advice"), store.settings.proactiveAdviceEnabled == true else { return }
+            nav.openAdvice(tap, tasks: store.tasks)
+            FocusTelemetry.record(.adviceOpened)
         }
         .onReceive(NotificationCenter.default.publisher(for: .focusReminderTapped)) { _ in
             nav.selectedTab = .miDia

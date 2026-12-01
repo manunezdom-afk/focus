@@ -11,6 +11,7 @@ struct AjustesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @State private var requestingNotifications = false
+    @State private var changingAdvice = false
     @State private var requestingCalendar = false
     @State private var showCalendarDeniedAlert = false
     @State private var showSignOutConfirm = false
@@ -46,6 +47,7 @@ struct AjustesView: View {
                 recoverySection
                 novaSection
                 notificationsSection
+                adviceSection
                 calendarSection
                 appearanceSection
                 privacySection
@@ -270,6 +272,56 @@ struct AjustesView: View {
             Text("Notificaciones")
         } footer: {
             Text("Elige cuándo recibir un aviso al crear o editar cada evento.")
+        }
+    }
+
+    private var adviceSection: some View {
+        Section {
+            Toggle("Recibir consejos", isOn: Binding(
+                get: { store.settings.proactiveAdviceEnabled == true },
+                set: { enabled in
+                    changingAdvice = true
+                    Task { @MainActor in
+                        defer { changingAdvice = false }
+                        _ = await store.setProactiveAdviceEnabled(enabled)
+                        notificationStatus = await LocalNotificationService.shared.currentStatus()
+                    }
+                }
+            ))
+            .disabled(changingAdvice || requestingNotifications)
+            .accessibilityIdentifier("settings.advice")
+
+            Picker("Qué te interesa", selection: Binding(
+                get: { store.settings.adviceTopic ?? .all },
+                set: { topic in store.updateSettings { $0.adviceTopic = topic } }
+            )) {
+                ForEach(AdviceTopic.allCases, id: \.self) { topic in
+                    Text(topic.label).tag(topic)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("settings.adviceTopic")
+
+            Picker("También me interesa", selection: Binding(
+                get: { store.settings.adviceInterest },
+                set: { interest in store.updateSettings { $0.adviceInterest = interest } }
+            )) {
+                Text("Ningún tema").tag(nil as EventSection?)
+                ForEach([EventSection.estudio, .entrenamiento, .descanso, .foco]) { section in
+                    Text(section.displayName).tag(Optional(section))
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("settings.adviceInterest")
+
+            if notificationStatus == .denied {
+                Button("Permitir consejos en Ajustes del iPhone", action: openSystemSettings)
+                    .accessibilityIdentifier("settings.adviceSystemSettings")
+            }
+        } header: {
+            Text("Consejos de Focus")
+        } footer: {
+            Text("Hasta un consejo al día entre las 9:00 y las 20:00, según tus pendientes, tu agenda y el interés que elijas.")
         }
     }
 

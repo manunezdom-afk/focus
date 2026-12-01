@@ -87,9 +87,12 @@ enum HomePriorityPlanner {
         let startOfToday = calendar.startOfDay(for: now)
         let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now
         let activeEvents = events.filter { $0.status != .done && $0.status != .cancelled }
-        let agendaEventIDs = Set(activeEvents.compactMap { event in
-            calendar.isDate(event.startTime, inSameDayAs: now) ? event.id : nil
-        })
+        let representedEventIDs = Set(activeEvents.filter { event in
+            // Un aviso vencido sigue en Lo importante. Un bloque terminado ya salió de Hoy.
+            if event.isReminder == true { return event.startTime < startOfTomorrow }
+            return calendar.isDate(event.startTime, inSameDayAs: now)
+                && (event.endTime ?? event.startTime) >= now
+        }.map(\.id))
 
         var ranked: [RankedItem] = activeEvents.compactMap { event in
             guard event.isReminder == true, event.startTime < now else { return nil }
@@ -110,7 +113,7 @@ enum HomePriorityPlanner {
 
         let rankedTasks: [RankedItem] = tasks.compactMap { task in
             guard !task.done, task.parentTaskId == nil else { return nil }
-            if let linkedEventID = task.linkedEventId, agendaEventIDs.contains(linkedEventID) {
+            if let linkedEventID = task.linkedEventId, representedEventIDs.contains(linkedEventID) {
                 return nil
             }
 
@@ -144,7 +147,8 @@ enum HomePriorityPlanner {
                 return RankedItem(
                     item: .init(content: .task(task), reason: "Para hoy\(time)\(high)", tone: .today),
                     tier: 1,
-                    date: task.dueTime ?? dueDate,
+                    // La fecha sin hora da margen hasta el fin del día.
+                    date: task.dueTime ?? startOfTomorrow,
                     priority: priority,
                     title: task.title
                 )

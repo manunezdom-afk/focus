@@ -12,6 +12,7 @@ enum FocusLocalStore {
         case novaMessages = "focus.v1.novaMessages"
         case homeReply = "focus.v1.homeReply"
         case settings = "focus.v1.settings"
+        case adviceBookings = "focus.v1.adviceBookings"
         case dismissedDemoEvents = "focus.v1.dismissedDemoEvents"
         case dismissedDemoTasks = "focus.v1.dismissedDemoTasks"
         case pendingDeleteEvents = "focus.v1.pendingDeleteEvents"

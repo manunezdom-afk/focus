@@ -20,6 +20,8 @@ struct MiDiaView: View {
     @State private var lastCompletedTask: UUID?
     @State private var deletedEvent: FocusDataStore.EventDeletionReceipt?
     @State private var externalDeletionNotice = false
+    @State private var changingAdvice = false
+    @State private var showAdvicePermissionHelp = false
 
     private var dateLabel: String {
         let value = homeNow.formatted(.dateTime.weekday(.wide).day().month(.wide))
@@ -141,6 +143,7 @@ struct MiDiaView: View {
                     if !agendaLeads && !dayEvents.isEmpty { nextActivitySection }
                     if !feedbackNeedsAttention && hasFeedback { NovaFeedbackView(showLatestReply: true) }
                     if dayEvents.count > 1 { laterActivitiesSection }
+                    if !captureFocused && !feedbackNeedsAttention { adviceInvitation }
                         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: homeNow) ?? homeNow
                         let next = store.eventsFor(date: tomorrow).filter { $0.status != .cancelled && $0.status != .done }
                         if let first = next.first {
@@ -180,6 +183,14 @@ struct MiDiaView: View {
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Hoy")
             .navigationBarTitleDisplayMode(.inline)
+            .alert("Permite los consejos en el iPhone", isPresented: $showAdvicePermissionHelp) {
+                Button("Abrir Ajustes del iPhone") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                Button("Ahora no", role: .cancel) {}
+            } message: {
+                Text("Activa las notificaciones de Focus en el iPhone. Después podrás encender los consejos en Ajustes de Focus.")
+            }
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -336,6 +347,69 @@ struct MiDiaView: View {
         .font(.subheadline.weight(.medium))
         .buttonStyle(.plain)
         .accessibilityIdentifier("today.empty.newEvent")
+    }
+
+    @ViewBuilder private var adviceInvitation: some View {
+        if store.settings.proactiveAdviceEnabled == nil,
+           let advice = ProactiveAdvice.plan(
+               events: store.events + store.systemEvents, tasks: store.tasks, now: homeNow,
+               kinds: store.settings.adviceKinds, interest: store.settings.adviceInterest
+           ).first {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Consejos de Focus", systemImage: "bell")
+                    .font(.subheadline.weight(.semibold))
+                Text(adviceInvitationText(for: advice.kind))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
+                layout {
+                    Button { respondToAdviceInvitation(true) } label: {
+                        Text("Activar consejos").frame(minHeight: 44)
+                    }
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityIdentifier("today.advice.enable")
+                    Button { respondToAdviceInvitation(false) } label: {
+                        Text("Ahora no").frame(minHeight: 44)
+                    }
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .accessibilityIdentifier("today.advice.dismiss")
+                }
+                .buttonStyle(.borderless)
+                .disabled(changingAdvice)
+                .controlSize(.large)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 18))
+        }
+    }
+
+    private func adviceInvitationText(for kind: ProactiveAdvice.Kind) -> String {
+        switch kind {
+        case .taskWindow:
+            return "Hay un espacio en tu agenda para avanzar un pendiente. ¿Quieres recibir un aviso cuando tengas uno?"
+        case .tightAgenda:
+            return "Tienes dos compromisos con poco margen. ¿Quieres que Focus te avise con tiempo?"
+        case .interest:
+            return "Hay una actividad en tu agenda relacionada con el interés que elegiste. ¿Quieres que Focus te avise con tiempo?"
+        }
+    }
+
+    private func respondToAdviceInvitation(_ enabled: Bool) {
+        guard !changingAdvice else { return }
+        changingAdvice = true
+        Task { @MainActor in
+            defer { changingAdvice = false }
+            let applied = await store.setProactiveAdviceEnabled(enabled)
+            if enabled && applied {
+                toast.success("Consejos activados")
+            } else if enabled, await LocalNotificationService.shared.currentStatus() == .denied {
+                showAdvicePermissionHelp = true
+            }
+        }
     }
 
     @ViewBuilder private var nextActivitySection: some View {

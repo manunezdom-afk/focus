@@ -79,7 +79,8 @@ test('pending refinement reaches the provider as unsaved context and returns onl
       track: async () => ({ ok: true }), callProviders: { openai: async args => {
         calls++; assert.equal(args.message, message)
         assert.deepEqual(args.history, requestBody.history)
-        const { context } = splitNovaSystemPrompt(args.systemPrompt)
+        const { instructions, context } = splitNovaSystemPrompt(args.systemPrompt)
+        assert.match(instructions, /pendingProposal contiene bloques NO guardados/)
         const data = JSON.parse(context.slice(NOVA_CONTEXT_MARKER.length))
         assert.deepEqual(data.events, [])
         assert.equal(data.pendingProposal.status, 'not_saved')

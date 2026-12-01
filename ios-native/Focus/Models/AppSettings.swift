@@ -54,11 +54,40 @@ enum PlanName: String, Codable, CaseIterable {
     }
 }
 
+enum AdviceTopic: String, Codable, CaseIterable {
+    case all, taskWindow, tightAgenda
+
+    var label: String {
+        switch self {
+        case .all: return "Ambos"
+        case .taskWindow: return "Huecos para avanzar"
+        case .tightAgenda: return "Compromisos seguidos"
+        }
+    }
+
+    var kinds: Set<ProactiveAdvice.Kind> {
+        switch self {
+        case .all: return [.taskWindow, .tightAgenda]
+        case .taskWindow: return [.taskWindow]
+        case .tightAgenda: return [.tightAgenda]
+        }
+    }
+}
+
 struct AppSettings: Codable, Hashable {
     var notificationsEnabled: Bool
     var dailySummaryEnabled: Bool
     var smartSuggestionsEnabled: Bool
     var remindersEnabled: Bool
+    // Optional so previous accounts keep all preferences and can opt in separately.
+    var proactiveAdviceEnabled: Bool?
+    var adviceTopic: AdviceTopic?
+    var adviceInterest: EventSection?
+
+    var adviceKinds: Set<ProactiveAdvice.Kind> {
+        let topics = (adviceTopic ?? .all).kinds
+        return adviceInterest == nil ? topics : topics.union([.interest])
+    }
     var appearance: AppearancePreference
     var novaPersonality: NovaPersonality
     var novaMemoryEnabled: Bool

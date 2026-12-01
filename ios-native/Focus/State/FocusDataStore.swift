@@ -5107,6 +5107,7 @@ final class FocusDataStore: ObservableObject {
     private var retryAttempt = 0
     private let syncTransport: FocusSyncTransport
     private let schedulesNotifications: Bool
+    private var notificationRevision = UUID()
     private let novaTransport: (NovaService.Request) async throws -> NovaService.Result
     @Published private(set) var pendingSyncCount = 0
     @Published private(set) var localSaveError: String?
@@ -5227,7 +5228,10 @@ final class FocusDataStore: ObservableObject {
     /// Si el toggle está off o no hay permiso, vacía el array.
     func refreshSystemEvents() {
         guard settings.systemCalendarOn, SystemCalendarService.shared.isAuthorized else {
-            if !systemEvents.isEmpty { systemEvents = [] }
+            if !systemEvents.isEmpty {
+                systemEvents = []
+                if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
+            }
             syncWidgetSnapshot()
             return
         }
@@ -5235,7 +5239,11 @@ final class FocusDataStore: ObservableObject {
         let todayStart = cal.startOfDay(for: Date())
         let windowStart = cal.date(byAdding: .day, value: -1, to: todayStart) ?? todayStart
         let windowEnd = cal.date(byAdding: .day, value: 45, to: todayStart) ?? todayStart
-        systemEvents = SystemCalendarService.shared.events(from: windowStart, to: windowEnd)
+        let refreshed = SystemCalendarService.shared.events(from: windowStart, to: windowEnd)
+        if refreshed != systemEvents {
+            systemEvents = refreshed
+            if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
+        }
         syncWidgetSnapshot()
     }
 
@@ -5498,13 +5506,7 @@ final class FocusDataStore: ObservableObject {
             FocusLocalStore.activateAccount(nextAccount)
             loadCurrentAccount()
             NovaMemoryStore.shared.reloadForCurrentAccount()
-            let generation = accountGeneration
-            Task { [weak self] in
-                guard let self, self.accountGeneration == generation else { return }
-                await LocalNotificationService.shared.cancelAllReminders()
-                guard self.accountGeneration == generation else { return }
-                self.resyncAllLocalNotifications()
-            }
+            resyncAllLocalNotifications()
         }
         guard let accessToken, let userId else {
             syncCredentials = nil
@@ -5736,7 +5738,6 @@ final class FocusDataStore: ObservableObject {
             guard !outbox.contains(.event, id: row.id) else { continue }
             if row.deletedAt != nil {
                 byId.removeValue(forKey: row.id)
-                LocalNotificationService.shared.cancelReminder(eventId: row.id)
             } else if var event = row.toLocal() {
                 // These fields are not represented in the current server schema.
                 // Keep them locally until a versioned server migration supports them.
@@ -5767,6 +5768,7 @@ final class FocusDataStore: ObservableObject {
         }
         tasks = byId.values.sorted { $0.id.uuidString < $1.id.uuidString }
         persistTasks()
+        if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
     }
 
     private func enqueueSync(_ entity: FocusSyncOutbox.Entity, id: UUID, operation: FocusSyncOutbox.Operation) {
@@ -5958,6 +5960,7 @@ final class FocusDataStore: ObservableObject {
             return false
         }
         syncWidgetSnapshot()
+        if settings.proactiveAdviceEnabled == true, previous.tasks != tasks { resyncAllLocalNotifications() }
         return true
     }
 
@@ -5989,7 +5992,6 @@ final class FocusDataStore: ObservableObject {
         }) else { return false }
         cleanupStaleSuggestions()
         requestSync()
-        LocalNotificationService.shared.cancelReminder(eventId: id)
         resyncAllLocalNotifications()
         return true
     }
@@ -6057,31 +6059,41 @@ final class FocusDataStore: ObservableObject {
             notificationPermissionDenied = false
             return
         }
-        if !settings.remindersEnabled { notificationPermissionDenied = false }
         let generation = accountGeneration
-        let snapshot = settings.remindersEnabled ? events : []
+        let revision = UUID()
+        notificationRevision = revision
         Task { [weak self] in
-            guard let self, self.accountGeneration == generation,
-                  (self.settings.remindersEnabled ? self.events : []) == snapshot else { return }
-            if LocalNotificationService.plannedWindow(events: snapshot, now: Date()).isEmpty {
-                self.notificationPermissionDenied = false
-                await LocalNotificationService.shared.synchronizeReminders(for: [])
-                return
-            }
-            let status = await LocalNotificationService.shared.currentStatus()
-            guard self.accountGeneration == generation,
-                  self.settings.remindersEnabled, self.events == snapshot else { return }
-            let resolved = status == .notDetermined
-                ? await LocalNotificationService.shared.requestAuthorization() : status
-            guard self.accountGeneration == generation,
-                  self.settings.remindersEnabled, self.events == snapshot else { return }
-            self.notificationPermissionDenied = resolved == .denied
-            if resolved == .authorized || resolved == .provisional || resolved == .ephemeral {
-                await LocalNotificationService.shared.synchronizeReminders(for: snapshot)
-            } else {
-                await LocalNotificationService.shared.synchronizeReminders(for: [])
-            }
+            guard let self, self.accountGeneration == generation, self.notificationRevision == revision else { return }
+            let events = self.settings.remindersEnabled ? self.events : []
+            let wantsAdvice = self.settings.proactiveAdviceEnabled == true
+            let hasReminders = !LocalNotificationService.plannedWindow(events: events, now: Date(), capacity: 1).isEmpty
+            let service = LocalNotificationService.shared
+            let status = await service.currentStatus()
+            guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
+            let resolved = status == .notDetermined && hasReminders ? await service.requestAuthorization() : status
+            guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
+            self.notificationPermissionDenied = resolved == .denied && (hasReminders || wantsAdvice)
+            let allowed = [.authorized, .provisional, .ephemeral].contains(resolved)
+            let tips = allowed && wantsAdvice ? ProactiveAdvice.plan(
+                events: self.events + self.systemEvents, tasks: self.tasks,
+                kinds: self.settings.adviceKinds, interest: self.settings.adviceInterest
+            ) : []
+            await service.synchronizeReminders(for: allowed ? events : [], advice: tips)
         }
+    }
+
+    /// The system prompt for suggestions is shown only after an explicit tap.
+    @discardableResult
+    func setProactiveAdviceEnabled(_ enabled: Bool) async -> Bool {
+        if !enabled { return updateSettings { $0.proactiveAdviceEnabled = false } }
+        let owner = accountGeneration
+        let status = await LocalNotificationService.shared.requestAuthorization()
+        guard owner == accountGeneration else { return false }
+        guard [.authorized, .provisional, .ephemeral].contains(status) else {
+            _ = updateSettings { $0.proactiveAdviceEnabled = false }
+            return false
+        }
+        return updateSettings { $0.proactiveAdviceEnabled = true }
     }
 
     /// Expande una recurrencia local a una lista de fechas concretas.
@@ -9017,7 +9029,7 @@ final class FocusDataStore: ObservableObject {
 
     @discardableResult
     func updateSettings(_ mutator: (inout AppSettings) -> Void) -> Bool {
-        let before = settings.remindersEnabled
+        let before = settings
         var copy = settings
         mutator(&copy)
         // One canonical reminder preference; the legacy mirror remains encoded
@@ -9032,17 +9044,10 @@ final class FocusDataStore: ObservableObject {
         settings = copy
         if !settings.remindersEnabled { notificationPermissionDenied = false }
         HapticManager.shared.tick()
-        if before != settings.remindersEnabled {
-            if settings.remindersEnabled {
-                resyncAllLocalNotifications()
-            } else {
-                let generation = accountGeneration
-                Task { [weak self] in
-                    guard let self, self.accountGeneration == generation,
-                          !self.settings.remindersEnabled else { return }
-                    await LocalNotificationService.shared.cancelAllReminders()
-                }
-            }
+        if before.remindersEnabled != settings.remindersEnabled ||
+            before.proactiveAdviceEnabled != settings.proactiveAdviceEnabled || before.adviceTopic != settings.adviceTopic ||
+            before.adviceInterest != settings.adviceInterest {
+            resyncAllLocalNotifications()
         }
         return true
     }
@@ -9093,7 +9098,7 @@ final class FocusDataStore: ObservableObject {
         notificationPermissionDenied = false
         syncState = syncCredentials == nil ? .demo : .idle
         syncWidgetSnapshot()
-        Task { await LocalNotificationService.shared.cancelAllReminders() }
+        resyncAllLocalNotifications()
         HapticManager.shared.success()
     }
 

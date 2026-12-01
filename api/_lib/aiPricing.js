@@ -1,11 +1,12 @@
-// Tarifas de API directa, USD/1M tokens, verificadas el 2026-09-08.
-// Evidencia y condiciones: docs/focus-2/AI_MODEL_RESEARCH.md.
+// Tarifas de API directa en USD/1M tokens. Cada entrada incluye su fuente oficial.
 // No habilitar modelos a partir de normalizeModelName: es solo contabilidad.
 // Admisión: getModelPricing(model, { conservative: true, requireCurrent: true }).
 
-export const PRICING_VERIFIED_AT = '2026-09-08T00:00:00.000Z'
+const SEPTEMBER_VERIFIED_AT = '2026-09-08T00:00:00.000Z'
+const SEPTEMBER_REVIEW_UNTIL = '2026-12-01T00:00:00.000Z'
+export const PRICING_VERIFIED_AT = '2026-12-01T00:00:00.000Z'
 // Revisión interna obligatoria; no es una fecha de vencimiento del proveedor.
-export const PRICING_REVIEW_UNTIL = '2026-12-01T00:00:00.000Z'
+export const PRICING_REVIEW_UNTIL = '2027-03-01T00:00:00.000Z'
 const GEMINI_PRICE_CHANGE_AT = '2027-01-01T00:00:00.000Z'
 const DEEPSEEK_PRICE_CHANGE_AT = '2026-08-16T16:00:00.000Z'
 const CLAUDE_SOURCE = 'https://platform.claude.com/docs/en/about-claude/pricing'
@@ -53,6 +54,15 @@ const PRICING_PER_MILLION = Object.freeze({
   'gpt-5.5': openai('gpt-5.5', 5.00, 0.50, 30.00, { longContextThreshold: 272_000 }),
 })
 
+// Revisión del 1 de diciembre: solo los tres modelos de chat y el de foto.
+// El chat usa caché explícita de 30 minutos y service_tier=default.
+const DECEMBER_PRICING = Object.freeze({
+  'gpt-5.6-luna': PRICING_PER_MILLION['gpt-5.6-luna'],
+  'gpt-5.6-terra': PRICING_PER_MILLION['gpt-5.6-terra'],
+  'gpt-5.6-sol': openai('gpt-5.6-sol', 5.00, 0.50, 30.00, { cacheWrite: 6.25, longContextThreshold: 272_000 }),
+  'claude-haiku-4-5': PRICING_PER_MILLION['claude-haiku-4-5'],
+})
+
 // Compatibilidad para reportes sin tarifa: NO es un máximo garantizado y
 // nunca se usa para admitir/reservar llamadas. getModelPricing retorna null.
 const FALLBACK_PRICING = Object.freeze({ input: 3.00, cachedInput: 3.00, output: 15.00 })
@@ -92,12 +102,14 @@ export function getModelPricing(modelId, {
   at = new Date(), conservative = true, requireCurrent = false, inputTokens = 0,
 } = {}) {
   const model = normalizeModelName(modelId)
-  const base = model && PRICING_PER_MILLION[model]
   const date = parsedDate(at)
-  if (!base || !date) return null
+  if (!model || !date) return null
   const timestamp = date.getTime()
-  const reviewUntil = base.reviewUntil || PRICING_REVIEW_UNTIL
-  const stale = timestamp < Date.parse(PRICING_VERIFIED_AT) || timestamp >= Date.parse(reviewUntil)
+  const decemberRate = timestamp >= Date.parse(PRICING_VERIFIED_AT) ? DECEMBER_PRICING[model] : null
+  const base = decemberRate || PRICING_PER_MILLION[model]
+  const verifiedAt = decemberRate ? PRICING_VERIFIED_AT : SEPTEMBER_VERIFIED_AT
+  const reviewUntil = base.reviewUntil || (decemberRate ? PRICING_REVIEW_UNTIL : SEPTEMBER_REVIEW_UNTIL)
+  const stale = timestamp < Date.parse(verifiedAt) || timestamp >= Date.parse(reviewUntil)
   const beforeEffective = base.effectiveFrom && timestamp < Date.parse(base.effectiveFrom)
   if (beforeEffective || (requireCurrent && (stale || base.retired))) return null
   let selected = { ...base }
@@ -126,7 +138,7 @@ export function getModelPricing(modelId, {
     if (selected.cacheWrite != null) selected.cacheWrite *= 2
     selected.output *= 1.5
   }
-  return Object.freeze({ ...selected, model, verifiedAt: PRICING_VERIFIED_AT,
+  return Object.freeze({ ...selected, model, verifiedAt,
     reviewUntil, stale, period, longContext })
 }
 
