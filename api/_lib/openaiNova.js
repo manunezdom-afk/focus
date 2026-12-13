@@ -19,6 +19,7 @@ import {
   userMentionedExplicitDuration,
   userAskedToBlockTime,
 } from './durations.js'
+import { neutralizeSpanish } from './neutralize.js'
 
 const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses'
 // Modelo por defecto = tier "nano" del router (el más barato). Normalmente
@@ -958,7 +959,10 @@ export function convertOpenAIToBackendResponse({
   })()
 
   return {
-    reply: reply || 'Listo.',
+    // Red anti-voseo también en los paths DeepSeek/OpenAI (antes solo el
+    // path Claude la aplicaba, vía safeParseAssistantJSON). keepNewlines:
+    // el reply puede traer "\n\n" intencional antes de la pregunta.
+    reply: neutralizeSpanish(reply || 'Listo.', { keepNewlines: true }),
     actions: safeActions,
     proposed_actions: [],
     smart_actions_blocked: false,

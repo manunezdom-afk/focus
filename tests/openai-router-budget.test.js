@@ -121,10 +121,19 @@ test('calculateAICost usa precios configurados para gpt-5.x (no fallback)', () =
 
 // ─── Corta-circuito de presupuesto ──────────────────────────────────────────
 
-function fakeAdmin(rows) {
+// La suma de costos se lee PAGINADA (.order('id').range(from, to)): Supabase
+// corta cada select en 1000 filas. El fake respeta el rango pedido y, como
+// PostgREST, nunca devuelve más de `maxRows` por request.
+function fakeAdmin(rows, { maxRows = 1000, calls = [] } = {}) {
   const q = {
     select() { return this },
-    gte() { return Promise.resolve({ data: rows, error: null }) },
+    gte() { return this },
+    order() { return this },
+    range(from, to) {
+      calls.push([from, to])
+      const page = rows.slice(from, Math.min(to + 1, from + maxRows))
+      return Promise.resolve({ data: page, error: null })
+    },
   }
   return { from() { return q } }
 }
@@ -171,9 +180,81 @@ test('presupuesto: gasto sobre el tope diario → corta (ok:false)', async () =>
 test('presupuesto: error de DB → no corta (soft, malla dura del proveedor protege)', async () => {
   process.env.AI_DAILY_BUDGET_USD = '1.00'
   __resetBudgetCache()
-  const admin = { from() { return { select() { return this }, gte() { return Promise.resolve({ data: null, error: { message: 'boom' } }) } } } }
+  const admin = { from() { return {
+    select() { return this }, gte() { return this }, order() { return this },
+    range() { return Promise.resolve({ data: null, error: { message: 'boom' } }) },
+  } } }
   const r = await checkGlobalBudget(admin)
   assert.equal(r.ok, true)
   assert.equal(r.soft, true)
   delete process.env.AI_DAILY_BUDGET_USD
+})
+
+test('presupuesto: suma TODAS las páginas (antes se sub-contaba pasado el evento nº 1000)', async () => {
+  // 2500 eventos de $0.001 = $2.50 hoy. Con el select sin paginar Supabase
+  // devolvía solo 1000 filas ($1.00) y un tope de $2 nunca saltaba.
+  process.env.AI_DAILY_BUDGET_USD = '2.00'
+  __resetBudgetCache()
+  const now = new Date().toISOString()
+  const rows = Array.from({ length: 2500 }, () => ({ estimated_cost_usd: 0.001, created_at: now }))
+  const calls = []
+  const r = await checkGlobalBudget(fakeAdmin(rows, { calls }))
+  assert.equal(r.ok, false)
+  assert.equal(r.period, 'daily')
+  assert.equal(r.spent, 2.5)
+  assert.deepEqual(calls, [[0, 999], [1000, 1999], [2000, 2999]])
+  delete process.env.AI_DAILY_BUDGET_USD
+  __resetBudgetCache()
+})
+
+test('presupuesto: una sola query cuando hay menos de una página', async () => {
+  process.env.AI_DAILY_BUDGET_USD = '1.00'
+  __resetBudgetCache()
+  const now = new Date().toISOString()
+  const calls = []
+  const r = await checkGlobalBudget(fakeAdmin([{ estimated_cost_usd: 0.1, created_at: now }], { calls }))
+  assert.equal(r.ok, true)
+  assert.equal(calls.length, 1)
+  delete process.env.AI_DAILY_BUDGET_USD
+  __resetBudgetCache()
+})
+
+test('presupuesto: el loop de páginas está acotado (no gira para siempre)', async () => {
+  process.env.AI_DAILY_BUDGET_USD = '1000000'
+  __resetBudgetCache()
+  const now = new Date().toISOString()
+  const fullPage = Array.from({ length: 1000 }, () => ({ estimated_cost_usd: 0, created_at: now }))
+  let queries = 0
+  const admin = { from() { return {
+    select() { return this }, gte() { return this }, order() { return this },
+    range() { queries += 1; return Promise.resolve({ data: fullPage, error: null }) }, // siempre "hay más"
+  } } }
+  const originalWarn = console.warn
+  console.warn = () => {}
+  try {
+    const r = await checkGlobalBudget(admin)
+    assert.equal(r.ok, true)
+    assert.ok(queries > 1 && queries <= 50, `queries=${queries}`)
+  } finally {
+    console.warn = originalWarn
+    delete process.env.AI_DAILY_BUDGET_USD
+    __resetBudgetCache()
+  }
+})
+
+test('presupuesto: la ventana mensual separa el gasto de hoy del de días previos', async () => {
+  process.env.AI_MONTHLY_BUDGET_USD = '10.00'
+  __resetBudgetCache()
+  const today = new Date().toISOString()
+  const tenDaysAgo = new Date(Date.now() - 10 * 86400000).toISOString()
+  const rows = [
+    ...Array.from({ length: 1200 }, () => ({ estimated_cost_usd: 0.002, created_at: tenDaysAgo })),
+    ...Array.from({ length: 300 }, () => ({ estimated_cost_usd: 0.002, created_at: today })),
+  ]
+  const r = await checkGlobalBudget(fakeAdmin(rows))
+  assert.equal(r.ok, true)
+  assert.equal(r.monthlySpent, 3)
+  assert.equal(r.dailySpent, 0.6)
+  delete process.env.AI_MONTHLY_BUDGET_USD
+  __resetBudgetCache()
 })

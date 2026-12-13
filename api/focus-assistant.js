@@ -287,6 +287,85 @@ function escalateOpenAITier(route) {
   return premiumFallbackEnabled() ? routeForTier('hard') : null
 }
 
+// ─── Endurecimiento del contexto que viaja al prompt ────────────────────────
+// Topes por campo (holgados: un título/tarea real no llega a 200 caracteres,
+// una memoria a 300). El historial se acota al mismo máximo que `message`
+// (4000) para no truncar un turno legítimo del usuario — la guardia
+// anti-contaminación valida títulos contra ese texto.
+const MAX_CTX_TITLE_CHARS = 200
+const MAX_CTX_MEMORY_CHARS = 300
+const MAX_CTX_HISTORY_CHARS = 4000
+const MAX_CTX_PROFILE_CHARS = 200
+const MAX_CTX_CONTACTS = 50
+
+// string → recortado; número/boolean/null/undefined → tal cual; cualquier
+// otra cosa (objeto/array donde se esperaba un escalar) → null.
+function capField(value, max) {
+  if (typeof value === 'string') return value.length > max ? value.slice(0, max) : value
+  if (value == null || typeof value === 'number' || typeof value === 'boolean') return value
+  return null
+}
+
+// Copia superficial de un objeto plano acotando sus campos escalares.
+function capPlainObject(obj, max) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null
+  const out = {}
+  for (const [k, v] of Object.entries(obj).slice(0, 40)) out[k] = capField(v, max)
+  return out
+}
+
+// location / contacts / profile / behavior llegan crudos del cliente y se
+// interpolan en el system prompt. Acá se normaliza su FORMA (un `contacts`
+// string o un `behavior.avoid_kinds` no-array tiraban TypeError → 500) y su
+// tamaño. Exportado para tests.
+function sanitizeAssistantContext(body) {
+  const src = (body && typeof body === 'object') ? body : {}
+
+  const rawLoc = src.location
+  let location = null
+  if (rawLoc && typeof rawLoc === 'object' && !Array.isArray(rawLoc)) {
+    const lat = typeof rawLoc.lat === 'number' ? rawLoc.lat : Number.NaN
+    const lon = typeof rawLoc.lon === 'number' ? rawLoc.lon : Number.NaN
+    location = {
+      lat: Number.isFinite(lat) && Math.abs(lat) <= 90 ? lat : null,
+      lon: Number.isFinite(lon) && Math.abs(lon) <= 180 ? lon : null,
+      city: typeof rawLoc.city === 'string' ? rawLoc.city.slice(0, 100) : null,
+      country: typeof rawLoc.country === 'string' ? rawLoc.country.slice(0, 100) : null,
+    }
+  }
+
+  const contacts = (Array.isArray(src.contacts) ? src.contacts : [])
+    .filter(c => c && typeof c === 'object' && !Array.isArray(c))
+    .slice(0, MAX_CTX_CONTACTS)
+    .map(c => ({
+      name: capField(c.name, MAX_CTX_TITLE_CHARS),
+      tel: capField(c.tel, 60),
+      email: capField(c.email, MAX_CTX_TITLE_CHARS),
+    }))
+
+  const profile = capPlainObject(src.profile, MAX_CTX_PROFILE_CHARS)
+
+  let behavior = null
+  const rawBehavior = src.behavior
+  if (rawBehavior && typeof rawBehavior === 'object' && !Array.isArray(rawBehavior)) {
+    behavior = capPlainObject(rawBehavior, MAX_CTX_PROFILE_CHARS)
+    const win = rawBehavior.real_peak_window
+    behavior.real_peak_window = (win && typeof win === 'object' && !Array.isArray(win))
+      ? { start: capField(win.start, 20), end: capField(win.end, 20) }
+      : null
+    behavior.avoid_kinds = (Array.isArray(rawBehavior.avoid_kinds) ? rawBehavior.avoid_kinds : [])
+      .filter(k => typeof k === 'string')
+      .slice(0, 20)
+      .map(k => k.slice(0, 100))
+    behavior.top_categories = (Array.isArray(rawBehavior.top_categories) ? rawBehavior.top_categories : [])
+      .filter(c => c && typeof c === 'object' && !Array.isArray(c))
+      .slice(0, 20)
+      .map(c => ({ category: capField(c.category, 100), count: capField(c.count, 20) }))
+  }
+
+  return { location, contacts, profile, behavior }
+}
+
 export default async function handler(req, res) {
   setCorsHeaders(req, res, { methods: 'POST, OPTIONS' })
 
@@ -379,33 +458,64 @@ export default async function handler(req, res) {
     return res.status(503).json({ error: 'no_api_key' })
   }
 
-  const body = req.body || {}
-  const { message, location = null, contacts = [], profile = null, behavior = null } = body
+  const body = (req.body && typeof req.body === 'object') ? req.body : {}
+  const { message } = body
 
   // novaPersonality entra por el body — si el cliente es viejo o manda un
   // valor inválido, normalize() cae al default 'focus' sin romper la request.
   const novaPersonality = normalizeNovaPersonality(body.novaPersonality)
 
-  if (!message?.trim()) return res.status(400).json({ error: 'no_message' })
+  // `message` no-string (número, objeto, array) reventaba en `.trim()` → 500
+  // crudo. Mismo código de error que el mensaje vacío: no cambia el contrato.
+  if (typeof message !== 'string' || !message.trim()) return res.status(400).json({ error: 'no_message' })
   if (message.length > 4000) {
     return res.status(400).json({ error: 'message_too_long', message: 'Mensaje demasiado largo (máx 4000 caracteres).' })
   }
 
+  // Endurecimiento de input: todo lo que viaja al prompt del modelo se acota
+  // (cantidad Y tamaño por campo). Los topes son holgados — no afectan el uso
+  // normal — pero impiden inflar el costo por request con campos gigantes.
+  const { location, contacts, profile, behavior } = sanitizeAssistantContext(body)
+
   const events = (Array.isArray(body.events) ? body.events : [])
     .filter(e => e && typeof e === 'object' && typeof e.title === 'string' && e.title.trim())
     .slice(0, 200)
+    .map(e => ({
+      ...e,
+      id: capField(e.id, 100),
+      title: capField(e.title, MAX_CTX_TITLE_CHARS),
+      subtitle: capField(e.subtitle, MAX_CTX_TITLE_CHARS),
+      time: capField(e.time, 40),
+      date: capField(e.date, 40),
+      section: capField(e.section, 40),
+      ...(Array.isArray(e.reminderOffsets) ? { reminderOffsets: e.reminderOffsets.slice(0, 10) } : {}),
+    }))
   const history = (Array.isArray(body.history) ? body.history : [])
     .filter(h => h && typeof h === 'object' && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string')
     // No reenviar al modelo el fallback "envíalas por separado": acumulado en
     // el historial desvía al modelo del formato y dispara más fallbacks.
     .filter(h => !(h.role === 'assistant' && h.content.trim() === CHAINED_FALLBACK_REPLY))
     .slice(-20)
+    .map(h => ({ ...h, content: capField(h.content, MAX_CTX_HISTORY_CHARS) }))
   const memories = (Array.isArray(body.memories) ? body.memories : [])
     .filter(m => m && typeof m === 'object' && typeof m.content === 'string')
     .slice(0, 100)
+    .map(m => ({
+      ...m,
+      content: capField(m.content, MAX_CTX_MEMORY_CHARS),
+      subject: capField(m.subject, MAX_CTX_TITLE_CHARS),
+      category: capField(m.category, 40),
+    }))
   const tasks = (Array.isArray(body.tasks) ? body.tasks : [])
     .filter(t => t && typeof t === 'object' && typeof t.label === 'string' && t.label.trim())
     .slice(0, 200)
+    .map(t => ({
+      ...t,
+      id: capField(t.id, 100),
+      label: capField(t.label, MAX_CTX_TITLE_CHARS),
+      priority: capField(t.priority, 40),
+      category: capField(t.category, 40),
+    }))
 
   const dateContext = buildDateContext(body.clientNow, body.clientTimezone)
   const weatherContext = await buildWeatherContext(location)
@@ -415,7 +525,7 @@ export default async function handler(req, res) {
   // referencias implícitas ("acuérdame de X") al evento "en discusión"
   // sin preguntar a cuál se refiere. Defensivo: solo arrays de strings.
   const discussedEventIds = Array.isArray(body.discussedEventIds)
-    ? body.discussedEventIds.filter(s => typeof s === 'string' && s.trim()).slice(0, 5)
+    ? body.discussedEventIds.filter(s => typeof s === 'string' && s.trim()).slice(0, 5).map(s => s.slice(0, 100))
     : []
 
   const systemPrompt = buildSystemPrompt({
@@ -442,8 +552,11 @@ export default async function handler(req, res) {
   // Memorias del usuario — el cliente las manda en `userMemories` (array
   // de strings humanas). Se inyectan al system prompt para que el LLM
   // pueda resolver referencias y NO repreguntar lo que ya sabe.
-  const userMemories = Array.isArray(req?.body?.userMemories)
-    ? req.body.userMemories.filter(s => typeof s === 'string' && s.trim().length > 0).slice(0, 30)
+  const userMemories = Array.isArray(body.userMemories)
+    ? body.userMemories
+        .filter(s => typeof s === 'string' && s.trim().length > 0)
+        .slice(0, 30)
+        .map(s => s.slice(0, MAX_CTX_MEMORY_CHARS))
     : []
   // Prompt compartido por los paths DeepSeek y OpenAI (mismo contrato JSON).
   const openaiPrompt = buildOpenAISystemPrompt({
@@ -504,10 +617,14 @@ export default async function handler(req, res) {
         err.retriable = true
         throw err
       }
+      // FIX: la función espera `userMessage` + `history` (igual que el path
+      // OpenAI). Antes se pasaba `message`/`dateContext` → userMessage llegaba
+      // undefined, la guardia anti-contaminación descartaba TODOS los
+      // create_* y el reply igual decía "Listo, agendé…" sin crear nada.
       const mapped = convertOpenAIToBackendResponse({
         openaiPayload: normalizeDeepSeekPayload(parsed),
-        dateContext,
-        message,
+        userMessage: message,
+        history,
         reqId,
         events,
       })
@@ -1252,4 +1369,6 @@ export { detectVeryComplexInput as __detectVeryComplexInput }
 export { selectOpenAIModel as __selectOpenAIModel }
 export { escalateOpenAITier as __escalateOpenAITier }
 export { selectDeepSeekModel as __selectDeepSeekModel }
+export { sanitizeAssistantContext as __sanitizeAssistantContext }
+export { capField as __capField }
 

@@ -395,7 +395,9 @@ async function handleTest(req, res) {
             endpoint: row.endpoint.slice(0, 60) + '…',
             ok: false,
             statusCode: err?.statusCode,
-            body: err?.body?.toString?.().slice(0, 200),
+            // El body de error del push service (FCM/Mozilla/Apple) NO se
+            // devuelve al cliente: es respuesta cruda de un tercero. El
+            // statusCode alcanza para diagnosticar desde la app.
           })
         }
       }))

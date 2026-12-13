@@ -516,6 +516,10 @@ export async function getUsageSnapshot(admin, userId, plan) {
 // los precios en aiPricing.js estén bien (si no, el costo estimado es erróneo).
 
 const BUDGET_CACHE_TTL_MS = 60_000
+// Paginado de la suma de costos (ver checkGlobalBudget). 1000 = max-rows por
+// defecto de Supabase; 50 páginas = hasta 50.000 eventos por ventana.
+const BUDGET_PAGE_SIZE = 1000
+const BUDGET_MAX_PAGES = 50
 let _budgetCache = { at: 0, result: null }
 
 function round6(n) { return Number((Number(n) || 0).toFixed(6)) }
@@ -557,25 +561,44 @@ export async function checkGlobalBudget(admin) {
     : startOfTodayUtc
 
   try {
-    const { data, error } = await admin
-      .from('ai_usage_events')
-      .select('estimated_cost_usd, created_at')
-      .gte('created_at', windowStart.toISOString())
-
-    if (error) {
-      // Tabla ausente / error → NO bloqueamos (el tope duro del proveedor
-      // sigue protegiendo). Cacheamos para no reintentar en loop.
-      const soft = { ok: true, soft: true, reason: 'db_error' }
-      _budgetCache = { at: now, result: soft }
-      return soft
-    }
-
+    // Paginado: PostgREST/Supabase corta cada select en 1000 filas (max-rows
+    // por defecto). Con un solo select sin rango, pasado el evento nº 1000
+    // de la ventana el gasto se SUB-contaba y el corta-circuito no saltaba
+    // nunca. Orden por `id` (BIGSERIAL) = páginas estables aunque entren
+    // filas nuevas mientras se lee. Loop acotado (BUDGET_MAX_PAGES).
+    const windowStartISO = windowStart.toISOString()
     let dailySpent = 0
     let monthlySpent = 0
-    for (const rowu of data || []) {
-      const cost = Number(rowu.estimated_cost_usd || 0)
-      monthlySpent += cost
-      if (new Date(rowu.created_at).getTime() >= todayStartMs) dailySpent += cost
+    let truncated = true
+    for (let page = 0; page < BUDGET_MAX_PAGES; page++) {
+      const from = page * BUDGET_PAGE_SIZE
+      const { data, error } = await admin
+        .from('ai_usage_events')
+        .select('estimated_cost_usd, created_at')
+        .gte('created_at', windowStartISO)
+        .order('id', { ascending: true })
+        .range(from, from + BUDGET_PAGE_SIZE - 1)
+
+      if (error) {
+        // Tabla ausente / error → NO bloqueamos (el tope duro del proveedor
+        // sigue protegiendo). Cacheamos para no reintentar en loop.
+        const soft = { ok: true, soft: true, reason: 'db_error' }
+        _budgetCache = { at: now, result: soft }
+        return soft
+      }
+
+      const rows = data || []
+      for (const rowu of rows) {
+        const cost = Number(rowu.estimated_cost_usd || 0)
+        monthlySpent += cost
+        if (new Date(rowu.created_at).getTime() >= todayStartMs) dailySpent += cost
+      }
+      if (rows.length < BUDGET_PAGE_SIZE) { truncated = false; break }
+    }
+    if (truncated) {
+      // Más filas que el tope del loop: la suma es parcial (cota inferior).
+      // Igual sirve para cortar si ya supera el presupuesto.
+      console.warn(`[usageLimits] checkGlobalBudget: más de ${BUDGET_MAX_PAGES * BUDGET_PAGE_SIZE} eventos en la ventana — suma parcial`)
     }
 
     let result

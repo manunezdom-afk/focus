@@ -7,18 +7,18 @@
 //
 // Algoritmo:
 //   1. Validar JWT del usuario y obtener su id.
-//   2. Limpiar tablas que NO tienen ON DELETE CASCADE conectado a
-//      auth.users (las que sí cascadean caen al borrar el auth user). Es
-//      defensivo: hoy todas tienen REFERENCES auth.users(id) ON DELETE
-//      CASCADE, pero hacemos el cleanup explícito para que un cambio
-//      futuro de schema no nos deje datos huérfanos sin que nadie note.
+//   2. Limpiar a mano las tablas que NO tienen ON DELETE CASCADE hacia
+//      auth.users. Hoy es una sola: `device_pairings`, cuyo FK es
+//      ON DELETE SET NULL (migración 002) — sin este paso sus filas
+//      sobrevivían al borrado con `email` y `token_hash` del usuario.
+//      Best-effort: si falla (tabla ausente, etc.) NO bloquea el borrado.
 //   3. Borrar el usuario desde auth.users via admin.auth.admin.deleteUser
-//      → eso cascadea events, tasks, suggestions, user_memories,
-//      user_signals, user_behavior, push_subscriptions,
+//      (HARD delete) → eso cascadea events, tasks, suggestions,
+//      user_memories, user_signals, user_behavior, push_subscriptions,
 //      native_push_tokens, notif_log, calendar_feeds, kairos_links,
 //      sent_notifications, notification_deliveries, ai_usage,
-//      ai_usage_events, user_plans, device_pairings (todas REFERENCES
-//      auth.users con CASCADE).
+//      ai_usage_events, user_plans (todas REFERENCES auth.users con
+//      ON DELETE CASCADE).
 //
 // IMPORTANTE: si en el futuro se agrega una tabla con datos del usuario,
 // asegurarse de que tenga `REFERENCES auth.users(id) ON DELETE CASCADE`
@@ -48,8 +48,13 @@ export const maxDuration = 30
 //   'push_subscriptions', 'native_push_tokens',
 //   'sent_notifications', 'calendar_feeds',
 //   'notification_deliveries', 'ai_usage', 'ai_usage_events',
-//   'user_plans', 'kairos_links', 'device_pairings',
+//   'user_plans', 'kairos_links',
 // ]
+
+// Tablas con datos del usuario cuyo FK NO cascadea (ON DELETE SET NULL): se
+// borran explícitamente ANTES de deleteUser, mientras user_id aún apunta al
+// usuario (después queda NULL y ya no se pueden ubicar sus filas).
+const MANUAL_CLEANUP_TABLES = ['device_pairings']
 
 export default async function handler(req, res) {
   setCorsHeaders(req, res, { methods: 'POST, OPTIONS' })
@@ -77,11 +82,30 @@ export default async function handler(req, res) {
   if (!admin) return res.status(503).json({ error: 'no_backend_supabase' })
 
   try {
-    // El cascade de la FK cubre TODO lo que tiene REFERENCES auth.users(id)
-    // ON DELETE CASCADE — es decir todas las tablas privadas del usuario.
+    // Paso 2 — cleanup manual de tablas sin CASCADE. Best-effort: ni un
+    // error de Supabase (viene en `error`, no lanza) ni una excepción deben
+    // impedir el borrado de la cuenta.
+    for (const table of MANUAL_CLEANUP_TABLES) {
+      try {
+        const { error: cleanupErr } = await admin.from(table).delete().eq('user_id', userId)
+        if (cleanupErr) console.warn(`[delete-account] cleanup ${table} failed:`, cleanupErr.message)
+      } catch (cleanupEx) {
+        console.warn(`[delete-account] cleanup ${table} threw:`, cleanupEx?.name || 'Error')
+      }
+    }
+
+    // El cascade de la FK cubre lo que tiene REFERENCES auth.users(id)
+    // ON DELETE CASCADE — las demás tablas privadas del usuario.
     // deleteUser invalida el access_token actual además de borrar la fila
     // de auth.users; el cliente hará logout local al recibir 200.
-    const { error } = await admin.auth.admin.deleteUser(userId, true /* shouldSoftDelete=false equivalent */)
+    //
+    // HARD delete (2º parámetro `shouldSoftDelete = false`). Antes se pasaba
+    // `true`, que en supabase-js es SOFT delete: la fila de auth.users queda
+    // (con deleted_at y el email ofuscado), los FK con ON DELETE CASCADE no
+    // se disparan y TODOS los datos del usuario seguían en la base — la
+    // cuenta "desaparecía" para el login pero nada se borraba, contra lo que
+    // promete la UI, la política de privacidad y la Guideline 5.1.1(v).
+    const { error } = await admin.auth.admin.deleteUser(userId, false)
     if (error) {
       console.error('[delete-account] admin.deleteUser failed:', error.message)
       return res.status(500).json({ error: 'delete_failed' })

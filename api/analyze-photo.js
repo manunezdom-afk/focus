@@ -168,7 +168,11 @@ Si no hay eventos claros: []`,
 
     if (!anthropicRes.ok) {
       if (anthropicRes.status === 401) {
-        return res.status(401).json({ error: 'invalid_api_key' })
+        // Key del PROVEEDOR inválida ≠ sesión del usuario inválida. Devolver
+        // 401 hacía que los clientes lo leyeran como "sesión expirada" (y
+        // forzaran re-login). 503, igual que focus-assistant.
+        console.error('[analyze-photo] upstream auth failure')
+        return res.status(503).json({ error: 'invalid_api_key', message: 'Servicio temporalmente no disponible.' })
       }
       // Loggeamos solo el status y un trozo corto del error para diagnóstico,
       // sin volcar la respuesta completa de Anthropic (puede contener detalles

@@ -1,8 +1,17 @@
 const DAY_NAMES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
 
 export function buildDateContext(clientNow, clientTimezone) {
-  const tz = typeof clientTimezone === 'string' && clientTimezone ? clientTimezone : 'UTC'
-  const nowMs = typeof clientNow === 'number' ? clientNow : Date.now()
+  // Los nombres IANA son cortos ("America/Argentina/ComodRivadavia" = 32);
+  // un string más largo no es una zona real y además viaja al prompt.
+  const tz = typeof clientTimezone === 'string' && clientTimezone && clientTimezone.length <= 64 ? clientTimezone : 'UTC'
+  // clientNow viene del cliente: NaN / Infinity / fuera del rango de Date
+  // (±8.64e15 ms) hacían que Intl.DateTimeFormat.format tirara RangeError
+  // ("Invalid time value") → 500. Fuera de rango → hora del servidor. El
+  // margen de 8 días cubre los `today + i días` de weekDates.
+  const MAX_DATE_MS = 8.64e15 - 8 * 86400000
+  const nowMs = (typeof clientNow === 'number' && Number.isFinite(clientNow) && Math.abs(clientNow) <= MAX_DATE_MS)
+    ? clientNow
+    : Date.now()
 
   function formatInTz(date, options) {
     try {

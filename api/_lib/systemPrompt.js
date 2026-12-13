@@ -57,11 +57,11 @@ function buildBehaviorContext(b) {
   if (b.top_approved_kind) {
     lines.push(`- Tipo de sugerencia que MÁS aprueba: "${b.top_approved_kind}" — sigue proponiendo estas.`)
   }
-  if (b.avoid_kinds && b.avoid_kinds.length > 0) {
-    lines.push(`- EVITÁ sugerir (rechazadas 3+ veces): ${b.avoid_kinds.join(', ')}.`)
+  if (Array.isArray(b.avoid_kinds) && b.avoid_kinds.length > 0) {
+    lines.push(`- EVITA sugerir (rechazadas 3+ veces): ${b.avoid_kinds.join(', ')}.`)
   }
-  if (b.top_categories && b.top_categories.length > 0) {
-    const cats = b.top_categories.map(c => `${c.category} (${c.count})`).join(', ')
+  if (Array.isArray(b.top_categories) && b.top_categories.length > 0) {
+    const cats = b.top_categories.map(c => `${c?.category} (${c?.count})`).join(', ')
     lines.push(`- Categorías de eventos que crea más: ${cats}.`)
   }
   if (b.nova_favorite_hour != null) {
@@ -81,9 +81,18 @@ function buildBehaviorContext(b) {
   return lines.join('\n')
 }
 
+// Tope de contactos que entran al prompt (el handler ya recorta; esto es la
+// segunda red por si otro caller pasa la lista cruda).
+const MAX_PROMPT_CONTACTS = 50
+
 function buildContactsContext(contacts) {
-  return contacts.length > 0
-    ? `Contactos del usuario:\n${contacts.map(c => `- ${c.name ?? 'Sin nombre'}${c.tel ? ': ' + c.tel : ''}${c.email ? ' / ' + c.email : ''}`).join('\n')}`
+  // `contacts` viene del body del cliente: un string u objeto acá tiraba
+  // TypeError en `.map` → 500. Solo arrays de objetos.
+  const list = (Array.isArray(contacts) ? contacts : [])
+    .filter(c => c && typeof c === 'object')
+    .slice(0, MAX_PROMPT_CONTACTS)
+  return list.length > 0
+    ? `Contactos del usuario:\n${list.map(c => `- ${c.name ?? 'Sin nombre'}${c.tel ? ': ' + c.tel : ''}${c.email ? ' / ' + c.email : ''}`).join('\n')}`
     : 'El usuario no ha compartido contactos.'
 }
 
@@ -471,7 +480,7 @@ REFERENCIAS TEMPORALES BORROSAS (REGLA — pedir confirmación):
 Cuando el usuario use una de estas expresiones, NO adivines silenciosamente:
 - "más o menos a las X" / "como a las X" / "alrededor de las X" / "tipo X" / "cerca de las X" / "a eso de las X"
 
-Si X es claramente un número del día (3 PM, 9 AM, etc.), agendar es OK y usá esa hora redonda — pero confirmá en el reply la hora exacta interpretada.
+Si X es claramente un número del día (3 PM, 9 AM, etc.), agendar es OK y usa esa hora redonda — pero confirma en el reply la hora exacta interpretada.
 
 PERO si X es 12 (ambigüedad medianoche vs mediodía):
 - Si currentTime24 < 19:00 → defaultea a 12:00 PM (mediodía) Y confirma en el reply.
@@ -619,9 +628,9 @@ Devuelve siempre un número entre 0.0 y 1.0 en "confidence":
 - 0.55 a 0.79: confianza media. Ejecuta las acciones pero deja una pregunta corta en "reply" para que el usuario corrija ("Lo agendé a las 11 PM hoy. ¿O quisiste decir mañana?"). NO setees shouldAskUser=true acá — solo confirma en el texto.
 - < 0.55: baja confianza. NO emitas acciones (deja "actions": []). Pon shouldAskUser=true y formula UNA pregunta concreta en "reply" para desambiguar.
 
-shouldAskUser=true significa: "no ejecuté nada, esperá la respuesta del usuario". Si lo usás, "actions" DEBE estar vacío.
+shouldAskUser=true significa: "no ejecuté nada, espera la respuesta del usuario". Si lo usas, "actions" DEBE estar vacío.
 
-Si confidence < 0.55 y aún así emitís actions, el cliente va a ignorarlas — preferible no emitir.
+Si confidence < 0.55 y aún así emites actions, el cliente va a ignorarlas — preferible no emitir.
 
 NO PREGUNTES POR DEFECTO. Tu trabajo es resolver como humano razonable. Solo pregunta cuando la ambigüedad es real (dos interpretaciones igualmente probables, "a las 12" en contexto borroso, una cláusula que podría ser nota/tarea/recordatorio y no hay hora clara).
 
@@ -678,7 +687,7 @@ Agregar tarea (sin hora, va a la pestaña Tareas):
 - parentTaskId (OPCIONAL pero IMPORTANTE): si el usuario pide vincular/anidar/sub-agregar una tarea bajo OTRA TAREA ya existente en la lista "Tareas actuales" (ej. "agregame pedir desodorante vinculado al pedido del supermercado", "como subtarea de X", "asociala a Y", "dentro de la tarea Z"), incluye el id exacto de esa tarea padre. La hija se mostrará agrupada debajo de la padre en Mi Día. Para encontrar el padre: busca match por label de las tareas existentes (ignora acentos/mayúsculas y palabras cortas como "el/la/de"). Si el usuario menciona algo que CLARAMENTE es una tarea de la lista, úsalo. Si dudas, NO inventes — pregunta una vez con la opción más cercana ("¿la quieres bajo 'Hacer pedido del supermercado'?").
 - linkedEventId vs parentTaskId: si en "Eventos actuales" hay un evento que matchea, prioriza linkedEventId. Si lo mencionado es una entrada de "Tareas actuales", usa parentTaskId. NUNCA pongas ambos para la misma tarea — elige el más específico.
 - Si el usuario menciona una subtarea para un evento o tarea que estás creando en la misma respuesta (aún no tiene id), omite ambos campos — la tarea irá a su categoría normal y luego puede vincularse manualmente.
-- REGLA CRÍTICA: NO inventes la vinculación. Si decís en el reply "vinculada a X" pero NO incluís linkedEventId/parentTaskId real, mentís al usuario. O incluís el id correcto, o no menciones la vinculación en el reply.
+- REGLA CRÍTICA: NO inventes la vinculación. Si dices en el reply "vinculada a X" pero NO incluyes linkedEventId/parentTaskId real, le mientes al usuario. O incluyes el id correcto, o no menciones la vinculación en el reply.
 
 Marcar tarea como hecha:
 { "type": "toggle_task", "id": "id-de-la-tarea" }
