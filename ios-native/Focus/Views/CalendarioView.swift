@@ -92,6 +92,14 @@ struct CalendarioView: View {
                     }
                 }
             }
+            // Cambio de día con la app abierta: si el usuario estaba
+            // viendo "hoy", seguir en el hoy nuevo (si no, "+" creaba el
+            // evento en ayer).
+            .onChange(of: store.today) { oldToday, newToday in
+                if Calendar.current.isDate(selectedDate, inSameDayAs: oldToday) {
+                    selectedDate = newToday
+                }
+            }
             .sheet(isPresented: $showCreateEvent) {
                 NuevoEventoSheet(initialDate: selectedDate) { newEvent in
                     store.addEvent(newEvent)
@@ -297,8 +305,12 @@ struct CalendarioView: View {
         let count = events.count
         let eventStr = "\(count) \(count == 1 ? "evento" : "eventos")"
 
+        // Solo bloques con duración real: los recordatorios y eventos
+        // puntuales guardan un fin interno de 5 min que no es tiempo
+        // "ocupado" (antes un recordatorio sumaba "5 min ocupadas").
         let totalMins = events.reduce(0) { acc, e in
-            guard let end = e.endTime else { return acc }
+            guard !e.displayAsPointInTime, e.isReminder != true,
+                  let end = e.endTime, end > e.startTime else { return acc }
             return acc + Int(end.timeIntervalSince(e.startTime) / 60)
         }
         guard totalMins > 0 else { return eventStr }
@@ -617,7 +629,13 @@ struct NuevoEventoSheet: View {
         // 00:00 del día (en el pasado si era hoy).
         let suggestedHour = min(23, max(9, cal.component(.hour, from: Date()) + 1))
         let nextHour = cal.date(bySettingHour: suggestedHour, minute: 0, second: 0, of: baseDay) ?? baseDay
-        let oneHourLater = cal.date(byAdding: .hour, value: 1, to: nextHour) ?? nextHour
+        // Fin = +1 h, pero sin cruzar la medianoche: con inicio 23:00 el
+        // fin caía a las 00:00 del día siguiente y el formulario abría en
+        // estado inválido ("La hora de fin debe ser posterior…").
+        let rawEnd = cal.date(byAdding: .hour, value: 1, to: nextHour) ?? nextHour
+        let oneHourLater = cal.isDate(rawEnd, inSameDayAs: nextHour)
+            ? rawEnd
+            : (cal.date(bySettingHour: 23, minute: 59, second: 0, of: nextHour) ?? rawEnd)
         _date = State(initialValue: baseDay)
         _startTime = State(initialValue: nextHour)
         _endTime = State(initialValue: oneHourLater)

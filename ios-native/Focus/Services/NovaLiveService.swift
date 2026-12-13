@@ -68,7 +68,7 @@ final class NovaLiveService: ObservableObject {
     /// sostenido (gateado por `lowEnergyHoldSeconds`), porque a veces el
     /// recognizer demora en emitir texto aunque el usuario esté hablando
     /// — usar solo timer de transcript causaba cortes prematuros.
-    private static let silenceShortSeconds: Double = 2.0
+    private static let silenceShortSeconds: Double = 3.5
     private static let silenceLongSeconds: Double = 3.5
     private static let lowEnergyHoldSeconds: Double = 0.6
     /// Umbral de energía debajo del cual consideramos "silencio". 0.05 en
@@ -212,6 +212,15 @@ final class NovaLiveService: ObservableObject {
 
         let inputNode = engine.inputNode
         let recordingFormat = inputNode.outputFormat(forBus: 0)
+        // Sin entrada de audio válida (ruta de audio tomada por una llamada,
+        // CarPlay, simulador sin micrófono) el formato viene en 0 Hz / 0
+        // canales e `installTap` lanza una NSException que NO se puede
+        // capturar → crash. Salimos con un error legible.
+        guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
+            state = .error("No pude activar el micrófono. Intenta otra vez.")
+            tearDown()
+            return
+        }
         inputNode.removeTap(onBus: 0)  // por las dudas, evitar dobles taps
         // Tap hace 2 cosas: (1) appendear audio al recognizer, (2)
         // calcular nivel RMS del buffer para audioLevel/VAD. La captura
@@ -260,8 +269,12 @@ final class NovaLiveService: ObservableObject {
                     // Errores comunes: cancellation cuando hacemos stop().
                     // No tratamos cancelaciones como errores visibles.
                     let nsErr = error as NSError
-                    let isCancelled = (nsErr.domain == "kAFAssistantErrorDomain" && nsErr.code == 209)
-                        || (nsErr.domain == "kAFAssistantErrorDomain" && nsErr.code == 216)
+                    // 203 / 1110 = "no se detectó voz": el usuario tocó el
+                    // micrófono y no habló. No es un error que merezca un
+                    // alert — simplemente se cierra el dictado.
+                    let benignCodes: Set<Int> = [203, 209, 216, 1110]
+                    let isCancelled = nsErr.domain == "kAFAssistantErrorDomain"
+                        && benignCodes.contains(nsErr.code)
                     if !isCancelled {
                         self.state = .error("No pude entender el audio. Intenta otra vez.")
                     }

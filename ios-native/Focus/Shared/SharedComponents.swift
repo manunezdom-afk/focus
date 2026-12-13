@@ -358,6 +358,9 @@ struct InlineNovaResponseView: View {
             }
             Spacer(minLength: 0)
         }
+        // Reserva la esquina del botón cerrar (×): el eco del usuario se
+        // trunca antes en vez de quedar debajo del botón.
+        .padding(.trailing, 30)
     }
 
     /// Diamante de Nova animado según tono. El diamante mantiene SIEMPRE
@@ -407,17 +410,22 @@ struct InlineNovaResponseView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 4) {
+            // La respuesta de Nova es EL contenido de esta card: 15pt para
+            // el resumen y 13pt para el detalle. Antes iban a 13/11pt — el
+            // detalle (a veces varias líneas con horarios) se leía como
+            // letra chica de un aviso legal.
             Text(response.summary)
-                .font(Theme.Typography.subheadEmphasized)
+                .font(Theme.Typography.bodyEmphasized)
+                .tracking(Theme.Tracking.body)
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .lineSpacing(2)
             if let d = response.details, !d.isEmpty {
                 Text(d)
-                    .font(Theme.Typography.caption)
+                    .font(Theme.Typography.subhead)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .lineSpacing(2)
+                    .lineSpacing(3)
             }
         }
     }
@@ -439,8 +447,11 @@ struct InlineNovaResponseView: View {
                         Text(chip.label)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.Colors.novaAccent)
-                            .padding(.horizontal, Theme.Spacing.sm + 2)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, Theme.Spacing.md)
+                            // 36pt de alto: los chips son la forma principal
+                            // de contestarle a Nova (antes ~28pt, difíciles
+                            // de acertar con el pulgar).
+                            .frame(minHeight: 36)
                             .background(
                                 Capsule().fill(Theme.Colors.novaAccentSoft)
                             )
@@ -477,8 +488,8 @@ struct InlineNovaResponseView: View {
                     }
                     .font(Theme.Typography.subheadEmphasized)
                     .foregroundStyle(toneColor)
-                    .padding(.horizontal, Theme.Spacing.sm + 2)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .frame(minHeight: 36)
                     .background(
                         Capsule().fill(toneColor.opacity(0.12))
                     )
@@ -496,13 +507,15 @@ struct InlineNovaResponseView: View {
             Image(systemName: "xmark")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(Theme.Colors.textTertiary)
-                .frame(width: 22, height: 22)
+                .frame(width: 24, height: 24)
                 .background(
-                    Circle().fill(Theme.Colors.surfaceHigh.opacity(0.7))
+                    Circle().fill(Theme.Colors.surfaceHigh)
                 )
+                // Círculo visible de 24pt dentro de un área táctil de 44pt.
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(8)
         .accessibilityLabel("Cerrar")
     }
 
@@ -533,10 +546,13 @@ struct InlineNovaResponseView: View {
 ///   scroll vertical del padre.
 /// - Solo responde cuando el movimiento es **dominantemente horizontal hacia
 ///   la izquierda** (`abs(width) > abs(height)` y `width < 0`).
-/// - Pasa el umbral (`commitThreshold`) → confirma el delete al soltar.
-/// - Animación de salida hacia la izquierda + callback `onDelete`.
-/// - Tap en el fondo rojo expuesto también dispara delete (atajo para iPad/uso
-///   con accesibilidad).
+/// - Pasa el umbral (`commitThreshold`) → la fila queda ABIERTA mostrando
+///   el basurero. Borrar requiere tocarlo: el borrado es inmediato y sin
+///   deshacer, así que nunca se confirma solo por soltar el dedo (antes un
+///   arrastre diagonal o el swipe para cambiar de pestaña podía borrar un
+///   evento por accidente).
+/// - Deslizar a la derecha (o un drag corto) la vuelve a cerrar.
+/// - VoiceOver: acción personalizada "Eliminar".
 struct SwipeToDelete<Content: View>: View {
     let content: Content
     let onDelete: () -> Void
@@ -544,6 +560,8 @@ struct SwipeToDelete<Content: View>: View {
 
     @State private var offset: CGFloat = 0
     @State private var isDeleting: Bool = false
+    /// `true` cuando la fila quedó abierta mostrando el basurero.
+    @State private var isOpen: Bool = false
 
     private let maxReveal: CGFloat = 92
     private let commitThreshold: CGFloat = 70
@@ -561,10 +579,14 @@ struct SwipeToDelete<Content: View>: View {
                 Button(action: commitDelete) {
                     HStack {
                         Spacer()
-                        Image(systemName: "trash.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.trailing, 22)
+                        VStack(spacing: 3) {
+                            Image(systemName: "trash.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                            Text("Borrar")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(width: 92)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(
@@ -585,6 +607,7 @@ struct SwipeToDelete<Content: View>: View {
                     content
                         .offset(x: offset)
                         .simultaneousGesture(swipeGesture)
+                        .accessibilityAction(named: "Eliminar") { commitDelete() }
                 } else {
                     content
                 }
@@ -599,17 +622,19 @@ struct SwipeToDelete<Content: View>: View {
             .onChanged { value in
                 let h = value.translation.width
                 let v = value.translation.height
-                // Solo responder a drags dominantemente horizontales a la izquierda.
-                guard h < 0, abs(h) > abs(v) else { return }
-                offset = max(h, -maxReveal)
+                // Solo drags claramente horizontales (1.5×): el scroll
+                // vertical y los arrastres diagonales no mueven la fila.
+                guard abs(h) > abs(v) * 1.5 else { return }
+                let origin: CGFloat = isOpen ? -maxReveal : 0
+                offset = min(0, max(origin + h, -maxReveal))
             }
-            .onEnded { value in
-                if value.translation.width < -commitThreshold {
-                    commitDelete()
-                } else {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        offset = 0
-                    }
+            .onEnded { _ in
+                // Pasado el umbral queda abierta; si no, se cierra. Nunca
+                // se borra al soltar: hay que tocar el basurero.
+                let shouldOpen = offset <= -commitThreshold
+                isOpen = shouldOpen
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    offset = shouldOpen ? -maxReveal : 0
                 }
             }
     }
@@ -640,10 +665,11 @@ struct LocationLabel: View {
     var body: some View {
         Button {
             HapticManager.shared.tick()
-            let query = location.addingPercentEncoding(
-                withAllowedCharacters: .urlQueryAllowed
-            ) ?? location
-            if let url = URL(string: "https://maps.apple.com/?q=\(query)") {
+            // URLComponents escapa bien `&`, `+` y `#` ("Café & Co" antes
+            // cortaba la búsqueda en el `&`).
+            var comps = URLComponents(string: "https://maps.apple.com/")
+            comps?.queryItems = [URLQueryItem(name: "q", value: location)]
+            if let url = comps?.url {
                 openURL(url)
             }
         } label: {
@@ -2180,6 +2206,9 @@ struct FocusBadge: View {
 struct FocusToggle: View {
     @Binding var isOn: Bool
     var disabled: Bool = false
+    /// Nombre del ajuste para VoiceOver. Sin esto el interruptor se leía
+    /// solo como "botón", sin decir qué controla ni si está activo.
+    var accessibilityTitle: String? = nil
 
     private let width: CGFloat = 51
     private let height: CGFloat = 31
@@ -2217,9 +2246,15 @@ struct FocusToggle: View {
                     .padding(.horizontal, 2)
             }
             .opacity(disabled ? 0.45 : 1.0)
+            // Área táctil 44pt de alto (el track mide 31).
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
+        .accessibilityLabel(accessibilityTitle ?? "Interruptor")
+        .accessibilityValue(isOn ? "Activado" : "Desactivado")
+        .accessibilityAddTraits(.isToggle)
     }
 }
 
@@ -2257,7 +2292,11 @@ struct NovaAIConsentSheet: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text("El dictado por voz se transcribe en tu iPhone y no sale de él. Si prefieres no usar IA externa, puedes seguir usando el resto de Focus con normalidad. Puedes retirar este permiso cuando quieras en Ajustes → Nova.")
+                // Redacción exacta a propósito: si el idioma no soporta
+                // reconocimiento on-device, iOS puede procesar el audio en
+                // servidores de Apple. Lo que SÍ es siempre cierto es que el
+                // audio no pasa por Focus ni por los proveedores de IA.
+                Text("El dictado por voz usa el reconocimiento de voz de Apple: el audio nunca se envía a Focus ni a los proveedores de IA, solo el texto que tú decides mandar. Si prefieres no usar IA externa, puedes seguir usando el resto de Focus con normalidad, y retirar este permiso cuando quieras en Ajustes → Nova.")
                     .font(Theme.Typography.body)
                     .lineSpacing(3)
                     .foregroundStyle(Theme.Colors.textSecondary)

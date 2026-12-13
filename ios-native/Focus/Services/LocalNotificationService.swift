@@ -177,8 +177,12 @@ final class LocalNotificationService: NSObject, UNUserNotificationCenterDelegate
             content.sound = .default
             content.userInfo = ["eventId": event.id.uuidString]
 
+            // `.timeZone` incluido a propósito: sin zona, el trigger es
+            // "hora de pared flotante" y al viajar a otro huso el aviso
+            // sonaba a la misma hora local (horas antes o después del
+            // momento real del evento).
             let components = Calendar.current.dateComponents(
-                [.year, .month, .day, .hour, .minute],
+                [.year, .month, .day, .hour, .minute, .timeZone],
                 from: fireDate
             )
             let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)

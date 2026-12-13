@@ -24,7 +24,10 @@ struct AjustesView: View {
     /// observable). Se refresca al aparecer y al retirarlo.
     @State private var aiConsentGranted = NovaAIConsent.granted
     @State private var showRevokeAIConsentConfirm = false
+    /// Replay del tutorial de bienvenida (Acerca de → "Ver tutorial").
+    @State private var showOnboardingReplay = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @State private var calendarSheet: CalendarConnectionSheet? = nil
     /// Estado del permiso de notificaciones — se refresca cuando la vista
     /// aparece y después de pedir autorización.
@@ -72,6 +75,18 @@ struct AjustesView: View {
                 await refreshNotificationStatus()
             }
             .onAppear { aiConsentGranted = NovaAIConsent.granted }
+            // Al volver de Ajustes del iPhone (donde se activan las
+            // notificaciones) la fila de permiso debe reflejar el cambio.
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    aiConsentGranted = NovaAIConsent.granted
+                    Task { await refreshNotificationStatus() }
+                }
+            }
+            .fullScreenCover(isPresented: $showOnboardingReplay) {
+                OnboardingView(onReplayFinish: { showOnboardingReplay = false })
+                    .environmentObject(auth)
+            }
             // La tab vive montada en el pager: refrescar también al volver
             // a ella (el consentimiento pudo darse desde Mi Día o el chat).
             .onChange(of: nav.selectedTab) { _, tab in
@@ -114,7 +129,7 @@ struct AjustesView: View {
                 .presentationDragIndicator(.visible)
             }
             .confirmationDialog(
-                "Restablecer datos demo",
+                "Restablecer datos de ejemplo",
                 isPresented: $showResetConfirm,
                 titleVisibility: .visible
             ) {
@@ -264,7 +279,7 @@ struct AjustesView: View {
 
     private var syncTitle: String {
         switch store.syncState {
-        case .demo:        return "Modo demo"
+        case .demo:        return "Sin cuenta"
         case .loggedOut:   return "Sin sesión"
         case .idle:        return "Sincronizado"
         case .syncing:     return "Sincronizando…"
@@ -338,8 +353,8 @@ struct AjustesView: View {
                     AjustesRow(
                         symbol: "person.crop.circle",
                         tint: Theme.Colors.textSecondary,
-                        title: "Modo demo",
-                        subtitle: "Sin sesión. Tus datos viven solo en este iPhone.",
+                        title: "Sin cuenta",
+                        subtitle: "Tus datos viven solo en este iPhone.",
                         trailing: .nothing
                     )
                     Divider().overlay(Theme.Colors.border).padding(.leading, 60)
@@ -370,7 +385,7 @@ struct AjustesView: View {
                 AjustesRow(
                     symbol: "sparkles",
                     tint: Theme.Colors.novaAccent,
-                    title: auth.isLoggedIn ? "Early Access" : "Modo demo",
+                    title: auth.isLoggedIn ? "Early Access" : "Sin cuenta",
                     subtitle: auth.isLoggedIn
                         ? "Estás probando Focus pre-lanzamiento."
                         : "Tus datos viven solo en este iPhone.",
@@ -406,7 +421,9 @@ struct AjustesView: View {
                     symbol: "brain",
                     tint: Theme.Colors.novaAccent,
                     title: "Memoria",
-                    subtitle: "Nova recuerda tus preferencias.",
+                    subtitle: store.settings.novaMemoryEnabled
+                        ? "Nova recuerda tus preferencias."
+                        : "Desactivada. Nova no aprende ni usa lo guardado.",
                     trailing: .toggle(Binding(
                         get: { store.settings.novaMemoryEnabled },
                         set: { v in store.updateSettings { $0.novaMemoryEnabled = v } }
@@ -428,18 +445,6 @@ struct AjustesView: View {
                 }
                 .buttonStyle(.plain)
 
-                Divider().overlay(Theme.Colors.border).padding(.leading, 60)
-
-                AjustesRow(
-                    symbol: "mic",
-                    tint: Theme.Colors.novaAccent,
-                    title: "Voz",
-                    subtitle: "Habla con Nova en lugar de escribir.",
-                    trailing: .toggle(Binding(
-                        get: { store.settings.novaVoiceEnabled },
-                        set: { v in store.updateSettings { $0.novaVoiceEnabled = v } }
-                    ))
-                )
 
                 Divider().overlay(Theme.Colors.border).padding(.leading, 60)
 
@@ -831,7 +836,7 @@ struct AjustesView: View {
                     title: "Tus datos",
                     subtitle: isLoggedInWithAccount
                         ? "Se sincronizan con tu cuenta. Nova solo ve lo necesario para ayudarte."
-                        : "En modo demo todo vive en este iPhone. Nada sale sin que lo apruebes.",
+                        : "Sin cuenta, todo vive en este iPhone. Nada sale sin que lo apruebes.",
                     trailing: .nothing
                 )
                 Divider().overlay(Theme.Colors.border).padding(.leading, 60)
@@ -921,7 +926,7 @@ struct AjustesView: View {
     private var datosLocalesSection: some View {
         settingsSection(title: "Datos locales") {
             VStack(spacing: 0) {
-                // "Restablecer datos demo" solo tiene sentido en modo demo:
+                // "Restablecer datos de ejemplo" solo tiene sentido sin cuenta:
                 // con cuenta real no hay ejemplos a los que volver y la fila
                 // confundía (hace lo mismo que "Borrar datos locales").
                 if !isLoggedInWithAccount {
@@ -932,7 +937,7 @@ struct AjustesView: View {
                         AjustesRow(
                             symbol: "arrow.counterclockwise.circle",
                             tint: Theme.Colors.focusAccent,
-                            title: "Restablecer datos demo",
+                            title: "Restablecer datos de ejemplo",
                             subtitle: "Vuelve al estado inicial con datos de ejemplo.",
                             trailing: .chevron
                         )
@@ -989,13 +994,16 @@ struct AjustesView: View {
             VStack(spacing: 0) {
                 Button {
                     HapticManager.shared.tap()
-                    hasSeenOnboarding = false
+                    // Se presenta directo: antes solo se bajaba el flag
+                    // `hasSeenOnboarding`, que ContentView volvía a subir al
+                    // instante para usuarios con sesión → el botón no hacía nada.
+                    showOnboardingReplay = true
                 } label: {
                     AjustesRow(
                         symbol: "play.rectangle",
                         tint: Theme.Colors.focusAccent,
                         title: "Ver tutorial otra vez",
-                        subtitle: "Repasa el onboarding de bienvenida.",
+                        subtitle: "Repasa la bienvenida a Focus.",
                         trailing: .chevron
                     )
                 }
@@ -1161,7 +1169,7 @@ private struct AjustesRow: View {
         case .toggle(let binding):
             // Theme 2.0: FocusToggle reemplaza UISwitch nativo. Track con
             // gradient FocusDeep cuando activo, en lugar del verde sistema.
-            FocusToggle(isOn: binding)
+            FocusToggle(isOn: binding, accessibilityTitle: title)
         case .nothing:
             EmptyView()
         }
@@ -1340,7 +1348,7 @@ struct NovaMemoryListView: View {
                 HapticManager.shared.warning()
             }
         } message: {
-            Text("Esto borra todos los aliases, preferencias y reglas que Nova aprendió de ti. Esta acción no se puede deshacer.")
+            Text("Esto borra todos los alias, preferencias y reglas que Nova aprendió de ti. Esta acción no se puede deshacer.")
         }
     }
 
@@ -1348,10 +1356,10 @@ struct NovaMemoryListView: View {
 
     private var headerText: String {
         if entries.isEmpty {
-            return "Cuando le cuentas cosas a Nova («Juan Pablo es mi coordinador», «teorías es Teorías de la Comunicación»), las guarda acá para entenderte mejor después."
+            return "Cuando le cuentas cosas a Nova («Juan Pablo es mi coordinador», «teorías es Teorías de la Comunicación»), las guarda aquí para entenderte mejor después."
         }
         let n = entries.count
-        return "Nova recuerda \(n) cosa\(n == 1 ? "" : "s") sobre ti. Desliza una para borrarla o dile en el chat «olvida X»."
+        return "Nova recuerda \(n) cosa\(n == 1 ? "" : "s") sobre ti. Toca la × para borrar una o dile en el chat «olvida X»."
     }
 
     private var emptyState: some View {
@@ -1402,11 +1410,17 @@ struct NovaMemoryListView: View {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 18))
                                 .foregroundStyle(Theme.Colors.textTertiary)
+                                // Área táctil 44pt (HIG): el glifo de 18pt
+                                // solo era casi imposible de acertar.
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Borrar memoria")
                     }
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .padding(.vertical, 12)
+                    .padding(.leading, Theme.Spacing.md)
+                    .padding(.trailing, 2)
+                    .padding(.vertical, 2)
                     if idx < group.count - 1 {
                         Divider().overlay(Theme.Colors.border)
                             .padding(.leading, Theme.Spacing.md + 22 + 12)

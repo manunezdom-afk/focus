@@ -72,25 +72,49 @@ struct FocusProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (FocusEntry) -> Void) {
-        completion(FocusEntry(date: Date(), events: upcoming(loadEvents())))
+        let now = Date()
+        completion(FocusEntry(date: now, events: upcoming(loadEvents(), at: now)))
     }
 
+    /// Timeline con una entrada por cada momento en que cambia lo que se
+    /// ve (empieza o termina un evento, medianoche). WidgetKit las va
+    /// mostrando solo, sin pedir recargas.
+    ///
+    /// Antes había UNA entrada y la política de recarga se calculaba con
+    /// el inicio del primer evento: mientras ese evento estaba en curso su
+    /// inicio ya era pasado → se pedía recarga cada 60 s durante todo el
+    /// evento, se agotaba el presupuesto de WidgetKit y el widget quedaba
+    /// congelado (eventos terminados seguían como "AHORA").
     func getTimeline(in context: Context, completion: @escaping (Timeline<FocusEntry>) -> Void) {
-        let events = upcoming(loadEvents())
-        let entry = FocusEntry(date: Date(), events: events)
-        // Refrescar cuando arranca el próximo evento (su fila pasa de
-        // "próximo" a vencida) o en 15 min — lo que ocurra primero.
-        let nextStart = events.first?.start
-        let refresh = min(nextStart ?? .distantFuture, Date().addingTimeInterval(15 * 60))
-        completion(Timeline(entries: [entry], policy: .after(max(refresh, Date().addingTimeInterval(60)))))
-    }
-
-    /// Eventos de hoy que aún no terminaron, ordenados, tope 6.
-    private func upcoming(_ all: [WidgetEvent]) -> [WidgetEvent] {
+        let all = loadEvents()
         let now = Date()
         let cal = Calendar.current
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: now) ?? now.addingTimeInterval(86_400)
+        let midnight = cal.startOfDay(for: tomorrow)
+
+        var moments: Set<Date> = [now, midnight]
+        for event in all {
+            for moment in [event.start, event.end ?? event.start]
+            where moment > now && moment < midnight {
+                // +1 s: la entrada cae justo DESPUÉS del cambio.
+                moments.insert(moment.addingTimeInterval(1))
+            }
+        }
+        let entries = moments.sorted().prefix(48).map { moment in
+            FocusEntry(date: moment, events: upcoming(all, at: moment))
+        }
+        // El snapshot trae 7 días, así que la entrada de medianoche ya
+        // muestra el día siguiente. Recargar poco después para armar el
+        // timeline del nuevo día.
+        completion(Timeline(entries: Array(entries), policy: .after(midnight.addingTimeInterval(60))))
+    }
+
+    /// Eventos del día de `date` que aún no terminaron en ese momento,
+    /// ordenados, tope 6.
+    private func upcoming(_ all: [WidgetEvent], at date: Date) -> [WidgetEvent] {
+        let cal = Calendar.current
         return all
-            .filter { cal.isDateInToday($0.start) && ($0.end ?? $0.start) >= now }
+            .filter { cal.isDate($0.start, inSameDayAs: date) && ($0.end ?? $0.start) >= date }
             .sorted { $0.start < $1.start }
             .prefix(6)
             .map { $0 }

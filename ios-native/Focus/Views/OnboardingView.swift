@@ -17,6 +17,22 @@ struct OnboardingView: View {
 
     private let totalPages = 4
 
+    /// Si viene, el onboarding se está repasando desde Ajustes (ya hay
+    /// sesión o uso sin cuenta): al terminar solo se cierra, sin tocar el
+    /// estado de autenticación.
+    private let onReplayFinish: (() -> Void)?
+
+    init(onReplayFinish: (() -> Void)? = nil) {
+        self.onReplayFinish = onReplayFinish
+        // Puntos de página: por defecto son blancos y sobre este fondo
+        // claro casi no se veían. Se tiñen con el color de marca.
+        let accent = UIColor(Theme.Colors.focusAccent)
+        UIPageControl.appearance().currentPageIndicatorTintColor = accent
+        UIPageControl.appearance().pageIndicatorTintColor = accent.withAlphaComponent(0.25)
+    }
+
+    private var isReplay: Bool { onReplayFinish != nil }
+
     var body: some View {
         ZStack {
             // Fondo: gradient cobalto multi-stop. Pintado SIEMPRE (sin
@@ -72,7 +88,7 @@ struct OnboardingView: View {
             FocusWordmark(fontSize: 12, color: Theme.Colors.textTertiary, tracking: 3)
             Spacer()
             Button { finishWithLogin() } label: {
-                Text("Saltar")
+                Text(isReplay ? "Cerrar" : "Saltar")
                     .font(Theme.Typography.subheadEmphasized)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     // Área táctil 44pt (HIG) — antes era solo el alto del texto.
@@ -368,7 +384,7 @@ struct OnboardingView: View {
                     finishWithLogin()
                 }
             } label: {
-                Text(pageIndex < totalPages - 1 ? "Siguiente" : "Empezar")
+                Text(pageIndex < totalPages - 1 ? "Siguiente" : (isReplay ? "Listo" : "Empezar"))
                     .font(Theme.Typography.bodyBold)
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
@@ -390,9 +406,9 @@ struct OnboardingView: View {
             }
             .buttonStyle(.plain)
 
-            if pageIndex == totalPages - 1 {
+            if pageIndex == totalPages - 1 && !isReplay {
                 Button { finishWithDemo() } label: {
-                    Text("Probar en modo demo")
+                    Text("Probar sin cuenta")
                         .font(Theme.Typography.subheadEmphasized)
                         .foregroundStyle(Theme.Colors.textSecondary)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -408,6 +424,10 @@ struct OnboardingView: View {
 
     private func finishWithLogin() {
         HapticManager.shared.tap()
+        if let onReplayFinish {
+            onReplayFinish()
+            return
+        }
         hasSeenOnboarding = true
     }
 

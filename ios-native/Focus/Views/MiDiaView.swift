@@ -517,10 +517,19 @@ struct MiDiaView: View {
             )
         }
 
+        // Identidad de ESTE envío: la card de carga recién creada.
+        let requestId = inlineResponse?.id
+
         Task { @MainActor in
             let response = await resolveNovaResponse(for: trimmed)
-            withAnimation(.easeInOut(duration: 0.20)) {
-                inlineResponse = response
+            // Respuestas fuera de orden: si mientras tanto el usuario mandó
+            // OTRO mensaje, su card es la vigente y esta respuesta tardía no
+            // debe pisarla. (Si solo cerró la card, sí se muestra: la acción
+            // ya se ejecutó y conviene que lo vea.)
+            if inlineResponse == nil || inlineResponse?.id == requestId {
+                withAnimation(.easeInOut(duration: 0.20)) {
+                    inlineResponse = response
+                }
             }
             // Registrar el turno en el historial compartido (`novaMessages`)
             // para que el SIGUIENTE mensaje le mande el contexto al backend.
@@ -681,8 +690,7 @@ struct MiDiaView: View {
                 surface: .inlineMiDia,
                 discussedEventIds: discussedIds,
                 userMemories: NovaMemoryStore.shared
-                    .allActiveMemoriesHuman(maxEntries: 30)
-                    .map { $0.text }
+                    .memoriesForAIContext(maxEntries: 30)
             )
             // Registrar la respuesta del backend.
             await MainActor.run {
@@ -875,21 +883,25 @@ struct MiDiaView: View {
         var updated = matched
         let newOffsets = (existing + [intent.offsetMinutes]).sorted()
         updated.reminderOffsets = newOffsets
-        if attachedViaTopicFocus {
-            // Capitalizar primera letra del activity para que sea legible
-            // como texto de notif ("Echar las zapatillas a la mochila").
-            let noteText: String = {
-                guard let first = intent.activity.first else { return intent.activity }
-                return first.uppercased() + intent.activity.dropFirst()
-            }()
-            // Reconstruir notes alineadas al nuevo orden de offsets.
+        // Reconstruir SIEMPRE las notas alineadas al nuevo orden de offsets
+        // (antes solo se hacía vía topic focus → al agregar un aviso más
+        // cercano, la nota de otro aviso quedaba pegada al nuevo).
+        if attachedViaTopicFocus || matched.reminderNotes?.isEmpty == false {
             var notesByOffset: [Int: String] = [:]
             for (i, off) in existing.enumerated() {
                 if let oldNote = matched.reminderNote(at: i) {
                     notesByOffset[off] = oldNote
                 }
             }
-            notesByOffset[intent.offsetMinutes] = noteText
+            if attachedViaTopicFocus {
+                // Capitalizar primera letra del activity para que sea legible
+                // como texto de notif ("Echar las zapatillas a la mochila").
+                let noteText: String = {
+                    guard let first = intent.activity.first else { return intent.activity }
+                    return first.uppercased() + intent.activity.dropFirst()
+                }()
+                notesByOffset[intent.offsetMinutes] = noteText
+            }
             updated.reminderNotes = newOffsets.map { notesByOffset[$0] ?? "" }
         }
         store.updateEvent(updated)
@@ -993,14 +1005,19 @@ struct MiDiaView: View {
         // Chips: "Crear como evento" → agenda <activity>; "Como tarea" →
         // crea tarea <activity>. El callback genérico de InlineNovaResponseView
         // ejecuta el chip.sendText como nuevo mensaje del usuario.
-        let chips = [
+        // SOLO-EVENTOS: sin tareas habilitadas no se ofrece crear una.
+        var chips = [
             NovaQuickChip(label: "Crear como evento", sendText: "agenda \(activity)"),
-            NovaQuickChip(label: "Crear como tarea", sendText: "crea tarea \(activity)"),
         ]
+        if FocusConfig.tasksEnabled {
+            chips.append(NovaQuickChip(label: "Crear como tarea", sendText: "crea tarea \(activity)"))
+        }
         return InlineNovaResponse(
             userText: userText,
             summary: "No tengo «\(displayActivity)» en tu día como para ponerle aviso.",
-            details: "¿Lo creamos como evento o como tarea? En cuanto exista, le pongo el aviso \(humanReminderLabel(offset)) antes.",
+            details: FocusConfig.tasksEnabled
+                ? "¿Lo creamos como evento o como tarea? En cuanto exista, le pongo el aviso \(humanReminderLabel(offset)) antes."
+                : "¿Lo creamos como evento? En cuanto exista, le pongo el aviso \(humanReminderLabel(offset)) antes.",
             action: .dismiss,
             isError: false,
             tone: .clarify,
@@ -1217,7 +1234,18 @@ struct MiDiaView: View {
         }
 
         var updated = matched
-        updated.reminderOffsets = (existing + [offsetMinutes]).sorted()
+        let mergedOffsets = (existing + [offsetMinutes]).sorted()
+        updated.reminderOffsets = mergedOffsets
+        // `reminderNotes` es paralelo a `reminderOffsets`: al reordenar los
+        // offsets hay que reordenar las notas, o la nota de un aviso
+        // terminaba sonando en otro.
+        if matched.reminderNotes?.isEmpty == false {
+            var notesByOffset: [Int: String] = [:]
+            for (i, off) in existing.enumerated() {
+                if let oldNote = matched.reminderNote(at: i) { notesByOffset[off] = oldNote }
+            }
+            updated.reminderNotes = mergedOffsets.map { notesByOffset[$0] ?? "" }
+        }
         store.updateEvent(updated)
         HapticManager.shared.success()
 
@@ -2340,32 +2368,21 @@ struct MiDiaView: View {
             )
 
         case .organizeDay:
-            store.addSuggestion(NovaSuggestion(
-                title: "Plan del día actualizado",
-                detail: "Bloqueé tu mañana para foco profundo y dejé pendientes para después del mediodía. Aprueba para aplicar.",
-                kind: .rebalance,
-                priority: .high,
-                suggestedAction: "Aplicar plan del día"
-            ))
-            store.addSuggestion(NovaSuggestion(
-                title: "Pausa al mediodía",
-                detail: "Te reservo 20 min sin notificaciones entre clases.",
-                kind: .break_,
-                priority: .normal,
-                suggestedAction: "Reservar pausa 13:00"
-            ))
-            store.addSuggestion(NovaSuggestion(
-                title: "Repaso para mañana",
-                detail: "Te dejo un bloque de 60 min antes de tu próxima entrega.",
-                kind: .prep,
-                priority: .normal,
-                suggestedAction: "Bloquear repaso"
-            ))
+            // Análisis REAL del día (el mismo que usa el chat). Antes aquí
+            // se inventaban tres sugerencias fijas ("Bloqueé tu mañana…",
+            // "entre clases", "tu próxima entrega") sin mirar la agenda, y
+            // aprobarlas no hacía nada.
+            let pendingBefore = store.suggestions.filter { $0.status == .pending }.count
+            let analysis = store.summarizeAndSuggest(forDayOrganization: userText)
+            let pendingAfter = store.suggestions.filter { $0.status == .pending }.count
+            let lines = analysis.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true)
+            let headline = lines.first.map { String($0) } ?? analysis
+            let rest: String? = lines.count > 1 ? String(lines[1]) : nil
             return InlineNovaResponse(
                 userText: userText,
-                summary: "Te dejé 3 sugerencias en la Bandeja.",
-                details: "Aprueba las que te sirvan; las demás se descartan.",
-                action: .openBandeja
+                summary: headline,
+                details: rest,
+                action: pendingAfter > pendingBefore ? .openBandeja : nil
             )
 
         case .reviewPending:
@@ -2819,8 +2836,12 @@ struct MiDiaView: View {
                     .foregroundStyle(Theme.Colors.focusAccent)
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(Theme.Colors.focusAccentSoft))
+                    // Círculo de 30pt dentro de un área táctil de 44pt.
+                    .frame(width: 40, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Reprogramar para dentro de 5 minutos")
             // Borrar = "ya pasó, no me importa".
             Button {
                 HapticManager.shared.tap()
@@ -2831,11 +2852,15 @@ struct MiDiaView: View {
                     .foregroundStyle(Theme.Colors.textTertiary)
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(Theme.Colors.surfaceHigh))
+                    .frame(width: 40, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Eliminar recordatorio vencido")
         }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.sm)
+        .padding(.leading, Theme.Spacing.md)
+        .padding(.trailing, Theme.Spacing.xs)
+        .padding(.vertical, 2)
         // Theme 2.0: borde warning más sutil + warningSoft fill tonal para
         // que la urgencia se sienta sin ser agresiva.
         .background(
@@ -3234,7 +3259,18 @@ private struct TimelineEventRow: View {
         return effectiveEnd < Date()
     }
 
+    /// El estado de la fila (PRÓXIMO / AHORA / TERMINADO, atenuado) depende
+    /// de la hora actual. `TimelineView(.everyMinute)` la re-evalúa cada
+    /// minuto; antes solo cambiaba cuando otra cosa redibujaba la pantalla
+    /// (la cuenta regresiva decía "Termina en…" y el badge seguía en
+    /// "PRÓXIMO").
     var body: some View {
+        TimelineView(.everyMinute) { _ in
+            rowContent
+        }
+    }
+
+    private var rowContent: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.md) {
             // Hora a la izquierda
             VStack(alignment: .trailing, spacing: 2) {

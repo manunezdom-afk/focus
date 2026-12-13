@@ -6,6 +6,18 @@ import UIKit
 final class FocusAppDelegate: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        // Instalar el delegate de notificaciones ANTES del primer frame.
+        // Antes se registraba de forma perezosa (primer uso del servicio):
+        // tocar una notificación con la app cerrada no se enrutaba, y sin
+        // recordatorios futuros los avisos no se veían con la app abierta.
+        _ = LocalNotificationService.shared
+        return true
+    }
+
+    func application(
+        _ application: UIApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
     ) {
         let token = deviceToken.map { String(format: "%02x", $0) }.joined()
@@ -135,6 +147,9 @@ struct FocusApp: App {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     authStore.refreshIfNeeded()
+                    // Si cambió el día mientras la app estaba en background:
+                    // "hoy", calendario del iPhone y widget se recalculan.
+                    dataStore.appDidBecomeActive()
                     // Push remotas: si el permiso de notificaciones ya está
                     // concedido, pedir/renovar el device token de APNs.
                     // Idempotente y barato — iOS re-entrega el token cacheado.
@@ -148,6 +163,12 @@ struct FocusApp: App {
             // Solo dispara una vez por sesión.
             .task {
                 dataStore.bootstrapLocalNotifications()
+            }
+            // Medianoche / cambio de zona horaria con la app abierta.
+            .onReceive(NotificationCenter.default.publisher(
+                for: UIApplication.significantTimeChangeNotification
+            )) { _ in
+                dataStore.appDidBecomeActive()
             }
         }
     }

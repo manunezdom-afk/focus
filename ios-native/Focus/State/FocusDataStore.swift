@@ -1749,7 +1749,11 @@ enum NovaResponder {
                 return .deleteLastItem
             }
             // "ponlo como tarea" / "pásalo a tarea" → convertir.
-            if matches(lower, ["como tarea", "ponlo como tarea", "pásalo a tarea", "pasalo a tarea", "convierte en tarea"]) {
+            // Solo con tareas habilitadas: en SOLO-EVENTOS `addTask` es
+            // no-op, así que "pasarlo a tarea" BORRABA el evento del
+            // usuario sin crear nada.
+            if FocusConfig.tasksEnabled,
+               matches(lower, ["como tarea", "ponlo como tarea", "pásalo a tarea", "pasalo a tarea", "convierte en tarea"]) {
                 return .convertLastToTask
             }
             // "era con Pedro" / "no era Juan, era Pedro" / "era X" → cambia título.
@@ -5060,6 +5064,19 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var pendingDeleteEventIds: Set<UUID>
     @Published private(set) var pendingDeleteTaskIds: Set<UUID>
 
+    /// IDs de eventos con cambios locales sin confirmar por el servidor.
+    /// Persiste a disco. Mientras un id esté aquí, `mergeRemoteEvents` NO
+    /// pisa el evento local con la fila remota (antes una edición hecha
+    /// sin red se revertía en la siguiente sincronización) y cada sync
+    /// reintenta subirlo.
+    private var dirtyEventIds: Set<UUID> = []
+
+    /// Cola serial de mutaciones remotas (upserts y soft-deletes). Sin
+    /// orden garantizado, "crear y borrar rápido" podía ejecutar el borrado
+    /// antes que el alta y el evento resucitaba; dos ediciones seguidas
+    /// podían llegar invertidas y dejar la vieja en el servidor.
+    private var remoteMutationChain: Task<Void, Never>? = nil
+
     init() {
         self.events = FocusLocalStore.load([FocusEvent].self, forKey: .events) ?? []
         self.tasks = FocusLocalStore.load([FocusTask].self, forKey: .tasks) ?? []
@@ -5102,6 +5119,7 @@ final class FocusDataStore: ObservableObject {
         let pendingTaskIds = FocusLocalStore.load([UUID].self, forKey: .pendingDeleteTasks) ?? []
         self.pendingDeleteEventIds = Set(pendingEvtIds)
         self.pendingDeleteTaskIds = Set(pendingTaskIds)
+        self.dirtyEventIds = Set(FocusLocalStore.load([UUID].self, forKey: .dirtyEvents) ?? [])
 
         // Calendario del iPhone: fetch inicial (no-op si el toggle está off
         // o falta permiso) + re-fetch cuando el calendario del sistema
@@ -5110,6 +5128,9 @@ final class FocusDataStore: ObservableObject {
             self?.refreshSystemEvents()
         }
         refreshSystemEvents()
+        // Interruptor Ajustes → Nova → Memoria.
+        NovaMemoryStore.shared.isEnabled = settings.novaMemoryEnabled
+        reactivatePostponedSuggestions()
     }
 
     // MARK: - Calendario del sistema (EventKit, read-only)
@@ -5135,6 +5156,18 @@ final class FocusDataStore: ObservableObject {
     }
     private func persistPendingDeleteTasks() {
         FocusLocalStore.save(Array(pendingDeleteTaskIds), forKey: .pendingDeleteTasks)
+    }
+    private func persistDirtyEvents() {
+        FocusLocalStore.save(Array(dirtyEventIds), forKey: .dirtyEvents)
+    }
+
+    /// Encola una mutación remota detrás de las anteriores (orden FIFO).
+    private func enqueueRemoteMutation(_ work: @escaping @MainActor () async -> Void) {
+        let previous = remoteMutationChain
+        remoteMutationChain = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
     }
 
     private func persistDismissedDemoEvents() {
@@ -5311,9 +5344,11 @@ final class FocusDataStore: ObservableObject {
         }
     }
 
-    /// Fetch remoto + merge con local. Estrategia V1: server wins por
-    /// `updated_at` cuando hay conflicto. Items locales sin contraparte
-    /// remota se suben (defensa contra primer-login con datos preexistentes).
+    /// Fetch remoto + merge con local. El servidor gana por id, salvo en
+    /// los eventos con cambios locales sin confirmar (`dirtyEventIds`), que
+    /// conservan la versión local y se vuelven a subir. Los eventos locales
+    /// que el servidor no conoce también se suben (primer login con datos
+    /// creados sin cuenta, o altas que fallaron por red).
     func fetchRemoteAndMerge() async {
         guard let creds = syncCredentials else { return }
         syncState = .syncing
@@ -5325,45 +5360,77 @@ final class FocusDataStore: ObservableObject {
                 accessToken: creds.accessToken, userId: creds.userId.uuidString
             )
             let (events, tasks) = try await (remoteEvents, remoteTasks)
-            await MainActor.run {
-                mergeRemoteEvents(events)
-                mergeRemoteTasks(tasks)
-                lastSyncAt = Date()
-                syncState = .idle
-            }
+            // La sesión pudo cambiar mientras el fetch estaba en vuelo
+            // (cerrar sesión, borrar la cuenta, entrar con otra). Si ya no
+            // es la misma cuenta, estas filas NO se mezclan con lo local.
+            guard syncCredentials?.userId == creds.userId else { return }
+            mergeRemoteEvents(events)
+            mergeRemoteTasks(tasks)
+            lastSyncAt = Date()
+            syncState = .idle
         } catch let err as SupabaseSyncError {
-            await MainActor.run {
-                syncState = .error(err.errorDescription ?? "Sync error")
-            }
+            guard syncCredentials?.userId == creds.userId else { return }
+            debugLog("[Sync] fetch falló: \(err.debugDetail)")
+            syncState = .error(err.errorDescription ?? "No pudimos sincronizar.")
         } catch {
-            await MainActor.run {
-                syncState = .error(error.localizedDescription)
-            }
+            guard syncCredentials?.userId == creds.userId else { return }
+            syncState = .error("No pudimos sincronizar. Inténtalo más tarde.")
         }
     }
 
-    /// Merge in-place: server gana por id; locales sin contraparte se
-    /// preservan (luego pasamos a uploadPendingLocals para subirlos).
-    /// Excluye items que estén en `pendingDeleteEventIds` — el usuario los
-    /// borró pero el remoto puede no haberse confirmado todavía. Si el
-    /// remoto aún los devuelve, reintentamos la soft-delete asíncronamente.
+    /// Merge in-place de las filas remotas (incluye tombstones):
+    /// - Fila con `deleted_at` → el evento se borra también aquí.
+    /// - Id en `pendingDeleteEventIds` → el usuario lo borró localmente y
+    ///   el remoto aún lo muestra: se excluye y se reintenta el borrado.
+    /// - Id en `dirtyEventIds` → hay un cambio local sin confirmar: gana
+    ///   lo local y se vuelve a subir.
+    /// - Resto → gana el servidor, conservando los campos que solo viven
+    ///   en el iPhone (estado, destacado, tareas vinculadas).
     private func mergeRemoteEvents(_ remote: [RemoteFocusEvent]) {
-        var byId = Dictionary(uniqueKeysWithValues: events.map { ($0.id, $0) })
+        var byId = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         // Quitar primero los que el usuario ya borró localmente — defensa
         // contra "revivir" eventos cuando el delete remoto falló por red.
         for id in pendingDeleteEventIds { byId.removeValue(forKey: id) }
 
         var idsToRetryDelete: [UUID] = []
+        var removedRemotely: [UUID] = []
+        var confirmedDeletes = false
+        var remoteIds = Set<UUID>()
         for r in remote {
-            guard let local = r.toLocal() else { continue }
-            if pendingDeleteEventIds.contains(local.id) {
-                idsToRetryDelete.append(local.id)
+            remoteIds.insert(r.id)
+            if r.deletedAt != nil {
+                // Tombstone: borrado confirmado en el servidor (desde este
+                // u otro dispositivo).
+                if pendingDeleteEventIds.remove(r.id) != nil { confirmedDeletes = true }
+                if byId.removeValue(forKey: r.id) != nil { removedRemotely.append(r.id) }
+                dirtyEventIds.remove(r.id)
                 continue
             }
-            byId[local.id] = local
+            guard var incoming = r.toLocal() else { continue }
+            if pendingDeleteEventIds.contains(incoming.id) {
+                idsToRetryDelete.append(incoming.id)
+                continue
+            }
+            if let existing = byId[incoming.id] {
+                // Cambio local pendiente de subir: no lo pisamos.
+                if dirtyEventIds.contains(incoming.id) { continue }
+                incoming.status = existing.status
+                incoming.featured = existing.featured
+                incoming.linkedTaskIds = existing.linkedTaskIds
+            }
+            byId[incoming.id] = incoming
+        }
+        // Eventos que existen aquí pero el servidor no conoce: quedan
+        // marcados para subir.
+        for id in byId.keys where !remoteIds.contains(id) {
+            dirtyEventIds.insert(id)
         }
         events = byId.values.sorted { $0.startTime < $1.startTime }
         persistEvents()
+        if confirmedDeletes { persistPendingDeleteEvents() }
+        for id in removedRemotely {
+            LocalNotificationService.shared.cancelReminder(eventId: id)
+        }
         // Re-sync notificaciones locales: si algún evento remoto trajo un
         // recordatorio futuro nuevo, lo programamos. Identifiers estables
         // por id → no duplica para los que ya estaban programados.
@@ -5371,10 +5438,63 @@ final class FocusDataStore: ObservableObject {
         // Reintentar soft-deletes pendientes que el servidor todavía
         // muestra (probablemente el primer intento falló por red).
         for id in idsToRetryDelete { softDeleteEventRemote(id) }
+        // Subir lo que quedó pendiente (ediciones sin red, altas fallidas,
+        // eventos creados antes de iniciar sesión).
+        flushDirtyEvents()
+    }
+
+    /// Sube en lote los eventos con cambios locales sin confirmar.
+    private func flushDirtyEvents() {
+        guard syncCredentials != nil else { return }
+        let knownIds = Set(events.map { $0.id })
+        dirtyEventIds.formIntersection(knownIds)
+        persistDirtyEvents()
+        let pending = events.filter { dirtyEventIds.contains($0.id) }
+        guard !pending.isEmpty else { return }
+        let chunkSize = 200
+        var index = 0
+        while index < pending.count {
+            let chunk = Array(pending[index..<min(index + chunkSize, pending.count)])
+            enqueueRemoteMutation { [weak self] in
+                await self?.performEventUpload(chunk)
+            }
+            index += chunkSize
+        }
+    }
+
+    /// Upsert remoto de `batch`. Corre dentro de la cola serial. Usa las
+    /// credenciales vigentes al ejecutar (el token pudo renovarse mientras
+    /// esperaba turno).
+    private func performEventUpload(_ batch: [FocusEvent]) async {
+        guard let creds = syncCredentials, !batch.isEmpty else { return }
+        do {
+            let rows = batch.map { RemoteFocusEvent(local: $0, userId: creds.userId) }
+            try await SupabaseSyncService.upsertEvents(rows, accessToken: creds.accessToken)
+            guard syncCredentials?.userId == creds.userId else { return }
+            // Confirmado. Deja de estar pendiente solo lo que no cambió
+            // mientras subía (si cambió, hay otra subida encolada detrás).
+            for uploaded in batch {
+                let current = events.first(where: { $0.id == uploaded.id })
+                if current == nil || current == uploaded {
+                    dirtyEventIds.remove(uploaded.id)
+                }
+            }
+            persistDirtyEvents()
+            // Si veníamos arrastrando un .error transitorio, lo
+            // normalizamos en cuanto vuelve un upload exitoso.
+            if case .error = syncState { syncState = .idle }
+        } catch let err as SupabaseSyncError {
+            guard syncCredentials?.userId == creds.userId else { return }
+            debugLog("[Sync] upsert falló: \(err.debugDetail)")
+            syncState = .error(err.errorDescription ?? "No pudimos sincronizar.")
+        } catch {
+            guard syncCredentials?.userId == creds.userId else { return }
+            syncState = .error("No pudimos sincronizar. Inténtalo más tarde.")
+        }
     }
 
     private func mergeRemoteTasks(_ remote: [RemoteFocusTask]) {
-        var byId = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
+        var byId = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         for id in pendingDeleteTaskIds { byId.removeValue(forKey: id) }
 
         var idsToRetryDelete: [UUID] = []
@@ -5390,29 +5510,15 @@ final class FocusDataStore: ObservableObject {
         for id in idsToRetryDelete { softDeleteTaskRemote(id) }
     }
 
-    /// Background upsert. Si falla, deja `syncState = .error` pero NO
-    /// reverte el cambio local — la consistencia se restaura en la próxima
-    /// sync exitosa.
+    /// Background upsert. Marca el evento como pendiente ANTES de subirlo:
+    /// si el upsert falla (sin red, token vencido), el cambio local no se
+    /// revierte y se reintenta en la próxima sincronización.
     private func uploadEvent(_ event: FocusEvent) {
-        guard let creds = syncCredentials else { return }
-        Task { [weak self] in
-            do {
-                let remote = RemoteFocusEvent(local: event, userId: creds.userId)
-                try await SupabaseSyncService.upsertEvent(remote, accessToken: creds.accessToken)
-                await MainActor.run {
-                    // Si veníamos arrastrando un .error transitorio, lo
-                    // normalizamos en cuanto vuelve un upload exitoso.
-                    if case .error = self?.syncState { self?.syncState = .idle }
-                }
-            } catch let err as SupabaseSyncError {
-                await MainActor.run {
-                    self?.syncState = .error(err.errorDescription ?? "Sync error")
-                }
-            } catch {
-                await MainActor.run {
-                    self?.syncState = .error(error.localizedDescription)
-                }
-            }
+        guard syncCredentials != nil else { return }
+        dirtyEventIds.insert(event.id)
+        persistDirtyEvents()
+        enqueueRemoteMutation { [weak self] in
+            await self?.performEventUpload([event])
         }
     }
 
@@ -5438,26 +5544,31 @@ final class FocusDataStore: ObservableObject {
     }
 
     private func softDeleteEventRemote(_ id: UUID) {
+        guard syncCredentials != nil else { return }
+        enqueueRemoteMutation { [weak self] in
+            await self?.performEventSoftDelete(id)
+        }
+    }
+
+    /// Soft-delete remoto. Corre dentro de la cola serial, detrás de
+    /// cualquier upsert previo del mismo evento.
+    private func performEventSoftDelete(_ id: UUID) async {
         guard let creds = syncCredentials else { return }
-        Task { [weak self] in
-            do {
-                try await SupabaseSyncService.softDeleteEvent(id: id, accessToken: creds.accessToken)
-                await MainActor.run {
-                    // Confirmado en remoto: lo sacamos de la cola pendiente
-                    // y, si era el último error, normalizamos el estado.
-                    self?.pendingDeleteEventIds.remove(id)
-                    self?.persistPendingDeleteEvents()
-                    if case .error = self?.syncState { self?.syncState = .idle }
-                }
-            } catch let err as SupabaseSyncError {
-                await MainActor.run {
-                    self?.syncState = .error(err.errorDescription ?? "Sync error")
-                }
-            } catch {
-                await MainActor.run {
-                    self?.syncState = .error(error.localizedDescription)
-                }
-            }
+        do {
+            try await SupabaseSyncService.softDeleteEvent(id: id, accessToken: creds.accessToken)
+            guard syncCredentials?.userId == creds.userId else { return }
+            // Confirmado en remoto: lo sacamos de la cola pendiente
+            // y, si era el último error, normalizamos el estado.
+            pendingDeleteEventIds.remove(id)
+            persistPendingDeleteEvents()
+            if case .error = syncState { syncState = .idle }
+        } catch let err as SupabaseSyncError {
+            guard syncCredentials?.userId == creds.userId else { return }
+            debugLog("[Sync] soft-delete falló: \(err.debugDetail)")
+            syncState = .error(err.errorDescription ?? "No pudimos sincronizar.")
+        } catch {
+            guard syncCredentials?.userId == creds.userId else { return }
+            syncState = .error("No pudimos sincronizar. Inténtalo más tarde.")
         }
     }
 
@@ -5552,7 +5663,12 @@ final class FocusDataStore: ObservableObject {
     }
     private func persistTasks()        { FocusLocalStore.save(tasks, forKey: .tasks) }
     private func persistSuggestions()  { FocusLocalStore.save(suggestions, forKey: .suggestions) }
-    private func persistNovaMessages() { FocusLocalStore.save(novaMessages, forKey: .novaMessages) }
+    /// Persiste solo los últimos 400 mensajes: el historial se re-codifica
+    /// completo en cada mensaje y se decodifica en el arranque, así que sin
+    /// tope crecía para siempre.
+    private func persistNovaMessages() {
+        FocusLocalStore.save(Array(novaMessages.suffix(400)), forKey: .novaMessages)
+    }
     private func persistSettings()     { FocusLocalStore.save(settings, forKey: .settings) }
 
     // MARK: - Estado: usuario ya creó algo?
@@ -5658,6 +5774,7 @@ final class FocusDataStore: ObservableObject {
         }
         events.removeAll { $0.id == id }
         persistEvents()
+        if dirtyEventIds.remove(id) != nil { persistDirtyEvents() }
         cleanupStaleSuggestions()
         softDeleteEventRemote(id)
         // Cancelar notificación local SIEMPRE — si no existía, no-op.
@@ -5921,12 +6038,55 @@ final class FocusDataStore: ObservableObject {
             }
             return true
         }
-        if !valid.isEmpty { return valid }
-        if hasUserData { return [] }
-        // Solo mostrar sugerencias demo en modo demo (no logueado). Una
-        // cuenta real sin ítems propios ve vacío real.
-        guard isInDemoMode else { return [] }
-        return DemoDataProvider.shared.suggestions()
+        // Solo mostrar sugerencias de ejemplo sin cuenta y sin datos
+        // propios. Una cuenta real sin ítems propios ve vacío real.
+        guard !hasUserData, isInDemoMode else { return valid }
+        // Los ejemplos que el usuario ya aprobó/descartó viven en el store
+        // (se copian al actuar); el resto de ejemplos sigue visible. Antes,
+        // actuar sobre UNO hacía desaparecer todos los demás.
+        let handledTitles = Set(suggestions.map { $0.title })
+        let remainingExamples = DemoDataProvider.shared.suggestions()
+            .filter { !handledTitles.contains($0.title) }
+        return valid + remainingExamples
+    }
+
+    /// Devuelve a "pendiente" las sugerencias pospuestas hace más de 4 h
+    /// (o en un día anterior). Antes "Posponer" era un callejón sin salida:
+    /// la sugerencia nunca volvía, aunque la Bandeja prometía que sí.
+    func reactivatePostponedSuggestions() {
+        let now = Date()
+        let cal = Calendar.current
+        var changed = false
+        for idx in suggestions.indices where suggestions[idx].status == .postponed {
+            let since = suggestions[idx].resolvedAt ?? suggestions[idx].createdAt
+            if now.timeIntervalSince(since) >= 4 * 3600 || !cal.isDate(since, inSameDayAs: now) {
+                suggestions[idx].status = .pending
+                suggestions[idx].resolvedAt = nil
+                changed = true
+            }
+        }
+        if changed { persistSuggestions() }
+    }
+
+    // MARK: - Cambio de día / vuelta a primer plano
+
+    /// Inicio del día "actual" según la app. Las vistas que cachean "hoy"
+    /// en `@State` (Calendario) lo observan para no quedarse en ayer si la
+    /// app pasó la medianoche abierta o en background.
+    @Published private(set) var today: Date = Calendar.current.startOfDay(for: Date())
+
+    /// Llamar al volver a primer plano y en cambios de hora significativos
+    /// (medianoche, cambio de zona horaria). Barato e idempotente.
+    func appDidBecomeActive() {
+        let newToday = Calendar.current.startOfDay(for: Date())
+        if newToday != today {
+            today = newToday
+        }
+        // La ventana de eventos del iPhone y la del widget se calculan
+        // desde "hoy": recalcular por si cambió el día.
+        refreshSystemEvents()
+        syncWidgetSnapshot()
+        reactivatePostponedSuggestions()
     }
 
     /// Pendientes que se muestran a la UI (incluye fallback de demo). Es lo
@@ -6007,18 +6167,32 @@ final class FocusDataStore: ObservableObject {
             // con startTime/endTime sugeridos.
             let cal = Calendar.current
             let now = Date()
-            let nextHour = cal.date(
-                bySettingHour: cal.component(.hour, from: now) + 1,
-                minute: 0,
-                second: 0,
-                of: now
-            ) ?? now
-            let endHour = cal.date(byAdding: .hour, value: 1, to: nextHour) ?? nextHour
+            let startTime: Date
+            let endTime: Date
+            if let proposed = sug.proposedStart, proposed > now {
+                // La sugerencia trae horario concreto: se respeta.
+                startTime = proposed
+                if let proposedEnd = sug.proposedEnd, proposedEnd > proposed {
+                    endTime = proposedEnd
+                } else {
+                    endTime = cal.date(byAdding: .hour, value: 1, to: proposed) ?? proposed
+                }
+            } else {
+                // Próxima hora en punto. `nextDate` cruza la medianoche
+                // (a las 23:xx "hora + 1" daba 24 → nil → el evento nacía
+                // "ahora").
+                startTime = cal.nextDate(
+                    after: now,
+                    matching: DateComponents(minute: 0, second: 0),
+                    matchingPolicy: .nextTime
+                ) ?? now.addingTimeInterval(3600)
+                endTime = cal.date(byAdding: .hour, value: 1, to: startTime) ?? startTime
+            }
             let event = FocusEvent(
-                title: sug.suggestedAction,
+                title: sug.proposedTitle ?? sug.suggestedAction,
                 notes: sug.detail,
-                startTime: nextHour,
-                endTime: endHour,
+                startTime: startTime,
+                endTime: endTime,
                 section: .foco
             )
             addEvent(event)
@@ -6039,6 +6213,18 @@ final class FocusDataStore: ObservableObject {
             return .taskCreated(task)
 
         case .rebalance, .break_, .prep:
+            // Sugerencia de mover un evento existente: se aplica de verdad
+            // (antes "Aprobar" solo mostraba un toast y no cambiaba nada).
+            if let eventId = sug.relatedEventId,
+               let shift = sug.shiftMinutes, shift != 0,
+               var moved = events.first(where: { $0.id == eventId }) {
+                let delta = TimeInterval(shift * 60)
+                moved.startTime = moved.startTime.addingTimeInterval(delta)
+                if let end = moved.endTime {
+                    moved.endTime = end.addingTimeInterval(delta)
+                }
+                updateEvent(moved)
+            }
             return .acknowledged
         }
     }
@@ -6331,6 +6517,14 @@ final class FocusDataStore: ObservableObject {
             case .saveMemory(let key, let value, let categoryStr):
                 // V2 (2026-05-27): el LLM (OpenAI w/ reasoning) detectó
                 // memoria personal. Persistimos en NovaMemoryStore.
+                // Memoria apagada en Ajustes: no se guarda nada.
+                guard NovaMemoryStore.shared.isEnabled else {
+                    outcome.ignored.append("save_memory(memory_disabled)")
+                    if (outcome.summary ?? "").isEmpty {
+                        outcome.summary = "La memoria de Nova está desactivada. Puedes activarla en Ajustes → Nova."
+                    }
+                    break
+                }
                 let category = NovaMemoryCategory(rawValue: categoryStr) ?? .preference
                 let saved = NovaMemoryStore.shared.upsert(NovaMemory(
                     category: category,
@@ -6756,11 +6950,16 @@ final class FocusDataStore: ObservableObject {
                         cal.component(.minute, from: event.startTime))
             }()
             if let newStart = cal.date(bySettingHour: h, minute: m, second: 0, of: baseDate) {
+                // Duración original: se mide contra el inicio VIEJO. Antes se
+                // calculaba después de reasignar `startTime`, así que el fin
+                // quedaba donde estaba (10–11 movido a las 17 → 17:00–11:00).
+                let oldStart = event.startTime
                 event.startTime = newStart
                 // Si había rango explícito (no inferred), trasladar endTime
                 // manteniendo la duración.
-                if let oldEnd = event.endTime, event.inferredDuration != true {
-                    let delta = oldEnd.timeIntervalSince(event.startTime)
+                if let oldEnd = event.endTime, event.inferredDuration != true,
+                   event.isReminder != true, oldEnd > oldStart {
+                    let delta = oldEnd.timeIntervalSince(oldStart)
                     event.endTime = newStart.addingTimeInterval(delta)
                 } else {
                     // Recordatorio o duración inferida → 5 min después
@@ -7155,8 +7354,7 @@ final class FocusDataStore: ObservableObject {
                         surface: .novaChat,
                         discussedEventIds: discussedIds,
                         userMemories: NovaMemoryStore.shared
-                            .allActiveMemoriesHuman(maxEntries: 30)
-                            .map { $0.text }
+                            .memoriesForAIContext(maxEntries: 30)
                     )
                     let aiMs = (CFAbsoluteTimeGetCurrent() - aiStartTs) * 1000
                     debugLog(String(format: "[NovaLatency] aiEnd ms=%.1f", aiMs))
@@ -7307,7 +7505,7 @@ final class FocusDataStore: ObservableObject {
     /// (gaps largos, eventos back-to-back, día vacío sustancial). Si no
     /// hay nada accionable, devuelve solo texto — preserva la credibilidad
     /// de la Bandeja, que no se llena de sugerencias de relleno.
-    fileprivate func summarizeAndSuggest(forDayOrganization userText: String) -> String {
+    func summarizeAndSuggest(forDayOrganization userText: String) -> String {
         let cal = Calendar.current
         let now = Date()
         let todayStart = cal.startOfDay(for: now)
@@ -7371,13 +7569,14 @@ final class FocusDataStore: ObservableObject {
         // Decidir si CREAR una sugerencia concreta:
         if let (a, b, gap) = backToBackPairs.first {
             // Sugerir respiro entre los dos eventos pegados.
-            let when = DateFormatters.hourMinute.string(from: a.endTime ?? a.startTime)
             addSuggestion(NovaSuggestion(
                 title: "Respiro entre eventos",
-                detail: "«\(a.title)» y «\(b.title)» están a \(gap) min de distancia. Podemos mover el segundo 15 min o agregar un buffer corto a las \(when).",
+                detail: "«\(a.title)» y «\(b.title)» están a \(gap) min de distancia. Aprueba para mover «\(b.title)» 15 min más tarde.",
                 kind: .break_,
                 priority: .high,
-                suggestedAction: "Mover «\(b.title)» 15 min"
+                suggestedAction: "Mover «\(b.title)» 15 min",
+                relatedEventId: b.id,
+                shiftMinutes: 15
             ))
             summaryLines.append("Dejé una sugerencia en la Bandeja para que respires entre bloques.")
         } else if let gap = firstBigGap, gap.minutes >= 90 {
@@ -7388,12 +7587,24 @@ final class FocusDataStore: ObservableObject {
             let hours = gap.minutes / 60
             let mins = gap.minutes % 60
             let durLabel = hours > 0 ? "\(hours)h\(mins > 0 ? " \(mins)m" : "")" : "\(mins) min"
+            // Bloque concreto dentro del hueco: empieza en el próximo
+            // cuarto de hora y dura 60 min (el hueco mide ≥ 90).
+            let quarter: TimeInterval = 15 * 60
+            let blockStart = Date(
+                timeIntervalSinceReferenceDate:
+                    (gap.start.timeIntervalSinceReferenceDate / quarter).rounded(.up) * quarter
+            )
+            let blockEnd = blockStart.addingTimeInterval(60 * 60)
+            let blockLabel = DateFormatters.hourMinute.string(from: blockStart)
             addSuggestion(NovaSuggestion(
                 title: "Tienes un hueco libre",
-                detail: "Quedan \(durLabel) sin nada agendado desde las \(when). Si quieres aprovecharlo, dime qué hacer.",
+                detail: "Quedan \(durLabel) sin nada agendado desde las \(when). Aprueba para reservar 1 hora de foco a las \(blockLabel), o descártala si prefieres dejarlo libre.",
                 kind: .schedule,
                 priority: .normal,
-                suggestedAction: "Usar el hueco de \(when)"
+                suggestedAction: "Reservar foco \(blockLabel)",
+                proposedStart: blockStart,
+                proposedEnd: blockEnd,
+                proposedTitle: "Bloque de foco"
             ))
             summaryLines.append("Dejé un aviso en la Bandeja sobre ese hueco.")
         }
@@ -8337,6 +8548,7 @@ final class FocusDataStore: ObservableObject {
         var copy = settings
         mutator(&copy)
         settings = copy
+        NovaMemoryStore.shared.isEnabled = copy.novaMemoryEnabled
         persistSettings()
         HapticManager.shared.tick()
 
@@ -8377,12 +8589,14 @@ final class FocusDataStore: ObservableObject {
         suggestions = []
         novaMessages = []
         settings = .defaults
+        NovaMemoryStore.shared.isEnabled = AppSettings.defaults.novaMemoryEnabled
         novaContext = NovaContext()
         dismissedDemoEventTitles = []
         dismissedDemoTaskTitles = []
         // Cola de borrados pendientes: sus ids son de los datos que se van.
         pendingDeleteEventIds = []
         pendingDeleteTaskIds = []
+        dirtyEventIds = []
         lastSyncAt = nil
         UserDefaults.standard.removeObject(forKey: Self.localDataOwnerKey)
         // Las memorias de Nova viven en su propio store (fuera de
@@ -8488,6 +8702,19 @@ final class NovaMemoryStore {
     private let userDefaultsKey = "focus.v1.nova.memories"
     private let maxEntries = 200
     private var cache: [NovaMemory] = []
+
+    /// Refleja el interruptor Ajustes → Nova → "Memoria" (lo mantiene al
+    /// día `FocusDataStore`). Apagado: Nova no aprende nada nuevo y las
+    /// memorias guardadas no se usan ni se envían a la IA. Las memorias
+    /// ya guardadas NO se borran (se gestionan en "Lo que Nova recuerda").
+    var isEnabled: Bool = true
+
+    /// Memorias que viajan como contexto al backend de Nova. Vacío si el
+    /// usuario apagó "Memoria".
+    func memoriesForAIContext(maxEntries: Int = 30) -> [String] {
+        guard isEnabled else { return [] }
+        return allActiveMemoriesHuman(maxEntries: maxEntries).map { $0.text }
+    }
 
     private init() {
         loadFromDisk()
@@ -8638,6 +8865,7 @@ extension NovaMemoryStore {
     /// el flujo normal.
     @discardableResult
     func tryLearnFromUserText(_ text: String) -> NovaMemory? {
+        guard isEnabled else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let lower = trimmed.lowercased()
@@ -8864,6 +9092,7 @@ extension NovaMemoryStore {
     /// suave para "Urrutia". Próxima vez que diga "Urrutia" Nova tiene
     /// señal de que es una persona conocida.
     func passivelyLearnFromEvent(title: String) {
+        guard isEnabled else { return }
         let lowerTitle = title.lowercased()
         // Patrón A: "[noun] con [Name]"
         if let regex = try? NSRegularExpression(
@@ -8959,6 +9188,7 @@ extension NovaMemoryStore {
     ///   Input:   "tengo prueba de teorías el viernes"
     ///   Output:  "tengo prueba de Teorías de la Comunicación el viernes"
     func expandAliases(in text: String) -> String {
+        guard isEnabled else { return text }
         let courseAliases = cache.filter { $0.isActive && $0.category == .courseAlias }
         guard !courseAliases.isEmpty else { return text }
         var result = text
@@ -8991,6 +9221,7 @@ extension NovaMemoryStore {
     ///
     /// Devuelve `nil` si no hay memorias activas — caller no agrega entry.
     func memoryContextLine(for text: String, limit: Int = 8) -> String? {
+        guard isEnabled else { return nil }
         let relevant = relevantMemories(for: text, limit: limit)
         let pool = relevant.isEmpty
             ? Array(activeMemories.prefix(limit))

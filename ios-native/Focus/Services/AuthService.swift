@@ -305,7 +305,12 @@ enum AuthService {
             let body = try? decoder.decode(ErrorBody.self, from: data)
             let raw = body?.error_description ?? body?.msg ?? body?.error ?? ""
             let msg = raw.lowercased()
-            if msg.contains("expired") || msg.contains("invalid") || http.statusCode == 401 {
+            // 4xx (salvo timeout / rate limit) = el servidor rechazó el
+            // refresh token: no tiene sentido reintentar. Todo lo demás
+            // (5xx, red) es transitorio y NO debe cerrar la sesión.
+            let rejected = (400..<500).contains(http.statusCode)
+                && http.statusCode != 408 && http.statusCode != 429
+            if msg.contains("expired") || msg.contains("invalid") || rejected {
                 throw AuthError.otpExpired
             }
             throw AuthError.unknown(raw.isEmpty ? "HTTP \(http.statusCode)" : raw)
@@ -320,10 +325,29 @@ enum AuthService {
 
     // MARK: - Sign out
 
-    /// MVP: solo limpia local. Cuando agreguemos sync con backend, llamar
-    /// `/auth/v1/logout` con el bearer para invalidar el refresh token server-side.
+    /// Limpia las credenciales locales. La revocación en el servidor es
+    /// aparte (`revokeRemoteSession`) porque necesita el access token.
     static func signOut() {
         KeychainStore.clearAllAuth()
+    }
+
+    /// Revoca la sesión en Supabase (`POST /auth/v1/logout?scope=local`)
+    /// para que el refresh token deje de servir. Best-effort: si falla
+    /// (sin red), el token igual vence solo.
+    static func revokeRemoteSession(accessToken: String) async {
+        guard FocusConfig.isAuthConfigured, !accessToken.isEmpty else { return }
+        var components = URLComponents(
+            url: FocusConfig.supabaseURL.appendingPathComponent("/auth/v1/logout"),
+            resolvingAgainstBaseURL: false
+        )
+        components?.queryItems = [URLQueryItem(name: "scope", value: "local")]
+        guard let url = components?.url else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(FocusConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        _ = try? await session.data(for: req)
     }
 
     // MARK: - Delete account

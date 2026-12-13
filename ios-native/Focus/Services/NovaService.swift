@@ -861,7 +861,12 @@ enum NovaTimeFormatter {
         comps.year = y
         comps.month = m
         comps.day = d
-        return Calendar.current.date(from: comps)
+        // Siempre gregoriano: el backend manda fechas ISO. Con
+        // `Calendar.current`, un iPhone en calendario budista o japonés
+        // interpretaba 2026 como su propio año (siglos de diferencia).
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = TimeZone.current
+        return gregorian.date(from: comps)
     }
 
     /// Date → "h:mm AM/PM" en es-CL (formato que devuelve Anthropic en sus

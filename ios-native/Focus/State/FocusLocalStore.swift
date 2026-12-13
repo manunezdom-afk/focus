@@ -30,6 +30,11 @@ enum FocusLocalStore {
         /// podía "revivir" al volver a tener internet.
         case pendingDeleteEvents    = "focus.v1.pendingDeleteEvents"
         case pendingDeleteTasks     = "focus.v1.pendingDeleteTasks"
+        /// IDs de eventos con cambios locales que el servidor todavía no
+        /// confirmó (creados/editados sin red o con un upsert fallido). Se
+        /// reintentan en cada sync y, mientras estén aquí, el dato local
+        /// gana sobre el remoto.
+        case dirtyEvents            = "focus.v1.dirtyEvents"
     }
 
     // MARK: - Encoders cacheados (mismo motivo que DateFormatters)
@@ -109,6 +114,10 @@ enum FocusLocalStore {
             return try decoder.decode(type, from: data)
         } catch {
             debugLog("[FocusLocalStore] load '\(key.rawValue)' failed: \(error)")
+            // Guardar una copia del blob ilegible ANTES de devolver nil: el
+            // caller arranca con datos vacíos y su próximo `save` pisaría
+            // lo que había, sin posibilidad de recuperarlo.
+            defaults.set(data, forKey: backupKey(for: key))
             return nil
         }
     }
@@ -132,7 +141,13 @@ enum FocusLocalStore {
         persistQueue.sync {
             for key in Key.allCases {
                 defaults.removeObject(forKey: key.rawValue)
+                defaults.removeObject(forKey: backupKey(for: key))
             }
         }
+    }
+
+    /// Clave donde se guarda la copia de un blob que no se pudo decodificar.
+    private static func backupKey(for key: Key) -> String {
+        key.rawValue + ".unreadable-backup"
     }
 }

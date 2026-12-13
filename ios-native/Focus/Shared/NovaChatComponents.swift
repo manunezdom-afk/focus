@@ -486,7 +486,17 @@ struct NovaGlassNovaBubble: View {
                     Label("Copiar", systemImage: "doc.on.doc")
                 }
                 Button(role: .destructive) {
-                    openURL(Self.reportURL(for: content))
+                    // Si el iPhone no tiene una cuenta de Mail configurada,
+                    // `mailto:` no abre nada: en ese caso copiamos la
+                    // respuesta y abrimos la página de soporte, para que
+                    // reportar nunca quede sin efecto.
+                    openURL(Self.reportURL(for: content)) { accepted in
+                        guard !accepted else { return }
+                        UIPasteboard.general.string = content
+                        if let support = URL(string: "https://www.usefocus.me/soporte") {
+                            openURL(support)
+                        }
+                    }
                 } label: {
                     Label("Reportar respuesta", systemImage: "flag")
                 }

@@ -278,10 +278,15 @@ struct NovaSuggestionCard: View {
                     .font(.system(size: 12, weight: .semibold))
                 Text(label)
                     .font(Theme.Typography.subheadEmphasized)
+                    // Tres botones en fila: en 320–375pt de ancho
+                    // "Descartar" se partía en dos líneas o se truncaba.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .foregroundStyle(emphasized ? .white : tint)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, Theme.Spacing.md - 2)
+            // 44pt de alto táctil (HIG).
+            .frame(minHeight: 44)
             .background(
                 Capsule()
                     .fill(fill)
@@ -307,7 +312,7 @@ struct NovaSuggestionCard: View {
             if let resolved = suggestion.resolvedAt {
                 Text(timeAgo(from: resolved))
                     .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Colors.textQuaternary)
+                    .foregroundStyle(Theme.Colors.textTertiary)
             }
         }
         .foregroundStyle(resolvedTint)
@@ -350,8 +355,9 @@ struct NovaSuggestionCard: View {
         let secs = Int(Date().timeIntervalSince(date))
         if secs < 60 { return "ahora" }
         if secs < 3600 { return "hace \(secs/60) min" }
-        if secs < 86400 { return "hace \(secs/3600)h" }
-        return "hace \(secs/86400) días"
+        if secs < 86400 { return "hace \(secs/3600) h" }
+        let days = secs / 86400
+        return days == 1 ? "hace 1 día" : "hace \(days) días"
     }
 }
 

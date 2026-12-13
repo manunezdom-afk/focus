@@ -86,38 +86,69 @@ final class AuthStore: ObservableObject {
         let secondsToExpiry = session.expiresAt.timeIntervalSinceNow
         guard secondsToExpiry < 120 else { return }   // todavía fresco
         guard !isRefreshing else { return }
-        // Si ya expiró, un refresh fallido SÍ desloguea (token muerto). Si
-        // solo está por expirar, un fallo transitorio NO debe desloguear —
-        // reintentamos en la próxima reactivación.
-        let alreadyExpired = secondsToExpiry <= 0
         Task { [weak self] in
-            await self?.attemptRefresh(using: session, hardLogoutOnFail: alreadyExpired)
+            await self?.attemptRefresh(using: session)
         }
     }
 
-    private func attemptRefresh(using expired: SupabaseSession, hardLogoutOnFail: Bool = true) async {
+    /// Renueva la sesión. Solo cierra la sesión local cuando el servidor
+    /// confirma que el refresh token ya no sirve (vencido / revocado).
+    ///
+    /// Un fallo de RED (sin conexión, timeout, 5xx) NO desloguea: antes
+    /// cualquier error terminaba en Login con "Tu sesión expiró", así que
+    /// abrir la app en el metro o en modo avión después de una hora dejaba
+    /// al usuario fuera de sus propios datos (y sin poder volver a entrar,
+    /// porque el código por correo necesita red). Ahora la sesión se
+    /// conserva y el timer de 60 s reintenta hasta que vuelva la conexión.
+    private func attemptRefresh(using expired: SupabaseSession) async {
         if isRefreshing { return }
         isRefreshing = true
         defer { isRefreshing = false }
         do {
             let renewed = try await AuthService.refreshSession(refreshToken: expired.refreshToken)
+            guard refreshStillApplies(to: expired) else { return }
             // Si Supabase no devolvió user (algunas configs no incluyen),
-            // reutilizamos el userId/email del persistido.
+            // reutilizamos el userId/email/nombre del persistido.
             let merged = SupabaseSession(
                 accessToken: renewed.accessToken,
                 refreshToken: renewed.refreshToken,
                 expiresAt: renewed.expiresAt,
                 userId: renewed.userId.isEmpty ? expired.userId : renewed.userId,
-                email: renewed.email.isEmpty ? expired.email : renewed.email
+                email: renewed.email.isEmpty ? expired.email : renewed.email,
+                fullName: renewed.fullName.isEmpty ? expired.fullName : renewed.fullName
             )
             persistSession(merged)
             state = .loggedIn(merged)
-        } catch {
-            // Refresh falló — limpiamos auth pero NO datos locales.
+        } catch AuthError.otpExpired {
+            guard refreshStillApplies(to: expired) else { return }
+            // Refresh token muerto — limpiamos auth pero NO datos locales.
             KeychainStore.clearAllAuth()
             UserDefaults.standard.removeObject(forKey: expiresAtKey)
             lastError = "Tu sesión expiró. Vuelve a iniciar sesión."
             state = .loggedOut
+        } catch {
+            guard refreshStillApplies(to: expired) else { return }
+            // Fallo transitorio: conservamos la sesión (aunque el access
+            // token esté vencido) para que los datos locales sigan a mano.
+            // `refreshIfNeeded()` lo reintenta cada 60 s y al reactivar.
+            if case .loading = state {
+                state = .loggedIn(expired)
+            }
+        }
+    }
+
+    /// `true` si el resultado de un refresh todavía corresponde aplicarlo.
+    /// Si el usuario cerró sesión, borró la cuenta o entró con otra mientras
+    /// el refresh estaba en vuelo, el resultado se descarta (antes un
+    /// refresh tardío volvía a dejar logueada la sesión recién cerrada).
+    private func refreshStillApplies(to session: SupabaseSession) -> Bool {
+        switch state {
+        case .loading:
+            return true
+        case .loggedIn(let current):
+            return current.userId == session.userId
+        case .loggedOut, .codeSent, .demo:
+            return false
         }
     }
 
@@ -197,6 +228,10 @@ final class AuthStore: ObservableObject {
     /// Verifica el código y crea sesión.
     func verifyOTP(token: String) async {
         guard case .codeSent(let email) = state else { return }
+        // Reentrancia: pegar "123 456" dispara dos verificaciones seguidas;
+        // la segunda fallaba (código ya usado) después de que la primera
+        // había entrado bien.
+        guard !isWorking else { return }
         lastError = nil
         isWorking = true
         defer { isWorking = false }
@@ -306,6 +341,15 @@ final class AuthStore: ObservableObject {
     /// NO borra datos locales (FocusDataStore) — eso queda en Ajustes
     /// como acción manual del usuario.
     func signOut() {
+        // Antes de tirar las credenciales: desasociar este iPhone de la
+        // cuenta en el backend (push) y revocar la sesión en el servidor.
+        // Best-effort y en background — nunca bloquea el cierre de sesión.
+        if case .loggedIn(let session) = state {
+            PushRegistrationService.shared.unregisterAndRevoke(accessToken: session.accessToken)
+        }
+        // El permiso de IA externa es de la persona que lo aceptó, no del
+        // dispositivo: quien use el iPhone después decide de nuevo.
+        NovaAIConsent.revoke()
         AuthService.signOut()
         // También limpia la sesión local de Google SDK (si el package
         // está instalado). Sin esto, GIDSignIn.sharedInstance.currentUser
@@ -335,8 +379,11 @@ final class AuthStore: ObservableObject {
             throw AuthError.unknown("Necesitas una sesión activa para eliminar la cuenta.")
         }
         try await AuthService.deleteAccount(accessToken: session.accessToken)
-        // La cuenta ya no existe en el backend: limpiar todo rastro local
-        // de auth (Keychain + Google SDK + expiración persistida).
+        // La cuenta ya no existe en el backend (el token de push se borra
+        // en cascada): limpiar todo rastro local de auth (Keychain + Google
+        // SDK + expiración persistida) y el permiso de IA.
+        PushRegistrationService.shared.forgetSubscription()
+        NovaAIConsent.revoke()
         AuthService.signOut()
         AuthService.signOutGoogleNative()
         UserDefaults.standard.removeObject(forKey: expiresAtKey)

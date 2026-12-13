@@ -81,6 +81,7 @@ struct NovaView: View {
     @EnvironmentObject private var nav: NavigationCoordinator
     @EnvironmentObject private var toast: ToastManager
     @EnvironmentObject private var coachMarks: CoachMarksStore
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var draft: String = ""
     // Texto retenido a la espera del consentimiento IA (5.1.2(i)) — solo se
@@ -325,6 +326,13 @@ struct NovaView: View {
                 dictationService.cancel()
             }
         }
+        // App a background mientras se dicta: soltar el micrófono (Mi Día
+        // ya lo hacía; el chat dejaba el audio activo).
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .background && isDictating {
+                dictationService.cancel()
+            }
+        }
         // Binding derivado REAL (no `.constant`): con `.constant` SwiftUI
         // no puede escribir el cierre y el alert queda INMORTAL — el botón
         // Cerrar no hace nada y la app queda bloqueada (bug QA-closure
@@ -423,12 +431,17 @@ struct NovaView: View {
             let tomorrowStart = cal.date(bySettingHour: 10, minute: 0, second: 0, of: tomorrow)
                 ?? tomorrow
             let tomorrowEnd = cal.date(byAdding: .hour, value: 2, to: tomorrowStart) ?? tomorrowStart
+            let startLabel = DateFormatters.hourMinute.string(from: tomorrowStart)
+            let endLabel = DateFormatters.hourMinute.string(from: tomorrowEnd)
             store.addSuggestion(NovaSuggestion(
                 title: "Bloque para mañana",
-                detail: "Te dejo 2 horas de foco antes de tu próxima reunión. Aprueba para agendarlo.",
+                detail: "Te propongo 2 horas de foco mañana, de \(startLabel) a \(endLabel). Aprueba para agendarlo.",
                 kind: .schedule,
                 priority: .normal,
-                suggestedAction: "Foco \(DateFormatters.hourMinute.string(from: tomorrowStart))–\(DateFormatters.hourMinute.string(from: tomorrowEnd))"
+                suggestedAction: "Agendar foco \(startLabel)–\(endLabel)",
+                proposedStart: tomorrowStart,
+                proposedEnd: tomorrowEnd,
+                proposedTitle: "Bloque de foco"
             ))
             toast.show(.info("Sugerencia para mañana", symbol: "moon.stars"))
             withAnimation(.easeInOut(duration: 0.20)) {

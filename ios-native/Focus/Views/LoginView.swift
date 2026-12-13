@@ -4,7 +4,7 @@ import UIKit
 
 /// Pantalla de autenticación con OTP por email.
 /// Sigue el estado de `AuthStore`: `.loggedOut` → email step; `.codeSent` → code step.
-/// Ofrece "Continuar en modo demo" para usuarios que no quieren registrarse.
+/// Ofrece "Continuar sin cuenta" para usuarios que no quieren registrarse.
 struct LoginView: View {
 
     /// **Feature flag de Google Sign-In.** Cuando es `false`, el botón
@@ -560,7 +560,7 @@ struct LoginView: View {
         Button {
             auth.enterDemo()
         } label: {
-            Text("Continuar en modo demo")
+            Text("Continuar sin cuenta")
                 .font(Theme.Typography.subheadEmphasized)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .underline(true, color: Theme.Colors.textTertiary)

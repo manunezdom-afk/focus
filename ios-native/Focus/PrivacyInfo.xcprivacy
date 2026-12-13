@@ -58,11 +58,29 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
+		<!-- Token de notificaciones push (APNs): identifica el dispositivo y se
+		     guarda asociado a la cuenta para poder enviarle avisos. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeDeviceID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
 	</array>
 
 	<!-- Required-reason APIs que el binario usa:
 	     UserDefaults (@AppStorage + FocusLocalStore) → CA92.1: acceso solo
-	     a información escrita por la propia app. -->
+	     a información escrita por la propia app.
+	     UserDefaults del App Group (snapshot que lee el widget) → 1C8F.1:
+	     acceso a información compartida entre apps/extensiones del mismo
+	     App Group. Las extensiones no llevan manifest propio: este cubre
+	     también a FocusWidgetExtension. -->
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<dict>
@@ -71,6 +89,7 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>CA92.1</string>
+				<string>1C8F.1</string>
 			</array>
 		</dict>
 	</array>

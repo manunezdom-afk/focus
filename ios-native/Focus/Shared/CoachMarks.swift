@@ -33,7 +33,7 @@ enum CoachMarkID: String, CaseIterable {
         case .mic:
             return "Toca el micrófono y habla. El texto queda escrito para que lo revises antes de enviar."
         case .calendar:
-            return "Desliza un bloque a la izquierda para borrarlo o tócalo y mantén presionado para editar."
+            return "Desliza un bloque a la izquierda y toca «Borrar» para eliminarlo, o mantenlo presionado para editarlo."
         case .nova:
             return FocusConfig.tasksEnabled
                 ? "Pídele organizar tu día, crear tareas o corregir algo que ya agendaste. Entiende lenguaje natural."

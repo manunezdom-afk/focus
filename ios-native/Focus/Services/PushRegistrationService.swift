@@ -40,6 +40,51 @@ final class PushRegistrationService {
         trySync()
     }
 
+    /// Cierre de sesión: desasocia este iPhone de la cuenta en el backend
+    /// (`native_unsubscribe`) y después revoca la sesión en Supabase. Sin
+    /// esto, tras cerrar sesión el iPhone seguía recibiendo los avisos de
+    /// la cuenta anterior. El orden importa: el unsubscribe necesita el
+    /// access token todavía válido, así que la revocación va al final.
+    /// Best-effort: si no hay red, el próximo login re-asocia el token.
+    func unregisterAndRevoke(accessToken access: String) {
+        let device = deviceToken
+        forgetSubscription()
+        Task {
+            if let device {
+                await Self.postUnsubscribe(device: device, access: access)
+            }
+            await AuthService.revokeRemoteSession(accessToken: access)
+        }
+    }
+
+    /// Olvida la asociación token ↔ usuario en memoria (logout / cuenta
+    /// eliminada) para que el próximo login vuelva a subirla.
+    func forgetSubscription() {
+        accessToken = nil
+        userId = nil
+        lastSyncedKey = nil
+    }
+
+    private static func postUnsubscribe(device: String, access: String) async {
+        var req = URLRequest(url: FocusConfig.apiOrigin.appendingPathComponent("/api/push"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 15
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer \(access)", forHTTPHeaderField: "Authorization")
+        let body: [String: Any] = [
+            "action": "native_unsubscribe",
+            "token": device,
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        do {
+            let (_, resp) = try await URLSession.shared.data(for: req)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+            debugLog("[Push] native_unsubscribe HTTP \(status)")
+        } catch {
+            debugLog("[Push] native_unsubscribe error de red: \(error.localizedDescription)")
+        }
+    }
+
     /// Token de dispositivo entregado por APNs vía AppDelegate.
     func handleDeviceToken(_ token: String) {
         deviceToken = token
