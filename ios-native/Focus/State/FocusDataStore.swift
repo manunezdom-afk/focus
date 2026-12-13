@@ -2534,15 +2534,15 @@ enum NovaResponder {
             ])
         case .reviewPending:
             return Self.pick([
-                "Tus pendientes están en Mi Día → «Pendientes de hoy».",
-                "Mira «Pendientes de hoy» en Mi Día. Si quieres que los reorganice, dime «organiza mi día».",
-                "Lo tienes todo arriba en Mi Día. ¿Los priorizamos por urgencia?"
+                "Tus pendientes están en la pestaña Pendientes.",
+                "Míralos en Pendientes. Si quieres que los reorganice, dime «organiza mi día».",
+                "Lo tienes todo en Pendientes. ¿Los priorizamos por urgencia?"
             ])
         case .reviewToday:
             return Self.pick([
-                "Mira Mi Día para ver tu agenda completa de hoy.",
-                "Tu timeline está arriba en Mi Día. ¿Quieres que te ayude a organizarlo?",
-                "Lo tienes todo en Mi Día. ¿Hay algo que quieras mover o priorizar?"
+                "Mira Hoy para ver tu agenda completa del día.",
+                "Tu día está en Hoy. ¿Quieres que te ayude a organizarlo?",
+                "Lo tienes todo en Hoy. ¿Hay algo que quieras mover o priorizar?"
             ])
         case .askAboutDemo:
             return "Los ejemplos solo aparecen mientras no tengas datos tuyos. Apenas crees tu primer evento o tarea, se reemplazan automáticamente. Si quieres borrar todo, ve a Ajustes → Datos locales."

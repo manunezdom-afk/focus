@@ -1,7 +1,7 @@
 import WidgetKit
 import SwiftUI
 
-// Widget "Mi Día" — muestra los próximos eventos de hoy en el home screen.
+// Widget "Hoy" — muestra los próximos eventos de hoy en el home screen.
 //
 // Datos: la app escribe un snapshot JSON liviano en el App Group
 // (`group.me.usefocus.app`, key `widget.events.v1`) cada vez que cambian
@@ -115,7 +115,7 @@ struct FocusTodayWidget: Widget {
                     )
                 }
         }
-        .configurationDisplayName("Mi Día")
+        .configurationDisplayName("Hoy")
         .description("Tus próximos eventos de hoy, de un vistazo.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }

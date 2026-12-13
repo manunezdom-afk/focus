@@ -117,6 +117,7 @@ struct NovaView: View {
 
 private struct NovaConversationEntry: View {
     let message: NovaMessage
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         if message.role == .user {
@@ -140,6 +141,19 @@ private struct NovaConversationEntry: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(AssistantBrand.displayName)
+            // Pulsación larga: copiar o reportar la respuesta (guía 1.2).
+            .contextMenu {
+                Button("Copiar", systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = message.content
+                }
+                Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
+                    openURL(HilanteReport.mailURL(for: message.content))
+                }
+            }
+            .accessibilityAction(named: HilanteReport.actionTitle) {
+                openURL(HilanteReport.mailURL(for: message.content))
+            }
+            .accessibilityIdentifier("nova.reply")
         }
     }
 }
@@ -352,6 +366,7 @@ struct NovaFeedbackView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var nav: NavigationCoordinator
     @EnvironmentObject private var toast: ToastManager
+    @Environment(\.openURL) private var openURL
     @State private var progressStartedAt = Date()
     var showLatestReply: Bool
 
@@ -390,6 +405,11 @@ struct NovaFeedbackView: View {
                 .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.Colors.focusAccent.opacity(0.25), lineWidth: 1))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("nova.proposal")
+                .contextMenu {
+                    Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
+                        openURL(HilanteReport.mailURL(for: ([proposal.summary] + proposal.actionLabels).joined(separator: "\n")))
+                    }
+                }
             }
             if let error = store.novaErrorMessage { errorCard(error) }
         }
@@ -453,8 +473,12 @@ struct NovaFeedbackView: View {
         .padding(14)
         .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 20))
         .accessibilityAction(named: "Ocultar") { dismissReply(reply.id) }
+        .accessibilityAction(named: HilanteReport.actionTitle) { openURL(HilanteReport.mailURL(for: reply.content)) }
         .contextMenu {
             Button("Ocultar", systemImage: "eye.slash") { dismissReply(reply.id) }
+            Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
+                openURL(HilanteReport.mailURL(for: reply.content))
+            }
         }
         .onAppear { store.setHomeReplyReading(reply.id, reading: isSurfaceActive) }
         .onDisappear { store.setHomeReplyReading(reply.id, reading: false) }

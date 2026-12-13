@@ -30,21 +30,6 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 
-	<!-- URL Types: GoogleSignIn reversed iOS Client ID. -->
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Editor</string>
-			<key>CFBundleURLName</key>
-			<string>Google</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>com.googleusercontent.apps.587696845191-f1fh55ukaaqtk7odfb8stntmeoqlglglub</string>
-			</array>
-		</dict>
-	</array>
-
 	<!-- Permission strings (mic + speech + calendario). -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Focus usa el micrófono para que puedas pedirle a Hilante que organice tu día con la voz.</string>
