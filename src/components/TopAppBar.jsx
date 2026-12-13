@@ -34,7 +34,7 @@ export default function TopAppBar({
         ) : null}
         <div className="flex items-center gap-1.5">
           <img
-            src="/icons/icon-192.png?v=3"
+            src="/icons/icon-192.png?v=5"
             alt=""
             aria-hidden="true"
             width={22}

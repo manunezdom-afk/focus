@@ -29,7 +29,6 @@ const OFFLINE_FALLBACK = '/index.html'
 const PRECACHE_URLS = [
   OFFLINE_FALLBACK,
   '/manifest.json',
-  '/icons/icon.svg',
   // Iconos de notificación: el browser los pide fuera del ciclo de la app
   // cuando muestra un push, así que precachearlos evita que el primer push
   // se vea con el icono genérico mientras la red termina de traerlos.
@@ -350,8 +349,8 @@ self.addEventListener('push', (event) => {
   // algo, caemos a los defaults del kind; si no hay kind, caemos al icono
   // genérico y a las acciones clásicas (compat con pushes viejas en cola).
   const kindDefaults = SMART_KIND_DEFAULTS[data?.kind] || NOTIF_KIND_DEFAULTS[data?.kind] || null
-  const icon  = rawIcon  || kindDefaults?.icon  || '/icons/icon-192.png'
-  const badge = rawBadge || kindDefaults?.badge || '/icons/icon-192.png'
+  const icon  = rawIcon  || kindDefaults?.icon  || '/icons/icon-192.png?v=5'
+  const badge = rawBadge || kindDefaults?.badge || '/icons/icon-192.png?v=5'
   const actions = Array.isArray(rawActions) && rawActions.length > 0
     ? rawActions
     : (kindDefaults?.actions || [

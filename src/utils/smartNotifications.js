@@ -52,7 +52,7 @@ function buildNotificationUrl(event = {}) {
 }
 
 function assetForKind(kind) {
-  return KIND_ASSETS[kind] || '/icons/icon-192.png'
+  return KIND_ASSETS[kind] || '/icons/icon-192.png?v=5'
 }
 
 function buildActionsForKind(kind, moment) {

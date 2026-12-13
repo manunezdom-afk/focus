@@ -56,7 +56,7 @@ export default function InstallGate({ children }) {
 
         {/* Ícono */}
         <img
-          src="/icons/icon-512.png?v=4"
+          src="/icons/icon-512.png?v=5"
           alt="Focus"
           width={88}
           height={88}

@@ -365,8 +365,8 @@ async function handleTest(req, res) {
     body: 'Si ves esto, el flujo push funciona de punta a punta.',
     url: '/',
     tag: 'focus-test',
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    icon: '/icons/icon-192.png?v=5',
+    badge: '/icons/icon-192.png?v=5',
     data: { kind: 'test' },
   }
 
