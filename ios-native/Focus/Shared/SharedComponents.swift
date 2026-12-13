@@ -298,6 +298,40 @@ struct InlineNovaResponse: Identifiable, Equatable {
 ///   - Botón primario opcional (Ver en Calendario / Ver tarea / Abrir chat).
 ///   - Quick chips para `.clarify` (Hoy, Mañana, 15:00, etc).
 ///   - Cerrar (×) discreto en la esquina superior derecha.
+/// Reporte de respuestas de Nova (moderación de contenido IA, Guideline
+/// 1.2). Compartido por el chat y por la card de Mi Día: abre un correo
+/// pre-armado a soporte con la respuesta reportada. Si el iPhone no tiene
+/// una cuenta de Mail configurada, `mailto:` no abre nada: en ese caso se
+/// copia la respuesta y se abre la página de soporte, para que reportar
+/// nunca quede sin efecto.
+enum NovaContentReport {
+    static let supportEmail = "manunezdom@gmail.com"
+
+    static func mailURL(for content: String) -> URL? {
+        var comps = URLComponents()
+        comps.scheme = "mailto"
+        comps.path = supportEmail
+        comps.queryItems = [
+            URLQueryItem(name: "subject", value: "Reporte de respuesta de Nova"),
+            URLQueryItem(name: "body", value: "Hola, quiero reportar esta respuesta de Nova:\n\n---\n\(content)\n---\n\nMotivo (cuéntanos brevemente):\n"),
+        ]
+        return comps.url
+    }
+
+    static func send(_ content: String, using openURL: OpenURLAction) {
+        let supportPage = URL(string: "https://www.usefocus.me/soporte")
+        guard let mail = mailURL(for: content) else {
+            if let supportPage { openURL(supportPage) }
+            return
+        }
+        openURL(mail) { accepted in
+            guard !accepted else { return }
+            UIPasteboard.general.string = content
+            if let supportPage { openURL(supportPage) }
+        }
+    }
+}
+
 struct InlineNovaResponseView: View {
     let response: InlineNovaResponse
     let onAction: () -> Void
@@ -309,8 +343,16 @@ struct InlineNovaResponseView: View {
     @State private var processingPulse: Bool = false
     @State private var appearScale: CGFloat = 0.94
     @State private var appearOpacity: Double = 0
+    @Environment(\.openURL) private var openURL
 
     private var tone: NovaResponseTone { response.effectiveTone }
+
+    /// Texto que se adjunta al reportar esta respuesta.
+    private var reportText: String {
+        [response.summary, response.details ?? ""]
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -327,6 +369,22 @@ struct InlineNovaResponseView: View {
         .padding(.vertical, Theme.Spacing.md)
         .background(cardBackground)
         .overlay(closeButton, alignment: .topTrailing)
+        // Mantener presionada la card → reportar la respuesta (igual que
+        // en el chat). No aplica mientras Nova todavía está procesando.
+        .contextMenu {
+            if !response.isLoading {
+                Button {
+                    UIPasteboard.general.string = reportText
+                } label: {
+                    Label("Copiar", systemImage: "doc.on.doc")
+                }
+                Button(role: .destructive) {
+                    NovaContentReport.send(reportText, using: openURL)
+                } label: {
+                    Label("Reportar respuesta", systemImage: "flag")
+                }
+            }
+        }
         .scaleEffect(appearScale)
         .opacity(appearOpacity)
         .onAppear {

@@ -407,29 +407,6 @@ struct NovaGlassNovaBubble: View {
     let content: String
     @Environment(\.openURL) private var openURL
 
-    /// Moderación de contenido IA (Guideline 1.2): mail pre-armado a
-    /// soporte con la respuesta reportada. Al volumen actual no se
-    /// justifica un endpoint dedicado; el contrato es que cada reporte se
-    /// revisa y ajusta los filtros del asistente.
-    private static func reportURL(for content: String) -> URL {
-        var comps = URLComponents()
-        comps.scheme = "mailto"
-        comps.path = "manunezdom@gmail.com"
-        comps.queryItems = [
-            URLQueryItem(name: "subject", value: "Reporte de respuesta de Nova"),
-            URLQueryItem(name: "body", value: """
-            Hola, quiero reportar esta respuesta de Nova:
-
-            ---
-            \(content)
-            ---
-
-            Motivo (cuéntanos brevemente):
-            """),
-        ]
-        return comps.url ?? URL(string: "mailto:manunezdom@gmail.com")!
-    }
-
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             ZStack {
@@ -486,17 +463,7 @@ struct NovaGlassNovaBubble: View {
                     Label("Copiar", systemImage: "doc.on.doc")
                 }
                 Button(role: .destructive) {
-                    // Si el iPhone no tiene una cuenta de Mail configurada,
-                    // `mailto:` no abre nada: en ese caso copiamos la
-                    // respuesta y abrimos la página de soporte, para que
-                    // reportar nunca quede sin efecto.
-                    openURL(Self.reportURL(for: content)) { accepted in
-                        guard !accepted else { return }
-                        UIPasteboard.general.string = content
-                        if let support = URL(string: "https://www.usefocus.me/soporte") {
-                            openURL(support)
-                        }
-                    }
+                    NovaContentReport.send(content, using: openURL)
                 } label: {
                     Label("Reportar respuesta", systemImage: "flag")
                 }
