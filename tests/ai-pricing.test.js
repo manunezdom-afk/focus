@@ -15,6 +15,9 @@ import {
   getModelPricing,
   normalizeModelName,
   PRICING_REVIEW_UNTIL,
+  PRICING_GRACE_DAYS,
+  PRICING_REVIEW_WARNING_DAYS,
+  getPricingReviewStatus,
   __test__ as pricingInternals,
 } from '../api/_lib/aiPricing.js'
 
@@ -143,9 +146,11 @@ test('IDs nuevos no se confunden con familias o variantes sin precio', () => {
   }
 })
 
-test('admisión falla cerrada si venció revisión, fecha inválida o modelo retirado', () => {
+const graceEnd = new Date(Date.parse(PRICING_REVIEW_UNTIL) + PRICING_GRACE_DAYS * 86_400_000).toISOString()
+
+test('admisión falla cerrada si terminó la gracia, fecha inválida o modelo retirado', () => {
   assert.ok(getModelPricing('gpt-5.6-luna', { at: verifiedDate, requireCurrent: true }))
-  assert.equal(getModelPricing('gpt-5.6-luna', { at: PRICING_REVIEW_UNTIL, requireCurrent: true }), null)
+  assert.equal(getModelPricing('gpt-5.6-luna', { at: graceEnd, requireCurrent: true }), null)
   assert.equal(getModelPricing('gpt-5.6-luna', { at: 'fecha inválida', requireCurrent: true }), null)
   assert.equal(getModelPricing('claude-haiku-3-5', { at: verifiedDate, requireCurrent: true }), null)
   assert.equal(getModelPricing('gpt-5.6-luna', { at: PRICING_REVIEW_UNTIL }).stale, true)
@@ -160,9 +165,51 @@ test('la revalidación de diciembre admite únicamente los modelos de chat y fot
     if (price) {
       assert.equal(price.verifiedAt, '2026-12-01T00:00:00.000Z')
       assert.equal(getModelPricing(model, { ...options, at: '2027-02-28T23:59:59Z' }).stale, false)
-      assert.equal(getModelPricing(model, { ...options, at: '2027-03-01T00:00:00Z' }), null)
+      assert.equal(getModelPricing(model, { ...options, at: '2027-03-01T00:00:00Z' }).grace, true)
+      assert.equal(getModelPricing(model, { ...options, at: graceEnd }), null)
     }
   }
+})
+
+test('al vencer la revisión, los modelos revisados siguen con su último precio durante la gracia', () => {
+  const originalError = console.error
+  const logged = []
+  console.error = line => logged.push(line)
+  pricingInternals.resetPricingAlerts()
+  try {
+    const price = getModelPricing('gpt-5.6-luna', { at: PRICING_REVIEW_UNTIL, requireCurrent: true })
+    assert.ok(price, 'Hilante no se apaga el mismo día que vence la revisión')
+    assert.equal(price.grace, true)
+    assert.equal(price.stale, true)
+    assert.equal(price.input, 0.20)
+    const lastDay = new Date(Date.parse(graceEnd) - 1).toISOString()
+    assert.ok(getModelPricing('gpt-5.6-terra', { at: lastDay, requireCurrent: true }))
+    assert.ok(logged.some(line => String(line).includes('ai_pricing_review_overdue')), 'deja un error en los logs')
+  } finally {
+    console.error = originalError
+  }
+  // La gracia no aplica a un fin de promoción del proveedor ni a modelos fuera de la revisión.
+  assert.equal(getModelPricing('gpt-5.6-sol', { at: '2026-11-20T00:00:00Z', requireCurrent: true }), null)
+  assert.equal(getModelPricing('gpt-5.4-mini', { at: '2026-12-02T00:00:00Z', requireCurrent: true }), null)
+})
+
+test('estado de revisión de precios: vigente, por vencer, gracia y vencido', () => {
+  const review = Date.parse(PRICING_REVIEW_UNTIL)
+  const day = 86_400_000
+  assert.equal(getPricingReviewStatus(new Date(review - (PRICING_REVIEW_WARNING_DAYS + 1) * day)).state, 'current')
+  assert.equal(getPricingReviewStatus(new Date(review - 5 * day)).state, 'due_soon')
+  assert.equal(getPricingReviewStatus(new Date(review)).state, 'grace')
+  assert.equal(getPricingReviewStatus(new Date(graceEnd)).state, 'expired')
+})
+
+// Esta prueba depende de la fecha real a propósito: empieza a fallar 30 días
+// antes de PRICING_REVIEW_UNTIL para que el vencimiento aparezca en el código
+// (npm run test:unit y CI) antes que en producción. Para arreglarla, revisar las
+// tarifas oficiales y mover PRICING_REVIEW_UNTIL en api/_lib/aiPricing.js.
+test('la revisión de precios de IA vence en más de 30 días', () => {
+  const status = getPricingReviewStatus(new Date())
+  assert.ok(status.daysUntilReview >= PRICING_REVIEW_WARNING_DAYS,
+    `PRICING_REVIEW_UNTIL (${PRICING_REVIEW_UNTIL}) vence en ${status.daysUntilReview} días: revisar tarifas y actualizarla`)
 })
 
 test('Sol conserva la contabilidad promocional y usa la tarifa estándar en diciembre', () => {

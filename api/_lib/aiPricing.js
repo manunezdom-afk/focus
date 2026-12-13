@@ -7,6 +7,13 @@ const SEPTEMBER_REVIEW_UNTIL = '2026-12-01T00:00:00.000Z'
 export const PRICING_VERIFIED_AT = '2026-12-01T00:00:00.000Z'
 // Revisión interna obligatoria; no es una fecha de vencimiento del proveedor.
 export const PRICING_REVIEW_UNTIL = '2027-03-01T00:00:00.000Z'
+// Si la revisión interna vence sin actualizarse, los modelos revisados siguen
+// con su última tarifa conocida durante este periodo y se registra un error.
+// El corte duro de gasto lo hacen los presupuestos (AI_*_BUDGET_USD), no la fecha.
+export const PRICING_GRACE_DAYS = 14
+// El chequeo diario avisa con esta anticipación para revisar precios a tiempo.
+export const PRICING_REVIEW_WARNING_DAYS = 30
+const DAY_MS = 86_400_000
 const GEMINI_PRICE_CHANGE_AT = '2027-01-01T00:00:00.000Z'
 const DEEPSEEK_PRICE_CHANGE_AT = '2026-08-16T16:00:00.000Z'
 const CLAUDE_SOURCE = 'https://platform.claude.com/docs/en/about-claude/pricing'
@@ -109,9 +116,16 @@ export function getModelPricing(modelId, {
   const base = decemberRate || PRICING_PER_MILLION[model]
   const verifiedAt = decemberRate ? PRICING_VERIFIED_AT : SEPTEMBER_VERIFIED_AT
   const reviewUntil = base.reviewUntil || (decemberRate ? PRICING_REVIEW_UNTIL : SEPTEMBER_REVIEW_UNTIL)
-  const stale = timestamp < Date.parse(verifiedAt) || timestamp >= Date.parse(reviewUntil)
+  const reviewExpired = timestamp >= Date.parse(reviewUntil)
+  const stale = timestamp < Date.parse(verifiedAt) || reviewExpired
   const beforeEffective = base.effectiveFrom && timestamp < Date.parse(base.effectiveFrom)
-  if (beforeEffective || (requireCurrent && (stale || base.retired))) return null
+  // Gracia solo para la revisión interna vigente. Un fin de promoción del
+  // proveedor (base.reviewUntil) o un modelo fuera de la revisión no la tienen.
+  const graceUntil = decemberRate && !base.reviewUntil && !base.retired
+    ? Date.parse(reviewUntil) + PRICING_GRACE_DAYS * DAY_MS : null
+  const grace = reviewExpired && graceUntil != null && timestamp < graceUntil
+  if (beforeEffective || (requireCurrent && ((stale && !grace) || base.retired))) return null
+  if (requireCurrent && grace) reportPricingGrace(model, reviewUntil, graceUntil)
   let selected = { ...base }
   let period = 'standard'
   if (base.provider === 'deepseek') {
@@ -139,7 +153,30 @@ export function getModelPricing(modelId, {
     selected.output *= 1.5
   }
   return Object.freeze({ ...selected, model, verifiedAt,
-    reviewUntil, stale, period, longContext })
+    reviewUntil, stale, grace, period, longContext })
+}
+
+let lastGraceAlertAt = 0
+function reportPricingGrace(model, reviewUntil, graceUntil) {
+  const now = Date.now()
+  if (now - lastGraceAlertAt < 3_600_000) return
+  lastGraceAlertAt = now
+  console.error(JSON.stringify({ level: 'error', event: 'ai_pricing_review_overdue', model,
+    reviewUntil, graceUntil: new Date(graceUntil).toISOString(),
+    action: 'Revisar tarifas y actualizar PRICING_REVIEW_UNTIL en api/_lib/aiPricing.js' }))
+}
+
+/** Estado de la revisión interna de precios, para el chequeo de salud. */
+export function getPricingReviewStatus(at = new Date()) {
+  const date = parsedDate(at) || new Date()
+  const review = Date.parse(PRICING_REVIEW_UNTIL)
+  const graceUntil = review + PRICING_GRACE_DAYS * DAY_MS
+  const daysUntilReview = Math.floor((review - date.getTime()) / DAY_MS)
+  const state = date.getTime() >= graceUntil ? 'expired'
+    : date.getTime() >= review ? 'grace'
+      : daysUntilReview < PRICING_REVIEW_WARNING_DAYS ? 'due_soon' : 'current'
+  return Object.freeze({ state, reviewUntil: PRICING_REVIEW_UNTIL,
+    graceUntil: new Date(graceUntil).toISOString(), daysUntilReview })
 }
 
 /**
@@ -194,4 +231,5 @@ export function calculateAICost({
   }
 }
 
-export const __test__ = Object.freeze({ PRICING_PER_MILLION, FALLBACK_PRICING, isDeepSeekPeak })
+export const __test__ = Object.freeze({ PRICING_PER_MILLION, FALLBACK_PRICING, isDeepSeekPeak,
+  resetPricingAlerts: () => { lastGraceAlertAt = 0 } })

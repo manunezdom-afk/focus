@@ -1,0 +1,66 @@
+name: Chequeo diario de producción
+
+# Una vez al día revisa que Hilante pueda responder en producción sin llamar a
+# ningún modelo (costo cero). Si algo falla, el workflow queda en rojo y GitHub
+# envía un correo al dueño del repo (Settings → Notifications → Actions →
+# "Send notifications for failed workflows only" debe estar activo).
+#
+# Revisa:
+#   1. /api/ai-capabilities responde y trae `revision` (el commit desplegado).
+#   2. Esa revisión es la punta de `main` (main = producción, siempre).
+#   3. /api/health: precios vigentes, claves configuradas, control de pago y
+#      presupuesto disponible. Con CRON_SECRET también consulta la base.
+
+on:
+  schedule:
+    # 12:17 UTC = 09:17 en Chile (verano). Minuto no redondo para evitar la cola de :00.
+    - cron: '17 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Revisar /api/ai-capabilities y /api/health
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          MAIN_SHA: ${{ github.sha }}
+        run: |
+          APP_URL="${APP_URL:-https://www.usefocus.me}"
+          APP_URL="${APP_URL%/}"
+          if [ "$APP_URL" = "https://usefocus.me" ]; then APP_URL="https://www.usefocus.me"; fi
+          failed=0
+
+          echo "== $APP_URL/api/ai-capabilities"
+          code=$(curl -sS -m 20 -o capabilities.json -w "%{http_code}" "$APP_URL/api/ai-capabilities" || echo 000)
+          cat capabilities.json || true; echo
+          if [ "$code" != "200" ]; then
+            echo "::error::/api/ai-capabilities devolvió HTTP $code"; failed=1
+          else
+            revision=$(jq -r '.revision // empty' capabilities.json)
+            if [ -z "$revision" ]; then
+              echo "::error::/api/ai-capabilities no informa la revisión desplegada"; failed=1
+            elif [ "$revision" != "$MAIN_SHA" ]; then
+              echo "::error::Producción corre $revision pero main está en $MAIN_SHA. Producción debe salir solo de main."; failed=1
+            fi
+          fi
+
+          echo "== $APP_URL/api/health"
+          auth=()
+          if [ -n "$CRON_SECRET" ]; then auth=(-H "Authorization: Bearer $CRON_SECRET"); fi
+          code=$(curl -sS -m 30 -o health.json -w "%{http_code}" "${auth[@]}" "$APP_URL/api/health" || echo 000)
+          jq . health.json 2>/dev/null || cat health.json || true
+          status=$(jq -r '.status // empty' health.json 2>/dev/null || true)
+          if [ "$status" = "fail" ] || [ "$code" != "200" ]; then
+            echo "::error::/api/health está en '$status' (HTTP $code). Revisa los chequeos en 'fail' arriba."; failed=1
+          elif [ "$status" = "warn" ]; then
+            # Precios por vencer (30 días), en gracia, presupuesto en economía o
+            # fotos/push sin configurar: también avisa por correo.
+            echo "::error::/api/health está en 'warn'. Revisa los chequeos en 'warn' arriba antes de que se conviertan en una caída."; failed=1
+          fi
+          exit $failed
