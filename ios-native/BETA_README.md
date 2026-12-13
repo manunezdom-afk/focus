@@ -11,7 +11,9 @@ Build **1.0 (25)** — beta cerrada. 2–5 testers.
 3. Acepta la invitación → "Instalar".
 4. Abre Focus → completa el onboarding (4 pantallas) → continúa con tu correo.
 
-**Login**: solo email + código de 6 dígitos. Llega en menos de un minuto. Si no llega: revisa spam, vuelve a pedir el código (botón "Reenviar" tras 30 s).
+**Login**: solo email + código de 6 dígitos. Llega en menos de un minuto. Si no llega: revisa spam, vuelve a pedir el código (botón "Reenviar código", disponible tras 30 s).
+
+**Sin cuenta**: también puedes entrar con "Continuar sin cuenta" (en el onboarding, "Probar sin cuenta"). Verás datos de ejemplo guardados solo en este iPhone.
 
 ---
 
@@ -85,11 +87,10 @@ Esta es la funcionalidad nueva más importante a probar:
 
 Si quieres iniciar sesión con un correo distinto en el mismo iPhone (raro en beta, pero por si acaso):
 
-1. **Ajustes → "Cerrar sesión"** (te saca al login pero **no** borra tus eventos/tareas locales).
-2. **Ajustes → "Borrar todo"** (con la app aún sin sesión) — elimina TODOS los datos guardados en este iPhone: eventos, tareas, sugerencias, conversación con Nova y ajustes.
-3. Login con el nuevo correo.
+1. **Ajustes → Cuenta → "Cerrar sesión"** (te saca al login pero **no** borra los datos locales de este iPhone).
+2. Login con el nuevo correo.
 
-Si saltas el paso 2, vas a ver mezclados los datos del usuario anterior con los del nuevo (los REMOTOS están aislados por cuenta, pero los LOCALES en disco quedan hasta que los borres explícitamente). Solo importa si dos personas comparten device, lo cual no es lo esperado en esta beta.
+Al entrar con una cuenta **distinta** de la anterior, la app borra sola los datos locales de la cuenta previa (eventos, memorias, conversación con Nova) y vuelve a pedir el permiso de IA externa, para que no se mezclen datos de dos personas. Si quieres borrarlos tú antes: **Ajustes → Datos locales → "Borrar datos locales"**.
 
 ---
 
@@ -99,8 +100,9 @@ Estas existen en el código pero **no se muestran** porque todavía no están li
 
 | Función | Por qué oculta |
 |---|---|
-| **Continuar con Google** | Requiere el SDK GoogleSignIn-iOS + URL Scheme en Info.plist. Mientras eso no esté integrado, tocar el botón daba error. Solo OTP por email en beta. |
-| **Importar Google Calendar / Apple Calendar / .ics** | Aparece en Ajustes como "Próximamente" sin acción real. La sincronización con calendarios externos llega en una versión siguiente. |
+| **Continuar con Google** | Desactivado a propósito (`LoginView.isGoogleSignInEnabled = false`). El paquete SPM `GoogleSignIn-iOS` (7.1.0) y su URL Scheme en `Info.plist` ya están en el proyecto, pero el botón no se muestra: activarlo obliga a ofrecer también Iniciar sesión con Apple. Solo código por email. |
+| **Importar/exportar Google Calendar o .ics** | No existe todavía y no se muestra (`FocusConfig.showComingSoonSurfaces = false`). Lo que sí funciona: **Ajustes → Calendario del iPhone → "Mostrar eventos del iPhone"**, que muestra en solo lectura los calendarios configurados en el iPhone. |
+| **Nova Live (conversación por voz)** | El código existe, pero la entrada está oculta (`isNovaLiveEnabled = false`). Solo hay dictado: voz a texto que revisas antes de enviar. |
 | **Abrir ubicación en Maps / Waze** | El campo "ubicación" guarda texto pero no abre apps externas. |
 | **Tareas** | Modo SOLO-EVENTOS temporal: la creación de tareas está apagada; Nova convierte todo en eventos con hora (te pregunta la hora si falta). |
 
@@ -110,12 +112,12 @@ Si ves algo más que parezca "a medias" o "Próximamente", **no es bug, es ocult
 
 ## 🐞 Bugs conocidos / fricción esperada
 
-1. **Frases con muchas acciones encadenadas sin estar logueado**: en modo demo, si escribes algo tipo "en una hora X y en dos horas Y", Nova te pide que envíes una acción por mensaje. Es a propósito — sin sesión no podemos llamar al modelo fuerte.
+1. **Frases con muchas acciones encadenadas sin cuenta**: si entraste con "Continuar sin cuenta" y escribes algo tipo "en una hora X y en dos horas Y", Nova te pide que envíes una acción por mensaje. Es a propósito — sin sesión no podemos llamar al modelo fuerte.
 2. **Hora ambigua "a las 12"**: Nova preguntará si te refieres a medianoche o mediodía. Es la conducta esperada.
 3. **Verbos puntuales** ("despertarme", "levantarme") crean recordatorios con notificación. El título del bloque se normaliza ("dormirme" → "Dormir", "levantarme" → "Levantar"). Si no quieres alerta, di "agenda dormirme…" o desactiva el toggle de notificaciones del bloque.
-4. **Edición en demo**: si modificas un evento ejemplo, ese cambio puede no persistir al cerrar la app (los ejemplos son read-only). Para probar persistencia, **inicia sesión**.
-5. **El primer evento real reemplaza los ejemplos demo**: no es bug, así fue diseñado — apenas creas tu primer evento o tarea, los ejemplos desaparecen.
-6. **Sin conexión, cambios pendientes de subir**: los eventos/tareas que crees offline se guardan en este iPhone, pero **no se reintenta** subirlos automáticamente cuando vuelves a tener red. Reabrir la app o cambiar de pestaña fuerza el sync. Si algo creado offline no aparece en otro device, abre Focus de nuevo.
+4. **Edición sin cuenta**: si modificas un evento de ejemplo, ese cambio puede no persistir al cerrar la app (los ejemplos son read-only). Para probar persistencia, **inicia sesión**.
+5. **El primer evento real reemplaza los datos de ejemplo**: no es bug, así fue diseñado — apenas creas tu primer evento, los ejemplos desaparecen.
+6. **Sin conexión, cambios pendientes de subir**: los eventos que crees offline se guardan en este iPhone, pero **no se reintenta** subirlos automáticamente cuando vuelves a tener red. Reabrir la app o cambiar de pestaña fuerza el sync. Si algo creado offline no aparece en otro device, abre Focus de nuevo.
 7. **Notificación local vs evento existente**: si pides "acuérdame N min antes" de un evento que NO tiene esa hora aún visible en Mi Día (lo creaste hace segundos), espera un instante a que el bloque se renderice antes de pedir el aviso — si no, Nova puede no encontrarlo y te preguntará si crearlo.
 
 ---
@@ -140,9 +142,10 @@ Si la app crashea: TestFlight te ofrece "Send Beta Feedback" con un screenshot �
 ## 🔐 Privacidad y datos
 
 - Tu correo y tus eventos se guardan en una base de datos Supabase con RLS (cada usuario ve solo lo suyo).
-- El audio del micrófono **no** sale del iPhone — la transcripción la hace Apple en el dispositivo.
-- Cuando escribes a Nova, el texto y el contexto de tu agenda van a un modelo de IA externo: **DeepSeek** (v4-flash para frases simples, v4-pro para complejas), con OpenAI/Anthropic como alternativa según configuración del backend. La app te pide consentimiento explícito antes del primer mensaje. Detalle completo en usefocus.me/privacidad.
-- Para borrar todo lo local: **Ajustes → "Borrar todo"**. Para borrar la cuenta entera (cuenta + datos en la nube): **Ajustes → Privacidad → Eliminar cuenta** (inmediato, tipeando ELIMINAR).
+- El dictado usa el reconocimiento de voz de Apple: se procesa en el iPhone cuando el dispositivo lo admite y, si no, en los servidores de Apple. El audio **nunca** se envía a Focus ni a los proveedores de IA; solo sale el texto que tú decides enviar.
+- Si activas **Ajustes → Calendario del iPhone**, Focus lee esos eventos para mostrarlos. Se quedan en el iPhone: no se suben a la nube ni se envían a Nova.
+- Cuando escribes a Nova con sesión iniciada, el texto y el contexto de tu agenda van a un modelo de IA externo: **DeepSeek** (v4-flash para frases simples, v4-pro para complejas), con OpenAI/Anthropic como alternativa según configuración del backend. La app te pide consentimiento explícito antes del primer mensaje y puedes retirarlo en **Ajustes → Nova → "IA externa"**. Sin cuenta, Nova usa solo un intérprete local y no envía nada. Detalle completo en usefocus.me/privacidad.
+- Para borrar todo lo local: **Ajustes → Datos locales → "Borrar datos locales"**. Para borrar la cuenta entera (cuenta + datos en la nube): **Ajustes → Privacidad → Eliminar cuenta** (inmediato, escribiendo ELIMINAR).
 
 ---
 
