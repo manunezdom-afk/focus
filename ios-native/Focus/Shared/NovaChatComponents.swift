@@ -880,7 +880,9 @@ struct NovaEmptyChatHeroDark: View {
                     .foregroundStyle(Theme.Colors.novaTextOnDark)
                     .multilineTextAlignment(.center)
 
-                Text("Pídele a Nova un evento, una tarea, o que organice tu día.")
+                Text(FocusConfig.tasksEnabled
+                     ? "Pídele a Nova un evento, una tarea, o que organice tu día."
+                     : "Pídele a Nova un evento, un recordatorio, o que organice tu día.")
                     .font(Theme.Typography.body)
                     .tracking(Theme.Tracking.body)
                     .foregroundStyle(Theme.Colors.novaTextOnDarkSecondary)
@@ -896,8 +898,13 @@ struct NovaEmptyChatHeroDark: View {
                     chip(symbol: "sparkles", label: "Organizar mi día") {
                         onChip(.organizar)
                     }
-                    chip(symbol: "checkmark.circle", label: "Crear tarea") {
-                        onChip(.crearTarea)
+                    // SOLO-EVENTOS: sin tareas, el chip llevaba a un flujo
+                    // que no guarda nada (mismo criterio que el grid de
+                    // acciones en NovaView.visibleQuickActions).
+                    if FocusConfig.tasksEnabled {
+                        chip(symbol: "checkmark.circle", label: "Crear tarea") {
+                            onChip(.crearTarea)
+                        }
                     }
                     chip(symbol: "calendar.badge.plus", label: "Agendar evento") {
                         onChip(.crearEvento)

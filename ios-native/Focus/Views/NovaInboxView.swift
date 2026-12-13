@@ -166,7 +166,7 @@ struct NovaInboxContent: View {
     private var emptyMessage: String {
         switch filter {
         case .pending:
-            return "Cuando agregues eventos o tareas, Nova te propondrá ajustes aquí. Prueba «organiza mi día» o «preparar mañana» desde el FocusBar."
+            return "Cuando agregues eventos, Nova te propondrá ajustes aquí. Prueba «organiza mi día» o «prepara mañana» desde Mi Día."
         case .approved:
             return "Cuando apruebes una sugerencia, va a quedar registrada aquí."
         case .postponed:

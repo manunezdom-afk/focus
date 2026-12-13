@@ -474,6 +474,17 @@ private struct DayPill: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(dayPillAccessibilityLabel)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var dayPillAccessibilityLabel: String {
+        var parts: [String] = [
+            DateFormatters.capitalizeFirst(DateFormatters.weekdayDayMonth.string(from: date))
+        ]
+        if isToday { parts.append("hoy") }
+        if eventsCount > 0 { parts.append(eventsCount == 1 ? "1 evento" : "\(eventsCount) eventos") }
+        return parts.joined(separator: ", ")
     }
 
     private var weekdayShort: String {
@@ -576,6 +587,12 @@ struct NuevoEventoSheet: View {
     private let editingId: UUID?
     private let editingIsReminder: Bool?
     private let editingDisplayAsPoint: Bool?
+    /// Evento original cuando se edita. `save()` parte de esta copia para
+    /// NO perder los campos que el sheet no expone (subtítulo, avisos
+    /// `reminderOffsets`/`reminderNotes`, estado, origen, etc.). Antes se
+    /// reconstruía el evento desde cero y editar el título borraba los
+    /// recordatorios anclados.
+    private let original: FocusEvent?
     let onSave: (FocusEvent) -> Void
 
     @State private var title: String = ""
@@ -591,10 +608,15 @@ struct NuevoEventoSheet: View {
         self.editingId = nil
         self.editingIsReminder = nil
         self.editingDisplayAsPoint = nil
+        self.original = nil
         self.onSave = onSave
         let cal = Calendar.current
         let baseDay = cal.startOfDay(for: initialDate)
-        let nextHour = cal.date(bySettingHour: max(9, cal.component(.hour, from: Date()) + 1), minute: 0, second: 0, of: baseDay) ?? baseDay
+        // Próxima hora en punto, acotada a 09–23: a las 23:xx "hora + 1"
+        // daba 24 → `bySettingHour` devolvía nil y el evento nacía a las
+        // 00:00 del día (en el pasado si era hoy).
+        let suggestedHour = min(23, max(9, cal.component(.hour, from: Date()) + 1))
+        let nextHour = cal.date(bySettingHour: suggestedHour, minute: 0, second: 0, of: baseDay) ?? baseDay
         let oneHourLater = cal.date(byAdding: .hour, value: 1, to: nextHour) ?? nextHour
         _date = State(initialValue: baseDay)
         _startTime = State(initialValue: nextHour)
@@ -607,6 +629,7 @@ struct NuevoEventoSheet: View {
         self.editingId = event.id
         self.editingIsReminder = event.isReminder
         self.editingDisplayAsPoint = event.displayAsPointInTime ? true : nil
+        self.original = event
         self.onSave = onSave
         let cal = Calendar.current
         let baseDay = cal.startOfDay(for: event.startTime)
@@ -686,6 +709,21 @@ struct NuevoEventoSheet: View {
                             }
                         }
 
+                        // Si el fin no es posterior al inicio, "Guardar" queda
+                        // deshabilitado — antes sin explicar por qué.
+                        if !isRangeValid {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.circle.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("La hora de fin debe ser posterior a la de inicio.")
+                                    .font(Theme.Typography.footnote)
+                            }
+                            .foregroundStyle(Theme.Colors.danger)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, -Theme.Spacing.sm)
+                            .transition(.opacity)
+                        }
+
                         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                             Text("TIPO").sectionLabelStyle()
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -716,7 +754,22 @@ struct NuevoEventoSheet: View {
                     .padding(.top, Theme.Spacing.md)
                 }
             }
-            .navigationTitle("Nuevo evento")
+            // Mover el inicio arrastra el fin conservando la duración
+            // (comportamiento de Calendario de iOS). Antes el fin quedaba
+            // atrás del inicio y el formulario se bloqueaba.
+            .onChange(of: startTime) { oldValue, newValue in
+                let shifted = endTime.addingTimeInterval(newValue.timeIntervalSince(oldValue))
+                let cal = Calendar.current
+                // El evento vive en un solo día (`save()` combina ambas horas
+                // con la misma fecha): si el fin cruzaría medianoche, lo
+                // dejamos en 23:59 en vez de guardar un fin anterior al inicio.
+                if cal.isDate(shifted, inSameDayAs: newValue) {
+                    endTime = shifted
+                } else {
+                    endTime = cal.date(bySettingHour: 23, minute: 59, second: 0, of: newValue) ?? shifted
+                }
+            }
+            .navigationTitle(editingId == nil ? "Nuevo evento" : "Editar evento")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Theme.Colors.background, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -776,29 +829,76 @@ struct NuevoEventoSheet: View {
         }
     }
 
+    /// Hora elegida aplicada al DÍA elegido. Los pickers de hora arrastran
+    /// su propia fecha interna; lo que se guarda (y lo que se valida) es
+    /// siempre hora-del-día sobre `date`.
+    private func combine(_ time: Date) -> Date {
+        let cal = Calendar.current
+        let dayStart = cal.startOfDay(for: date)
+        let comps = cal.dateComponents([.hour, .minute], from: time)
+        return cal.date(bySettingHour: comps.hour ?? 9, minute: comps.minute ?? 0, second: 0, of: dayStart) ?? dayStart
+    }
+
+    /// Validado sobre los valores que realmente se guardan — comparar los
+    /// `Date` crudos de los pickers dejaba pasar rangos invertidos cuando
+    /// sus fechas internas diferían (ej. evento que cruzaba medianoche).
+    private var isRangeValid: Bool {
+        combine(endTime) > combine(startTime)
+    }
+
     private var canSave: Bool {
-        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && endTime > startTime
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && isRangeValid
     }
 
     private func save() {
-        let cal = Calendar.current
-        let dayStart = cal.startOfDay(for: date)
-        func combine(_ time: Date) -> Date {
-            let comps = cal.dateComponents([.hour, .minute], from: time)
-            return cal.date(bySettingHour: comps.hour ?? 9, minute: comps.minute ?? 0, second: 0, of: dayStart) ?? dayStart
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanLocation = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newStart = combine(startTime)
+        let newEnd = combine(endTime)
+
+        // Editando: partir del evento original y tocar SOLO lo que el sheet
+        // expone. Así sobreviven subtítulo, avisos (reminderOffsets/Notes),
+        // estado, origen y demás campos que este formulario no muestra.
+        if var event = original {
+            // Lo que el sheet mostró al abrir (los eventos sin fin se
+            // presentan con +1 h por defecto).
+            let shownEnd = event.endTime
+                ?? Calendar.current.date(byAdding: .hour, value: 1, to: event.startTime)
+                ?? event.startTime
+            let originalDuration = shownEnd.timeIntervalSince(event.startTime)
+            // Tolerancia de 1 min: `combine` trunca segundos.
+            let startChanged = abs(event.startTime.timeIntervalSince(newStart)) >= 60
+            let durationChanged = abs(newEnd.timeIntervalSince(newStart) - originalDuration) >= 60
+
+            event.title = cleanTitle
+            event.notes = cleanNotes.isEmpty ? nil : cleanNotes
+            event.section = section
+            event.location = cleanLocation.isEmpty ? nil : cleanLocation
+            if startChanged { event.startTime = newStart }
+            if durationChanged {
+                // El usuario fijó un rango a mano → pasa a ser explícito y
+                // deja de mostrarse como "punto en el tiempo" (los
+                // recordatorios conservan `isReminder`).
+                event.endTime = newEnd
+                event.inferredDuration = nil
+            } else if startChanged, event.endTime != nil {
+                // Solo se movió el inicio: el fin acompaña, misma duración.
+                event.endTime = newEnd
+            }
+            onSave(event)
+            dismiss()
+            return
         }
-        // Si estoy editando, conservar el id original + isReminder; si no,
-        // crear evento nuevo con un id fresco. Editar manualmente desde el
-        // sheet implica que el usuario eligió un rango explícito → ya no
-        // tratamos el evento como "point in time" salvo que fuera reminder.
+
         let event = FocusEvent(
-            id: editingId ?? UUID(),
-            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
-            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notes,
-            startTime: combine(startTime),
-            endTime: combine(endTime),
+            id: UUID(),
+            title: cleanTitle,
+            notes: cleanNotes.isEmpty ? nil : cleanNotes,
+            startTime: newStart,
+            endTime: newEnd,
             section: section,
-            location: location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : location,
+            location: cleanLocation.isEmpty ? nil : cleanLocation,
             isReminder: editingIsReminder
         )
         onSave(event)
@@ -869,10 +969,14 @@ private struct MonthGridView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Colors.focusAccent)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 32, height: 32)
                         .background(Circle().fill(Theme.Colors.focusAccentSoft))
+                        // Área táctil 44pt (HIG) sin agrandar el círculo visible.
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Mes anterior")
                 Button {
                     HapticManager.shared.tick()
                     monthOffset += 1
@@ -880,20 +984,26 @@ private struct MonthGridView: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Colors.focusAccent)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 32, height: 32)
                         .background(Circle().fill(Theme.Colors.focusAccentSoft))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Mes siguiente")
             }
 
             // Encabezado de días de la semana (L M M J V S D).
             HStack(spacing: 0) {
-                ForEach(["L", "M", "M", "J", "V", "S", "D"], id: \.self) { letter in
+                // id por posición: "M" aparece dos veces (martes/miércoles)
+                // y `id: \.self` generaba IDs duplicados en el ForEach.
+                ForEach(Array(["L", "M", "M", "J", "V", "S", "D"].enumerated()), id: \.offset) { _, letter in
                     Text(letter)
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.Colors.textTertiary)
                         .frame(maxWidth: .infinity)
                 }
+                .accessibilityHidden(true)
             }
 
             LazyVGrid(
@@ -917,6 +1027,16 @@ private struct MonthGridView: View {
         )
     }
 
+    /// "Lunes, 11 de mayo, hoy, 2 eventos" — VoiceOver leía solo el número.
+    private func monthCellAccessibilityLabel(day: Date, count: Int, isToday: Bool) -> String {
+        var parts: [String] = [
+            DateFormatters.capitalizeFirst(DateFormatters.weekdayDayMonth.string(from: day))
+        ]
+        if isToday { parts.append("hoy") }
+        if count > 0 { parts.append(count == 1 ? "1 evento" : "\(count) eventos") }
+        return parts.joined(separator: ", ")
+    }
+
     @ViewBuilder
     private func monthCell(for day: Date?) -> some View {
         if let day = day {
@@ -924,26 +1044,40 @@ private struct MonthGridView: View {
             let selected = isSelected(day)
             let isToday = calendar.isDateInToday(day)
             Button {
+                // `monthOffset` es relativo a `anchorDate` (el día
+                // seleccionado). Al elegir un día del mes navegado, el ancla
+                // pasa a ESE mes → hay que volver el offset a 0 o la grilla
+                // saltaba un mes extra hacia adelante/atrás.
+                monthOffset = 0
                 onTapDay(day)
             } label: {
-                VStack(spacing: 2) {
+                VStack(spacing: 3) {
                     Text("\(calendar.component(.day, from: day))")
-                        .font(.system(size: 13, weight: selected || isToday ? .semibold : .regular))
+                        .font(.system(size: 15, weight: selected || isToday ? .semibold : .regular))
+                        .monospacedDigit()
                         .foregroundStyle(selected ? .white : (isToday ? Theme.Colors.focusAccent : Theme.Colors.textPrimary))
-                    // Dot cuando hay eventos. Cobalto si seleccionado fondo blanco.
+                    // Dot cuando hay eventos. Blanco sobre el día seleccionado.
                     Circle()
                         .fill(count > 0 ? (selected ? Color.white : Theme.Colors.focusAccent) : Color.clear)
                         .frame(width: 4, height: 4)
                 }
-                .frame(maxWidth: .infinity, minHeight: 38)
+                // 44pt = área táctil mínima del HIG (antes 38).
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(selected ? Theme.Colors.focusAccent : Color.clear)
+                    RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
+                        .fill(
+                            selected
+                                ? AnyShapeStyle(Theme.Colors.focusDeepGradient)
+                                : AnyShapeStyle(isToday ? Theme.Colors.focusAccentSoft : Color.clear)
+                        )
                 )
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(monthCellAccessibilityLabel(day: day, count: count, isToday: isToday))
+            .accessibilityAddTraits(selected ? .isSelected : [])
         } else {
-            Color.clear.frame(minHeight: 38)
+            Color.clear.frame(minHeight: 44)
         }
     }
 }

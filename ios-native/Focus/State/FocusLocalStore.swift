@@ -123,8 +123,16 @@ enum FocusLocalStore {
     /// NOTA: no toca Keychain (este store no lo usa) ni otras keys de UserDefaults
     /// que la app/SDKs externos pudieran tener.
     static func clearAll() {
-        for key in Key.allCases {
-            defaults.removeObject(forKey: key.rawValue)
+        // `sync` sobre la cola serial de persistencia: primero drena los
+        // `save` asíncronos que ya estaban encolados y recién después
+        // borra. Antes el borrado corría directo en el caller y un save
+        // pendiente podía aterrizar DESPUÉS → los datos "borrados" (o de
+        // una cuenta eliminada) reaparecían en el siguiente launch.
+        // Seguro: ningún bloque de `persistQueue` llama a `clearAll`.
+        persistQueue.sync {
+            for key in Key.allCases {
+                defaults.removeObject(forKey: key.rawValue)
+            }
         }
     }
 }

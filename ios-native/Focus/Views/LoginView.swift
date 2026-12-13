@@ -119,16 +119,46 @@ struct LoginView: View {
             .allowsHitTesting(false)  // el gradient no debe robar taps
 
             VStack(spacing: 0) {
-                Spacer(minLength: Theme.Spacing.xxxl)
+                Spacer(minLength: isEditing ? Theme.Spacing.md : Theme.Spacing.xxxl)
                 brand
-                Spacer(minLength: Theme.Spacing.xxxl)
+                Spacer(minLength: isEditing ? Theme.Spacing.lg : Theme.Spacing.xxxl)
                 content
                     .padding(.horizontal, Theme.Spacing.xl)
-                Spacer()
-                demoLink
-                    .padding(.bottom, Theme.Spacing.xxl)
+                Spacer(minLength: Theme.Spacing.sm)
+                // Con el teclado arriba el alto útil cae a ~390pt en un
+                // iPhone SE: el pie legal se oculta (y el link de demo
+                // también en el paso del código) para que input y botón
+                // nunca queden recortados.
+                if !codeFocused {
+                    demoLink
+                        .padding(.bottom, isEditing ? Theme.Spacing.sm : Theme.Spacing.md)
+                        .transition(.opacity)
+                }
+                if !isEditing {
+                    legalFooter
+                        .padding(.horizontal, Theme.Spacing.xxl)
+                        .padding(.bottom, Theme.Spacing.lg)
+                        .transition(.opacity)
+                }
             }
+            .animation(Theme.Spring.settle, value: isEditing)
         }
+    }
+
+    /// True mientras el teclado está arriba (email o código enfocado). La
+    /// marca se compacta para dejarle el alto al formulario.
+    private var isEditing: Bool { emailFocused || codeFocused }
+
+    /// Aceptación de Términos + Política antes de crear la cuenta. Apple
+    /// espera que ambos documentos sean accesibles ANTES del registro
+    /// (Guideline 5.1.1), no solo desde Ajustes una vez dentro.
+    private var legalFooter: some View {
+        Text("Al continuar aceptas los [Términos de Servicio](https://www.usefocus.me/terminos) y la [Política de Privacidad](https://www.usefocus.me/privacidad).")
+            .font(Theme.Typography.caption)
+            .foregroundStyle(Theme.Colors.textTertiary)
+            .tint(Theme.Colors.focusAccent)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// Centraliza el dismiss del teclado para los dos `@FocusState` que
@@ -142,26 +172,32 @@ struct LoginView: View {
     // MARK: - Brand header (logo + nombre + subtítulo)
 
     private var brand: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            FocusLogoMark(size: 108)
-                .padding(.bottom, Theme.Spacing.md)
+        VStack(spacing: isEditing ? Theme.Spacing.sm : Theme.Spacing.md) {
+            // Con teclado: marca compacta (56pt) para que el formulario
+            // entre completo incluso en pantallas de 4.7".
+            FocusLogoMark(size: isEditing ? 56 : 108)
+                .padding(.bottom, isEditing ? 0 : Theme.Spacing.md)
 
-            // Theme 2.0: "Focus" hero con tracking opinado (-1.68 ~ -0.04em
-            // × 42pt). El SemiBold sigue siendo el peso correcto para login
-            // (más amable que Bold full). Tracking agresivo da la
-            // identidad Linear-style sin embeber fuente.
+            // Theme 2.0: "Focus" hero con tracking opinado (-0.04em). El
+            // SemiBold sigue siendo el peso correcto para login (más amable
+            // que Bold full). Tracking agresivo da la identidad Linear-style
+            // sin embeber fuente.
             Text("Focus")
-                .font(.system(size: 42, weight: .semibold))
-                .tracking(-1.68)
+                .font(.system(size: isEditing ? 30 : 42, weight: .semibold))
+                .tracking(isEditing ? -1.2 : -1.68)
                 .foregroundStyle(Theme.Colors.textPrimary)
 
-            Text("Entra a tu sistema de organización personal.")
-                .font(Theme.Typography.body)
-                .tracking(Theme.Tracking.body)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 320)
+            if !isEditing {
+                Text("Entra a tu sistema de organización personal.")
+                    .font(Theme.Typography.body)
+                    .tracking(Theme.Tracking.body)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 320)
+                    .transition(.opacity)
+            }
         }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Step routing
@@ -184,7 +220,8 @@ struct LoginView: View {
                 Image(systemName: "envelope.fill")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Theme.Colors.textTertiary)
-                TextField("tu correo", text: $email)
+                    .accessibilityHidden(true)
+                TextField("tu@correo.com", text: $email)
                     .focused($emailFocused)
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textPrimary)
@@ -441,6 +478,7 @@ struct LoginView: View {
                 .multilineTextAlignment(.center)
                 .padding(.vertical, Theme.Spacing.lg)
                 .frame(maxWidth: .infinity)
+                .accessibilityLabel("Código de 6 dígitos")
                 .background(
                     RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous)
                         .fill(Theme.Colors.surface)
@@ -527,7 +565,9 @@ struct LoginView: View {
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .underline(true, color: Theme.Colors.textTertiary)
                 .padding(.horizontal, Theme.Spacing.xl)
-                .padding(.vertical, Theme.Spacing.sm)
+                // 44pt de alto táctil (HIG) — es el acceso sin cuenta.
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

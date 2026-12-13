@@ -87,6 +87,14 @@ enum NovaAIConsent {
     static func grant() {
         UserDefaults.standard.set(true, forKey: key)
     }
+
+    /// Retira el consentimiento: el próximo mensaje que salga al backend
+    /// vuelve a mostrar la sheet. Lo usa Ajustes → Nova → "IA externa" (el
+    /// usuario debe poder revocar lo que aceptó) y el cierre de sesión /
+    /// borrado de cuenta (el permiso es de la persona, no del dispositivo).
+    static func revoke() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
 }
 
 /// Log solo-DEBUG. En Release no imprime nada — los `print` en producción

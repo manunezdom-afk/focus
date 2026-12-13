@@ -79,8 +79,12 @@ enum Theme {
         static let textPrimary = Color(red: 0.059, green: 0.090, blue: 0.165)
         /// Texto secundario (#475569 - slate-600).
         static let textSecondary = Color(red: 0.278, green: 0.333, blue: 0.412)
-        /// Texto terciario (#94A3B8 - slate-400).
-        static let textTertiary = Color(red: 0.580, green: 0.639, blue: 0.722)
+        /// Texto terciario (#64748B - slate-500). Antes #94A3B8 (slate-400),
+        /// que daba 2.6:1 sobre blanco y 2.0:1 sobre el canvas — ilegible
+        /// para los subtítulos de 11pt de Ajustes, labels de la tab bar y
+        /// metadata del timeline. Slate-500 da 4.8:1 sobre blanco (WCAG AA)
+        /// y mantiene la jerarquía bajo `textSecondary` (7.6:1).
+        static let textTertiary = Color(red: 0.392, green: 0.455, blue: 0.545)
         /// Texto muy apagado (#CBD5E1 - slate-300).
         static let textQuaternary = Color(red: 0.796, green: 0.835, blue: 0.882)
 
@@ -113,20 +117,23 @@ enum Theme {
 
         // MARK: Estados semánticos
 
-        /// Success — emerald profundo. Antes #10B981 brighter.
-        static let success = Color(red: 0.024, green: 0.588, blue: 0.412)        // #059669
+        /// Success — emerald profundo #047857 (5.5:1 sobre blanco). Antes
+        /// #059669 (3.8:1): los badges "ACTIVA" de 11pt no pasaban AA.
+        static let success = Color(red: 0.016, green: 0.471, blue: 0.341)        // #047857
         /// Success soft background.
         static let successSoft = Color(red: 0.941, green: 0.992, blue: 0.957)    // #F0FDF4
-        /// Warning amber.
-        static let warning = Color(red: 0.851, green: 0.467, blue: 0.024)        // #D97706
+        /// Warning amber #B45309 (5.0:1 sobre blanco). Antes #D97706 (3.2:1).
+        /// Los acentos de timeline (`sectionReminder`) conservan el ámbar
+        /// vivo porque son franjas de color, no texto.
+        static let warning = Color(red: 0.706, green: 0.325, blue: 0.035)        // #B45309
         /// Warning soft.
         static let warningSoft = Color(red: 0.996, green: 0.949, blue: 0.780)    // #FEF3C7
         /// Danger red más profundo. Antes #EF4444 brighter.
         static let danger = Color(red: 0.863, green: 0.149, blue: 0.149)         // #DC2626
         /// Danger soft.
         static let dangerSoft = Color(red: 0.996, green: 0.949, blue: 0.949)     // #FEF2F2
-        /// Info cian — nuevo en 2.0 para mensajes informativos (Mente Clara).
-        static let info = Color(red: 0.035, green: 0.569, blue: 0.698)           // #0891B2
+        /// Info cian #0E7490 (5.4:1 sobre blanco). Antes #0891B2 (3.7:1).
+        static let info = Color(red: 0.055, green: 0.455, blue: 0.565)           // #0E7490
         /// Info soft.
         static let infoSoft = Color(red: 0.925, green: 0.996, blue: 1.000)       // #ECFEFF
 

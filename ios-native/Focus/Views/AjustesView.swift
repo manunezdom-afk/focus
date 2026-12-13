@@ -20,6 +20,10 @@ struct AjustesView: View {
     @State private var deleteConfirmText = ""
     @State private var isDeletingAccount = false
     @State private var deleteAccountError: String? = nil
+    /// Espejo local del consentimiento de IA (vive en UserDefaults, no es
+    /// observable). Se refresca al aparecer y al retirarlo.
+    @State private var aiConsentGranted = NovaAIConsent.granted
+    @State private var showRevokeAIConsentConfirm = false
     @Environment(\.openURL) private var openURL
     @State private var calendarSheet: CalendarConnectionSheet? = nil
     /// Estado del permiso de notificaciones — se refresca cuando la vista
@@ -67,6 +71,29 @@ struct AjustesView: View {
             .task {
                 await refreshNotificationStatus()
             }
+            .onAppear { aiConsentGranted = NovaAIConsent.granted }
+            // La tab vive montada en el pager: refrescar también al volver
+            // a ella (el consentimiento pudo darse desde Mi Día o el chat).
+            .onChange(of: nav.selectedTab) { _, tab in
+                if tab == .ajustes {
+                    aiConsentGranted = NovaAIConsent.granted
+                    Task { await refreshNotificationStatus() }
+                }
+            }
+            .confirmationDialog(
+                "Retirar permiso de IA",
+                isPresented: $showRevokeAIConsentConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("Retirar permiso", role: .destructive) {
+                    NovaAIConsent.revoke()
+                    aiConsentGranted = false
+                    HapticManager.shared.success()
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Nova dejará de enviar tus mensajes a proveedores de IA externos. La próxima vez que le escribas te volverá a pedir permiso.")
+            }
             .sheet(isPresented: $showPersonalitySheet) {
                 PersonalitySheet(
                     selected: store.settings.novaPersonality
@@ -96,7 +123,7 @@ struct AjustesView: View {
                 }
                 Button("Cancelar", role: .cancel) {}
             } message: {
-                Text("Vuelves al estado inicial con datos de ejemplo. Tus tareas, eventos y conversación con Nova creados se borran de este iPhone.")
+                Text("Vuelves al estado inicial con datos de ejemplo. Los eventos, memorias y la conversación con Nova que creaste se borran de este iPhone.")
             }
             .confirmationDialog(
                 "Borrar datos locales",
@@ -108,7 +135,9 @@ struct AjustesView: View {
                 }
                 Button("Cancelar", role: .cancel) {}
             } message: {
-                Text("Elimina TODOS los datos locales: tareas, eventos, sugerencias, conversación de Nova y ajustes. La próxima vez que abras la app, vuelven los datos de ejemplo.")
+                Text(isLoggedInWithAccount
+                     ? "Elimina todo lo guardado en este iPhone: eventos, sugerencias, memorias, conversación con Nova y ajustes. Tu cuenta no se borra: lo que ya está sincronizado se vuelve a descargar."
+                     : "Elimina todo lo guardado en este iPhone: eventos, sugerencias, memorias, conversación con Nova y ajustes. Después vuelven los datos de ejemplo.")
             }
             .confirmationDialog(
                 "Cerrar sesión",
@@ -251,11 +280,11 @@ struct AjustesView: View {
             return "Sesión cerrada. Tus datos siguen en este iPhone."
         case .idle:
             if let date = store.lastSyncAt {
-                return "Última sync: \(DateFormatters.hourMinute.string(from: date))"
+                return "Última sincronización: \(DateFormatters.hourMinute.string(from: date))"
             }
-            return "Datos al día con Supabase."
+            return "Tus datos están al día."
         case .syncing:
-            return "Subiendo cambios locales…"
+            return "Actualizando tus datos…"
         case .error(let msg):
             return msg
         }
@@ -265,7 +294,7 @@ struct AjustesView: View {
         if !canSyncManually {
             return "Inicia sesión para sincronizar."
         }
-        return "Fuerza fetch + upload contra Supabase."
+        return "Envía tus cambios y trae lo más reciente."
     }
 
     private var canSyncManually: Bool {
@@ -414,6 +443,35 @@ struct AjustesView: View {
 
                 Divider().overlay(Theme.Colors.border).padding(.leading, 60)
 
+                // Consentimiento de IA externa (Guideline 5.1.2(i)): visible
+                // y revocable. Sin permiso dado, la fila solo informa — la
+                // sheet de consentimiento aparece al enviar el primer mensaje.
+                if aiConsentGranted {
+                    Button {
+                        HapticManager.shared.tap()
+                        showRevokeAIConsentConfirm = true
+                    } label: {
+                        AjustesRow(
+                            symbol: "hand.raised",
+                            tint: Theme.Colors.novaAccent,
+                            title: "IA externa",
+                            subtitle: "Permitida. Toca para retirar el permiso.",
+                            trailing: .badge("Activa", Theme.Colors.success)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    AjustesRow(
+                        symbol: "hand.raised",
+                        tint: Theme.Colors.novaAccent,
+                        title: "IA externa",
+                        subtitle: "Nova te pedirá permiso antes de enviar tu primer mensaje.",
+                        trailing: .nothing
+                    )
+                }
+
+                Divider().overlay(Theme.Colors.border).padding(.leading, 60)
+
                 NavigationLink {
                     NovaInboxView()
                 } label: {
@@ -421,13 +479,23 @@ struct AjustesView: View {
                         symbol: "tray.full",
                         tint: Theme.Colors.novaAccent,
                         title: "Bandeja de Nova",
-                        subtitle: "\(store.pendingDisplaySuggestions.count) sugerencias pendientes",
+                        subtitle: pendingSuggestionsLabel,
                         trailing: .chevron
                     )
                 }
                 .buttonStyle(.plain)
             }
             .focusCardContainer()
+        }
+    }
+
+    /// "Sin sugerencias pendientes" / "1 sugerencia pendiente" / "N …".
+    private var pendingSuggestionsLabel: String {
+        let count = store.pendingDisplaySuggestions.count
+        switch count {
+        case 0:  return "Sin sugerencias pendientes"
+        case 1:  return "1 sugerencia pendiente"
+        default: return "\(count) sugerencias pendientes"
         }
     }
 
@@ -523,7 +591,7 @@ struct AjustesView: View {
     private var notificacionesSection: some View {
         settingsSection(
             title: "Notificaciones",
-            footer: "Focus usa notificaciones locales para recordarte eventos y tareas en este iPhone. No hay push remoto todavía."
+            footer: "Focus usa notificaciones para avisarte de tus eventos y recordatorios a tiempo. Puedes desactivarlas cuando quieras."
         ) {
             VStack(spacing: 0) {
                 // Estado real del permiso del sistema — la primera fila es la
@@ -607,8 +675,8 @@ struct AjustesView: View {
                     symbol: "bell.badge.fill",
                     tint: Theme.Colors.focusAccent,
                     title: "Permiso del iPhone",
-                    subtitle: "Aún no solicitadas. Toca para activarlas.",
-                    trailing: .nothing
+                    subtitle: "Aún no activadas. Toca para permitirlas.",
+                    trailing: .chevron
                 )
             }
             .buttonStyle(.plain)
@@ -623,8 +691,8 @@ struct AjustesView: View {
                     symbol: "bell.slash.fill",
                     tint: Theme.Colors.warning,
                     title: "Permiso del iPhone",
-                    subtitle: "Denegadas. Toca para abrir Ajustes del iPhone.",
-                    trailing: .nothing
+                    subtitle: "Desactivadas. Toca para abrir Ajustes del iPhone.",
+                    trailing: .chevron
                 )
             }
             .buttonStyle(.plain)
@@ -834,8 +902,11 @@ struct AjustesView: View {
         do {
             try await auth.deleteAccount()
             // La cuenta ya no existe en el backend: este iPhone no debe
-            // conservar datos de una cuenta borrada.
+            // conservar datos de una cuenta borrada (eventos, memorias,
+            // widget, notificaciones) ni su consentimiento de IA.
             store.clearAllLocalData()
+            NovaAIConsent.revoke()
+            aiConsentGranted = false
         } catch let err as AuthError {
             deleteAccountError = err.errorDescription ?? "No se pudo eliminar la cuenta. Inténtalo de nuevo."
             HapticManager.shared.warning()
@@ -850,21 +921,26 @@ struct AjustesView: View {
     private var datosLocalesSection: some View {
         settingsSection(title: "Datos locales") {
             VStack(spacing: 0) {
-                Button {
-                    HapticManager.shared.tap()
-                    showResetConfirm = true
-                } label: {
-                    AjustesRow(
-                        symbol: "arrow.counterclockwise.circle",
-                        tint: Theme.Colors.focusAccent,
-                        title: "Restablecer datos demo",
-                        subtitle: "Vuelve al estado inicial con datos de ejemplo.",
-                        trailing: .chevron
-                    )
-                }
-                .buttonStyle(.plain)
+                // "Restablecer datos demo" solo tiene sentido en modo demo:
+                // con cuenta real no hay ejemplos a los que volver y la fila
+                // confundía (hace lo mismo que "Borrar datos locales").
+                if !isLoggedInWithAccount {
+                    Button {
+                        HapticManager.shared.tap()
+                        showResetConfirm = true
+                    } label: {
+                        AjustesRow(
+                            symbol: "arrow.counterclockwise.circle",
+                            tint: Theme.Colors.focusAccent,
+                            title: "Restablecer datos demo",
+                            subtitle: "Vuelve al estado inicial con datos de ejemplo.",
+                            trailing: .chevron
+                        )
+                    }
+                    .buttonStyle(.plain)
 
-                Divider().overlay(Theme.Colors.border).padding(.leading, 60)
+                    Divider().overlay(Theme.Colors.border).padding(.leading, 60)
+                }
 
                 Button {
                     HapticManager.shared.tap()
@@ -874,7 +950,7 @@ struct AjustesView: View {
                         symbol: "trash",
                         tint: Theme.Colors.danger,
                         title: "Borrar datos locales",
-                        subtitle: "Elimina tareas, eventos y conversación de este iPhone.",
+                        subtitle: "Elimina eventos, memorias y conversación de este iPhone.",
                         trailing: .chevron
                     )
                 }
@@ -939,6 +1015,25 @@ struct AjustesView: View {
                         tint: Theme.Colors.novaAccent,
                         title: "Ver consejos otra vez",
                         subtitle: "Los mini tutoriales contextuales volverán a aparecer.",
+                        trailing: .chevron
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Divider().overlay(Theme.Colors.border).padding(.leading, 60)
+
+                // Soporte: misma URL que se declara en App Store Connect.
+                Button {
+                    HapticManager.shared.tap()
+                    if let url = URL(string: "https://www.usefocus.me/soporte") {
+                        openURL(url)
+                    }
+                } label: {
+                    AjustesRow(
+                        symbol: "questionmark.circle",
+                        tint: Theme.Colors.focusAccent,
+                        title: "Ayuda y soporte",
+                        subtitle: "Preguntas frecuentes y contacto.",
                         trailing: .chevron
                     )
                 }

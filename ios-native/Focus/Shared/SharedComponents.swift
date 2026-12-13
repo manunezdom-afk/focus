@@ -2235,34 +2235,47 @@ struct NovaAIConsentSheet: View {
     let onDecline: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            HStack(spacing: Theme.Spacing.md) {
-                IconBadge(symbol: "sparkles", tint: Theme.Colors.novaAccent, size: 40)
-                Text("Nova usa IA externa")
-                    .font(Theme.Typography.title2)
-                    .foregroundStyle(Theme.Colors.textPrimary)
+        // El texto va en un ScrollView y los botones quedan fijos abajo:
+        // antes todo era un VStack rígido y, en el detent medio o en un
+        // iPhone de 4.7", "Aceptar y continuar" quedaba recortado fuera de
+        // pantalla — un consentimiento que no se puede aceptar ni rechazar.
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                HStack(spacing: Theme.Spacing.md) {
+                    IconBadge(symbol: "sparkles", tint: Theme.Colors.novaAccent, size: 40)
+                    Text("Nova usa IA externa")
+                        .font(Theme.Typography.title2)
+                        .tracking(Theme.Tracking.title2)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .padding(.top, Theme.Spacing.xxl)
+
+                Text("Para responder, tu mensaje y el contexto de tu agenda (eventos visibles, tareas y las memorias que guardaste) se envían a proveedores externos de inteligencia artificial: **DeepSeek** como principal, con OpenAI o Anthropic como alternativa. No se usan para publicidad ni se venden.")
+                    .font(Theme.Typography.body)
+                    .lineSpacing(3)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("El dictado por voz se transcribe en tu iPhone y no sale de él. Si prefieres no usar IA externa, puedes seguir usando el resto de Focus con normalidad. Puedes retirar este permiso cuando quieras en Ajustes → Nova.")
+                    .font(Theme.Typography.body)
+                    .lineSpacing(3)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let url = URL(string: "https://www.usefocus.me/privacidad") {
+                    Link("Más información en la Política de Privacidad", destination: url)
+                        .font(Theme.Typography.bodyBold)
+                        .foregroundStyle(Theme.Colors.novaAccent)
+                        .frame(minHeight: 44, alignment: .leading)
+                }
             }
-            .padding(.top, Theme.Spacing.xl)
-
-            Text("Para responder, tu mensaje y el contexto de tu agenda (eventos visibles, tareas y las memorias que guardaste) se envían a proveedores externos de inteligencia artificial: **DeepSeek** como principal, con OpenAI o Anthropic como alternativa. No se usan para publicidad ni se venden.")
-                .font(Theme.Typography.body)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text("El dictado por voz se transcribe en tu iPhone y no sale de él. Si prefieres no usar IA externa, puedes seguir usando el resto de Focus con normalidad.")
-                .font(Theme.Typography.body)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if let url = URL(string: "https://www.usefocus.me/privacidad") {
-                Link("Más información en la Política de Privacidad", destination: url)
-                    .font(Theme.Typography.bodyBold)
-                    .foregroundStyle(Theme.Colors.novaAccent)
-            }
-
-            Spacer(minLength: 0)
-
-            VStack(spacing: Theme.Spacing.md) {
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.Spacing.xl)
+            .padding(.bottom, Theme.Spacing.lg)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: Theme.Spacing.sm) {
                 FocusPrimaryButton(label: "Aceptar y continuar", icon: "checkmark") {
                     onAccept()
                 }
@@ -2275,16 +2288,19 @@ struct NovaAIConsentSheet: View {
                         .foregroundStyle(Theme.Colors.textSecondary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.bottom, Theme.Spacing.lg)
+            .padding(.horizontal, Theme.Spacing.xl)
+            .padding(.top, Theme.Spacing.md)
+            .padding(.bottom, Theme.Spacing.md)
+            .background(Theme.Colors.background)
         }
-        .padding(.horizontal, Theme.Spacing.xl)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         // Cerrar con swipe = no aceptar. El caller trata el dismiss como
-        // "Ahora no" vía onDisappear en su propio wiring si hace falta.
+        // "Ahora no" en el setter de su binding.
         .interactiveDismissDisabled(false)
     }
 }

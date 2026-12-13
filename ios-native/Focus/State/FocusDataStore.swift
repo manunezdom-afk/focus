@@ -5273,12 +5273,32 @@ final class FocusDataStore: ObservableObject {
     /// Llamar desde `FocusApp` cuando cambia `AuthStore.state`. Solo si hay
     /// `accessToken` + `userId` válidos, se sincroniza. Cualquier otra cosa
     /// (demo, loggedOut) deja `syncCredentials = nil` → no hay sync.
+    /// userId (Supabase) de la cuenta dueña de los datos locales de este
+    /// iPhone. Se registra en cada login y se limpia al borrar los datos.
+    private static let localDataOwnerKey = "focus.v1.localDataOwnerUserId"
+
     func applyAuthChange(accessToken: String?, userId: UUID?) {
         guard let accessToken, let userId else {
             syncCredentials = nil
             syncState = .demo
             return
         }
+        // Cambio de cuenta en el mismo iPhone: cerrar sesión NO borra los
+        // datos locales (decisión de producto), así que si ahora entra OTRA
+        // cuenta, lo que hay en disco es de la anterior. Sin este corte,
+        // `fetchRemoteAndMerge` subía esos eventos a la cuenta nueva
+        // ("items locales sin contraparte remota se suben") y Nova seguía
+        // usando las memorias de la otra persona. El caso demo → primer
+        // login (sin dueño registrado) conserva los datos, como antes.
+        let defaults = UserDefaults.standard
+        if let previousOwner = defaults.string(forKey: Self.localDataOwnerKey),
+           previousOwner != userId.uuidString {
+            wipeLocalState()
+            // El consentimiento de IA es de la persona, no del dispositivo.
+            NovaAIConsent.revoke()
+        }
+        defaults.set(userId.uuidString, forKey: Self.localDataOwnerKey)
+
         let creds = SyncCredentials(accessToken: accessToken, userId: userId)
         let changed = syncCredentials != creds
         syncCredentials = creds
@@ -5498,17 +5518,24 @@ final class FocusDataStore: ObservableObject {
         .entrenamiento: "16A34A", .reminder: "D97706",
     ]
 
-    /// Escribe el snapshot de eventos de HOY (propios + calendario del
-    /// iPhone) al App Group y pide a WidgetKit que refresque. Formato JSON
-    /// mínimo: t=título, s/e=epoch inicio/fin, c=hex. Se llama en cada
-    /// persistEvents() y refreshSystemEvents() — barato (pocos KB).
+    /// Escribe el snapshot de eventos de los PRÓXIMOS 7 DÍAS (propios +
+    /// calendario del iPhone) al App Group y pide a WidgetKit que refresque.
+    /// Formato JSON mínimo: t=título, s/e=epoch inicio/fin, c=hex. Se llama
+    /// en cada persistEvents() y refreshSystemEvents() — barato (pocos KB).
+    ///
+    /// Por qué 7 días y no solo hoy: el widget filtra "hoy" por su cuenta
+    /// en cada refresh. Con un snapshot de un solo día, si el usuario no
+    /// abría la app al día siguiente el widget mostraba "Día libre" aunque
+    /// tuviera eventos — información falsa en el home screen.
     func syncWidgetSnapshot() {
         guard let defaults = UserDefaults(suiteName: "group.me.usefocus.app") else { return }
         let cal = Calendar.current
+        let windowStart = cal.startOfDay(for: Date())
+        let windowEnd = cal.date(byAdding: .day, value: 7, to: windowStart) ?? windowStart.addingTimeInterval(7 * 86_400)
         let today = (events + systemEvents)
-            .filter { cal.isDateInToday($0.startTime) }
+            .filter { $0.startTime >= windowStart && $0.startTime < windowEnd && $0.status != .cancelled }
             .sorted { $0.startTime < $1.startTime }
-            .prefix(12)
+            .prefix(60)
         let payload: [[String: Any]] = today.map { ev in
             var item: [String: Any] = [
                 "t": ev.title,
@@ -8336,6 +8363,14 @@ final class FocusDataStore: ObservableObject {
     /// También se limpian los descartes de demo — al restablecer, los
     /// ejemplos vuelven a estar visibles.
     func resetToDemoState() {
+        wipeLocalState()
+        HapticManager.shared.success()
+    }
+
+    /// Limpieza compartida por "Restablecer demo", "Borrar datos locales",
+    /// "Eliminar cuenta" y el cambio de cuenta: deja el iPhone sin rastro
+    /// de los datos del usuario (memoria + disco + widget + notificaciones).
+    private func wipeLocalState() {
         FocusLocalStore.clearAll()
         events = []
         tasks = []
@@ -8345,24 +8380,29 @@ final class FocusDataStore: ObservableObject {
         novaContext = NovaContext()
         dismissedDemoEventTitles = []
         dismissedDemoTaskTitles = []
+        // Cola de borrados pendientes: sus ids son de los datos que se van.
+        pendingDeleteEventIds = []
+        pendingDeleteTaskIds = []
+        lastSyncAt = nil
+        UserDefaults.standard.removeObject(forKey: Self.localDataOwnerKey)
+        // Las memorias de Nova viven en su propio store (fuera de
+        // FocusLocalStore.Key): sin esto sobrevivían a "Borrar datos" y a
+        // "Eliminar cuenta", y se seguían mandando como contexto a la IA.
+        NovaMemoryStore.shared.clearAll()
+        // Los ajustes volvieron a default (calendario del iPhone apagado):
+        // vaciar `systemEvents`. `events = []` no pasa por persistEvents(),
+        // así que el widget se refresca a mano — si no, seguía mostrando
+        // los eventos recién borrados en el home screen.
+        refreshSystemEvents()
+        syncWidgetSnapshot()
         Task { await LocalNotificationService.shared.cancelAllReminders() }
-        HapticManager.shared.success()
     }
 
     /// Borra TODOS los datos locales (in-memory + disk). Más agresivo que reset:
     /// no re-seedea sugerencias ni mensaje de bienvenida.
     /// Pensado para futuro flujo "cerrar sesión / privacidad".
     func clearAllLocalData() {
-        FocusLocalStore.clearAll()
-        events = []
-        tasks = []
-        suggestions = []
-        novaMessages = []
-        settings = .defaults
-        novaContext = NovaContext()
-        dismissedDemoEventTitles = []
-        dismissedDemoTaskTitles = []
-        Task { await LocalNotificationService.shared.cancelAllReminders() }
+        wipeLocalState()
         HapticManager.shared.success()
     }
 }

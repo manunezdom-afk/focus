@@ -125,11 +125,17 @@ struct FocusWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: FocusEntry
 
-    private var timeFormatter: DateFormatter {
+    /// 24 h fijo, igual que la app (`DateFormatters.hourMinute`). Sin locale
+    /// POSIX, un iPhone en formato 12 h reescribe "HH:mm" como "3:00 p. m."
+    /// y la hora de 26pt se truncaba en el widget pequeño.
+    private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "HH:mm"
         return f
-    }
+    }()
+
+    private var timeFormatter: DateFormatter { Self.timeFormatter }
 
     var body: some View {
         if entry.events.isEmpty {
@@ -158,14 +164,18 @@ struct FocusWidgetView: View {
 
     private var smallView: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("PRÓXIMO")
+            // Un evento que ya empezó (y no terminó) sigue en la lista: ahí
+            // el rótulo correcto es "AHORA", no "PRÓXIMO".
+            Text((entry.events.first.map { $0.start <= entry.date } ?? false) ? "AHORA" : "PRÓXIMO")
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .tracking(1.0)
-                .foregroundStyle(.white.opacity(0.65))
+                .foregroundStyle(.white.opacity(0.75))
             if let first = entry.events.first {
                 Text(timeFormatter.string(from: first.start))
                     .font(.system(size: 26, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Text(first.title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.95))

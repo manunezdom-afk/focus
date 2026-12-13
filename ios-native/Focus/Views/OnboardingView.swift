@@ -71,9 +71,15 @@ struct OnboardingView: View {
         HStack {
             FocusWordmark(fontSize: 12, color: Theme.Colors.textTertiary, tracking: 3)
             Spacer()
-            Button("Saltar") { finishWithLogin() }
-                .font(Theme.Typography.subheadEmphasized)
-                .foregroundStyle(Theme.Colors.textSecondary)
+            Button { finishWithLogin() } label: {
+                Text("Saltar")
+                    .font(Theme.Typography.subheadEmphasized)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    // Área táctil 44pt (HIG) — antes era solo el alto del texto.
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -91,7 +97,7 @@ struct OnboardingView: View {
                     .font(.system(size: 32, weight: .semibold))
                     .tracking(-1.28)
                     .foregroundStyle(Theme.Colors.textPrimary)
-                Text("Tu día, tus tareas y Nova en un solo lugar.")
+                Text("Tu día, tus recordatorios y Nova en un solo lugar.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .multilineTextAlignment(.center)
@@ -119,7 +125,7 @@ struct OnboardingView: View {
                     .tracking(-1.12)
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .multilineTextAlignment(.center)
-                Text("Ve tus bloques, pendientes y recordatorios en una vista simple.")
+                Text("Ve tus bloques, eventos y recordatorios en una vista simple.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .multilineTextAlignment(.center)
@@ -213,7 +219,7 @@ struct OnboardingView: View {
                     .tracking(-1.12)
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .multilineTextAlignment(.center)
-                Text("Focus guarda eventos, tareas y te avisa en el momento correcto.")
+                Text("Focus guarda tus eventos y te avisa en el momento justo.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .multilineTextAlignment(.center)
@@ -389,7 +395,8 @@ struct OnboardingView: View {
                     Text("Probar en modo demo")
                         .font(Theme.Typography.subheadEmphasized)
                         .foregroundStyle(Theme.Colors.textSecondary)
-                        .padding(.vertical, Theme.Spacing.sm)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .transition(.opacity)

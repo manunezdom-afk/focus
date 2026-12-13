@@ -27,13 +27,17 @@ enum CoachMarkID: String, CaseIterable {
     var body: String {
         switch self {
         case .focusBar:
-            return "Escríbele a Nova como si hablaras. Puede crear eventos, tareas y recordatorios."
+            return FocusConfig.tasksEnabled
+                ? "Escríbele a Nova como si hablaras. Puede crear eventos, tareas y recordatorios."
+                : "Escríbele a Nova como si hablaras. Puede crear eventos y recordatorios."
         case .mic:
             return "Toca el micrófono y habla. El texto queda escrito para que lo revises antes de enviar."
         case .calendar:
             return "Desliza un bloque a la izquierda para borrarlo o tócalo y mantén presionado para editar."
         case .nova:
-            return "Pídele organizar tu día, crear tareas o corregir algo que ya agendaste. Entiende lenguaje natural."
+            return FocusConfig.tasksEnabled
+                ? "Pídele organizar tu día, crear tareas o corregir algo que ya agendaste. Entiende lenguaje natural."
+                : "Pídele organizar tu día, agendar eventos o corregir algo que ya agendaste. Entiende lenguaje natural."
         case .reminderChip:
             return "Vas a recibir una notificación antes de la hora de inicio."
         }

@@ -2452,7 +2452,7 @@ struct MiDiaView: View {
             return InlineNovaResponse(
                 userText: userText,
                 summary: "Los ejemplos desaparecen automáticamente.",
-                details: "Solo aparecen mientras no tengas datos tuyos. Apenas crees tu primer evento o tarea, se reemplazan.",
+                details: "Solo aparecen mientras no tengas datos tuyos. Apenas crees tu primer evento, se reemplazan.",
                 action: nil
             )
 
@@ -2652,7 +2652,9 @@ struct MiDiaView: View {
         case .eventNeedsDateTime(let title):
             return "Dime cuándo. Ej: «\(title) mañana a las 12»."
         case .unclear:
-            return "Puedo crear tareas, agendar eventos u ordenar tu día. Dime con más detalle."
+            return FocusConfig.tasksEnabled
+                ? "Puedo crear tareas, agendar eventos u ordenar tu día. Dime con más detalle."
+                : "Puedo agendar eventos, crear recordatorios u ordenar tu día. Dime con más detalle."
         }
     }
 
