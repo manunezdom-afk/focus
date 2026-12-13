@@ -34,20 +34,20 @@
   ],
   "shortcuts": [
     {
-      "name": "Mi día",
-      "short_name": "Mi día",
+      "name": "Hoy",
+      "short_name": "Hoy",
       "url": "/?view=planner",
       "icons": [{ "src": "/icons/icon-192.png?v=5", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Calendario",
-      "short_name": "Calendario",
+      "name": "Agenda",
+      "short_name": "Agenda",
       "url": "/?view=calendar",
       "icons": [{ "src": "/icons/icon-192.png?v=5", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Tareas",
-      "short_name": "Tareas",
+      "name": "Pendientes",
+      "short_name": "Pendientes",
       "url": "/?view=tasks",
       "icons": [{ "src": "/icons/icon-192.png?v=5", "sizes": "192x192", "type": "image/png" }]
     }

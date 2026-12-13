@@ -38,7 +38,7 @@ test.describe('Persistencia en localStorage', () => {
     // Si la app crashea, el header "Tareas" nunca se monta y vemos pantalla
     // blanca. Si llegamos a renderizarlo, el guard de cacheGet (try/catch
     // en dataService.js:5-12) está haciendo su trabajo.
-    await expect(page.getByRole('heading', { name: /^tareas$/i }).first()).toBeVisible({ timeout: 4000 })
+    await expect(page.getByRole('heading', { name: /^pendientes$/i }).first()).toBeVisible({ timeout: 4000 })
   })
 
   test('estado in-memory se mantiene al cambiar de vista (sin reload)', async ({ page }) => {
@@ -63,10 +63,10 @@ test.describe('Persistencia en localStorage', () => {
 
     // Ir a Calendario y volver — el state del hook vive en memoria mientras
     // la sesión esté abierta, así que la tarea sigue ahí.
-    await nav.getByRole('button', { name: 'Calendario' }).click()
-    await expect(page.getByRole('heading', { name: /^calendario$/i }).first()).toBeVisible()
+    await nav.getByRole('button', { name: 'Agenda' }).click()
+    await expect(page.getByRole('heading', { name: /^agenda$/i }).first()).toBeVisible()
 
-    await nav.getByRole('button', { name: 'Tareas' }).click()
+    await nav.getByRole('button', { name: 'Pendientes' }).click()
     await expect(page.locator('text=/memoria viva/i').first()).toBeVisible({ timeout: 3000 })
   })
 })
