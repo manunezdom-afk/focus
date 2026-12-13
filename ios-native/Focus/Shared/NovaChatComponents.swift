@@ -695,6 +695,7 @@ struct NovaGlassInputBar: View {
                     )
             }
             .buttonStyle(NovaGlowIconButtonStyle())
+            .accessibilityLabel(isDictating ? "Detener dictado" : "Dictar mensaje")
             .onChange(of: isDictating) { _, dictating in
                 if dictating {
                     dictationPulse = false
@@ -746,6 +747,7 @@ struct NovaGlassInputBar: View {
             }
             .buttonStyle(NovaGlowIconButtonStyle())
             .disabled(!canSubmit)
+            .accessibilityLabel("Enviar mensaje")
             .animation(.easeInOut(duration: 0.18), value: canSubmit)
         }
         .padding(.horizontal, 14)

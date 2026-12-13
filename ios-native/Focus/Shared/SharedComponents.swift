@@ -1174,6 +1174,7 @@ struct FocusBarInput: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(isDictating ? "Detener dictado" : "Dictar")
                 .onChange(of: isDictating) { _, dictating in
                     if dictating {
                         dictationPulse = false
@@ -1203,6 +1204,7 @@ struct FocusBarInput: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSubmit)
+            .accessibilityLabel("Enviar")
             .animation(.easeInOut(duration: 0.15), value: canSubmit)
         }
         .padding(.horizontal, Theme.Spacing.md + 2)
