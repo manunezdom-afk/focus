@@ -20,3 +20,16 @@ Prompt utilizado:
 - Icono de 120 × 120 del paquete inspeccionado visualmente tras decodificar la optimización PNG de Apple con `pngcrush`; corresponde al nuevo orbital y es legible en tamaño pequeño.
 - Actualización instalada sobre la app existente en el iPhone 16 de Martín. `devicectl device info apps --bundle-id me.usefocus.app` confirmó versión 1.0 y build 26; lanzamiento normal correcto. No se desinstaló la app ni se usaron fixtures.
 - Evidencia local: `/tmp/focus-icon-device-build.log`, `/tmp/focus-icon-install.json`, `/tmp/focus-icon-installed-app.json`, `/tmp/focus-icon-launch.json`. La comprobación del icono es del recurso empaquetado; no se obtuvo captura del Home Screen físico.
+
+## Web (usefocus.me)
+
+13 de diciembre de 2026. La web dejó de usar su icono propio (engranaje azul) y ahora muestra el mismo icono orbital. `npm run build:icons` ([scripts/build-icons.mjs](../../scripts/build-icons.mjs)) reescala este `AppIcon.png`; no lo redibuja:
+
+| Archivo | Tamaño | Forma |
+|---|---|---|
+| `public/icons/apple-touch-icon.png` | 180 | cuadrado opaco (iOS aplica su máscara) |
+| `public/icons/icon-maskable-512.png` | 512 | cuadrado opaco, `purpose: maskable` |
+| `public/icons/favicon-32.png`, `icon-192.png`, `icon-512.png` | 32 / 192 / 512 | esquinas redondeadas (22,4 %), fondo transparente |
+| `docs/assets/focus-app-icon-preview.png` | 512 | vista previa redondeada |
+
+Se retiraron `public/icons/icon.svg` y los generadores de iconos anteriores (`build-native-ios-icon.mjs`, `build-ios-appicon.py`, `icon-template.html`): ejecutarlos habría sobrescrito este icono con diseños antiguos. Cache-bust de la web: `?v=5`.

@@ -31,7 +31,7 @@ Si el push es rechazado por non-fast-forward: repetir paso 3 y reintentar. Nunca
 
 - Solo `main` → producción. Ramas no deployan (salvo preview).
 - `scripts/stamp-sw-version.mjs` corre en cada `vite build` y bumpa el `VERSION` del service worker con el commit SHA → caches viejos del SW se invalidan automáticamente.
-- Cuando cambien archivos en `public/icons/` (favicon, apple-touch-icon, icon-192/512): bumpar el query string `?v=N` en `index.html` y `public/manifest.json` para forzar cache-bust del browser HTTP.
+- Los íconos de `public/icons/` (favicon, apple-touch-icon, icon-192/512, maskable) **no se dibujan a mano**: se derivan del AppIcon de iOS con `npm run build:icons`. Cuando cambien: bumpar el query string `?v=N` en `index.html`, `public/manifest.json`, `public/*.html` (privacidad, soporte, términos) y `src/components` (BootSplash, TopAppBar, InstallGate) para forzar cache-bust del browser HTTP.
 - iOS instalado en home screen NUNCA refresca su icono. El usuario debe desinstalar (long-press → eliminar) y reinstalar desde Safari → Compartir → Añadir a pantalla de inicio.
 
 ## Estructura del repo (2026-05-10)
@@ -71,9 +71,14 @@ xcodebuild -scheme Focus -destination "platform=iOS Simulator,name=iPhone 17,OS=
 
 Los builds Expo del viejo `legacy-expo/` se hacen desde `~/Developer/focus-expo-xcode-test/mobile/` si alguna vez se necesitan como referencia. No correr desde el worktree (no tiene `node_modules`).
 
+## Marca (vigente desde 2026-09)
+
+- El asistente se llama **Hilante** en todo lo visible (antes Nova; ver `docs/focus-2/ASSISTANT_NAME.md`). Los identificadores técnicos `nova*` (APIs, tablas, archivos, claves de storage) se conservan por compatibilidad con datos e historial: no renombrarlos ni mostrarlos al usuario.
+- El ícono es la marca **orbital** azul/lavanda sobre tinta. Fuente de verdad única: `ios-native/Focus/Assets.xcassets/AppIcon.appiconset/AppIcon.png` (imagen generada, no hay SVG; ver `docs/focus-2/APP_ICON.md`). La marca dentro de la app iOS es `FocusMark` en `ios-native/Focus/Shared/Theme.swift`.
+
 ## Idioma de copy
 
-Toda copy visible al usuario va en **español neutral** (forma "tú"), nunca voseo argentino. Aplica a títulos, mensajes, empty states, errores, copy de Nova, notificaciones push y system prompts.
+Toda copy visible al usuario va en **español neutral** (forma "tú"), nunca voseo argentino. Aplica a títulos, mensajes, empty states, errores, copy de Hilante, notificaciones push y system prompts.
 
 **Prohibido:** vos, tenés, sos, querés, podés, movelas, dormí, disfrutá, metés, agendá, tocás, abrís, hacelo, fijate, escribí, pensá, andá, mirá, decime, ponete.
 
