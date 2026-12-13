@@ -19,6 +19,10 @@ Si rebase tira conflictos: parar, mostrar el conflicto al usuario, resolverlo co
 
 Si el push es rechazado por non-fast-forward: repetir paso 3 y reintentar. Nunca usar `--force` ni `--force-with-lease` sobre `main`.
 
+## Commit + push después de cada cambio (pedido del dueño, 2026-12-13)
+
+No acumular trabajo sin subir. Cada arreglo, o grupo pequeño y coherente de cambios, se commitea y se pushea **de inmediato** a la rama de trabajo, para que el dueño pueda hacer pull y probarlo en Xcode en cualquier momento. Una sesión nunca debe terminar (ni quedar esperando) con cambios locales sin push.
+
 ## Reglas firmes
 
 - **PROHIBIDO `git push --force`/`-f` a main.** Borra los commits del otro asistente sin aviso.
@@ -65,7 +69,7 @@ xcodebuild -scheme Focus -destination "platform=iOS Simulator,name=iPhone 17,OS=
 - **Bundle ID**: `me.usefocus.app`
 - **Team**: `D8UM897B2T`
 - **Deploy target**: iOS 17.0
-- **No tiene Pods ni SPM packages todavía** (Fase 1 pura SwiftUI)
+- **Sin Pods.** SPM: `GoogleSignIn-iOS` (con AppAuth, GTMAppAuth y GTMSessionFetcher) está enlazado en el proyecto, pero el botón de Google está apagado (`LoginView.isGoogleSignInEnabled = false`). El resto es SwiftUI puro.
 
 ## Mobile builds legacy — Expo (archivado)
 

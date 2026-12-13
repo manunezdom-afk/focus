@@ -42,7 +42,7 @@ Si estás en otro path (`focus-expo-xcode-test`, `.claude/worktrees/*`, `spark`,
 /ios-native/
 ```
 
-App iOS nativa Swift/SwiftUI. Bundle `me.usefocus.app`, Team `D8UM897B2T`, iOS 17.0+. Sin Pods ni SPM packages activos (fase pura SwiftUI). Plan: `IOS_NATIVE_MIGRATION.md`.
+App iOS nativa Swift/SwiftUI. Bundle `me.usefocus.app`, Team `D8UM897B2T`, iOS 17.0+. Sin Pods. SPM: `GoogleSignIn-iOS` (con AppAuth, GTMAppAuth y GTMSessionFetcher) está enlazado, pero el botón de Google está apagado (`LoginView.isGoogleSignInEnabled = false`). Plan: `IOS_NATIVE_MIGRATION.md`.
 
 ## 4. No trabajar en `/mobile/` ni `/ios/` salvo autorización explícita
 
@@ -108,6 +108,10 @@ Aplica a:
 3. Solo entonces leer/editar.
 
 Si rebase tira conflictos: parar, mostrar el conflicto al usuario, resolverlo con su input. **Nunca** descartar los cambios del otro asistente como atajo (`git checkout --theirs`/`--ours` ciego, `git reset --hard`, etc.).
+
+## Commit + push después de cada cambio (pedido del dueño, 2026-12-13)
+
+No acumular trabajo sin subir. Cada arreglo, o grupo pequeño y coherente de cambios, se commitea y se pushea **de inmediato** a la rama de trabajo, para que el dueño pueda hacer pull y probarlo en Xcode en cualquier momento. Una sesión nunca debe terminar (ni quedar esperando) con cambios locales sin push.
 
 ## Reglas firmes de git
 
