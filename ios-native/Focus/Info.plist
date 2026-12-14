@@ -43,6 +43,16 @@
 				<string>com.googleusercontent.apps.587696845191-f1fh55ukaaqtk7odfb8stntmeoqlglglub</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>me.usefocus.app.deeplink</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>usefocus</string>
+			</array>
+		</dict>
 	</array>
 
 	<!-- Permission strings (mic + speech + calendario). -->

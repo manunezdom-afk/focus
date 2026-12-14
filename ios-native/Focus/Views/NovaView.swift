@@ -360,6 +360,17 @@ struct NovaView: View {
             submitToNova(prompt)
             nav.pendingNovaPrompt = nil
         }
+        // Pedidos desde los widgets: acción rápida o "Hablar" (dictado).
+        .onChange(of: nav.pendingQuickAction) { _, action in
+            guard let action else { return }
+            nav.pendingQuickAction = nil
+            handleQuickAction(action)
+        }
+        .onChange(of: nav.pendingNovaListen) { _, listen in
+            guard listen else { return }
+            nav.pendingNovaListen = false
+            startListeningFromWidget()
+        }
         .onAppear {
             store.refreshNovaStreak()
             // Drenar prompt pendiente en el primer appear también (no siempre se
@@ -368,6 +379,14 @@ struct NovaView: View {
                !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 submitToNova(prompt)
                 nav.pendingNovaPrompt = nil
+            }
+            if let action = nav.pendingQuickAction {
+                nav.pendingQuickAction = nil
+                handleQuickAction(action)
+            }
+            if nav.pendingNovaListen {
+                nav.pendingNovaListen = false
+                startListeningFromWidget()
             }
         }
     }
@@ -896,6 +915,17 @@ struct NovaView: View {
             return
         }
         store.sendNovaMessage(text)
+    }
+
+    /// "Hablar" desde un widget: abre el chat y empieza a escuchar. Espera
+    /// un instante a que la pantalla termine de aparecer (arranque en frío).
+    private func startListeningFromWidget() {
+        Task {
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            if !isDictating {
+                await toggleInlineDictation()
+            }
+        }
     }
 
     private func toggleInlineDictation() async {

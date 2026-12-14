@@ -50,6 +50,29 @@ enum NovaSegment: Hashable {
     case chat
 }
 
+// MARK: - Enlaces directos (widgets)
+
+/// Buzón de enlaces `usefocus://…`. `FocusApp.onOpenURL` puede llegar antes
+/// de que MainTabView exista (arranque en frío desde un widget, o con el
+/// login en pantalla): el enlace queda guardado hasta que MainTabView lo
+/// consume en `onAppear` o al recibir la notificación.
+enum FocusDeepLink {
+    static let scheme = "usefocus"
+    static let received = Notification.Name("focus.deeplink.received")
+    static var pending: URL?
+
+    static func receive(_ url: URL) {
+        guard url.scheme?.lowercased() == scheme else { return }
+        pending = url
+        NotificationCenter.default.post(name: received, object: nil)
+    }
+
+    static func take() -> URL? {
+        defer { pending = nil }
+        return pending
+    }
+}
+
 // MARK: - Navigation coordinator
 
 /// Estado global de navegación. Vive como `@StateObject` en `MainTabView` y se
@@ -67,6 +90,46 @@ final class NavigationCoordinator: ObservableObject {
     /// setea quien navegue (ej. el preview "Mañana" de Mi Día → mañana en
     /// calendario) y `CalendarioView` la consume y la limpia en su `.task`.
     @Published var pendingCalendarDate: Date? = nil
+    /// Acción rápida de Nova pedida desde fuera (widget). NovaView la ejecuta
+    /// y la limpia.
+    @Published var pendingQuickAction: NovaQuickAction? = nil
+    /// Abrir el chat de Nova escuchando (botón "Hablar" de los widgets).
+    /// NovaView arranca el dictado y lo limpia.
+    @Published var pendingNovaListen = false
+
+    /// Resuelve un enlace `usefocus://…`:
+    /// - `midia`, `calendario`
+    /// - `nova` (chat), `nova/hablar`, `nova/bandeja`
+    /// - `nova/accion/<NovaQuickAction.rawValue>`
+    func handle(deepLink url: URL) {
+        guard url.scheme?.lowercased() == FocusDeepLink.scheme else { return }
+        let parts = ([url.host ?? ""] + url.pathComponents.filter { $0 != "/" })
+            .filter { !$0.isEmpty }
+        switch parts.first {
+        case "midia":
+            withAnimation(.easeInOut(duration: 0.28)) { selectedTab = .miDia }
+        case "calendario":
+            openCalendar(on: Date())
+        case "nova":
+            let sub = parts.count > 1 ? parts[1] : ""
+            switch sub {
+            case "hablar":
+                openNova(segment: .chat)
+                pendingNovaListen = true
+            case "bandeja":
+                openNova(segment: .bandeja)
+            case "accion":
+                openNova(segment: .acciones)
+                if parts.count > 2, let action = NovaQuickAction(rawValue: parts[2]) {
+                    pendingQuickAction = action
+                }
+            default:
+                openNova(segment: .chat)
+            }
+        default:
+            break
+        }
+    }
 
     /// Lleva al usuario a la tab Nova, opcionalmente seteando el segmento y un
     /// prompt inicial. Si se pasa un prompt no nulo, Nova arranca en .chat.
@@ -138,6 +201,13 @@ struct MainTabView: View {
         // saltamos a Mi Día — ahí ve el bloque del evento en el timeline.
         // El listener se monta al app launch (porque MainTabView vive
         // mientras dura la sesión) y queda activo en todo momento.
+        // Toques en los widgets (`usefocus://…`).
+        .onAppear {
+            if let url = FocusDeepLink.take() { nav.handle(deepLink: url) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: FocusDeepLink.received)) { _ in
+            if let url = FocusDeepLink.take() { nav.handle(deepLink: url) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .focusReminderTapped)) { _ in
             withAnimation(.easeInOut(duration: 0.28)) {
                 nav.selectedTab = .miDia

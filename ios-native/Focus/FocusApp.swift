@@ -164,6 +164,11 @@ struct FocusApp: App {
             .task {
                 dataStore.bootstrapLocalNotifications()
             }
+            // Enlaces `usefocus://…` (toques en los widgets). Se guardan y
+            // MainTabView los resuelve en cuanto está en pantalla.
+            .onOpenURL { url in
+                FocusDeepLink.receive(url)
+            }
             // Medianoche / cambio de zona horaria con la app abierta.
             .onReceive(NotificationCenter.default.publisher(
                 for: UIApplication.significantTimeChangeNotification

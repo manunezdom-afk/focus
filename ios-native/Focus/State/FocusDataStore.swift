@@ -5036,7 +5036,10 @@ final class FocusDataStore: ObservableObject {
 
     /// Racha de Nova del usuario (ver `NovaStreak`). nil sin sesión o si el
     /// backend no respondió todavía.
-    @Published private(set) var novaStreak: NovaStreak? = nil
+    @Published private(set) var novaStreak: NovaStreak? = nil {
+        // La racha también se ve en los widgets.
+        didSet { if oldValue != novaStreak { syncWidgetMeta() } }
+    }
 
     // MARK: - Sync state (Bloque 3 — Supabase events/tasks)
 
@@ -5665,15 +5668,45 @@ final class FocusDataStore: ObservableObject {
                 "c": Self.widgetSectionHex[ev.section] ?? "2563EB",
             ]
             if let end = ev.endTime { item["e"] = end.timeIntervalSince1970 }
+            // Campos para que el widget "entienda" el día (v1 extendido; el
+            // widget tolera snapshots viejos sin ellos): id, sección, símbolo,
+            // lugar y si es puntual (recordatorio / duración inferida).
+            item["id"] = ev.id.uuidString
+            item["k"] = ev.section.rawValue
+            item["y"] = ev.section.symbol
+            item["r"] = ev.displayAsPointInTime
+            if let place = ev.location?.trimmingCharacters(in: .whitespacesAndNewlines), !place.isEmpty {
+                item["l"] = place
+            }
             return item
         }
         if let data = try? JSONSerialization.data(withJSONObject: payload) {
             defaults.set(data, forKey: "widget.events.v1")
         }
+        syncWidgetMeta(reload: false)
         WidgetCenter.shared.reloadAllTimelines()
     }
+
+    /// Datos de Nova que muestran los widgets: racha y sugerencias
+    /// pendientes. Solo pide recargar si algo cambió, para no gastar el
+    /// presupuesto de recargas de WidgetKit.
+    func syncWidgetMeta(reload: Bool = true) {
+        guard let defaults = UserDefaults(suiteName: "group.me.usefocus.app") else { return }
+        var meta: [String: Any] = ["ps": pendingDisplaySuggestions.count]
+        if let streak = novaStreak {
+            meta["sd"] = streak.days
+            meta["sr"] = streak.resetAvailable
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: meta, options: [.sortedKeys]),
+              defaults.data(forKey: "widget.meta.v1") != data else { return }
+        defaults.set(data, forKey: "widget.meta.v1")
+        if reload { WidgetCenter.shared.reloadAllTimelines() }
+    }
     private func persistTasks()        { FocusLocalStore.save(tasks, forKey: .tasks) }
-    private func persistSuggestions()  { FocusLocalStore.save(suggestions, forKey: .suggestions) }
+    private func persistSuggestions()  {
+        FocusLocalStore.save(suggestions, forKey: .suggestions)
+        syncWidgetMeta()
+    }
     /// Persiste solo los últimos 400 mensajes: el historial se re-codifica
     /// completo en cada mensaje y se decodifica en el arranque, así que sin
     /// tope crecía para siempre.
