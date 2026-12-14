@@ -39,6 +39,18 @@ const PRICING_PER_MILLION = Object.freeze({
   'gpt-5.4':      { input: 2.50, output: 15.00 },  // por si se usa el full
   'gpt-5.5':      { input: 5.00, output: 30.00 },  // tier "difícil" (caro, uso escaso)
 
+  // GPT-5.6 (2026-07-09) — router actual de Nova (luna/terra/sol). Precios
+  // de lanzamiento publicados por OpenAI; son los más altos conocidos, así el
+  // presupuesto nunca queda subestimado si después bajaron.
+  'gpt-5.6-luna':  { input: 1.00, output: 6.00 },   // nivel simple
+  'gpt-5.6-terra': { input: 2.50, output: 15.00 },  // nivel normal-complejo
+  'gpt-5.6-sol':   { input: 5.00, output: 30.00 },  // nivel muy complejo
+  'gpt-5.6':       { input: 5.00, output: 30.00 },  // alias → Sol
+  // GPT-6 Sol/Luna: OpenAI anunció precios menores que GPT-5.6; se registran
+  // con la tarifa de GPT-5.6 (conservadora) hasta confirmar la oficial.
+  'gpt-6-luna':    { input: 1.00, output: 6.00 },
+  'gpt-6-sol':     { input: 5.00, output: 30.00 },
+
   // DeepSeek — proveedor principal de Nova desde 2026-07-13. Precios de
   // api-docs.deepseek.com/quick_start/pricing (tarifa CACHE MISS, la
   // conservadora). El path DeepSeek pasa un cost_override_usd cache-aware
@@ -73,7 +85,7 @@ export function normalizeModelName(modelId) {
   // gpt-5.x que SÍ tiene precio configurado; cualquier otro gpt (ej. gpt-4o)
   // devuelve null → el caller usa fallback conservador, igual que antes.
   if (lower.startsWith('gpt-')) {
-    const g = lower.match(/^(gpt-5\.\d+(?:-(?:nano|mini))?)/)
+    const g = lower.match(/^(gpt-(?:5\.\d+|6)(?:-(?:nano|mini|luna|terra|sol))?)/)
     return g ? g[1] : null
   }
   // DeepSeek: 'deepseek-v4-flash', 'deepseek-v4-pro', tolerando sufijo de

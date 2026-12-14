@@ -185,19 +185,22 @@ function isClarificationReply(history) {
     && /\?\s*$/.test(last.content.trim())
 }
 
-// ─── Router de modelos OpenAI por complejidad ───────────────────────────────
-// nano (barato, el grueso del tráfico) → mini (complejo) → gpt-5.5 (difícil).
-// El costo por mensaje baja mucho al mandar lo simple a nano. Reutiliza
-// detectComplexInput/isClarificationReply. OPENAI_NOVA_MODEL fuerza un modelo
-// único (kill-switch / debug) y desactiva router + escalada. Cada tier se puede
-// sobreescribir con OPENAI_MODEL_NANO/MINI/HARD.
+// ─── Router de modelos OpenAI por complejidad (GPT-5.6 Luna/Terra/Sol) ─────
+// Desde 2026-12-14 Nova usa la familia GPT-5.6 de OpenAI en tres niveles:
+//   · luna  → lo simple ("gym a las 5"): el grueso del tráfico, rápido y barato.
+//   · terra → lo normal-complejo (varias cosas a la vez, clarificaciones).
+//   · sol   → lo muy enredado (≥3 horarios encadenados, textos largos).
+// OPENAI_NOVA_MODEL fuerza un modelo único (kill-switch / debug) y desactiva
+// router + escalada. Cada nivel se puede sobreescribir con
+// OPENAI_MODEL_LUNA / OPENAI_MODEL_TERRA / OPENAI_MODEL_SOL (por ejemplo,
+// para pasar a gpt-6-luna / gpt-6-sol sin tocar código).
 const OPENAI_TIER_MODELS = {
-  nano: process.env.OPENAI_MODEL_NANO || 'gpt-5.4-nano',
-  mini: process.env.OPENAI_MODEL_MINI || 'gpt-5.4-mini',
-  hard: process.env.OPENAI_MODEL_HARD || 'gpt-5.5',
+  luna: process.env.OPENAI_MODEL_LUNA?.trim() || 'gpt-5.6-luna',
+  terra: process.env.OPENAI_MODEL_TERRA?.trim() || 'gpt-5.6-terra',
+  sol: process.env.OPENAI_MODEL_SOL?.trim() || 'gpt-5.6-sol',
 }
-const OPENAI_TIER_EFFORT = { nano: 'low', mini: 'medium', hard: 'medium', forced: 'medium' }
-const OPENAI_TIER_MAXTOK = { nano: 800, mini: 1024, hard: 1280, forced: 1024 }
+const OPENAI_TIER_EFFORT = { luna: 'low', terra: 'medium', sol: 'medium', forced: 'medium' }
+const OPENAI_TIER_MAXTOK = { luna: 800, terra: 1024, sol: 1280, forced: 1024 }
 
 function routeForTier(tier) {
   return {
@@ -208,7 +211,7 @@ function routeForTier(tier) {
   }
 }
 
-// "Muy complejo" = candidato al tier caro (gpt-5.5). Comparte vocabulario con
+// "Muy complejo" = candidato al nivel Sol (el más capaz y el más caro). Comparte vocabulario con
 // detectComplexInput; solo dispara en lo REALMENTE enredado para no encarecer.
 function detectVeryComplexInput(text) {
   if (typeof text !== 'string') return false
@@ -233,18 +236,33 @@ function selectOpenAIModel(message, history) {
     return { model: forced, tier: 'forced', effort: OPENAI_TIER_EFFORT.forced, maxOutputTokens: OPENAI_TIER_MAXTOK.forced }
   }
   let tier
-  if (detectVeryComplexInput(message)) tier = premiumFallbackEnabled() ? 'hard' : 'mini'
-  else if (detectComplexInput(message) || isClarificationReply(history)) tier = 'mini'
-  else tier = 'nano'
+  if (detectVeryComplexInput(message)) tier = solEnabled() ? 'sol' : 'terra'
+  else if (detectComplexInput(message) || isClarificationReply(history)) tier = 'terra'
+  else tier = 'luna'
   return routeForTier(tier)
 }
 
-// ¿Tier premium (gpt-5.5) habilitado? Por defecto NO: en beta se enciende
-// explícitamente con AI_ENABLE_PREMIUM_FALLBACK=true. Apagado, lo "muy
-// complejo" va a mini (resuelve bien y cuesta ~7× menos) y la escalada por
-// error termina en mini → Claude.
-function premiumFallbackEnabled() {
-  return String(process.env.AI_ENABLE_PREMIUM_FALLBACK || '').trim().toLowerCase() === 'true'
+// ¿Nivel Sol habilitado? Sí por defecto: lo muy complejo va a Sol. Se apaga
+// con AI_ENABLE_SOL=false (lo muy complejo cae a Terra). Cada uso de Sol
+// consume además la cuota diaria por usuario nova_premium_message.
+function solEnabled() {
+  return String(process.env.AI_ENABLE_SOL ?? '').trim().toLowerCase() !== 'false'
+}
+
+// ─── Elección de proveedor ──────────────────────────────────────────────────
+// 2026-12-14: OpenAI es el proveedor principal siempre que haya
+// OPENAI_API_KEY. NOVA_PROVIDER / AI_PROVIDER_PRIMARY (que antes valían
+// 'deepseek') ya no lo desplazan; para forzar otro proveedor hay que usar
+// NOVA_PROVIDER_FORCE ('openai' | 'deepseek' | 'anthropic'). Sin key de
+// OpenAI se mantiene el orden anterior: NOVA_PROVIDER > DeepSeek > Anthropic.
+function selectNovaProvider(env = process.env) {
+  const forced = String(env.NOVA_PROVIDER_FORCE || '').toLowerCase().trim()
+  if (forced) return forced
+  if (String(env.OPENAI_API_KEY || '').trim()) return 'openai'
+  const explicit = String(env.NOVA_PROVIDER || env.AI_PROVIDER_PRIMARY || '').toLowerCase().trim()
+  if (explicit && explicit !== 'openai') return explicit
+  const deepseekKey = String(env.DEEPSEEK_API_KEY || env.API_DE_DEEPSEEK || '').trim()
+  return deepseekKey ? 'deepseek' : 'anthropic'
 }
 
 // ─── Router DeepSeek (proveedor principal barato, 2026-07-13) ───────────────
@@ -279,12 +297,13 @@ function selectDeepSeekModel(message, history) {
   return deepseekRouteForTier(complex ? 'pro' : 'cheap')
 }
 
-// Sube un tier (nano→mini→hard) para la escalada por error reintentable.
-// Devuelve null si no hay tier superior disponible (premium apagado) —
-// el caller cae al fallback Claude.
+// Sube un nivel (luna→terra→sol) para la escalada por error reintentable.
+// Devuelve null si no hay nivel superior disponible (Sol apagado) — el
+// caller cae al fallback Claude.
 function escalateOpenAITier(route) {
-  if (route.tier === 'nano') return routeForTier('mini')
-  return premiumFallbackEnabled() ? routeForTier('hard') : null
+  if (route.tier === 'luna') return routeForTier('terra')
+  if (route.tier === 'terra' && solEnabled()) return routeForTier('sol')
+  return null
 }
 
 // ─── Endurecimiento del contexto que viaja al prompt ────────────────────────
@@ -533,21 +552,18 @@ export default async function handler(req, res) {
     novaPersonality, discussedEventIds,
   })
 
-  // Provider switch — 2026-07-13: DeepSeek es el proveedor principal (el más
-  // barato). Prioridad: NOVA_PROVIDER (o su alias AI_PROVIDER_PRIMARY) >
-  // autodetección por key disponible (deepseek > openai > anthropic).
+  // Provider switch — 2026-12-14: OpenAI (GPT-5.6 Luna/Terra/Sol) es el
+  // proveedor principal cuando hay OPENAI_API_KEY. Ver selectNovaProvider.
   //
   // El cliente iOS NO conoce el provider — recibe el mismo shape de
   // respuesta gracias a los adapters (deepseekNova.js / openaiNova.js).
-  const explicitProvider = (process.env.NOVA_PROVIDER || process.env.AI_PROVIDER_PRIMARY || '').toLowerCase().trim()
   // DEEPSEEK_API_KEY es el nombre canónico; API_DE_DEEPSEEK es el alias con
   // el que quedó creado el secreto en Vercel (2026-07-13). Aceptamos ambos
   // para no obligar a re-crear/renombrar el secreto en el dashboard.
   const deepseekKey = (process.env.DEEPSEEK_API_KEY || process.env.API_DE_DEEPSEEK || '').trim()
   const deepseekKeyAvailable = deepseekKey.length > 0
   const openaiKeyAvailable = (process.env.OPENAI_API_KEY?.trim()?.length || 0) > 0
-  const provider = explicitProvider
-    || (deepseekKeyAvailable ? 'deepseek' : openaiKeyAvailable ? 'openai' : 'anthropic')
+  const provider = selectNovaProvider()
 
   // Memorias del usuario — el cliente las manda en `userMemories` (array
   // de strings humanas). Se inyectan al system prompt para que el LLM
@@ -746,7 +762,7 @@ export default async function handler(req, res) {
 
   if ((provider === 'openai' || (providerFellThrough && openaiKeyAvailable)) && process.env.OPENAI_API_KEY?.trim()) {
     const openaiKey = process.env.OPENAI_API_KEY.trim()
-    // ── Router + escalada de tiers (nano→mini→gpt-5.5) ─────────────────────
+    // ── Router + escalada de niveles (Luna→Terra→Sol) ──────────────────────
     // runOpenAI ejecuta UN intento con `route`: llama al modelo, parsea,
     // convierte y filtra ediciones. Registra su PROPIO evento de costo (cada
     // intento cuenta con su tier/modelo). Lanza si el intento falla (JSON
@@ -813,21 +829,20 @@ export default async function handler(req, res) {
     }
 
     // ¿Resultado "débil"? (confianza baja, o schema-válido pero todo cayó como
-    // basura). Solo decide un reintento barato nano→mini.
+    // basura). Solo decide un reintento Luna→Terra.
     const isWeakOpenAIResult = (mapped) =>
       (typeof mapped?.confidence === 'number' && mapped.confidence < 0.55) ||
       (mapped?.mode === 'clarification' && (mapped.actions?.length || 0) === 0 && (mapped._dropped?.length || 0) > 0)
 
-    // Tope por-usuario de gpt-5.5: cada request al tier 'hard' consume cuota
+    // Tope por-usuario de Sol: cada request al nivel 'sol' consume cuota
     // nova_premium_message (misma que la escalada a Sonnet). Sin cuota →
-    // degrada a mini en silencio (mini resuelve bien y cuesta ~7× menos).
-    // Devuelve null si ni siquiera mini aplica (caller decide).
+    // degrada a Terra en silencio.
     const gatePremiumTier = async (route) => {
-      if (route?.tier !== 'hard') return route
+      if (route?.tier !== 'sol') return route
       const premiumCheck = await checkLimit(admin, userId, plan, ACTION_TYPES.NOVA_PREMIUM_MESSAGE)
       if (premiumCheck.ok) return route
-      console.warn(`[focus-assistant][${reqId}] cuota premium agotada (${premiumCheck.used}/${premiumCheck.limit}) → degrada hard→mini`)
-      return routeForTier('mini')
+      console.warn(`[focus-assistant][${reqId}] cuota premium agotada (${premiumCheck.used}/${premiumCheck.limit}) → degrada sol→terra`)
+      return routeForTier('terra')
     }
 
     try {
@@ -835,19 +850,19 @@ export default async function handler(req, res) {
       let mapped
       try {
         mapped = await runOpenAI(route)
-        // Escalada barata: nano flojo → reintenta UNA vez en mini.
-        if (route.tier === 'nano' && isWeakOpenAIResult(mapped)) {
-          console.log(`[focus-assistant][${reqId}] nano débil (conf ${mapped.confidence}) → reintento en mini`)
-          route = routeForTier('mini')
+        // Escalada barata: Luna floja → reintenta UNA vez en Terra.
+        if (route.tier === 'luna' && isWeakOpenAIResult(mapped)) {
+          console.log(`[focus-assistant][${reqId}] luna débil (conf ${mapped.confidence}) → reintento en terra`)
+          route = routeForTier('terra')
           mapped = await runOpenAI(route)
         }
       } catch (attemptErr) {
         // Error reintentable (JSON malo/truncado) y no estamos en el tier tope
         // → sube un tier antes de rendirse. 401/403/429/timeout NO son
         // reintentables acá: caen al catch externo (→ Claude). La subida a
-        // 'hard' respeta premium apagado (null) y la cuota por-usuario: si
-        // el gate la degrada al MISMO tier que ya falló, no reintentamos.
-        let upped = attemptErr?.retriable && route.tier !== 'hard'
+        // 'sol' respeta Sol apagado (null) y la cuota por-usuario: si el
+        // gate la degrada al MISMO nivel que ya falló, no reintentamos.
+        let upped = attemptErr?.retriable && route.tier !== 'sol'
           ? await gatePremiumTier(escalateOpenAITier(route))
           : null
         if (upped && upped.tier !== route.tier) {
@@ -872,10 +887,10 @@ export default async function handler(req, res) {
         .then(() => mapped.actions.length > 0
           ? recordUsage(admin, userId, ACTION_TYPES.NOVA_SMART_ACTION)
           : null)
-        // gpt-5.5 consume cuota premium (misma que la escalada a Sonnet):
-        // así el tope diario por-usuario de nova_premium_message aplica igual
-        // para ambos proveedores.
-        .then(() => route.tier === 'hard'
+        // Sol consume cuota premium (misma que la escalada a Sonnet): así el
+        // tope diario por-usuario de nova_premium_message aplica igual para
+        // ambos proveedores.
+        .then(() => route.tier === 'sol'
           ? recordUsage(admin, userId, ACTION_TYPES.NOVA_PREMIUM_MESSAGE)
           : null)
         .catch(() => {})
@@ -1368,6 +1383,7 @@ export { isClarificationReply as __isClarificationReply }
 export { detectVeryComplexInput as __detectVeryComplexInput }
 export { selectOpenAIModel as __selectOpenAIModel }
 export { escalateOpenAITier as __escalateOpenAITier }
+export { selectNovaProvider as __selectNovaProvider }
 export { selectDeepSeekModel as __selectDeepSeekModel }
 export { sanitizeAssistantContext as __sanitizeAssistantContext }
 export { capField as __capField }

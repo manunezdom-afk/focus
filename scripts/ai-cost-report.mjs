@@ -69,7 +69,7 @@ const groupSum = (keyFn) => {
 const total = rows.reduce((s, r) => s + Number(r.estimated_cost_usd || 0), 0)
 const chatRows = rows.filter(r => r.action_type === 'nova_message' || r.action_type === 'nova_premium_message')
 const premiumRows = rows.filter(r =>
-  r.action_type === 'nova_premium_message' || r.metadata?.tier === 'hard')
+  r.action_type === 'nova_premium_message' || r.metadata?.tier === 'hard' || r.metadata?.tier === 'sol')
 
 console.log(`\n══ Costo de IA — últimos ${DAYS} días (${rows.length} llamadas) ══`)
 console.log(`Total: ${usd(total)} USD ≈ ${clp(total)}  (dólar ${CLP_PER_USD} CLP)`)
@@ -78,7 +78,7 @@ if (chatRows.length) {
   const chatCost = chatRows.reduce((s, r) => s + Number(r.estimated_cost_usd || 0), 0)
   console.log(`Mensajes Nova: ${chatRows.length} — costo promedio por mensaje: ${usd(chatCost / chatRows.length)} ≈ ${clp(chatCost / chatRows.length)}`)
 }
-console.log(`Fallback premium (gpt-5.5 / Sonnet): ${premiumRows.length} llamadas = ${pct(premiumRows.length, rows.length)} del total`)
+console.log(`Premium (Sol / gpt-5.5 / Sonnet): ${premiumRows.length} llamadas = ${pct(premiumRows.length, rows.length)} del total`)
 
 console.log('\n── Por día ──')
 for (const [day, g] of groupSum(r => String(r.created_at).slice(0, 10)).sort((a, b) => a[0].localeCompare(b[0]))) {

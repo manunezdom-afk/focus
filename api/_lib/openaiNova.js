@@ -1,9 +1,10 @@
-// Cliente OpenAI para Nova — alternativa al provider Anthropic.
+// Cliente OpenAI para Nova — proveedor principal desde 2026-12-14.
 //
-// Activado por `NOVA_PROVIDER=openai`. Requiere `OPENAI_API_KEY` en
-// el environment. Modelo configurable por `OPENAI_NOVA_MODEL` (default
-// "gpt-5.5"). Si el modelo no existe en runtime, OpenAI devuelve 404
-// y el handler cae a Anthropic — definido en focus-assistant.js.
+// Se usa siempre que exista `OPENAI_API_KEY` (ver selectNovaProvider en
+// focus-assistant.js). El router elige GPT-5.6 Luna / Terra / Sol según la
+// complejidad; `OPENAI_NOVA_MODEL` fuerza un modelo único. Si el modelo no
+// existe en runtime, OpenAI devuelve 404 y el handler cae a Anthropic (si
+// hay key) — definido en focus-assistant.js.
 //
 // El archivo encapsula tres cosas:
 //   1. Schema JSON estricto (Structured Outputs).
@@ -22,14 +23,14 @@ import {
 import { neutralizeSpanish } from './neutralize.js'
 
 const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses'
-// Modelo por defecto = tier "nano" del router (el más barato). Normalmente
+// Modelo por defecto = nivel Luna del router (el más barato). Normalmente
 // focus-assistant.js (selectOpenAIModel) pasa un `model` explícito por
-// complejidad (nano/mini/hard); este DEFAULT solo aplica si nadie pasa model
+// complejidad (luna/terra/sol); este DEFAULT solo aplica si nadie pasa model
 // y no hay OPENAI_NOVA_MODEL. Familia gpt-5.x = reasoning interno por default.
-const DEFAULT_MODEL = 'gpt-5.4-nano'
+const DEFAULT_MODEL = 'gpt-5.6-luna'
 // Tope de salida (Responses API). El JSON de Nova es chico, pero los tokens de
 // reasoning cuentan contra este presupuesto → 1024 como piso seguro. El router
-// pasa un valor por-tier (nano 800 / mini 1024 / hard 1280).
+// pasa un valor por nivel (luna 800 / terra 1024 / sol 1280).
 const DEFAULT_MAX_OUTPUT_TOKENS = 1024
 const DEFAULT_TIMEOUT_MS = 45_000
 

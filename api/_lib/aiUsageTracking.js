@@ -95,7 +95,7 @@ const ALLOWED_METADATA_KEYS = new Set([
   'had_actions',
   'limit_status',
   'retry_attempt',
-  // Router de OpenAI: tier elegido ('nano'|'mini'|'hard'|'forced') y proveedor
+  // Router de OpenAI: nivel elegido ('luna'|'terra'|'sol'|'forced'; antes 'nano'|'mini'|'hard') y proveedor
   // ('openai'|'anthropic'). Permiten cortar costo por tier/proveedor en los
   // reportes de `ai_usage_events`. Neutrales (no identifican al usuario).
   'tier',

@@ -11,6 +11,7 @@ import {
   __selectOpenAIModel as selectOpenAIModel,
   __detectVeryComplexInput as detectVeryComplex,
   __escalateOpenAITier as escalateOpenAITier,
+  __selectNovaProvider as selectNovaProvider,
 } from '../api/focus-assistant.js'
 import {
   calculateAICost,
@@ -21,76 +22,98 @@ import {
   __resetBudgetCache,
 } from '../api/_lib/usageLimits.js'
 
-// ─── Router: selección de tier ──────────────────────────────────────────────
+// ─── Router: selección de nivel (GPT-5.6 Luna / Terra / Sol) ────────────────
 
-test('router: mensaje simple → nano (barato, effort low, tope 800)', () => {
+test('router: mensaje simple → luna (barato, effort low, tope 800)', () => {
   const r = selectOpenAIModel('gym a las 5', [])
-  assert.equal(r.tier, 'nano')
-  assert.equal(r.model, 'gpt-5.4-nano')
+  assert.equal(r.tier, 'luna')
+  assert.equal(r.model, 'gpt-5.6-luna')
   assert.equal(r.effort, 'low')
   assert.equal(r.maxOutputTokens, 800)
 })
 
-test('router: conversacional/emocional → mini', () => {
+test('router: conversacional/emocional → terra', () => {
   const r = selectOpenAIModel('estoy colapsado, ayúdame a ordenar el día', [])
-  assert.equal(r.tier, 'mini')
-  assert.equal(r.model, 'gpt-5.4-mini')
+  assert.equal(r.tier, 'terra')
+  assert.equal(r.model, 'gpt-5.6-terra')
 })
 
-test('router: respuesta a clarificación → mini', () => {
+test('router: respuesta a clarificación → terra', () => {
   const history = [{ role: 'assistant', content: '¿A qué hora?' }]
   const r = selectOpenAIModel('a las 6', history)
-  assert.equal(r.tier, 'mini')
+  assert.equal(r.tier, 'terra')
 })
 
-test('router: ≥3 marcas de hora + premium habilitado → hard (gpt-5.5)', () => {
-  process.env.AI_ENABLE_PREMIUM_FALLBACK = 'true'
+test('router: ≥3 marcas de hora → sol (habilitado por defecto)', () => {
+  delete process.env.AI_ENABLE_SOL
+  const r = selectOpenAIModel('mañana clase a las 10, trabajo a las 3 y cena a las 9', [])
+  assert.equal(r.tier, 'sol')
+  assert.equal(r.model, 'gpt-5.6-sol')
+  assert.equal(r.maxOutputTokens, 1280)
+})
+
+test('router: AI_ENABLE_SOL=false → lo muy complejo va a terra, nunca sol', () => {
+  process.env.AI_ENABLE_SOL = 'false'
   try {
     const r = selectOpenAIModel('mañana clase a las 10, trabajo a las 3 y cena a las 9', [])
-    assert.equal(r.tier, 'hard')
-    assert.equal(r.model, 'gpt-5.5')
-    assert.equal(r.maxOutputTokens, 1280)
+    assert.equal(r.tier, 'terra')
+    assert.equal(r.model, 'gpt-5.6-terra')
   } finally {
-    delete process.env.AI_ENABLE_PREMIUM_FALLBACK
+    delete process.env.AI_ENABLE_SOL
   }
 })
 
-test('router: premium APAGADO por defecto → lo muy complejo va a mini, nunca gpt-5.5', () => {
-  delete process.env.AI_ENABLE_PREMIUM_FALLBACK
-  const r = selectOpenAIModel('mañana clase a las 10, trabajo a las 3 y cena a las 9', [])
-  assert.equal(r.tier, 'mini')
-  assert.equal(r.model, 'gpt-5.4-mini')
-})
-
-test('escalada: nano→mini siempre; mini→hard solo con premium habilitado', () => {
-  delete process.env.AI_ENABLE_PREMIUM_FALLBACK
-  assert.equal(escalateOpenAITier({ tier: 'nano' }).tier, 'mini')
-  assert.equal(escalateOpenAITier({ tier: 'mini' }), null) // apagado → cae a Claude
-  process.env.AI_ENABLE_PREMIUM_FALLBACK = 'true'
+test('escalada: luna→terra siempre; terra→sol salvo que Sol esté apagado', () => {
+  delete process.env.AI_ENABLE_SOL
+  assert.equal(escalateOpenAITier({ tier: 'luna' }).tier, 'terra')
+  assert.equal(escalateOpenAITier({ tier: 'terra' }).tier, 'sol')
+  assert.equal(escalateOpenAITier({ tier: 'sol' }), null)
+  process.env.AI_ENABLE_SOL = 'false'
   try {
-    assert.equal(escalateOpenAITier({ tier: 'mini' }).tier, 'hard')
+    assert.equal(escalateOpenAITier({ tier: 'terra' }), null) // apagado → cae a Claude
   } finally {
-    delete process.env.AI_ENABLE_PREMIUM_FALLBACK
+    delete process.env.AI_ENABLE_SOL
   }
 })
 
-test('router: 2 eventos (no muy complejo) → mini, no hard', () => {
+test('router: 2 eventos (no muy complejo) → terra, no sol', () => {
   const r = selectOpenAIModel('reunión con Juan a las 9 y gym a las 7', [])
-  assert.equal(r.tier, 'mini')
+  assert.equal(r.tier, 'terra')
 })
 
 test('router: OPENAI_NOVA_MODEL fuerza modelo único (tier forced)', () => {
-  process.env.OPENAI_NOVA_MODEL = 'gpt-5.5'
+  process.env.OPENAI_NOVA_MODEL = 'gpt-5.6-sol'
   try {
     const r = selectOpenAIModel('gym a las 5', [])
     assert.equal(r.tier, 'forced')
-    assert.equal(r.model, 'gpt-5.5')
+    assert.equal(r.model, 'gpt-5.6-sol')
   } finally {
     delete process.env.OPENAI_NOVA_MODEL
   }
 })
 
-test('detectVeryComplexInput: texto muy largo dispara hard', () => {
+// ─── Proveedor: OpenAI manda cuando hay key ─────────────────────────────────
+
+test('proveedor: con OPENAI_API_KEY gana OpenAI aunque NOVA_PROVIDER diga deepseek', () => {
+  assert.equal(selectNovaProvider({ OPENAI_API_KEY: 'sk-x', NOVA_PROVIDER: 'deepseek', DEEPSEEK_API_KEY: 'ds' }), 'openai')
+  assert.equal(selectNovaProvider({ OPENAI_API_KEY: 'sk-x', AI_PROVIDER_PRIMARY: 'anthropic' }), 'openai')
+})
+
+test('proveedor: NOVA_PROVIDER_FORCE es la única forma de desplazar a OpenAI', () => {
+  assert.equal(selectNovaProvider({ OPENAI_API_KEY: 'sk-x', NOVA_PROVIDER_FORCE: 'DeepSeek' }), 'deepseek')
+})
+
+test('proveedor: sin key de OpenAI se mantiene el orden anterior', () => {
+  assert.equal(selectNovaProvider({ NOVA_PROVIDER: 'deepseek' }), 'deepseek')
+  assert.equal(selectNovaProvider({ DEEPSEEK_API_KEY: 'ds' }), 'deepseek')
+  assert.equal(selectNovaProvider({ API_DE_DEEPSEEK: 'ds' }), 'deepseek')
+  assert.equal(selectNovaProvider({}), 'anthropic')
+  // NOVA_PROVIDER=openai sin key no tiene sentido → autodetección.
+  assert.equal(selectNovaProvider({ NOVA_PROVIDER: 'openai', DEEPSEEK_API_KEY: 'ds' }), 'deepseek')
+  assert.equal(selectNovaProvider({ OPENAI_API_KEY: '   ' }), 'anthropic')
+})
+
+test('detectVeryComplexInput: texto muy largo dispara sol', () => {
   assert.equal(detectVeryComplex('x'.repeat(210)), true)
   assert.equal(detectVeryComplex('gym a las 5'), false)
 })
@@ -117,6 +140,23 @@ test('calculateAICost usa precios configurados para gpt-5.x (no fallback)', () =
   const hard = calculateAICost({ model: 'gpt-5.5', input_tokens: 0, output_tokens: 1_000_000 })
   assert.equal(hard.cost_usd, 30.00)
   assert.equal(hard.pricing_source, 'configured')
+})
+
+test('pricing: GPT-5.6 Luna/Terra/Sol y GPT-6 con precio configurado (no fallback)', () => {
+  assert.equal(normalizeModelName('gpt-5.6-luna'), 'gpt-5.6-luna')
+  assert.equal(normalizeModelName('gpt-5.6-terra-2026-07-09'), 'gpt-5.6-terra')
+  assert.equal(normalizeModelName('gpt-5.6-sol'), 'gpt-5.6-sol')
+  assert.equal(normalizeModelName('gpt-6-sol'), 'gpt-6-sol')
+
+  const luna = calculateAICost({ model: 'gpt-5.6-luna', input_tokens: 1_000_000, output_tokens: 1_000_000 })
+  assert.equal(luna.cost_usd, 7.00) // 1 + 6
+  assert.equal(luna.pricing_source, 'configured')
+  const terra = calculateAICost({ model: 'gpt-5.6-terra', input_tokens: 1_000_000, output_tokens: 0 })
+  assert.equal(terra.cost_usd, 2.50)
+  assert.equal(terra.pricing_source, 'configured')
+  const sol = calculateAICost({ model: 'gpt-5.6-sol', input_tokens: 0, output_tokens: 1_000_000 })
+  assert.equal(sol.cost_usd, 30.00)
+  assert.equal(sol.pricing_source, 'configured')
 })
 
 // ─── Corta-circuito de presupuesto ──────────────────────────────────────────
