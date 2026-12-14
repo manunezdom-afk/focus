@@ -33,8 +33,16 @@ jobs:
             -H "Authorization: Bearer $CRON_SECRET" \
             "$APP_URL/api/cron-notifications")
           echo "HTTP status: $HTTP_CODE"
-          cat response.json
-          echo ""
+          # PRIVACIDAD: este repo es público => los logs de Actions también.
+          # NUNCA imprimir el body crudo (puede traer ids de usuarios, títulos
+          # de eventos o mensajes de error de la base). Solo contadores
+          # numéricos y el código de error (formato fijo a-z_).
+          jq -r '
+            def n(f): (f | numbers) // 0;
+            def code: if (type == "string" and test("^[a-z_]{1,40}$")) then . else "-" end;
+            "resumen: checked=\(n(.checked)) pushes=\(n(.pushes)) failures=\(n(.failures)) quiet_skipped=\(n(.quiet_skipped)) notifications=\(n(.notifications)) error=\(.error | code)"
+          ' response.json 2>/dev/null || echo "resumen: (respuesta no-JSON, body omitido)"
+          rm -f response.json
           if [ "$HTTP_CODE" != "200" ]; then
             echo "::error::Cron endpoint devolvió $HTTP_CODE"
             exit 1
