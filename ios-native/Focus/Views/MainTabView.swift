@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import StoreKit
 
 // MARK: - Tabs principales
 
@@ -101,6 +102,8 @@ final class NavigationCoordinator: ObservableObject {
 struct MainTabView: View {
     @StateObject private var nav = NavigationCoordinator()
     @StateObject private var toast = ToastManager()
+    @EnvironmentObject private var store: FocusDataStore
+    @Environment(\.requestReview) private var requestReview
     @State private var isKeyboardVisible = false
     /// Namespace para `matchedGeometryEffect` del indicator de tab seleccionada.
     /// La cápsula de fondo "vuela" entre tabs cuando cambia la selección.
@@ -118,6 +121,13 @@ struct MainTabView: View {
         .background(Theme.Colors.background.ignoresSafeArea())
         .environmentObject(nav)
         .environmentObject(toast)
+        .onChange(of: store.reviewRequestToken) { _, _ in
+            // Breve espera: que primero se vea el evento recién creado y
+            // la confirmación de Nova, y después el diálogo del sistema.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                requestReview()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             isKeyboardVisible = true
         }

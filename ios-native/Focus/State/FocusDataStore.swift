@@ -5029,6 +5029,11 @@ final class FocusDataStore: ObservableObject {
     /// mostrar el indicador de 3 puntos.
     @Published var isNovaTyping: Bool = false
 
+    /// Sube en 1 cada vez que conviene pedir calificación del App Store
+    /// (ver `ReviewPromptPolicy`). MainTabView lo observa y muestra el
+    /// diálogo del sistema.
+    @Published private(set) var reviewRequestToken: Int = 0
+
     // MARK: - Sync state (Bloque 3 — Supabase events/tasks)
 
     /// Credenciales para sync. `FocusApp` las inyecta cada vez que cambia
@@ -5758,6 +5763,9 @@ final class FocusDataStore: ObservableObject {
         // "Reunión con Juan Pablo"), guardamos low-confidence personAlias.
         // Próxima vez que el user mencione esa persona, Nova ya la conoce.
         NovaMemoryStore.shared.passivelyLearnFromEvent(title: event.title)
+        if ReviewPromptPolicy.registerEventCreated() {
+            reviewRequestToken += 1
+        }
     }
 
     func deleteEvent(_ id: UUID) {
@@ -9260,5 +9268,52 @@ extension NovaMemoryStore {
             }
             return (mem.category, line, mem.id)
         }
+    }
+}
+
+
+// MARK: - Calificación en el App Store
+
+/// Cuándo pedir la calificación del App Store. SIN premio de ningún tipo:
+/// Apple prohíbe incentivar o condicionar calificaciones (App Review
+/// Guidelines 3.2.2 y 5.6.3, "Discovery Fraud"); una app que lo hace puede
+/// ser rechazada o retirada. Además, iOS no avisa si el usuario calificó.
+///
+/// Momento: el usuario ya creó varios eventos en al menos dos días
+/// distintos (le está sirviendo), nunca en el onboarding. Se pide como
+/// mucho 3 veces, a los 5, 25 y 80 eventos, con 60 días de separación; iOS
+/// además decide si muestra el diálogo (máximo 3 veces por año).
+enum ReviewPromptPolicy {
+    private static let createdKey = "focus.review.eventsCreated"
+    private static let activeDaysKey = "focus.review.activeDays"
+    private static let askCountKey = "focus.review.askCount"
+    private static let lastAskKey = "focus.review.lastAskedAt"
+    private static let thresholds = [5, 25, 80]
+    private static let minDaysBetweenAsks: Double = 60
+
+    /// Registra un evento creado por el usuario. Devuelve `true` si es buen
+    /// momento para pedir la calificación (y lo deja anotado).
+    static func registerEventCreated(now: Date = Date(), defaults: UserDefaults = .standard) -> Bool {
+        let created = defaults.integer(forKey: createdKey) + 1
+        defaults.set(created, forKey: createdKey)
+
+        var days = Set(defaults.stringArray(forKey: activeDaysKey) ?? [])
+        if days.count < 10 {
+            let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: now)
+            days.insert("\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)")
+            defaults.set(Array(days), forKey: activeDaysKey)
+        }
+
+        let asked = defaults.integer(forKey: askCountKey)
+        guard asked < thresholds.count,
+              created >= thresholds[asked],
+              days.count >= 2 else { return false }
+        if let last = defaults.object(forKey: lastAskKey) as? Date,
+           now.timeIntervalSince(last) < minDaysBetweenAsks * 24 * 3600 {
+            return false
+        }
+        defaults.set(asked + 1, forKey: askCountKey)
+        defaults.set(now, forKey: lastAskKey)
+        return true
     }
 }
