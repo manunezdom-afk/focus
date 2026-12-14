@@ -409,14 +409,8 @@ struct NovaGlassNovaBubble: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Theme.Colors.novaPrismGradient)
-                    .frame(width: 28, height: 28)
-                    .shadow(color: Theme.Colors.novaGlow, radius: 10, y: 3)
-                NovaSparkMark(size: 12)
-            }
-            .padding(.top, 4)
+            NovaOrb(size: 28)
+                .padding(.top, 4)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Nova")
@@ -474,30 +468,16 @@ struct NovaGlassNovaBubble: View {
 
 // MARK: - Typing indicator
 
-/// "Nova está pensando" — onda minimalista de 3 puntos morados con phase
-/// staggered + avatar que respira con leve glow. Hiper-minimalista,
-/// sin label de copy extra (la presencia del avatar y los puntos basta).
+/// "Nova está pensando": el orbe se activa (ondula, gira su luz y brilla)
+/// y un "Pensando" recorrido por un brillo acompaña al avatar. Se siente
+/// vivo sin llenar la burbuja de puntos genéricos.
 struct NovaPulseTypingIndicator: View {
     @State private var pulse: Bool = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Theme.Colors.novaPrismGradient)
-                    .frame(width: 28, height: 28)
-                    .scaleEffect(pulse ? 1.06 : 0.96)
-                    .shadow(
-                        color: Theme.Colors.novaGlow.opacity(pulse ? 0.85 : 0.35),
-                        radius: pulse ? 14 : 5
-                    )
-                    .animation(
-                        .easeInOut(duration: 1.1).repeatForever(autoreverses: true),
-                        value: pulse
-                    )
-                NovaSparkMark(size: 12)
-            }
-            .padding(.top, 4)
+            NovaOrb(size: 28, mood: .active)
+                .padding(.top, 4)
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("Nova")
@@ -506,21 +486,13 @@ struct NovaPulseTypingIndicator: View {
                     .foregroundStyle(Theme.Colors.novaLabelOnDark)
                     .textCase(.uppercase)
 
-                HStack(spacing: 7) {
-                    ForEach(0..<3) { i in
-                        Circle()
-                            .fill(Theme.Colors.novaPrismGradient)
-                            .frame(width: 7, height: 7)
-                            .scaleEffect(pulse ? 1.0 : 0.50)
-                            .opacity(pulse ? 0.95 : 0.30)
-                            .animation(
-                                .easeInOut(duration: 0.74)
-                                    .repeatForever(autoreverses: true)
-                                    .delay(0.18 * Double(i)),
-                                value: pulse
-                            )
-                    }
-                }
+                NovaShimmerText(
+                    text: "Pensando",
+                    font: Theme.Typography.bodyEmphasized,
+                    color: Theme.Colors.novaTextOnDarkSecondary.opacity(0.55),
+                    highlight: Color.white
+                )
+                .accessibilityLabel("Nova está pensando")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -625,15 +597,7 @@ struct NovaGlassInputBar: View {
                             value: dictationPulse
                         )
                 }
-                Circle()
-                    .fill(Theme.Colors.novaGradient)
-                    .frame(width: 30, height: 30)
-                    .shadow(
-                        color: Theme.Colors.novaAccent.opacity(isDictating ? 0.7 : 0.35),
-                        radius: isDictating ? 12 : 6,
-                        y: 0
-                    )
-                NovaSparkMark(size: 13)
+                NovaOrb(size: 30, mood: isDictating ? .active : .resting)
             }
             .scaleEffect(diamondScale)
             .animation(.easeOut(duration: 0.12), value: diamondScale)
@@ -840,16 +804,7 @@ struct NovaEmptyChatHeroDark: View {
                         .frame(width: 200, height: 200)
                         .blur(radius: 22)
 
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .fill(Theme.Colors.novaPrismGradient)
-                        .frame(width: 96, height: 96)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                                .stroke(Color.white.opacity(0.32), lineWidth: 1)
-                        )
-                        .shadow(color: Theme.Colors.novaGlow, radius: 34, y: 14)
-                        .shadow(color: Color(red: 0.220, green: 0.518, blue: 1.000).opacity(0.25), radius: 18, y: 4)
-                    NovaSparkMark(size: 42)
+                    NovaOrb(size: 96, breathesAtRest: true)
                 }
                 .padding(.bottom, Theme.Spacing.sm)
 

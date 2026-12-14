@@ -467,13 +467,11 @@ struct NovaView: View {
                 Spacer()
                 // Sparkle decorativo a la derecha — la primera señal de
                 // que Nova es una capa especial, no otra sección más.
-                ZStack {
-                    Circle()
-                        .fill(Theme.Colors.novaGradient)
-                        .frame(width: 28, height: 28)
-                        .shadow(color: Theme.Colors.novaAccent.opacity(0.50), radius: 12, y: 4)
-                    NovaSparkMark(size: 12)
-                }
+                NovaOrb(
+                    size: 28,
+                    mood: store.isNovaTyping ? .active : .resting,
+                    breathesAtRest: true
+                )
             }
             // Theme 2.0: "Nova" en displayHero 34pt SemiBold + tracking
             // displayHero (-1.36) — coherente con "Mi Día" del bloque D.

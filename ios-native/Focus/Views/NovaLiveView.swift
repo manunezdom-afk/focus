@@ -265,9 +265,6 @@ struct NovaLiveView: View {
                     .blur(radius: 22)
                     .offset(x: -22, y: -28)
 
-                NovaSparkMark(size: 64)
-                    .shadow(color: .white.opacity(0.75), radius: 10)
-                    .shadow(color: Theme.Colors.novaAccent.opacity(0.7), radius: 6)
             }
             .scaleEffect(isListening && ambientPhase ? 1.08 : 1.0)
             .animation(

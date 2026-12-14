@@ -427,23 +427,8 @@ struct InlineNovaResponseView: View {
     /// glyph grande encima del diamante. Premium > genérico.
     private var diamondBadge: some View {
         ZStack {
-            // Halo gradient sólido cuando processing.
-            if tone == .processing {
-                Circle()
-                    .strokeBorder(Theme.Colors.novaAccent.opacity(0.55), lineWidth: 2)
-                    .frame(width: 24, height: 24)
-                    .scaleEffect(processingPulse ? 1.7 : 1.0)
-                    .opacity(processingPulse ? 0 : 0.9)
-                    .animation(
-                        .easeOut(duration: 1.3).repeatForever(autoreverses: false),
-                        value: processingPulse
-                    )
-            }
-            Circle()
-                .fill(Theme.Colors.novaGradient)
-                .frame(width: 24, height: 24)
-                .shadow(color: Theme.Colors.novaAccent.opacity(0.40), radius: 6, y: 1)
-            NovaSparkMark(size: 11)
+            // El orbe se activa mientras Nova procesa.
+            NovaOrb(size: 24, mood: tone == .processing ? .active : .resting)
         }
         .frame(width: 28, height: 28)
     }
@@ -472,12 +457,21 @@ struct InlineNovaResponseView: View {
             // el resumen y 13pt para el detalle. Antes iban a 13/11pt — el
             // detalle (a veces varias líneas con horarios) se leía como
             // letra chica de un aviso legal.
-            Text(response.summary)
-                .font(Theme.Typography.bodyEmphasized)
-                .tracking(Theme.Tracking.body)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .lineSpacing(2)
+            if response.isLoading {
+                NovaShimmerText(
+                    text: response.summary,
+                    font: Theme.Typography.bodyEmphasized,
+                    color: Theme.Colors.textSecondary,
+                    highlight: Theme.Colors.novaAccent
+                )
+            } else {
+                Text(response.summary)
+                    .font(Theme.Typography.bodyEmphasized)
+                    .tracking(Theme.Tracking.body)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineSpacing(2)
+            }
             if let d = response.details, !d.isEmpty {
                 Text(d)
                     .font(Theme.Typography.subhead)
@@ -1094,15 +1088,7 @@ struct FocusBarInput: View {
                             value: dictationPulse
                         )
                 }
-                Circle()
-                    .fill(Theme.Colors.novaGradient)
-                    .frame(width: 30, height: 30)
-                    .shadow(
-                        color: Theme.Colors.novaAccent.opacity(isDictating ? 0.7 : 0.35),
-                        radius: isDictating ? 12 : 6,
-                        y: 0
-                    )
-                NovaSparkMark(size: 13)
+                NovaOrb(size: 30, mood: isDictating ? .active : .resting)
             }
             .scaleEffect(diamondScale)
             .animation(.easeOut(duration: 0.12), value: diamondScale)
@@ -1309,7 +1295,7 @@ struct StatePill: View {
 struct ExampleBadge: View {
     var body: some View {
         HStack(spacing: 5) {
-            NovaSparkMark(size: 8, fillColor: AnyShapeStyle(Theme.Colors.novaAccent))
+            NovaOrb(size: 9, showsGlow: false)
             Text("EJEMPLO")
                 .font(Theme.Typography.caption)
                 .tracking(0.9)
@@ -1340,7 +1326,7 @@ struct ExampleBanner: View {
                 Circle()
                     .fill(Theme.Colors.novaAccentSoft)
                     .frame(width: 36, height: 36)
-                NovaSparkMark(size: 15, fillColor: AnyShapeStyle(Theme.Colors.novaAccent))
+                NovaOrb(size: 16, showsGlow: false)
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -1557,22 +1543,270 @@ private struct FocusBracketsMark: View {
 // como si fueran dos productos. Ahora `FocusLogoMark` muestra el rombo
 // Nova (NovaSpark) con halo: identidad unificada Focus + Nova.
 
-// MARK: - Nova spark mark (logo propio de Nova, distinto del sparkle 4-point)
+// MARK: - Nova orb (marca viva de Nova)
 
-/// Marca de Nova — rombo vertical compacto. Diseñado para diferenciarse del
-/// sparkle 4-point que usan Gemini/Copilot/etc. Lectura: chispa de claridad,
-/// nodo de pensamiento, asistente personal.
+/// Nova es un orbe: el mismo punto de luz que aparece en el centro del
+/// ícono de la app, pero vivo. En reposo es casi una esfera con volumen;
+/// cuando Nova piensa o escucha, el borde ondula, la luz interior gira y el
+/// halo se intensifica, para que se note que está trabajando.
 ///
-/// Proporción 0.62:1 (W:H) — el rombo es más alto que ancho, lo que aleja la
-/// lectura de "diamante de joya" y la lleva hacia "spark/punto vivo".
+/// Todo se calcula a partir del reloj (`TimelineView`) a velocidades fijas,
+/// así las transiciones entre estados nunca dan saltos. El reloj se pausa
+/// cuando no hay nada que animar (orbes fijos de la interfaz) y con
+/// "Reducir movimiento" el orbe queda quieto y solo cambia su brillo.
+struct NovaOrb: View {
+    enum Mood: Equatable {
+        /// En reposo.
+        case resting
+        /// Pensando o escuchando.
+        case active
+    }
+
+    var size: CGFloat
+    var mood: Mood = .resting
+    /// Si el orbe respira también en reposo. Apagado por defecto: los orbes
+    /// pequeños y fijos de la interfaz no deben gastar batería.
+    var breathesAtRest: Bool = false
+    var showsGlow: Bool = true
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var fromEnergy: Double = 0
+    @State private var toEnergy: Double = 0
+    @State private var changeDate: Date = .distantPast
+    @State private var isSettling = false
+
+    private static let transitionDuration: Double = 0.8
+
+    private var isMoving: Bool {
+        if isSettling { return true }
+        guard !reduceMotion else { return false }
+        return mood == .active || breathesAtRest
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isMoving)) { timeline in
+            orb(at: timeline.date)
+        }
+        .frame(width: size, height: size)
+        .onAppear {
+            let target: Double = mood == .active ? 1 : 0
+            fromEnergy = target
+            toEnergy = target
+        }
+        .onChange(of: mood) { _, newMood in
+            let now = Date()
+            fromEnergy = energy(at: now)
+            toEnergy = newMood == .active ? 1 : 0
+            changeDate = now
+            isSettling = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.transitionDuration + 0.05) {
+                if changeDate == now { isSettling = false }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Energía 0…1 con easing suave entre el estado anterior y el nuevo.
+    private func energy(at date: Date) -> Double {
+        let raw = date.timeIntervalSince(changeDate) / Self.transitionDuration
+        let p = min(1, max(0, raw))
+        let eased = p * p * (3 - 2 * p)
+        return fromEnergy + (toEnergy - fromEnergy) * eased
+    }
+
+    private func orb(at date: Date) -> some View {
+        let e = energy(at: date)
+        let still = reduceMotion
+        let t = still ? 0 : date.timeIntervalSinceReferenceDate
+        let side = Double(size)
+
+        let shape = NovaBlobShape(
+            calm: still ? 0 : 0.025,
+            energy: still ? 0 : 0.045 * e,
+            slowPhase: t * 0.9,
+            fastPhase: t * 3.4
+        )
+        let breath = still
+            ? 1.0
+            : 1 + 0.022 * sin(t * 1.7) + 0.03 * e * sin(t * 5.3)
+        // Reposo: una vuelta de color cada ~15 s. Activo: una corriente de
+        // luz que da una vuelta cada ~2,4 s en sentido contrario.
+        let spin = Angle.degrees(t * 24)
+        let swirl = Angle.degrees(-t * 150)
+
+        return ZStack {
+            if showsGlow {
+                shape
+                    .fill(Theme.Colors.novaAccent)
+                    .blur(radius: CGFloat(side * 0.22))
+                    .opacity(0.28 + 0.40 * e)
+                    .scaleEffect(CGFloat(1.04 + 0.14 * e))
+            }
+
+            ZStack {
+                // Campo de color: degradados cónicos desenfocados. El
+                // desenfoque borra la "punta" del centro del degradado y deja
+                // una luz difusa. Se dibuja más grande que el orbe para que el
+                // desenfoque no deje un borde transparente.
+                ZStack {
+                    Rectangle()
+                        .fill(AngularGradient(colors: Self.bodyColors, center: .center, angle: spin))
+                    Rectangle()
+                        .fill(AngularGradient(colors: Self.currentColors, center: .center, angle: swirl))
+                        .opacity(0.70 * e)
+                }
+                .frame(width: size * 1.6, height: size * 1.6)
+                .blur(radius: max(1, size * 0.14))
+                // Luz especular arriba a la izquierda: le da volumen de esfera.
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [Color.white.opacity(0.80), Color.white.opacity(0)],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: CGFloat(side * 0.30)
+                        )
+                    )
+                    .frame(width: CGFloat(side * 0.60), height: CGFloat(side * 0.60))
+                    .offset(x: CGFloat(-side * 0.16), y: CGFloat(-side * 0.18))
+                // Sombra interior abajo a la derecha.
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [Color(red: 0.13, green: 0.07, blue: 0.42).opacity(0.45), .clear],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: CGFloat(side * 0.36)
+                        )
+                    )
+                    .frame(width: CGFloat(side * 0.72), height: CGFloat(side * 0.72))
+                    .offset(x: CGFloat(side * 0.20), y: CGFloat(side * 0.22))
+            }
+            .frame(width: size, height: size)
+            .mask { shape }
+
+            shape
+                .stroke(Color.white.opacity(0.28 + 0.12 * e), lineWidth: max(0.5, size * 0.018))
+        }
+        .scaleEffect(CGFloat(breath))
+    }
+
+    private static let bodyColors: [Color] = [
+        Color(red: 0.357, green: 0.302, blue: 1.000), // #5B4DFF
+        Color(red: 0.220, green: 0.518, blue: 1.000), // #3884FF
+        Color(red: 0.302, green: 0.765, blue: 0.996), // #4DC3FE
+        Color(red: 0.486, green: 0.227, blue: 0.929), // #7C3AED
+        Color(red: 0.357, green: 0.302, blue: 1.000),
+    ]
+
+    private static let currentColors: [Color] = [
+        Color.white.opacity(0),
+        Color.white.opacity(0.90),
+        Color(red: 0.400, green: 0.860, blue: 1.000).opacity(0.10),
+        Color(red: 0.780, green: 0.520, blue: 1.000).opacity(0.75),
+        Color.white.opacity(0),
+    ]
+}
+
+/// Contorno orgánico del orbe: un círculo cuyo radio ondula con varios
+/// armónicos. `calm` es el ondular lento de reposo y `energy` el rápido de
+/// cuando Nova trabaja. Con ambos en 0 es un círculo perfecto.
+struct NovaBlobShape: Shape {
+    var calm: Double
+    var energy: Double
+    var slowPhase: Double
+    var fastPhase: Double
+
+    func path(in rect: CGRect) -> Path {
+        let cx = Double(rect.midX)
+        let cy = Double(rect.midY)
+        let maxDeform = 1 + abs(calm) + abs(energy)
+        let base = Double(min(rect.width, rect.height)) / 2 / maxDeform
+        let steps = 72
+
+        var points: [CGPoint] = []
+        points.reserveCapacity(steps)
+        for i in 0..<steps {
+            let th = Double(i) / Double(steps) * 2 * Double.pi
+            let slow = 0.55 * sin(2 * th + slowPhase)
+                + 0.45 * sin(3 * th - slowPhase * 0.8 + 1.3)
+            let fast = 0.50 * sin(4 * th + fastPhase)
+                + 0.30 * sin(5 * th - fastPhase * 1.3 + 0.7)
+                + 0.20 * sin(3 * th + fastPhase * 0.6 + 2.1)
+            let r = base * (1 + calm * slow + energy * fast)
+            points.append(CGPoint(x: cx + r * cos(th), y: cy + r * sin(th)))
+        }
+
+        // Catmull-Rom → curvas Bézier: borde continuo, sin vértices.
+        var path = Path()
+        path.move(to: points[0])
+        for i in 0..<steps {
+            let p0 = points[(i - 1 + steps) % steps]
+            let p1 = points[i]
+            let p2 = points[(i + 1) % steps]
+            let p3 = points[(i + 2) % steps]
+            let c1 = CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6)
+            let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
+            path.addCurve(to: p2, control1: c1, control2: c2)
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Texto con un brillo que lo recorre de izquierda a derecha, para estados
+/// de espera ("Pensando"). Con "Reducir movimiento" queda estático.
+struct NovaShimmerText: View {
+    let text: String
+    var font: Font = Theme.Typography.bodyEmphasized
+    var color: Color = Theme.Colors.textSecondary
+    var highlight: Color = Theme.Colors.novaAccent
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Text(text)
+            .font(font)
+            .foregroundStyle(color)
+            .overlay {
+                if !reduceMotion {
+                    TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+                        let period = 1.9
+                        let t = timeline.date.timeIntervalSinceReferenceDate
+                        let p = t.truncatingRemainder(dividingBy: period) / period
+                        GeometryReader { geo in
+                            let w = geo.size.width
+                            LinearGradient(
+                                colors: [highlight.opacity(0), highlight, highlight.opacity(0)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(width: max(40, w * 0.55))
+                            .offset(x: CGFloat(p) * (w + max(40, w * 0.55) * 2) - max(40, w * 0.55))
+                        }
+                    }
+                    .mask {
+                        Text(text).font(font)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+// MARK: - Nova spark mark (marca anterior, compatibilidad)
+
+/// Glifo plano de Nova para lugares que necesitan un solo color (por
+/// ejemplo, la pestaña inactiva). Desde 2026-12 la marca de Nova es el
+/// orbe (`NovaOrb`); este glifo es su silueta estática.
 struct NovaSparkMark: View {
     var size: CGFloat = 16
     var fillColor: AnyShapeStyle = AnyShapeStyle(Color.white)
 
     var body: some View {
-        NovaSpark()
+        NovaBlobShape(calm: 0.025, energy: 0, slowPhase: 0.6, fastPhase: 0)
             .fill(fillColor)
-            .frame(width: size * 0.62, height: size)
+            .frame(width: size * 0.9, height: size * 0.9)
     }
 }
 
@@ -1643,7 +1877,7 @@ struct PromptChip: View {
             action()
         }) {
             HStack(spacing: 8) {
-                NovaSparkMark(size: 11, fillColor: AnyShapeStyle(Theme.Colors.novaAccent))
+                NovaOrb(size: 12, showsGlow: false)
                 Text(text)
                     .font(Theme.Typography.subheadEmphasized)
                     .tracking(Theme.Tracking.body)

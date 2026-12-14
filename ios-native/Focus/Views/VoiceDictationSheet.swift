@@ -43,7 +43,7 @@ struct VoiceDictationSheet: View {
             // no mic genérico) + captionMono UPPERCASE. Comunica que la voz
             // está conectada al asistente Nova, no a un dictado neutral.
             HStack(spacing: 6) {
-                NovaSparkMark(size: 10, fillColor: AnyShapeStyle(Theme.Colors.novaAccent))
+                NovaOrb(size: 11, showsGlow: false)
                 Text("Dictado")
                     .font(Theme.Typography.captionMono)
                     .tracking(Theme.Tracking.captionMono)
@@ -149,31 +149,10 @@ struct VoiceDictationSheet: View {
                     .animation(Theme.Motion.easeInOutStandard, value: isListening)
             }
 
-            // NovaVoiceCore — squircle 84×84 con gradient NovaPrism. Theme 2.0
-            // FASE 2: glow base mucho más fuerte (45% vs 25% idle, 75% vs
-            // 55% listening) para que el squircle "irradie" desde que se
-            // abre el sheet.
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(Theme.Colors.novaPrismGradient)
-                .frame(width: 84, height: 84)
-                .overlay(
-                    // Inner highlight specular top-left para sensación 3D.
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .stroke(Color.white.opacity(0.30), lineWidth: 0.9)
-                )
-                .shadow(
-                    color: Theme.Colors.novaAccent.opacity(isListening ? 0.75 : 0.45),
-                    radius: isListening ? 30 : 22,
-                    x: 0,
-                    y: 8
-                )
+            // Núcleo: el orbe de Nova. Se activa mientras escucha y además
+            // crece un poco con el volumen real de la voz.
+            NovaOrb(size: 88, mood: isListening ? .active : .resting, breathesAtRest: true)
                 .scaleEffect(1.0 + level * 0.10)
-                .animation(Theme.Spring.interactive, value: level)
-                .animation(Theme.Motion.easeInOutStandard, value: isListening)
-
-            // NovaSparkMark blanco en el centro — marca propia de Nova.
-            NovaSparkMark(size: 36, fillColor: AnyShapeStyle(Color.white))
-                .scaleEffect(1.0 + level * 0.05)
                 .animation(Theme.Spring.interactive, value: level)
         }
         .frame(height: 180)

@@ -253,22 +253,8 @@ struct OnboardingView: View {
     private var reminderMock: some View {
         VStack(spacing: Theme.Spacing.md) {
             HStack(spacing: Theme.Spacing.md) {
-                // Icono "Focus" en miniatura — cobalto con sparkle blanco.
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.180, green: 0.310, blue: 0.910),
-                                Color(red: 0.094, green: 0.184, blue: 0.510)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: 38, height: 38)
-                    .overlay(
-                        NovaSparkMark(size: 16)
-                    )
+                // Ícono real de Focus en miniatura (corchetes + punto).
+                FocusLogoMark(size: 38, shadow: false)
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
@@ -318,12 +304,7 @@ struct OnboardingView: View {
     private var novaMock: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             HStack(spacing: Theme.Spacing.sm) {
-                ZStack {
-                    Circle()
-                        .fill(Theme.Colors.novaGradient)
-                        .frame(width: 32, height: 32)
-                    NovaSparkMark(size: 14)
-                }
+                NovaOrb(size: 32)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Nova entendió")
                         .font(Theme.Typography.bodyBold)

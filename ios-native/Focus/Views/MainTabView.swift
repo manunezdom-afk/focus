@@ -305,13 +305,16 @@ struct MainTabView: View {
                         .frame(width: 36, height: 36)
                         .blur(radius: 4)
                 }
-                NovaSparkMark(
-                    size: isSelected ? 26 : 22,
-                    fillColor: isSelected
-                        ? AnyShapeStyle(Theme.Colors.novaPrismGradient)
-                        : AnyShapeStyle(Theme.Colors.textTertiary)
-                )
-                .shadow(color: Theme.Colors.novaAccent.opacity(isSelected ? 0.50 : 0), radius: 6, y: 1)
+                if isSelected {
+                    NovaOrb(size: 24, showsGlow: false)
+                        .shadow(color: Theme.Colors.novaAccent.opacity(0.45), radius: 6, y: 1)
+                } else {
+                    // Inactiva: aro de un solo color, como los íconos de
+                    // contorno de las otras pestañas.
+                    Circle()
+                        .strokeBorder(Theme.Colors.textTertiary, lineWidth: 1.7)
+                        .frame(width: 21, height: 21)
+                }
             }
             .scaleEffect(isSelected ? 1.08 : 1.0)
             .animation(Theme.Spring.pop, value: isSelected)

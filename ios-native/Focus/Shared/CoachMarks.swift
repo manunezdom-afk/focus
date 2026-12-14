@@ -277,11 +277,7 @@ private struct CoachMarkCard: View {
 
             if id == .nova {
                 // Nova mantiene su identidad: diamante con gradient.
-                Circle()
-                    .fill(Theme.Colors.novaGradient)
-                    .frame(width: 56, height: 56)
-                    .shadow(color: Theme.Colors.novaAccent.opacity(0.55), radius: 14, y: 5)
-                NovaSparkMark(size: 24)
+                NovaOrb(size: 56, breathesAtRest: true)
             } else {
                 Circle()
                     .fill(
