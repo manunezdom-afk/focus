@@ -175,7 +175,7 @@ struct LoginView: View {
         VStack(spacing: isEditing ? Theme.Spacing.sm : Theme.Spacing.md) {
             // Con teclado: marca compacta (56pt) para que el formulario
             // entre completo incluso en pantallas de 4.7".
-            FocusLogoMark(size: isEditing ? 56 : 108)
+            FocusLogoMark(size: isEditing ? 56 : 108, isAlive: true)
                 .padding(.bottom, isEditing ? 0 : Theme.Spacing.md)
 
             // Theme 2.0: "Focus" hero con tracking opinado (-0.04em). El

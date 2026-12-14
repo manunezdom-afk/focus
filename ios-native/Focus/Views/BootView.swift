@@ -82,7 +82,7 @@ struct BootView: View {
                         .frame(width: 380, height: 380)
                         .opacity(glowOpacity)
 
-                    FocusLogoMark(size: 140)
+                    FocusLogoMark(size: 140, isAlive: true)
                         .scaleEffect(markScale)
                 }
 
