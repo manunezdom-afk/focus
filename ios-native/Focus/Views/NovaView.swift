@@ -506,20 +506,19 @@ struct NovaView: View {
     // MARK: - Segmented control
 
     private var segmentedControl: some View {
-        let isChat = nav.novaSegment == .chat
-        return HStack(spacing: 0) {
+        HStack(spacing: 0) {
             segmentButton(.bandeja, label: "Bandeja", badge: store.pendingDisplaySuggestions.count)
             segmentButton(.acciones, label: "Acciones")
             segmentButton(.chat, label: "Chat")
         }
         .padding(3)
+        // El control vive SIEMPRE sobre el lienzo claro (el panel oscuro del
+        // chat empieza debajo), así que el contenedor no cambia de estilo.
+        // Antes, en Chat usaba relleno/trazo "glass" blanco pensados para
+        // fondo oscuro y el texto blanco quedaba casi invisible.
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                .fill(isChat ? AnyShapeStyle(Theme.Colors.novaGlassFill) : AnyShapeStyle(Theme.Colors.surfaceHigh))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                .strokeBorder(isChat ? Theme.Colors.novaGlassStroke : Color.clear, lineWidth: 0.8)
+                .fill(Theme.Colors.surfaceHigh)
         )
         .animation(.easeInOut(duration: 0.22), value: nav.novaSegment)
     }
@@ -546,20 +545,29 @@ struct NovaView: View {
                 }
             }
             .foregroundStyle(
-                isSelected 
-                    ? (isChat ? Theme.Colors.novaTextOnDark : Theme.Colors.textPrimary) 
-                    : (isChat ? Theme.Colors.novaTextOnDarkSecondary.opacity(0.65) : Theme.Colors.textTertiary)
+                isSelected
+                    ? (isChat ? Color.white : Theme.Colors.textPrimary)
+                    : Theme.Colors.textTertiary
             )
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Spacing.sm)
             .background(
+                // En Chat, la pestaña activa es una píldora violeta de Nova
+                // con texto blanco (contraste alto sobre el lienzo claro).
                 RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .fill(
-                        isSelected 
-                            ? (isChat ? AnyShapeStyle(Theme.Colors.novaGlassUserFill) : AnyShapeStyle(Theme.Colors.surface))
+                        isSelected
+                            ? (isChat ? AnyShapeStyle(Theme.Colors.novaSendGradient) : AnyShapeStyle(Theme.Colors.surface))
                             : AnyShapeStyle(Color.clear)
                     )
-                    .focusCardShadow(strong: isChat)
+                    .shadow(
+                        color: isSelected && isChat
+                            ? Theme.Colors.novaAccent.opacity(0.35)
+                            : Theme.Colors.cardShadow,
+                        radius: isSelected && isChat ? 7 : 6,
+                        x: 0,
+                        y: isSelected && isChat ? 4 : 3
+                    )
             )
         }
         .buttonStyle(.plain)
@@ -704,6 +712,16 @@ struct NovaView: View {
             }
             .padding(.bottom, inputBarHeight + composerLift)
         }
+        // Esquinas superiores redondeadas: el panel oscuro se lee como una
+        // superficie propia de Nova sobre el lienzo claro, no como un corte
+        // recto bajo el control segmentado.
+        .clipShape(
+            UnevenRoundedRectangle(
+                topLeadingRadius: Theme.Radius.xxl,
+                topTrailingRadius: Theme.Radius.xxl,
+                style: .continuous
+            )
+        )
     }
 
     private var chatScroll: some View {
