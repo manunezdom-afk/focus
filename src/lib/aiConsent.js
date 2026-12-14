@@ -1,15 +1,13 @@
 // Consentimiento explícito para enviar datos a proveedores de IA externos.
-// Nova manda el mensaje del usuario + contexto de agenda (eventos, tareas,
-// memorias) a OpenAI (principal, también voz y fotos) y DeepSeek/Anthropic
-// (respaldo). Apple Guideline 5.1.2(i) (nov 2025) exige nombrar al
-// proveedor y obtener permiso ANTES de transmitir; en la web aplicamos el
-// mismo estándar por coherencia con la app iOS y con la política publicada.
+// Hilante envía el mensaje + contexto necesario de agenda a OpenAI.
+// El análisis opcional de fotos usa Anthropic; la transcripción de audio
+// del servidor está pausada. El reconocimiento web depende del navegador.
+// El permiso debe preceder al envío de texto/contexto o imágenes.
 //
 // Persistido por dispositivo en localStorage. La key lleva versión: si el
-// texto del aviso cambia de forma sustancial (proveedores nuevos), bumpear
-// a _v2 para re-pedir consentimiento.
+// texto del aviso cambia de forma sustancial (proveedores nuevos), versionar
+// la key para volver a pedir consentimiento. V2 distingue chat y fotos.
 
-// v2 (2026-12-14): el proveedor principal pasó de DeepSeek a OpenAI.
 const KEY = 'focus_ai_consent_v2'
 
 export function hasAIConsent() {

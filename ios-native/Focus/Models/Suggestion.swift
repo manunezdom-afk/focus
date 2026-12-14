@@ -82,18 +82,6 @@ struct NovaSuggestion: Identifiable, Codable, Hashable {
     var relatedTaskId: UUID?
     var createdAt: Date
     var resolvedAt: Date?
-    // Datos concretos de la propuesta (opcionales → el JSON guardado antes
-    // de esta versión sigue decodificando). Sin ellos, "Aprobar" creaba un
-    // evento a la próxima hora en punto con el texto del botón como título.
-    /// Inicio propuesto para el evento que crea una sugerencia `.schedule`.
-    var proposedStart: Date?
-    /// Fin propuesto para ese evento.
-    var proposedEnd: Date?
-    /// Título del evento a crear (si no viene, se usa `suggestedAction`).
-    var proposedTitle: String?
-    /// Minutos a desplazar `relatedEventId` cuando la sugerencia es mover
-    /// un evento existente.
-    var shiftMinutes: Int?
 
     init(
         id: UUID = UUID(),
@@ -106,11 +94,7 @@ struct NovaSuggestion: Identifiable, Codable, Hashable {
         relatedEventId: UUID? = nil,
         relatedTaskId: UUID? = nil,
         createdAt: Date = Date(),
-        resolvedAt: Date? = nil,
-        proposedStart: Date? = nil,
-        proposedEnd: Date? = nil,
-        proposedTitle: String? = nil,
-        shiftMinutes: Int? = nil
+        resolvedAt: Date? = nil
     ) {
         self.id = id
         self.title = title
@@ -123,9 +107,5 @@ struct NovaSuggestion: Identifiable, Codable, Hashable {
         self.relatedTaskId = relatedTaskId
         self.createdAt = createdAt
         self.resolvedAt = resolvedAt
-        self.proposedStart = proposedStart
-        self.proposedEnd = proposedEnd
-        self.proposedTitle = proposedTitle
-        self.shiftMinutes = shiftMinutes
     }
 }

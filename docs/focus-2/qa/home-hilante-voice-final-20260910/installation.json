@@ -1,0 +1,10 @@
+{
+  "device": "iPhone 16",
+  "outcome": "success",
+  "bundleIdentifier": "me.usefocus.app",
+  "version": "1.0",
+  "bundleVersion": "39",
+  "installedAtLocal": "2026-09-10 19:54 America/Santiago",
+  "buildLogResult": "BUILD SUCCEEDED",
+  "physicalAudioHapticsVoiceOver": "Pending: user requested installation only."
+}

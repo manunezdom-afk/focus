@@ -34,7 +34,7 @@ export default function TopAppBar({
         ) : null}
         <div className="flex items-center gap-1.5">
           <img
-            src="/icons/icon-192.png?v=3"
+            src="/icons/icon-192.png?v=5"
             alt=""
             aria-hidden="true"
             width={22}
@@ -94,8 +94,8 @@ export default function TopAppBar({
         {onInboxClick && (
           <button
             onClick={onInboxClick}
-            aria-label="Bandeja de Nova"
-            title="Bandeja de Nova"
+            aria-label="Bandeja de Hilante"
+            title="Bandeja de Hilante"
             className="relative min-h-[44px] min-w-[44px] flex items-center justify-center gap-1.5 px-2.5 lg:px-3 rounded-full text-slate-400 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors active:scale-95 duration-100"
           >
             <span

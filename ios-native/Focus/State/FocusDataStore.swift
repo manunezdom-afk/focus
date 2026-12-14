@@ -2,6 +2,7 @@ import SwiftUI
 import Combine
 import Foundation
 import WidgetKit
+import CryptoKit
 
 /// Quick action que el usuario puede tocar en la pestaña Acciones de Nova.
 /// Cubre el ciclo del día (planificar / agregar / revisar / cerrar) más el
@@ -442,6 +443,7 @@ enum NovaResponder {
     /// suites en la tarde flipaba horas a PM y las volvía flaky. Fijar este
     /// reloj a una hora de mañana las hace deterministas. Resetear tras usar.
     nonisolated(unsafe) static var testReferenceDate: Date?
+    nonisolated(unsafe) static var testTimeZone: TimeZone?
     #endif
 
     /// Hora "ahora" para toda resolución de fecha/hora del parser. En
@@ -453,6 +455,14 @@ enum NovaResponder {
         return testReferenceDate ?? Date()
         #else
         return Date()
+        #endif
+    }
+
+    static var referenceCalendar: Calendar {
+        #if DEBUG
+        return NovaTimeFormatter.calendar(timezone: testTimeZone ?? .current)
+        #else
+        return NovaTimeFormatter.calendar()
         #endif
     }
 
@@ -1128,28 +1138,8 @@ enum NovaResponder {
             return [injectSegmentReminder(parse(only, context: context), segment: only, groupOffset: groupOffset)]
         }
 
-        // Detectar marcador temporal global del texto completo.
-        let fullLower = trimmed.lowercased()
-        let inheritedDayMarker: String? = {
-            if fullLower.contains("pasado mañana") || fullLower.contains("pasado manana") {
-                return "pasado mañana"
-            }
-            if fullLower.range(of: #"\bmañana\b|\bmanana\b"#, options: .regularExpression) != nil {
-                return "mañana"
-            }
-            if fullLower.range(of: #"\bhoy\b"#, options: .regularExpression) != nil {
-                return "hoy"
-            }
-            // Días de la semana son más raros como global pero los soportamos.
-            let weekdays = ["lunes", "martes", "miércoles", "miercoles", "jueves", "viernes", "sábado", "sabado", "domingo"]
-            for w in weekdays {
-                if fullLower.range(of: "\\bel \(w)\\b", options: .regularExpression) != nil {
-                    return "el \(w)"
-                }
-            }
-            return nil
-        }()
-
+        var inheritedDayMarker: String? = nil
+        let fullLower = (segments.first ?? "").lowercased()
         // Marcador de recurrencia global ("todos los lunes" / "todos los días"
         // / "de lunes a viernes"). Si el primer segmento lo tiene y los demás
         // no, lo herendan. Sin esto, "todos los lunes a las 5 lenguaje, a las
@@ -1177,15 +1167,13 @@ enum NovaResponder {
         var intents: [NovaIntent] = []
         for (i, seg) in segments.enumerated() {
             var workingSeg = seg
+            if let ownDay = dayMarker(in: seg.lowercased()) { inheritedDayMarker = ownDay }
             // Si el segmento 2+ no tiene su propio marcador de día pero
             // el texto global sí, lo prependemos. Sin esto, "tipo 8" en
             // el segmento 2 perdería el "mañana" del segmento 1.
             if i > 0, let day = inheritedDayMarker {
                 let segLower = workingSeg.lowercased()
-                let hasOwnDay = segLower.contains("mañana") || segLower.contains("manana")
-                    || segLower.contains("hoy")
-                    || segLower.range(of: #"\b(lunes|martes|mi(é|e)rcoles|jueves|viernes|s(á|a)bado|domingo)\b"#,
-                                       options: .regularExpression) != nil
+                let hasOwnDay = dayMarker(in: segLower) != nil
                 if !hasOwnDay {
                     workingSeg = "\(day) \(workingSeg)"
                 }
@@ -1606,6 +1594,7 @@ enum NovaResponder {
     static func parse(_ text: String, context: NovaContext = NovaContext()) -> NovaIntent {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = trimmed.lowercased()
+        if invalidTemporalInput(lower) { return .clarify(reason: .unclear) }
 
         // ──────────────────────────────────────────────────────────────
         // -2. Confirmación de plan de acción pendiente. Si el turno
@@ -1749,11 +1738,7 @@ enum NovaResponder {
                 return .deleteLastItem
             }
             // "ponlo como tarea" / "pásalo a tarea" → convertir.
-            // Solo con tareas habilitadas: en SOLO-EVENTOS `addTask` es
-            // no-op, así que "pasarlo a tarea" BORRABA el evento del
-            // usuario sin crear nada.
-            if FocusConfig.tasksEnabled,
-               matches(lower, ["como tarea", "ponlo como tarea", "pásalo a tarea", "pasalo a tarea", "convierte en tarea"]) {
+            if matches(lower, ["como tarea", "ponlo como tarea", "pásalo a tarea", "pasalo a tarea", "convierte en tarea"]) {
                 return .convertLastToTask
             }
             // "era con Pedro" / "no era Juan, era Pedro" / "era X" → cambia título.
@@ -1822,6 +1807,16 @@ enum NovaResponder {
                 section: section,
                 wantsReminder: wantsReminder
             )
+        }
+
+        // Explicit commitments share the normal execution/persistence boundary.
+        // Context continuations above retain precedence; never strip the action verb.
+        if let title = NovaLocalRoutingPolicy.scheduledCommitmentTitle(trimmed) {
+            guard let when = extractDateTime(from: lower) else {
+                return .clarify(reason: .eventNeedsDateTime(title: title))
+            }
+            return .createEvent(title: title, when: when, endTime: nil,
+                                location: nil, section: guessSection(for: title), wantsReminder: false)
         }
 
         // ──────────────────────────────────────────────────────────────
@@ -2114,8 +2109,8 @@ enum NovaResponder {
             if let partial = when {
                 let hasExactTime = hasExactTimeMarker(lower)
                 if !hasExactTime {
-                    if isActiveTrigger {
-                        // Activo + día sin hora → preguntar hora explícita.
+                    if needsExactTime {
+                        // Appointment or explicit scheduling without a time → preguntar hora explícita.
                         // Caller persiste PendingClarification para que el
                         // siguiente turno "a las 8" complete el evento.
                         // Solo activos ("agenda reunión mañana") activan
@@ -4057,12 +4052,66 @@ enum NovaResponder {
         )
     }
 
+    /// A morning period is not the relative day "tomorrow".
+    private static func dayMarker(in text: String) -> String? {
+        let stripped = text.replacingOccurrences(of: #"\b(?:esta|en la|por la|de la) ma(?:ñ|n)ana\b"#,
+                                                   with: "", options: .regularExpression)
+        for pattern in [#"\bpasado ma(?:ñ|n)ana\b"#, #"\bma(?:ñ|n)ana\b"#,
+                        #"\bhoy\b"#, #"\b(?:el )?(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\b"#,
+                        #"\b\d{4}-\d{1,2}-\d{1,2}\b"#, #"\b\d{1,2}/\d{1,2}(?:/\d{4})?\b"#,
+                        #"\b\d{1,2} de [a-z]+(?: de \d{4})?\b"#] {
+            if let range = stripped.range(of: pattern, options: .regularExpression) { return String(stripped[range]) }
+        }
+        return nil
+    }
+
+    private static func explicitCivilDay(in text: String, calendar: Calendar, now: Date) -> (mentioned: Bool, date: Date?) {
+        let patterns = [#"\b(\d{4})-(\d{1,2})-(\d{1,2})\b"#,
+                        #"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b"#,
+                        #"\b(\d{1,2}) de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?: de (\d{4}))?\b"#]
+        let months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+        for (index, pattern) in patterns.enumerated() {
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { continue }
+            let ns = text as NSString
+            func capture(_ n: Int) -> String? {
+                let range = match.range(at: n)
+                return range.location == NSNotFound ? nil : ns.substring(with: range)
+            }
+            let year = index == 0 ? Int(capture(1) ?? "") : (Int(capture(3) ?? "") ?? calendar.component(.year, from: now))
+            let month = index == 2 ? months.firstIndex(of: capture(2) ?? "").map { $0 + 1 } : Int(capture(2) ?? "")
+            let day = Int(capture(index == 0 ? 3 : 1) ?? "")
+            guard let year, let month, let day else { return (true, nil) }
+            let iso = String(format: "%04d-%02d-%02d", year, month, day)
+            return (true, NovaTimeFormatter.parseISODate(iso, timezone: calendar.timeZone))
+        }
+        return (false, nil)
+    }
+
+    static func invalidTemporalInput(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        let explicit = explicitCivilDay(in: lower, calendar: referenceCalendar, now: referenceNow)
+        if explicit.mentioned && explicit.date == nil { return true }
+        if let regex = try? NSRegularExpression(pattern: #"\b(\d{1,2}):(\d{2})\b"#) {
+            let ns = lower as NSString
+            for match in regex.matches(in: lower, range: NSRange(location: 0, length: ns.length)) {
+                let hour = Int(ns.substring(with: match.range(at: 1))) ?? 24
+                let minute = Int(ns.substring(with: match.range(at: 2))) ?? 60
+                if hour >= 24 || minute >= 60 { return true }
+            }
+        }
+        if lower.range(of: #"\b(?:0|00|1[3-9]|2\d)(?::\d{2})?\s*(?:am|pm)\b"#, options: .regularExpression) != nil { return true }
+        // Reject nonexistent or repeated civil hours instead of normalizing them.
+        if extractHourMinute(from: lower) != nil && extractDateTime(from: lower) == nil { return true }
+        return false
+    }
+
     /// Devuelve fecha+hora si el texto incluye marcador temporal. Si solo hay
     /// hora sin día, asume hoy (o mañana si la hora ya pasó). Si solo hay día
     /// sin hora, asume 9:00 (lo usamos como flag de "necesita hora").
     private static func extractDateTime(from lower: String) -> Date? {
-        let cal = Calendar.current
-        let now = referenceNow  // test seam: Date() en producción
+        let cal = referenceCalendar
+        let now = referenceNow
 
         // Offset relativo a "ahora". Tres patrones, en orden:
         //   "en N minutos" / "en N min"  → +N minutos (explícito)
@@ -4095,29 +4144,21 @@ enum NovaResponder {
             return cal.date(byAdding: .minute, value: mins, to: now)
         }
 
-        var dayBase: Date? = nil
-        var dayWasExplicit = false
-
-        if lower.range(of: #"\bpasado ma(ñ|n)ana\b"#, options: .regularExpression) != nil {
-            dayBase = cal.date(byAdding: .day, value: 2, to: now)
-            dayWasExplicit = true
-        } else if lower.range(of: #"\bma(ñ|n)ana\b"#, options: .regularExpression) != nil {
-            dayBase = cal.date(byAdding: .day, value: 1, to: now)
-            dayWasExplicit = true
-        } else if lower.contains("hoy")
-            || lower.contains("esta tarde") || lower.contains("esta noche")
-            || lower.contains("esta mañana") || lower.contains("esta manana")
-            || lower.contains("al mediodía") || lower.contains("al mediodia")
-            || lower.contains("en la tarde") || lower.contains("en la noche")
-            || lower.contains("en la mañana") || lower.contains("en la manana")
-            || lower.contains("después de almuerzo") || lower.contains("despues de almuerzo")
-            || lower.contains("después del trabajo") || lower.contains("despues del trabajo")
-            || lower.contains("al final del día") || lower.contains("al final del dia") {
-            dayBase = now
-            dayWasExplicit = true
-        } else if let target = nextWeekday(in: lower, calendar: cal, from: now) {
-            dayBase = target
-            dayWasExplicit = true
+        let explicit = explicitCivilDay(in: lower, calendar: cal, now: now)
+        if explicit.mentioned && explicit.date == nil { return nil }
+        var dayBase = explicit.date
+        let marker = dayMarker(in: lower) ?? ""
+        if dayBase == nil {
+            if marker.hasPrefix("pasado ") {
+                dayBase = cal.date(byAdding: .day, value: 2, to: now)
+            } else if marker == "mañana" || marker == "manana" {
+                dayBase = cal.date(byAdding: .day, value: 1, to: now)
+            } else if let target = nextWeekday(in: lower, calendar: cal, from: now) {
+                dayBase = target
+            } else if marker == "hoy" || lower.range(of: #"\b(?:esta|en la|por la|de la) (?:ma[ñn]ana|tarde|noche)\b"#, options: .regularExpression) != nil
+                        || defaultHourForTimeframe(in: lower) != nil {
+                dayBase = now
+            }
         }
 
         // Hora explícita
@@ -4128,7 +4169,8 @@ enum NovaResponder {
         var base = dayBase ?? now
         if let (h, m) = hm {
             let start = cal.startOfDay(for: base)
-            base = cal.date(bySettingHour: h, minute: m, second: 0, of: start) ?? start
+            guard let resolved = NovaTimeFormatter.civilDate(on: start, hour: h, minute: m, calendar: cal) else { return nil }
+            base = resolved
             // Política Mi Día (user spec 2026-05-27): si NO se dio día
             // explícito, mantenemos HOY aunque la hora ya haya pasado.
             // "dentista a las 9" a las 17:00 → hoy 09:00 (en pasado),
@@ -4147,12 +4189,12 @@ enum NovaResponder {
         // a 09:00 (mañana) — al revés de lo que dijo el usuario.
         if let (h, m) = defaultHourForTimeframe(in: lower) {
             let start = cal.startOfDay(for: base)
-            return cal.date(bySettingHour: h, minute: m, second: 0, of: start) ?? start
+            return NovaTimeFormatter.civilDate(on: start, hour: h, minute: m, calendar: cal)
         }
         // Día sin franja → 9:00 (placeholder; el caller debería detectarlo
         // como "necesita hora" vía `isAtDayDefault`).
         let start = cal.startOfDay(for: base)
-        return cal.date(bySettingHour: 9, minute: 0, second: 0, of: start)
+        return NovaTimeFormatter.civilDate(on: start, hour: 9, minute: 0, calendar: cal)
     }
 
     /// Default hour para franjas horarias coloquiales cuando el usuario NO
@@ -4773,6 +4815,9 @@ enum NovaResponder {
 
         // 2. Confirmación afirmativa.
         if isPendingConfirm(lower) {
+            if pending.missingFields.contains(.date) {
+                return .smallTalk(reply: pending.questionAsked ?? "¿Para qué día lo quieres?")
+            }
             return completePendingAsEvent(
                 pending: pending,
                 when: pending.proposedDate,
@@ -4831,7 +4876,7 @@ enum NovaResponder {
         timeWasExplicit: Bool,
         pendingDate: Date?
     ) -> Date? {
-        let cal = Calendar.current
+        let cal = referenceCalendar
         // Caso fácil: input trae día+hora explícitos → usar input tal cual.
         if dayWasExplicit && timeWasExplicit, let extracted {
             return extracted
@@ -4842,7 +4887,7 @@ enum NovaResponder {
             let h = cal.component(.hour, from: extracted)
             let m = cal.component(.minute, from: extracted)
             let baseDay = cal.startOfDay(for: pendingDate)
-            return cal.date(bySettingHour: h, minute: m, second: 0, of: baseDay)
+            return NovaTimeFormatter.civilDate(on: baseDay, hour: h, minute: m, calendar: cal)
         }
         // Solo hora, sin pending → usar `extracted` (será hoy + h:m).
         if timeWasExplicit, let extracted {
@@ -4853,7 +4898,7 @@ enum NovaResponder {
             let h = cal.component(.hour, from: pendingDate)
             let m = cal.component(.minute, from: pendingDate)
             let baseDay = cal.startOfDay(for: extracted)
-            return cal.date(bySettingHour: h, minute: m, second: 0, of: baseDay)
+            return NovaTimeFormatter.civilDate(on: baseDay, hour: h, minute: m, calendar: cal)
         }
         // Solo día, sin pending o pending sin hora → devolver día (con 9:00
         // default que viene de extractDateTime). Caller decidirá si pide hora.
@@ -4864,26 +4909,13 @@ enum NovaResponder {
         return extracted
     }
 
-    /// True cuando el pending ya tenía una hora "real" (no el 9:00 default
-    /// que devuelve `extractDateTime` cuando solo había día).
+    /// Missing-field metadata distinguishes a requested 09:00 from a default.
     private static func pendingHadTime(pending: PendingClarification) -> Bool {
-        guard let date = pending.proposedDate else { return false }
-        // Si proposedDate tiene hora distinta de 9:00 exacto, asumimos
-        // que es una hora real (no el default).
-        let cal = Calendar.current
-        let h = cal.component(.hour, from: date)
-        let m = cal.component(.minute, from: date)
-        return !(h == 9 && m == 0)
+        pending.proposedDate != nil && !pending.missingFields.contains(.time)
     }
 
-    /// True si el input incluye día explícito (hoy/mañana/pasado mañana/
-    /// día de la semana).
-    private static func hasExplicitDayMarker(_ lower: String) -> Bool {
-        if lower.range(of: #"\bma(ñ|n)ana\b"#, options: .regularExpression) != nil { return true }
-        if lower.contains("hoy") { return true }
-        if lower.contains("pasado mañana") || lower.contains("pasado manana") { return true }
-        if nextWeekday(in: lower, calendar: .current, from: Date()) != nil { return true }
-        return false
+    static func hasExplicitDayMarker(_ lower: String) -> Bool {
+        dayMarker(in: lower) != nil
     }
 
     /// True si el input parece arrancar una nueva acción (no completar el
@@ -5010,16 +5042,38 @@ enum NovaResponder {
 /// properties ni en cada body render — evita loops de SwiftUI.
 @MainActor
 final class FocusDataStore: ObservableObject {
-    @Published var events: [FocusEvent]
+    @Published var events: [FocusEvent] { didSet { refreshHomeReply() } }
     /// Eventos del calendario del iPhone (EventKit, `source: .apple`).
     /// Array SEPARADO de `events` a propósito: `SupabaseSyncService` lee
     /// `events` y jamás debe subir a la nube un evento que no es de Focus.
     /// Solo se mergean en la capa de lectura (`eventsFor(date:)`). No se
     /// persisten — se re-fetchean del sistema en cada launch/refresh.
-    @Published private(set) var systemEvents: [FocusEvent] = []
-    @Published var tasks: [FocusTask]
+    @Published private(set) var systemEvents: [FocusEvent] = [] { didSet { refreshHomeReply() } }
+    @Published var tasks: [FocusTask] { didSet { refreshHomeReply() } }
     @Published var suggestions: [NovaSuggestion]
-    @Published var novaMessages: [NovaMessage]
+    @Published var novaMessages: [NovaMessage] {
+        didSet {
+            guard !restoringHomeReply else { return }
+            // Removing a pending user turn or reloading history cannot republish an old reply.
+            if let reply = novaMessages.last, reply.role == .nova,
+               !oldValue.contains(where: { $0.id == reply.id }),
+               novaErrorMessage == nil, novaPendingProposal == nil {
+                publishHomeReply(reply)
+            } else if novaMessages.last?.id != oldValue.last?.id {
+                hideHomeReply(reason: .superseded)
+            }
+        }
+    }
+    @Published private(set) var homeReplyState: HomeReplyState?
+    @Published private(set) var homeReplyPhase: HomeReplyPhase = .hidden
+    private var restoringHomeReply = true
+    private var homeReplyDeadlineTask: Task<Void, Never>?
+    private var homeReplyBeingRead: UUID?
+
+    var homeReply: NovaMessage? {
+        guard homeReplyPhase != .hidden, let id = homeReplyState?.messageID else { return nil }
+        return novaMessages.first { $0.id == id && $0.role == .nova }
+    }
     @Published var settings: AppSettings
     /// Memoria de sesión para Nova. NO persiste a disco — se reinicia con
     /// cada launch. Permite resolver "agéndalo X" o "y X" usando el último
@@ -5028,18 +5082,6 @@ final class FocusDataStore: ObservableObject {
     /// True mientras Nova "tipea" la respuesta. Se usa en el Chat para
     /// mostrar el indicador de 3 puntos.
     @Published var isNovaTyping: Bool = false
-
-    /// Sube en 1 cada vez que conviene pedir calificación del App Store
-    /// (ver `ReviewPromptPolicy`). MainTabView lo observa y muestra el
-    /// diálogo del sistema.
-    @Published private(set) var reviewRequestToken: Int = 0
-
-    /// Racha de Nova del usuario (ver `NovaStreak`). nil sin sesión o si el
-    /// backend no respondió todavía.
-    @Published private(set) var novaStreak: NovaStreak? = nil {
-        // La racha también se ve en los widgets.
-        didSet { if oldValue != novaStreak { syncWidgetMeta() } }
-    }
 
     // MARK: - Sync state (Bloque 3 — Supabase events/tasks)
 
@@ -5051,6 +5093,27 @@ final class FocusDataStore: ObservableObject {
         let userId: UUID
     }
     @Published var syncCredentials: SyncCredentials? = nil
+    /// Changes when the data owner changes, including signing out. Async Nova,
+    /// sync and notification work must check this before applying results.
+    private(set) var accountGeneration = UUID()
+    private var activeAccountID: UUID?
+    private var outbox = FocusSyncOutbox()
+    private var recoveryEventIDs: [UUID: UUID] = [:]
+    private var recoveryTaskIDs: [UUID: UUID] = [:]
+    private var novaAppliedActionIDs: Set<String> = []
+    private var currentNovaActionID: String?
+    private var syncTask: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    private var retryAttempt = 0
+    private let syncTransport: FocusSyncTransport
+    private let schedulesNotifications: Bool
+    private var notificationRevision = UUID()
+    private let novaTransport: (NovaService.Request) async throws -> NovaService.Result
+    @Published private(set) var pendingSyncCount = 0
+    @Published private(set) var localSaveError: String?
+    @Published private(set) var notificationPermissionDenied = false
+    var localPersistenceError: String? { localSaveError }
+    @Published private(set) var hasUnassignedLegacyData = FocusLocalStore.hasUnassignedLegacyData
 
     /// Estado visible para Ajustes → "Sincronización".
     enum SyncState: Equatable {
@@ -5076,22 +5139,37 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var pendingDeleteEventIds: Set<UUID>
     @Published private(set) var pendingDeleteTaskIds: Set<UUID>
 
-    /// IDs de eventos con cambios locales sin confirmar por el servidor.
-    /// Persiste a disco. Mientras un id esté aquí, `mergeRemoteEvents` NO
-    /// pisa el evento local con la fila remota (antes una edición hecha
-    /// sin red se revertía en la siguiente sincronización) y cada sync
-    /// reintenta subirlo.
-    private var dirtyEventIds: Set<UUID> = []
-
-    /// Cola serial de mutaciones remotas (upserts y soft-deletes). Sin
-    /// orden garantizado, "crear y borrar rápido" podía ejecutar el borrado
-    /// antes que el alta y el evento resucitaba; dos ediciones seguidas
-    /// podían llegar invertidas y dejar la vieja en el servidor.
-    private var remoteMutationChain: Task<Void, Never>? = nil
-
-    init() {
-        self.events = FocusLocalStore.load([FocusEvent].self, forKey: .events) ?? []
-        self.tasks = FocusLocalStore.load([FocusTask].self, forKey: .tasks) ?? []
+    init(syncTransport: FocusSyncTransport = .live, restoreAccount: Bool = true, schedulesNotifications: Bool = true,
+         novaTransport: @escaping (NovaService.Request) async throws -> NovaService.Result = NovaService.send) {
+        self.syncTransport = syncTransport
+        self.novaTransport = novaTransport
+        #if DEBUG
+        self.schedulesNotifications = schedulesNotifications && !CommandLine.arguments.contains("--ui-testing")
+        #else
+        self.schedulesNotifications = schedulesNotifications
+        #endif
+        var shouldRestore = restoreAccount
+        #if DEBUG
+        if CommandLine.arguments.contains("--ui-testing") {
+            shouldRestore = false
+            // Device QA must never reset the user's real guest partition.
+            let qaRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Focus/UITests", isDirectory: true)
+            FocusLocalStore.useTestingDirectory(qaRoot)
+            if CommandLine.arguments.contains("--reset-fixture") { FocusLocalStore.clearAll() }
+        }
+        #endif
+        let accountID = shouldRestore ? KeychainStore.get(.userId).flatMap(UUID.init(uuidString:)) : nil
+        self.activeAccountID = accountID
+        FocusLocalStore.activateAccount(accountID)
+        let snapshot = FocusLocalStore.load(FocusSyncSnapshot.self, forKey: .syncSnapshot)
+        self.events = snapshot?.events ?? FocusLocalStore.load([FocusEvent].self, forKey: .events) ?? []
+        self.tasks = snapshot?.tasks ?? FocusLocalStore.load([FocusTask].self, forKey: .tasks) ?? []
+        self.outbox = snapshot?.outbox ?? FocusSyncOutbox()
+        self.recoveryEventIDs = snapshot?.recoveryEventIDs ?? [:]
+        self.recoveryTaskIDs = snapshot?.recoveryTaskIDs ?? [:]
+        self.novaAppliedActionIDs = snapshot?.novaAppliedActionIDs ?? []
+        self.pendingSyncCount = self.outbox.mutations.count
 
         // Sugerencias: NO pre-seedeamos demo en el store. Las demos viven
         // solo como fallback dinámico en `displaySuggestions` cuando no hay
@@ -5129,9 +5207,8 @@ final class FocusDataStore: ObservableObject {
         // fetch+merge.
         let pendingEvtIds = FocusLocalStore.load([UUID].self, forKey: .pendingDeleteEvents) ?? []
         let pendingTaskIds = FocusLocalStore.load([UUID].self, forKey: .pendingDeleteTasks) ?? []
-        self.pendingDeleteEventIds = Set(pendingEvtIds)
-        self.pendingDeleteTaskIds = Set(pendingTaskIds)
-        self.dirtyEventIds = Set(FocusLocalStore.load([UUID].self, forKey: .dirtyEvents) ?? [])
+        self.pendingDeleteEventIds = Set(snapshot?.outbox.mutations.filter { $0.entity == .event && $0.operation == .delete }.map(\.id) ?? pendingEvtIds)
+        self.pendingDeleteTaskIds = Set(snapshot?.outbox.mutations.filter { $0.entity == .task && $0.operation == .delete }.map(\.id) ?? pendingTaskIds)
 
         // Calendario del iPhone: fetch inicial (no-op si el toggle está off
         // o falta permiso) + re-fetch cuando el calendario del sistema
@@ -5139,10 +5216,9 @@ final class FocusDataStore: ObservableObject {
         SystemCalendarService.shared.onStoreChanged = { [weak self] in
             self?.refreshSystemEvents()
         }
+        NovaMemoryStore.shared.reloadForCurrentAccount()
         refreshSystemEvents()
-        // Interruptor Ajustes → Nova → Memoria.
-        NovaMemoryStore.shared.isEnabled = settings.novaMemoryEnabled
-        reactivatePostponedSuggestions()
+        restoreHomeReply()
     }
 
     // MARK: - Calendario del sistema (EventKit, read-only)
@@ -5152,14 +5228,22 @@ final class FocusDataStore: ObservableObject {
     /// Si el toggle está off o no hay permiso, vacía el array.
     func refreshSystemEvents() {
         guard settings.systemCalendarOn, SystemCalendarService.shared.isAuthorized else {
-            if !systemEvents.isEmpty { systemEvents = [] }
+            if !systemEvents.isEmpty {
+                systemEvents = []
+                if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
+            }
+            syncWidgetSnapshot()
             return
         }
         let cal = Calendar.current
         let todayStart = cal.startOfDay(for: Date())
         let windowStart = cal.date(byAdding: .day, value: -1, to: todayStart) ?? todayStart
         let windowEnd = cal.date(byAdding: .day, value: 45, to: todayStart) ?? todayStart
-        systemEvents = SystemCalendarService.shared.events(from: windowStart, to: windowEnd)
+        let refreshed = SystemCalendarService.shared.events(from: windowStart, to: windowEnd)
+        if refreshed != systemEvents {
+            systemEvents = refreshed
+            if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
+        }
         syncWidgetSnapshot()
     }
 
@@ -5168,18 +5252,6 @@ final class FocusDataStore: ObservableObject {
     }
     private func persistPendingDeleteTasks() {
         FocusLocalStore.save(Array(pendingDeleteTaskIds), forKey: .pendingDeleteTasks)
-    }
-    private func persistDirtyEvents() {
-        FocusLocalStore.save(Array(dirtyEventIds), forKey: .dirtyEvents)
-    }
-
-    /// Encola una mutación remota detrás de las anteriores (orden FIFO).
-    private func enqueueRemoteMutation(_ work: @escaping @MainActor () async -> Void) {
-        let previous = remoteMutationChain
-        remoteMutationChain = Task { @MainActor in
-            await previous?.value
-            await work()
-        }
     }
 
     private func persistDismissedDemoEvents() {
@@ -5196,6 +5268,109 @@ final class FocusDataStore: ObservableObject {
     func dismissDemoTask(title: String) {
         dismissedDemoTaskTitles.insert(title)
         persistDismissedDemoTasks()
+    }
+
+    // MARK: - Explicit recovery
+
+    private var legacyImportKey: String { FocusLocalStore.scopedStorageKey(for: "legacyImported") }
+    private var guestImportKey: String { FocusLocalStore.scopedStorageKey(for: "guestImported") }
+
+    var legacyRecoveryCount: Int {
+        guard !UserDefaults.standard.bool(forKey: legacyImportKey) else { return 0 }
+        let source = FocusLocalStore.legacyRecoverySnapshot()
+        return recoverableEvents(source.events).count + recoverableTasks(source.tasks).count
+    }
+
+    var guestRecoveryCount: Int {
+        guard activeAccountID != nil, !UserDefaults.standard.bool(forKey: guestImportKey),
+              let source = FocusLocalStore.guestRecoverySnapshot() else { return 0 }
+        return recoverableEvents(source.events).count + recoverableTasks(source.tasks).count
+    }
+
+    @discardableResult
+    func importLegacyDataIntoCurrentAccount() -> Bool {
+        guard !UserDefaults.standard.bool(forKey: legacyImportKey) else { return true }
+        return importRecoveredData(FocusLocalStore.legacyRecoverySnapshot(), marker: legacyImportKey)
+    }
+
+    @discardableResult
+    func importGuestDataIntoCurrentAccount() -> Bool {
+        guard activeAccountID != nil else { return false }
+        guard !UserDefaults.standard.bool(forKey: guestImportKey) else { return true }
+        guard let source = FocusLocalStore.guestRecoverySnapshot() else { return false }
+        return importRecoveredData(source, marker: guestImportKey)
+    }
+
+    private func recoverableEvents(_ source: [FocusEvent]) -> [FocusEvent] {
+        var seen = Set(events.map(\.id))
+        return source.filter { event in
+            let destination = recoveryEventIDs[event.id] ?? event.id
+            guard !event.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !seen.contains(event.id) else { return false }
+            return seen.insert(destination).inserted
+        }
+    }
+
+    private func recoverableTasks(_ source: [FocusTask]) -> [FocusTask] {
+        var seen = Set(tasks.map(\.id))
+        return source.filter { task in
+            let destination = recoveryTaskIDs[task.id] ?? task.id
+            guard !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !seen.contains(task.id) else { return false }
+            return seen.insert(destination).inserted
+        }
+    }
+
+    private func importRecoveredData(_ source: FocusSyncSnapshot, marker: String) -> Bool {
+        let incomingEvents = recoverableEvents(source.events)
+        let incomingTasks = recoverableTasks(source.tasks)
+        guard commitLocalMutation({
+            // Cloud primary keys are global across owners. Recovered records get
+            // destination-owned IDs, persisted in the same transaction as data.
+            // Repeating an import or recovering another source reuses the mapping.
+            let currentEvents = Set(events.map(\.id))
+            let currentTasks = Set(tasks.map(\.id))
+            for event in source.events where recoveryEventIDs[event.id] == nil {
+                recoveryEventIDs[event.id] = currentEvents.contains(event.id) || activeAccountID == nil ? event.id : UUID()
+            }
+            for task in source.tasks where recoveryTaskIDs[task.id] == nil {
+                recoveryTaskIDs[task.id] = currentTasks.contains(task.id) || activeAccountID == nil ? task.id : UUID()
+            }
+            for original in incomingEvents {
+                let copy = FocusEvent(
+                    id: recoveryEventIDs[original.id] ?? original.id,
+                    title: original.title, notes: original.notes, startTime: original.startTime,
+                    endTime: original.endTime, section: original.section, status: original.status,
+                    location: original.location, featured: original.featured,
+                    linkedTaskIds: original.linkedTaskIds.map { recoveryTaskIDs[$0] ?? $0 },
+                    source: original.source, externalCalendarId: original.externalCalendarId,
+                    externalEventId: original.externalEventId, url: original.url,
+                    lastSyncedAt: original.lastSyncedAt, isReminder: original.isReminder,
+                    inferredDuration: original.inferredDuration, reminderOffsets: original.reminderOffsets,
+                    reminderNotes: original.reminderNotes, subtitle: original.subtitle
+                )
+                events.append(copy)
+                enqueueSync(.event, id: copy.id, operation: .upsert)
+            }
+            for original in incomingTasks {
+                let copy = FocusTask(
+                    id: recoveryTaskIDs[original.id] ?? original.id, title: original.title,
+                    notes: original.notes, done: original.done, doneAt: original.doneAt,
+                    priority: original.priority, category: original.category,
+                    dueDate: original.dueDate, dueTime: original.dueTime, subtasks: original.subtasks,
+                    linkedEventId: original.linkedEventId.map { recoveryEventIDs[$0] ?? $0 },
+                    parentTaskId: original.parentTaskId.map { recoveryTaskIDs[$0] ?? $0 }
+                )
+                tasks.append(copy)
+                enqueueSync(.task, id: copy.id, operation: .upsert)
+            }
+            events.sort { $0.startTime < $1.startTime }
+        }) else { return false }
+        UserDefaults.standard.set(true, forKey: marker)
+        objectWillChange.send()
+        requestSync()
+        resyncAllLocalNotifications()
+        return true
     }
 
     // MARK: - Nova context (memoria de sesión)
@@ -5315,297 +5490,306 @@ final class FocusDataStore: ObservableObject {
 
     // MARK: - Sync coordination (called by FocusApp on auth changes)
 
-    /// Llamar desde `FocusApp` cuando cambia `AuthStore.state`. Solo si hay
-    /// `accessToken` + `userId` válidos, se sincroniza. Cualquier otra cosa
-    /// (demo, loggedOut) deja `syncCredentials = nil` → no hay sync.
-    /// userId (Supabase) de la cuenta dueña de los datos locales de este
-    /// iPhone. Se registra en cada login y se limpia al borrar los datos.
-    private static let localDataOwnerKey = "focus.v1.localDataOwnerUserId"
-
+    /// An account switch loads a separate local partition. Guest/legacy data is
+    /// never uploaded implicitly to whichever account signs in next.
     func applyAuthChange(accessToken: String?, userId: UUID?) {
+        let nextAccount = (accessToken != nil) ? userId : nil
+        if nextAccount != activeAccountID {
+            accountGeneration = UUID()
+            syncTask?.cancel()
+            syncTask = nil
+            retryTask?.cancel()
+            retryTask = nil
+            retryAttempt = 0
+            cancelNovaRequest()
+            activeAccountID = nextAccount
+            FocusLocalStore.activateAccount(nextAccount)
+            loadCurrentAccount()
+            NovaMemoryStore.shared.reloadForCurrentAccount()
+            resyncAllLocalNotifications()
+        }
         guard let accessToken, let userId else {
             syncCredentials = nil
             syncState = .demo
-            novaStreak = nil
             return
         }
-        // Cambio de cuenta en el mismo iPhone: cerrar sesión NO borra los
-        // datos locales (decisión de producto), así que si ahora entra OTRA
-        // cuenta, lo que hay en disco es de la anterior. Sin este corte,
-        // `fetchRemoteAndMerge` subía esos eventos a la cuenta nueva
-        // ("items locales sin contraparte remota se suben") y Nova seguía
-        // usando las memorias de la otra persona. El caso demo → primer
-        // login (sin dueño registrado) conserva los datos, como antes.
-        let defaults = UserDefaults.standard
-        if let previousOwner = defaults.string(forKey: Self.localDataOwnerKey),
-           previousOwner != userId.uuidString {
-            wipeLocalState()
-            // El consentimiento de IA es de la persona, no del dispositivo.
-            NovaAIConsent.revoke()
-        }
-        defaults.set(userId.uuidString, forKey: Self.localDataOwnerKey)
-
-        let creds = SyncCredentials(accessToken: accessToken, userId: userId)
-        let changed = syncCredentials != creds
-        syncCredentials = creds
-        if syncState == .demo || syncState == .loggedOut {
-            syncState = .idle
-        }
-        // Si cambiaron credenciales (login nuevo o refresh), traemos remoto.
+        let credentials = SyncCredentials(accessToken: accessToken, userId: userId)
+        let changed = syncCredentials != credentials
+        syncCredentials = credentials
         if changed {
-            Task { [weak self] in await self?.fetchRemoteAndMerge() }
-            refreshNovaStreak()
+            retryTask?.cancel()
+            retryTask = nil
+            syncState = .idle
+            requestSync()
         }
     }
 
-    /// Fetch remoto + merge con local. El servidor gana por id, salvo en
-    /// los eventos con cambios locales sin confirmar (`dirtyEventIds`), que
-    /// conservan la versión local y se vuelven a subir. Los eventos locales
-    /// que el servidor no conoce también se suben (primer login con datos
-    /// creados sin cuenta, o altas que fallaron por red).
+    private func loadCurrentAccount() {
+        restoringHomeReply = true
+        homeReplyDeadlineTask?.cancel()
+        let snapshot = FocusLocalStore.load(FocusSyncSnapshot.self, forKey: .syncSnapshot)
+        events = snapshot?.events ?? []
+        tasks = snapshot?.tasks ?? []
+        outbox = snapshot?.outbox ?? FocusSyncOutbox()
+        recoveryEventIDs = snapshot?.recoveryEventIDs ?? [:]
+        recoveryTaskIDs = snapshot?.recoveryTaskIDs ?? [:]
+        novaAppliedActionIDs = snapshot?.novaAppliedActionIDs ?? []
+        pendingSyncCount = outbox.mutations.count
+        pendingDeleteEventIds = Set(outbox.mutations.filter { $0.entity == .event && $0.operation == .delete }.map(\.id))
+        pendingDeleteTaskIds = Set(outbox.mutations.filter { $0.entity == .task && $0.operation == .delete }.map(\.id))
+        suggestions = FocusLocalStore.load([NovaSuggestion].self, forKey: .suggestions) ?? []
+        novaMessages = FocusLocalStore.load([NovaMessage].self, forKey: .novaMessages) ?? []
+        settings = FocusLocalStore.load(AppSettings.self, forKey: .settings) ?? .defaults
+        dismissedDemoEventTitles = Set(FocusLocalStore.load([String].self, forKey: .dismissedDemoEvents) ?? [])
+        dismissedDemoTaskTitles = Set(FocusLocalStore.load([String].self, forKey: .dismissedDemoTasks) ?? [])
+        novaContext = NovaContext()
+        lastSyncAt = nil
+        localSaveError = nil
+        notificationPermissionDenied = false
+        systemEvents = []
+        refreshSystemEvents()
+        restoreHomeReply()
+        syncWidgetSnapshot()
+    }
+
+    private var homeReplyContext: String {
+        HomeReplyState.context(tasks: tasks, events: events + systemEvents)
+    }
+
+    private func restoreHomeReply() {
+        // Legacy history is deliberately not promoted into Home on launch.
+        homeReplyBeingRead = nil
+        homeReplyState = FocusLocalStore.load(HomeReplyState.self, forKey: .homeReply)
+        restoringHomeReply = false
+        refreshHomeReply()
+        scheduleHomeReplyDeadline()
+    }
+
+    private func publishHomeReply(_ reply: NovaMessage) {
+        guard homeReplyState?.messageID != reply.id else { return }
+        let state = HomeReplyState(message: reply, context: homeReplyContext)
+        guard FocusLocalStore.saveSync(state, forKey: .homeReply) else { return }
+        homeReplyState = state
+        refreshHomeReply()
+        scheduleHomeReplyDeadline()
+    }
+
+    /// Called by domain changes, the app lifecycle and one deadline task;
+    /// no view-local flags, randomized hashes or polling determine relevance.
+    func refreshHomeReply(now: Date = Date()) {
+        guard !restoringHomeReply else { return }
+        guard let state = homeReplyState else { homeReplyPhase = .hidden; return }
+        // A deadline or a background refresh must not remove the text under
+        // someone's eyes. Explicit dismissal/new turns still take effect.
+        if state.hiddenReason == nil, homeReplyBeingRead == state.messageID,
+           novaMessages.contains(where: { $0.id == state.messageID }) { return }
+        if state.hiddenReason == nil {
+            if state.phase(at: now) == .hidden { hideHomeReply(reason: .expired) }
+            else if state.context != homeReplyContext { hideHomeReply(reason: .contextChanged) }
+            else if !novaMessages.contains(where: { $0.id == state.messageID }) { hideHomeReply(reason: .superseded) }
+        }
+        let phase = homeReplyState?.phase(at: now) ?? .hidden
+        if homeReplyPhase != phase { homeReplyPhase = phase }
+    }
+
+    @discardableResult
+    private func hideHomeReply(reason: HomeReplyState.HiddenReason) -> Bool {
+        guard !restoringHomeReply, var state = homeReplyState, state.hiddenReason == nil else { return true }
+        state.hiddenReason = reason
+        let saved = FocusLocalStore.saveSync(state, forKey: .homeReply)
+        // A manual dismissal is acknowledged only when its persistence succeeds.
+        guard saved || reason != .dismissed else { return false }
+        homeReplyDeadlineTask?.cancel()
+        homeReplyState = state
+        homeReplyPhase = .hidden
+        return saved
+    }
+
+    @discardableResult
+    func dismissHomeReply(_ messageID: UUID) -> Bool {
+        guard homeReplyState?.messageID == messageID else { return false }
+        return hideHomeReply(reason: .dismissed)
+    }
+
+    /// View visibility is ephemeral; persisted deadlines and terminal dismissal
+    /// remain scoped to the original account and reply identity.
+    func setHomeReplyReading(_ messageID: UUID, reading: Bool) {
+        if reading {
+            guard homeReplyState?.messageID == messageID, homeReplyPhase != .hidden else { return }
+            homeReplyBeingRead = messageID
+        } else if homeReplyBeingRead == messageID {
+            homeReplyBeingRead = nil
+            refreshHomeReply()
+            scheduleHomeReplyDeadline()
+        }
+    }
+
+    private func scheduleHomeReplyDeadline() {
+        homeReplyDeadlineTask?.cancel()
+        guard let state = homeReplyState, state.hiddenReason == nil else { return }
+        let generation = accountGeneration
+        homeReplyDeadlineTask = Task { [weak self] in
+            for deadline in Set([min(state.compactAt, state.expiresAt), state.expiresAt]).sorted() {
+                let delay = deadline.timeIntervalSinceNow
+                if delay > 0 {
+                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                }
+                guard !Task.isCancelled, let self, self.accountGeneration == generation,
+                      self.homeReplyState?.messageID == state.messageID else { return }
+                self.refreshHomeReply()
+            }
+        }
+    }
+
+    private func requestSync() {
+        guard syncCredentials != nil else { return }
+        Task { [weak self] in await self?.fetchRemoteAndMerge() }
+    }
+
+    /// A single worker uploads queued changes in order before reading remote
+    /// rows. New edits during a request keep their revision and are drained next.
     func fetchRemoteAndMerge() async {
-        guard let creds = syncCredentials else { return }
+        guard syncCredentials != nil else { return }
+        if let current = syncTask {
+            await current.value
+            return
+        }
+        retryTask?.cancel()
+        retryTask = nil
+        let generation = accountGeneration
+        let worker = Task { [weak self] in
+            guard let self else { return }
+            await self.runSync(generation: generation)
+        }
+        syncTask = worker
+        await worker.value
+        guard accountGeneration == generation else { return }
+        syncTask = nil
+    }
+
+    private func runSync(generation: UUID) async {
+        guard let credentials = syncCredentials else { return }
         syncState = .syncing
         do {
-            async let remoteEvents = SupabaseSyncService.fetchEvents(
-                accessToken: creds.accessToken, userId: creds.userId.uuidString
-            )
-            async let remoteTasks = SupabaseSyncService.fetchTasks(
-                accessToken: creds.accessToken, userId: creds.userId.uuidString
-            )
-            let (events, tasks) = try await (remoteEvents, remoteTasks)
-            // La sesión pudo cambiar mientras el fetch estaba en vuelo
-            // (cerrar sesión, borrar la cuenta, entrar con otra). Si ya no
-            // es la misma cuenta, estas filas NO se mezclan con lo local.
-            guard syncCredentials?.userId == creds.userId else { return }
-            mergeRemoteEvents(events)
-            mergeRemoteTasks(tasks)
+            repeat {
+                while let mutation = outbox.mutations.first {
+                    try Task.checkCancellation()
+                    guard accountGeneration == generation else { return }
+                    // Capture current data with its queued revision before await.
+                    switch (mutation.entity, mutation.operation) {
+                    case (.event, .upsert):
+                        if let event = events.first(where: { $0.id == mutation.id }) {
+                            try await syncTransport.upsertEvent(RemoteFocusEvent(local: event, userId: credentials.userId), credentials.accessToken)
+                        }
+                    case (.task, .upsert):
+                        if let task = tasks.first(where: { $0.id == mutation.id }) {
+                            try await syncTransport.upsertTask(RemoteFocusTask(local: task, userId: credentials.userId), credentials.accessToken)
+                        }
+                    case (.event, .delete):
+                        try await syncTransport.deleteEvent(mutation.id, credentials.accessToken)
+                    case (.task, .delete):
+                        try await syncTransport.deleteTask(mutation.id, credentials.accessToken)
+                    }
+                    try Task.checkCancellation()
+                    guard accountGeneration == generation else { return }
+                    outbox.acknowledge(mutation)
+                    refreshPendingDeletes()
+                    persistSyncSnapshot()
+                }
+                async let remoteEvents = syncTransport.fetchEvents(credentials.accessToken, credentials.userId.uuidString)
+                async let remoteTasks = syncTransport.fetchTasks(credentials.accessToken, credentials.userId.uuidString)
+                let (incomingEvents, incomingTasks) = try await (remoteEvents, remoteTasks)
+                try Task.checkCancellation()
+                guard accountGeneration == generation else { return }
+                mergeRemoteEvents(incomingEvents.filter { $0.userId == credentials.userId })
+                mergeRemoteTasks(incomingTasks.filter { $0.userId == credentials.userId })
+                // A mutation made while fetching is protected by the outbox and
+                // will be uploaded before a subsequent remote reconciliation.
+            } while !outbox.mutations.isEmpty
+            guard accountGeneration == generation else { return }
             lastSyncAt = Date()
+            retryAttempt = 0
             syncState = .idle
-        } catch let err as SupabaseSyncError {
-            guard syncCredentials?.userId == creds.userId else { return }
-            debugLog("[Sync] fetch falló: \(err.debugDetail)")
-            syncState = .error(err.errorDescription ?? "No pudimos sincronizar.")
+        } catch is CancellationError {
+            // Ownership changed or the user cleared local data.
         } catch {
-            guard syncCredentials?.userId == creds.userId else { return }
-            syncState = .error("No pudimos sincronizar. Inténtalo más tarde.")
+            guard accountGeneration == generation else { return }
+            syncState = .error("Tus cambios están guardados en este iPhone. Reintentaremos la sincronización cuando haya conexión.")
+            scheduleRetry(generation: generation)
         }
     }
 
-    /// Merge in-place de las filas remotas (incluye tombstones):
-    /// - Fila con `deleted_at` → el evento se borra también aquí.
-    /// - Id en `pendingDeleteEventIds` → el usuario lo borró localmente y
-    ///   el remoto aún lo muestra: se excluye y se reintenta el borrado.
-    /// - Id en `dirtyEventIds` → hay un cambio local sin confirmar: gana
-    ///   lo local y se vuelve a subir.
-    /// - Resto → gana el servidor, conservando los campos que solo viven
-    ///   en el iPhone (estado, destacado, tareas vinculadas).
-    private func mergeRemoteEvents(_ remote: [RemoteFocusEvent]) {
-        var byId = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
-        // Quitar primero los que el usuario ya borró localmente — defensa
-        // contra "revivir" eventos cuando el delete remoto falló por red.
-        for id in pendingDeleteEventIds { byId.removeValue(forKey: id) }
-
-        var idsToRetryDelete: [UUID] = []
-        var removedRemotely: [UUID] = []
-        var confirmedDeletes = false
-        var remoteIds = Set<UUID>()
-        for r in remote {
-            remoteIds.insert(r.id)
-            if r.deletedAt != nil {
-                // Tombstone: borrado confirmado en el servidor (desde este
-                // u otro dispositivo).
-                if pendingDeleteEventIds.remove(r.id) != nil { confirmedDeletes = true }
-                if byId.removeValue(forKey: r.id) != nil { removedRemotely.append(r.id) }
-                dirtyEventIds.remove(r.id)
-                continue
-            }
-            guard var incoming = r.toLocal() else { continue }
-            if pendingDeleteEventIds.contains(incoming.id) {
-                idsToRetryDelete.append(incoming.id)
-                continue
-            }
-            if let existing = byId[incoming.id] {
-                // Cambio local pendiente de subir: no lo pisamos.
-                if dirtyEventIds.contains(incoming.id) { continue }
-                incoming.status = existing.status
-                incoming.featured = existing.featured
-                incoming.linkedTaskIds = existing.linkedTaskIds
-            }
-            byId[incoming.id] = incoming
+    private func scheduleRetry(generation: UUID) {
+        retryAttempt = min(retryAttempt + 1, 6)
+        let seconds = min(60, 1 << retryAttempt)
+        retryTask?.cancel()
+        retryTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000) }
+            catch { return }
+            guard let self, self.accountGeneration == generation else { return }
+            self.retryTask = nil
+            await self.fetchRemoteAndMerge()
         }
-        // Eventos que existen aquí pero el servidor no conoce: quedan
-        // marcados para subir.
-        for id in byId.keys where !remoteIds.contains(id) {
-            dirtyEventIds.insert(id)
+    }
+
+    private func mergeRemoteEvents(_ remote: [RemoteFocusEvent]) {
+        var byId = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { _, newest in newest })
+        for row in remote {
+            guard !outbox.contains(.event, id: row.id) else { continue }
+            if row.deletedAt != nil {
+                byId.removeValue(forKey: row.id)
+            } else if var event = row.toLocal() {
+                // These fields are not represented in the current server schema.
+                // Keep them locally until a versioned server migration supports them.
+                if let prior = byId[row.id] {
+                    event.status = prior.status
+                    event.featured = prior.featured
+                    event.linkedTaskIds = prior.linkedTaskIds
+                }
+                byId[row.id] = event
+            }
         }
         events = byId.values.sorted { $0.startTime < $1.startTime }
         persistEvents()
-        if confirmedDeletes { persistPendingDeleteEvents() }
-        for id in removedRemotely {
-            LocalNotificationService.shared.cancelReminder(eventId: id)
-        }
-        // Re-sync notificaciones locales: si algún evento remoto trajo un
-        // recordatorio futuro nuevo, lo programamos. Identifiers estables
-        // por id → no duplica para los que ya estaban programados.
         resyncAllLocalNotifications()
-        // Reintentar soft-deletes pendientes que el servidor todavía
-        // muestra (probablemente el primer intento falló por red).
-        for id in idsToRetryDelete { softDeleteEventRemote(id) }
-        // Subir lo que quedó pendiente (ediciones sin red, altas fallidas,
-        // eventos creados antes de iniciar sesión).
-        flushDirtyEvents()
-    }
-
-    /// Sube en lote los eventos con cambios locales sin confirmar.
-    private func flushDirtyEvents() {
-        guard syncCredentials != nil else { return }
-        let knownIds = Set(events.map { $0.id })
-        dirtyEventIds.formIntersection(knownIds)
-        persistDirtyEvents()
-        let pending = events.filter { dirtyEventIds.contains($0.id) }
-        guard !pending.isEmpty else { return }
-        let chunkSize = 200
-        var index = 0
-        while index < pending.count {
-            let chunk = Array(pending[index..<min(index + chunkSize, pending.count)])
-            enqueueRemoteMutation { [weak self] in
-                await self?.performEventUpload(chunk)
-            }
-            index += chunkSize
-        }
-    }
-
-    /// Upsert remoto de `batch`. Corre dentro de la cola serial. Usa las
-    /// credenciales vigentes al ejecutar (el token pudo renovarse mientras
-    /// esperaba turno).
-    private func performEventUpload(_ batch: [FocusEvent]) async {
-        guard let creds = syncCredentials, !batch.isEmpty else { return }
-        do {
-            let rows = batch.map { RemoteFocusEvent(local: $0, userId: creds.userId) }
-            try await SupabaseSyncService.upsertEvents(rows, accessToken: creds.accessToken)
-            guard syncCredentials?.userId == creds.userId else { return }
-            // Confirmado. Deja de estar pendiente solo lo que no cambió
-            // mientras subía (si cambió, hay otra subida encolada detrás).
-            for uploaded in batch {
-                let current = events.first(where: { $0.id == uploaded.id })
-                if current == nil || current == uploaded {
-                    dirtyEventIds.remove(uploaded.id)
-                }
-            }
-            persistDirtyEvents()
-            // Si veníamos arrastrando un .error transitorio, lo
-            // normalizamos en cuanto vuelve un upload exitoso.
-            if case .error = syncState { syncState = .idle }
-        } catch let err as SupabaseSyncError {
-            guard syncCredentials?.userId == creds.userId else { return }
-            debugLog("[Sync] upsert falló: \(err.debugDetail)")
-            syncState = .error(err.errorDescription ?? "No pudimos sincronizar.")
-        } catch {
-            guard syncCredentials?.userId == creds.userId else { return }
-            syncState = .error("No pudimos sincronizar. Inténtalo más tarde.")
-        }
     }
 
     private func mergeRemoteTasks(_ remote: [RemoteFocusTask]) {
-        var byId = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
-        for id in pendingDeleteTaskIds { byId.removeValue(forKey: id) }
-
-        var idsToRetryDelete: [UUID] = []
-        for r in remote {
-            if pendingDeleteTaskIds.contains(r.id) {
-                idsToRetryDelete.append(r.id)
-                continue
+        var byId = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, newest in newest })
+        for row in remote {
+            guard !outbox.contains(.task, id: row.id) else { continue }
+            if row.deletedAt != nil {
+                byId.removeValue(forKey: row.id)
+            } else {
+                var task = row.toLocal()
+                task.parentTaskId = byId[row.id]?.parentTaskId
+                byId[row.id] = task
             }
-            byId[r.id] = r.toLocal()
         }
-        tasks = Array(byId.values)
+        tasks = byId.values.sorted { $0.id.uuidString < $1.id.uuidString }
         persistTasks()
-        for id in idsToRetryDelete { softDeleteTaskRemote(id) }
+        if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
     }
 
-    /// Background upsert. Marca el evento como pendiente ANTES de subirlo:
-    /// si el upsert falla (sin red, token vencido), el cambio local no se
-    /// revierte y se reintenta en la próxima sincronización.
-    private func uploadEvent(_ event: FocusEvent) {
-        guard syncCredentials != nil else { return }
-        dirtyEventIds.insert(event.id)
-        persistDirtyEvents()
-        enqueueRemoteMutation { [weak self] in
-            await self?.performEventUpload([event])
-        }
+    private func enqueueSync(_ entity: FocusSyncOutbox.Entity, id: UUID, operation: FocusSyncOutbox.Operation) {
+        // Account-owned edits remain queued even while a token is being refreshed.
+        // Guest edits live in their own partition and never enter a user's cloud.
+        if activeAccountID != nil { outbox.enqueue(entity, id: id, operation: operation) }
+        refreshPendingDeletes()
     }
 
-    private func uploadTask(_ task: FocusTask) {
-        guard let creds = syncCredentials else { return }
-        Task { [weak self] in
-            do {
-                let remote = RemoteFocusTask(local: task, userId: creds.userId)
-                try await SupabaseSyncService.upsertTask(remote, accessToken: creds.accessToken)
-                await MainActor.run {
-                    if case .error = self?.syncState { self?.syncState = .idle }
-                }
-            } catch let err as SupabaseSyncError {
-                await MainActor.run {
-                    self?.syncState = .error(err.errorDescription ?? "Sync error")
-                }
-            } catch {
-                await MainActor.run {
-                    self?.syncState = .error(error.localizedDescription)
-                }
-            }
-        }
+    private func refreshPendingDeletes() {
+        pendingSyncCount = outbox.mutations.count
+        pendingDeleteEventIds = Set(outbox.mutations.filter { $0.entity == .event && $0.operation == .delete }.map(\.id))
+        pendingDeleteTaskIds = Set(outbox.mutations.filter { $0.entity == .task && $0.operation == .delete }.map(\.id))
     }
 
-    private func softDeleteEventRemote(_ id: UUID) {
-        guard syncCredentials != nil else { return }
-        enqueueRemoteMutation { [weak self] in
-            await self?.performEventSoftDelete(id)
-        }
-    }
-
-    /// Soft-delete remoto. Corre dentro de la cola serial, detrás de
-    /// cualquier upsert previo del mismo evento.
-    private func performEventSoftDelete(_ id: UUID) async {
-        guard let creds = syncCredentials else { return }
-        do {
-            try await SupabaseSyncService.softDeleteEvent(id: id, accessToken: creds.accessToken)
-            guard syncCredentials?.userId == creds.userId else { return }
-            // Confirmado en remoto: lo sacamos de la cola pendiente
-            // y, si era el último error, normalizamos el estado.
-            pendingDeleteEventIds.remove(id)
-            persistPendingDeleteEvents()
-            if case .error = syncState { syncState = .idle }
-        } catch let err as SupabaseSyncError {
-            guard syncCredentials?.userId == creds.userId else { return }
-            debugLog("[Sync] soft-delete falló: \(err.debugDetail)")
-            syncState = .error(err.errorDescription ?? "No pudimos sincronizar.")
-        } catch {
-            guard syncCredentials?.userId == creds.userId else { return }
-            syncState = .error("No pudimos sincronizar. Inténtalo más tarde.")
-        }
-    }
-
-    private func softDeleteTaskRemote(_ id: UUID) {
-        guard let creds = syncCredentials else { return }
-        Task { [weak self] in
-            do {
-                try await SupabaseSyncService.softDeleteTask(id: id, accessToken: creds.accessToken)
-                await MainActor.run {
-                    self?.pendingDeleteTaskIds.remove(id)
-                    self?.persistPendingDeleteTasks()
-                    if case .error = self?.syncState { self?.syncState = .idle }
-                }
-            } catch let err as SupabaseSyncError {
-                await MainActor.run {
-                    self?.syncState = .error(err.errorDescription ?? "Sync error")
-                }
-            } catch {
-                await MainActor.run {
-                    self?.syncState = .error(error.localizedDescription)
-                }
-            }
-        }
+    @discardableResult
+    private func persistSyncSnapshot() -> Bool {
+        let saved = FocusLocalStore.saveSync(FocusSyncSnapshot(events: events, tasks: tasks, outbox: outbox, recoveryEventIDs: recoveryEventIDs, recoveryTaskIDs: recoveryTaskIDs, novaAppliedActionIDs: novaAppliedActionIDs), forKey: .syncSnapshot)
+        localSaveError = saved ? nil : "No pudimos guardar el cambio. Revisa el espacio disponible en tu iPhone e inténtalo de nuevo."
+        if let localSaveError { syncState = .error(localSaveError) }
+        return saved
     }
 
     // MARK: - Historial conversacional (compartido chat ↔ Mi Día)
@@ -5631,7 +5815,12 @@ final class FocusDataStore: ObservableObject {
 
     // MARK: - Persistencia (privado)
 
-    private func persistEvents()       { FocusLocalStore.save(events, forKey: .events); syncWidgetSnapshot() }
+    @discardableResult
+    private func persistEvents() -> Bool {
+        let saved = persistSyncSnapshot()
+        syncWidgetSnapshot()
+        return saved
+    }
 
     // MARK: - Widget snapshot (App Group)
 
@@ -5643,24 +5832,20 @@ final class FocusDataStore: ObservableObject {
         .entrenamiento: "16A34A", .reminder: "D97706",
     ]
 
-    /// Escribe el snapshot de eventos de los PRÓXIMOS 7 DÍAS (propios +
-    /// calendario del iPhone) al App Group y pide a WidgetKit que refresque.
-    /// Formato JSON mínimo: t=título, s/e=epoch inicio/fin, c=hex. Se llama
-    /// en cada persistEvents() y refreshSystemEvents() — barato (pocos KB).
-    ///
-    /// Por qué 7 días y no solo hoy: el widget filtra "hoy" por su cuenta
-    /// en cada refresh. Con un snapshot de un solo día, si el usuario no
-    /// abría la app al día siguiente el widget mostraba "Día libre" aunque
-    /// tuviera eventos — información falsa en el home screen.
+    /// Escribe el snapshot de eventos de HOY (propios + calendario del
+    /// iPhone) al App Group y pide a WidgetKit que refresque. Formato JSON
+    /// mínimo: t=título, s/e=epoch inicio/fin, c=hex. Se llama en cada
+    /// persistEvents() y refreshSystemEvents() — barato (pocos KB).
     func syncWidgetSnapshot() {
+        #if DEBUG
+        if CommandLine.arguments.contains("--ui-testing") { return }
+        #endif
         guard let defaults = UserDefaults(suiteName: "group.me.usefocus.app") else { return }
         let cal = Calendar.current
-        let windowStart = cal.startOfDay(for: Date())
-        let windowEnd = cal.date(byAdding: .day, value: 7, to: windowStart) ?? windowStart.addingTimeInterval(7 * 86_400)
         let today = (events + systemEvents)
-            .filter { $0.startTime >= windowStart && $0.startTime < windowEnd && $0.status != .cancelled }
+            .filter { cal.isDateInToday($0.startTime) }
             .sorted { $0.startTime < $1.startTime }
-            .prefix(60)
+            .prefix(12)
         let payload: [[String: Any]] = today.map { ev in
             var item: [String: Any] = [
                 "t": ev.title,
@@ -5668,52 +5853,19 @@ final class FocusDataStore: ObservableObject {
                 "c": Self.widgetSectionHex[ev.section] ?? "2563EB",
             ]
             if let end = ev.endTime { item["e"] = end.timeIntervalSince1970 }
-            // Campos para que el widget "entienda" el día (v1 extendido; el
-            // widget tolera snapshots viejos sin ellos): id, sección, símbolo,
-            // lugar y si es puntual (recordatorio / duración inferida).
-            item["id"] = ev.id.uuidString
-            item["k"] = ev.section.rawValue
-            item["y"] = ev.section.symbol
-            item["r"] = ev.displayAsPointInTime
-            if let place = ev.location?.trimmingCharacters(in: .whitespacesAndNewlines), !place.isEmpty {
-                item["l"] = place
-            }
             return item
         }
         if let data = try? JSONSerialization.data(withJSONObject: payload) {
             defaults.set(data, forKey: "widget.events.v1")
         }
-        syncWidgetMeta(reload: false)
         WidgetCenter.shared.reloadAllTimelines()
     }
-
-    /// Datos de Nova que muestran los widgets: racha y sugerencias
-    /// pendientes. Solo pide recargar si algo cambió, para no gastar el
-    /// presupuesto de recargas de WidgetKit.
-    func syncWidgetMeta(reload: Bool = true) {
-        guard let defaults = UserDefaults(suiteName: "group.me.usefocus.app") else { return }
-        var meta: [String: Any] = ["ps": pendingDisplaySuggestions.count]
-        if let streak = novaStreak {
-            meta["sd"] = streak.days
-            meta["sr"] = streak.resetAvailable
-        }
-        guard let data = try? JSONSerialization.data(withJSONObject: meta, options: [.sortedKeys]),
-              defaults.data(forKey: "widget.meta.v1") != data else { return }
-        defaults.set(data, forKey: "widget.meta.v1")
-        if reload { WidgetCenter.shared.reloadAllTimelines() }
-    }
-    private func persistTasks()        { FocusLocalStore.save(tasks, forKey: .tasks) }
-    private func persistSuggestions()  {
-        FocusLocalStore.save(suggestions, forKey: .suggestions)
-        syncWidgetMeta()
-    }
-    /// Persiste solo los últimos 400 mensajes: el historial se re-codifica
-    /// completo en cada mensaje y se decodifica en el arranque, así que sin
-    /// tope crecía para siempre.
-    private func persistNovaMessages() {
-        FocusLocalStore.save(Array(novaMessages.suffix(400)), forKey: .novaMessages)
-    }
-    private func persistSettings()     { FocusLocalStore.save(settings, forKey: .settings) }
+    @discardableResult
+    private func persistTasks() -> Bool { persistSyncSnapshot() }
+    private func persistSuggestions()  { FocusLocalStore.save(suggestions, forKey: .suggestions) }
+    private func persistNovaMessages() { FocusLocalStore.save(novaMessages, forKey: .novaMessages) }
+    @discardableResult
+    private func persistSettings() -> Bool { FocusLocalStore.saveSync(settings, forKey: .settings) }
 
     // MARK: - Estado: usuario ya creó algo?
 
@@ -5790,54 +5942,95 @@ final class FocusDataStore: ObservableObject {
         }
     }
 
-    func addEvent(_ event: FocusEvent) {
-        events.append(event)
-        events.sort { $0.startTime < $1.startTime }
-        persistEvents()
-        uploadEvent(event)
+    /// Mutations become visible as successful only after their data and outbox
+    /// are atomically on disk. A failed write restores the previous UI state.
+    private func commitLocalMutation(_ mutation: () -> Void) -> Bool {
+        let previous = FocusSyncSnapshot(events: events, tasks: tasks, outbox: outbox, recoveryEventIDs: recoveryEventIDs, recoveryTaskIDs: recoveryTaskIDs, novaAppliedActionIDs: novaAppliedActionIDs)
+        mutation()
+        if let currentNovaActionID { novaAppliedActionIDs.insert(currentNovaActionID) }
+        guard persistSyncSnapshot() else {
+            events = previous.events
+            tasks = previous.tasks
+            outbox = previous.outbox
+            recoveryEventIDs = previous.recoveryEventIDs ?? [:]
+            recoveryTaskIDs = previous.recoveryTaskIDs ?? [:]
+            novaAppliedActionIDs = previous.novaAppliedActionIDs ?? []
+            refreshPendingDeletes()
+            HapticManager.shared.warning()
+            return false
+        }
+        syncWidgetSnapshot()
+        if settings.proactiveAdviceEnabled == true, previous.tasks != tasks { resyncAllLocalNotifications() }
+        return true
+    }
+
+    @discardableResult
+    func addEvent(_ event: FocusEvent) -> Bool {
+        guard !events.contains(where: { $0.id == event.id }) else { return false }
+        guard commitLocalMutation({
+            events.append(event)
+            events.sort { $0.startTime < $1.startTime }
+            enqueueSync(.event, id: event.id, operation: .upsert)
+        }) else { return false }
+        FocusTelemetry.recordFirstItem()
+        if event.isReminder == true || !(event.reminderOffsets?.isEmpty ?? true) {
+            FocusTelemetry.record(.reminderCreated)
+        }
+        requestSync()
         syncLocalNotification(for: event)
         HapticManager.shared.success()
-        // [NovaMemory Phase 3] Aprendizaje pasivo desde eventos creados:
-        // si el título menciona personas ("Cumpleaños de Urrutia",
-        // "Reunión con Juan Pablo"), guardamos low-confidence personAlias.
-        // Próxima vez que el user mencione esa persona, Nova ya la conoce.
-        NovaMemoryStore.shared.passivelyLearnFromEvent(title: event.title)
-        if ReviewPromptPolicy.registerEventCreated() {
-            reviewRequestToken += 1
-        }
+        if settings.novaMemoryEnabled { NovaMemoryStore.shared.passivelyLearnFromEvent(title: event.title) }
+        return true
     }
 
-    func deleteEvent(_ id: UUID) {
-        // ORDEN CRÍTICO: persistir la intención de borrar ANTES de
-        // persistir el array de eventos. Si la app se mata entre
-        // `persistEvents` y `persistPendingDeleteEvents`, al relanzarse
-        // tendríamos events.json sin el ítem PERO pendingDelete sin la
-        // id, y el próximo `fetchRemoteAndMerge` lo resucitaría desde
-        // Supabase. Persistiendo pendingDelete primero, el merge SIEMPRE
-        // lo excluye aunque crashee al medio.
-        if syncCredentials != nil {
-            pendingDeleteEventIds.insert(id)
-            persistPendingDeleteEvents()
-        }
-        events.removeAll { $0.id == id }
-        persistEvents()
-        if dirtyEventIds.remove(id) != nil { persistDirtyEvents() }
+    @discardableResult
+    func deleteEvent(_ id: UUID) -> Bool {
+        guard events.contains(where: { $0.id == id && $0.effectiveSource == .local }) else { return false }
+        guard commitLocalMutation({
+            events.removeAll { $0.id == id }
+            enqueueSync(.event, id: id, operation: .delete)
+        }) else { return false }
         cleanupStaleSuggestions()
-        softDeleteEventRemote(id)
-        // Cancelar notificación local SIEMPRE — si no existía, no-op.
-        LocalNotificationService.shared.cancelReminder(eventId: id)
+        requestSync()
+        resyncAllLocalNotifications()
+        return true
     }
 
-    /// Actualiza un evento existente. No falla silenciosamente si el id no
-    /// existe — solo no hace nada.
-    func updateEvent(_ event: FocusEvent) {
-        guard let idx = events.firstIndex(where: { $0.id == event.id }) else { return }
-        events[idx] = event
-        events.sort { $0.startTime < $1.startTime }
-        persistEvents()
-        uploadEvent(event)
+    struct EventDeletionReceipt: Identifiable {
+        let id = UUID()
+        let event: FocusEvent
+        let generation: UUID
+        let expiresAt: Date
+    }
+
+    func deleteEventWithUndo(_ id: UUID) -> EventDeletionReceipt? {
+        guard let event = events.first(where: { $0.id == id && $0.effectiveSource == .local }),
+              deleteEvent(id) else { return nil }
+        return EventDeletionReceipt(event: event, generation: accountGeneration,
+                                    expiresAt: Date().addingTimeInterval(10))
+    }
+
+    @discardableResult
+    func undoEventDeletion(_ receipt: EventDeletionReceipt) -> Bool {
+        guard receipt.generation == accountGeneration, Date() <= receipt.expiresAt,
+              !events.contains(where: { $0.id == receipt.event.id }) else { return false }
+        // Same ID and a newer outbox revision supersede a queued or in-flight
+        // delete. Supabase upsert clears its tombstone; replay cannot duplicate it.
+        return addEvent(receipt.event)
+    }
+
+    @discardableResult
+    func updateEvent(_ event: FocusEvent) -> Bool {
+        guard let index = events.firstIndex(where: { $0.id == event.id }) else { return false }
+        guard commitLocalMutation({
+            events[index] = event
+            events.sort { $0.startTime < $1.startTime }
+            enqueueSync(.event, id: event.id, operation: .upsert)
+        }) else { return false }
+        requestSync()
         syncLocalNotification(for: event)
         HapticManager.shared.tick()
+        return true
     }
 
     /// Re-sincroniza la notificación local para `event`. Tres ramas:
@@ -5856,61 +6049,51 @@ final class FocusDataStore: ObservableObject {
     /// pendiente sobrante — así el usuario que apaga el switch deja de ver
     /// alertas inmediatamente.
     private func syncLocalNotification(for event: FocusEvent) {
-        let isReminderEvent = event.isReminder == true
-        let hasOffsets = !(event.reminderOffsets?.isEmpty ?? true)
-        guard (isReminderEvent || hasOffsets), event.startTime > Date() else {
-            LocalNotificationService.shared.cancelReminder(eventId: event.id)
+        resyncAllLocalNotifications()
+    }
+
+    /// One global window protects the nearest 64 alerts across all events and
+    /// offsets. Reconciliation replaces stale requests and refills freed slots.
+    private func resyncAllLocalNotifications() {
+        guard schedulesNotifications else {
+            notificationPermissionDenied = false
             return
         }
-        // Toggle global apagado → cancel todo lo nuestro y no schedule más.
-        guard settings.remindersEnabled else {
-            LocalNotificationService.shared.cancelReminder(eventId: event.id)
-            return
-        }
-        Task { [event] in
-            let status = await LocalNotificationService.shared.currentStatus()
-            switch status {
-            case .authorized, .provisional, .ephemeral:
-                await LocalNotificationService.shared.scheduleReminder(for: event)
-            case .notDetermined:
-                // Pedimos permiso una sola vez. Si el usuario acepta,
-                // programamos. Si rechaza, queda el evento sin alerta —
-                // Ajustes mostrará el estado y dará botón para activar.
-                let resolved = await LocalNotificationService.shared.requestAuthorization()
-                if resolved == .authorized || resolved == .provisional {
-                    await LocalNotificationService.shared.scheduleReminder(for: event)
-                }
-            case .denied:
-                // El usuario rechazó antes. No hacemos nada — Ajustes
-                // mostrará "denegadas" + botón para abrir Settings del iPhone.
-                break
-            @unknown default:
-                break
-            }
+        let generation = accountGeneration
+        let revision = UUID()
+        notificationRevision = revision
+        Task { [weak self] in
+            guard let self, self.accountGeneration == generation, self.notificationRevision == revision else { return }
+            let events = self.settings.remindersEnabled ? self.events : []
+            let wantsAdvice = self.settings.proactiveAdviceEnabled == true
+            let hasReminders = !LocalNotificationService.plannedWindow(events: events, now: Date(), capacity: 1).isEmpty
+            let service = LocalNotificationService.shared
+            let status = await service.currentStatus()
+            guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
+            let resolved = status == .notDetermined && hasReminders ? await service.requestAuthorization() : status
+            guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
+            self.notificationPermissionDenied = resolved == .denied && (hasReminders || wantsAdvice)
+            let allowed = [.authorized, .provisional, .ephemeral].contains(resolved)
+            let tips = allowed && wantsAdvice ? ProactiveAdvice.plan(
+                events: self.events + self.systemEvents, tasks: self.tasks,
+                kinds: self.settings.adviceKinds, interest: self.settings.adviceInterest
+            ) : []
+            await service.synchronizeReminders(for: allowed ? events : [], advice: tips)
         }
     }
 
-    /// Re-sincroniza notificaciones para TODOS los eventos vigentes. Se
-    /// llama al final de `mergeRemoteEvents` y al boot. Programa para:
-    ///  - recordatorios puntuales (`isReminder == true`), Y
-    ///  - eventos regulares con `reminderOffsets` (ej. fútbol 15:00 con
-    ///    aviso 30 min antes — el evento en sí no es reminder pero
-    ///    el offset sí lo es).
-    ///
-    /// Bug fix beta: antes este método filtraba solo `isReminder == true`,
-    /// lo que dejaba sin re-schedular avisos de eventos regulares al
-    /// reabrir la app después de cerrarla.
-    ///
-    /// Los identifiers son estables por id, así que es seguro re-llamar
-    /// (no duplica).
-    private func resyncAllLocalNotifications() {
-        let now = Date()
-        for event in events where event.startTime > now {
-            let isReminderEvent = event.isReminder == true
-            let hasOffsets = !(event.reminderOffsets?.isEmpty ?? true)
-            guard isReminderEvent || hasOffsets else { continue }
-            syncLocalNotification(for: event)
+    /// The system prompt for suggestions is shown only after an explicit tap.
+    @discardableResult
+    func setProactiveAdviceEnabled(_ enabled: Bool) async -> Bool {
+        if !enabled { return updateSettings { $0.proactiveAdviceEnabled = false } }
+        let owner = accountGeneration
+        let status = await LocalNotificationService.shared.requestAuthorization()
+        guard owner == accountGeneration else { return false }
+        guard [.authorized, .provisional, .ephemeral].contains(status) else {
+            _ = updateSettings { $0.proactiveAdviceEnabled = false }
+            return false
         }
+        return updateSettings { $0.proactiveAdviceEnabled = true }
     }
 
     /// Expande una recurrencia local a una lista de fechas concretas.
@@ -5923,7 +6106,6 @@ final class FocusDataStore: ObservableObject {
     /// editar/borrar uno sin que afecte al resto. Trade-off consciente:
     /// editar la "serie" entera requiere editar uno por uno.
     func expandLocalRecurrenceDates(start: Date, recurrence: RecurrenceHint) -> [Date] {
-        let cal = Calendar.current
         // Counts ampliados 2026-05-26 — el usuario espera que "todos los
         // lunes" cubra el semestre o más, no solo 2 meses. Estos valores
         // generan datos razonables sin saturar el storage local.
@@ -5996,7 +6178,6 @@ final class FocusDataStore: ObservableObject {
     /// persistir notificaciones locales tras reinstalar la app, así que
     /// esto cubre el caso. Idempotente: identifiers estables por id.
     func bootstrapLocalNotifications() {
-        guard settings.remindersEnabled else { return }
         resyncAllLocalNotifications()
     }
 
@@ -6010,61 +6191,71 @@ final class FocusDataStore: ObservableObject {
         tasks.filter { $0.category == .hoy && !$0.done }
     }
 
-    func toggleTask(_ id: UUID) {
-        guard let idx = tasks.firstIndex(where: { $0.id == id }) else { return }
-        tasks[idx].done.toggle()
-        tasks[idx].doneAt = tasks[idx].done ? Date() : nil
-        persistTasks()
-        uploadTask(tasks[idx])
-        if tasks[idx].done {
+    @discardableResult
+    func toggleTask(_ id: UUID) -> Bool {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else { return false }
+        guard commitLocalMutation({
+            tasks[index].done.toggle()
+            tasks[index].doneAt = tasks[index].done ? Date() : nil
+            enqueueSync(.task, id: id, operation: .upsert)
+        }) else { return false }
+        requestSync()
+        if tasks[index].done {
+            FocusTelemetry.record(.taskCompleted)
             HapticManager.shared.success()
-        } else {
-            HapticManager.shared.tick()
-        }
+        } else { HapticManager.shared.tick() }
+        return true
     }
 
-    func toggleSubtask(taskId: UUID, subtaskId: UUID) {
-        guard let tIdx = tasks.firstIndex(where: { $0.id == taskId }) else { return }
-        guard let sIdx = tasks[tIdx].subtasks.firstIndex(where: { $0.id == subtaskId }) else { return }
-        tasks[tIdx].subtasks[sIdx].isCompleted.toggle()
-        persistTasks()
-        uploadTask(tasks[tIdx])
+    @discardableResult
+    func toggleSubtask(taskId: UUID, subtaskId: UUID) -> Bool {
+        guard let taskIndex = tasks.firstIndex(where: { $0.id == taskId }),
+              let subtaskIndex = tasks[taskIndex].subtasks.firstIndex(where: { $0.id == subtaskId }) else { return false }
+        guard commitLocalMutation({
+            tasks[taskIndex].subtasks[subtaskIndex].isCompleted.toggle()
+            enqueueSync(.task, id: taskId, operation: .upsert)
+        }) else { return false }
+        requestSync()
         HapticManager.shared.tick()
+        return true
     }
 
-    func addTask(_ task: FocusTask) {
-        // SOLO-EVENTOS (temporal 2026-06-13): tareas deshabilitadas. No-op —
-        // ningún path (Nova chat, Mi Día, backend, TareasView) puede crear
-        // tareas. Reactivar con FocusConfig.tasksEnabled = true.
-        guard FocusConfig.tasksEnabled else { return }
-        tasks.insert(task, at: 0)
-        persistTasks()
-        uploadTask(task)
+    @discardableResult
+    func addTask(_ task: FocusTask) -> Bool {
+        guard FocusConfig.tasksEnabled, !tasks.contains(where: { $0.id == task.id }) else { return false }
+        guard commitLocalMutation({
+            tasks.insert(task, at: 0)
+            enqueueSync(.task, id: task.id, operation: .upsert)
+        }) else { return false }
+        FocusTelemetry.recordFirstItem()
+        requestSync()
         HapticManager.shared.success()
+        return true
     }
 
-    func deleteTask(_ id: UUID) {
-        // Mismo orden defensivo que deleteEvent: pendingDelete persist
-        // ANTES que tasks persist, para que un crash entre los dos no
-        // resucite la tarea al relanzar.
-        if syncCredentials != nil {
-            pendingDeleteTaskIds.insert(id)
-            persistPendingDeleteTasks()
-        }
-        tasks.removeAll { $0.id == id }
-        persistTasks()
+    @discardableResult
+    func deleteTask(_ id: UUID) -> Bool {
+        guard tasks.contains(where: { $0.id == id }) else { return false }
+        guard commitLocalMutation({
+            tasks.removeAll { $0.id == id }
+            enqueueSync(.task, id: id, operation: .delete)
+        }) else { return false }
         cleanupStaleSuggestions()
-        softDeleteTaskRemote(id)
+        requestSync()
         HapticManager.shared.tick()
+        return true
     }
 
-    /// Actualiza una tarea existente. Si el id no existe, no hace nada.
-    func updateTask(_ task: FocusTask) {
-        guard let idx = tasks.firstIndex(where: { $0.id == task.id }) else { return }
-        tasks[idx] = task
-        persistTasks()
-        uploadTask(task)
+    @discardableResult
+    func updateTask(_ task: FocusTask) -> Bool {
+        guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { return false }
+        guard commitLocalMutation({
+            tasks[index] = task
+            enqueueSync(.task, id: task.id, operation: .upsert)
+        }) else { return false }
+        requestSync()
         HapticManager.shared.tick()
+        return true
     }
 
     // MARK: - Sugerencias
@@ -6085,70 +6276,12 @@ final class FocusDataStore: ObservableObject {
             }
             return true
         }
-        // Solo mostrar sugerencias de ejemplo sin cuenta y sin datos
-        // propios. Una cuenta real sin ítems propios ve vacío real.
-        guard !hasUserData, isInDemoMode else { return valid }
-        // Los ejemplos que el usuario ya aprobó/descartó viven en el store
-        // (se copian al actuar); el resto de ejemplos sigue visible. Antes,
-        // actuar sobre UNO hacía desaparecer todos los demás.
-        let handledTitles = Set(suggestions.map { $0.title })
-        let remainingExamples = DemoDataProvider.shared.suggestions()
-            .filter { !handledTitles.contains($0.title) }
-        return valid + remainingExamples
-    }
-
-    /// Devuelve a "pendiente" las sugerencias pospuestas hace más de 4 h
-    /// (o en un día anterior). Antes "Posponer" era un callejón sin salida:
-    /// la sugerencia nunca volvía, aunque la Bandeja prometía que sí.
-    func reactivatePostponedSuggestions() {
-        let now = Date()
-        let cal = Calendar.current
-        var changed = false
-        for idx in suggestions.indices where suggestions[idx].status == .postponed {
-            let since = suggestions[idx].resolvedAt ?? suggestions[idx].createdAt
-            if now.timeIntervalSince(since) >= 4 * 3600 || !cal.isDate(since, inSameDayAs: now) {
-                suggestions[idx].status = .pending
-                suggestions[idx].resolvedAt = nil
-                changed = true
-            }
-        }
-        if changed { persistSuggestions() }
-    }
-
-    // MARK: - Cambio de día / vuelta a primer plano
-
-    /// Inicio del día "actual" según la app. Las vistas que cachean "hoy"
-    /// en `@State` (Calendario) lo observan para no quedarse en ayer si la
-    /// app pasó la medianoche abierta o en background.
-    @Published private(set) var today: Date = Calendar.current.startOfDay(for: Date())
-
-    /// Llamar al volver a primer plano y en cambios de hora significativos
-    /// (medianoche, cambio de zona horaria). Barato e idempotente.
-    func appDidBecomeActive() {
-        let newToday = Calendar.current.startOfDay(for: Date())
-        if newToday != today {
-            today = newToday
-        }
-        // La ventana de eventos del iPhone y la del widget se calculan
-        // desde "hoy": recalcular por si cambió el día.
-        refreshSystemEvents()
-        syncWidgetSnapshot()
-        reactivatePostponedSuggestions()
-        refreshNovaStreak()
-    }
-
-    /// Vuelve a leer la racha de Nova desde el backend (solo con sesión).
-    func refreshNovaStreak() {
-        guard let creds = syncCredentials else {
-            novaStreak = nil
-            return
-        }
-        Task { @MainActor in
-            let streak = await NovaService.fetchStreak(accessToken: creds.accessToken)
-            // La sesión pudo cambiar mientras esperábamos.
-            guard self.syncCredentials?.userId == creds.userId else { return }
-            if let streak { self.novaStreak = streak }
-        }
+        if !valid.isEmpty { return valid }
+        if hasUserData { return [] }
+        // Solo mostrar sugerencias demo en modo demo (no logueado). Una
+        // cuenta real sin ítems propios ve vacío real.
+        guard isInDemoMode else { return [] }
+        return DemoDataProvider.shared.suggestions()
     }
 
     /// Pendientes que se muestran a la UI (incluye fallback de demo). Es lo
@@ -6229,32 +6362,18 @@ final class FocusDataStore: ObservableObject {
             // con startTime/endTime sugeridos.
             let cal = Calendar.current
             let now = Date()
-            let startTime: Date
-            let endTime: Date
-            if let proposed = sug.proposedStart, proposed > now {
-                // La sugerencia trae horario concreto: se respeta.
-                startTime = proposed
-                if let proposedEnd = sug.proposedEnd, proposedEnd > proposed {
-                    endTime = proposedEnd
-                } else {
-                    endTime = cal.date(byAdding: .hour, value: 1, to: proposed) ?? proposed
-                }
-            } else {
-                // Próxima hora en punto. `nextDate` cruza la medianoche
-                // (a las 23:xx "hora + 1" daba 24 → nil → el evento nacía
-                // "ahora").
-                startTime = cal.nextDate(
-                    after: now,
-                    matching: DateComponents(minute: 0, second: 0),
-                    matchingPolicy: .nextTime
-                ) ?? now.addingTimeInterval(3600)
-                endTime = cal.date(byAdding: .hour, value: 1, to: startTime) ?? startTime
-            }
+            let nextHour = cal.date(
+                bySettingHour: cal.component(.hour, from: now) + 1,
+                minute: 0,
+                second: 0,
+                of: now
+            ) ?? now
+            let endHour = cal.date(byAdding: .hour, value: 1, to: nextHour) ?? nextHour
             let event = FocusEvent(
-                title: sug.proposedTitle ?? sug.suggestedAction,
+                title: sug.suggestedAction,
                 notes: sug.detail,
-                startTime: startTime,
-                endTime: endTime,
+                startTime: nextHour,
+                endTime: endHour,
                 section: .foco
             )
             addEvent(event)
@@ -6275,18 +6394,6 @@ final class FocusDataStore: ObservableObject {
             return .taskCreated(task)
 
         case .rebalance, .break_, .prep:
-            // Sugerencia de mover un evento existente: se aplica de verdad
-            // (antes "Aprobar" solo mostraba un toast y no cambiaba nada).
-            if let eventId = sug.relatedEventId,
-               let shift = sug.shiftMinutes, shift != 0,
-               var moved = events.first(where: { $0.id == eventId }) {
-                let delta = TimeInterval(shift * 60)
-                moved.startTime = moved.startTime.addingTimeInterval(delta)
-                if let end = moved.endTime {
-                    moved.endTime = end.addingTimeInterval(delta)
-                }
-                updateEvent(moved)
-            }
             return .acknowledged
         }
     }
@@ -6334,9 +6441,42 @@ final class FocusDataStore: ObservableObject {
     /// - `unsupported(typeName)` queda registrado en `ignored`.
     func applyBackendActions(
         _ actions: [BackendAction],
-        userText: String
+        userText: String,
+        actionIDs: [String] = [],
+        reviewedTiming: Bool = false
     ) -> NovaApplyOutcome {
         var outcome = NovaApplyOutcome()
+        let validation = NovaActionValidator.validate(actions: actions, userText: userText)
+        guard !validation.shouldAsk else {
+            outcome.ignored = ["invalid_batch"]
+            return outcome
+        }
+        // Validate all references before the first mutation, so a stale proposal
+        // cannot leave half an edit/delete batch applied.
+        for (index, action) in actions.enumerated() {
+            if actionIDs.indices.contains(index), novaAppliedActionIDs.contains(actionIDs[index]) { continue }
+            switch action {
+            case .editEvent(let raw, _), .deleteEvent(let raw):
+                guard let id = parseEventId(raw), var event = events.first(where: { $0.id == id }) else {
+                    outcome.ignored = ["event_not_found"]
+                    return outcome
+                }
+                if case .editEvent(_, let updates) = action, !applyUpdates(updates, to: &event) {
+                    outcome.ignored = ["invalid_event_update"]
+                    return outcome
+                }
+            case .toggleTask(let raw), .deleteTask(let raw), .completeTask(let raw, _), .editTask(let raw, _):
+                guard let id = parseEventId(raw), var task = tasks.first(where: { $0.id == id }) else {
+                    outcome.ignored = ["task_not_found"]
+                    return outcome
+                }
+                if case .editTask(_, let updates) = action, !applyTaskUpdates(updates, to: &task) {
+                    outcome.ignored = ["invalid_task_update"]
+                    return outcome
+                }
+            default: break
+            }
+        }
 
         // Cuántas CREACIONES trae el batch. Con 2+ eventos en un mismo
         // mensaje, el detalle trailing extraído del userText completo
@@ -6351,7 +6491,21 @@ final class FocusDataStore: ObservableObject {
         }
         let isMultiEventBatch = creationCount > 1
 
-        for action in actions {
+        actionLoop: for (index, action) in actions.enumerated() {
+            let receipt = actionIDs.indices.contains(index) ? actionIDs[index] : nil
+            if let receipt, novaAppliedActionIDs.contains(receipt) {
+                outcome.summary = outcome.summary ?? "Esos cambios ya estaban aplicados."
+                continue
+            }
+            // Entity and recurring-series writes commit the receipt in the same
+            // atomic snapshot as their complete data and outbox mutations.
+            switch action {
+            case .addEvent, .addRecurringEvent, .editEvent, .deleteEvent, .addTask, .editTask, .completeTask, .toggleTask, .deleteTask:
+                currentNovaActionID = receipt
+            default: currentNovaActionID = nil
+            }
+            defer { currentNovaActionID = nil }
+            let ignoredBefore = outcome.ignored.count
             switch action {
             case .addEvent(let payload):
                 // Gate: si el usuario NO mencionó hora alguna en su texto
@@ -6360,7 +6514,7 @@ final class FocusDataStore: ObservableObject {
                 // El modelo IA suele inventar una hora (típicamente 9 AM
                 // o el horario "razonable" del verbo). En el spec del
                 // producto, sin hora explícita = tarea/pendiente.
-                if !NovaActionNormalizer.userMentionedAnyTimeOfDay(in: userText) {
+                if payload.timeString == nil || payload.timeString?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
                     if !FocusConfig.tasksEnabled {
                         // SOLO-EVENTOS (fix 2026-08-10): degradar a tarea acá
                         // era mentira — `addTask` es no-op con el flag off y
@@ -6385,7 +6539,15 @@ final class FocusDataStore: ObservableObject {
                         }
                         outcome.ignored.append("add_event(no_time_tasks_disabled)")
                     } else if let task = makeTaskFromTimelessEventPayload(payload) {
-                        addTask(task)
+                        if tasks.contains(where: { !$0.done && NovaResponder.normalizeForFuzzy($0.title) == NovaResponder.normalizeForFuzzy(task.title) && $0.dueDate == task.dueDate }) {
+                            outcome.summary = "Ya tenías «\(task.title)» en tus pendientes."
+                            outcome.ignored.append("add_event(duplicate_task)")
+                            continue
+                        }
+                        guard addTask(task) else {
+                            outcome.ignored.append("persistence_failed")
+                            break actionLoop
+                        }
                         outcome.didMutate = true
                         outcome.summary = "Tarea «\(task.title)» agregada."
                         outcome.primaryTaskId = task.id
@@ -6400,7 +6562,7 @@ final class FocusDataStore: ObservableObject {
                     } else {
                         outcome.ignored.append("add_event(no_time_to_task_invalid)")
                     }
-                } else if let localRecurrence = NovaResponder.detectRecurrence(userText.lowercased()),
+                } else if !reviewedTiming, !isMultiEventBatch, let localRecurrence = NovaResponder.detectRecurrence(userText.lowercased()),
                           let backendRecur = makeBackendRecurrence(
                               from: localRecurrence,
                               firstDateString: payload.dateString,
@@ -6412,12 +6574,16 @@ final class FocusDataStore: ObservableObject {
                     // expandimos local detectando recurrence en userText.
                     // Cubre caso del usuario 2026-05-26: "todos los lunes
                     // tengo clases" creaba solo 1 evento. Ahora N (12 weekly).
-                    let created = expandRecurringEvent(
+                    guard let created = expandRecurringEvent(
                         payload: payload,
                         recurrence: backendRecur,
                         userText: userText,
-                        isMultiEventBatch: isMultiEventBatch
-                    )
+                        isMultiEventBatch: isMultiEventBatch,
+                        reviewedTiming: reviewedTiming
+                    ) else {
+                        outcome.ignored.append(localSaveError == nil ? "invalid_recurrence" : "persistence_failed")
+                        break actionLoop
+                    }
                     if !created.isEmpty {
                         outcome.didMutate = true
                         outcome.summary = "Listo. Te dejé «\(payload.title)» todos \(localRecurrence.label) (\(created.count) próximas)."
@@ -6436,9 +6602,9 @@ final class FocusDataStore: ObservableObject {
                             )
                         }
                     } else {
-                        outcome.ignored.append("add_event(recurrence_expand_failed)")
+                        outcome.summary = "Ya tenías esas ocurrencias en tu agenda."
                     }
-                } else if let event = makeEvent(from: payload, userText: userText, isMultiEventBatch: isMultiEventBatch) {
+                } else if let event = makeEvent(from: payload, userText: userText, isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming) {
                     // Anti-duplicado en el path del backend. El local path
                     // ya tenía esta defensa; ahora la centralizamos también
                     // acá para casos donde el backend genere la acción
@@ -6448,11 +6614,13 @@ final class FocusDataStore: ObservableObject {
                         startTime: event.startTime,
                         existingEvents: events
                     ) {
-                        outcome.didMutate = false
                         outcome.summary = "Ya tenías «\(event.title)» a esa hora — no lo dupliqué."
                         outcome.ignored.append("add_event(duplicate)")
                     } else {
-                        addEvent(event)
+                        guard addEvent(event) else {
+                            outcome.ignored.append("persistence_failed")
+                            break actionLoop
+                        }
                         outcome.didMutate = true
                         outcome.summary = summaryForCreatedEvent(event)
                         outcome.primaryEventId = event.id
@@ -6473,11 +6641,15 @@ final class FocusDataStore: ObservableObject {
                 }
 
             case .addRecurringEvent(let payload, let recurrence):
-                let created = expandRecurringEvent(payload: payload, recurrence: recurrence, userText: userText, isMultiEventBatch: isMultiEventBatch)
+                guard let created = expandRecurringEvent(payload: payload, recurrence: recurrence, userText: userText, isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming) else {
+                    outcome.ignored.append(localSaveError == nil ? "invalid_recurrence" : "persistence_failed")
+                    break actionLoop
+                }
                 if !created.isEmpty {
                     outcome.didMutate = true
                     outcome.summary = "Agendé \(created.count) instancia\(created.count == 1 ? "" : "s") de «\(payload.title)»."
                     outcome.primaryEventId = created.first?.id
+                    outcome.createdEvents.append(contentsOf: created)
                     updateNovaContext(
                         from: userText,
                         title: payload.title,
@@ -6487,7 +6659,7 @@ final class FocusDataStore: ObservableObject {
                         eventId: created.first?.id
                     )
                 } else {
-                    outcome.ignored.append("add_recurring_event(empty)")
+                    outcome.summary = "Ya tenías esas ocurrencias en tu agenda."
                 }
 
             case .editEvent(let idString, let updates):
@@ -6496,8 +6668,14 @@ final class FocusDataStore: ObservableObject {
                     outcome.ignored.append("edit_event(id_not_found)")
                     continue
                 }
-                applyUpdates(updates, to: &event)
-                updateEvent(event)
+                guard applyUpdates(updates, to: &event) else {
+                    outcome.ignored.append("edit_event(invalid_time)")
+                    break actionLoop
+                }
+                guard updateEvent(event) else {
+                    outcome.ignored.append("persistence_failed")
+                    break actionLoop
+                }
                 outcome.didMutate = true
                 outcome.summary = "Actualicé «\(event.title)»."
                 outcome.primaryEventId = event.id
@@ -6518,7 +6696,10 @@ final class FocusDataStore: ObservableObject {
                     continue
                 }
                 let title = event.title
-                deleteEvent(id)
+                guard deleteEvent(id) else {
+                    outcome.ignored.append("persistence_failed")
+                    break actionLoop
+                }
                 outcome.didMutate = true
                 outcome.summary = "Eliminé «\(title)»."
                 clearNovaContext()
@@ -6532,7 +6713,15 @@ final class FocusDataStore: ObservableObject {
                     continue
                 }
                 if let task = makeTask(from: payload) {
-                    addTask(task)
+                    if tasks.contains(where: { !$0.done && NovaResponder.normalizeForFuzzy($0.title) == NovaResponder.normalizeForFuzzy(task.title) && $0.dueDate == task.dueDate }) {
+                        outcome.summary = "Ya tenías «\(task.title)» en tus pendientes."
+                        outcome.ignored.append("add_task(duplicate)")
+                        continue
+                    }
+                    guard addTask(task) else {
+                        outcome.ignored.append("persistence_failed")
+                        break actionLoop
+                    }
                     outcome.didMutate = true
                     outcome.summary = "Tarea «\(task.title)» agregada."
                     outcome.primaryTaskId = task.id
@@ -6548,13 +6737,33 @@ final class FocusDataStore: ObservableObject {
                     outcome.ignored.append("add_task(invalid)")
                 }
 
+            case .completeTask(let idString, let done):
+                guard let id = parseEventId(idString), var task = tasks.first(where: { $0.id == id }) else { continue }
+                task.done = done
+                task.doneAt = done ? (task.doneAt ?? Date()) : nil
+                guard updateTask(task) else { outcome.ignored.append("persistence_failed"); break actionLoop }
+                outcome.didMutate = true
+                outcome.summary = done ? "Completé «\(task.title)»." : "«\(task.title)» vuelve a estar pendiente."
+                outcome.primaryTaskId = id
+
+            case .editTask(let idString, let updates):
+                guard let id = parseEventId(idString), var task = tasks.first(where: { $0.id == id }), applyTaskUpdates(updates, to: &task) else { continue }
+                guard updateTask(task) else { outcome.ignored.append("persistence_failed"); break actionLoop }
+                outcome.didMutate = true
+                outcome.summary = "Actualicé «\(task.title)»."
+                outcome.primaryTaskId = id
+                updateNovaContext(from: userText, title: task.title, date: task.dueDate, kind: .task, taskId: id)
+
             case .toggleTask(let idString):
                 guard let id = parseEventId(idString),
                       tasks.contains(where: { $0.id == id }) else {
                     outcome.ignored.append("toggle_task(id_not_found)")
                     continue
                 }
-                toggleTask(id)
+                guard toggleTask(id) else {
+                    outcome.ignored.append("persistence_failed")
+                    break actionLoop
+                }
                 outcome.didMutate = true
                 outcome.summary = "Tarea actualizada."
                 outcome.primaryTaskId = id
@@ -6566,7 +6775,10 @@ final class FocusDataStore: ObservableObject {
                     continue
                 }
                 let title = task.title
-                deleteTask(id)
+                guard deleteTask(id) else {
+                    outcome.ignored.append("persistence_failed")
+                    break actionLoop
+                }
                 outcome.didMutate = true
                 outcome.summary = "Tarea «\(title)» eliminada."
                 clearNovaContext()
@@ -6577,16 +6789,12 @@ final class FocusDataStore: ObservableObject {
                 outcome.ignored.append("remember(skipped_v1)")
 
             case .saveMemory(let key, let value, let categoryStr):
+                guard settings.novaMemoryEnabled else {
+                    outcome.ignored.append("save_memory(disabled)")
+                    continue
+                }
                 // V2 (2026-05-27): el LLM (OpenAI w/ reasoning) detectó
                 // memoria personal. Persistimos en NovaMemoryStore.
-                // Memoria apagada en Ajustes: no se guarda nada.
-                guard NovaMemoryStore.shared.isEnabled else {
-                    outcome.ignored.append("save_memory(memory_disabled)")
-                    if (outcome.summary ?? "").isEmpty {
-                        outcome.summary = "La memoria de Nova está desactivada. Puedes activarla en Ajustes → Nova."
-                    }
-                    break
-                }
                 let category = NovaMemoryCategory(rawValue: categoryStr) ?? .preference
                 let saved = NovaMemoryStore.shared.upsert(NovaMemory(
                     category: category,
@@ -6595,6 +6803,10 @@ final class FocusDataStore: ObservableObject {
                     confidence: 0.95,
                     source: "llm_openai"
                 ))
+                guard NovaMemoryStore.shared.lastPersistenceSucceeded else {
+                    outcome.ignored.append("memory_persistence_failed")
+                    break actionLoop
+                }
                 outcome.didMutate = true
                 // Si el backend ya armó un userConfirmationText (reply),
                 // ese gana — usamos solo summary genérico como fallback.
@@ -6602,12 +6814,16 @@ final class FocusDataStore: ObservableObject {
                     outcome.summary = "Listo, guardé eso."
                 }
                 HapticManager.shared.success()
-                debugLog("[NovaMemory:llm] saved \(saved.category.rawValue) key=\(saved.key)")
+                _ = saved
 
             case .forgetMemory(let key):
                 // V2: el user pidió olvidar algo. "__all__" = clear total.
                 if key == "__all__" {
                     NovaMemoryStore.shared.clearAll()
+                    guard NovaMemoryStore.shared.lastPersistenceSucceeded else {
+                        outcome.ignored.append("memory_persistence_failed")
+                        break actionLoop
+                    }
                     outcome.didMutate = true
                     if (outcome.summary ?? "").isEmpty {
                         outcome.summary = "Listo, borré todas las memorias."
@@ -6615,8 +6831,14 @@ final class FocusDataStore: ObservableObject {
                 } else {
                     let matches = NovaMemoryStore.shared.allActiveMemoriesHuman(maxEntries: 100)
                         .filter { $0.text.lowercased().contains(key.lowercased()) }
-                    for m in matches { NovaMemoryStore.shared.deactivate(id: m.id) }
-                    outcome.didMutate = !matches.isEmpty
+                    for m in matches {
+                        NovaMemoryStore.shared.deactivate(id: m.id)
+                        if !NovaMemoryStore.shared.lastPersistenceSucceeded {
+                            outcome.ignored.append("memory_persistence_failed")
+                            break actionLoop
+                        }
+                    }
+                    outcome.didMutate = outcome.didMutate || !matches.isEmpty
                     if (outcome.summary ?? "").isEmpty {
                         outcome.summary = matches.isEmpty
                             ? "No tenía nada sobre «\(key)»."
@@ -6626,6 +6848,14 @@ final class FocusDataStore: ObservableObject {
 
             case .unsupported(let typeName):
                 outcome.ignored.append("unsupported(\(typeName))")
+            }
+            if let receipt, outcome.ignored.count == ignoredBefore, !novaAppliedActionIDs.contains(receipt) {
+                novaAppliedActionIDs.insert(receipt)
+                if !persistSyncSnapshot() {
+                    novaAppliedActionIDs.remove(receipt)
+                    outcome.ignored.append("receipt_persistence_failed")
+                    break actionLoop
+                }
             }
         }
 
@@ -6714,29 +6944,19 @@ final class FocusDataStore: ObservableObject {
         from payload: BackendEventCreate,
         userText: String,
         isMultiEventBatch: Bool = false,
-        allowPastRollForward: Bool = true
+        reviewedTiming: Bool = false
     ) -> FocusEvent? {
-        // PASO 1: Limpiar título via normalizer (centralizado).
-        // El backend puede devolver "Acuérdame buscar a Juan" sin limpiar
-        // — el normalizer quita reminder triggers, fillers, marcadores
-        // temporales sueltos, normaliza nombres propios, y simplifica
-        // "Ir a buscar X" → "Buscar a X".
-        //
-        // FALLBACK 2026-05-15: si el backend devolvió solo un verbo de
-        // movimiento ("Salir", "Ir"), re-extraemos del userText completo.
-        // Caso real reportado: "Tengo que salir al cumpleaños de Urrutia"
-        // → backend devolvía "Salir" → preferBetterTitle reextrae →
-        // "Cumpleaños de Urrutia".
-        let rawTitle = payload.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let backendCleaned = NovaActionNormalizer.cleanTitle(rawTitle)
-        let cleanedTitle = NovaActionNormalizer.preferBetterTitle(
-            backendCleaned: backendCleaned,
-            userText: userText
-        )
+        // The validated remote plan already contains semantic presentation.
+        // Never re-extract words/details from the utterance after that boundary.
+        let rawTitle = payload.title
+        let presentation = NovaActionNormalizer.semanticPresentation(title: rawTitle, subtitle: payload.subtitle)
+        let cleanedTitle = presentation.title
+        NovaRouteTrace.normalized(beforeTitle: rawTitle, afterTitle: cleanedTitle,
+            beforeSubtitle: payload.subtitle, afterSubtitle: presentation.subtitle)
         guard !cleanedTitle.isEmpty else { return nil }
 
         let cal = Calendar.current
-        guard var startTime = NovaTimeFormatter.resolveDate(
+        guard let startTime = NovaTimeFormatter.resolveDate(
             dateString: payload.dateString,
             timeString: payload.timeString
         ) else { return nil }
@@ -6772,9 +6992,9 @@ final class FocusDataStore: ObservableObject {
                 || NovaActionNormalizer.impliesPunctualReminder(in: userText)
         }()
 
-        // PASO 3: Resolver endTime explícito si el backend lo dio
-        // **Y SOLO SI** el usuario realmente mencionó una hora-fin en su
-        // mensaje. Bug histórico: el modelo IA inventaba `endTimeString` =
+        // PASO 3: Preserve a time range the user reviewed and confirmed.
+        // Automatic captures still require explicit duration in the message.
+        // Bug histórico: el modelo IA inventaba `endTimeString` =
         // `startTime + 1h` aunque el usuario solo dijera "dentista a las 4",
         // y la app respetaba ese rango como real, mostrando "16:00–17:00".
         // El gate `userMentionedExplicitEndTime` (parser local) bloquea esa
@@ -6782,7 +7002,7 @@ final class FocusDataStore: ObservableObject {
         // "por N horas" o "durante N min", se ignora el endTime del backend
         // y el evento queda como punto en el tiempo (`inferredDuration=true`).
         var explicitEnd: Date? = nil
-        if NovaActionNormalizer.userMentionedExplicitEndTime(in: userText),
+        if reviewedTiming || NovaActionNormalizer.userMentionedExplicitEndTime(in: userText),
            let endStr = payload.endTimeString,
            !endStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let end = NovaTimeFormatter.resolveDate(
@@ -6793,25 +7013,8 @@ final class FocusDataStore: ObservableObject {
             explicitEnd = end
         }
 
-        // PASO 3.5 (fix chat→Mi Día 2026-08-10): nunca crear en el pasado
-        // silenciosamente. El backend suele mandar dateString = HOY aunque
-        // la hora del usuario ya haya pasado ("remedios a las 8" a las 21h
-        // → hoy 08:00) y el recordatorio nacía vencido/oculto en Mi Día.
-        // Mismo roll-forward que el path local (hoy PM si alcanza, si no
-        // mañana), gateado en que el usuario NO haya anclado el día. En
-        // expansión recurrente se desactiva (`allowPastRollForward=false`):
-        // mover la primera ocurrencia duplicaría la del día siguiente.
-        if allowPastRollForward {
-            let rolled = NovaActionNormalizer.resolveNonPastStartTime(
-                startTime: startTime, userText: userText
-            )
-            if rolled.didRollForward {
-                explicitEnd = explicitEnd?.addingTimeInterval(
-                    rolled.startTime.timeIntervalSince(startTime)
-                )
-                startTime = rolled.startTime
-            }
-        }
+        // The validated plan owns its civil date. Never move an explicit
+        // backend date to another day or change AM to PM during persistence.
 
         // PASO 4: Sección. Si isReminder → .reminder. Si no, primero icon
         // del backend, luego heurística sobre el TÍTULO LIMPIO.
@@ -6885,39 +7088,8 @@ final class FocusDataStore: ObservableObject {
             resolvedNotes = nil
         }
 
-        // Subtitle: dos fuentes posibles, en orden de prioridad:
-        //   1. Detalle trailing extraído del userText
-        //      (ej. "futbol a las 5 acordarme de llevar la pelota" →
-        //       subtitle "Llevar la pelota"). Esto cubre la mayoría
-        //       de los casos del user spec 2026-05-27.
-        //   2. Split del title si empieza con "reunión de X"
-        //      (ej. "Reunión de mindfulness con Cristina" → title
-        //       "Reunión", subtitle "Mindfulness con Cristina").
-        //
-        //   Si ambos aplican (raro pero posible), gana el detalle
-        //   trailing y se descarta el split (porque el detalle es
-        //   más específico — viene del propio texto del usuario).
-        //   `trailingDetail` ya se computó arriba (antes de PASO 2).
-        let (finalTitle, finalSubtitle): (String, String?) = {
-            // Subtítulo explícito del backend (Claude) gana sobre la extracción local.
-            if let s = payload.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
-                return (cleanedTitle, s)
-            }
-            // En batch multi-evento NO usamos el detalle trailing del
-            // userText completo: pertenece a UN solo segmento y se filtraba
-            // como subtítulo de TODOS los eventos del lote (mismo guard que
-            // isMultiIntent en el path local). El backend es responsable de
-            // mandar el subtitle por-evento en ese caso.
-            if let detail = trailingDetail, !isMultiEventBatch {
-                // Si el cleanedTitle es solo "Reunión" tras strip del detalle,
-                // mantenemos como tal. El detalle gana como subtítulo.
-                return (cleanedTitle, detail)
-            }
-            if let split = NovaActionNormalizer.splitTitleSubtitle(cleanedTitle) {
-                return (split.title, split.subtitle)
-            }
-            return (cleanedTitle, nil)
-        }()
+        let finalTitle = cleanedTitle
+        let finalSubtitle = presentation.subtitle
 
         return FocusEvent(
             title: finalTitle,
@@ -6979,13 +7151,17 @@ final class FocusDataStore: ObservableObject {
         let cleanedTitle = NovaActionNormalizer.cleanTitle(rawLabel)
         guard !cleanedTitle.isEmpty else { return nil }
         let priority = TaskPriority.fromBackendLabel(payload.priority)
-        let category = TaskCategory.fromBackendLabel(payload.category)
+        let dueDate = payload.dateString.flatMap { NovaTimeFormatter.parseISODate($0) }.map { Calendar.current.startOfDay(for: $0) }
+        let category: TaskCategory = dueDate.map { Calendar.current.isDateInToday($0) ? .hoy : .semana }
+            ?? TaskCategory.fromBackendLabel(payload.category)
         let linkedEventId = payload.linkedEventId.flatMap(parseEventId(_:))
         let parentTaskId = payload.parentTaskId.flatMap(parseEventId(_:))
         return FocusTask(
             title: cleanedTitle,
             priority: priority,
             category: category,
+            dueDate: dueDate,
+            dueTime: nil,
             linkedEventId: linkedEventId,
             parentTaskId: parentTaskId
         )
@@ -6993,53 +7169,68 @@ final class FocusDataStore: ObservableObject {
 
     /// Aplica updates parciales a un evento. Solo toca los campos
     /// presentes en `BackendEventUpdates`.
-    private func applyUpdates(_ updates: BackendEventUpdates, to event: inout FocusEvent) {
+    private func applyTaskUpdates(_ updates: BackendTaskUpdates, to task: inout FocusTask) -> Bool {
+        guard updates.label != nil || updates.date != nil || updates.time != nil || updates.priority != nil
+            || updates.done != nil || updates.clearsDate || updates.clearsTime else { return false }
+        if let label = updates.label {
+            let title = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty, title.count <= 160 else { return false }
+            task.title = title
+        }
+        if updates.clearsDate { task.dueDate = nil; task.dueTime = nil }
+        if let date = updates.date {
+            guard let parsed = NovaTimeFormatter.parseISODate(date) else { return false }
+            task.dueDate = parsed
+        }
+        if updates.clearsTime { task.dueTime = nil }
+        if let time = updates.time {
+            guard let day = task.dueDate,
+                  let parsed = NovaTimeFormatter.resolveDate(dateString: NovaTimeFormatter.formatISODate(from: day), timeString: time) else { return false }
+            task.dueTime = parsed
+        } else if updates.date != nil, let oldTime = task.dueTime, let day = task.dueDate {
+            guard let moved = NovaTimeFormatter.resolveDate(dateString: NovaTimeFormatter.formatISODate(from: day), timeString: NovaTimeFormatter.formatHourMinute(from: oldTime)) else { return false }
+            task.dueTime = moved
+        }
+        if let priority = updates.priority {
+            guard ["alta", "media", "baja", "high", "medium", "low"].contains(priority.lowercased()) else { return false }
+            task.priority = .fromBackendLabel(priority)
+        }
+        if let done = updates.done { task.done = done; task.doneAt = done ? (task.doneAt ?? Date()) : nil }
+        return true
+    }
+
+    private func applyUpdates(_ updates: BackendEventUpdates, to event: inout FocusEvent) -> Bool {
+        guard updates.title != nil || updates.dateString != nil || updates.timeString != nil
+            || updates.endTimeString != nil || updates.location != nil || updates.reminderOffsets != nil
+            || updates.subtitle != nil else { return false }
+        if let title = updates.title, title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
         if let newTitle = updates.title?.trimmingCharacters(in: .whitespacesAndNewlines),
            !newTitle.isEmpty {
             event.title = newTitle
         }
-        let cal = Calendar.current
-        // Si hay date o time nuevos, recomponemos el startTime conservando
-        // los que NO vinieron.
-        if updates.dateString != nil || updates.timeString != nil {
-            let baseDate = updates.dateString.flatMap(NovaTimeFormatter.parseISODate)
-                ?? cal.startOfDay(for: event.startTime)
-            let (h, m): (Int, Int) = {
-                if let parsed = NovaTimeFormatter.parseHourMinute(updates.timeString) {
-                    return parsed
-                }
-                return (cal.component(.hour, from: event.startTime),
-                        cal.component(.minute, from: event.startTime))
-            }()
-            if let newStart = cal.date(bySettingHour: h, minute: m, second: 0, of: baseDate) {
-                // Duración original: se mide contra el inicio VIEJO. Antes se
-                // calculaba después de reasignar `startTime`, así que el fin
-                // quedaba donde estaba (10–11 movido a las 17 → 17:00–11:00).
-                let oldStart = event.startTime
-                event.startTime = newStart
-                // Si había rango explícito (no inferred), trasladar endTime
-                // manteniendo la duración.
-                if let oldEnd = event.endTime, event.inferredDuration != true,
-                   event.isReminder != true, oldEnd > oldStart {
-                    let delta = oldEnd.timeIntervalSince(oldStart)
-                    event.endTime = newStart.addingTimeInterval(delta)
-                } else {
-                    // Recordatorio o duración inferida → 5 min después
-                    event.endTime = cal.date(byAdding: .minute, value: 5, to: newStart)
-                }
+        let cal = NovaTimeFormatter.calendar()
+        if updates.dateString != nil || updates.timeString != nil || updates.endTimeString != nil {
+            let date = updates.dateString ?? NovaTimeFormatter.formatISODate(from: event.startTime)
+            let time = updates.timeString ?? NovaTimeFormatter.formatHourMinute(from: event.startTime)
+            guard let newStart = NovaTimeFormatter.resolveDate(dateString: date, timeString: time) else { return false }
+            let oldStart = event.startTime
+            if let end = updates.endTimeString {
+                guard let newEnd = NovaTimeFormatter.resolveDate(dateString: date, timeString: end), newEnd > newStart else { return false }
+                event.endTime = newEnd
+                event.inferredDuration = false
+            } else if let oldEnd = event.endTime, event.inferredDuration != true {
+                let duration = oldEnd.timeIntervalSince(oldStart)
+                guard duration > 0 else { return false }
+                event.endTime = newStart.addingTimeInterval(duration)
+            } else {
+                event.endTime = cal.date(byAdding: .minute, value: 5, to: newStart)
             }
+            event.startTime = newStart
         }
-        if let newEnd = NovaTimeFormatter.resolveDate(
-            dateString: updates.dateString ?? NovaTimeFormatter.formatISODate(from: event.startTime),
-            timeString: updates.endTimeString
-        ), updates.endTimeString != nil, newEnd > event.startTime {
-            event.endTime = newEnd
-            event.inferredDuration = false
+        if let loc = updates.location?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            event.location = loc.isEmpty ? nil : loc
         }
-        if let loc = updates.location?.trimmingCharacters(in: .whitespacesAndNewlines), !loc.isEmpty {
-            event.location = loc
-        }
-        if let newOffsets = updates.reminderOffsets, !newOffsets.isEmpty {
+        if let newOffsets = updates.reminderOffsets {
             event.reminderOffsets = newOffsets
             // Si el update trae notes paralelas, las preservamos. Si no, dejamos
             // las viejas (puede que el backend solo actualice offsets sin tocar
@@ -7053,6 +7244,7 @@ final class FocusDataStore: ObservableObject {
         if let newSubtitle = updates.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines) {
             event.subtitle = newSubtitle.isEmpty ? nil : newSubtitle
         }
+        return true
     }
 
     /// Expande un `add_recurring_event` a N `addEvent` locales. Conservador:
@@ -7118,94 +7310,87 @@ final class FocusDataStore: ObservableObject {
         }
     }
 
+    /// Prepare every occurrence before a single durable commit. No partial
+    /// series or completed receipt can survive a rejected date or disk write.
     private func expandRecurringEvent(
         payload: BackendEventCreate,
         recurrence: BackendRecurrence,
         userText: String,
-        isMultiEventBatch: Bool = false
-    ) -> [FocusEvent] {
-        let cal = Calendar.current
+        isMultiEventBatch: Bool = false,
+        reviewedTiming: Bool = false
+    ) -> [FocusEvent]? {
+        let cal = NovaTimeFormatter.calendar()
         guard let firstStart = NovaTimeFormatter.resolveDate(
             dateString: recurrence.startDate ?? payload.dateString,
             timeString: payload.timeString
-        ) else { return [] }
-
+        ) else { return nil }
         let pattern = recurrence.pattern.lowercased()
         let limit: Int
         let stride: Int
-
-        // Caps ampliados 2026-05-26: "todos los lunes" debe cubrir semestre.
         switch pattern {
-        case "daily":
-            limit = min(recurrence.count ?? 30, 60)
-            stride = 1
-        case "weekdays":
-            limit = min(recurrence.count ?? 44, 60)  // ~2 meses laborales
-            stride = 1
-        case "weekly":
-            limit = min(recurrence.count ?? 26, 52)  // semestre o más
-            stride = 7
-        default:
-            return []
+        case "daily": limit = min(recurrence.count ?? 30, 60); stride = 1
+        case "weekdays": limit = min(recurrence.count ?? 44, 60); stride = 1
+        case "weekly": limit = min(recurrence.count ?? 26, 52); stride = 7
+        default: return nil
         }
-
-        var created: [FocusEvent] = []
+        guard limit > 0 else { return nil }
         var current = firstStart
-        var added = 0
+        if pattern == "weekly", let target = recurrence.weekday {
+            guard (0...6).contains(target) else { return nil }
+            let offset = (target + 1 - cal.component(.weekday, from: current) + 7) % 7
+            guard let aligned = cal.date(byAdding: .day, value: offset, to: current) else { return nil }
+            current = aligned
+        }
+        var planned: [FocusEvent] = []
         var safety = 0
-        while added < limit && safety < 200 {
+        while planned.count < limit && safety < 200 {
             safety += 1
             let weekday = cal.component(.weekday, from: current)
-            let isWeekend = (weekday == 1 || weekday == 7)
-            let shouldCreate: Bool
-            switch pattern {
-            case "weekdays":
-                shouldCreate = !isWeekend
-            case "weekly":
-                if let target = recurrence.weekday {
-                    let targetSwiftWeekday = (target % 7) + 1   // 0=dom backend → 1=dom Swift
-                    shouldCreate = weekday == targetSwiftWeekday
-                } else {
-                    shouldCreate = true
-                }
-            default:
-                shouldCreate = true
+            if pattern != "weekdays" || (weekday != 1 && weekday != 7) {
+                let single = BackendEventCreate(title: payload.title, timeString: payload.timeString,
+                    endTimeString: payload.endTimeString, dateString: NovaTimeFormatter.formatISODate(from: current),
+                    section: payload.section, icon: payload.icon, reminderOffsets: payload.reminderOffsets,
+                    reminderNotes: payload.reminderNotes, location: payload.location, notes: payload.notes, subtitle: payload.subtitle)
+                guard let event = makeEvent(from: single, userText: userText,
+                    isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming) else { return nil }
+                planned.append(event)
             }
-
-            if shouldCreate {
-                let single = BackendEventCreate(
-                    title: payload.title,
-                    timeString: payload.timeString,
-                    endTimeString: payload.endTimeString,
-                    dateString: NovaTimeFormatter.formatISODate(from: current),
-                    section: payload.section,
-                    icon: payload.icon,
-                    reminderOffsets: payload.reminderOffsets,
-                    reminderNotes: payload.reminderNotes,
-                    location: payload.location,
-                    notes: payload.notes,
-                    subtitle: payload.subtitle
-                )
-                if let event = makeEvent(
-                    from: single,
-                    userText: userText,
-                    isMultiEventBatch: isMultiEventBatch,
-                    // Serie recurrente: cada ocurrencia se ancla a SU fecha
-                    // del patrón; roll-forward acá duplicaría la del día
-                    // siguiente cuando la primera ya pasó.
-                    allowPastRollForward: false
-                ) {
-                    addEvent(event)
-                    created.append(event)
-                    added += 1
-                }
+            if planned.count < limit {
+                guard let next = cal.date(byAdding: .day, value: stride, to: current) else { return nil }
+                current = next
             }
-
-            // Avanzar al siguiente candidato.
-            guard let next = cal.date(byAdding: .day, value: stride, to: current) else { break }
-            current = next
         }
-        return created
+        guard planned.count == limit else { return nil }
+        return commitPreparedNovaEvents(planned)
+    }
+
+    /// The same transaction is used for local and remote recurring creations.
+    private func commitPreparedNovaEvents(_ planned: [FocusEvent]) -> [FocusEvent]? {
+        var newEvents: [FocusEvent] = []
+        for event in planned {
+            if !NovaActionNormalizer.isLikelyDuplicate(title: event.title, startTime: event.startTime,
+                                                       existingEvents: events + newEvents) {
+                newEvents.append(event)
+            }
+        }
+        guard commitLocalMutation({
+            events.append(contentsOf: newEvents)
+            events.sort { $0.startTime < $1.startTime }
+            for event in newEvents { enqueueSync(.event, id: event.id, operation: .upsert) }
+        }) else { return nil }
+        if !newEvents.isEmpty {
+            FocusTelemetry.recordFirstItem()
+            if newEvents.contains(where: { $0.isReminder == true || !($0.reminderOffsets?.isEmpty ?? true) }) {
+                FocusTelemetry.record(.reminderCreated)
+            }
+            requestSync()
+            resyncAllLocalNotifications()
+            HapticManager.shared.success()
+            if settings.novaMemoryEnabled {
+                for title in Set(newEvents.map(\.title)) { NovaMemoryStore.shared.passivelyLearnFromEvent(title: title) }
+            }
+        }
+        return newEvents
     }
 
     /// Mapeo conservador del `icon` del backend a `EventSection`.
@@ -7241,7 +7426,7 @@ final class FocusDataStore: ObservableObject {
         else if cal.isDateInTomorrow(event.startTime) { dayLabel = "mañana" }
         else { dayLabel = "el \(DateFormatters.weekdayDay.string(from: event.startTime).lowercased())" }
         let timeLabel = DateFormatters.hourMinute.string(from: event.startTime)
-        return "Listo. Te dejé «\(event.title)» \(dayLabel) a las \(timeLabel)."
+        return "Listo, \(event.title) \(dayLabel) a las \(timeLabel)."
     }
 
     /// Parsea un `id` string del backend a UUID. Si no es UUID válido,
@@ -7252,304 +7437,590 @@ final class FocusDataStore: ObservableObject {
 
     // MARK: - Nova
 
-    func sendNovaMessage(_ text: String) {
-        // [NovaLatency] timestamps temporales para debug — quitar tras
-        // estabilizar tiempos. Cubren los 4 segmentos críticos:
-        // userSend → fastPath → ai → save → uiVisible.
-        let userSendTs = CFAbsoluteTimeGetCurrent()
-        debugLog("[NovaLatency] userSend")
+    struct NovaPendingProposal: Identifiable {
+        let id = UUID()
+        let summary: String
+        let actionLabels: [String]
+        fileprivate let actions: [BackendAction]
+        fileprivate let localIntents: [NovaIntent]
+        fileprivate let userText: String
+        fileprivate let generation: UUID
+        fileprivate var reviewedEvents: [FocusEvent] = []
+        fileprivate var reviewedTasks: [FocusTask] = []
+        fileprivate var localDeletionActions: [Int: BackendAction] = [:]
+        fileprivate var actionIDs: [String] = []
+        fileprivate var reviewedMemories: [NovaMemory]? = nil
+        fileprivate var reviewedPlan: [ProposedTaskAction]? = nil
+    }
 
+    private struct PendingNovaRequest: Codable {
+        let id: UUID
+        let textDigest: String
+        let createdAt: Date
+    }
+    private var lastNovaSubmission: (text: String, timestamp: Date)?
+
+    /// Retry identity contains no extra copy of a prompt and is scoped by the
+    /// same local partition as the user's conversation and data.
+    func prepareNovaRequestID(for text: String) -> UUID? {
+        let digest = SHA256.hash(data: Data(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        if let pending = FocusLocalStore.load(PendingNovaRequest.self, forKey: .novaPendingRequest),
+           pending.textDigest == digest, Date().timeIntervalSince(pending.createdAt) < 24 * 60 * 60 {
+            return pending.id
+        }
+        let pending = PendingNovaRequest(id: UUID(), textDigest: digest, createdAt: Date())
+        guard FocusLocalStore.saveSync(pending, forKey: .novaPendingRequest) else { return nil }
+        return pending.id
+    }
+
+    @Published private(set) var novaPendingProposal: NovaPendingProposal?
+    @Published private(set) var novaErrorMessage: String?
+    @Published private(set) var novaLastFailedInput: String?
+    @Published private(set) var novaConsentPendingText: String?
+    private var novaRequestTask: Task<Void, Never>?
+    private var novaRequestID: UUID?
+
+    func cancelNovaRequest(preservingProposal: Bool = false, preservingInput: Bool = false) {
+        let cancelledInput = preservingInput && isNovaTyping
+            ? novaMessages.last(where: { $0.role == .user })?.content : nil
+        novaRequestTask?.cancel()
+        novaRequestTask = nil
+        novaRequestID = nil
+        if !preservingProposal { novaPendingProposal = nil }
+        novaErrorMessage = nil
+        novaLastFailedInput = cancelledInput
+        novaConsentPendingText = nil
+        lastNovaSubmission = nil
+        currentNovaActionID = nil
+        FocusLocalStore.clear(.novaPendingRequest)
+        isNovaTyping = false
+    }
+
+    func retryNovaMessage() {
+        guard let text = novaLastFailedInput else { return }
+        sendNovaMessage(text, retrying: true)
+    }
+
+    func resumeNovaMessageAfterConsent() {
+        guard NovaAIConsent.granted, let text = novaConsentPendingText else { return }
+        novaConsentPendingText = nil
+        sendNovaMessage(text, retrying: true, recordTelemetry: false)
+    }
+
+    func cancelNovaConsentRequest() {
+        novaConsentPendingText = nil
+        lastNovaSubmission = nil
+    }
+
+    func cancelNovaProposal() {
+        guard novaPendingProposal != nil else { return }
+        novaPendingProposal = nil
+        FocusLocalStore.clear(.novaPendingRequest)
+        appendNovaReply("De acuerdo. No apliqué la propuesta.")
+    }
+
+    func confirmNovaProposal() {
+        guard !isNovaTyping, let proposal = novaPendingProposal else { return }
+        novaPendingProposal = nil
+        guard proposal.generation == accountGeneration else { return }
+        if let memories = proposal.reviewedMemories, memories != NovaMemoryStore.shared.activeMemories {
+            failNova("La memoria cambió desde que revisaste la propuesta. Vuelve a pedir el cambio para revisarlo.", input: proposal.userText)
+            return
+        }
+        if let plan = proposal.reviewedPlan { novaContext.pendingActionPlan = plan }
+        guard proposal.reviewedEvents.allSatisfy({ reviewed in events.first(where: { $0.id == reviewed.id }) == reviewed }),
+              proposal.reviewedTasks.allSatisfy({ reviewed in tasks.first(where: { $0.id == reviewed.id }) == reviewed }) else {
+            failNova("Los elementos cambiaron desde que revisaste la propuesta. Vuelve a pedir el cambio para confirmar la versión actual.", input: proposal.userText)
+            FocusLocalStore.clear(.novaPendingRequest)
+            return
+        }
+        if proposal.localIntents.isEmpty {
+            executeNovaActions(proposal.actions, userText: proposal.userText, actionIDs: proposal.actionIDs, reviewedTiming: true)
+        } else {
+            executeLocalNovaIntents(proposal.localIntents, userText: proposal.userText, confirmed: true,
+                                   frozenDeletions: proposal.localDeletionActions)
+        }
+        if novaErrorMessage == nil { FocusLocalStore.clear(.novaPendingRequest) }
+    }
+
+    private func appendNovaReply(_ reply: String, actionLabels: [String] = []) {
+        novaMessages.append(NovaMessage(role: .nova, content: reply, actionLabels: actionLabels))
+        persistNovaMessages()
+    }
+
+    private func failNova(_ message: String, input: String) {
+        FocusTelemetry.record(.novaActionFailure)
+        novaErrorMessage = message
+        novaLastFailedInput = input
+        appendNovaReply(message)
+    }
+
+    /// Both capture surfaces use this single execution boundary. A reply is
+    /// a plan until its mode, arguments and account snapshot have been checked.
+    func sendNovaMessage(_ text: String) { sendNovaMessage(text, retrying: false) }
+
+    private func sendNovaMessage(_ text: String, retrying: Bool, recordTelemetry: Bool = true) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !isNovaTyping else { return }
+        guard trimmed.count <= 4000 else {
+            novaErrorMessage = "El mensaje es demasiado largo. Acórtalo un poco."
+            novaLastFailedInput = trimmed
+            return
+        }
+        let pendingProposalContext = novaPendingProposal.flatMap { proposal in
+            proposal.localIntents.isEmpty
+                ? NovaService.PendingProposal(id: proposal.id.uuidString, originalRequest: proposal.userText, actions: proposal.actions)
+                : nil
+        }
+        let pendingReviewContext = novaPendingProposal.map {
+            NovaService.PendingReview(id: $0.id.uuidString, originalRequest: $0.userText, actionLabels: $0.actionLabels)
+        }
+        if !retrying, let last = lastNovaSubmission, last.text == trimmed,
+           Date().timeIntervalSince(last.timestamp) < 0.8 { return }
+        lastNovaSubmission = (trimmed, Date())
+        if let pending = FocusLocalStore.load(PendingNovaRequest.self, forKey: .novaPendingRequest) {
+            let digest = SHA256.hash(data: Data(trimmed.utf8)).map { String(format: "%02x", $0) }.joined()
+            if pending.textDigest != digest { FocusLocalStore.clear(.novaPendingRequest) }
+        }
+        novaErrorMessage = nil
+        novaLastFailedInput = nil
+        if recordTelemetry { FocusTelemetry.record(.novaRequest) }
+        let history = novaMessages.suffix(12).map {
+            NovaService.HistoryEntry(role: $0.role == .user ? .user : .assistant, content: $0.content)
+        }
         novaMessages.append(NovaMessage(role: .user, content: trimmed))
         persistNovaMessages()
         HapticManager.shared.tap()
-        isNovaTyping = true
 
-        // [NovaMemory V3 — 2026-05-28] Comandos meta de memoria SIEMPRE
-        // local ("qué sabes de mí", "olvida X") — operaciones sobre
-        // UserDefaults que el LLM no puede ejecutar.
-        if let memoryReply = handleMemoryCommand(trimmed: trimmed) {
-            isNovaTyping = false
-            novaMessages.append(NovaMessage(role: .nova, content: memoryReply))
-            persistNovaMessages()
+        // All conversational interpretation, including memory and short follow-ups,
+        // belongs to OpenAI. Local code validates the returned plan and persistence.
+        NovaRouteTrace.selected(.init(route: .remoteAI, reason: "openai_required"))
+        guard syncCredentials != nil else {
+            failNova("Inicia sesión para enviar tu mensaje a Hilante. Tu borrador sigue aquí.", input: trimmed)
             return
         }
-
-        // [NovaMemory V3] APRENDIZAJE local como PRIMERA línea (funciona en
-        // demo/offline/logueado). "X es mi Y", "la agustina es mi polola",
-        // "mi mamá se llama Susana". Detección robusta (lista ampliada).
-        // Guarda al tiro + responde, sin esperar backend. Si el LLM además
-        // lo ve, hace upsert idempotente. Arregla caso demo 2026-05-28
-        // donde memoria no se guardaba al haber quitado este short-circuit.
-        if let learned = NovaMemoryStore.shared.tryLearnFromUserText(trimmed) {
-            isNovaTyping = false
-            let reply = replyForLearnedMemory(learned)
-            novaMessages.append(NovaMessage(role: .nova, content: reply))
-            persistNovaMessages()
-            HapticManager.shared.success()
-            return
-        }
-
-        // [NovaMemory] Expansión de aliases: aplicar courseAlias antes de
-        // parsear. "tengo prueba de teorías" → "tengo prueba de Teorías de
-        // la Comunicación" si existe esa memoria. Solo afecta a la copia
-        // que va al parser; el novaMessages mantiene el texto original
-        // del usuario para no contaminar el historial visible.
-        let expandedTrimmed = NovaMemoryStore.shared.expandAliases(in: trimmed)
-
-        // Pre-parse local: si el parser ya resuelve la intención sin
-        // ambigüedad (correcciones, follow-ups, comandos meta, **y ahora
-        // también createEvent/createTask con título+fecha extraídos
-        // localmente**), short-circuit el backend — backend no tiene
-        // `lastEventId` ni el pending local, y para comandos simples
-        // viajar 600ms+ al modelo es perder UX. Si el parser sugiere
-        // clarify con título, guardamos pending para que el siguiente
-        // turno corto pueda completarlo localmente.
-        debugLog("[NovaLatency] fastPathStart")
-        let fastPathStartTs = CFAbsoluteTimeGetCurrent()
-        let preIntent = NovaResponder.parse(expandedTrimmed, context: novaContext)
-        if shouldShortCircuitLocally(preIntent),
-           let localReply = applyLocalNovaIntent(preIntent, userText: trimmed) {
-            let fastPathEndTs = CFAbsoluteTimeGetCurrent()
-            let fastPathMs = (fastPathEndTs - fastPathStartTs) * 1000
-            debugLog(String(format: "[NovaLatency] fastPathEnd ms=%.1f", fastPathMs))
-
-            // Typing indicator floor reducido: 80ms en fast path (vs 350ms
-            // antes). El item ya está en Mi Día (mutación síncrona del
-            // store en applyLocalNovaIntent) — solo evitamos el parpadeo
-            // del indicador "escribiendo" en chat. 80ms es suficiente
-            // para que el indicador se vea sin frenar la respuesta.
-            Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 80_000_000)
-                await MainActor.run {
-                    guard let self else { return }
-                    self.novaMessages.append(NovaMessage(role: .nova, content: localReply))
-                    self.persistNovaMessages()
-                    self.isNovaTyping = false
-                    let uiTs = CFAbsoluteTimeGetCurrent()
-                    let totalMs = (uiTs - userSendTs) * 1000
-                    debugLog(String(format: "[NovaLatency] uiVisible(fastPath) totalMs=%.1f", totalMs))
-                }
+        guard NovaAIConsent.granted else {
+            if novaMessages.last?.role == .user, novaMessages.last?.content == trimmed {
+                novaMessages.removeLast()
+                persistNovaMessages()
             }
+            novaConsentPendingText = trimmed
+            novaErrorMessage = nil
+            novaLastFailedInput = nil
             return
         }
-        let fastPathEndTs = CFAbsoluteTimeGetCurrent()
-        let fastPathMissedMs = (fastPathEndTs - fastPathStartTs) * 1000
-        debugLog(String(format: "[NovaLatency] fastPathMiss ms=%.1f intent=%@", fastPathMissedMs, String(describing: preIntent)))
-        if case .clarify(let reason) = preIntent,
-           let pending = buildChatPendingClarification(from: reason, userText: trimmed) {
-            setPendingClarification(pending)
-        }
-
-        // History snapshot ANTES de meter el mensaje del usuario en el
-        // history — el server espera turnos anteriores, no el actual.
-        let chatHistory: [NovaService.HistoryEntry] = novaMessages
-            .dropLast()  // sacar el del usuario que acabamos de pushear
-            .suffix(12)
-            .map { msg in
-                NovaService.HistoryEntry(
-                    role: msg.role == .user ? .user : .assistant,
-                    content: msg.content
-                )
-            }
-        // [NovaMemory Phase 1] Inyectamos memorias relevantes como un
-        // turno PREVIO del assistant — el LLM ve "Recuerdo de turnos
-        // anteriores: ..." y puede usar esa info para interpretar el
-        // mensaje actual. Aditivo: si no hay memorias, history queda igual.
-        //
-        // Esto NO contamina `novaMessages` (la UI sigue mostrando solo
-        // los turnos reales del chat) — solo viaja al backend.
-        let memoryContext = NovaMemoryStore.shared.memoryContextLine(for: trimmed)
-        let priorHistory: [NovaService.HistoryEntry]
-        if let memoryContext {
-            let memoryEntry = NovaService.HistoryEntry(
-                role: .assistant,
-                content: memoryContext
-            )
-            priorHistory = [memoryEntry] + chatHistory
-        } else {
-            priorHistory = chatHistory
-        }
-
-        // Snapshot de eventos/tareas para mandar al backend (mismas
-        // ventanas que Mi Día inline).
-        let cal = Calendar.current
-        let now = Date()
-        let horizon = cal.date(byAdding: .day, value: 7, to: now) ?? now
-        let visibleEvents = events
-            .filter { $0.startTime >= cal.startOfDay(for: now) && $0.startTime <= horizon }
-            .sorted { $0.startTime < $1.startTime }
-        let visibleTasks = tasks.filter { !$0.done }
-        // Topic focus → backend (fix QA-closure 2026-06-10): sin esto el
-        // backend recibía discussedEventIds: [] SIEMPRE (el parámetro tiene
-        // default vacío y nunca se pasaba) y Nova no podía resolver
-        // "cámbialo", "acuérdame de eso", "lo de fútbol" contra el evento
-        // recién creado/mencionado — el bug de memoria conversacional.
-        // Igual que el path inline de Mi Día: primero promover eventos
-        // mencionados por título en ESTE mensaje, luego snapshotear.
         detectAndPromoteMentions(in: trimmed)
-        let discussedIds = novaContext.freshDiscussedEvents.map { $0.eventId }
-
-        Task { [weak self] in
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let horizon = calendar.date(byAdding: .day, value: 45, to: today) ?? today
+        let discussedIDs = Set(novaContext.freshDiscussedEvents.map(\.eventId))
+        let contextEvents = events.filter {
+            $0.status != .done && $0.status != .cancelled &&
+            (($0.startTime >= today && $0.startTime <= horizon) || discussedIDs.contains($0.id))
+        }.sorted { $0.startTime < $1.startTime }
+        let discussedIds = novaContext.freshDiscussedEvents.map(\.eventId)
+        let generation = accountGeneration
+        guard let credentials = syncCredentials else { return }
+        guard NovaAIConsent.granted else {
+            failNova("Para usar la IA, revisa y acepta cómo se procesan tus mensajes en Ajustes.", input: trimmed)
+            return
+        }
+        guard let requestID = prepareNovaRequestID(for: trimmed) else {
+            failNova("No pude guardar la solicitud en este iPhone. Libera espacio e inténtalo de nuevo.", input: trimmed)
+            return
+        }
+        let sentEvents = Array(contextEvents.prefix(80))
+        let taskQuery = (trimmed + " " + (novaMessages.suffix(3).map(\.content).joined(separator: " ")))
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_CL"))
+        func taskRelevance(_ task: FocusTask) -> Int {
+            let words = task.title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_CL"))
+                .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).filter { $0.count >= 3 }
+            return words.filter { taskQuery.contains($0) }.count
+        }
+        let sentTasks = Array(tasks.filter { !$0.done }.sorted {
+            let leftScore = taskRelevance($0), rightScore = taskRelevance($1)
+            if leftScore != rightScore { return leftScore > rightScore }
+            return $0.id.uuidString < $1.id.uuidString
+        }.prefix(50))
+        isNovaTyping = true
+        novaRequestID = requestID
+        novaRequestTask = Task { [weak self] in
             guard let self else { return }
-            // Mínimo de delay para que el indicador "escribiendo" no parpadee
-            // cuando el backend responde muy rápido o el fallback es instantáneo.
-            let minDelay: UInt64 = 350_000_000
-
-            let replyText: String
-            let actions: [BackendAction]
-            let smartActionsBlocked: Bool
-            let smartActionsMessage: String?
-            let usedFallback: Bool
-
-            if let creds = self.syncCredentialsSnapshot() {
-                do {
-                    debugLog("[NovaLatency] aiStart")
-                    let aiStartTs = CFAbsoluteTimeGetCurrent()
-                    let result = try await NovaService.send(
-                        message: trimmed,
-                        events: visibleEvents,
-                        tasks: visibleTasks,
-                        history: priorHistory,
-                        accessToken: creds.accessToken,
-                        surface: .novaChat,
-                        discussedEventIds: discussedIds,
-                        userMemories: NovaMemoryStore.shared
-                            .memoriesForAIContext(maxEntries: 30)
-                    )
-                    let aiMs = (CFAbsoluteTimeGetCurrent() - aiStartTs) * 1000
-                    debugLog(String(format: "[NovaLatency] aiEnd ms=%.1f", aiMs))
-                    replyText = result.reply
-                    actions = result.actions
-                    smartActionsBlocked = result.smartActionsBlocked
-                    smartActionsMessage = result.smartActionsMessage
-                    usedFallback = false
-                    self.refreshNovaStreak()
-                } catch let err as NovaServiceError where err.canFallbackToLocal {
-                    // LOG CLARO del error REAL (user spec 2026-06-13): estando
-                    // logueado, si el backend falla, queremos verlo en consola,
-                    // no que pase desapercibido. La nota humana visible se arma
-                    // abajo con fallbackNoteForChat.
-                    debugLog("[Nova] ⚠️ FALLBACK LOGUEADO (chat): backend falló → \(err.debugLabel). Usando parser local de respaldo.")
-                    // Fallback local CON ejecución: parsea + aplica intents.
-                    // Antes solo generaba texto y no creaba eventos — por eso
-                    // un 500 + "acuérdame X mañana" no creaba nada.
-                    let (replyJoined, executed) = await MainActor.run {
-                        () -> (String, Bool) in
-                        let expanded = NovaMemoryStore.shared.expandAliases(in: trimmed)
-                        let intents = NovaResponder.parseAll(expanded, context: self.novaContext)
-                        var parts: [String] = []
-                        var anyExecuted = false
-                        for intent in intents {
-                            if let r = self.applyLocalNovaIntent(intent, userText: trimmed, isMultiIntent: intents.count > 1) {
-                                parts.append(r)
-                                anyExecuted = true
-                            }
-                        }
-                        if parts.isEmpty {
-                            return (NovaResponder.reply(to: trimmed, context: self.novaContext), false)
-                        }
-                        return (parts.joined(separator: " · "), anyExecuted)
-                    }
-                    replyText = replyJoined
-                    actions = []
-                    smartActionsBlocked = false
-                    smartActionsMessage = await MainActor.run {
-                        self.fallbackNoteForChat(error: err)
-                    }
-                    usedFallback = true
-                    _ = executed
-                } catch {
-                    // Error inesperado (no NovaServiceError). También se loguea
-                    // y se muestra nota honesta — el fallback NO es silencioso.
-                    debugLog("[Nova] ⚠️ FALLBACK LOGUEADO (chat): error inesperado → \(error). Usando parser local de respaldo.")
-                    let replyJoined = await MainActor.run {
-                        () -> String in
-                        let expanded = NovaMemoryStore.shared.expandAliases(in: trimmed)
-                        let intents = NovaResponder.parseAll(expanded, context: self.novaContext)
-                        var parts: [String] = []
-                        for intent in intents {
-                            if let r = self.applyLocalNovaIntent(intent, userText: trimmed, isMultiIntent: intents.count > 1) {
-                                parts.append(r)
-                            }
-                        }
-                        return parts.isEmpty
-                            ? NovaResponder.reply(to: trimmed, context: self.novaContext)
-                            : parts.joined(separator: " · ")
-                    }
-                    replyText = replyJoined
-                    actions = []
-                    smartActionsBlocked = false
-                    smartActionsMessage = "(No pude contactar a Nova (IA) — usé el modo local de respaldo. Vuelve a intentarlo en un momento.)"
-                    usedFallback = true
+            defer {
+                if self.novaRequestID == requestID {
+                    self.isNovaTyping = false
+                    self.novaRequestTask = nil
+                    self.novaRequestID = nil
                 }
-            } else {
-                // Demo / sin sesión → parser local CON ejecución multi-intent.
-                let replyJoined = await MainActor.run {
-                    () -> String in
-                    let intents = NovaResponder.parseAll(trimmed, context: self.novaContext)
-                    var parts: [String] = []
-                    for intent in intents {
-                        if let r = self.applyLocalNovaIntent(intent, userText: trimmed, isMultiIntent: intents.count > 1) {
-                            parts.append(r)
-                        }
-                    }
-                    return parts.isEmpty
-                        ? NovaResponder.reply(to: trimmed, context: self.novaContext)
-                        : parts.joined(separator: " · ")
-                }
-                replyText = replyJoined
-                actions = []
-                smartActionsBlocked = false
-                smartActionsMessage = nil
-                usedFallback = false
             }
-
-            try? await Task.sleep(nanoseconds: minDelay)
-
-            await MainActor.run {
-                // Aplicar las actions en el main actor (mutaciones del store).
-                debugLog("[NovaLatency] saveStart")
-                let saveStartTs = CFAbsoluteTimeGetCurrent()
-                let outcome = self.applyBackendActions(actions, userText: trimmed)
-                let saveMs = (CFAbsoluteTimeGetCurrent() - saveStartTs) * 1000
-                debugLog(String(format: "[NovaLatency] saveEnd ms=%.1f", saveMs))
-                // Componer texto final del mensaje de Nova:
-                // 1. reply del backend (si vino)
-                // 2. resumen de la mutación (si hubo)
-                // 3. nota de fallback / cuota (si aplica)
-                var pieces: [String] = []
-                let cleanReply = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !cleanReply.isEmpty {
-                    pieces.append(cleanReply)
+            do {
+                let result = try await self.novaTransport(NovaService.Request(
+                    message: trimmed, events: sentEvents,
+                    tasks: sentTasks, history: history,
+                    accessToken: credentials.accessToken,
+                    personality: NovaService.Personality(rawValue: self.settings.novaPersonality.rawValue) ?? .focus,
+                    surface: .novaChat, discussedEventIds: discussedIds,
+                    userMemories: self.settings.novaMemoryEnabled
+                        ? NovaMemoryStore.shared.contextForRequest(trimmed) : [], requestID: requestID,
+                    pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext
+                ))
+                guard !Task.isCancelled, self.accountGeneration == generation,
+                      self.novaRequestID == requestID else { return }
+                guard self.novaTargetsUnchanged(result, requestID: requestID, sentEvents: sentEvents, sentTasks: sentTasks) else {
+                    self.failNova("Los elementos cambiaron mientras preparaba la respuesta. Conservé tus cambios; vuelve a pedir la acción para usar la versión actual.", input: trimmed)
+                    FocusLocalStore.clear(.novaPendingRequest)
+                    return
                 }
-                if outcome.didMutate, let s = outcome.summary, !s.isEmpty {
-                    // Solo agregar si no es duplicado del reply.
-                    if cleanReply.range(of: s) == nil {
-                        pieces.append(s)
+                if let decision = result.proposalDecision {
+                    guard let sent = pendingReviewContext,
+                          decision.id.lowercased() == sent.id.lowercased(),
+                          self.novaPendingProposal?.id.uuidString.lowercased() == sent.id.lowercased(),
+                          result.actions.isEmpty, result.proposedActions.isEmpty,
+                          !result.smartActionsBlocked, !result.shouldAskUser, result.confidence >= 0.8 else {
+                        self.failNova("La propuesta cambió. Revisa la versión actual antes de aplicarla.", input: trimmed)
+                        return
                     }
-                }
-                if smartActionsBlocked, let msg = smartActionsMessage {
-                    pieces.append(msg)
-                }
-                if usedFallback, let msg = smartActionsMessage {
-                    // En el flujo fallback, smartActionsMessage trae la nota
-                    // humana ("Usé el modo local…").
-                    if !pieces.contains(where: { $0 == msg }) {
-                        pieces.append(msg)
+                    self.isNovaTyping = false
+                    switch decision.decision {
+                    case .confirm: self.confirmNovaProposal()
+                    case .discard: self.cancelNovaProposal()
                     }
+                } else {
+                    self.receiveNovaResult(result, userText: trimmed)
                 }
-                let finalText = pieces.isEmpty
-                    ? "Listo."
-                    : pieces.joined(separator: "\n\n")
-
-                self.novaMessages.append(NovaMessage(role: .nova, content: finalText))
-                self.persistNovaMessages()
-                self.isNovaTyping = false
-                let totalMs = (CFAbsoluteTimeGetCurrent() - userSendTs) * 1000
-                debugLog(String(format: "[NovaLatency] uiVisible(backend) totalMs=%.1f fallback=%@", totalMs, usedFallback ? "yes" : "no"))
+            } catch {
+                guard !Task.isCancelled, self.accountGeneration == generation,
+                      self.novaRequestID == requestID else { return }
+                if let error = error as? NovaServiceError,
+                   case .completedRetryableRequest(let completedID) = error, completedID == requestID {
+                    // Only a verified terminal response releases this identity.
+                    // A fresh paid attempt still requires the user's retry tap.
+                    FocusLocalStore.clear(.novaPendingRequest)
+                }
+                let message = (error as? NovaServiceError)?.errorDescription
+                    ?? "No pude terminar la solicitud. Vuelve a intentarlo."
+                self.failNova(message, input: trimmed)
             }
+        }
+    }
+
+    private func novaTargetsUnchanged(_ result: NovaService.Result, requestID: UUID,
+                                      sentEvents: [FocusEvent], sentTasks: [FocusTask]) -> Bool {
+        let actions = result.mode == .proposal ? result.proposedActions : result.actions
+        for (index, action) in actions.enumerated() {
+            if novaAppliedActionIDs.contains(requestID.uuidString.lowercased() + ":" + String(index)) { continue }
+            switch action {
+            case .editEvent(let raw, _), .deleteEvent(let raw):
+                guard let id = UUID(uuidString: raw), let sent = sentEvents.first(where: { $0.id == id }),
+                      events.first(where: { $0.id == id }) == sent else { return false }
+            case .editTask(let raw, _), .completeTask(let raw, _), .toggleTask(let raw), .deleteTask(let raw):
+                guard let id = UUID(uuidString: raw), let sent = sentTasks.first(where: { $0.id == id }),
+                      tasks.first(where: { $0.id == id }) == sent else { return false }
+            default: break
+            }
+        }
+        return true
+    }
+
+    func receiveNovaResult(_ result: NovaService.Result, userText: String) {
+        defer {
+            if novaErrorMessage == nil && novaPendingProposal == nil { FocusLocalStore.clear(.novaPendingRequest) }
+        }
+        let replacedProposal: NovaPendingProposal?
+        if let replacedID = result.replacesProposalId {
+            guard result.mode == .proposal, let pending = novaPendingProposal,
+                  pending.id.uuidString.lowercased() == replacedID.lowercased() else {
+                failNova("La propuesta cambió mientras la ajustaba. Conservé la versión actual; vuelve a pedir el cambio.", input: userText)
+                return
+            }
+            replacedProposal = pending
+        } else { replacedProposal = nil }
+        if result.mode == .proposal, novaPendingProposal != nil, replacedProposal == nil {
+            failNova("No pude verificar el ajuste de la propuesta. Conservé la anterior sin aplicar; vuelve a intentarlo.", input: userText)
+            return
+        }
+        if result.smartActionsBlocked {
+            failNova("\(AssistantBrand.displayName) no pudo aplicar los cambios en este momento. No se guardó ninguna acción de esta respuesta. Puedes crear o editar tus pendientes manualmente.", input: userText)
+            return
+        }
+        if (result.mode == .chatOnly || result.mode == .clarification || result.shouldAskUser || !result.confidence.isFinite || result.confidence < 0.55),
+           NovaService.claimsExecutedMutation(result.reply) {
+            failNova("La respuesta anunció cambios sin una acción verificable. No guardé ningún cambio de esa respuesta.", input: userText)
+            return
+        }
+        if result.shouldAskUser || !result.confidence.isFinite || result.confidence < 0.55 || result.mode == .clarification {
+            appendNovaReply(!result.actions.isEmpty || result.reply.isEmpty
+                ? "Necesito confirmar los detalles antes de guardar. Dime qué quieres crear o cambiar y para cuándo."
+                : result.reply)
+            return
+        }
+        if result.mode == .chatOnly {
+            guard result.actions.isEmpty else {
+                failNova("La respuesta no fue clara. No apliqué cambios; vuelve a intentarlo.", input: userText)
+                return
+            }
+            appendNovaReply(result.reply)
+            return
+        }
+        guard novaPendingProposal == nil || result.mode == .proposal else {
+            failNova("El ajuste necesita una propuesta para revisar. Conservé la anterior sin aplicar.", input: userText)
+            return
+        }
+        let candidates = result.mode == .proposal ? result.proposedActions : result.actions
+        let validation = NovaActionValidator.validate(actions: candidates, userText: userText)
+        guard !validation.shouldAsk else {
+            failNova(validation.suggestedQuestion ?? "No pude preparar esos cambios con seguridad.", input: userText)
+            return
+        }
+        let actions = validation.safeActions
+        let actionIDs = result.requestId.flatMap(UUID.init(uuidString:)).map { id in
+            actions.indices.map { id.uuidString.lowercased() + ":" + String($0) }
+        } ?? []
+        guard !actions.isEmpty else {
+            failNova("No pude preparar una acción para esa solicitud. Inténtalo de nuevo con el nombre y la fecha.", input: userText)
+            return
+        }
+        let requiresReview = result.mode == .proposal
+            || actions.contains(where: NovaActionValidator.isDestructive)
+            || NovaActionValidator.isEmotionalOrContextual(userText)
+        if requiresReview {
+            let proposalRequest: String
+            if let replacedProposal {
+                guard let combined = NovaService.PendingProposal.appending(userText, to: replacedProposal.userText) else {
+                    failNova("La propuesta llegó al límite de ajustes. La conservé sin aplicar; descártala y pide una planificación nueva con todos tus requisitos.", input: userText)
+                    return
+                }
+                proposalRequest = combined
+            } else { proposalRequest = userText }
+            novaPendingProposal = NovaPendingProposal(
+                summary: "Revisa estos cambios antes de aplicarlos.",
+                actionLabels: actions.map(novaActionLabel), actions: actions,
+                localIntents: [], userText: proposalRequest, generation: accountGeneration,
+                reviewedEvents: reviewedEvents(for: actions), reviewedTasks: reviewedTasks(for: actions),
+                actionIDs: actionIDs,
+                reviewedMemories: actions.contains(where: { if case .forgetMemory = $0 { return true }; return false }) ? NovaMemoryStore.shared.activeMemories : nil
+            )
+            appendNovaReply("Preparé una propuesta. Revisa los cambios y pulsa Aplicar para confirmarlos.")
+            return
+        }
+        executeNovaActions(actions, userText: userText, actionIDs: actionIDs)
+        if novaErrorMessage == nil { FocusLocalStore.clear(.novaPendingRequest) }
+        if novaErrorMessage == nil, let question = result.followUpQuestion, !question.isEmpty,
+           !NovaService.claimsExecutedMutation(question) {
+            appendNovaReply(question)
+        }
+    }
+
+    private func novaActionLabel(_ action: BackendAction) -> String {
+        switch action {
+        case .addEvent(let event), .addRecurringEvent(let event, _):
+            let timeRange = [event.timeString, event.endTimeString].compactMap { $0 }.joined(separator: "–")
+            let details = [event.dateString, timeRange.isEmpty ? nil : timeRange].compactMap { $0 }.joined(separator: " · ")
+            let label = "Crear: \(event.title)" + (details.isEmpty ? "" : " · " + details)
+            guard case .addRecurringEvent(_, let recurrence) = action else { return label }
+            let pattern = recurrence.pattern.lowercased()
+            let frequency = pattern == "daily" ? "cada día" : pattern == "weekdays" ? "de lunes a viernes" : "cada semana"
+            let count = min(recurrence.count ?? (pattern == "daily" ? 30 : pattern == "weekdays" ? 44 : 26), pattern == "weekly" ? 52 : 60)
+            let weekdays = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
+            let weekday = recurrence.weekday.flatMap { weekdays.indices.contains($0) ? weekdays[$0] : nil }
+            let recurrenceDetails = [frequency, weekday, recurrence.startDate.map { "desde \($0)" }, "\(count) próximas"].compactMap { $0 }.joined(separator: " · ")
+            return label + " · " + recurrenceDetails
+        case .addTask(let task): return "Añadir tarea: \(task.label)"
+        case .editEvent(let id, let updates):
+            let name = events.first { $0.id.uuidString.lowercased() == id.lowercased() }?.title ?? "evento"
+            let changes = [updates.title, updates.dateString, updates.timeString.map { "inicio \($0)" }, updates.endTimeString.map { "término \($0)" }, updates.subtitle, updates.location].compactMap { $0 }.joined(separator: " · ")
+            return "Editar \(name): \(changes)"
+        case .deleteEvent(let id):
+            guard let event = events.first(where: { $0.id.uuidString.lowercased() == id.lowercased() }) else { return "Eliminar evento" }
+            return "Eliminar: \(event.title) · \(DateFormatters.shortDayMonth.string(from: event.startTime)) · \(DateFormatters.hourMinute.string(from: event.startTime))"
+        case .deleteTask(let id): return "Eliminar: \(tasks.first { $0.id.uuidString.lowercased() == id.lowercased() }?.title ?? "tarea")"
+        case .completeTask(let id, let done):
+            let name = tasks.first { $0.id.uuidString.lowercased() == id.lowercased() }?.title ?? "tarea"
+            return "\(done ? "Completar" : "Volver a pendiente"): \(name)"
+        case .editTask(let id, let updates):
+            let name = tasks.first { $0.id.uuidString.lowercased() == id.lowercased() }?.title ?? "tarea"
+            let changes = [updates.label, updates.date, updates.time, updates.priority,
+                updates.clearsDate ? "Sin fecha" : nil, updates.clearsTime ? "Sin hora" : nil,
+                updates.done.map { $0 ? "Completada" : "Pendiente" }].compactMap { $0 }.joined(separator: " · ")
+            return "Editar \(name): \(changes)"
+        case .toggleTask: return "Cambiar el estado de la tarea"
+        case .saveMemory: return "Guardar una preferencia"
+        case .forgetMemory: return "Olvidar información guardada"
+        case .remember, .unsupported: return "Acción no disponible"
+        }
+    }
+
+    private func reviewedEvents(for actions: [BackendAction]) -> [FocusEvent] {
+        actions.compactMap { action in
+            switch action {
+            case .editEvent(let raw, _), .deleteEvent(let raw): return events.first { $0.id.uuidString.lowercased() == raw.lowercased() }
+            default: return nil
+            }
+        }
+    }
+
+    private func reviewedTasks(for actions: [BackendAction]) -> [FocusTask] {
+        actions.compactMap { action in
+            switch action {
+            case .editTask(let raw, _), .completeTask(let raw, _), .toggleTask(let raw), .deleteTask(let raw): return tasks.first { $0.id.uuidString.lowercased() == raw.lowercased() }
+            default: return nil
+            }
+        }
+    }
+
+    private func executeNovaActions(_ actions: [BackendAction], userText: String, actionIDs: [String] = [], reviewedTiming: Bool = false) {
+        let validation = NovaActionValidator.validate(actions: actions, userText: userText)
+        guard !validation.shouldAsk else {
+            failNova("No pude validar todos los cambios. No apliqué la propuesta.", input: userText)
+            return
+        }
+        let outcome = applyBackendActions(validation.safeActions, userText: userText, actionIDs: actionIDs, reviewedTiming: reviewedTiming)
+        if outcome.ignored.contains(where: { $0.contains("persistence_failed") }) {
+            let receipt = [outcome.summary, outcome.details].compactMap { $0 }.joined(separator: "\n")
+            let failure = outcome.didMutate
+                ? receipt + "\nNo pude guardar el resto. Al reintentar, conservaré los cambios ya guardados."
+                : "No pude guardar los cambios en este iPhone. Inténtalo de nuevo."
+            failNova(failure, input: userText)
+            return
+        }
+        if outcome.didMutate {
+            FocusTelemetry.record(.novaActionSuccess)
+            let createdLabels = outcome.createdTasks.map(\.title) + outcome.createdEvents.map(Self.savedEventLabel)
+            // Edits/completions also have a verified local outcome. Their
+            // executor summary is a receipt only when nothing was ignored: a
+            // duplicate in a mixed batch may replace it with a no-change summary.
+            let receiptLabels = createdLabels.isEmpty && outcome.ignored.isEmpty
+                ? [outcome.summary].compactMap { $0 } : createdLabels
+            appendNovaReply([outcome.summary, outcome.details,
+                outcome.ignored.isEmpty ? nil : "Algunos cambios no se pudieron aplicar. Revisa tus pendientes antes de repetirlos."]
+                .compactMap { $0 }.joined(separator: "\n"), actionLabels: receiptLabels)
+        } else if let summary = outcome.summary {
+            appendNovaReply(summary)
+        } else {
+            failNova("No pude aplicar los cambios. Revisa los datos e inténtalo de nuevo.", input: userText)
+        }
+    }
+
+    /// Derived only from the persisted execution receipt. Keep the date explicit
+    /// so the same label remains truthful when read in history on another day.
+    static func savedEventLabel(_ event: FocusEvent) -> String {
+        let time = DateFormatter()
+        time.dateFormat = "HH:mm"
+        let date = event.startTime.formatted(.dateTime.day().month(.abbreviated))
+        return "\(event.title) · \(date), \(time.string(from: event.startTime))"
+    }
+
+    private func executeLocalNovaIntents(_ intents: [NovaIntent], userText: String, confirmed: Bool = false,
+                                        frozenDeletions: [Int: BackendAction] = [:]) {
+        guard !intents.isEmpty else {
+            failNova("No pude interpretar la solicitud. Prueba con una tarea o un evento con fecha y hora.", input: userText)
+            return
+        }
+        if intents.count == 1, case .clarify(let reason) = intents[0] {
+            if let pending = buildChatPendingClarification(from: reason, userText: userText) {
+                setPendingClarification(pending)
+            }
+            appendNovaReply(NovaResponder.reply(to: userText, context: novaContext))
+            return
+        }
+        let pending = novaContext.pendingIsActive ? novaContext.pendingClarification : nil
+        let dayIsExplicit = NovaResponder.hasExplicitDayMarker(userText.lowercased())
+            || pending.map { NovaResponder.hasExplicitDayMarker($0.originalInput.lowercased()) } == true
+        if !confirmed, !dayIsExplicit,
+           let pastIntent = intents.first(where: {
+               if case .createEvent(_, let date?, _, _, _, _, let recurrence, _, _) = $0 {
+                   return recurrence == nil && date < NovaResponder.referenceNow
+               }
+               return false
+           }) {
+            guard intents.count == 1,
+                  case .createEvent(let title, let date, _, let location, let section, let wantsReminder, _, _, _) = pastIntent else {
+                appendNovaReply("Una de esas horas ya pasó y falta el día. Dime el día de cada evento; todavía no guardé los cambios.")
+                return
+            }
+            let question = "Esa hora ya pasó hoy. ¿Quieres «\(title)» hoy o mañana a esa misma hora?"
+            setPendingClarification(PendingClarification(
+                originalInput: [pending?.originalInput, userText].compactMap { $0 }.joined(separator: " "),
+                kind: wantsReminder ? .reminder : .event, proposedTitle: title, proposedDate: date,
+                proposedSection: section, proposedLocation: location, wantsReminder: wantsReminder,
+                missingFields: [.date], questionAsked: question, source: .novaChat
+            ))
+            appendNovaReply(question)
+            return
+        }
+        if !confirmed, NovaActionValidator.isEmotionalOrContextual(userText), intents.contains(where: {
+            if case .createEvent = $0 { return true }
+            if case .createTask = $0 { return true }
+            return false
+        }) {
+            appendNovaReply("Podemos pensarlo antes de agendar. Si decides hacerlo, dime qué quieres añadir y para cuándo.")
+            return
+        }
+        if intents.count == 1, case .proposeActionPlan(let plan) = intents[0] {
+            novaContext.pendingActionPlan = plan
+            novaContext.updatedAt = Date()
+            novaPendingProposal = NovaPendingProposal(summary: "Revisa estas tareas.",
+                actionLabels: plan.map { $0.title }, actions: [], localIntents: [.confirmActionPlan],
+                userText: userText, generation: accountGeneration, reviewedPlan: plan)
+            appendNovaReply("Preparé tus tareas. Revisa la propuesta antes de añadirlas.")
+            return
+        }
+        var localDeletionActions: [Int: BackendAction] = [:]
+        for (index, intent) in intents.enumerated() {
+            let deletion: BackendAction?
+            switch intent {
+            case .deleteLastItem:
+                if let id = novaContext.lastEventId { deletion = .deleteEvent(id: id.uuidString) }
+                else if let id = novaContext.lastTaskId { deletion = .deleteTask(id: id.uuidString) }
+                else { deletion = nil }
+            case .deleteEventByActivity(let activity):
+                deletion = NovaResponder.findEventByApproxTitle(activity, in: events).map { .deleteEvent(id: $0.id.uuidString) }
+            default: deletion = nil
+            }
+            if let deletion { localDeletionActions[index] = deletion }
+        }
+        let deletions = localDeletionActions.keys.sorted().compactMap { localDeletionActions[$0] }
+        if !confirmed, !deletions.isEmpty {
+            novaPendingProposal = NovaPendingProposal(
+                summary: "Confirma qué quieres eliminar.", actionLabels: deletions.map(novaActionLabel),
+                actions: [], localIntents: intents, userText: userText, generation: accountGeneration,
+                reviewedEvents: reviewedEvents(for: deletions), reviewedTasks: reviewedTasks(for: deletions),
+                localDeletionActions: localDeletionActions
+            )
+            appendNovaReply("Revisa los elementos que voy a eliminar y confirma la propuesta.")
+            return
+        }
+        if intents.count > 1, intents.contains(where: { if case .clarify = $0 { return true }; return false }) {
+            appendNovaReply("Una parte necesita más información. Dime el día y la hora de cada evento; todavía no guardé los cambios.")
+            return
+        }
+        let eventsBefore = events
+        let tasksBefore = tasks
+        var replies: [String] = []
+        for (index, intent) in intents.enumerated() {
+            if let deletion = frozenDeletions[index] {
+                let outcome = applyBackendActions([deletion], userText: userText)
+                guard outcome.didMutate, let summary = outcome.summary else {
+                    failNova("No pude guardar la eliminación. Revisa tus pendientes antes de repetirla.", input: userText)
+                    return
+                }
+                replies.append(summary)
+                continue
+            }
+            if let reply = applyLocalNovaIntent(intent, userText: userText, isMultiIntent: intents.count > 1) {
+                if reply.hasPrefix("No pude guardar") {
+                    failNova(reply, input: userText)
+                    return
+                }
+                replies.append(reply)
+            }
+        }
+        if events != eventsBefore || tasks != tasksBefore { FocusTelemetry.record(.novaActionSuccess) }
+        if replies.isEmpty {
+            failNova("No pude resolver esa solicitud en este iPhone. Puedes crear el pendiente manualmente o volver a intentarlo con conexión.", input: userText)
+        } else {
+            appendNovaReply(replies.joined(separator: "\n"))
         }
     }
 
@@ -7568,7 +8039,7 @@ final class FocusDataStore: ObservableObject {
     /// (gaps largos, eventos back-to-back, día vacío sustancial). Si no
     /// hay nada accionable, devuelve solo texto — preserva la credibilidad
     /// de la Bandeja, que no se llena de sugerencias de relleno.
-    func summarizeAndSuggest(forDayOrganization userText: String) -> String {
+    fileprivate func summarizeAndSuggest(forDayOrganization userText: String) -> String {
         let cal = Calendar.current
         let now = Date()
         let todayStart = cal.startOfDay(for: now)
@@ -7632,14 +8103,13 @@ final class FocusDataStore: ObservableObject {
         // Decidir si CREAR una sugerencia concreta:
         if let (a, b, gap) = backToBackPairs.first {
             // Sugerir respiro entre los dos eventos pegados.
+            let when = DateFormatters.hourMinute.string(from: a.endTime ?? a.startTime)
             addSuggestion(NovaSuggestion(
                 title: "Respiro entre eventos",
-                detail: "«\(a.title)» y «\(b.title)» están a \(gap) min de distancia. Aprueba para mover «\(b.title)» 15 min más tarde.",
+                detail: "«\(a.title)» y «\(b.title)» están a \(gap) min de distancia. Podemos mover el segundo 15 min o agregar un buffer corto a las \(when).",
                 kind: .break_,
                 priority: .high,
-                suggestedAction: "Mover «\(b.title)» 15 min",
-                relatedEventId: b.id,
-                shiftMinutes: 15
+                suggestedAction: "Mover «\(b.title)» 15 min"
             ))
             summaryLines.append("Dejé una sugerencia en la Bandeja para que respires entre bloques.")
         } else if let gap = firstBigGap, gap.minutes >= 90 {
@@ -7650,24 +8120,12 @@ final class FocusDataStore: ObservableObject {
             let hours = gap.minutes / 60
             let mins = gap.minutes % 60
             let durLabel = hours > 0 ? "\(hours)h\(mins > 0 ? " \(mins)m" : "")" : "\(mins) min"
-            // Bloque concreto dentro del hueco: empieza en el próximo
-            // cuarto de hora y dura 60 min (el hueco mide ≥ 90).
-            let quarter: TimeInterval = 15 * 60
-            let blockStart = Date(
-                timeIntervalSinceReferenceDate:
-                    (gap.start.timeIntervalSinceReferenceDate / quarter).rounded(.up) * quarter
-            )
-            let blockEnd = blockStart.addingTimeInterval(60 * 60)
-            let blockLabel = DateFormatters.hourMinute.string(from: blockStart)
             addSuggestion(NovaSuggestion(
                 title: "Tienes un hueco libre",
-                detail: "Quedan \(durLabel) sin nada agendado desde las \(when). Aprueba para reservar 1 hora de foco a las \(blockLabel), o descártala si prefieres dejarlo libre.",
+                detail: "Quedan \(durLabel) sin nada agendado desde las \(when). Si quieres aprovecharlo, dime qué hacer.",
                 kind: .schedule,
                 priority: .normal,
-                suggestedAction: "Reservar foco \(blockLabel)",
-                proposedStart: blockStart,
-                proposedEnd: blockEnd,
-                proposedTitle: "Bloque de foco"
+                suggestedAction: "Usar el hueco de \(when)"
             ))
             summaryLines.append("Dejé un aviso en la Bandeja sobre ese hueco.")
         }
@@ -7732,25 +8190,10 @@ final class FocusDataStore: ObservableObject {
         switch intent {
         case .createEvent(let rawTitle, let when, let rawExplicitEnd, let location, let section, let wantsReminder, let recurrence, let segReminderOffset, let segReminderNote):
             guard let rawDate = when else { return nil }
-            // PASO 0 (fix chat→Mi Día 2026-08-10): nunca crear en el pasado
-            // silenciosamente. "Acuérdame de tomar mis remedios a las 8" a
-            // las 21h resolvía HOY 08:00 → recordatorio nacía vencido y Mi
-            // Día lo escondía del timeline. Si el usuario NO ancló el día y
-            // la hora ya pasó, saltamos a la próxima ocurrencia (hoy PM si
-            // alcanza; si no, mañana). Con recurrencia NO aplica: la serie
-            // se ancla al patrón, no a "ahora". El endTime explícito se
-            // traslada junto al inicio para conservar la duración.
-            let date: Date
-            if recurrence == nil {
-                date = NovaActionNormalizer.resolveNonPastStartTime(
-                    startTime: rawDate, userText: userText
-                ).startTime
-            } else {
-                date = rawDate
-            }
-            let explicitEnd: Date? = rawExplicitEnd.map {
-                $0.addingTimeInterval(date.timeIntervalSince(rawDate))
-            }
+            // Day ambiguity is resolved before execution. Preserve the exact
+            // civil date and range the user reviewed or explicitly selected.
+            let date = rawDate
+            let explicitEnd = rawExplicitEnd
             // PASO 1: Limpiar título via normalizer (mismo pipeline que
             // backend path → consistencia 100%).
             let cleanedTitle = NovaActionNormalizer.cleanTitle(rawTitle)
@@ -7905,31 +8348,23 @@ final class FocusDataStore: ObservableObject {
                 occurrences = [date]
             }
 
-            let firstEventId: UUID = {
-                var lastId: UUID = UUID()
-                for (idx, startDate) in occurrences.enumerated() {
-                    // Duración: si endTime original es relativo al inicio,
-                    // mantenemos esa duración para todas las ocurrencias.
-                    let duration = end.timeIntervalSince(date)
-                    let occurEnd = startDate.addingTimeInterval(duration)
-                    let event = FocusEvent(
-                        title: title,
-                        startTime: startDate,
-                        endTime: occurEnd,
-                        section: effectiveSection,
-                        location: location,
-                        isReminder: isReminderFlag,
-                        inferredDuration: inferredFlag,
-                        reminderOffsets: extractedOffsets,
-                        reminderNotes: extractedNotes,
-                        subtitle: eventSubtitle
-                    )
-                    addEvent(event)
-                    if idx == 0 { lastId = event.id }
+            let sourceHour = cal.component(.hour, from: date)
+            let sourceMinute = cal.component(.minute, from: date)
+            var planned: [FocusEvent] = []
+            for candidate in occurrences {
+                guard let startDate = NovaTimeFormatter.civilDate(on: candidate, hour: sourceHour, minute: sourceMinute, calendar: cal) else {
+                    return "No pude guardar la serie: una hora no existe o se repite por el cambio de horario. Elige otra hora."
                 }
-                return lastId
-            }()
-
+                let duration = end.timeIntervalSince(date)
+                planned.append(FocusEvent(title: title, startTime: startDate,
+                    endTime: startDate.addingTimeInterval(duration), section: effectiveSection,
+                    location: location, isReminder: isReminderFlag, inferredDuration: inferredFlag,
+                    reminderOffsets: extractedOffsets, reminderNotes: extractedNotes, subtitle: eventSubtitle))
+            }
+            guard let created = commitPreparedNovaEvents(planned) else {
+                return "No pude guardar la serie. No añadí ninguno de esos eventos. Inténtalo de nuevo."
+            }
+            guard let firstEventId = created.first?.id else { return "Ya tenías esas ocurrencias en tu agenda." }
             updateNovaContext(
                 from: userText,
                 title: title,
@@ -7959,7 +8394,7 @@ final class FocusDataStore: ObservableObject {
                     ? "\(mins) min antes"
                     : (mins % 60 == 0 ? "\(mins/60) h antes" : "\(mins/60) h \(mins%60) min antes")
                 if let note = extractedNotes?.first, !note.isEmpty {
-                    return "Listo. Te dejé «\(title)» \(dayLabel) a las \(timeLabel)\(recurrenceBit) y te aviso \(offsetLabel) para «\(note)»."
+                    return "Listo. Te dejé «\(title)» \(dayLabel) a las \(timeLabel)\(recurrenceBit) con un aviso guardado \(offsetLabel) para «\(note)»."
                 }
                 return "Listo. Te dejé «\(title)» \(dayLabel) a las \(timeLabel)\(recurrenceBit) con aviso \(offsetLabel)."
             }
@@ -7998,8 +8433,12 @@ final class FocusDataStore: ObservableObject {
                    diff >= 1 && diff <= 7 { return .semana }
                 return .algunDia
             }()
-            let task = FocusTask(title: title, priority: .media, category: category, dueDate: dueDate)
-            addTask(task)
+            let dateOnly = dueDate.map { Calendar.current.startOfDay(for: $0) }
+            if tasks.contains(where: { !$0.done && NovaResponder.normalizeForFuzzy($0.title) == NovaResponder.normalizeForFuzzy(title) && $0.dueDate == dateOnly }) {
+                return "Ya tenías «\(title)» en tus pendientes."
+            }
+            let task = FocusTask(title: title, priority: .media, category: category, dueDate: dateOnly)
+            guard addTask(task) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
             updateNovaContext(from: userText, title: title, date: dueDate, kind: .task, taskId: task.id)
             let dueBit: String = {
                 guard let dueDate else { return "" }
@@ -8008,7 +8447,7 @@ final class FocusDataStore: ObservableObject {
                 if cal.isDateInTomorrow(dueDate) { return " para mañana" }
                 return " para el " + DateFormatters.weekdayDay.string(from: dueDate).lowercased()
             }()
-            let remBit = wantsReminder ? " (con recordatorio)" : ""
+            let remBit = wantsReminder ? " Dime una hora si quieres recibir un aviso." : ""
             return "Anoto «\(title)»\(dueBit) como tarea.\(remBit)"
 
         case .correctLastEvent(let modifier):
@@ -8028,7 +8467,10 @@ final class FocusDataStore: ObservableObject {
                 }
             case .setTime(let h, let m):
                 let day = cal.startOfDay(for: event.startTime)
-                if let newStart = cal.date(bySettingHour: h, minute: m, second: 0, of: day) {
+                guard let newStart = NovaTimeFormatter.civilDate(on: day, hour: h, minute: m, calendar: cal) else {
+                    return "No pude guardar esa hora: no existe o se repite por el cambio de horario. Elige otra hora."
+                }
+                do {
                     // Preservar la naturaleza del evento al cambiar la hora.
                     // Antes: `endTime = newStart + 1h` SIEMPRE — convertía un
                     // recordatorio puntual ("dentista a las 4") en bloque de
@@ -8049,7 +8491,7 @@ final class FocusDataStore: ObservableObject {
             case .setTitle(let newTitle):
                 event.title = newTitle
             }
-            updateEvent(event)
+            guard updateEvent(event) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
             updateNovaContext(
                 from: userText,
                 title: event.title,
@@ -8066,9 +8508,9 @@ final class FocusDataStore: ObservableObject {
         case .convertLastToTask:
             let title = novaContext.lastTitle ?? "Nueva tarea"
             let task = FocusTask(title: title, priority: .media, category: .hoy)
-            addTask(task)
+            guard addTask(task) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
             if let eventId = novaContext.lastEventId {
-                deleteEvent(eventId)
+                guard deleteEvent(eventId) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
             }
             updateNovaContext(from: userText, title: title, kind: .task, taskId: task.id)
             return "Lo paso a tareas. «\(title)» quedó en tus pendientes de hoy."
@@ -8077,14 +8519,14 @@ final class FocusDataStore: ObservableObject {
             if let eventId = novaContext.lastEventId,
                let event = events.first(where: { $0.id == eventId }) {
                 let title = event.title
-                deleteEvent(eventId)
+                guard deleteEvent(eventId) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
                 clearNovaContext()
                 return "Eliminado. «\(title)» se borró del calendario."
             }
             if let taskId = novaContext.lastTaskId,
                let task = tasks.first(where: { $0.id == taskId }) {
                 let title = task.title
-                deleteTask(taskId)
+                guard deleteTask(taskId) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
                 clearNovaContext()
                 return "Eliminada. «\(title)» se borró de pendientes."
             }
@@ -8095,7 +8537,7 @@ final class FocusDataStore: ObservableObject {
             // mensaje honesto en vez de crear basura.
             if let event = NovaResponder.findEventByApproxTitle(activity, in: events) {
                 let title = event.title
-                deleteEvent(event.id)
+                guard deleteEvent(event.id) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
                 clearNovaContext()
                 return "Eliminado. «\(title)» se borró del calendario."
             }
@@ -8120,7 +8562,7 @@ final class FocusDataStore: ObservableObject {
             } else {
                 updated.reminderNotes = nil
             }
-            updateEvent(updated)
+            guard updateEvent(updated) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
             updateNovaContext(
                 from: userText,
                 title: event.title,
@@ -8134,9 +8576,9 @@ final class FocusDataStore: ObservableObject {
                 ? "\(offsetMinutes) min antes"
                 : (offsetMinutes % 60 == 0 ? "\(offsetMinutes/60) h antes" : "\(offsetMinutes/60) h \(offsetMinutes%60) min antes")
             if let note, !note.isEmpty {
-                return "Listo. Te aviso \(offsetLabel) de «\(event.title)» para «\(note)»."
+                return "Guardé un aviso \(offsetLabel) de «\(event.title)» para «\(note)»."
             }
-            return "Listo. Te aviso \(offsetLabel) de «\(event.title)»."
+            return "Guardé un aviso \(offsetLabel) de «\(event.title)»."
 
         case .rescheduleEventByActivity(let activity, let hour, let minute):
             // Buscar evento existente; si no aparece NO creamos uno nuevo
@@ -8167,7 +8609,7 @@ final class FocusDataStore: ObservableObject {
             if let newEnd = newEnd {
                 updated.endTime = newEnd
             }
-            updateEvent(updated)
+            guard updateEvent(updated) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
             updateNovaContext(
                 from: userText,
                 title: event.title,
@@ -8288,7 +8730,7 @@ final class FocusDataStore: ObservableObject {
             task.notes = existing.isEmpty
                 ? correctionNote
                 : "\(existing)\n\(correctionNote)"
-            updateTask(task)
+            guard updateTask(task) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
             return "Listo, anoté la corrección en «\(task.title)»: \(correctionNote)"
 
         case .annotateDependency(let prerequisite, let dependent):
@@ -8312,7 +8754,7 @@ final class FocusDataStore: ObservableObject {
                 let prereqNote = "Primero: \(prerequisite)."
                 let existing = task.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 task.notes = existing.isEmpty ? prereqNote : "\(existing)\n\(prereqNote)"
-                updateTask(task)
+                guard updateTask(task) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
                 let prereqFound = prereqMatches.first != nil
                 if prereqFound {
                     return "Anotado. Antes de «\(dep.title)» va «\(prerequisite)»."
@@ -8383,7 +8825,7 @@ final class FocusDataStore: ObservableObject {
                     dueDate: dueDate,
                     subtasks: subtasksModels
                 )
-                addTask(task)
+                guard addTask(task) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
                 if goesTomorrow {
                     tomorrowTitles.append(action.title)
                 } else {
@@ -8470,34 +8912,7 @@ final class FocusDataStore: ObservableObject {
         return note.isEmpty ? nil : "(\(note))"
     }
 
-    func runQuickAction(_ action: NovaQuickAction) {
-        novaMessages.append(NovaMessage(role: .user, content: action.userText))
-        persistNovaMessages()
-        HapticManager.shared.tap()
-        isNovaTyping = true
-
-        // Para "organizar mi día" usamos análisis REAL del estado del
-        // usuario (eventos hoy, tareas pendientes, huecos, back-to-back).
-        // El resto de quick actions tienen respuestas predefinidas que
-        // siguen teniendo sentido sin contexto.
-        let reply: String = {
-            switch action {
-            case .organizar:
-                return summarizeAndSuggest(forDayOrganization: action.userText)
-            default:
-                return action.novaReply
-            }
-        }()
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            await MainActor.run {
-                guard let self else { return }
-                self.novaMessages.append(NovaMessage(role: .nova, content: reply))
-                self.persistNovaMessages()
-                self.isNovaTyping = false
-            }
-        }
-    }
+    func runQuickAction(_ action: NovaQuickAction) { sendNovaMessage(action.userText) }
 
     // MARK: - Memoria (comandos directos de chat)
 
@@ -8559,6 +8974,7 @@ final class FocusDataStore: ObservableObject {
             "qué tienes en memoria", "que tienes en memoria"
         ]
         if readPatterns.contains(where: { lower.contains($0) }) {
+            guard settings.novaMemoryEnabled else { return "La memoria está desactivada. Puedes activarla en Ajustes." }
             let memories = NovaMemoryStore.shared.allActiveMemoriesHuman(maxEntries: 20)
             guard !memories.isEmpty else {
                 return "Todavía no tengo nada guardado. Cuéntame cosas sobre ti — quiénes son las personas importantes, qué ramos llevas, qué prefieres — y voy memorizando."
@@ -8584,8 +9000,12 @@ final class FocusDataStore: ObservableObject {
                 .trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?¿¡ "))
             // Caso especial: "olvida todo" / "todo" → clear all.
             if ["todo", "todas", "toda", "todos"].contains(target.lowercased()) {
-                NovaMemoryStore.shared.clearAll()
-                return "Listo, borré todas las memorias que tenía guardadas."
+                let action = BackendAction.forgetMemory(key: "__all__")
+                novaPendingProposal = NovaPendingProposal(summary: "Confirma si quieres borrar tus memorias.",
+                    actionLabels: ["Olvidar todas las memorias guardadas"], actions: [action], localIntents: [],
+                    userText: trimmed, generation: accountGeneration,
+                    reviewedMemories: NovaMemoryStore.shared.activeMemories)
+                return "Revisa y confirma si quieres olvidar todas las memorias guardadas."
             }
             // Buscar memorias cuya key o value contenga `target`.
             let lowerTarget = target.lowercased()
@@ -8596,6 +9016,7 @@ final class FocusDataStore: ObservableObject {
             }
             for m in matches {
                 NovaMemoryStore.shared.deactivate(id: m.id)
+                if !NovaMemoryStore.shared.lastPersistenceSucceeded { return "No pude guardar el borrado de memoria. Inténtalo de nuevo." }
             }
             let label = matches.count == 1 ? "una memoria" : "\(matches.count) memorias"
             return "Listo, olvidé \(label) relacionada\(matches.count == 1 ? "" : "s") con «\(target)»."
@@ -8606,27 +9027,29 @@ final class FocusDataStore: ObservableObject {
 
     // MARK: - Ajustes
 
-    func updateSettings(_ mutator: (inout AppSettings) -> Void) {
-        let before = settings.remindersEnabled
+    @discardableResult
+    func updateSettings(_ mutator: (inout AppSettings) -> Void) -> Bool {
+        let before = settings
         var copy = settings
         mutator(&copy)
-        settings = copy
-        NovaMemoryStore.shared.isEnabled = copy.novaMemoryEnabled
-        persistSettings()
-        HapticManager.shared.tick()
-
-        // Si el toggle "Recordatorios" cambió, re-sync notifs:
-        // OFF → cancela todas las pendientes.
-        // ON → reprograma futuras (con permiso si toca).
-        if before != settings.remindersEnabled {
-            if settings.remindersEnabled {
-                resyncAllLocalNotifications()
-            } else {
-                Task {
-                    await LocalNotificationService.shared.cancelAllReminders()
-                }
-            }
+        // One canonical reminder preference; the legacy mirror remains encoded
+        // for compatibility with previous versions and imported settings.
+        copy.notificationsEnabled = copy.remindersEnabled
+        guard FocusLocalStore.saveSync(copy, forKey: .settings) else {
+            localSaveError = "No pudimos guardar el ajuste. Revisa el espacio disponible en tu iPhone e inténtalo de nuevo."
+            HapticManager.shared.warning()
+            return false
         }
+        localSaveError = nil
+        settings = copy
+        if !settings.remindersEnabled { notificationPermissionDenied = false }
+        HapticManager.shared.tick()
+        if before.remindersEnabled != settings.remindersEnabled ||
+            before.proactiveAdviceEnabled != settings.proactiveAdviceEnabled || before.adviceTopic != settings.adviceTopic ||
+            before.adviceInterest != settings.adviceInterest {
+            resyncAllLocalNotifications()
+        }
+        return true
     }
 
     // MARK: - Reset / borrar datos locales
@@ -8638,51 +9061,47 @@ final class FocusDataStore: ObservableObject {
     /// También se limpian los descartes de demo — al restablecer, los
     /// ejemplos vuelven a estar visibles.
     func resetToDemoState() {
-        wipeLocalState()
-        HapticManager.shared.success()
+        clearAllLocalData()
     }
 
-    /// Limpieza compartida por "Restablecer demo", "Borrar datos locales",
-    /// "Eliminar cuenta" y el cambio de cuenta: deja el iPhone sin rastro
-    /// de los datos del usuario (memoria + disco + widget + notificaciones).
-    private func wipeLocalState() {
+    /// Clears the active partition only, including memory, widget state and
+    /// pending writes. Other accounts and unassigned recovery data stay isolated.
+    func clearAllLocalData() {
+        restoringHomeReply = true
+        homeReplyDeadlineTask?.cancel()
+        accountGeneration = UUID()
+        syncTask?.cancel()
+        syncTask = nil
+        retryTask?.cancel()
+        retryTask = nil
+        cancelNovaRequest()
         FocusLocalStore.clearAll()
-        novaStreak = nil
+        NovaMemoryStore.shared.clearAll()
         events = []
         tasks = []
+        outbox = FocusSyncOutbox()
+        recoveryEventIDs = [:]
+        recoveryTaskIDs = [:]
+        novaAppliedActionIDs = []
+        refreshPendingDeletes()
         suggestions = []
         novaMessages = []
+        homeReplyState = nil
+        homeReplyPhase = .hidden
         settings = .defaults
-        NovaMemoryStore.shared.isEnabled = AppSettings.defaults.novaMemoryEnabled
         novaContext = NovaContext()
+        systemEvents = []
+        restoringHomeReply = false
         dismissedDemoEventTitles = []
         dismissedDemoTaskTitles = []
-        // Cola de borrados pendientes: sus ids son de los datos que se van.
-        pendingDeleteEventIds = []
-        pendingDeleteTaskIds = []
-        dirtyEventIds = []
         lastSyncAt = nil
-        UserDefaults.standard.removeObject(forKey: Self.localDataOwnerKey)
-        // Las memorias de Nova viven en su propio store (fuera de
-        // FocusLocalStore.Key): sin esto sobrevivían a "Borrar datos" y a
-        // "Eliminar cuenta", y se seguían mandando como contexto a la IA.
-        NovaMemoryStore.shared.clearAll()
-        // Los ajustes volvieron a default (calendario del iPhone apagado):
-        // vaciar `systemEvents`. `events = []` no pasa por persistEvents(),
-        // así que el widget se refresca a mano — si no, seguía mostrando
-        // los eventos recién borrados en el home screen.
-        refreshSystemEvents()
+        notificationPermissionDenied = false
+        syncState = syncCredentials == nil ? .demo : .idle
         syncWidgetSnapshot()
-        Task { await LocalNotificationService.shared.cancelAllReminders() }
-    }
-
-    /// Borra TODOS los datos locales (in-memory + disk). Más agresivo que reset:
-    /// no re-seedea sugerencias ni mensaje de bienvenida.
-    /// Pensado para futuro flujo "cerrar sesión / privacidad".
-    func clearAllLocalData() {
-        wipeLocalState()
+        resyncAllLocalNotifications()
         HapticManager.shared.success()
     }
+
 }
 
 /// Memoria persistente de Nova — versión local (UserDefaults) que se
@@ -8763,24 +9182,18 @@ struct NovaMemory: Codable, Equatable, Identifiable {
 final class NovaMemoryStore {
     static let shared = NovaMemoryStore()
 
-    private let userDefaultsKey = "focus.v1.nova.memories"
+    private var userDefaultsKey: String { FocusLocalStore.scopedStorageKey(for: "focus.v1.nova.memories") }
     private let maxEntries = 200
     private var cache: [NovaMemory] = []
-
-    /// Refleja el interruptor Ajustes → Nova → "Memoria" (lo mantiene al
-    /// día `FocusDataStore`). Apagado: Nova no aprende nada nuevo y las
-    /// memorias guardadas no se usan ni se envían a la IA. Las memorias
-    /// ya guardadas NO se borran (se gestionan en "Lo que Nova recuerda").
-    var isEnabled: Bool = true
-
-    /// Memorias que viajan como contexto al backend de Nova. Vacío si el
-    /// usuario apagó "Memoria".
-    func memoriesForAIContext(maxEntries: Int = 30) -> [String] {
-        guard isEnabled else { return [] }
-        return allActiveMemoriesHuman(maxEntries: maxEntries).map { $0.text }
-    }
+    private var committedCache: [NovaMemory] = []
+    private(set) var lastPersistenceSucceeded = true
 
     private init() {
+        loadFromDisk()
+    }
+
+    func reloadForCurrentAccount() {
+        cache = []
         loadFromDisk()
     }
 
@@ -8869,15 +9282,20 @@ final class NovaMemoryStore {
     func touchLastUsed(id: UUID) {
         guard let idx = cache.firstIndex(where: { $0.id == id }) else { return }
         cache[idx].lastUsedAt = Date()
-        // saveToDisk async para evitar I/O en cada touch
-        DispatchQueue.global(qos: .background).async { [weak self] in
-            self?.saveToDisk()
-        }
+        // Capture and persist under the same account before a transition.
+        saveToDisk()
     }
 
     // MARK: - Persistencia
 
     private func loadFromDisk() {
+        if let saved = FocusLocalStore.load([NovaMemory].self, forKey: .novaMemories) {
+            cache = saved
+            committedCache = saved
+            lastPersistenceSucceeded = true
+            return
+        }
+        defer { committedCache = cache; lastPersistenceSucceeded = true }
         guard let data = UserDefaults.standard.data(forKey: userDefaultsKey) else {
             cache = []
             return
@@ -8893,13 +9311,34 @@ final class NovaMemoryStore {
     }
 
     private func saveToDisk() {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        do {
-            let data = try encoder.encode(cache)
-            UserDefaults.standard.set(data, forKey: userDefaultsKey)
-        } catch {
-            debugLog("[NovaMemory] save failed: \(error)")
+        lastPersistenceSucceeded = FocusLocalStore.saveSync(cache, forKey: .novaMemories)
+        if lastPersistenceSucceeded { committedCache = cache }
+        else { cache = committedCache }
+    }
+
+    private func learn(_ memory: NovaMemory) -> NovaMemory? {
+        let saved = upsert(memory)
+        return lastPersistenceSucceeded ? saved : nil
+    }
+
+    /// Only relevant, bounded, non-sensitive context leaves this device.
+    func contextForRequest(_ text: String) -> [String] {
+        let stopWords: Set<String> = ["para", "como", "tengo", "quiero", "mañana", "hoy", "esta", "esto", "hacer", "puedes", "recuerda"]
+        func tokens(_ value: String) -> Set<String> {
+            Set(value.lowercased().folding(options: .diacriticInsensitive, locale: .current)
+                .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { $0.count >= 4 && !stopWords.contains($0) })
+        }
+        let query = tokens(text)
+        var remaining = 1600
+        return activeMemories.filter {
+            !NovaMemoryPrivacy.isSensitive($0.key + " " + $0.value)
+                && !query.intersection(tokens($0.key + " " + $0.value)).isEmpty
+        }.prefix(8).compactMap { memory in
+            let line = String((memory.key + ": " + memory.value).prefix(240))
+            guard line.count <= remaining else { return nil }
+            remaining -= line.count
+            return line
         }
     }
 
@@ -8929,9 +9368,9 @@ extension NovaMemoryStore {
     /// el flujo normal.
     @discardableResult
     func tryLearnFromUserText(_ text: String) -> NovaMemory? {
-        guard isEnabled else { return nil }
+        lastPersistenceSucceeded = true
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+        guard !trimmed.isEmpty, NovaMemoryPrivacy.canRemember(trimmed, userText: trimmed) else { return nil }
         let lower = trimmed.lowercased()
 
         // Patrón 1: "cuando diga X me refiero a Y" / "cuando digo X me refiero a Y"
@@ -8952,7 +9391,7 @@ extension NovaMemoryStore {
             // - si parece nombre propio → personAlias
             // - default → preference
             let cat: NovaMemoryCategory = inferCategoryFromValue(value, originalKey: key)
-            return upsert(NovaMemory(
+            return learn(NovaMemory(
                 category: cat, key: key, value: value,
                 confidence: 1.0, source: "user_explicit"
             ))
@@ -9041,7 +9480,7 @@ extension NovaMemoryStore {
 
             if looksLikePerson && !cleanKey.isEmpty {
                 let displayName = cleanKey.prefix(1).uppercased() + cleanKey.dropFirst()
-                return upsert(NovaMemory(
+                return learn(NovaMemory(
                     category: .personAlias,
                     key: cleanKey.lowercased(),
                     value: "\(displayName) (\(role))",
@@ -9052,7 +9491,7 @@ extension NovaMemoryStore {
 
         // Patrón 3: "prefiero ..." → preference
         if lower.hasPrefix("prefiero ") || lower.hasPrefix("me gusta ") {
-            return upsert(NovaMemory(
+            return learn(NovaMemory(
                 category: .preference, key: trimmed, value: trimmed,
                 confidence: 0.8, source: "user_explicit"
             ))
@@ -9076,7 +9515,7 @@ extension NovaMemoryStore {
             // Si "entity" empieza con "mi/tu/su" → relación familiar/profesional.
             // Guardamos doble: nombre → entity, entity → nombre (resolución
             // bidireccional sencilla).
-            return upsert(NovaMemory(
+            return learn(NovaMemory(
                 category: .personAlias,
                 key: name.lowercased(),
                 value: "\(name) (\(entity))",
@@ -9098,7 +9537,7 @@ extension NovaMemoryStore {
                 .trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?¿¡"))
             let name = String(trimmed[r2])
                 .trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?¿¡"))
-            return upsert(NovaMemory(
+            return learn(NovaMemory(
                 category: .personAlias,
                 key: name.lowercased(),
                 value: "\(name) (mi \(role))",
@@ -9124,7 +9563,7 @@ extension NovaMemoryStore {
             // Solo si name parece nombre propio (mayúscula al inicio o
             // varias palabras).
             if let first = name.first, first.isUppercase {
-                return upsert(NovaMemory(
+                return learn(NovaMemory(
                     category: .personAlias,
                     key: name.lowercased(),
                     value: "\(name) (mi \(role))",
@@ -9135,7 +9574,7 @@ extension NovaMemoryStore {
 
         // Patrón 7: "no me gusta X" / "no quiero X" → preference negativa.
         if lower.hasPrefix("no me gusta ") || lower.hasPrefix("no quiero ") || lower.hasPrefix("odio ") {
-            return upsert(NovaMemory(
+            return learn(NovaMemory(
                 category: .preference,
                 key: trimmed.lowercased(),
                 value: trimmed,
@@ -9156,7 +9595,7 @@ extension NovaMemoryStore {
     /// suave para "Urrutia". Próxima vez que diga "Urrutia" Nova tiene
     /// señal de que es una persona conocida.
     func passivelyLearnFromEvent(title: String) {
-        guard isEnabled else { return }
+        guard !NovaMemoryPrivacy.isSensitive(title) else { return }
         let lowerTitle = title.lowercased()
         // Patrón A: "[noun] con [Name]"
         if let regex = try? NSRegularExpression(
@@ -9252,7 +9691,6 @@ extension NovaMemoryStore {
     ///   Input:   "tengo prueba de teorías el viernes"
     ///   Output:  "tengo prueba de Teorías de la Comunicación el viernes"
     func expandAliases(in text: String) -> String {
-        guard isEnabled else { return text }
         let courseAliases = cache.filter { $0.isActive && $0.category == .courseAlias }
         guard !courseAliases.isEmpty else { return text }
         var result = text
@@ -9266,7 +9704,7 @@ extension NovaMemoryStore {
             let ns = result as NSString
             let range = NSRange(location: 0, length: ns.length)
             let before = result
-            result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: alias.value)
+            result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: NSRegularExpression.escapedTemplate(for: alias.value))
             if result != before {
                 touchLastUsed(id: alias.id)
             }
@@ -9285,7 +9723,6 @@ extension NovaMemoryStore {
     ///
     /// Devuelve `nil` si no hay memorias activas — caller no agrega entry.
     func memoryContextLine(for text: String, limit: Int = 8) -> String? {
-        guard isEnabled else { return nil }
         let relevant = relevantMemories(for: text, limit: limit)
         let pool = relevant.isEmpty
             ? Array(activeMemories.prefix(limit))
@@ -9324,52 +9761,5 @@ extension NovaMemoryStore {
             }
             return (mem.category, line, mem.id)
         }
-    }
-}
-
-
-// MARK: - Calificación en el App Store
-
-/// Cuándo pedir la calificación del App Store. SIN premio de ningún tipo:
-/// Apple prohíbe incentivar o condicionar calificaciones (App Review
-/// Guidelines 3.2.2 y 5.6.3, "Discovery Fraud"); una app que lo hace puede
-/// ser rechazada o retirada. Además, iOS no avisa si el usuario calificó.
-///
-/// Momento: el usuario ya creó varios eventos en al menos dos días
-/// distintos (le está sirviendo), nunca en el onboarding. Se pide como
-/// mucho 3 veces, a los 5, 25 y 80 eventos, con 60 días de separación; iOS
-/// además decide si muestra el diálogo (máximo 3 veces por año).
-enum ReviewPromptPolicy {
-    private static let createdKey = "focus.review.eventsCreated"
-    private static let activeDaysKey = "focus.review.activeDays"
-    private static let askCountKey = "focus.review.askCount"
-    private static let lastAskKey = "focus.review.lastAskedAt"
-    private static let thresholds = [5, 25, 80]
-    private static let minDaysBetweenAsks: Double = 60
-
-    /// Registra un evento creado por el usuario. Devuelve `true` si es buen
-    /// momento para pedir la calificación (y lo deja anotado).
-    static func registerEventCreated(now: Date = Date(), defaults: UserDefaults = .standard) -> Bool {
-        let created = defaults.integer(forKey: createdKey) + 1
-        defaults.set(created, forKey: createdKey)
-
-        var days = Set(defaults.stringArray(forKey: activeDaysKey) ?? [])
-        if days.count < 10 {
-            let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: now)
-            days.insert("\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)")
-            defaults.set(Array(days), forKey: activeDaysKey)
-        }
-
-        let asked = defaults.integer(forKey: askCountKey)
-        guard asked < thresholds.count,
-              created >= thresholds[asked],
-              days.count >= 2 else { return false }
-        if let last = defaults.object(forKey: lastAskKey) as? Date,
-           now.timeIntervalSince(last) < minDaysBetweenAsks * 24 * 3600 {
-            return false
-        }
-        defaults.set(asked + 1, forKey: askCountKey)
-        defaults.set(now, forKey: lastAskKey)
-        return true
     }
 }

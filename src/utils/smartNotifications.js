@@ -52,7 +52,7 @@ function buildNotificationUrl(event = {}) {
 }
 
 function assetForKind(kind) {
-  return KIND_ASSETS[kind] || '/icons/icon-192.png'
+  return KIND_ASSETS[kind] || '/icons/icon-192.png?v=5'
 }
 
 function buildActionsForKind(kind, moment) {
@@ -143,17 +143,9 @@ export function normalizeReminderOffsets(value, fallback = DEFAULT_REMINDER_OFFS
   return uniqueSorted(offsets)
 }
 
-// Ventana de envío tardío por offset: el cron envía el aviso si
-// `offset - maxLate <= minsLeft <= offset`. El cron corre cada 5 min
-// (.github/workflows/notifications-cron.yml), así que la ventana debe ser
-// MAYOR que un período completo: con 4 min (valor anterior) había fases del
-// cron en las que ningún tick caía dentro y el aviso de 0/5 min no salía
-// nunca. 7 = 5 de período + 2 de margen. El dedup (sent_notifications)
-// garantiza un solo envío aunque caigan dos ticks en la ventana, y el copy
-// 'late' ("empezó hace N min") cubre el caso de llegar pasado el inicio.
 export function maxLateMinutesForOffset(offset) {
-  if (offset <= 0) return 7
-  if (offset <= 5) return 7
+  if (offset <= 0) return 4
+  if (offset <= 5) return 4
   if (offset <= 10) return 8
   if (offset <= 30) return 15
   if (offset <= 60) return 25

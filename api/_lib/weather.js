@@ -12,14 +12,9 @@ export function describeWeatherCode(code) {
   return 'Desconocido'
 }
 
-const WEATHER_TIMEOUT_MS = 3000
-
 export async function fetchWeather(lat, lon) {
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max&timezone=auto&forecast_days=3`
-  // Sin timeout, un open-meteo lento colgaba el handler de Nova hasta el
-  // maxDuration (el clima es contexto opcional). Los callers ya atrapan el
-  // error (AbortError/TimeoutError incluido) y siguen sin clima.
-  const res = await fetch(url, { signal: AbortSignal.timeout(WEATHER_TIMEOUT_MS) })
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max&timezone=auto&forecast_days=3`
+  const res = await fetch(url)
   if (!res.ok) throw new Error('weather fetch failed')
   return res.json()
 }

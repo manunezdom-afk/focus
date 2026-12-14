@@ -21,6 +21,16 @@ import Foundation
 /// funciones puras de validación / sanitización.
 enum NovaActionNormalizer {
 
+    /// Remote semantic titles belong to the validated plan. Only trim framing
+    /// whitespace and omit an exactly repeated subtitle; never parse user text
+    /// again, strip proper names or manufacture a description at persistence.
+    static func semanticPresentation(title: String, subtitle: String?) -> (title: String, subtitle: String?) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = subtitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let duplicate = detail?.compare(title, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+        return (title, detail?.isEmpty == false && !duplicate ? detail : nil)
+    }
+
     // MARK: - Triggers explícitos de recordatorio
 
     /// Triggers que, si aparecen en el `userText` original, fuerzan a que
@@ -1279,8 +1289,8 @@ enum NovaActionNormalizer {
         let lower = text.lowercased()
         let patterns: [String] = [
             // "de X a Y" / "de las X a las Y" / "X a Y" con horas
-            #"\bde\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\s+a\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\b"#,
-            #"\b\d{1,2}(?::\d{2})?\s+a\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\s*(?:de\s+la\s+(?:tarde|mañana|manana|noche))?\b"#,
+            #"\bde\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\s*(?:[ap]\.?\s*m\.?)?\s+a\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\b"#,
+            #"\b\d{1,2}(?::\d{2})?\s*(?:[ap]\.?\s*m\.?)?\s+a\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\s*(?:de\s+la\s+(?:tarde|mañana|manana|noche))?\b"#,
             // "hasta las X" / "hasta X"
             #"\bhasta\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\b"#,
             // "por N horas" / "durante N min"

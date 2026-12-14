@@ -1,116 +1,60 @@
-// Red de seguridad anti-voseo sobre el texto que Nova le muestra al usuario
-// (el system prompt ya pide español neutro; esto corrige lo que se escape).
-//
-// IMPORTANTE — límites de palabra: los patrones se escriben con `\b` por
-// legibilidad, pero en JS `\b` es ASCII-only: una vocal acentuada NO cuenta
-// como carácter de palabra. Consecuencias del `\b` crudo (bug real):
-//   - `/\bagendá\b/` nunca matcheaba "agendá " (no hay límite entre "á" y el
-//     espacio) → "Agendá… mirá… hacé… acá…" pasaban sin tocar;
-//   - sí matcheaba dentro de "hacés" ("hacé"+"s") → "hazs", "decís" → "dis";
-//   - `/\bsos\b/` matcheaba dentro de "ésos" → "éeres".
-// Por eso `compile()` reemplaza el `\b` inicial/final por lookarounds Unicode
-// (`\p{L}`), que tratan las letras acentuadas como letras.
-const WORD_START = '(?<![\\p{L}\\p{N}_])'
-const WORD_END = '(?![\\p{L}\\p{N}_])'
-
-const RAW_PAIRS = [
-  [/\bagend(a|á)lo\b/, 'agéndalo'], [/\bagendá(s?)\b/, 'agenda$1'],
-  [/\bagregalo\b/, 'agrégalo'], [/\bagregá(s?)\b/, 'agrega$1'],
-  [/\bbuscá(s?)\b/, 'busca$1'], [/\bbuscalo\b/, 'búscalo'],
-  [/\bejecutá(s?)\b/, 'ejecuta$1'], [/\bejecutalo\b/, 'ejecútalo'],
-  [/\bselecciona?lo\b/, 'selecciónalo'], [/\bseleccioná(s?)\b/, 'selecciona$1'],
-  // "pedí / preferí / incluí / sugerí" a secas NO se reescriben: son
-  // homógrafos del pretérito en 1ª persona ("incluí el recordatorio" = yo
-  // lo incluí), que Nova usa legítimamente. Solo la forma voseante
-  // inequívoca en -ís.
-  [/\bpedís\b/, 'pides'], [/\bpedilo\b/, 'pídelo'],
-  [/\bconectá(s?)\b/, 'conecta$1'],
-  [/\bpreferís\b/, 'prefieres'],
-  [/\bincluís\b/, 'incluyes'],
-  [/\btenelo\b/, 'tenlo'], [/\btenélo\b/, 'tenlo'],
-  [/\btratalos\b/, 'trátalos'],
-  [/\bhacé\b/, 'haz'], [/\bhacelo\b/, 'hazlo'],
-  [/\bproponé\b/, 'propón'], [/\bproponés\b/, 'propones'], [/\bproponelo\b/, 'propónlo'],
-  [/\bsumá(s?)\b/, 'suma$1'],
-  [/\bavisá(s?)\b/, 'avisa$1'], [/\bavisame\b/, 'avísame'],
-  [/\bsugerís\b/, 'sugieres'],
-  [/\bdecile\b/, 'dile'], [/\bdecime\b/, 'dime'], [/\bdecí\b/, 'di'], [/\bdecís\b/, 'dices'],
-  [/\bponé\b/, 'pon'], [/\bponés\b/, 'pones'], [/\bponelo\b/, 'ponlo'], [/\bponete\b/, 'ponte'],
-  [/\bdejá(s?)\b/, 'deja$1'], [/\bdejalo\b/, 'déjalo'],
-  [/\bmové\b/, 'mueve'], [/\bmovés\b/, 'mueves'], [/\bmovelo\b/, 'muévelo'], [/\bmovelas\b/, 'muévelas'],
-  [/\bborrá(s?)\b/, 'borra$1'], [/\bborralo\b/, 'bórralo'],
-  [/\brevisá(s?)\b/, 'revisa$1'],
-  [/\bmirá\b/, 'mira'],
-  [/\bfijate\b/, 'fíjate'],
-  [/\bpensá\b/, 'piensa'],
-  [/\bandá\b/, 've'],
-  [/\bdisfrutá\b/, 'disfruta'],
-  [/\bquerés\b/, 'quieres'], [/\bquer(é|e)s\b/, 'quieres'],
-  [/\bpodés\b/, 'puedes'],
-  [/\btenés\b/, 'tienes'],
-  [/\bsabés\b/, 'sabes'],
-  [/\bhacés\b/, 'haces'],
-  [/\bvenís\b/, 'vienes'],
-  [/\bsos\b/, 'eres'],
-  [/\bvivís\b/, 'vives'],
-  [/\breferís\b/, 'refieres'],
-  [/\bsentís\b/, 'sientes'],
-  [/\bmandás\b/, 'mandas'],
-  [/\bpensás\b/, 'piensas'],
-  [/\bmirás\b/, 'miras'],
-  [/\bmetés\b/, 'metes'],
-  [/\btocás\b/, 'tocas'],
-  [/\babrís\b/, 'abres'],
-  [/\bnecesitás\b/, 'necesitas'],
-  [/\bcreés\b/, 'crees'],
-  [/\bdale\b/, 'claro'],
-  [/\bche\b/, ''],
-  [/\bacá\b/, 'aquí'],
-  // "allá" NO se reescribe: es español neutro ("más allá del viernes").
-  [/\bno tengo un evento\b/, 'no tienes un evento'],
-  [/\bno tengo ningún evento\b/, 'no tienes ningún evento'],
-  [/\btengo un evento\b/, 'tienes un evento'],
-  [/\btengo una? (clase|reunión|tarea|cita|llamada)\b/, 'tienes una $1'],
-  [/\bmi (clase|reunión|tarea|cita|llamada|agenda|calendario)\b/, 'tu $1'],
+const PAIRS = [
+  [/\bagend(a|á)lo\b/gi, 'agéndalo'], [/\bagendá\b/gi, 'agenda'],
+  [/\bagregalo\b/gi, 'agrégalo'], [/\bagregá\b/gi, 'agrega'],
+  [/\bbuscá\b/gi, 'busca'], [/\bbuscalo\b/gi, 'búscalo'],
+  [/\bejecutá\b/gi, 'ejecuta'], [/\bejecutalo\b/gi, 'ejecútalo'],
+  [/\bselecciona?lo\b/gi, 'selecciónalo'], [/\bseleccioná\b/gi, 'selecciona'],
+  [/\bpedí\b/gi, 'pide'], [/\bpedilo\b/gi, 'pídelo'],
+  [/\bconectá\b/gi, 'conecta'],
+  [/\bpreferí\b/gi, 'prefiere'],
+  [/\bincluí\b/gi, 'incluye'],
+  [/\btenelo\b/gi, 'tenlo'], [/\btenélo\b/gi, 'tenlo'],
+  [/\btratalos\b/gi, 'trátalos'],
+  [/\bhacé\b/gi, 'haz'], [/\bhacelo\b/gi, 'hazlo'],
+  [/\bproponé\b/gi, 'propón'], [/\bproponelo\b/gi, 'propónlo'],
+  [/\bsumá\b/gi, 'suma'],
+  [/\bavisá\b/gi, 'avisa'], [/\bavisame\b/gi, 'avísame'],
+  [/\bsugerí\b/gi, 'sugiere'],
+  [/\bdecile\b/gi, 'dile'], [/\bdecí\b/gi, 'di'],
+  [/\bponé\b/gi, 'pon'], [/\bponelo\b/gi, 'ponlo'],
+  [/\bdejá\b/gi, 'deja'], [/\bdejalo\b/gi, 'déjalo'],
+  [/\bmové\b/gi, 'mueve'], [/\bmovelo\b/gi, 'muévelo'],
+  [/\bborrá\b/gi, 'borra'], [/\bborralo\b/gi, 'bórralo'],
+  [/\brevisá\b/gi, 'revisa'],
+  [/\bmirá\b/gi, 'mira'],
+  [/\bquerés\b/gi, 'quieres'], [/\bquer(é|e)s\b/gi, 'quieres'],
+  [/\bpodés\b/gi, 'puedes'],
+  [/\btenés\b/gi, 'tienes'],
+  [/\bsabés\b/gi, 'sabes'],
+  [/\bhacés\b/gi, 'haces'],
+  [/\bvenís\b/gi, 'vienes'],
+  [/\bsos\b/gi, 'eres'],
+  [/\bvivís\b/gi, 'vives'],
+  [/\breferís\b/gi, 'refieres'],
+  [/\bpreferís\b/gi, 'prefieres'],
+  [/\bsentís\b/gi, 'sientes'],
+  [/\bmandás\b/gi, 'mandas'],
+  [/\bpensás\b/gi, 'piensas'],
+  [/\bmirás\b/gi, 'miras'],
+  [/\bbuscás\b/gi, 'buscas'],
+  [/\bnecesitás\b/gi, 'necesitas'],
+  [/\bcreés\b/gi, 'crees'],
+  [/\bdale\b/gi, 'claro'],
+  [/\bche\b/gi, ''],
+  [/\bacá\b/gi, 'aquí'],
+  [/\ballá\b/gi, 'allí'],
+  [/\bno tengo un evento\b/gi, 'no tienes un evento'],
+  [/\bno tengo ningún evento\b/gi, 'no tienes ningún evento'],
+  [/\btengo un evento\b/gi, 'tienes un evento'],
+  [/\btengo una? (clase|reunión|tarea|cita|llamada)\b/gi, 'tienes una $1'],
+  [/\bmi (clase|reunión|tarea|cita|llamada|agenda|calendario)\b/gi, 'tu $1'],
 ]
 
-function compile(re) {
-  const source = re.source
-    .replace(/^\\b/, WORD_START)
-    .replace(/\\b$/, WORD_END)
-  return new RegExp(source, 'giu')
-}
-
-const PAIRS = RAW_PAIRS.map(([re, rep]) => [compile(re), rep])
-
-const isAllUpper = (s) => s.length > 1 && s === s.toLocaleUpperCase('es') && s !== s.toLocaleLowerCase('es')
-
-// Reemplazo que conserva la forma del original: "Agendá" → "Agenda",
-// "TENÉS" → "TIENES". La sigla "SOS" (emergencia) no es voseo: se deja.
-function replaceKeepingCase(text, re, rep) {
-  return text.replace(re, (match, ...rest) => {
-    if (match === 'SOS') return match
-    const groups = rest.slice(0, -2)
-    let out = rep.replace(/\$(\d)/g, (_, n) => groups[Number(n) - 1] ?? '')
-    if (!out) return out
-    if (isAllUpper(match)) return out.toLocaleUpperCase('es')
-    const first = match[0]
-    if (first !== first.toLocaleLowerCase('es')) {
-      out = out[0].toLocaleUpperCase('es') + out.slice(1)
-    }
-    return out
-  })
-}
-
-// `keepNewlines: true` colapsa solo espacios horizontales — para replies que
-// ya traen saltos de línea intencionales (reply + "\n\n" + pregunta).
-export function neutralizeSpanish(text, { keepNewlines = false } = {}) {
-  if (!text || typeof text !== 'string') return text
+export function neutralizeSpanish(text) {
+  if (!text) return text
   let out = text
-  for (const [re, rep] of PAIRS) out = replaceKeepingCase(out, re, rep)
-  return keepNewlines
-    ? out.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').trim()
-    : out.replace(/\s+/g, ' ').trim()
+  for (const [re, rep] of PAIRS) out = out.replace(re, rep)
+  return out.replace(/\s+/g, ' ').trim()
 }
 
 export function safeParseAssistantJSON(rawText) {

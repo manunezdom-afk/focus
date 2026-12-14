@@ -43,23 +43,13 @@
 				<string>com.googleusercontent.apps.587696845191-f1fh55ukaaqtk7odfb8stntmeoqlglglub</string>
 			</array>
 		</dict>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>CFBundleURLName</key>
-			<string>me.usefocus.app.deeplink</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>usefocus</string>
-			</array>
-		</dict>
 	</array>
 
 	<!-- Permission strings (mic + speech + calendario). -->
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Focus usa el micrófono para que puedas pedirle a Nova que organice tu día con la voz.</string>
+	<string>Focus usa el micrófono para que puedas pedirle a Hilante que organice tu día con la voz.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Focus transcribe tu voz para convertirla en eventos y recordatorios.</string>
+	<string>Focus transcribe tu voz para convertirla en tareas, eventos y recordatorios.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Focus muestra los eventos de tu calendario del iPhone junto a los tuyos, para que veas todo tu día en un solo lugar. No los modifica.</string>
 
@@ -72,7 +62,7 @@
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 
-	<!-- Launch screen cobalto (matchea el asset LaunchBackground). -->
+	<!-- Launch screen adaptado a la apariencia del sistema. -->
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

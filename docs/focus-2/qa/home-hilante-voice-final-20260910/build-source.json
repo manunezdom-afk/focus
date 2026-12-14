@@ -1,0 +1,18 @@
+{
+  "base": "7e6e3b6",
+  "branch": "focus-os-dev",
+  "version": "1.0",
+  "build": "39",
+  "compiledFrom": "current working tree, including identified preexisting native changes",
+  "sourceSHA256": {
+    "ios-native/Focus/Services/NovaLiveService.swift": "1ab1a6ad1f210b5efdce10b02df5abab2a85ab8e5dbb1ad3c7ea7a3b666cee34",
+    "ios-native/Focus/Shared/HilantePresentation.swift": "9876b1df42ba51ab54194b8a953073794eeb0927ad2d9788800103fce73cb70c",
+    "ios-native/Focus/Views/VoiceDictationSheet.swift": "13fa959cbd708714f6afcb93bec95c62ce211e59eb8200cfc64d5d4622fc947c",
+    "ios-native/Focus/Views/MiDiaView.swift": "d91e766e3d6a40ff541d6bedd3deb071fe06c108e6a8b152e31e13f909917e58",
+    "ios-native/Focus/Views/NovaView.swift": "c47ad596727f6ee82acda6f4b1b7a71891892418d7b6f6f0710a2643424146c2",
+    "ios-native/Focus/State/FocusDataStore.swift": "0ce28c37d4eb2c617b398def1c4c787f345078741349fa6770ed853249645c88",
+    "ios-native/Focus/Services/NovaService.swift": "8aace10fd8dadfbc6b004c38e4076b7e07292d8a4c5aee4ad497194bf9bf5fd0",
+    "ios-native/Focus/Shared/SharedComponents.swift": "071414589b91e22a35a11cf8918b04ddb5303c290c3009e0a00c678020ffcba9",
+    "ios-native/Focus/Views/AjustesView.swift": "d456453e4c1d42d42df2d08f9f004deecea24652ed762cff5724bb1ff553fb8e"
+  }
+}

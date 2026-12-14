@@ -1,0 +1,165 @@
+{
+  "unitTestsFinal": {
+    "passed": 133,
+    "failed": 0,
+    "bundle": "receipt-contrast-final.xcresult"
+  },
+  "distinctUITestsWithPassingRun": 15,
+  "uiTests": [
+    "HilanteFinalInteractionUITests testAccessibilityAuditOfComposer",
+    "HilanteFinalInteractionUITests testCancelProcessingReturnsEditableDraft",
+    "HilanteFinalInteractionUITests testContrastOfHomeAndVoiceInBothAppearances",
+    "HilanteFinalInteractionUITests testLoadingAndSyncErrorDoNotClaimAnEmptyDay",
+    "HilanteFinalInteractionUITests testProposalAndErrorRemainDistinctFromSavedResults",
+    "HilanteFinalInteractionUITests testReviewedVoiceSendsThroughProcessingToReceipt",
+    "HilanteFinalInteractionUITests testSilenceBackgroundAndRecoveryNeverSendAutomatically",
+    "HilanteFinalInteractionUITests testSystemReduceMotionKeepsListeningSymbolStill",
+    "HilantePresentationUITests testComposerKeepsMultilineTextAndControlsAboveKeyboard",
+    "HilantePresentationUITests testFreshCompactExpiredAndHistory",
+    "HilantePresentationUITests testThinkingHasNoPrematureSuccessAndCanCancel",
+    "HilantePresentationUITests testThinkingSymbolMovesInHomeAndHilanteUntilCancelled",
+    "HomeReleaseCandidateUITests testAccessibilityText",
+    "HomeReleaseCandidateUITests testVisualHomeMatrixInBothAppearances",
+    "HomeReleaseCandidateUITests testVoiceVisualStatesAndDenial"
+  ],
+  "runs": [
+    {
+      "bundle": "/tmp/focus-design-final-20260910/unit-verified.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/unit-verified.xcresult \"-only-testing:FocusTests\" test",
+      "succeeded": true,
+      "uiPassed": [],
+      "uiFailed": []
+    },
+    {
+      "bundle": "/tmp/focus-design-final-20260910/ui.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/ui.xcresult \"-only-testing:FocusUITests/HilantePresentationUITests\" \"-only-testing:FocusUITests/HilanteFinalInteractionUITests\" \"-only-testing:FocusUITests/HomeReleaseCandidateUITests/testVisualHomeMatrixInBothAppearances\" \"-only-testing:FocusUITests/HomeReleaseCandidateUITests/testAccessibilityText\" \"-only-testing:FocusUITests/HomeReleaseCandidateUITests/testVoiceVisualStatesAndDenial\" test",
+      "succeeded": false,
+      "uiPassed": [
+        "HilanteFinalInteractionUITests testCancelProcessingReturnsEditableDraft",
+        "HilanteFinalInteractionUITests testReviewedVoiceSendsThroughProcessingToReceipt",
+        "HilanteFinalInteractionUITests testSilenceBackgroundAndRecoveryNeverSendAutomatically",
+        "HilantePresentationUITests testComposerKeepsMultilineTextAndControlsAboveKeyboard",
+        "HilantePresentationUITests testFreshCompactExpiredAndHistory",
+        "HilantePresentationUITests testThinkingHasNoPrematureSuccessAndCanCancel",
+        "HilantePresentationUITests testThinkingSymbolMovesInHomeAndHilanteUntilCancelled",
+        "HomeReleaseCandidateUITests testAccessibilityText",
+        "HomeReleaseCandidateUITests testVisualHomeMatrixInBothAppearances",
+        "HomeReleaseCandidateUITests testVoiceVisualStatesAndDenial"
+      ],
+      "uiFailed": [
+        "HilanteFinalInteractionUITests testAccessibilityAuditOfComposer",
+        "HilanteFinalInteractionUITests testProposalAndErrorRemainDistinctFromSavedResults"
+      ]
+    },
+    {
+      "bundle": "/tmp/focus-design-final-20260910/ui-final.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/ui-final.xcresult \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testAccessibilityAuditOfComposer\" \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testProposalAndErrorRemainDistinctFromSavedResults\" \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testReviewedVoiceSendsThroughProcessingToReceipt\" \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testLoadingAndSyncErrorDoNotClaimAnEmptyDay\" test",
+      "succeeded": false,
+      "uiPassed": [
+        "HilanteFinalInteractionUITests testLoadingAndSyncErrorDoNotClaimAnEmptyDay",
+        "HilanteFinalInteractionUITests testProposalAndErrorRemainDistinctFromSavedResults",
+        "HilanteFinalInteractionUITests testReviewedVoiceSendsThroughProcessingToReceipt"
+      ],
+      "uiFailed": [
+        "HilanteFinalInteractionUITests testAccessibilityAuditOfComposer"
+      ]
+    },
+    {
+      "bundle": "/tmp/focus-design-final-20260910/accessibility-final.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/accessibility-final.xcresult \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testAccessibilityAuditOfComposer\" test",
+      "succeeded": false,
+      "uiPassed": [],
+      "uiFailed": [
+        "HilanteFinalInteractionUITests testAccessibilityAuditOfComposer"
+      ]
+    },
+    {
+      "bundle": "/tmp/focus-design-final-20260910/accessibility-verified.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/accessibility-verified.xcresult \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testAccessibilityAuditOfComposer\" test",
+      "succeeded": true,
+      "uiPassed": [
+        "HilanteFinalInteractionUITests testAccessibilityAuditOfComposer"
+      ],
+      "uiFailed": []
+    },
+    {
+      "bundle": "/tmp/focus-design-final-20260910/visual-final.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/visual-final.xcresult \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testAccessibilityAuditOfComposer\" \"-only-testing:FocusUITests/HomeReleaseCandidateUITests/testAccessibilityText\" test",
+      "succeeded": true,
+      "uiPassed": [
+        "HilanteFinalInteractionUITests testAccessibilityAuditOfComposer",
+        "HomeReleaseCandidateUITests testAccessibilityText"
+      ],
+      "uiFailed": []
+    },
+    {
+      "bundle": "/tmp/focus-design-final-20260910/final-check.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/final-check.xcresult \"-only-testing:FocusTests\" \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testSystemReduceMotionKeepsListeningSymbolStill\" test",
+      "succeeded": false,
+      "uiPassed": [],
+      "uiFailed": [
+        "HilanteFinalInteractionUITests testSystemReduceMotionKeepsListeningSymbolStill"
+      ]
+    },
+    {
+      "bundle": "/tmp/focus-design-final-20260910/reduce-motion-verified.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/reduce-motion-verified.xcresult \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testSystemReduceMotionKeepsListeningSymbolStill\" test",
+      "succeeded": true,
+      "uiPassed": [
+        "HilanteFinalInteractionUITests testSystemReduceMotionKeepsListeningSymbolStill"
+      ],
+      "uiFailed": []
+    },
+    {
+      "bundle": "/tmp/focus-design-final-20260910/receipt-contrast-final.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/receipt-contrast-final.xcresult \"-only-testing:FocusTests\" \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testContrastOfHomeAndVoiceInBothAppearances\" test",
+      "succeeded": false,
+      "uiPassed": [],
+      "uiFailed": [
+        "HilanteFinalInteractionUITests testContrastOfHomeAndVoiceInBothAppearances"
+      ]
+    },
+    {
+      "bundle": "/tmp/focus-design-final-20260910/contrast-verified.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/contrast-verified.xcresult \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testContrastOfHomeAndVoiceInBothAppearances\" test",
+      "succeeded": false,
+      "uiPassed": [],
+      "uiFailed": [
+        "HilanteFinalInteractionUITests testContrastOfHomeAndVoiceInBothAppearances"
+      ]
+    },
+    {
+      "bundle": "/tmp/focus-design-final-20260910/contrast-final.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/contrast-final.xcresult \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testContrastOfHomeAndVoiceInBothAppearances\" test",
+      "succeeded": false,
+      "uiPassed": [],
+      "uiFailed": [
+        "HilanteFinalInteractionUITests testContrastOfHomeAndVoiceInBothAppearances"
+      ]
+    },
+    {
+      "bundle": "/tmp/focus-design-final-20260910/contrast-pass.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/contrast-pass.xcresult \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testContrastOfHomeAndVoiceInBothAppearances\" test",
+      "succeeded": true,
+      "uiPassed": [
+        "HilanteFinalInteractionUITests testContrastOfHomeAndVoiceInBothAppearances"
+      ],
+      "uiFailed": []
+    },
+    {
+      "bundle": "/tmp/focus-design-final-20260910/movement-final.xcresult",
+      "command": "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -destination \"platform=iOS Simulator,id=9D4A1CB5-E19C-4303-9F9B-15B5B820AB06\" -derivedDataPath /tmp/focus-home-polish-build -parallel-testing-enabled NO -resultBundlePath /tmp/focus-design-final-20260910/movement-final.xcresult \"-only-testing:FocusUITests/HilantePresentationUITests/testThinkingSymbolMovesInHomeAndHilanteUntilCancelled\" \"-only-testing:FocusUITests/HilanteFinalInteractionUITests/testAccessibilityAuditOfComposer\" test",
+      "succeeded": true,
+      "uiPassed": [
+        "HilanteFinalInteractionUITests testAccessibilityAuditOfComposer",
+        "HilantePresentationUITests testThinkingSymbolMovesInHomeAndHilanteUntilCancelled"
+      ],
+      "uiFailed": []
+    }
+  ],
+  "limitations": [
+    "Synthetic data/audio and local execution, no paid calls",
+    "Physical microphone, haptics and spoken VoiceOver pending",
+    "Reduce Motion system verified before final viewport gating; final normal motion verified afterward"
+  ]
+}

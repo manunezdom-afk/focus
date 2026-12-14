@@ -365,8 +365,8 @@ async function handleTest(req, res) {
     body: 'Si ves esto, el flujo push funciona de punta a punta.',
     url: '/',
     tag: 'focus-test',
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    icon: '/icons/icon-192.png?v=5',
+    badge: '/icons/icon-192.png?v=5',
     data: { kind: 'test' },
   }
 
@@ -395,9 +395,7 @@ async function handleTest(req, res) {
             endpoint: row.endpoint.slice(0, 60) + '…',
             ok: false,
             statusCode: err?.statusCode,
-            // El body de error del push service (FCM/Mozilla/Apple) NO se
-            // devuelve al cliente: es respuesta cruda de un tercero. El
-            // statusCode alcanza para diagnosticar desde la app.
+            body: err?.body?.toString?.().slice(0, 200),
           })
         }
       }))

@@ -298,40 +298,6 @@ struct InlineNovaResponse: Identifiable, Equatable {
 ///   - Botón primario opcional (Ver en Calendario / Ver tarea / Abrir chat).
 ///   - Quick chips para `.clarify` (Hoy, Mañana, 15:00, etc).
 ///   - Cerrar (×) discreto en la esquina superior derecha.
-/// Reporte de respuestas de Nova (moderación de contenido IA, Guideline
-/// 1.2). Compartido por el chat y por la card de Mi Día: abre un correo
-/// pre-armado a soporte con la respuesta reportada. Si el iPhone no tiene
-/// una cuenta de Mail configurada, `mailto:` no abre nada: en ese caso se
-/// copia la respuesta y se abre la página de soporte, para que reportar
-/// nunca quede sin efecto.
-enum NovaContentReport {
-    static let supportEmail = "manunezdom@gmail.com"
-
-    static func mailURL(for content: String) -> URL? {
-        var comps = URLComponents()
-        comps.scheme = "mailto"
-        comps.path = supportEmail
-        comps.queryItems = [
-            URLQueryItem(name: "subject", value: "Reporte de respuesta de Nova"),
-            URLQueryItem(name: "body", value: "Hola, quiero reportar esta respuesta de Nova:\n\n---\n\(content)\n---\n\nMotivo (cuéntanos brevemente):\n"),
-        ]
-        return comps.url
-    }
-
-    static func send(_ content: String, using openURL: OpenURLAction) {
-        let supportPage = URL(string: "https://www.usefocus.me/soporte")
-        guard let mail = mailURL(for: content) else {
-            if let supportPage { openURL(supportPage) }
-            return
-        }
-        openURL(mail) { accepted in
-            guard !accepted else { return }
-            UIPasteboard.general.string = content
-            if let supportPage { openURL(supportPage) }
-        }
-    }
-}
-
 struct InlineNovaResponseView: View {
     let response: InlineNovaResponse
     let onAction: () -> Void
@@ -343,16 +309,8 @@ struct InlineNovaResponseView: View {
     @State private var processingPulse: Bool = false
     @State private var appearScale: CGFloat = 0.94
     @State private var appearOpacity: Double = 0
-    @Environment(\.openURL) private var openURL
 
     private var tone: NovaResponseTone { response.effectiveTone }
-
-    /// Texto que se adjunta al reportar esta respuesta.
-    private var reportText: String {
-        [response.summary, response.details ?? ""]
-            .filter { !$0.isEmpty }
-            .joined(separator: "\n")
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -369,22 +327,6 @@ struct InlineNovaResponseView: View {
         .padding(.vertical, Theme.Spacing.md)
         .background(cardBackground)
         .overlay(closeButton, alignment: .topTrailing)
-        // Mantener presionada la card → reportar la respuesta (igual que
-        // en el chat). No aplica mientras Nova todavía está procesando.
-        .contextMenu {
-            if !response.isLoading {
-                Button {
-                    UIPasteboard.general.string = reportText
-                } label: {
-                    Label("Copiar", systemImage: "doc.on.doc")
-                }
-                Button(role: .destructive) {
-                    NovaContentReport.send(reportText, using: openURL)
-                } label: {
-                    Label("Reportar respuesta", systemImage: "flag")
-                }
-            }
-        }
         .scaleEffect(appearScale)
         .opacity(appearOpacity)
         .onAppear {
@@ -416,9 +358,6 @@ struct InlineNovaResponseView: View {
             }
             Spacer(minLength: 0)
         }
-        // Reserva la esquina del botón cerrar (×): el eco del usuario se
-        // trunca antes en vez de quedar debajo del botón.
-        .padding(.trailing, 30)
     }
 
     /// Diamante de Nova animado según tono. El diamante mantiene SIEMPRE
@@ -427,8 +366,23 @@ struct InlineNovaResponseView: View {
     /// glyph grande encima del diamante. Premium > genérico.
     private var diamondBadge: some View {
         ZStack {
-            // El orbe se activa mientras Nova procesa.
-            NovaOrb(size: 24, mood: tone == .processing ? .active : .resting)
+            // Halo gradient sólido cuando processing.
+            if tone == .processing {
+                Circle()
+                    .strokeBorder(Theme.Colors.novaAccent.opacity(0.55), lineWidth: 2)
+                    .frame(width: 24, height: 24)
+                    .scaleEffect(processingPulse ? 1.7 : 1.0)
+                    .opacity(processingPulse ? 0 : 0.9)
+                    .animation(
+                        .easeOut(duration: 1.3).repeatForever(autoreverses: false),
+                        value: processingPulse
+                    )
+            }
+            Circle()
+                .fill(Theme.Colors.novaGradient)
+                .frame(width: 24, height: 24)
+                .shadow(color: Theme.Colors.novaAccent.opacity(0.40), radius: 6, y: 1)
+            NovaSparkMark(size: 11)
         }
         .frame(width: 28, height: 28)
     }
@@ -453,31 +407,17 @@ struct InlineNovaResponseView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 4) {
-            // La respuesta de Nova es EL contenido de esta card: 15pt para
-            // el resumen y 13pt para el detalle. Antes iban a 13/11pt — el
-            // detalle (a veces varias líneas con horarios) se leía como
-            // letra chica de un aviso legal.
-            if response.isLoading {
-                NovaShimmerText(
-                    text: response.summary,
-                    font: Theme.Typography.bodyEmphasized,
-                    color: Theme.Colors.textSecondary,
-                    highlight: Theme.Colors.novaAccent
-                )
-            } else {
-                Text(response.summary)
-                    .font(Theme.Typography.bodyEmphasized)
-                    .tracking(Theme.Tracking.body)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .lineSpacing(2)
-            }
+            Text(response.summary)
+                .font(Theme.Typography.subheadEmphasized)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .lineSpacing(2)
             if let d = response.details, !d.isEmpty {
                 Text(d)
-                    .font(Theme.Typography.subhead)
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .lineSpacing(3)
+                    .lineSpacing(2)
             }
         }
     }
@@ -499,11 +439,8 @@ struct InlineNovaResponseView: View {
                         Text(chip.label)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.Colors.novaAccent)
-                            .padding(.horizontal, Theme.Spacing.md)
-                            // 36pt de alto: los chips son la forma principal
-                            // de contestarle a Nova (antes ~28pt, difíciles
-                            // de acertar con el pulgar).
-                            .frame(minHeight: 36)
+                            .padding(.horizontal, Theme.Spacing.sm + 2)
+                            .padding(.vertical, 6)
                             .background(
                                 Capsule().fill(Theme.Colors.novaAccentSoft)
                             )
@@ -540,8 +477,8 @@ struct InlineNovaResponseView: View {
                     }
                     .font(Theme.Typography.subheadEmphasized)
                     .foregroundStyle(toneColor)
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .frame(minHeight: 36)
+                    .padding(.horizontal, Theme.Spacing.sm + 2)
+                    .padding(.vertical, 6)
                     .background(
                         Capsule().fill(toneColor.opacity(0.12))
                     )
@@ -559,15 +496,13 @@ struct InlineNovaResponseView: View {
             Image(systemName: "xmark")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(Theme.Colors.textTertiary)
-                .frame(width: 24, height: 24)
+                .frame(width: 22, height: 22)
                 .background(
-                    Circle().fill(Theme.Colors.surfaceHigh)
+                    Circle().fill(Theme.Colors.surfaceHigh.opacity(0.7))
                 )
-                // Círculo visible de 24pt dentro de un área táctil de 44pt.
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(8)
         .accessibilityLabel("Cerrar")
     }
 
@@ -598,13 +533,10 @@ struct InlineNovaResponseView: View {
 ///   scroll vertical del padre.
 /// - Solo responde cuando el movimiento es **dominantemente horizontal hacia
 ///   la izquierda** (`abs(width) > abs(height)` y `width < 0`).
-/// - Pasa el umbral (`commitThreshold`) → la fila queda ABIERTA mostrando
-///   el basurero. Borrar requiere tocarlo: el borrado es inmediato y sin
-///   deshacer, así que nunca se confirma solo por soltar el dedo (antes un
-///   arrastre diagonal o el swipe para cambiar de pestaña podía borrar un
-///   evento por accidente).
-/// - Deslizar a la derecha (o un drag corto) la vuelve a cerrar.
-/// - VoiceOver: acción personalizada "Eliminar".
+/// - Pasa el umbral (`commitThreshold`) → confirma el delete al soltar.
+/// - Animación de salida hacia la izquierda + callback `onDelete`.
+/// - Tap en el fondo rojo expuesto también dispara delete (atajo para iPad/uso
+///   con accesibilidad).
 struct SwipeToDelete<Content: View>: View {
     let content: Content
     let onDelete: () -> Void
@@ -612,8 +544,6 @@ struct SwipeToDelete<Content: View>: View {
 
     @State private var offset: CGFloat = 0
     @State private var isDeleting: Bool = false
-    /// `true` cuando la fila quedó abierta mostrando el basurero.
-    @State private var isOpen: Bool = false
 
     private let maxReveal: CGFloat = 92
     private let commitThreshold: CGFloat = 70
@@ -631,14 +561,10 @@ struct SwipeToDelete<Content: View>: View {
                 Button(action: commitDelete) {
                     HStack {
                         Spacer()
-                        VStack(spacing: 3) {
-                            Image(systemName: "trash.fill")
-                                .font(.system(size: 16, weight: .semibold))
-                            Text("Borrar")
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                        .foregroundStyle(.white)
-                        .frame(width: 92)
+                        Image(systemName: "trash.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.trailing, 22)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(
@@ -659,7 +585,6 @@ struct SwipeToDelete<Content: View>: View {
                     content
                         .offset(x: offset)
                         .simultaneousGesture(swipeGesture)
-                        .accessibilityAction(named: "Eliminar") { commitDelete() }
                 } else {
                     content
                 }
@@ -674,19 +599,17 @@ struct SwipeToDelete<Content: View>: View {
             .onChanged { value in
                 let h = value.translation.width
                 let v = value.translation.height
-                // Solo drags claramente horizontales (1.5×): el scroll
-                // vertical y los arrastres diagonales no mueven la fila.
-                guard abs(h) > abs(v) * 1.5 else { return }
-                let origin: CGFloat = isOpen ? -maxReveal : 0
-                offset = min(0, max(origin + h, -maxReveal))
+                // Solo responder a drags dominantemente horizontales a la izquierda.
+                guard h < 0, abs(h) > abs(v) else { return }
+                offset = max(h, -maxReveal)
             }
-            .onEnded { _ in
-                // Pasado el umbral queda abierta; si no, se cierra. Nunca
-                // se borra al soltar: hay que tocar el basurero.
-                let shouldOpen = offset <= -commitThreshold
-                isOpen = shouldOpen
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                    offset = shouldOpen ? -maxReveal : 0
+            .onEnded { value in
+                if value.translation.width < -commitThreshold {
+                    commitDelete()
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        offset = 0
+                    }
                 }
             }
     }
@@ -717,11 +640,10 @@ struct LocationLabel: View {
     var body: some View {
         Button {
             HapticManager.shared.tick()
-            // URLComponents escapa bien `&`, `+` y `#` ("Café & Co" antes
-            // cortaba la búsqueda en el `&`).
-            var comps = URLComponents(string: "https://maps.apple.com/")
-            comps?.queryItems = [URLQueryItem(name: "q", value: location)]
-            if let url = comps?.url {
+            let query = location.addingPercentEncoding(
+                withAllowedCharacters: .urlQueryAllowed
+            ) ?? location
+            if let url = URL(string: "https://maps.apple.com/?q=\(query)") {
                 openURL(url)
             }
         } label: {
@@ -858,143 +780,51 @@ struct EmptyStateView: View {
     let message: String
     var actionLabel: String? = nil
     var action: (() -> Void)? = nil
-    /// Cuando `true` el botón de acción usa look "AI": gradient violeta→azul
-    /// (estilo Gemini), sparkle leading, glow más fuerte. Solo se prende
-    /// para acciones que abren Nova/chat — no para acciones neutras como
-    /// "Crear evento". Default false mantiene el look sólido cobalto.
+    /// Keeps an optional Nova symbol while using the same native button style.
     var aiStyledAction: Bool = false
-
-    // Theme 2.0: staggered fade-in. Cada elemento entra con 60ms de delay
-    // sobre el anterior para crear secuencia visual ordenada en empty states
-    // (típicamente la primera impresión de una pantalla vacía).
-    @State private var glyphAppear: Bool = false
-    @State private var textAppear: Bool = false
-    @State private var actionAppear: Bool = false
 
     var body: some View {
         VStack(spacing: Theme.Spacing.lg) {
-            // Theme 2.0 v3: glifo con identidad Focus/Nova — halo radial
-            // novaAccent detrás + glifo 44pt regular weight (no light, que
-            // se ve frágil) en color cobalto. Antes el glifo gris lineal
-            // 64pt parecía un placeholder; ahora se siente "AI-native".
-            ZStack {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            gradient: Gradient(stops: [
-                                .init(color: Theme.Colors.novaAccent.opacity(0.18), location: 0.0),
-                                .init(color: Theme.Colors.focusAccent.opacity(0.08), location: 0.55),
-                                .init(color: Theme.Colors.novaAccent.opacity(0.0),  location: 1.0),
-                            ]),
-                            center: .center,
-                            startRadius: 0,
-                            endRadius: 80
-                        )
-                    )
-                    .frame(width: 140, height: 140)
-                Image(systemName: symbol)
-                    .font(.system(size: 44, weight: .regular))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [Theme.Colors.focusAccent, Theme.Colors.novaAccent],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-            }
-            .opacity(glyphAppear ? 1 : 0)
-            .scaleEffect(glyphAppear ? 1.0 : 0.92)
+            Image(systemName: symbol)
+                .font(.title2)
+                .foregroundStyle(Theme.Colors.focusAccent)
+                .frame(width: 64, height: 64)
+                .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 22))
+                .accessibilityHidden(true)
 
-            VStack(spacing: Theme.Spacing.xs) {
+            VStack(spacing: Theme.Spacing.sm) {
                 Text(title)
-                    // Title1 24pt SemiBold + tracking -0.72 — más display
-                    // que title2 anterior, con weight propio que distingue
-                    // un empty hero de un title2 de card.
-                    .font(Theme.Typography.title1)
-                    .tracking(Theme.Tracking.title1)
+                    .font(.title3.weight(.semibold))
                     .foregroundStyle(Theme.Colors.textPrimary)
-                    .multilineTextAlignment(.center)
                 Text(message)
-                    .font(Theme.Typography.body)
-                    .tracking(Theme.Tracking.body)
+                    .font(.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
-                    .multilineTextAlignment(.center)
             }
-            .frame(maxWidth: 320)
-            .opacity(textAppear ? 1 : 0)
-            .offset(y: textAppear ? 0 : 8)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 360)
 
             if let actionLabel, let action {
-                Button(action: {
+                Button {
                     HapticManager.shared.tap()
                     action()
-                }) {
-                    if aiStyledAction {
-                        // Botón "AI" estilo Gemini: gradient violeta→azul
-                        // + sparkles icon leading. Para "Hablar con Nova"
-                        // u otras acciones que abren la IA — el degrade
-                        // comunica "esto va al asistente inteligente".
-                        HStack(spacing: 8) {
+                } label: {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        if aiStyledAction {
                             Image(systemName: "sparkles")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(.white)
-                            Text(actionLabel)
-                                .font(Theme.Typography.bodyBold)
-                                .foregroundStyle(.white)
+                                .accessibilityHidden(true)
                         }
-                        .padding(.horizontal, Theme.Spacing.xl)
-                        .padding(.vertical, Theme.Spacing.md)
-                        .background(
-                            Capsule().fill(
-                                LinearGradient(
-                                    gradient: Gradient(stops: [
-                                        // Multi-stop violeta → púrpura
-                                        // intermedio → cobalto. El final
-                                        // azul es lo que el usuario pidió:
-                                        // "degrade hacia azul, estilo
-                                        // Gemini, más IA". 3 stops dan
-                                        // profundidad sin gritar.
-                                        .init(color: Theme.Colors.novaAccent, location: 0.00),
-                                        .init(color: Color(red: 0.42, green: 0.42, blue: 0.97), location: 0.55),
-                                        .init(color: Theme.Colors.focusAccent, location: 1.00),
-                                    ]),
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                        )
-                        .shadow(color: Theme.Colors.novaAccent.opacity(0.32), radius: 16, y: 6)
-                    } else {
                         Text(actionLabel)
-                            .font(Theme.Typography.bodyBold)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, Theme.Spacing.xl)
-                            .padding(.vertical, Theme.Spacing.md)
-                            .background(
-                                Capsule().fill(Theme.Colors.focusAccent)
-                            )
-                            .focusCardShadow()
                     }
+                    .font(.headline)
+                    .frame(minWidth: 44)
                 }
-                .buttonStyle(.plain)
-                .padding(.top, Theme.Spacing.xs)
-                .opacity(actionAppear ? 1 : 0)
-                .offset(y: actionAppear ? 0 : 8)
+                .buttonStyle(FocusPrimaryButtonStyle())
+                .tint(Theme.Colors.focusAccent)
             }
         }
         .padding(Theme.Spacing.xl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Theme 2.0: staggered entrance — glifo → texto (60ms) → action (120ms).
-        // Total 240ms para sensación intencional, no súbita.
-        .onAppear {
-            withAnimation(Theme.Spring.entrance) { glyphAppear = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-                withAnimation(Theme.Spring.entrance) { textAppear = true }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                withAnimation(Theme.Spring.entrance) { actionAppear = true }
-            }
-        }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -1014,7 +844,7 @@ struct EmptyStateView: View {
 /// solo cuando el campo está vacío para enfocar; no debe navegar.
 struct FocusBarInput: View {
     @Binding var text: String
-    var placeholder: String = "Pregúntale a Nova…"
+    var placeholder: String = "Pregúntale a \(AssistantBrand.displayName)…"
     var onSubmit: () -> Void
     var onMic: (() -> Void)? = nil
     /// Estado de dictado en vivo. Cuando es `true`, el icono mic se
@@ -1088,7 +918,15 @@ struct FocusBarInput: View {
                             value: dictationPulse
                         )
                 }
-                NovaOrb(size: 30, mood: isDictating ? .active : .resting)
+                Circle()
+                    .fill(Theme.Colors.novaGradient)
+                    .frame(width: 30, height: 30)
+                    .shadow(
+                        color: Theme.Colors.novaAccent.opacity(isDictating ? 0.7 : 0.35),
+                        radius: isDictating ? 12 : 6,
+                        y: 0
+                    )
+                NovaSparkMark(size: 13)
             }
             .scaleEffect(diamondScale)
             .animation(.easeOut(duration: 0.12), value: diamondScale)
@@ -1160,7 +998,6 @@ struct FocusBarInput: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(isDictating ? "Detener dictado" : "Dictar")
                 .onChange(of: isDictating) { _, dictating in
                     if dictating {
                         dictationPulse = false
@@ -1190,7 +1027,6 @@ struct FocusBarInput: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSubmit)
-            .accessibilityLabel("Enviar")
             .animation(.easeInOut(duration: 0.15), value: canSubmit)
         }
         .padding(.horizontal, Theme.Spacing.md + 2)
@@ -1295,7 +1131,7 @@ struct StatePill: View {
 struct ExampleBadge: View {
     var body: some View {
         HStack(spacing: 5) {
-            NovaOrb(size: 9, showsGlow: false)
+            NovaSparkMark(size: 8, fillColor: AnyShapeStyle(Theme.Colors.novaAccent))
             Text("EJEMPLO")
                 .font(Theme.Typography.caption)
                 .tracking(0.9)
@@ -1326,7 +1162,7 @@ struct ExampleBanner: View {
                 Circle()
                     .fill(Theme.Colors.novaAccentSoft)
                     .frame(width: 36, height: 36)
-                NovaOrb(size: 16, showsGlow: false)
+                NovaSparkMark(size: 15, fillColor: AnyShapeStyle(Theme.Colors.novaAccent))
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -1356,6 +1192,44 @@ struct ExampleBanner: View {
 }
 
 // MARK: - Section header
+
+struct FocusPageIntro: View {
+    let title: String
+    let subtitle: String
+    let symbol: String
+    var compact = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var layout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+    }
+
+    var body: some View {
+        layout {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title)
+                    .font(compact ? .title2.weight(.semibold) : .largeTitle.weight(.semibold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Image(systemName: symbol)
+                .font(.title3.weight(.medium))
+                .foregroundStyle(Theme.Colors.focusAccent)
+                .frame(width: 48, height: 48)
+                .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 16))
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, compact ? 8 : 12)
+    }
+}
 
 struct SectionHeader: View {
     let title: String
@@ -1398,51 +1272,141 @@ struct IconBadge: View {
 
 // MARK: - Focus brand mark (logo SwiftUI consistente con AppIcon)
 
-/// Logo de Focus dentro de la app — réplica del AppIcon "Orbe nocturno":
-/// squircle índigo de medianoche con el orbe de Nova al centro. Así el ícono
-/// de la pantalla de inicio y lo que se ve al abrir la app son lo mismo.
+/// Símbolo Focus V5 — núcleo sólido + dos anillos concéntricos sobre squircle
+/// cobalto. Lectura: aperture / claridad mental / punto de foco. Sin letras,
+/// sin pétalos, sin chispitas. Geométrico, premium, App Store-ready.
+///
+/// Family system (mismo símbolo, distinto gradiente):
+/// - Focus → cobalto/azul (default).
+/// - Kairos (futuro) → violeta/púrpura.
+/// - Spark (futuro) → naranja/dorado.
 struct FocusLogoMark: View {
     var size: CGFloat = 96
     var shadow: Bool = true
-    /// Si el orbe respira (pantalla de carga, login).
-    var isAlive: Bool = false
+    var gradient: LinearGradient = FocusLogoMark.defaultGradient
+
+    /// Gradient diagonal multi-stop: electric cobalt → focus blue → deep
+    /// navy → toque violeta. Más vivo que el dos-stops anterior, mantiene
+    /// el azul como identidad dominante y deja un guiño violet hacia el
+    /// borde inferior derecho — el mismo guiño Nova del gradient interno
+    /// (`Theme.Colors.novaGradient`).
+    static let defaultGradient = LinearGradient(
+        gradient: Gradient(stops: [
+            .init(color: Color(red: 0.231, green: 0.510, blue: 0.965), location: 0.00),  // electric cobalt
+            .init(color: Color(red: 0.145, green: 0.388, blue: 0.922), location: 0.40),  // focus blue
+            .init(color: Color(red: 0.094, green: 0.184, blue: 0.510), location: 0.85),  // deep navy
+            .init(color: Color(red: 0.180, green: 0.130, blue: 0.520), location: 1.00),  // hint violet
+        ]),
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
 
     var body: some View {
         ZStack {
+            // Squircle cobalto — iOS aplica esta forma al AppIcon real.
             RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+                .fill(gradient)
+                .frame(width: size, height: size)
+                .shadow(
+                    color: shadow ? Color(red: 0.06, green: 0.10, blue: 0.40).opacity(0.32) : .clear,
+                    radius: shadow ? size * 0.22 : 0,
+                    x: 0,
+                    y: shadow ? size * 0.06 : 0
+                )
+
+            // HALO RADIAL — luz blanca difusa detrás del símbolo. Da
+            // sensación de "símbolo vivo" sin caer en el target/crosshair
+            // de Gemini. Sin estos pixels el centro se ve pegado plano.
+            Circle()
                 .fill(
                     RadialGradient(
                         gradient: Gradient(stops: [
-                            .init(color: Color(red: 0.141, green: 0.153, blue: 0.478), location: 0.00), // #24277A
-                            .init(color: Color(red: 0.071, green: 0.078, blue: 0.290), location: 0.45), // #12144A
-                            .init(color: Color(red: 0.024, green: 0.031, blue: 0.141), location: 1.00), // #060824
+                            .init(color: Color.white.opacity(0.32), location: 0.0),
+                            .init(color: Color(red: 0.65, green: 0.80, blue: 1.0).opacity(0.16), location: 0.55),
+                            .init(color: Color.white.opacity(0.0), location: 1.0),
                         ]),
-                        center: UnitPoint(x: 0.5, y: 0.42),
+                        center: .center,
                         startRadius: 0,
-                        endRadius: size * 0.80
+                        endRadius: size * 0.42
                     )
                 )
-                .overlay(
-                    // Toque violeta en la esquina inferior derecha.
-                    RadialGradient(
-                        colors: [Color(red: 0.227, green: 0.122, blue: 0.561).opacity(0.45), .clear],
-                        center: .bottomTrailing,
-                        startRadius: 0,
-                        endRadius: size * 0.75
-                    )
-                )
+                .frame(width: size * 0.92, height: size * 0.92)
 
-            NovaOrb(size: size * 0.5, breathesAtRest: isAlive)
+            // ─── FOCUS MARK: autofocus brackets + center dot ──────────
+            // Identidad propia de Focus (la app), distinta del diamond
+            // de Nova (la IA). Lectura: "punto de foco enmarcado" — la
+            // app es sobre concentración, mientras Nova es el asistente.
+            // Cambio 2026-05-15 desde NovaSpark a este mark.
+            FocusBracketsMark(size: size)
+
+            // Center dot con glow blanco premium.
+            Circle()
+                .fill(Color.white)
+                .frame(width: size * 0.186, height: size * 0.186)
+                .shadow(
+                    color: Color.white.opacity(shadow ? 0.70 : 0.45),
+                    radius: size * 0.07,
+                    x: 0, y: 0
+                )
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
-        .shadow(
-            color: shadow ? Color(red: 0.06, green: 0.05, blue: 0.30).opacity(0.35) : .clear,
-            radius: shadow ? size * 0.22 : 0,
-            x: 0,
-            y: shadow ? size * 0.06 : 0
-        )
-        .accessibilityHidden(true)
+    }
+}
+
+/// Cuatro corchetes en las esquinas de un cuadrado invisible centrado.
+/// Reproduce los autofocus brackets del AppIcon. Implementación con Canvas
+/// — coordenadas absolutas, sin scaleEffect ni alignment frames que se
+/// confundían con flips. Más predecible y rinde igual de bien.
+private struct FocusBracketsMark: View {
+    let size: CGFloat
+
+    /// Tamaño del cuadrado invisible que enmarca el dot central.
+    private var boxSize: CGFloat { size * 0.58 }
+    private var bracketLen: CGFloat { size * 0.137 }
+    private var bracketThickness: CGFloat { max(1.5, size * 0.022) }
+
+    var body: some View {
+        Canvas { context, canvasSize in
+            let cx = canvasSize.width / 2
+            let cy = canvasSize.height / 2
+            let half = boxSize / 2
+            let t = bracketThickness
+            let len = bracketLen
+            let r = t / 2
+
+            func roundedRect(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
+                let rect = CGRect(x: x, y: y, width: w, height: h)
+                let path = Path(roundedRect: rect, cornerSize: CGSize(width: r, height: r))
+                context.fill(path, with: .color(.white))
+            }
+
+            // TOP-LEFT: H-arm va hacia la derecha desde la esquina TL;
+            //           V-arm va hacia abajo desde la esquina TL.
+            let tlX = cx - half
+            let tlY = cy - half
+            roundedRect(x: tlX, y: tlY, w: len, h: t)            // ─
+            roundedRect(x: tlX, y: tlY, w: t, h: len)            // │
+
+            // TOP-RIGHT: H-arm va hacia la izquierda; V-arm va hacia abajo.
+            let trX = cx + half
+            let trY = cy - half
+            roundedRect(x: trX - len, y: trY, w: len, h: t)      // ─
+            roundedRect(x: trX - t, y: trY, w: t, h: len)        // │
+
+            // BOTTOM-LEFT: H-arm va hacia la derecha; V-arm va hacia arriba.
+            let blX = cx - half
+            let blY = cy + half
+            roundedRect(x: blX, y: blY - t, w: len, h: t)        // ─
+            roundedRect(x: blX, y: blY - len, w: t, h: len)      // │
+
+            // BOTTOM-RIGHT: H-arm hacia izquierda; V-arm hacia arriba.
+            let brX = cx + half
+            let brY = cy + half
+            roundedRect(x: brX - len, y: brY - t, w: len, h: t)  // ─
+            roundedRect(x: brX - t, y: brY - len, w: t, h: len)  // │
+        }
+        .frame(width: size, height: size)
+        .shadow(color: Color.white.opacity(0.5), radius: size * 0.025, x: 0, y: 0)
     }
 }
 
@@ -1453,270 +1417,22 @@ struct FocusLogoMark: View {
 // como si fueran dos productos. Ahora `FocusLogoMark` muestra el rombo
 // Nova (NovaSpark) con halo: identidad unificada Focus + Nova.
 
-// MARK: - Nova orb (marca viva de Nova)
+// MARK: - Nova spark mark (logo propio de Nova, distinto del sparkle 4-point)
 
-/// Nova es un orbe: el mismo punto de luz que aparece en el centro del
-/// ícono de la app, pero vivo. En reposo es casi una esfera con volumen;
-/// cuando Nova piensa o escucha, el borde ondula, la luz interior gira y el
-/// halo se intensifica, para que se note que está trabajando.
+/// Marca de Nova — rombo vertical compacto. Diseñado para diferenciarse del
+/// sparkle 4-point que usan Gemini/Copilot/etc. Lectura: chispa de claridad,
+/// nodo de pensamiento, asistente personal.
 ///
-/// Todo se calcula a partir del reloj (`TimelineView`) a velocidades fijas,
-/// así las transiciones entre estados nunca dan saltos. El reloj se pausa
-/// cuando no hay nada que animar (orbes fijos de la interfaz) y con
-/// "Reducir movimiento" el orbe queda quieto y solo cambia su brillo.
-struct NovaOrb: View {
-    enum Mood: Equatable {
-        /// En reposo.
-        case resting
-        /// Pensando o escuchando.
-        case active
-    }
-
-    var size: CGFloat
-    var mood: Mood = .resting
-    /// Si el orbe respira también en reposo. Apagado por defecto: los orbes
-    /// pequeños y fijos de la interfaz no deben gastar batería.
-    var breathesAtRest: Bool = false
-    var showsGlow: Bool = true
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var fromEnergy: Double = 0
-    @State private var toEnergy: Double = 0
-    @State private var changeDate: Date = .distantPast
-    @State private var isSettling = false
-
-    private static let transitionDuration: Double = 0.8
-
-    private var isMoving: Bool {
-        if isSettling { return true }
-        guard !reduceMotion else { return false }
-        return mood == .active || breathesAtRest
-    }
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isMoving)) { timeline in
-            orb(at: timeline.date)
-        }
-        .frame(width: size, height: size)
-        .onAppear {
-            let target: Double = mood == .active ? 1 : 0
-            fromEnergy = target
-            toEnergy = target
-        }
-        .onChange(of: mood) { _, newMood in
-            let now = Date()
-            fromEnergy = energy(at: now)
-            toEnergy = newMood == .active ? 1 : 0
-            changeDate = now
-            isSettling = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.transitionDuration + 0.05) {
-                if changeDate == now { isSettling = false }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    /// Energía 0…1 con easing suave entre el estado anterior y el nuevo.
-    private func energy(at date: Date) -> Double {
-        let raw = date.timeIntervalSince(changeDate) / Self.transitionDuration
-        let p = min(1, max(0, raw))
-        let eased = p * p * (3 - 2 * p)
-        return fromEnergy + (toEnergy - fromEnergy) * eased
-    }
-
-    private func orb(at date: Date) -> some View {
-        let e = energy(at: date)
-        let still = reduceMotion
-        let t = still ? 0 : date.timeIntervalSinceReferenceDate
-        let side = Double(size)
-
-        let shape = NovaBlobShape(
-            calm: still ? 0 : 0.025,
-            energy: still ? 0 : 0.045 * e,
-            slowPhase: t * 0.9,
-            fastPhase: t * 3.4
-        )
-        let breath = still
-            ? 1.0
-            : 1 + 0.022 * sin(t * 1.7) + 0.03 * e * sin(t * 5.3)
-        // Reposo: una vuelta de color cada ~15 s. Activo: una corriente de
-        // luz que da una vuelta cada ~2,4 s en sentido contrario.
-        let spin = Angle.degrees(t * 24)
-        let swirl = Angle.degrees(-t * 150)
-
-        return ZStack {
-            if showsGlow {
-                shape
-                    .fill(Theme.Colors.novaAccent)
-                    .blur(radius: CGFloat(side * 0.22))
-                    .opacity(0.28 + 0.40 * e)
-                    .scaleEffect(CGFloat(1.04 + 0.14 * e))
-            }
-
-            ZStack {
-                // Campo de color: degradados cónicos desenfocados. El
-                // desenfoque borra la "punta" del centro del degradado y deja
-                // una luz difusa. Se dibuja más grande que el orbe para que el
-                // desenfoque no deje un borde transparente.
-                ZStack {
-                    Rectangle()
-                        .fill(AngularGradient(colors: Self.bodyColors, center: .center, angle: spin))
-                    Rectangle()
-                        .fill(AngularGradient(colors: Self.currentColors, center: .center, angle: swirl))
-                        .opacity(0.70 * e)
-                }
-                .frame(width: size * 1.6, height: size * 1.6)
-                .blur(radius: max(1, size * 0.14))
-                // Luz especular arriba a la izquierda: le da volumen de esfera.
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [Color.white.opacity(0.80), Color.white.opacity(0)],
-                            center: .center,
-                            startRadius: 0,
-                            endRadius: CGFloat(side * 0.30)
-                        )
-                    )
-                    .frame(width: CGFloat(side * 0.60), height: CGFloat(side * 0.60))
-                    .offset(x: CGFloat(-side * 0.16), y: CGFloat(-side * 0.18))
-                // Sombra interior abajo a la derecha.
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [Color(red: 0.13, green: 0.07, blue: 0.42).opacity(0.45), .clear],
-                            center: .center,
-                            startRadius: 0,
-                            endRadius: CGFloat(side * 0.36)
-                        )
-                    )
-                    .frame(width: CGFloat(side * 0.72), height: CGFloat(side * 0.72))
-                    .offset(x: CGFloat(side * 0.20), y: CGFloat(side * 0.22))
-            }
-            .frame(width: size, height: size)
-            .mask { shape }
-
-            shape
-                .stroke(Color.white.opacity(0.28 + 0.12 * e), lineWidth: max(0.5, size * 0.018))
-        }
-        .scaleEffect(CGFloat(breath))
-    }
-
-    private static let bodyColors: [Color] = [
-        Color(red: 0.357, green: 0.302, blue: 1.000), // #5B4DFF
-        Color(red: 0.220, green: 0.518, blue: 1.000), // #3884FF
-        Color(red: 0.302, green: 0.765, blue: 0.996), // #4DC3FE
-        Color(red: 0.486, green: 0.227, blue: 0.929), // #7C3AED
-        Color(red: 0.357, green: 0.302, blue: 1.000),
-    ]
-
-    private static let currentColors: [Color] = [
-        Color.white.opacity(0),
-        Color.white.opacity(0.90),
-        Color(red: 0.400, green: 0.860, blue: 1.000).opacity(0.10),
-        Color(red: 0.780, green: 0.520, blue: 1.000).opacity(0.75),
-        Color.white.opacity(0),
-    ]
-}
-
-/// Contorno orgánico del orbe: un círculo cuyo radio ondula con varios
-/// armónicos. `calm` es el ondular lento de reposo y `energy` el rápido de
-/// cuando Nova trabaja. Con ambos en 0 es un círculo perfecto.
-struct NovaBlobShape: Shape {
-    var calm: Double
-    var energy: Double
-    var slowPhase: Double
-    var fastPhase: Double
-
-    func path(in rect: CGRect) -> Path {
-        let cx = Double(rect.midX)
-        let cy = Double(rect.midY)
-        let maxDeform = 1 + abs(calm) + abs(energy)
-        let base = Double(min(rect.width, rect.height)) / 2 / maxDeform
-        let steps = 72
-
-        var points: [CGPoint] = []
-        points.reserveCapacity(steps)
-        for i in 0..<steps {
-            let th = Double(i) / Double(steps) * 2 * Double.pi
-            let slow = 0.55 * sin(2 * th + slowPhase)
-                + 0.45 * sin(3 * th - slowPhase * 0.8 + 1.3)
-            let fast = 0.50 * sin(4 * th + fastPhase)
-                + 0.30 * sin(5 * th - fastPhase * 1.3 + 0.7)
-                + 0.20 * sin(3 * th + fastPhase * 0.6 + 2.1)
-            let r = base * (1 + calm * slow + energy * fast)
-            points.append(CGPoint(x: cx + r * cos(th), y: cy + r * sin(th)))
-        }
-
-        // Catmull-Rom → curvas Bézier: borde continuo, sin vértices.
-        var path = Path()
-        path.move(to: points[0])
-        for i in 0..<steps {
-            let p0 = points[(i - 1 + steps) % steps]
-            let p1 = points[i]
-            let p2 = points[(i + 1) % steps]
-            let p3 = points[(i + 2) % steps]
-            let c1 = CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6)
-            let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
-            path.addCurve(to: p2, control1: c1, control2: c2)
-        }
-        path.closeSubpath()
-        return path
-    }
-}
-
-/// Texto con un brillo que lo recorre de izquierda a derecha, para estados
-/// de espera ("Pensando"). Con "Reducir movimiento" queda estático.
-struct NovaShimmerText: View {
-    let text: String
-    var font: Font = Theme.Typography.bodyEmphasized
-    var color: Color = Theme.Colors.textSecondary
-    var highlight: Color = Theme.Colors.novaAccent
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Text(text)
-            .font(font)
-            .foregroundStyle(color)
-            .overlay {
-                if !reduceMotion {
-                    TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
-                        let period = 1.9
-                        let t = timeline.date.timeIntervalSinceReferenceDate
-                        let p = t.truncatingRemainder(dividingBy: period) / period
-                        GeometryReader { geo in
-                            let w = geo.size.width
-                            LinearGradient(
-                                colors: [highlight.opacity(0), highlight, highlight.opacity(0)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                            .frame(width: max(40, w * 0.55))
-                            .offset(x: CGFloat(p) * (w + max(40, w * 0.55) * 2) - max(40, w * 0.55))
-                        }
-                    }
-                    .mask {
-                        Text(text).font(font)
-                    }
-                    .allowsHitTesting(false)
-                }
-            }
-    }
-}
-
-// MARK: - Nova spark mark (marca anterior, compatibilidad)
-
-/// Glifo plano de Nova para lugares que necesitan un solo color (por
-/// ejemplo, la pestaña inactiva). Desde 2026-12 la marca de Nova es el
-/// orbe (`NovaOrb`); este glifo es su silueta estática.
+/// Proporción 0.62:1 (W:H) — el rombo es más alto que ancho, lo que aleja la
+/// lectura de "diamante de joya" y la lleva hacia "spark/punto vivo".
 struct NovaSparkMark: View {
     var size: CGFloat = 16
     var fillColor: AnyShapeStyle = AnyShapeStyle(Color.white)
 
     var body: some View {
-        NovaBlobShape(calm: 0.025, energy: 0, slowPhase: 0.6, fastPhase: 0)
+        NovaSpark()
             .fill(fillColor)
-            .frame(width: size * 0.9, height: size * 0.9)
+            .frame(width: size * 0.62, height: size)
     }
 }
 
@@ -1787,7 +1503,7 @@ struct PromptChip: View {
             action()
         }) {
             HStack(spacing: 8) {
-                NovaOrb(size: 12, showsGlow: false)
+                NovaSparkMark(size: 11, fillColor: AnyShapeStyle(Theme.Colors.novaAccent))
                 Text(text)
                     .font(Theme.Typography.subheadEmphasized)
                     .tracking(Theme.Tracking.body)
@@ -2410,9 +2126,6 @@ struct FocusBadge: View {
 struct FocusToggle: View {
     @Binding var isOn: Bool
     var disabled: Bool = false
-    /// Nombre del ajuste para VoiceOver. Sin esto el interruptor se leía
-    /// solo como "botón", sin decir qué controla ni si está activo.
-    var accessibilityTitle: String? = nil
 
     private let width: CGFloat = 51
     private let height: CGFloat = 31
@@ -2450,15 +2163,9 @@ struct FocusToggle: View {
                     .padding(.horizontal, 2)
             }
             .opacity(disabled ? 0.45 : 1.0)
-            // Área táctil 44pt de alto (el track mide 31).
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .accessibilityLabel(accessibilityTitle ?? "Interruptor")
-        .accessibilityValue(isOn ? "Activado" : "Desactivado")
-        .accessibilityAddTraits(.isToggle)
     }
 }
 
@@ -2474,35 +2181,25 @@ struct NovaAIConsentSheet: View {
     let onDecline: () -> Void
 
     var body: some View {
-        // El texto va en un ScrollView y los botones quedan fijos abajo:
-        // antes todo era un VStack rígido y, en el detent medio o en un
-        // iPhone de 4.7", "Aceptar y continuar" quedaba recortado fuera de
-        // pantalla — un consentimiento que no se puede aceptar ni rechazar.
-        ScrollView(showsIndicators: false) {
+        ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                HStack(spacing: Theme.Spacing.md) {
+                HStack(alignment: .top, spacing: Theme.Spacing.md) {
                     IconBadge(symbol: "sparkles", tint: Theme.Colors.novaAccent, size: 40)
-                    Text("Nova usa IA externa")
+                    Text("\(AssistantBrand.displayName) usa IA externa")
                         .font(Theme.Typography.title2)
-                        .tracking(Theme.Tracking.title2)
                         .foregroundStyle(Theme.Colors.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                 }
-                .padding(.top, Theme.Spacing.xxl)
+                .padding(.top, Theme.Spacing.xl)
 
-                Text("Para responder, tu mensaje y el contexto de tu agenda (eventos visibles, tareas y las memorias que guardaste) se envían a proveedores externos de inteligencia artificial: **OpenAI** como principal, con DeepSeek o Anthropic como respaldo si OpenAI falla. No se usan para publicidad ni se venden.")
+                Text("Para responder, tu mensaje, parte de la conversación reciente y el contexto necesario de Focus (eventos, tareas y memorias cuyo uso esté activado) se envían a **OpenAI**, nuestro proveedor de inteligencia artificial para Hilante. No usamos tus datos para publicidad ni los vendemos.")
                     .font(Theme.Typography.body)
-                    .lineSpacing(3)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                // Redacción exacta a propósito: si el idioma no soporta
-                // reconocimiento on-device, iOS puede procesar el audio en
-                // servidores de Apple. Lo que SÍ es siempre cierto es que el
-                // audio no pasa por Focus ni por los proveedores de IA.
-                Text("El dictado por voz usa el reconocimiento de voz de Apple: el audio nunca se envía a Focus ni a los proveedores de IA, solo el texto que tú decides mandar. Si prefieres no usar IA externa, puedes seguir usando el resto de Focus con normalidad, y retirar este permiso cuando quieras en Ajustes → Nova.")
+                Text("El audio del dictado se transcribe en tu iPhone. Puedes revisar el texto antes de enviarlo a Hilante. Puedes retirar este permiso en Ajustes y seguir creando pendientes y eventos manualmente.")
                     .font(Theme.Typography.body)
-                    .lineSpacing(3)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -2510,18 +2207,20 @@ struct NovaAIConsentSheet: View {
                     Link("Más información en la Política de Privacidad", destination: url)
                         .font(Theme.Typography.bodyBold)
                         .foregroundStyle(Theme.Colors.novaAccent)
-                        .frame(minHeight: 44, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Theme.Spacing.xl)
-            .padding(.bottom, Theme.Spacing.lg)
+            .padding(.bottom, Theme.Spacing.xl)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: Theme.Spacing.sm) {
-                FocusPrimaryButton(label: "Aceptar y continuar", icon: "checkmark") {
-                    onAccept()
+            VStack(spacing: Theme.Spacing.md) {
+                Button(action: onAccept) {
+                    Label("Aceptar y continuar", systemImage: "checkmark")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .buttonStyle(FocusPrimaryButtonStyle())
                 Button {
                     HapticManager.shared.tap()
                     onDecline()
@@ -2529,22 +2228,20 @@ struct NovaAIConsentSheet: View {
                     Text("Ahora no")
                         .font(Theme.Typography.bodyBold)
                         .foregroundStyle(Theme.Colors.textSecondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .contentShape(Rectangle())
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, Theme.Spacing.xl)
-            .padding(.top, Theme.Spacing.md)
-            .padding(.bottom, Theme.Spacing.md)
-            .background(Theme.Colors.background)
+            .padding(.vertical, Theme.Spacing.lg)
+            .background(Theme.Colors.background.opacity(0.96))
         }
+        .background { FocusAmbientBackground(intensity: 0.25) }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        // Cerrar con swipe = no aceptar. El caller trata el dismiss como
-        // "Ahora no" en el setter de su binding.
+        // Cerrar con swipe = no aceptar; el caller conserva el borrador.
         .interactiveDismissDisabled(false)
     }
 }
-

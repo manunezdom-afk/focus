@@ -1,5 +1,7 @@
 # Reglas para agentes IA en Focus
 
+**Decisión 2026-09-10:** toda nueva petición conversacional válida, con sesión y consentimiento, desde Home o Hilante (texto/dictado y continuaciones) pasa por OpenAI. No usar parser, aprendizaje de memoria ni respuestas locales como atajo. Las reglas locales solo validan/calculan; las acciones manuales siguen sin IA. Conservar borrador y explicar fallos de autorización/red/presupuesto; replay no repite llamadas. Confirmar por texto requiere interpretación del modelo y ejecución del lote revisado con sus IDs y snapshots originales. Evidencia real exige ID de Responses, modelo devuelto y tokens; una etiqueta de routing o un mock no basta.
+
 > Versión 2026-05-26. Reglas nuevas arriba, protocolo Claude × Codex preservado abajo.
 
 ## 0. Estado actual del repo (lee esto primero)
@@ -42,7 +44,7 @@ Si estás en otro path (`focus-expo-xcode-test`, `.claude/worktrees/*`, `spark`,
 /ios-native/
 ```
 
-App iOS nativa Swift/SwiftUI. Bundle `me.usefocus.app`, Team `D8UM897B2T`, iOS 17.0+. Sin Pods. SPM: `GoogleSignIn-iOS` (con AppAuth, GTMAppAuth y GTMSessionFetcher) está enlazado, pero el botón de Google está apagado (`LoginView.isGoogleSignInEnabled = false`). Plan: `IOS_NATIVE_MIGRATION.md`.
+App iOS nativa Swift/SwiftUI. Bundle `me.usefocus.app`, Team `D8UM897B2T`, iOS 17.0+. Sin Pods ni SPM packages activos (fase pura SwiftUI). Plan: `IOS_NATIVE_MIGRATION.md`.
 
 ## 4. No trabajar en `/mobile/` ni `/ios/` salvo autorización explícita
 
@@ -109,10 +111,6 @@ Aplica a:
 
 Si rebase tira conflictos: parar, mostrar el conflicto al usuario, resolverlo con su input. **Nunca** descartar los cambios del otro asistente como atajo (`git checkout --theirs`/`--ours` ciego, `git reset --hard`, etc.).
 
-## Commit + push después de cada cambio (pedido del dueño, 2026-12-13)
-
-No acumular trabajo sin subir. Cada arreglo, o grupo pequeño y coherente de cambios, se commitea y se pushea **de inmediato** a la rama de trabajo, para que el dueño pueda hacer pull y probarlo en Xcode en cualquier momento. Una sesión nunca debe terminar (ni quedar esperando) con cambios locales sin push.
-
 ## Reglas firmes de git
 
 - **PROHIBIDO `git push --force`/`-f` a `main` o a `focus-os-dev`.** Borra los commits del otro asistente sin aviso.
@@ -125,7 +123,7 @@ No acumular trabajo sin subir. Cada arreglo, o grupo pequeño y coherente de cam
 
 - Solo `main` → producción. Ramas no deployan (salvo preview).
 - `scripts/stamp-sw-version.mjs` corre en cada `vite build` y bumpa el `VERSION` del service worker con el commit SHA → caches viejos del SW se invalidan automáticamente.
-- Cuando cambien archivos en `public/icons/` (favicon, apple-touch-icon, icon-192/512): bumpar el query string `?v=N` en `index.html` y `public/manifest.json` para forzar cache-bust del browser HTTP.
+- Los íconos de `public/icons/` (favicon, apple-touch-icon, icon-192/512, maskable) **no se dibujan a mano**: se derivan del AppIcon de iOS con `npm run build:icons`. Cuando cambien: bumpar el query string `?v=N` en `index.html`, `public/manifest.json`, `public/*.html` (privacidad, soporte, términos) y `src/components` (BootSplash, TopAppBar, InstallGate) para forzar cache-bust del browser HTTP.
 - iOS instalado en home screen NUNCA refresca su icono. El usuario debe desinstalar (long-press → eliminar) y reinstalar desde Safari → Compartir → Añadir a pantalla de inicio.
 
 ## Estructura del repo
@@ -162,9 +160,14 @@ xcodebuild -scheme Focus \
 
 Tiene `node_modules` y `mobile/.env` con keys de Supabase. No correr builds Expo desde otros worktrees.
 
+## Marca (vigente desde 2026-09)
+
+- El asistente se llama **Hilante** en todo lo visible (antes Nova; ver `docs/focus-2/ASSISTANT_NAME.md`). Los identificadores técnicos `nova*` (APIs, tablas, archivos, claves de storage) se conservan por compatibilidad con datos e historial: no renombrarlos ni mostrarlos al usuario.
+- El ícono es la marca **orbital** azul/lavanda sobre tinta. Fuente de verdad única: `ios-native/Focus/Assets.xcassets/AppIcon.appiconset/AppIcon.png` (imagen generada, no hay SVG; ver `docs/focus-2/APP_ICON.md`). La marca dentro de la app iOS es `FocusMark` en `ios-native/Focus/Shared/Theme.swift`.
+
 ## Idioma de copy
 
-Toda copy visible al usuario va en **español neutral** (forma "tú"), nunca voseo argentino. Aplica a títulos, mensajes, empty states, errores, copy de Nova, notificaciones push y system prompts.
+Toda copy visible al usuario va en **español neutral** (forma "tú"), nunca voseo argentino. Aplica a títulos, mensajes, empty states, errores, copy de Hilante, notificaciones push y system prompts.
 
 **Prohibido:** vos, tenés, sos, querés, podés, movelas, dormí, disfrutá, metés, agendá, tocás, abrís, hacelo, fijate, escribí, pensá, andá, mirá, decime, ponete.
 

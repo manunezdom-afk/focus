@@ -29,7 +29,6 @@ const OFFLINE_FALLBACK = '/index.html'
 const PRECACHE_URLS = [
   OFFLINE_FALLBACK,
   '/manifest.json',
-  '/icons/icon.svg',
   // Iconos de notificación: el browser los pide fuera del ciclo de la app
   // cuando muestra un push, así que precachearlos evita que el primer push
   // se vea con el icono genérico mientras la red termina de traerlos.
@@ -37,28 +36,6 @@ const PRECACHE_URLS = [
   '/icons/notif-reminder.svg',
   '/icons/notif-task.svg',
 ]
-
-// Páginas estáticas INDEPENDIENTES del shell de la app (legales + soporte:
-// public/privacidad.html, terminos.html, soporte.html; Vercel las sirve
-// también sin extensión por cleanUrls). El SW no las toca: van directo a red.
-// Antes cualquier navegación recibía el shell cacheado — el usuario abría
-// /privacidad y veía la app — y, peor, la respuesta de red (el HTML de la
-// página legal) se guardaba como '/index.html' y envenenaba el shell.
-const STANDALONE_PAGE_RE = /^\/(?:privacidad|terminos|soporte)(?:\.html)?\/?$/
-
-// ¿Esta respuesta de navegación es cacheable COMO shell? Solo HTML 2xx cuya
-// URL final no sea una página independiente (p. ej. tras un redirect).
-function isShellResponse(res) {
-  if (!res || !res.ok) return false
-  const type = (res.headers && res.headers.get('content-type')) || ''
-  if (!type.includes('text/html')) return false
-  try {
-    if (res.url && STANDALONE_PAGE_RE.test(new URL(res.url).pathname)) return false
-  } catch {
-    // URL rara: seguimos con el resto de las condiciones.
-  }
-  return true
-}
 
 // Solo se usa cuando NO hay cache (primer install). En modo SWR la red
 // refresca en background sin bloquear al usuario, así que no es crítico.
@@ -139,7 +116,7 @@ async function staleWhileRevalidateDocument(request) {
         cache: 'no-store',
       })
       clearTimeout(t)
-      if (isShellResponse(res)) {
+      if (res && res.ok) {
         cache.put(OFFLINE_FALLBACK, res.clone()).catch(() => {})
       }
       return res
@@ -208,8 +185,6 @@ self.addEventListener('fetch', (event) => {
   //    refresh en background). En primer install sin cache, cae a red con
   //    timeout amplio. Ver la función para el razonamiento completo.
   if (request.mode === 'navigate') {
-    // Páginas legales/soporte: sin respondWith → el browser va a la red.
-    if (STANDALONE_PAGE_RE.test(url.pathname)) return
     event.respondWith(staleWhileRevalidateDocument(request))
     return
   }
@@ -374,8 +349,8 @@ self.addEventListener('push', (event) => {
   // algo, caemos a los defaults del kind; si no hay kind, caemos al icono
   // genérico y a las acciones clásicas (compat con pushes viejas en cola).
   const kindDefaults = SMART_KIND_DEFAULTS[data?.kind] || NOTIF_KIND_DEFAULTS[data?.kind] || null
-  const icon  = rawIcon  || kindDefaults?.icon  || '/icons/icon-192.png'
-  const badge = rawBadge || kindDefaults?.badge || '/icons/icon-192.png'
+  const icon  = rawIcon  || kindDefaults?.icon  || '/icons/icon-192.png?v=5'
+  const badge = rawBadge || kindDefaults?.badge || '/icons/icon-192.png?v=5'
   const actions = Array.isArray(rawActions) && rawActions.length > 0
     ? rawActions
     : (kindDefaults?.actions || [

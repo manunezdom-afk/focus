@@ -1,4 +1,6 @@
-import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
+import { pendingReviewContext } from './utils/pendingProposal.js'
+import { resolveProposalDecision } from './utils/resolveProposalDecision.js'
+import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion'
 import { useNativeSwipe } from './lib/useNativeSwipe'
 import { EASE_IOS } from './lib/motion'
@@ -8,6 +10,7 @@ import { useTasks }         from './hooks/useTasks'
 import { useNotifications } from './hooks/useNotifications'
 import { useAppBadge }      from './hooks/useAppBadge'
 import { useNovaPersonalitySync } from './hooks/useNovaPersonalitySync'
+import { pendingCalendarProposal, appendProposalRequest } from './utils/pendingProposal.js'
 import { useSuggestions }   from './hooks/useSuggestions'
 import { useUserMemories }  from './hooks/useUserMemories'
 import { useAuth }          from './context/AuthContext'
@@ -80,7 +83,7 @@ const VIEW_LABELS = {
   settings: 'Ajustes',
   'task-detail': 'Detalle',
   memory: 'Memoria',
-  'nova-knows': 'Nova aprende',
+  'nova-knows': 'Hilante aprende',
 }
 
 function prefersReducedMotion() {
@@ -341,7 +344,7 @@ export default function App() {
 
   const { events, addEvent, deleteEvent, editEvent } = useEvents()
   const { tasks, addTask, toggleTask, deleteTask, updateTask } = useTasks()
-  const { memories } = useUserMemories()
+  const { memories, addMemory, deleteMemory, deleteMemories } = useUserMemories()
 
   // Badge del icono de la app (iOS PWA y browsers de escritorio compatibles):
   // refleja lo que queda por atender hoy para que la app "llame" al usuario
@@ -355,10 +358,14 @@ export default function App() {
     suggestions,
     pendingCount: inboxPendingCount,
     addSuggestion,
+    saveProposalBatch,
     approveSuggestion,
     rejectSuggestion,
     clearResolved: clearResolvedSuggestions,
   } = useSuggestions()
+
+  const pendingReview = useMemo(() => pendingReviewContext(suggestions), [suggestions])
+  const pendingProposal = useMemo(() => pendingCalendarProposal(suggestions), [suggestions])
 
   const [inboxOpen, setInboxOpen] = useState(false)
   // Demo de propuesta que Nova muestra en la bandeja vacía para que un usuario
@@ -385,6 +392,11 @@ export default function App() {
 
   // Handlers para ejecutar una sugerencia aprobada
   const suggestionHandlers = {
+    events, tasks, memories,
+    onUpdateTask: updateTask,
+    onAddMemory: addMemory,
+    onDeleteMemory: deleteMemory,
+    onDeleteMemories: deleteMemories,
     onAddEvent: addEvent,
     onEditEvent: editEvent,
     onDeleteEvent: deleteEvent,
@@ -393,21 +405,25 @@ export default function App() {
     onDeleteTask: deleteTask,
   }
 
+  function handleResolveProposal(decision, expected) {
+    return resolveProposalDecision(decision, expected, { suggestions, handlers: suggestionHandlers,
+      approve: approveSuggestion, reject: rejectSuggestion })
+  }
+
   function handleApproveSuggestion(id) {
-    const s = suggestions.find((x) => x.id === id)
-    if (s) {
-      const result = applySuggestion(s, suggestionHandlers)
-      // Si la aplicación es reversible (add_event/add_task), ofrecemos Deshacer.
-      // Si no, mantenemos el toast verde de siempre — p. ej. toggles/edits no
-      // tienen estado previo que podamos restaurar.
-      if (result?.undo) {
-        showUndo(result.message, result.undo)
-      } else {
-        const label = s.title || s.summary || 'Sugerencia'
-        setApprovalToast({ id: `${id}-${Date.now()}`, label })
-      }
+    const suggestion = suggestions.find(item => item.id === id && item.status === 'pending')
+    if (!suggestion) return
+    const result = applySuggestion(suggestion, suggestionHandlers)
+    if (!result?.ok) {
+      setApprovalToast({ id: `${id}-${Date.now()}`, label: result?.message || 'No pude guardar el cambio.', error: true })
+      return
     }
-    approveSuggestion(id)
+    if (!approveSuggestion(id)) {
+      setApprovalToast({ id: `${id}-${Date.now()}`, label: 'El cambio quedó guardado, pero no pude cerrar la propuesta. Revisa el resultado antes de repetirla.', error: true })
+      return
+    }
+    if (result.undo) showUndo(result.message, result.undo)
+    else setApprovalToast({ id: `${id}-${Date.now()}`, label: result.message })
   }
 
   useEffect(() => {
@@ -456,7 +472,7 @@ export default function App() {
     // cubre ese caso.
     const seedText = 'Reserva mañana de 9:00 a 11:00 para trabajar en lo importante'
     const seedContext = {
-      label: 'Editando propuesta de Nova',
+      label: 'Editando propuesta de Hilante',
       body: 'Ajusta esta propuesta antes de guardarla en tu calendario.',
     }
     try {
@@ -482,13 +498,20 @@ export default function App() {
   // Callback que Nova invoca con sus propuestas → encolamos
   // useCallback para que NovaWidget (memo) no re-renderice cada vez que App
   // re-renderiza por estado no relacionado (paletteOpen, notifPanelOpen, etc.).
-  const handleProposeActions = useCallback((actions, { reply } = {}) => {
-    const batchId = `batch-${Date.now()}`
-    for (const action of actions) {
-      const sug = actionToSuggestion(action, { reason: reply, batchId, events, tasks })
-      if (sug) addSuggestion(sug)
-    }
-  }, [events, tasks, addSuggestion])
+  const handleProposeActions = useCallback((actions, { reply, originalRequest, replacesProposalId, expectedProposal } = {}) => {
+    const batchId = `proposal-${actions[0]?.actionId?.split(':')[0] || crypto.randomUUID()}`
+    const goal = replacesProposalId ? appendProposalRequest(expectedProposal?.originalRequest, originalRequest) : originalRequest
+    const reviewable = actions.length > 0 && actions.length <= 12
+    const metadata = reviewable && typeof goal === 'string' && goal.trim() && goal.length <= 4000
+      ? { id: batchId, originalRequest: goal } : null
+    const incoming = actions.map(action => {
+      const suggestion = actionToSuggestion(action, { reason: reply, batchId, events, tasks, memories })
+      if (suggestion && metadata) suggestion.payload.proposalContext = metadata
+      return suggestion
+    })
+    if (incoming.some(item => !item) || (replacesProposalId && !metadata)) return null
+    return saveProposalBatch(incoming, { replacesProposalId, expectedProposal })
+  }, [events, tasks, memories, saveProposalBatch])
 
   // Estable para que el shallow-compare de NovaWidget memo lo respete.
   const openInbox = useCallback(() => setInboxOpen(true), [])
@@ -716,6 +739,9 @@ export default function App() {
     onEditEvent:       editEvent,
     onDeleteEvent:     deleteEvent,
     onAddTask:         addTask,
+    onUpdateTask:      updateTask,
+    onProposeActions:  handleProposeActions,
+    pendingProposal, pendingReview, onResolveProposal: handleResolveProposal,
     onToggleTask:      toggleTask,
     onDeleteTask:      deleteTask,
     onEveningShutdown: () => setShowEveningShutdown(true),
@@ -773,7 +799,7 @@ export default function App() {
     } else {
       setApprovalToast({
         id: `day-start-${Date.now()}`,
-        label: 'Día libre. Pídele a Nova un plan.',
+        label: 'Día libre. Pídele a Hilante un plan.',
       })
     }
 
@@ -979,11 +1005,15 @@ export default function App() {
             onEditEvent={editEvent}
             onDeleteEvent={deleteEvent}
             onAddTask={addTask}
+            onUpdateTask={updateTask}
             onToggleTask={toggleTask}
             onDeleteTask={deleteTask}
             onProposeActions={handleProposeActions}
+            pendingProposal={pendingProposal}
+            pendingReview={pendingReview}
+            onResolveProposal={handleResolveProposal}
             onOpenInbox={openInbox}
-            proposeMode={true}
+            proposeMode={false}
             isDesktop={isDesktop}
           />
         </Suspense>
@@ -1032,11 +1062,11 @@ export default function App() {
               style={{ fontVariationSettings: "'FILL' 1" }}
               aria-hidden="true"
             >
-              check_circle
+              {approvalToast.error ? 'error' : 'check_circle'}
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-emerald-300/90">
-                {approvalToast.id?.startsWith('day-start-') ? 'Empieza por' : 'Añadido'}
+                {approvalToast.error ? 'No guardado' : approvalToast.id?.startsWith('day-start-') ? 'Empieza por' : 'Guardado'}
               </p>
               <p className="text-[13px] font-semibold leading-tight truncate">{approvalToast.label}</p>
             </div>
@@ -1107,7 +1137,7 @@ export default function App() {
           delayMs={1400}
           liftAboveInstallCard={showInstallCard}
         >
-          Soy Nova. Agrego eventos, tareas y bloques al instante — y cada cambio trae un "Deshacer" visible. Háblame tocando el orbe.
+          Soy Hilante. Agrego eventos, tareas y bloques al instante — y cada cambio trae un "Deshacer" visible. Háblame tocando el orbe.
         </NovaHint>
       )}
       {!gatesBlocking && hasNovaEmptyHint && (

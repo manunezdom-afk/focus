@@ -1,5 +1,9 @@
 import Foundation
 
+enum AssistantBrand {
+    static let displayName = "Hilante"
+}
+
 /// Configuración pública de Focus. NO contiene secretos.
 ///
 /// - `supabaseURL`: URL del proyecto Supabase.
@@ -23,14 +27,8 @@ enum FocusConfig {
 
     static let apiOrigin = URL(string: "https://www.usefocus.me")!
 
-    /// SOLO-EVENTOS (temporal, 2026-06-13): mientras las tareas estén mal
-    /// resueltas, la app NO maneja tareas — todo es evento. Con esto en
-    /// false, `addTask` es no-op (no se crea ni se guarda ninguna tarea),
-    /// el composer redirige los intents de tarea a "¿a qué hora?" (evento)
-    /// y las superficies de tareas no muestran nada. El backend además
-    /// tiene MODO SOLO-EVENTOS en el system prompt (nunca emite add_task).
-    /// Volver a poner en true para reactivar las tareas.
-    static let tasksEnabled = false
+    /// Una intención sin hora puede guardarse como tarea.
+    static let tasksEnabled = true
 
     /// Si no es nil, inyecta el header `x-vercel-protection-bypass` en
     /// CADA request a apiOrigin para saltar la SSO de Vercel Preview.
@@ -69,34 +67,24 @@ enum FocusConfig {
         "com.googleusercontent.apps.587696845191-f1fh55ukaaqtk7odfb8stntmeoqlglglub"
 }
 
-/// Consentimiento explícito para enviar datos a proveedores de IA externos
-/// (Apple Guideline 5.1.2(i), nov 2025): antes del PRIMER mensaje que sale
-/// al backend hay que nombrar al proveedor (OpenAI desde 2026-12-14) y pedir
-/// permiso.
-/// Solo aplica al path remoto — el parser local del modo demo no manda nada
-/// fuera del dispositivo, así que no gatea.
+/// Consentimiento explícito antes de enviar mensaje y contexto a OpenAI.
+/// Solo aplica a la IA remota; las operaciones locales no envían datos.
 ///
 /// La key lleva versión: si cambia el proveedor principal o el texto del
-/// aviso de forma sustancial, bumpear a `.v2` para volver a pedirlo.
+/// aviso de forma sustancial, versionar para volver a pedirlo.
 enum NovaAIConsent {
-    // v2 (2026-12-14): el proveedor principal pasó de DeepSeek a OpenAI, así
-    // que se vuelve a pedir el permiso con el aviso nuevo.
-    private static let key = "focus.v2.novaAIConsentGiven"
+    private static var key: String { FocusLocalStore.scopedStorageKey(for: "novaAIConsent.v3") }
 
     static var granted: Bool {
         UserDefaults.standard.bool(forKey: key)
     }
 
-    static func grant() {
-        UserDefaults.standard.set(true, forKey: key)
-    }
-
-    /// Retira el consentimiento: el próximo mensaje que salga al backend
-    /// vuelve a mostrar la sheet. Lo usa Ajustes → Nova → "IA externa" (el
-    /// usuario debe poder revocar lo que aceptó) y el cierre de sesión /
-    /// borrado de cuenta (el permiso es de la persona, no del dispositivo).
     static func revoke() {
         UserDefaults.standard.removeObject(forKey: key)
+    }
+
+    static func grant() {
+        UserDefaults.standard.set(true, forKey: key)
     }
 }
 

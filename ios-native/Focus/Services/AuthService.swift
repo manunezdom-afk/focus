@@ -20,15 +20,15 @@ enum AuthError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .configMissing:
-            return "Auth no configurada. Falta el anon key de Supabase en FocusConfig.swift."
+            return "El acceso a tu cuenta no está disponible ahora. Inténtalo de nuevo más tarde."
         case .invalidEmail:
-            return "El correo no parece válido."
+            return "Revisa que el correo tenga el formato nombre@dominio.com."
         case .rateLimited:
-            return "Demasiados intentos. Espera un minuto antes de pedir otro código."
+            return "Hubo demasiados intentos. Espera un momento antes de intentarlo de nuevo."
         case .emailNotConfigured:
-            return "El servidor de envío de correos no está configurado todavía."
+            return "No podemos enviar códigos en este momento. Inténtalo de nuevo más tarde."
         case .emailSendFailed:
-            return "No pudimos enviar el correo. Prueba de nuevo en un minuto."
+            return "No pudimos enviar el código. Inténtalo de nuevo en unos momentos."
         case .invalidCode:
             return "El código es incorrecto. Revísalo o pide uno nuevo."
         case .otpExpired:
@@ -36,13 +36,13 @@ enum AuthError: Error, LocalizedError {
         case .oauthCanceled:
             return "Inicio de sesión cancelado."
         case .oauthProviderNotConfigured:
-            return "Google sign-in todavía no está configurado en Supabase. Avísanos."
+            return "El acceso con Google no está disponible ahora. Intenta iniciar sesión con tu correo."
         case .oauthCallbackInvalid:
-            return "Recibimos una respuesta inválida de Google. Vuelve a intentar."
-        case .network(let msg):
-            return "Error de red: \(msg)"
-        case .unknown(let msg):
-            return msg
+            return "No pudimos completar el acceso con Google. Inténtalo de nuevo o usa tu correo."
+        case .network:
+            return "No pudimos conectar con Focus. Revisa tu conexión a internet e inténtalo de nuevo."
+        case .unknown:
+            return "No pudimos completar la solicitud. Inténtalo de nuevo en unos momentos."
         }
     }
 }
@@ -305,12 +305,7 @@ enum AuthService {
             let body = try? decoder.decode(ErrorBody.self, from: data)
             let raw = body?.error_description ?? body?.msg ?? body?.error ?? ""
             let msg = raw.lowercased()
-            // 4xx (salvo timeout / rate limit) = el servidor rechazó el
-            // refresh token: no tiene sentido reintentar. Todo lo demás
-            // (5xx, red) es transitorio y NO debe cerrar la sesión.
-            let rejected = (400..<500).contains(http.statusCode)
-                && http.statusCode != 408 && http.statusCode != 429
-            if msg.contains("expired") || msg.contains("invalid") || rejected {
+            if msg.contains("expired") || msg.contains("invalid") || http.statusCode == 401 {
                 throw AuthError.otpExpired
             }
             throw AuthError.unknown(raw.isEmpty ? "HTTP \(http.statusCode)" : raw)
@@ -325,29 +320,10 @@ enum AuthService {
 
     // MARK: - Sign out
 
-    /// Limpia las credenciales locales. La revocación en el servidor es
-    /// aparte (`revokeRemoteSession`) porque necesita el access token.
+    /// MVP: solo limpia local. Cuando agreguemos sync con backend, llamar
+    /// `/auth/v1/logout` con el bearer para invalidar el refresh token server-side.
     static func signOut() {
         KeychainStore.clearAllAuth()
-    }
-
-    /// Revoca la sesión en Supabase (`POST /auth/v1/logout?scope=local`)
-    /// para que el refresh token deje de servir. Best-effort: si falla
-    /// (sin red), el token igual vence solo.
-    static func revokeRemoteSession(accessToken: String) async {
-        guard FocusConfig.isAuthConfigured, !accessToken.isEmpty else { return }
-        var components = URLComponents(
-            url: FocusConfig.supabaseURL.appendingPathComponent("/auth/v1/logout"),
-            resolvingAgainstBaseURL: false
-        )
-        components?.queryItems = [URLQueryItem(name: "scope", value: "local")]
-        guard let url = components?.url else { return }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(FocusConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
-        req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        _ = try? await session.data(for: req)
     }
 
     // MARK: - Delete account

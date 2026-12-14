@@ -1,3 +1,5 @@
+import { ASSISTANT_NAME } from './assistantBrand.js'
+
 // Configuración centralizada de planes y límites de uso.
 //
 // Por qué archivo y no tabla en DB:
@@ -42,7 +44,7 @@ export const VALID_PLANS = new Set(Object.values(PLANS))
 export const ACTION_TYPES = Object.freeze({
   NOVA_MESSAGE:         'nova_message',          // 1 turno de chat con Nova (focus-assistant)
   NOVA_SMART_ACTION:    'nova_smart_action',     // turno donde Nova devuelve actions[] (crear/editar)
-  NOVA_PREMIUM_MESSAGE: 'nova_premium_message',  // escalación a Sonnet cuando Haiku falla o emite acciones riesgosas
+  NOVA_PREMIUM_MESSAGE: 'nova_premium_message',  // cuota de escalación presupuestada a un tier superior de OpenAI
   ORGANIZE_DAY:         'organize_day',          // futuro: reorganizar Mi Día con IA
   WEEKLY_PLANNING:      'weekly_planning',       // futuro: planificación semanal con IA
   VOICE_AI:             'voice_ai',              // futuro: transcripción/dictado con IA backend
@@ -127,9 +129,9 @@ const LIMITS = Object.freeze({
 export const MESSAGES = Object.freeze({
   [PLANS.FREE]: {
     [ACTION_TYPES.NOVA_MESSAGE]:
-      'Llegaste al límite diario de Nova en el plan gratis. Puedes seguir usando tareas, eventos y notificaciones manualmente. Tu límite se reinicia mañana.',
+      `Llegaste al límite diario de ${ASSISTANT_NAME} en el plan gratis. Puedes seguir usando tareas, eventos y notificaciones manualmente. Tu límite se reinicia mañana.`,
     [ACTION_TYPES.NOVA_SMART_ACTION]:
-      'Llegaste al límite diario de acciones inteligentes de Nova. Puedes seguir conversando, pero las acciones automáticas se reanudan mañana.',
+      `Llegaste al límite diario de acciones inteligentes de ${ASSISTANT_NAME}. Puedes seguir conversando, pero las acciones automáticas se reanudan mañana.`,
     [ACTION_TYPES.ORGANIZE_DAY]:
       'Ya organizaste tu día las veces que el plan gratis permite hoy. Puedes hacerlo de nuevo mañana.',
     [ACTION_TYPES.WEEKLY_PLANNING]:
@@ -139,7 +141,7 @@ export const MESSAGES = Object.freeze({
     [ACTION_TYPES.PHOTO_ANALYSIS]:
       'Llegaste al límite diario de análisis de fotos en el plan gratis. Vuelve mañana o agrega los eventos manualmente.',
     [ACTION_TYPES.NOVA_PREMIUM_MESSAGE]:
-      'Llegaste al límite diario de respuestas avanzadas de Nova en el plan gratis. Las respuestas normales siguen disponibles.',
+      `Llegaste al límite diario de respuestas avanzadas de ${ASSISTANT_NAME} en el plan gratis. Las respuestas normales siguen disponibles.`,
   },
   [PLANS.EARLY_ACCESS]: {
     [ACTION_TYPES.NOVA_MESSAGE]:
@@ -155,7 +157,7 @@ export const MESSAGES = Object.freeze({
     [ACTION_TYPES.PHOTO_ANALYSIS]:
       'Llegaste al límite de análisis de fotos en Early Access por hoy. Vuelve mañana.',
     [ACTION_TYPES.NOVA_PREMIUM_MESSAGE]:
-      'Llegaste al límite ampliado de respuestas avanzadas de Nova en Early Access. Las respuestas normales siguen disponibles.',
+      `Llegaste al límite ampliado de respuestas avanzadas de ${ASSISTANT_NAME} en Early Access. Las respuestas normales siguen disponibles.`,
   },
 })
 
@@ -308,16 +310,10 @@ async function getUsage(admin, userId, actionType, limitCfg) {
   const byDay = new Map()
   for (const row of data || []) byDay.set(row.day, Number(row.count || 0))
 
-  // Racha de Nova: si hoy se aplicó un reinicio, el uso diario se cuenta
-  // desde ese momento (uso de hoy − uso que había al reiniciar).
-  const dailyOffset = limitCfg?.daily != null
-    ? await getStreakOffset(admin, userId, actionType, todayUtcISO())
-    : 0
-
-  const enriched = periods.map(p => {
-    const raw = p.days.reduce((sum, day) => sum + (byDay.get(day) || 0), 0)
-    return { ...p, used: p.name === 'daily' ? Math.max(0, raw - dailyOffset) : raw }
-  })
+  const enriched = periods.map(p => ({
+    ...p,
+    used: p.days.reduce((sum, day) => sum + (byDay.get(day) || 0), 0),
+  }))
 
   // Bloqueamos si CUALQUIER periodo está lleno
   for (const p of enriched) {
@@ -433,196 +429,45 @@ export async function checkLimit(admin, userId, plan, actionType) {
  * pensada para llamarse DESPUÉS de que la acción IA se ejecutó con éxito;
  * así un bug en el modelo o un timeout no consumen cuota del usuario.
  */
-export async function recordUsage(admin, userId, actionType) {
-  if (!admin || !userId) return { ok: true, soft: true }
-  if (!VALID_ACTION_TYPES.has(actionType)) {
-    console.warn('[usageLimits] recordUsage action_type desconocido:', actionType)
-    return { ok: true, soft: true }
-  }
+function missingUsageRPC(error) {
+  return error?.code === 'PGRST202' || error?.code === '42883'
+}
 
+export async function recordUsage(admin, userId, actionType) {
+  if (!admin || !userId || !VALID_ACTION_TYPES.has(actionType)) return { ok: false, reason: 'invalid_usage_request' }
   const day = todayUtcISO()
   try {
-    const { data: row, error: selErr } = await admin
-      .from('ai_usage')
-      .select('count')
-      .eq('user_id', userId)
-      .eq('day', day)
-      .eq('endpoint', actionType)
-      .maybeSingle()
-
-    if (selErr) return { ok: true, soft: true, reason: 'select_error' }
-
-    const current = Number(row?.count || 0)
-    const { error: upErr } = await admin
-      .from('ai_usage')
-      .upsert(
-        { user_id: userId, day, endpoint: actionType, count: current + 1, updated_at: new Date().toISOString() },
-        { onConflict: 'user_id,day,endpoint' },
-      )
-    if (upErr) return { ok: true, soft: true, reason: 'upsert_error' }
-    return { ok: true, count: current + 1 }
-  } catch {
-    return { ok: true, soft: true, reason: 'unexpected' }
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Racha de Nova (2026-12-14)
-// ─────────────────────────────────────────────────────────────────────────────
-//
-// Premio por constancia: quien usa Nova 3 días seguidos (días UTC, igual que
-// las cuotas) recibe un REINICIO de sus mensajes del día cuando se queda sin
-// ellos. Uno cada 3 días como máximo; no se acumulan.
-//
-// Sin migración: el reinicio se guarda en la misma tabla ai_usage con
-// endpoint = 'streak_reset:<action_type>' y count = el uso que había en ese
-// momento. getUsage resta ese número al uso diario. Reinicia tanto
-// nova_message como nova_smart_action (crear eventos es lo que la gente quiere).
-//
-// No es un premio por calificar la app ni por ninguna acción en el App Store:
-// solo por usar Nova.
-
-export const STREAK_RESET_PREFIX = 'streak_reset:'
-export const STREAK_DAYS_FOR_RESET = 3
-const STREAK_RESET_ACTIONS = Object.freeze([ACTION_TYPES.NOVA_MESSAGE, ACTION_TYPES.NOVA_SMART_ACTION])
-const STREAK_LOOKBACK_DAYS = 30
-
-async function getStreakOffset(admin, userId, actionType, day) {
-  if (!STREAK_RESET_ACTIONS.includes(actionType)) return 0
-  try {
-    const { data, error } = await admin
-      .from('ai_usage')
-      .select('count')
-      .eq('user_id', userId)
-      .eq('day', day)
-      .eq('endpoint', STREAK_RESET_PREFIX + actionType)
-      .maybeSingle()
-    if (error) return 0
-    return Number(data?.count || 0)
-  } catch {
-    return 0
-  }
-}
-
-async function daysWithCount(admin, userId, endpoint, days) {
-  const { data, error } = await admin
-    .from('ai_usage')
-    .select('day, count')
-    .eq('user_id', userId)
-    .eq('endpoint', endpoint)
-    .in('day', days)
-  if (error) throw new Error(error.message || 'ai_usage read failed')
-  return new Set((data || []).filter(r => Number(r.count || 0) > 0).map(r => r.day))
-}
-
-/**
- * Estado de la racha de Nova del usuario.
- *
- * Devuelve:
- *   { days, activeToday, resetAvailable, resetUsedRecently, nextResetInDays }
- *   * days             — días seguidos usando Nova, terminando hoy (o ayer si
- *                        hoy todavía no la usó: la racha sigue viva).
- *   * resetAvailable   — si al quedarse sin mensajes hoy, se reinician.
- *   * nextResetInDays  — 0 si está disponible; si no, en cuántos días lo
- *                        estará si sigue usando Nova a diario.
- * Devuelve null si no se pudo leer (no bloquea nada).
- */
-export async function getNovaStreak(admin, userId, now = new Date()) {
-  if (!admin || !userId) return null
-  try {
-    const days = []
-    for (let i = 0; i < STREAK_LOOKBACK_DAYS; i++) {
-      const d = new Date(now)
-      d.setUTCDate(d.getUTCDate() - i)
-      days.push(todayUtcFor(d))
+    if (typeof admin.rpc === 'function') {
+      const { data, error } = await admin.rpc('focus_increment_ai_usage', {
+        p_user_id: userId, p_day: day, p_endpoint: actionType,
+      })
+      if (!error) return { ok: true, count: Number(data) }
+      // Only a definitely missing function may use the compatibility path.
+      // A timeout may have committed the increment; never increment twice.
+      if (!missingUsageRPC(error)) return { ok: false, reason: 'increment_error' }
     }
-    const used = await daysWithCount(admin, userId, ACTION_TYPES.NOVA_MESSAGE, days)
-    const resets = await daysWithCount(admin, userId, STREAK_RESET_PREFIX + ACTION_TYPES.NOVA_MESSAGE, days)
-
-    const activeToday = used.has(days[0])
-    let i = activeToday ? 0 : 1
-    let streak = 0
-    while (i < days.length && used.has(days[i])) { streak++; i++ }
-
-    const recentDays = days.slice(0, STREAK_DAYS_FOR_RESET)
-    const lastResetIdx = recentDays.findIndex(d => resets.has(d))
-    const resetUsedRecently = lastResetIdx >= 0
-    const resetAvailable = activeToday && streak >= STREAK_DAYS_FOR_RESET && !resetUsedRecently
-
-    let nextResetInDays
-    if (resetAvailable) nextResetInDays = 0
-    else if (resetUsedRecently) nextResetInDays = STREAK_DAYS_FOR_RESET - lastResetIdx
-    else nextResetInDays = Math.max(0, STREAK_DAYS_FOR_RESET - (activeToday ? streak : streak + 1))
-
-    return { days: streak, activeToday, resetAvailable, resetUsedRecently, nextResetInDays }
-  } catch {
-    return null
-  }
-}
-
-/**
- * Si la racha lo permite, reinicia HOY los contadores de nova_message y
- * nova_smart_action. Llamar solo cuando el usuario se quedó sin cuota.
- *
- * Devuelve { applied: true, streak } o { applied: false, streak }.
- */
-export async function tryStreakReset(admin, userId, now = new Date()) {
-  if (!admin || !userId || isBetaUnlimited()) return { applied: false, streak: null }
-  const streak = await getNovaStreak(admin, userId, now)
-  if (!streak?.resetAvailable) return { applied: false, streak }
-
-  const day = todayUtcFor(now)
-  try {
-    for (const actionType of STREAK_RESET_ACTIONS) {
-      const { data, error } = await admin
-        .from('ai_usage')
-        .select('count')
-        .eq('user_id', userId)
-        .eq('day', day)
-        .eq('endpoint', actionType)
-        .maybeSingle()
-      if (error) return { applied: false, streak }
-      const current = Number(data?.count || 0)
-      // La fila de nova_message es además la marca de "reinicio usado":
-      // necesita count > 0 para contar.
-      const offset = actionType === ACTION_TYPES.NOVA_MESSAGE ? Math.max(1, current) : current
-      const { error: upErr } = await admin
-        .from('ai_usage')
-        .upsert(
-          { user_id: userId, day, endpoint: STREAK_RESET_PREFIX + actionType, count: offset, updated_at: now.toISOString() },
-          { onConflict: 'user_id,day,endpoint' },
-        )
-      if (upErr) return { applied: false, streak }
+    // Old schema compatibility: conditional update is a compare-and-swap.
+    // Concurrent writes cannot replace each other's increments. Missing rows
+    // use INSERT ON CONFLICT DO NOTHING, followed by a bounded retry.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { data: row, error: selectError } = await admin.from('ai_usage')
+        .select('count').eq('user_id', userId).eq('day', day).eq('endpoint', actionType).maybeSingle()
+      if (selectError) return { ok: false, reason: 'select_error' }
+      const current = Number(row?.count || 0)
+      const next = { count: current + 1, updated_at: new Date().toISOString() }
+      const mutation = row
+        ? admin.from('ai_usage').update(next).eq('user_id', userId).eq('day', day)
+            .eq('endpoint', actionType).eq('count', current)
+        : admin.from('ai_usage').upsert({ user_id: userId, day, endpoint: actionType, ...next },
+            { onConflict: 'user_id,day,endpoint', ignoreDuplicates: true })
+      const { data: changed, error } = await mutation.select('count')
+      if (error) return { ok: false, reason: 'increment_error' }
+      if (changed?.length) return { ok: true, count: Number(changed[0].count) }
     }
+    return { ok: false, reason: 'concurrent_usage' }
   } catch {
-    return { applied: false, streak }
+    return { ok: false, reason: 'unexpected' }
   }
-  return {
-    applied: true,
-    streak: { ...streak, resetAvailable: false, resetUsedRecently: true, nextResetInDays: STREAK_DAYS_FOR_RESET },
-  }
-}
-
-/** Texto que acompaña a la respuesta de Nova cuando la racha reinició los mensajes. */
-export function streakResetMessage(streak) {
-  const n = Math.max(STREAK_DAYS_FOR_RESET, Number(streak?.days) || STREAK_DAYS_FOR_RESET)
-  return `Tu racha de ${n} días con Nova reinició tus mensajes de hoy. ¡Sigue así!`
-}
-
-/** Detecta la nota de racha dentro de una respuesta (para sacarla del historial). */
-export const STREAK_RESET_NOTE_RE = /\s*Tu racha de \d+ días con Nova reinició tus mensajes de hoy\. ¡Sigue así!/g
-
-/** Pista para el mensaje de límite: cómo ganar (o cuándo llega) el próximo reinicio. */
-export function streakHint(streak) {
-  if (!streak) return ''
-  const n = Number(streak.nextResetInDays)
-  if (!Number.isFinite(n) || n <= 0) return ''
-  const dias = n === 1 ? '1 día' : `${n} días`
-  if (streak.resetUsedRecently) {
-    return `Tu próximo reinicio por racha llega en ${dias} si sigues usando Nova a diario.`
-  }
-  const mas = n === 1 ? '1 día seguido más' : `${n} días seguidos más`
-  return `Usa Nova ${mas} y, la próxima vez que te quedes sin mensajes, se reiniciarán solos.`
 }
 
 /**
@@ -681,10 +526,6 @@ export async function getUsageSnapshot(admin, userId, plan) {
 // los precios en aiPricing.js estén bien (si no, el costo estimado es erróneo).
 
 const BUDGET_CACHE_TTL_MS = 60_000
-// Paginado de la suma de costos (ver checkGlobalBudget). 1000 = max-rows por
-// defecto de Supabase; 50 páginas = hasta 50.000 eventos por ventana.
-const BUDGET_PAGE_SIZE = 1000
-const BUDGET_MAX_PAGES = 50
 let _budgetCache = { at: 0, result: null }
 
 function round6(n) { return Number((Number(n) || 0).toFixed(6)) }
@@ -706,86 +547,73 @@ function budgetLimitsFromEnv() {
  *   { ok: true, dailySpent, monthlySpent }        — dentro del presupuesto
  *   { ok: false, period, spent, budget, message } — presupuesto agotado → degradar a local
  */
+const unavailableBudget = () => ({
+  ok: false, unavailable: true, reason: 'budget_unavailable', period: 'unavailable',
+  message: `${ASSISTANT_NAME} no está disponible por un momento. Puedes crear tus pendientes manualmente y volver a intentarlo.`,
+})
+
 export async function checkGlobalBudget(admin) {
   const { daily, monthly } = budgetLimitsFromEnv()
-  if (daily == null && monthly == null) {
-    return { ok: true, soft: true, reason: 'no_budget' }
-  }
-
+  if (daily == null && monthly == null) return { ok: true, soft: true, reason: 'no_budget' }
+  if (!admin) return unavailableBudget()
   const now = Date.now()
-  if (_budgetCache.result && (now - _budgetCache.at) < BUDGET_CACHE_TTL_MS) {
-    return _budgetCache.result
-  }
-  if (!admin) return { ok: true, soft: true, reason: 'no_admin' }
-
-  const startOfTodayUtc = new Date()
-  startOfTodayUtc.setUTCHours(0, 0, 0, 0)
-  const todayStartMs = startOfTodayUtc.getTime()
-  const windowStart = monthly != null
-    ? new Date(now - 30 * 24 * 60 * 60 * 1000)
-    : startOfTodayUtc
-
+  const today = new Date(now)
+  today.setUTCHours(0, 0, 0, 0)
+  const windowStart = monthly != null ? new Date(now - 30 * 86400000) : today
+  const cacheKey = `${daily}:${monthly}:${today.toISOString()}`
+  // Successful reads are never cached: new charges must be visible to the
+  // next request. A confirmed exhausted budget can be cached briefly.
+  if (_budgetCache.result?.ok === false && !_budgetCache.result.unavailable
+      && _budgetCache.key === cacheKey && now - _budgetCache.at < BUDGET_CACHE_TTL_MS) return _budgetCache.result
   try {
-    // Paginado: PostgREST/Supabase corta cada select en 1000 filas (max-rows
-    // por defecto). Con un solo select sin rango, pasado el evento nº 1000
-    // de la ventana el gasto se SUB-contaba y el corta-circuito no saltaba
-    // nunca. Orden por `id` (BIGSERIAL) = páginas estables aunque entren
-    // filas nuevas mientras se lee. Loop acotado (BUDGET_MAX_PAGES).
-    const windowStartISO = windowStart.toISOString()
-    let dailySpent = 0
-    let monthlySpent = 0
-    let truncated = true
-    for (let page = 0; page < BUDGET_MAX_PAGES; page++) {
-      const from = page * BUDGET_PAGE_SIZE
-      const { data, error } = await admin
-        .from('ai_usage_events')
-        .select('estimated_cost_usd, created_at')
-        .gte('created_at', windowStartISO)
-        .order('id', { ascending: true })
-        .range(from, from + BUDGET_PAGE_SIZE - 1)
-
-      if (error) {
-        // Tabla ausente / error → NO bloqueamos (el tope duro del proveedor
-        // sigue protegiendo). Cacheamos para no reintentar en loop.
-        const soft = { ok: true, soft: true, reason: 'db_error' }
-        _budgetCache = { at: now, result: soft }
-        return soft
+    let dailySpent = 0, monthlySpent = 0, aggregated = false
+    if (typeof admin.rpc === 'function') {
+      const { data, error } = await admin.rpc('focus_ai_budget_totals', {
+        p_since: windowStart.toISOString(), p_today: today.toISOString(),
+      })
+      if (error && !missingUsageRPC(error)) return unavailableBudget()
+      if (!error && data?.[0]) {
+        dailySpent = Number(data[0].daily_spent)
+        monthlySpent = Number(data[0].monthly_spent)
+        aggregated = true
       }
-
-      const rows = data || []
-      for (const rowu of rows) {
-        const cost = Number(rowu.estimated_cost_usd || 0)
-        monthlySpent += cost
-        if (new Date(rowu.created_at).getTime() >= todayStartMs) dailySpent += cost
-      }
-      if (rows.length < BUDGET_PAGE_SIZE) { truncated = false; break }
     }
-    if (truncated) {
-      // Más filas que el tope del loop: la suma es parcial (cota inferior).
-      // Igual sirve para cortar si ya supera el presupuesto.
-      console.warn(`[usageLimits] checkGlobalBudget: más de ${BUDGET_MAX_PAGES * BUDGET_PAGE_SIZE} eventos en la ventana — suma parcial`)
-    }
-
-    let result
-    if (daily != null && dailySpent >= daily) {
-      result = {
-        ok: false, period: 'daily', spent: round6(dailySpent), budget: daily,
-        message: 'Nova está descansando por hoy. Puedes seguir creando eventos y recordatorios; vuelve mañana.',
+    if (!aggregated) {
+      let completed = false
+      // Stable ordering and an upper timestamp keep concurrent inserts from
+      // shifting later pages. Never silently accept the PostgREST 1000-row cap.
+      let offset = 0
+      for (let page = 0; page < 100; page++) {
+        const { data, error, count } = await admin.from('ai_usage_events')
+          .select('estimated_cost_usd, created_at', { count: 'exact' }).gte('created_at', windowStart.toISOString())
+          .lte('created_at', new Date(now).toISOString())
+          .order('created_at', { ascending: true }).order('id', { ascending: true })
+          .range(offset, offset + 999)
+        if (error || !Array.isArray(data) || !Number.isInteger(count) || count < 0) return unavailableBudget()
+        for (const row of data) {
+          const cost = Number(row.estimated_cost_usd)
+          if (!Number.isFinite(cost) || cost < 0) return unavailableBudget()
+          monthlySpent += cost
+          if (new Date(row.created_at).getTime() >= today.getTime()) dailySpent += cost
+        }
+        offset += data.length
+        if (offset >= count) { completed = true; break }
+        if (data.length === 0) return unavailableBudget()
       }
-    } else if (monthly != null && monthlySpent >= monthly) {
-      result = {
-        ok: false, period: 'monthly', spent: round6(monthlySpent), budget: monthly,
-        message: 'Nova está descansando este mes. Puedes seguir creando eventos y recordatorios.',
-      }
-    } else {
-      result = { ok: true, dailySpent: round6(dailySpent), monthlySpent: round6(monthlySpent) }
+      if (!completed) return unavailableBudget()
     }
-    _budgetCache = { at: now, result }
+    if (![dailySpent, monthlySpent].every(n => Number.isFinite(n) && n >= 0)) return unavailableBudget()
+    const result = daily != null && dailySpent >= daily
+      ? { ok: false, period: 'daily', spent: round6(dailySpent), budget: daily,
+          message: `Llegaste al límite de ${ASSISTANT_NAME} por hoy. Puedes seguir creando tus pendientes manualmente.` }
+      : monthly != null && monthlySpent >= monthly
+        ? { ok: false, period: 'monthly', spent: round6(monthlySpent), budget: monthly,
+            message: `Llegaste al límite de ${ASSISTANT_NAME} de este periodo. Puedes seguir creando tus pendientes manualmente.` }
+        : { ok: true, dailySpent: round6(dailySpent), monthlySpent: round6(monthlySpent) }
+    _budgetCache = { at: now, key: cacheKey, result }
     return result
   } catch {
-    const soft = { ok: true, soft: true, reason: 'unexpected' }
-    _budgetCache = { at: now, result: soft }
-    return soft
+    return unavailableBudget()
   }
 }
 

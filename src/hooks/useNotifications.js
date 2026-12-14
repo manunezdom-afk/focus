@@ -340,8 +340,8 @@ export function useNotifications({ events = [] } = {}) {
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           const notifOptions = {
             body: payload.body,
-            icon: payload.icon || '/icons/icon-192.png',
-            badge: payload.badge || payload.icon || '/icons/icon-192.png',
+            icon: payload.icon || '/icons/icon-192.png?v=5',
+            badge: payload.badge || payload.icon || '/icons/icon-192.png?v=5',
             tag: payload.tag || `reminder-${event.id}-${offsetMin}`,
             renotify: payload.renotify ?? true,
             requireInteraction: Boolean(payload.requireInteraction),

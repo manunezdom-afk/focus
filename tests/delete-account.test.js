@@ -1,112 +1,114 @@
-// Borrado de cuenta (api/auth/delete-account.js) — App Store 5.1.1(v).
-//
-// Contratos que estos tests fijan (handler real + supabase-js real + fetch
-// falso; no se toca la red):
-//   1. deleteUser se llama con soft-delete APAGADO. `deleteUser(id, true)` es
-//      SOFT delete en supabase-js: la fila de auth.users queda y los FK
-//      ON DELETE CASCADE no se disparan → no se borra ningún dato.
-//   2. `device_pairings` (FK ON DELETE SET NULL, migración 002) se limpia a
-//      mano ANTES de deleteUser.
-//   3. Si ese cleanup falla, el borrado de la cuenta sigue igual.
-//
-// Runner: node --test (mismo que el resto de tests/).
-
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createDeleteAccountHandler } from '../api/auth/delete-account.js'
 
-import {
-  installFakeBackend, json, mockRes, buildAuthedReq, FAKE_USER_ID,
-} from './helpers/fake-backend.js'
+const userId = '00000000-0000-4000-8000-000000000001'
 
-const backend = installFakeBackend()
-const { default: deleteAccount } = await import('../api/auth/delete-account.js')
-
-const isDeleteUser = (c) => c.method === 'DELETE' && c.url.includes(`/auth/v1/admin/users/${FAKE_USER_ID}`)
-const isPairingsCleanup = (c) => c.method === 'DELETE' && c.url.includes('/rest/v1/device_pairings')
-
-function reset({ tables = {} } = {}) {
-  backend.calls.length = 0
-  backend.state.tables = tables
+function request(body = { confirm: 'DELETE' }) {
+  return {
+    method: 'POST',
+    headers: { host: 'focus.test', origin: 'https://focus.test', 'sec-fetch-site': 'same-origin' },
+    socket: { remoteAddress: '198.51.100.60' },
+    body,
+  }
 }
 
-test('delete-account: hard delete (should_soft_delete=false) + 200', async () => {
-  reset()
-  const res = mockRes()
-  await deleteAccount(buildAuthedReq({ body: { confirm: 'DELETE' } }), res)
+function response() {
+  return {
+    statusCode: null, body: null,
+    setHeader() {},
+    status(code) { this.statusCode = code; return this },
+    json(body) { this.body = body; return this },
+    end() { return this },
+  }
+}
 
-  assert.equal(res.statusCode, 200, JSON.stringify(res.body))
+function fixture({ authenticated = true, cleanupError = null, deleteError = null, throws = false, configured = true } = {}) {
+  const calls = []
+  const admin = {
+    from(table) {
+      assert.equal(table, 'device_pairings')
+      return {
+        delete() {
+          return { async eq(column, owner) {
+            calls.push({ operation: 'cleanup', table, column, owner })
+            if (throws) throw new Error('Simulated transport failure')
+            return { error: cleanupError }
+          } }
+        },
+      }
+    },
+    auth: { admin: { async deleteUser(id, shouldSoftDelete) {
+      calls.push({ operation: 'deleteUser', id, shouldSoftDelete })
+      return { error: deleteError }
+    } } },
+  }
+  return {
+    calls,
+    handler: createDeleteAccountHandler({
+      resolveUserId: async () => authenticated ? userId : null,
+      getAdmin: () => configured ? admin : null,
+      isRateLimited: () => false,
+    }),
+  }
+}
+
+test('account deletion cleans non-cascading pairing data before requesting hard delete', async () => {
+  const { handler, calls } = fixture()
+  const res = response()
+  await handler(request(), res)
+  assert.equal(res.statusCode, 200)
   assert.deepEqual(res.body, { ok: true })
-
-  const deletes = backend.calls.filter(isDeleteUser)
-  assert.equal(deletes.length, 1, 'deleteUser debe llamarse exactamente una vez')
-  // Lo que viaja a GoTrue: soft delete apagado. Con `true` el usuario solo
-  // queda marcado y sus datos NO se borran.
-  assert.equal(deletes[0].body?.should_soft_delete, false)
+  assert.deepEqual(calls, [
+    { operation: 'cleanup', table: 'device_pairings', column: 'user_id', owner: userId },
+    { operation: 'deleteUser', id: userId, shouldSoftDelete: false },
+  ])
 })
 
-test('delete-account: limpia device_pairings del usuario ANTES de deleteUser', async () => {
-  reset()
-  const res = mockRes()
-  await deleteAccount(buildAuthedReq({ body: { confirm: 'DELETE' } }), res)
-
-  const cleanupIdx = backend.calls.findIndex(isPairingsCleanup)
-  const deleteIdx = backend.calls.findIndex(isDeleteUser)
-  assert.ok(cleanupIdx >= 0, 'debe borrar las filas de device_pairings')
-  assert.ok(deleteIdx > cleanupIdx, 'el cleanup va antes: después user_id queda NULL')
-  // Filtrado SOLO por el usuario autenticado.
-  const cleanupUrl = new URL(backend.calls[cleanupIdx].url)
-  assert.equal(cleanupUrl.searchParams.get('user_id'), `eq.${FAKE_USER_ID}`)
+test('account deletion requires authentication and explicit confirmation before mutation', async () => {
+  for (const options of [{ authenticated: false }, {}]) {
+    const { handler, calls } = fixture(options)
+    const res = response()
+    await handler(request({}), res)
+    assert.equal(res.statusCode, options.authenticated === false ? 401 : 400)
+    assert.deepEqual(calls, [])
+  }
 })
 
-test('delete-account: si el cleanup devuelve error de DB, la cuenta se borra igual', async () => {
-  reset({
-    tables: {
-      device_pairings: () => json({ message: 'relation "device_pairings" does not exist', code: '42P01' }, 404),
-    },
-  })
-  const res = mockRes()
-  await deleteAccount(buildAuthedReq({ body: { confirm: 'DELETE' } }), res)
-
-  assert.equal(res.statusCode, 200, JSON.stringify(res.body))
-  assert.equal(backend.calls.filter(isDeleteUser).length, 1)
-})
-
-test('delete-account: si el cleanup lanza (red caída), la cuenta se borra igual', async () => {
-  reset({
-    tables: {
-      device_pairings: () => { throw new Error('ECONNRESET') },
-    },
-  })
-  const res = mockRes()
-  await deleteAccount(buildAuthedReq({ body: { confirm: 'DELETE' } }), res)
-
-  assert.equal(res.statusCode, 200, JSON.stringify(res.body))
-  assert.equal(backend.calls.filter(isDeleteUser).length, 1)
-})
-
-test('delete-account: sin confirm "DELETE" no se borra nada', async () => {
-  reset()
-  const res = mockRes()
-  await deleteAccount(buildAuthedReq({ body: { confirm: 'delete' } }), res)
-
-  assert.equal(res.statusCode, 400)
-  assert.equal(res.body.error, 'missing_confirmation')
-  assert.equal(backend.calls.filter(c => c.method === 'DELETE').length, 0)
-})
-
-test('delete-account: si deleteUser falla → 500 delete_failed (el cliente puede reintentar)', async () => {
-  reset()
-  backend.state.routes = [{
-    match: /\/auth\/v1\/admin\/users\//,
-    method: 'DELETE',
-    handle: () => json({ msg: 'Database error deleting user', code: 500 }, 500),
-  }]
-  try {
-    const res = mockRes()
-    await deleteAccount(buildAuthedReq({ body: { confirm: 'DELETE' } }), res)
+test('a cleanup failure or ambiguous schema cache error never deletes auth or claims success', async () => {
+  for (const code of ['42501', 'PGRST205', '57014']) {
+    const { handler, calls } = fixture({ cleanupError: { code } })
+    const res = response()
+    await handler(request(), res)
     assert.equal(res.statusCode, 500)
-    assert.equal(res.body.error, 'delete_failed')
-  } finally {
-    backend.state.routes = []
+    assert.deepEqual(res.body, { error: 'cleanup_failed' })
+    assert.equal(calls.length, 1)
+  }
+})
+
+test('a definitely absent optional pairing table does not prevent hard deletion', async () => {
+  const { handler, calls } = fixture({ cleanupError: { code: '42P01' } })
+  const res = response()
+  await handler(request(), res)
+  assert.equal(res.statusCode, 200)
+  assert.equal(calls.at(-1).shouldSoftDelete, false)
+})
+
+test('auth delete errors return failure after idempotent pairing cleanup', async () => {
+  const { handler, calls } = fixture({ deleteError: { message: 'simulated error' } })
+  const res = response()
+  await handler(request(), res)
+  assert.equal(res.statusCode, 500)
+  assert.deepEqual(res.body, { error: 'delete_failed' })
+  assert.equal(calls.at(-1).shouldSoftDelete, false)
+})
+
+test('unconfigured backend and thrown cleanup do not claim account deletion', async () => {
+  for (const options of [{ configured: false }, { throws: true }]) {
+    const { handler, calls } = fixture(options)
+    const res = response()
+    await handler(request(), res)
+    assert.equal(res.statusCode, options.configured === false ? 503 : 500)
+    assert.equal(calls.some(call => call.operation === 'deleteUser'), false)
   }
 })

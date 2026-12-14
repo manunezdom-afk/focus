@@ -9,7 +9,7 @@ import Foundation
 /// hace acá adentro para no contaminar el resto de la app.
 ///
 /// Auth: el endpoint EXIGE Bearer válido. Sin sesión devuelve 401, y el
-/// caller debe usar fallback local (`NovaResponder`).
+/// caller conserva el borrador y pide iniciar sesión, sin fallback local.
 ///
 /// Privacidad: NUNCA loguear el accessToken completo ni los prompts/replies
 /// del usuario. Los logs solo dicen `name` o `status` del error.
@@ -87,10 +87,109 @@ enum NovaService {
         /// X-Request-Id del cliente) para correlacionar logs entre Nova,
         /// el endpoint y la app. Sin PII — UUID o hash corto.
         let requestId: String?
+        var followUpQuestion: String? = nil
+        var replacesProposalId: String? = nil
+        var proposalDecision: ProposalDecision? = nil
+    }
+
+    struct ProposalDecision: Decodable {
+        enum Decision: String, Decodable { case confirm, discard }
+        let id: String
+        let decision: Decision
+    }
+
+    struct PendingReview: Encodable {
+        let id: String
+        let originalRequest: String
+        let actionLabels: [String]
+    }
+
+    /// Review context is distinct from saved events. Only remote calendar
+    /// proposals can be refined; snapshots, memories and local intents stay out.
+    struct PendingProposal: Encodable {
+        let id: String
+        let originalRequest: String
+        let actions: [PendingCalendarAction]
+
+        static func appending(_ message: String, to originalRequest: String) -> String? {
+            let combined = originalRequest + "\n" + message
+            return combined.utf16.count <= 4000 ? combined : nil
+        }
+
+        init?(id: String, originalRequest: String, actions: [BackendAction]) {
+            guard !id.isEmpty, id.count <= 128, !originalRequest.isEmpty,
+                  originalRequest.utf16.count <= 4000, !actions.isEmpty, actions.count <= 12 else { return nil }
+            let encoded = actions.compactMap(PendingCalendarAction.init)
+            guard encoded.count == actions.count else { return nil }
+            self.id = id; self.originalRequest = originalRequest; self.actions = encoded
+        }
+    }
+
+    struct PendingCalendarAction: Encodable {
+        struct Fields: Encodable {
+            var title: String? = nil
+            var time: String? = nil
+            var endTime: String? = nil
+            var date: String? = nil
+            var location: String? = nil
+            var subtitle: String? = nil
+            var reminderOffsets: [Int]? = nil
+            var reminderNotes: [String]? = nil
+        }
+        let type: String
+        var id: String? = nil
+        var event: Fields? = nil
+        var updates: Fields? = nil
+
+        init?(_ action: BackendAction) {
+            switch action {
+            case .addEvent(let value):
+                type = "add_event"
+                event = Fields(title: value.title, time: value.timeString, endTime: value.endTimeString,
+                    date: value.dateString, location: value.location, subtitle: value.subtitle,
+                    reminderOffsets: value.reminderOffsets, reminderNotes: value.reminderNotes)
+            case .editEvent(let target, let value):
+                type = "edit_event"; id = target
+                updates = Fields(title: value.title, time: value.timeString, endTime: value.endTimeString,
+                    date: value.dateString, location: value.location, subtitle: value.subtitle,
+                    reminderOffsets: value.reminderOffsets, reminderNotes: value.reminderNotes)
+            default: return nil
+            }
+        }
+    }
+
+    struct Request {
+        let message: String
+        let events: [FocusEvent]
+        let tasks: [FocusTask]
+        let history: [HistoryEntry]
+        let accessToken: String
+        let personality: Personality
+        let surface: Surface
+        let discussedEventIds: [UUID]
+        let userMemories: [String]
+        let requestID: UUID
+        var pendingProposal: PendingProposal? = nil
+        var pendingReview: PendingReview? = nil
+    }
+
+    static func send(_ request: Request) async throws -> Result {
+        try await send(message: request.message, events: request.events, tasks: request.tasks,
+                       history: request.history, accessToken: request.accessToken,
+                       personality: request.personality, surface: request.surface,
+                       discussedEventIds: request.discussedEventIds, userMemories: request.userMemories,
+                       requestID: request.requestID, pendingProposal: request.pendingProposal, pendingReview: request.pendingReview)
+    }
+
+    /// Prospective model text cannot act as an execution receipt. Reject an
+    /// unsupported claim; never rewrite user text or existing conversation.
+    static func claimsExecutedMutation(_ reply: String) -> Bool {
+        reply.range(of: #"(?im)(?:^|[.!?]\s+)(?:listo[,.!]?\s*|ya\s+|hecho[,.!]?\s*|te\s+|lo\s+|la\s+)*(?:he\s+)?(?:cre[eé]|guard[eé]|agend[eé]|program[eé]|borr[eé]|elimin[eé]|actualic[eé]|complet[eé]|marqu[eé]|mov[ií]|a[nñ]ad[ií]|anot[eé]|dej[eé]|creado|guardado|agendado|eliminado|actualizado)\b"#,
+                    options: .regularExpression) != nil
     }
 
     /// Llama al backend. Lanza `NovaServiceError` para que el caller
-    /// decida si cae al parser local.
+    /// conserve el borrador y comunique el estado real sin fallback local.
     static func send(
         message: String,
         events: [FocusEvent],
@@ -102,19 +201,28 @@ enum NovaService {
         timezone: TimeZone = .current,
         now: Date = Date(),
         discussedEventIds: [UUID] = [],
-        userMemories: [String] = []
+        userMemories: [String] = [],
+        requestID: UUID = UUID(),
+        pendingProposal: PendingProposal? = nil,
+        pendingReview: PendingReview? = nil,
+        session: URLSession = .shared
     ) async throws -> Result {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw NovaServiceError.emptyMessage }
         guard trimmed.count <= 4000 else { throw NovaServiceError.messageTooLong }
 
+        let deadline = ProcessInfo.processInfo.systemUptime + 55
+        try await requireOpenAIChatRuntime(session: session, deadline: deadline, requiresReview: pendingReview != nil)
+        try Task.checkCancellation()
+
         let url = FocusConfig.apiOrigin.appendingPathComponent("api/focus-assistant")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 45  // matchea anthropic SDK timeout backend
+        request.timeoutInterval = max(0.1, deadline - ProcessInfo.processInfo.systemUptime)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(requestID.uuidString, forHTTPHeaderField: "X-Request-Id")
         // FASE 3 QA — bypass Vercel SSO para Preview. nil en prod.
         if let bypass = FocusConfig.vercelBypassToken {
             request.setValue(bypass, forHTTPHeaderField: "x-vercel-protection-bypass")
@@ -130,7 +238,8 @@ enum NovaService {
             clientNow: Int(now.timeIntervalSince1970 * 1000),
             clientTimezone: timezone.identifier,
             discussedEventIds: discussedEventIds.map { $0.uuidString },
-            userMemories: userMemories.isEmpty ? nil : userMemories
+            userMemories: userMemories.isEmpty ? nil : userMemories,
+            pendingProposal: pendingProposal, pendingReview: pendingReview
         )
 
         do {
@@ -141,7 +250,7 @@ enum NovaService {
 
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch let urlErr as URLError where urlErr.code == .timedOut {
             throw NovaServiceError.timeout
         } catch let urlErr as URLError where [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed].contains(urlErr.code) {
@@ -158,6 +267,18 @@ enum NovaService {
         case 200:
             do {
                 let decoded = try jsonDecoder.decode(BackendResponsePayload.self, from: data)
+                #if DEBUG
+                if let trace = decoded.processing, trace.route == "remote_ai",
+                   ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"].contains(trace.model) {
+                    debugLog("[NovaRoute] route=remote_ai model=\(trace.model) reason=\(trace.reason)")
+                    if let provider = trace.provider, provider.responseId.hasPrefix("resp_") {
+                        debugLog("[NovaProvider] id=\(provider.responseId) model=\(provider.model) inputTokens=\(provider.inputTokens) outputTokens=\(provider.outputTokens)")
+                    }
+                }
+                #endif
+                if let returnedID = decoded.requestId, returnedID.lowercased() != requestID.uuidString.lowercased() {
+                    throw NovaServiceError.invalidResponse
+                }
                 let shouldAsk = decoded.shouldAskUser ?? false
                 let modeRaw = decoded.mode
                 let resolvedMode: Mode = {
@@ -181,7 +302,9 @@ enum NovaService {
                     shouldAskUser: shouldAsk,
                     mode: resolvedMode,
                     proposedActions: decoded.proposedActions,
-                    requestId: decoded.requestId
+                    requestId: requestID.uuidString,
+                    followUpQuestion: decoded.followUpQuestion,
+                    replacesProposalId: decoded.replacesProposalId, proposalDecision: decoded.proposalDecision
                 )
             } catch {
                 throw NovaServiceError.decoding(error)
@@ -189,15 +312,44 @@ enum NovaService {
         case 401, 403:
             throw NovaServiceError.unauthorized
         case 429:
-            // Backend devuelve JSON con mensaje humano cuando es quota.
-            let msg = (try? jsonDecoder.decode(BackendErrorPayload.self, from: data))?.message
-            throw NovaServiceError.quotaExceeded(message: msg)
+            throw rateLimitError(from: data)
         case 502:
             throw NovaServiceError.badLLMOutput
-        case 503, 504:
+        case 503:
+            throw unavailableError(from: data, requestID: requestID)
+        case 504:
             throw NovaServiceError.serviceUnavailable
         default:
             throw NovaServiceError.server(status: http.statusCode)
+        }
+    }
+
+    /// Check the deployed chat contract before transmitting any user content.
+    /// No stored positive result: every send also covers server rollbacks.
+    private static func requireOpenAIChatRuntime(session: URLSession, deadline: TimeInterval, requiresReview: Bool) async throws {
+        let url = FocusConfig.apiOrigin.appendingPathComponent("api/ai-capabilities")
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
+        request.httpMethod = "GET"
+        request.httpShouldHandleCookies = false
+        request.timeoutInterval = max(0.1, min(5, deadline - ProcessInfo.processInfo.systemUptime))
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("no-store, no-cache", forHTTPHeaderField: "Cache-Control")
+        request.setValue("no-cache", forHTTPHeaderField: "Pragma")
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  http.url?.scheme == url.scheme, http.url?.host == url.host, http.url?.port == url.port,
+                  http.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("application/json") == true,
+                  data.count <= 1024,
+                  let capability = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  capability["runtime"] as? String == "focus-openai-v1",
+                  capability["chat_provider"] as? String == "openai",
+                  !requiresReview || capability["proposal_decisions"] as? Bool == true else {
+                throw NovaServiceError.runtimeUpdating
+            }
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            throw NovaServiceError.runtimeUpdating
         }
     }
 
@@ -209,6 +361,32 @@ enum NovaService {
         enum Role: String { case user, assistant }
         let role: Role
         let content: String
+    }
+
+    /// A provider throttle is temporary; only an explicit quota code means the
+    /// user's allowance is exhausted. Do not show legacy server branding.
+    static func rateLimitError(from data: Data) -> NovaServiceError {
+        let payload = try? jsonDecoder.decode(BackendErrorPayload.self, from: data)
+        guard payload?.error == "quota_exceeded" else { return .rateLimited }
+        return .quotaExceeded(message: payload?.message, details: payload?.quotaDetails)
+    }
+
+    /// A terminal failure can start a fresh logical request only after the
+    /// server confirms completion for this exact identity. All other failures
+    /// keep the original identity so an uncertain request cannot run twice.
+    static func unavailableError(from data: Data, requestID: UUID) -> NovaServiceError {
+        struct Completion: Decodable {
+            let error: String?
+            let requestId: UUID?
+            let request_completed: Bool?
+            let request_retryable: Bool?
+        }
+        guard let payload = try? jsonDecoder.decode(Completion.self, from: data),
+              payload.error == "assistant_unavailable", payload.requestId == requestID,
+              payload.request_completed == true, payload.request_retryable == true else {
+            return .serviceUnavailable
+        }
+        return .completedRetryableRequest(requestID: requestID)
     }
 
     // MARK: - Internal coders
@@ -227,13 +405,52 @@ enum NovaService {
 
 // MARK: - Errores tipados
 
+struct NovaQuotaDetails {
+    let actionType: String?
+    let period: String?
+    let used: Int?
+    let limit: Int?
+    let resetAt: String?
+
+    func displayMessage(now: Date = Date()) -> String {
+        let periodLabel = ["daily": "diario", "weekly": "semanal", "monthly": "mensual"][period ?? ""]
+        let scope: String
+        switch actionType {
+        case "nova_message": scope = "mensajes"
+        case "nova_smart_action": scope = "acciones automáticas"
+        case "nova_premium_message": scope = "respuestas avanzadas"
+        default: scope = "uso"
+        }
+        var lines = ["Has alcanzado el límite\(periodLabel.map { " \($0)" } ?? "") de \(scope) de \(AssistantBrand.displayName)."]
+        if let used, let limit, used >= 0, limit > 0 {
+            lines.append("Uso registrado: \(used) de \(limit).")
+        }
+        if let resetAt {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let fractional = formatter.date(from: resetAt)
+            formatter.formatOptions = [.withInternetDateTime]
+            if let reset = fractional ?? formatter.date(from: resetAt), reset > now {
+                lines.append("Se restablece el \(reset.formatted(.dateTime.day().month(.wide).hour().minute())).")
+            }
+        }
+        lines.append("Puedes seguir creando tareas y eventos manualmente.")
+        return lines.joined(separator: " ")
+    }
+
+    static let unspecified = NovaQuotaDetails(actionType: nil, period: nil, used: nil, limit: nil, resetAt: nil)
+}
+
 enum NovaServiceError: Error, LocalizedError {
     case emptyMessage
     case messageTooLong
     case unauthorized           // 401/403 → caller debe usar fallback
-    case quotaExceeded(message: String?)
+    case quotaExceeded(message: String?, details: NovaQuotaDetails? = nil)
+    case rateLimited
     case badLLMOutput           // 502 (parser falló en backend)
     case serviceUnavailable     // 503/504 (modelo / red upstream)
+    case runtimeUpdating       // Deployment contract does not match the consent.
+    case completedRetryableRequest(requestID: UUID)
     case offline
     case timeout
     case network(Error)
@@ -256,7 +473,7 @@ enum NovaServiceError: Error, LocalizedError {
     /// al parser local con una nota humana.
     var canFallbackToLocal: Bool {
         switch self {
-        case .emptyMessage, .messageTooLong:
+        case .emptyMessage, .messageTooLong, .runtimeUpdating:
             return false
         default:
             return true
@@ -273,11 +490,13 @@ enum NovaServiceError: Error, LocalizedError {
         case .emptyMessage:        return "El mensaje está vacío."
         case .messageTooLong:      return "El mensaje es demasiado largo. Acórtalo un poco."
         case .unauthorized:        return "Tu sesión expiró. Vuelve a iniciar sesión cuando puedas."
-        case .quotaExceeded(let m): return m ?? "Llegaste al límite diario de Nova."
-        case .badLLMOutput:        return "No pude entender bien lo que respondió Nova. Repite el mensaje, por favor."
-        case .serviceUnavailable:  return "Nova está saturada en este momento. Vuelve a intentarlo en un rato."
+        case .quotaExceeded(_, let details): return (details ?? .unspecified).displayMessage()
+        case .rateLimited:         return "Hay demasiadas solicitudes en este momento. Espera un poco y vuelve a intentarlo."
+        case .badLLMOutput:        return "No pude entender bien lo que respondió \(AssistantBrand.displayName). Repite el mensaje, por favor."
+        case .serviceUnavailable, .completedRetryableRequest: return "\(AssistantBrand.displayName) no está disponible en este momento. Vuelve a intentarlo en un rato."
+        case .runtimeUpdating:    return "Estamos actualizando \(AssistantBrand.displayName). Tu mensaje sigue aquí; vuelve a intentarlo en un momento."
         case .offline:             return "Sin conexión. Tus cambios quedan en este iPhone hasta que vuelvas a tener internet."
-        case .timeout:             return "Nova tardó más de lo esperado. Vuelve a intentarlo."
+        case .timeout:             return "\(AssistantBrand.displayName) tardó más de lo esperado. Vuelve a intentarlo."
         case .network:             return "Hubo un problema con la conexión. Vuelve a intentarlo."
         case .invalidResponse:     return "Algo no salió como esperaba. Vuelve a intentarlo."
         case .encoding:            return "No pude armar tu solicitud. Vuelve a intentarlo."
@@ -294,20 +513,22 @@ enum NovaServiceError: Error, LocalizedError {
     var loggedInFallbackNote: String {
         switch self {
         case .unauthorized:
-            return "Tu sesión expiró — esto quedó solo en este iPhone. Vuelve a iniciar sesión para sincronizarlo con Nova."
-        case .quotaExceeded(let m):
-            return m ?? "Llegaste al límite de Nova — usé el modo local de respaldo."
+            return "Tu sesión expiró — esto quedó solo en este iPhone. Vuelve a iniciar sesión para sincronizarlo con \(AssistantBrand.displayName)."
+        case .quotaExceeded(_, let details):
+            return (details ?? .unspecified).displayMessage() + " Esta petición se resolvió en este iPhone con el modo local."
+        case .rateLimited:
+            return "Hay demasiadas solicitudes en este momento. Esta petición se resolvió en este iPhone con el modo local."
         case .offline:
-            return "Sin conexión — lo resolví en este iPhone con el modo local. Se sincronizará con Nova cuando vuelvas a tener internet."
+            return "Sin conexión — lo resolví en este iPhone con el modo local. Se sincronizará con \(AssistantBrand.displayName) cuando vuelvas a tener internet."
         case .timeout:
-            return "Nova (IA) tardó demasiado — usé el modo local de respaldo. Vuelve a intentarlo en un momento."
-        case .serviceUnavailable:
-            return "Nova (IA) está caída o saturada — usé el modo local de respaldo. Vuelve a intentarlo en un rato."
+            return "\(AssistantBrand.displayName) (IA) tardó demasiado — usé el modo local de respaldo. Vuelve a intentarlo en un momento."
+        case .serviceUnavailable, .completedRetryableRequest:
+            return "\(AssistantBrand.displayName) (IA) no está disponible — usé el modo local de respaldo. Vuelve a intentarlo en un rato."
         case .network:
-            return "Falló la conexión con Nova — usé el modo local de respaldo. Revisa tu internet y vuelve a intentarlo."
+            return "Falló la conexión con \(AssistantBrand.displayName) — usé el modo local de respaldo. Revisa tu internet y vuelve a intentarlo."
         case .badLLMOutput, .server, .invalidResponse, .encoding, .decoding:
-            return "No pude contactar a Nova (IA) — usé el modo local de respaldo. Vuelve a intentarlo en un momento."
-        case .emptyMessage, .messageTooLong:
+            return "No pude contactar a \(AssistantBrand.displayName) (IA) — usé el modo local de respaldo. Vuelve a intentarlo en un momento."
+        case .emptyMessage, .messageTooLong, .runtimeUpdating:
             return ""  // No aplica: estos no hacen fallback.
         }
     }
@@ -320,14 +541,17 @@ enum NovaServiceError: Error, LocalizedError {
         case .messageTooLong:      return "messageTooLong"
         case .unauthorized:        return "unauthorized(401/403)"
         case .quotaExceeded:       return "quotaExceeded(429)"
+        case .rateLimited:         return "rateLimited(429)"
         case .badLLMOutput:        return "badLLMOutput(502)"
         case .serviceUnavailable:  return "serviceUnavailable(503/504)"
+        case .runtimeUpdating:     return "runtimeUpdating"
+        case .completedRetryableRequest: return "completedRetryableRequest(503)"
         case .offline:             return "offline"
         case .timeout:             return "timeout"
-        case .network(let e):      return "network(\(e))"
+        case .network:             return "network"
         case .invalidResponse:     return "invalidResponse"
-        case .encoding(let e):     return "encoding(\(e))"
-        case .decoding(let e):     return "decoding(\(e))"
+        case .encoding:            return "encoding"
+        case .decoding:            return "decoding"
         case .server(let s):       return "server(status=\(s))"
         }
     }
@@ -354,8 +578,10 @@ private struct BackendRequestPayload: Encodable {
     /// humanas tipo "Juan Pablo es mi coordinador" o "teorías = Teorías
     /// de la Comunicación". El backend OpenAI las inyecta al system prompt
     /// para que GPT pueda resolver referencias sin repreguntar.
-    /// Opcional para back-compat con backend Anthropic que ignora el campo.
+    /// Solo se incluyen las memorias pertinentes para esta petición.
     let userMemories: [String]?
+    let pendingProposal: NovaService.PendingProposal?
+    let pendingReview: NovaService.PendingReview?
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -368,6 +594,8 @@ private struct BackendRequestPayload: Encodable {
         case clientTimezone
         case discussedEventIds
         case userMemories
+        case pendingProposal
+        case pendingReview
     }
 }
 
@@ -383,14 +611,18 @@ private struct BackendEventDTO: Encodable {
     let title: String
     let subtitle: String?
     let time: String
+    let endTime: String?
     let date: String?
     let section: String
+    let reminderOffsets: [Int]?
 
     init(local event: FocusEvent) {
         self.id = event.id.uuidString
         self.title = event.title
         self.subtitle = event.subtitle
         self.time = NovaTimeFormatter.formatHourMinute(from: event.startTime)
+        self.endTime = event.displayAsPointInTime ? nil : event.endTime.map(NovaTimeFormatter.formatHourMinute)
+        self.reminderOffsets = event.reminderOffsets
         self.date = NovaTimeFormatter.formatISODate(from: event.startTime)
         let hour = Calendar.current.component(.hour, from: event.startTime)
         self.section = hour >= 14 ? "evening" : "focus"
@@ -404,6 +636,8 @@ private struct BackendTaskDTO: Encodable {
     let priority: String
     let category: String
     let done: Bool
+    let date: String?
+    let time: String?
 
     init(local task: FocusTask) {
         self.id = task.id.uuidString
@@ -411,12 +645,22 @@ private struct BackendTaskDTO: Encodable {
         self.priority = task.priority.backendLabel
         self.category = task.category.backendLabel
         self.done = task.done
+        self.date = task.dueDate.map(NovaTimeFormatter.formatISODate)
+        self.time = task.dueTime.map(NovaTimeFormatter.formatHourMinute)
     }
 }
 
 // MARK: - DTOs response
 
 private struct BackendResponsePayload: Decodable {
+    struct Processing: Decodable {
+        struct Provider: Decodable {
+            let responseId: String; let model: String; let inputTokens: Int; let outputTokens: Int
+        }
+        let route: String; let model: String; let reason: String
+        let provider: Provider?
+    }
+    let processing: Processing?
     let reply: String
     let actions: [BackendAction]
     let proposedActions: [BackendAction]
@@ -426,8 +670,12 @@ private struct BackendResponsePayload: Decodable {
     let shouldAskUser: Bool?
     let mode: String?
     let requestId: String?
+    let followUpQuestion: String?
+    let replacesProposalId: String?
+    let proposalDecision: NovaService.ProposalDecision?
 
     enum CodingKeys: String, CodingKey {
+        case processing
         case reply
         case actions
         case proposedActions = "proposed_actions"
@@ -437,10 +685,14 @@ private struct BackendResponsePayload: Decodable {
         case shouldAskUser
         case mode
         case requestId
+        case followUpQuestion = "follow_up_question"
+        case replacesProposalId
+        case proposalDecision
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.processing = try c.decodeIfPresent(Processing.self, forKey: .processing)
         self.reply = try c.decodeIfPresent(String.self, forKey: .reply) ?? ""
         self.smartActionsBlocked = try c.decodeIfPresent(Bool.self, forKey: .smartActionsBlocked)
         self.smartActionsMessage = try c.decodeIfPresent(String.self, forKey: .smartActionsMessage)
@@ -448,6 +700,9 @@ private struct BackendResponsePayload: Decodable {
         self.shouldAskUser = try c.decodeIfPresent(Bool.self, forKey: .shouldAskUser)
         self.mode = try c.decodeIfPresent(String.self, forKey: .mode)
         self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
+        self.followUpQuestion = try c.decodeIfPresent(String.self, forKey: .followUpQuestion)
+        self.replacesProposalId = try c.decodeIfPresent(String.self, forKey: .replacesProposalId)
+        self.proposalDecision = try c.decodeIfPresent(NovaService.ProposalDecision.self, forKey: .proposalDecision)
         // Decodificar actions de forma resiliente: si un item falla por type
         // desconocido o shape inesperado, lo saltamos en vez de tumbar todo.
         if let raw = try? c.decode([RawAction].self, forKey: .actions) {
@@ -467,6 +722,26 @@ private struct BackendResponsePayload: Decodable {
 private struct BackendErrorPayload: Decodable {
     let error: String?
     let message: String?
+    let quotaDetails: NovaQuotaDetails
+
+    enum CodingKeys: String, CodingKey {
+        case error, message, period, used, limit
+        case actionType = "action_type"
+        case resetAt = "reset_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        error = try? container.decode(String.self, forKey: .error)
+        message = try? container.decode(String.self, forKey: .message)
+        quotaDetails = NovaQuotaDetails(
+            actionType: try? container.decode(String.self, forKey: .actionType),
+            period: try? container.decode(String.self, forKey: .period),
+            used: try? container.decode(Int.self, forKey: .used),
+            limit: try? container.decode(Int.self, forKey: .limit),
+            resetAt: try? container.decode(String.self, forKey: .resetAt)
+        )
+    }
 }
 
 // MARK: - Actions (heterogéneas)
@@ -487,6 +762,8 @@ enum BackendAction {
     case addTask(BackendTaskCreate)
     /// Toggle de tarea (marca/desmarca como hecha).
     case toggleTask(id: String)
+    case completeTask(id: String, done: Bool)
+    case editTask(id: String, updates: BackendTaskUpdates)
     /// Borrar tarea.
     case deleteTask(id: String)
     /// Memoria sobre el usuario — V1 (legacy): no se persiste, solo se loguea.
@@ -548,6 +825,37 @@ struct BackendTaskCreate {
     let category: String?        // "hoy" | "semana" | "algún día"
     let linkedEventId: String?
     let parentTaskId: String?
+    var dateString: String? = nil
+}
+
+/// Explicit null date/time removes that field; omitted fields remain unchanged.
+struct BackendTaskUpdates: Decodable {
+    var label: String? = nil
+    var date: String? = nil
+    var time: String? = nil
+    var priority: String? = nil
+    var done: Bool? = nil
+    var clearsDate = false
+    var clearsTime = false
+
+    init(label: String? = nil, date: String? = nil, time: String? = nil,
+         priority: String? = nil, done: Bool? = nil, clearsDate: Bool = false, clearsTime: Bool = false) {
+        self.label = label; self.date = date; self.time = time
+        self.priority = priority; self.done = done
+        self.clearsDate = clearsDate; self.clearsTime = clearsTime
+    }
+
+    private enum CodingKeys: String, CodingKey { case label, date, time, priority, done }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try c.decodeIfPresent(String.self, forKey: .label)
+        date = try c.decodeIfPresent(String.self, forKey: .date)
+        time = try c.decodeIfPresent(String.self, forKey: .time)
+        priority = try c.decodeIfPresent(String.self, forKey: .priority)
+        done = try c.decodeIfPresent(Bool.self, forKey: .done)
+        clearsDate = try c.contains(.date) && c.decodeNil(forKey: .date)
+        clearsTime = try c.contains(.time) && c.decodeNil(forKey: .time)
+    }
 }
 
 // MARK: - Action decoding
@@ -566,10 +874,14 @@ private struct RawAction: Decodable {
         case updates
         case recurrence
         case memory
+        case done
     }
 
     init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DispatchKeys.self)
+        guard let c = try? decoder.container(keyedBy: DispatchKeys.self) else {
+            self.decoded = .unsupported(typeName: "invalid")
+            return
+        }
         let rawType = (try? c.decode(String.self, forKey: .type)) ?? ""
 
         switch rawType {
@@ -608,6 +920,16 @@ private struct RawAction: Decodable {
             } else {
                 self.decoded = .unsupported(typeName: rawType)
             }
+        case "complete_task":
+            if let id = try? c.decode(String.self, forKey: .id), !id.isEmpty,
+               let done = try? c.decode(Bool.self, forKey: .done) {
+                self.decoded = .completeTask(id: id, done: done)
+            } else { self.decoded = .unsupported(typeName: rawType) }
+        case "edit_task":
+            if let id = try? c.decode(String.self, forKey: .id), !id.isEmpty,
+               let updates = try? c.decode(BackendTaskUpdates.self, forKey: .updates) {
+                self.decoded = .editTask(id: id, updates: updates)
+            } else { self.decoded = .unsupported(typeName: rawType) }
         case "toggle_task":
             if let id = try? c.decode(String.self, forKey: .id), !id.isEmpty {
                 self.decoded = .toggleTask(id: id)
@@ -743,6 +1065,7 @@ private struct RawAction: Decodable {
         let category: String?
         let linkedEventId: String?
         let parentTaskId: String?
+        let date: String?
 
         func toModel() -> BackendTaskCreate {
             BackendTaskCreate(
@@ -750,7 +1073,8 @@ private struct RawAction: Decodable {
                 priority: priority,
                 category: category,
                 linkedEventId: linkedEventId,
-                parentTaskId: parentTaskId
+                parentTaskId: parentTaskId,
+                dateString: date
             )
         }
     }
@@ -787,16 +1111,45 @@ enum NovaTimeFormatter {
     ///   fuerza al call site a tratar el evento como needsClarification
     ///   y preguntar al usuario.
     /// - Si ambos null, retorna nil.
-    static func resolveDate(dateString: String?, timeString: String?) -> Date? {
-        let cal = Calendar.current
-        let now = Date()
-        let baseDay = parseISODate(dateString) ?? cal.startOfDay(for: now)
-        guard let (hour, minute) = parseHourMinute(timeString) else {
-            // Antes: asignaba 9:00 AM si había fecha — eso inventaba hora.
-            // Ahora: retornar nil para que el caller pida aclaración.
-            return nil
+    static func calendar(timezone: TimeZone = .current) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        calendar.timeZone = timezone
+        return calendar
+    }
+
+    /// A civil time must exist exactly once. A DST gap must never move an
+    /// appointment silently, and a repeated hour needs an explicit offset.
+    static func civilDate(on day: Date, hour: Int, minute: Int, calendar: Calendar) -> Date? {
+        guard (0..<24).contains(hour), (0..<60).contains(minute) else { return nil }
+        var components = calendar.dateComponents([.year, .month, .day], from: day)
+        components.hour = hour
+        components.minute = minute
+        components.second = 0
+        let beforeDay = calendar.startOfDay(for: day).addingTimeInterval(-1)
+        guard let first = calendar.nextDate(after: beforeDay, matching: components,
+                    matchingPolicy: .strict, repeatedTimePolicy: .first, direction: .forward),
+              let last = calendar.nextDate(after: beforeDay, matching: components,
+                    matchingPolicy: .strict, repeatedTimePolicy: .last, direction: .forward),
+              first == last,
+              calendar.dateComponents([.year, .month, .day, .hour, .minute], from: first)
+                == calendar.dateComponents([.year, .month, .day, .hour, .minute], from: calendar.date(from: components) ?? .distantPast)
+        else { return nil }
+        return first
+    }
+
+    static func resolveDate(dateString: String?, timeString: String?,
+                            now: Date = Date(), timezone: TimeZone = .current) -> Date? {
+        let cal = calendar(timezone: timezone)
+        let baseDay: Date
+        if let dateString {
+            guard let parsed = parseISODate(dateString, timezone: timezone) else { return nil }
+            baseDay = parsed
+        } else {
+            baseDay = cal.startOfDay(for: now)
         }
-        return cal.date(bySettingHour: hour, minute: minute, second: 0, of: baseDay)
+        guard let (hour, minute) = parseHourMinute(timeString) else { return nil }
+        return civilDate(on: baseDay, hour: hour, minute: minute, calendar: cal)
     }
 
     /// "20:00" / "8:00 PM" / "8 PM" / "8am" → (hour, minute).
@@ -823,6 +1176,7 @@ enum NovaTimeFormatter {
             if let match = regex.firstMatch(in: lower, range: NSRange(location: 0, length: ns.length)),
                match.numberOfRanges >= 4 {
                 let h = Int(ns.substring(with: match.range(at: 1))) ?? 0
+                guard h >= 1 && h <= 12 else { return nil }
                 let mn: Int = {
                     let r = match.range(at: 2)
                     if r.location == NSNotFound { return 0 }
@@ -849,9 +1203,9 @@ enum NovaTimeFormatter {
     }
 
     /// "YYYY-MM-DD" → Date (medianoche local).
-    static func parseISODate(_ raw: String?) -> Date? {
+    static func parseISODate(_ raw: String?, timezone: TimeZone = .current) -> Date? {
         guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !raw.isEmpty else { return nil }
+              raw.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return nil }
         let parts = raw.split(separator: "-")
         guard parts.count == 3,
               let y = Int(parts[0]),
@@ -861,12 +1215,11 @@ enum NovaTimeFormatter {
         comps.year = y
         comps.month = m
         comps.day = d
-        // Siempre gregoriano: el backend manda fechas ISO. Con
-        // `Calendar.current`, un iPhone en calendario budista o japonés
-        // interpretaba 2026 como su propio año (siglos de diferencia).
-        var gregorian = Calendar(identifier: .gregorian)
-        gregorian.timeZone = TimeZone.current
-        return gregorian.date(from: comps)
+        let calendar = calendar(timezone: timezone)
+        guard let date = calendar.date(from: comps) else { return nil }
+        let roundTrip = calendar.dateComponents([.year, .month, .day], from: date)
+        guard roundTrip.year == y, roundTrip.month == m, roundTrip.day == d else { return nil }
+        return date
     }
 
     /// Date → "h:mm AM/PM" en es-CL (formato que devuelve Anthropic en sus
@@ -959,41 +1312,5 @@ extension EventSection {
         case "event":              return .reunion
         default:                   return .personal
         }
-    }
-}
-
-
-// MARK: - Racha de Nova (GET /api/me/plan → streak)
-
-/// Estado de la racha: días seguidos usando Nova y el reinicio de mensajes
-/// que se gana con 3 días seguidos. Lo calcula el backend.
-struct NovaStreak: Decodable, Equatable {
-    let days: Int
-    let activeToday: Bool
-    let resetAvailable: Bool
-    let resetUsedRecently: Bool
-    let nextResetInDays: Int
-}
-
-extension NovaService {
-    /// Lee la racha del usuario. Devuelve nil si el backend no la informa o
-    /// la request falla (la racha es informativa: nunca bloquea nada).
-    static func fetchStreak(accessToken: String) async -> NovaStreak? {
-        let url = FocusConfig.apiOrigin.appendingPathComponent("api/me/plan")
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 15
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let bypass = FocusConfig.vercelBypassToken {
-            request.setValue(bypass, forHTTPHeaderField: "x-vercel-protection-bypass")
-        }
-        struct Payload: Decodable { let streak: NovaStreak? }
-        guard let result = try? await URLSession.shared.data(for: request) else { return nil }
-        let (data, response) = result
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let payload = try? JSONDecoder().decode(Payload.self, from: data)
-        else { return nil }
-        return payload.streak
     }
 }

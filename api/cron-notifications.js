@@ -108,15 +108,6 @@ function minutesUntil(date) {
   return (date.getTime() - Date.now()) / 60000
 }
 
-// Host del push service (fcm.googleapis.com, web.push.apple.com…) para logs.
-function pushEndpointHost(endpoint) {
-  try {
-    return new URL(String(endpoint)).host
-  } catch {
-    return 'endpoint_invalido'
-  }
-}
-
 async function sendPushToUser(admin, userId, payload, logCtx = null, options = {}) {
   const webPushConfigured = options.webPushConfigured !== false
   const { data: subs, error } = await admin
@@ -161,9 +152,7 @@ async function sendPushToUser(admin, userId, payload, logCtx = null, options = {
         status = 'gone'
       } else {
         status = 'failed'
-        // El endpoint de push es un secreto por dispositivo (quien lo tiene
-        // puede intentar enviarle pushes): solo el host, nunca la URL entera.
-        console.warn('[cron] push failed', pushEndpointHost(row.endpoint), statusCode, errorMessage)
+        console.warn('[cron] push failed', row.endpoint, statusCode, errorMessage)
       }
     }
 
@@ -389,14 +378,7 @@ export default async function handler(req, res) {
   let checked = 0
   let pushes = 0
   let failures = 0
-  // Solo agregados. Antes se devolvía `actions: [{ user_id, event_id, title… }]`
-  // y el workflow de GitHub Actions imprimía el body — con el repo público,
-  // ids de usuarios y títulos de eventos quedaban en logs públicos. El detalle
-  // por envío ya vive en `sent_notifications` / `notification_deliveries`.
-  let notificationsSent = 0
-  let webSent = 0
-  let nativeSent = 0
-  const sentByKind = {}
+  const actionsSummary = []
 
   let quietSkipped = 0
 
@@ -509,11 +491,16 @@ export default async function handler(req, res) {
         payload,
       })
 
-      notificationsSent += 1
-      webSent += webResult.sent
-      nativeSent += nativeResult.sent
-      const kind = payload.data?.kind || 'event_reminder'
-      sentByKind[kind] = (sentByKind[kind] || 0) + 1
+      actionsSummary.push({
+        event_id: ev.id,
+        user_id: ev.user_id,
+        offset,
+        kind: payload.data?.kind,
+        title: payload.title,
+        sent,
+        web_sent: webResult.sent,
+        native_sent: nativeResult.sent,
+      })
     }
   }
 
@@ -523,10 +510,7 @@ export default async function handler(req, res) {
     pushes,
     failures,
     quiet_skipped: quietSkipped,
-    notifications: notificationsSent,
-    web_sent: webSent,
-    native_sent: nativeSent,
-    by_kind: sentByKind,
+    actions: actionsSummary,
     now: now.toISOString(),
   })
 }

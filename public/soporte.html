@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0a0a0f">
 <meta name="robots" content="index,follow">
 <title>Soporte — Focus</title>
-<link rel="icon" href="/icons/icon-192.png?v=1">
+<link rel="icon" href="/icons/icon-192.png?v=5">
 <style>
   :root {
     color-scheme: dark;
@@ -109,7 +109,7 @@
 <body>
 <header>
   <a class="brand" href="/">
-    <img src="/icons/icon-192.png?v=1" alt="Focus">
+    <img src="/icons/icon-192.png?v=5" alt="Focus">
     <span>Focus</span>
   </a>
   <h1>Soporte</h1>
@@ -127,63 +127,33 @@
 <div class="faq">
 
 <details>
-  <summary>¿Puedo usar Focus sin crear una cuenta?</summary>
-  <p>En la app de iPhone, sí: toca «Continuar sin cuenta» en la pantalla de inicio de sesión. Verás datos de ejemplo y todo lo que crees se guarda solo en tu iPhone. Para guardar tus eventos en la nube, inicia sesión desde Ajustes → Cuenta → Iniciar sesión con tu correo y un código de 6 dígitos.</p>
-</details>
-
-<details>
   <summary>No me llega el código de inicio de sesión</summary>
   <p>Revisa la carpeta de spam. Si después de un par de minutos no llega, vuelve a solicitarlo. Si sigue sin llegar, escríbenos y revisamos qué pasó con tu envío.</p>
 </details>
 
 <details>
   <summary>No recibo notificaciones en el iPhone</summary>
-  <p>En la app de iPhone: acepta el permiso de notificaciones cuando la app lo pida. Si lo rechazaste, actívalo en los Ajustes del iPhone → Notificaciones → Focus. Dentro de Focus, revisa en Ajustes → Notificaciones que «Recordatorios» esté activado.</p>
-  <p>En la versión web: en iPhone las notificaciones solo funcionan si añades Focus a la pantalla de inicio desde Safari (Compartir → Añadir a pantalla de inicio) y la abres desde ese icono.</p>
+  <p>Para recibir notificaciones en iPhone necesitas instalar Focus desde Safari (Compartir → Añadir a pantalla de inicio) y abrir la app desde el icono. En Ajustes → Notificaciones de tu iPhone, asegúrate de que Focus esté habilitada. Si tienes la app nativa instalada desde la App Store, basta con aceptar el permiso al abrirla por primera vez.</p>
 </details>
 
 <details>
   <summary>El icono no se actualiza después de una actualización</summary>
-  <p>Esto solo afecta a la versión web añadida a la pantalla de inicio desde Safari: iOS guarda en caché ese icono. Para forzar el cambio, mantén presionado el icono → Eliminar, y vuelve a añadirla desde Safari → Compartir → Añadir a pantalla de inicio. La app de iPhone instalada desde el App Store actualiza su icono sola.</p>
+  <p>iOS guarda en caché el icono cuando instalas una PWA. Para forzar el cambio, mantén presionado el icono → Eliminar app, y vuelve a añadirla desde Safari → Compartir → Añadir a pantalla de inicio.</p>
 </details>
 
 <details>
-  <summary>Nova no me entiende cuando le hablo</summary>
-  <p>En la app de iPhone el dictado necesita dos permisos: en los Ajustes del iPhone → Focus, activa «Micrófono» y «Reconocimiento de voz». El dictado convierte tu voz en texto para que lo revises antes de enviarlo. En la versión web, permite el micrófono en tu navegador.</p>
-  <p>Habla cerca del teléfono y en un ambiente sin ruido fuerte. Si Nova sigue sin transcribir bien, escríbenos.</p>
-</details>
-
-<details>
-  <summary>¿Qué envía Nova a la inteligencia artificial y cómo lo desactivo?</summary>
-  <p>Para responder, Nova envía tu mensaje y el contexto necesario de tu agenda a un proveedor externo de inteligencia artificial. Focus te pide permiso antes de tu primer mensaje y los proveedores están detallados en la <a href="/privacidad">Política de privacidad</a>.</p>
-  <p>En la app de iPhone puedes retirar ese permiso en Ajustes → Nova → «IA externa». Si usas la app sin cuenta, Nova funciona solo en tu iPhone y no envía nada.</p>
-</details>
-
-<details>
-  <summary>¿Cómo reporto una respuesta de Nova?</summary>
-  <p>En la app de iPhone: en Nova → Chat, mantén presionada la respuesta y elige «Reportar respuesta». Se abre un correo para nuestro equipo con el texto de la respuesta. También puedes escribirnos directamente a <a href="mailto:manunezdom@gmail.com?subject=Reporte%20de%20respuesta%20de%20Nova">manunezdom@gmail.com</a>.</p>
-</details>
-
-<details>
-  <summary>¿Puedo ver el calendario de mi iPhone dentro de Focus?</summary>
-  <p>Sí, en la app de iPhone: Ajustes → Calendario del iPhone → «Mostrar eventos del iPhone». Focus te pide permiso y muestra esos eventos junto a los tuyos, solo para lectura: no los modifica ni los sube a nuestros servidores. Puedes desactivarlo cuando quieras en el mismo lugar.</p>
+  <summary>Hilante no me entiende cuando le hablo</summary>
+  <p>Verifica que diste permiso al micrófono. En iPhone: Ajustes → Focus → Micrófono. Habla cerca del teléfono y en un ambiente sin ruido fuerte. Si Hilante sigue sin transcribir bien, escríbenos.</p>
 </details>
 
 <details>
   <summary>¿Puedo usar Focus sin conexión?</summary>
-  <p>En la app de iPhone puedes ver tu agenda y crear eventos sin conexión: se guardan en el iPhone y los recordatorios se programan en el propio dispositivo. Si tienes cuenta, tus cambios se suben la próxima vez que la app sincroniza con conexión; puedes forzarlo en Ajustes → Sincronización → «Sincronizar ahora». Las respuestas de Nova con inteligencia artificial necesitan conexión.</p>
-  <p>En la versión web puedes consultar tu calendario y crear eventos sin conexión; se sincronizan cuando vuelve la red. Algunas funciones (Nova, ubicación, notificaciones) sí la requieren.</p>
-</details>
-
-<details>
-  <summary>¿Los eventos de la versión web aparecen en la app de iPhone?</summary>
-  <p>Por ahora no. La app de iPhone y la versión web guardan sus eventos por separado, aunque uses el mismo correo en ambas.</p>
+  <p>Focus funciona offline para consultar tu calendario y crear eventos locales. Cuando vuelva la conexión sincroniza automáticamente. Algunas funciones (Hilante, ubicación, notificaciones) sí requieren red.</p>
 </details>
 
 <details>
   <summary>¿Cómo elimino mi cuenta?</summary>
-  <p>En la app de iPhone: Ajustes → Privacidad → «Eliminar cuenta». Escribe ELIMINAR para confirmar. En la versión web: Ajustes → Cuenta → «Eliminar cuenta».</p>
-  <p>El borrado es inmediato e irreversible: elimina tu cuenta y los datos asociados a ella en nuestros servidores. Si no puedes entrar a tu cuenta, escríbenos a <a href="mailto:manunezdom@gmail.com">manunezdom@gmail.com</a> desde el correo asociado y la eliminamos por ti en un máximo de 30 días.</p>
+  <p>Envíanos un correo a <a href="mailto:manunezdom@gmail.com">manunezdom@gmail.com</a> desde el email asociado a tu cuenta y borramos todos tus datos en un máximo de 30 días.</p>
 </details>
 
 <details>
@@ -196,7 +166,6 @@
 <footer>
   <a href="/">Volver a Focus</a>
   <a href="/privacidad">Política de privacidad</a>
-  <a href="/terminos">Términos de Servicio</a>
 </footer>
 </body>
 </html>

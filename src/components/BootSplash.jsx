@@ -81,7 +81,7 @@ export function useBootSplash(authLoading = false) {
 function FocusIcon({ size = 96 }) {
   return (
     <img
-      src="/icons/icon-192.png?v=3"
+      src="/icons/icon-192.png?v=5"
       alt=""
       aria-hidden="true"
       width={size}

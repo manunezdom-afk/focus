@@ -5,6 +5,5 @@ import SwiftUI
 struct FocusWidgetBundle: WidgetBundle {
     var body: some Widget {
         FocusTodayWidget()
-        FocusNovaWidget()
     }
 }

@@ -50,6 +50,7 @@ const EDIT_VERB_PATTERNS = [
   // "agrega"/"añade" NO van aquí — son intención de CREAR, no de editar.
   // ("cámbiale" ya lo cubre /c[aá]mbi[a-záéíóú]*/ de arriba.)
   /\bp[oó]nle\b/i,
+  /\bp[oó]nmel[oa]\b/i,
   /\bagr[eé]gale\b/i,
   /\bañ[aá]dele\b/i,
   /\bqu[ií]tale\b/i,

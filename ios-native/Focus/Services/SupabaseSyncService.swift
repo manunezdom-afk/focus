@@ -13,35 +13,20 @@ enum SupabaseSyncError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        // Copy visible en Ajustes → Sincronización: sin jerga técnica ni
-        // respuestas crudas del servidor. El detalle va en `debugDetail`.
         case .notAuthenticated:
-            return "Inicia sesión para sincronizar tus datos."
+            return "Sin sesión activa. La sincronización requiere login."
         case .configMissing:
-            return "No pudimos conectar con el servidor. Inténtalo más tarde."
+            return "Falta configuración Supabase. Revisar FocusConfig."
         case .tableNotFound:
-            return "No pudimos sincronizar. Inténtalo más tarde."
+            return "Tabla no encontrada en Supabase. ¿Migración 018 aplicada?"
         case .rlsRejected:
-            return "No pudimos verificar tu sesión. Si el problema sigue, cierra sesión y vuelve a entrar."
-        case .network:
-            return "Sin conexión. Tus cambios se enviarán cuando vuelva la red."
-        case .server:
-            return "El servidor no respondió bien. Inténtalo más tarde."
-        case .decoding:
-            return "No pudimos leer tus datos. Inténtalo más tarde."
-        }
-    }
-
-    /// Detalle técnico para logs de desarrollo. Nunca se muestra en la UI.
-    var debugDetail: String {
-        switch self {
-        case .notAuthenticated:       return "notAuthenticated"
-        case .configMissing:          return "configMissing"
-        case .tableNotFound:          return "tableNotFound (404)"
-        case .rlsRejected:            return "rlsRejected (401/403)"
-        case .network(let msg):       return "network: \(msg)"
-        case .server(let code, let msg): return "server \(code): \(msg)"
-        case .decoding(let msg):      return "decoding: \(msg)"
+            return "Permiso rechazado por RLS."
+        case .network(let msg):
+            return "Error de red: \(msg)"
+        case .server(let code, let msg):
+            return "Servidor: HTTP \(code) — \(msg)"
+        case .decoding(let msg):
+            return "Error decoding: \(msg)"
         }
     }
 }
@@ -86,59 +71,12 @@ enum SupabaseSyncService {
         return e
     }()
 
-    /// Encoder de compatibilidad: omite `subtitle` / `reminder_offsets` /
-    /// `reminder_notes` cuando son nil. Solo se usa como reintento si el
-    /// servidor todavía no tiene esas columnas (migración 019 sin aplicar).
-    private static let legacyEncoder: JSONEncoder = {
-        let e = JSONEncoder()
-        e.dateEncodingStrategy = .iso8601
-        e.keyEncodingStrategy = .convertToSnakeCase
-        e.userInfo[RemoteFocusEvent.omitExtendedColumnsKey] = true
-        return e
-    }()
-
-    private static let isoWithFraction: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-
-    private static let isoPlain = ISO8601DateFormatter()
-
     private static let decoder: JSONDecoder = {
         let d = JSONDecoder()
-        // Postgres devuelve `timestamptz` con microsegundos
-        // ("2026-05-10T12:34:56.123456+00:00"). La estrategia `.iso8601`
-        // estándar no acepta fracciones de segundo → el fetch completo
-        // fallaba al decodificar. Probamos con fracción y luego sin ella.
-        d.dateDecodingStrategy = .custom { decoder in
-            let container = try decoder.singleValueContainer()
-            let raw = try container.decode(String.self)
-            if let date = SupabaseSyncService.isoWithFraction.date(from: raw)
-                ?? SupabaseSyncService.isoPlain.date(from: raw) {
-                return date
-            }
-            throw DecodingError.dataCorruptedError(
-                in: container, debugDescription: "Fecha inválida: \(raw)"
-            )
-        }
+        d.dateDecodingStrategy = .iso8601
         d.keyDecodingStrategy = .convertFromSnakeCase
         return d
     }()
-
-    /// Decodifica cada fila por separado: una fila corrupta no debe tirar
-    /// abajo la sincronización completa.
-    private struct LossyRow<T: Decodable>: Decodable {
-        let value: T?
-        init(from decoder: Decoder) throws {
-            value = try? T(from: decoder)
-        }
-    }
-
-    /// Tamaño de página para los GET. Supabase corta las respuestas en
-    /// 1000 filas por defecto, así que pedimos por páginas hasta agotar.
-    private static let pageSize = 1000
-    private static let maxPages = 25
 
     // MARK: - Helpers
 
@@ -195,91 +133,57 @@ enum SupabaseSyncService {
 
     // MARK: - Focus events
 
-    /// GET focus_events del usuario actual, **incluyendo** las filas con
-    /// `deleted_at` (tombstones): así un evento borrado en otro dispositivo
-    /// también desaparece en este. Pagina hasta agotar para no perder los
-    /// eventos más nuevos cuando hay más de 1000 filas.
+    /// Include tombstones: otherwise deletions made on a second device can
+    /// never remove the first device's local row. Page through the full result.
     static func fetchEvents(accessToken: String, userId: String) async throws -> [RemoteFocusEvent] {
-        var all: [RemoteFocusEvent] = []
-        var offset = 0
-        for _ in 0..<maxPages {
-            let pageURL = try url(
-                table: "focus_events",
-                query: [
-                    URLQueryItem(name: "user_id", value: "eq.\(userId)"),
-                    URLQueryItem(name: "order", value: "start_time.asc,id.asc"),
-                    URLQueryItem(name: "limit", value: String(pageSize)),
-                    URLQueryItem(name: "offset", value: String(offset))
-                ]
-            )
-            var req = URLRequest(url: pageURL)
-            req.httpMethod = "GET"
-            for (k, v) in authHeaders(accessToken: accessToken) {
-                req.setValue(v, forHTTPHeaderField: k)
-            }
+        try await fetchRows(table: "focus_events", accessToken: accessToken, userId: userId)
+    }
 
-            let (data, http) = try await performRequest(req)
-            guard (200..<300).contains(http.statusCode) else {
-                try interpretError(http, body: data)
+    private static func fetchRows<Row: Decodable>(table: String, accessToken: String, userId: String) async throws -> [Row] {
+        var result: [Row] = []
+        let pageSize = 500
+        while true {
+            try Task.checkCancellation()
+            let endpoint = try url(table: table, query: [
+                URLQueryItem(name: "user_id", value: "eq.\(userId)"),
+                URLQueryItem(name: "order", value: "id.asc"),
+                URLQueryItem(name: "limit", value: String(pageSize)),
+                URLQueryItem(name: "offset", value: String(result.count))
+            ])
+            var request = URLRequest(url: endpoint)
+            request.httpMethod = "GET"
+            for (key, value) in authHeaders(accessToken: accessToken) {
+                request.setValue(value, forHTTPHeaderField: key)
             }
-            let rows: [LossyRow<RemoteFocusEvent>]
-            do {
-                rows = try decoder.decode([LossyRow<RemoteFocusEvent>].self, from: data)
-            } catch {
-                throw SupabaseSyncError.decoding("\(error)")
-            }
-            if rows.isEmpty { break }
-            all.append(contentsOf: rows.compactMap { $0.value })
-            offset += rows.count
+            let (data, response) = try await performRequest(request)
+            guard (200..<300).contains(response.statusCode) else { try interpretError(response, body: data) }
+            let page: [Row]
+            do { page = try decoder.decode([Row].self, from: data) }
+            catch { throw SupabaseSyncError.decoding("\(error)") }
+            result.append(contentsOf: page)
+            if page.count < pageSize { return result }
         }
-        return all
     }
 
-    /// Upsert de un evento. Ver `upsertEvents`.
-    static func upsertEvent(_ event: RemoteFocusEvent, accessToken: String) async throws {
-        try await upsertEvents([event], accessToken: accessToken)
-    }
-
-    /// Upsert en lote (insert o update si existe el id). Requiere `Prefer:
+    /// Upsert (insert o update si existe el id). Requiere `Prefer:
     /// resolution=merge-duplicates` + `on_conflict=id` query param.
-    ///
-    /// El payload lleva `null` explícito en los campos opcionales vacíos:
-    /// con `merge-duplicates` PostgREST solo toca las columnas presentes,
-    /// así que omitirlas impedía "borrar" un lugar, una nota o un aviso
-    /// (el valor viejo volvía en la siguiente sincronización).
-    static func upsertEvents(_ events: [RemoteFocusEvent], accessToken: String) async throws {
-        guard !events.isEmpty else { return }
-        let upsertURL = try url(
+    static func upsertEvent(_ event: RemoteFocusEvent, accessToken: String) async throws {
+        let url = try url(
             table: "focus_events",
             query: [URLQueryItem(name: "on_conflict", value: "id")]
         )
-        var req = URLRequest(url: upsertURL)
+        var req = URLRequest(url: url)
         req.httpMethod = "POST"
         for (k, v) in authHeaders(accessToken: accessToken) {
             req.setValue(v, forHTTPHeaderField: k)
         }
         req.setValue("resolution=merge-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
-        req.httpBody = try encoder.encode(events)
+        req.httpBody = try encoder.encode([event])
 
         let (data, http) = try await performRequest(req)
-        if (200..<300).contains(http.statusCode) { return }
-
-        // Compatibilidad: si el servidor aún no conoce las columnas de la
-        // migración 019 (PGRST204 = columna inexistente), reintentamos
-        // fila por fila con el formato anterior para no bloquear el sync.
-        let bodyText = String(data: data, encoding: .utf8) ?? ""
-        if http.statusCode == 400, bodyText.contains("PGRST204") {
-            for event in events {
-                var retry = req
-                retry.httpBody = try legacyEncoder.encode([event])
-                let (retryData, retryHTTP) = try await performRequest(retry)
-                guard (200..<300).contains(retryHTTP.statusCode) else {
-                    try interpretError(retryHTTP, body: retryData)
-                }
-            }
-            return
+        guard (200..<300).contains(http.statusCode) else {
+            try interpretError(http, body: data)
         }
-        try interpretError(http, body: data)
     }
 
     /// Soft delete: marca `deleted_at = now()`. Usamos PATCH en vez de
@@ -309,29 +213,7 @@ enum SupabaseSyncService {
     // MARK: - Focus tasks
 
     static func fetchTasks(accessToken: String, userId: String) async throws -> [RemoteFocusTask] {
-        let url = try url(
-            table: "focus_tasks",
-            query: [
-                URLQueryItem(name: "user_id", value: "eq.\(userId)"),
-                URLQueryItem(name: "deleted_at", value: "is.null"),
-                URLQueryItem(name: "order", value: "created_at.desc")
-            ]
-        )
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        for (k, v) in authHeaders(accessToken: accessToken) {
-            req.setValue(v, forHTTPHeaderField: k)
-        }
-
-        let (data, http) = try await performRequest(req)
-        guard (200..<300).contains(http.statusCode) else {
-            try interpretError(http, body: data)
-        }
-        do {
-            return try decoder.decode([RemoteFocusTask].self, from: data)
-        } catch {
-            throw SupabaseSyncError.decoding("\(error)")
-        }
+        try await fetchRows(table: "focus_tasks", accessToken: accessToken, userId: userId)
     }
 
     static func upsertTask(_ task: RemoteFocusTask, accessToken: String) async throws {
@@ -383,6 +265,8 @@ enum SupabaseSyncService {
 /// Convención: campos opcionales son nullable; los obligatorios coinciden con
 /// `NOT NULL` en la migración 018.
 struct RemoteFocusEvent: Codable, Hashable {
+    enum CodingKeys: String, CodingKey { case id, userId, title, notes, startTime, endTime, isReminder, inferredDuration, section, location, source, externalCalendarId, externalEventId, url, lastSyncedAt, createdAt, updatedAt, deletedAt, subtitle, reminderOffsets, reminderNotes }
+
     let id: UUID
     let userId: UUID
     var title: String
@@ -407,51 +291,6 @@ struct RemoteFocusEvent: Codable, Hashable {
     var subtitle: String?
     var reminderOffsets: [Int]?
     var reminderNotes: [String]?
-
-    /// Flag de `userInfo` para el encoder de compatibilidad (servidor sin
-    /// las columnas de la migración 019).
-    static let omitExtendedColumnsKey = CodingUserInfoKey(rawValue: "focus.omitExtendedColumns")!
-
-    enum CodingKeys: String, CodingKey {
-        case id, userId, title, notes, startTime, endTime
-        case isReminder, inferredDuration, section, location, source
-        case externalCalendarId, externalEventId, url, lastSyncedAt
-        case createdAt, updatedAt, deletedAt
-        case subtitle, reminderOffsets, reminderNotes
-    }
-
-    /// Encode manual: los opcionales vacíos viajan como `null` explícito
-    /// (el encode sintetizado los omite y el servidor conservaba el valor
-    /// viejo). `created_at` / `updated_at` / `deleted_at` los maneja el
-    /// servidor y nunca se envían desde aquí.
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(userId, forKey: .userId)
-        try c.encode(title, forKey: .title)
-        try c.encode(notes, forKey: .notes)
-        try c.encode(startTime, forKey: .startTime)
-        try c.encode(endTime, forKey: .endTime)
-        try c.encode(isReminder, forKey: .isReminder)
-        try c.encode(inferredDuration, forKey: .inferredDuration)
-        try c.encode(section, forKey: .section)
-        try c.encode(location, forKey: .location)
-        try c.encode(source, forKey: .source)
-        try c.encode(externalCalendarId, forKey: .externalCalendarId)
-        try c.encode(externalEventId, forKey: .externalEventId)
-        try c.encode(url, forKey: .url)
-        try c.encode(lastSyncedAt, forKey: .lastSyncedAt)
-        let omitExtended = (encoder.userInfo[Self.omitExtendedColumnsKey] as? Bool) == true
-        if omitExtended {
-            try c.encodeIfPresent(subtitle, forKey: .subtitle)
-            try c.encodeIfPresent(reminderOffsets, forKey: .reminderOffsets)
-            try c.encodeIfPresent(reminderNotes, forKey: .reminderNotes)
-        } else {
-            try c.encode(subtitle, forKey: .subtitle)
-            try c.encode(reminderOffsets, forKey: .reminderOffsets)
-            try c.encode(reminderNotes, forKey: .reminderNotes)
-        }
-    }
 
     /// Construye desde `FocusEvent` local más `userId` de sesión.
     init(local event: FocusEvent, userId: UUID) {
@@ -508,6 +347,8 @@ struct RemoteFocusEvent: Codable, Hashable {
 }
 
 struct RemoteFocusTask: Codable, Hashable {
+    enum CodingKeys: String, CodingKey { case id, userId, title, notes, category, priority, isCompleted, doneAt, dueDate, dueTime, linkedEventId, subtasks, createdAt, updatedAt, deletedAt }
+
     let id: UUID
     let userId: UUID
     var title: String
@@ -541,16 +382,19 @@ struct RemoteFocusTask: Codable, Hashable {
         self.doneAt = task.doneAt
         if let date = task.dueDate {
             let fmt = DateFormatter()
+            fmt.locale = Locale(identifier: "en_US_POSIX")
+            fmt.calendar = Calendar(identifier: .gregorian)
             fmt.dateFormat = "yyyy-MM-dd"
-            fmt.timeZone = TimeZone(identifier: "UTC")
+            fmt.timeZone = .current
             self.dueDate = fmt.string(from: date)
         } else {
             self.dueDate = nil
         }
         if let time = task.dueTime {
             let fmt = DateFormatter()
+            fmt.locale = Locale(identifier: "en_US_POSIX")
             fmt.dateFormat = "HH:mm:ss"
-            fmt.timeZone = TimeZone(identifier: "UTC")
+            fmt.timeZone = .current
             self.dueTime = fmt.string(from: time)
         } else {
             self.dueTime = nil
@@ -587,16 +431,91 @@ struct RemoteFocusTask: Codable, Hashable {
     private func parseDueDate() -> Date? {
         guard let dueDate else { return nil }
         let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.calendar = Calendar(identifier: .gregorian)
         fmt.dateFormat = "yyyy-MM-dd"
-        fmt.timeZone = TimeZone(identifier: "UTC")
+        fmt.timeZone = .current
         return fmt.date(from: dueDate)
     }
 
     private func parseDueTime() -> Date? {
         guard let dueTime else { return nil }
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm:ss"
-        fmt.timeZone = TimeZone(identifier: "UTC")
-        return fmt.date(from: dueTime)
+        let parts = dueTime.split(separator: ":")
+        guard parts.count >= 2, let hour = Int(parts[0]), let minute = Int(parts[1]),
+              (0...23).contains(hour), (0...59).contains(minute) else { return nil }
+        let second = parts.count > 2 ? Int(Double(parts[2]) ?? 0) : 0
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar.date(bySettingHour: hour, minute: minute, second: second,
+                             of: parseDueDate() ?? Date())
+    }
+}
+
+
+/// Injectable boundary for deterministic sync tests. Production uses the REST
+/// service; tests provide suspended or failing closures without any real token.
+struct FocusSyncTransport {
+    var fetchEvents: (String, String) async throws -> [RemoteFocusEvent]
+    var fetchTasks: (String, String) async throws -> [RemoteFocusTask]
+    var upsertEvent: (RemoteFocusEvent, String) async throws -> Void
+    var upsertTask: (RemoteFocusTask, String) async throws -> Void
+    var deleteEvent: (UUID, String) async throws -> Void
+    var deleteTask: (UUID, String) async throws -> Void
+
+    static let live = FocusSyncTransport(
+        fetchEvents: SupabaseSyncService.fetchEvents,
+        fetchTasks: SupabaseSyncService.fetchTasks,
+        upsertEvent: SupabaseSyncService.upsertEvent,
+        upsertTask: SupabaseSyncService.upsertTask,
+        deleteEvent: SupabaseSyncService.softDeleteEvent,
+        deleteTask: SupabaseSyncService.softDeleteTask
+    )
+}
+
+extension RemoteFocusEvent {
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(userId, forKey: .userId)
+        try container.encode(title, forKey: .title)
+        try container.encode(notes, forKey: .notes)
+        try container.encode(startTime, forKey: .startTime)
+        try container.encode(endTime, forKey: .endTime)
+        try container.encode(isReminder, forKey: .isReminder)
+        try container.encode(inferredDuration, forKey: .inferredDuration)
+        try container.encode(section, forKey: .section)
+        try container.encode(location, forKey: .location)
+        try container.encode(source, forKey: .source)
+        try container.encode(externalCalendarId, forKey: .externalCalendarId)
+        try container.encode(externalEventId, forKey: .externalEventId)
+        try container.encode(url, forKey: .url)
+        try container.encode(lastSyncedAt, forKey: .lastSyncedAt)
+        try container.encodeIfPresent(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
+        try container.encode(deletedAt, forKey: .deletedAt)
+        try container.encode(subtitle, forKey: .subtitle)
+        try container.encode(reminderOffsets, forKey: .reminderOffsets)
+        try container.encode(reminderNotes, forKey: .reminderNotes)
+    }
+}
+
+extension RemoteFocusTask {
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(userId, forKey: .userId)
+        try container.encode(title, forKey: .title)
+        try container.encode(notes, forKey: .notes)
+        try container.encode(category, forKey: .category)
+        try container.encode(priority, forKey: .priority)
+        try container.encode(isCompleted, forKey: .isCompleted)
+        try container.encode(doneAt, forKey: .doneAt)
+        try container.encode(dueDate, forKey: .dueDate)
+        try container.encode(dueTime, forKey: .dueTime)
+        try container.encode(linkedEventId, forKey: .linkedEventId)
+        try container.encode(subtasks, forKey: .subtasks)
+        try container.encodeIfPresent(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
+        try container.encode(deletedAt, forKey: .deletedAt)
     }
 }

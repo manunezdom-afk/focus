@@ -93,18 +93,12 @@ async function notifyUserAboutKairosSuggestion(admin, userId, suggestion) {
             )
           } catch (err) {
             if (err.statusCode === 410) {
-              // Push subscription expirada — eliminar. OJO: el query builder
-              // de Supabase es thenable pero NO tiene `.catch()`; encadenarlo
-              // tiraba TypeError antes de ejecutar el delete y cortaba el
-              // loop de las demás suscripciones.
-              try {
-                await admin
-                  .from('push_subscriptions')
-                  .delete()
-                  .eq('endpoint', sub.endpoint)
-              } catch {
-                // best-effort: el cron también limpia endpoints muertos
-              }
+              // Push subscription expirada — eliminar
+              await admin
+                .from('push_subscriptions')
+                .delete()
+                .eq('endpoint', sub.endpoint)
+                .catch(() => {})
             }
           }
         }
@@ -149,8 +143,7 @@ async function notifyUserAboutKairosSuggestion(admin, userId, suggestion) {
                 }
               )
             } catch (apnsErr) {
-              // Nunca el token APNs completo en logs: solo un prefijo corto.
-              console.warn('[kairos/inbox] apns error for token:', `${String(row.token || '').slice(0, 8)}…`, apnsErr?.message)
+              console.warn('[kairos/inbox] apns error for token:', row.token, apnsErr?.message)
             }
           }
         }

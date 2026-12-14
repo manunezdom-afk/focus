@@ -1,323 +1,341 @@
 import SwiftUI
 
-/// Sheet compacto para dictar texto rápido. NO es Nova Live — es la
-/// experiencia "dictar para escribir" del micrófono del FocusBar y del
-/// input del chat. Visual sobrio, claro, alineado con el resto de la app.
-///
-/// Flujo:
-/// 1. Al aparecer pide permisos si faltan y arranca a escuchar.
-/// 2. Usuario habla → transcripción en vivo.
-/// 3. Watchdog de silencio (en NovaLiveService) o usuario toca "Listo".
-/// 4. `onTranscript(text)` se llama y dismiss.
-///
-/// El caller decide qué hacer con el texto:
-/// - Mi Día → procesa el texto inline (`processNovaInline`).
-/// - Chat → carga el texto en el draft del input (el usuario revisa y
-///   envía cuando quiera).
+/// A voice extension of the composer. Audio stays on device and the reviewed
+/// text uses the same consent, submission and execution boundary as typing.
 struct VoiceDictationSheet: View {
     @StateObject private var service = NovaLiveService()
+    @State private var retryTask: Task<Void, Never>?
+    @State private var draft = ""
+    @State private var prefix = ""
+    @State private var contentHeight: CGFloat = 410
+    @State private var selectedDetent: PresentationDetent = .height(410)
+    @State private var inputHeight: CGFloat = 48
+    @State private var editing = false
+    @State private var intentionalDismissal = false
+    @State private var previewMode: String?
     @Environment(\.dismiss) private var dismiss
-
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var initialText = ""
     var onTranscript: (String) -> Void
+    var onSend: ((String) -> Void)? = nil
 
-    @State private var didAutoStart: Bool = false
-    @State private var pulse: Bool = false
-
-    /// Mapea el state del NovaLiveService al state del visualizer
-    /// unificado de la app — para que el ambient canvas + las barras
-    /// gradient sepan qué cara mostrar.
-    private var visualizerState: FocusAudioVisualizerState {
-        switch service.state {
-        case .listening:
-            return service.audioLevel > 0.08 ? .speaking : .listening
-        case .processing:
-            return .processing
-        default:
-            return .idle
-        }
+    private var busy: Bool {
+        service.state == .listening || service.state == .processing || service.state == .requestingPermissions
     }
+    private var canUseText: Bool { !busy && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Theme 2.0: header indicator con NovaSparkMark mini (marca Nova,
-            // no mic genérico) + captionMono UPPERCASE. Comunica que la voz
-            // está conectada al asistente Nova, no a un dictado neutral.
-            HStack(spacing: 6) {
-                NovaOrb(size: 11, showsGlow: false)
-                Text("Dictado")
-                    .font(Theme.Typography.captionMono)
-                    .tracking(Theme.Tracking.captionMono)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .textCase(.uppercase)
+        ScrollView {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Text(AssistantBrand.displayName).font(.subheadline.weight(.semibold))
+                    Text("Voz").font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(Theme.Colors.focusAccentSoft, in: Capsule())
+                    Spacer(minLength: 8)
+                    Button { close(discarding: true) } label: {
+                        Image(systemName: "xmark").font(.body.weight(.medium)).frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Theme.Colors.textSecondary)
+                    .accessibilityLabel("Cancelar dictado").accessibilityIdentifier("voice.cancel")
+                }
+
+                HilanteLivingMark(phase: markPhase, level: service.audioLevel,
+                                  size: editing ? 42 : 116, quiet: service.isPausedForSilence)
+                    .frame(maxWidth: .infinity).frame(height: editing ? 46 : 148)
+                    .accessibilityHidden(true)
+
+                Text(statusTitle)
+                    .font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.updatesFrequently)
+                    .accessibilityIdentifier("voice.status")
+                    .padding(.bottom, 6)
+
+                if !editing {
+                    Text(statusDetail)
+                        .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 18)
+                }
+
+                if !draft.isEmpty || !busy {
+                    HilanteTextInput(text: draft, focused: editing,
+                        onTextChange: { draft = $0 }, onFocusChange: { editing = $0 },
+                        height: $inputHeight, placeholder: "Escribe o vuelve a dictar…", identifier: "voice.transcript",
+                        isEditable: !busy, accessibilityLabel: busy ? "Transcripción en vivo" : "Editar transcripción",
+                        textStyle: .body, maximumHeight: 150)
+                        .frame(height: inputHeight)
+                        .padding(.horizontal, 15).padding(.vertical, 8)
+                        .background(Theme.Colors.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Theme.Colors.focusAccent.opacity(busy ? 0.65 : 0.25))
+                                .frame(width: 3).padding(.vertical, 15)
+                        }
+                        .padding(.bottom, 14)
+                        .transaction { $0.animation = nil }
+                }
+
+                if let message {
+                    Text(message).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("voice.error").padding(.bottom, 14)
+                }
+
+                if !editing { controls }
+                #if DEBUG
+                if previewMode != nil {
+                    Text("QA · audio simulado · sin micrófono")
+                        .font(.caption2.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                        .padding(.top, 12).accessibilityIdentifier("voice.qa")
+                }
+                #endif
             }
-            .padding(.top, Theme.Spacing.md + 4)
-            .padding(.bottom, Theme.Spacing.lg)
-
-            visual
-
-            // Theme 2.0 v4: banda de visualizer reactivo unificado entre el
-            // NovaVoiceCore + WaveformRing y la transcripción. Las barras
-            // gradient cobalto→violet reaccionan al audio level — coherente
-            // con la banda que aparece bajo el FocusBar inline. Toda la
-            // app comparte el mismo lenguaje visual de voz.
-            FocusAudioVisualizer(
-                level: service.audioLevel,
-                state: visualizerState,
-                maxBarHeight: 56
-            )
-            .frame(height: 56)
-            .padding(.horizontal, Theme.Spacing.xxl)
-            .padding(.top, Theme.Spacing.lg)
-
-            transcriptText
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, Theme.Spacing.xl)
-                .padding(.top, Theme.Spacing.md)
-
-            Spacer(minLength: Theme.Spacing.lg)
-
-            actions
-                .padding(.horizontal, Theme.Spacing.xl)
-                .padding(.bottom, Theme.Spacing.xl)
+            .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 24)
+            .background {
+                GeometryReader { geometry in
+                    Color.clear.preference(key: DictationHeightKey.self, value: geometry.size.height)
+                }
+            }
         }
-        .frame(maxWidth: .infinity)
-        .background(
-            // Theme 2.0 v4: ambient canvas atrás del sheet también — la
-            // sensación "presencia Nova" se mantiene cuando se abre.
-            FocusAmbientCanvas(state: visualizerState == .speaking ? .listening : .idle)
-        )
-        .onAppear { pulse = true }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if editing {
+                VStack(spacing: 0) { controls }
+                    .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 6)
+                    .background(Theme.Colors.background)
+            }
+        }
+        .background(Theme.Colors.background)
+        .onPreferenceChange(DictationHeightKey.self) { height in
+            let next = min(560, max(330, ceil(height)))
+            guard abs(contentHeight - next) > 1 else { return }
+            contentHeight = next
+            if !editing && !dynamicTypeSize.isAccessibilitySize { selectedDetent = .height(next) }
+        }
+        .onChange(of: editing) { _, value in
+            if value { selectedDetent = .large }
+            else if !dynamicTypeSize.isAccessibilitySize { selectedDetent = .height(contentHeight) }
+        }
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(contentHeight), .large], selection: $selectedDetent)
+        .presentationDragIndicator(.hidden)
+        .presentationCornerRadius(30)
         .task {
-            if !didAutoStart {
-                didAutoStart = true
-                let auth = await service.currentAuthorizationStatus()
-                switch auth {
-                case .authorized:
-                    await service.start()
-                case .notDetermined:
-                    if await service.requestAuthorization() {
-                        await service.start()
-                    }
-                case .denied:
-                    if service.state == .idle {
-                        _ = await service.requestAuthorization()
-                    }
-                }
+            if dynamicTypeSize.isAccessibilitySize { selectedDetent = .large }
+            draft = initialText
+            #if DEBUG
+            if CommandLine.arguments.contains("--ui-testing"),
+               let fixture = CommandLine.arguments.first(where: { $0.hasPrefix("--voice-preview=") }) {
+                previewMode = String(fixture.split(separator: "=").last ?? "review")
+                await installVoicePreview(previewMode ?? "review")
+                return
+            }
+            #endif
+            await startDictation()
+        }
+        .onChange(of: service.transcript) { _, transcript in
+            // The service clears its transcript on cancellation. It must not
+            // erase the reviewed draft or a prefix after the sheet is closed.
+            guard !intentionalDismissal else { return }
+            draft = [prefix, transcript].filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        .onChange(of: service.state) { old, new in
+            guard scenePhase == .active else { return }
+            if old == .processing && new == .idle { HapticManager.shared.tick() }
+            if case .error = new { HapticManager.shared.warning() }
+            if new == .denied && old != .denied { HapticManager.shared.warning() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                retryTask?.cancel(); retryTask = nil
+                service.pauseForInterruption(.background)
+                editing = false
             }
         }
-        .onDisappear { service.cancel() }
-    }
-
-    // MARK: - Visual (Theme 2.0 — NovaVoiceCore + WaveformRing)
-    //
-    // Antes: halo cobalto + mic.fill icon — inconsistente con la marca Nova
-    // (violet) y plano visualmente. El sheet se sentía como "otro mic",
-    // no como "estás hablando con Nova".
-    //
-    // Ahora:
-    // - NovaVoiceCore: squircle 84×84 con gradient NovaPrism + glow violet.
-    //   El glyph central es el NovaSparkMark blanco (mismo de la app entera).
-    // - WaveformRing: 3 anillos concéntricos hairline 0.5pt color novaAccent
-    //   con opacity 0.10 / 0.25 / 0.50 escalando con el audio level real.
-    // - Sin pulse infinito: la respiración la dicta el audio. Cuando hay
-    //   silencio absoluto, los anillos descansan en escala base.
-
-    private var visual: some View {
-        let isListening = service.state == .listening
-        let level: CGFloat = isListening
-            ? max(0, min(1, CGFloat(service.audioLevel)))
-            : 0
-        return ZStack {
-            // 3 anillos concéntricos — Theme 2.0 FASE 2: opacity MUCHO más
-            // alta (0.85/0.55/0.30 vs 0.50/0.25/0.10 anterior) y lineWidth
-            // 1.0pt (vs 0.5pt) para que se vean siempre, no solo al hablar.
-            // El idle baseline opacity también sube de 35% a 70% — el core
-            // se siente "vivo" desde el momento que abre el sheet.
-            ForEach(0..<3, id: \.self) { i in
-                let baseSize: CGFloat = 110 + CGFloat(i) * 28
-                let ringOpacity: Double = [0.85, 0.55, 0.30][i]
-                let scaleBoost: CGFloat = level * 0.20 * CGFloat(3 - i)
-                Circle()
-                    .strokeBorder(
-                        Theme.Colors.novaAccent.opacity(ringOpacity),
-                        lineWidth: 1.0
-                    )
-                    .frame(width: baseSize, height: baseSize)
-                    .scaleEffect(1.0 + scaleBoost)
-                    .opacity(isListening ? 1.0 : 0.70)
-                    .animation(Theme.Spring.interactive, value: level)
-                    .animation(Theme.Motion.easeInOutStandard, value: isListening)
+        .onDisappear {
+            // A system dismissal/tab interruption preserves the draft; explicit
+            // Cancel retains the composer's original text and discards this take.
+            if !intentionalDismissal && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                onTranscript(draft)
             }
-
-            // Núcleo: el orbe de Nova. Se activa mientras escucha y además
-            // crece un poco con el volumen real de la voz.
-            NovaOrb(size: 88, mood: isListening ? .active : .resting, breathesAtRest: true)
-                .scaleEffect(1.0 + level * 0.10)
-                .animation(Theme.Spring.interactive, value: level)
-        }
-        .frame(height: 180)
-        // Theme 2.0: ofloading al GPU. Renderizar 3 anillos + core + spark
-        // con gradients + shadows en cada frame del audio level es costoso
-        // en CPU. drawingGroup mueve el composite a Metal — 60fps estables.
-        .drawingGroup()
-    }
-
-    // MARK: - Transcript / state text
-
-    @ViewBuilder
-    private var transcriptText: some View {
-        switch service.state {
-        case .idle:
-            if service.transcript.isEmpty {
-                Text("Toca el micrófono para empezar.")
-                    .font(Theme.Typography.subhead)
-                    .foregroundStyle(Theme.Colors.textTertiary)
-                    .multilineTextAlignment(.center)
-            } else {
-                transcriptBubble
-            }
-        case .listening:
-            VStack(spacing: Theme.Spacing.xs) {
-                // Theme 2.0: label "ESCUCHANDO…" en captionMono UPPERCASE
-                // con tinte Nova (no focusAccent) — voz pertenece a la marca
-                // Nova en Theme 2.0.
-                Text("Escuchando…")
-                    .font(Theme.Typography.captionMono)
-                    .tracking(Theme.Tracking.captionMono)
-                    .foregroundStyle(Theme.Colors.novaAccent)
-                    .textCase(.uppercase)
-                if !service.transcript.isEmpty {
-                    transcriptBubble
-                        .padding(.top, Theme.Spacing.xs)
-                }
-            }
-        case .processing:
-            VStack(spacing: Theme.Spacing.xs) {
-                ProgressView().tint(Theme.Colors.focusAccent)
-                Text("Procesando…")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Colors.textTertiary)
-            }
-        case .requestingPermissions:
-            Text("Pidiendo permisos…")
-                .font(Theme.Typography.subhead)
-                .foregroundStyle(Theme.Colors.textTertiary)
-                .multilineTextAlignment(.center)
-        case .denied:
-            Text("Activa el micrófono y voz en Ajustes del iPhone para dictar.")
-                .font(Theme.Typography.subhead)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .multilineTextAlignment(.center)
-        case .error(let msg):
-            Text(msg)
-                .font(Theme.Typography.subhead)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .multilineTextAlignment(.center)
+            stopActivity()
         }
     }
 
-    private var transcriptBubble: some View {
-        Text(service.transcript)
-            // Theme 2.0: headline 17pt SemiBold con tracking opinado para
-            // que la transcripción se sienta "display" — el usuario lee
-            // poco texto pero importante (lo que está dictando).
-            .font(Theme.Typography.headline)
-            .tracking(Theme.Tracking.headline)
-            .foregroundStyle(Theme.Colors.textPrimary)
-            .multilineTextAlignment(.center)
-            .lineLimit(4)
-            .truncationMode(.head)
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.sm + 2)
-            .frame(maxWidth: .infinity)
-            // surfaceL2 + borderHairline = card sutil Z-1 sin pelearse con
-            // el NovaVoiceCore visualmente.
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                    .fill(Theme.Colors.surfaceL2)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                            .strokeBorder(Theme.Colors.borderHairline, lineWidth: Theme.Stroke.hairline)
-                    )
-            )
-    }
-
-    // MARK: - Actions
-
-    @ViewBuilder
-    private var actions: some View {
-        switch service.state {
-        case .listening:
-            HStack(spacing: Theme.Spacing.md) {
-                ghostButton(label: "Cancelar") {
-                    service.cancel()
-                    dismiss()
+    @ViewBuilder private var controls: some View {
+        if service.state == .listening {
+            HStack(spacing: 16) {
+                Text("Tú decides cuándo enviar")
+                    .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button { retryTask?.cancel(); retryTask = nil; service.stop() } label: {
+                    Label("Listo", systemImage: "stop.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 22).frame(minHeight: 48)
+                        .background(Theme.Colors.focusAccentSoft, in: Capsule())
                 }
-                primaryButton(label: "Listo", icon: "checkmark") {
-                    service.stop()
+                .buttonStyle(.plain).foregroundStyle(Theme.Colors.focusAccent)
+                .accessibilityLabel("Terminar dictado").accessibilityIdentifier("voice.stop")
+            }
+        } else if !busy {
+            if service.state == .denied {
+                Button("Abrir Ajustes del iPhone") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .buttonStyle(.bordered).frame(minHeight: 44).accessibilityIdentifier("voice.settings")
+            }
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                if service.state != .denied {
+                    Button {
+                        editing = false
+                        retryTask?.cancel()
+                        retryTask = Task { await startDictation() }
+                    } label: {
+                        Label(canUseText ? "Dictar más" : "Dictar", systemImage: "mic")
+                            .font(.subheadline.weight(.medium)).frame(minHeight: 46)
+                    }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule).accessibilityIdentifier("voice.retry")
+                }
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                if canUseText {
+                    Button {
+                        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        intentionalDismissal = true
+                        editing = false
+                        stopActivity()
+                        if let onSend { onSend(text) } else { onTranscript(text) }
+                        dismiss()
+                    } label: {
+                        Label(onSend == nil ? "Usar texto" : "Enviar", systemImage: "arrow.up")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 24).frame(minHeight: 48)
+                            .foregroundStyle(.white).background(Theme.Colors.actionGradient, in: Capsule())
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("voice.use")
                 }
             }
-        case .processing:
-            // No mostramos botones, el spinner hace el trabajo.
-            EmptyView()
-                .frame(height: 50)
-        case .idle:
-            if service.transcript.isEmpty {
-                primaryButton(label: "Empezar", icon: "mic.fill") {
-                    Task { await service.start() }
-                }
-            } else {
-                HStack(spacing: Theme.Spacing.md) {
-                    ghostButton(label: "Reintentar") {
-                        service.cancel()
-                        Task { await service.start() }
-                    }
-                    primaryButton(label: "Enviar", icon: "arrow.up") {
-                        deliver()
-                    }
-                }
-            }
-        case .requestingPermissions:
-            primaryButton(label: "Esperando permiso…", icon: "hourglass") {}
-                .disabled(true)
-                .opacity(0.55)
-        case .denied:
-            VStack(spacing: Theme.Spacing.sm + 2) {
-                primaryButton(label: "Abrir Ajustes del iPhone", icon: "gear") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
-                    }
-                }
-                ghostButton(label: "Cerrar") { dismiss() }
-            }
-        case .error:
-            HStack(spacing: Theme.Spacing.md) {
-                ghostButton(label: "Cerrar") { dismiss() }
-                primaryButton(label: "Reintentar", icon: "arrow.clockwise") {
-                    Task { await service.start() }
-                }
+            if canUseText && onSend != nil {
+                Button("Volver al texto") { close(discarding: false) }
+                    .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityIdentifier("voice.review")
             }
         }
     }
 
-    // Theme 2.0: delegamos a los componentes unificados (FocusPrimaryButton
-    // / FocusSecondaryButton de SharedComponents). Antes este sheet definía
-    // sus propios primaryButton/ghostButton — ahora la misma anatomía vale
-    // para TODA la app. Wrappers cortos para preservar las firmas usadas
-    // en el switch de `actions`.
-
-    private func primaryButton(label: String, icon: String, action: @escaping () -> Void) -> some View {
-        FocusPrimaryButton(label: label, icon: icon, fullWidth: true, action: action)
-    }
-
-    private func ghostButton(label: String, action: @escaping () -> Void) -> some View {
-        FocusSecondaryButton(label: label, fullWidth: true, action: action)
-    }
-
-    private func deliver() {
-        let text = service.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        onTranscript(text)
+    private func close(discarding: Bool) {
+        let text = draft
+        intentionalDismissal = true
+        editing = false
+        stopActivity()
+        if !discarding { onTranscript(text) }
         dismiss()
     }
+
+    private func stopActivity() {
+        retryTask?.cancel(); retryTask = nil
+        service.cancel()
+    }
+
+    private func startDictation() async {
+        prefix = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        HapticManager.shared.tick()
+        #if DEBUG
+        if previewMode != nil {
+            await installVoicePreview("sequence", continuing: true)
+            return
+        }
+        #endif
+        await service.beginDictation()
+    }
+
+    private var markPhase: HilanteLivingMark.Phase {
+        switch service.state {
+        case .listening: return .listening
+        case .processing: return .processing
+        case .requestingPermissions: return .resting
+        case .idle: return .resting
+        case .denied, .error: return .unavailable
+        }
+    }
+
+    private var statusTitle: String {
+        switch service.state {
+        case .listening: return service.isPausedForSilence ? "Sigue a tu ritmo" : "Te escucho"
+        case .processing: return "Preparando tu texto"
+        case .requestingPermissions: return "Activa tu voz"
+        case .denied: return "Puedes seguir escribiendo"
+        case .error: return "El dictado se interrumpió"
+        case .idle: return canUseText ? "Revisa y envía" : "Tu voz, en palabras"
+        }
+    }
+
+    private var statusDetail: String {
+        switch service.state {
+        case .listening: return service.isPausedForSilence ? "El micrófono sigue abierto. Nada se envía solo." : "Di lo que necesitas organizar."
+        case .processing: return "Micrófono cerrado. Un momento…"
+        case .requestingPermissions: return "El audio se transcribe en este iPhone."
+        case .idle: return canUseText ? "Corrige una palabra o continúa dictando." : "El audio se transcribe en este iPhone."
+        case .denied, .error: return "Tu texto sigue disponible."
+        }
+    }
+
+    private var message: String? {
+        if case .error(let message) = service.state { return message }
+        if service.state == .denied { return "Activa Micrófono y Reconocimiento de voz para dictar. También puedes escribir aquí." }
+        return service.notice
+    }
+
+    #if DEBUG
+    /// Visible, opt-in QA only. This never opens audio hardware or calls a model.
+    private func installVoicePreview(_ mode: String, continuing: Bool = false) async {
+        guard CommandLine.arguments.contains("--ui-testing") else { return }
+        if !continuing { prefix = initialText.trimmingCharacters(in: .whitespacesAndNewlines) }
+        switch mode {
+        case "denied": service.state = .denied
+        case "error":
+            draft = "Hoy tengo fútbol a las 21:00"
+            service.state = .error("QA · Se interrumpió el audio. Revisa tu texto o vuelve a dictar.")
+        case "processing":
+            draft = "Hoy tengo fútbol a las 21:00"
+            service.state = .processing
+        case "listening", "silence", "sequence":
+            let started = ProcessInfo.processInfo.systemUptime
+            service.beginListening(at: started)
+            let generation = service.sessionGeneration
+            let words = continuing ? ["y", "y lleva", "y lleva la pelota"] : ["Hoy", "Hoy tengo fútbol", "Hoy tengo fútbol a las 21:00"]
+            let totalTicks = mode == "sequence" ? 75 : 900
+            for tick in 0..<totalTicks {
+                guard !Task.isCancelled, service.sessionGeneration == generation, service.state == .listening else { return }
+                let quiet = mode == "silence" || (mode == "sequence" && tick >= 42)
+                let signal: Float = quiet ? 0 : Float(0.16 + (sin(Double(tick) * 0.65) + 1) * 0.30)
+                for _ in 0..<3 { service.receiveAudioLevel(signal, generation: generation) }
+                if !quiet && [5, 18, 34].contains(tick) {
+                    let index = tick == 5 ? 0 : tick == 18 ? 1 : 2
+                    service.receiveRecognitionUpdate(text: words[index], isFinal: false, error: nil, generation: generation)
+                }
+                service.checkSilence(at: ProcessInfo.processInfo.systemUptime)
+                try? await Task.sleep(for: .milliseconds(70))
+            }
+            guard !Task.isCancelled, service.state == .listening else { return }
+            service.stop()
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled, service.state == .processing else { return }
+            service.receiveRecognitionUpdate(text: service.transcript, isFinal: true, error: nil, generation: generation)
+        default: draft = "Hoy tengo fútbol a las 21:00"
+        }
+    }
+    #endif
+}
+
+private struct DictationHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
