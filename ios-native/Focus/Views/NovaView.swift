@@ -361,6 +361,7 @@ struct NovaView: View {
             nav.pendingNovaPrompt = nil
         }
         .onAppear {
+            store.refreshNovaStreak()
             // Drenar prompt pendiente en el primer appear también (no siempre se
             // dispara onChange si el valor ya estaba seteado).
             if let prompt = nav.pendingNovaPrompt,
@@ -478,19 +479,27 @@ struct NovaView: View {
             // El gradient horizontal cobalto→violet permanece como
             // diferenciador visual de Nova respecto al resto de pantallas
             // (que tienen títulos negros planos).
-            Text("Nova")
-                .font(Theme.Typography.displayHero)
-                .tracking(Theme.Tracking.displayHero)
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [
-                            Theme.Colors.focusAccent,
-                            Theme.Colors.novaAccent
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
+            HStack(alignment: .center) {
+                Text("Nova")
+                    .font(Theme.Typography.displayHero)
+                    .tracking(Theme.Tracking.displayHero)
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [
+                                Theme.Colors.focusAccent,
+                                Theme.Colors.novaAccent
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
                     )
-                )
+                Spacer(minLength: Theme.Spacing.sm)
+                if let streak = store.novaStreak, streak.days > 0 || streak.resetAvailable {
+                    NovaStreakChip(streak: streak)
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: store.novaStreak)
         }
     }
 
@@ -933,3 +942,103 @@ private struct NovaActionCard: View {
 // `Shared/NovaChatComponents.swift` (NovaGlassUserBubble, NovaGlassNovaBubble,
 // NovaPulseTypingIndicator). Aquí solo queda el shell del NovaView con
 // branding + segment control + dispatch de quick actions.
+
+
+// MARK: - Racha de Nova
+
+/// Chip "llama + días" de la cabecera de Nova. Al tocarlo explica cómo
+/// funciona la racha: 3 días seguidos usando Nova → cuando te quedas sin
+/// mensajes, se reinician solos (uno cada 3 días).
+private struct NovaStreakChip: View {
+    let streak: NovaStreak
+    @State private var showsInfo = false
+
+    private static let flame = LinearGradient(
+        colors: [Color(red: 1.00, green: 0.62, blue: 0.20), Color(red: 0.96, green: 0.30, blue: 0.24)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
+    private var daysLabel: String {
+        streak.days == 1 ? "1 día" : "\(streak.days) días"
+    }
+
+    private var statusLine: String {
+        if streak.resetAvailable {
+            return "Tu reinicio está listo: si hoy te quedas sin mensajes, se reinician solos."
+        }
+        if streak.resetUsedRecently {
+            let n = streak.nextResetInDays
+            return n == 1
+                ? "Ya usaste tu reinicio. El próximo llega mañana si sigues usando Nova."
+                : "Ya usaste tu reinicio. El próximo llega en \(n) días si sigues usando Nova a diario."
+        }
+        let n = streak.nextResetInDays
+        if n <= 0 {
+            return "Usa Nova hoy y ganas un reinicio de mensajes."
+        }
+        return n == 1
+            ? "Te falta 1 día seguido para ganar un reinicio de mensajes."
+            : "Te faltan \(n) días seguidos para ganar un reinicio de mensajes."
+    }
+
+    var body: some View {
+        Button {
+            HapticManager.shared.tap()
+            showsInfo = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Self.flame)
+                    .symbolEffect(.bounce, value: streak.days)
+                Text(daysLabel)
+                    .font(Theme.Typography.subheadEmphasized)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                if streak.resetAvailable {
+                    Circle()
+                        .fill(Color(red: 0.96, green: 0.42, blue: 0.22))
+                        .frame(width: 6, height: 6)
+                }
+            }
+            .padding(.horizontal, 11)
+            .frame(minHeight: 32)
+            .background(
+                Capsule()
+                    .fill(Theme.Colors.surface)
+                    .overlay(
+                        Capsule().strokeBorder(Theme.Colors.borderHairline, lineWidth: Theme.Stroke.hairline)
+                    )
+            )
+            .focusCardShadow()
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(minHeight: 44)
+        .accessibilityLabel("Racha de Nova: \(daysLabel)")
+        .accessibilityHint(statusLine)
+        .popover(isPresented: $showsInfo) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                HStack(spacing: 6) {
+                    Image(systemName: "flame.fill")
+                        .foregroundStyle(Self.flame)
+                    Text("Racha de \(daysLabel)")
+                        .font(Theme.Typography.headline)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                }
+                Text("Usa Nova 3 días seguidos y, cuando te quedes sin mensajes, se reinician solos. Un reinicio cada 3 días.")
+                    .font(Theme.Typography.subhead)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(statusLine)
+                    .font(Theme.Typography.subheadEmphasized)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(Theme.Spacing.md + 2)
+            .frame(width: 290, alignment: .leading)
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+}

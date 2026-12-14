@@ -961,3 +961,39 @@ extension EventSection {
         }
     }
 }
+
+
+// MARK: - Racha de Nova (GET /api/me/plan → streak)
+
+/// Estado de la racha: días seguidos usando Nova y el reinicio de mensajes
+/// que se gana con 3 días seguidos. Lo calcula el backend.
+struct NovaStreak: Decodable, Equatable {
+    let days: Int
+    let activeToday: Bool
+    let resetAvailable: Bool
+    let resetUsedRecently: Bool
+    let nextResetInDays: Int
+}
+
+extension NovaService {
+    /// Lee la racha del usuario. Devuelve nil si el backend no la informa o
+    /// la request falla (la racha es informativa: nunca bloquea nada).
+    static func fetchStreak(accessToken: String) async -> NovaStreak? {
+        let url = FocusConfig.apiOrigin.appendingPathComponent("api/me/plan")
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 15
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let bypass = FocusConfig.vercelBypassToken {
+            request.setValue(bypass, forHTTPHeaderField: "x-vercel-protection-bypass")
+        }
+        struct Payload: Decodable { let streak: NovaStreak? }
+        guard let result = try? await URLSession.shared.data(for: request) else { return nil }
+        let (data, response) = result
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let payload = try? JSONDecoder().decode(Payload.self, from: data)
+        else { return nil }
+        return payload.streak
+    }
+}

@@ -5034,6 +5034,10 @@ final class FocusDataStore: ObservableObject {
     /// diálogo del sistema.
     @Published private(set) var reviewRequestToken: Int = 0
 
+    /// Racha de Nova del usuario (ver `NovaStreak`). nil sin sesión o si el
+    /// backend no respondió todavía.
+    @Published private(set) var novaStreak: NovaStreak? = nil
+
     // MARK: - Sync state (Bloque 3 — Supabase events/tasks)
 
     /// Credenciales para sync. `FocusApp` las inyecta cada vez que cambia
@@ -5319,6 +5323,7 @@ final class FocusDataStore: ObservableObject {
         guard let accessToken, let userId else {
             syncCredentials = nil
             syncState = .demo
+            novaStreak = nil
             return
         }
         // Cambio de cuenta en el mismo iPhone: cerrar sesión NO borra los
@@ -5346,6 +5351,7 @@ final class FocusDataStore: ObservableObject {
         // Si cambiaron credenciales (login nuevo o refresh), traemos remoto.
         if changed {
             Task { [weak self] in await self?.fetchRemoteAndMerge() }
+            refreshNovaStreak()
         }
     }
 
@@ -6095,6 +6101,21 @@ final class FocusDataStore: ObservableObject {
         refreshSystemEvents()
         syncWidgetSnapshot()
         reactivatePostponedSuggestions()
+        refreshNovaStreak()
+    }
+
+    /// Vuelve a leer la racha de Nova desde el backend (solo con sesión).
+    func refreshNovaStreak() {
+        guard let creds = syncCredentials else {
+            novaStreak = nil
+            return
+        }
+        Task { @MainActor in
+            let streak = await NovaService.fetchStreak(accessToken: creds.accessToken)
+            // La sesión pudo cambiar mientras esperábamos.
+            guard self.syncCredentials?.userId == creds.userId else { return }
+            if let streak { self.novaStreak = streak }
+        }
     }
 
     /// Pendientes que se muestran a la UI (incluye fallback de demo). Es lo
@@ -7371,6 +7392,7 @@ final class FocusDataStore: ObservableObject {
                     smartActionsBlocked = result.smartActionsBlocked
                     smartActionsMessage = result.smartActionsMessage
                     usedFallback = false
+                    self.refreshNovaStreak()
                 } catch let err as NovaServiceError where err.canFallbackToLocal {
                     // LOG CLARO del error REAL (user spec 2026-06-13): estando
                     // logueado, si el backend falla, queremos verlo en consola,
@@ -8592,6 +8614,7 @@ final class FocusDataStore: ObservableObject {
     /// de los datos del usuario (memoria + disco + widget + notificaciones).
     private func wipeLocalState() {
         FocusLocalStore.clearAll()
+        novaStreak = nil
         events = []
         tasks = []
         suggestions = []

@@ -694,6 +694,7 @@ struct MiDiaView: View {
             )
             // Registrar la respuesta del backend.
             await MainActor.run {
+                store.refreshNovaStreak()
                 NovaDevLog.shared.recordModelResponse(
                     id: logId,
                     mode: result.mode.rawValue,
