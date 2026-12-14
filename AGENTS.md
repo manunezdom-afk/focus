@@ -9,7 +9,7 @@
 | Item | Valor |
 |---|---|
 | **Rama estable** (producción Vercel `usefocus.me`) | `main` |
-| **Rama de trabajo autorizada** | `focus-os-dev` (creada desde `origin/main` el 2026-05-26) |
+| **Rama de trabajo autorizada** | `main` (decisión del dueño, 2026-12-14). `focus-os-dev` y las ramas `codex/*` quedaron obsoletas: no trabajar en ellas |
 | **Carpeta de trabajo principal** | `/Users/martinnunezdominguez/Developer/focus` |
 | **Fuente de verdad iOS** | `/ios-native/Focus.xcodeproj` (Swift/SwiftUI nativo) |
 | **Worktree con `mobile/.env` para builds Expo legacy** | `/Users/martinnunezdominguez/Developer/focus-expo-xcode-test` (checked-out en `main`) |
@@ -54,18 +54,17 @@ App iOS nativa Swift/SwiftUI. Bundle `me.usefocus.app`, Team `D8UM897B2T`, iOS 1
 
 ## 5. No crear ramas nuevas sin autorización explícita del usuario
 
-- Default: trabajar en `focus-os-dev`.
-- No crear ramas `claude/*`, `codex/*`, `feature/*`, `fix/*` ni equivalentes sin OK directo.
-- Hotfix sobre `main`: pedir permiso primero.
+- Default: trabajar en `main`.
+- No crear ramas `claude/*`, `codex/*`, `feature/*`, `fix/*` ni equivalentes sin OK directo. Si una herramienta obliga a usar otra rama, pushear igual cada cambio también a `main`.
 
 ## 6. Antes de empezar cambios
 
 ```bash
 git fetch origin
-git pull --ff-only origin main   # sincronizar focus-os-dev con main
+git pull --ff-only origin main   # estando en main
 ```
 
-Si el fast-forward falla (`focus-os-dev` y `main` divergieron): **detente y avisa**, no hagas merge/rebase a ciegas.
+Si el fast-forward falla (tu copia local y `main` divergieron): **detente y avisa**, no hagas merge/rebase a ciegas.
 
 ## 7. Después de cambios relevantes
 
@@ -76,18 +75,20 @@ Si el fast-forward falla (`focus-os-dev` y `main` divergieron): **detente y avis
    git add path/al/archivo1 path/al/archivo2     # NUNCA git add -A ni git add .
    ```
 4. Commit descriptivo: `git commit -m "tipo(scope): descripción"`.
-5. Push a la rama autorizada:
+5. Push a `main`:
    ```bash
-   git push origin focus-os-dev
+   git push origin HEAD:main
    ```
 
 ## 8. Nunca dejar cambios importantes solo en local sin avisar
 
 Si terminás una sesión con commits sin push o cambios sin commit: avisar al usuario explícitamente antes de cerrar.
 
-## Commit + push después de cada cambio (pedido del dueño, 2026-12-13)
+## Todo cambio va a `main`, de inmediato (pedido del dueño, 2026-12-13 y 2026-12-14)
 
-No acumular trabajo sin subir. Cada arreglo, o grupo pequeño y coherente de cambios, se commitea y se pushea **de inmediato** a la rama de trabajo, para que el dueño pueda hacer pull y probarlo en Xcode en cualquier momento. Una sesión nunca debe terminar (ni quedar esperando) con cambios locales sin push.
+No acumular trabajo sin subir. Cada arreglo, o grupo pequeño y coherente de cambios, se commitea y se pushea **de inmediato a `main`** (`git push origin HEAD:main`), para que el dueño haga `git pull` en `main` y lo pruebe en Xcode en cualquier momento. Ningún cambio se queda solo en una rama aparte: si la sesión trabaja en otra rama, pushea a la vez a esa rama y a `main`. Una sesión nunca debe terminar (ni quedar esperando) con cambios locales sin push.
+
+Como `main` se publica solo en producción (usefocus.me), antes de pushear algo que dependa de una migración nueva de Supabase hay que aplicarla primero y avisar al dueño.
 
 ## Base correcta: Focus 2.0 (lección del 2026-12-14)
 
@@ -121,11 +122,11 @@ Si rebase tira conflictos: parar, mostrar el conflicto al usuario, resolverlo co
 
 ## Reglas firmes de git
 
-- **PROHIBIDO `git push --force`/`-f` a `main` o a `focus-os-dev`.** Borra los commits del otro asistente sin aviso.
+- **PROHIBIDO `git push --force`/`-f` a `main`.** Borra los commits del otro asistente sin aviso.
 - **PROHIBIDO `git reset --hard`** sin verificar `git status` y `git log` primero.
 - **PROHIBIDO** stagear archivos que no tocaste en esta sesión. Si aparecen modificados de otro lado, dejarlos.
 - `.claude/settings.local.json` y similares: nunca commitear, son locales.
-- Para cambios riesgosos (deps, schema DB, refactor grande) → rama feature + PR con autorización, no push directo.
+- Cambios riesgosos (deps, schema DB, refactor grande): también van a `main` (decisión del dueño, 2026-12-14), pero antes de pushear avisar al dueño qué cambian y correr los tests.
 
 ## Vercel + caches
 

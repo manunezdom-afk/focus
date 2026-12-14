@@ -19,9 +19,11 @@ Si rebase tira conflictos: parar, mostrar el conflicto al usuario, resolverlo co
 
 Si el push es rechazado por non-fast-forward: repetir paso 3 y reintentar. Nunca usar `--force` ni `--force-with-lease` sobre `main`.
 
-## Commit + push después de cada cambio (pedido del dueño, 2026-12-13)
+## Todo cambio va a `main`, de inmediato (pedido del dueño, 2026-12-13 y 2026-12-14)
 
-No acumular trabajo sin subir. Cada arreglo, o grupo pequeño y coherente de cambios, se commitea y se pushea **de inmediato** a la rama de trabajo, para que el dueño pueda hacer pull y probarlo en Xcode en cualquier momento. Una sesión nunca debe terminar (ni quedar esperando) con cambios locales sin push.
+No acumular trabajo sin subir. Cada arreglo, o grupo pequeño y coherente de cambios, se commitea y se pushea **de inmediato a `main`** (`git push origin HEAD:main`), para que el dueño haga `git pull` en `main` y lo pruebe en Xcode en cualquier momento. Ningún cambio se queda solo en una rama aparte: si la sesión trabaja en otra rama, pushea a la vez a esa rama y a `main`. Una sesión nunca debe terminar (ni quedar esperando) con cambios locales sin push.
+
+Como `main` se publica solo en producción (usefocus.me), antes de pushear algo que dependa de una migración nueva de Supabase hay que aplicarla primero y avisar al dueño.
 
 ## Base correcta: Focus 2.0 (lección del 2026-12-14)
 
@@ -33,7 +35,7 @@ La app vigente es **Focus 2.0**: Hilante, pestañas Hoy · Pendientes · Agenda,
 - **PROHIBIDO `git reset --hard`** sin verificar `git status` y `git log` primero.
 - **PROHIBIDO** stagear archivos que no tocaste en esta sesión. Si aparecen modificados de otro lado, dejarlos.
 - `.claude/settings.local.json` y similares: nunca commitear, son locales.
-- Para cambios riesgosos (deps, schema DB, refactor grande) → rama feature + PR, no push directo.
+- Cambios riesgosos (deps, schema DB, refactor grande): también van a `main` (decisión del dueño, 2026-12-14), pero antes de pushear avisar al dueño qué cambian y correr los tests.
 
 ## Vercel + caches
 
