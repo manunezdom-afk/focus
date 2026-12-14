@@ -1,5 +1,30 @@
 import SwiftUI
 import UIKit
+import Network
+
+/// Publica si el iPhone tiene conexión. Sirve para reintentar al VOLVER la
+/// red: antes un fallo de red dejaba el token vencido y Ajustes en "Sin
+/// conexión" aunque el Wi-Fi ya hubiera vuelto (bug 2026-12-14).
+@MainActor
+final class NetworkMonitor: ObservableObject {
+    @Published private(set) var isOnline = true
+    private let monitor = NWPathMonitor()
+
+    init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor in
+                guard let self, self.isOnline != online else { return }
+                self.isOnline = online
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "me.usefocus.network-monitor"))
+    }
+
+    deinit {
+        monitor.cancel()
+    }
+}
 
 /// Delegate mínimo para recibir el device token de APNs. SwiftUI no expone
 /// estos callbacks — el adaptor lo conecta al ciclo de vida de UIKit.
@@ -41,6 +66,7 @@ struct FocusApp: App {
     @StateObject private var dataStore = FocusDataStore()
     @StateObject private var authStore = AuthStore()
     @StateObject private var coachMarks = CoachMarksStore()
+    @StateObject private var network = NetworkMonitor()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -138,7 +164,15 @@ struct FocusApp: App {
             // empujamos credenciales al store. Si hay sesión, dispara
             // fetch remoto + habilita upserts en mutaciones.
             .task(id: authChangeId) {
+                installFreshCredentialsProvider()
                 syncAuthIntoDataStore()
+            }
+            // Volvió la red: renovar el token si venció y reintentar la
+            // sincronización que había fallado.
+            .onChange(of: network.isOnline) { _, online in
+                guard online else { return }
+                authStore.refreshIfNeeded()
+                dataStore.retrySyncIfFailed()
             }
             // Al reactivarse la app, renovar el token si está por expirar.
             // Antes el refresh solo corría en AuthStore.init() → una sesión
@@ -192,6 +226,29 @@ struct FocusApp: App {
             return "demo"
         case .loggedOut, .codeSent, .loading:
             return "loggedOut"
+        }
+    }
+
+    /// Nova y la sync piden el token a través de esto: `AuthStore` lo
+    /// renueva si venció, en vez de mandar uno muerto (→ 401 → "Tu sesión
+    /// expiró" con la cuenta activa). Se instala una sola vez, antes de
+    /// empujar las primeras credenciales.
+    private func installFreshCredentialsProvider() {
+        guard dataStore.freshCredentialsProvider == nil else { return }
+        let auth = authStore
+        dataStore.freshCredentialsProvider = { rejectedToken in
+            switch await auth.validSession(rejectedAccessToken: rejectedToken) {
+            case .valid(let session):
+                guard let userId = UUID(uuidString: session.userId) else { return .signedOut }
+                return .ready(FocusDataStore.SyncCredentials(
+                    accessToken: session.accessToken,
+                    userId: userId
+                ))
+            case .unreachable:
+                return .unreachable
+            case .signedOut:
+                return .signedOut
+            }
         }
     }
 

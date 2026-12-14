@@ -11,6 +11,18 @@ enum AuthState: Equatable {
     case demo                       // Modo demo (sin login real)
 }
 
+/// Resultado de pedir un access token vigente (`AuthStore.validSession`).
+enum SessionCheck {
+    /// Sesión con access token vigente (renovado si hacía falta).
+    case valid(SupabaseSession)
+    /// Hay sesión, pero ahora no se pudo renovar el token (sin red o
+    /// servidor caído). NO es una sesión expirada: se reintenta sola.
+    case unreachable
+    /// No hay sesión: demo, cerrada, o el servidor rechazó el refresh
+    /// token (ahí sí la sesión expiró de verdad).
+    case signedOut
+}
+
 /// Store de autenticación. Se inyecta como `@EnvironmentObject` y reacciona
 /// a cambios de `state`.
 @MainActor
@@ -20,9 +32,11 @@ final class AuthStore: ObservableObject {
     @Published var isWorking: Bool = false
 
     private let expiresAtKey = "focus.v1.auth.expiresAt"
-    /// Guard de reentrancia para que múltiples gatillos de refresh (init +
-    /// scenePhase) no disparen llamadas concurrentes al endpoint de token.
-    private var isRefreshing = false
+    /// Refresh en vuelo. Todos los que piden renovar mientras tanto (init,
+    /// timer, volver a primer plano, Nova, sync) esperan ESTE mismo en vez
+    /// de lanzar otro: Supabase rota el refresh token y dos renovaciones en
+    /// paralelo con el mismo token pueden invalidar la sesión.
+    private var inflightRefresh: Task<SessionCheck, Never>?
     /// Timer proactivo de refresh. `refreshIfNeeded()` solo corría en init +
     /// scenePhase `.active`; una app mucho rato en primer plano (sin
     /// transición de escena) dejaba expirar el access token → Nova caía al
@@ -39,9 +53,7 @@ final class AuthStore: ObservableObject {
                 // loading y disparar refresh asíncrono. Si funciona, la sesión
                 // se renueva sin que el usuario vea Login.
                 state = .loading
-                Task { [weak self] in
-                    await self?.attemptRefresh(using: session)
-                }
+                startRefresh(using: session)
             } else {
                 // Hay datos pero sin refresh — limpio y a Login.
                 KeychainStore.clearAllAuth()
@@ -85,10 +97,62 @@ final class AuthStore: ObservableObject {
         guard !session.refreshToken.isEmpty else { return }
         let secondsToExpiry = session.expiresAt.timeIntervalSinceNow
         guard secondsToExpiry < 120 else { return }   // todavía fresco
-        guard !isRefreshing else { return }
-        Task { [weak self] in
-            await self?.attemptRefresh(using: session)
+        startRefresh(using: session)
+    }
+
+    /// Devuelve una sesión con access token vigente, renovándola ANTES si
+    /// venció o vence en menos de `minimumValidity` segundos. Es lo que
+    /// deben usar Nova y la sincronización antes de hablar con el servidor.
+    ///
+    /// `rejectedAccessToken`: token que el servidor acaba de rechazar con
+    /// 401. Si la sesión todavía usa ese token, se fuerza la renovación
+    /// aunque parezca vigente; si ya se renovó entretanto, se devuelve la
+    /// nueva sin pedir otra.
+    ///
+    /// **Por qué existe (bug 2026-12-14):** Nova y la sync usaban el token
+    /// guardado tal cual. Al abrir la app sin red un momento (desbloquear
+    /// el iPhone, cambiar de Wi-Fi) el refresh fallaba y la sesión quedaba
+    /// con el token vencido; ya con red, la primera llamada a Nova recibía
+    /// 401 → "Tu sesión expiró" con la cuenta "Activa" en Ajustes, y la
+    /// sync se quedaba en "Sin conexión" con el Wi-Fi funcionando.
+    func validSession(
+        rejectedAccessToken: String? = nil,
+        minimumValidity: TimeInterval = 60
+    ) async -> SessionCheck {
+        // Arranque con token vencido: esperar el refresh inicial.
+        if case .loading = state, let inflight = inflightRefresh {
+            _ = await inflight.value
         }
+        guard case .loggedIn(let session) = state else { return .signedOut }
+        let wasRejected = rejectedAccessToken != nil
+            && rejectedAccessToken == session.accessToken
+        if !wasRejected && session.expiresAt.timeIntervalSinceNow > minimumValidity {
+            return .valid(session)
+        }
+        guard !session.refreshToken.isEmpty else { return .signedOut }
+        return await refresh(using: session)
+    }
+
+    private func refresh(using session: SupabaseSession) async -> SessionCheck {
+        await startRefresh(using: session).value
+    }
+
+    /// Punto único de renovación: si ya hay un refresh en vuelo, devuelve
+    /// ese. Síncrono a propósito, para que `init()` deje registrado el
+    /// refresh inicial antes de que nadie más pida un token.
+    @discardableResult
+    private func startRefresh(using session: SupabaseSession) -> Task<SessionCheck, Never> {
+        if let inflight = inflightRefresh { return inflight }
+        // Hereda el MainActor: el cuerpo no corre hasta después de asignar
+        // `inflightRefresh`, y lo limpia él mismo al terminar.
+        let task = Task { [weak self] () async -> SessionCheck in
+            guard let self else { return .signedOut }
+            let result = await self.performRefresh(using: session)
+            self.inflightRefresh = nil
+            return result
+        }
+        inflightRefresh = task
+        return task
     }
 
     /// Renueva la sesión. Solo cierra la sesión local cuando el servidor
@@ -99,14 +163,12 @@ final class AuthStore: ObservableObject {
     /// abrir la app en el metro o en modo avión después de una hora dejaba
     /// al usuario fuera de sus propios datos (y sin poder volver a entrar,
     /// porque el código por correo necesita red). Ahora la sesión se
-    /// conserva y el timer de 60 s reintenta hasta que vuelva la conexión.
-    private func attemptRefresh(using expired: SupabaseSession) async {
-        if isRefreshing { return }
-        isRefreshing = true
-        defer { isRefreshing = false }
+    /// conserva y se reintenta (timer de 60 s, volver a primer plano,
+    /// vuelta de la red, o la próxima llamada a Nova / sync).
+    private func performRefresh(using expired: SupabaseSession) async -> SessionCheck {
         do {
             let renewed = try await AuthService.refreshSession(refreshToken: expired.refreshToken)
-            guard refreshStillApplies(to: expired) else { return }
+            guard refreshStillApplies(to: expired) else { return .signedOut }
             // Si Supabase no devolvió user (algunas configs no incluyen),
             // reutilizamos el userId/email/nombre del persistido.
             let merged = SupabaseSession(
@@ -119,21 +181,23 @@ final class AuthStore: ObservableObject {
             )
             persistSession(merged)
             state = .loggedIn(merged)
+            return .valid(merged)
         } catch AuthError.otpExpired {
-            guard refreshStillApplies(to: expired) else { return }
+            guard refreshStillApplies(to: expired) else { return .signedOut }
             // Refresh token muerto — limpiamos auth pero NO datos locales.
             KeychainStore.clearAllAuth()
             UserDefaults.standard.removeObject(forKey: expiresAtKey)
             lastError = "Tu sesión expiró. Vuelve a iniciar sesión."
             state = .loggedOut
+            return .signedOut
         } catch {
-            guard refreshStillApplies(to: expired) else { return }
+            guard refreshStillApplies(to: expired) else { return .signedOut }
             // Fallo transitorio: conservamos la sesión (aunque el access
             // token esté vencido) para que los datos locales sigan a mano.
-            // `refreshIfNeeded()` lo reintenta cada 60 s y al reactivar.
             if case .loading = state {
                 state = .loggedIn(expired)
             }
+            return .unreachable
         }
     }
 
@@ -375,7 +439,15 @@ final class AuthStore: ObservableObject {
     /// Lanza `AuthError` si el backend falla; en ese caso la sesión local
     /// queda intacta para poder reintentar.
     func deleteAccount() async throws {
-        guard case .loggedIn(let session) = state else {
+        // Token vigente: con el guardado vencido el backend respondía 401
+        // y la app decía "Tu sesión expiró" con la cuenta activa.
+        let session: SupabaseSession
+        switch await validSession() {
+        case .valid(let current):
+            session = current
+        case .unreachable:
+            throw AuthError.unknown("No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.")
+        case .signedOut:
             throw AuthError.unknown("Necesitas una sesión activa para eliminar la cuenta.")
         }
         try await AuthService.deleteAccount(accessToken: session.accessToken)

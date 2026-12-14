@@ -655,7 +655,7 @@ struct MiDiaView: View {
         // por "luego/después/también" + smart " y " split. Si logra crear
         // al menos un ítem, devuelve éxito multi-intent; si no, cae a un
         // mensaje útil (no "no pude separar" genérico).
-        guard let creds = store.syncCredentials else {
+        guard store.syncCredentials != nil else {
             return runLocalFallback(for: trimmed, withNote: nil)
         }
 
@@ -680,18 +680,25 @@ struct MiDiaView: View {
             )
         }
 
+        let userMemories = NovaMemoryStore.shared.memoriesForAIContext(maxEntries: 30)
         do {
-            let result = try await NovaService.send(
-                message: trimmed,
-                events: eventsForContext,
-                tasks: tasksForContext,
-                history: history,
-                accessToken: creds.accessToken,
-                surface: .inlineMiDia,
-                discussedEventIds: discussedIds,
-                userMemories: NovaMemoryStore.shared
-                    .memoriesForAIContext(maxEntries: 30)
-            )
+            // Token vigente (renovado si venció) y un reintento si el
+            // backend responde 401. `.unauthorized` solo llega si la sesión
+            // ya no se puede renovar; sin red llega `.offline` y cae al
+            // modo local (antes salía "Tu sesión expiró" con la cuenta
+            // activa — bug 2026-12-14).
+            let result = try await store.sendToNova { accessToken in
+                try await NovaService.send(
+                    message: trimmed,
+                    events: eventsForContext,
+                    tasks: tasksForContext,
+                    history: history,
+                    accessToken: accessToken,
+                    surface: .inlineMiDia,
+                    discussedEventIds: discussedIds,
+                    userMemories: userMemories
+                )
+            }
             // Registrar la respuesta del backend.
             await MainActor.run {
                 store.refreshNovaStreak()

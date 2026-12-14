@@ -5052,6 +5052,23 @@ final class FocusDataStore: ObservableObject {
     }
     @Published var syncCredentials: SyncCredentials? = nil
 
+    /// Resultado de pedir credenciales vigentes antes de hablar con el
+    /// servidor (ver `freshCredentials`).
+    enum FreshCredentials {
+        case ready(SyncCredentials)
+        /// Hay sesión, pero no se pudo renovar el token ahora (sin red /
+        /// servidor caído). No es una sesión expirada.
+        case unreachable
+        /// Sin sesión, o el servidor rechazó el refresh token.
+        case signedOut
+    }
+
+    /// Lo inyecta `FocusApp` (conecta con `AuthStore.validSession`).
+    /// Devuelve credenciales con access token vigente, renovándolo si
+    /// venció; `rejectedToken` es el token que el servidor acaba de
+    /// rechazar con 401 (fuerza la renovación).
+    var freshCredentialsProvider: (@MainActor (_ rejectedToken: String?) async -> FreshCredentials)?
+
     /// Estado visible para Ajustes → "Sincronización".
     enum SyncState: Equatable {
         case demo                       // Sin sesión → no sync
@@ -5088,6 +5105,12 @@ final class FocusDataStore: ObservableObject {
     /// antes que el alta y el evento resucitaba; dos ediciones seguidas
     /// podían llegar invertidas y dejar la vieja en el servidor.
     private var remoteMutationChain: Task<Void, Never>? = nil
+
+    /// Una sola sincronización completa a la vez. Si llega otro pedido
+    /// mientras corre ("Sincronizar ahora", vuelve la red, token renovado),
+    /// se repite al terminar en vez de correr dos en paralelo.
+    private var remoteFetchInFlight = false
+    private var remoteFetchRequestedAgain = false
 
     init() {
         self.events = FocusLocalStore.load([FocusEvent].self, forKey: .events) ?? []
@@ -5364,31 +5387,149 @@ final class FocusDataStore: ObservableObject {
     /// que el servidor no conoce también se suben (primer login con datos
     /// creados sin cuenta, o altas que fallaron por red).
     func fetchRemoteAndMerge() async {
-        guard let creds = syncCredentials else { return }
+        guard syncCredentials != nil else { return }
+        if remoteFetchInFlight {
+            remoteFetchRequestedAgain = true
+            return
+        }
+        remoteFetchInFlight = true
+        defer { remoteFetchInFlight = false }
+        repeat {
+            remoteFetchRequestedAgain = false
+            await performRemoteFetchAndMerge()
+        } while remoteFetchRequestedAgain && syncCredentials != nil
+    }
+
+    private func performRemoteFetchAndMerge() async {
+        guard let ownerId = syncCredentials?.userId else { return }
         syncState = .syncing
         do {
-            async let remoteEvents = SupabaseSyncService.fetchEvents(
-                accessToken: creds.accessToken, userId: creds.userId.uuidString
-            )
-            async let remoteTasks = SupabaseSyncService.fetchTasks(
-                accessToken: creds.accessToken, userId: creds.userId.uuidString
-            )
-            let (events, tasks) = try await (remoteEvents, remoteTasks)
+            let (fetched, creds) = try await withFreshSyncCredentials {
+                (c: SyncCredentials) async throws -> ([RemoteFocusEvent], [RemoteFocusTask]) in
+                async let remoteEvents = SupabaseSyncService.fetchEvents(
+                    accessToken: c.accessToken, userId: c.userId.uuidString
+                )
+                async let remoteTasks = SupabaseSyncService.fetchTasks(
+                    accessToken: c.accessToken, userId: c.userId.uuidString
+                )
+                return try await (remoteEvents, remoteTasks)
+            }
             // La sesión pudo cambiar mientras el fetch estaba en vuelo
             // (cerrar sesión, borrar la cuenta, entrar con otra). Si ya no
             // es la misma cuenta, estas filas NO se mezclan con lo local.
             guard syncCredentials?.userId == creds.userId else { return }
-            mergeRemoteEvents(events)
-            mergeRemoteTasks(tasks)
+            mergeRemoteEvents(fetched.0)
+            mergeRemoteTasks(fetched.1)
             lastSyncAt = Date()
             syncState = .idle
-        } catch let err as SupabaseSyncError {
-            guard syncCredentials?.userId == creds.userId else { return }
-            debugLog("[Sync] fetch falló: \(err.debugDetail)")
-            syncState = .error(err.errorDescription ?? "No pudimos sincronizar.")
         } catch {
-            guard syncCredentials?.userId == creds.userId else { return }
+            reportSyncFailure(error, context: "fetch", ownerId: ownerId)
+        }
+    }
+
+    /// Reintenta la sincronización si la última falló. Lo llaman
+    /// `FocusApp` al volver la red y `appDidBecomeActive`: antes un fallo
+    /// de red dejaba Ajustes en "Sin conexión" aunque el Wi-Fi ya hubiera
+    /// vuelto, hasta el siguiente cambio de sesión.
+    func retrySyncIfFailed() {
+        guard syncCredentials != nil, case .error = syncState else { return }
+        Task { [weak self] in await self?.fetchRemoteAndMerge() }
+    }
+
+    // MARK: - Credenciales vigentes
+
+    /// Credenciales con access token vigente (lo renueva si venció).
+    /// Sin `freshCredentialsProvider` (no debería pasar) usa las actuales.
+    func freshCredentials(rejecting rejectedToken: String? = nil) async -> FreshCredentials {
+        guard let provider = freshCredentialsProvider else {
+            return syncCredentials.map { FreshCredentials.ready($0) } ?? .signedOut
+        }
+        let result = await provider(rejectedToken)
+        // Adoptar el token renovado ya, sin esperar al ciclo de FocusApp.
+        // Así `applyAuthChange` después ve las mismas credenciales y no
+        // dispara otra sincronización encima de la que está corriendo.
+        if case .ready(let creds) = result,
+           syncCredentials?.userId == creds.userId,
+           syncCredentials != creds {
+            syncCredentials = creds
+        }
+        return result
+    }
+
+    private func requireFreshCredentials(rejecting rejectedToken: String? = nil) async throws -> SyncCredentials {
+        switch await freshCredentials(rejecting: rejectedToken) {
+        case .ready(let creds):
+            return creds
+        case .unreachable:
+            throw SupabaseSyncError.network("no se pudo renovar la sesión")
+        case .signedOut:
+            throw SupabaseSyncError.notAuthenticated
+        }
+    }
+
+    /// Ejecuta `operation` contra Supabase con un token vigente. Si el
+    /// servidor igual lo rechaza (401/403), renueva el token y reintenta
+    /// UNA vez. Devuelve las credenciales usadas para que el caller
+    /// verifique que la cuenta no cambió mientras esperaba.
+    private func withFreshSyncCredentials<T>(
+        _ operation: (SyncCredentials) async throws -> T
+    ) async throws -> (T, SyncCredentials) {
+        let creds = try await requireFreshCredentials()
+        do {
+            return (try await operation(creds), creds)
+        } catch SupabaseSyncError.rlsRejected {
+            let renewed = try await requireFreshCredentials(rejecting: creds.accessToken)
+            // Mismo token tras renovar = no era el token: RLS de verdad.
+            guard renewed.accessToken != creds.accessToken,
+                  renewed.userId == creds.userId else {
+                throw SupabaseSyncError.rlsRejected
+            }
+            return (try await operation(renewed), renewed)
+        }
+    }
+
+    /// Muestra el fallo en Ajustes → Sincronización, salvo que la cuenta
+    /// haya cambiado o la sesión se haya cerrado mientras tanto (en ese
+    /// caso Login ya lo comunica).
+    private func reportSyncFailure(_ error: Error, context: String, ownerId: UUID) {
+        guard syncCredentials?.userId == ownerId else { return }
+        guard let err = error as? SupabaseSyncError else {
+            debugLog("[Sync] \(context) falló: \(error)")
             syncState = .error("No pudimos sincronizar. Inténtalo más tarde.")
+            return
+        }
+        debugLog("[Sync] \(context) falló: \(err.debugDetail)")
+        if case .notAuthenticated = err { return }
+        syncState = .error(err.errorDescription ?? "No pudimos sincronizar.")
+    }
+
+    /// Llama a Nova con un token vigente. Lo renueva antes si venció y, si
+    /// el backend igual responde 401, lo renueva y reintenta una vez.
+    ///
+    /// Solo lanza `.unauthorized` cuando la sesión ya no se puede renovar
+    /// (refresh token rechazado). Si renovar falla por red, lanza
+    /// `.offline`: el caller usa el modo local en vez de decir "Tu sesión
+    /// expiró" con la cuenta activa (bug 2026-12-14).
+    func sendToNova(
+        _ send: (_ accessToken: String) async throws -> NovaService.Result
+    ) async throws -> NovaService.Result {
+        let creds: SyncCredentials
+        switch await freshCredentials() {
+        case .ready(let c): creds = c
+        case .unreachable: throw NovaServiceError.offline
+        case .signedOut: throw NovaServiceError.unauthorized
+        }
+        do {
+            return try await send(creds.accessToken)
+        } catch NovaServiceError.unauthorized {
+            switch await freshCredentials(rejecting: creds.accessToken) {
+            case .ready(let renewed) where renewed.accessToken != creds.accessToken:
+                return try await send(renewed.accessToken)
+            case .unreachable:
+                throw NovaServiceError.offline
+            default:
+                throw NovaServiceError.unauthorized
+            }
         }
     }
 
@@ -5480,10 +5621,12 @@ final class FocusDataStore: ObservableObject {
     /// credenciales vigentes al ejecutar (el token pudo renovarse mientras
     /// esperaba turno).
     private func performEventUpload(_ batch: [FocusEvent]) async {
-        guard let creds = syncCredentials, !batch.isEmpty else { return }
+        guard let ownerId = syncCredentials?.userId, !batch.isEmpty else { return }
         do {
-            let rows = batch.map { RemoteFocusEvent(local: $0, userId: creds.userId) }
-            try await SupabaseSyncService.upsertEvents(rows, accessToken: creds.accessToken)
+            let (_, creds) = try await withFreshSyncCredentials { (c: SyncCredentials) async throws -> Void in
+                let rows = batch.map { RemoteFocusEvent(local: $0, userId: c.userId) }
+                try await SupabaseSyncService.upsertEvents(rows, accessToken: c.accessToken)
+            }
             guard syncCredentials?.userId == creds.userId else { return }
             // Confirmado. Deja de estar pendiente solo lo que no cambió
             // mientras subía (si cambió, hay otra subida encolada detrás).
@@ -5497,13 +5640,8 @@ final class FocusDataStore: ObservableObject {
             // Si veníamos arrastrando un .error transitorio, lo
             // normalizamos en cuanto vuelve un upload exitoso.
             if case .error = syncState { syncState = .idle }
-        } catch let err as SupabaseSyncError {
-            guard syncCredentials?.userId == creds.userId else { return }
-            debugLog("[Sync] upsert falló: \(err.debugDetail)")
-            syncState = .error(err.errorDescription ?? "No pudimos sincronizar.")
         } catch {
-            guard syncCredentials?.userId == creds.userId else { return }
-            syncState = .error("No pudimos sincronizar. Inténtalo más tarde.")
+            reportSyncFailure(error, context: "upsert", ownerId: ownerId)
         }
     }
 
@@ -5537,22 +5675,18 @@ final class FocusDataStore: ObservableObject {
     }
 
     private func uploadTask(_ task: FocusTask) {
-        guard let creds = syncCredentials else { return }
+        guard let ownerId = syncCredentials?.userId else { return }
         Task { [weak self] in
+            guard let self else { return }
             do {
-                let remote = RemoteFocusTask(local: task, userId: creds.userId)
-                try await SupabaseSyncService.upsertTask(remote, accessToken: creds.accessToken)
-                await MainActor.run {
-                    if case .error = self?.syncState { self?.syncState = .idle }
+                let (_, creds) = try await self.withFreshSyncCredentials { (c: SyncCredentials) async throws -> Void in
+                    let remote = RemoteFocusTask(local: task, userId: c.userId)
+                    try await SupabaseSyncService.upsertTask(remote, accessToken: c.accessToken)
                 }
-            } catch let err as SupabaseSyncError {
-                await MainActor.run {
-                    self?.syncState = .error(err.errorDescription ?? "Sync error")
-                }
+                guard self.syncCredentials?.userId == creds.userId else { return }
+                if case .error = self.syncState { self.syncState = .idle }
             } catch {
-                await MainActor.run {
-                    self?.syncState = .error(error.localizedDescription)
-                }
+                self.reportSyncFailure(error, context: "upsert tarea", ownerId: ownerId)
             }
         }
     }
@@ -5567,43 +5701,36 @@ final class FocusDataStore: ObservableObject {
     /// Soft-delete remoto. Corre dentro de la cola serial, detrás de
     /// cualquier upsert previo del mismo evento.
     private func performEventSoftDelete(_ id: UUID) async {
-        guard let creds = syncCredentials else { return }
+        guard let ownerId = syncCredentials?.userId else { return }
         do {
-            try await SupabaseSyncService.softDeleteEvent(id: id, accessToken: creds.accessToken)
+            let (_, creds) = try await withFreshSyncCredentials { (c: SyncCredentials) async throws -> Void in
+                try await SupabaseSyncService.softDeleteEvent(id: id, accessToken: c.accessToken)
+            }
             guard syncCredentials?.userId == creds.userId else { return }
             // Confirmado en remoto: lo sacamos de la cola pendiente
             // y, si era el último error, normalizamos el estado.
             pendingDeleteEventIds.remove(id)
             persistPendingDeleteEvents()
             if case .error = syncState { syncState = .idle }
-        } catch let err as SupabaseSyncError {
-            guard syncCredentials?.userId == creds.userId else { return }
-            debugLog("[Sync] soft-delete falló: \(err.debugDetail)")
-            syncState = .error(err.errorDescription ?? "No pudimos sincronizar.")
         } catch {
-            guard syncCredentials?.userId == creds.userId else { return }
-            syncState = .error("No pudimos sincronizar. Inténtalo más tarde.")
+            reportSyncFailure(error, context: "soft-delete", ownerId: ownerId)
         }
     }
 
     private func softDeleteTaskRemote(_ id: UUID) {
-        guard let creds = syncCredentials else { return }
+        guard let ownerId = syncCredentials?.userId else { return }
         Task { [weak self] in
+            guard let self else { return }
             do {
-                try await SupabaseSyncService.softDeleteTask(id: id, accessToken: creds.accessToken)
-                await MainActor.run {
-                    self?.pendingDeleteTaskIds.remove(id)
-                    self?.persistPendingDeleteTasks()
-                    if case .error = self?.syncState { self?.syncState = .idle }
+                let (_, creds) = try await self.withFreshSyncCredentials { (c: SyncCredentials) async throws -> Void in
+                    try await SupabaseSyncService.softDeleteTask(id: id, accessToken: c.accessToken)
                 }
-            } catch let err as SupabaseSyncError {
-                await MainActor.run {
-                    self?.syncState = .error(err.errorDescription ?? "Sync error")
-                }
+                guard self.syncCredentials?.userId == creds.userId else { return }
+                self.pendingDeleteTaskIds.remove(id)
+                self.persistPendingDeleteTasks()
+                if case .error = self.syncState { self.syncState = .idle }
             } catch {
-                await MainActor.run {
-                    self?.syncState = .error(error.localizedDescription)
-                }
+                self.reportSyncFailure(error, context: "soft-delete tarea", ownerId: ownerId)
             }
         }
     }
@@ -6135,15 +6262,18 @@ final class FocusDataStore: ObservableObject {
         syncWidgetSnapshot()
         reactivatePostponedSuggestions()
         refreshNovaStreak()
+        retrySyncIfFailed()
     }
 
     /// Vuelve a leer la racha de Nova desde el backend (solo con sesión).
     func refreshNovaStreak() {
-        guard let creds = syncCredentials else {
+        guard let ownerId = syncCredentials?.userId else {
             novaStreak = nil
             return
         }
         Task { @MainActor in
+            guard case .ready(let creds) = await self.freshCredentials(),
+                  creds.userId == ownerId else { return }
             let streak = await NovaService.fetchStreak(accessToken: creds.accessToken)
             // La sesión pudo cambiar mientras esperábamos.
             guard self.syncCredentials?.userId == creds.userId else { return }
@@ -7403,21 +7533,26 @@ final class FocusDataStore: ObservableObject {
             let smartActionsMessage: String?
             let usedFallback: Bool
 
-            if let creds = self.syncCredentialsSnapshot() {
+            if self.syncCredentialsSnapshot() != nil {
                 do {
                     debugLog("[NovaLatency] aiStart")
                     let aiStartTs = CFAbsoluteTimeGetCurrent()
-                    let result = try await NovaService.send(
-                        message: trimmed,
-                        events: visibleEvents,
-                        tasks: visibleTasks,
-                        history: priorHistory,
-                        accessToken: creds.accessToken,
-                        surface: .novaChat,
-                        discussedEventIds: discussedIds,
-                        userMemories: NovaMemoryStore.shared
-                            .memoriesForAIContext(maxEntries: 30)
-                    )
+                    let userMemories = NovaMemoryStore.shared
+                        .memoriesForAIContext(maxEntries: 30)
+                    // Token vigente (renovado si venció) y un reintento si
+                    // el backend responde 401 — ver `sendToNova`.
+                    let result = try await self.sendToNova { accessToken in
+                        try await NovaService.send(
+                            message: trimmed,
+                            events: visibleEvents,
+                            tasks: visibleTasks,
+                            history: priorHistory,
+                            accessToken: accessToken,
+                            surface: .novaChat,
+                            discussedEventIds: discussedIds,
+                            userMemories: userMemories
+                        )
+                    }
                     let aiMs = (CFAbsoluteTimeGetCurrent() - aiStartTs) * 1000
                     debugLog(String(format: "[NovaLatency] aiEnd ms=%.1f", aiMs))
                     replyText = result.reply
