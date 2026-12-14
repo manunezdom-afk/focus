@@ -85,6 +85,14 @@ Si el fast-forward falla (`focus-os-dev` y `main` divergieron): **detente y avis
 
 Si terminás una sesión con commits sin push o cambios sin commit: avisar al usuario explícitamente antes de cerrar.
 
+## Commit + push después de cada cambio (pedido del dueño, 2026-12-13)
+
+No acumular trabajo sin subir. Cada arreglo, o grupo pequeño y coherente de cambios, se commitea y se pushea **de inmediato** a la rama de trabajo, para que el dueño pueda hacer pull y probarlo en Xcode en cualquier momento. Una sesión nunca debe terminar (ni quedar esperando) con cambios locales sin push.
+
+## Base correcta: Focus 2.0 (lección del 2026-12-14)
+
+La app vigente es **Focus 2.0**: Hilante, pestañas Hoy · Pendientes · Agenda, build ≥ 40. Antes de trabajar, comprobar que la rama base la contiene (`grep CURRENT_PROJECT_VERSION ios-native/Focus.xcodeproj/project.pbxproj` debe dar 40 o más y `ios-native` debe mencionar Hilante). Si no, detenerse y avisar: el 13-14 de diciembre se trabajó sobre el `main` de agosto y, al pushear, Vercel publicó esa versión vieja en usefocus.me.
+
 ## 9. Nunca mezclar Focus iOS con Focus web si son carpetas distintas
 
 - `/src/`, `/public/`, `/api/`, `/supabase/`, `vercel.json` → web (Vercel)
