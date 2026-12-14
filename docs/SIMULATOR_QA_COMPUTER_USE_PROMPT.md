@@ -1,5 +1,8 @@
 # Prompt de computer use — QA de Nova en simulador iOS (pegar tal cual)
 
+> **OBSOLETO (versión 2026-08).** Prueba el chat de «Nova» de la app anterior. La app vigente es Focus 2.0 (Hilante): las frases y pantallas de abajo ya no corresponden. Tablero de trabajo: `docs/COORDINACION.md`.
+
+
 > **Dónde correr esto:** en un Mac con Xcode instalado, usando un agente con
 > computer use (Claude con control de pantalla). NO se puede correr en
 > contenedores Linux/cloud: el simulador de iOS solo existe en macOS.

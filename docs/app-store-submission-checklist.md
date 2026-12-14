@@ -1,5 +1,8 @@
 # Checklist de submission — Focus iOS nativo (2026-08)
 
+> **OBSOLETO (versión 2026-08).** Describe la app anterior (asistente «Nova», pestañas Mi día · Calendario · Nova). La app vigente es Focus 2.0 (Hilante). Usa `docs/focus-2/RELEASE.md` y `docs/focus-2/PLAN_MEJORA_Y_LANZAMIENTO.md`. Tablero de trabajo: `docs/COORDINACION.md`.
+
+
 Guía vigente para subir `ios-native/Focus.xcodeproj` al App Store. Reemplaza
 a `app-store.md` (legacy Capacitor). La metadata de la ficha (nombre,
 subtítulo, keywords, descripción) está en `app-store-metadata.md`.

@@ -1,5 +1,7 @@
 # Focus — protocolo de trabajo en paralelo (Claude × Codex)
 
+> **LEE PRIMERO `docs/COORDINACION.md`.** Claude y Codex trabajan sobre el mismo trabajo, en una sola rama (`main`) y con un tablero compartido de «En curso». Antes de editar: `git fetch origin && git pull --rebase origin main`, lee el tablero y reserva tus archivos. Si no lo haces, se pisan.
+
 Este proyecto se edita con **dos asistentes en paralelo** (Claude Code y Codex). Ambos pushean a `main` y `main` es lo que Vercel deploya a producción (usefocus.me). Para que los cambios de uno NO pisen los del otro, seguir este protocolo sin excepción.
 
 ## Antes de empezar a editar archivos
