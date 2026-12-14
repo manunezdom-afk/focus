@@ -220,7 +220,8 @@ Correcciones respecto a las notas anteriores (no las repitas):
 - [ ] Ajustes → Calendario del iPhone → "Mostrar eventos del iPhone" →
       permiso → los eventos aparecen en Mi día y Calendario, sin poder
       editarlos. Denegar el permiso → mensaje claro.
-- [ ] Widget "Mi Día" (pequeño y mediano) muestra los próximos eventos.
+- [ ] Widgets "Mi Día" (pequeño, mediano, grande y pantalla de bloqueo) y
+      "Nova" muestran el día real y sus botones abren la pantalla correcta.
 - [ ] Eliminar cuenta con una cuenta desechable: Ajustes → Privacidad →
       "Eliminar cuenta" → escribir ELIMINAR → vuelve al login → comprobar en
       Supabase que la fila de `auth.users` y sus `focus_events` ya no existen

@@ -28,7 +28,7 @@ muestres en capturas nada que esté en la columna "No incluye".
 | Dictado por voz (reconocimiento de voz de Apple) | Respuestas habladas de Nova |
 | Notificaciones locales de recordatorio; avisos previos ("10 min antes") | Resumen diario, "sugerencias inteligentes" por notificación |
 | Leer el calendario del iPhone (solo lectura, con permiso) | Editar o crear eventos en el calendario del iPhone |
-| Widget "Mi Día" (tamaños pequeño y mediano) | Widgets de pantalla de bloqueo, Live Activities |
+| Widgets "Mi Día" (pequeño, mediano, grande y pantalla de bloqueo) y "Nova" (pequeño, mediano y pantalla de bloqueo) | Live Activities |
 | Uso sin cuenta con datos de ejemplo en el dispositivo | — |
 | Inicio de sesión con correo + código de 6 dígitos | Iniciar sesión con Google (desactivado), Iniciar sesión con Apple, contraseñas |
 | Sincronización de eventos con la cuenta (Supabase, tabla `focus_events`) | Sincronización con la versión web (usa otras tablas: `events`/`tasks`) |
@@ -108,7 +108,7 @@ LO QUE PUEDES HACER
 • Dictado por voz: toca el micrófono, habla, revisa el texto y envíalo.
 • Notificaciones a la hora justa para que nada se te pase.
 • Mira los eventos del calendario de tu iPhone junto a los de Focus. Es de solo lectura y solo si das permiso.
-• Widget «Mi Día» para tu pantalla de inicio, con tus próximos eventos.
+• Widgets para tu pantalla de inicio y de bloqueo: «Mi Día» te dice qué estás haciendo y qué viene, y «Nova» te deja hablarle o revisar sus sugerencias en un toque.
 
 NOVA, TU ASISTENTE
 
@@ -234,8 +234,8 @@ Tracking Transparency y `NSPrivacyTracking` es `false`.
 
 ### Terceros que reciben datos (para tu referencia y para la política)
 
-- **Proveedores de IA** — DeepSeek (principal); OpenAI y Anthropic como
-  alternativa según la configuración del servidor. Reciben el mensaje a Nova
+- **Proveedores de IA** — OpenAI (principal desde el 14 de diciembre de
+  2026); DeepSeek y Anthropic solo como respaldo si OpenAI falla. Reciben el mensaje a Nova
   y el contexto (eventos de Focus de los próximos 7 días, memorias guardadas,
   historial reciente del chat, fecha y zona horaria). Solo tras el
   consentimiento dentro de la app.
@@ -267,7 +267,7 @@ español neutral.
 | 5 | Nova → Bandeja | 2–3 sugerencias con Aprobar / Posponer / Descartar | "Tú decides, Nova propone" |
 | 6 | Nova → Chat | Conversación breve en la que Nova pregunta la hora antes de crear | "Pregunta antes de adivinar" |
 | 7 (opcional) | Consentimiento de IA o Ajustes → Privacidad | La hoja "Nova usa IA externa" o la sección Privacidad con "Eliminar cuenta" | "Tu privacidad, bajo tu control" |
-| 8 (opcional) | Widget "Mi Día" | Pantalla de inicio con el widget mediano | "Tus próximos eventos, sin abrir la app" |
+| 8 (opcional) | Widgets "Mi Día" y "Nova" | Pantalla de inicio con el widget mediano "Mi Día" y el pequeño "Nova" | "Nova te dice qué viene, sin abrir la app" |
 
 Cómo tomarlas: simulador con el tamaño correspondiente → `Cmd+S`. Usa datos
 propios creíbles (no los nombres reales de nadie). No muestres dictado por
@@ -363,8 +363,8 @@ How to get the code: [[HOW THE REVIEWER OBTAINS THE CODE]]
 When signed in, Nova sends the text the user submits plus context (the user's
 Focus events for the next 7 days, memories the user saved, recent chat
 history, date and time zone) to our backend, which calls a third-party AI
-provider. The primary provider is DeepSeek; OpenAI or Anthropic may be used as
-alternates depending on server configuration. Before the first message is
+provider. The primary provider is OpenAI; DeepSeek or Anthropic are used only
+as a fallback if OpenAI is unavailable. Before the first message is
 transmitted the app shows a consent sheet titled "Nova usa IA externa" that
 names these providers. "Aceptar y continuar" sends the message; "Ahora no"
 sends nothing and returns the text to the input field. The rest of the app
@@ -402,8 +402,10 @@ the server; local data can be erased in Ajustes > Datos locales).
   them in the context sent to the AI provider.
 
 7) OTHER
-- Home Screen widget "Mi Día" (small and medium) shows upcoming events. Data
-  is shared with the widget through an App Group on the device.
+- Widgets: "Mi Día" (Home Screen small/medium/large and Lock Screen) shows
+  the current and upcoming events; "Nova" (Home Screen small/medium and Lock
+  Screen) opens Nova. Data is shared with the widgets through an App Group on
+  the device; the widgets make no network requests.
 - The app is iPhone-only, portrait, light appearance.
 - Privacy policy: https://www.usefocus.me/privacidad
 - Terms: https://www.usefocus.me/terminos
