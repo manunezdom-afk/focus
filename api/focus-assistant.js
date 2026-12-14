@@ -8,7 +8,10 @@ import { safeParseAssistantJSON } from './_lib/neutralize.js'
 import { normalizeNovaPersonality } from './_lib/personality.js'
 import { rejectCrossSiteUnsafe, setCorsHeaders } from './_lib/security.js'
 import { getSupabaseAdmin, getUserIdFromAuth } from './_supabaseAdmin.js'
-import { ACTION_TYPES, checkLimit, checkGlobalBudget, getUserPlan, recordUsage } from './_lib/usageLimits.js'
+import {
+  ACTION_TYPES, checkLimit, checkGlobalBudget, getUserPlan, recordUsage,
+  getNovaStreak, tryStreakReset, streakHint, streakResetMessage, STREAK_RESET_NOTE_RE,
+} from './_lib/usageLimits.js'
 import { trackAIUsageEvent } from './_lib/aiUsageTracking.js'
 import { filterCalendarEditActions, strippedEditMessage } from './_lib/calendarIntent.js'
 import {
@@ -432,8 +435,25 @@ export default async function handler(req, res) {
   // Anthropic respondió OK, así un timeout o caída no quema cuota.
   const admin = getSupabaseAdmin()
   const plan = await getUserPlan(admin, userId)
-  const messageCheck = await checkLimit(admin, userId, plan, ACTION_TYPES.NOVA_MESSAGE)
+  let messageCheck = await checkLimit(admin, userId, plan, ACTION_TYPES.NOVA_MESSAGE)
+  // Racha de Nova: con 3 días seguidos de uso, quedarse sin mensajes los
+  // reinicia (uno cada 3 días). `streakReset` queda con el estado de la
+  // racha si el reinicio se aplicó en ESTA request.
+  let streakReset = null
+  const tryResetByStreak = async () => {
+    if (streakReset) return false
+    const r = await tryStreakReset(admin, userId)
+    if (!r.applied) return false
+    streakReset = r.streak
+    console.log(`[focus-assistant][${reqId}] racha de ${r.streak?.days} días → reinicio de mensajes`)
+    return true
+  }
+  if (!messageCheck.ok && await tryResetByStreak()) {
+    messageCheck = await checkLimit(admin, userId, plan, ACTION_TYPES.NOVA_MESSAGE)
+  }
   if (!messageCheck.ok) {
+    const streak = await getNovaStreak(admin, userId)
+    const hint = streakHint(streak)
     return res.status(429).json({
       error: 'quota_exceeded',
       action_type: messageCheck.action_type,
@@ -442,15 +462,31 @@ export default async function handler(req, res) {
       used: messageCheck.used,
       limit: messageCheck.limit,
       reset_at: messageCheck.resetAt,
-      message: messageCheck.message,
+      message: hint ? `${messageCheck.message} ${hint}` : messageCheck.message,
+      ...(streak ? { streak } : {}),
     })
   }
 
   // Pre-chequeo de smart actions: si no hay cuota, NO bloqueamos el chat
   // — el usuario puede seguir conversando — pero strippeamos las actions
   // del response para no aplicarlas. El frontend muestra un aviso amable.
-  const smartCheck = await checkLimit(admin, userId, plan, ACTION_TYPES.NOVA_SMART_ACTION)
+  // La racha también reinicia este contador.
+  let smartCheck = await checkLimit(admin, userId, plan, ACTION_TYPES.NOVA_SMART_ACTION)
+  if (!smartCheck.ok && await tryResetByStreak()) {
+    smartCheck = await checkLimit(admin, userId, plan, ACTION_TYPES.NOVA_SMART_ACTION)
+  }
   const smartActionsBlocked = !smartCheck.ok
+
+  // Respuesta 200 de los caminos de IA. Si la racha reinició los mensajes en
+  // esta request, se le cuenta al usuario al final de la respuesta de Nova.
+  const sendOk = (body) => {
+    if (streakReset && body && typeof body === 'object') {
+      const note = streakResetMessage(streakReset)
+      body.reply = body.reply ? `${body.reply}\n\n${note}` : note
+      body.streak_reset = { days: streakReset.days, message: note }
+    }
+    return res.status(200).json(body)
+  }
 
   // Corta-circuito de presupuesto global (tope de plata del dueño). Si el gasto
   // acumulado de IA supera AI_DAILY/MONTHLY_BUDGET_USD, NO llamamos a ningún
@@ -514,6 +550,9 @@ export default async function handler(req, res) {
     // No reenviar al modelo el fallback "envíalas por separado": acumulado en
     // el historial desvía al modelo del formato y dispara más fallbacks.
     .filter(h => !(h.role === 'assistant' && h.content.trim() === CHAINED_FALLBACK_REPLY))
+    // La nota de la racha es para el usuario, no contexto para el modelo.
+    .map(h => (h.role === 'assistant' ? { ...h, content: h.content.replace(STREAK_RESET_NOTE_RE, '').trim() } : h))
+    .filter(h => h.content.length > 0)
     .slice(-20)
     .map(h => ({ ...h, content: capField(h.content, MAX_CTX_HISTORY_CHARS) }))
   const memories = (Array.isArray(body.memories) ? body.memories : [])
@@ -721,7 +760,7 @@ export default async function handler(req, res) {
         console.warn(`[focus-assistant][${reqId}] DeepSeek dropped ${mapped._dropped.length}:`, mapped._dropped.join(' | '))
       }
       delete mapped._dropped
-      return res.status(200).json(mapped)
+      return sendOk(mapped)
     } catch (err) {
       const status = err?.status || 500
       const fallbackEnabled = String(process.env.AI_ENABLE_PROVIDER_FALLBACK || '').trim().toLowerCase() === 'true'
@@ -900,7 +939,7 @@ export default async function handler(req, res) {
       }
       // No exponer `_dropped` al cliente (es solo para telemetría server-side).
       delete mapped._dropped
-      return res.status(200).json(mapped)
+      return sendOk(mapped)
     } catch (err) {
       const status = err?.status || 500
       const canFallbackToClaude = !!apiKey
@@ -1091,7 +1130,7 @@ export default async function handler(req, res) {
 
     // Adjuntamos requestId para trazabilidad e2e (iOS lo loguea sin PII).
     out.requestId = reqId
-    return res.status(200).json(out)
+    return sendOk(out)
   }
 
   try {

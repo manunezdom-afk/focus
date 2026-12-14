@@ -18,6 +18,7 @@
 // Response shape:
 //   {
 //     plan: 'free' | 'early_access' | 'plus' | 'pro' | 'admin',
+//     streak: { days, activeToday, resetAvailable, resetUsedRecently, nextResetInDays } | null,
 //     planLabel: string,                   // ej: "Free", "Early Access"
 //     usage: {                              // snapshot de getUsageSnapshot
 //       [actionType]: {
@@ -30,7 +31,7 @@
 import { rateLimited, clientIp } from '../_lib/rateLimit.js'
 import { rejectCrossSiteUnsafe, setCorsHeaders } from '../_lib/security.js'
 import { getSupabaseAdmin, getUserIdFromAuth } from '../_supabaseAdmin.js'
-import { getUserPlan, getUsageSnapshot, isBetaUnlimited, PLANS } from '../_lib/usageLimits.js'
+import { getNovaStreak, getUserPlan, getUsageSnapshot, isBetaUnlimited, PLANS } from '../_lib/usageLimits.js'
 
 export const maxDuration = 10
 
@@ -74,11 +75,14 @@ export default async function handler(req, res) {
   try {
     const plan = await getUserPlan(admin, userId)
     const snapshot = await getUsageSnapshot(admin, userId, plan)
+    const streak = await getNovaStreak(admin, userId)
     return res.status(200).json({
       plan,
       planLabel: PLAN_LABELS[plan] || PLAN_LABELS[PLANS.FREE],
       usage: snapshot?.actions ?? {},
       betaUnlimited: beta,
+      // Racha de Nova: { days, activeToday, resetAvailable, resetUsedRecently, nextResetInDays }
+      streak,
     })
   } catch (err) {
     console.error('[me/plan] unexpected', err?.name || 'Error')

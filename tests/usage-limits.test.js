@@ -26,6 +26,11 @@ import {
   getUserPlan,
   getLimit,
   recordUsage,
+  getNovaStreak,
+  tryStreakReset,
+  streakHint,
+  streakResetMessage,
+  STREAK_RESET_NOTE_RE,
 } from '../api/_lib/usageLimits.js'
 
 // ─── Fake admin ────────────────────────────────────────────────────────────
@@ -256,4 +261,100 @@ test('checkLimit con action_type desconocido no bloquea (soft)', async () => {
   const r = await checkLimit(admin, USER, PLANS.FREE, 'inexistente_xxx')
   assert.equal(r.ok, true)
   assert.equal(r.soft, true)
+})
+
+
+// ─── Racha de Nova ──────────────────────────────────────────────────────────
+
+function utcDay(offsetDays) {
+  const d = new Date()
+  d.setUTCDate(d.getUTCDate() - offsetDays)
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
+}
+const msgRow = (offset, count) => ({ user_id: USER, day: utcDay(offset), endpoint: ACTION_TYPES.NOVA_MESSAGE, count })
+
+test('racha: 3 días seguidos y sin mensajes → se reinician (mensajes y acciones)', async () => {
+  delete process.env.BETA_UNLIMITED
+  const admin = makeFakeAdmin({
+    usage: [
+      msgRow(2, 4), msgRow(1, 7), msgRow(0, 20),
+      { user_id: USER, day: utcDay(0), endpoint: ACTION_TYPES.NOVA_SMART_ACTION, count: 10 },
+    ],
+  })
+  const before = await checkLimit(admin, USER, PLANS.FREE, ACTION_TYPES.NOVA_MESSAGE)
+  assert.equal(before.ok, false)
+
+  const streak = await getNovaStreak(admin, USER)
+  assert.equal(streak.days, 3)
+  assert.equal(streak.resetAvailable, true)
+
+  const reset = await tryStreakReset(admin, USER)
+  assert.equal(reset.applied, true)
+
+  const after = await checkLimit(admin, USER, PLANS.FREE, ACTION_TYPES.NOVA_MESSAGE)
+  assert.equal(after.ok, true)
+  assert.equal(after.remaining, 20)
+  const smart = await checkLimit(admin, USER, PLANS.FREE, ACTION_TYPES.NOVA_SMART_ACTION)
+  assert.equal(smart.ok, true)
+  assert.equal(smart.remaining, 10)
+
+  // Un solo reinicio cada 3 días.
+  const again = await tryStreakReset(admin, USER)
+  assert.equal(again.applied, false)
+  assert.equal(again.streak.resetUsedRecently, true)
+  assert.equal(again.streak.nextResetInDays, 3)
+})
+
+test('racha: después del reinicio el uso se vuelve a contar desde ahí', async () => {
+  const admin = makeFakeAdmin({ usage: [msgRow(2, 1), msgRow(1, 1), msgRow(0, 20)] })
+  assert.equal((await tryStreakReset(admin, USER)).applied, true)
+  for (let i = 0; i < 20; i++) await recordUsage(admin, USER, ACTION_TYPES.NOVA_MESSAGE)
+  const check = await checkLimit(admin, USER, PLANS.FREE, ACTION_TYPES.NOVA_MESSAGE)
+  assert.equal(check.ok, false)
+})
+
+test('racha: con solo 2 días no hay reinicio y la pista dice cuánto falta', async () => {
+  const admin = makeFakeAdmin({ usage: [msgRow(1, 3), msgRow(0, 20)] })
+  const r = await tryStreakReset(admin, USER)
+  assert.equal(r.applied, false)
+  assert.equal(r.streak.days, 2)
+  assert.equal(r.streak.nextResetInDays, 1)
+  assert.match(streakHint(r.streak), /1 día seguido más/)
+})
+
+test('racha: un día sin usar Nova corta la racha', async () => {
+  const admin = makeFakeAdmin({ usage: [msgRow(4, 2), msgRow(3, 2), msgRow(1, 2), msgRow(0, 20)] })
+  const streak = await getNovaStreak(admin, USER)
+  assert.equal(streak.days, 2)
+  assert.equal(streak.resetAvailable, false)
+})
+
+test('racha: reinicio de hace 1 día → el próximo llega en 2 días', async () => {
+  const admin = makeFakeAdmin({
+    usage: [
+      msgRow(3, 1), msgRow(2, 1), msgRow(1, 20), msgRow(0, 20),
+      { user_id: USER, day: utcDay(1), endpoint: 'streak_reset:nova_message', count: 20 },
+    ],
+  })
+  const streak = await getNovaStreak(admin, USER)
+  assert.equal(streak.resetAvailable, false)
+  assert.equal(streak.nextResetInDays, 2)
+  assert.match(streakHint(streak), /próximo reinicio por racha llega en 2 días/)
+})
+
+test('racha: con BETA_UNLIMITED no se registra ningún reinicio', async () => {
+  process.env.BETA_UNLIMITED = 'true'
+  try {
+    const admin = makeFakeAdmin({ usage: [msgRow(2, 1), msgRow(1, 1), msgRow(0, 20)] })
+    assert.equal((await tryStreakReset(admin, USER)).applied, false)
+  } finally {
+    delete process.env.BETA_UNLIMITED
+  }
+})
+
+test('racha: la nota se puede quitar del historial', () => {
+  const note = streakResetMessage({ days: 4 })
+  assert.equal(note, 'Tu racha de 4 días con Nova reinició tus mensajes de hoy. ¡Sigue así!')
+  assert.equal(`Listo, agendé el gym.\n\n${note}`.replace(STREAK_RESET_NOTE_RE, '').trim(), 'Listo, agendé el gym.')
+  assert.doesNotMatch(note, /\b(vos|tenés|podés|querés)\b/)
 })

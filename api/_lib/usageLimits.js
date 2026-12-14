@@ -308,10 +308,16 @@ async function getUsage(admin, userId, actionType, limitCfg) {
   const byDay = new Map()
   for (const row of data || []) byDay.set(row.day, Number(row.count || 0))
 
-  const enriched = periods.map(p => ({
-    ...p,
-    used: p.days.reduce((sum, day) => sum + (byDay.get(day) || 0), 0),
-  }))
+  // Racha de Nova: si hoy se aplicó un reinicio, el uso diario se cuenta
+  // desde ese momento (uso de hoy − uso que había al reiniciar).
+  const dailyOffset = limitCfg?.daily != null
+    ? await getStreakOffset(admin, userId, actionType, todayUtcISO())
+    : 0
+
+  const enriched = periods.map(p => {
+    const raw = p.days.reduce((sum, day) => sum + (byDay.get(day) || 0), 0)
+    return { ...p, used: p.name === 'daily' ? Math.max(0, raw - dailyOffset) : raw }
+  })
 
   // Bloqueamos si CUALQUIER periodo está lleno
   for (const p of enriched) {
@@ -458,6 +464,165 @@ export async function recordUsage(admin, userId, actionType) {
   } catch {
     return { ok: true, soft: true, reason: 'unexpected' }
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Racha de Nova (2026-12-14)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Premio por constancia: quien usa Nova 3 días seguidos (días UTC, igual que
+// las cuotas) recibe un REINICIO de sus mensajes del día cuando se queda sin
+// ellos. Uno cada 3 días como máximo; no se acumulan.
+//
+// Sin migración: el reinicio se guarda en la misma tabla ai_usage con
+// endpoint = 'streak_reset:<action_type>' y count = el uso que había en ese
+// momento. getUsage resta ese número al uso diario. Reinicia tanto
+// nova_message como nova_smart_action (crear eventos es lo que la gente quiere).
+//
+// No es un premio por calificar la app ni por ninguna acción en el App Store:
+// solo por usar Nova.
+
+export const STREAK_RESET_PREFIX = 'streak_reset:'
+export const STREAK_DAYS_FOR_RESET = 3
+const STREAK_RESET_ACTIONS = Object.freeze([ACTION_TYPES.NOVA_MESSAGE, ACTION_TYPES.NOVA_SMART_ACTION])
+const STREAK_LOOKBACK_DAYS = 30
+
+async function getStreakOffset(admin, userId, actionType, day) {
+  if (!STREAK_RESET_ACTIONS.includes(actionType)) return 0
+  try {
+    const { data, error } = await admin
+      .from('ai_usage')
+      .select('count')
+      .eq('user_id', userId)
+      .eq('day', day)
+      .eq('endpoint', STREAK_RESET_PREFIX + actionType)
+      .maybeSingle()
+    if (error) return 0
+    return Number(data?.count || 0)
+  } catch {
+    return 0
+  }
+}
+
+async function daysWithCount(admin, userId, endpoint, days) {
+  const { data, error } = await admin
+    .from('ai_usage')
+    .select('day, count')
+    .eq('user_id', userId)
+    .eq('endpoint', endpoint)
+    .in('day', days)
+  if (error) throw new Error(error.message || 'ai_usage read failed')
+  return new Set((data || []).filter(r => Number(r.count || 0) > 0).map(r => r.day))
+}
+
+/**
+ * Estado de la racha de Nova del usuario.
+ *
+ * Devuelve:
+ *   { days, activeToday, resetAvailable, resetUsedRecently, nextResetInDays }
+ *   * days             — días seguidos usando Nova, terminando hoy (o ayer si
+ *                        hoy todavía no la usó: la racha sigue viva).
+ *   * resetAvailable   — si al quedarse sin mensajes hoy, se reinician.
+ *   * nextResetInDays  — 0 si está disponible; si no, en cuántos días lo
+ *                        estará si sigue usando Nova a diario.
+ * Devuelve null si no se pudo leer (no bloquea nada).
+ */
+export async function getNovaStreak(admin, userId, now = new Date()) {
+  if (!admin || !userId) return null
+  try {
+    const days = []
+    for (let i = 0; i < STREAK_LOOKBACK_DAYS; i++) {
+      const d = new Date(now)
+      d.setUTCDate(d.getUTCDate() - i)
+      days.push(todayUtcFor(d))
+    }
+    const used = await daysWithCount(admin, userId, ACTION_TYPES.NOVA_MESSAGE, days)
+    const resets = await daysWithCount(admin, userId, STREAK_RESET_PREFIX + ACTION_TYPES.NOVA_MESSAGE, days)
+
+    const activeToday = used.has(days[0])
+    let i = activeToday ? 0 : 1
+    let streak = 0
+    while (i < days.length && used.has(days[i])) { streak++; i++ }
+
+    const recentDays = days.slice(0, STREAK_DAYS_FOR_RESET)
+    const lastResetIdx = recentDays.findIndex(d => resets.has(d))
+    const resetUsedRecently = lastResetIdx >= 0
+    const resetAvailable = activeToday && streak >= STREAK_DAYS_FOR_RESET && !resetUsedRecently
+
+    let nextResetInDays
+    if (resetAvailable) nextResetInDays = 0
+    else if (resetUsedRecently) nextResetInDays = STREAK_DAYS_FOR_RESET - lastResetIdx
+    else nextResetInDays = Math.max(0, STREAK_DAYS_FOR_RESET - (activeToday ? streak : streak + 1))
+
+    return { days: streak, activeToday, resetAvailable, resetUsedRecently, nextResetInDays }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Si la racha lo permite, reinicia HOY los contadores de nova_message y
+ * nova_smart_action. Llamar solo cuando el usuario se quedó sin cuota.
+ *
+ * Devuelve { applied: true, streak } o { applied: false, streak }.
+ */
+export async function tryStreakReset(admin, userId, now = new Date()) {
+  if (!admin || !userId || isBetaUnlimited()) return { applied: false, streak: null }
+  const streak = await getNovaStreak(admin, userId, now)
+  if (!streak?.resetAvailable) return { applied: false, streak }
+
+  const day = todayUtcFor(now)
+  try {
+    for (const actionType of STREAK_RESET_ACTIONS) {
+      const { data, error } = await admin
+        .from('ai_usage')
+        .select('count')
+        .eq('user_id', userId)
+        .eq('day', day)
+        .eq('endpoint', actionType)
+        .maybeSingle()
+      if (error) return { applied: false, streak }
+      const current = Number(data?.count || 0)
+      // La fila de nova_message es además la marca de "reinicio usado":
+      // necesita count > 0 para contar.
+      const offset = actionType === ACTION_TYPES.NOVA_MESSAGE ? Math.max(1, current) : current
+      const { error: upErr } = await admin
+        .from('ai_usage')
+        .upsert(
+          { user_id: userId, day, endpoint: STREAK_RESET_PREFIX + actionType, count: offset, updated_at: now.toISOString() },
+          { onConflict: 'user_id,day,endpoint' },
+        )
+      if (upErr) return { applied: false, streak }
+    }
+  } catch {
+    return { applied: false, streak }
+  }
+  return {
+    applied: true,
+    streak: { ...streak, resetAvailable: false, resetUsedRecently: true, nextResetInDays: STREAK_DAYS_FOR_RESET },
+  }
+}
+
+/** Texto que acompaña a la respuesta de Nova cuando la racha reinició los mensajes. */
+export function streakResetMessage(streak) {
+  const n = Math.max(STREAK_DAYS_FOR_RESET, Number(streak?.days) || STREAK_DAYS_FOR_RESET)
+  return `Tu racha de ${n} días con Nova reinició tus mensajes de hoy. ¡Sigue así!`
+}
+
+/** Detecta la nota de racha dentro de una respuesta (para sacarla del historial). */
+export const STREAK_RESET_NOTE_RE = /\s*Tu racha de \d+ días con Nova reinició tus mensajes de hoy\. ¡Sigue así!/g
+
+/** Pista para el mensaje de límite: cómo ganar (o cuándo llega) el próximo reinicio. */
+export function streakHint(streak) {
+  if (!streak) return ''
+  const n = Number(streak.nextResetInDays)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  const dias = n === 1 ? '1 día' : `${n} días`
+  if (streak.resetUsedRecently) {
+    return `Tu próximo reinicio por racha llega en ${dias} si sigues usando Nova a diario.`
+  }
+  const mas = n === 1 ? '1 día seguido más' : `${n} días seguidos más`
+  return `Usa Nova ${mas} y, la próxima vez que te quedes sin mensajes, se reiniciarán solos.`
 }
 
 /**
