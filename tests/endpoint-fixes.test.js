@@ -23,6 +23,9 @@ const vapid = webpush.generateVAPIDKeys()
 process.env.VAPID_PUBLIC_KEY = vapid.publicKey
 process.env.VAPID_PRIVATE_KEY = vapid.privateKey
 process.env.ANTHROPIC_API_KEY = 'anthropic-test-key'
+// Estos tests ejercitan el camino Claude; el de OpenAI tiene los suyos abajo.
+delete process.env.OPENAI_API_KEY
+delete process.env.NOVA_PROVIDER_FORCE
 delete process.env.AI_DAILY_BUDGET_USD
 delete process.env.AI_MONTHLY_BUDGET_USD
 
@@ -68,6 +71,75 @@ test('analyze-photo: 401 del proveedor → 503 invalid_api_key (no 401)', async 
   // Copy visible: español neutro, sin detalles del proveedor.
   assert.equal(res.body.message, 'Servicio temporalmente no disponible.')
   assert.ok(!JSON.stringify(res.body).includes('x-api-key'))
+})
+
+function withOpenAIKey(t) {
+  process.env.OPENAI_API_KEY = 'openai-test-key'
+  t.after(() => { delete process.env.OPENAI_API_KEY })
+}
+
+const PHOTO_BODY = { images: [{ base64: 'aGVsbG8=', mediaType: 'image/jpg' }] }
+
+test('analyze-photo: con key de OpenAI usa GPT-5.6 Terra con imagen + schema estricto', async (t) => {
+  withOpenAIKey(t)
+  reset({
+    routes: [{
+      match: /^https:\/\/api\.openai\.com\/v1\/responses$/,
+      handle: () => json({
+        model: 'gpt-5.6-terra',
+        output_text: JSON.stringify({ events: [
+          { title: 'Cálculo', date: '2026-12-14', time: '10:30', endTime: '12:00' },
+          { title: '  ', date: null, time: null, endTime: null },
+        ] }),
+        usage: { input_tokens: 1200, output_tokens: 300 },
+      }),
+    }],
+  })
+  const res = mockRes()
+  await analyzePhoto(buildAuthedReq({ body: PHOTO_BODY }), res)
+
+  assert.equal(res.statusCode, 200)
+  assert.deepEqual(res.body.events.map(e => e.title), ['Cálculo'])
+  const call = backend.calls.find(c => c.url.startsWith('https://api.openai.com/'))
+  assert.ok(call, 'debe llamar a OpenAI')
+  assert.equal(call.body.model, 'gpt-5.6-terra')
+  assert.equal(call.body.text.format.type, 'json_schema')
+  assert.equal(call.body.text.format.strict, true)
+  const image = call.body.input[0].content.find(c => c.type === 'input_image')
+  assert.equal(image.image_url, 'data:image/jpeg;base64,aGVsbG8=')
+  assert.ok(!backend.calls.some(c => c.url.startsWith('https://api.anthropic.com/')), 'no debe tocar Claude')
+})
+
+test('analyze-photo: si OpenAI falla y hay key de Anthropic, responde Claude', async (t) => {
+  withOpenAIKey(t)
+  reset({
+    routes: [
+      { match: /^https:\/\/api\.openai\.com\//, handle: () => json({ error: { message: 'overloaded' } }, 500) },
+      {
+        match: /^https:\/\/api\.anthropic\.com\//,
+        handle: () => json({ model: 'claude-haiku-4-5', content: [{ type: 'text', text: '[{"title":"Gym","date":null,"time":"18:00","endTime":null}]' }], usage: { input_tokens: 10, output_tokens: 10 } }),
+      },
+    ],
+  })
+  const res = mockRes()
+  await analyzePhoto(buildAuthedReq({ body: PHOTO_BODY }), res)
+  assert.equal(res.statusCode, 200)
+  assert.deepEqual(res.body.events.map(e => e.title), ['Gym'])
+})
+
+test('analyze-photo: key de OpenAI inválida sin Anthropic → 503 invalid_api_key', async (t) => {
+  withOpenAIKey(t)
+  const savedAnthropic = process.env.ANTHROPIC_API_KEY
+  delete process.env.ANTHROPIC_API_KEY
+  t.after(() => { process.env.ANTHROPIC_API_KEY = savedAnthropic })
+  reset({
+    routes: [{ match: /^https:\/\/api\.openai\.com\//, handle: () => json({ error: { message: 'bad key' } }, 401) }],
+  })
+  const res = mockRes()
+  await analyzePhoto(buildAuthedReq({ body: PHOTO_BODY }), res)
+  assert.equal(res.statusCode, 503)
+  assert.equal(res.body.error, 'invalid_api_key')
+  assert.ok(!JSON.stringify(res.body).includes('bad key'))
 })
 
 test('analyze-photo: sin sesión sigue siendo 401 auth_required', async () => {

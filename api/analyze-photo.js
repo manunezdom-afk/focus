@@ -3,6 +3,14 @@ import { rejectCrossSiteUnsafe, setCorsHeaders } from './_lib/security.js'
 import { getSupabaseAdmin, getUserIdFromAuth } from './_supabaseAdmin.js'
 import { ACTION_TYPES, checkGlobalBudget, checkLimit, getUserPlan, recordUsage } from './_lib/usageLimits.js'
 import { trackAIUsageEvent } from './_lib/aiUsageTracking.js'
+import { extractResponsesText } from './_lib/openaiNova.js'
+
+// Proveedor principal (2026-12-14): OpenAI, nivel Terra de GPT-5.6 — leer un
+// horario con muchas clases exige precisión, y Luna se queda corta en visión.
+// Claude Haiku queda solo como respaldo si OpenAI falla y hay key de Anthropic.
+const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses'
+const OPENAI_PHOTO_DEFAULT_MODEL = 'gpt-5.6-terra'
+const OPENAI_PHOTO_TIMEOUT_MS = 50_000
 
 const MODEL_ID = 'claude-haiku-4-5-20251001'
 
@@ -14,6 +22,106 @@ const ALLOWED_MEDIA_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'im
 // Vision con varias imágenes puede tardar; el default de 10s en Vercel
 // cortaba antes de tiempo dejando al cliente sin respuesta.
 export const maxDuration = 60
+
+function openAIPhotoModel() {
+  return process.env.OPENAI_PHOTO_MODEL?.trim()
+    || process.env.OPENAI_MODEL_TERRA?.trim()
+    || OPENAI_PHOTO_DEFAULT_MODEL
+}
+
+// Structured Outputs: el modelo SOLO puede devolver {events:[...]} con estos
+// cuatro campos. Elimina el parseo frágil del array suelto.
+const PHOTO_EVENTS_SCHEMA = Object.freeze({
+  name: 'photo_events',
+  strict: true,
+  schema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['events'],
+    properties: {
+      events: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['title', 'date', 'time', 'endTime'],
+          properties: {
+            title: { type: 'string' },
+            date: { type: ['string', 'null'] },
+            time: { type: ['string', 'null'] },
+            endTime: { type: ['string', 'null'] },
+          },
+        },
+      },
+    },
+  },
+})
+
+function cleanEvents(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter((e) => e && typeof e.title === 'string' && e.title.trim())
+}
+
+// Un intento con OpenAI. Nunca lanza: devuelve {ok:true, events, data, model}
+// o {ok:false, status, errorType}.
+async function analyzeWithOpenAI({ apiKey, images, promptText }) {
+  const model = openAIPhotoModel()
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), OPENAI_PHOTO_TIMEOUT_MS)
+  try {
+    const response = await fetch(OPENAI_RESPONSES_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        // Los tokens de razonamiento cuentan dentro de este tope: holgado
+        // para horarios con muchas clases.
+        max_output_tokens: 4096,
+        reasoning: { effort: 'low' },
+        input: [{
+          role: 'user',
+          content: [
+            ...images.map((img) => ({
+              type: 'input_image',
+              image_url: `data:${img.mediaType === 'image/jpg' ? 'image/jpeg' : img.mediaType};base64,${img.base64}`,
+            })),
+            {
+              type: 'input_text',
+              text: promptText.replace(
+                'Devuelve SOLO un array JSON con objetos que tengan exactamente estos campos:',
+                'Devuelve un objeto JSON {"events": [...]} donde cada elemento tiene exactamente estos campos:',
+              ),
+            },
+          ],
+        }],
+        text: { format: { type: 'json_schema', ...PHOTO_EVENTS_SCHEMA } },
+      }),
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      // Sin volcar el cuerpo del error: puede repetir parte del prompt.
+      console.error('[analyze-photo] openai upstream', response.status)
+      return { ok: false, status: response.status, errorType: `upstream_${response.status}`, model }
+    }
+    const data = await response.json()
+    let parsed
+    try {
+      parsed = JSON.parse(extractResponsesText(data))
+    } catch {
+      console.error('[analyze-photo] openai bad JSON')
+      return { ok: false, status: 502, errorType: 'bad_json', model, data }
+    }
+    return { ok: true, events: cleanEvents(parsed?.events), data, model }
+  } catch (err) {
+    console.error('[analyze-photo] openai', err?.name || 'Error')
+    return { ok: false, status: 500, errorType: err?.name || 'fetch_error', model }
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
 
 export default async function handler(req, res) {
   setCorsHeaders(req, res, { methods: 'POST, OPTIONS' })
@@ -67,9 +175,14 @@ export default async function handler(req, res) {
   }
 
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
-  if (!apiKey) {
+  const openaiKey = process.env.OPENAI_API_KEY?.trim()
+  if (!apiKey && !openaiKey) {
     return res.status(503).json({ error: 'no_api_key' })
   }
+  // Mismo criterio que Nova: con key de OpenAI se usa OpenAI, salvo que
+  // NOVA_PROVIDER_FORCE pida explícitamente Anthropic.
+  const forcedProvider = String(process.env.NOVA_PROVIDER_FORCE || '').trim().toLowerCase()
+  const useOpenAI = !!openaiKey && forcedProvider !== 'anthropic'
 
   const body = req.body
   const { images } = body || {}
@@ -82,6 +195,7 @@ export default async function handler(req, res) {
   }
 
   const imageBlocks = []
+  const validImages = []
   for (const image of images) {
     const mediaType = String(image?.mediaType || 'image/jpeg').toLowerCase()
     const base64 = typeof image?.base64 === 'string' ? image.base64 : ''
@@ -95,6 +209,7 @@ export default async function handler(req, res) {
       type: 'image',
       source: { type: 'base64', media_type: mediaType, data: base64 },
     })
+    validImages.push({ mediaType, base64 })
   }
 
   const today    = new Date()
@@ -150,6 +265,45 @@ Ejemplo de output: [
 Si no hay eventos claros: []`,
   }
 
+  // ─── OpenAI (principal) ────────────────────────────────────────────────────
+  if (useOpenAI) {
+    const openaiStart = Date.now()
+    const result = await analyzeWithOpenAI({ apiKey: openaiKey, images: validImages, promptText: textBlock.text })
+    const usage = result.data?.usage
+    trackAIUsageEvent({
+      admin,
+      userId,
+      action_type: ACTION_TYPES.PHOTO_ANALYSIS,
+      endpoint: 'analyze-photo',
+      model: result.data?.model || result.model,
+      usage: usage
+        ? { input_tokens: usage.input_tokens ?? 0, output_tokens: usage.output_tokens ?? 0, source: 'openai' }
+        : { input_tokens: 0, output_tokens: 0, source: 'unavailable' },
+      success: result.ok,
+      ...(result.ok ? {} : { error_type: result.errorType }),
+      duration_ms: Date.now() - openaiStart,
+      metadata: result.ok
+        ? { plan, provider: 'openai', had_actions: result.events.length > 0 }
+        : { plan, provider: 'openai' },
+    }).catch(() => {})
+
+    if (result.ok) {
+      recordUsage(admin, userId, ACTION_TYPES.PHOTO_ANALYSIS).catch(() => {})
+      return res.status(200).json({ events: result.events })
+    }
+    if (!apiKey) {
+      if (result.status === 401 || result.status === 403) {
+        return res.status(503).json({ error: 'invalid_api_key', message: 'Servicio temporalmente no disponible.' })
+      }
+      if (result.status === 429) {
+        return res.status(429).json({ error: 'upstream_rate_limit', message: 'Demasiadas solicitudes. Espera un momento.' })
+      }
+      return res.status(502).json({ error: 'api_error', status: result.status })
+    }
+    console.warn('[analyze-photo] OpenAI falló → respaldo Claude')
+  }
+
+  // ─── Claude (respaldo, o principal si no hay key de OpenAI) ───────────────
   const start = Date.now()
   try {
     const anthropicRes = await fetch(ANTHROPIC_API, {
@@ -211,8 +365,7 @@ Si no hay eventos claros: []`,
       if (m) try { events = JSON.parse(m[0]) } catch {}
     }
 
-    events = (Array.isArray(events) ? events : [])
-      .filter((e) => e && typeof e.title === 'string' && e.title.trim())
+    events = cleanEvents(events)
 
     // Tracking granular: tokens reales + costo. Fire-and-forget.
     trackAIUsageEvent({
