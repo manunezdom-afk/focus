@@ -384,8 +384,8 @@ private enum NovaVoice {
         let hour = Calendar.current.component(.hour, from: r.date)
         if meta.pending > 0 {
             return meta.pending == 1
-                ? "Tengo 1 sugerencia para tu día."
-                : "Tengo \(meta.pending) sugerencias para tu día."
+                ? "Te dejé 1 sugerencia."
+                : "Te dejé \(meta.pending) sugerencias."
         }
         switch r.moment {
         case .now:
@@ -843,14 +843,26 @@ struct FocusWidgetView: View {
                 .fill(Color.white.opacity(0.10))
                 .frame(width: 0.5)
             Link(destination: Links.nova) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .top) {
-                        NovaSays(text: reading.line, size: 12.5, lines: 4)
+                VStack(alignment: .leading, spacing: 6) {
+                    // Firma + racha en una fila; la frase usa todo el ancho.
+                    HStack(spacing: 4) {
+                        Text("NOVA")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .tracking(1.2)
+                            .foregroundStyle(Brand.label)
+                            .widgetAccentable()
                         Spacer(minLength: 0)
                         StreakBadge(meta: entry.meta)
                     }
+                    Text(reading.line)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineLimit(4)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    ForEach(reading.later.prefix(2)) { event in
+                    // Con una frase larga, solo cabe un bloque de "lo que sigue".
+                    ForEach(reading.later.prefix(reading.line.count > 44 ? 1 : 2)) { event in
                         HStack(spacing: 6) {
                             Capsule().fill(event.color).frame(width: 3, height: 12)
                             Text(Fmt.time(event.start))
@@ -981,7 +993,8 @@ struct FocusWidgetView: View {
             switch reading.moment {
             case .now:
                 if let c = reading.current {
-                    Label("\(c.title) · hasta \(Fmt.time(c.effectiveEnd))", systemImage: c.symbol)
+                    // La hora primero: iOS recorta la línea por el final.
+                    Label("Hasta \(Fmt.time(c.effectiveEnd)) · \(c.title)", systemImage: c.symbol)
                 }
             case .soon, .gap, .morning:
                 if let n = reading.next {
