@@ -2490,7 +2490,7 @@ struct NovaAIConsentSheet: View {
                 }
                 .padding(.top, Theme.Spacing.xxl)
 
-                Text("Para responder, tu mensaje y el contexto de tu agenda (eventos visibles, tareas y las memorias que guardaste) se envían a proveedores externos de inteligencia artificial: **DeepSeek** como principal, con OpenAI o Anthropic como alternativa. No se usan para publicidad ni se venden.")
+                Text("Para responder, tu mensaje y el contexto de tu agenda (eventos visibles, tareas y las memorias que guardaste) se envían a proveedores externos de inteligencia artificial: **OpenAI** como principal, con DeepSeek o Anthropic como respaldo si OpenAI falla. No se usan para publicidad ni se venden.")
                     .font(Theme.Typography.body)
                     .lineSpacing(3)
                     .foregroundStyle(Theme.Colors.textSecondary)

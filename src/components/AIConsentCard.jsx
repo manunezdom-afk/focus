@@ -28,8 +28,9 @@ export default function AIConsentCard({ onAccept, onCancel }) {
           <p className="mt-0.5 text-[12px] leading-snug text-outline">
             Para responder, tu mensaje y el contexto de tu agenda (eventos, tareas
             y memorias que guardaste) se envían a proveedores de IA:{' '}
-            <strong>DeepSeek</strong> como principal y OpenAI o Anthropic para voz,
-            fotos o como alternativa. No se usan para publicidad ni se venden.{' '}
+            <strong>OpenAI</strong> como principal (también para voz y fotos) y
+            DeepSeek o Anthropic como respaldo. No se usan para publicidad ni se
+            venden.{' '}
             <a
               href="/privacidad"
               target="_blank"

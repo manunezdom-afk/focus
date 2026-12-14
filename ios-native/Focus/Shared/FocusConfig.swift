@@ -71,14 +71,17 @@ enum FocusConfig {
 
 /// Consentimiento explícito para enviar datos a proveedores de IA externos
 /// (Apple Guideline 5.1.2(i), nov 2025): antes del PRIMER mensaje que sale
-/// al backend hay que nombrar al proveedor (DeepSeek) y pedir permiso.
+/// al backend hay que nombrar al proveedor (OpenAI desde 2026-12-14) y pedir
+/// permiso.
 /// Solo aplica al path remoto — el parser local del modo demo no manda nada
 /// fuera del dispositivo, así que no gatea.
 ///
 /// La key lleva versión: si cambia el proveedor principal o el texto del
 /// aviso de forma sustancial, bumpear a `.v2` para volver a pedirlo.
 enum NovaAIConsent {
-    private static let key = "focus.v1.novaAIConsentGiven"
+    // v2 (2026-12-14): el proveedor principal pasó de DeepSeek a OpenAI, así
+    // que se vuelve a pedir el permiso con el aviso nuevo.
+    private static let key = "focus.v2.novaAIConsentGiven"
 
     static var granted: Bool {
         UserDefaults.standard.bool(forKey: key)
