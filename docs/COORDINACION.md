@@ -42,6 +42,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
 | Claude | Tráiler de Focus (video de marca, no toca la app) | `marketing/trailer/` (carpeta nueva) | 12-15 |
+| Claude | Oficina virtual de Focus (página de marca con los agentes como empleados, no toca la app) | `marketing/oficina/` (carpeta nueva) | 12-15 |
 
 ### Hecho (últimos)
 
