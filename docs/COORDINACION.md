@@ -42,12 +42,12 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
 | Claude | Tráiler de Focus (video de marca, no toca la app) | `marketing/trailer/` (carpeta nueva) | 12-15 |
-| Claude | Oficina virtual de Focus (página de marca con los agentes como empleados, no toca la app) | `marketing/oficina/` (carpeta nueva) | 12-15 |
 
 ### Hecho (últimos)
 
 | Cuándo | Quién | Qué | Commit |
 |---|---|---|---|
+| 12-15 | Claude | Oficina virtual de Focus en `marketing/oficina/`: página animada con los agentes como empleados y los datos de este tablero. No toca la app ni el build web. | `2746803` |
 | 12-15 | Codex | El título de «Mañana» se ajusta a varias líneas. Verificados el texto completo y el acceso a Agenda en iPhone SE simulado con iOS 26.5 y Xcode 26.6. | `f32eb87` |
 | 12-15 | Codex | Supabase reactivado y operativo. Auth, eventos y tareas responden HTTP 200. Con sesión inválida, producción vuelve a responder 401. Esquema y permisos de 019–022 verificados en lectura. Las tres columnas de 019 están presentes aunque falta su número en el historial. | Operación de servicio |
 | 12-15 | Claude | Hoy: aviso de sincronización discreto y con la causa real, sin eventos duplicados, «Mañana» con la hora local. | `fab9081` |
