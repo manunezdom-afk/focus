@@ -173,18 +173,23 @@ struct MiDiaView: View {
                                         // Misma hora que el resto de Hoy (8:00 p. m.), no 20:00.
                                         Text("\(first.startTime.formatted(.dateTime.hour().minute())) · \(first.title)")
                                             .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
+                                            .foregroundStyle(Theme.Colors.textSecondary)
+                                            .lineLimit(nil)
+                                            .multilineTextAlignment(.leading)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
                                     Spacer(minLength: 8)
                                     Image(systemName: "chevron.right").font(.caption.weight(.semibold))
                                         .foregroundStyle(Theme.Colors.textSecondary)
                                         .accessibilityHidden(true)
                                 }
-                                .padding(.vertical, 12)
+                                .frame(minHeight: 44)
+                                .padding(.top, viewport.size.height < 650 ? 0 : 12)
                                 .contentShape(Rectangle())
                             }.buttonStyle(.plain)
                             .accessibilityHint("Abre la agenda de mañana")
+                            .accessibilityIdentifier("today.tomorrow")
+                            .padding(.bottom, 20)
                         }
                 }
                 .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
