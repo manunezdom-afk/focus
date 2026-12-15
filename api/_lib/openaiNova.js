@@ -1,13 +1,12 @@
 import { novaOutputTokenLimit, boundNovaInput } from './novaSafety.js'
 import { NOVA_PLAN_SCHEMA, validateNovaPlan } from './novaContract.js'
 import { createHash } from 'node:crypto'
-import { NOVA_RUNTIME_MODELS, NOVA_MODEL_TIERS } from './novaRouter.js'
+import { NOVA_CHAT_MODEL, NOVA_CHAT_LIMITS } from './novaRouter.js'
 import { splitNovaSystemPrompt } from './novaPrompt.js'
 export { buildNovaSystemPrompt as buildOpenAISystemPrompt } from './novaPrompt.js'
 export const NOVA_OPENAI_SCHEMA = NOVA_PLAN_SCHEMA
 const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses'
-const DEFAULT_MODEL = 'gpt-5.6-luna'
-const DEFAULT_MAX_OUTPUT_TOKENS = 1600
+const DEFAULT_MAX_OUTPUT_TOKENS = 1024
 
 export async function callOpenAINova({
   message,
@@ -22,11 +21,10 @@ export async function callOpenAINova({
   maxInputTokens = 12000,
   timeoutMs,
 }) {
-  const selectedModel = model || DEFAULT_MODEL
-  if (!NOVA_RUNTIME_MODELS.includes(selectedModel)) throw Object.assign(new Error('unsupported_model'), { code: 'unsupported_model' })
-  const config = Object.values(NOVA_MODEL_TIERS).find(tier => tier.model === selectedModel)
-  const effort = reasoningEffort || config.reasoningEffort
-  if (!['none', 'low', 'medium'].includes(effort)) throw Object.assign(new Error('unsupported_reasoning'), { code: 'unsupported_reasoning' })
+  const selectedModel = model ?? NOVA_CHAT_MODEL
+  if (selectedModel !== NOVA_CHAT_MODEL) throw Object.assign(new Error('unsupported_model'), { code: 'unsupported_model' })
+  const effort = reasoningEffort ?? 'none'
+  if (!['none', 'low'].includes(effort)) throw Object.assign(new Error('unsupported_reasoning'), { code: 'unsupported_reasoning' })
   // Mapear history del backend ({role: 'user'|'assistant', content}) al
   // formato Responses API (mismo role + content). Mantenemos orden cronológico.
   const historyMessages = Array.isArray(history)
@@ -40,7 +38,7 @@ export async function callOpenAINova({
     : []
 
   const boundedHistory = boundNovaInput({ systemPrompt, message, history: historyMessages, schema: NOVA_OPENAI_SCHEMA.schema,
-    maxInputTokens: Math.min(config.input, maxInputTokens) })
+    maxInputTokens: Math.min(NOVA_CHAT_LIMITS.input, maxInputTokens) })
   const { instructions, context } = splitNovaSystemPrompt(systemPrompt)
   const cacheKey = createHash('sha256').update(instructions + JSON.stringify(NOVA_OPENAI_SCHEMA.schema)).digest('hex').slice(0, 20)
   const body = {
@@ -52,7 +50,7 @@ export async function callOpenAINova({
     prompt_cache_options: { mode: 'explicit', ttl: '30m' },
     // Tope de salida — Responses API usa `max_output_tokens` (NO `max_tokens`).
     // Acota costo y latencia; los tokens de reasoning cuentan acá adentro.
-    max_output_tokens: novaOutputTokenLimit(maxOutputTokens, DEFAULT_MAX_OUTPUT_TOKENS, config.outputCeiling),
+    max_output_tokens: novaOutputTokenLimit(maxOutputTokens, DEFAULT_MAX_OUTPUT_TOKENS, NOVA_CHAT_LIMITS.output),
     input: [
       { role: 'developer', content: [{ type: 'input_text', text: instructions, prompt_cache_breakpoint: { mode: 'explicit' } }] },
       ...(context ? [{ role: 'user', content: context }] : []),
@@ -67,8 +65,8 @@ export async function callOpenAINova({
     },
     reasoning: { effort },
   }
-  const boundedSignal = AbortSignal.timeout(Math.max(1, Math.floor(Math.min(config.timeoutMs,
-    Number.isFinite(timeoutMs) ? timeoutMs : config.timeoutMs))))
+  const boundedSignal = AbortSignal.timeout(Math.max(1, Math.floor(Math.min(NOVA_CHAT_LIMITS.timeoutMs,
+    Number.isFinite(timeoutMs) ? timeoutMs : NOVA_CHAT_LIMITS.timeoutMs))))
     const response = await fetch(OPENAI_RESPONSES_URL, {
       method: 'POST',
       headers: {

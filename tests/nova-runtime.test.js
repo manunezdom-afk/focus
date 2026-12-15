@@ -168,7 +168,7 @@ test('missing attempt ledger confirmation keeps conservative reservation and ret
 })
 test('legacy provider/model overrides cannot activate a second provider or Astra', () => {
   const restore = environment({ NOVA_PROVIDER: 'anthropic', OPENAI_NOVA_MODEL: 'gpt-6-astra', AI_ENABLE_PREMIUM_FALLBACK: 'true' })
-  try { assert.deepEqual(selectNovaRoutes({message:'comprar pan'}).map(route=>route.model), ['gpt-5.6-luna','gpt-5.6-terra']) } finally { restore() }
+  try { assert.deepEqual(selectNovaRoutes({message:'comprar pan'}).map(route=>route.model), ['gpt-5.6-luna','gpt-5.6-luna']) } finally { restore() }
 })
 test('missing OpenAI key never admits a request or calls any provider', async () => {
   const restore = environment({ OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'offline-test' }); let called = false
@@ -192,12 +192,13 @@ test('only durably finalized terminal failures let explicit retry use a new UUID
   } finally { restore() }
 })
 
-test('a costly optional premium fallback cannot block an affordable primary', async () => {
-  const restore = environment({ AI_ENABLE_PREMIUM_FALLBACK: 'true', AI_MAX_COST_PER_REQUEST_USD: '0.04' })
-  const models = []
+test('a tight cap drops recovery and keeps an affordable primary', async () => {
+  const restore = environment({ AI_ENABLE_PREMIUM_FALLBACK: 'true', AI_MAX_COST_PER_REQUEST_USD: '0.005' })
+  const models = [], admin = database()
   try {
-    const out = await invoke({ provider: async ({ model }) => { models.push(model); return response(wirePlan([wireAction()])) } })
+    const out = await invoke({ admin, provider: async ({ model }) => { models.push(model); return response(wirePlan([wireAction()])) } })
     assert.equal(out.httpStatus, 200); assert.equal(models.length, 1); assert.equal(models[0], 'gpt-5.6-luna')
+    assert.ok(admin.calls[0].args.p_reserve_usd <= .005)
   } finally { restore() }
 })
 test('a denied fallback reservation gets one smaller admission with the same identity and one paid primary', async () => {
@@ -218,7 +219,7 @@ test('a denied fallback reservation gets one smaller admission with the same ide
     assert.equal(admin.calls.filter(call => call.name === 'focus_ai_consume').length, 1)
   } finally { restore() }
 })
-test('a denied Sol reservation may admit Terra once, while a second budget denial never pays', async () => {
+test('a denied planning reservation may admit Luna once, while a second budget denial never pays', async () => {
   const restore = environment(); const admin = database(); const original = admin.rpc.bind(admin); const models = []
   let admissions = 0
   admin.rpc = async (name, args) => {
@@ -228,7 +229,7 @@ test('a denied Sol reservation may admit Terra once, while a second budget denia
   }
   try {
     const out = await invoke({ admin, message: 'organízame la semana con Focus y mínimo tres horas de estudio', provider: async ({model}) => { models.push(model); return response(wirePlan()) } })
-    assert.equal(out.httpStatus, 200); assert.deepEqual(models, ['gpt-5.6-terra']); assert.equal(admissions, 2)
+    assert.equal(out.httpStatus, 200); assert.deepEqual(models, ['gpt-5.6-luna']); assert.equal(admissions, 2)
     const blocked = database({ admission: 'budget' }); let paid = 0
     const denied = await invoke({ admin: blocked, provider: async () => { paid++ } })
     assert.equal(denied.httpStatus, 429); assert.equal(paid, 0)
@@ -238,12 +239,12 @@ test('a denied Sol reservation may admit Terra once, while a second budget denia
     assert.equal(uncertain.calls.length, 1)
   } finally { restore() }
 })
-test('90 percent budget level downgrades Sol to necessary Terra before paying', async () => {
+test('near the budget limit even complex planning stays on Luna', async () => {
   const restore = environment(); const models = []; const admin = database(); const original = admin.rpc.bind(admin)
   admin.rpc = async (name,args) => { const result=await original(name,args); if(name==='focus_ai_admit')result.data.budget_level='economy'; return result }
   try {
     const out=await invoke({admin,message:'organízame toda la semana considerando gym, universidad, Focus y sueño; no quiero salir antes de las 9',provider:async({model})=>{models.push(model);return response(wirePlan())}})
-    assert.equal(out.httpStatus,200); assert.deepEqual(models,['gpt-5.6-terra'])
+    assert.equal(out.httpStatus,200); assert.deepEqual(models,['gpt-5.6-luna'])
   } finally { restore() }
 })
 test('terminal replay returns the persisted body without a new provider or quota call', async () => {
@@ -301,27 +302,39 @@ test('attempt authorization and settlement are mandatory before any executable r
   assert.equal(out.httpStatus,503);assert.deepEqual(out.body.actions,[])
  }finally{restore()}
 })
-test('Luna schema failure can recover once with Terra; every attempt is separately reserved and settled',async()=>{
+test('Luna schema failure can recover once with Luna; every attempt is separately reserved and settled',async()=>{
  const restore=environment(),admin=database(),models=[],logs=[]
  try {
   const out=await invoke({admin,provider:async({model})=>{models.push(model);return response(models.length===1?{}:wirePlan([wireAction()]))},track:async e=>{logs.push(e);return{ok:true}}})
-  assert.equal(out.httpStatus,200);assert.deepEqual(models,['gpt-5.6-luna','gpt-5.6-terra'])
+  assert.equal(out.httpStatus,200);assert.deepEqual(models,['gpt-5.6-luna','gpt-5.6-luna'])
   assert.equal(admin.calls.filter(c=>c.name==='focus_ai_begin_attempt').length,2)
   assert.equal(admin.calls.filter(c=>c.name==='focus_ai_settle_attempt').length,2)
-  assert.equal(logs[1].metadata.escalated,true);assert.equal(logs[1].metadata.escalation_reason,'invalid_plan')
+  assert.equal(logs[1].metadata.escalated,false);assert.equal(logs[1].metadata.escalation_reason,'invalid_plan')
   assert.equal(admin.calls[0].args.p_policy.model_attempts_required,true)
  }finally{restore()}
 })
-test('complex recovery may reach Sol once while Sol denial falls back to Terra without paying Sol',async()=>{
- const restore=environment(),message='organízame la semana con Focus y mínimo tres horas de estudio',models=[]
+test('planning retries stay on Luna, skip premium counters and stay inside the original budget',async()=>{
+ const restore=environment({AI_NOVA_MAX_TIER:'sol',AI_ENABLE_PREMIUM_FALLBACK:'true'})
  try {
-  const admin=database();const original=admin.rpc.bind(admin)
-  admin.rpc=async(name,args)=>name==='focus_ai_begin_attempt'&&args.p_tier==='sol'?{data:{status:'model_budget'}}:original(name,args)
-  const out=await invoke({admin,message,provider:async({model})=>{models.push(model);return response(wirePlan())}})
-  assert.equal(out.httpStatus,200);assert.deepEqual(models,['gpt-5.6-terra'])
-  const recovery=[]
-  await invoke({message:'organízame el día con gym y mínimo tres horas de estudio',provider:async({model})=>{recovery.push(model);if(recovery.length===1)throw new Error('offline');return response(wirePlan())}})
-  assert.deepEqual(recovery,['gpt-5.6-terra','gpt-5.6-sol'])
+  for(const economy of [false,true]){
+   const admin=database(),original=admin.rpc.bind(admin),models=[]
+   admin.rpc=async(name,args)=>{
+    const result=await original(name,args)
+    if(name==='focus_ai_admit' && economy) result.data.budget_level='economy'
+    return result
+   }
+   const out=await invoke({admin,message:'organízame el día con gym y mínimo tres horas de estudio',provider:async({model})=>{
+    models.push(model)
+    if(models.length===1)throw new Error('offline')
+    return response(wirePlan())
+   }})
+   assert.equal(out.httpStatus,economy?503:200)
+   assert.deepEqual(models,Array(economy?1:2).fill('gpt-5.6-luna'))
+   assert.equal(admin.calls.some(c=>c.name==='focus_ai_consume'&&c.args.p_action_type==='nova_premium_message'),false)
+   const attempts=admin.calls.filter(c=>c.name==='focus_ai_begin_attempt')
+   assert.ok(attempts.every(c=>c.args.p_tier==='luna'&&c.args.p_model==='gpt-5.6-luna'))
+   assert.ok(attempts.reduce((n,c)=>n+c.args.p_reserve_usd,0)<=.01)
+  }
  }finally{restore()}
 })
 test('cache savings and reasoning metrics are measured; missing cache usage keeps full reservation',async()=>{

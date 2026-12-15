@@ -12,7 +12,7 @@ test('weekly draft refinement uses original constraints and multiple pending blo
  const decision=analyzeNovaRequest(body)
  assert.equal(decision.tier,'sol');assert.equal(decision.signals.week,true)
  assert.equal(decision.signals.pendingBlocks,4)
- assert.deepEqual(selectNovaRoutes(body).map(route=>route.tier),['sol'])
+ assert.deepEqual(selectNovaRoutes(body).map(route=>route.tier),['luna','luna'])
 })
 test('an unrelated turn or long daily draft cannot inherit weekly premium complexity',()=>{
  const pendingProposal={id:'day-plan',originalRequest:'Organiza la tarde con Focus. '+ 'detalle '.repeat(450),actions:pendingBlocks(12)}
@@ -27,31 +27,46 @@ test('message length alone cannot authorize Terra or Sol',()=>{
  assert.equal(classify('hola '.repeat(700)).tier,'luna')
  assert.equal(analyzeNovaRequest({message:'qué tengo mañana',events:Array.from({length:80},(_,id)=>({id,title:`evento ${id}`}))}).tier,'luna')
 })
-test('independent instructions and constrained day planning choose Terra',()=>{
+test('independent instructions and constrained day planning use the day profile on Luna',()=>{
  assert.equal(classify('llamar a Juan a las 3, mandar correo a las 4 y gym a las 6').tier,'terra')
  const routes=selectNovaRoutes({message:'mañana tengo prueba, quiero ir al gym, tengo fútbol a las 8 y necesito estudiar mínimo tres horas; ordéname el día'})
- assert.deepEqual(routes.map(route=>route.tier),['terra','sol'])
+ assert.deepEqual(routes.map(route=>route.tier),['luna','luna'])
 })
-test('weekly multi-objective planning justifies Sol once',()=>{
+test('weekly multi-objective planning gives Luna more context',()=>{
  const routes=selectNovaRoutes({message:'Organízame toda la semana considerando universidad, gimnasio, Focus, mis pendientes, horas de sueño y que quiero dejar viernes y sábado por la noche libres. Si ves que no alcanza el tiempo, prioriza por importancia y explícame qué moverías.'})
- assert.deepEqual(routes.map(route=>route.model),['gpt-5.6-sol'])
+ assert.deepEqual(routes.map(route=>route.model),['gpt-5.6-luna','gpt-5.6-luna'])
  assert.equal(routes[0].routeReason,'weekly_constraints')
 })
 test('simple multi-turn edits stay economical',()=>{
  const out=analyzeNovaRequest({message:'a las 11',history:[{role:'user',content:'tengo dentista mañana'},{role:'assistant',content:'¿A qué hora?'}]})
  assert.equal(out.tier,'luna');assert.equal(out.signals.continuation,true)
 })
-test('bulk deletion risk justifies Terra but not Sol or new deletion authorization',()=>{
+test('bulk deletion risk increases context only',()=>{
  assert.equal(classify('borra todos mis eventos').tier,'terra')
  const routes=selectNovaRoutes({message:'borra todos mis eventos'})
  assert.equal(routes.some(route=>route.tier==='sol'),false)
 })
 test('caps and reasoning correspond to exact models',()=>{
- assert.deepEqual(['luna','terra','sol'].map(tier=>novaTierRoute(tier).reasoningEffort),['none','low','medium'])
+ assert.deepEqual(['luna','terra','sol'].map(tier=>novaTierRoute(tier).reasoningEffort),['none','none','low'])
  assert.deepEqual(['luna','terra','sol'].map(tier=>novaTierRoute(tier).maxInputTokens),[12000,18000,24000])
+ assert.deepEqual(['luna','terra','sol'].map(tier=>novaTierRoute(tier).maxOutputTokens),[1024,1600,3000])
  const old=process.env.AI_NOVA_MAX_TIER
- try {process.env.AI_NOVA_MAX_TIER='luna';assert.deepEqual(selectNovaRoutes({message:'organízame toda la semana con mínimo tres horas de Focus y no antes de las 9'}).map(route=>route.tier),['luna','luna'])}
- finally {if(old===undefined)delete process.env.AI_NOVA_MAX_TIER;else process.env.AI_NOVA_MAX_TIER=old}
+ try {
+  for (const max of ['sol','terra','luna']) {
+   process.env.AI_NOVA_MAX_TIER=max
+   const routes=selectNovaRoutes({message:'organízame toda la semana con mínimo tres horas de Focus y no antes de las 9',model:'gpt-5.6-sol'})
+   assert.deepEqual(routes.map(r=>[r.tier,r.model,r.reasoningEffort]),Array(2).fill(['luna','gpt-5.6-luna','low']))
+  }
+ } finally {if(old===undefined)delete process.env.AI_NOVA_MAX_TIER;else process.env.AI_NOVA_MAX_TIER=old}
+})
+test('global settings can only reduce the maximum output for a capture and its repair',()=>{
+ const old=process.env.AI_MAX_OUTPUT_TOKENS
+ try {
+  process.env.AI_MAX_OUTPUT_TOKENS='9999'
+  assert.deepEqual(selectNovaRoutes({message:'comprar pan'}).map(r=>r.maxOutputTokens),[1024,1600])
+  process.env.AI_MAX_OUTPUT_TOKENS='600'
+  assert.deepEqual(selectNovaRoutes({message:'comprar pan'}).map(r=>r.maxOutputTokens),[600,600])
+ } finally {if(old===undefined)delete process.env.AI_MAX_OUTPUT_TOKENS;else process.env.AI_MAX_OUTPUT_TOKENS=old}
 })
 test('escalation distinguishes repairable output from missing authority or data',()=>{
  const base={route:novaTierRoute('luna'),nextRoute:novaTierRoute('terra'),body:{message:'dentista mañana a las 11 AM'}}
@@ -60,7 +75,7 @@ test('escalation distinguishes repairable output from missing authority or data'
  for(const issue of ['unknown_event','negated_mutation','nonexistent_civil_time','reminder_needs_time','missing_delete_intent']) assert.equal(shouldEscalateNova({...base,result:{validation:{ok:false,issues:[issue]}}}),false)
  assert.equal(shouldEscalateNova({...base,result:{shouldAskUser:true,reply:'¿A qué hora?'}}),true)
  assert.equal(shouldEscalateNova({...base,body:{message:'recuérdame llamar mañana'},result:{shouldAskUser:true,reply:'¿A qué hora?'}}),false)
- for(const status of [400,401,403,429]) assert.equal(shouldEscalateNova({...base,error:{status}}),false)
+ for(const status of [400,401,402,403,404,429]) assert.equal(shouldEscalateNova({...base,error:{status}}),false)
 })
 
 test('relative departure repair is bounded and never escalates authority, quotas or vague time',()=>{

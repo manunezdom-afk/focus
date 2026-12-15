@@ -21,14 +21,18 @@ function database(result = {status:'admitted'}) {
   const calls=[]
   return { calls, async rpc(name,args) { calls.push({name,args});return {data:result,error:null} } }
 }
-const admit = admin => admitNovaRequest({admin,...identity,message:'  Comprar pan  ',actionType:'nova_message',plan:'free',reserveUSD:.03,modelAttemptsRequired:true})
+const admit = admin => admitNovaRequest({admin,...identity,message:'  Comprar pan  ',actionType:'nova_message',plan:'free',reserveUSD:.009,modelAttemptsRequired:true})
 
-test('default policy limits global month to 20 USD and Sol independently', () => {
+test('chat has hard limits per request, UTC day and rolling month', () => {
   const restore=environment()
   try {
     const p=admissionPolicy()
-    assert.equal(p.monthly_budget_usd,20);assert.equal(p.daily_budget_usd,5)
-    assert.equal(p.user_daily_budget_usd,.25);assert.equal(p.user_monthly_budget_usd,5);assert.equal(p.request_budget_usd,.25)
+    assert.equal(p.monthly_budget_usd,5);assert.equal(p.daily_budget_usd,.50)
+    assert.equal(p.user_daily_budget_usd,.25);assert.equal(p.user_monthly_budget_usd,5);assert.equal(p.request_budget_usd,.01)
+    assert.equal(p.sol_enabled,false)
+    assert.equal(admissionPolicy({photo:true}).request_budget_usd,.05)
+    Object.assign(process.env,{AI_SOL_ENABLED:'true',AI_MAX_COST_PER_REQUEST_USD:'0.25',AI_DAILY_BUDGET_USD:'5',AI_MONTHLY_BUDGET_USD:'20'})
+    assert.deepEqual(admissionPolicy(),p)
     assert.equal(p.sol_daily_budget_usd,.5);assert.equal(p.sol_monthly_budget_usd,3)
     assert.equal(p.sol_user_daily_requests,2);assert.equal(p.sol_user_monthly_requests,10)
     assert.equal(p.economy_percent,90);assert.deepEqual(p.alert_percentages,[50,75,90])
@@ -85,7 +89,8 @@ test('reservations include maximum documented cache write price and all bounded 
   try {
     assert.equal(reserveAttemptCost(route()),.005)
     assert.equal(reserveAttemptCost(route('terra')),.050)
-    assert.equal(reserveRequestCost([route(),route('terra')]),.055)
+    assert.equal(reserveRequestCost([route(),route()]),.01)
+    assert.throws(()=>reserveRequestCost([route(),route('terra')]),{code:'request_cost_limit'})
     assert.throws(()=>reserveRequestCost([route(),route(),route()]),{code:'invalid_attempt_count'})
     assert.throws(()=>reserveRequestCost([]),{code:'invalid_attempt_count'})
     process.env.AI_MAX_COST_PER_REQUEST_USD='.01'
@@ -106,9 +111,12 @@ test('attempt authorization uses exact model, index and lease and excludes user 
   const restore=environment()
   try {
     const admin=database({status:'started'})
-    assert.equal((await beginNovaAttempt({admin,...identity,attemptIndex:1,route:{...route('sol'),reason:'private user text'},reserveUSD:.1})).status,'started')
+    assert.equal((await beginNovaAttempt({admin,...identity,attemptIndex:1,route:{...route(),reason:'private user text'},reserveUSD:.005})).status,'started')
     assert.deepEqual(admin.calls[0],{name:'focus_ai_begin_attempt',args:{p_user_id:identity.userId,p_request_id:identity.requestId,
-      p_lease_id:identity.leaseId,p_attempt_index:1,p_model:'gpt-5.6-sol',p_tier:'sol',p_reserve_usd:.1,p_policy:admissionPolicy(),p_reason:'unspecified'}})
+      p_lease_id:identity.leaseId,p_attempt_index:1,p_model:'gpt-5.6-luna',p_tier:'luna',p_reserve_usd:.005,p_policy:admissionPolicy(),p_reason:'unspecified'}})
+    for(const tier of ['terra','sol']) {
+      assert.equal((await beginNovaAttempt({admin,...identity,attemptIndex:0,route:route(tier)})).reason,'invalid_model')
+    }
     const invalid=await beginNovaAttempt({admin,...identity,attemptIndex:0,route:{...route(),model:'gpt-5.6-luna-20260908'}})
     assert.equal(invalid.reason,'invalid_model');assert.equal(admin.calls.length,1)
   } finally { restore() }

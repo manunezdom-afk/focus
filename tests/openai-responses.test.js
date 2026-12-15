@@ -24,7 +24,7 @@ test('Responses uses exact models, strict schema, standard service and stable ex
 test('unapproved model IDs and excessive reasoning never reach the network',async()=>{
  const saved=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++}
  try {
-  for(const model of ['gpt-6-astra','gpt-5.6','gpt-5.6-sol-pro','claude-haiku-4-5','gpt-5.6-luna-20260908']) await assert.rejects(callOpenAINova({model,systemPrompt:'safe',message:'hola'}),/unsupported_model/)
+  for(const model of ['gpt-5.6-terra','gpt-5.6-sol','gpt-6-astra','gpt-5.6','gpt-5.6-sol-pro','claude-haiku-4-5','gpt-5.6-luna-20260908']) await assert.rejects(callOpenAINova({model,systemPrompt:'safe',message:'hola'}),/unsupported_model/)
   await assert.rejects(callOpenAINova({reasoningEffort:'max',systemPrompt:'safe',message:'hola'}),/unsupported_reasoning/)
   assert.equal(calls,0)
  } finally {globalThis.fetch=saved}
@@ -36,13 +36,13 @@ test('response body limits, truncation and refusal cannot expose partial actions
  assert.throws(()=>extractResponsesText({status:'incomplete',output_text:'{"actions":[]}'}),/incomplete_output/)
  assert.throws(()=>extractResponsesText({status:'completed',output_text:'{}',output:[{content:[{type:'refusal'}]}]}),/provider_refusal/)
 })
-test('all three tiers respect separate total output caps including reasoning',async()=>{
+test('Luna limits output including reasoning',async()=>{
  const saved=globalThis.fetch,requests=[]
  globalThis.fetch=async(_url,options)=>{requests.push(JSON.parse(options.body));return {ok:true,json:async()=>({status:'completed',output_text:'{}'})}}
  try {
-  for(const model of ['gpt-5.6-luna','gpt-5.6-terra','gpt-5.6-sol']) await callOpenAINova({model,systemPrompt:'safe',message:'hola',apiKey:'offline-test',maxOutputTokens:99999})
-  assert.deepEqual(requests.map(r=>r.max_output_tokens),[2048,3072,4096])
-  assert.deepEqual(requests.map(r=>r.reasoning.effort),['none','low','medium'])
+  for(const reasoningEffort of ['none','low']) await callOpenAINova({reasoningEffort,systemPrompt:'safe',message:'hola',apiKey:'offline-test',maxOutputTokens:99999})
+  assert.deepEqual(requests.map(r=>r.max_output_tokens),[3000,3000])
+  assert.deepEqual(requests.map(r=>r.reasoning.effort),['none','low'])
  }finally{globalThis.fetch=saved}
 })
 test('Sol prices cover cached writes and long context; new admission stops before promotion expires',()=>{
@@ -55,15 +55,15 @@ test('Sol prices cover cached writes and long context; new admission stops befor
  assert.equal(calculateAICost({model:'gpt-5.6-sol',at:date,input_tokens:1000,cached_input_tokens:500,cache_creation_input_tokens:100,output_tokens:200}).cost_usd,.0063)
 })
 
-test('provider timeouts are capped per tier and preserve an earlier runtime cancellation',async()=>{
+test('provider timeouts are capped per request and preserve an earlier runtime cancellation',async()=>{
  const savedFetch=globalThis.fetch,savedTimeout=AbortSignal.timeout,timeouts=[],signals=[]
  AbortSignal.timeout=ms=>{timeouts.push(ms);return new AbortController().signal}
  globalThis.fetch=async(_url,options)=>{signals.push(options.signal);return{ok:true,json:async()=>({status:'completed',output_text:'{}'})}}
  try {
-  for(const model of ['gpt-5.6-luna','gpt-5.6-terra','gpt-5.6-sol'])await callOpenAINova({model,systemPrompt:'safe',message:'hola',apiKey:'offline-test',timeoutMs:999999})
-  assert.deepEqual(timeouts,[12000,18000,40000])
+  for(const timeoutMs of [12000,18000,999999])await callOpenAINova({systemPrompt:'safe',message:'hola',apiKey:'offline-test',timeoutMs})
+  assert.deepEqual(timeouts,[12000,18000,26000])
   const overall=new AbortController();overall.abort(new DOMException('Global request deadline','TimeoutError'))
-  await callOpenAINova({model:'gpt-5.6-sol',systemPrompt:'safe',message:'hola',apiKey:'offline-test',signal:overall.signal})
-  assert.equal(timeouts.at(-1),40000);assert.equal(signals.at(-1).aborted,true);assert.equal(signals.at(-1).reason,overall.signal.reason)
+  await callOpenAINova({model:'gpt-5.6-luna',systemPrompt:'safe',message:'hola',apiKey:'offline-test',signal:overall.signal})
+  assert.equal(timeouts.at(-1),26000);assert.equal(signals.at(-1).aborted,true);assert.equal(signals.at(-1).reason,overall.signal.reason)
  }finally{globalThis.fetch=savedFetch;AbortSignal.timeout=savedTimeout}
 })
