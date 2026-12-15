@@ -263,8 +263,7 @@ footer{color:var(--texto-2);font-size:13px;max-width:84ch}
           <h3>En curso</h3>
           <ul style="--c:var(--aviso)">
             <li>Tráiler de Focus, video de marca <em>Claude</em></li>
-            <li>Dictado de Hilante: nueva presencia viva al hablar <em>Claude · Swift sin compilar</em></li>
-            <li>Eliminar en Focus los eventos del calendario del iPhone <em>Claude · Swift sin compilar</em></li>
+            <li>Compilar y probar en Xcode la voz de Hilante y el borrado de eventos del iPhone <em>Codex · pedido por Claude</em></li>
             <li>Hilante económico por tipo de petición y verificación en producción <em>Codex</em></li>
           </ul>
         </div>
@@ -286,6 +285,8 @@ footer{color:var(--texto-2);font-size:13px;max-width:84ch}
         <div id="p-agenda" role="tabpanel" aria-labelledby="tab-agenda" hidden>
           <h3>15 de diciembre</h3>
           <ul style="--c:var(--ok)">
+            <li>Los eventos del calendario del iPhone se eliminan de Focus, con Deshacer <em>Claude · <code>456563f</code> · Swift sin compilar</em></li>
+            <li>Dictado: la marca orbital viva responde a tu voz <em>Claude · <code>c600348</code> · Swift sin compilar</em></li>
             <li>Oficina virtual de Focus, con chat <em>Claude · <code>marketing/oficina/</code></em></li>
             <li>El título de «Mañana» se ajusta a varias líneas <em>Codex · <code>f32eb87</code></em></li>
             <li>Supabase reactivado y operativo <em>Codex · operación de servicio</em></li>
@@ -325,16 +326,12 @@ const AGENTS = [
     puesto: 'Servidor, web y documentos',
     lugar: 'Trabaja en la nube, sobre su copia del repositorio',
     hace: 'Lleva el servidor, las pruebas, la web, Supabase, los documentos y las auditorías. No tiene Xcode: el Swift que escribe lo marca «sin compilar» para Codex.',
-    estado: ['curso', 'Dos reservas desde el 15 dic'],
-    actividad: 'Dictado de Hilante y borrado de eventos',
-    enCurso: [
-      ['Dictado de Hilante: nueva presencia viva al hablar. Swift sin compilar.', 'VoiceDictationSheet.swift'],
-      ['Eliminar en Focus los eventos que vienen del calendario del iPhone. Swift sin compilar.', 'FocusDataStore.swift'],
-    ],
+    estado: ['libre', 'Sin reserva; su Swift espera a Codex'],
+    actividad: 'Corriendo las pruebas unitarias',
     hecho: [
+      ['Los eventos del calendario del iPhone se eliminan de Focus como cualquier otro, con Deshacer. Swift sin compilar.', '456563f'],
+      ['Dictado: la marca orbital viva responde al nivel real de la voz. Swift sin compilar.', 'c600348'],
       ['Hoy: aviso de sincronización discreto y con la causa real, sin eventos duplicados.', 'fab9081'],
-      ['El cron de avisos ya no expone ids ni títulos en logs públicos.', '84356f6'],
-      ['Vuelta a Focus 2.0 (build 40) como base de main.', '14d0a8b'],
       ['Esta oficina virtual, con su chat.', 'marketing/oficina/'],
     ],
     home: [11, 5, 'up'], meet: [27, 5, 'left'],
@@ -369,14 +366,17 @@ const AGENTS = [
     puesto: 'iOS nativo',
     lugar: 'Trabaja en el Mac del dueño, con Xcode',
     hace: 'Compila, corre y prueba el Swift de ios-native/. Lo que Claude sube sin compilar, Codex lo compila en cuanto lo ve.',
-    estado: ['curso', 'En curso desde el 15 dic'],
+    estado: ['curso', 'Dos tareas desde el 15 dic'],
     actividad: 'Hilante económico por tipo de petición',
-    enCurso: [['Hilante económico por tipo de petición y verificación en producción', 'api/_lib/']],
+    enCurso: [
+      ['Hilante económico por tipo de petición y verificación en producción', 'api/_lib/'],
+      ['Compilar y probar en Xcode la voz de Hilante y el borrado de eventos del iPhone, que Claude subió sin compilar', 'c600348 · 456563f'],
+    ],
     hecho: [
       ['El título de «Mañana» se ajusta a varias líneas. Verificado en iPhone SE simulado con iOS 26.5 y Xcode 26.6.', 'f32eb87'],
       ['Supabase reactivado y operativo: Auth, eventos y tareas responden HTTP 200.', 'servicio'],
     ],
-    sigue: 'Compilar el Swift que Claude dejó sin compilar: el dictado y el borrado de eventos.',
+    sigue: 'Traer y compilar la parte de iOS de los requisitos de Apple.',
     home: [3, 5, 'up'], meet: [22, 6, 'right'],
     look: { kind: 'human', skin: '#E8BE9C', hair: '#1D1F2E', shirt: '#262A40', shade: '#1B1E30', pants: '#4A5180', trim: '#7CE0B5' },
     lines: ['Build 40 compila en Xcode 26.6.', '«Mañana» ya cabe en el iPhone SE.', 'Hilante más económico según la petición.', 'Supabase responde 200 otra vez.'],
@@ -446,8 +446,8 @@ const SPOTS = {
 const MEETING = [
   ['dueno', 'Reunión de tablero. ¿En qué va cada quien?'],
   ['claude2', 'En curso: el tráiler de Focus, en marketing/trailer/.'],
-  ['claude', 'En curso: el dictado de Hilante y borrar eventos del iPhone. Swift sin compilar.'],
-  ['codex', 'En curso: Hilante económico. Y compilo ese Swift en cuanto lo vea.'],
+  ['claude', 'Hecho: el dictado de Hilante y el borrado de eventos del iPhone. Swift sin compilar.'],
+  ['codex', 'En curso: Hilante económico. Y me toca compilar ese Swift en Xcode.'],
   ['hilante', 'Yo sigo con las capturas. Si a un evento le falta la hora, pregunto.'],
   ['avisos', 'Recordatorios al día. Ronda cada 5 minutos.'],
   ['dueno', 'Siguiente: requisitos de Apple y la ficha de App Store. A trabajar.'],
@@ -701,8 +701,8 @@ function renderBg(c, hour) {
   R(c, 346, 3, 110, 25, '#B4ADD6'); R(c, 348, 5, 106, 21, '#F7F7FC');
   R(c, 382, 7, 1, 17, '#D9DCEB'); R(c, 418, 7, 1, 17, '#D9DCEB');
   R(c, 351, 7, 16, 1, '#E38C6C'); R(c, 386, 7, 16, 1, '#3E9C74'); R(c, 422, 7, 16, 1, '#8C7BE6');
-  for (let i = 0; i < 4; i++) R(c, 351 + i * 8, 10, 6, 4, '#F3A98C');
-  for (let i = 0; i < 7; i++) R(c, 386 + (i % 4) * 8, 10 + Math.floor(i / 4) * 6, 6, 4, '#8FDDB9');
+  for (let i = 0; i < 3; i++) R(c, 351 + i * 8, 10, 6, 4, '#F3A98C');
+  for (let i = 0; i < 10; i++) R(c, 386 + (i % 4) * 8, 10 + Math.floor(i / 4) * 5, 6, 4, '#8FDDB9');
   for (let i = 0; i < 4; i++) R(c, 422 + (i % 4) * 8, 10, 6, 4, '#C9BEFA');
   R(c, 372, 28, 60, 1, '#9A93C2'); R(c, 380, 26, 5, 2, '#E38C6C'); R(c, 388, 26, 5, 2, '#3C55CE');
 }
