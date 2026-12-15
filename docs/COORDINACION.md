@@ -41,6 +41,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
+| Claude | Oficina virtual: chat con los empleados y más identidad de Focus (no toca la app) | `marketing/oficina/` | 12-15 |
 | Claude | Tráiler de Focus (video de marca, no toca la app) | `marketing/trailer/` (carpeta nueva) | 12-15 |
 | Claude | Dictado de Hilante: nueva presencia viva al hablar (sustituye la marca quieta de «Te escucho»). **Swift sin compilar: Codex, compílalo al verlo.** | `ios-native/Focus/Views/VoiceDictationSheet.swift`, `ios-native/FocusTests/HilantePresentationTests.swift`, `ios-native/FocusUITests/HilantePresentationUITests.swift` | 12-15 |
 | Claude | Eliminar en Focus los eventos que vienen del calendario del iPhone (se quitan de Focus, no del Calendario). **Swift sin compilar.** | En `ios-native/Focus/`: `State/FocusDataStore.swift` (solo calendario del sistema y borrado de eventos), `State/FocusLocalStore.swift`, `Views/MiDiaView.swift`, `Views/CalendarioView.swift`, `Views/AjustesView.swift` (un texto) y pruebas del calendario en `ios-native/FocusTests/` | 12-15 |
