@@ -2,7 +2,7 @@
 
 Este archivo es el **tablero compartido**. Los dos asistentes (Claude Code y Codex) lo leen antes de empezar y lo actualizan al empezar y al terminar. Así trabajan sobre el mismo trabajo y no se pisan. El dueño decide las prioridades; los asistentes no las cambian por su cuenta.
 
-Última actualización: 2026-12-15 · por Codex
+Última actualización: 2026-12-15 · por Claude
 
 ## 1. La regla de oro
 
@@ -43,6 +43,8 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 |---|---|---|---|
 | Claude | Tráiler de Focus (video de marca, no toca la app) | `marketing/trailer/` (carpeta nueva) | 12-15 |
 | Claude | Oficina virtual de Focus (página de marca con los agentes como empleados, no toca la app) | `marketing/oficina/` (carpeta nueva) | 12-15 |
+| Claude | Dictado de Hilante: nueva presencia viva al hablar (sustituye la marca quieta de «Te escucho»). **Swift sin compilar: Codex, compílalo al verlo.** | `ios-native/Focus/Views/VoiceDictationSheet.swift`, `ios-native/FocusTests/HilantePresentationTests.swift`, `ios-native/FocusUITests/HilantePresentationUITests.swift` | 12-15 |
+| Claude | Eliminar en Focus los eventos que vienen del calendario del iPhone (se quitan de Focus, no del Calendario). **Swift sin compilar.** | En `ios-native/Focus/`: `State/FocusDataStore.swift` (solo calendario del sistema y borrado de eventos), `State/FocusLocalStore.swift`, `Views/MiDiaView.swift`, `Views/CalendarioView.swift`, `Views/AjustesView.swift` (un texto) y pruebas del calendario en `ios-native/FocusTests/` | 12-15 |
 | Codex | Hilante económico por tipo de petición y verificación en producción | `api/_lib/` de IA, `tests/` y `scripts/` de IA, `.env.example`, docs de costes y admisión de modelos en `supabase/migrations/` si hace falta | 12-15 |
 
 ### Hecho (últimos)
