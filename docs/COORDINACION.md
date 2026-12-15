@@ -2,7 +2,7 @@
 
 Este archivo es el **tablero compartido**. Los dos asistentes (Claude Code y Codex) lo leen antes de empezar y lo actualizan al empezar y al terminar. Así trabajan sobre el mismo trabajo y no se pisan. El dueño decide las prioridades; los asistentes no las cambian por su cuenta.
 
-Última actualización: 2026-12-15 · por Claude
+Última actualización: 2026-12-15 · por Codex
 
 ## 1. La regla de oro
 
@@ -41,7 +41,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
-| — | (nadie ha reservado nada) | — | — |
+| Codex | Comprobar el build 40, corregir el título largo de «Mañana» y verificar Supabase | `ios-native/Focus/Views/MiDiaView.swift` y `docs/COORDINACION.md` | 12-15 |
 
 ### Hecho (últimos)
 
