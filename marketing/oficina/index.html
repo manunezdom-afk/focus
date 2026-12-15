@@ -190,7 +190,10 @@ footer{color:var(--tenue);font-size:13px;max-width:80ch}
         <h2 id="h-board">Tablero</h2>
         <h3 style="--c:var(--coral)">En curso</h3>
         <ul style="--c:var(--coral)">
-          <li>Tráiler de Focus, video de marca <em>· Claude · <code>marketing/trailer/</code></em></li>
+          <li>Tráiler de Focus, video de marca <em>· Claude</em></li>
+          <li>Dictado de Hilante: nueva presencia viva al hablar <em>· Claude · Swift sin compilar</em></li>
+          <li>Eliminar en Focus los eventos del calendario del iPhone <em>· Claude · Swift sin compilar</em></li>
+          <li>Hilante económico por tipo de petición y verificación en producción <em>· Codex</em></li>
         </ul>
         <h3 style="--c:var(--lavanda)">Siguiente</h3>
         <ol style="--c:var(--lavanda)">
@@ -232,8 +235,12 @@ const AGENTS = [
     puesto: 'Servidor, web y documentos',
     lugar: 'Trabaja en la nube, sobre su copia del repositorio',
     hace: 'Lleva el servidor, las pruebas, la web, Supabase, los documentos y las auditorías. No tiene Xcode: el Swift que escribe lo marca «sin compilar» para Codex.',
-    estado: ['libre', 'Sin reserva en el tablero'],
-    actividad: 'Corriendo las pruebas unitarias',
+    estado: ['curso', 'Dos reservas desde el 15 dic'],
+    actividad: 'Dictado de Hilante y borrado de eventos',
+    enCurso: [
+      ['Dictado de Hilante: nueva presencia viva al hablar. Swift sin compilar.', 'VoiceDictationSheet.swift'],
+      ['Eliminar en Focus los eventos que vienen del calendario del iPhone. Swift sin compilar.', 'FocusDataStore.swift'],
+    ],
     hecho: [
       ['Hoy: aviso de sincronización discreto y con la causa real, sin eventos duplicados.', 'fab9081'],
       ['El cron de avisos ya no expone ids ni títulos en logs públicos.', '84356f6'],
@@ -242,7 +249,7 @@ const AGENTS = [
     ],
     home: [11, 5, 'up'], meet: [27, 5, 'left'],
     look: { kind: 'human', skin: '#F0C9A8', hair: '#7A4A2F', shirt: '#D97757', shade: '#BF6246', pants: '#3B4160', acc: 'cascos' },
-    lines: ['git pull --rebase origin main.', '148 pruebas unitarias en verde.', 'Push directo a main, sin --force.', 'Solo subo los archivos que toqué.'],
+    lines: ['git pull --rebase origin main.', '148 pruebas unitarias en verde.', 'Push directo a main, sin --force.', 'Swift sin compilar: aviso a Codex.'],
     errands: [
       { tipo: 'cafe', w: 1 },
       { tipo: 'tablero', w: 2, line: 'Reservo mis archivos antes de editar.' },
@@ -256,7 +263,7 @@ const AGENTS = [
     hace: 'Prepara el tráiler de Focus. Es video de marca: no toca la app.',
     estado: ['curso', 'En curso desde el 15 dic'],
     actividad: 'Montando el tráiler de Focus',
-    enCurso: ['Tráiler de Focus (video de marca)', 'marketing/trailer/'],
+    enCurso: [['Tráiler de Focus (video de marca)', 'marketing/trailer/']],
     hecho: [],
     home: [16, 5, 'up'], meet: [27, 6, 'left'],
     look: { kind: 'human', skin: '#D9A77F', hair: '#2E2230', shirt: '#D97757', shade: '#BF6246', pants: '#2A2F52', acc: 'boina', accColor: '#2B3160', largo: true },
@@ -272,20 +279,21 @@ const AGENTS = [
     puesto: 'iOS nativo',
     lugar: 'Trabaja en el Mac del dueño, con Xcode',
     hace: 'Compila, corre y prueba el Swift de ios-native/. Lo que Claude sube sin compilar, Codex lo compila en cuanto lo ve.',
-    estado: ['libre', 'Sin reserva en el tablero'],
-    actividad: 'Probando el build 40 en el simulador',
+    estado: ['curso', 'En curso desde el 15 dic'],
+    actividad: 'Hilante económico por tipo de petición',
+    enCurso: [['Hilante económico por tipo de petición y verificación en producción', 'api/_lib/']],
     hecho: [
       ['El título de «Mañana» se ajusta a varias líneas. Verificado en iPhone SE simulado con iOS 26.5 y Xcode 26.6.', 'f32eb87'],
       ['Supabase reactivado y operativo: Auth, eventos y tareas responden HTTP 200.', 'servicio'],
     ],
-    sigue: 'Traer y compilar la parte de iOS de los requisitos de Apple.',
+    sigue: 'Compilar el Swift que Claude dejó sin compilar: el dictado y el borrado de eventos.',
     home: [3, 5, 'up'], meet: [22, 6, 'right'],
     look: { kind: 'human', skin: '#E8BE9C', hair: '#1D1F2E', shirt: '#262A40', shade: '#1B1E30', pants: '#4A5180', trim: '#7CE0B5' },
-    lines: ['Build 40 compila en Xcode 26.6.', '«Mañana» ya cabe en el iPhone SE.', 'Simulador con iOS 26.5, todo en orden.', 'Supabase responde 200 otra vez.'],
+    lines: ['Build 40 compila en Xcode 26.6.', '«Mañana» ya cabe en el iPhone SE.', 'Hilante más económico según la petición.', 'Supabase responde 200 otra vez.'],
     errands: [
       { tipo: 'cafe', w: 2 },
       { tipo: 'tablero', w: 1, line: 'Muevo mi línea a Hecho, con el hash.' },
-      { tipo: 'visita', a: 'claude', w: 2, line: '¿Tienes Swift sin compilar? Yo lo compilo.', reply: 'Cuando lo tenga, lo marco en el tablero.' },
+      { tipo: 'visita', a: 'claude', w: 2, line: '¿Tienes Swift sin compilar? Yo lo compilo.', reply: 'Sí: el dictado y el borrado de eventos.' },
     ],
   },
   {
@@ -348,8 +356,8 @@ const SPOTS = {
 const MEETING = [
   ['dueno', 'Reunión de tablero. ¿En qué va cada quien?'],
   ['claude2', 'En curso: el tráiler de Focus, en marketing/trailer/.'],
-  ['claude', 'Hecho: Hoy sincroniza sin eventos duplicados (fab9081).'],
-  ['codex', 'Hecho: «Mañana» en varias líneas (f32eb87). Supabase, operativo.'],
+  ['claude', 'En curso: el dictado de Hilante y borrar eventos del iPhone. Swift sin compilar.'],
+  ['codex', 'En curso: Hilante económico. Y compilo ese Swift en cuanto lo vea.'],
   ['hilante', 'Yo sigo con las capturas. Si a un evento le falta la hora, pregunto.'],
   ['avisos', 'Recordatorios al día. Ronda cada 5 minutos.'],
   ['dueno', 'Siguiente: requisitos de Apple y la ficha de App Store. A trabajar.'],
@@ -593,7 +601,7 @@ function renderBg(c, hour) {
   R(c, 346, 3, 110, 25, '#B4ADD6'); R(c, 348, 5, 106, 21, '#F7F7FC');
   R(c, 382, 7, 1, 17, '#D9DCEB'); R(c, 418, 7, 1, 17, '#D9DCEB');
   R(c, 351, 7, 16, 1, '#E38C6C'); R(c, 386, 7, 16, 1, '#3E9C74'); R(c, 422, 7, 16, 1, '#8C7BE6');
-  R(c, 351, 10, 7, 5, '#F3A98C');
+  for (let i = 0; i < 4; i++) R(c, 351 + i * 8, 10, 6, 4, '#F3A98C');
   for (let i = 0; i < 7; i++) R(c, 386 + (i % 4) * 8, 10 + Math.floor(i / 4) * 6, 6, 4, '#8FDDB9');
   for (let i = 0; i < 4; i++) R(c, 422 + (i % 4) * 8, 10, 6, 4, '#C9BEFA');
   R(c, 372, 28, 60, 1, '#9A93C2'); R(c, 380, 26, 5, 2, '#E38C6C'); R(c, 388, 26, 5, 2, '#3C55CE');
@@ -864,7 +872,7 @@ const esc = (s) => s.replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>'
 function renderCard() {
   const a = byId[selected];
   let h = `<h3>${esc(a.nombre)}${a.id === 'dueno' ? ' (el dueño)' : ''}</h3><p class="puesto">${esc(a.puesto)}</p><p class="lugar">${esc(a.lugar)}</p><p class="hace">${esc(a.hace)}</p><dl>`;
-  h += `<div><dt>Ahora</dt><dd><span class="estado ${a.estado[0]}">${esc(a.estado[1])}</span>${a.enCurso ? `<div style="margin-top:7px">${esc(a.enCurso[0])} <span class="chip">${esc(a.enCurso[1])}</span></div>` : ''}</dd></div>`;
+  h += `<div><dt>Ahora</dt><dd><span class="estado ${a.estado[0]}">${esc(a.estado[1])}</span>${a.enCurso ? `<ul style="margin-top:8px">${a.enCurso.map(([t, c]) => `<li>${esc(t)} <span class="chip">${esc(c)}</span></li>`).join('')}</ul>` : ''}</dd></div>`;
   if (a.hecho.length) h += `<div><dt>${esc(a.hechoTitulo || 'Hecho reciente')}</dt><dd><ul>${a.hecho.map(([t, c]) => `<li>${esc(t)} <span class="chip">${esc(c)}</span></li>`).join('')}</ul></dd></div>`;
   if (a.sigue) h += `<div><dt>Le toca después</dt><dd>${esc(a.sigue)}</dd></div>`;
   card.innerHTML = h + '</dl>';
