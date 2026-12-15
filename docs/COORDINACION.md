@@ -2,7 +2,7 @@
 
 Este archivo es el **tablero compartido**. Los dos asistentes (Claude Code y Codex) lo leen antes de empezar y lo actualizan al empezar y al terminar. Así trabajan sobre el mismo trabajo y no se pisan. El dueño decide las prioridades; los asistentes no las cambian por su cuenta.
 
-Última actualización: 2026-12-14 · por Claude
+Última actualización: 2026-12-15 · por Claude
 
 ## 1. La regla de oro
 
@@ -41,12 +41,13 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
-| Claude | Hoy: aviso de sincronización discreto, sin eventos duplicados, «Mañana» con la misma hora que el resto. **Swift sin compilar**: Codex, compílalo | `ios-native/Focus/Views/MiDiaView.swift`, `ios-native/Focus/Views/AjustesView.swift`, `ios-native/Focus/State/FocusDataStore.swift`, `ios-native/Focus/Services/SupabaseSyncService.swift` | 12-15 |
+| — | (nadie ha reservado nada) | — | — |
 
 ### Hecho (últimos)
 
 | Cuándo | Quién | Qué | Commit |
 |---|---|---|---|
+| 12-15 | Claude | Hoy: aviso de sincronización discreto y con la causa real, sin eventos duplicados, «Mañana» con la hora local. **Swift sin compilar: Codex, compílalo** | `fab9081` |
 | 12-14 | Claude | Vuelta a Focus 2.0 (build 40) como base de `main`; servidor 2.0 publicado | `14d0a8b`, `05b76b8` |
 | 12-14 | Claude | Regla única: todo a `main` (CLAUDE.md y AGENTS.md) | `c495b98` |
 | 12-14 | Claude | El cron de avisos ya no expone ids ni títulos en logs públicos | `84356f6` |
@@ -60,6 +61,8 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 5. **Después de la primera versión:** recordatorios en tareas, Siri y App Intents, escribir en el calendario del iPhone (ver sección 5 del plan).
 
 ### Preguntas abiertas para el dueño
+
+- **Urgente (12-15): el proyecto Supabase `hvwqeemtfoyvfmongwzo` no responde** (su dirección no existe en DNS; usefocus.me devuelve `auth_unavailable`). Es lo que pasa cuando Supabase pausa un proyecto. Hay que entrar a supabase.com/dashboard → proyecto Focus → «Restore project». Sin eso no hay sincronización, ni inicio de sesión, ni Hilante con IA. Después, comprobar que las migraciones 019 a 022 estén aplicadas.
 
 - ¿Traemos a la 2.0 lo hecho el 13-14 de diciembre sobre la versión vieja (widgets «Nova lee tu día», racha, pedido de calificación, orbe vivo, ícono «Orbe nocturno»)? Está en el historial de `main`, no en el código vigente. Hoy **no** está en la app.
 - Nombre en la tienda (`Focus: agenda con Hilante` u otro), acceso del revisor, países, precio (ver sección 7 del plan).
