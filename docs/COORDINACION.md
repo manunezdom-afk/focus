@@ -10,6 +10,7 @@ Este archivo es el **tablero compartido**. Los dos asistentes (Claude Code y Cod
 2. **Una sola base: Focus 2.0** (Hilante, pestañas Hoy · Pendientes · Agenda, build ≥ 40). Si tu copia local no la tiene, para y avisa.
 3. **Una sola carpeta de trabajo** en el Mac del dueño (`/Users/martinnunezdominguez/Developer/focus`). Claude trabaja en la nube sobre su propia copia del mismo repositorio; no comparten disco, solo `main`.
 4. **Nadie trabaja en ramas aparte.** `focus-os-dev` y `codex/*` están obsoletas. Si una herramienta obliga a usar otra rama, se pushea cada cambio también a `main`.
+5. **Antes de darle a ▶ en Xcode, el Mac baja `main`:** `npm run native:ios:update` (o `npm run native:ios:check`, que además avisa si no compila). Xcode compila el disco del Mac, no GitHub. El número que debe verse está en la app, en Ajustes → Acerca de Focus («build N»).
 
 ## 2. Protocolo de cada tarea (los dos, siempre igual)
 
@@ -48,6 +49,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Cuándo | Quién | Qué | Commit |
 |---|---|---|---|
+| 12-15 | Claude | `main` ya tenía el build 41; lo que no llegaba era la carpeta del Mac. Comando único `npm run native:ios:update` (y `native:ios:check`, que además compila) que deja esa carpeta al día con `main` sin borrar nada y abre Xcode en ella. Probado en copias de prueba con ocho casos; la parte de `xcodebuild` y `open` **falta probarla en el Mac**. | `scripts/actualizar-xcode.sh` |
 | 12-15 | Claude | Tráiler de Focus de 55 s (animación, música y script de render) en `marketing/trailer/`. No toca la app ni el sitio. El video no se guarda en git: se genera con `node render.cjs`. | `9040664` |
 | 12-15 | Claude | Oficina virtual: chat con los empleados (pregunta al momento o encargo a Claude Code; protocolo en `marketing/oficina/README.md`) y colores, tipografía y pestañas de Focus. No toca la app. | `38769a6` |
 | 12-15 | Claude | Los eventos del calendario del iPhone se eliminan de Focus como cualquier otro, con Deshacer; el Calendario no se toca. Sustituye el aviso que mandaba a la app Calendario. Lógica y pruebas verificadas con Swift 6.1 en Linux; **falta compilar en Xcode**. | `456563f` |

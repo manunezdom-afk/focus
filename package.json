@@ -10,6 +10,8 @@
     "build:icons": "node scripts/build-icons.mjs",
     "build:ios-icons": "node scripts/build-ios-icons.mjs",
     "native:ios:open": "open ios-native/Focus.xcodeproj",
+    "native:ios:update": "bash scripts/actualizar-xcode.sh",
+    "native:ios:check": "bash scripts/actualizar-xcode.sh --compilar",
     "cap:ios:sync": "npm run build && npx cap sync ios",
     "cap:ios:open": "npx cap open ios",
     "cap:ios:run": "npm run build && npx cap sync ios && npx cap open ios",

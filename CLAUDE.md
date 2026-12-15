@@ -79,6 +79,16 @@ xcodebuild -scheme Focus -destination "platform=iOS Simulator,name=iPhone 17,OS=
 - **Deploy target**: iOS 17.0
 - **No tiene Pods ni SPM packages todavía** (Fase 1 pura SwiftUI)
 
+## Que los cambios lleguen al build de Xcode (2026-12-15)
+
+Xcode compila lo que hay en el disco del Mac, no lo que hay en GitHub. Que algo esté en `main` no basta: la carpeta del Mac tiene que bajarlo antes de darle a ▶. El 15 de diciembre `main` tenía el build 41 y el dueño seguía viendo el build viejo por eso.
+
+- **En el Mac, antes de ▶:** `npm run native:ios:update`. Baja `main` sin borrar nada (guarda y repone los cambios sin commit), cambia a `main` si la carpeta estaba en otra rama, comprueba que no falte ningún commit, dice el número de build y abre en Xcode el proyecto de esa carpeta.
+- **Si se actualizó y la app sigue igual:** `npm run native:ios:check` hace lo mismo y además compila; si no compila, lista los errores. Un build que falla deja instalada la app anterior.
+- **Cómo saber qué build corre:** en la app, Ajustes → Acerca de Focus muestra «1.0 · build N». Debe coincidir con `CURRENT_PROJECT_VERSION`.
+- **Cada tanda de cambios de iOS que se sube a `main` sube también `CURRENT_PROJECT_VERSION`** (los cuatro valores del `project.pbxproj`), y el asistente le dice al dueño qué número debe ver. Sin eso no hay forma de distinguir el build nuevo del viejo.
+- **Codex (o cualquier agente en el Mac):** correr `npm run native:ios:update` al empezar y cada vez que el dueño diga que no ve los cambios.
+
 ## Mobile builds legacy — Expo (archivado)
 
 Los builds Expo del viejo `legacy-expo/` se hacen desde `~/Developer/focus-expo-xcode-test/mobile/` si alguna vez se necesitan como referencia. No correr desde el worktree (no tiene `node_modules`).
