@@ -5049,6 +5049,19 @@ final class FocusDataStore: ObservableObject {
     /// Solo se mergean en la capa de lectura (`eventsFor(date:)`). No se
     /// persisten — se re-fetchean del sistema en cada launch/refresh.
     @Published private(set) var systemEvents: [FocusEvent] = [] { didSet { refreshHomeReply() } }
+    /// Eventos del iPhone que el usuario eliminó en Focus. Focus deja de
+    /// mostrarlos y de tenerlos en cuenta; el Calendario del iPhone no se
+    /// toca. Se guardan por cuenta y nunca pasan por el sync.
+    struct HiddenSystemEvent: Codable, Equatable {
+        let id: UUID
+        /// `calendarDuplicateKey`: reconoce la misma actividad aunque el
+        /// sistema le cambie el identificador o llegue por otro calendario.
+        let key: String
+        /// Fin del evento (o su inicio, si no tiene fin). Cuando queda fuera
+        /// de la ventana que se consulta, ya no hace falta recordarlo.
+        let endsAt: Date
+    }
+    private var hiddenSystemEvents: [HiddenSystemEvent] = []
     @Published var tasks: [FocusTask] { didSet { refreshHomeReply() } }
     @Published var suggestions: [NovaSuggestion]
     @Published var novaMessages: [NovaMessage] {
@@ -5219,6 +5232,7 @@ final class FocusDataStore: ObservableObject {
             self?.refreshSystemEvents()
         }
         NovaMemoryStore.shared.reloadForCurrentAccount()
+        hiddenSystemEvents = FocusLocalStore.load([HiddenSystemEvent].self, forKey: .hiddenSystemEvents) ?? []
         refreshSystemEvents()
         restoreHomeReply()
     }
@@ -5241,13 +5255,70 @@ final class FocusDataStore: ObservableObject {
         let todayStart = cal.startOfDay(for: Date())
         let windowStart = cal.date(byAdding: .day, value: -1, to: todayStart) ?? todayStart
         let windowEnd = cal.date(byAdding: .day, value: 45, to: todayStart) ?? todayStart
-        let refreshed = SystemCalendarService.shared.events(from: windowStart, to: windowEnd)
+        // Lo eliminado que ya quedó atrás de la ventana no puede volver a
+        // aparecer: se olvida para que la lista no crezca sin límite.
+        let remembered = hiddenSystemEvents.filter { $0.endsAt >= windowStart }
+        if remembered.count != hiddenSystemEvents.count {
+            hiddenSystemEvents = remembered
+            persistHiddenSystemEvents()
+        }
+        let refreshed = Self.visibleSystemEvents(
+            SystemCalendarService.shared.events(from: windowStart, to: windowEnd),
+            hidden: hiddenSystemEvents)
         if refreshed != systemEvents {
             systemEvents = refreshed
             if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
         }
         syncWidgetSnapshot()
     }
+
+    /// Lo que Focus muestra del calendario del iPhone: todo menos lo que el
+    /// usuario eliminó aquí.
+    static func visibleSystemEvents(_ fetched: [FocusEvent], hidden: [HiddenSystemEvent]) -> [FocusEvent] {
+        guard !hidden.isEmpty else { return fetched }
+        let ids = Set(hidden.map(\.id))
+        let keys = Set(hidden.map(\.key))
+        return fetched.filter { !ids.contains($0.id) && !keys.contains($0.calendarDuplicateKey) }
+    }
+
+    private func persistHiddenSystemEvents() {
+        FocusLocalStore.save(hiddenSystemEvents, forKey: .hiddenSystemEvents)
+    }
+
+    /// Elimina de Focus un evento que vino del calendario del iPhone. El
+    /// evento sigue en el Calendario: Focus no escribe en EventKit ni depende
+    /// de los permisos de esa cuenta.
+    @discardableResult
+    func removeSystemEventFromFocus(_ id: UUID) -> Bool {
+        guard let event = systemEvents.first(where: { $0.id == id }) else { return false }
+        hiddenSystemEvents.removeAll { $0.id == id }
+        hiddenSystemEvents.append(HiddenSystemEvent(id: id, key: event.calendarDuplicateKey,
+                                                    endsAt: event.endTime ?? event.startTime))
+        persistHiddenSystemEvents()
+        systemEvents.removeAll { $0.id == id }
+        if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
+        syncWidgetSnapshot()
+        return true
+    }
+
+    private func restoreSystemEvent(_ event: FocusEvent) -> Bool {
+        hiddenSystemEvents.removeAll { $0.id == event.id }
+        persistHiddenSystemEvents()
+        if !systemEvents.contains(where: { $0.id == event.id }) {
+            systemEvents.append(event)
+        }
+        if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
+        syncWidgetSnapshot()
+        return true
+    }
+
+    #if DEBUG
+    /// Solo pruebas: entrega lo que devolvería el calendario del iPhone, sin
+    /// pedir permiso ni leer EventKit.
+    func receiveSystemEventsForTesting(_ fetched: [FocusEvent]) {
+        systemEvents = Self.visibleSystemEvents(fetched, hidden: hiddenSystemEvents)
+    }
+    #endif
 
     private func persistPendingDeleteEvents() {
         FocusLocalStore.save(Array(pendingDeleteEventIds), forKey: .pendingDeleteEvents)
@@ -5549,6 +5620,7 @@ final class FocusDataStore: ObservableObject {
         localSaveError = nil
         notificationPermissionDenied = false
         systemEvents = []
+        hiddenSystemEvents = FocusLocalStore.load([HiddenSystemEvent].self, forKey: .hiddenSystemEvents) ?? []
         refreshSystemEvents()
         restoreHomeReply()
         syncWidgetSnapshot()
@@ -6026,17 +6098,28 @@ final class FocusDataStore: ObservableObject {
         let expiresAt: Date
     }
 
+    /// Elimina un evento de Focus, venga de donde venga. Uno propio se borra
+    /// (y se sincroniza); uno del calendario del iPhone solo deja de verse
+    /// en Focus y sigue intacto en el Calendario.
     func deleteEventWithUndo(_ id: UUID) -> EventDeletionReceipt? {
-        guard let event = events.first(where: { $0.id == id && $0.effectiveSource == .local }),
-              deleteEvent(id) else { return nil }
-        return EventDeletionReceipt(event: event, generation: accountGeneration,
+        if let event = events.first(where: { $0.id == id && $0.effectiveSource == .local }) {
+            guard deleteEvent(id) else { return nil }
+            return EventDeletionReceipt(event: event, generation: accountGeneration,
+                                        expiresAt: Date().addingTimeInterval(10))
+        }
+        guard let external = systemEvents.first(where: { $0.id == id }),
+              removeSystemEventFromFocus(id) else { return nil }
+        return EventDeletionReceipt(event: external, generation: accountGeneration,
                                     expiresAt: Date().addingTimeInterval(10))
     }
 
     @discardableResult
     func undoEventDeletion(_ receipt: EventDeletionReceipt) -> Bool {
-        guard receipt.generation == accountGeneration, Date() <= receipt.expiresAt,
-              !events.contains(where: { $0.id == receipt.event.id }) else { return false }
+        guard receipt.generation == accountGeneration, Date() <= receipt.expiresAt else { return false }
+        if hiddenSystemEvents.contains(where: { $0.id == receipt.event.id }) {
+            return restoreSystemEvent(receipt.event)
+        }
+        guard !events.contains(where: { $0.id == receipt.event.id }) else { return false }
         // Same ID and a newer outbox revision supersede a queued or in-flight
         // delete. Supabase upsert clears its tombstone; replay cannot duplicate it.
         return addEvent(receipt.event)
@@ -9114,6 +9197,7 @@ final class FocusDataStore: ObservableObject {
         settings = .defaults
         novaContext = NovaContext()
         systemEvents = []
+        hiddenSystemEvents = []
         restoringHomeReply = false
         dismissedDemoEventTitles = []
         dismissedDemoTaskTitles = []

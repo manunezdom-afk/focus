@@ -14,7 +14,7 @@ Focus convierte lo que tienes en mente en un siguiente paso: **capturar → orga
 
 Se empieza sin cuenta, con listas vacías y datos en este iPhone. Los ejemplos se identifican y no se guardan automáticamente. Las peticiones sencillas pueden interpretarse en el dispositivo; las que necesitan el servicio de IA requieren cuenta, conexión y consentimiento. El dictado exige reconocimiento disponible en el dispositivo y permite revisar el texto.
 
-El calendario del iPhone se consulta con permiso y se modifica en Calendario. Una fecha límite de tarea no programa automáticamente un aviso: los avisos se configuran en los eventos.
+El calendario del iPhone se consulta con permiso y se modifica en Calendario. Un evento del iPhone se puede eliminar de Focus: deja de verse en Focus y sigue igual en Calendario. Una fecha límite de tarea no programa automáticamente un aviso: los avisos se configuran en los eventos.
 
 No anunciar importación desde fotos, recordatorios geográficos, voz conversacional continua, conexiones directas con Google/Outlook ni planificación autónoma.
 
