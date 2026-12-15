@@ -41,28 +41,30 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
-| Codex | Comprobar el build 40, corregir el título largo de «Mañana» y verificar Supabase | `ios-native/Focus/Views/MiDiaView.swift` y `docs/COORDINACION.md` | 12-15 |
+| — | (nadie ha reservado nada) | — | — |
 
 ### Hecho (últimos)
 
 | Cuándo | Quién | Qué | Commit |
 |---|---|---|---|
-| 12-15 | Claude | Hoy: aviso de sincronización discreto y con la causa real, sin eventos duplicados, «Mañana» con la hora local. **Swift sin compilar: Codex, compílalo** | `fab9081` |
+| 12-15 | Codex | El título de «Mañana» se ajusta a varias líneas. Verificados el texto completo y el acceso a Agenda en iPhone SE simulado con iOS 26.5 y Xcode 26.6. | `f32eb87` |
+| 12-15 | Codex | Supabase reactivado y operativo. Auth, eventos y tareas responden HTTP 200. Con sesión inválida, producción vuelve a responder 401. Esquema y permisos de 019–022 verificados en lectura. Las tres columnas de 019 están presentes aunque falta su número en el historial. | Operación de servicio |
+| 12-15 | Claude | Hoy: aviso de sincronización discreto y con la causa real, sin eventos duplicados, «Mañana» con la hora local. | `fab9081` |
 | 12-14 | Claude | Vuelta a Focus 2.0 (build 40) como base de `main`; servidor 2.0 publicado | `14d0a8b`, `05b76b8` |
 | 12-14 | Claude | Regla única: todo a `main` (CLAUDE.md y AGENTS.md) | `c495b98` |
 | 12-14 | Claude | El cron de avisos ya no expone ids ni títulos en logs públicos | `84356f6` |
 
+**Verificación del 15 de diciembre.** En la base `f68e5a6` pasaron 148 pruebas unitarias y 5 de interfaz. La bienvenida pasó al repetirla por separado. Tras el ajuste de «Mañana» se repitieron las 148 unitarias, la prueba de carga y error de sincronización y una prueba local adicional de texto largo y navegación. Todas pasaron. Falta validar una sincronización con una sesión real del iPhone. Las pruebas de la app usaron datos sintéticos, sin llamadas de pago a la IA.
+
 ### Siguiente (orden de prioridad; el dueño lo cambia)
 
-1. **Dueño:** compilar `main` en Xcode y confirmar que se ve como el build 40 (Hilante, Hoy · Pendientes · Agenda, ícono orbital).
+1. [x] **Compilación verificada el 15 de diciembre.** El build 40 muestra el ícono orbital, Hoy, Pendientes, Agenda e Hilante. En Xcode la versión comercial todavía es 1.0.
 2. **Requisitos de Apple ya hechos en otra rama** (`claude/vibrant-euler-xjzaij`, se integra con `main` sin conflictos): cuenta del revisor sin código por correo, «Reportar respuesta» de Hilante, quitar GoogleSignIn (`276e8c1`); periodo de gracia de 14 días en precios de IA, `/api/health` y chequeo diario (`0c45966`); nombres Hoy · Pendientes · Agenda en la web (`17d1e80`). **Hay que compilar el Swift antes de dejarlo en `main`.** Orden sugerido: Claude trae lo del servidor y la web; Codex trae y compila lo de iOS.
 3. **Ficha de App Store para la 2.0:** nombre, subtítulo, descripción, privacidad, edad, notas de revisión y capturas. La fuente vigente es `docs/focus-2/RELEASE.md` y `docs/focus-2/PLAN_MEJORA_Y_LANZAMIENTO.md`. Los documentos `docs/app-store-*.md` son de la versión vieja.
 4. **Archive, Validate y TestFlight** del build candidato (lo hace el dueño o un agente con computer use en su Mac).
 5. **Después de la primera versión:** recordatorios en tareas, Siri y App Intents, escribir en el calendario del iPhone (ver sección 5 del plan).
 
 ### Preguntas abiertas para el dueño
-
-- **Urgente (12-15): el proyecto Supabase `hvwqeemtfoyvfmongwzo` no responde** (su dirección no existe en DNS; usefocus.me devuelve `auth_unavailable`). Es lo que pasa cuando Supabase pausa un proyecto. Hay que entrar a supabase.com/dashboard → proyecto Focus → «Restore project». Sin eso no hay sincronización, ni inicio de sesión, ni Hilante con IA. Después, comprobar que las migraciones 019 a 022 estén aplicadas.
 
 - ¿Traemos a la 2.0 lo hecho el 13-14 de diciembre sobre la versión vieja (widgets «Nova lee tu día», racha, pedido de calificación, orbe vivo, ícono «Orbe nocturno»)? Está en el historial de `main`, no en el código vigente. Hoy **no** está en la app.
 - Nombre en la tienda (`Focus: agenda con Hilante` u otro), acceso del revisor, países, precio (ver sección 7 del plan).
