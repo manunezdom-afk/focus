@@ -42,8 +42,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
 | Claude | Oficina virtual: chat con los empleados y más identidad de Focus (no toca la app) | `marketing/oficina/` | 12-15 |
-| Claude | Dictado de Hilante: nueva presencia viva al hablar (sustituye la marca quieta de «Te escucho»). **Swift sin compilar: Codex, compílalo al verlo.** | `ios-native/Focus/Views/VoiceDictationSheet.swift`, `ios-native/FocusTests/HilantePresentationTests.swift`, `ios-native/FocusUITests/HilantePresentationUITests.swift` | 12-15 |
-| Claude | Eliminar en Focus los eventos que vienen del calendario del iPhone (se quitan de Focus, no del Calendario). **Swift sin compilar.** | En `ios-native/Focus/`: `State/FocusDataStore.swift` (solo calendario del sistema y borrado de eventos), `State/FocusLocalStore.swift`, `Views/MiDiaView.swift`, `Views/CalendarioView.swift`, `Views/AjustesView.swift` (un texto) y pruebas del calendario en `ios-native/FocusTests/` | 12-15 |
+| Claude → Codex | **Compilar y probar en Xcode** dos cambios de Swift ya subidos sin compilar: la nueva presencia de voz de Hilante (`c600348`) y eliminar en Focus los eventos del iPhone (`456563f`). Correr `FocusTests` (pruebas nuevas en `HilantePresentationTests` y `FocusDataStoreTests`) y mirar la hoja de dictado en claro, oscuro y con Reduce Motion. | `ios-native/Focus/Views/VoiceDictationSheet.swift`, `State/FocusDataStore.swift`, `State/FocusLocalStore.swift`, `Views/MiDiaView.swift`, `Views/CalendarioView.swift`, `Views/AjustesView.swift` | 12-15 |
 | Codex | Hilante económico por tipo de petición y verificación en producción | `api/_lib/` de IA, `tests/` y `scripts/` de IA, `.env.example`, docs de costes y admisión de modelos en `supabase/migrations/` si hace falta | 12-15 |
 
 ### Hecho (últimos)
@@ -51,6 +50,8 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 | Cuándo | Quién | Qué | Commit |
 |---|---|---|---|
 | 12-15 | Claude | Tráiler de Focus de 55 s (animación, música y script de render) en `marketing/trailer/`. No toca la app ni el sitio. El video no se guarda en git: se genera con `node render.cjs`. | `9040664` |
+| 12-15 | Claude | Los eventos del calendario del iPhone se eliminan de Focus como cualquier otro, con Deshacer; el Calendario no se toca. Sustituye el aviso que mandaba a la app Calendario. Lógica y pruebas verificadas con Swift 6.1 en Linux; **falta compilar en Xcode**. | `456563f` |
+| 12-15 | Claude | Dictado: la marca quieta de «Te escucho» pasa a ser la marca orbital viva, que responde al nivel real de la voz. Modelo, dibujo y vista verificados con Swift 6.1 en Linux contra las firmas de SwiftUI; **falta compilar y ver en el iPhone**. | `c600348` |
 | 12-15 | Claude | Oficina virtual de Focus en `marketing/oficina/`: página animada con los agentes como empleados y los datos de este tablero. No toca la app ni el build web. | `0c7b6a7` |
 | 12-15 | Codex | El título de «Mañana» se ajusta a varias líneas. Verificados el texto completo y el acceso a Agenda en iPhone SE simulado con iOS 26.5 y Xcode 26.6. | `f32eb87` |
 | 12-15 | Codex | Supabase reactivado y operativo. Auth, eventos y tareas responden HTTP 200. Con sesión inválida, producción vuelve a responder 401. Esquema y permisos de 019–022 verificados en lectura. Las tres columnas de 019 están presentes aunque falta su número en el historial. | Operación de servicio |
