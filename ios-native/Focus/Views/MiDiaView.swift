@@ -19,7 +19,6 @@ struct MiDiaView: View {
     @State private var editingEvent: FocusEvent?
     @State private var lastCompletedTask: UUID?
     @State private var deletedEvent: FocusDataStore.EventDeletionReceipt?
-    @State private var externalDeletionNotice = false
     @State private var changingAdvice = false
     @State private var showAdvicePermissionHelp = false
 
@@ -246,7 +245,8 @@ struct MiDiaView: View {
                 VStack(spacing: 8) {
                 if let receipt = deletedEvent, receipt.generation == store.accountGeneration {
                     HStack {
-                        Text("Evento eliminado").font(.subheadline)
+                        Text(receipt.event.effectiveSource == .local ? "Evento eliminado" : "Eliminado de Focus")
+                            .font(.subheadline)
                         Spacer()
                         Button("Deshacer") {
                             if store.undoEventDeletion(receipt) { deletedEvent = nil }
@@ -271,11 +271,6 @@ struct MiDiaView: View {
                     Theme.Colors.background.opacity(0.97)
                         .ignoresSafeArea(edges: .bottom)
                 }
-            }
-            .alert("Evento del calendario del iPhone", isPresented: $externalDeletionNotice) {
-                Button("Entendido", role: .cancel) { }
-            } message: {
-                Text("Focus consulta este calendario. Para eliminar el evento, ábrelo en Calendario y comprueba los permisos de esa cuenta.")
             }
             .refreshable { await store.fetchRemoteAndMerge(); store.refreshSystemEvents() }
             .sheet(isPresented: $showNewTask) {
@@ -757,16 +752,16 @@ struct MiDiaView: View {
             }
         }
         .accessibilityIdentifier("today.event.\(event.id.uuidString)")
-        .swipeActions(edge: .trailing, allowsFullSwipe: event.effectiveSource == .local) {
-            if event.effectiveSource == .local {
-                Button(role: .destructive) {
-                    if let receipt = store.deleteEventWithUndo(event.id) { deletedEvent = receipt }
-                    else if store.events.contains(where: { $0.id == event.id }) {
-                        toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo."))
-                    }
-                } label: { Label("Eliminar", systemImage: "trash") }.tint(.red)
-            } else {
-                Button { externalDeletionNotice = true } label: { Label("Eliminar", systemImage: "trash") }.tint(.red)
+        // En Focus se elimina cualquier evento. Uno del calendario del iPhone
+        // solo deja de verse aquí: el Calendario no se toca.
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                if let receipt = store.deleteEventWithUndo(event.id) { deletedEvent = receipt }
+                else if store.events.contains(where: { $0.id == event.id }) {
+                    toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo."))
+                }
+            } label: { Label("Eliminar", systemImage: "trash") }.tint(.red)
+            if event.effectiveSource != .local {
                 Button {
                     if let url = URL(string: "calshow:\(event.startTime.timeIntervalSinceReferenceDate)") { openURL(url) }
                 } label: { Label("Calendario", systemImage: "calendar") }

@@ -49,6 +49,56 @@ final class HilantePresentationTests: XCTestCase {
         XCTAssertEqual(stillA.energy, 0)
         XCTAssertEqual(stillA.weave, 0)
     }
+
+    func testVoicePresenceFollowsMeasuredLevelAndNeverInventsIt() {
+        let clock = HilanteVoiceClock()
+        var time: TimeInterval = 100
+        func run(_ seconds: Double, mode: HilanteVoicePresence.Mode, level: Double, quiet: Bool = false) -> HilanteVoiceFrame {
+            var frame = HilanteVoiceFrame.still
+            for _ in 0..<Int(seconds * 60) {
+                time += 1.0 / 60
+                frame = clock.advance(to: time, mode: mode, level: level, quiet: quiet)
+            }
+            return frame
+        }
+
+        let silence = run(3, mode: .listening, level: 0)
+        XCTAssertEqual(silence.energy, 0, "El silencio no crea energía")
+        XCTAssertTrue(silence.rippleLevels.allSatisfy { $0 == 0 }, "El silencio no emite anillos")
+        XCTAssertGreaterThan(silence.flow, 0, "En silencio la marca sigue viva")
+
+        let speech = run(3, mode: .listening, level: 0.8)
+        XCTAssertEqual(speech.energy, 0.8, accuracy: 0.02)
+        XCTAssertGreaterThan(speech.trail, 0.5)
+        XCTAssertTrue(speech.rippleLevels.contains { $0 > 0.5 }, "La voz emite anillos con su nivel")
+
+        let processing = run(3, mode: .processing, level: 0.8)
+        XCTAssertEqual(processing.energy, 0, accuracy: 0.001, "Al preparar el texto no se muestra energía de micrófono")
+        XCTAssertGreaterThan(processing.spin, speech.spin)
+        XCTAssertTrue(processing.rippleLevels.allSatisfy { $0 < 0.01 })
+    }
+
+    func testVoicePresenceSurvivesInvalidLevelsAndLongPauses() {
+        let clock = HilanteVoiceClock()
+        _ = clock.advance(to: 10, mode: .listening, level: .nan, quiet: false)
+        let invalid = clock.advance(to: 10.016, mode: .listening, level: .infinity, quiet: false)
+        XCTAssertEqual(invalid.energy, 0)
+        let before = clock.advance(to: 10.032, mode: .listening, level: 0.5, quiet: false)
+        // Volver del fondo tras un minuto no debe saltar la animación.
+        let after = clock.advance(to: 70, mode: .listening, level: 0.5, quiet: false)
+        XCTAssertLessThan(after.flow - before.flow, 0.5)
+        XCTAssertLessThanOrEqual(after.energy, 0.5)
+    }
+
+    func testVoiceContourKeepsTheOrbitalShape() {
+        // Un pétalo es más alto que ancho y simétrico; sin voz no se deforma.
+        let tip = HilanteVoiceRenderer.contourRadius(theta: .pi / 2, halfWidth: 0.44, halfHeight: 0.72, exponent: 1.6)
+        let flank = HilanteVoiceRenderer.contourRadius(theta: 0, halfWidth: 0.44, halfHeight: 0.72, exponent: 1.6)
+        let oppositeTip = HilanteVoiceRenderer.contourRadius(theta: 3 * .pi / 2, halfWidth: 0.44, halfHeight: 0.72, exponent: 1.6)
+        XCTAssertEqual(tip, 0.72, accuracy: 0.0001)
+        XCTAssertEqual(flank, 0.44, accuracy: 0.0001)
+        XCTAssertEqual(tip, oppositeTip, accuracy: 0.0001)
+    }
 }
 
 

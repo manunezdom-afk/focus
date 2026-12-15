@@ -7,7 +7,7 @@ import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaS
 import { ACTION_TYPES, messageForLimit } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
-import { selectNovaRoutes, novaTierRoute, shouldEscalateNova } from './novaRouter.js'
+import { selectNovaRoutes, shouldEscalateNova } from './novaRouter.js'
 import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost,
   beginNovaAttempt, settleNovaAttempt, recoverNovaReplay } from './novaAdmission.js'
 export { selectNovaRoutes } from './novaRouter.js'
@@ -98,13 +98,15 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
   let routes, reserveUSD
   try {
     routes = selectNovaRoutes(body)
-    // Sol pricing expiry disables that tier, not economical everyday service.
-    if (routes[0].tier === 'sol' && !getModelPricing(routes[0].model, { requireCurrent: true })) {
-      routes = [{ ...novaTierRoute('terra'), decision: routes[0].decision, routeReason: 'sol_pricing_unavailable' }]
+    if (!getModelPricing(routes[0].model, { requireCurrent: true })) return unavailable(requestId)
+    const primary = prepareNovaRoute(body, dateContext, routes[0])
+    // The extra repair instructions must never prevent a valid first attempt.
+    try {
+      routes = [primary, prepareNovaRoute(body, dateContext, { ...routes[1], repairing: true })]
+    } catch (error) {
+      if (error.code !== 'input_budget_exceeded') throw error
+      routes = [primary]
     }
-    routes = routes.filter(route => getModelPricing(route.model, { requireCurrent: true }))
-    if (!routes.length) return unavailable(requestId)
-    routes = routes.map((route, index) => prepareNovaRoute(body, dateContext, { ...route, repairing: index > 0 }))
     try { reserveUSD = reserveRequestCost(routes) } catch (error) {
       if (error.code !== 'request_cost_limit' || routes.length < 2) throw error
       routes = routes.slice(0, 1); reserveUSD = reserveRequestCost(routes)
@@ -119,11 +121,9 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
   // once with a smaller, single-route reservation so a possible repair cannot
   // block an affordable primary. Never resize an admitted lease or retry an
   // uncertain result; the same request ID remains protected by the DB lock.
-  if (admission.status === 'budget' && (routes.length > 1 || routes[0].tier === 'sol')) {
+  if (admission.status === 'budget' && routes.length > 1) {
     try {
-      const economical = routes[0].tier === 'sol'
-        ? prepareNovaRoute(body, dateContext, { ...novaTierRoute('terra'), decision: routes[0].decision, routeReason: 'budget_reservation_downgrade' })
-        : { ...routes[0], routeReason: 'budget_primary_only' }
+      const economical = { ...routes[0], routeReason: 'budget_primary_only' }
       const smallerReserve = reserveRequestCost([economical])
       if (smallerReserve < reserveUSD) {
         routes = [economical]; reserveUSD = smallerReserve
@@ -140,37 +140,13 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
   const leaseId = admission.lease_id
   const signal = AbortSignal.timeout(Math.max(1, 43000 - (Date.now() - started)))
   let actualUSD = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0
-  let premiumDenied = false
   for (let index = 0; index < routes.length; index++) {
-    let route = routes[index]
-    if (index > 0 && previousError === 'redundant_capture_clarification') {
-      // Repair over-asking on the primary tier. The pre-admitted recovery
-      // reservation remains an upper bound; no new attempt or quota is added.
-      const repair = prepareNovaRoute(body, dateContext, { ...novaTierRoute(routes[0].tier),
-        decision: route.decision, routeReason: 'clarification_repair', repairing: true })
-      if (reserveAttemptCost(repair) > reserveAttemptCost(route)) break
-      route = repair
-    }
     if (signal.aborted || Date.now() - started >= 40000 || !paidAICallsEnabled()) break
-    if ((admission.budget_level === 'economy' && route.tier === 'sol') || premiumDenied) {
-      route = prepareNovaRoute(body, dateContext, { ...novaTierRoute(premiumDenied ? 'luna' : 'terra'), decision: route.decision, routeReason: 'economic_downgrade' })
-    }
-    if (route.premium) {
-      const quota = await consumeNovaQuota({ admin, userId, requestId, leaseId, actionType: ACTION_TYPES.NOVA_PREMIUM_MESSAGE, plan })
-      if (quota.status === 'quota') {
-        premiumDenied = true
-        route = prepareNovaRoute(body, dateContext, { ...novaTierRoute('luna'), decision: route.decision, routeReason: 'premium_quota_downgrade' })
-      } else if (quota.status !== 'ok') { response = unavailable(requestId); break }
-    }
-    let attemptReserve = reserveAttemptCost(route)
-    let authorization = await beginNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: index,
+    const route = routes[index]
+    if (index > 0 && previousError === 'redundant_capture_clarification') route.routeReason = 'clarification_repair'
+    const attemptReserve = reserveAttemptCost(route)
+    const authorization = await beginNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: index,
       route: { ...route, reason: previousError || route.routeReason }, reserveUSD: attemptReserve })
-    if (route.tier === 'sol' && ['model_budget','model_quota','economy'].includes(authorization.status)) {
-      route = prepareNovaRoute(body, dateContext, { ...novaTierRoute('terra'), decision: route.decision, routeReason: 'sol_limit_downgrade' })
-      attemptReserve = reserveAttemptCost(route)
-      authorization = await beginNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: index,
-        route: { ...route, reason: route.routeReason }, reserveUSD: attemptReserve })
-    }
     if (authorization.status !== 'started') {
       if (response.httpStatus !== 200) response = admissionResponse(authorization, requestId, plan)
       break
@@ -201,7 +177,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
     const pricing = getModelPricing(route.model, { at: new Date(attemptStarted), inputTokens: usage.input_tokens })
     const known = usage.source !== 'unavailable'
     const estimate = known ? calculateAICost({ model: route.model, ...usage, at: new Date(attemptStarted) }).cost_usd_unrounded : attemptReserve
-    actualUSD += estimate
+    actualUSD = Math.round((actualUSD + estimate) * 1e9) / 1e9
     const cacheReadSavings = known ? usage.cached_input_tokens * (pricing.input - pricing.cachedInput) / 1e6 : undefined
     const cacheWritePremium = known ? usage.cache_creation_input_tokens * (pricing.cacheWrite - pricing.input) / 1e6 : undefined
     let recorded
@@ -233,7 +209,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
     if (result) response = { httpStatus: 200, body: { ...result,
       processing: { route: 'remote_ai', model: route.model, reason: route.routeReason,
         provider: providerEvidence(data), durationMs: Date.now() - attemptStarted, estimatedCostUSD: estimate } } }
-    if (shouldEscalateNova({ error, result, route, nextRoute: routes[index+1], body }) && !premiumDenied) continue
+    if (shouldEscalateNova({ error, result, route, nextRoute: routes[index+1], body }) && admission.budget_level !== 'economy') continue
     break
   }
   if (trackingOK && response.httpStatus === 200 && (response.body.actions.length || response.body.proposed_actions.length)) {

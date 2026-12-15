@@ -290,6 +290,49 @@ final class FocusDataStoreTests: XCTestCase {
         XCTAssertTrue(AuthStore.requiresLogin(after: AuthError.otpExpired))
     }
 
+    func testIPhoneCalendarEventIsRemovedFromFocusWithoutTouchingFocusEvents() {
+        let store = makeStore(SyncFake())
+        let start = Date().addingTimeInterval(3600)
+        let dentist = FocusEvent(title: "Dentista", startTime: start,
+                                 endTime: start.addingTimeInterval(1800), source: .apple)
+        let lesson = FocusEvent(title: "Clase", startTime: start.addingTimeInterval(7200), source: .apple)
+        store.receiveSystemEventsForTesting([dentist, lesson])
+        XCTAssertEqual(store.eventsFor(date: start).map(\.id).contains(dentist.id), true)
+
+        let receipt = store.deleteEventWithUndo(dentist.id)
+        XCTAssertNotNil(receipt, "Un evento del iPhone se elimina de Focus sin depender del Calendario")
+        XCTAssertEqual(store.systemEvents.map(\.id), [lesson.id])
+        XCTAssertFalse(store.eventsFor(date: start).contains { $0.id == dentist.id })
+        XCTAssertTrue(store.events.isEmpty, "Nunca se convierte en un evento de Focus ni entra al sync")
+
+        // El Calendario lo sigue entregando; Focus no lo vuelve a mostrar,
+        // tampoco si llega con otro identificador.
+        let twin = FocusEvent(title: "Dentista", startTime: start,
+                              endTime: start.addingTimeInterval(1800), source: .apple)
+        store.receiveSystemEventsForTesting([dentist, twin, lesson])
+        XCTAssertEqual(store.systemEvents.map(\.id), [lesson.id])
+    }
+
+    func testRemovedIPhoneEventStaysRemovedAfterRelaunchAndCanBeUndone() throws {
+        let store = makeStore(SyncFake())
+        let start = Date().addingTimeInterval(3600)
+        let dentist = FocusEvent(title: "Dentista", startTime: start, source: .apple)
+        store.receiveSystemEventsForTesting([dentist])
+        let receipt = try XCTUnwrap(store.deleteEventWithUndo(dentist.id))
+        FocusLocalStore.flush()
+
+        let relaunched = makeStore(SyncFake())
+        relaunched.receiveSystemEventsForTesting([dentist])
+        XCTAssertTrue(relaunched.systemEvents.isEmpty, "Lo eliminado no vuelve al abrir la app")
+
+        XCTAssertTrue(store.undoEventDeletion(receipt))
+        XCTAssertEqual(store.systemEvents.map(\.id), [dentist.id])
+        FocusLocalStore.flush()
+        let afterUndo = makeStore(SyncFake())
+        afterUndo.receiveSystemEventsForTesting([dentist])
+        XCTAssertEqual(afterUndo.systemEvents.map(\.id), [dentist.id])
+    }
+
     private func makeStore(_ fake: SyncFake) -> FocusDataStore {
         FocusDataStore(syncTransport: fake.transport, restoreAccount: false, schedulesNotifications: false)
     }

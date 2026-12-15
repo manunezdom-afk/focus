@@ -59,6 +59,8 @@ Build 35 elimina el `minHeight: 44` duplicado dentro de las etiquetas Terminar/E
 
 `NovaLiveService` calcula RMS del buffer del micrófono y publica un historial de 24 muestras a unos 14 Hz; SwiftUI interpola las barras entre medidas, sin oscilador decorativo. Reduce Motion usa un indicador estático. La transcripción exige reconocimiento en el dispositivo; no se sustituye silenciosamente por envío de audio a un servicio remoto.
 
+**Presencia de voz (15 de diciembre de 2026, pendiente de compilar y de QA en el iPhone).** La marca de trazos de la hoja se sustituye por `HilanteVoicePresence`: la marca orbital del ícono, dibujada en un `Canvas`. Respira en reposo, gira mientras se abre el micrófono, crece con el nivel medido al hablar y se entrelaza mientras se prepara el texto. `HilanteVoiceClock` suaviza el nivel publicado (subida rápida, bajada lenta) y avanza el movimiento con el tiempo real entre cuadros. La altura, la luz y los anillos salen solo del nivel medido: en silencio no hay energía ni anillos. Con Reduce Motion la marca queda quieta con un distintivo de estado. La hoja usa el mismo fondo ambiental que el resto de la app.
+
 Se manejan permisos, silencio, finalización, cancelación, background, interrupción de audio, cambios de ruta y reinicio del servicio de audio. La generación de sesión descarta callbacks antiguos. Los haptics se limitan a transiciones puntuales. Los estados de interpretación/resultado posteriores siguen el flujo existente del compositor, no una segunda ejecución dentro de la hoja.
 
 Esto describe implementación y cobertura automática. No certifica todavía rendimiento sostenido a 60/120 Hz, calidad acústica real, una llamada entrante real ni todos los cambios de ruta en hardware.

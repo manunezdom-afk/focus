@@ -336,7 +336,7 @@ struct AjustesView: View {
         } header: {
             Text("Calendario")
         } footer: {
-            Text("Consulta los eventos de tus calendarios junto a los de Focus. Para modificarlos, se abre Calendario.")
+            Text("Trae los eventos de tus calendarios a Focus. Si eliminas uno aquí, se quita solo de Focus; para modificarlo, se abre Calendario.")
         }
     }
 

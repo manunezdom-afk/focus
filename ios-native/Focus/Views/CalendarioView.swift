@@ -244,8 +244,9 @@ struct CalendarioView: View {
         } else {
             VStack(spacing: Theme.Spacing.md) {
                 ForEach(displayEvents) { event in
-                    // Los del calendario del iPhone son read-only: sin
-                    // swipe-delete ni editar (Focus no escribe en EventKit).
+                    // Los del calendario del iPhone no se editan aquí (Focus
+                    // no escribe en EventKit), pero sí se pueden eliminar de
+                    // Focus: dejan de verse aquí y siguen en el Calendario.
                     let isSystemEvent = event.effectiveSource == .apple
                     HStack(spacing: 0) {
                         Button {
@@ -260,19 +261,26 @@ struct CalendarioView: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("event.edit.\(event.id.uuidString)")
 
-                        if !isSystemEvent {
-                            Menu {
+                        Menu {
+                            if isSystemEvent {
+                                Button("Abrir en Calendario", systemImage: "calendar") {
+                                    if let url = URL(string: "calshow:\(event.startTime.timeIntervalSinceReferenceDate)") { openURL(url) }
+                                }
+                                Button("Eliminar de Focus", systemImage: "trash", role: .destructive) {
+                                    if store.removeSystemEventFromFocus(event.id) { toast.success("Eliminado de Focus", symbol: "trash.fill") }
+                                }
+                            } else {
                                 Button("Editar", systemImage: "pencil") { editingEvent = event }
                                 Button("Eliminar", systemImage: "trash", role: .destructive) {
                                     if store.deleteEvent(event.id) { toast.success("Evento eliminado", symbol: "trash.fill") }
                                 }
-                            } label: {
-                                Image(systemName: "ellipsis")
-                                    .frame(width: 44, height: 44)
                             }
-                            .accessibilityLabel("Opciones de \(event.title)")
-                            .accessibilityIdentifier("event.options.\(event.id.uuidString)")
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .frame(width: 44, height: 44)
                         }
+                        .accessibilityLabel("Opciones de \(event.title)")
+                        .accessibilityIdentifier("event.options.\(event.id.uuidString)")
                     }
                     .padding(.trailing, 4)
                     .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20))

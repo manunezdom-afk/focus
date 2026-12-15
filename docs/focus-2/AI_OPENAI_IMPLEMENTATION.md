@@ -1,5 +1,21 @@
 # Hilante con OpenAI
 
+## Política de chat vigente desde el 15 de diciembre de 2026
+
+Hilante usa exclusivamente `gpt-5.6-luna` en la API de Responses con servicio estándar. El servidor ajusta el contexto y la salida al trabajo. Los nombres históricos de complejidad se conservan en las métricas. El modelo y el nivel facturable son siempre Luna.
+
+| Petición | Razonamiento | Techo de entrada conservador | Salida máxima inicial |
+|---|---|---:|---:|
+| Captura, consulta o continuación sencilla | none | 12.000 | 1.024 |
+| Plan diario, conflictos o varias acciones | none | 18.000 | 1.600 |
+| Semana con restricciones o plan complejo | low | 24.000 | 3.000 |
+
+El servidor reserva un máximo de USD 0,01 por mensaje, incluida una posible recuperación. Si la reserva conjunta supera el límite se omite la recuperación. Una captura puede usar hasta 1.600 tokens al corregirse. Se omite el reintento ante errores HTTP 4xx y en modo de economía. Un envío repetido con el mismo identificador y texto recupera el resultado guardado mientras esté vigente.
+
+Los límites conjuntos de chat y fotos son USD 0,50 por día UTC y USD 5 en 30 días móviles. Las fotos mantienen su proveedor independiente y su límite de USD 0,05 por solicitud. Las variables de presupuesto pueden reducir estos máximos. El cálculo usa tarifas y reservas de Focus. El saldo y otros consumos de la cuenta del proveedor se gestionan por separado.
+
+## Historial de la migración de septiembre de 2026
+
 Documento operativo de la migración solicitada el 8 de septiembre de 2026. El nombre visible sigue siendo Hilante. Los resultados de Haiku y las decisiones anteriores quedan archivados en [AI_REBUILD.md](AI_REBUILD.md); no son resultados del nuevo router.
 
 ## Estado y checkpoint
@@ -10,7 +26,7 @@ La implementación está en esta rama; los resultados comprobados se detallan m�
 
 Revisión de acceso: `OPENAI_API_KEY` local devuelve HTTP 401 `invalid_api_key` en lectura del catálogo; no se hizo una inferencia con esa clave. La clave sensible existente en Vercel funcionó en inferencias reales sin revelar su valor; la CLI fue autorizada después de que el titular iniciara sesión. La variable sensible mantiene su valor oculto y se amplió a Preview para probarla en el servidor. Supabase ya permitió inspección, migraciones y verificación con cuentas propias. Se retiraron de Preview y Production `AI_PROVIDER_PRIMARY`, `AI_ENABLE_PROVIDER_FALLBACK`, `AI_ENABLE_PREMIUM_FALLBACK`, `OPENAI_NOVA_MODEL` y `API_DE_DEEPSEEK`; la consulta de metadatos confirmó que no queda ninguna. Anthropic permanece únicamente para fotos y los adaptadores históricos desacoplados no se seleccionan en chat.
 
-## Runtime
+## Runtime de septiembre (histórico)
 
 Un solo runtime de chat, `api/_lib/novaRuntime.js`, llama únicamente a la Responses API de OpenAI. Los tres modelos son identificadores exactos permitidos; ninguna variable antigua selecciona DeepSeek, Anthropic o Astra. Las claves de otros proveedores no activan rutas de chat.
 

@@ -20,6 +20,7 @@ enum FocusLocalStore {
         case syncSnapshot = "focus.v2.syncSnapshot"
         case novaPendingRequest = "focus.v2.novaPendingRequest"
         case novaMemories = "focus.v2.novaMemories"
+        case hiddenSystemEvents = "focus.v2.hiddenSystemEvents"
     }
 
     #if DEBUG

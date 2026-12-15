@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { getLimit } from './usageLimits.js'
+import { ACTION_TYPES, getLimit } from './usageLimits.js'
+import { NOVA_CHAT_MODEL } from './novaRouter.js'
 import { getModelPricing } from './aiPricing.js'
 import { novaInputTokenLimit, paidAICallsEnabled } from './novaSafety.js'
 
@@ -17,17 +18,20 @@ export function budgetAlertPercentages() {
   return [...new Set(values)].sort((a, b) => a - b)
 }
 
-export function admissionPolicy() {
+// Chat reservations include both attempts. The separate photo endpoint keeps
+// its own per-request limit but counts toward the same daily and 30-day totals.
+const chatRequestCap = () => numeric('AI_MAX_COST_PER_REQUEST_USD', 0.01, 0.01)
+export function admissionPolicy({ photo = false } = {}) {
   return {
     requests_per_minute: Math.floor(numeric('AI_USER_REQUESTS_PER_MINUTE', 5, 30)), max_concurrent: 1, lease_seconds: 55,
-    daily_budget_usd: numeric('AI_DAILY_BUDGET_USD', 5, 1000), monthly_budget_usd: numeric('AI_MONTHLY_BUDGET_USD', 20, 10000),
+    daily_budget_usd: numeric('AI_DAILY_BUDGET_USD', 0.50, 0.50), monthly_budget_usd: numeric('AI_MONTHLY_BUDGET_USD', 5, 5),
     user_daily_budget_usd: numeric('AI_USER_DAILY_BUDGET_USD', 0.25, 10), user_monthly_budget_usd: numeric('AI_USER_MONTHLY_BUDGET_USD', 5, 100),
-    request_budget_usd: numeric('AI_MAX_COST_PER_REQUEST_USD', 0.25, 0.50),
+    request_budget_usd: photo ? numeric('AI_MAX_COST_PER_REQUEST_USD', 0.05, 0.05) : chatRequestCap(),
     sol_daily_budget_usd: numeric('AI_SOL_DAILY_BUDGET_USD', 0.50, 100),
     sol_monthly_budget_usd: numeric('AI_SOL_MONTHLY_BUDGET_USD', 3, 1000),
     sol_user_daily_requests: Math.floor(numeric('AI_SOL_USER_DAILY_REQUESTS', 2, 100)),
     sol_user_monthly_requests: Math.floor(numeric('AI_SOL_USER_MONTHLY_REQUESTS', 10, 1000)),
-    sol_enabled: process.env.AI_SOL_ENABLED == null || process.env.AI_SOL_ENABLED === 'true',
+    sol_enabled: false,
     economy_percent: numeric('AI_ECONOMY_BUDGET_PERCENT', 90, 100),
     alert_percentages: budgetAlertPercentages(),
     sol_share_alert_percent: numeric('AI_SOL_SHARE_ALERT_PERCENT', 5, 100),
@@ -52,8 +56,8 @@ export function reserveAttemptCost(route, inputTokens = route?.inputTokens ?? no
 }
 export function reserveRequestCost(routes) {
   if (!Array.isArray(routes) || routes.length < 1 || routes.length > 2) throw Object.assign(new Error('invalid_attempt_count'), { code: 'invalid_attempt_count' })
-  const amount = routes.reduce((sum, route) => sum + reserveAttemptCost(route), 0)
-  if (amount > numeric('AI_MAX_COST_PER_REQUEST_USD', 0.25, 0.50)) throw Object.assign(new Error('request_cost_limit'), { code: 'request_cost_limit' })
+  const amount = Math.round(routes.reduce((sum, route) => sum + reserveAttemptCost(route), 0) * 1000) / 1000
+  if (amount > chatRequestCap()) throw Object.assign(new Error('request_cost_limit'), { code: 'request_cost_limit' })
   return amount
 }
 const admissionOperations = new Set(['focus_ai_admit', 'focus_ai_begin_attempt', 'focus_ai_settle_attempt',
@@ -136,7 +140,8 @@ export async function recoverNovaReplay({ admin, userId, requestId, message, act
 }
 export async function admitNovaRequest({ admin, userId, requestId, message, actionType, plan, reserveUSD, modelAttemptsRequired = false }) {
   if (!paidAICallsEnabled()) return { status: 'unavailable', reason: 'paid_ai_disabled' }
-  const policy = { ...admissionPolicy(), model_attempts_required: modelAttemptsRequired }
+  const policy = { ...admissionPolicy({ photo: actionType === ACTION_TYPES.PHOTO_ANALYSIS }), model_attempts_required: modelAttemptsRequired }
+  if (reserveUSD > policy.request_budget_usd) return { status: 'budget', budget_level: 'blocked' }
   if (!policy.alert_percentages.length || policy.economy_percent <= 0 || policy.sol_share_alert_percent <= 0) return { status: 'unavailable', reason: 'invalid_alert_policy' }
   if (['daily_budget_usd','monthly_budget_usd','user_daily_budget_usd','user_monthly_budget_usd','request_budget_usd'].some(key => policy[key] <= 0)) return { status: 'budget', budget_level: 'blocked' }
   return admissionRPC(admin, 'focus_ai_admit', { p_user_id: userId, p_request_id: requestId,
@@ -151,7 +156,7 @@ export const finishNovaRequest = ({ admin, userId, requestId, leaseId, response,
 
 export async function beginNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex, route, reserveUSD }) {
   if (!paidAICallsEnabled()) return { status: 'unavailable', reason: 'paid_ai_disabled' }
-  if (!route || route.provider !== 'openai' || !['luna','terra','sol'].includes(route.tier) || route.model !== `gpt-5.6-${route.tier}`) {
+  if (!route || route.provider !== 'openai' || route.tier !== 'luna' || route.model !== NOVA_CHAT_MODEL) {
     return { status: 'unavailable', reason: 'invalid_model' }
   }
   const rawReason = route.reason || route.escalationReason || 'unspecified'
