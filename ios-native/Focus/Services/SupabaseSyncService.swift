@@ -7,7 +7,8 @@ enum SupabaseSyncError: Error, LocalizedError {
     case configMissing
     case tableNotFound      // 404: probablemente falta correr migración 018
     case rlsRejected        // 401/403: RLS rechazó (user_id no matchea)
-    case network(String)
+    case offline            // el iPhone no tiene internet
+    case network(String)    // hay internet pero el servidor no responde
     case server(Int, String)
     case decoding(String)
 
@@ -21,6 +22,8 @@ enum SupabaseSyncError: Error, LocalizedError {
             return "Tabla no encontrada en Supabase. ¿Migración 018 aplicada?"
         case .rlsRejected:
             return "Permiso rechazado por RLS."
+        case .offline:
+            return "Sin conexión a internet."
         case .network(let msg):
             return "Error de red: \(msg)"
         case .server(let code, let msg):
@@ -111,7 +114,12 @@ enum SupabaseSyncService {
             }
             return (data, http)
         } catch let err as URLError {
-            throw SupabaseSyncError.network(err.localizedDescription)
+            switch err.code {
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
+                throw SupabaseSyncError.offline
+            default:
+                throw SupabaseSyncError.network(err.localizedDescription)
+            }
         } catch let err as SupabaseSyncError {
             throw err
         } catch {

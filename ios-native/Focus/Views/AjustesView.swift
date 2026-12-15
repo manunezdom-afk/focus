@@ -399,7 +399,7 @@ struct AjustesView: View {
             if let date = store.lastSyncAt { return "Última actualización: \(DateFormatters.hourMinute.string(from: date))." }
             return "Tus datos se sincronizan con tu cuenta."
         case .syncing: return "Actualizando tus pendientes y eventos."
-        case .error: return "Revisa tu conexión y vuelve a intentarlo."
+        case .error(let message): return message
         }
     }
 

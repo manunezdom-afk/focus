@@ -81,15 +81,30 @@ struct MiDiaView: View {
         store.syncState == .syncing || store.syncState == .loggedOut
     }
 
+    /// Un día vacío no puede afirmarse si nunca se pudo leer la cuenta en
+    /// esta sesión. Si ya se leyó, lo guardado en el iPhone es el día real.
+    private var dayCouldNotLoad: Bool {
+        if case .error = store.syncState { return store.lastSyncAt == nil }
+        return false
+    }
+
+    /// El aviso de Hoy no alarma por un corte de segundos: aparece solo si
+    /// hay cambios sin subir y la sincronización ya falló varias veces
+    /// seguidas (los reintentos siguen solos). El detalle vive en Ajustes.
+    private var showsPendingSyncNotice: Bool {
+        if case .error = store.syncState { return store.pendingSyncCount > 0 && store.retryAttempt >= 3 }
+        return false
+    }
+
     private var dayStatusTitle: String {
-        if case .error = store.syncState { return "No se pudo actualizar tu día" }
+        if dayCouldNotLoad { return "No se pudo actualizar tu día" }
         if isUpdatingDay { return "Actualizando tu día" }
         if calendarNeedsPermission { return "Falta acceso a tu calendario" }
         return "Sin actividades para hoy"
     }
 
     private var dayStatusDetail: String {
-        if case .error(let message) = store.syncState { return message }
+        if dayCouldNotLoad, case .error(let message) = store.syncState { return message }
         if isUpdatingDay { return "Tus actividades aparecerán aquí al terminar." }
         if calendarNeedsPermission { return "Revisa el acceso al calendario del iPhone en Ajustes." }
         return "Guarda una idea, un pendiente o un plan con Hilante."
@@ -150,15 +165,26 @@ struct MiDiaView: View {
                             Button { nav.openCalendar(on: tomorrow) } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: "sunrise").font(.title3)
+                                        .foregroundStyle(Theme.Colors.focusAccent)
+                                        .frame(width: 28)
+                                        .accessibilityHidden(true)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text("Mañana").font(.subheadline.weight(.semibold))
-                                        Text("\(first.timeRangeLabel) · \(first.title)").font(.subheadline)
+                                        // Misma hora que el resto de Hoy (8:00 p. m.), no 20:00.
+                                        Text("\(first.startTime.formatted(.dateTime.hour().minute())) · \(first.title)")
+                                            .font(.subheadline)
                                             .foregroundStyle(.secondary)
+                                            .lineLimit(1)
                                     }
-                                    Spacer()
+                                    Spacer(minLength: 8)
                                     Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                                }.padding(.vertical, 12)
+                                        .foregroundStyle(Theme.Colors.textSecondary)
+                                        .accessibilityHidden(true)
+                                }
+                                .padding(.vertical, 12)
+                                .contentShape(Rectangle())
                             }.buttonStyle(.plain)
+                            .accessibilityHint("Abre la agenda de mañana")
                         }
                 }
                 .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
@@ -293,7 +319,7 @@ struct MiDiaView: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if case .error = store.syncState {
+            if dayCouldNotLoad {
                 Button("Reintentar actualización", systemImage: "arrow.clockwise") {
                     Task { await store.fetchRemoteAndMerge() }
                 }
@@ -440,24 +466,38 @@ struct MiDiaView: View {
     }
 
     @ViewBuilder private var syncNotice: some View {
-        if case .error(let message) = store.syncState {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "icloud.slash").foregroundStyle(Theme.Colors.warning)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("No se pudo actualizar").font(.subheadline.weight(.semibold))
-                    Text(message).font(.caption).foregroundStyle(.secondary)
-                }
+        // Sin fila de «Actualizando…» en un día con actividades: cada vez que
+        // se abría la app aparecía y desaparecía, moviendo todo. El gesto de
+        // tirar hacia abajo ya muestra su propio indicador.
+        if let saveError = store.localSaveError {
+            // Esto sí es urgente: el cambio no quedó guardado ni en el iPhone.
+            Label(saveError, systemImage: "exclamationmark.circle")
+                .font(.footnote)
+                .foregroundStyle(Theme.Colors.danger)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("today.saveError")
+        } else if showsPendingSyncNotice, case .error(let message) = store.syncState {
+            HStack(spacing: 10) {
+                Image(systemName: "icloud.slash")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Colors.warning)
+                    .accessibilityHidden(true)
+                Text(store.pendingSyncCount == 1
+                     ? "1 cambio aún sin subir a tu cuenta"
+                     : "\(store.pendingSyncCount) cambios aún sin subir a tu cuenta")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHint(message)
                 Spacer(minLength: 0)
                 Button("Reintentar") { Task { await store.fetchRemoteAndMerge() } }
-                    .font(.caption.weight(.semibold)).frame(minHeight: 44)
-            }.accessibilityIdentifier("today.syncError")
-        } else if isUpdatingDay {
-            HStack(spacing: 10) {
-                ProgressView()
-                Text("Actualizando actividades…")
-                    .font(.caption)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            }.accessibilityIdentifier("today.loading")
+                    .font(.footnote.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+            .padding(.horizontal, 14)
+            .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("today.syncError")
         }
         if calendarNeedsPermission {
             HStack(spacing: 12) {

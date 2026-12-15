@@ -71,9 +71,13 @@ final class SystemCalendarService {
         let predicate = eventStore.predicateForEvents(
             withStart: start, end: end, calendars: nil
         )
+        // La misma actividad puede venir de dos calendarios (dos cuentas, o
+        // una copia suscrita): se muestra una sola vez.
+        var seen = Set<String>()
         return eventStore.events(matching: predicate)
             .filter { !$0.isAllDay && $0.calendar?.type != .birthday }
             .compactMap { Self.mapToFocusEvent($0) }
+            .filter { seen.insert($0.calendarDuplicateKey).inserted }
     }
 
     // MARK: - Mapeo
@@ -119,5 +123,16 @@ final class SystemCalendarService {
             b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
             b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]
         ))
+    }
+}
+
+extension FocusEvent {
+    /// Identifica la misma actividad vista dos veces: mismo título, inicio y
+    /// fin (al minuto). Solo sirve para no mostrar duplicados; no es un id.
+    var calendarDuplicateKey: String {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let start = Int(startTime.timeIntervalSince1970 / 60)
+        let end = endTime.map { Int($0.timeIntervalSince1970 / 60) } ?? start
+        return "\(name)|\(start)|\(end)"
     }
 }

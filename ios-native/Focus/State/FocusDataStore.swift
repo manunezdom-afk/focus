@@ -5104,7 +5104,9 @@ final class FocusDataStore: ObservableObject {
     private var currentNovaActionID: String?
     private var syncTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
-    private var retryAttempt = 0
+    /// Fallos seguidos de sincronización (0 tras un éxito). La vista Hoy lo
+    /// usa para no alarmar por un corte de segundos: solo avisa si persiste.
+    @Published private(set) var retryAttempt = 0
     private let syncTransport: FocusSyncTransport
     private let schedulesNotifications: Bool
     private var notificationRevision = UUID()
@@ -5714,8 +5716,22 @@ final class FocusDataStore: ObservableObject {
             // Ownership changed or the user cleared local data.
         } catch {
             guard accountGeneration == generation else { return }
-            syncState = .error("Tus cambios están guardados en este iPhone. Reintentaremos la sincronización cuando haya conexión.")
+            syncState = .error(Self.syncErrorMessage(for: error))
             scheduleRetry(generation: generation)
+        }
+    }
+
+    /// Copy honesta según la causa: sin internet en el iPhone no es lo mismo
+    /// que un servidor que no responde (antes siempre decía «cuando haya
+    /// conexión», aunque el iPhone tuviera internet).
+    static func syncErrorMessage(for error: Error) -> String {
+        switch error as? SupabaseSyncError {
+        case .offline?:
+            return "Sin internet. Tus cambios están guardados en este iPhone y se subirán solos al volver la conexión."
+        case .rlsRejected?, .notAuthenticated?:
+            return "Tu sesión necesita renovarse. Tus cambios están guardados en este iPhone."
+        default:
+            return "El servidor de Focus no responde. Tus cambios están guardados en este iPhone y se subirán solos."
         }
     }
 
@@ -5896,8 +5912,15 @@ final class FocusDataStore: ObservableObject {
         // Merge de lectura: eventos de Focus + calendario del iPhone
         // (read-only). El array `systemEvents` está vacío si el toggle
         // está off, así que el caso común no paga nada.
-        return (events + systemEvents)
-            .filter { cal.isDate($0.startTime, inSameDayAs: target) }
+        // Si una actividad de Focus también está en el calendario del iPhone
+        // (mismo título, inicio y fin), se muestra solo la de Focus, que es
+        // la que se puede editar.
+        let focusEvents = events.filter { cal.isDate($0.startTime, inSameDayAs: target) }
+        let focusKeys = Set(focusEvents.map(\.calendarDuplicateKey))
+        let iPhoneEvents = systemEvents.filter {
+            cal.isDate($0.startTime, inSameDayAs: target) && !focusKeys.contains($0.calendarDuplicateKey)
+        }
+        return (focusEvents + iPhoneEvents)
             .sorted { $0.startTime < $1.startTime }
     }
 
