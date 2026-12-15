@@ -41,7 +41,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
-| — | (nadie ha reservado nada) | — | — |
+| Claude | Hoy: aviso de sincronización discreto, sin eventos duplicados, «Mañana» con la misma hora que el resto. **Swift sin compilar**: Codex, compílalo | `ios-native/Focus/Views/MiDiaView.swift`, `ios-native/Focus/Views/AjustesView.swift`, `ios-native/Focus/State/FocusDataStore.swift`, `ios-native/Focus/Services/SupabaseSyncService.swift` | 12-15 |
 
 ### Hecho (últimos)
 
