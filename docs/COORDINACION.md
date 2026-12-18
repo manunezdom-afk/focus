@@ -49,7 +49,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Cuándo | Quién | Qué | Commit |
 |---|---|---|---|
-| 12-18 | Claude | Edit vertical de Focus de 23 s estilo TikTok (9:16, 60 fps, 150 BPM, música sintetizada) en `marketing/edit/`. No toca la app ni el sitio. El video no se guarda en git: se genera con `node render.cjs`. | `9546180` |
+| 12-18 | Claude | Edit vertical de Focus en `marketing/edit/`: se hizo por un malentendido y el dueño pidió quitarlo. La carpeta ya no está en `main` (queda en el historial, commit `9546180`). No tocó la app ni el sitio. | retirado |
 | 12-15 | Claude | `main` ya tenía el build 41; lo que no llegaba era la carpeta del Mac. Comando único `npm run native:ios:update` (y `native:ios:check`, que además compila) que deja esa carpeta al día con `main` sin borrar nada y abre Xcode en ella. Probado en copias de prueba con ocho casos; la parte de `xcodebuild` y `open` **falta probarla en el Mac**. | `scripts/actualizar-xcode.sh` |
 | 12-15 | Claude | Tráiler de Focus de 55 s (animación, música y script de render) en `marketing/trailer/`. No toca la app ni el sitio. El video no se guarda en git: se genera con `node render.cjs`. | `9040664` |
 | 12-15 | Claude | Oficina virtual: chat con los empleados (pregunta al momento o encargo a Claude Code; protocolo en `marketing/oficina/README.md`) y colores, tipografía y pestañas de Focus. No toca la app. | `38769a6` |
