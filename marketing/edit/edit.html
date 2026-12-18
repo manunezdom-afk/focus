@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Focus — Edit</title>
+<link rel="stylesheet" href="../trailer/trailer.css">
+<link rel="stylesheet" href="edit.css">
+</head>
+<body>
+<!-- Posproducción: separación de color y resplandor, con intensidad que cambia cuadro a cuadro -->
+<svg width="0" height="0" style="position:absolute">
+  <filter id="fx" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+    <feOffset id="offR" in="r" dx="0" dy="0" result="r2"/>
+    <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+    <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="bl"/>
+    <feOffset id="offB" in="bl" dx="0" dy="0" result="b2"/>
+    <feBlend in="r2" in2="g" mode="screen" result="rg"/>
+    <feBlend in="rg" in2="b2" mode="screen" result="c"/>
+    <feGaussianBlur in="c" stdDeviation="26" result="soft"/>
+    <feColorMatrix in="soft" type="matrix" values="1.5 0 0 0 -0.22  0 1.5 0 0 -0.22  0 0 1.5 0 -0.22  0 0 0 1 0" result="hi"/>
+    <feComposite id="bloom" in="c" in2="hi" operator="arithmetic" k1="0" k2="1" k3="0.3" k4="0"/>
+  </filter>
+</svg>
+
+<div id="fit"><div id="stage">
+ <div id="cam">
+
+  <div id="bg">
+    <div class="lightpool a" id="lpBlue"></div>
+    <div class="lightpool a" id="lpIris"></div>
+  </div>
+  <canvas id="dust" width="1080" height="1920"></canvas>
+
+  <!-- Texto gigante detrás del teléfono -->
+  <div class="marq a" id="mq1"></div>
+  <div class="marq a" id="mq2"></div>
+  <div class="cap a" id="capTop"></div>
+  <div class="giant a" id="giant"><span id="giantT">FOCUS</span></div>
+
+  <!-- Intro: el ruido -->
+  <div class="scene a" id="s1">
+    <div class="slate a" id="slate1">Lunes · 7:18</div>
+    <div class="cloud a" id="cloud"></div>
+    <h2 class="ser a" id="h1">Tienes mil cosas<br>en la cabeza.</h2>
+  </div>
+
+  <!-- El iPhone -->
+  <div class="scene a" id="s3">
+    <div class="glow a" id="glow"></div>
+    <div class="world">
+      <div class="rig a" id="rig">
+        <div class="phone" id="phone">
+          <div class="back"></div>
+          <div class="face">
+            <div class="facein">
+              <div class="screen">
+                <div class="wall"></div>
+
+                <!-- HOY -->
+                <div class="scr a" id="hoy">
+                  <div class="hdr">
+                    <div class="cbtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8l1.2 2.5 2.7-.6.9 2.6 2.7.6-.5 2.7 2 1.9-2 1.9.5 2.7-2.7.6-.9 2.6-2.7-.6L12 21.2l-1.2-2.5-2.7.6-.9-2.6-2.7-.6.5-2.7-2-1.9 2-1.9-.5-2.7 2.7-.6.9-2.6 2.7.6z"/></svg></div>
+                    <div class="brand"><span class="mk"><svg class="mark" viewBox="-50 -50 100 100"></svg></span>Focus</div>
+                    <div class="cbtn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+                  </div>
+                  <div class="date">Lunes, 14 de diciembre</div>
+                  <h3>Vamos con tu día.</h3>
+                  <p class="sub">Lo que tienes en mente, empieza aquí.</p>
+                  <div class="composer">
+                    <div class="ph"><span class="phd a" id="phd">¿Qué tienes en mente?</span><span class="typed" id="typed"></span><span class="caret a" id="caret"></span></div>
+                    <div class="crow">
+                      <span class="dict a" id="dict"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3M9 21h6"/></svg>Dictar</span>
+                      <span class="rit">A tu ritmo</span>
+                      <span class="send a" id="send1"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>
+                    </div>
+                  </div>
+                  <div class="starter a" id="starter">
+                    <div class="st1"><span class="sti"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.2" stroke-dasharray="1.2 2.2"/></svg></span><div><b>Empieza por una cosa.</b><p>Una tarea, un plan o eso que no quieres olvidar.</p></div></div>
+                    <div class="try"><div><i>PRUEBA A DECIR</i><b>Estudiar economía mañana</b></div><span class="ar"><svg viewBox="0 0 24 24"><path d="M7 17V7h10M7 7l10 10"/></svg></span></div>
+                    <div class="manual"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Crear una tarea manualmente</div>
+                  </div>
+                  <div class="hcard a" id="hc">
+                    <div class="hh"><svg class="mark" viewBox="-50 -50 100 100"></svg>Hilante</div>
+                    <div class="hstack">
+                      <div class="ht a" id="hc1">Listo, Dentista mañana a las 10:00.</div>
+                      <div class="ht a" id="hc2">Anoto «Entregar el informe» para el viernes como tarea.</div>
+                    </div>
+                  </div>
+                  <div class="plink a" id="pl"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="7.5" r="2.6"/><circle cx="5.5" cy="16.5" r="2.6"/><path d="M11.5 7.5h9M11.5 16.5h9"/></svg>Tienes 1 pendiente para después</div>
+                  <div class="sect a" id="man">
+                    <div class="sh"><b>Mañana</b><span class="pill">1</span><span class="lnk">Ver agenda</span></div>
+                    <div class="ev"><span class="evt">10:00</span><span class="evn">Dentista</span></div>
+                  </div>
+                </div>
+
+                <!-- PENDIENTES -->
+                <div class="scr a" id="pend">
+                  <div class="topr"><div class="cbtn wide"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div></div>
+                  <h3 class="big">Pendientes</h3>
+                  <p class="sub">Una cosa a la vez.</p>
+                  <div class="seg two"><span class="on">Pendientes</span><span>Completadas</span></div>
+                  <div class="rows" id="rows"></div>
+                  <div class="empty a" id="empty">
+                    <svg viewBox="0 0 80 80" id="okmark"><circle cx="40" cy="40" r="35"/><path d="M26 41l10 10 18-21"/></svg>
+                    <b>Todo en orden</b>
+                    <p>Guarda lo que tienes en mente. Una cosa a la vez.</p>
+                    <span class="cta">Nueva tarea</span>
+                  </div>
+                </div>
+
+                <!-- AGENDA -->
+                <div class="scr a" id="agenda">
+                  <div class="topr"><div class="cbtn wide"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div></div>
+                  <h3 class="big">Agenda</h3>
+                  <p class="sub">Diciembre 2026</p>
+                  <div class="seg three"><span>Día</span><span class="on">Semana</span><span>Mes</span></div>
+                  <div class="chips" id="chips"></div>
+                  <div class="days" id="days"></div>
+                </div>
+
+                <!-- Barra de pestañas -->
+                <div class="tabbar a" id="tabbar">
+                  <div class="tabsel a" id="tabsel"></div>
+                  <div class="tab" data-i="0"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2" class="fill"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg><i>Hoy</i></div>
+                  <div class="tab" data-i="1"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="7.5" r="2.8"/><circle cx="5.5" cy="16.5" r="2.8"/><path d="M11.5 7.5h9.5M11.5 16.5h9.5"/></svg><i>Pendientes</i></div>
+                  <div class="tab" data-i="2"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 9.5h17" /><path class="dots" d="M8 13h.01M12 13h.01M16 13h.01M8 16.5h.01M12 16.5h.01M16 16.5h.01"/></svg><i>Agenda</i></div>
+                  <div class="tab" data-i="3"><svg viewBox="0 0 24 24"><path class="fill" d="M12 3.2l8.8 8.8-8.8 8.8L3.2 12z" stroke-linejoin="round"/></svg><i>Hilante</i></div>
+                </div>
+
+                <!-- Hoja de voz -->
+                <div class="dim a" id="dim"></div>
+                <div class="sheet a" id="sheet">
+                  <div class="shh"><b>Hilante</b><span class="vpill">Voz</span><svg class="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></div>
+                  <div class="orbwrap">
+                    <div class="ring a" id="ring1"></div><div class="ring a" id="ring2"></div>
+                    <svg class="mark orb a" id="orb" viewBox="-50 -50 100 100"></svg>
+                  </div>
+                  <div class="vstack">
+                    <div class="vt a" id="vt1"><b>Te escucho</b><p>Dilo con tus palabras.</p></div>
+                    <div class="vt a" id="vt2"><b>Revisa y envía</b><p>Corrige una palabra o continúa dictando.</p></div>
+                  </div>
+                  <div class="tbox"><span class="tbar"></span><span id="trans"></span></div>
+                  <div class="vbtns">
+                    <span class="ghost"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3M9 21h6"/></svg>Dictar más</span>
+                    <span class="go a" id="go"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Enviar</span>
+                  </div>
+                  <div class="back2">Volver al texto</div>
+                </div>
+
+                <div class="tap a" id="tap"></div>
+
+                <!-- Barra de estado -->
+                <div class="status"><span class="clock" id="clock">7:18</span><span class="island"></span>
+                  <span class="sicons"><svg viewBox="0 0 20 14" class="wifi"><path d="M10 12.2l2.2-2.6a3.2 3.2 0 00-4.4 0zM4.6 6.9a7.6 7.6 0 0110.8 0l-1.5 1.7a5.4 5.4 0 00-7.8 0zM1.4 3.6a12 12 0 0117.2 0L17 5.4a9.8 9.8 0 00-14 0z"/></svg><span class="batt"><i></i></span></span>
+                </div>
+              </div>
+              <div class="glare" id="glare"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="fly" id="fly"></div>
+  </div>
+
+  <!-- Texto delante del teléfono -->
+  <h2 class="ser a" id="h2">Suéltalo.</h2>
+  <div class="slam a" id="wDilo" data-fit="700">DILO.</div>
+  <h2 class="ser sm a" id="wSalga">como te salga.</h2>
+  <div class="slam a" id="wHil" data-fit="960">HILANTE</div>
+  <div class="slam a" id="wOrd" data-fit="960">LO ORDENA.</div>
+  <div class="count a" id="count"><b id="countN">01</b><i>pendientes<br>fuera de tu cabeza</i></div>
+  <div class="slam beat a" id="wBeat"><span id="wBeatT">UNA</span></div>
+  <div class="slam a" id="wDe" data-fit="960">DE PENDIENTE</div>
+  <div class="slam a" id="wHecho" data-fit="960">A HECHO.</div>
+
+  <!-- Cierre -->
+  <div class="scene a" id="s5">
+    <div class="tglow a" id="tglow"></div>
+    <div class="ringw a" id="shock"></div>
+    <div class="tile a" id="tile"><img src="../../ios-native/Focus/Assets.xcassets/AppIcon.appiconset/AppIcon.png" alt=""></div>
+    <div class="wordmark a" id="wm">Focus</div>
+    <div class="endsub a" id="es">Con Hilante. Pronto en iPhone.</div>
+    <div class="endurl a" id="eu">usefocus.me</div>
+  </div>
+
+  <div class="a" id="streak"></div>
+ </div>
+
+ <div id="flash" class="a"></div>
+ <div id="vignette"></div>
+ <div id="grain"></div>
+ <div class="bar a" id="barT"></div><div class="bar a" id="barB"></div>
+ <div id="black" class="a"></div>
+</div></div>
+<div id="hud"></div>
+<script src="edit.js"></script>
+</body>
+</html>
