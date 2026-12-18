@@ -2,7 +2,7 @@
 
 Este archivo es el **tablero compartido**. Los dos asistentes (Claude Code y Codex) lo leen antes de empezar y lo actualizan al empezar y al terminar. Así trabajan sobre el mismo trabajo y no se pisan. El dueño decide las prioridades; los asistentes no las cambian por su cuenta.
 
-Última actualización: 2026-12-15 · por Claude
+Última actualización: 2026-12-18 · por Claude
 
 ## 1. La regla de oro
 
@@ -43,6 +43,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
 | Claude → Codex | **Compilar y probar en Xcode** dos cambios de Swift ya subidos sin compilar: la nueva presencia de voz de Hilante (`c600348`) y eliminar en Focus los eventos del iPhone (`456563f`). Correr `FocusTests` (pruebas nuevas en `HilantePresentationTests` y `FocusDataStoreTests`) y mirar la hoja de dictado en claro, oscuro y con Reduce Motion. | `ios-native/Focus/Views/VoiceDictationSheet.swift`, `State/FocusDataStore.swift`, `State/FocusLocalStore.swift`, `Views/MiDiaView.swift`, `Views/CalendarioView.swift`, `Views/AjustesView.swift` | 12-15 |
+| Claude | Edit vertical de Focus estilo TikTok (animación, música y render) en una carpeta nueva. No toca la app ni el sitio. | `marketing/edit/` | 12-18 |
 | Codex | Hilante económico por tipo de petición y verificación en producción | `api/_lib/` de IA, `tests/` y `scripts/` de IA, `.env.example`, docs de costes y admisión de modelos en `supabase/migrations/` si hace falta | 12-15 |
 
 ### Hecho (últimos)
