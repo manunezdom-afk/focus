@@ -1,0 +1,45 @@
+name: Chequeo diario de producción
+
+on:
+  schedule:
+    - cron: '17 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verificar la revisión desplegada y el estado de Hilante
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          # Dominio fijo, sin seguir redirecciones ni escribir respuestas en el log.
+          url=https://www.usefocus.me/api
+          curl -fsS -m 20 "$url/ai-capabilities" -o capabilities.json
+          if ! jq -e --arg sha "$GITHUB_SHA" '.revision == $sha and .chat_provider == "openai" and .proposal_decisions == true' capabilities.json > /dev/null; then
+            echo "::error::La versión pública no coincide con main o faltan funciones de Hilante."
+            exit 1
+          fi
+          auth=()
+          if [[ -n "$CRON_SECRET" ]]; then
+            auth=(-H "Authorization: Bearer $CRON_SECRET")
+          fi
+          code=$(curl -sS -m 30 -o health.json -w "%{http_code}" "${auth[@]}" "$url/health")
+          if [[ -z "$CRON_SECRET" ]]; then
+            echo "::error::Configura CRON_SECRET en GitHub Actions para verificar también la base de datos."
+            exit 1
+          fi
+          if ! jq -e --arg sha "$GITHUB_SHA" '
+            .revision == $sha and .status == "ok" and
+            .checks.paid_control.status == "ok" and .checks.budget.status == "ok" and
+            all(.checks[]; .status == "ok")' health.json > /dev/null 2>&1 || [[ "$code" != 200 ]]; then
+            echo "::error::Falló la comprobación de Hilante o hay avisos pendientes (HTTP $code)."
+            jq -r '.checks | to_entries[] | select(.key | test("^[a-z_]+$")) | select(.value.status != "ok") | "Revisar " + .key' health.json 2>/dev/null || true
+            exit 1
+          fi
