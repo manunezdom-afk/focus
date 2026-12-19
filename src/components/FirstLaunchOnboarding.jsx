@@ -281,8 +281,9 @@ const SLIDES = [
     id: 'hero',
     illustration: <SlideIllustrationHero />,
     eyebrow: 'Bienvenido',
-    title: 'Focus es tu día, con una IA a tu lado.',
-    body: 'Dile qué necesitas. Hilante crea o edita tus eventos y tareas cuando tu petición es clara.',
+    // Mismo mensaje que la bienvenida de la app iOS (OnboardingView.swift).
+    title: 'Encuentra un hueco hoy.',
+    body: 'Guarda tus pendientes. Hilante puede avisarte cuando tengas tiempo para avanzar.',
   },
   {
     id: 'planner',

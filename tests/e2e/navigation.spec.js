@@ -1,14 +1,8 @@
 import { test, expect } from '@playwright/test'
 
-// Navegación entre las 4 vistas principales vía BottomNavBar. Si tappear
-// un tab no cambia la vista, o si los tabs se quedan stuck en una vista,
-// la app es inutilizable. Este test es la red de seguridad mínima.
-//
-// Mobile-only: en desktop la nav es DesktopSideBar (un <aside>), no
-// <nav aria-label="Navegación principal">. Esta suite cubre el path
-// móvil que es el target principal del Capacitor app.
+// Ejercita la interfaz móvil tanto en Chromium como en WebKit.
+test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
 
-test.skip(({ browserName }) => browserName !== 'webkit', 'BottomNavBar es mobile-only')
 
 async function setup(page) {
   await page.addInitScript(() => {
@@ -27,28 +21,28 @@ test.describe('Navegación entre vistas', () => {
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
-    // Mi Día (default): se ve el header "Mi Día"
-    await expect(page.getByRole('heading', { name: /^mi día$/i }).first()).toBeVisible()
+    // Hoy (default): se ve el header "Hoy"
+    await expect(page.getByRole('heading', { name: /^hoy$/i }).first()).toBeVisible()
 
     // Scope a la nav inferior — "calendario" en el topbar también matchea
     // por el botón "Importar / Exportar calendario", strict mode lo rechaza.
     const nav = page.locator('nav[aria-label="Navegación principal"]')
 
-    // Tap Calendario → header "Calendario"
-    await nav.getByRole('button', { name: 'Calendario' }).click()
-    await expect(page.getByRole('heading', { name: /^calendario$/i }).first()).toBeVisible({ timeout: 4000 })
+    // Tap Agenda → header "Agenda"
+    await nav.getByRole('button', { name: 'Agenda' }).click()
+    await expect(page.getByRole('heading', { name: /^agenda$/i }).first()).toBeVisible({ timeout: 4000 })
 
-    // Tap Tareas → header "Tareas"
-    await nav.getByRole('button', { name: 'Tareas' }).click()
-    await expect(page.getByRole('heading', { name: /^tareas$/i }).first()).toBeVisible({ timeout: 4000 })
+    // Tap Pendientes → header "Pendientes"
+    await nav.getByRole('button', { name: 'Pendientes' }).click()
+    await expect(page.getByRole('heading', { name: /^pendientes$/i }).first()).toBeVisible({ timeout: 4000 })
 
     // Tap Ajustes → header "Ajustes"
     await nav.getByRole('button', { name: 'Ajustes' }).click()
     await expect(page.getByRole('heading', { name: /^ajustes$/i }).first()).toBeVisible({ timeout: 4000 })
 
-    // Volver a Mi Día → header "Mi Día"
-    await nav.getByRole('button', { name: 'Mi Día' }).click()
-    await expect(page.getByRole('heading', { name: /^mi día$/i }).first()).toBeVisible({ timeout: 4000 })
+    // Volver a Hoy → header "Hoy"
+    await nav.getByRole('button', { name: 'Hoy' }).click()
+    await expect(page.getByRole('heading', { name: /^hoy$/i }).first()).toBeVisible({ timeout: 4000 })
   })
 
   test('aria-current="page" se actualiza al cambiar de tab', async ({ page }) => {
@@ -56,15 +50,15 @@ test.describe('Navegación entre vistas', () => {
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
-    // En Mi Día, el botón "Mi Día" tiene aria-current="page".
-    const miDiaTab = page.locator('nav[aria-label="Navegación principal"] button[aria-label="Mi Día"]')
+    // En Hoy, el botón "Hoy" tiene aria-current="page".
+    const miDiaTab = page.locator('nav[aria-label="Navegación principal"] button[aria-label="Hoy"]')
     await expect(miDiaTab).toHaveAttribute('aria-current', 'page')
 
-    // Cambiar a Tareas → ese botón debe tener aria-current="page".
-    await page.locator('nav[aria-label="Navegación principal"]').getByRole('button', { name: 'Tareas' }).click()
-    const tareasTab = page.locator('nav[aria-label="Navegación principal"] button[aria-label="Tareas"]')
+    // Cambiar a Pendientes → ese botón debe tener aria-current="page".
+    await page.locator('nav[aria-label="Navegación principal"]').getByRole('button', { name: 'Pendientes' }).click()
+    const tareasTab = page.locator('nav[aria-label="Navegación principal"] button[aria-label="Pendientes"]')
     await expect(tareasTab).toHaveAttribute('aria-current', 'page')
-    // Y Mi Día ya no.
+    // Y Hoy ya no.
     await expect(miDiaTab).not.toHaveAttribute('aria-current', 'page')
   })
 
@@ -73,10 +67,10 @@ test.describe('Navegación entre vistas', () => {
     // Llegar a una vista vía query y recargar — la app respeta el ?view=
     await page.goto('/?view=tasks')
     await page.waitForLoadState('networkidle')
-    await expect(page.getByRole('heading', { name: /^tareas$/i }).first()).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^pendientes$/i }).first()).toBeVisible()
 
     await page.reload()
     await page.waitForLoadState('networkidle')
-    await expect(page.getByRole('heading', { name: /^tareas$/i }).first()).toBeVisible({ timeout: 4000 })
+    await expect(page.getByRole('heading', { name: /^pendientes$/i }).first()).toBeVisible({ timeout: 4000 })
   })
 })

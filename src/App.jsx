@@ -69,17 +69,17 @@ const EveningShutdown   = lazy(loadEveningShutdown)
 const SuggestionsInbox  = lazy(loadSuggestionsInbox)
 
 const LAST_OPENED_KEY = 'nova_last_opened'
-const VALID_VIEWS = ['planner', 'calendar', 'day', 'tasks', 'settings']
+const VALID_VIEWS = ['planner', 'tasks', 'calendar', 'day', 'settings']
 
 // Orden de las pestañas principales para el swipe horizontal mobile.
 // `day` y sub-views no entran — la nav inferior tampoco las muestra.
-const SWIPE_VIEW_ORDER = ['planner', 'calendar', 'tasks', 'settings']
+const SWIPE_VIEW_ORDER = ['planner', 'tasks', 'calendar', 'settings']
 const SUB_VIEWS = new Set(['task-detail', 'memory', 'nova-knows'])
 const VIEW_LABELS = {
-  planner: 'Mi Día',
-  calendar: 'Calendario',
+  planner: 'Hoy',
+  calendar: 'Agenda',
   day: 'Día',
-  tasks: 'Tareas',
+  tasks: 'Pendientes',
   settings: 'Ajustes',
   'task-detail': 'Detalle',
   memory: 'Memoria',
@@ -960,9 +960,9 @@ export default function App() {
                       className="inline-flex items-center gap-1 text-[13px] font-semibold text-slate-500 hover:text-slate-800 transition-colors"
                     >
                       <span className="material-symbols-outlined text-[18px]">arrow_back</span>
-                      {previousView === 'planner' ? 'Mi día'
-                        : previousView === 'calendar' ? 'Calendario'
-                        : previousView === 'tasks' ? 'Tareas'
+                      {previousView === 'planner' ? 'Hoy'
+                        : previousView === 'calendar' ? 'Agenda'
+                        : previousView === 'tasks' ? 'Pendientes'
                         : 'Ajustes'}
                     </button>
                   </div>

@@ -168,9 +168,9 @@ test.describe('Hilante — representación de propuestas', () => {
     await page.goto('/?view=calendar')
     await openNovaAndSend(page, 'agenda algo confuso')
 
-    // El cliente decodifica el statusMsg de llm_bad_output. Validamos que el
-    // texto del error aparezca, no un spinner colgado o silencio total.
-    await expect(page.getByText(/no pude procesarlo|repite|problema/i).first())
+    await expect(page.getByText('Hilante no está disponible. Tu mensaje sigue aquí.', { exact: true }))
       .toBeVisible({ timeout: 6_000 })
+    await expect(page.getByPlaceholder('Escribe o habla…')).toHaveValue('agenda algo confuso')
+    await expect(page.getByRole('button', { name: 'Enviar mensaje' })).toBeEnabled()
   })
 })

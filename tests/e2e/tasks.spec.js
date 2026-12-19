@@ -2,8 +2,7 @@ import { test, expect } from '@playwright/test'
 
 // CRUD básico de tareas sin Nova. Cubre el path manual:
 // TasksView → "Añadir tarea a Hoy" → inline form → submit → tarea visible.
-// Sin auth: la app guarda en localStorage `focus_tasks` cuando no hay
-// userId. Los tests no necesitan Supabase ni mocks de auth.
+// Cada prueba usa un perfil local sin sesión ni conexión a Supabase.
 
 async function setupCleanState(page) {
   await page.addInitScript(() => {
@@ -75,13 +74,14 @@ test.describe('CRUD de tareas — flujo manual', () => {
     // Estado inicial: progress dice "0 / 1 completadas"
     await expect(page.locator('text=/0 \\/ 1 completadas/i')).toBeVisible()
 
-    // Click en el checkmark de la tarea (TaskCheckmark es un button con
-    // aria-label específico). Buscamos el círculo asociado al label.
-    const taskRow = page.locator('text=/toggle test/i').locator('..')
-    await taskRow.locator('button').first().click()
-
-    // Después del toggle: 1/1 completadas
-    await expect(page.locator('text=/1 \\/ 1 completadas/i')).toBeVisible({ timeout: 2000 })
+    // La sugerencia de agendar también incluye el título. Solo la fila tiene casilla.
+    const check = page.getByRole('checkbox')
+    await check.click()
+    await expect(check).toBeChecked()
+    await expect(page.getByText('1 / 1 completadas')).toBeVisible()
+    await check.click()
+    await expect(check).not.toBeChecked()
+    await expect(page.getByText('0 / 1 completadas')).toBeVisible()
   })
 
   test('botón Añadir está disabled si el input está vacío', async ({ page }) => {

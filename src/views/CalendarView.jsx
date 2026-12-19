@@ -424,7 +424,7 @@ export default function CalendarView({ events, tasks = [], onAddEvent, onDeleteE
                 {currentMonthLabel}
               </p>
               <h1 className="text-4xl font-extrabold text-on-surface">
-                Calendario
+                Agenda
               </h1>
             </div>
             <div className="flex items-center gap-2">

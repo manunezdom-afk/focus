@@ -18,13 +18,13 @@ const DAY_START_H = 8
 const DAY_END_H = 22
 const SHUTDOWN_HOUR = 17
 
-function formatHourFromDecimal(decimal, { withPeriod = true } = {}) {
+function formatHourFromDecimal(decimal) {
   const h24 = Math.floor(decimal)
   const min = Math.round((decimal - h24) * 60)
   const period = h24 >= 12 ? 'PM' : 'AM'
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12
   const base = `${h12}:${String(min).padStart(2, '0')}`
-  return withPeriod ? `${base} ${period}` : base
+  return `${base} ${period}`
 }
 
 // Devuelve { startH, endH, minutes } del próximo hueco libre desde "ahora"
@@ -117,8 +117,8 @@ export default function NextWindowPanel({
     })
   }
 
-  const startLabel = formatHourFromDecimal(window.startH, { withPeriod: false })
-  const endLabel = formatHourFromDecimal(window.endH, { withPeriod: false })
+  const startLabel = formatHourFromDecimal(window.startH)
+  const endLabel = formatHourFromDecimal(window.endH)
 
   return (
     <section className="bg-gradient-to-br from-primary/8 to-secondary/5 rounded-[24px] p-5 lg:p-6 border border-primary/15 space-y-4 lg:max-w-3xl">
@@ -167,7 +167,7 @@ export default function NextWindowPanel({
       </div>
 
       <p className="text-[11px] text-outline/70 leading-relaxed">
-        Al tocar "Agendar" creo el evento en tu calendario. Puedes deshacerlo al instante desde Mi Día.
+        Al tocar «Agendar», se crea un evento en tu agenda. Puedes revisarlo en Hoy.
       </p>
     </section>
   )

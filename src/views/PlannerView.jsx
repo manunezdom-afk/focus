@@ -970,7 +970,7 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
                 {formatToday()}
               </p>
               <h2 className={`font-headline tracking-tight text-on-surface ${isDesktop ? 'text-5xl font-semibold' : 'text-4xl font-extrabold'}`}>
-                Mi Día
+                Hoy
               </h2>
               {isDesktop && (
                 <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-outline/75">

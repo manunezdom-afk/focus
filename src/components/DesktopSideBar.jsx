@@ -1,9 +1,9 @@
 import { motion, LayoutGroup } from 'framer-motion'
 
 const navItems = [
-  { id: 'planner',  icon: 'view_day',       label: 'Mi Día'     },
-  { id: 'calendar', icon: 'calendar_month', label: 'Calendario' },
-  { id: 'tasks',    icon: 'task_alt',       label: 'Tareas'     },
+  { id: 'planner',  icon: 'wb_sunny',       label: 'Hoy'        },
+  { id: 'tasks',    icon: 'checklist',      label: 'Pendientes' },
+  { id: 'calendar', icon: 'calendar_month', label: 'Agenda'     },
   { id: 'settings', icon: 'settings',       label: 'Ajustes'    },
 ]
 

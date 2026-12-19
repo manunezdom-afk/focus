@@ -1,20 +1,8 @@
 import { test, expect } from '@playwright/test'
 
-// Persistencia local — diseño actual:
-//
-// Sin sesión, la app NO escribe ni rehidrata eventos/tareas desde localStorage
-// (ver useEvents.js:223 y useTasks.js: misma lógica). Sólo escribe la caché
-// cuando hay user.id, para evitar "tareas fantasma" cross-cuenta. Por tanto:
-//   · No tiene sentido testear "sobrevive al reload sin auth" — by-design no.
-//   · Tests con auth real necesitan Supabase mockeado: out of scope acá.
-//
-// Lo que SÍ testeamos: que datos corruptos en las keys de localStorage no
-// rompan el arranque. Es la red de seguridad mínima para que un bug en una
-// versión vieja del schema no deje al usuario con pantalla en blanco.
-//
-// El test "estado in-memory" usa BottomNavBar (mobile-only).
+// Ejercita la interfaz móvil tanto en Chromium como en WebKit.
+test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
 
-test.skip(({ browserName }) => browserName !== 'webkit', 'BottomNavBar es mobile-only')
 
 test.describe('Persistencia en localStorage', () => {
   test('localStorage corrupto no rompe la app — arranca con estado vacío', async ({ page }) => {
@@ -38,7 +26,7 @@ test.describe('Persistencia en localStorage', () => {
     // Si la app crashea, el header "Tareas" nunca se monta y vemos pantalla
     // blanca. Si llegamos a renderizarlo, el guard de cacheGet (try/catch
     // en dataService.js:5-12) está haciendo su trabajo.
-    await expect(page.getByRole('heading', { name: /^tareas$/i }).first()).toBeVisible({ timeout: 4000 })
+    await expect(page.getByRole('heading', { name: /^pendientes$/i }).first()).toBeVisible({ timeout: 4000 })
   })
 
   test('estado in-memory se mantiene al cambiar de vista (sin reload)', async ({ page }) => {
@@ -63,10 +51,10 @@ test.describe('Persistencia en localStorage', () => {
 
     // Ir a Calendario y volver — el state del hook vive en memoria mientras
     // la sesión esté abierta, así que la tarea sigue ahí.
-    await nav.getByRole('button', { name: 'Calendario' }).click()
-    await expect(page.getByRole('heading', { name: /^calendario$/i }).first()).toBeVisible()
+    await nav.getByRole('button', { name: 'Agenda' }).click()
+    await expect(page.getByRole('heading', { name: /^agenda$/i }).first()).toBeVisible()
 
-    await nav.getByRole('button', { name: 'Tareas' }).click()
+    await nav.getByRole('button', { name: 'Pendientes' }).click()
     await expect(page.locator('text=/memoria viva/i').first()).toBeVisible({ timeout: 3000 })
   })
 })

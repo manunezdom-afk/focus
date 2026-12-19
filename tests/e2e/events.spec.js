@@ -1,15 +1,8 @@
 import { test, expect } from '@playwright/test'
 
-// CRUD básico de eventos sin pasar por Nova. Cubre el path manual:
-// CalendarView → "Añadir evento" → QuickAddSheet → submit → evento visible.
-// Sin auth: la app guarda en localStorage `focus_events` cuando no hay
-// userId. Los tests no necesitan Supabase ni mocks de auth.
-//
-// Mobile-only: el layout desktop tiene sidebar y CTAs distintos. Cubrir
-// ambos requeriría duplicar selectors; las regresiones de Capacitor iOS
-// (motor real WKWebView) son la prioridad de esta suite.
+// Ejercita la interfaz móvil tanto en Chromium como en WebKit.
+test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
 
-test.skip(({ browserName }) => browserName !== 'webkit', 'iOS path solo aplica en webkit-mobile')
 
 async function setupCleanState(page) {
   await page.addInitScript(() => {
