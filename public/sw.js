@@ -29,6 +29,7 @@ const OFFLINE_FALLBACK = '/index.html'
 const PRECACHE_URLS = [
   OFFLINE_FALLBACK,
   '/manifest.json',
+  '/fonts/material-symbols-outlined.woff2',
   // Iconos de notificación: el browser los pide fuera del ciclo de la app
   // cuando muestra un push, así que precachearlos evita que el primer push
   // se vea con el icono genérico mientras la red termina de traerlos.
@@ -51,14 +52,17 @@ const PRECACHE_URL_TIMEOUT_MS = 4000
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(SHELL_CACHE)
       await Promise.all(
         PRECACHE_URLS.map(async (url) => {
           const controller = new AbortController()
           const t = setTimeout(() => controller.abort(), PRECACHE_URL_TIMEOUT_MS)
           try {
             const res = await fetch(url, { cache: 'reload', signal: controller.signal })
-            if (res && res.ok) await cache.put(url, res.clone())
+            if (res && res.ok) {
+              // Usar el mismo almacén que consulta el controlador de fetch.
+              const cache = await caches.open(url === OFFLINE_FALLBACK ? SHELL_CACHE : ASSETS_CACHE)
+              await cache.put(url, res.clone())
+            }
           } catch {
             // seguimos: si una URL falla o demora, no bloqueamos la
             // instalación. En iPhone con red lenta esto evitaba cold starts

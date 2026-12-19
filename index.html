@@ -48,26 +48,7 @@
     <meta name="twitter:image" content="https://www.usefocus.me/icons/icon-512.png?v=5" />
     <meta name="twitter:image:alt" content="Icono de Focus" />
 
-    <!-- Preconnect para Material Symbols (la única fuente externa que sigue
-         cargándose). Inter y Manrope se eliminaron — la app usa el stack del
-         sistema estilo Notion. -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-
-    <!-- Material Symbols: única fuente externa. Patrón preload→onload para no
-         bloquear first paint en iOS standalone. -->
-    <link
-      rel="preload"
-      as="style"
-      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL@20..48,100..700,0..1&display=block"
-      onload="this.onload=null;this.rel='stylesheet'"
-    />
-    <noscript>
-      <link
-        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL@20..48,100..700,0..1&display=block"
-        rel="stylesheet"
-      />
-    </noscript>
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/material-symbols-outlined.woff2" crossorigin />
 
     <style>
       /* Margin reset universal. El bg lo define src/index.css con --app-bg
@@ -85,16 +66,6 @@
       html.focus-continuity, html.focus-continuity body {
         background-color: #06080f;
       }
-
-      /* Cinturón de seguridad: mientras Material Symbols no haya cargado,
-         ocultamos el texto del span (font-size:0) para que nunca se filtren
-         los nombres crudos de iconos ("view_day", "add_a_photo", etc).
-         Cuando el JS detecta que la fuente cargó, agrega 'ms-loaded' a <html>
-         y los iconos vuelven a su tamaño normal. */
-      .material-symbols-outlined { font-size: 0; }
-      html.ms-loaded .material-symbols-outlined { font-size: inherit; }
-      /* Las reglas de bg para focus-continuity y focus-dark-boot ya viven
-         arriba (junto al margin reset). Aquí ya no se duplican. */
 
       /* ── Instant boot splash ───────────────────────────────────────────────
          HTML+CSS puros dentro de #root. Pinta al instante con el primer parseo
@@ -271,16 +242,6 @@
 
     <script>
       (function () {
-        function reveal() {
-          document.documentElement.classList.add('ms-loaded');
-        }
-        if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
-          document.fonts.load('24px "Material Symbols Outlined"')
-            .then(reveal).catch(reveal);
-          setTimeout(reveal, 1500);
-        } else {
-          reveal();
-        }
         try {
           var raw = sessionStorage.getItem('focus_aurora_continuity');
           if (raw) {

@@ -52,8 +52,34 @@
   --z-splash:    200;    /* BootSplash + WelcomeScreen — siempre encima */
 }
 
-.material-symbols-outlined {
-  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+/* Subconjunto local generado con scripts/build-symbols.py. */
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: block;
+  src: url('/fonts/material-symbols-outlined.woff2') format('woff2');
+}
+
+@layer base {
+  .material-symbols-outlined {
+    font-family: 'Material Symbols Outlined';
+    font-weight: 400;
+    font-style: normal;
+    font-size: 20px;
+    font-variation-settings: 'FILL' 0, 'wght' 400;
+    font-feature-settings: 'liga';
+    line-height: 1;
+    letter-spacing: normal;
+    text-transform: none;
+    direction: ltr;
+    display: inline-block;
+    white-space: nowrap;
+    width: 1em;
+    overflow: hidden;
+    vertical-align: middle;
+    -webkit-font-smoothing: antialiased;
+  }
 }
 
 /* ── Base mobile shell ─────────────────────────────────────────────────────
