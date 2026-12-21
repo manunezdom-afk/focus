@@ -1,0 +1,7 @@
+{
+  "name": "focus-trailer-2",
+  "private": true,
+  "type": "module",
+  "scripts": { "music": "python3 music.py", "render": "node render.mjs" },
+  "dependencies": { "playwright-core": "1.66.1", "three": "0.188.0" }
+}
