@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import handler from '../api/focus-assistant.js'
-import { staticHealthChecks, databaseHealthChecks, overallStatus } from '../api/_lib/aiHealth.js'
+import { staticHealthChecks, databaseHealthChecks, providerHealthCheck, overallStatus } from '../api/_lib/aiHealth.js'
 import { PRICING_REVIEW_UNTIL, PRICING_GRACE_DAYS } from '../api/_lib/aiPricing.js'
 
 const ENV_KEYS = ['OPENAI_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'ANTHROPIC_API_KEY',
@@ -119,10 +119,28 @@ test('health: presupuesto agotado o control apagado en la base fallan; economía
 test('health: con CRON_SECRET incluye chequeos de base y detalles', async () => {
   const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ...withoutDatabase } = configured
   await withEnv(withoutDatabase, async () => {
-    const result = await invoke({ headers: { authorization: 'Bearer cron-secret' } })
+    const realFetch = globalThis.fetch
+    globalThis.fetch = async () => ({ ok: false, status: 401 })
+    let result
+    try { result = await invoke({ headers: { authorization: 'Bearer cron-secret' } }) } finally { globalThis.fetch = realFetch }
+    assert.deepEqual(result.body.checks.openai_live, { status: 'fail', http_status: 401 })
     // Sin base en las pruebas (no hay red): el detalle existe y la base figura como no disponible.
     assert.equal(typeof result.body.checks.pricing, 'object')
     assert.equal(result.body.checks.paid_control.status, 'fail')
     assert.equal(result.status, 503)
   })
+})
+
+test('health: la clave se comprueba de verdad, sin generar tokens ni exponerla', async () => {
+  await withEnv(configured, async () => {
+    const calls = []
+    const reply = status => async (url, options) => { calls.push({ url, method: options.method }); return { ok: status === 200, status } }
+    assert.equal((await providerHealthCheck({ fetchImpl: reply(200) })).status, 'ok')
+    for (const status of [401, 403, 404]) assert.equal((await providerHealthCheck({ fetchImpl: reply(status) })).status, 'fail')
+    for (const status of [429, 500]) assert.equal((await providerHealthCheck({ fetchImpl: reply(status) })).status, 'warn')
+    const down = await providerHealthCheck({ fetchImpl: async () => { throw new Error('sk-test') } })
+    assert.deepEqual(down, { status: 'warn', reason: 'unreachable' })
+    assert.ok(calls.every(call => call.url === 'https://api.openai.com/v1/models/gpt-5.6-luna' && !call.method))
+  })
+  await withEnv({}, async () => assert.equal((await providerHealthCheck()).status, 'fail'))
 })

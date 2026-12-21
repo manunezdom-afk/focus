@@ -36,10 +36,13 @@ jobs:
             exit 1
           fi
           if ! jq -e --arg sha "$GITHUB_SHA" '
-            .revision == $sha and .status == "ok" and
+            .revision == $sha and
             .checks.paid_control.status == "ok" and .checks.budget.status == "ok" and
-            all(.checks[]; .status == "ok")' health.json > /dev/null 2>&1 || [[ "$code" != 200 ]]; then
+            .checks.openai_live.status == "ok" and
+            all(.checks | to_entries[] | select(.key != "apns"); .value.status == "ok")' health.json > /dev/null 2>&1 || [[ "$code" != 200 ]]; then
             echo "::error::Falló la comprobación de Hilante o hay avisos pendientes (HTTP $code)."
             jq -r '.checks | to_entries[] | select(.key | test("^[a-z_]+$")) | select(.value.status != "ok") | "Revisar " + .key' health.json 2>/dev/null || true
             exit 1
           fi
+          # Las notificaciones remotas solo sirven al calendario web: se avisa sin dar el chequeo por fallido.
+          jq -r 'select(.checks.apns.status != "ok") | "::notice::APNs sin configurar: la app usa avisos locales."' health.json

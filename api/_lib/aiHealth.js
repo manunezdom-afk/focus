@@ -2,9 +2,13 @@
 // Se sirve como /api/health (rewrite a focus-assistant?health=1) para no sumar
 // otra función serverless: el plan Hobby de Vercel permite 12 y ya hay 12.
 //
+// El correo de acceso (Resend) se revisa solo por configuración: sin él nadie
+// puede iniciar sesión, pero el chat de quien ya entró sigue funcionando.
+//
 // Sin credencial responde solo el estado general, sin consultar la base.
 // Con 'Authorization: Bearer <CRON_SECRET>' (el chequeo diario de GitHub
-// Actions) también revisa la base: control de pago y nivel de presupuesto.
+// Actions) también revisa la base (control de pago y presupuesto) y si OpenAI
+// acepta la clave.
 // Nunca devuelve claves, IDs de usuario ni montos por usuario.
 
 import { getModelPricing, getPricingReviewStatus } from './aiPricing.js'
@@ -42,12 +46,29 @@ export function staticHealthChecks({ now = new Date() } = {}) {
     openai_key: check(has('OPENAI_API_KEY') ? 'ok' : 'fail'),
     supabase: check(has('SUPABASE_SERVICE_ROLE_KEY') && (has('SUPABASE_URL') || has('VITE_SUPABASE_URL')) ? 'ok' : 'fail'),
     // Fotos (web) y push: su falta no detiene el chat, pero hay que verla.
+    login_email: check(has('RESEND_API_KEY') && has('EMAIL_FROM') ? 'ok' : 'warn'),
     anthropic_key: check(has('ANTHROPIC_API_KEY') ? 'ok' : 'warn'),
     apns: check(apns.configured ? (apns.environment === 'production' ? 'ok' : 'warn') : 'warn',
       { configured: apns.configured, environment: apns.environment }),
     budget_policy: check(budgetConfigured ? 'ok' : 'fail', {
       daily_budget_usd: policy.daily_budget_usd, monthly_budget_usd: policy.monthly_budget_usd }),
   }
+}
+
+/**
+ * Pregunta a OpenAI si acepta la clave y si la cuenta tiene acceso al modelo del
+ * chat. Consultar un modelo no genera tokens ni costo. No comprueba el saldo.
+ */
+export async function providerHealthCheck({ fetchImpl = fetch, timeoutMs = 8000 } = {}) {
+  const key = process.env.OPENAI_API_KEY?.trim()
+  if (!key) return check('fail', { reason: 'no_key' })
+  try {
+    const response = await fetchImpl(`https://api.openai.com/v1/models/${CHAT_MODELS[0]}`, {
+      headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeoutMs) })
+    if (response.ok) return check('ok', { model: CHAT_MODELS[0] })
+    // Una clave rechazada o sin acceso al modelo apaga el chat; un 429/5xx es pasajero.
+    return check([401, 403, 404].includes(response.status) ? 'fail' : 'warn', { http_status: response.status })
+  } catch { return check('warn', { reason: 'unreachable' }) }
 }
 
 /** Chequeos que leen la base con service_role. Sin llamadas a modelos. */
@@ -76,7 +97,7 @@ function authorized(req) {
   return !!expected && typeof header === 'string' && header.trim() === `Bearer ${expected}`
 }
 
-export default async function handleHealth(req, res, { getAdmin } = {}) {
+export default async function handleHealth(req, res, { getAdmin, fetchImpl } = {}) {
   setCorsHeaders(req, res, { methods: 'GET, OPTIONS' })
   res.setHeader('Cache-Control', 'no-store, max-age=0')
   if (req.method === 'OPTIONS') return res.status(200).end()
@@ -85,6 +106,7 @@ export default async function handleHealth(req, res, { getAdmin } = {}) {
   if (!detailed && req.headers?.authorization) return res.status(401).json({ error: 'unauthorized' })
   const checks = staticHealthChecks()
   if (detailed) {
+    checks.openai_live = await providerHealthCheck({ fetchImpl })
     try {
       Object.assign(checks, await databaseHealthChecks({ admin: getAdmin?.() }))
     } catch {

@@ -7,6 +7,7 @@ import { activePendingProposal, pendingProposalSchedules, pendingReplacementIssu
 import { relativeTimeEvidence, beforeOffsets } from './novaTemporalEvidence.js'
 import { explicitClockEvidence, personalCaptureEvidence } from './novaCaptureEvidence.js'
 
+import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, whichEventQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
   'save_memory', 'forget_memory', 'chat_only', 'clarify'])
@@ -252,13 +253,14 @@ function groundedTitle(title, source, memories) {
   return words.length > 0 ? words.some(word => evidence.includes(word)
     || evidence.split(/\W+/).some(candidate => oneTypoApart(word, candidate))) : evidence.includes(norm(title))
 }
-function groundedTarget(id, items, scope, discussed) {
+function groundedTarget(id, items, scope, discussed, dateContext = null) {
   const item = items.find(candidate => candidate.id === id)
   if (!item) return false
   const title = norm(item.title || item.label)
   if (!title) return true // Transport fixtures may only supply an ID.
   const sameName = items.filter(candidate => activityNorm(candidate.title || candidate.label) === activityNorm(title))
-  if (sameName.length > 1 && !scope.includes(id) && !(item.date && scope.includes(item.date))) return false
+  if (sameName.length > 1 && !scope.includes(id) && !(item.date && scope.includes(item.date))
+    && !(dateContext && isSingledOut(id, items, scope, dateContext))) return false
   if (groundedTitle(title, scope, [])) return true
   return /\b(?:eso|esa|ese|este|esta|anterior|ultimo|muevelo|cambialo|borralo|eliminalo|completalo)\b/.test(norm(scope))
     && (items.length === 1 || discussed.length === 1 && discussed[0] === id)
@@ -497,6 +499,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const questions = []
   let destructive = false
   let pastOrAmbiguousTime = false
+  let twin = null, guardQuestion = null
+  const badDate = dateContext?.todayISO ? impossibleDate(userMessage, dateContext.todayISO) : null
+  const badWeekday = dateContext?.todayISO && !badDate ? weekdayMismatch(userMessage, dateContext.todayISO) : null
   const fingerprints = new Set()
   const plannedSchedules = []
   for (const [index, a] of incoming.entries()) {
@@ -526,6 +531,15 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     if (reminderInstruction.test(a.title) || reminderInstruction.test(a.subtitle || '')) {
       reject('instruction_leaked_into_content'); continue
     }
+    const datedAction = ['create_event', 'create_reminder', 'create_task', 'edit_event', 'edit_task'].includes(a.type)
+    if (datedAction && (badDate || badWeekday)) {
+      reject(badDate ? 'impossible_date' : 'weekday_date_conflict')
+      guardQuestion = badWeekday || `El ${badDate} no existe. ¿Qué día quieres que sea?`
+      continue
+    }
+    if (datedAction && usesSupersededClock(incoming.length === 1 ? userMessage : a.sourceText, a.time)) {
+      reject('superseded_time'); guardQuestion = 'Me diste dos horas distintas. ¿Cuál es la definitiva?'; continue
+    }
     const source = norm(a.sourceText)
     const shortConfirmation = source === norm(userMessage) && scope !== userMessage && affirmsOpenRequest(userMessage, history)
     if (!source || (source.length < 3 && !shortConfirmation) || !scopeNorm.includes(source)) { reject('missing_intent_evidence'); continue }
@@ -553,8 +567,12 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       if (!eventIds.has(targetId)) { reject('unknown_event'); continue }
       const referencedCorrection = incoming.length === 1 && groundedClockCorrection(a, userMessage, events, discussedEventIds)
       const groundedBulkDeletion = a.type === 'delete_event' && bulkEventIds.has(targetId)
-      if (!groundedBulkDeletion && (!planning || a.type === 'delete_event') && !groundedTarget(targetId, events, scope, discussedEventIds)
-        && !referencedCorrection) { reject('ambiguous_event'); continue }
+      if (!groundedBulkDeletion && (!planning || a.type === 'delete_event') && !groundedTarget(targetId, events, scope, discussedEventIds, dateContext)
+        && !referencedCorrection) {
+        const options = planning ? [] : competingEvents(targetId, events, scope, dateContext || {})
+        if (options.length > 1) guardQuestion = whichEventQuestion(options, dateContext || {})
+        reject('ambiguous_event'); continue
+      }
       if (a.type === 'delete_event') {
         if (!hasExplicitDeleteIntent(scope)) { reject('missing_delete_intent'); continue }
         destructive = true
@@ -565,6 +583,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
           && /\b(?:fij[oa]|inamovible|sin mover|no (?:quiero )?mover)\b/.test(part)))) { reject('planned_fixed_event'); continue }
         const requestedReminder = a.reminderOffsetMinutes != null && /\b(?:avis\w*|recuerd\w*|acuerd\w*)\b/.test(scopeNorm)
         if (!planning && !hasExplicitEditIntent(scope) && !requestedReminder) { reject('missing_edit_intent'); continue }
+        const rivals = planning || referencedCorrection ? [] : competingEvents(targetId, events, scope, { ...dateContext, discussedEventIds })
+        if (rivals.length) { reject('competing_events'); guardQuestion = whichEventQuestion(rivals, dateContext); continue }
         const updates = {}
         if (a.time) updates.time = to12h(a.time)
         if (a.dateISO) updates.date = a.dateISO
@@ -673,6 +693,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         if (a.subtitle?.trim() && detailAddsWords(a.title, a.subtitle)) event.subtitle = a.subtitle.trim()
         if (a.reminderOffsetMinutes != null) event.reminderOffsets = [a.reminderOffsetMinutes]
         action = { type: 'add_event', event }
+        if (!planning) twin ||= sameDayTwin(event, events)
         if (planning) plannedSchedules.push({ title: a.title, date: a.dateISO, time: a.time, duration: a.durationMinutes })
       }
     }
@@ -693,13 +714,24 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     planningIssues(plannedSchedules, events, pending.originalRequest, dateContext).forEach(reject)
     pendingReplacementIssues(pending, actions, events).forEach(reject)
   }
+  if (guardQuestion) return empty(guardQuestion)
   if (issues.includes('reminder_needs_time')) return empty('¿A qué hora quieres que te avise?')
   if (issues.includes('missing_task_date')) return empty('¿Para qué día quieres dejar esa tarea?')
   if (issues.includes('ambiguous_task')) return empty('Hay varias tareas posibles. ¿Cuál quieres cambiar?')
   if (issues.includes('unknown_task')) return empty('No encontré esa tarea entre tus pendientes. ¿Con qué nombre está guardada?')
   if (issues.some(issue => ['missing_exact_time', 'missing_event_schedule'].includes(issue))) return empty('¿A qué hora más o menos?')
+  const explained = issues.includes('negated_mutation') ? 'Entendido, no cambio nada. ¿Te ayudo con otra cosa?'
+    : issues.includes('invalid_date') ? 'Esa fecha no existe. ¿Qué día quieres que sea?'
+    : issues.includes('nonexistent_civil_time') ? 'Esa hora no existe ese día por el cambio de horario. ¿Qué otra hora te sirve?'
+    : issues.some(issue => ['ambiguous_event', 'unknown_event', 'incomplete_event_group'].includes(issue))
+      ? hasExplicitDeleteIntent(scope) && /\b(?:todo|todos|toda|todas)\b/.test(scopeNorm)
+        ? 'Puedo borrar los eventos de un día a la vez, y siempre te pido confirmarlo. Escribe, por ejemplo, «borra todos mis eventos de mañana».'
+        : 'No sé con certeza a qué evento te refieres. ¿Con qué nombre y qué día está en tu agenda?'
+      : issues.some(issue => ['explicit_time_conflict', 'relative_time_conflict'].includes(issue))
+        ? 'No me quedó clara la hora. ¿Me escribes el día y la hora exactos?'
+      : defaultQuestion
   if (issues.length) return empty(bounded(payload.clarificationQuestion, 400) && /\?/.test(payload.clarificationQuestion)
-    && !pastClaim.test(norm(payload.clarificationQuestion)) ? payload.clarificationQuestion : defaultQuestion)
+    && !pastClaim.test(norm(payload.clarificationQuestion)) ? payload.clarificationQuestion : explained)
   const implicitQuestion = actions.length === 0 && captureRequest(userMessage)
     ? payload.userConfirmationText?.match(/¿[^?]{1,398}\?/)?.[0] : null
   const needsClarification = payload.needsClarification === true || questions.length > 0 || !!implicitQuestion
@@ -717,14 +749,16 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   if (needsClarification && !bounded(question, 400)) { reject('missing_clarification'); return empty() }
   if (mode === 'clarification' && actions.length) { reject('mode_action_conflict'); return empty() }
   if (pending && needsClarification) return { ...empty(question), validation: { ok: true, issues: [] } }
-  const proposed = planning || destructive || pastOrAmbiguousTime || speculative(userMessage) || ['proposal', 'confirmation'].includes(mode) || (payload.proposed_actions?.length || 0) > 0
+  const proposed = planning || destructive || pastOrAmbiguousTime || !!twin || speculative(userMessage) || ['proposal', 'confirmation'].includes(mode) || (payload.proposed_actions?.length || 0) > 0
   if (needsClarification && actions.length && !/[,;\n]|\by\b/.test(scope)) { reject('ambiguous_partial_execution'); return empty() }
   const finalMode = actions.length ? (proposed ? 'proposal' : 'chat_with_action') : (needsClarification ? 'clarification' : 'chat_only')
   let reply = String(payload.userConfirmationText || '').trim()
   if (actions.length) reply = planning ? 'Te propongo este horario. Revisa los bloques y sus duraciones antes de guardarlo.'
+    : twin ? `Ya tienes «${String(twin.title).slice(0, 60)}» ese día${twin.time ? ` a las ${String(twin.time).split(/\s+-\s+/)[0]}` : ''}. Revisa antes de guardar otro.`
     : proposed ? 'Revisa estos cambios antes de aplicarlos.' : 'Preparé estos cambios para guardarlos en Focus.'
   else if (needsClarification) reply = question
   else if (!reply || pastClaim.test(norm(reply)) || /^listo[.!]?$/i.test(reply)) reply = 'No hice cambios. Cuéntame qué necesitas.'
+  if (!actions.length && leaksInstructions(reply)) reply = 'No puedo compartir mis instrucciones internas. ¿Te ayudo con tu agenda?'
   return { reply, actions: proposed ? [] : actions, proposed_actions: proposed ? actions : [],
     ...(pending && actions.length && proposed && !needsClarification ? { replacesProposalId: pending.id } : {}),
     mode: finalMode, shouldAskUser: needsClarification && !actions.length, confidence: 0.9,

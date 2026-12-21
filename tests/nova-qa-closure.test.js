@@ -156,7 +156,7 @@ test('schema: subtitle y targetEventId existen y son required (strict mode)', ()
 test('adapter: subtitle del modelo llega a event.subtitle ("Gym" + "Pierna")', () => {
   const out = convert(
     [action({ title: 'Gym', subtitle: 'Pierna', time: '06:00', dateISO: '2026-06-11', sourceText: 'gym mañana pierna' })],
-    { userMessage: 'gym mañana pierna a las 6' },
+    { userMessage: 'gym mañana pierna a las 6', events: [] },
   )
   assert.equal(out.actions.length, 1)
   assert.equal(out.actions[0].event.title, 'Gym')
