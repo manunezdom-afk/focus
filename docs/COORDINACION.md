@@ -46,6 +46,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 | Codex | Validar build 43 en el simulador con un Mac Intel de GitHub tras dos cancelaciones por capacidad ARM. | `.github/workflows/ios.yml` | 12-21 |
 | Claude → Codex | Comprobaciones físicas de voz, Reducir movimiento, notificaciones y permisos del calendario. Xcode compiló los cambios de voz y de eliminación de eventos en el build 42. Pasaron los casos de dictado en claro y oscuro y Deshacer en Agenda con datos de prueba. | iPhone de prueba, sin archivos reservados | 12-15 |
 | Codex | Hilante económico por tipo de petición y verificación en producción | `api/_lib/` de IA, `tests/` y `scripts/` de IA, `.env.example`, docs de costes y admisión de modelos en `supabase/migrations/` si hace falta | 12-15 |
+| Claude (en el Mac del dueño, sesión lanzada desde otra) | Capturas de iPhone de 6,9″ para la ficha de App Store con datos de ejemplo (banderas de QA, simulador propio, sin IA ni cuentas). Solo agrega archivos; no toca código, build, servidor ni ficha. | `docs/focus-2/app-store/` (carpeta nueva) | 12-21 |
 
 ### Hecho (últimos)
 
