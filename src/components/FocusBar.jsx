@@ -342,7 +342,11 @@ export default function FocusBar({
   async function handleSend(input, consentGranted = false) {
     const msg = (input ?? text).trim()
     if (!msg || busyRef.current) return
-    if (msg.length > 4000) { setReply({ content: 'El mensaje es demasiado largo. Acórtalo un poco.', actions: [] }); return }
+    if (msg.length > 4000) {
+      setText(current => current || msg)
+      setReply({ content: 'El mensaje es demasiado largo. Acórtalo e inténtalo de nuevo.', actions: [] })
+      return
+    }
 
     // Primer uso de Nova en este dispositivo: retener el mensaje y pedir
     // consentimiento para el envío a proveedores de IA antes de transmitir.
@@ -395,7 +399,7 @@ export default function FocusBar({
         history: historyRef.current.slice(0, -1).slice(-12), requestId, discussedEventIds, pendingProposal: sentContext.pendingProposal, pendingReview: sentContext.pendingReview,
       })
       if (!mountedRef.current || liveRef.current.epoch !== sentContext.epoch) return
-      const prepared = prepareAssistantResponse(result, sentContext, { requestId })
+      const prepared = prepareAssistantResponse(result, sentContext, { requestId, message: msg })
       let outcome = prepared
       if (prepared.ok && prepared.kind === 'proposal_decision') outcome = liveRef.current.onResolveProposal?.(prepared.decision, sentContext.pendingReview)
         || { ok: false, message: 'La propuesta ya no está disponible. Revisa su estado.' }
@@ -824,6 +828,7 @@ export default function FocusBar({
                 exit={{ opacity: 0, scale: 0.7 }}
                 transition={{ duration: 0.15 }}
                 onClick={() => hasText && handleSend()}
+                aria-label="Enviar mensaje"
                 disabled={isThinking || !hasText}
                 className={`flex h-10 w-10 lg:h-9 lg:w-9 flex-shrink-0 items-center justify-center rounded-xl transition-colors select-none ${
                   hasText && !isThinking
@@ -994,6 +999,7 @@ export default function FocusBar({
                 exit={{ opacity: 0, scale: 0.7 }}
                 transition={{ duration: 0.15 }}
                 onClick={() => hasText && handleSend()}
+                aria-label="Enviar mensaje"
                 disabled={isThinking || !hasText}
                 className={`flex h-10 w-10 lg:h-9 lg:w-9 flex-shrink-0 items-center justify-center rounded-xl transition-colors select-none ${
                   hasText && !isThinking

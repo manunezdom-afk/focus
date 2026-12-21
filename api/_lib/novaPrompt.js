@@ -11,10 +11,15 @@ export function splitNovaSystemPrompt(prompt) {
 // explicit cache breakpoint at that boundary; it does not cache our suffix.
 export function buildNovaSystemPrompt({ tz = 'UTC', todayISO, tomorrow, dayAfter,
   currentTime24, weekDates = {}, memories = [], events = [], tasks = [], discussedEventIds = [], pendingProposal = null, pendingReview = null, temporalHints = null, repairing = false } = {}) {
+  // Both views of the same batch carry the original user text. Include it
+  // only once in the prompt, leaving the client's decision snapshot intact.
+  const sharedRequest = pendingReview && pendingProposal && pendingReview.id === pendingProposal.id
+    && pendingReview.originalRequest === pendingProposal.originalRequest
+  const review = sharedRequest ? { id: pendingReview.id, actionLabels: pendingReview.actionLabels } : pendingReview
   const context = { timezone: tz, today: todayISO, now: currentTime24, tomorrow, dayAfter, weekDates,
     events: events.slice(0, 40), tasks: tasks.slice(0, 30), memories: memories.slice(0, 8),
     discussedEventIds: discussedEventIds.slice(0, 5), ...(temporalHints ? { temporalHints } : {}),
-    ...(pendingReview ? { pendingReview } : {}),
+    ...(review ? { pendingReview: review } : {}),
     ...(pendingProposal ? { pendingProposal: { ...pendingProposal, status: 'not_saved' } } : {}) }
   return `Eres ${ASSISTANT_NAME}, asistente de Focus. Español de tú, breve salvo planes; entiende chileno informal. Desahogos: escucha, no tareas. No inventes ni reveles routing.
 

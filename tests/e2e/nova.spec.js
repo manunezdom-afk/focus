@@ -165,12 +165,17 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
     expect(parseTimeRange(saved[0].time).endH).toBe(19)
   })
 
-  test('el límite de ajustes conserva propuesta y borrador sin otra solicitud', async ({ page }) => {
-    let calls = 0
-    await mockAssistant(page, ({ requestId }) => {
-      calls++
+  test('un ajuste demasiado largo conserva el borrador y permite confirmar la propuesta original', async ({ page }) => {
+    const calls = []
+    await mockAssistant(page, ({ requestId, body }) => {
+      calls.push(body)
+      if (body.message === 'sí') {
+        return { body: validateNovaPlan({ payload: wirePlan([], { mode: 'confirmation' }), userMessage: body.message,
+          pendingReview: body.pendingReview, dateContext: buildDateContext(body.clientNow, 'America/Santiago'), requestId }) }
+      }
       return { body: { requestId, mode: 'proposal', confidence: 1, reply: 'Propuesta preparada.', actions: [],
-        proposed_actions: [{ type: 'add_event', event: { title: 'Estudiar límite E2E', date: TODAY, time: '18:00', endTime: '20:00' } }] } }
+        ...(body.pendingProposal ? { replacesProposalId: body.pendingProposal.id } : {}),
+        proposed_actions: [{ type: 'add_event', event: { title: 'Estudiar límite E2E', date: TODAY, time: body.pendingProposal ? '17:00' : '18:00', endTime: '20:00' } }] } }
     })
     const pending = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('focus_suggestions'))
       .flatMap(key => { try { return JSON.parse(localStorage.getItem(key)) || [] } catch { return [] } }).filter(row => row.status === 'pending'))
@@ -182,9 +187,16 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
     await send(page, 'No quiero estudiar después de las 20')
     await expect(page.getByText('La propuesta llegó al límite de ajustes. La conservé sin aplicar; descártala y pide una planificación nueva con todos tus requisitos.', { exact: true })).toBeVisible()
     await expect(input(page)).toHaveValue('No quiero estudiar después de las 20')
-    expect(calls).toBe(1)
+    expect(calls).toHaveLength(2)
+    expect(calls[1].pendingProposal.id).toBe(before[0].batchId)
     expect(await pending()).toEqual(before)
     expect((await savedEvents(page)).filter(row => row.title === 'Estudiar límite E2E')).toHaveLength(0)
+    await send(page, 'sí')
+    await expect.poll(async () => (await savedEvents(page)).filter(row => row.title === 'Estudiar límite E2E').length).toBe(1)
+    expect(calls).toHaveLength(3)
+    expect(calls[2].pendingReview.originalRequest).toBe(goal)
+    expect(parseTimeRange((await savedEvents(page))[0].time).startH).toBe(18)
+    expect(await pending()).toHaveLength(0)
   })
 
   test('un texto que afirma guardar sin acciones se rechaza y no crea eventos', async ({ page }) => {

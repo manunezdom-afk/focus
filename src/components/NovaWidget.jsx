@@ -259,7 +259,7 @@ function NovaWidget({
   // Auto-scroll al fondo del chat
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [chatHistory, displayedText, chips])
+  }, [chatHistory, displayedText, chips, reply, consentPendingMsg, consentPendingPhoto])
 
   // Ref a la última versión de sendMessage — el useEffect del SR se monta una
   // sola vez y si capturáramos el closure inicial, al dictar tendríamos un
@@ -634,7 +634,8 @@ function NovaWidget({
     // vía donde esta verificación sea necesaria.
     if (!msg || busyRef.current) return
     if (msg.length > 4000) {
-      setReply('El mensaje es demasiado largo. Acórtalo por favor.')
+      setInput(current => current || msg)
+      setReply('El mensaje es demasiado largo. Acórtalo e inténtalo de nuevo.')
       return
     }
 
@@ -680,7 +681,7 @@ function NovaWidget({
         history: historyRef.current.slice(0, -1).slice(-12), requestId, discussedEventIds,
         pendingProposal: sentContext.pendingProposal, pendingReview: sentContext.pendingReview })
       if (!mountedRef.current || liveRef.current.epoch !== sentContext.epoch) return
-      const prepared = prepareAssistantResponse(data, sentContext, { requestId, forceReview: proposeMode })
+      const prepared = prepareAssistantResponse(data, sentContext, { requestId, message: msg, forceReview: proposeMode })
       let outcome = prepared
       if (prepared.ok && prepared.kind === 'proposal_decision') outcome = liveRef.current.onResolveProposal?.(prepared.decision, sentContext.pendingReview)
         || { ok: false, message: 'La propuesta ya no está disponible. Revisa su estado.' }

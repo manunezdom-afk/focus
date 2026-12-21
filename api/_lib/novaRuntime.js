@@ -7,7 +7,7 @@ import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaS
 import { ACTION_TYPES, messageForLimit } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
-import { selectNovaRoutes, shouldEscalateNova } from './novaRouter.js'
+import { novaTierRoute, selectNovaRoutes, shouldEscalateNova } from './novaRouter.js'
 import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost,
   beginNovaAttempt, settleNovaAttempt, recoverNovaReplay } from './novaAdmission.js'
 export { selectNovaRoutes } from './novaRouter.js'
@@ -65,6 +65,7 @@ function relevantContext(body, dateContext, route) {
 }
 export function prepareNovaRoute(body, dateContext, route) {
   const context = relevantContext(body, dateContext, route)
+  let maxInputTokens = route.maxInputTokens
   const temporalHints = relativeDepartureSchedule(body.message, dateContext)
     || relativeDepartureSchedule(activeIntentText(body.message, body.history), dateContext)
   while (true) {
@@ -72,14 +73,23 @@ export function prepareNovaRoute(body, dateContext, route) {
       pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true })
     try {
       const history = boundNovaInput({ systemPrompt, message: body.message, history: body.history,
-        schema: NOVA_OPENAI_SCHEMA.schema, maxInputTokens: route.maxInputTokens })
-      return { ...route, systemPrompt, history, memories: context.memories,
+        schema: NOVA_OPENAI_SCHEMA.schema, maxInputTokens })
+      return { ...route, maxInputTokens, systemPrompt, history, memories: context.memories,
         inputTokens: novaInputUpperBound({ systemPrompt, message: body.message, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
+      if (error.code !== 'input_budget_exceeded') throw error
       if (context.memories.length) context.memories.pop()
       else if (context.tasks.length) context.tasks.pop()
       else if (context.events.length) context.events.pop()
-      else throw error
+      else {
+        // A long immutable review can exceed the ordinary input allowance
+        // even without optional context. Keep the same model, output cap,
+        // configured ceilings and admission/reservation checks.
+        if (!body.pendingReview && !body.pendingProposal) throw error
+        const limit = novaTierRoute('sol').maxInputTokens
+        if (maxInputTokens >= limit) throw error
+        maxInputTokens = limit
+      }
     }
   }
 }

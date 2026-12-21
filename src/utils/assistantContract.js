@@ -1,4 +1,5 @@
 import { expandRecurrence } from './expandRecurrence.js'
+import { appendProposalRequest, PROPOSAL_CONTEXT_LIMIT } from './pendingProposal.js'
 
 const object = value => value && typeof value === 'object' && !Array.isArray(value)
 const nonempty = value => typeof value === 'string' && value.trim().length > 0
@@ -132,7 +133,7 @@ export function targetsUnchanged(action, { events = [], tasks = [], memories = [
   return true
 }
 
-export function prepareAssistantResponse(data, context = {}, { requestId, forceReview = false } = {}) {
+export function prepareAssistantResponse(data, context = {}, { requestId, message, forceReview = false } = {}) {
   if (!object(data) || (data.requestId && String(data.requestId).toLowerCase() !== String(requestId).toLowerCase())) return failure('No pude verificar la respuesta. Inténtalo de nuevo.')
   if (data.smartActionsBlocked || data.smart_actions_blocked) return failure('Las acciones de IA no están disponibles con tu límite actual. Puedes crear el pendiente manualmente.')
   if (data.proposalDecision) {
@@ -152,6 +153,12 @@ export function prepareAssistantResponse(data, context = {}, { requestId, forceR
   if (data.replacesProposalId && (mode !== 'proposal' || data.replacesProposalId !== context.pendingProposal?.id)) return failure('La propuesta cambió mientras la ajustaba. Conservé la versión actual sin aplicar.')
   if (context.pendingReview && !context.pendingProposal) return failure('Conservé la propuesta anterior. Revisa o descarta ese lote antes de aplicar otros cambios.')
   if (context.pendingProposal && (mode !== 'proposal' || data.replacesProposalId !== context.pendingProposal.id)) return failure('No pude verificar el ajuste. Conservé la propuesta anterior sin aplicar.')
+  // Only the model can identify a replacement. A question or a decision
+  // about the original batch never appends text to its calendar constraints.
+  if (data.replacesProposalId && typeof message === 'string' &&
+      appendProposalRequest(context.pendingProposal.originalRequest, message) === null) {
+    return failure(PROPOSAL_CONTEXT_LIMIT)
+  }
   const raw = mode === 'proposal' ? data.proposed_actions ?? data.proposedActions : data.actions
   if (!Array.isArray(raw) || !raw.length) return failure('La respuesta no contiene cambios que pueda aplicar.')
   const actions = raw.map((action, index) => normalizeAssistantAction(action, context, `${requestId}:${index}`))

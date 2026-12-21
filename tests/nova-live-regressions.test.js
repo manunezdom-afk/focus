@@ -287,3 +287,28 @@ test('a single correction cannot fan out to multiple actions or revive a complet
  const duplicateID=correctEvent(message,{events:[...correctionEvents,correctionEvents[0]]})
  assert.equal(duplicateID.validation.ok,false);assert.equal(duplicateID.actions.length,0)
 })
+
+test('long proposal confirmations preserve the batch once within the configured input and spend limits', async () => {
+  const { reserveRequestCost } = await import('../api/_lib/novaAdmission.js')
+  const originalRequest = 'Organiza la tarde ' + '😀'.repeat(1985)
+  const common = { id: 'draft-calendar', originalRequest }
+  const { body } = sanitizeNovaRequest({ message: 'sí', pendingReview: { ...common, actionLabels: ['Estudiar'] },
+    pendingProposal: { ...common, actions: [{ type: 'add_event', event: { title: 'Estudiar', date: dateContext.todayISO, time: '18:00' } }] } })
+  const route = novaTierRoute('luna')
+  const result = prepareNovaRoute(body, dateContext, route)
+  assert.equal(result.model, route.model)
+  assert.equal(result.maxOutputTokens, route.maxOutputTokens)
+  assert.equal(result.systemPrompt.split(originalRequest).length, 2)
+  assert.equal(body.pendingReview.originalRequest, originalRequest)
+  assert.equal(body.pendingProposal.originalRequest, originalRequest)
+  assert.ok(result.inputTokens <= 24000)
+  assert.ok(reserveRequestCost([result]) <= 0.01)
+  const cap = process.env.AI_MAX_TOKENS_PER_REQUEST
+  try {
+    process.env.AI_MAX_TOKENS_PER_REQUEST = '12000'
+    assert.throws(() => prepareNovaRoute(body, dateContext, novaTierRoute('luna')), { code: 'input_budget_exceeded' })
+  } finally {
+    if (cap == null) delete process.env.AI_MAX_TOKENS_PER_REQUEST
+    else process.env.AI_MAX_TOKENS_PER_REQUEST = cap
+  }
+})
