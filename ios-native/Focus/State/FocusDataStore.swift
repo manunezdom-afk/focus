@@ -5600,6 +5600,9 @@ final class FocusDataStore: ObservableObject {
             retryTask = nil
             retryAttempt = 0
             cancelNovaRequest()
+            novaAccountGateText = nil
+            carriedDraftAccountChanges += 1
+            if carriedDraftAccountChanges > 1 { carriedDraft = nil }
             activeAccountID = nextAccount
             FocusLocalStore.activateAccount(nextAccount)
             loadCurrentAccount()
@@ -7841,6 +7844,17 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var novaErrorMessage: String?
     @Published private(set) var novaLastFailedInput: String?
     @Published private(set) var novaConsentPendingText: String?
+    /// Lo que alguien sin cuenta intentó enviar. No es un error que se pueda
+    /// reintentar: la tarjeta explica que la conversación necesita cuenta y
+    /// ofrece crearla o guardar el texto tal cual como pendiente.
+    @Published private(set) var novaAccountGateText: String?
+    /// Borrador de quien pasa de «sin cuenta» a iniciar sesión desde esa
+    /// tarjeta. Vive solo en memoria; lo recoge el campo de Hoy al volver y se
+    /// olvida en cuanto la persona lo edita o lo envía.
+    private(set) var carriedDraft: String?
+    /// Cambios de cuenta desde que se guardó: sobrevive solo al que lleva de
+    /// «sin cuenta» a la cuenta que se está creando.
+    private var carriedDraftAccountChanges = 0
     private var novaRequestTask: Task<Void, Never>?
     private var novaRequestID: UUID?
 
@@ -7863,6 +7877,36 @@ final class FocusDataStore: ObservableObject {
     func retryNovaMessage() {
         guard let text = novaLastFailedInput else { return }
         sendNovaMessage(text, retrying: true)
+    }
+
+    /// Acción manual: guarda el texto pendiente tal cual, sin interpretarlo.
+    /// Un texto largo queda entero en las notas y su inicio como título.
+    @discardableResult
+    func saveAccountGateTextAsTask() -> Bool {
+        guard let text = novaAccountGateText else { return false }
+        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let title = flat.count > 140 ? String(flat.prefix(140)).trimmingCharacters(in: .whitespaces) + "…" : flat
+        // Igual que una tarea creada a mano sin fecha: va a «Algún día».
+        guard addTask(FocusTask(title: title, notes: flat.count > 140 ? text : nil, category: .algunDia)) else { return false }
+        novaAccountGateText = nil
+        novaLastFailedInput = nil
+        return true
+    }
+
+    func dismissAccountGate() {
+        guard novaAccountGateText != nil else { return }
+        novaAccountGateText = nil
+    }
+
+    /// Antes de abrir el inicio de sesión desde la tarjeta: lo escrito vuelve
+    /// al campo cuando la persona regresa, con cuenta o sin ella.
+    func holdAccountGateDraftForSignIn() {
+        carriedDraft = novaAccountGateText
+        carriedDraftAccountChanges = 0
+    }
+
+    func forgetCarriedDraft() {
+        carriedDraft = nil
     }
 
     func resumeNovaMessageAfterConsent() {
@@ -7959,6 +8003,8 @@ final class FocusDataStore: ObservableObject {
         }
         novaErrorMessage = nil
         novaLastFailedInput = nil
+        novaAccountGateText = nil
+        carriedDraft = nil
         if recordTelemetry { FocusTelemetry.record(.novaRequest) }
         let history = novaMessages.suffix(12).map {
             NovaService.HistoryEntry(role: $0.role == .user ? .user : .assistant, content: $0.content)
@@ -7971,7 +8017,14 @@ final class FocusDataStore: ObservableObject {
         // belongs to OpenAI. Local code validates the returned plan and persistence.
         NovaRouteTrace.selected(.init(route: .remoteAI, reason: "openai_required"))
         guard syncCredentials != nil else {
-            failNova("Inicia sesión para enviar tu mensaje a Focus. Tu borrador sigue aquí.", input: trimmed)
+            // Sin cuenta no hay nada que reintentar ni que dejar en el
+            // historial: se conserva el borrador y se ofrecen dos salidas.
+            if novaMessages.last?.role == .user, novaMessages.last?.content == trimmed {
+                novaMessages.removeLast()
+                persistNovaMessages()
+            }
+            novaAccountGateText = trimmed
+            novaLastFailedInput = trimmed
             return
         }
         guard NovaAIConsent.granted else {

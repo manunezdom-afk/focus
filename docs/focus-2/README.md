@@ -18,7 +18,9 @@ Navegación: **Hoy · Pendientes · Agenda · Hilante**. Ajustes se abre desde e
 
 El rediseño visual de septiembre usa tipografía del sistema con Dynamic Type, fondos perla/tinta, luz azul e índigo estática y controles nativos. Bienvenida, Hoy y Hilante tienen una jerarquía más expresiva; tareas y agenda conservan superficies tranquilas. El correo aparece después de elegir el acceso a la cuenta. La apariencia sigue el sistema o la preferencia del usuario. Ningún retraso de splash ni animación permanente forma parte del flujo principal.
 
-Hilante reemplaza el nombre visible Nova. La [decisión y su investigación](ASSISTANT_NAME.md) documentan candidatos, coincidencias y límites de la comprobación. Los nombres técnicos `nova` se conservan para mantener compatibilidad con datos, APIs e historial existentes.
+**Primera entrada (diciembre, build 48).** La bienvenida son cuatro pantallas breves que se pueden saltar: un ejemplo animado de captura, dónde queda cada cosa, una propuesta de ejemplo que se responde de un toque y la elección entre crear la cuenta o empezar sin ella. Los ejemplos están rotulados y nunca se guardan. Ningún permiso se pide ahí: calendario y avisos se piden desde la lista «Primeros pasos» de Hoy, que se tacha sola con el estado real y se puede ocultar. Quien escribe sin cuenta ya no recibe un error: una tarjeta ofrece crear la cuenta (el borrador vuelve al campo) o guardar el texto tal cual como pendiente, que es una acción manual, sin interpretación local. La bienvenida se repite desde Ajustes → Acerca de Focus → Cómo funciona Focus.
+
+Desde diciembre el asistente no tiene nombre propio: es Focus (antes Hilante y, antes, Nova). La [decisión y su investigación](ASSISTANT_NAME.md) documentan el cambio, los candidatos y los límites de la comprobación. Los nombres técnicos `nova` y `Hilante` se conservan para mantener compatibilidad con datos, APIs e historial existentes.
 
 ## Arquitectura
 

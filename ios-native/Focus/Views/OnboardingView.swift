@@ -1,112 +1,722 @@
 import SwiftUI
 
+/// Bienvenida de Focus. Son pocas pantallas, se pueden saltar y muestran el
+/// producto funcionando en lugar de describirlo:
+///
+/// 1. Dices lo que tienes en mente y Focus lo ordena (ejemplo animado).
+/// 2. Dónde queda cada cosa (las cuatro pestañas).
+/// 3. Focus también escribe primero (una propuesta que se responde de un toque).
+/// 4. Cómo empezar: con cuenta, que enciende la conversación, o sin ella.
+///
+/// Los ejemplos están marcados como tales y nunca se guardan. Aquí no se pide
+/// ningún permiso del iPhone: se piden después, en contexto, desde Hoy.
 struct OnboardingView: View {
+    enum Mode { case firstRun, replay }
+    enum Page: Int, CaseIterable, Hashable { case capture, places, initiative, start }
+
     @EnvironmentObject private var auth: AuthStore
     @AppStorage("focus.v1.hasSeenOnboarding") private var hasSeenOnboarding = false
-    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 38
-    let onSignIn: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 34
+    @State private var page: Page
+
+    private let mode: Mode
+    private let onSignIn: () -> Void
+    private let onClose: () -> Void
+
+    /// Primera entrada. Quien ya vio la bienvenida y vuelve sin sesión llega
+    /// directo a elegir cómo empezar.
+    init(onSignIn: @escaping () -> Void) {
+        mode = .firstRun
+        self.onSignIn = onSignIn
+        onClose = {}
+        let seen = UserDefaults.standard.bool(forKey: "focus.v1.hasSeenOnboarding")
+        _page = State(initialValue: seen ? .start : .capture)
+    }
+
+    /// «Cómo funciona Focus», desde Ajustes: las mismas pantallas sin la
+    /// elección de cuenta.
+    init(replayOnClose onClose: @escaping () -> Void) {
+        mode = .replay
+        onSignIn = {}
+        self.onClose = onClose
+        _page = State(initialValue: .capture)
+    }
+
+    private var pages: [Page] {
+        mode == .replay ? [.capture, .places, .initiative] : Page.allCases
+    }
+
+    private var isLastPage: Bool { page == pages.last }
 
     var body: some View {
         GeometryReader { geometry in
-            let compact = geometry.size.height < 650
-            ScrollView {
-                VStack(alignment: .leading, spacing: compact ? 24 : 32) {
-                    HStack(spacing: 12) {
-                        FocusMark(size: compact ? 40 : 48)
-                            .accessibilityHidden(true)
-                        Text("Focus")
-                            .font(.title2.weight(.medium))
+            let compact = geometry.size.height < 700
+            VStack(spacing: 0) {
+                topBar
+                TabView(selection: $page) {
+                    ForEach(pages, id: \.self) { item in
+                        ScrollView {
+                            content(for: item, compact: compact)
+                                .frame(maxWidth: 520, alignment: .leading)
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, 24)
+                                .padding(.top, compact ? 6 : 18)
+                                .padding(.bottom, 20)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .tag(item)
                     }
-                    .padding(.top, compact ? 12 : 28)
-
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Encuentra un hueco hoy.")
-                            .font(.system(size: titleSize, weight: .medium))
-                            .tracking(-0.8)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                        Text("Guarda tus pendientes. Focus puede avisarte cuando tengas tiempo para avanzar.")
-                            .font(.body)
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    example
                 }
-                .frame(maxWidth: 520, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
-                .padding(.bottom, 24)
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                bottomBar
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { actions }
         }
         .background(FocusAmbientBackground())
-        .onAppear { FocusTelemetry.record(.onboardingStarted) }
+        .onAppear { if mode == .firstRun { FocusTelemetry.record(.onboardingStarted) } }
     }
 
-    private var example: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("EJEMPLO")
-                .font(.caption.weight(.semibold))
-                .tracking(1.2)
-                .foregroundStyle(Theme.Colors.focusAccent)
-            exampleRow("Repasar apuntes", detail: "Sales de clase a las 11:00 y la entrega vence a las 12:00.", symbol: "checklist")
-            Divider()
-            exampleRow("Hay 25 minutos en tu agenda", detail: "Consejo de Focus al terminar la clase · 11:00", symbol: "bell")
+    // MARK: - Barra superior e inferior
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            FocusMark(size: 34)
+            Text("Focus")
+                .font(.title3.weight(.medium))
+                .foregroundStyle(Theme.Colors.textPrimary)
+            Spacer(minLength: 12)
+            if mode == .replay {
+                Button("Cerrar", action: onClose)
+                    .font(.subheadline.weight(.medium))
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("onboarding.close")
+            } else if page != .start {
+                Button("Saltar") { go(to: .start) }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .frame(minHeight: 44)
+                    .accessibilityHint("Va directo a elegir cómo empezar")
+                    .accessibilityIdentifier("onboarding.skip")
+            }
         }
-        .focusSurface(radius: 24, padding: 20)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+        .padding(.top, 8)
+        .frame(minHeight: 56)
     }
 
-    private var actions: some View {
-        VStack(spacing: 8) {
-            Button {
-                FocusTelemetry.record(.onboardingCompleted)
-                hasSeenOnboarding = true
-                auth.enterDemo()
-            } label: {
-                Text("Empezar")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
+    private var bottomBar: some View {
+        VStack(spacing: 14) {
+            if pages.count > 1 { pageDots }
+            if page == .start {
+                startActions
+            } else {
+                Button(isLastPage ? "Entendido" : "Continuar") {
+                    if isLastPage { finishReplay() } else { advance() }
+                }
+                .buttonStyle(FocusPrimaryButtonStyle())
+                .accessibilityIdentifier(isLastPage ? "onboarding.done" : "onboarding.next")
             }
-            .buttonStyle(FocusPrimaryButtonStyle())
-            .accessibilityIdentifier("onboarding.start")
-
-            Text("En este iPhone. Sin crear una cuenta.")
-                .font(.footnote)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .multilineTextAlignment(.center)
-
-            Button("Ya tengo una cuenta") {
-                FocusTelemetry.record(.onboardingCompleted)
-                hasSeenOnboarding = true
-                onSignIn()
-            }
-            .font(.subheadline.weight(.medium))
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("onboarding.signIn")
         }
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
         .padding(.top, 12)
         .padding(.bottom, 8)
-        .background(Theme.Colors.background.opacity(0.94))
     }
 
-    private func exampleRow(_ title: String, detail: String, symbol: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+    private var pageDots: some View {
+        HStack(spacing: 6) {
+            ForEach(pages, id: \.self) { item in
+                Capsule()
+                    .fill(item == page ? Theme.Colors.focusAccent : Theme.Colors.border)
+                    .frame(width: item == page ? 22 : 7, height: 7)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: page)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Paso \((pages.firstIndex(of: page) ?? 0) + 1) de \(pages.count)")
+    }
+
+    private var startActions: some View {
+        VStack(spacing: 10) {
+            Button("Crear cuenta o iniciar sesión") { finish(signingIn: true) }
+                .buttonStyle(FocusPrimaryButtonStyle())
+                .accessibilityIdentifier("onboarding.signIn")
+            Button { finish(signingIn: false) } label: {
+                Text("Empezar sin cuenta")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("onboarding.start")
+        }
+    }
+
+    // MARK: - Navegación
+
+    private func go(to target: Page) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { page = target }
+    }
+
+    private func advance() {
+        guard let index = pages.firstIndex(of: page), index + 1 < pages.count else { return }
+        go(to: pages[index + 1])
+    }
+
+    private func finish(signingIn: Bool) {
+        FocusTelemetry.record(.onboardingCompleted)
+        // La lista de primeros pasos acompaña solo a quien llega por primera vez.
+        if !hasSeenOnboarding { FirstStepsStorage.activate() }
+        hasSeenOnboarding = true
+        if signingIn { onSignIn() } else { auth.enterDemo() }
+    }
+
+    private func finishReplay() {
+        // Repetir la bienvenida vuelve a mostrar los pasos que falten.
+        FirstStepsStorage.activate()
+        onClose()
+    }
+
+    // MARK: - Pantallas
+
+    @ViewBuilder private func content(for item: Page, compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 18 : 24) {
+            switch item {
+            case .capture:
+                heading("Di lo que tienes en mente.",
+                        "Escríbelo o díctalo como te salga. Focus lo convierte en actividades y pendientes.")
+                OnboardingCaptureDemo()
+            case .places:
+                heading("Cada cosa en su lugar.",
+                        "Lo que guardas se ordena solo. Siempre sabes dónde mirar.")
+                places
+            case .initiative:
+                heading("Focus también te escribe.",
+                        "Cuando ve un espacio libre o una actividad sin aviso, te lo propone. Tú decides con un toque.")
+                OnboardingProposalDemo()
+                VStack(alignment: .leading, spacing: 12) {
+                    fact("checkmark.shield", "Nada cambia sin que lo confirmes.")
+                    fact("bell", "Los avisos que aceptas llegan como notificación del iPhone.")
+                    fact("slider.horizontal.3", "Puedes apagar las propuestas cuando quieras en Ajustes.")
+                }
+            case .start:
+                heading("¿Cómo quieres empezar?", "Puedes cambiar de opinión cuando quieras.", singleLine: true)
+                startOptions
+            }
+        }
+    }
+
+    /// `singleLine`: el título se ajusta a una línea (salvo con letra muy
+    /// grande), para dejar sitio a las dos opciones sin desplazarse.
+    private func heading(_ title: String, _ subtitle: String, singleLine: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.system(size: titleSize, weight: .medium))
+                .tracking(-0.6)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .lineLimit(singleLine && !dynamicTypeSize.isAccessibilitySize ? 1 : nil)
+                .minimumScaleFactor(singleLine ? 0.8 : 1)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(subtitle)
+                .font(.body)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func fact(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: symbol)
-                .font(.title3)
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.Colors.focusAccent)
-                .frame(width: 28)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var places: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            place("Hoy", "Lo que viene ahora y lo importante del día.") {
+                Image(systemName: "sun.max")
+            }
+            Divider().padding(.leading, 56)
+            place("Pendientes", "Lo que tienes que hacer, con fecha o sin ella.") {
+                Image(systemName: "checklist")
+            }
+            Divider().padding(.leading, 56)
+            place("Agenda", "Tu semana. Cada tipo de actividad lleva su color.") {
+                Image(systemName: "calendar")
+            } extra: {
+                HStack(spacing: 14) {
+                    ForEach([EventSection.entrenamiento, .estudio, .personal, .descanso]) { section in
+                        HStack(spacing: 5) {
+                            RoundedRectangle(cornerRadius: 2).fill(section.color).frame(width: 3, height: 14)
+                            Image(systemName: section.symbol)
+                                .font(.caption2)
+                                .foregroundStyle(section.color)
+                        }
+                    }
+                }
+                .padding(.top, 4)
+                .accessibilityHidden(true)
+            }
+            Divider().padding(.leading, 56)
+            place("Focus", "La conversación: pide cambios, pregunta o ajusta lo que ya guardaste.") {
+                Image("OrbitalMark").renderingMode(.template)
+            }
+        }
+        .focusSurface(radius: 24, padding: 8)
+    }
+
+    private func place<Icon: View>(_ title: String, _ detail: String, @ViewBuilder icon: () -> Icon) -> some View {
+        place(title, detail, icon: icon, extra: { EmptyView() })
+    }
+
+    private func place<Icon: View, Extra: View>(_ title: String, _ detail: String,
+                                                @ViewBuilder icon: () -> Icon,
+                                                @ViewBuilder extra: () -> Extra) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            icon()
+                .font(.body.weight(.medium))
+                .foregroundStyle(Theme.Colors.focusAccent)
+                .frame(width: 36, height: 36)
+                .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.body.weight(.medium))
+                Text(title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
                 Text(detail)
                     .font(.subheadline)
                     .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                extra()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var startOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            option(recommended: true, title: "Con tu cuenta",
+                   points: ["Focus entiende lo que escribes o dictas.",
+                            "Conversas con Focus sobre tu agenda.",
+                            "Tu agenda te sigue a otros dispositivos."],
+                   note: "Gratis. Entras con un código que llega a tu correo, sin contraseña.") {
+                FocusOrbits(size: 26)
+            }
+            option(recommended: false, title: "Sin cuenta, en este iPhone",
+                   points: ["Creas tareas y eventos a mano.",
+                            "Recibes propuestas y avisos igual."],
+                   note: "La conversación con Focus se enciende al crear tu cuenta. Lo que guardes aquí lo puedes añadir después.") {
+                Image(systemName: "iphone")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+            if hasSeenOnboarding {
+                Button("Ver cómo funciona Focus") { go(to: .capture) }
+                    .font(.subheadline.weight(.medium))
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("onboarding.tour")
             }
         }
+    }
+
+    private func option<Icon: View>(recommended: Bool, title: String, points: [String], note: String,
+                                    @ViewBuilder icon: () -> Icon) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                icon()
+                    .frame(width: 32, height: 32)
+                    .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if recommended {
+                    Text("Recomendado")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.Colors.focusAccent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Theme.Colors.focusAccentSoft, in: Capsule())
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(points, id: \.self) { point in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "checkmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(recommended ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
+                            .accessibilityHidden(true)
+                        Text(point)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            Text(note)
+                .font(.footnote)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .strokeBorder(recommended ? Theme.Colors.focusAccent.opacity(0.45) : Theme.Colors.border.opacity(0.65),
+                          lineWidth: recommended ? 1.5 : 0.5))
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Ejemplo: de una frase a la agenda
+
+/// Hora de ejemplo con el formato del iPhone (12 o 24 horas).
+private func exampleClock(_ hour: Int, _ minute: Int = 0) -> String {
+    let date = Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
+    return date.formatted(.dateTime.hour().minute())
+}
+
+/// Una frase se escribe sola y aparece lo que Focus guardaría. Es un guion
+/// fijo: no interpreta texto del usuario ni guarda nada.
+private struct OnboardingCaptureDemo: View {
+    struct Outcome: Identifiable, Equatable {
+        let id: Int
+        /// nil: un pendiente sin hora.
+        let time: String?
+        let section: EventSection?
+        let title: String
+        let detail: String
+    }
+
+    struct Example: Identifiable, Equatable {
+        let id: Int
+        let chip: String
+        let phrase: String
+        let outcomes: [Outcome]
+    }
+
+    private enum Stage { case typing, sorting, done }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var selected = 0
+    @State private var typed = 0
+    @State private var stage: Stage = .typing
+    @State private var revealed = 0
+    @State private var run = 0
+
+    private let examples: [Example] = [
+        Example(id: 0, chip: "Un partido",
+                phrase: "Mañana juego fútbol a las 8 de la noche y antes tengo que comprar canilleras",
+                outcomes: [
+                    Outcome(id: 0, time: exampleClock(20), section: .entrenamiento, title: "Fútbol", detail: "Mañana"),
+                    Outcome(id: 1, time: nil, section: nil, title: "Comprar canilleras", detail: "Mañana, antes del fútbol"),
+                ]),
+        Example(id: 1, chip: "Una entrega",
+                phrase: "El viernes entrego el informe de economía",
+                outcomes: [
+                    Outcome(id: 0, time: nil, section: nil, title: "Entregar el informe de economía", detail: "Vence el viernes"),
+                ]),
+        Example(id: 2, chip: "Un aviso",
+                phrase: "Acuérdame buscar a mi hermano a las 5 de la tarde",
+                outcomes: [
+                    Outcome(id: 0, time: exampleClock(17), section: .reminder, title: "Buscar a mi hermano",
+                            detail: "Hoy. El iPhone te avisa a esa hora"),
+                ]),
+    ]
+
+    private var example: Example { examples[selected] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("EJEMPLO")
+                    .font(.caption.weight(.semibold))
+                    .tracking(1.2)
+                    .foregroundStyle(Theme.Colors.focusAccent)
+                // Los otros ejemplos, invisibles, reservan el alto del mayor:
+                // al cambiar de ejemplo nada se mueve bajo el dedo.
+                ZStack(alignment: .topLeading) {
+                    ForEach(examples) { item in
+                        demo(item, typed: item.phrase.count, stage: .done, revealed: item.outcomes.count).hidden()
+                    }
+                    demo(example, typed: typed, stage: stage, revealed: revealed)
+                }
+            }
+            .focusSurface(radius: 24, padding: 18)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenExample)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Prueba con otro:")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                let chips = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                chips {
+                    ForEach(examples) { item in
+                        Button {
+                            selected = item.id
+                            run += 1
+                        } label: {
+                            Text(item.chip)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(item.id == selected ? Theme.Colors.focusAccent : Theme.Colors.textPrimary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .padding(.horizontal, 12)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(item.id == selected ? Theme.Colors.focusAccentSoft : Theme.Colors.surface.opacity(0.8),
+                                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(item.id == selected ? Theme.Colors.focusAccent.opacity(0.4) : Theme.Colors.border.opacity(0.6),
+                                                  lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Ejemplo: \(item.chip)")
+                        .accessibilityAddTraits(item.id == selected ? .isSelected : [])
+                        .accessibilityIdentifier("onboarding.example.\(item.id)")
+                    }
+                }
+            }
+        }
+        .task(id: run) { await play() }
+    }
+
+    private func demo(_ item: Example, typed: Int, stage: Stage, revealed: Int) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            field(item, typed: typed, stage: stage)
+            HStack(spacing: 8) {
+                FocusOrbits(size: 20)
+                Text(stage == .done ? "Focus lo dejó así:" : "Focus lo está ordenando…")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .opacity(stage == .typing ? 0 : 1)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(item.outcomes.enumerated()), id: \.element.id) { index, outcome in
+                    row(outcome)
+                        .opacity(index < revealed ? 1 : 0)
+                        .offset(y: index < revealed ? 0 : 8)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// El texto completo reserva el alto, para que nada salte mientras se escribe.
+    private func field(_ item: Example, typed: Int, stage: Stage) -> some View {
+        let writing = stage == .typing && typed < item.phrase.count
+        return HStack(alignment: .bottom, spacing: 8) {
+            Text(item.phrase)
+                .hidden()
+                .overlay(alignment: .topLeading) {
+                    Text(String(item.phrase.prefix(typed)))
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                }
+                .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "arrow.up")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(writing ? Theme.Colors.textSecondary : Color.white)
+                .frame(width: 32, height: 32)
+                .background(writing ? Theme.Colors.surface : Theme.Colors.actionFill, in: Circle())
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.vertical, 10)
+        .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func row(_ outcome: Outcome) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Group {
+                if let time = outcome.time {
+                    Text(time)
+                        .font(.footnote.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                } else {
+                    Image(systemName: "circle")
+                        .font(.body)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+            }
+            .frame(width: 62, alignment: .leading)
+            RoundedRectangle(cornerRadius: 2)
+                .fill(outcome.section?.color ?? Theme.Colors.border)
+                .frame(width: 3)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    if let section = outcome.section {
+                        Image(systemName: section.symbol)
+                            .font(.caption)
+                            .foregroundStyle(section.color)
+                    }
+                    Text(outcome.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(outcome.time == nil ? "Pendiente · \(outcome.detail)" : outcome.detail)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var spokenExample: String {
+        let saved = example.outcomes.map { outcome in
+            [outcome.title, outcome.time, outcome.detail].compactMap { $0 }.joined(separator: ", ")
+        }.joined(separator: "; ")
+        return "Ejemplo. Escribes: \(example.phrase). Focus guarda: \(saved)."
+    }
+
+    @MainActor
+    private func play() async {
+        let current = example
+        guard !reduceMotion else {
+            typed = current.phrase.count
+            stage = .done
+            revealed = current.outcomes.count
+            return
+        }
+        typed = 0
+        stage = .typing
+        revealed = 0
+        try? await Task.sleep(for: .milliseconds(450))
+        for count in 1...current.phrase.count {
+            guard !Task.isCancelled else { return }
+            typed = count
+            try? await Task.sleep(for: .milliseconds(26))
+        }
+        try? await Task.sleep(for: .milliseconds(380))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeOut(duration: 0.2)) { stage = .sorting }
+        try? await Task.sleep(for: .milliseconds(750))
+        for count in 1...current.outcomes.count {
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                stage = .done
+                revealed = count
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+    }
+}
+
+// MARK: - Ejemplo: una propuesta de Focus
+
+/// La misma tarjeta que aparece en Hoy cuando Focus toma la iniciativa, con
+/// una propuesta de muestra que se puede aceptar o dejar pasar.
+private struct OnboardingProposalDemo: View {
+    private enum Answer { case accepted, dismissed }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var answer: Answer?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("EJEMPLO")
+                .font(.caption.weight(.semibold))
+                .tracking(1.2)
+                .foregroundStyle(Theme.Colors.novaAccent)
+            HStack(spacing: 8) {
+                FocusOrbits(size: 24).accessibilityHidden(true)
+                Text("Focus te propone")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.Colors.novaAccent)
+            }
+            // Mismas palabras y formato de hora que una propuesta real.
+            Text("«Fútbol» es hoy a las 20:00. ¿Te aviso 30 minutos antes?")
+                .font(.subheadline)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+            // Botones y respuesta comparten el mismo espacio: al responder, la
+            // tarjeta no cambia de alto.
+            ZStack(alignment: .topLeading) {
+                buttons
+                    .opacity(answer == nil ? 1 : 0)
+                    .allowsHitTesting(answer == nil)
+                    .accessibilityHidden(answer != nil)
+                result(answer ?? .accepted)
+                    .opacity(answer == nil ? 0 : 1)
+                    .allowsHitTesting(answer != nil)
+                    .accessibilityHidden(answer == nil)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .strokeBorder(Theme.Colors.novaAccent.opacity(0.28), lineWidth: 1))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var buttons: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Button("Avisarme 30 min antes") { set(.accepted) }
+                .buttonStyle(FocusPrimaryButtonStyle())
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(0.8)
+                .accessibilityIdentifier("onboarding.proposal.accept")
+            Button("Ahora no") { set(.dismissed) }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .padding(.horizontal, 18)
+                .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 54)
+                .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .accessibilityIdentifier("onboarding.proposal.dismiss")
+        }
+    }
+
+    private func result(_ answer: Answer) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(answer == .accepted
+                  ? "Listo. Te aviso a las 19:30, 30 minutos antes de «Fútbol»."
+                  : "De acuerdo, lo dejo como está.",
+                  systemImage: answer == .accepted ? "bell.badge" : "checkmark")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(answer == .accepted ? Theme.Colors.success : Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("onboarding.proposal.result")
+            Button("Repetir el ejemplo") { set(nil) }
+                .font(.footnote.weight(.medium))
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("onboarding.proposal.reset")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func set(_ value: Answer?) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) { answer = value }
+        if value == .accepted { HapticManager.shared.success() }
     }
 }

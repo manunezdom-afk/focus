@@ -1,0 +1,290 @@
+import SwiftUI
+import UIKit
+import UserNotifications
+
+/// Lista de primeros pasos en Hoy. Enseña haciendo: cada paso es una acción
+/// real de un toque y se tacha cuando de verdad ocurrió. Los permisos del
+/// iPhone se piden aquí, con su motivo al lado, y no en la bienvenida.
+struct FirstStepsCard<ManualActions: View>: View {
+    @EnvironmentObject private var store: FocusDataStore
+    @Environment(\.focusSignIn) private var focusSignIn
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let steps: FirstSteps
+    /// Estado del permiso de notificaciones; lo mantiene la pantalla que
+    /// muestra la tarjeta para decidir también si la lista está completa.
+    @Binding var notificationStatus: UNAuthorizationStatus?
+    /// Un ejemplo completa el borrador de la captura; enviarlo es de la persona.
+    var onExample: (String) -> Void
+    var onHide: () -> Void
+    /// «Crear tarea» y «Crear evento» de Hoy: mientras el primer paso está
+    /// pendiente viven dentro de la lista y no repetidos debajo.
+    @ViewBuilder var manualActions: () -> ManualActions
+
+    @State private var working: FirstSteps.Step?
+    @State private var showCalendarDenied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            header
+            if steps.isComplete {
+                completion
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(steps.steps.enumerated()), id: \.element) { index, step in
+                        row(step, number: index + 1)
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface.opacity(0.82), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .strokeBorder(Theme.Colors.focusAccent.opacity(0.16), lineWidth: 1))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: steps)
+        .alert("Permite el acceso al calendario", isPresented: $showCalendarDenied) {
+            Button("Abrir Ajustes del iPhone", action: openSystemSettings)
+            Button("Ahora no", role: .cancel) {}
+        } message: {
+            Text("Focus solo lee los eventos de tu calendario para mostrarlos junto a los tuyos.")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("today.firstSteps")
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("Primeros pasos")
+                .font(.headline)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text("\(steps.completedCount) de \(steps.steps.count)")
+                .font(.footnote.weight(.medium).monospacedDigit())
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .accessibilityLabel("\(steps.completedCount) de \(steps.steps.count) completados")
+                .accessibilityIdentifier("today.firstSteps.progress")
+            Spacer(minLength: 8)
+            Button(action: onHide) {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .frame(width: 44, height: 32, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Ocultar primeros pasos")
+            .accessibilityHint("Puedes verlos otra vez desde Ajustes, en Cómo funciona Focus")
+            .accessibilityIdentifier("today.firstSteps.hide")
+        }
+    }
+
+    private var completion: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Ya tienes lo esencial.", systemImage: "checkmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.Colors.success)
+            Text("Escribe o dicta lo que tengas en mente cuando quieras. Focus se encarga de ponerlo en su lugar.")
+                .font(.footnote)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Listo", action: onHide)
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("today.firstSteps.finish")
+        }
+    }
+
+    // MARK: - Filas
+
+    /// Solo el siguiente paso se despliega con su explicación; los demás
+    /// quedan en una línea con su botón, para que la lista quepa en pantalla.
+    private func row(_ step: FirstSteps.Step, number: Int) -> some View {
+        let done = steps.isDone(step)
+        let isNext = steps.next == step
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                indicator(number: number, done: done, isNext: isNext)
+                VStack(alignment: .leading, spacing: 8) {
+                    let stack = dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                        : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+                    stack {
+                        Text(title(step))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(done ? Theme.Colors.textSecondary : Theme.Colors.textPrimary)
+                            .strikethrough(done, color: Theme.Colors.textSecondary.opacity(0.6))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !done { action(for: step) }
+                    }
+                    .frame(minHeight: 24)
+                    if isNext {
+                        Text(detail(step))
+                            .font(.footnote)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if step == .capture, hasAccount { examples }
+                    }
+                }
+            }
+            // A todo el ancho de la tarjeta, para que «Crear evento» no se parta.
+            if isNext, step == .capture {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+                layout { manualActions() }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("today.firstSteps.\(step.rawValue)")
+        .accessibilityValue(done ? "Hecho" : "Pendiente")
+    }
+
+    /// Quien no tiene cuenta ve «Crea tu cuenta» como paso.
+    private var hasAccount: Bool { !steps.steps.contains(.account) }
+
+    private func indicator(number: Int, done: Bool, isNext: Bool) -> some View {
+        ZStack {
+            if done {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(Theme.Colors.success)
+            } else {
+                Circle()
+                    .strokeBorder(isNext ? Theme.Colors.focusAccent : Theme.Colors.border, lineWidth: 1.5)
+                Text("\(number)")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(isNext ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
+            }
+        }
+        .frame(width: 24, height: 24)
+        .accessibilityHidden(true)
+    }
+
+    private var examples: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(FocusExamples.prompts.enumerated()), id: \.offset) { index, prompt in
+                Button { onExample(prompt) } label: {
+                    HStack(spacing: 8) {
+                        Text(prompt)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        Image(systemName: "arrow.down.left")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Completa el borrador para que puedas revisarlo y enviarlo")
+                .accessibilityIdentifier("today.firstSteps.example.\(index)")
+            }
+        }
+    }
+
+    @ViewBuilder private func action(for step: FirstSteps.Step) -> some View {
+        switch step {
+        case .capture:
+            EmptyView()
+        case .calendar:
+            actionButton("Traer", step: step) { connectCalendar() }
+        case .reminders:
+            if notificationStatus == .denied {
+                actionButton("Abrir Ajustes", step: step, action: openSystemSettings)
+            } else {
+                actionButton("Activar", step: step) { enableReminders() }
+            }
+        case .account:
+            actionButton("Crear", step: step) { focusSignIn() }
+        }
+    }
+
+    private func actionButton(_ title: String, step: FirstSteps.Step, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.Colors.focusAccent)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 32)
+                .background(Theme.Colors.focusAccentSoft, in: Capsule())
+                // El área que responde al toque llega a los 44 puntos.
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, -6)
+        .disabled(working != nil)
+        .opacity(working == step ? 0.5 : 1)
+        .accessibilityIdentifier("today.firstSteps.\(step.rawValue).action")
+    }
+
+    // MARK: - Textos
+
+    private func title(_ step: FirstSteps.Step) -> String {
+        switch step {
+        case .capture: return "Guarda lo primero que tengas en mente"
+        case .calendar: return "Trae tu calendario del iPhone"
+        case .reminders: return "Activa los avisos"
+        case .account: return "Crea tu cuenta"
+        }
+    }
+
+    private func detail(_ step: FirstSteps.Step) -> String {
+        switch step {
+        case .capture:
+            return hasAccount
+                ? "Escríbelo abajo o díctalo. También puedes tocar un ejemplo y enviarlo con la flecha."
+                : "Crea una tarea o un evento a mano. Con tu cuenta también podrás escribirlo o dictarlo."
+        case .calendar:
+            return "Verás tus eventos de siempre junto a los de Focus. No se modifican."
+        case .reminders:
+            return notificationStatus == .denied
+                ? "Las notificaciones de Focus están apagadas en el iPhone."
+                : "Para que tus recordatorios lleguen como notificación del iPhone."
+        case .account:
+            return "Con ella Focus entiende lo que escribes o dictas, y tus datos te siguen a otros dispositivos. Gratis, con un código que llega a tu correo."
+        }
+    }
+
+    // MARK: - Acciones (las mismas que en Ajustes)
+
+    private func enableReminders() {
+        guard working == nil else { return }
+        working = .reminders
+        Task { @MainActor in
+            defer { working = nil }
+            let service = LocalNotificationService.shared
+            let current = await service.currentStatus()
+            let status = current == .notDetermined ? await service.requestAuthorization() : current
+            notificationStatus = status
+            guard [.authorized, .provisional, .ephemeral].contains(status) else { return }
+            store.updateSettings { $0.remindersEnabled = true; $0.notificationsEnabled = true }
+            store.bootstrapLocalNotifications()
+        }
+    }
+
+    private func connectCalendar() {
+        guard working == nil else { return }
+        working = .calendar
+        Task { @MainActor in
+            defer { working = nil }
+            let service = SystemCalendarService.shared
+            let granted = service.isAuthorized ? true : await service.requestAccess()
+            store.updateSettings { $0.showSystemCalendar = granted }
+            store.refreshSystemEvents()
+            if !granted { showCalendarDenied = true }
+        }
+    }
+
+    private func openSystemSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+    }
+}

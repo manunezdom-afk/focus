@@ -27,6 +27,7 @@ struct AjustesView: View {
     @State private var recoveryTarget = ""
     @State private var recoveryTargetID = ""
     @State private var recoveryMessage: String?
+    @State private var showTour = false
 
     private enum RecoverySource { case legacy, guest }
 
@@ -53,6 +54,19 @@ struct AjustesView: View {
                 appearanceSection
                 privacySection
                 Section("Acerca de Focus") {
+                    Button { showTour = true } label: {
+                        HStack {
+                            Label("Cómo funciona Focus", systemImage: "questionmark.circle")
+                                .foregroundStyle(Theme.Colors.textPrimary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.Colors.textSecondary.opacity(0.6))
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityHint("Repite la bienvenida y muestra los primeros pasos que falten")
+                    .accessibilityIdentifier("settings.tour")
                     LabeledContent("Versión", value: AppVersion.displayString)
                 }
             }
@@ -87,6 +101,10 @@ struct AjustesView: View {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await refreshPermissions() } }
+            }
+            .fullScreenCover(isPresented: $showTour) {
+                OnboardingView(replayOnClose: { showTour = false })
+                    .environmentObject(auth)
             }
             .sheet(isPresented: $showAIConsent) {
                 NovaAIConsentSheet(onAccept: {

@@ -49,26 +49,107 @@ final class FocusCoreFlowTests: XCTestCase {
         add(attachment)
     }
 
+    private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"),
+                                                 object: element)
+        return XCTWaiter.wait(for: [hittable], timeout: timeout) == .completed
+    }
+
+    private func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        return XCTWaiter.wait(for: [gone], timeout: timeout) == .completed
+    }
+
     func testFirstLaunchHasOneClearStepAndNoFakeData() {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding"]
         app.launch()
-        XCTAssertTrue(element("onboarding.start").waitForExistence(timeout: 10))
-        screenshot("Onboarding")
+        // La bienvenida muestra el producto antes de hablar de cuentas.
+        XCTAssertTrue(element("onboarding.next").waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntilHittable(app.staticTexts["Di lo que tienes en mente."]))
+        XCTAssertTrue(element("onboarding.skip").exists)
+        XCTAssertFalse(element("onboarding.start").exists)
+        XCTAssertFalse(element("onboarding.signIn").exists)
+        screenshot("Bienvenida 1: di lo que tienes en mente")
+        element("onboarding.next").tap()
+        XCTAssertTrue(waitUntilHittable(app.staticTexts["Cada cosa en su lugar."]))
+        screenshot("Bienvenida 2: cada cosa en su lugar")
+        element("onboarding.next").tap()
+        XCTAssertTrue(waitUntilHittable(app.staticTexts["Focus también te escribe."]))
+        // La propuesta de ejemplo se responde de un toque y no guarda nada.
+        XCTAssertTrue(waitUntilHittable(element("onboarding.proposal.accept")))
+        element("onboarding.proposal.accept").tap()
+        XCTAssertTrue(element("onboarding.proposal.result").waitForExistence(timeout: 5))
+        screenshot("Bienvenida 3: Focus también te escribe")
+        element("onboarding.next").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.start")))
+        XCTAssertTrue(element("onboarding.signIn").exists)
+        XCTAssertFalse(element("onboarding.skip").exists)
+        screenshot("Bienvenida 4: cómo quieres empezar")
         element("onboarding.start").tap()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 5))
+        // Hoy recibe con los primeros pasos, sin datos de ejemplo guardados.
+        XCTAssertTrue(element("today.firstSteps").waitForExistence(timeout: 5))
         XCTAssertTrue(element("today.empty.newTask").exists)
         XCTAssertTrue(element("today.empty.newEvent").exists)
         XCTAssertFalse(app.buttons["today.advice.enable"].exists)
-        screenshot("Hoy vacío")
+        screenshot("Hoy con primeros pasos")
         tab("Pendientes")
         XCTAssertTrue(app.staticTexts["Todo en orden"].exists)
+        tab("Agenda")
+        XCTAssertFalse(app.staticTexts["Fútbol"].exists, "Los ejemplos de la bienvenida no se guardan")
+    }
+
+    func testFirstStepsGuideManualCreationWithoutAccountAndCanBeHidden() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--first-steps"]
+        app.launch()
+        XCTAssertTrue(element("today.firstSteps").waitForExistence(timeout: 10))
+        XCTAssertEqual(element("today.firstSteps.capture").value as? String, "Pendiente")
+        // Sin cuenta no se ofrecen frases para el asistente: se crea a mano.
+        XCTAssertFalse(element("today.firstSteps.example.0").exists)
+        XCTAssertTrue(element("today.firstSteps.account.action").exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "today.empty.newTask").count, 1, "Los botones no se repiten debajo")
+        element("today.empty.newTask").tap()
+        let field = element("task.title")
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap(); field.typeText("Primera tarea QA")
+        element("task.save").tap()
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Hecho"),
+                                             object: element("today.firstSteps.capture"))
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 5), .completed, "El paso se tacha solo al guardar algo")
+        screenshot("Primeros pasos con el primero hecho")
+        element("today.firstSteps.hide").tap()
+        XCTAssertTrue(waitUntilGone(element("today.firstSteps")))
+        XCTAssertTrue(element("capture.input").exists)
+    }
+
+    func testFirstStepsExampleFillsTheDraftWithoutSendingIt() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--first-steps=account"]
+        app.launch()
+        let example = element("today.firstSteps.example.0")
+        XCTAssertTrue(example.waitForExistence(timeout: 10))
+        XCTAssertFalse(element("today.firstSteps.account.action").exists, "Con cuenta, crearla no es un paso")
+        screenshot("Primeros pasos con cuenta")
+        example.tap()
+        let input = element("capture.input")
+        let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Mañana tengo fútbol a las 8 de la noche"),
+                                               object: input)
+        XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: 5), .completed, "El ejemplo completa el borrador")
+        XCTAssertTrue(element("capture.send").isEnabled)
+        XCTAssertFalse(element("capture.gate").exists, "Enviar es decisión de la persona")
+        XCTAssertFalse(element("capture.result").exists)
     }
 
     func testLoginRejectsInvalidEmailAndCanReturnToLocalMode() {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding"]
         app.launch()
+        // «Saltar» lleva directo a elegir cómo empezar.
+        XCTAssertTrue(element("onboarding.skip").waitForExistence(timeout: 10))
+        element("onboarding.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.signIn")))
         element("onboarding.signIn").tap()
         XCTAssertTrue(element("login.email").waitForExistence(timeout: 5))
         element("login.email").tap()
@@ -127,17 +208,39 @@ final class FocusCoreFlowTests: XCTestCase {
         XCTAssertFalse(taskRow("Descartable QA").exists)
     }
 
-    func testCaptureCreatesTaskWithoutRequiringTimeAndSharesHistory() {
+    /// Sin cuenta la conversación no puede empezar. En vez de un error sin
+    /// salida, la persona conserva lo que escribió y elige: crear la cuenta o
+    /// guardarlo tal cual como pendiente (acción manual, sin interpretarlo).
+    func testCaptureWithoutAccountOffersSignInOrSavingAsTask() {
         let input = element("capture.input")
         input.tap(); input.typeText("Tengo que estudiar economía mañana")
         element("capture.send").tap()
-        XCTAssertTrue(element("capture.result").waitForExistence(timeout: 10))
-        screenshot("Resultado de captura")
+        XCTAssertTrue(element("capture.gate").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("capture.gate.signIn").exists)
+        XCTAssertFalse(element("nova.retry").exists, "No es un error que se reintente")
+        XCTAssertEqual(input.value as? String, "Tengo que estudiar economía mañana", "El borrador se conserva")
+        screenshot("Sin cuenta: dos salidas")
+        element("capture.gate.saveTask").tap()
+        XCTAssertTrue(waitUntilGone(element("capture.gate")))
+        XCTAssertNotEqual(input.value as? String, "Tengo que estudiar economía mañana", "Al guardarlo, el campo queda libre")
         tab("Pendientes")
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "task.edit.")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(taskRow("Tengo que estudiar economía mañana").waitForExistence(timeout: 5))
         tab("Focus")
-        XCTAssertTrue(app.staticTexts["Tengo que estudiar economía mañana"].waitForExistence(timeout: 5))
-        XCTAssertTrue(element("nova.input").exists)
+        XCTAssertFalse(app.staticTexts["Tengo que estudiar economía mañana"].exists, "Lo que no se envió no queda en la conversación")
+        XCTAssertTrue(element("nova.signIn").exists)
+    }
+
+    func testDraftComesBackAfterGoingToSignIn() {
+        let input = element("capture.input")
+        input.tap(); input.typeText("Mañana tengo fútbol a las 8")
+        element("capture.send").tap()
+        XCTAssertTrue(element("capture.gate.signIn").waitForExistence(timeout: 5))
+        element("capture.gate.signIn").tap()
+        XCTAssertTrue(element("login.email").waitForExistence(timeout: 10))
+        element("login.local").tap()
+        let restored = element("capture.input")
+        XCTAssertTrue(restored.waitForExistence(timeout: 5))
+        XCTAssertEqual(restored.value as? String, "Mañana tengo fútbol a las 8", "Lo escrito espera a quien vuelve")
     }
 
     func testManualEventRoundTripAndEmptyTitleValidation() {

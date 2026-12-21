@@ -35,6 +35,13 @@ struct FocusApp: App {
         #if DEBUG
         if CommandLine.arguments.contains("--ui-testing") {
             UserDefaults.standard.set(!CommandLine.arguments.contains("--onboarding"), forKey: "focus.v1.hasSeenOnboarding")
+            // La lista de primeros pasos solo aparece en las pruebas que la
+            // piden: al terminar la bienvenida (`--onboarding`) o con
+            // `--first-steps` (`--first-steps=account` la muestra como a quien
+            // tiene cuenta; es solo presentación, no crea ninguna sesión).
+            UserDefaults.standard.set(CommandLine.arguments.contains { $0.hasPrefix("--first-steps") },
+                                      forKey: FirstStepsStorage.activeKey)
+            UserDefaults.standard.set(false, forKey: FirstStepsStorage.hiddenKey)
         }
         // Test runner gate: `FOCUS_RUN_TESTS=1` env var (preferido —
         // `SIMCTL_CHILD_FOCUS_RUN_TESTS=1` desde el host) o argumento

@@ -325,7 +325,9 @@ final class NovaExecutionTests: XCTestCase {
             store.sendNovaMessage(message)
             XCTAssertTrue(store.events.isEmpty)
             XCTAssertTrue(store.tasks.isEmpty)
-            XCTAssertNotNil(store.novaErrorMessage)
+            // Sin cuenta nada se interpreta en el iPhone: se ofrece crearla.
+            XCTAssertEqual(store.novaAccountGateText, message)
+            XCTAssertNil(store.novaErrorMessage)
             XCTAssertFalse(NovaLocalRoutingPolicy.decide(message).permitsLocalMutation)
         }
     }
@@ -902,7 +904,8 @@ extension NovaExecutionTests {
         try FileManager.default.removeItem(at: guest)
         try Data("blocked".utf8).write(to: guest)
         store.sendNovaMessage("Juan es mi coordinador")
-        XCTAssertNotNil(store.novaErrorMessage)
+        // Sin cuenta el mensaje no se envía ni se aprende nada en el iPhone.
+        XCTAssertEqual(store.novaAccountGateText, "Juan es mi coordinador")
         XCTAssertEqual(memory.activeMemories.map(\.key), ["historia"])
         XCTAssertFalse(store.novaMessages.last?.content.contains("ya sé") == true)
     }
@@ -1525,7 +1528,7 @@ final class FocusExperienceRefinementTests: XCTestCase {
         let store = FocusDataStore()
         store.sendNovaMessage(variants[0])
         XCTAssertTrue(store.events.isEmpty)
-        XCTAssertNotNil(store.novaErrorMessage)
+        XCTAssertEqual(store.novaAccountGateText, variants[0], "Sin cuenta no hay atajo local: se ofrece crearla")
     }
     func testSemanticPresentationPreservesProperNamesAndDoesNotInventDescription() {
         let result = NovaActionNormalizer.semanticPresentation(title: " Ir a casa de Fran ", subtitle: nil)

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// Hoy responde a una sola pregunta: qué puedo hacer ahora.
 struct MiDiaView: View {
@@ -20,6 +21,10 @@ struct MiDiaView: View {
     @State private var lastCompletedTask: UUID?
     @State private var changingAdvice = false
     @State private var showAdvicePermissionHelp = false
+    @AppStorage(FirstStepsStorage.activeKey) private var firstStepsActive = false
+    @AppStorage(FirstStepsStorage.hiddenKey) private var firstStepsHidden = false
+    /// nil hasta leer el permiso: la lista no aparece con un dato a medias.
+    @State private var notificationStatus: UNAuthorizationStatus?
 
     private var dateLabel: String {
         let value = homeNow.formatted(.dateTime.weekday(.wide).day().month(.wide))
@@ -60,7 +65,7 @@ struct MiDiaView: View {
 
     private var feedbackNeedsAttention: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil
-            || store.pendingHilanteInitiative != nil
+            || store.pendingHilanteInitiative != nil || store.novaAccountGateText != nil
             || (store.homeReply != nil && store.homeReplyPhase == .fresh)
     }
 
@@ -70,7 +75,38 @@ struct MiDiaView: View {
 
     private var hasFeedback: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil || store.homeReply != nil
-            || store.pendingHilanteInitiative != nil
+            || store.pendingHilanteInitiative != nil || store.novaAccountGateText != nil
+    }
+
+    private var firstSteps: FirstSteps {
+        FirstSteps(
+            hasSavedSomething: !store.tasks.isEmpty || !store.events.isEmpty,
+            calendarConnected: store.settings.systemCalendarOn && SystemCalendarService.shared.isAuthorized,
+            remindersReady: store.settings.remindersEnabled
+                && [.authorized, .provisional, .ephemeral].contains(notificationStatus ?? .notDetermined),
+            hasAccount: store.syncCredentials != nil || Self.previewsAccountSteps
+        )
+    }
+
+    #if DEBUG
+    /// Solo presentación en pruebas de interfaz: ver la lista como alguien con cuenta.
+    private static let previewsAccountSteps = CommandLine.arguments.contains("--ui-testing")
+        && CommandLine.arguments.contains("--first-steps=account")
+    #else
+    private static let previewsAccountSteps = false
+    #endif
+
+    /// Solo para quien terminó la bienvenida en esta versión y no la ocultó.
+    private var showsFirstSteps: Bool {
+        firstStepsActive && !firstStepsHidden && notificationStatus != nil
+    }
+
+    /// Mientras el primer paso está pendiente, «Crear tarea» y «Crear evento»
+    /// viven dentro de la lista: el día vacío no los repite debajo. Si el día
+    /// tiene algo que avisar (no cargó, falta un permiso), se muestra igual.
+    private var firstStepsOfferCreation: Bool {
+        showsFirstSteps && !firstSteps.isDone(.capture)
+            && !dayCouldNotLoad && !isUpdatingDay && !calendarNeedsPermission
     }
 
     private var calendarNeedsPermission: Bool {
@@ -131,12 +167,21 @@ struct MiDiaView: View {
                     }
                     .padding(.top, 4)
 
-                    if quietDay && !captureFocused && !hasFeedback {
-                        quietPresence(height: viewport.size.height)
-                    }
-
                     if !quietDay || hasFeedback || captureFocused { syncNotice }
                     if feedbackNeedsAttention { NovaFeedbackView(showLatestReply: true) }
+
+                    if showsFirstSteps && !captureFocused {
+                        FirstStepsCard(steps: firstSteps, notificationStatus: $notificationStatus,
+                                       onExample: { draft = $0 }, onHide: { firstStepsHidden = true }) {
+                            emptyDayActions(fill: Theme.Colors.surfaceHigh)
+                        }
+                    }
+
+                    // El día vacío y el aviso de sincronización nunca coinciden,
+                    // así que este orden no cambia lo que ya se veía.
+                    if quietDay && !captureFocused && !hasFeedback && !firstStepsOfferCreation {
+                        quietPresence(height: viewport.size.height, compact: showsFirstSteps)
+                    }
 
                     if let id = lastCompletedTask, let task = store.tasks.first(where: { $0.id == id && $0.done }) {
                         HStack {
@@ -203,6 +248,9 @@ struct MiDiaView: View {
                 if phase == .active {
                     homeNow = NovaResponder.referenceNow
                     store.refreshHilanteInitiativesIfAutomatic()
+                    // Sin retirar: quien acaba de dar el último permiso vuelve
+                    // de la alerta del sistema y debe ver la lista completa.
+                    Task { await refreshFirstSteps(retiringIfComplete: false) }
                 }
             }
             .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
@@ -210,6 +258,7 @@ struct MiDiaView: View {
                 if scenePhase == .active { store.refreshHilanteInitiativesIfAutomatic() }
             }
             .task { store.refreshHilanteInitiativesIfAutomatic() }
+            .task(id: firstStepsActive && !firstStepsHidden) { await refreshFirstSteps(retiringIfComplete: true) }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: dayEvents.map(\.id))
@@ -253,6 +302,7 @@ struct MiDiaView: View {
                         EventDeletionUndoBanner(receipt: receipt, identifier: "today.undoDelete")
                     }
                     NovaCaptureField(text: $draft, identifier: "capture", placeholder: "¿Qué tienes en mente?",
+                                     restoresCarriedDraft: true,
                                      onFocusChange: { captureFocused = $0 }) {}
                         .id("today.capture")
                 }
@@ -295,11 +345,25 @@ struct MiDiaView: View {
         return saved
     }
 
-    private func quietPresence(height: CGFloat) -> some View {
+    /// Lee el permiso de notificaciones para la lista de primeros pasos. Al
+    /// abrir la app (o al activar la lista), una que ya está completa se retira
+    /// sola: «Ya tienes lo esencial» solo se ve en la sesión en que se logró.
+    @MainActor
+    private func refreshFirstSteps(retiringIfComplete: Bool) async {
+        guard firstStepsActive, !firstStepsHidden else { return }
+        notificationStatus = await LocalNotificationService.shared.currentStatus()
+        if retiringIfComplete, firstSteps.isComplete { firstStepsHidden = true }
+    }
+
+    /// `compact`: la lista de primeros pasos ya ocupa el lugar principal, así
+    /// que el día vacío se reduce a su título y sus dos botones.
+    private func quietPresence(height: CGFloat, compact: Bool = false) -> some View {
         let smallViewport = height < 650
-        return VStack(spacing: 22) {
-            HilanteLivingMark(phase: .resting, size: dynamicTypeSize.isAccessibilitySize ? 54 : smallViewport ? 82 : 104)
-                .padding(.bottom, 2)
+        return VStack(spacing: compact ? 14 : 22) {
+            if !compact {
+                HilanteLivingMark(phase: .resting, size: dynamicTypeSize.isAccessibilitySize ? 54 : smallViewport ? 82 : 104)
+                    .padding(.bottom, 2)
+            }
             VStack(spacing: 8) {
                 Text(dayStatusTitle)
                     .font(.title3.weight(.semibold))
@@ -329,18 +393,18 @@ struct MiDiaView: View {
             } else {
                 let layout = dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-                layout { emptyDayActions }
+                layout { emptyDayActions(fill: Theme.Colors.surface.opacity(0.75)) }
             }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 10 : smallViewport ? 18 : 36)
-        .frame(minHeight: dynamicTypeSize.isAccessibilitySize ? nil : min(360, height * 0.52))
+        .padding(.vertical, compact ? 6 : dynamicTypeSize.isAccessibilitySize ? 10 : smallViewport ? 18 : 36)
+        .frame(minHeight: (compact || dynamicTypeSize.isAccessibilitySize) ? nil : min(360, height * 0.52))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.priority.empty")
     }
 
-    @ViewBuilder private var emptyDayActions: some View {
+    @ViewBuilder private func emptyDayActions(fill: Color) -> some View {
         Button { showNewTask = true } label: {
             HStack(spacing: 7) {
                 Image(systemName: "checkmark.circle").accessibilityHidden(true)
@@ -348,7 +412,7 @@ struct MiDiaView: View {
             }
                 .padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Theme.Colors.surface.opacity(0.75), in: Capsule())
+                .background(fill, in: Capsule())
         }
         .font(.subheadline.weight(.medium))
         .buttonStyle(.plain)
@@ -360,7 +424,7 @@ struct MiDiaView: View {
             }
                 .padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Theme.Colors.surface.opacity(0.75), in: Capsule())
+                .background(fill, in: Capsule())
         }
         .font(.subheadline.weight(.medium))
         .buttonStyle(.plain)

@@ -122,7 +122,7 @@ struct LoginView: View {
             if !keyboardIsFocused {
                 Text(isCodeStep
                      ? "Introduce el código para continuar."
-                     : "Accede a tus pendientes y eventos en otros dispositivos.")
+                     : "Con tu cuenta, Focus entiende lo que escribes o dictas y tu agenda te sigue a otros dispositivos.")
                     .font(.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -35,6 +35,8 @@ xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus \
 
 Los argumentos `--ui-testing`, `--reset-fixture` y `--onboarding` solo funcionan en Debug. Los tests usan datos sintéticos y almacenamiento temporal; el reset de fixture requiere explícitamente `--ui-testing`. No hay códigos OTP fijos ni bypass de autenticación en Release.
 
+Primera entrada (build 48): `--onboarding` abre la bienvenida de cuatro pantallas como alguien que llega por primera vez y, al terminarla, deja activa la lista «Primeros pasos» de Hoy. `--first-steps` muestra esa lista sin pasar por la bienvenida (como alguien sin cuenta) y `--first-steps=account` la muestra como a alguien con cuenta; es solo presentación y no crea ninguna sesión. Sin esas banderas, `--ui-testing` deja la lista apagada para que el resto de las pruebas vea Hoy como siempre.
+
 Capturas reales del simulador: [onboarding](qa/onboarding.png), [Hoy vacío](qa/home-empty.png), [captura](qa/capture-result.png), [Nova con teclado](qa/nova-keyboard.png), [formulario de evento](qa/event-edit.png), [Ajustes](qa/settings.png). Los `.xcresult` y logs completos de esta sesión se conservan en `/tmp/focus-2-*`; las capturas seleccionadas quedan versionadas aquí.
 
 Pantalla pequeña: [teclado](qa/small-nova-keyboard.png), [correo inválido](qa/small-login-error.png), [modo oscuro](qa/small-dark.png), [texto grande](qa/small-large-text.png), [voz denegada](qa/voice-denied.png), [notificaciones denegadas](qa/notifications-denied.png).

@@ -1,0 +1,227 @@
+import XCTest
+@testable import Focus
+
+/// Primera entrada a Focus: la lista de primeros pasos y la salida para quien
+/// escribe sin cuenta. Nada de esto llama a un modelo ni pide permisos.
+@MainActor
+final class FirstRunTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUp() async throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("FirstRun-" + UUID().uuidString)
+        FocusLocalStore.useTestingDirectory(directory)
+    }
+
+    override func tearDown() async throws {
+        FocusLocalStore.flush()
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func makeStore() -> FocusDataStore {
+        FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+    }
+
+    // MARK: - Lista de primeros pasos
+
+    func testGuestSeesFourStepsAndStartsWithTheCapture() {
+        let steps = FirstSteps(hasSavedSomething: false, calendarConnected: false, remindersReady: false, hasAccount: false)
+
+        XCTAssertEqual(steps.steps, [.capture, .calendar, .reminders, .account])
+        XCTAssertEqual(steps.completedCount, 0)
+        XCTAssertEqual(steps.next, .capture)
+        XCTAssertFalse(steps.isComplete)
+    }
+
+    func testAccountIsNotAStepForSomeoneWhoAlreadyHasOne() {
+        let steps = FirstSteps(hasSavedSomething: false, calendarConnected: false, remindersReady: false, hasAccount: true)
+
+        XCTAssertEqual(steps.steps, [.capture, .calendar, .reminders])
+        XCTAssertFalse(steps.steps.contains(.account))
+    }
+
+    func testStepsAreCheckedFromRealStateInAnyOrder() {
+        // Dio los permisos antes de guardar algo: lo primero sigue pendiente.
+        let steps = FirstSteps(hasSavedSomething: false, calendarConnected: true, remindersReady: true, hasAccount: true)
+        XCTAssertEqual(steps.completedCount, 2)
+        XCTAssertEqual(steps.next, .capture)
+        XCTAssertTrue(steps.isDone(.calendar))
+        XCTAssertTrue(steps.isDone(.reminders))
+        XCTAssertFalse(steps.isDone(.capture))
+
+        let afterSaving = FirstSteps(hasSavedSomething: true, calendarConnected: false, remindersReady: true, hasAccount: true)
+        XCTAssertEqual(afterSaving.next, .calendar)
+        XCTAssertFalse(afterSaving.isComplete)
+    }
+
+    func testListCompletesWithAccountAndNeverWithoutIt() {
+        let withAccount = FirstSteps(hasSavedSomething: true, calendarConnected: true, remindersReady: true, hasAccount: true)
+        XCTAssertTrue(withAccount.isComplete)
+        XCTAssertNil(withAccount.next)
+        XCTAssertEqual(withAccount.completedCount, 3)
+
+        // Sin cuenta siempre queda un paso: es lo que enciende la conversación.
+        let guest = FirstSteps(hasSavedSomething: true, calendarConnected: true, remindersReady: true, hasAccount: false)
+        XCTAssertFalse(guest.isComplete)
+        XCTAssertEqual(guest.next, .account)
+        XCTAssertEqual(guest.completedCount, 3)
+        XCTAssertFalse(guest.isDone(.account))
+    }
+
+    func testActivatingShowsTheListAgainEvenIfItWasHidden() throws {
+        let suite = "FirstRunTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: FirstStepsStorage.hiddenKey)
+
+        FirstStepsStorage.activate(in: defaults)
+
+        XCTAssertTrue(defaults.bool(forKey: FirstStepsStorage.activeKey))
+        XCTAssertFalse(defaults.bool(forKey: FirstStepsStorage.hiddenKey))
+    }
+
+    func testExamplesAreCompleteSentencesInNeutralSpanish() {
+        XCTAssertEqual(FocusExamples.prompts.count, 3)
+        for prompt in FocusExamples.prompts {
+            XCTAssertFalse(prompt.isEmpty)
+            XCTAssertNil(prompt.range(of: #"\b(vos|tenés|sos|querés|podés|acordate|avisame)\b"#,
+                                      options: [.regularExpression, .caseInsensitive]), prompt)
+        }
+    }
+
+    // MARK: - Escribir sin cuenta
+
+    func testSendingWithoutAccountOffersAWayOutInsteadOfAnError() {
+        let store = makeStore()
+        XCTAssertNil(store.syncCredentials)
+
+        store.sendNovaMessage("  Mañana tengo fútbol a las 8  ")
+
+        XCTAssertEqual(store.novaAccountGateText, "Mañana tengo fútbol a las 8")
+        XCTAssertNil(store.novaErrorMessage, "No es un error: no hay nada que reintentar")
+        XCTAssertEqual(store.novaLastFailedInput, "Mañana tengo fútbol a las 8", "El borrador se conserva en el campo")
+        XCTAssertFalse(store.isNovaTyping)
+        XCTAssertTrue(store.novaMessages.isEmpty, "Lo que no se envió no queda en el historial")
+        XCTAssertTrue(store.tasks.isEmpty, "Nada se interpreta ni se guarda en el iPhone por su cuenta")
+        XCTAssertTrue(store.events.isEmpty)
+    }
+
+    func testGateTextCanBeSavedAsItIsAsATask() throws {
+        let store = makeStore()
+        store.sendNovaMessage("Comprar canilleras")
+
+        XCTAssertTrue(store.saveAccountGateTextAsTask())
+
+        let task = try XCTUnwrap(store.tasks.first)
+        XCTAssertEqual(store.tasks.count, 1)
+        XCTAssertEqual(task.title, "Comprar canilleras")
+        XCTAssertNil(task.notes)
+        XCTAssertNil(task.dueDate, "Se guarda tal cual: sin fecha ni hora inventadas")
+        XCTAssertNil(task.dueTime)
+        XCTAssertEqual(task.category, .algunDia, "Como una tarea creada a mano sin fecha")
+        XCTAssertFalse(task.done)
+        XCTAssertNil(store.novaAccountGateText)
+        XCTAssertNil(store.novaLastFailedInput, "El borrador ya tiene su lugar y se limpia")
+        XCTAssertTrue(store.events.isEmpty)
+        XCTAssertFalse(store.saveAccountGateTextAsTask(), "Sin texto pendiente no hay nada que guardar")
+        XCTAssertEqual(store.tasks.count, 1)
+    }
+
+    func testLongGateTextKeepsEverythingInTheNotes() throws {
+        let store = makeStore()
+        let long = "Mañana tengo que ir al banco temprano, después pasar a buscar a mi hermano al colegio, "
+            + "comprar las cosas para el asado del sábado y llamar al dentista para cambiar la hora de la próxima semana"
+        XCTAssertGreaterThan(long.count, 140)
+        store.sendNovaMessage(long)
+
+        XCTAssertTrue(store.saveAccountGateTextAsTask())
+
+        let task = try XCTUnwrap(store.tasks.first)
+        XCTAssertEqual(task.title, String(long.prefix(140)).trimmingCharacters(in: .whitespaces) + "…")
+        XCTAssertEqual(task.notes, long)
+    }
+
+    func testMultilineGateTextBecomesASingleLineTitle() throws {
+        let store = makeStore()
+        store.sendNovaMessage("Comprar pan\nLlamar a Sofía")
+
+        XCTAssertTrue(store.saveAccountGateTextAsTask())
+
+        XCTAssertEqual(store.tasks.first?.title, "Comprar pan Llamar a Sofía")
+    }
+
+    func testClosingTheGateKeepsTheDraft() {
+        let store = makeStore()
+        store.sendNovaMessage("Estudiar economía")
+
+        store.dismissAccountGate()
+
+        XCTAssertNil(store.novaAccountGateText)
+        XCTAssertEqual(store.novaLastFailedInput, "Estudiar economía")
+        XCTAssertTrue(store.tasks.isEmpty)
+    }
+
+    func testSendingAgainReplacesTheGateText() {
+        let store = makeStore()
+        store.sendNovaMessage("Primera idea")
+        store.sendNovaMessage("Segunda idea")
+
+        XCTAssertEqual(store.novaAccountGateText, "Segunda idea")
+        XCTAssertTrue(store.novaMessages.isEmpty)
+    }
+
+    // MARK: - El borrador acompaña a quien crea su cuenta
+
+    func testDraftTravelsFromGuestToTheNewAccountOnlyWhenAsked() {
+        let store = makeStore()
+        store.sendNovaMessage("Mañana tengo fútbol a las 8")
+        XCTAssertNil(store.carriedDraft, "Sin tocar «Crear cuenta» nada cruza a otra cuenta")
+
+        store.holdAccountGateDraftForSignIn()
+        XCTAssertEqual(store.carriedDraft, "Mañana tengo fútbol a las 8")
+
+        // Inicia sesión: cambia la partición local, la tarjeta se cierra y el
+        // borrador sigue disponible para el campo de Hoy.
+        store.applyAuthChange(accessToken: "test-only", userId: UUID())
+        defer { store.applyAuthChange(accessToken: nil, userId: nil) }
+        XCTAssertNil(store.novaAccountGateText)
+        XCTAssertNil(store.novaLastFailedInput)
+        XCTAssertEqual(store.carriedDraft, "Mañana tengo fútbol a las 8")
+    }
+
+    func testCarriedDraftDoesNotReachASecondAccount() {
+        let store = makeStore()
+        store.sendNovaMessage("Idea privada")
+        store.holdAccountGateDraftForSignIn()
+
+        store.applyAuthChange(accessToken: "test-only", userId: UUID())
+        XCTAssertEqual(store.carriedDraft, "Idea privada")
+        store.applyAuthChange(accessToken: nil, userId: nil)
+
+        XCTAssertNil(store.carriedDraft, "Sobrevive solo al cambio hacia la cuenta que se estaba creando")
+    }
+
+    func testCarriedDraftIsForgottenOnceEditedOrSent() {
+        let store = makeStore()
+        store.sendNovaMessage("Idea")
+        store.holdAccountGateDraftForSignIn()
+        store.forgetCarriedDraft()
+        XCTAssertNil(store.carriedDraft)
+
+        store.sendNovaMessage("Idea nueva")
+        store.holdAccountGateDraftForSignIn()
+        XCTAssertEqual(store.carriedDraft, "Idea nueva")
+        store.sendNovaMessage("Otra cosa")
+        XCTAssertNil(store.carriedDraft, "Un envío nuevo deja atrás el borrador anterior")
+    }
+
+    func testReturningWithoutAccountKeepsTheDraftAvailable() {
+        let store = makeStore()
+        store.sendNovaMessage("Idea")
+        store.holdAccountGateDraftForSignIn()
+
+        // Sale a iniciar sesión y vuelve sin cuenta: no hay cambio de partición.
+        store.applyAuthChange(accessToken: nil, userId: nil)
+
+        XCTAssertEqual(store.carriedDraft, "Idea")
+    }
+}

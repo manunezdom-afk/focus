@@ -4,6 +4,7 @@ import SwiftUI
 struct NovaView: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var nav: NavigationCoordinator
+    @Environment(\.focusSignIn) private var focusSignIn
     @State private var draft = ""
 
     var body: some View {
@@ -67,20 +68,44 @@ struct NovaView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            VStack(spacing: 0) {
-                intentionCard("Guardar un pendiente", example: "Estudiar economía mañana",
-                              icon: "checkmark.circle", prompt: "Tengo que estudiar economía mañana")
-                Divider().padding(.leading, 48)
-                intentionCard("Ordenar lo que sigue", example: "Empezar por lo importante",
-                              icon: "line.3.horizontal.decrease", prompt: "Ordena mis pendientes")
-            }
-
+            // Las frases sugeridas son para el asistente: sin cuenta llevarían
+            // a un mensaje que no se puede enviar, así que su lugar lo ocupa
+            // la invitación a crearla.
             if store.syncCredentials == nil {
-                Label("Puedes guardar pendientes en este iPhone. Inicia sesión para conversar con el asistente.", systemImage: "iphone")
-                    .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                accountInvitation
+            } else {
+                VStack(spacing: 0) {
+                    intentionCard("Guardar un pendiente", example: "Estudiar economía mañana",
+                                  icon: "checkmark.circle", prompt: "Tengo que estudiar economía mañana")
+                    Divider().padding(.leading, 48)
+                    intentionCard("Agendar una actividad", example: "Fútbol mañana a las 8 de la noche",
+                                  icon: "calendar.badge.plus", prompt: FocusExamples.prompts[0])
+                    Divider().padding(.leading, 48)
+                    intentionCard("Ordenar lo que sigue", example: "Empezar por lo importante",
+                                  icon: "line.3.horizontal.decrease", prompt: "Ordena mis pendientes")
+                }
             }
         }.padding(.top, 4)
+    }
+
+    /// Quien entró sin cuenta ve aquí, antes de escribir, qué falta y cómo
+    /// resolverlo: no se entera por un mensaje de error.
+    private var accountInvitation: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("La conversación necesita tu cuenta", systemImage: "person.crop.circle.badge.plus")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+            Text("Es gratis y entras con un código que llega a tu correo. Mientras tanto puedes crear tareas y eventos a mano en Hoy, Pendientes y Agenda.")
+                .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Crear cuenta o iniciar sesión") { focusSignIn() }
+                .buttonStyle(FocusPrimaryButtonStyle())
+                .accessibilityIdentifier("nova.signIn")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("nova.accountInvitation")
     }
 
     private func intentionCard(_ title: String, example: String, icon: String, prompt: String) -> some View {
@@ -186,6 +211,8 @@ struct NovaCaptureField: View {
     @Binding var text: String
     var identifier: String
     var placeholder: String
+    /// Solo el campo de Hoy: es donde aterriza quien vuelve de iniciar sesión.
+    var restoresCarriedDraft = false
     var onFocusChange: (Bool) -> Void = { _ in }
     var onSend: () -> Void
     @State private var focused = false
@@ -215,7 +242,8 @@ struct NovaCaptureField: View {
         VStack(alignment: .leading, spacing: 8) {
             composerLayout {
                 HilanteTextInput(text: text, focused: focused,
-                                 onTextChange: { text = $0 }, onFocusChange: { focused = $0 },
+                                 onTextChange: { text = $0; store.forgetCarriedDraft() },
+                                 onFocusChange: { focused = $0 },
                                  height: $inputHeight, placeholder: placeholder, identifier: "\(identifier).input")
                     .transaction { $0.animation = nil }
                     .frame(height: inputHeight)
@@ -250,6 +278,12 @@ struct NovaCaptureField: View {
             consentGeneration = nil
             showVoice = false
             showConsent = false
+            restoreCarriedDraft()
+        }
+        .onAppear(perform: restoreCarriedDraft)
+        .onChange(of: store.novaAccountGateText) { previous, current in
+            // Al guardarlo como pendiente el texto ya tiene su lugar.
+            if current == nil, store.novaLastFailedInput == nil, let previous, text == previous { text = "" }
         }
         .task {
             // Ready speech recognition while the screen is idle, so the first
@@ -338,6 +372,14 @@ struct NovaCaptureField: View {
         }
     }
 
+    /// Lo que la persona escribió antes de crear su cuenta la espera aquí. Se
+    /// lee sin consumirlo: el cambio de cuenta llega justo después de que la
+    /// pantalla aparece y limpia el campo, y entonces hay que reponerlo.
+    private func restoreCarriedDraft() {
+        guard restoresCarriedDraft, text.isEmpty, let carried = store.carriedDraft else { return }
+        text = carried
+    }
+
     private func submit() {
         guard canSend else { return }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -374,6 +416,7 @@ struct NovaFeedbackView: View {
     @EnvironmentObject private var nav: NavigationCoordinator
     @EnvironmentObject private var toast: ToastManager
     @Environment(\.openURL) private var openURL
+    @Environment(\.focusSignIn) private var focusSignIn
     @State private var progressStartedAt = Date()
     var showLatestReply: Bool
 
@@ -424,6 +467,7 @@ struct NovaFeedbackView: View {
                     .transition(.opacity)
             }
             if let error = store.novaErrorMessage { errorCard(error) }
+            if let pending = store.novaAccountGateText { accountGateCard(pending) }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.homeReply?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.pendingHilanteInitiative?.id)
@@ -584,6 +628,62 @@ struct NovaFeedbackView: View {
                 .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .accessibilityIdentifier("nova.discard")
         }
+    }
+
+    /// Sin cuenta la conversación no puede empezar. En vez de un error, la
+    /// tarjeta muestra el mensaje, dice qué falta y deja dos salidas: crear la
+    /// cuenta (el texto vuelve al campo) o guardarlo tal cual como pendiente.
+    private func accountGateCard(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 8) {
+                HilanteLivingMark(phase: .resting, size: 26).accessibilityHidden(true)
+                Text("Para que Focus lo organice, entra con tu cuenta")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button { store.dismissAccountGate() } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .frame(width: 44, height: 44, alignment: .topTrailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cerrar").accessibilityIdentifier("capture.gate.close")
+            }
+            Text(text)
+                .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
+                .lineLimit(4)
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .accessibilityIdentifier("capture.gate.text")
+            Text("Con una cuenta gratis, Focus entiende lo que escribes o dictas y lo convierte en actividades y pendientes. Entras con un código que llega a tu correo.")
+                .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 10) {
+                Button("Crear cuenta o iniciar sesión") {
+                    store.holdAccountGateDraftForSignIn()
+                    focusSignIn()
+                }
+                .buttonStyle(FocusPrimaryButtonStyle())
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
+                .accessibilityIdentifier("capture.gate.signIn")
+                Button("Guardar tal cual como pendiente") {
+                    if store.saveAccountGateTextAsTask() { toast.success("Guardado en Pendientes") }
+                    else { toast.show(.warning("No pude guardarlo. Inténtalo de nuevo.")) }
+                }
+                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .accessibilityIdentifier("capture.gate.saveTask")
+            }
+        }
+        .padding(16)
+        .background(Theme.Colors.surface.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .strokeBorder(Theme.Colors.focusAccent.opacity(0.22), lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("capture.gate")
     }
 
     private func errorCard(_ error: String) -> some View {
