@@ -7,6 +7,8 @@ struct FirstSteps: Equatable {
     enum Step: String, CaseIterable, Identifiable {
         /// Guardar la primera tarea o actividad, por cualquier vía.
         case capture
+        /// Decirle a Focus cómo llamarla (o que prefiere que no use nombre).
+        case name
         /// Ver el calendario del iPhone junto a lo de Focus.
         case calendar
         /// Dejar que el iPhone avise antes de cada actividad.
@@ -21,11 +23,20 @@ struct FirstSteps: Equatable {
     let steps: [Step]
     private let done: Set<Step>
 
-    init(hasSavedSomething: Bool, calendarConnected: Bool, remindersReady: Bool, hasAccount: Bool) {
+    /// `asksName`: el nombre es un paso solo si la cuenta no trae uno.
+    /// `nameAnswered`: la persona ya dijo cómo llamarla o que prefiere que no
+    /// se use nombre.
+    init(hasSavedSomething: Bool, calendarConnected: Bool, remindersReady: Bool, hasAccount: Bool,
+         asksName: Bool = false, nameAnswered: Bool = false) {
+        var steps: [Step] = [.capture, .calendar, .reminders]
+        // Va después de guardar lo primero: antes de pedir nada, que pruebe la app.
+        if asksName { steps.insert(.name, at: 1) }
         // La cuenta solo es un paso para quien empezó sin ella, y va al final:
         // acaba de elegir no crearla y lo primero es que pruebe la app.
-        steps = hasAccount ? [.capture, .calendar, .reminders] : [.capture, .calendar, .reminders, .account]
+        if !hasAccount { steps.append(.account) }
+        self.steps = steps
         var done: Set<Step> = []
+        if nameAnswered { done.insert(.name) }
         if hasSavedSomething { done.insert(.capture) }
         if calendarConnected { done.insert(.calendar) }
         if remindersReady { done.insert(.reminders) }

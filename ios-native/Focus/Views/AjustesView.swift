@@ -54,6 +54,7 @@ struct AjustesView: View {
                 notificationsSection
                 adviceSection
                 initiativeSection
+                habitsSection
                 calendarSection
                 appearanceSection
                 privacySection
@@ -426,6 +427,54 @@ struct AjustesView: View {
         } footer: {
             Text("Te escribe al abrir Focus con un resumen o una propuesta, por ejemplo agendar un pendiente en un espacio libre. Se calcula en este iPhone y no envía tus datos.")
         }
+    }
+
+    /// Lo que Focus aprendió de la agenda de la persona, a la vista: qué
+    /// repite cada semana y cómo le gustan sus avisos.
+    private var habitsSection: some View {
+        let proposes = store.settings.habitProposalsOn
+        let habits = proposes ? store.learnedHabits() : []
+        let lead = store.usualReminderLead()
+        let dayStart = PersonalHabits.usualDayStart(events: store.events, now: Date())
+        return Section {
+            Toggle("Proponer lo que sueles hacer", isOn: Binding(
+                get: { store.settings.habitProposalsOn },
+                set: { enabled in store.updateSettings { $0.habitProposalsEnabled = enabled } }
+            ))
+            .disabled(!store.hilanteInitiativeEnabled)
+            .accessibilityIdentifier("settings.habits")
+            if proposes {
+                if habits.isEmpty {
+                    Text("Todavía no hay costumbres. Cuando repitas algo el mismo día de la semana durante tres semanas, aparecerá aquí.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .accessibilityIdentifier("settings.habits.empty")
+                } else {
+                    ForEach(habits) { habit in
+                        LabeledContent(habit.title,
+                                       value: "\(PersonalHabits.weekdayPlural(habit.weekday)) · \(habitTime(habit.startMinutes))")
+                    }
+                }
+            }
+            if let lead {
+                LabeledContent("Tus avisos", value: "\(HilanteInitiativePlanner.span(lead)) antes")
+            }
+            if let dayStart {
+                LabeledContent("Tu día suele empezar", value: habitTime(dayStart))
+            }
+        } header: {
+            Text("Tus costumbres")
+        } footer: {
+            Text(store.hilanteInitiativeEnabled
+                 ? "Focus las deduce de tu agenda en este iPhone, sin IA. Si un día falta algo que sueles hacer, te propone agendarlo a tu hora de siempre."
+                 : "Focus las deduce de tu agenda en este iPhone, sin IA. Para que te las proponga, activa primero que Focus tome la iniciativa.")
+        }
+    }
+
+    /// Una hora del día en el formato del iPhone («20:00» o «8:00 p. m.»).
+    private func habitTime(_ minutes: Int) -> String {
+        let date = Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
+        return date.formatted(date: .omitted, time: .shortened)
     }
 
     private var calendarSection: some View {

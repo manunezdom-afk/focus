@@ -85,7 +85,9 @@ struct MiDiaView: View {
             calendarConnected: store.settings.systemCalendarOn && SystemCalendarService.shared.isAuthorized,
             remindersReady: store.settings.remindersEnabled
                 && [.authorized, .provisional, .ephemeral].contains(notificationStatus ?? .notDetermined),
-            hasAccount: store.syncCredentials != nil || Self.previewsAccountSteps
+            hasAccount: store.syncCredentials != nil || Self.previewsAccountSteps,
+            asksName: PersonalGreeting.firstName(store.accountFullName) == nil,
+            nameAnswered: store.settings.preferredName != nil
         )
     }
 

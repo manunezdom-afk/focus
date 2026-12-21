@@ -118,6 +118,12 @@ struct AppSettings: Codable, Hashable {
     /// Hora del resumen, en minutos desde la medianoche. nil: las 8:00.
     var morningSummaryMinutes: Int?
 
+    /// Proponer lo que la persona suele hacer cada semana cuando falta en su
+    /// agenda. Opcional (nil: encendido) para que los ajustes guardados sigan
+    /// leyéndose.
+    var habitProposalsEnabled: Bool?
+    var habitProposalsOn: Bool { habitProposalsEnabled ?? true }
+
     var morningSummaryOn: Bool { morningSummaryEnabled == true }
     var morningSummaryTime: Int { MorningSummary.clamp(morningSummaryMinutes ?? MorningSummary.defaultMinutes) }
 

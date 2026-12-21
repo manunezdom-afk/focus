@@ -25,6 +25,8 @@ struct FirstStepsCard<ManualActions: View>: View {
 
     @State private var working: FirstSteps.Step?
     @State private var showCalendarDenied = false
+    @State private var nameDraft = ""
+    @FocusState private var nameFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -136,6 +138,7 @@ struct FirstStepsCard<ManualActions: View>: View {
                     ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
                 layout { manualActions() }
             }
+            if isNext, step == .name { nameEntry }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.firstSteps.\(step.rawValue)")
@@ -190,9 +193,55 @@ struct FirstStepsCard<ManualActions: View>: View {
         }
     }
 
+    /// El nombre se escribe aquí mismo: una palabra y un toque.
+    private var nameEntry: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                TextField("Tu nombre", text: $nameDraft)
+                    .textContentType(.givenName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($nameFocused)
+                    .onSubmit(saveName)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityLabel("Tu nombre")
+                    .accessibilityIdentifier("today.firstSteps.name.field")
+                Button(action: saveName) {
+                    Text("Guardar")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.Colors.focusAccent)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background(Theme.Colors.focusAccentSoft, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(PersonalGreeting.preferred(nameDraft) == nil)
+                .opacity(PersonalGreeting.preferred(nameDraft) == nil ? 0.5 : 1)
+                .accessibilityIdentifier("today.firstSteps.name.action")
+            }
+            Button("Prefiero que no use mi nombre") {
+                nameFocused = false
+                store.updateSettings { $0.preferredName = "" }
+            }
+            .font(.footnote)
+            .foregroundStyle(Theme.Colors.textSecondary)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("today.firstSteps.name.skip")
+        }
+    }
+
+    private func saveName() {
+        guard let name = PersonalGreeting.preferred(nameDraft) else { return }
+        nameFocused = false
+        store.updateSettings { $0.preferredName = name }
+    }
+
     @ViewBuilder private func action(for step: FirstSteps.Step) -> some View {
         switch step {
-        case .capture:
+        case .capture, .name:
             EmptyView()
         case .calendar:
             actionButton("Traer", step: step) { connectCalendar() }
@@ -231,6 +280,7 @@ struct FirstStepsCard<ManualActions: View>: View {
     private func title(_ step: FirstSteps.Step) -> String {
         switch step {
         case .capture: return "Guarda lo primero que tengas en mente"
+        case .name: return "Dile a Focus cómo llamarte"
         case .calendar: return "Trae tu calendario del iPhone"
         case .reminders: return "Activa los avisos"
         case .account: return "Crea tu cuenta"
@@ -243,6 +293,8 @@ struct FirstStepsCard<ManualActions: View>: View {
             return hasAccount
                 ? "Escríbelo abajo o díctalo. También puedes tocar un ejemplo y enviarlo con la flecha."
                 : "Crea una tarea o un evento a mano. Con tu cuenta también podrás escribirlo o dictarlo."
+        case .name:
+            return "Te saludará por tu nombre en la app, en los widgets y en los avisos. Puedes cambiarlo en Ajustes."
         case .calendar:
             return "Verás tus eventos de siempre junto a los de Focus. No se modifican."
         case .reminders:

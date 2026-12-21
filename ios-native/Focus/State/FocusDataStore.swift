@@ -5210,7 +5210,14 @@ final class FocusDataStore: ObservableObject {
         self.activeAccountID = accountID
         FocusLocalStore.activateAccount(accountID)
         let snapshot = FocusLocalStore.load(FocusSyncSnapshot.self, forKey: .syncSnapshot)
-        self.events = snapshot?.events ?? FocusLocalStore.load([FocusEvent].self, forKey: .events) ?? []
+        var loadedEvents = snapshot?.events ?? FocusLocalStore.load([FocusEvent].self, forKey: .events) ?? []
+        #if DEBUG
+        if CommandLine.arguments.contains("--ui-testing"), CommandLine.arguments.contains("--habit-preview"),
+           loadedEvents.isEmpty {
+            loadedEvents = Self.habitPreviewEvents(now: Date())
+        }
+        #endif
+        self.events = loadedEvents
         self.tasks = snapshot?.tasks ?? FocusLocalStore.load([FocusTask].self, forKey: .tasks) ?? []
         self.outbox = snapshot?.outbox ?? FocusSyncOutbox()
         self.recoveryEventIDs = snapshot?.recoveryEventIDs ?? [:]
@@ -6348,7 +6355,13 @@ final class FocusDataStore: ObservableObject {
             _ = updateSettings { $0.morningSummaryEnabled = false }
             return false
         }
-        return updateSettings { $0.morningSummaryEnabled = true }
+        // Quien nunca eligió la hora la recibe media hora antes de lo primero
+        // de su día, según su propia agenda; después la cambia cuando quiera.
+        let suggested = PersonalHabits.suggestedSummaryMinutes(events: agendaWithSystemEvents, now: Date())
+        return updateSettings {
+            $0.morningSummaryEnabled = true
+            if $0.morningSummaryMinutes == nil { $0.morningSummaryMinutes = suggested }
+        }
     }
 
     /// The system prompt for suggestions is shown only after an explicit tap.
@@ -6756,10 +6769,14 @@ final class FocusDataStore: ObservableObject {
     func refreshHilanteInitiatives(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) {
         guard hilanteInitiativeEnabled, !isNovaTyping, novaPendingProposal == nil else { return }
         let agenda = eventsFor(date: now)
+        // Hoy y mañana: el saludo de la noche adelanta lo que viene y una
+        // costumbre se puede proponer para el día siguiente.
+        let nextDay = calendar.date(byAdding: .day, value: 1, to: now).map { eventsFor(date: $0) } ?? []
+        let twoDays = agenda + nextDay.filter { day in !agenda.contains { $0.id == day.id } }
         var changed = false
         for index in hilanteInitiatives.indices where hilanteInitiatives[index].status == .pending {
             guard !HilanteInitiativePlanner.isStillValid(
-                hilanteInitiatives[index], tasks: tasks, events: agenda, now: now, calendar: calendar
+                hilanteInitiatives[index], tasks: tasks, events: twoDays, now: now, calendar: calendar
             ) else { continue }
             hilanteInitiatives[index].status = .expired
             hilanteInitiatives[index].resolvedAt = now
@@ -6776,12 +6793,12 @@ final class FocusDataStore: ObservableObject {
         if lastWritten.map({ now.timeIntervalSince($0) >= HilanteInitiativePlanner.proposalSpacing }) ?? true,
            !chatAwaitsAnAnswer(now: now) {
             let known = Set(hilanteInitiatives.map(\.id))
-            // Hoy y mañana: el saludo de la noche adelanta lo que viene.
-            let nextDay = calendar.date(byAdding: .day, value: 1, to: now).map { eventsFor(date: $0) } ?? []
+                .union(HilanteInitiativePlanner.declinedTheNightBefore(hilanteInitiatives))
             let canRemind = settings.notificationsEnabled && settings.remindersEnabled && !notificationPermissionDenied
             let candidates = HilanteInitiativePlanner.candidates(
-                tasks: tasks, events: agenda + nextDay.filter { day in !agenda.contains { $0.id == day.id } },
-                now: now, calendar: calendar, canRemind: canRemind, name: personName
+                tasks: tasks, events: twoDays, now: now, calendar: calendar, canRemind: canRemind, name: personName,
+                habits: settings.habitProposalsOn ? learnedHabits(now: now, calendar: calendar) : [],
+                lead: HilanteInitiativePlanner.lead(usual: usualReminderLead(now: now, calendar: calendar))
             ).filter { !known.contains($0.id) }
             if let note = candidates.first(where: { $0.proposal == nil }) { fresh.append(note) }
             let proposalsToday = hilanteInitiatives.filter {
@@ -6805,6 +6822,40 @@ final class FocusDataStore: ObservableObject {
         if !fresh.isEmpty { persistNovaMessages() }
     }
 
+    #if DEBUG
+    /// QA (`--ui-testing --habit-preview`): tres semanas de dos costumbres,
+    /// una para más tarde hoy y otra para mañana temprano, de modo que la
+    /// propuesta se pueda ver sin esperar tres semanas.
+    static func habitPreviewEvents(now: Date, calendar: Calendar = .current) -> [FocusEvent] {
+        let today = calendar.startOfDay(for: now)
+        let laterHour = min(calendar.component(.hour, from: now) + 2, 23)
+        var result: [FocusEvent] = []
+        for week in 1...3 {
+            guard let sameDay = calendar.date(byAdding: .day, value: -7 * week, to: today),
+                  let dayAfter = calendar.date(byAdding: .day, value: 1 - 7 * week, to: today),
+                  let training = calendar.date(bySettingHour: laterHour, minute: 0, second: 0, of: sameDay),
+                  let walk = calendar.date(bySettingHour: 7, minute: 30, second: 0, of: dayAfter) else { continue }
+            // Hechas, para que no aparezcan en Hoy como avisos pendientes.
+            result.append(FocusEvent(title: "Entrenar", startTime: training, endTime: training.addingTimeInterval(3600),
+                                     section: .entrenamiento, status: .done, reminderOffsets: [60]))
+            result.append(FocusEvent(title: "Sacar al perro", startTime: walk, endTime: walk.addingTimeInterval(300),
+                                     section: .reminder, status: .done, isReminder: true, reminderOffsets: [0]))
+        }
+        return result.sorted { $0.startTime < $1.startTime }
+    }
+    #endif
+
+    /// Lo que la persona repite cada semana, deducido de su propia agenda en
+    /// este iPhone. No se guarda aparte ni se envía a ningún lado.
+    func learnedHabits(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> [PersonalHabits.Weekly] {
+        PersonalHabits.weekly(events: events, now: now, calendar: calendar)
+    }
+
+    /// Minutos de anticipación con que suele pedir sus avisos, si se sabe.
+    func usualReminderLead(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> Int? {
+        PersonalHabits.usualReminderLead(events: events, now: now, calendar: calendar)
+    }
+
     /// Aplica la propuesta con las mismas operaciones que usa la app a mano.
     @discardableResult
     func acceptHilanteInitiative(_ id: String, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> Bool {
@@ -6816,8 +6867,9 @@ final class FocusDataStore: ObservableObject {
             persistHilanteInitiatives()
             appendNovaReply(reply, actionLabels: labels)
         }
+        let nextDay = calendar.date(byAdding: .day, value: 1, to: now).map { eventsFor(date: $0) } ?? []
         guard HilanteInitiativePlanner.isStillValid(
-            hilanteInitiatives[index], tasks: tasks, events: eventsFor(date: now), now: now, calendar: calendar
+            hilanteInitiatives[index], tasks: tasks, events: eventsFor(date: now) + nextDay, now: now, calendar: calendar
         ) else {
             finish(.expired, reply: "Esa propuesta ya no aplica porque algo cambió. Te escribo si veo otra oportunidad.")
             return false
@@ -6849,8 +6901,20 @@ final class FocusDataStore: ObservableObject {
             event.reminderNotes = nil
             guard updateEvent(event) else { return false }
             let at = HilanteInitiativePlanner.clock(event.startTime.addingTimeInterval(TimeInterval(-minutes * 60)), calendar)
-            finish(.accepted, reply: "Listo. Te aviso a las \(at), \(minutes) minutos antes de «\(event.title)».",
+            finish(.accepted,
+                   reply: "Listo. Te aviso a las \(at), \(HilanteInitiativePlanner.span(minutes)) antes de «\(event.title)».",
                    labels: ["\(event.title) · aviso \(at)"])
+        case .addHabit(let title, let start, let end, let section, let isReminder, let offsets):
+            // Sin duración conocida queda como algo puntual, guardado igual que
+            // cuando lo crea la conversación: con cinco minutos de relleno.
+            let event = FocusEvent(title: title, startTime: start, endTime: end ?? start.addingTimeInterval(5 * 60),
+                                   section: section, isReminder: isReminder ? true : nil,
+                                   inferredDuration: end == nil && !isReminder ? true : nil,
+                                   reminderOffsets: offsets.isEmpty ? nil : offsets)
+            guard addEvent(event) else { return false }
+            let day = calendar.isDate(start, inSameDayAs: now) ? "hoy" : "mañana"
+            let at = HilanteInitiativePlanner.clock(start, calendar)
+            finish(.accepted, reply: "Listo. «\(title)» quedó \(day) a las \(at).", labels: ["\(title) · \(day) \(at)"])
         }
         HapticManager.shared.success()
         return true

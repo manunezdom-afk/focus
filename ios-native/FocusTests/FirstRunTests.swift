@@ -67,6 +67,33 @@ final class FirstRunTests: XCTestCase {
         XCTAssertFalse(guest.isDone(.account))
     }
 
+    func testNameIsAStepOnlyWhenFocusCannotNameThePersonYet() {
+        let unknown = FirstSteps(hasSavedSomething: true, calendarConnected: false, remindersReady: false, hasAccount: true,
+                                 asksName: true, nameAnswered: false)
+        XCTAssertEqual(unknown.steps, [.capture, .name, .calendar, .reminders], "Después de guardar lo primero")
+        XCTAssertEqual(unknown.next, .name)
+        XCTAssertFalse(unknown.isDone(.name))
+
+        // Un nombre o «prefiero que no» tachan el paso; no desaparece de la lista.
+        let answered = FirstSteps(hasSavedSomething: true, calendarConnected: false, remindersReady: false, hasAccount: true,
+                                  asksName: true, nameAnswered: true)
+        XCTAssertEqual(answered.steps.count, 4)
+        XCTAssertTrue(answered.isDone(.name))
+        XCTAssertEqual(answered.next, .calendar)
+        XCTAssertEqual(answered.completedCount, 2)
+
+        // Si la cuenta ya trae un nombre, no se pregunta.
+        let named = FirstSteps(hasSavedSomething: true, calendarConnected: false, remindersReady: false, hasAccount: true,
+                               asksName: false, nameAnswered: true)
+        XCTAssertFalse(named.steps.contains(.name))
+        XCTAssertEqual(named.completedCount, 1)
+
+        let guest = FirstSteps(hasSavedSomething: false, calendarConnected: false, remindersReady: false, hasAccount: false,
+                               asksName: true, nameAnswered: false)
+        XCTAssertEqual(guest.steps, [.capture, .name, .calendar, .reminders, .account])
+        XCTAssertEqual(guest.next, .capture)
+    }
+
     func testActivatingShowsTheListAgainEvenIfItWasHidden() throws {
         let suite = "FirstRunTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

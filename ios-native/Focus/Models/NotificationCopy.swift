@@ -386,6 +386,16 @@ enum SpokenTitle: Equatable {
         }
     }
 
+    /// Dicho como costumbre: «sueles entrenar piernas», «sueles tener reunión
+    /// de equipo», «sueles tener «Fútbol 5»».
+    var usual: String {
+        switch self {
+        case .action(let text): return "sueles \(text)"
+        case .thing(let text): return "sueles tener \(text)"
+        case .quoted(let text): return text.isEmpty ? "sueles tener algo" : "sueles tener «\(text)»"
+        }
+    }
+
     /// El título como nombre de algo: «Enviar informe» → «tu pendiente de
     /// enviar informe»; lo demás, citado.
     var named: String {
