@@ -34,7 +34,8 @@ targets=(
   -only-testing:FocusUITests/FocusCoreFlowTests/testManualTaskPersistsCanBeEditedCompletedAndReopened
   -only-testing:FocusUITests/FocusCoreFlowTests/testManualEventRoundTripAndEmptyTitleValidation
   -only-testing:FocusUITests/FocusCoreFlowTests/testHomeSwipeDeleteUndoAndRestart
-  -only-testing:FocusUITests/HilantePresentationUITests/testVoiceVisualStatesAndDenial
+  -only-testing:FocusUITests/FocusCoreFlowTests/testAgendaCanUndoDeletionFromItsMenu
+  -only-testing:FocusUITests/HomeReleaseCandidateUITests/testVoiceVisualStatesAndDenial
 )
 xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus \
   -configuration Debug -destination "platform=iOS Simulator,id=$device" \

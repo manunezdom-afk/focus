@@ -1,5 +1,4 @@
 import Foundation
-import AuthenticationServices
 
 // MARK: - Errors
 
@@ -11,9 +10,7 @@ enum AuthError: Error, LocalizedError {
     case emailSendFailed
     case invalidCode
     case otpExpired
-    case oauthCanceled
-    case oauthProviderNotConfigured
-    case oauthCallbackInvalid
+    case invalidPassword
     case network(String)
     case unknown(String)
 
@@ -33,12 +30,8 @@ enum AuthError: Error, LocalizedError {
             return "El código es incorrecto. Revísalo o pide uno nuevo."
         case .otpExpired:
             return "El código expiró. Pide uno nuevo."
-        case .oauthCanceled:
-            return "Inicio de sesión cancelado."
-        case .oauthProviderNotConfigured:
-            return "El acceso con Google no está disponible ahora. Intenta iniciar sesión con tu correo."
-        case .oauthCallbackInvalid:
-            return "No pudimos completar el acceso con Google. Inténtalo de nuevo o usa tu correo."
+        case .invalidPassword:
+            return "La contraseña no es correcta."
         case .network:
             return "No pudimos conectar con Focus. Revisa tu conexión a internet e inténtalo de nuevo."
         case .unknown:
@@ -232,6 +225,86 @@ enum AuthService {
         }
     }
 
+    // MARK: - App Review (guía 2.1)
+
+    /// Cuenta exclusiva para la revisión de Apple. El revisor no puede recibir
+    /// el código por correo, así que esta cuenta, y solo esta, entra con
+    /// contraseña. La crea `scripts/create-review-account.mjs`. El resto de las
+    /// cuentas no tiene contraseña: su login sigue siendo solo con código.
+    static let appReviewEmail = "appreview@usefocus.me"
+
+    static func isAppReviewEmail(_ email: String) -> Bool {
+        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == appReviewEmail
+    }
+
+    private struct PasswordBody: Encodable {
+        let email: String
+        let password: String
+    }
+
+    /// `POST /auth/v1/token?grant_type=password`, limitado a `appReviewEmail`.
+    static func signInWithPassword(email: String, password: String) async throws -> SupabaseSession {
+        guard FocusConfig.isAuthConfigured else {
+            throw AuthError.configMissing
+        }
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard isAppReviewEmail(cleanEmail) else { throw AuthError.invalidEmail }
+        guard !password.isEmpty, password.count <= 128 else { throw AuthError.invalidPassword }
+
+        var components = URLComponents(
+            url: FocusConfig.supabaseURL.appendingPathComponent("/auth/v1/token"),
+            resolvingAgainstBaseURL: false
+        )
+        components?.queryItems = [URLQueryItem(name: "grant_type", value: "password")]
+        guard let url = components?.url else {
+            throw AuthError.unknown("URL de acceso inválida")
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(FocusConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(FocusConfig.supabaseAnonKey)", forHTTPHeaderField: "Authorization")
+        req.httpBody = try encoder.encode(PasswordBody(email: cleanEmail, password: password))
+
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse else {
+                throw AuthError.unknown("Respuesta HTTP inválida")
+            }
+            if (200..<300).contains(http.statusCode) {
+                let r = try decoder.decode(RefreshResponse.self, from: data)
+                let expiresAt: Date
+                if let absolute = r.expires_at {
+                    expiresAt = Date(timeIntervalSince1970: absolute)
+                } else if let ttl = r.expires_in {
+                    expiresAt = Date().addingTimeInterval(TimeInterval(ttl))
+                } else {
+                    expiresAt = Date().addingTimeInterval(3600)
+                }
+                guard let refreshToken = r.refresh_token, let user = r.user else {
+                    throw AuthError.unknown("Respuesta de acceso incompleta")
+                }
+                return SupabaseSession(
+                    accessToken: r.access_token,
+                    refreshToken: refreshToken,
+                    expiresAt: expiresAt,
+                    userId: user.id,
+                    email: user.email ?? cleanEmail,
+                    fullName: user.user_metadata?.bestDisplayName ?? ""
+                )
+            }
+            if http.statusCode == 429 { throw AuthError.rateLimited }
+            if http.statusCode == 400 || http.statusCode == 401 { throw AuthError.invalidPassword }
+            throw AuthError.unknown("HTTP \(http.statusCode)")
+        } catch let err as AuthError {
+            throw err
+        } catch let err as URLError {
+            throw AuthError.network(err.localizedDescription)
+        } catch {
+            throw AuthError.network(error.localizedDescription)
+        }
+    }
+
     // MARK: - Refresh session
 
     private struct RefreshBody: Encodable {
@@ -365,190 +438,6 @@ enum AuthService {
         } catch {
             throw AuthError.network(error.localizedDescription)
         }
-    }
-
-    // MARK: - OAuth (Google)
-
-    /// URL scheme custom registrado en pbxproj (`CFBundleURLTypes`). Tiene
-    /// que matchear EXACTAMENTE el "Redirect URL" configurado en Supabase
-    /// Dashboard → Authentication → URL Configuration.
-    static let oauthCallbackScheme = "focus"
-    static let oauthCallbackHost = "auth-callback"
-    static var oauthRedirectURL: String { "\(oauthCallbackScheme)://\(oauthCallbackHost)" }
-
-    /// Inicia el flujo OAuth de Google usando ASWebAuthenticationSession.
-    /// El sistema abre Safari "in-app" (sin salir de Focus), el usuario se
-    /// autentica con Google, Supabase devuelve `focus://auth-callback#access_token=...`
-    /// y este método parsea los tokens y construye la `SupabaseSession`.
-    ///
-    /// Requisitos de configuración (todos aplicados al 2026-05-12):
-    /// - Supabase Authentication → URL Configuration → Redirect URLs
-    ///   incluye `focus://auth-callback` (pase 53 via Chrome MCP).
-    /// - Supabase Authentication → Providers → Google: enabled con
-    ///   Client ID + Secret de Google Cloud (pase 53 verified).
-    /// - NO requiere `CFBundleURLTypes` en Info.plist: ASWebAuthSession
-    ///   intercepta el callback por `callbackURLScheme` antes del sistema.
-    ///
-    /// **Limitación conocida**: iOS muestra el host técnico de Supabase
-    /// (`hvwqeemtfoyvfmongwzo.supabase.co`) en el prompt
-    /// "Focus quiere utilizar...". Esto es inherente a
-    /// `ASWebAuthenticationSession` — siempre muestra el host de la URL
-    /// que va a cargar. Solución real: Supabase Custom Auth Domain
-    /// (feature Pro, ~$25/mes) — configurar p.ej. `auth.usefocus.me`
-    /// como CNAME y cambiar `FocusConfig.supabaseURL`. Alternativa:
-    /// SDK nativo `GoogleSignIn` (Apple/Google directo, sin Supabase
-    /// como intermediario en el browser). No bloquea beta cerrada.
-    @MainActor
-    static func signInWithGoogle(presentationAnchor: ASPresentationAnchor) async throws -> SupabaseSession {
-        // 1. Construir la URL de inicio OAuth contra Supabase.
-        var comps = URLComponents(
-            url: FocusConfig.supabaseURL.appendingPathComponent("auth/v1/authorize"),
-            resolvingAgainstBaseURL: false
-        )!
-        comps.queryItems = [
-            URLQueryItem(name: "provider", value: "google"),
-            URLQueryItem(name: "redirect_to", value: oauthRedirectURL),
-            // `prompt=select_account` fuerza que Google muestre el
-            // selector de cuentas SIEMPRE, incluso si ya hay sesión
-            // activa en el navegador. Mejor UX: el usuario ve
-            // explícitamente qué cuenta está usando para entrar a Focus.
-            // Sin este param, si ya está logueado en Google, el flow
-            // auto-completa sin mostrar nada — confuso si el usuario
-            // tiene varias cuentas (personal, trabajo, etc.).
-            URLQueryItem(name: "query_params",
-                         value: "prompt=select_account")
-        ]
-        guard let startURL = comps.url else {
-            throw AuthError.unknown("No se pudo armar la URL de OAuth.")
-        }
-
-        // 2. Lanzar ASWebAuthenticationSession y esperar callback.
-        let callbackURL: URL = try await withCheckedThrowingContinuation { cont in
-            let presenter = OAuthPresenter(anchor: presentationAnchor)
-            let session = ASWebAuthenticationSession(
-                url: startURL,
-                callbackURLScheme: oauthCallbackScheme
-            ) { callbackURL, error in
-                if let nsErr = error as? ASWebAuthenticationSessionError, nsErr.code == .canceledLogin {
-                    cont.resume(throwing: AuthError.oauthCanceled)
-                    return
-                }
-                if let error {
-                    cont.resume(throwing: AuthError.network(error.localizedDescription))
-                    return
-                }
-                guard let callbackURL else {
-                    cont.resume(throwing: AuthError.oauthCallbackInvalid)
-                    return
-                }
-                cont.resume(returning: callbackURL)
-            }
-            session.presentationContextProvider = presenter
-            session.prefersEphemeralWebBrowserSession = false
-            // Retener el presenter mientras la sesión está viva. La closure
-            // captura `presenter`; cuando ASWebAuthenticationSession invoque
-            // su completion, se libera.
-            _ = presenter
-            session.start()
-        }
-
-        // 3. Supabase devuelve tokens en el FRAGMENT, no en query string.
-        //    Ej: focus://auth-callback#access_token=...&refresh_token=...&expires_at=...
-        //    El URLComponents nativo no parsea fragments con &, lo hacemos a mano.
-        let fragment = callbackURL.fragment ?? ""
-        let pairs = fragment.split(separator: "&").reduce(into: [String: String]()) { acc, item in
-            let kv = item.split(separator: "=", maxSplits: 1).map(String.init)
-            if kv.count == 2 {
-                acc[kv[0]] = kv[1].removingPercentEncoding ?? kv[1]
-            }
-        }
-
-        // Si Supabase respondió con error (provider no habilitado, etc.).
-        if let errorCode = pairs["error"] {
-            // Errores típicos: "server_error" cuando Google provider no está
-            // configurado, "access_denied" si el usuario rechazó permisos.
-            if errorCode == "access_denied" {
-                throw AuthError.oauthCanceled
-            }
-            throw AuthError.oauthProviderNotConfigured
-        }
-
-        guard let accessToken = pairs["access_token"],
-              let refreshToken = pairs["refresh_token"]
-        else {
-            throw AuthError.oauthCallbackInvalid
-        }
-
-        // expires_at viene como Unix timestamp; si no viene, calculamos
-        // 1 hora desde ahora como fallback razonable.
-        let expiresAt: Date = {
-            if let ts = pairs["expires_at"], let v = Double(ts) {
-                return Date(timeIntervalSince1970: v)
-            }
-            if let inStr = pairs["expires_in"], let secs = Double(inStr) {
-                return Date(timeIntervalSinceNow: secs)
-            }
-            return Date(timeIntervalSinceNow: 3600)
-        }()
-
-        // 4. Obtener el user (id + email) a partir del access token. El
-        //    fragment no incluye user data; consultamos /auth/v1/user.
-        let (userId, email) = try await fetchUserInfo(accessToken: accessToken)
-
-        return SupabaseSession(
-            accessToken: accessToken,
-            refreshToken: refreshToken,
-            expiresAt: expiresAt,
-            userId: userId,
-            email: email
-        )
-    }
-
-    /// GET /auth/v1/user con bearer token. Devuelve (userId, email).
-    private static func fetchUserInfo(accessToken: String) async throws -> (String, String) {
-        let url = FocusConfig.supabaseURL.appendingPathComponent("auth/v1/user")
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue(FocusConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
-        req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: req)
-        } catch {
-            throw AuthError.network(error.localizedDescription)
-        }
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw AuthError.oauthCallbackInvalid
-        }
-
-        struct UserPayload: Decodable {
-            let id: String
-            let email: String?
-        }
-        guard let payload = try? decoder.decode(UserPayload.self, from: data) else {
-            throw AuthError.oauthCallbackInvalid
-        }
-        return (payload.id, payload.email ?? "")
-    }
-}
-
-// MARK: - ASWebAuthenticationSession presentation
-
-/// Helper que provee el anchor de presentación para
-/// `ASWebAuthenticationSession`. Necesario en iOS — sin un anchor válido
-/// el flujo no arranca.
-private final class OAuthPresenter: NSObject, ASWebAuthenticationPresentationContextProviding {
-    let anchor: ASPresentationAnchor
-
-    init(anchor: ASPresentationAnchor) {
-        self.anchor = anchor
-        super.init()
-    }
-
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        anchor
     }
 }
 

@@ -84,6 +84,10 @@ enum HomePriorityPlanner {
         calendar: Calendar = .current,
         limit: Int = 3
     ) -> HomePriorityPlan {
+        // La prioridad y el texto deben usar la misma zona horaria.
+        func hourMinute(_ date: Date) -> String {
+            String(format: "%02d:%02d", calendar.component(.hour, from: date), calendar.component(.minute, from: date))
+        }
         let startOfToday = calendar.startOfDay(for: now)
         let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now
         let activeEvents = events.filter { $0.status != .done && $0.status != .cancelled }
@@ -98,9 +102,9 @@ enum HomePriorityPlanner {
             guard event.isReminder == true, event.startTime < now else { return nil }
             let reason: String
             if calendar.isDate(event.startTime, inSameDayAs: now) {
-                reason = "Aviso vencido · \(DateFormatters.hourMinute.string(from: event.startTime))"
+                reason = "Aviso vencido · \(hourMinute(event.startTime))"
             } else {
-                reason = "Aviso pendiente · \(event.startTime.formatted(.dateTime.day().month(.abbreviated)))"
+                reason = "Aviso pendiente · \(event.startTime.formatted(Date.FormatStyle(date: .omitted, time: .omitted, timeZone: calendar.timeZone).day().month(.abbreviated)))"
             }
             return RankedItem(
                 item: .init(content: .reminder(event), reason: reason, tone: .urgent),
@@ -133,7 +137,7 @@ enum HomePriorityPlanner {
                     return RankedItem(
                         item: .init(
                             content: .task(task),
-                            reason: "Venció a las \(DateFormatters.hourMinute.string(from: dueTime))",
+                            reason: "Venció a las \(hourMinute(dueTime))",
                             tone: .urgent
                         ),
                         tier: 0,
@@ -142,7 +146,7 @@ enum HomePriorityPlanner {
                         title: task.title
                     )
                 }
-                let time = task.dueTime.map { " · \(DateFormatters.hourMinute.string(from: $0))" } ?? ""
+                let time = task.dueTime.map { " · \(hourMinute($0))" } ?? ""
                 let high = task.priority == .alta ? " · prioridad alta" : ""
                 return RankedItem(
                     item: .init(content: .task(task), reason: "Para hoy\(time)\(high)", tone: .today),

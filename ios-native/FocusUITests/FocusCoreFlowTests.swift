@@ -164,6 +164,31 @@ final class FocusCoreFlowTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Revisión QA"].exists)
     }
 
+    func testAgendaCanUndoDeletionFromItsMenu() {
+        tab("Agenda")
+        element("event.new").tap()
+        let field = element("event.title")
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Clase de dibujo QA")
+        element("event.save").tap()
+        let options = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "event.options.")).firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.tap()
+        app.buttons["Eliminar"].firstMatch.tap()
+        let undo = element("agenda.undoDelete")
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertFalse(options.exists)
+        undo.tap()
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        XCTAssertFalse(undo.exists)
+        app.terminate()
+        app.launchArguments = ["--ui-testing"]
+        app.launch()
+        tab("Agenda")
+        XCTAssertTrue(app.staticTexts["Clase de dibujo QA"].waitForExistence(timeout: 5))
+    }
+
     func testNovaKeyboardNavigationAndEmptySend() {
         tab("Hilante")
         XCTAssertFalse(element("nova.send").isEnabled)

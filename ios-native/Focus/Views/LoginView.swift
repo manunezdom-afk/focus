@@ -5,13 +5,16 @@ struct LoginView: View {
     @EnvironmentObject private var auth: AuthStore
     @State private var email = ""
     @State private var code = ""
+    @State private var password = ""
     @State private var localError: String?
     @State private var resendCooldownSeconds = 0
     @State private var resendTimer: Task<Void, Never>?
     @FocusState private var focusedField: Field?
     var onBack: (() -> Void)? = nil
 
-    private enum Field: Hashable { case email, code }
+    private enum Field: Hashable { case email, code, password }
+    /// Solo la cuenta de revisión de Apple entra con contraseña (guía 2.1).
+    private var isReviewLogin: Bool { AuthService.isAppReviewEmail(email) }
     private var isCodeStep: Bool {
         if case .codeSent = auth.state { return true }
         return false
@@ -137,14 +140,28 @@ struct LoginView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($focusedField, equals: .email)
-                .submitLabel(.send)
-                .onSubmit { Task { await submitEmail() } }
+                .submitLabel(isReviewLogin ? .next : .send)
+                .onSubmit {
+                    if isReviewLogin { focusedField = .password }
+                    else { Task { await submitEmail() } }
+                }
                 .font(.body)
                 .frame(minHeight: 44)
                 .accessibilityLabel("Correo electrónico")
                 .accessibilityIdentifier("login.email")
+            if isReviewLogin {
+                SecureField("Contraseña", text: $password)
+                    .textContentType(.password)
+                    .focused($focusedField, equals: .password)
+                    .submitLabel(.go)
+                    .onSubmit { Task { await submitEmail() } }
+                    .font(.body)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Contraseña")
+                    .accessibilityIdentifier("login.password")
+            }
             if !keyboardIsFocused {
-                Text("Te enviaremos un código para entrar.")
+                Text(isReviewLogin ? "Esta cuenta de revisión entra con contraseña." : "Te enviaremos un código para entrar.")
                     .font(.footnote)
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
@@ -182,7 +199,7 @@ struct LoginView: View {
             }
         } label: {
             HStack(spacing: 12) {
-                Text(isCodeStep ? "Verificar código" : "Enviar código")
+                Text(isCodeStep ? "Verificar código" : (isReviewLogin ? "Entrar" : "Enviar código"))
                 if auth.isWorking { ProgressView().tint(.white) }
             }
             .frame(maxWidth: .infinity)
@@ -190,7 +207,7 @@ struct LoginView: View {
         .buttonStyle(FocusPrimaryButtonStyle())
         .disabled(auth.isWorking || (isCodeStep
                   ? code.count != 6
-                  : email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                  : email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (isReviewLogin && password.isEmpty)))
         .accessibilityIdentifier(isCodeStep ? "login.verify" : "login.sendCode")
     }
 
@@ -241,6 +258,12 @@ struct LoginView: View {
             return
         }
         localError = nil
+        if isReviewLogin {
+            guard !password.isEmpty else { focusedField = .password; return }
+            await auth.signInWithPassword(email: cleaned, password: password)
+            password = ""
+            return
+        }
         await auth.sendOTP(email: cleaned)
     }
 

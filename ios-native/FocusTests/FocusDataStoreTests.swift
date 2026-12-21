@@ -333,6 +333,88 @@ final class FocusDataStoreTests: XCTestCase {
         XCTAssertEqual(afterUndo.systemEvents.map(\.id), [dentist.id])
     }
 
+    func testAgendaUndoIsSingleUseForLocalAndIPhoneEvents() throws {
+        let store = makeStore(SyncFake())
+        let local = FocusEvent(title: "Clase", startTime: Date())
+        let external = FocusEvent(title: "Viaje", startTime: Date(), source: .apple)
+        XCTAssertTrue(store.addEvent(local))
+        store.receiveSystemEventsForTesting([external])
+        let localReceipt = try XCTUnwrap(store.deleteEventWithUndo(local.id))
+        XCTAssertEqual(store.pendingEventDeletion?.id, localReceipt.id)
+        XCTAssertTrue(store.undoEventDeletion(localReceipt))
+        XCTAssertFalse(store.undoEventDeletion(localReceipt))
+
+        let first = try XCTUnwrap(store.deleteEventWithUndo(external.id))
+        XCTAssertTrue(store.undoEventDeletion(first))
+        XCTAssertFalse(store.undoEventDeletion(first))
+        XCTAssertNil(store.pendingEventDeletion)
+        // Repetir una acción anterior no puede deshacer un borrado distinto.
+        let second = try XCTUnwrap(store.deleteEventWithUndo(external.id))
+        XCTAssertFalse(store.undoEventDeletion(first))
+        XCTAssertTrue(store.systemEvents.isEmpty)
+        XCTAssertTrue(store.undoEventDeletion(second))
+        XCTAssertEqual(store.systemEvents.map(\.id), [external.id])
+        XCTAssertEqual(store.events.map(\.id), [local.id])
+        let snapshot = try XCTUnwrap(FocusLocalStore.load(FocusSyncSnapshot.self, forKey: .syncSnapshot))
+        XCTAssertEqual(snapshot.events.map(\.id), [local.id])
+        XCTAssertTrue(snapshot.outbox.mutations.isEmpty)
+    }
+
+    func testFailedIPhoneCalendarWritePreservesVisibilityAndAllowsRetry() throws {
+        let store = makeStore(SyncFake())
+        let event = FocusEvent(title: "Clase", startTime: Date(), source: .apple)
+        store.receiveSystemEventsForTesting([event])
+        defer { FocusLocalStore.testRejectSynchronousWrite = nil }
+        FocusLocalStore.testRejectSynchronousWrite = { $0 == .hiddenSystemEvents }
+        XCTAssertNil(store.deleteEventWithUndo(event.id))
+        XCTAssertNil(store.pendingEventDeletion)
+        XCTAssertNotNil(store.localSaveError)
+        XCTAssertEqual(store.systemEvents.map(\.id), [event.id])
+
+        FocusLocalStore.testRejectSynchronousWrite = nil
+        let receipt = try XCTUnwrap(store.deleteEventWithUndo(event.id))
+        XCTAssertNil(store.localSaveError)
+        FocusLocalStore.testRejectSynchronousWrite = { $0 == .hiddenSystemEvents }
+        XCTAssertFalse(store.undoEventDeletion(receipt))
+        XCTAssertNotNil(store.localSaveError)
+        XCTAssertEqual(store.pendingEventDeletion?.id, receipt.id)
+        store.refreshSystemEvents()
+        XCTAssertTrue(store.systemEvents.isEmpty)
+        XCTAssertEqual(FocusLocalStore.load([FocusDataStore.HiddenSystemEvent].self, forKey: .hiddenSystemEvents)?.first?.id, event.id)
+        FocusLocalStore.testRejectSynchronousWrite = nil
+        XCTAssertTrue(store.undoEventDeletion(receipt))
+        XCTAssertNil(store.localSaveError)
+        XCTAssertEqual(store.systemEvents.map(\.id), [event.id])
+        XCTAssertTrue(store.events.isEmpty)
+    }
+
+    func testExternalUndoNeverRecreatesAnEventRemovedInCalendar() throws {
+        let store = makeStore(SyncFake())
+        let event = FocusEvent(title: "Viaje", startTime: Date(), source: .apple)
+        store.receiveSystemEventsForTesting([event])
+        let receipt = try XCTUnwrap(store.deleteEventWithUndo(event.id))
+        store.receiveSystemEventsForTesting([])
+        XCTAssertTrue(store.undoEventDeletion(receipt))
+        XCTAssertTrue(store.systemEvents.isEmpty)
+        XCTAssertTrue(store.events.isEmpty)
+        store.receiveSystemEventsForTesting([event])
+        XCTAssertEqual(store.systemEvents.map(\.id), [event.id])
+    }
+
+    func testUndoIsInvalidAfterAccountSwitch() throws {
+        let store = makeStore(SyncFake())
+        let event = FocusEvent(title: "Clase", startTime: Date())
+        XCTAssertTrue(store.addEvent(event))
+        let receipt = try XCTUnwrap(store.deleteEventWithUndo(event.id))
+        store.applyAuthChange(accessToken: "test-only", userId: UUID())
+        XCTAssertNil(store.pendingEventDeletion)
+        XCTAssertFalse(store.undoEventDeletion(receipt))
+        XCTAssertTrue(store.events.isEmpty)
+        XCTAssertEqual(store.pendingSyncCount, 0)
+        store.applyAuthChange(accessToken: nil, userId: nil)
+        XCTAssertFalse(store.undoEventDeletion(receipt))
+    }
+
     private func makeStore(_ fake: SyncFake) -> FocusDataStore {
         FocusDataStore(syncTransport: fake.transport, restoreAccount: false, schedulesNotifications: false)
     }

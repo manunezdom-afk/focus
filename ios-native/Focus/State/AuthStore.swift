@@ -1,6 +1,5 @@
 import SwiftUI
 import Foundation
-import AuthenticationServices
 
 /// Estado actual de la autenticación.
 enum AuthState: Equatable {
@@ -259,6 +258,30 @@ final class AuthStore: ObservableObject {
         }
     }
 
+    /// Acceso con contraseña de la cuenta de revisión de Apple (solo esa cuenta).
+    func signInWithPassword(email: String, password: String) async {
+        guard !isWorking else { return }
+        let generation = authGeneration
+        lastError = nil
+        isWorking = true
+        defer { if authGeneration == generation { isWorking = false } }
+        do {
+            let session = try await AuthService.signInWithPassword(email: email, password: password)
+            guard authGeneration == generation else { return }
+            persistSession(session)
+            state = .loggedIn(session)
+            HapticManager.shared.success()
+        } catch let err as AuthError {
+            guard authGeneration == generation else { return }
+            lastError = err.errorDescription
+            HapticManager.shared.warning()
+        } catch {
+            guard authGeneration == generation else { return }
+            lastError = error.localizedDescription
+            HapticManager.shared.warning()
+        }
+    }
+
     /// Vuelve al paso "ingresar email".
     func changeEmail() {
         invalidatePendingAuthentication()
@@ -271,84 +294,6 @@ final class AuthStore: ObservableObject {
         guard case .codeSent(let email) = state else { return }
         await sendOTP(email: email)
         // sendOTP setea state = .codeSent(email) de nuevo, lo que es correcto.
-    }
-
-    /// Inicia el flujo OAuth de Google. Lanza `ASWebAuthenticationSession`
-    /// (Safari in-app), espera el callback `focus://auth-callback#…tokens…`,
-    /// y persiste la sesión igual que el OTP path.
-    ///
-    /// **Status**: deprecated en favor de `signInWithGoogleNative()`.
-    /// Lo dejamos para fallback temporal si el SDK nativo falla en
-    /// runtime. Cuando confirmemos que el native flow es estable post-beta,
-    /// se puede eliminar. iOS muestra "hvwqeemt..." en el prompt — por eso
-    /// `LoginView.isGoogleSignInEnabled` controla qué flow ejecutar.
-    ///
-    /// `anchor` lo provee la vista (LoginView) — sin anchor válido la
-    /// presentación falla en iOS 13+.
-    func signInWithGoogle(presentationAnchor: ASPresentationAnchor) async {
-        guard !isWorking else { return }
-        let generation = authGeneration
-        lastError = nil
-        isWorking = true
-        defer { if authGeneration == generation { isWorking = false } }
-        do {
-            let session = try await AuthService.signInWithGoogle(
-                presentationAnchor: presentationAnchor
-            )
-            guard authGeneration == generation else { return }
-            persistSession(session)
-            state = .loggedIn(session)
-            HapticManager.shared.success()
-        } catch AuthError.oauthCanceled {
-            // El usuario cerró el Safari sheet — silencioso, no mostramos
-            // banner agresivo. El estado se mantiene como está (.loggedOut).
-        } catch let err as AuthError {
-            guard authGeneration == generation else { return }
-            lastError = err.errorDescription
-            HapticManager.shared.warning()
-        } catch {
-            guard authGeneration == generation else { return }
-            lastError = error.localizedDescription
-            HapticManager.shared.warning()
-        }
-    }
-
-    /// Inicia el flow nativo de Google Sign-In via el SDK GoogleSignIn-iOS.
-    /// Genera nonce, lanza la UI nativa de Google, obtiene `idToken`, lo
-    /// intercambia con Supabase por una sesión. iOS NO muestra el host de
-    /// Supabase — solo la pantalla oficial de Google.
-    ///
-    /// Requiere el package `GoogleSignIn-iOS` agregado al target (paso
-    /// manual via Xcode). Sin SPM, el método throws error claro.
-    ///
-    /// `presenter` es el `UIViewController` activo. La vista lo resuelve
-    /// con `resolveTopViewController()` igual que como hace el OAuth web.
-    @MainActor
-    func signInWithGoogleNative(presenter: UIViewController) async {
-        guard !isWorking else { return }
-        let generation = authGeneration
-        lastError = nil
-        isWorking = true
-        defer { if authGeneration == generation { isWorking = false } }
-        do {
-            let session = try await AuthService.signInWithGoogleNative(
-                presenter: presenter
-            )
-            guard authGeneration == generation else { return }
-            persistSession(session)
-            state = .loggedIn(session)
-            HapticManager.shared.success()
-        } catch AuthError.oauthCanceled {
-            // Usuario tocó cancelar en la UI de Google — silencioso.
-        } catch let err as AuthError {
-            guard authGeneration == generation else { return }
-            lastError = err.errorDescription
-            HapticManager.shared.warning()
-        } catch {
-            guard authGeneration == generation else { return }
-            lastError = error.localizedDescription
-            HapticManager.shared.warning()
-        }
     }
 
     /// Entra en modo demo (sin login).
@@ -367,11 +312,6 @@ final class AuthStore: ObservableObject {
         invalidatePendingAuthentication()
         UserDefaults.standard.removeObject(forKey: localModeKey)
         AuthService.signOut()
-        // También limpia la sesión local de Google SDK (si el package
-        // está instalado). Sin esto, GIDSignIn.sharedInstance.currentUser
-        // queda con el usuario anterior y el próximo signIn podría
-        // auto-completar sin selector. No afecta a Supabase ni Keychain.
-        AuthService.signOutGoogleNative()
         UserDefaults.standard.removeObject(forKey: expiresAtKey)
         lastError = nil
         state = .loggedOut
@@ -401,9 +341,8 @@ final class AuthStore: ObservableObject {
         guard generation == authGeneration else { throw CancellationError() }
         invalidatePendingAuthentication()
         // La cuenta ya no existe en el backend: limpiar todo rastro local
-        // de auth (Keychain + Google SDK + expiración persistida).
+        // de auth (Keychain + expiración persistida).
         AuthService.signOut()
-        AuthService.signOutGoogleNative()
         UserDefaults.standard.removeObject(forKey: expiresAtKey)
         lastError = nil
         state = .loggedOut

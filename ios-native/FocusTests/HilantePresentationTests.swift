@@ -3,6 +3,19 @@ import SwiftUI
 @testable import Focus
 
 final class HilantePresentationTests: XCTestCase {
+    func testReportMailIncludesReplyAndGoesToSupport() throws {
+        let url = HilanteReport.mailURL(for: "Respuesta con **formato** & símbolos")
+        XCTAssertEqual(url.scheme, "mailto")
+        let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.path, HilanteReport.supportEmail)
+        let items = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(items["subject"], "Reporte de respuesta de Hilante")
+        XCTAssertTrue(items["body"]?.contains("Respuesta con **formato** & símbolos") == true)
+        // Respuestas largas no producen URLs que Mail rechace.
+        let long = HilanteReport.mailURL(for: String(repeating: "a", count: 10_000))
+        XCTAssertLessThan(long.absoluteString.count, 3_000)
+    }
+
     func testReplyLifetimeAndConfirmedReceipt() {
         let now = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
         var reply = NovaMessage(role: .nova, content: "**Paso siguiente**", timestamp: now)

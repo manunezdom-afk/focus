@@ -65,6 +65,13 @@ struct CalendarioView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let receipt = store.pendingEventDeletion {
+                    EventDeletionUndoBanner(receipt: receipt, identifier: "agenda.undoDelete")
+                        .padding(.horizontal, Theme.Spacing.xl)
+                        .padding(.vertical, 8)
+                }
+            }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -266,13 +273,12 @@ struct CalendarioView: View {
                                 Button("Abrir en Calendario", systemImage: "calendar") {
                                     if let url = URL(string: "calshow:\(event.startTime.timeIntervalSinceReferenceDate)") { openURL(url) }
                                 }
-                                Button("Eliminar de Focus", systemImage: "trash", role: .destructive) {
-                                    if store.removeSystemEventFromFocus(event.id) { toast.success("Eliminado de Focus", symbol: "trash.fill") }
-                                }
                             } else {
                                 Button("Editar", systemImage: "pencil") { editingEvent = event }
-                                Button("Eliminar", systemImage: "trash", role: .destructive) {
-                                    if store.deleteEvent(event.id) { toast.success("Evento eliminado", symbol: "trash.fill") }
+                            }
+                            Button(isSystemEvent ? "Eliminar de Focus" : "Eliminar", systemImage: "trash", role: .destructive) {
+                                if store.deleteEventWithUndo(event.id) == nil {
+                                    toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo."))
                                 }
                             }
                         } label: {
@@ -746,5 +752,33 @@ private struct MonthGridView: View {
         } else {
             Color.clear.frame(minHeight: 44)
         }
+    }
+}
+
+
+/// El mismo borrado se puede deshacer desde Hoy o Agenda.
+struct EventDeletionUndoBanner: View {
+    @EnvironmentObject private var store: FocusDataStore
+    @EnvironmentObject private var toast: ToastManager
+    let receipt: FocusDataStore.EventDeletionReceipt
+    let identifier: String
+
+    var body: some View {
+        HStack {
+            Text(receipt.event.effectiveSource == .local ? "Evento eliminado" : "Eliminado de Focus")
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Deshacer") {
+                if !store.undoEventDeletion(receipt) {
+                    toast.show(.warning(store.localSaveError ?? "Ya no se puede deshacer este cambio."))
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .frame(minHeight: 44)
+            .accessibilityIdentifier(identifier)
+        }
+        .padding(.horizontal, 16)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 }

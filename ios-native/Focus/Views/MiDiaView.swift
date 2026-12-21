@@ -18,7 +18,6 @@ struct MiDiaView: View {
     @State private var editingTask: FocusTask?
     @State private var editingEvent: FocusEvent?
     @State private var lastCompletedTask: UUID?
-    @State private var deletedEvent: FocusDataStore.EventDeletionReceipt?
     @State private var changingAdvice = false
     @State private var showAdvicePermissionHelp = false
 
@@ -243,23 +242,9 @@ struct MiDiaView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
-                if let receipt = deletedEvent, receipt.generation == store.accountGeneration {
-                    HStack {
-                        Text(receipt.event.effectiveSource == .local ? "Evento eliminado" : "Eliminado de Focus")
-                            .font(.subheadline)
-                        Spacer()
-                        Button("Deshacer") {
-                            if store.undoEventDeletion(receipt) { deletedEvent = nil }
-                            else { toast.show(.warning("No pude restaurarlo. Inténtalo de nuevo.")) }
-                        }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
-                            .accessibilityIdentifier("today.undoDelete")
+                    if let receipt = store.pendingEventDeletion {
+                        EventDeletionUndoBanner(receipt: receipt, identifier: "today.undoDelete")
                     }
-                    .padding(.horizontal, 16).background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 16))
-                    .task(id: receipt.id) {
-                        try? await Task.sleep(nanoseconds: 10_000_000_000)
-                        if !Task.isCancelled, deletedEvent?.id == receipt.id { deletedEvent = nil }
-                    }
-                }
                     NovaCaptureField(text: $draft, identifier: "capture", placeholder: "¿Qué tienes en mente?",
                                      onFocusChange: { captureFocused = $0 }) {}
                         .id("today.capture")
@@ -756,8 +741,7 @@ struct MiDiaView: View {
         // solo deja de verse aquí: el Calendario no se toca.
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
-                if let receipt = store.deleteEventWithUndo(event.id) { deletedEvent = receipt }
-                else if store.events.contains(where: { $0.id == event.id }) {
+                if store.deleteEventWithUndo(event.id) == nil {
                     toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo."))
                 }
             } label: { Label("Eliminar", systemImage: "trash") }.tint(.red)
