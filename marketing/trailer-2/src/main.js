@@ -22,7 +22,9 @@ try {
   }
   window.grab = async (t, n, type, quality) => {
     render(t, n);
-    const b = await new Promise((ok) => canvas.toBlob(ok, type, quality)), u = new Uint8Array(await b.arrayBuffer());
+    const b = await new Promise((ok) => canvas.toBlob(ok, type, quality));
+    if (!b || renderer.getContext().isContextLost()) throw new Error('contexto WebGL perdido'); // si no, saldría en negro
+    const u = new Uint8Array(await b.arrayBuffer());
     let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s);
   };
   if (q.has('t')) render(+q.get('t'), 1);

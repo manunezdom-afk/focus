@@ -5,7 +5,7 @@
 //   node render.mjs --stills=1.5,12,30      hoja de cuadros sueltos en out/hoja.jpg
 //
 // Opciones: --fps=60 --samples=1 (multiplica las submuestras) --from=0 --to=64 --out=archivo --end=pronto
-//           --workers=2 --crf=15 --cols=4 --video-only
+//           --workers=1 --crf=15 --cols=4 --video-only
 import { chromium } from 'playwright-core';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -38,6 +38,13 @@ async function open() {
   return page;
 }
 const grab = (page, t, n, type = 'image/jpeg', q = 0.985) => page.evaluate(async ([t, n, type, q]) => window.grab(t, n, type, q), [t, n, type, q]).then((s) => Buffer.from(s, 'base64'));
+// Si la GPU se queda sin memoria, Chrome pierde el contexto y todo sale negro: se abre otra página y se repite el cuadro.
+async function safeGrab(slot, t, n) {
+  for (let i = 0; ; i++) {
+    try { return await Promise.race([grab(slot.page, t, n), new Promise((_, no) => setTimeout(() => no(new Error('sin respuesta en 60 s')), 60000).unref())]); }
+    catch (e) { if (i >= 4) throw e; console.log(`cuadro ${n}: ${e.message.split('\n')[0]} · reintento ${i + 1}`); await slot.page.close().catch(() => {}); slot.page = await open(); }
+  }
+}
 const ff = (args) => spawn('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', ...args], { stdio: ['pipe', 'inherit', 'inherit'] });
 const done = (p) => new Promise((ok, no) => p.on('close', (c) => (c ? no(new Error('ffmpeg ' + c)) : ok())));
 
@@ -48,7 +55,7 @@ if (arg('stills')) {
   const t0 = Date.now(); for (const t of ts) p.stdin.write(await grab(page, t, Math.round(t * FPS)));
   p.stdin.end(); await done(p); console.log(file, `${ts.length} cuadros, ${((Date.now() - t0) / ts.length).toFixed(0)} ms c/u`);
 } else {
-  const a = Math.round(FROM * FPS), b = Math.round(TO * FPS), workers = +arg('workers', 2), pages = await Promise.all([...Array(workers)].map(open));
+  const a = Math.round(FROM * FPS), b = Math.round(TO * FPS), workers = +arg('workers', 1), pages = await Promise.all([...Array(workers)].map(open));
   const file = path.join(out, arg('out', 'focus-trailer-4k.mp4')), wav = path.join(out, 'musica.wav'), sound = fs.existsSync(wav) && !arg('video-only');
   const p = ff(['-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(FPS), '-i', '-', ...(sound ? ['-ss', String(FROM), '-t', String(TO - FROM), '-i', wav, '-c:a', 'aac', '-b:a', '320k'] : []),
     '-vf', 'scale=in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p', '-c:v', 'libx264', '-preset', arg('preset', 'medium'), '-crf', CRF, '-x264-params', 'aq-mode=3:aq-strength=0.9:deblock=-1,-1',
@@ -57,8 +64,9 @@ if (arg('stills')) {
   const flush = async () => { while (buf.has(write)) { const d = buf.get(write); buf.delete(write); write++; if (!p.stdin.write(d)) await new Promise((ok) => p.stdin.once('drain', ok)); } wake.splice(0).forEach((w) => w()); };
   let chain = Promise.resolve();
   await Promise.all(pages.map(async (page) => {
+    const slot = { page };
     while (next < b) {
-      const f = next++; buf.set(f, await grab(page, f / FPS, f)); chain = chain.then(flush);
+      const f = next++; buf.set(f, await safeGrab(slot, f / FPS, f)); chain = chain.then(flush);
       while (buf.size > 24) await new Promise((ok) => wake.push(ok));
       if ((f - a) % 300 === 299) { const s = (Date.now() - t0) / 1000, n = f - a + 1; console.log(`${n}/${b - a} · ${s.toFixed(0)} s · faltan ${((s / n) * (b - a - n)).toFixed(0)} s`); }
     }

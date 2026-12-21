@@ -42,7 +42,9 @@ node render.mjs --stills=3,12,30,61 --out=hoja.jpg                 # solo cuadro
 Hay dos cierres: «Descárgala en el App Store» (el normal) y «Muy pronto en el App Store»
 (`--end=pronto`), para usar mientras la app no esté publicada.
 
-Los videos quedan en `out/`, que no se sube a git por su tamaño.
+Los videos quedan en `out/`, que no se sube a git por su tamaño. El 4K tarda unos 20 minutos; no
+generes los dos formatos a la vez, porque la gráfica se queda sin memoria (si pasa, el script
+reabre Chrome y repite el cuadro).
 
 ## Archivos
 
