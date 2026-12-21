@@ -3290,6 +3290,21 @@ enum NovaResponder {
         ]) {
             return .reunion
         }
+        // Entrenamiento/deporte → sección .entrenamiento (NO descanso). Antes
+        // gym/correr/yoga caían en .descanso y la tarjeta mostraba "Descanso"
+        // (☕) en vez de "Entrenamiento" — bug reportado 2026-06-13.
+        // Ver un partido no es entrenar: eso sigue como plan personal.
+        let watching = matches(lower, ["ver el ", "ver la ", "ver un ", "ver una ", "ver a ", "mirar "])
+        if !watching, matches(lower, [
+            "gym", "gimnasio", "correr", "yoga", "pilates", "running", "trotar", "trote",
+            "entrenar", "entreno", "entrenamiento", "spinning", "crossfit",
+            "natación", "natacion", "nadar", "pesas", "fútbol", "futbol", "partido",
+            "básquet", "basquet", "tenis", "padel", "pádel", "ciclismo", "bici", "boxeo"
+        ]) {
+            return .entrenamiento
+        }
+        // El deporte va antes que la compañía: «fútbol con amigos» es
+        // entrenamiento, no una actividad personal más.
         if matches(lower, [
             "amigo", "amiga", "amigas", "amigos",
             "familia", "mamá", "papá", "mama", "papa",
@@ -3324,19 +3339,9 @@ enum NovaResponder {
         ]) {
             return .foco
         }
-        // Entrenamiento/deporte → sección .entrenamiento (NO descanso). Antes
-        // gym/correr/yoga caían en .descanso y la tarjeta mostraba "Descanso"
-        // (☕) en vez de "Entrenamiento" — bug reportado 2026-06-13.
-        if matches(lower, [
-            "gym", "gimnasio", "correr", "yoga", "pilates", "running", "trotar", "trote",
-            "entrenar", "entreno", "entrenamiento", "spinning", "crossfit",
-            "natación", "natacion", "nadar", "pesas", "fútbol", "futbol", "partido",
-            "básquet", "basquet", "tenis", "padel", "pádel", "ciclismo", "bici", "boxeo"
-        ]) {
-            return .entrenamiento
-        }
         // Descanso real (no deporte): siesta, pausa, descanso.
-        if matches(lower, ["siesta", "pausa", "descanso", "descansar", "relajar"]) {
+        if matches(lower, ["siesta", "pausa", "descanso", "descansar", "relajar",
+                           "dormir", "dormirme", "acostarme", "acostarse", "a la cama"]) {
             return .descanso
         }
         return nil
@@ -5068,6 +5073,8 @@ final class FocusDataStore: ObservableObject {
     #endif
     @Published var tasks: [FocusTask] { didSet { refreshHomeReply() } }
     @Published var suggestions: [NovaSuggestion]
+    /// Lo que Hilante escribió por iniciativa propia, con su estado.
+    @Published private(set) var hilanteInitiatives: [HilanteInitiative] = []
     @Published var novaMessages: [NovaMessage] {
         didSet {
             guard !restoringHomeReply else { return }
@@ -5218,6 +5225,7 @@ final class FocusDataStore: ObservableObject {
         // ("¿Qué quieres ordenar?" + chips). El mensaje de bienvenida vive
         // solo en la UI cuando no hay historial.
         self.novaMessages = FocusLocalStore.load([NovaMessage].self, forKey: .novaMessages) ?? []
+        self.hilanteInitiatives = FocusLocalStore.load([HilanteInitiative].self, forKey: .hilanteInitiatives) ?? []
         self.settings = FocusLocalStore.load(AppSettings.self, forKey: .settings)
             ?? .defaults
 
@@ -5629,6 +5637,7 @@ final class FocusDataStore: ObservableObject {
         pendingDeleteTaskIds = Set(outbox.mutations.filter { $0.entity == .task && $0.operation == .delete }.map(\.id))
         suggestions = FocusLocalStore.load([NovaSuggestion].self, forKey: .suggestions) ?? []
         novaMessages = FocusLocalStore.load([NovaMessage].self, forKey: .novaMessages) ?? []
+        hilanteInitiatives = FocusLocalStore.load([HilanteInitiative].self, forKey: .hilanteInitiatives) ?? []
         settings = FocusLocalStore.load(AppSettings.self, forKey: .settings) ?? .defaults
         dismissedDemoEventTitles = Set(FocusLocalStore.load([String].self, forKey: .dismissedDemoEvents) ?? [])
         dismissedDemoTaskTitles = Set(FocusLocalStore.load([String].self, forKey: .dismissedDemoTasks) ?? [])
@@ -5857,6 +5866,7 @@ final class FocusDataStore: ObservableObject {
         events = byId.values.sorted { $0.startTime < $1.startTime }
         persistEvents()
         resyncAllLocalNotifications()
+        if Self.hilanteInitiativeRunsAutomatically { repairGenericEventSectionsOnce() }
     }
 
     private func mergeRemoteTasks(_ remote: [RemoteFocusTask]) {
@@ -6542,6 +6552,177 @@ final class FocusDataStore: ObservableObject {
         case .rebalance, .break_, .prep:
             return .acknowledged
         }
+    }
+
+    // MARK: - Iniciativa de Hilante
+
+    /// Las pruebas deciden cuándo escribe Hilante; la app lo hace al abrirse.
+    static let hilanteInitiativeRunsAutomatically: Bool = {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || NSClassFromString("XCTestCase") != nil { return false }
+        let arguments = CommandLine.arguments
+        return !arguments.contains("--ui-testing") || arguments.contains("--hilante-initiative")
+    }()
+
+    /// Activada por defecto: se calcula en el iPhone y no usa IA de pago.
+    var hilanteInitiativeEnabled: Bool { settings.hilanteInitiativeEnabled ?? true }
+
+    var pendingHilanteInitiative: HilanteInitiative? {
+        guard hilanteInitiativeEnabled else { return nil }
+        return hilanteInitiatives.first { $0.status == .pending }
+    }
+
+    func refreshHilanteInitiativesIfAutomatic() {
+        guard Self.hilanteInitiativeRunsAutomatically else { return }
+        repairGenericEventSectionsOnce()
+        refreshHilanteInitiatives()
+    }
+
+    // MARK: - Tipo de actividad
+
+    /// Hasta el build 43, el ícono genérico del servidor guardaba casi toda
+    /// actividad como «Reunión» y lo que no se reconocía quedaba en «Personal»,
+    /// así que casi todo compartía color. Vuelve a decidir el tipo con el
+    /// título: una reunión con nombre de reunión no cambia y «Personal» solo
+    /// cambia si el título dice claramente otra cosa (fútbol, dormir, estudiar).
+    /// Devuelve cuántas actividades corrigió, o nil si no pudo guardar.
+    @discardableResult
+    func repairGenericEventSections() -> Int? {
+        var repaired: [UUID: EventSection] = [:]
+        for event in events where event.effectiveSource == .local && event.isReminder != true {
+            let guess = NovaResponder.guessSection(for: event.title)
+            switch event.section {
+            case .reunion: if guess != .reunion { repaired[event.id] = guess ?? .personal }
+            case .personal: if let guess, guess != .personal, guess != .reunion { repaired[event.id] = guess }
+            default: break
+            }
+        }
+        guard !repaired.isEmpty else { return 0 }
+        guard commitLocalMutation({
+            for index in events.indices {
+                guard let section = repaired[events[index].id] else { continue }
+                events[index].section = section
+                enqueueSync(.event, id: events[index].id, operation: .upsert)
+            }
+        }) else { return nil }
+        requestSync()
+        return repaired.count
+    }
+
+    /// Una sola vez por cuenta, para que una elección manual posterior en
+    /// «Tipo» se respete. Espera a que haya actividades que revisar.
+    private func repairGenericEventSectionsOnce() {
+        let key = FocusLocalStore.scopedStorageKey(for: "eventSectionRepair.v1")
+        guard !events.isEmpty, !UserDefaults.standard.bool(forKey: key) else { return }
+        if repairGenericEventSections() != nil { UserDefaults.standard.set(true, forKey: key) }
+    }
+
+    /// Hilante revisa tareas y agenda y, si ve algo útil, lo escribe en la
+    /// conversación. Deja como máximo una propuesta pendiente y no vuelve a
+    /// escribir hasta que pasa `proposalSpacing`.
+    func refreshHilanteInitiatives(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) {
+        guard hilanteInitiativeEnabled, !isNovaTyping, novaPendingProposal == nil else { return }
+        let agenda = eventsFor(date: now)
+        var changed = false
+        for index in hilanteInitiatives.indices where hilanteInitiatives[index].status == .pending {
+            guard !HilanteInitiativePlanner.isStillValid(
+                hilanteInitiatives[index], tasks: tasks, events: agenda, now: now, calendar: calendar
+            ) else { continue }
+            hilanteInitiatives[index].status = .expired
+            hilanteInitiatives[index].resolvedAt = now
+            if let messageID = hilanteInitiatives[index].messageID, homeReplyState?.messageID == messageID {
+                dismissHomeReply(messageID)
+            }
+            changed = true
+        }
+        let kept = hilanteInitiatives.filter { now.timeIntervalSince($0.createdAt) < HilanteInitiativePlanner.retention }
+        if kept.count != hilanteInitiatives.count { hilanteInitiatives = kept; changed = true }
+
+        var fresh: [HilanteInitiative] = []
+        let lastWritten = hilanteInitiatives.map(\.createdAt).max()
+        if lastWritten.map({ now.timeIntervalSince($0) >= HilanteInitiativePlanner.proposalSpacing }) ?? true {
+            let known = Set(hilanteInitiatives.map(\.id))
+            let candidates = HilanteInitiativePlanner.candidates(tasks: tasks, events: agenda, now: now, calendar: calendar)
+                .filter { !known.contains($0.id) }
+            if let note = candidates.first(where: { $0.proposal == nil }) { fresh.append(note) }
+            let proposalsToday = hilanteInitiatives.filter {
+                $0.proposal != nil && calendar.isDate($0.createdAt, inSameDayAs: now)
+            }.count
+            if !hilanteInitiatives.contains(where: { $0.status == .pending }),
+               proposalsToday < HilanteInitiativePlanner.dailyProposalLimit,
+               let proposal = candidates.first(where: { $0.proposal != nil }) {
+                fresh.append(proposal)
+            }
+        }
+        for var initiative in fresh {
+            let message = NovaMessage(role: .nova, content: initiative.message, timestamp: now)
+            initiative.messageID = message.id
+            hilanteInitiatives.insert(initiative, at: 0)
+            novaMessages.append(message)
+            changed = true
+        }
+        guard changed else { return }
+        persistHilanteInitiatives()
+        if !fresh.isEmpty { persistNovaMessages() }
+    }
+
+    /// Aplica la propuesta con las mismas operaciones que usa la app a mano.
+    @discardableResult
+    func acceptHilanteInitiative(_ id: String, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> Bool {
+        guard let index = hilanteInitiatives.firstIndex(where: { $0.id == id && $0.status == .pending }),
+              let proposal = hilanteInitiatives[index].proposal else { return false }
+        func finish(_ status: HilanteInitiative.Status, reply: String, labels: [String] = []) {
+            hilanteInitiatives[index].status = status
+            hilanteInitiatives[index].resolvedAt = now
+            persistHilanteInitiatives()
+            appendNovaReply(reply, actionLabels: labels)
+        }
+        guard HilanteInitiativePlanner.isStillValid(
+            hilanteInitiatives[index], tasks: tasks, events: eventsFor(date: now), now: now, calendar: calendar
+        ) else {
+            finish(.expired, reply: "Esa propuesta ya no aplica porque algo cambió. Te escribo si veo otra oportunidad.")
+            return false
+        }
+        switch proposal {
+        case .scheduleTask(let taskID, let start, let end):
+            guard var task = tasks.first(where: { $0.id == taskID }) else { return false }
+            let event = FocusEvent(title: task.title, startTime: start, endTime: end, section: .foco, linkedTaskIds: [taskID])
+            guard addEvent(event) else { return false }
+            task.linkedEventId = event.id
+            _ = updateTask(task)
+            let from = HilanteInitiativePlanner.clock(start, calendar), to = HilanteInitiativePlanner.clock(end, calendar)
+            finish(.accepted, reply: "Listo. «\(task.title)» quedó hoy de \(from) a \(to).", labels: ["\(task.title) · hoy \(from)"])
+        case .moveTasks(let taskIDs, let day):
+            var moved: [String] = []
+            for taskID in taskIDs {
+                guard var task = tasks.first(where: { $0.id == taskID }), !task.done else { continue }
+                task.dueDate = calendar.startOfDay(for: day)
+                if updateTask(task) { moved.append(task.title) }
+            }
+            guard !moved.isEmpty else { return false }
+            let target = calendar.isDate(day, inSameDayAs: now) ? "hoy" : "mañana"
+            finish(.accepted,
+                   reply: moved.count == 1 ? "Listo. Pasé 1 pendiente a \(target)." : "Listo. Pasé \(moved.count) pendientes a \(target).",
+                   labels: moved.map { "\($0) · \(target)" })
+        }
+        HapticManager.shared.success()
+        return true
+    }
+
+    func dismissHilanteInitiative(_ id: String, reply: String? = nil, now: Date = NovaResponder.referenceNow) {
+        guard let index = hilanteInitiatives.firstIndex(where: { $0.id == id && $0.status == .pending }) else { return }
+        hilanteInitiatives[index].status = .dismissed
+        hilanteInitiatives[index].resolvedAt = now
+        persistHilanteInitiatives()
+        if let messageID = hilanteInitiatives[index].messageID, homeReplyState?.messageID == messageID {
+            dismissHomeReply(messageID)
+        }
+        if let reply { appendNovaReply(reply) }
+        HapticManager.shared.tick()
+    }
+
+    private func persistHilanteInitiatives() {
+        FocusLocalStore.save(hilanteInitiatives, forKey: .hilanteInitiatives)
     }
 
     // MARK: - Nova — backend actions
@@ -7540,7 +7721,7 @@ final class FocusDataStore: ObservableObject {
     }
 
     /// Mapeo conservador del `icon` del backend a `EventSection`.
-    private func sectionFromIcon(_ icon: String) -> EventSection? {
+    func sectionFromIcon(_ icon: String) -> EventSection? {
         let key = icon.lowercased()
         // Familia deporte/entrenamiento (directions_run, sports_*, pool…) →
         // .entrenamiento. Bug 2026-06-13: solo "fitness_center" matcheaba.
@@ -7557,7 +7738,9 @@ final class FocusDataStore: ObservableObject {
              "shopping_cart", "cake",
              "flight", "account_balance",
              "restaurant":              return .personal
-        case "event":                   return .reunion
+        // «event» es el ícono genérico del servidor: no dice qué tipo de
+        // actividad es, así que decide el título. Antes se guardaba como
+        // reunión y casi todo salía con el mismo color.
         default:                        return nil
         }
     }
@@ -7712,6 +7895,17 @@ final class FocusDataStore: ObservableObject {
         guard trimmed.count <= 4000 else {
             novaErrorMessage = "El mensaje es demasiado largo. Acórtalo un poco."
             novaLastFailedInput = trimmed
+            return
+        }
+        // Una respuesta corta a una propuesta de Hilante se resuelve en el iPhone.
+        if !retrying, novaPendingProposal == nil, let initiative = pendingHilanteInitiative,
+           let accepts = HilanteInitiativePlanner.decision(in: trimmed) {
+            novaErrorMessage = nil
+            novaLastFailedInput = nil
+            novaMessages.append(NovaMessage(role: .user, content: trimmed))
+            persistNovaMessages()
+            if accepts { acceptHilanteInitiative(initiative.id) }
+            else { dismissHilanteInitiative(initiative.id, reply: "De acuerdo, lo dejo como está.") }
             return
         }
         let pendingProposalContext = novaPendingProposal.flatMap { proposal in
@@ -9232,6 +9426,7 @@ final class FocusDataStore: ObservableObject {
         refreshPendingDeletes()
         suggestions = []
         novaMessages = []
+        hilanteInitiatives = []
         homeReplyState = nil
         homeReplyPhase = .hidden
         settings = .defaults

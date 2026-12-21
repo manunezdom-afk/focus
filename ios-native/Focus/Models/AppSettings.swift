@@ -83,6 +83,9 @@ struct AppSettings: Codable, Hashable {
     var proactiveAdviceEnabled: Bool?
     var adviceTopic: AdviceTopic?
     var adviceInterest: EventSection?
+    /// Hilante escribe primero y deja propuestas. Opcional para conservar las
+    /// preferencias guardadas por versiones anteriores; nil equivale a activado.
+    var hilanteInitiativeEnabled: Bool?
 
     var adviceKinds: Set<ProactiveAdvice.Kind> {
         let topics = (adviceTopic ?? .all).kinds

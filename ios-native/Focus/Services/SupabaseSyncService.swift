@@ -328,7 +328,10 @@ struct RemoteFocusEvent: Codable, Hashable {
     /// Convierte el row remoto a `FocusEvent` local.
     func toLocal() -> FocusEvent? {
         guard let startTime else { return nil }
-        let sec: EventSection = EventSection(rawValue: section ?? "") ?? .reunion
+        // La web guarda aquí su propio bloque del día («focus», «evening»), que no
+        // es un tipo de actividad: en ese caso decide el título, no «Reunión».
+        let sec: EventSection = EventSection(rawValue: section ?? "")
+            ?? (isReminder ? .reminder : NovaResponder.guessSection(for: title) ?? .personal)
         return FocusEvent(
             id: id,
             title: title,

@@ -444,6 +444,9 @@ struct NuevoEventoSheet: View {
     @State private var endTime: Date
     @State private var hasEndTime: Bool
     @State private var section: EventSection
+    /// En un evento nuevo el tipo sigue al título («Fútbol» → Entrenamiento)
+    /// hasta que la persona elige uno a mano.
+    @State private var sectionChosen = false
     @State private var reminder: Int
     @State private var saveError: String?
 
@@ -530,10 +533,14 @@ struct NuevoEventoSheet: View {
                 }
 
                 Section("Detalles") {
-                    Picker("Tipo", selection: $section) {
+                    Picker("Tipo", selection: Binding(get: { section }, set: { section = $0; sectionChosen = true })) {
                         ForEach(EventSection.allCases) { Text($0.displayName).tag($0) }
                     }
                     .accessibilityIdentifier("event.section")
+                    .onChange(of: title) { _, value in
+                        guard original == nil, !sectionChosen else { return }
+                        section = NovaResponder.guessSection(for: value) ?? .personal
+                    }
                     TextField("Ubicación (opcional)", text: $location)
                         .accessibilityIdentifier("event.location")
                     TextField("Notas (opcional)", text: $notes, axis: .vertical)

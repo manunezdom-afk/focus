@@ -47,8 +47,12 @@ enum Theme {
         static let infoSoft = focusAccentSoft
 
         static let sectionFoco = focusAccent
-        static let sectionReunion = adaptive(light: 0x746039, dark: 0xD8BC89)
-        static let sectionPersonal = adaptive(light: 0x9B526F, dark: 0xE8ACC4)
+        // Cada tipo de actividad tiene su propio tono para que la línea de la
+        // agenda distinga de un vistazo fútbol, familia, trabajo o descanso.
+        // «Personal» lleva el café: es el tipo de lo cotidiano (buscar a alguien,
+        // comer, trámites).
+        static let sectionReunion = adaptive(light: 0x9B526F, dark: 0xE8ACC4)
+        static let sectionPersonal = adaptive(light: 0x746039, dark: 0xD8BC89)
         static let sectionEstudio = adaptive(light: 0x7653A4, dark: 0xC6ADF0)
         static let sectionDescanso = adaptive(light: 0x536D7A, dark: 0xADCBD6)
         static let sectionEntrenamiento = adaptive(light: 0x26715B, dark: 0x8DD9B8)

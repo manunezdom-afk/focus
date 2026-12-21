@@ -48,6 +48,7 @@ struct AjustesView: View {
                 novaSection
                 notificationsSection
                 adviceSection
+                initiativeSection
                 calendarSection
                 appearanceSection
                 privacySection
@@ -322,6 +323,18 @@ struct AjustesView: View {
             Text("Consejos de Focus")
         } footer: {
             Text("Hasta un consejo al día entre las 9:00 y las 20:00, según tus pendientes, tu agenda y el interés que elijas.")
+        }
+    }
+
+    private var initiativeSection: some View {
+        Section {
+            Toggle("\(AssistantBrand.displayName) toma la iniciativa", isOn: Binding(
+                get: { store.hilanteInitiativeEnabled },
+                set: { enabled in store.updateSettings { $0.hilanteInitiativeEnabled = enabled } }
+            ))
+            .accessibilityIdentifier("settings.hilanteInitiative")
+        } footer: {
+            Text("Te escribe al abrir Focus con un resumen o una propuesta, por ejemplo agendar un pendiente en un espacio libre. Se calcula en este iPhone y no envía tus datos.")
         }
     }
 

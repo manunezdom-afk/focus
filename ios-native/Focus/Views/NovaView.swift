@@ -379,7 +379,7 @@ struct NovaFeedbackView: View {
             if store.isNovaTyping {
                 progress
             } else if showLatestReply, store.novaPendingProposal == nil, store.novaErrorMessage == nil,
-                      let reply = store.homeReply {
+                      let reply = store.homeReply, reply.id != store.pendingHilanteInitiative?.messageID {
                 replyCard(reply)
                     .id(reply.id)
                     .transition(.opacity)
@@ -411,9 +411,15 @@ struct NovaFeedbackView: View {
                     }
                 }
             }
+            if !store.isNovaTyping, store.novaPendingProposal == nil, let initiative = store.pendingHilanteInitiative {
+                initiativeCard(initiative)
+                    .id(initiative.id)
+                    .transition(.opacity)
+            }
             if let error = store.novaErrorMessage { errorCard(error) }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.homeReply?.id)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.pendingHilanteInitiative?.id)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if showLatestReply, !store.isNovaTyping, store.novaPendingProposal == nil,
                store.novaErrorMessage == nil, let reply = store.homeReply {
@@ -518,6 +524,44 @@ struct NovaFeedbackView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Lo que Hilante escribió por iniciativa propia. En la conversación el
+    /// texto ya está en el historial, así que ahí solo se muestran los botones.
+    private func initiativeCard(_ initiative: HilanteInitiative) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                HilanteLivingMark(phase: .ready, size: 26).accessibilityHidden(true)
+                Text("\(AssistantBrand.displayName) te propone")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.novaAccent)
+            }
+            if showLatestReply {
+                Text(initiative.message)
+                    .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
+                    .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("hilante.initiative.message")
+            }
+            layout {
+                Button(initiative.actionLabel ?? "Aceptar") { store.acceptHilanteInitiative(initiative.id) }
+                    .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("hilante.initiative.accept")
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
+                // La acción ocupa el ancho; descartar queda compacto a su lado.
+                Button("Ahora no") { store.dismissHilanteInitiative(initiative.id) }
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                    .padding(.horizontal, 18)
+                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 54)
+                    .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .accessibilityIdentifier("hilante.initiative.dismiss")
+            }
+        }
+        .padding(16)
+        .background(Theme.Colors.novaAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .strokeBorder(Theme.Colors.novaAccent.opacity(0.22), lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hilante.initiative")
     }
 
     private var proposalControls: some View {

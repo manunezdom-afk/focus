@@ -60,6 +60,7 @@ struct MiDiaView: View {
 
     private var feedbackNeedsAttention: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil
+            || store.pendingHilanteInitiative != nil
             || (store.homeReply != nil && store.homeReplyPhase == .fresh)
     }
 
@@ -69,6 +70,7 @@ struct MiDiaView: View {
 
     private var hasFeedback: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil || store.homeReply != nil
+            || store.pendingHilanteInitiative != nil
     }
 
     private var calendarNeedsPermission: Bool {
@@ -198,11 +200,16 @@ struct MiDiaView: View {
             .onAppear { HilantePresentationFixture.install(in: store); homeNow = NovaResponder.referenceNow }
             #endif
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { homeNow = NovaResponder.referenceNow }
+                if phase == .active {
+                    homeNow = NovaResponder.referenceNow
+                    store.refreshHilanteInitiativesIfAutomatic()
+                }
             }
             .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
                 homeNow = NovaResponder.referenceNow
+                if scenePhase == .active { store.refreshHilanteInitiativesIfAutomatic() }
             }
+            .task { store.refreshHilanteInitiativesIfAutomatic() }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: dayEvents.map(\.id))

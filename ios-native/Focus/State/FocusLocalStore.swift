@@ -21,6 +21,7 @@ enum FocusLocalStore {
         case novaPendingRequest = "focus.v2.novaPendingRequest"
         case novaMemories = "focus.v2.novaMemories"
         case hiddenSystemEvents = "focus.v2.hiddenSystemEvents"
+        case hilanteInitiatives = "focus.v2.hilanteInitiatives"
     }
 
     #if DEBUG
