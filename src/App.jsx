@@ -542,6 +542,7 @@ export default function App() {
   const [importExportInitialTab, setImportExportInitialTab] = useState('export')
   const [selection, setSelectedEvent] = useState(null)
   const selectedEvent = selection?.owner === user?.id ? selection?.event : null
+  const [tasksAssistantSlot, setTasksAssistantSlot] = useState(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteQuickAdd, setPaletteQuickAdd] = useState(false)
 
@@ -943,6 +944,7 @@ export default function App() {
 
               {activeView === 'tasks' && (
                 <TasksView
+                  assistantSlotRef={!isDesktop ? setTasksAssistantSlot : null}
                   tasks={tasks}
                   events={events}
                   addTask={addTask}
@@ -1014,6 +1016,7 @@ export default function App() {
       {activeView !== 'planner' && (
         <Suspense fallback={null}>
           <NovaWidget
+            assistantSlot={activeView === 'tasks' && !isDesktop ? tasksAssistantSlot : null}
             key={user?.id || 'guest'}
             events={events}
             tasks={tasks}

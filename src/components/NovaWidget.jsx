@@ -2,6 +2,7 @@ import { clearEventReference, rememberEventReceipt, consumeEventReference } from
 import { assistantTransportFailure } from '../utils/assistantTransportFailure.js'
 import { callFocusAssistant } from '../services/hilanteClient.js'
 import { useState, useRef, useEffect, useCallback, memo } from 'react'
+import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useUserProfile } from '../hooks/useUserProfile'
 import { useUserMemories } from '../hooks/useUserMemories'
@@ -87,6 +88,7 @@ function NovaWidget({
   proposeMode = false, // El contrato exige revisión para propuestas, borrados y memorias.
   onOpenInbox,
   isDesktop = false,
+  assistantSlot,
 }) {
   const { profile } = useUserProfile()
   const { user } = useAuth()
@@ -1007,16 +1009,16 @@ function NovaWidget({
     </>
   )
 
-  return (
-    <>
-      {/* Pastilla cerrada — posición fija bottom-right, mismo layout en desktop y mobile */}
+  // En Pendientes móvil el acceso vive en la cabecera para que nunca
+  // tape los controles de añadir, completar o agendar al desplazarse.
+  const launcher = (
       <AnimatePresence>
         {!isOpen && !hidePillForModal && (
           <motion.div
             key="pill-wrap"
             id="nova-widget"
-            className={`${pillPositionClass} z-[60]`}
-            style={pillPositionStyle}
+            className={assistantSlot ? 'relative' : `${pillPositionClass} z-[60]`}
+            style={assistantSlot ? undefined : pillPositionStyle}
             initial={{ opacity: 0, scale: 0.7 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{    opacity: 0, scale: 0.7 }}
@@ -1038,6 +1040,8 @@ function NovaWidget({
                 transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
               />
               <button
+                onClick={event => { if (event.detail === 0) setIsOpen(true) }}
+                onPointerCancel={onPillPointerLeave}
                 onPointerDown={onPillPointerDown}
                 onPointerUp={onPillPointerUp}
                 onPointerLeave={onPillPointerLeave}
@@ -1062,6 +1066,11 @@ function NovaWidget({
           </motion.div>
         )}
       </AnimatePresence>
+  )
+
+  return (
+    <>
+      {assistantSlot ? createPortal(launcher, assistantSlot) : launcher}
 
       {/* Panel abierto — desktop: card flotante; mobile: bottom sheet con backdrop */}
       <AnimatePresence>

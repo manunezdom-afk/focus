@@ -37,5 +37,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - if: matrix.engine == 'webkit'
+        run: npx playwright install --with-deps webkit
+      - if: matrix.engine == 'chromium'
+        run: |
+          google-chrome --version
+          echo "FOCUS_PLAYWRIGHT_CHANNEL=chrome" >> "$GITHUB_ENV"
       - run: npm run test:e2e -- --project=${{ matrix.project }} --reporter=list

@@ -21,7 +21,7 @@ import * as haptics from '../lib/haptics'
 // Uso:
 //   <TaskCheckmark done={task.done} onToggle={() => toggleTask(task.id)} size={20} />
 
-export default function TaskCheckmark({ done, onToggle, size = 20, className = '' }) {
+export default function TaskCheckmark({ label, done, onToggle, size = 20, className = '' }) {
   const wasDoneRef = useRef(done)
   const justCompleted = done && !wasDoneRef.current
   wasDoneRef.current = done
@@ -44,6 +44,7 @@ export default function TaskCheckmark({ done, onToggle, size = 20, className = '
     <button
       type="button"
       onClick={handleClick}
+      aria-label={label}
       aria-checked={done}
       role="checkbox"
       className={`relative flex-shrink-0 inline-flex items-center justify-center active:scale-90 transition-transform ${className}`}

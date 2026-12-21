@@ -18,7 +18,7 @@ const CAT_ICONS  = { hoy: 'today', semana: 'date_range', 'algún día': 'inbox' 
 // su primer render y lo borra. Evita elevar focusBarSeed a App.jsx.
 const NOVA_SEED_KEY = 'focus_pending_nova_seed'
 
-export default function TasksView({ tasks = [], events = [], addTask = () => {}, toggleTask = () => {}, deleteTask = () => {}, updateTask = () => {}, addEvent = () => {}, onNavigate }) {
+export default function TasksView({ assistantSlotRef, tasks = [], events = [], addTask = () => {}, toggleTask = () => {}, deleteTask = () => {}, updateTask = () => {}, addEvent = () => {}, onNavigate }) {
   const [showInput, setShowInput]     = useState(false)
   const [addCategory, setAddCategory] = useState('hoy')
   const [newLabel, setNewLabel]       = useState('')
@@ -115,24 +115,13 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
 
   return (
     <div className="bg-surface font-body text-on-surface min-h-screen pb-60 dark:bg-slate-900 dark:text-slate-100">
-      <main className="max-w-md lg:max-w-[1200px] mx-auto px-4 lg:px-10 pt-6 lg:pt-10 space-y-8">
+      <main className="max-w-md lg:max-w-[1200px] mx-auto px-4 lg:px-10 pt-5 lg:pt-10 space-y-5 lg:space-y-8">
 
         {/* ── Header + Progress + Weekly Stats (grid en desktop) ─────────── */}
         <header className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-[1fr_1fr_1fr] lg:gap-5 lg:items-stretch">
           <div className="lg:col-span-3 lg:mb-2 flex items-center gap-3 flex-wrap">
-            <h1 className="text-4xl lg:text-5xl font-extrabold text-on-surface dark:text-slate-100">Pendientes</h1>
-            {hasPendingToday && onNavigate && (
-              <button
-                type="button"
-                onClick={askNovaToOrganize}
-                className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-3 py-1.5 text-[12px] font-bold text-primary hover:bg-primary/15 transition-colors active:scale-[0.98]"
-              >
-                <span className="material-symbols-outlined text-[15px]" style={{ fontVariationSettings: "'FILL' 1" }}>
-                  auto_awesome
-                </span>
-                Hilante, organízame
-              </button>
-            )}
+            <h1 className="text-3xl lg:text-5xl font-extrabold text-on-surface dark:text-slate-100">Pendientes</h1>
+            {assistantSlotRef && <div ref={assistantSlotRef} className="ml-auto min-h-10" />}
           </div>
 
           <div className="bg-surface-container-lowest p-5 rounded-[24px] border border-outline-variant/20 lg:col-span-2">
@@ -152,6 +141,18 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
                 ¡Todas las tareas de hoy completadas!
               </p>
             )}
+            {hasPendingToday && onNavigate && (
+              <button
+                type="button"
+                onClick={askNovaToOrganize}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-3 py-1.5 text-[12px] font-bold text-primary hover:bg-primary/15 transition-colors active:scale-[0.98]"
+              >
+                <span className="material-symbols-outlined text-[15px]" style={{ fontVariationSettings: "'FILL' 1" }}>
+                  auto_awesome
+                </span>
+                Organizar con Hilante
+              </button>
+            )}
           </div>
 
           {/* Weekly stats en desktop va al lado del progreso */}
@@ -160,18 +161,6 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
           </div>
         </header>
 
-        {/* ── Weekly Stats (solo mobile) ────────────────────────────────── */}
-        <div className="lg:hidden">
-          <WeeklyStatsCard tasks={tasks} />
-        </div>
-
-        {/* ── Tu próxima ventana (panel vivo: window / shutdown / calm) ─── */}
-        <NextWindowPanel
-          events={events}
-          pendingTasks={pendingToday}
-          onAddEvent={scheduleTask}
-          onBulkDefer={handleBulkDefer}
-        />
         {actionError && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-error/10 p-3 text-sm text-error">
             {actionError}
@@ -210,7 +199,7 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
                       setCollapsed(previous => ({ ...previous, [cat]: false }))
                       setAddCategory(cat); setShowInput(true)
                     }}
-                    className="w-7 h-7 flex items-center justify-center rounded-full text-outline hover:text-primary hover:bg-primary/10 transition-colors"
+                    className="w-9 h-9 flex items-center justify-center rounded-full text-primary bg-primary/5 hover:bg-primary/10 transition-colors"
                   >
                     <span className="material-symbols-outlined text-[16px]">add</span>
                   </button>
@@ -252,9 +241,9 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
                               : 'border-outline-variant/20 bg-surface-container-lowest'
                           }`}
                         >
-                          <TaskCheckmark done={done} onToggle={() => handleToggle(id)} size={18} />
+                          <TaskCheckmark label={label} done={done} onToggle={() => handleToggle(id)} size={18} />
 
-                          <span className={`flex-1 text-sm font-medium ${done ? 'line-through text-outline' : 'text-on-surface'}`}>
+                          <span className={`min-w-0 flex-1 break-words text-sm font-medium ${done ? 'line-through text-outline' : 'text-on-surface'}`}>
                             {label}
                           </span>
 
@@ -353,6 +342,18 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
             )
           })}
         </section>
+
+        {/* ── Tu próxima ventana (panel vivo: window / shutdown / calm) ─── */}
+        <NextWindowPanel
+          events={events}
+          pendingTasks={pendingToday}
+          onAddEvent={scheduleTask}
+          onBulkDefer={handleBulkDefer}
+        />
+        {/* ── Weekly Stats (solo mobile) ────────────────────────────────── */}
+        <div className="lg:hidden">
+          <WeeklyStatsCard tasks={tasks} events={events} />
+        </div>
 
       </main>
     </div>
