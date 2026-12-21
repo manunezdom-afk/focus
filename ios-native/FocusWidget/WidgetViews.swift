@@ -52,7 +52,7 @@ struct FocusWidgetEntry: TimelineEntry {
     init(snapshot: WidgetSnapshot, completions: [WidgetCompletion] = [], date: Date, calendar: Calendar = .current) {
         self.date = date
         reference = date
-        agenda = WidgetPlanner.agenda(snapshot, now: date, calendar: calendar)
+        agenda = WidgetPlanner.agenda(snapshot, completions: completions, now: date, calendar: calendar)
         tomorrow = WidgetPlanner.firstTomorrow(snapshot, now: date, calendar: calendar)
         tasks = WidgetPlanner.tasks(snapshot, completions: completions, now: date, calendar: calendar)
         owner = snapshot.owner

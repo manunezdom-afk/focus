@@ -68,9 +68,11 @@
 		7C1E5A2D9B3F4E60A1D2C4B0 /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4B1 /* WidgetBridge.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4B2 /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4B1 /* WidgetBridge.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4B3 /* WidgetFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4B4 /* WidgetFeed.swift */; };
+		7C1E5A2D9B3F4E60A1D2C4C1 /* NotificationCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4C2 /* NotificationCopy.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4B5 /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4B6 /* WidgetViews.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4B7 /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4B6 /* WidgetViews.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4B8 /* WidgetBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4B9 /* WidgetBridgeTests.swift */; };
+		7C1E5A2D9B3F4E60A1D2C4C3 /* NotificationCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4C4 /* NotificationCopyTests.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4A2 /* FirstStepsCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4A3 /* FirstStepsCard.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4A4 /* FirstRunTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4A5 /* FirstRunTests.swift */; };
 		7C1E5A2D9B3F4E60A1D2C3B8 /* ActivityTypeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C3B9 /* ActivityTypeTests.swift */; };
@@ -183,8 +185,10 @@
 		7C1E5A2D9B3F4E60A1D2C4A1 /* FirstSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstSteps.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4B1 /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetBridge.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4B4 /* WidgetFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetFeed.swift; sourceTree = "<group>"; };
+		7C1E5A2D9B3F4E60A1D2C4C2 /* NotificationCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationCopy.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4B6 /* WidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetViews.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4B9 /* WidgetBridgeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetBridgeTests.swift; sourceTree = "<group>"; };
+		7C1E5A2D9B3F4E60A1D2C4C4 /* NotificationCopyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationCopyTests.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4A3 /* FirstStepsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstStepsCard.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4A5 /* FirstRunTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FirstRunTests.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C3B9 /* ActivityTypeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ActivityTypeTests.swift; sourceTree = "<group>"; };
@@ -257,6 +261,7 @@
 				7C1E5A2D9B3F4E60A1D2C3B7 /* HilanteInitiativeTests.swift */,
 				7C1E5A2D9B3F4E60A1D2C4A5 /* FirstRunTests.swift */,
 				7C1E5A2D9B3F4E60A1D2C4B9 /* WidgetBridgeTests.swift */,
+				7C1E5A2D9B3F4E60A1D2C4C4 /* NotificationCopyTests.swift */,
 				7C1E5A2D9B3F4E60A1D2C3B9 /* ActivityTypeTests.swift */,
 				F20000000000000000000012 /* HilantePresentationTests.swift */,
 			);
@@ -352,6 +357,7 @@
 				7C1E5A2D9B3F4E60A1D2C3B5 /* HilanteInitiative.swift */,
 				7C1E5A2D9B3F4E60A1D2C4A1 /* FirstSteps.swift */,
 				7C1E5A2D9B3F4E60A1D2C4B4 /* WidgetFeed.swift */,
+				7C1E5A2D9B3F4E60A1D2C4C2 /* NotificationCopy.swift */,
 				FA0000000000000000000053 /* Suggestion.swift */,
 				FA0000000000000000000054 /* NovaMessage.swift */,
 				FA0000000000000000000070 /* AppSettings.swift */,
@@ -573,6 +579,7 @@
 				7C1E5A2D9B3F4E60A1D2C3B6 /* HilanteInitiativeTests.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4A4 /* FirstRunTests.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4B8 /* WidgetBridgeTests.swift in Sources */,
+				7C1E5A2D9B3F4E60A1D2C4C3 /* NotificationCopyTests.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C3B8 /* ActivityTypeTests.swift in Sources */,
 				F20000000000000000000002 /* HilantePresentationTests.swift in Sources */,
 			);
@@ -596,6 +603,7 @@
 				7C1E5A2D9B3F4E60A1D2C4A0 /* FirstSteps.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4B0 /* WidgetBridge.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4B3 /* WidgetFeed.swift in Sources */,
+				7C1E5A2D9B3F4E60A1D2C4C1 /* NotificationCopy.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4B7 /* WidgetViews.swift in Sources */,
 				FA0000000000000000000043 /* Suggestion.swift in Sources */,
 				FA0000000000000000000044 /* NovaMessage.swift in Sources */,
@@ -867,7 +875,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 49;
+				CURRENT_PROJECT_VERSION = 50;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -893,7 +901,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 49;
+				CURRENT_PROJECT_VERSION = 50;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -917,7 +925,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 49;
+				CURRENT_PROJECT_VERSION = 50;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -943,7 +951,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 49;
+				CURRENT_PROJECT_VERSION = 50;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

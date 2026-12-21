@@ -5,8 +5,10 @@ import Foundation
 /// no puede desalinearse. Solo Foundation: nada de SwiftUI ni del resto de la app.
 ///
 /// La app es la única que escribe la agenda (`WidgetSnapshot`). El widget la
-/// lee, y lo único que escribe es la cola de pendientes marcados como hechos
-/// (`WidgetCompletion`), que la app aplica la próxima vez que se abre.
+/// lee, y lo único que escribe es la cola de lo que la persona marcó como
+/// hecho fuera de la app (`WidgetCompletion`): un pendiente desde el widget, o
+/// un pendiente o un recordatorio desde el botón de un aviso. La app aplica
+/// esa cola la próxima vez que se abre.
 enum WidgetBridge {
     static let appGroup = "group.me.usefocus.app"
     static let snapshotKey = "widget.snapshot.v2"
@@ -81,7 +83,7 @@ enum WidgetBridge {
     /// hecho, o lo desmarca si se vuelve a tocar antes de que la app lo aplique.
     static func toggleCompletion(taskID: UUID, owner: String, now: Date, in defaults: UserDefaults?) {
         var items = loadCompletions(from: defaults)
-        if let index = items.firstIndex(where: { $0.taskID == taskID && $0.owner == owner }) {
+        if let index = items.firstIndex(where: { $0.taskID == taskID && $0.owner == owner && !$0.isEvent }) {
             items.remove(at: index)
         } else {
             items.append(WidgetCompletion(taskID: taskID, owner: owner, at: now))
@@ -91,17 +93,30 @@ enum WidgetBridge {
         saveCompletions(items, to: defaults)
     }
 
-    /// Reparte la cola cuando la app se abre: qué pendientes de esta cuenta
-    /// hay que marcar como hechos y qué marcas se quedan esperando (las de
-    /// otra cuenta, mientras no caduquen). Las de esta cuenta siempre salen
-    /// de la cola: o se aplican, o el pendiente ya no existe o ya estaba hecho.
+    /// Lo que hace «Hecho» o «Listo» en un aviso: deja la marca en la misma
+    /// cola. No alterna: repetirlo no desmarca nada.
+    static func mark(id: UUID, owner: String, isEvent: Bool, now: Date, in defaults: UserDefaults?) {
+        var items = loadCompletions(from: defaults)
+        guard !items.contains(where: { $0.taskID == id && $0.owner == owner && $0.isEvent == isEvent }) else { return }
+        items.append(WidgetCompletion(taskID: id, owner: owner, at: now, kind: isEvent ? WidgetCompletion.eventKind : nil))
+        if items.count > 200 { items.removeFirst(items.count - 200) }
+        saveCompletions(items, to: defaults)
+    }
+
+    /// Reparte la cola cuando la app se abre: qué pendientes y recordatorios
+    /// de esta cuenta hay que marcar como hechos y qué marcas se quedan
+    /// esperando (las de otra cuenta, mientras no caduquen). Las de esta
+    /// cuenta siempre salen de la cola: o se aplican, o aquello ya no existe
+    /// o ya estaba hecho.
     static func resolve(_ completions: [WidgetCompletion], owner: String, pendingTaskIDs: Set<UUID>,
+                        activeEventIDs: Set<UUID> = [],
                         now: Date) -> (apply: [WidgetCompletion], keep: [WidgetCompletion]) {
         var apply: [WidgetCompletion] = []
         var keep: [WidgetCompletion] = []
         for item in completions {
             if item.owner == owner {
-                if pendingTaskIDs.contains(item.taskID), !apply.contains(where: { $0.taskID == item.taskID }) {
+                let waiting = item.isEvent ? activeEventIDs.contains(item.taskID) : pendingTaskIDs.contains(item.taskID)
+                if waiting, !apply.contains(where: { $0.taskID == item.taskID && $0.isEvent == item.isEvent }) {
                     apply.append(item)
                 }
             } else if now.timeIntervalSince(item.at) < completionLifetime {
@@ -222,9 +237,17 @@ enum PersonalGreeting {
 }
 
 struct WidgetCompletion: Codable, Equatable {
+    static let eventKind = "event"
+
+    /// Identificador de lo marcado: un pendiente o, si `kind` lo dice, un
+    /// recordatorio de la agenda. El nombre se conserva por las marcas ya guardadas.
     var taskID: UUID
     var owner: String
     var at: Date
+    /// nil: un pendiente (lo único que marcaba el build 49).
+    var kind: String? = nil
+
+    var isEvent: Bool { kind == Self.eventKind }
 }
 
 /// Qué se muestra en un momento dado. Funciones puras: el widget las evalúa
@@ -264,12 +287,16 @@ enum WidgetPlanner {
         return event.start.addingTimeInterval(WidgetBridge.pointInTimeGrace)
     }
 
-    /// Actividades del día de `now` que todavía no terminan, en orden.
-    static func agenda(_ snapshot: WidgetSnapshot, now: Date, calendar: Calendar = .current) -> [WidgetSnapshot.Event] {
+    /// Actividades del día de `now` que todavía no terminan, en orden. Un
+    /// recordatorio marcado como «Listo» desde su aviso deja de verse de
+    /// inmediato, aunque la app todavía no lo haya aplicado.
+    static func agenda(_ snapshot: WidgetSnapshot, completions: [WidgetCompletion] = [], now: Date,
+                       calendar: Calendar = .current) -> [WidgetSnapshot.Event] {
         let dayStart = calendar.startOfDay(for: now)
         guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return [] }
+        let finished = Set(completions.filter { $0.isEvent && $0.owner == snapshot.owner }.map(\.taskID))
         return snapshot.events
-            .filter { $0.start < dayEnd && visibleUntil($0) > now }
+            .filter { $0.start < dayEnd && visibleUntil($0) > now && !finished.contains($0.id) }
             .sorted(by: eventOrder)
     }
 
@@ -290,8 +317,8 @@ enum WidgetPlanner {
                       calendar: Calendar = .current) -> [TaskRow] {
         let dayStart = calendar.startOfDay(for: now)
         let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? now.addingTimeInterval(86_400)
-        let represented = Set(agenda(snapshot, now: now, calendar: calendar).map(\.id))
-        let marked = Dictionary(completions.filter { $0.owner == snapshot.owner }.map { ($0.taskID, $0.at) },
+        let represented = Set(agenda(snapshot, completions: completions, now: now, calendar: calendar).map(\.id))
+        let marked = Dictionary(completions.filter { $0.owner == snapshot.owner && !$0.isEvent }.map { ($0.taskID, $0.at) },
                                 uniquingKeysWith: { first, _ in first })
         struct Ranked { let row: TaskRow; let tier: Int; let date: Date }
         let ranked: [Ranked] = snapshot.tasks.compactMap { task in

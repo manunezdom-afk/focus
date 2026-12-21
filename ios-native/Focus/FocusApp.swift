@@ -119,6 +119,10 @@ struct FocusApp: App {
             .onReceive(NotificationCenter.default.publisher(for: .focusNotificationDelivered)) { _ in
                 dataStore.bootstrapLocalNotifications()
             }
+            // «Listo» o «Hecho» en un aviso con Focus en marcha: se aplica ya.
+            .onReceive(NotificationCenter.default.publisher(for: .focusOutsideMarks)) { _ in
+                dataStore.applyWidgetCompletions()
+            }
             .onChange(of: dataStore.settings.remindersEnabled) { _, enabled in
                 PushRegistrationService.shared.setEnabled(enabled)
             }
@@ -161,6 +165,17 @@ struct FocusApp: App {
             // Solo dispara una vez por sesión.
             .task {
                 dataStore.bootstrapLocalNotifications()
+                #if DEBUG
+                // QA: `--alert-preview` deja ver los avisos reales en unos segundos.
+                if let flag = CommandLine.arguments.first(where: { $0.hasPrefix("--alert-preview") }) {
+                    if flag.hasSuffix("=clear") {
+                        await LocalNotificationService.shared.clearPreviewAlerts()
+                    } else {
+                        await LocalNotificationService.shared.schedulePreviewAlerts(
+                            style: dataStore.settings.novaPersonality, name: dataStore.personName)
+                    }
+                }
+                #endif
             }
         }
     }

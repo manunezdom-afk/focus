@@ -12,6 +12,7 @@ struct AjustesView: View {
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @State private var requestingNotifications = false
     @State private var changingAdvice = false
+    @State private var changingSummary = false
     @State private var requestingCalendar = false
     @State private var showCalendarDeniedAlert = false
     @State private var showSignOutConfirm = false
@@ -235,7 +236,7 @@ struct AjustesView: View {
         } header: {
             Text("Sobre ti")
         } footer: {
-            Text("Focus te saluda por tu nombre en la app y en los widgets. Déjalo vacío si prefieres que no lo use.")
+            Text("Focus te saluda por tu nombre en la app, en los widgets y en los avisos. Déjalo vacío si prefieres que no lo use.")
         }
         .onAppear { nameDraft = store.personName ?? "" }
         .onChange(of: nameFocused) { _, editing in if !editing { saveName() } }
@@ -298,12 +299,40 @@ struct AjustesView: View {
 
     private var notificationsSection: some View {
         Section {
-            Toggle("Avisos de eventos", isOn: Binding(
+            Toggle("Avisos de eventos y pendientes", isOn: Binding(
                 get: { store.settings.remindersEnabled },
                 set: { value in setRemindersEnabled(value) }
             ))
             .disabled(requestingNotifications)
             .accessibilityIdentifier("settings.reminders")
+
+            Toggle("Resumen de la mañana", isOn: Binding(
+                get: { store.settings.morningSummaryOn },
+                set: { enabled in
+                    changingSummary = true
+                    Task { @MainActor in
+                        defer { changingSummary = false }
+                        _ = await store.setMorningSummaryEnabled(enabled)
+                        notificationStatus = await LocalNotificationService.shared.currentStatus()
+                    }
+                }
+            ))
+            .disabled(changingSummary || requestingNotifications)
+            .accessibilityIdentifier("settings.morningSummary")
+
+            if store.settings.morningSummaryOn {
+                DatePicker("Hora del resumen", selection: Binding(
+                    get: { summaryTime(store.settings.morningSummaryTime) },
+                    set: { date in
+                        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                        let minutes = MorningSummary.clamp((parts.hour ?? 8) * 60 + (parts.minute ?? 0))
+                        guard minutes != store.settings.morningSummaryTime else { return }
+                        store.updateSettings { $0.morningSummaryMinutes = minutes }
+                    }
+                ), in: summaryTime(MorningSummary.allowedMinutes.lowerBound)...summaryTime(MorningSummary.allowedMinutes.upperBound),
+                   displayedComponents: .hourAndMinute)
+                .accessibilityIdentifier("settings.morningSummaryTime")
+            }
 
             switch notificationStatus {
             case .authorized, .provisional, .ephemeral:
@@ -327,8 +356,14 @@ struct AjustesView: View {
         } header: {
             Text("Notificaciones")
         } footer: {
-            Text("Elige cuándo recibir un aviso al crear o editar cada evento.")
+            Text("Eliges el aviso de cada evento al crearlo o editarlo. Un pendiente con hora te avisa 30 minutos antes de vencer. El resumen de la mañana te cuenta tu día, sin sonido, a la hora que elijas. El tono de los avisos sigue el estilo de respuesta que eliges arriba, en Asistente.")
         }
+    }
+
+    /// Una hora del día (en minutos desde la medianoche) como fecha de hoy:
+    /// lo que necesita el selector de hora.
+    private func summaryTime(_ minutes: Int) -> Date {
+        Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
     }
 
     private var adviceSection: some View {

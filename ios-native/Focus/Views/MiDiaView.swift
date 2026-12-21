@@ -715,7 +715,7 @@ struct MiDiaView: View {
             FocusMark(size: 30)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
-                Text("HILANTE RECOMIENDA")
+                Text("FOCUS RECOMIENDA")
                     .font(.caption2.weight(.semibold))
                     .tracking(1)
                     .foregroundStyle(Theme.Colors.novaAccent)

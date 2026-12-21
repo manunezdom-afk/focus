@@ -112,6 +112,15 @@ struct AppSettings: Codable, Hashable {
     /// ningún nombre. Opcional para que los ajustes guardados sigan leyéndose.
     var preferredName: String?
 
+    /// Resumen de la mañana: un aviso al día con lo que ese día trae.
+    /// Opcional (nil: apagado) para que los ajustes guardados sigan leyéndose.
+    var morningSummaryEnabled: Bool?
+    /// Hora del resumen, en minutos desde la medianoche. nil: las 8:00.
+    var morningSummaryMinutes: Int?
+
+    var morningSummaryOn: Bool { morningSummaryEnabled == true }
+    var morningSummaryTime: Int { MorningSummary.clamp(morningSummaryMinutes ?? MorningSummary.defaultMinutes) }
+
     static let defaults = AppSettings(
         notificationsEnabled: true,
         dailySummaryEnabled: true,

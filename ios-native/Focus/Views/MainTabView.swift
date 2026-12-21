@@ -77,6 +77,14 @@ final class NavigationCoordinator: ObservableObject {
         }
     }
 
+    /// Toque en el aviso de un pendiente por vencer: lo deja a la vista en
+    /// Pendientes, o abre la lista si ya se hizo o se borró.
+    func openTask(_ id: UUID, tasks: [FocusTask]) {
+        showSettings = false
+        pendingAdviceTaskID = tasks.contains(where: { $0.id == id && !$0.done }) ? id : nil
+        selectedTab = .tareas
+    }
+
     func openSettings() { showSettings = true }
 
     func open(_ link: WidgetBridge.Link) {
@@ -154,6 +162,12 @@ struct MainTabView: View {
             guard tap.owner == FocusLocalStore.scopedStorageKey(for: "advice"), store.settings.proactiveAdviceEnabled == true else { return }
             nav.openAdvice(tap, tasks: store.tasks)
             FocusTelemetry.record(.adviceOpened)
+        }
+        .onChange(of: notificationService.pendingTaskTap, initial: true) { _, tap in
+            guard let tap else { return }
+            notificationService.pendingTaskTap = nil
+            guard tap.owner == store.widgetOwner else { return }
+            nav.openTask(tap.taskID, tasks: store.tasks)
         }
         .onReceive(NotificationCenter.default.publisher(for: .focusReminderTapped)) { _ in
             nav.selectedTab = .miDia

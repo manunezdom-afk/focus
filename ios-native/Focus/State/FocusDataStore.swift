@@ -5102,7 +5102,11 @@ final class FocusDataStore: ObservableObject {
     /// Nombre completo de la cuenta activa, si quien la creó lo dio. Lo trae
     /// la app cuando cambia la sesión y solo se usa para saludar.
     @Published var accountFullName: String? {
-        didSet { if accountFullName != oldValue { syncWidgetSnapshot() } }
+        didSet {
+            guard accountFullName != oldValue else { return }
+            syncWidgetSnapshot()
+            if settings.preferredName == nil { resyncAllLocalNotifications() }
+        }
     }
     /// Cómo llama Focus a la persona: lo que escribió en «Sobre ti» o, si no
     /// ha dicho nada, el nombre de pila de su cuenta.
@@ -5281,7 +5285,7 @@ final class FocusDataStore: ObservableObject {
         guard settings.systemCalendarOn, SystemCalendarService.shared.isAuthorized else {
             if !systemEvents.isEmpty {
                 systemEvents = []
-                if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
+                if notificationsFollowAgenda { resyncAllLocalNotifications() }
             }
             syncWidgetSnapshot()
             return
@@ -5302,7 +5306,7 @@ final class FocusDataStore: ObservableObject {
             hidden: hiddenSystemEvents)
         if refreshed != systemEvents {
             systemEvents = refreshed
-            if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
+            if notificationsFollowAgenda { resyncAllLocalNotifications() }
         }
         syncWidgetSnapshot()
     }
@@ -5332,7 +5336,7 @@ final class FocusDataStore: ObservableObject {
                                        endsAt: event.endTime ?? event.startTime)
         guard commitHiddenSystemEvents(hiddenSystemEvents + [hidden]) else { return false }
         systemEvents = Self.visibleSystemEvents(systemEvents, hidden: hiddenSystemEvents)
-        if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
+        if notificationsFollowAgenda { resyncAllLocalNotifications() }
         syncWidgetSnapshot()
         return true
     }
@@ -5896,7 +5900,7 @@ final class FocusDataStore: ObservableObject {
         }
         tasks = byId.values.sorted { $0.id.uuidString < $1.id.uuidString }
         persistTasks()
-        if settings.proactiveAdviceEnabled == true { resyncAllLocalNotifications() }
+        if notificationsFollowTasks { resyncAllLocalNotifications() }
     }
 
     private func enqueueSync(_ entity: FocusSyncOutbox.Entity, id: UUID, operation: FocusSyncOutbox.Operation) {
@@ -5976,9 +5980,11 @@ final class FocusDataStore: ObservableObject {
         }
     }
 
-    /// Marca como hechos los pendientes que se tocaron en un widget mientras
-    /// Focus estaba cerrado, con la hora en que se tocaron, y los deja en la
-    /// cola de sincronización como cualquier otro cambio. Devuelve cuántos.
+    /// Aplica lo que se marcó fuera de la app mientras Focus estaba cerrado:
+    /// pendientes tocados en un widget o con «Hecho» en su aviso, y
+    /// recordatorios con «Listo» en el suyo. Quedan con la hora en que se
+    /// marcaron y en la cola de sincronización como cualquier otro cambio.
+    /// Devuelve cuántos.
     @discardableResult
     func applyWidgetCompletions(now: Date = Date(), queue store: UserDefaults? = nil) -> Int {
         // `store` solo lo pasan las pruebas, que usan una cola propia.
@@ -5986,11 +5992,18 @@ final class FocusDataStore: ObservableObject {
         let defaults = store ?? WidgetBridge.defaults
         let queue = WidgetBridge.loadCompletions(from: defaults)
         guard !queue.isEmpty else { return 0 }
+        // Solo un recordatorio propio se puede dar por hecho: lo mismo que
+        // permite el botón de Hoy.
+        let reminders = events.filter {
+            $0.isReminder == true && $0.effectiveSource == .local && $0.status != .done && $0.status != .cancelled
+        }
         let plan = WidgetBridge.resolve(queue, owner: widgetOwner,
-                                        pendingTaskIDs: Set(tasks.filter { !$0.done }.map(\.id)), now: now)
+                                        pendingTaskIDs: Set(tasks.filter { !$0.done }.map(\.id)),
+                                        activeEventIDs: Set(reminders.map(\.id)), now: now)
         if !plan.apply.isEmpty {
             // Si no se pudo guardar, la cola queda intacta para el próximo intento.
-            guard completeTasks(plan.apply.map { ($0.taskID, $0.at) }) else { return 0 }
+            guard completeOutside(tasks: plan.apply.filter { !$0.isEvent }.map { ($0.taskID, $0.at) },
+                                  reminders: plan.apply.filter(\.isEvent).map(\.taskID)) else { return 0 }
         }
         WidgetBridge.saveCompletions(plan.keep, to: defaults)
         // Con la cola al día el widget deja de ocultar por su cuenta lo marcado.
@@ -5998,11 +6011,12 @@ final class FocusDataStore: ObservableObject {
         return plan.apply.count
     }
 
-    /// Completa varios pendientes de una vez y en silencio (sin vibración):
-    /// la persona ya recibió la confirmación donde los marcó.
-    private func completeTasks(_ items: [(id: UUID, at: Date)]) -> Bool {
+    /// Completa de una vez y en silencio (sin vibración) lo que se marcó
+    /// fuera de la app: la persona ya recibió la confirmación donde lo marcó.
+    private func completeOutside(tasks items: [(id: UUID, at: Date)], reminders: [UUID]) -> Bool {
         let pending = items.filter { item in tasks.contains { $0.id == item.id && !$0.done } }
-        guard !pending.isEmpty else { return true }
+        let finished = reminders.filter { id in events.contains { $0.id == id && $0.status != .done } }
+        guard !pending.isEmpty || !finished.isEmpty else { return true }
         guard commitLocalMutation({
             for item in pending {
                 guard let index = tasks.firstIndex(where: { $0.id == item.id }) else { continue }
@@ -6010,9 +6024,17 @@ final class FocusDataStore: ObservableObject {
                 tasks[index].doneAt = item.at
                 enqueueSync(.task, id: item.id, operation: .upsert)
             }
+            for id in finished {
+                guard let index = events.firstIndex(where: { $0.id == id }) else { continue }
+                events[index].status = .done
+                enqueueSync(.event, id: id, operation: .upsert)
+            }
         }) else { return false }
         requestSync()
         pending.forEach { _ in FocusTelemetry.record(.taskCompleted) }
+        // Un recordatorio hecho deja de avisar (los pendientes ya lo hacen
+        // al guardarse el cambio).
+        if !finished.isEmpty { resyncAllLocalNotifications() }
         return true
     }
 
@@ -6127,7 +6149,7 @@ final class FocusDataStore: ObservableObject {
             return false
         }
         syncWidgetSnapshot()
-        if settings.proactiveAdviceEnabled == true, previous.tasks != tasks { resyncAllLocalNotifications() }
+        if previous.tasks != tasks, notificationsFollowTasks { resyncAllLocalNotifications() }
         return true
     }
 
@@ -6267,20 +6289,66 @@ final class FocusDataStore: ObservableObject {
             guard let self, self.accountGeneration == generation, self.notificationRevision == revision else { return }
             let events = self.settings.remindersEnabled ? self.events : []
             let wantsAdvice = self.settings.proactiveAdviceEnabled == true
+            let wantsSummary = self.settings.morningSummaryOn
+            // El permiso se pide solo por un aviso que la persona puso en una
+            // actividad; los avisos de pendientes esperan a que ya exista.
             let hasReminders = !LocalNotificationService.plannedWindow(events: events, now: Date(), capacity: 1).isEmpty
             let service = LocalNotificationService.shared
             let status = await service.currentStatus()
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
             let resolved = status == .notDetermined && hasReminders ? await service.requestAuthorization() : status
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
-            self.notificationPermissionDenied = resolved == .denied && (hasReminders || wantsAdvice)
+            self.notificationPermissionDenied = resolved == .denied && (hasReminders || wantsAdvice || wantsSummary)
             let allowed = [.authorized, .provisional, .ephemeral].contains(resolved)
             let tips = allowed && wantsAdvice ? ProactiveAdvice.plan(
                 events: self.events + self.systemEvents, tasks: self.tasks,
                 kinds: self.settings.adviceKinds, interest: self.settings.adviceInterest
             ) : []
-            await service.synchronizeReminders(for: allowed ? events : [], advice: tips)
+            let style = self.settings.novaPersonality
+            let name = self.personName
+            let summaries = allowed && wantsSummary ? MorningSummary.plan(
+                events: self.agendaWithSystemEvents, tasks: self.tasks, minutes: self.settings.morningSummaryTime,
+                name: name, style: style, now: Date()
+            ) : []
+            await service.synchronize(LocalNotificationService.QueuePlan(
+                events: allowed ? events : [],
+                tasks: allowed && self.settings.remindersEnabled ? self.tasks : [],
+                advice: tips, summaries: summaries, style: style, name: name
+            ))
         }
+    }
+
+    /// Las actividades de Focus y las del calendario del iPhone que la app
+    /// muestra, sin repetir las que están en los dos lados.
+    private var agendaWithSystemEvents: [FocusEvent] {
+        let own = Set(events.map(\.calendarDuplicateKey))
+        return events + systemEvents.filter { !own.contains($0.calendarDuplicateKey) }
+    }
+
+    /// Hay avisos cuyo contenido depende de la agenda completa.
+    private var notificationsFollowAgenda: Bool {
+        settings.proactiveAdviceEnabled == true || settings.morningSummaryOn
+    }
+
+    /// Hay avisos cuyo contenido depende de los pendientes: los de
+    /// vencimiento, los consejos y el resumen de la mañana.
+    private var notificationsFollowTasks: Bool {
+        settings.remindersEnabled || notificationsFollowAgenda
+    }
+
+    /// El resumen de la mañana se activa con un toque explícito: recién ahí
+    /// se pide el permiso de notificaciones, si faltaba.
+    @discardableResult
+    func setMorningSummaryEnabled(_ enabled: Bool) async -> Bool {
+        if !enabled { return updateSettings { $0.morningSummaryEnabled = false } }
+        let owner = accountGeneration
+        let status = await LocalNotificationService.shared.requestAuthorization()
+        guard owner == accountGeneration else { return false }
+        guard [.authorized, .provisional, .ephemeral].contains(status) else {
+            _ = updateSettings { $0.morningSummaryEnabled = false }
+            return false
+        }
+        return updateSettings { $0.morningSummaryEnabled = true }
     }
 
     /// The system prompt for suggestions is shown only after an explicit tap.
@@ -6713,7 +6781,7 @@ final class FocusDataStore: ObservableObject {
             let canRemind = settings.notificationsEnabled && settings.remindersEnabled && !notificationPermissionDenied
             let candidates = HilanteInitiativePlanner.candidates(
                 tasks: tasks, events: agenda + nextDay.filter { day in !agenda.contains { $0.id == day.id } },
-                now: now, calendar: calendar, canRemind: canRemind
+                now: now, calendar: calendar, canRemind: canRemind, name: personName
             ).filter { !known.contains($0.id) }
             if let note = candidates.first(where: { $0.proposal == nil }) { fresh.append(note) }
             let proposalsToday = hilanteInitiatives.filter {
@@ -9516,7 +9584,11 @@ final class FocusDataStore: ObservableObject {
         if before.preferredName != settings.preferredName { syncWidgetSnapshot() }
         if before.remindersEnabled != settings.remindersEnabled ||
             before.proactiveAdviceEnabled != settings.proactiveAdviceEnabled || before.adviceTopic != settings.adviceTopic ||
-            before.adviceInterest != settings.adviceInterest {
+            before.adviceInterest != settings.adviceInterest ||
+            // El estilo y el nombre cambian el texto de los avisos ya programados.
+            before.novaPersonality != settings.novaPersonality || before.preferredName != settings.preferredName ||
+            before.morningSummaryEnabled != settings.morningSummaryEnabled ||
+            before.morningSummaryMinutes != settings.morningSummaryMinutes {
             resyncAllLocalNotifications()
         }
         return true

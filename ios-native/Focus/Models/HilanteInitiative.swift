@@ -45,9 +45,11 @@ enum HilanteInitiativePlanner {
     /// Candidatos en orden de preferencia. Quien los guarda decide cuántos
     /// escribe; esta función es pura y no depende del reloj del sistema.
     /// `events` trae hoy y mañana. `canRemind` indica si los avisos están
-    /// activos: sin ellos no tiene sentido proponer uno.
+    /// activos: sin ellos no tiene sentido proponer uno. `name` es cómo quiere
+    /// la persona que Focus la llame; el saludo funciona igual sin nombre.
     static func candidates(
-        tasks: [FocusTask], events: [FocusEvent], now: Date, calendar: Calendar = .current, canRemind: Bool = false
+        tasks: [FocusTask], events: [FocusEvent], now: Date, calendar: Calendar = .current, canRemind: Bool = false,
+        name: String? = nil
     ) -> [HilanteInitiative] {
         let today = calendar.startOfDay(for: now)
         guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
@@ -71,7 +73,8 @@ enum HilanteInitiativePlanner {
 
         let ahead = commitments.filter { $0.startTime >= now }
         let nextDay = activeAgenda(events, from: tomorrow, to: dayAfter).filter { $0.isReminder != true && $0.startTime >= tomorrow }
-        if let text = brief(hour: hour, commitments: commitments, ahead: ahead, tomorrow: nextDay,
+        if let text = brief(hour: hour, greeting: PersonalGreeting.text(name: name, at: now, calendar: calendar) + ".",
+                            commitments: commitments, ahead: ahead, tomorrow: nextDay,
                             dueToday: dueToday.count, overdue: overdue.count, calendar: calendar) {
             result.append(make("brief-\(day)", .morningBrief, text))
         }
@@ -183,15 +186,15 @@ enum HilanteInitiativePlanner {
     /// El saludo del día. Se escribe una vez, la primera vez que Focus se abre
     /// con algo que contar: en la mañana el día completo, en la tarde lo que
     /// queda y en la noche lo que viene mañana.
-    private static func brief(hour: Int, commitments: [FocusEvent], ahead: [FocusEvent], tomorrow: [FocusEvent],
-                              dueToday: Int, overdue: Int, calendar: Calendar) -> String? {
+    private static func brief(hour: Int, greeting: String, commitments: [FocusEvent], ahead: [FocusEvent],
+                              tomorrow: [FocusEvent], dueToday: Int, overdue: Int, calendar: Calendar) -> String? {
         func named(_ event: FocusEvent) -> String { "«\(event.title)» a las \(clock(event.startTime, calendar))" }
         let tasksText = dueToday == 0 ? nil : count(dueToday, "pendiente", "pendientes")
         var lines: [String]
         switch hour {
         case 5..<12:
             guard !(commitments.isEmpty && dueToday == 0 && overdue == 0) else { return nil }
-            lines = ["Buenos días."]
+            lines = [greeting]
             let eventsText = commitments.isEmpty ? nil : count(commitments.count, "compromiso", "compromisos")
             switch (eventsText, tasksText) {
             case let (agendaCount?, taskCount?): lines.append("Hoy tienes \(agendaCount) y \(taskCount).")
@@ -203,7 +206,7 @@ enum HilanteInitiativePlanner {
         case 12..<eveningHour:
             let remaining = ahead.count + dueToday
             guard remaining > 0 || overdue > 0 else { return nil }
-            lines = ["Buenas tardes."]
+            lines = [greeting]
             if remaining > 0 {
                 let parts = [ahead.isEmpty ? nil : count(ahead.count, "compromiso", "compromisos"), tasksText].compactMap { $0 }
                 lines.append("Hoy te \(remaining == 1 ? "queda" : "quedan") \(parts.joined(separator: " y ")).")
@@ -212,7 +215,7 @@ enum HilanteInitiativePlanner {
         case eveningHour...:
             // Los pendientes de hoy ya tienen su propia propuesta de cierre.
             guard !ahead.isEmpty || !tomorrow.isEmpty else { return nil }
-            lines = ["Buenas noches."]
+            lines = [greeting]
             if let next = ahead.first {
                 lines.append(ahead.count == 1 ? "Hoy todavía tienes \(named(next))."
                              : "Hoy todavía tienes \(ahead.count) compromisos. Lo próximo es \(named(next)).")
