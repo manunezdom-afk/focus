@@ -62,10 +62,6 @@ const CURRENT_WEEK      = getWeek(0)
 const todayNum          = new Date().getDate()
 const todayEntry        = CURRENT_WEEK.find((d) => d.isToday)
 const todayISOStr       = todayEntry?.iso ?? CURRENT_WEEK[0].iso
-// Mes en mayúscula inicial cuando va como título independiente (ej. "Abril 2026")
-const currentMonthNameLc = MONTH_NAMES_ES[new Date().getMonth()]
-const currentMonthLabel  = `${currentMonthNameLc.charAt(0).toUpperCase()}${currentMonthNameLc.slice(1)} ${new Date().getFullYear()}`
-
 function formatTargetDateLabel(iso) {
   if (!iso) return undefined
   const d = new Date(`${iso}T00:00:00`)
@@ -83,6 +79,7 @@ function DeleteButton({ onClick }) {
         e.stopPropagation()
         onClick()
       }}
+      aria-label="Eliminar evento"
       title="Eliminar evento"
       style={{ touchAction: 'manipulation' }}
       className="flex-shrink-0 w-11 h-11 flex items-center justify-center rounded-full text-outline hover:bg-error/10 hover:text-error transition-all active:scale-90"
@@ -336,6 +333,9 @@ export default function CalendarView({ events, tasks = [], onAddEvent, onDeleteE
   // ISO del día seleccionado en el week strip — se busca en la semana actualmente visible
   const activeDayISO = weekDays.find((d) => d.num === activeDay)?.iso ?? todayISOStr
   const isToday = activeDayISO === todayISOStr
+  const visibleDate = calView === 'semana' ? weekStart : new Date(activeDayISO + 'T12:00:00')
+  const month = MONTH_NAMES_ES[visibleDate.getMonth()]
+  const currentMonthLabel = `${month[0].toUpperCase()}${month.slice(1)} ${visibleDate.getFullYear()}`
 
   // Filtramos eventos por día seleccionado (resolviendo cualquier formato de fecha)
   const dayEventsRaw = effectiveEvents.filter((e) => resolveEventDate(e) === activeDayISO)
@@ -372,8 +372,9 @@ export default function CalendarView({ events, tasks = [], onAddEvent, onDeleteE
   const isDayEmpty = !hasAnyItem
   const isDayAllPast = hasAnyItem && pendingTaskCount === 0 && allEventsPast
 
+  const [actionError, setActionError] = useState('')
   const handleDeleteEvent = (id) => {
-    onDeleteEvent?.(id)
+    setActionError(onDeleteEvent?.(id) ? '' : 'No se pudo eliminar el evento. Inténtalo de nuevo.')
   }
 
   // Context menu del long-press. Almacena el evento seleccionado; null = cerrado.
@@ -382,7 +383,8 @@ export default function CalendarView({ events, tasks = [], onAddEvent, onDeleteE
   function handleDuplicate(ev) {
     if (!ev) return
     const { id, _dismissed, ...rest } = ev
-    onAddEvent?.({ ...rest })
+    const created = onAddEvent?.({ ...rest, id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })
+    setActionError(created?.id ? '' : 'No se pudo duplicar el evento. Inténtalo de nuevo.')
   }
 
   function handleMoveToTomorrow(ev) {
@@ -390,18 +392,25 @@ export default function CalendarView({ events, tasks = [], onAddEvent, onDeleteE
     const d = new Date()
     d.setDate(d.getDate() + 1)
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    onEditEvent(ev.id, { date: iso })
+    const moved = onEditEvent(ev.id, { date: iso })
+    setActionError(moved?.id ? '' : 'No se pudo mover el evento. Inténtalo de nuevo.')
   }
 
   // First focus event becomes the featured card (if any)
   const [featuredEvent, ...smallEvents] = focusEvents
 
   function handleSave(formData) {
-    // Un solo sheet compartido para día/semana. Antes la vista día desktop
-    // abría estado (`showModal=true`) pero no montaba ningún QuickAddSheet.
-    const date = pendingDate ?? (calView === 'dia' ? activeDayISO : formData.date)
-    onAddEvent?.({ ...formData, date })
+    if (!onAddEvent?.(formData)?.id) return false
+    setActionError('')
+    // Mostrar el día guardado aunque se haya dictado una fecha distinta
+    // de la celda original o se cruce el límite de la semana.
+    const savedDay = new Date(formData.date + 'T12:00:00')
+    const monday = getMondayOf(savedDay)
+    setWeekStart(monday)
+    setWeekOffset(Math.round((monday - getMondayOf(new Date())) / (7 * 86400000)))
+    setActiveDay(savedDay.getDate())
     closeAdd()
+    return true
   }
 
   return (
@@ -413,6 +422,13 @@ export default function CalendarView({ events, tasks = [], onAddEvent, onDeleteE
 
       <main className={isDesktop ? "max-w-6xl xl:max-w-7xl mx-auto px-6 pt-4 space-y-6" : "max-w-md mx-auto px-4 pt-4 space-y-8"}>
 
+        {actionError && (
+          <div role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-error/10 p-3 text-sm text-error">
+            {actionError}
+            <button type="button" onClick={() => setActionError('')} className="font-semibold">Cerrar</button>
+          </div>
+        )}
+
         {/* ── Header & View Switcher (always visible) ─────────────────── */}
         {/* En mobile el título va arriba y los controles van en una segunda
             fila — así el toggle "Mes/Semana" y el botón de exportar nunca
@@ -421,7 +437,7 @@ export default function CalendarView({ events, tasks = [], onAddEvent, onDeleteE
           <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-end sm:gap-2">
             <div>
               <p className="text-sm font-semibold text-primary mb-1">
-                {currentMonthLabel}
+                {calView !== 'mes' && currentMonthLabel}
               </p>
               <h1 className="text-4xl font-extrabold text-on-surface">
                 Agenda
@@ -764,6 +780,9 @@ export default function CalendarView({ events, tasks = [], onAddEvent, onDeleteE
                     const dayName = DAY_FULL[activeDate.getDay()]
                     const monthName = MONTH_NAMES_ES[activeDate.getMonth()]
                     const isToday = activeDayISO === todayISOStr
+  const visibleDate = calView === 'semana' ? weekStart : new Date(activeDayISO + 'T12:00:00')
+  const month = MONTH_NAMES_ES[visibleDate.getMonth()]
+  const currentMonthLabel = `${month[0].toUpperCase()}${month.slice(1)} ${visibleDate.getFullYear()}`
                     return isToday
                       ? `Hoy · ${dayName} ${activeDay}`
                       : `${dayName} ${activeDay} de ${monthName.toLowerCase()}`

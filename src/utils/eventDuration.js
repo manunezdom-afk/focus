@@ -16,8 +16,8 @@
 //     componer/leer duración de eventos, pero quien ensambla el evento final
 //     debe omitir la hora de término cuando el item es un recordatorio.
 
-import { parseTimeToDecimal } from './time'
-import { isReminderItem } from './reminders'
+import { parseTimeToDecimal } from './time.js'
+import { isReminderItem } from './reminders.js'
 
 // Chips de duración que mostramos al usuario cuando no podemos inferir con
 // seguridad. El último ("sin hora de término") es la salida explícita para

@@ -15,17 +15,14 @@ test.describe('Persistencia en localStorage', () => {
       localStorage.setItem('focus_install_dismissed', 'true')
       // Basura intencional en las keys principales — simulando una versión
       // vieja con schema incompatible o corrupción del store.
-      localStorage.setItem('focus_tasks', '{not valid json[[[')
-      localStorage.setItem('focus_events', 'también basura {{{')
+      localStorage.setItem('focus_tasks_guest', '{not valid json[[[')
+      localStorage.setItem('focus_events_guest', 'también basura {{{')
       localStorage.setItem('focus_user_profile', 'no es JSON tampoco')
     })
 
     await page.goto('/?view=tasks')
     await page.waitForLoadState('networkidle')
 
-    // Si la app crashea, el header "Tareas" nunca se monta y vemos pantalla
-    // blanca. Si llegamos a renderizarlo, el guard de cacheGet (try/catch
-    // en dataService.js:5-12) está haciendo su trabajo.
     await expect(page.getByRole('heading', { name: /^pendientes$/i }).first()).toBeVisible({ timeout: 4000 })
   })
 

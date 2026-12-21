@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import { writeJsonCache } from '../utils/verifiedMutation.js'
+import { cachedRows, collectionCacheKey } from '../utils/collectionCache.js'
 
 // ── Cache helpers ─────────────────────────────────────────────────────────────
 
@@ -172,15 +173,14 @@ export const dataService = {
   // Cache por usuario para evitar que datos de otra cuenta queden "pegados"
   // cuando el mismo dispositivo alterna entre sesiones.
   getCachedEvents(userId) {
-    if (userId) return cacheGet(`focus_events_${userId}`, [])
-    return cacheGet('focus_events', [])
+    return cachedRows('events', cacheGet(collectionCacheKey('events', userId)))
   },
   setCachedEvents(events, userId) {
-    return cacheSet(userId ? `focus_events_${userId}` : 'focus_events', events)
+    return cacheSet(collectionCacheKey('events', userId), events)
   },
 
   async fetchEvents(userId) {
-    if (!supabase) return this.getCachedEvents()
+    if (!supabase) return this.getCachedEvents(userId)
     const { data, error } = await supabase
       .from('events').select('*').eq('user_id', userId)
       .order('created_at', { ascending: true })
@@ -206,11 +206,10 @@ export const dataService = {
   // ── Tasks ───────────────────────────────────────────────────────────────────
 
   getCachedTasks(fallback, userId) {
-    if (userId) return cacheGet(`focus_tasks_${userId}`, fallback)
-    return cacheGet('focus_tasks', fallback)
+    return cachedRows('tasks', cacheGet(collectionCacheKey('tasks', userId)), fallback)
   },
   setCachedTasks(tasks, userId) {
-    return cacheSet(userId ? `focus_tasks_${userId}` : 'focus_tasks', tasks)
+    return cacheSet(collectionCacheKey('tasks', userId), tasks)
   },
 
   async fetchTasks(userId) {

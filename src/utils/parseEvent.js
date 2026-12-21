@@ -1,10 +1,9 @@
-import { stripFillerPhrases } from './titleCleanup'
+import { stripFillerPhrases } from './titleCleanup.js'
 import {
   extractExplicitDurationMinutes,
   inferDurationFromTitle,
   composeTimeRange,
-} from './eventDuration'
-import { focusLog } from './debug'
+} from './eventDuration.js'
 
 /**
  * Extracts { title, time, date, section, icon, dotColor }
@@ -102,187 +101,83 @@ function stripIntentPrefixes(text) {
   return normalizeWhitespace(cleaned)
 }
 
-// ── Minute fractions (y media, y cuarto, menos cuarto) ───────────────────────
+// Solo se usa en los formularios manuales. Una hora escrita como HH:mm es
+// literal. Las horas habladas sin minutos conservan la convención de Focus.
+const INVALID_TIME = 'Revisa la hora. Usa un horario válido, por ejemplo 15:30.'
+const INVALID_RANGE = 'Indica un intervalo del mismo día, con el final después del inicio.'
+const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
 
-/**
- * Extracts extra minutes from fraction words after a time match.
- * Returns { extraMin, matchStr } or null.
- */
-function extractFraction(textAfterHour) {
-  const half   = /^\s*y\s+media\b/i
-  const qtr    = /^\s*y\s+cuarto\b/i
-  const mqtr   = /^\s*menos\s+cuarto\b/i
-
-  if (half.test(textAfterHour))  return { extraMin: 30,  matchStr: textAfterHour.match(half)[0] }
-  if (qtr.test(textAfterHour))   return { extraMin: 15,  matchStr: textAfterHour.match(qtr)[0] }
-  if (mqtr.test(textAfterHour))  return { extraMin: -15, matchStr: textAfterHour.match(mqtr)[0] }
-  return null
+function clockHour(hour, minutes, period, isMorning) {
+  const h = Number(hour)
+  if (h > 23 || Number(minutes) > 59) return null
+  if (period) {
+    if (h < 1 || h > 12) return null
+    return h % 12 + (/^(pm|tarde|noche)$/i.test(period) ? 12 : 0)
+  }
+  if (minutes != null || hour.startsWith('0')) return h
+  return h >= 1 && h <= 6 && !isMorning ? h + 12 : h
 }
 
-// ── Time extraction ───────────────────────────────────────────────────────────
-
-/**
- * Tries all colloquial time patterns. Returns { h24, min, fullMatch } or null.
- * @param {string} text
- * @param {boolean} isMorning  - context clue: treat ambiguous hours as AM
- */
-function extractTime(text, isMorning = false) {
-  // Order matters: most specific first.
-
-  // 0. Rango "de X a Y" — captura tanto inicio como fin en una sola pasada.
-  //    Acepta variantes: "de 8 a 9", "de las 8 a las 9", "de 8:30 a 9:30",
-  //    "de 2 a 4 de la tarde", "de 14 a 15". Si hay sufijo de periodo
-  //    ("de la tarde/noche/mañana"), aplica a ambas horas. Si no, ambas
-  //    heredan el mismo lado del día (si resolveHour mete el inicio en
-  //    PM y el fin en 24h sigue siendo menor, se asume que el fin también
-  //    es PM).
-  const rangeReg = /de\s+(?:las?\s+)?(\d{1,2})(?::(\d{2}))?\s+a(?:l)?\s+(?:las?\s+)?(\d{1,2})(?::(\d{2}))?(?:\s+de\s+la\s+(tarde|noche|ma[ñn]ana|madrugada))?/i
-  const mRange = text.match(rangeReg)
-  if (mRange) {
-    const hS = parseInt(mRange[1], 10)
-    const mS = parseInt(mRange[2] || '0', 10)
-    const hE = parseInt(mRange[3], 10)
-    const mE = parseInt(mRange[4] || '0', 10)
-    const period = (mRange[5] || '').toLowerCase()
-
-    let h24Start, h24End
-    if (period === 'tarde' || period === 'noche') {
-      h24Start = hS === 12 ? 12 : hS + 12
-      h24End   = hE === 12 ? 12 : hE + 12
-    } else if (period === 'madrugada' || period === 'mañana' || period === 'manana') {
-      h24Start = hS % 12
-      h24End   = hE % 12
-    } else {
-      // Sin sufijo explícito: la hora de inicio pasa por la heurística
-      // estándar; la de fin hereda el mismo "lado" del día, corrigiendo
-      // hacia PM si el fin quedaría antes del inicio numéricamente.
-      h24Start = resolveHour(hS, mS, isMorning)
-      h24End = resolveHour(hE, mE, isMorning)
-      if (h24End <= h24Start) {
-        // "de 8 a 9" resuelto como 8 AM → 9 AM es ok (8 < 9). Pero
-        // "de 9 a 10" con inicio 9 AM → fin 10 AM es ok. Caso problemático:
-        // "de 11 a 1" (11 AM → 1 PM) — resolveHour(1) devuelve 13 (PM), ok.
-        // Caso "de 2 a 4" sin periodo — resolveHour pone ambos en PM (14, 16).
-        // Si aun así end ≤ start, forzamos end+12.
-        h24End = (h24End + 12) % 24 || 24
-      }
-    }
-
-    return { h24: h24Start, min: mS, h24End, minEnd: mE, fullMatch: mRange[0] }
+function extractTime(text, isMorning) {
+  // No aceptar una parte de una hora inválida como si fuera la hora completa.
+  for (const [clock] of text.matchAll(/\b\d+:\d*/g)) {
+    if (clock !== '1:1' && !/^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(clock)) return { error: INVALID_TIME }
   }
 
-  // 1. "a las X de la tarde/noche" → PM
-  const pmReg = /a\s+las?\s+(\d{1,2})(?::(\d{2}))?\s+de\s+la\s+(tarde|noche)/i
-  let m = text.match(pmReg)
-  if (m) {
-    const h = parseInt(m[1]), min = parseInt(m[2] || '0')
-    const h24 = h === 12 ? 12 : h + 12
-    const frac = extractFraction(text.slice(text.indexOf(m[0]) + m[0].length))
-    const extraMin = frac ? frac.extraMin : 0
-    const fullMatch = m[0] + (frac ? frac.matchStr : '')
-    return { h24, min: Math.max(0, min + extraMin), fullMatch }
+  // "de 8 a 9", "de las 8 a las 9", "19:00 a 20:00", "08:00–08:30".
+  // Sin "de", exigimos los dos puntos para no confundir números con horas.
+  const range = text.match(/\b(?:de\s+(?:las?\s+)?|(?:a\s+las?\s+)?(?=\d{1,2}:))(\d{1,2})(?::(\d{2}))?\s*(?:al?\s+(?:las?\s+)?|[-–—]\s*)(\d{1,2})(?::(\d{2}))?(?:\s+de\s+la\s+(tarde|noche|ma[ñn]ana|madrugada)|\s*([ap]m))?\b/i)
+  if (range) {
+    const [, hs, ms, he, me, partOfDay, meridiem] = range
+    const period = partOfDay || meridiem
+    const start = clockHour(hs, ms, period, isMorning)
+    let end = clockHour(he, me, period, isMorning)
+    if (start == null || end == null) return { error: INVALID_TIME }
+    // "de 5 a 7" se entiende por la tarde. Nunca mover una hora HH:mm.
+    if (!period && !me && end < start && end < 12 && start >= 12 && +he > start % 12) end += 12
+    const duration = (end - start) * 60 + Number(me || 0) - Number(ms || 0)
+    if (duration <= 0) return { error: INVALID_RANGE }
+    return { h24: start, min: Number(ms || 0), duration, fullMatch: range[0] }
   }
+  if (/\b\d{1,2}:\d{2}\s*(?:[-–—]|a(?:\s+las?)?)\s*$/i.test(text)) return { error: INVALID_RANGE }
 
-  // 2. "a las X de la mañana/madrugada" → AM
-  const amReg = /a\s+las?\s+(\d{1,2})(?::(\d{2}))?\s+de\s+la\s+(?:ma[ñn]ana|madrugada)/i
-  m = text.match(amReg)
-  if (m) {
-    const h24 = parseInt(m[1]) % 12
-    const min = parseInt(m[2] || '0')
-    const frac = extractFraction(text.slice(text.indexOf(m[0]) + m[0].length))
-    const extraMin = frac ? frac.extraMin : 0
-    const fullMatch = m[0] + (frac ? frac.matchStr : '')
-    return { h24, min: Math.max(0, min + extraMin), fullMatch }
+  const noon = text.match(/\b(?:al?\s+mediod[íi]a|a\s+la\s+medianoche)\b/i)
+  if (noon) return { h24: /noche/i.test(noon[0]) ? 0 : 12, min: 0, fullMatch: noon[0] }
+
+  const match = text.match(/\b(?:(?:a\s+eso\s+de|como\s+a|cerca\s+de|por|a)\s+las?\s+|tipo\s+(?:las?\s+)?|(?=\d{1,2}:\d{2}(?:[ap]m)?\b)|(?=\d{1,2}\s*[ap]m\b))(\d{1,2})(?::(\d{2}))?(?:\s+(y\s+media|y\s+cuarto|menos\s+cuarto))?(?:\s+de\s+la\s+(tarde|noche|ma[ñn]ana|madrugada)|\s*([ap]m))?\b/i)
+  if (!match) {
+    if (/\ba\s+las?\s*(?:\d+)?\s*$/i.test(text)) return { error: INVALID_TIME }
+    return null
   }
-
-  // 3. "a eso de las X", "como a las X", "cerca de las X", "por las X"
-  const approxReg = /(?:a\s+eso\s+de\s+las?|como\s+a\s+las?|cerca\s+de\s+las?|por\s+las?)\s+(\d{1,2})(?::(\d{2}))?/i
-  m = text.match(approxReg)
-  if (m) {
-    const h = parseInt(m[1]), min = parseInt(m[2] || '0')
-    const h24 = resolveHour(h, min, isMorning)
-    const frac = extractFraction(text.slice(text.indexOf(m[0]) + m[0].length))
-    const extraMin = frac ? frac.extraMin : 0
-    const fullMatch = m[0] + (frac ? frac.matchStr : '')
-    return { h24, min: Math.max(0, min + extraMin), fullMatch }
-  }
-
-  // 4. "tipo las X:XX", "tipo X:XX", "tipo X"
-  const tipoReg = /tipo\s+(?:las?\s+)?(\d{1,2})(?::(\d{2}))?/i
-  m = text.match(tipoReg)
-  if (m) {
-    const h = parseInt(m[1]), min = parseInt(m[2] || '0')
-    const h24 = resolveHour(h, min, isMorning)
-    const frac = extractFraction(text.slice(text.indexOf(m[0]) + m[0].length))
-    const extraMin = frac ? frac.extraMin : 0
-    const fullMatch = m[0] + (frac ? frac.matchStr : '')
-    return { h24, min: Math.max(0, min + extraMin), fullMatch }
-  }
-
-  // 5. "al mediodía"
-  if (/al?\s+mediod[íi]a/i.test(text)) {
-    return { h24: 12, min: 0, fullMatch: text.match(/al?\s+mediod[íi]a/i)[0] }
-  }
-
-  // 6. "a la medianoche"
-  if (/a\s+la\s+medianoche/i.test(text)) {
-    return { h24: 0, min: 0, fullMatch: text.match(/a\s+la\s+medianoche/i)[0] }
-  }
-
-  // 7. Plain "a las X" / "a la X"
-  const plainReg = /a\s+las?\s+(\d{1,2})(?::(\d{2}))?/i
-  m = text.match(plainReg)
-  if (m) {
-    const h = parseInt(m[1]), min = parseInt(m[2] || '0')
-    const h24 = resolveHour(h, min, isMorning)
-    const frac = extractFraction(text.slice(text.indexOf(m[0]) + m[0].length))
-    const extraMin = frac ? frac.extraMin : 0
-    const fullMatch = m[0] + (frac ? frac.matchStr : '')
-    return { h24, min: Math.max(0, min + extraMin), fullMatch }
-  }
-
-  return null
+  const [, hour, minutes, fraction, period, meridiem] = match
+  const h = clockHour(hour, minutes, period || meridiem, isMorning)
+  if (h == null || (minutes && fraction)) return { error: INVALID_TIME }
+  const adjustment = !fraction ? 0 : /menos/i.test(fraction) ? -15 : /media/i.test(fraction) ? 30 : 15
+  const total = h * 60 + Number(minutes || 0) + adjustment
+  if (total < 0 || total >= 1440) return { error: INVALID_TIME }
+  return { h24: Math.floor(total / 60), min: total % 60, fullMatch: match[0] }
 }
-
-/**
- * Resolves an ambiguous hour to 24h format.
- * isMorning=true → hours 5-9 stay as AM.
- * Otherwise: 1-6 → PM (afternoon), 7-12 → AM/noon literal.
- */
-function resolveHour(h, min, isMorning) {
-  if (h === 0) return 0
-  if (h >= 13) return h  // already unambiguous 24h
-  if (isMorning && h >= 4 && h <= 11) return h  // wake-up / early morning
-  // Default heuristic for Spanish:
-  // 1-6 → PM (it's rare to say "a las 5" meaning 5 AM)
-  // 7-12 → keep literal (7 AM or noon)
-  return h >= 1 && h <= 6 ? h + 12 : h
-}
-
-// ── Date extraction ───────────────────────────────────────────────────────────
 
 function isoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-function extractDate(text) {
-  const today = new Date()
-  let date = isoDate(today)   // siempre YYYY-MM-DD — nunca "Hoy" ni "Mañana"
-  let cleaned = text
-
-  if (/pasado\s+ma[ñn]ana/i.test(cleaned)) {
-    const d = new Date(today); d.setDate(today.getDate() + 2)
-    date = isoDate(d)
-    cleaned = cleaned.replace(/pasado\s+ma[ñn]ana/i, '')
-  } else if (/ma[ñn]ana/i.test(cleaned)) {
-    const d = new Date(today); d.setDate(today.getDate() + 1)
-    date = isoDate(d)
-    cleaned = cleaned.replace(/ma[ñn]ana/i, '')
-  } else if (/hoy/i.test(cleaned)) {
-    cleaned = cleaned.replace(/hoy/i, '')
+// Las referencias relativas parten de hoy en la zona local. La selección
+// del calendario solo se usa cuando el texto no contiene una fecha.
+function extractDate(text, targetDate, now) {
+  const match = text.match(/\b(?:pasado\s+ma[ñn]ana|(?<!\bla )ma[ñn]ana|hoy|(?:el\s+)?(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)|\d{4}-\d{2}-\d{2})\b/i)
+  if (!match) return { date: targetDate || isoDate(now), text }
+  const token = norm(match[0]).replace(/^el /, '')
+  const cleaned = text.replace(match[0], '')
+  if (/^\d/.test(token)) {
+    if (isoDate(new Date(token + 'T12:00:00')) !== token) return { error: 'Revisa la fecha del evento.' }
+    return { date: token, text: cleaned }
   }
-
-  return { date, text: cleaned }
+  const weekday = WEEKDAYS.indexOf(token)
+  const offset = weekday >= 0 ? (weekday - now.getDay() + 7) % 7 : token === 'hoy' ? 0 : token === 'manana' ? 1 : 2
+  const day = new Date(now)
+  day.setDate(day.getDate() + offset)
+  return { date: isoDate(day), text: cleaned }
 }
 
 // ── Title cleanup ─────────────────────────────────────────────────────────────
@@ -318,7 +213,7 @@ export function prepareEventTranscript(rawText) {
   return capitalizeFirst(withoutIntent || normalized)
 }
 
-export function parseEvent(rawText) {
+export function parseEvent(rawText, { targetDate, now = new Date() } = {}) {
   const normalized = normalizeWhitespace(rawText || '')
 
   // Detect morning context before stripping intent
@@ -329,6 +224,7 @@ export function parseEvent(rawText) {
 
   // Extract time
   const timeResult = extractTime(withoutIntent, isMorning)
+  if (timeResult?.error) return timeResult
   let text = withoutIntent
   if (timeResult) {
     text = text.replace(timeResult.fullMatch, '')
@@ -339,13 +235,7 @@ export function parseEvent(rawText) {
   // minutos directamente. Si no, buscamos patrones tipo "por 2 horas" o
   // "media hora" en el texto original. La regla se aplica ANTES de limpiar
   // el título para que ese fragmento no quede colgando en el nombre.
-  let explicitDuration = null
-  if (timeResult && Number.isFinite(timeResult.h24End)) {
-    const startDec = timeResult.h24 + (timeResult.min || 0) / 60
-    const endDec = timeResult.h24End + (timeResult.minEnd || 0) / 60
-    const delta = Math.round((endDec - startDec) * 60)
-    if (delta > 0 && delta <= 24 * 60) explicitDuration = delta
-  }
+  let explicitDuration = timeResult?.duration ?? null
   if (explicitDuration === null) {
     explicitDuration = extractExplicitDurationMinutes(withoutIntent)
     if (explicitDuration !== null) {
@@ -357,20 +247,25 @@ export function parseEvent(rawText) {
   }
 
   // Extract date
-  const { date, text: textAfterDate } = extractDate(text)
+  const { date, text: textAfterDate, error } = extractDate(text, targetDate, now)
+  if (error) return { error }
   text = textAfterDate
 
   // Clean title
   text = cleanTitle(text)
 
-  const title = text
-    ? capitalizeFirst(text)
-    : capitalizeFirst(withoutIntent || rawText)
+  if (!text) return { error: 'Añade un título para el evento.' }
+  const title = capitalizeFirst(text)
 
   // Build result
   const h24 = timeResult?.h24 ?? null
   const min = timeResult?.min ?? 0
   const startTime = h24 !== null ? formatHour(h24, min) : ''
+
+  // No truncar una duración explícita a las 23:59 al pasar de día.
+  if (startTime && explicitDuration !== null && (explicitDuration <= 0 || h24 * 60 + min + explicitDuration >= 1440)) {
+    return { error: INVALID_RANGE }
+  }
 
   // Inferencia por tipo de evento — usada sólo cuando no hubo duración
   // explícita. Quien consume el parse decide si confirma con chips o asume
@@ -389,18 +284,6 @@ export function parseEvent(rawText) {
   const icon = guessIcon(title)
   const dotColor = section === 'evening' ? 'bg-secondary-container' : ''
 
-  focusLog(`[Focus] 🧠 parseEvent("${rawText}") →`, {
-    title,
-    displayTime,
-    date,
-    section,
-    icon,
-    isMorning,
-    timeResult,
-    explicitDuration,
-    inferred,
-  })
-
   return {
     title,
     time: displayTime,
@@ -409,9 +292,26 @@ export function parseEvent(rawText) {
     section,
     icon,
     dotColor,
-    // Pistas de duración para que QuickAddSheet / Nova decidan el flujo
+    // Opciones de duración para el formulario manual
     durationMinutes: explicitDuration ?? null,
     inferredDurationMinutes: inferred?.minutes ?? null,
     inferredConfidence: inferred?.confidence ?? null,
   }
+}
+
+// Importación de texto manual. Validar el lote antes de mostrar una vista
+// previa y conservar la línea original para reintentar solo los fallos.
+export function parseEventLines(text, now = new Date()) {
+  const events = []
+  const lines = text.split('\n')
+  for (const [index, originalText] of lines.entries()) {
+    if (!originalText.trim()) continue
+    const { error, title, date, time, section, icon, dotColor } = parseEvent(originalText, { now })
+    if (error) return { events: [], error: `Línea ${index + 1}. ${error}` }
+    events.push({
+      id: `evt-txt-${now.getTime()}-${index}-${Math.random().toString(36).slice(2, 8)}`,
+      title, date, time, section, icon, dotColor, description: '', featured: false, originalText,
+    })
+  }
+  return { events }
 }

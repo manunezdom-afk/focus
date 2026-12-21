@@ -1,0 +1,41 @@
+name: Focus web
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/e2e/**'
+      - 'public/**'
+      - 'index.html'
+      - 'playwright.config.js'
+      - 'package*.json'
+      - '.github/workflows/web-tests.yml'
+permissions:
+  contents: read
+concurrency:
+  group: web-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: chromium
+            project: chromium-desktop
+          - engine: webkit
+            project: webkit-mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: npm run test:e2e -- --project=${{ matrix.project }} --reporter=list

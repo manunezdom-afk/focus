@@ -28,11 +28,19 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
   // abierto. Se muestra como chip "· Añadidas N" y sube moral del usuario.
   const [justAddedCount, setJustAddedCount] = useState(0)
   const [flashAdded, setFlashAdded] = useState(false)
+  const [addFailed, setAddFailed] = useState(false)
+  const [actionError, setActionError] = useState('')
   const flashTimerRef = useRef(null)
   useEffect(() => () => { if (flashTimerRef.current) clearTimeout(flashTimerRef.current) }, [])
 
-  const handleToggle = (id) => toggleTask(id)
-  const handleDelete = (id) => deleteTask(id)
+  const handleToggle = (id) => setActionError(toggleTask(id) ? '' : 'No se pudo actualizar la tarea. Inténtalo de nuevo.')
+  const handleDelete = (id) => setActionError(deleteTask(id) ? '' : 'No se pudo eliminar la tarea. Inténtalo de nuevo.')
+
+  function scheduleTask(event) {
+    const saved = addEvent(event)
+    setActionError(saved ? '' : 'No se pudo guardar el evento. Tu tarea sigue aquí. Inténtalo de nuevo.')
+    return saved
+  }
 
   // ── Stats ──────────────────────────────────────────────────────────────────
   const todayTasks = tasks.filter((t) => t.category === 'hoy')
@@ -42,14 +50,21 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
   const pendingToday = tasks.filter((t) => !t.done && t.category === 'hoy')
 
   function handleBulkDefer(ids, category) {
-    ids.forEach((id) => updateTask(id, { category }))
+    const saved = ids.every((id) => updateTask(id, { category }))
+    setActionError(saved ? '' : 'No se pudieron mover todas las tareas. Revisa las que siguen pendientes.')
   }
 
   function handleAdd(e) {
     e.preventDefault()
     const trimmed = newLabel.trim()
     if (!trimmed) return
-    addTask({ label: trimmed, priority: newPriority, category: addCategory })
+    const task = addTask({ label: trimmed, priority: newPriority, category: addCategory })
+    setActionError('')
+    setAddFailed(!task)
+    if (!task) {
+      setFlashAdded(false)
+      return
+    }
     // UX: dejamos el input abierto para rapid-fire. El usuario cierra con
     // Cancelar/Escape o haciendo click fuera del add-form. Menos fricción
     // cuando vuelca varias tareas de golpe.
@@ -62,6 +77,7 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
 
   function closeAddForm() {
     setShowInput(false)
+    setAddFailed(false)
     setNewLabel('')
     setJustAddedCount(0)
     setFlashAdded(false)
@@ -77,7 +93,7 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
   function cycleCategory(id, current) {
     const idx = CATEGORIES.indexOf(current)
     const next = CATEGORIES[(idx + 1) % CATEGORIES.length]
-    updateTask(id, { category: next })
+    setActionError(updateTask(id, { category: next }) ? '' : 'No se pudo mover la tarea. Inténtalo de nuevo.')
   }
 
   // "Nova, organiza estas tareas": mandamos al usuario a Mi Día con un
@@ -153,9 +169,15 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
         <NextWindowPanel
           events={events}
           pendingTasks={pendingToday}
-          onAddEvent={addEvent}
+          onAddEvent={scheduleTask}
           onBulkDefer={handleBulkDefer}
         />
+        {actionError && (
+          <div role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-error/10 p-3 text-sm text-error">
+            {actionError}
+            <button type="button" onClick={() => setActionError('')} className="font-semibold">Cerrar</button>
+          </div>
+        )}
 
         {/* ── Tareas agrupadas por categoría (kanban 3-col en desktop) ──── */}
         <section className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-3 lg:gap-5 lg:items-start">
@@ -168,6 +190,7 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
                 {/* Header de sección */}
                 <div className="flex items-center gap-2">
                   <button
+                    aria-expanded={isOpen}
                     onClick={() => toggleCollapse(cat)}
                     className="flex items-center gap-2 flex-1 text-left py-1"
                   >
@@ -181,8 +204,10 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
                     </span>
                   </button>
                   <button
+                    aria-label={`Añadir tarea a ${CAT_LABELS[cat]}`}
                     onClick={() => {
                       if (addCategory !== cat) setJustAddedCount(0)
+                      setCollapsed(previous => ({ ...previous, [cat]: false }))
                       setAddCategory(cat); setShowInput(true)
                     }}
                     className="w-7 h-7 flex items-center justify-center rounded-full text-outline hover:text-primary hover:bg-primary/10 transition-colors"
@@ -242,14 +267,15 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
                           <button
                             type="button"
                             onClick={() => cycleCategory(id, category)}
-                            title="Mover a otro bucket"
-                            aria-label="Mover tarea a otro bucket"
+                            title="Mover a otra sección"
+                            aria-label={`Mover ${label} a otra sección`}
                             className="flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-full text-outline/50 hover:bg-primary/10 hover:text-primary transition-colors active:scale-90"
                           >
                             <span className="material-symbols-outlined text-[14px]">swap_horiz</span>
                           </button>
                           <button
                             onClick={() => handleDelete(id)}
+                            aria-label={`Eliminar tarea ${label}`}
                             className="flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-full text-outline/40 hover:bg-error/10 hover:text-error transition-all active:scale-90"
                           >
                             <span className="material-symbols-outlined text-[13px]">close</span>
@@ -270,12 +296,18 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
                           autoFocus
                           type="text"
                           value={newLabel}
-                          onChange={(e) => setNewLabel(e.target.value)}
+                          onChange={(e) => { setNewLabel(e.target.value); setAddFailed(false) }}
+                          aria-describedby={addFailed ? 'task-save-error' : undefined}
                           onKeyDown={(e) => { if (e.key === 'Escape') closeAddForm() }}
                           placeholder={justAddedCount > 0 ? 'Añade otra tarea…' : '¿Qué necesitas hacer?'}
                           className="w-full bg-transparent text-on-surface placeholder:text-outline/50 text-sm font-medium focus:outline-none"
                         />
-                        <div className="flex items-center gap-2">
+                        {addFailed && (
+                          <p role="alert" id="task-save-error" className="text-xs text-error">
+                            No se pudo guardar la tarea. Tu texto sigue aquí. Revisa el espacio disponible e inténtalo de nuevo.
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2">
                           <div className="flex gap-1">
                             {['Alta', 'Media', 'Baja'].map((p) => {
                               const c = PRIORITY_CFG[p]
@@ -288,7 +320,7 @@ export default function TasksView({ tasks = [], events = [], addTask = () => {},
                               )
                             })}
                           </div>
-                          {justAddedCount > 0 && (
+                          {justAddedCount > 0 && !addFailed && !newLabel && (
                             <span
                               className={`inline-flex items-center gap-1 text-[10.5px] font-bold ${
                                 flashAdded ? 'text-primary' : 'text-outline/70'

@@ -1,3 +1,5 @@
+import { guestCollectionKeys } from '../utils/collectionCache.js'
+
 // Limpieza de datos privados del usuario en almacenamiento local.
 //
 // Hay dos escenarios distintos y los tratamos diferente:
@@ -7,9 +9,8 @@
 //    perfiles, memorias, push subscription pendiente, etc.) para que
 //    nadie con acceso al dispositivo vea sus datos en DevTools, y para
 //    que un segundo usuario que use el mismo dispositivo no herede nada.
-//    Mantiene flags UX (welcome screen visto, hints dismissed) — esos
-//    no son privados, son del dispositivo, y borrarlos haría que el
-//    mismo usuario vea de nuevo el onboarding la próxima vez.
+//    Conserva las listas locales creadas sin cuenta y el estado de esos
+//    eventos, además de los flags de experiencia de bienvenida.
 //
 // 2. DELETE ACCOUNT (usuario pidió borrado total):
 //    Borra TODO incluyendo flags UX. El usuario quiso desaparecer del
@@ -30,6 +31,7 @@ const PRIVATE_DATA_PREFIXES = Object.freeze([
   'focus_migrated',
   'focus_task_links',      // global y focus_task_links_<userId>
   'focus_task_parents',    // global y focus_task_parents_<userId>
+  'focus_planner_blocks',  // copias antiguas con títulos y estado por cuenta
   'focus_sync_queue',      // cola offline con writes pendientes
   'focus_signals_queue',   // signals encolados sin upload
   'nova_history',          // historial de Nova (compat)
@@ -88,6 +90,7 @@ export function clearPrivateUserDataLocal() {
   // 2. Borrar las que matchean prefijo de dato privado
   try {
     for (const k of allKeys) {
+      if (k === guestCollectionKeys.events || k === guestCollectionKeys.tasks || k === 'focus_planner_blocks_guest') continue
       if (PRIVATE_DATA_PREFIXES.some(p => k === p || k.startsWith(`${p}_`))) {
         localStorage.removeItem(k)
       }

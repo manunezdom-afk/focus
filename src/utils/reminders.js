@@ -20,7 +20,7 @@
 // Cualquier consumidor que quiera "entidades principales" debe usar
 // `isMainEntity()` para filtrar; esa es la única fuente de verdad.
 
-import { parseTimeToDecimal } from './time'
+import { parseTimeToDecimal } from './time.js'
 
 export function normalizeTitleKey(s) {
   return String(s || '')

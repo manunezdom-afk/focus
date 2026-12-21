@@ -33,8 +33,7 @@ test.describe('CRUD de eventos — flujo manual', () => {
     const input = page.locator('input[type="text"]').first()
     await input.fill('reunión cliente 15:00')
 
-    // Esperamos a que el preview parse y el botón Añadir se habilite.
-    await page.waitForTimeout(300)
+    await page.getByRole('button', { name: '1 h', exact: true }).click()
 
     const submit = page.getByRole('button', { name: /^añadir$/i }).last()
     await expect(submit).toBeEnabled()

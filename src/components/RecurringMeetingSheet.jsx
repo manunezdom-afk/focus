@@ -64,6 +64,7 @@ function toISO(d) {
 }
 
 export default function RecurringMeetingSheet({ onCreate, onCancel }) {
+  const [saveFailed, setSaveFailed] = useState(false)
   const [step, setStep] = useState(1)
   const [name, setName] = useState('')
   const [weekday, setWeekday] = useState(1)
@@ -117,7 +118,8 @@ export default function RecurringMeetingSheet({ onCreate, onCancel }) {
         dotColor: 'bg-secondary-container',
       })
     }
-    onCreate({ events, summary: `${name.trim() || 'Reunión'} · ${dayLabel} ${format12(hour, minute)}` })
+    const result = onCreate({ events, summary: `${name.trim() || 'Reunión'} · ${dayLabel} ${format12(hour, minute)}` })
+    setSaveFailed(result === false)
   }
 
   const canAdvance = step === 1 ? name.trim().length > 0 : true
@@ -263,6 +265,9 @@ export default function RecurringMeetingSheet({ onCreate, onCancel }) {
           </div>
         )}
 
+        {step === 4 && saveFailed && (
+          <p role="alert" className="mt-3 text-sm text-error">No se pudo guardar la serie. Vuelve a intentarlo.</p>
+        )}
         <div className="mt-6 flex items-center justify-between gap-2">
           {step < 4 ? (
             <>

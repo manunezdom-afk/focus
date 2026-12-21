@@ -48,12 +48,14 @@ function formatToday() {
 }
 
 function tomorrowISO() {
-  const d = new Date(Date.now() + 86400000)
+  const d = new Date()
+  d.setDate(d.getDate() + 1)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 function formatTomorrow() {
-  const d = new Date(Date.now() + 86400000)
+  const d = new Date()
+  d.setDate(d.getDate() + 1)
   return `${DAY_NAMES_ES[d.getDay()]}, ${d.getDate()} de ${MONTH_NAMES_ES[d.getMonth()]}`
 }
 
@@ -111,8 +113,6 @@ function formatReminderCountdown(totalMinutes) {
   const m = Math.round(totalMinutes % 60)
   return m > 0 ? `En ${h}h ${m}m` : `En ${h}h`
 }
-
-const STORAGE_KEY = 'focus_planner_blocks'
 
 // ── Lógica de insights personalizados ─────────────────────────────────────
 function buildInsights(events, profile) {
@@ -282,7 +282,9 @@ function SwipeableCard({ onDelete, disabled, children }) {
 
   function handleDragEnd(_, info) {
     if (info.offset.x < THRESHOLD) {
-      animate(x, -400, { duration: 0.25, ease: 'easeIn' }).then(onDelete)
+      animate(x, -400, { duration: 0.25, ease: 'easeIn' }).then(() => {
+        if (onDelete?.() === false) animate(x, 0, { type: 'spring', stiffness: 400, damping: 30 })
+      })
     } else {
       animate(x, 0, { type: 'spring', stiffness: 400, damping: 30 })
     }
@@ -321,14 +323,18 @@ function SwipeableCard({ onDelete, disabled, children }) {
 }
 
 // ── Componente ─────────────────────────────────────────────────────────────
-export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, onAddTask, onUpdateTask, onProposeActions, pendingProposal = null, pendingReview = null, onResolveProposal, onToggleTask, onDeleteTask, events = [], tasks = [], onOpenAssistant, onEveningShutdown, onNavigate, onShowUndo, isDesktop = false, morningBrief = null }) {
-  const [blocks, setBlocks] = useState(() => {
+export default function PlannerView({ owner = 'guest', onAddEvent, onEditEvent, onDeleteEvent, onAddTask, onUpdateTask, onProposeActions, pendingProposal = null, pendingReview = null, onResolveProposal, onToggleTask, onDeleteTask, events = [], tasks = [], onOpenAssistant, onEveningShutdown, onNavigate, onShowUndo, isDesktop = false, morningBrief = null }) {
+  // La agenda es la única fuente de títulos y horarios. Guardamos únicamente
+  // las marcas del día en el perfil activo, nunca una segunda lista global.
+  const completionKey = `focus_planner_blocks_${owner}`
+  const [completed, setCompleted] = useState(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY)
-      if (saved) return JSON.parse(saved)
+      const ids = JSON.parse(localStorage.getItem(completionKey))
+      if (Array.isArray(ids)) return ids.filter(id => typeof id === 'string')
     } catch {}
     return []
   })
+  const [saveError, setSaveError] = useState('')
   const [showModal, setShowModal]         = useState(false)
   const [, setTick] = useState(0)
   // seed de la FocusBar: los chips del empty state inyectan texto aquí y
@@ -447,88 +453,42 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
   const semanaCount  = tasks.filter((t) => t.category === 'semana'    && !t.done).length
   const algoDiaCount = tasks.filter((t) => t.category === 'algún día' && !t.done).length
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(blocks))
-  }, [blocks])
+  const currentDate = todayISODate()
+  const completedIds = new Set(completed)
+  const blocks = events.filter(ev => ev?.id && ev.date === currentDate).map(ev => ({
+    id: `blk-ev-${ev.id}`,
+    eventId: ev.id,
+    time: eventTimeToBlockTime(ev.time),
+    type: completedIds.has(ev.id) ? 'done' : 'confirmed',
+    title: ev.title,
+    description: ev.description || null,
+  }))
 
-  // Sincroniza "Mi Día" (timeline) con eventos de HOY.
-  // Antes solo AÑADÍA blocks — por eso cuando Nova decía "eliminé tus eventos"
-  // los blocks quedaban zombies en localStorage. Ahora también los elimina
-  // cuando el evento correspondiente deja de existir, y actualiza título/hora
-  // si cambiaron. Los blocks manuales (sin eventId) no se tocan.
-  useEffect(() => {
-    const todayISO = todayISODate()
-    // Solo eventos cuya fecha es EXACTAMENTE hoy. Eventos con date=null son
-    // legacy y no deben crear blocks "fantasma" que aparecen cada día. El
-    // default en useEvents.addEvent ya garantiza que los nuevos siempre
-    // tengan fecha; este filtro protege contra los antiguos.
-    const todayEvents = (events || []).filter((e) => e?.date === todayISO)
-    const eventById = new Map(todayEvents.map(e => [e.id, e]))
-
-    setBlocks((prev) => {
-      const prevArr = Array.isArray(prev) ? prev : []
-      const synced = []
-      const usedEventIds = new Set()
-
-      for (const b of prevArr) {
-        if (!b) continue
-        if (b.eventId) {
-          const ev = eventById.get(b.eventId)
-          if (!ev) continue // evento borrado → block también desaparece
-          synced.push({
-            ...b,
-            time: eventTimeToBlockTime(ev.time),
-            title: ev.title,
-            description: ev.description || null,
-          })
-          usedEventIds.add(b.eventId)
-        } else {
-          synced.push(b) // block manual (sin eventId) → preservar
-        }
-      }
-
-      for (const ev of todayEvents) {
-        if (!ev?.id || usedEventIds.has(ev.id)) continue
-        synced.push({
-          id: `blk-ev-${ev.id}`,
-          eventId: ev.id,
-          time: eventTimeToBlockTime(ev.time),
-          type: 'confirmed',
-          title: ev.title,
-          description: ev.description || null,
-        })
-      }
-
-      return synced
-    })
-  }, [events])
-
-  function acceptSuggestion(id) {
-    setBlocks((prev) => prev.map((b) => (b.id === id ? { ...b, type: 'confirmed' } : b)))
+  function setCompletion(id, done) {
+    const ids = blocks.filter(block => block.id === id ? done : block.type === 'done')
+      .map(block => block.eventId)
+    try {
+      localStorage.setItem(completionKey, JSON.stringify(ids))
+      setCompleted(ids)
+      setSaveError('')
+    } catch {
+      setSaveError('No se pudo guardar el cambio. Comprueba el espacio disponible e inténtalo de nuevo.')
+    }
   }
 
-  function dismissBlock(id) {
-    setBlocks((prev) => prev.filter((b) => b.id !== id))
+  function checkChange(result) {
+    setSaveError(result ? '' : 'No se pudo guardar el cambio. Inténtalo de nuevo.')
+    return Boolean(result)
   }
 
-  function completeBlock(id) {
-    setBlocks((prev) => prev.map((b) => (b.id === id ? { ...b, type: 'done' } : b)))
-  }
-
-  function uncompleteBlock(id) {
-    setBlocks((prev) => prev.map((b) => (b.id === id ? { ...b, type: 'confirmed' } : b)))
+  function removeEvent(eventId) {
+    return checkChange(eventId && onDeleteEvent?.(eventId))
   }
 
   function handleModalSave(formData) {
-    if (onAddEvent) onAddEvent(formData)
-    setBlocks((prev) => [...prev, {
-      id: `blk-${Date.now()}`,
-      time: formData.time || '—',
-      type: 'confirmed',
-      title: formData.title,
-      description: formData.description || null,
-    }])
+    if (!onAddEvent?.(formData)?.id) return false
     setShowModal(false)
+    return true
   }
 
   function seedNova(text, { autosubmit = true, context = null } = {}) {
@@ -965,6 +925,7 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
                 <MorningBrief inline {...morningBrief} />
               </div>
             )}
+            {saveError && <p role="alert" className="mb-3 text-sm text-error">{saveError}</p>}
             <header className={isDesktop ? 'mb-10' : 'mb-8'}>
               <p className={`text-primary font-bold uppercase tracking-[0.14em] mb-2.5 ${isDesktop ? 'text-xs' : 'text-[11px]'}`}>
                 {formatToday()}
@@ -1009,8 +970,8 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
                     : priority === 'Baja'
                       ? 'border-outline-variant'
                       : 'border-secondary'
-                  const handleToggle = () => { if (taskId) onToggleTask?.(taskId) }
-                  const handleTaskDelete = () => { if (taskId) onDeleteTask?.(taskId) }
+                  const handleToggle = () => checkChange(taskId && onToggleTask?.(taskId))
+                  const handleTaskDelete = () => checkChange(taskId && onDeleteTask?.(taskId))
                   const handleTaskLongPress = () => {
                     if (window.confirm(`¿Eliminar "${title}"?`)) handleTaskDelete()
                   }
@@ -1076,7 +1037,7 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
                                 {subtasks.map((s) => (
                                   <div
                                     key={s.id}
-                                    onClick={(e) => { e.stopPropagation(); if (s.taskId) onToggleTask?.(s.taskId) }}
+                                    onClick={(e) => { e.stopPropagation(); if (s.taskId) checkChange(onToggleTask?.(s.taskId)) }}
                                     style={{
                                       paddingLeft: '12px',
                                       paddingRight: '10px',
@@ -1110,13 +1071,7 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
                 const isActive = activeBlock?.id === id
                 const isNext = !activeBlock && nextBlock?.id === id
 
-                // Delete handler unificado — usa eventId cuando existe para borrar
-                // también de Supabase (antes solo se borraba el bloque local y la
-                // useEffect de sync lo volvía a resucitar porque el evento seguía vivo).
-                const handleDeleteBlock = () => {
-                  dismissBlock(id)
-                  if (eventId) onDeleteEvent?.(eventId)
-                }
+                const handleDeleteBlock = () => removeEvent(eventId)
                 const handleLongPressDelete = () => {
                   if (isSuggestion) return
                   if (window.confirm(`¿Eliminar "${title}"?`)) handleDeleteBlock()
@@ -1184,7 +1139,7 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
                           </div>
                           {isSuggestion ? (
                             <button
-                              onClick={(e) => { e.stopPropagation(); acceptSuggestion(id) }}
+                              onClick={(e) => { e.stopPropagation(); setCompletion(id, false) }}
                               className="text-[10px] font-bold px-2 py-0.5 rounded-full border border-secondary/20 hover:bg-secondary/10 text-secondary transition-colors"
                               style={{ flexShrink: 0 }}
                             >
@@ -1192,7 +1147,7 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
                             </button>
                           ) : _asReminderOnly ? null : type === 'done' ? (
                             <button
-                              onClick={(e) => { e.stopPropagation(); uncompleteBlock(id) }}
+                              onClick={(e) => { e.stopPropagation(); setCompletion(id, false) }}
                               className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-600 hover:bg-primary/10 hover:text-primary transition-colors"
                               style={{ flexShrink: 0, letterSpacing: '0.04em' }}
                               title="Deshacer"
@@ -1201,7 +1156,7 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
                             </button>
                           ) : (
                             <button
-                              onClick={(e) => { e.stopPropagation(); completeBlock(id) }}
+                              onClick={(e) => { e.stopPropagation(); setCompletion(id, true) }}
                               className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary hover:bg-emerald-100 hover:text-emerald-600 transition-colors"
                               style={{ flexShrink: 0 }}
                             >
@@ -1578,9 +1533,9 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
 
               {/* Contenido dinámico */}
               {activeBlock ? (
-                <SwipeableCard onDelete={() => { dismissBlock(activeBlock.id); if (activeBlock.eventId) onDeleteEvent?.(activeBlock.eventId) }}>
+                <SwipeableCard onDelete={() => removeEvent(activeBlock.eventId)}>
                   <LongPressZone
-                    onLongPress={() => { if (window.confirm(`¿Eliminar "${activeBlock.title}"?`)) { dismissBlock(activeBlock.id); if (activeBlock.eventId) onDeleteEvent?.(activeBlock.eventId) } }}
+                    onLongPress={() => { if (window.confirm(`¿Eliminar "${activeBlock.title}"?`)) removeEvent(activeBlock.eventId) }}
                     className="py-1"
                     title="Mantén apretado para eliminar"
                     data-next-event
@@ -1615,9 +1570,9 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
                   </LongPressZone>
                 </SwipeableCard>
               ) : reminderInFocus ? (
-                <SwipeableCard onDelete={() => { dismissBlock(upcomingReminder.id); if (upcomingReminder.eventId) onDeleteEvent?.(upcomingReminder.eventId) }}>
+                <SwipeableCard onDelete={() => removeEvent(upcomingReminder.eventId)}>
                   <LongPressZone
-                    onLongPress={() => { if (window.confirm(`¿Eliminar "${upcomingReminder.title}"?`)) { dismissBlock(upcomingReminder.id); if (upcomingReminder.eventId) onDeleteEvent?.(upcomingReminder.eventId) } }}
+                    onLongPress={() => { if (window.confirm(`¿Eliminar "${upcomingReminder.title}"?`)) removeEvent(upcomingReminder.eventId) }}
                     className="py-1"
                     title="Mantén apretado para eliminar"
                     data-next-event
@@ -1630,9 +1585,9 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
                   </LongPressZone>
                 </SwipeableCard>
               ) : nextBlock ? (
-                <SwipeableCard onDelete={() => { dismissBlock(nextBlock.id); if (nextBlock.eventId) onDeleteEvent?.(nextBlock.eventId) }}>
+                <SwipeableCard onDelete={() => removeEvent(nextBlock.eventId)}>
                   <LongPressZone
-                    onLongPress={() => { if (window.confirm(`¿Eliminar "${nextBlock.title}"?`)) { dismissBlock(nextBlock.id); if (nextBlock.eventId) onDeleteEvent?.(nextBlock.eventId) } }}
+                    onLongPress={() => { if (window.confirm(`¿Eliminar "${nextBlock.title}"?`)) removeEvent(nextBlock.eventId) }}
                     className="py-1"
                     title="Mantén apretado para eliminar"
                     data-next-event
@@ -1646,9 +1601,9 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
                   </LongPressZone>
                 </SwipeableCard>
               ) : flexibleBlock ? (
-                <SwipeableCard onDelete={() => { dismissBlock(flexibleBlock.id); if (flexibleBlock.eventId) onDeleteEvent?.(flexibleBlock.eventId) }}>
+                <SwipeableCard onDelete={() => removeEvent(flexibleBlock.eventId)}>
                   <LongPressZone
-                    onLongPress={() => { if (window.confirm(`¿Eliminar "${flexibleBlock.title}"?`)) { dismissBlock(flexibleBlock.id); if (flexibleBlock.eventId) onDeleteEvent?.(flexibleBlock.eventId) } }}
+                    onLongPress={() => { if (window.confirm(`¿Eliminar "${flexibleBlock.title}"?`)) removeEvent(flexibleBlock.eventId) }}
                     className="py-1"
                     title="Mantén apretado para eliminar"
                     data-next-event
@@ -1809,8 +1764,12 @@ export default function PlannerView({ onAddEvent, onEditEvent, onDeleteEvent, on
                 const res = onAddEvent?.(ev)
                 if (res?.id) created.push(res.id)
               }
+              if (!created.length) return false
               setRecurringSheetOpen(false)
-              if (created.length > 0 && onShowUndo) {
+              if (created.length !== series.length) {
+                setSaveError(`Se guardaron ${created.length} de ${series.length} reuniones. Revisa la Agenda antes de añadir las que faltan.`)
+              }
+              if (onShowUndo) {
                 onShowUndo(
                   `${summary} · ${created.length} reuniones creadas`,
                   () => created.forEach((id) => onDeleteEvent?.(id)),

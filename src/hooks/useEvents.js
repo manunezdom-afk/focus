@@ -68,10 +68,14 @@ function normalizeTitleForDedupe(t) {
 }
 
 export function useEvents() {
-  const { user } = useAuth()
+  const { user, loading } = useAuth()
   const accountEpochRef = useRef(null)
   accountEpochRef.current = advanceAccountEpoch(accountEpochRef.current, user?.id)
-  const collectionEpochRef = useRef(accountEpochRef.current)
+  const renderEpoch = accountEpochRef.current
+  const collectionEpochRef = useRef(null)
+  // A callback retained by a dialog or delayed action must belong to this
+  // exact session, even if the user leaves an account and returns to it.
+  const isCurrent = () => !loading && collectionEpochRef.current === renderEpoch && accountEpochRef.current === renderEpoch
   // IDs de eventos cuyo DELETE está en vuelo — evita que un refetch previo a la
   // confirmación de Supabase restaure el evento en el estado local (race condition
   // especialmente común en iOS donde visibilitychange dispara refetch en cada tap).
@@ -104,9 +108,6 @@ export function useEvents() {
     }
   }, [])
 
-  // Sin usuario arrancamos vacío: la caché global (focus_events sin userId)
-  // solía mostrar eventos de una sesión anterior al iniciar sesión otra vez.
-  // La fuente real al login es la tabla events de Supabase.
   const [events, setEventsState] = useState([])
   const eventsRef = useRef(events)
   const setEvents = (next) => {
@@ -114,7 +115,7 @@ export function useEvents() {
     eventsRef.current = value
     setEventsState(value)
   }
-  const commitEvents = (next) => collectionEpochRef.current === accountEpochRef.current && commitCachedCollection(next,
+  const commitEvents = (next) => isCurrent() && commitCachedCollection(next,
     value => dataService.setCachedEvents(value, user?.id), setEvents)
 
   const refetch = useCoalescedRefetch(async (tag = '') => {
@@ -164,15 +165,26 @@ export function useEvents() {
     pendingDeletesRef.current.clear()
     pendingUpsertsRef.current.clear()
     recentCreationsRef.current.clear()
-    collectionEpochRef.current = accountEpochRef.current
+    // Wait until session hydration finishes. A signed-in visitor should
+    // never see guest items, even briefly, or overwrite them on startup.
+    collectionEpochRef.current = loading ? null : renderEpoch
+    if (loading) return
     if (!user) {
-      // Al cerrar sesión, limpiamos el estado para que no quede contaminando
-      // la próxima sesión (antes los eventos se escribían a la caché global).
-      setEvents([])
-      return
+      const restore = () => {
+        if (isCurrent()) setEvents(dataService.getCachedEvents())
+      }
+      restore()
+      const onStorage = event => {
+        if (event.key === null || event.key === 'focus_events_guest') restore()
+      }
+      window.addEventListener('storage', onStorage)
+      window.addEventListener('pageshow', restore)
+      return () => {
+        window.removeEventListener('storage', onStorage)
+        window.removeEventListener('pageshow', restore)
+      }
     }
 
-    // Al cambiar de usuario, partimos del cache propio (no del global compartido)
     setEvents(dataService.getCachedEvents(user.id))
 
     refetchWithRetry.current('(init)')
@@ -215,11 +227,10 @@ export function useEvents() {
       window.removeEventListener('online', onOnline)
       supabase.removeChannel(channel)
     }
-  }, [user?.id, refetch])
-
-  // Mantiene el cache local sincronizado (scoped por user)
+  }, [user?.id, loading, refetch])
 
   function addEvent({ id: proposedId, title, time, endTime = null, description = '', subtitle = null, section = 'focus', icon = 'event', dotColor = 'bg-secondary-container', date = null, reminderOffsets = null, timezone = null }) {
+    if (!isCurrent() || typeof title !== 'string' || !title.trim()) return null
     if (proposedId && eventsRef.current.some(event => event.id === proposedId)) return eventsRef.current.find(event => event.id === proposedId)
     let tz = timezone
     if (!tz) {
@@ -299,11 +310,8 @@ export function useEvents() {
       }
     }
     focusLog(`[Focus] ➕ addEvent: "${newEvent.title}"`)
-    // Marcamos el evento como "upsert pendiente" ANTES del setEvents para
-    // que si el realtime de Supabase dispara un refetch entre este punto y
-    // el commit del upsert, el escudo lo preserve.
-    markPendingUpsert(newEvent)
     if (user) {
+      markPendingUpsert(newEvent)
       dataService.upsertEvent(newEvent, user.id).catch((err) => {
         console.warn('[Focus] ⚠️ upsertEvent falló, quedará en cola offline:', err)
       })
@@ -326,7 +334,7 @@ export function useEvents() {
     if (user) {
       dataService.deleteEvent(id, user.id)
         .catch(console.warn)
-        .finally(() => pendingDeletesRef.current.delete(id))
+        .finally(() => { if (isCurrent()) pendingDeletesRef.current.delete(id) })
     } else {
       pendingDeletesRef.current.delete(id)
     }
@@ -362,8 +370,10 @@ export function useEvents() {
       })
     const updated = next.find(event => event.id === id)
     if (!updated?.title || !commitEvents(next)) return null
-    markPendingUpsert(updated)
-    if (user) dataService.upsertEvent(updated, user.id).catch(console.warn)
+    if (user) {
+      markPendingUpsert(updated)
+      dataService.upsertEvent(updated, user.id).catch(console.warn)
+    }
     // Señalamos si es un cambio de hora (útil para aprender cuándo reprograma)
     if (updates.time) {
       logSignal('event_moved', { to_hour: parseEventHour(updates.time) })
@@ -371,5 +381,5 @@ export function useEvents() {
     return updated
   }
 
-  return { events: collectionEpochRef.current === accountEpochRef.current ? events : [], addEvent, deleteEvent, editEvent }
+  return { events: isCurrent() ? events : [], addEvent, deleteEvent, editEvent }
 }

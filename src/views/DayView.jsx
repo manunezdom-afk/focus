@@ -93,8 +93,11 @@ export default function DayView({ events = [], tasks = [], onAddEvent, onOpenTas
   function goToday() { setActiveDate(todayISO()) }
 
   function handleSave(formData) {
-    onAddEvent?.({ ...formData, date: activeDate })
+    if (!onAddEvent?.(formData)?.id) return false
+    setActiveDate(formData.date)
     setShowAdd(false)
+    setQuickAddInitial('')
+    return true
   }
 
   return (
@@ -302,7 +305,7 @@ export default function DayView({ events = [], tasks = [], onAddEvent, onOpenTas
         {showAdd && (
           <Suspense fallback={null}>
             <QuickAddSheet
-              onSave={(d) => { handleSave(d); setQuickAddInitial('') }}
+              onSave={handleSave}
               onCancel={() => { setShowAdd(false); setQuickAddInitial('') }}
               targetDate={activeDate}
               targetDateLabel={label}

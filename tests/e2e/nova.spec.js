@@ -494,7 +494,7 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
     expect(ids[1]).not.toBe(ids[0])
   })
 
-  for (const surface of ['Hilante', 'Mi Día']) {
+  for (const surface of ['Hilante', 'Hoy']) {
     test(`una desconexión en ${surface} conserva el borrador y reintenta el mismo UUID`, async ({ page }) => {
       const requests = []
       const title = `Lectura de red ${surface} E2E`
@@ -515,7 +515,7 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
         await page.evaluate(() => localStorage.setItem('focus_ai_consent_v2', '1'))
       }
       const composer = surface === 'Hilante' ? input(page) : page.getByRole('textbox').first()
-      const submit = () => surface === 'Hilante' ? sendButton(page) : page.getByRole('button', { name: 'arrow_upward', exact: true })
+      const submit = () => sendButton(page)
       await composer.fill(message)
       await submit().click()
       await expect(page.getByText('No pude conectar. Tu mensaje sigue aquí; vuelve a intentarlo.', { exact: true })).toBeVisible()

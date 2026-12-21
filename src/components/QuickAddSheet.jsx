@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { parseEvent } from '../utils/parseEvent'
 import {
@@ -23,7 +23,14 @@ const EXAMPLES = [
 
 export default function QuickAddSheet({ onSave, onCancel, targetDate, targetDateLabel, initialText = '', existingEvents = [] }) {
   const [input, setInput] = useState(initialText)
-  const [parsed, setParsed] = useState(null)
+  const [saveError, setSaveError] = useState('')
+  const result = useMemo(() => input.trim().length >= 3
+    ? parseEvent(input, { targetDate })
+    : null, [input, targetDate])
+  const parsed = result?.error ? null : result
+  const dateLabel = parsed?.date && parsed.date !== targetDate
+    ? new Date(parsed.date + 'T12:00:00').toLocaleDateString('es', { weekday: 'long', month: 'long', day: 'numeric' })
+    : targetDateLabel
   const [placeholderIdx, setPlaceholderIdx] = useState(0)
   // Duración elegida por el usuario en esta sesión del sheet. null significa
   // "sin seleccionar aún"; 0 = sin hora de término (explícito); >0 = minutos.
@@ -34,12 +41,19 @@ export default function QuickAddSheet({ onSave, onCancel, targetDate, targetDate
   const inputRef = useRef(null)
   const { prefs } = useAppPreferences()
 
+  function updateText(text) {
+    setInput(text)
+    setChosenDuration(null)
+    setSaveError('')
+    setVoiceError(null)
+  }
+
   // Dictado por voz. El usuario puede llenar el input hablando y luego
   // confirmar con "Añadir" — la NLP corre igual sobre lo dictado, así que
   // "futbol mañana a las 5" funciona dictado o tipeado.
   const dictation = useVoiceDictation({
-    onTranscript: (text) => setInput(text),
-    onFinalize:   (text) => setInput(text),
+    onTranscript: updateText,
+    onFinalize: updateText,
     onError: (code) => {
       if (code === 'unsupported') {
         setVoiceError(
@@ -81,21 +95,6 @@ export default function QuickAddSheet({ onSave, onCancel, targetDate, targetDate
     return () => popModal()
   }, [])
 
-  // Live NLP parse as the user types
-  useEffect(() => {
-    const trimmed = input.trim()
-    if (trimmed.length < 3) {
-      setParsed(null)
-      setChosenDuration(null)
-      return
-    }
-    const result = parseEvent(trimmed)
-    setParsed(result)
-    // Reset choice cuando el usuario cambia el texto — evita arrastrar una
-    // duración que ya no aplica (ej: cambió el título de reunión a cena).
-    setChosenDuration(null)
-  }, [input])
-
   // ¿El usuario fue explícito en la duración dentro del texto?
   const hasExplicitDuration = parsed?.durationMinutes != null
   // ¿Inferimos una duración con alta/media confianza para ese tipo de evento?
@@ -107,8 +106,7 @@ export default function QuickAddSheet({ onSave, onCancel, targetDate, targetDate
   // 1) Solo si ya hay una hora de inicio parseada (sin hora, la duración no
   //    aplica — el evento es "flexible").
   // 2) El texto no fue explícito sobre duración.
-  // 3) La preferencia del usuario es "preguntar" (ask) O no pudimos inferir
-  //    con confianza razonable.
+  // 3) La preferencia del usuario es "preguntar" (ask).
   const needsDurationStep = Boolean(
     parsed?.startTime &&
     !hasExplicitDuration &&
@@ -136,38 +134,30 @@ export default function QuickAddSheet({ onSave, onCancel, targetDate, targetDate
     return parsed.startTime || ''
   }
 
+  const finalTime = resolveFinalTime()
+
   function handleConfirm() {
     if (!parsed) return
     if (needsDurationStep && chosenDuration === null) return
     // Si el usuario confirma mientras la sesión de voz sigue abierta,
     // cerramos la captura para liberar el mic antes de notificar al padre.
     if (dictation.isListening) dictation.stop()
-    const finalTime = resolveFinalTime()
-    onSave({
+    const saved = onSave({
       title: parsed.title,
       time: finalTime,
-      date: targetDate || parsed.date, // YYYY-MM-DD — va al campo date, no a description
+      date: parsed.date,
       description: '',           // notas del usuario: vacío al crear
       section: parsed.section,
       icon: parsed.icon,
       dotColor: parsed.dotColor,
     })
+    if (!saved) setSaveError('No se pudo guardar el evento. Tu texto sigue aquí. Vuelve a intentarlo.')
   }
 
-  // Conflictos: calculamos contra `existingEvents` el mismo payload que se
-  // guardaría si el usuario pulsa "Añadir" ahora. No bloqueamos el flujo —
-  // el usuario sigue pudiendo confirmar — solo avisamos visiblemente. Fuente
-  // de la verdad igual que al guardar: fecha objetivo + resolveFinalTime().
-  const conflicts = (() => {
-    const effectiveDate = targetDate || parsed?.date
-    if (!effectiveDate || !parsed?.startTime) return []
-    const finalTime = resolveFinalTime()
-    if (!finalTime) return []
-    return findOverlappingEvents(
-      { date: effectiveDate, time: finalTime },
-      existingEvents,
-    )
-  })()
+  // La vista previa, los conflictos y el guardado usan la misma fecha y hora.
+  const conflicts = parsed && finalTime
+    ? findOverlappingEvents({ date: parsed.date, time: finalTime }, existingEvents)
+    : []
 
   // Resumen de la duración resuelta — mostrado bajo la vista previa para que
   // el usuario vea exactamente qué va a guardar.
@@ -206,10 +196,10 @@ export default function QuickAddSheet({ onSave, onCancel, targetDate, targetDate
           <h2 className="font-headline font-extrabold text-xl text-on-surface">
             Añadir evento
           </h2>
-          {targetDateLabel ? (
+          {dateLabel ? (
             <div className="flex items-center gap-1.5 mt-1">
               <span className="material-symbols-outlined text-primary text-[14px]">calendar_today</span>
-              <p className="text-sm font-semibold text-primary first-letter:uppercase">{targetDateLabel}</p>
+              <p className="text-sm font-semibold text-primary first-letter:uppercase">{dateLabel}</p>
             </div>
           ) : (
             <p className="text-sm text-outline mt-1">
@@ -236,7 +226,8 @@ export default function QuickAddSheet({ onSave, onCancel, targetDate, targetDate
               ref={inputRef}
               type="text"
               value={input}
-              onChange={(e) => { setInput(e.target.value); if (voiceError) setVoiceError(null) }}
+              aria-label="Título, fecha y hora del evento"
+              onChange={(e) => updateText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && parsed && !(needsDurationStep && chosenDuration === null)) {
                   handleConfirm()
@@ -249,7 +240,7 @@ export default function QuickAddSheet({ onSave, onCancel, targetDate, targetDate
             {input && !dictation.isListening && (
               <button
                 type="button"
-                onClick={() => setInput('')}
+                onClick={() => updateText('')}
                 aria-label="Limpiar texto"
                 className="flex-shrink-0 text-outline hover:text-on-surface transition-colors"
               >
@@ -265,6 +256,9 @@ export default function QuickAddSheet({ onSave, onCancel, targetDate, targetDate
               }}
             />
           </div>
+          {(result?.error || saveError) && (
+            <p role="alert" className="mt-2 text-sm text-error px-1">{result?.error || saveError}</p>
+          )}
           {voiceError && (
             <p className="mt-2 text-[12px] text-amber-600 dark:text-amber-400 px-1 leading-snug">
               {voiceError}
@@ -286,9 +280,7 @@ export default function QuickAddSheet({ onSave, onCancel, targetDate, targetDate
             <div className="flex-1 min-w-0">
               <p className="font-bold text-on-surface truncate">{parsed.title}</p>
               <p className="text-sm text-outline mt-0.5">
-                {targetDateLabel
-                  ? [targetDateLabel, durationSummary || parsed.time].filter(Boolean).join(' · ')
-                  : [parsed.date !== 'Hoy' ? parsed.date : '', durationSummary || parsed.time].filter(Boolean).join(' · ') || 'Sin horario definido'}
+                {[dateLabel || parsed.date, durationSummary || parsed.time].filter(Boolean).join(' · ')}
               </p>
             </div>
             <span className="material-symbols-outlined text-primary/60 text-xl flex-shrink-0">

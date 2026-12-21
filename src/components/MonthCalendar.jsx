@@ -63,8 +63,13 @@ export default function MonthCalendar({ events, onAddEvent, onDeleteEvent }) {
   }
 
   function handleSave(formData) {
-    onAddEvent({ ...formData, date: selectedDate })
+    if (!onAddEvent?.(formData)?.id) return false
+    const [year, month] = formData.date.split('-').map(Number)
+    setViewYear(year)
+    setViewMonth(month - 1)
+    setSelectedDate(formData.date)
     setShowSheet(false)
+    return true
   }
 
   return (

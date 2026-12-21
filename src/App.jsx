@@ -452,9 +452,11 @@ export default function App() {
       icon: 'psychology',
       dotColor: 'bg-secondary-container',
     })
-    if (created?.id) {
-      showUndo('Evento añadido para mañana', () => deleteEvent(created.id))
+    if (!created?.id) {
+      setApprovalToast({ id: Date.now(), label: 'No se pudo guardar el evento. Inténtalo de nuevo.', error: true })
+      return
     }
+    showUndo('Evento añadido para mañana', () => deleteEvent(created.id))
     dismissInboxDemo()
     setInboxOpen(false)
   }
@@ -538,9 +540,22 @@ export default function App() {
   const [notifPanelOpen,      setNotifPanelOpen]      = useState(false)
   const [importExportOpen,    setImportExportOpen]    = useState(false)
   const [importExportInitialTab, setImportExportInitialTab] = useState('export')
-  const [selectedEvent, setSelectedEvent] = useState(null)
+  const [selection, setSelectedEvent] = useState(null)
+  const selectedEvent = selection?.owner === user?.id ? selection?.event : null
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteQuickAdd, setPaletteQuickAdd] = useState(false)
+
+  const previousOwner = useRef(user?.id)
+  useEffect(() => {
+    if (previousOwner.current === user?.id) return
+    previousOwner.current = user?.id
+    setUndoable(null)
+    setApprovalToast(null)
+    setSelectedEvent(null)
+    setPaletteQuickAdd(false)
+    setImportExportOpen(false)
+    if (activeViewRef.current === 'task-detail') navigate('calendar')
+  }, [user?.id])
 
   // ── Command Palette ⌘K ────────────────────────────────────────────────────
   useEffect(() => {
@@ -622,7 +637,7 @@ export default function App() {
 
   function openTaskDetail(event = null) {
     const fromView = activeViewRef.current
-    setSelectedEvent(event)
+    setSelectedEvent({ owner: user?.id, event })
     setPreviousView(SUB_VIEWS.has(fromView) ? (previousView || 'planner') : fromView)
     setRouteMotion(getRouteMotion(fromView, 'task-detail', 'deeper'))
     activeViewRef.current = 'task-detail'
@@ -684,7 +699,7 @@ export default function App() {
   })
 
   function handleSaveTask(updates) {
-    if (selectedEvent?.id) editEvent(selectedEvent.id, updates)
+    return selectedEvent?.id ? editEvent(selectedEvent.id, updates) : null
   }
 
   const isDetail = activeView === 'task-detail'
@@ -877,7 +892,7 @@ export default function App() {
             Suspense envuelve TODO para cubrir las vistas lazy. El fallback ya
             no es null: una estructura liviana evita flashes y comunica progreso. */}
         {(
-          <AnimatePresence mode="sync">
+          <AnimatePresence key={user?.id || 'guest'} mode="sync">
             <motion.div
               key={activeView}
               custom={routeMotion}
@@ -895,7 +910,7 @@ export default function App() {
                   el motion.div padre. */}
               <div ref={swipeWrapperRef} className="w-full" style={{ willChange: 'transform' }}>
               <Suspense fallback={<RouteFallback activeView={activeView} isDesktop={isDesktop} />}>
-              {activeView === 'planner' && <PlannerView {...plannerProps} isDesktop={isDesktop} />}
+              {activeView === 'planner' && <PlannerView owner={user?.id || 'guest'} {...plannerProps} isDesktop={isDesktop} />}
 
               {activeView === 'calendar' && (
                 <CalendarView
@@ -999,6 +1014,7 @@ export default function App() {
       {activeView !== 'planner' && (
         <Suspense fallback={null}>
           <NovaWidget
+            key={user?.id || 'guest'}
             events={events}
             tasks={tasks}
             onAddEvent={addEvent}
@@ -1221,6 +1237,7 @@ export default function App() {
       {importExportOpen && (
         <Suspense fallback={<SheetFallback label="Cargando importar y exportar" />}>
           <ImportExportSheet
+            key={user?.id || 'guest'}
             isOpen={importExportOpen}
             onClose={() => setImportExportOpen(false)}
             events={events}
@@ -1250,7 +1267,11 @@ export default function App() {
       {paletteQuickAdd && (
         <Suspense fallback={<SheetFallback label="Abriendo creación rápida" />}>
           <QuickAddSheet
-            onSave={(formData) => { addEvent(formData); setPaletteQuickAdd(false) }}
+            onSave={(formData) => {
+              if (!addEvent(formData)?.id) return false
+              setPaletteQuickAdd(false)
+              return true
+            }}
             onCancel={() => setPaletteQuickAdd(false)}
             existingEvents={events}
           />

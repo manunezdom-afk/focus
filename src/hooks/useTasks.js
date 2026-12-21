@@ -51,10 +51,14 @@ function createTaskId() {
 }
 
 export function useTasks() {
-  const { user } = useAuth()
+  const { user, loading } = useAuth()
   const accountEpochRef = useRef(null)
   accountEpochRef.current = advanceAccountEpoch(accountEpochRef.current, user?.id)
-  const collectionEpochRef = useRef(accountEpochRef.current)
+  const renderEpoch = accountEpochRef.current
+  const collectionEpochRef = useRef(null)
+  // A callback retained by a dialog or delayed action must belong to this
+  // exact session, even if the user leaves an account and returns to it.
+  const isCurrent = () => !loading && collectionEpochRef.current === renderEpoch && accountEpochRef.current === renderEpoch
   // Mismo patrón que useEvents: si el usuario borra y un refetch llega antes
   // de que Supabase confirme el DELETE, ignoramos la tarea "resucitada".
   const pendingDeletesRef = useRef(new Set())
@@ -77,9 +81,6 @@ export function useTasks() {
     }
   }
 
-  // Sin usuario arrancamos vacío: la caché global (focus_tasks sin userId)
-  // solía dejar "tareas fantasma" de sesiones anteriores flotando al iniciar
-  // sesión. Las tareas reales llegan del refetch a Supabase con user.id.
   const [tasks, setTasksState] = useState([])
   const tasksRef = useRef(tasks)
   const setTasks = (next) => {
@@ -87,7 +88,7 @@ export function useTasks() {
     tasksRef.current = value
     setTasksState(value)
   }
-  const commitTasks = (next) => collectionEpochRef.current === accountEpochRef.current && commitCachedCollection(next,
+  const commitTasks = (next) => isCurrent() && commitCachedCollection(next,
     value => dataService.setCachedTasks(value, user?.id), setTasks)
 
   const refetch = useCoalescedRefetch(async (tag = '') => {
@@ -141,12 +142,24 @@ export function useTasks() {
     pendingDeletesRef.current.clear()
     pendingUpsertsRef.current.clear()
     recentCreationsRef.current.clear()
-    collectionEpochRef.current = accountEpochRef.current
+    // Wait until session hydration finishes. A signed-in visitor should
+    // never see guest items, even briefly, or overwrite them on startup.
+    collectionEpochRef.current = loading ? null : renderEpoch
+    if (loading) return
     if (!user) {
-      // Al cerrar sesión limpiamos el estado para que la caché global no
-      // quede contaminada con tareas del usuario anterior.
-      setTasks([])
-      return
+      const restore = () => {
+        if (isCurrent()) setTasks(dataService.getCachedTasks())
+      }
+      restore()
+      const onStorage = event => {
+        if (event.key === null || event.key === 'focus_tasks_guest') restore()
+      }
+      window.addEventListener('storage', onStorage)
+      window.addEventListener('pageshow', restore)
+      return () => {
+        window.removeEventListener('storage', onStorage)
+        window.removeEventListener('pageshow', restore)
+      }
     }
 
     setTasks(hydrateTasksWithLinks(dataService.getCachedTasks([], user.id), user.id))
@@ -191,10 +204,11 @@ export function useTasks() {
       window.removeEventListener('online', onOnline)
       supabase.removeChannel(channel)
     }
-  }, [user?.id, refetch])
+  }, [user?.id, loading, refetch])
 
 
   function addTask({ id: proposedId, label, priority = 'Media', category = 'hoy', linkedEventId = null, parentTaskId = null, date = null, time = null }) {
+    if (!isCurrent()) return null
     const cleanLabel = cleanGeneratedTitle(label) || label
     if (typeof cleanLabel !== 'string' || !cleanLabel.trim()) return null
     if (proposedId && tasksRef.current.some(task => task.id === proposedId)) return tasksRef.current.find(task => task.id === proposedId)
@@ -229,11 +243,13 @@ export function useTasks() {
         if (now - v.at > DEDUPE_WINDOW_MS * 2) recentCreationsRef.current.delete(k)
       }
     }
-    // Proteger contra refetch que llegue antes de que Supabase confirme.
-    markPendingUpsert(t)
-    if (user) dataService.upsertTask(t, user.id).catch(console.warn)
-    if (linkedEventId) setTaskLink(t.id, linkedEventId, user?.id)
-    if (t.parentTaskId) setTaskParent(t.id, t.parentTaskId, user?.id)
+    // Guest task links live in the task itself. Never read legacy global maps.
+    if (user) {
+      markPendingUpsert(t)
+      dataService.upsertTask(t, user.id).catch(console.warn)
+      if (linkedEventId) setTaskLink(t.id, linkedEventId, user.id)
+      if (t.parentTaskId) setTaskParent(t.id, t.parentTaskId, user.id)
+    }
     return t
   }
 
@@ -248,12 +264,12 @@ export function useTasks() {
     if (!commitTasks(tasksRef.current.filter(task => task.id !== id))) return false
     pendingDeletesRef.current.add(id)
     pendingUpsertsRef.current.delete(id)
-    clearTaskLink(id, user?.id)
-    clearTaskParent(id, user?.id)
     if (user) {
+      clearTaskLink(id, user.id)
+      clearTaskParent(id, user.id)
       dataService.deleteTask(id, user.id)
         .catch(console.warn)
-        .finally(() => pendingDeletesRef.current.delete(id))
+        .finally(() => { if (isCurrent()) pendingDeletesRef.current.delete(id) })
     } else {
       pendingDeletesRef.current.delete(id)
     }
@@ -267,8 +283,10 @@ export function useTasks() {
     if (typeof updated.label !== 'string' || !updated.label.trim()) return null
     if ('done' in updates) updated.doneAt = updated.done ? (target.doneAt || Date.now()) : null
     if (!commitTasks(tasksRef.current.map(task => task.id === id ? updated : task))) return null
-    markPendingUpsert(updated)
-    if (user) dataService.upsertTask(updated, user.id).catch(console.warn)
+    if (user) {
+      markPendingUpsert(updated)
+      dataService.upsertTask(updated, user.id).catch(console.warn)
+    }
     if (!target.done && updated.done) {
       const now = new Date()
       logSignal('task_completed', { hour: now.getHours(), weekday: now.getDay(), category: updated.category, priority: updated.priority })
@@ -285,5 +303,5 @@ export function useTasks() {
     return updated
   }
 
-  return { tasks: collectionEpochRef.current === accountEpochRef.current ? tasks : [], addTask, toggleTask, deleteTask, updateTask }
+  return { tasks: isCurrent() ? tasks : [], addTask, toggleTask, deleteTask, updateTask }
 }

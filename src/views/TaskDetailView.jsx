@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import TimePickerSheet from '../components/TimePickerSheet'
 
 const REMINDER_PRESETS = [
@@ -24,6 +24,9 @@ export default function TaskDetailView({ event, onBack, onSave, onDelete }) {
     Array.isArray(event?.reminderOffsets) ? [...event.reminderOffsets] : null,
   )
   const [saved, setSaved] = useState(false)
+  const [error, setError] = useState('')
+  const closeTimer = useRef(null)
+  useEffect(() => () => clearTimeout(closeTimer.current), [])
   const [showTimePicker, setShowTimePicker] = useState(false)
 
   const usingDefaults = reminderOffsets === null
@@ -47,15 +50,22 @@ export default function TaskDetailView({ event, onBack, onSave, onDelete }) {
       section,
       reminderOffsets,
     }
-    onSave?.(updates)
+    if (!onSave?.(updates)?.id) {
+      setError('No se pudieron guardar los cambios. Revisa el espacio disponible e inténtalo de nuevo.')
+      return
+    }
+    setError('')
     setSaved(true)
-    setTimeout(() => { setSaved(false); onBack?.() }, 900)
+    closeTimer.current = setTimeout(() => { setSaved(false); onBack?.() }, 900)
   }
 
   function handleDelete() {
     if (!event?.id) { onBack?.(); return }
     if (!confirm(`¿Eliminar "${event.title}"?`)) return
-    onDelete?.(event.id)
+    if (!onDelete?.(event.id)) {
+      setError('No se pudo eliminar el evento. Inténtalo de nuevo.')
+      return
+    }
     onBack?.()
   }
 
@@ -215,10 +225,10 @@ export default function TaskDetailView({ event, onBack, onSave, onDelete }) {
             </div>
           )}
 
-          {/* Actions */}
+          {error && <p role="alert" className="text-sm text-error">{error}</p>}
           <div className="flex flex-col gap-3 pt-4">
             <button
-              type="submit"
+              type="submit" disabled={saved}
               className={`w-full py-4 rounded-xl font-bold text-white transition-colors ${
                 saved ? 'bg-emerald-500' : 'bg-primary hover:bg-primary/90'
               }`}
@@ -236,7 +246,7 @@ export default function TaskDetailView({ event, onBack, onSave, onDelete }) {
               {event?.id && (
                 <button
                   type="button"
-                  onClick={handleDelete}
+                  onClick={handleDelete} disabled={saved}
                   className="flex-1 py-3 rounded-xl font-semibold text-error hover:bg-error/10 transition-colors flex items-center justify-center gap-1.5"
                 >
                   <span className="material-symbols-outlined text-[18px]">delete</span>

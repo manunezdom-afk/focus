@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { downloadICS, eventsToICS } from '../utils/icsExport'
 import { parseICS }           from '../utils/icsImport'
-import { parseEvent }         from '../utils/parseEvent'
+import { parseEventLines }    from '../utils/parseEvent'
 import { googleCalendarUrl }  from '../utils/googleCalendarUrl'
 import { apiFetch, apiUrl }    from '../lib/apiClient'
 import { supabase }           from '../lib/supabase'
@@ -567,7 +567,9 @@ function ImportICSTab({ onImport }) {
     setError('')
     setImported(false)
 
+    setPreview([])
     const reader = new FileReader()
+    reader.onerror = () => setError('No se pudo leer el archivo. Selecciónalo de nuevo.')
     reader.onload = (ev) => {
       try {
         const parsed = parseICS(ev.target.result)
@@ -588,11 +590,15 @@ function ImportICSTab({ onImport }) {
   }
 
   function handleConfirm() {
-    preview.forEach((ev) => onImport(ev))
+    const pending = preview.filter(event => !onImport(event)?.id)
+    setPreview(pending)
+    if (pending.length) {
+      setError('Quedan eventos por guardar. Revisa la lista y vuelve a intentarlo.')
+      return
+    }
+    setError('')
     setImported(true)
-    setPreview([])
     if (fileRef.current) fileRef.current.value = ''
-    console.log(`[Focus] 📥 Imported ${preview.length} events from ICS`)
   }
 
   return (
@@ -609,7 +615,7 @@ function ImportICSTab({ onImport }) {
       >
         <span className="material-symbols-outlined text-primary text-4xl">upload_file</span>
         <span className="font-bold text-primary text-sm">Seleccionar archivo .ics</span>
-        <span className="text-xs text-outline font-medium">o arrastra aquí</span>
+
       </button>
       <input
         ref={fileRef}
@@ -640,7 +646,7 @@ function ImportICSTab({ onImport }) {
 
       {/* Error */}
       {error && (
-        <div className="p-4 bg-error/10 rounded-xl border border-error/20">
+        <div role="alert" className="p-4 bg-error/10 rounded-xl border border-error/20">
           <p className="text-sm text-error font-semibold">{error}</p>
         </div>
       )}
@@ -686,23 +692,12 @@ function TextTab({ onImport }) {
   const [preview, setPreview] = useState([])
   const [imported, setImported] = useState(false)
 
+  const [error, setError] = useState('')
+
   function handleParse() {
-    const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
-    const parsed = lines.map((line) => {
-      const result = parseEvent(line)
-      return {
-        id:          `evt-txt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-        title:       result.title,
-        time:        result.time,
-        description: result.date !== 'Hoy' ? result.date : '',
-        section:     result.section,
-        featured:    false,
-        icon:        result.icon,
-        dotColor:    result.dotColor,
-        date:        null,
-      }
-    })
-    setPreview(parsed)
+    const result = parseEventLines(text)
+    setPreview(result.events)
+    setError(result.error || '')
     setImported(false)
   }
 
@@ -711,18 +706,23 @@ function TextTab({ onImport }) {
   }
 
   function handleConfirm() {
-    preview.forEach((ev) => onImport(ev))
+    const pending = preview.filter((event) => !onImport(event)?.id)
+    setPreview(pending)
+    if (pending.length) {
+      setText(pending.map((event) => event.originalText).join('\n'))
+      setError('No se pudieron guardar todos los eventos. Revisa los pendientes y vuelve a intentarlo.')
+      return
+    }
+    setError('')
     setImported(true)
-    setPreview([])
     setText('')
-    console.log(`[Focus] 📥 Imported ${preview.length} events from text`)
   }
 
   return (
     <div className="space-y-5">
       <p className="text-sm text-on-surface-variant font-medium leading-relaxed">
         Escribe o pega varios eventos, <span className="font-bold text-on-surface">uno por línea</span>.
-        El asistente los reconoce automáticamente.
+        Revisa las fechas y horas antes de guardar.
       </p>
 
       {/* Example */}
@@ -736,7 +736,7 @@ function TextTab({ onImport }) {
       {/* Textarea */}
       <textarea
         value={text}
-        onChange={(e) => { setText(e.target.value); setPreview([]); setImported(false) }}
+        onChange={(e) => { setText(e.target.value); setPreview([]); setImported(false); setError('') }}
         placeholder={'gym lunes a las 7\nreunión martes a las 10\ncena viernes a las 8'}
         rows={5}
         className="w-full bg-surface-container-low rounded-xl p-4 text-sm font-medium text-on-surface placeholder:text-outline/40 focus:outline-none focus:ring-2 focus:ring-primary/20 resize-none"
@@ -748,8 +748,10 @@ function TextTab({ onImport }) {
         className="w-full py-3.5 rounded-2xl bg-surface-container-high text-on-surface font-bold flex items-center justify-center gap-2 disabled:opacity-30 active:scale-[0.98] transition-all"
       >
         <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
-        Analizar con IA
+        Ver vista previa
       </button>
+
+      {error && <p role="alert" className="text-sm text-error">{error}</p>}
 
       {/* Success */}
       {imported && (
@@ -1037,7 +1039,7 @@ function PhotoTab({ onImport }) {
 
       {/* Error */}
       {error && (
-        <div className="p-4 bg-error/10 rounded-xl border border-error/20">
+        <div role="alert" className="p-4 bg-error/10 rounded-xl border border-error/20">
           <p className="text-sm text-error font-semibold">{error}</p>
         </div>
       )}
