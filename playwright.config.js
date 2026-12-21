@@ -38,7 +38,13 @@ export default defineConfig({
       // 393x659 simulando barra de URL — falsamente reportaba contenido
       // bajo la nav bar que en device real está holgado.
       name: 'webkit-mobile',
+      // Los simuladores WebKit de CI pueden tardar varios segundos en
+      // estabilizar la hoja. Mantener las comprobaciones de visibilidad y
+      // pulsación real, con margen para los flujos de varios pasos.
+      timeout: 60_000,
       use: {
+        actionTimeout: 15_000,
+        reducedMotion: 'reduce',
         ...devices['iPhone 14 Pro'],
         viewport: { width: 393, height: 852 },
       },

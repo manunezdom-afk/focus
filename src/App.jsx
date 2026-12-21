@@ -385,6 +385,7 @@ export default function App() {
   // vive 7s y luego desaparece; si llega otro undoable antes, reemplaza al
   // anterior (lo pendiente se considera aceptado).
   const [undoable, setUndoable] = useState(null)
+  const dismissUndo = useCallback(() => setUndoable(null), [])
   const showUndo = (message, undo) => {
     if (!undo) return
     setUndoable({ id: `undo-${Date.now()}`, message, undo })
@@ -1060,7 +1061,7 @@ export default function App() {
       )}
 
       {/* Undo global ───────────────────────────────────────────────────────── */}
-      <UndoToast action={undoable} onDismiss={() => setUndoable(null)} />
+      <UndoToast action={undoable} onDismiss={dismissUndo} />
 
       {/* Toast de confirmación al aprobar sugerencia ──────────────────────── */}
       <AnimatePresence>

@@ -1,7 +1,7 @@
 import { clearEventReference, rememberEventReceipt, consumeEventReference } from '../utils/assistantEventReference.js'
 import { assistantTransportFailure } from '../utils/assistantTransportFailure.js'
 import { callFocusAssistant } from '../services/hilanteClient.js'
-import { useState, useRef, useEffect, useCallback, memo } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, memo } from 'react'
 import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useUserProfile } from '../hooks/useUserProfile'
@@ -150,7 +150,7 @@ function NovaWidget({
   const srRef       = useRef(null)
   const pressTimer  = useRef(null)
   const historyRef  = useRef([])
-  const chatEndRef  = useRef(null)
+  const chatScrollRef = useRef(null)
   const photoInputRef = useRef(null)
   // Speech recognition internals (ver useEffect de SR más abajo):
   //   · isRunningRef       — guard real del estado del engine (más fiable que
@@ -258,10 +258,12 @@ function NovaWidget({
     }
   }, [isOpen, isDesktop])
 
-  // Auto-scroll al fondo del chat
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [chatHistory, displayedText, chips, reply, consentPendingMsg, consentPendingPhoto])
+  // Desplazar solo el historial antes de pintar. Encadenar scrollIntoView
+  // al escribir movía también la página y los botones de la hoja en Safari.
+  useLayoutEffect(() => {
+    const history = chatScrollRef.current
+    if (history) history.scrollTop = history.scrollHeight
+  }, [isOpen, chatHistory, displayedText, chips, reply, consentPendingMsg, consentPendingPhoto])
 
   // Ref a la última versión de sendMessage — el useEffect del SR se monta una
   // sola vez y si capturáramos el closure inicial, al dictar tendríamos un
@@ -762,7 +764,7 @@ function NovaWidget({
       </div>
 
       {/* Chat history */}
-      <div className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-2 min-h-0 scroll-contain">
+      <div ref={chatScrollRef} className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-2 min-h-0 scroll-contain">
         {chatHistory.length === 0 && !isLoading && (
           <div className="flex-1 flex flex-col items-center justify-center px-4 py-8">
             <span
@@ -919,7 +921,6 @@ function NovaWidget({
           </div>
         )}
 
-        <div ref={chatEndRef} />
       </div>
 
       {/* Input
