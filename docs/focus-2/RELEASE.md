@@ -1,6 +1,6 @@
 # Preparación de release — Focus 2.0
 
-Actualizado: 2026-09-08. Reemplaza la ficha antigua de App Store y el QA de Capacitor. Fuente iOS: **ios-native/Focus.xcodeproj**, scheme **Focus**. Decisiones y registro de validación: [README.md](README.md).
+Actualizado el 21 de diciembre de 2026. Reemplaza la ficha antigua de App Store y el QA de Capacitor. Fuente iOS: **ios-native/Focus.xcodeproj**, scheme **Focus**. Decisiones y registro de validación: [README.md](README.md).
 
 ## Producto actual
 
@@ -12,27 +12,56 @@ Focus convierte lo que tienes en mente en un siguiente paso: **capturar → orga
 - **Hilante:** entrada natural y seguimiento, con el mismo ejecutor que Hoy.
 - **Ajustes:** cuenta, sincronización, memoria, consentimiento de IA, permisos y apariencia.
 
-Se empieza sin cuenta, con listas vacías y datos en este iPhone. Los ejemplos se identifican y no se guardan automáticamente. Las peticiones sencillas pueden interpretarse en el dispositivo; las que necesitan el servicio de IA requieren cuenta, conexión y consentimiento. El dictado exige reconocimiento disponible en el dispositivo y permite revisar el texto.
+Se empieza sin cuenta, con listas vacías y datos en este iPhone. Los ejemplos se identifican y no se guardan automáticamente. La captura manual funciona sin IA. Las conversaciones con Hilante requieren cuenta, conexión y consentimiento para enviarse a OpenAI. El dictado exige reconocimiento disponible en el dispositivo y permite revisar el texto.
 
 El calendario del iPhone se consulta con permiso y se modifica en Calendario. Un evento del iPhone se puede eliminar de Focus: deja de verse en Focus y sigue igual en Calendario. Una fecha límite de tarea no programa automáticamente un aviso: los avisos se configuran en los eventos.
 
 No anunciar importación desde fotos, recordatorios geográficos, voz conversacional continua, conexiones directas con Google/Outlook ni planificación autónoma.
 
-## Texto provisional de presentación
+## Borrador para App Store Connect
 
-**Nombre:** Focus
+La versión comercial del proyecto es 1.0. Focus 2.0 identifica la etapa interna del producto. El titular aún debe confirmar el nombre y comprobar su disponibilidad.
 
-**Subtítulo:** De pendiente a hecho
+| Campo | Propuesta |
+| --- | --- |
+| Nombre | Focus: agenda con Hilante |
+| Subtítulo | Tareas y recordatorios por voz |
+| Palabras clave | planificador,calendario,pendientes,organizar,rutina,estudio,semana,asistente,ia,productividad |
+| Categoría | Productividad |
+| Idioma inicial | Español |
+| Soporte | https://www.usefocus.me/soporte |
+| Privacidad | https://www.usefocus.me/privacidad |
 
-> Focus reúne tus pendientes y tu agenda para ayudarte a decidir qué hacer ahora.
+### Descripción
+
+> Cuando se te ocurra algo, anótalo en Focus. Puedes empezar sin cuenta y guardar tus pendientes y eventos en el iPhone.
 >
-> Escribe lo que necesitas, guarda una tarea o crea un evento. Añade una fecha si hace falta y marca lo que vas terminando. También puedes crear y editar todo a mano.
+> Abre Hoy para ver qué toca ahora y qué viene después. En Pendientes puedes dar prioridad a una tarea, añadirle una fecha y marcarla cuando termines. En Agenda puedes ver el día, la semana o el mes y elegir cuándo quieres recibir un aviso.
 >
-> Hoy reúne lo que necesita atención. En Pendientes puedes revisar tus tareas; en Agenda, ver tus eventos por día, semana o mes. Hilante permite continuar y corregir tus peticiones.
+> Para organizar varios planes, escribe o dicta una petición a Hilante. Por ejemplo, pídele que te ayude a encontrar una hora para estudiar esta tarde. Puedes revisar su propuesta y pedirle que ajuste el horario antes de aceptarla.
 >
-> Puedes empezar sin una cuenta y guardar tus datos en este iPhone. Las funciones de IA externa requieren conexión, cuenta y tu permiso.
+> El dictado necesita reconocimiento de voz disponible en tu dispositivo. Para conversar con Hilante necesitas una cuenta, conexión a internet y tu permiso para enviar la petición a OpenAI. Puedes seguir usando las herramientas manuales sin activar la IA.
 
-Revisar contra la build final y los recorridos remotos antes de publicar. Copyright, precio, territorios y clasificación por edad los confirma el titular.
+### Notas para revisión
+
+Introducir los datos de acceso solo en los campos privados de App Review tras comprobarlos en el archivo de distribución. Texto sugerido para el equipo de revisión en inglés.
+
+> You can create tasks and events without signing in. Use Pendientes to add a task, then Agenda to add an event. For cloud sync and Hilante, enter the supplied review email on the sign-in screen. A password field will appear for that account. Other accounts use an email code.
+>
+> To test the assistant, accept the AI disclosure and enter “Organiza mi tarde con una hora de estudio”. You can review the proposed time and ask for a change. Long-press a reply and choose “Reportar respuesta” to open an email draft. Calendar, microphone and notification permissions are optional. Removing an iPhone calendar event from Focus only hides it in Focus.
+
+### Preparar la cuenta sin afectar a usuarios existentes
+
+1. Ejecutar `node scripts/create-review-account.mjs --dry-run`. Solo genera datos locales.
+2. En el entorno privado del proyecto de Supabase, definir `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y una contraseña única de 12 a 128 caracteres en `APP_REVIEW_PASSWORD`. Evitar credenciales en la línea de comandos, en el repositorio y en capturas.
+3. Solo al preparar la entrega, ejecutar `node scripts/create-review-account.mjs --apply`. Crea una cuenta nueva con acceso temporal de 120 días, seis eventos y cinco tareas de ejemplo. Si ya existe una cuenta, se interrumpe sin cambiar la contraseña.
+4. Si la creación quedó incompleta, comprobar el UUID y la marca administrativa en Supabase Auth, definir `APP_REVIEW_USER_ID` y ejecutar `node scripts/create-review-account.mjs --resume`. Recupera únicamente los lotes ausentes de una cuenta verificada. Comprobar el inicio de sesión, la vigencia del plan y los datos antes de enviar.
+
+### Capturas y decisiones previas al envío
+
+Usar la compilación firmada y una cuenta de prueba. Capturar Hoy con un compromiso próximo, Pendientes con la tarea completada, Agenda semanal, una propuesta de Hilante pendiente y Hoy en modo oscuro. Evitar información personal y credenciales. Las capturas de la web no corresponden a la ficha de iPhone.
+
+Contrastar correo, identificador de usuario, contenido del usuario, identificador del dispositivo e interacción con el producto con el manifiesto y los servicios activos. Revisar el cuestionario de edad, el copyright, los países y el precio con el titular. Verificar permisos, dictado, sincronización, avisos, eliminación de cuenta y acceso de revisión en un iPhone antes de distribuir.
 
 ## Evidencia y validación local
 
