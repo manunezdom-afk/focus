@@ -1,5 +1,4 @@
 import { sanitizePendingReview } from './novaPendingReview.js'
-import { ASSISTANT_NAME } from './assistantBrand.js'
 import { buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText } from './openaiNova.js'
 import { activeIntentText, validateNovaPlan, relativeDepartureSchedule, recentlyEditedTaskIds } from './novaContract.js'
@@ -33,7 +32,7 @@ export function providerEvidence(data) {
     outputTokens: usage.output_tokens, cachedInputTokens: usage.cached_input_tokens, reasoningTokens: usage.reasoning_tokens }
 }
 const unavailable = requestId => ({ httpStatus: 503, body: { error: 'assistant_unavailable', requestId,
-  message: `${ASSISTANT_NAME} no está disponible por un momento. Puedes crear tus pendientes manualmente y volver a intentarlo.`, actions: [], proposed_actions: [] } })
+  message: 'El asistente no está disponible por un momento. Puedes crear tus pendientes manualmente y volver a intentarlo.', actions: [], proposed_actions: [] } })
 function admissionResponse(admission, requestId, plan) {
   if (admission.status === 'replay' && admission.response?.body) return admission.response
   if (['conflict', 'in_progress', 'concurrency', 'already_started'].includes(admission.status)) return { httpStatus: 409, body: {

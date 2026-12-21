@@ -150,7 +150,7 @@ export default function TasksView({ assistantSlotRef, tasks = [], events = [], a
                 <span className="material-symbols-outlined text-[15px]" style={{ fontVariationSettings: "'FILL' 1" }}>
                   auto_awesome
                 </span>
-                Organizar con Hilante
+                Organizar con Focus
               </button>
             )}
           </div>

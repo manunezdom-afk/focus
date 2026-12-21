@@ -88,7 +88,7 @@ export default function FocusBar({
   // cada 4s entre ejemplos conversacionales. Se detiene al enfocar/escuchar.
   const [placeholderIdx, setPlaceholderIdx] = useState(0)
   const PLACEHOLDER_EXAMPLES = [
-    'Habla con Hilante…',
+    'Habla con Focus…',
     'Ej: "Agenda dentista el viernes a las 10"',
     'Ej: "Bloquea 90 min para estudiar mañana"',
     'Ej: "Mueve mi reunión a las 4"',
@@ -428,7 +428,7 @@ export default function FocusBar({
       console.warn('[Nova] focus-assistant fallo:', err?.code || 'transport_error')
       const errMsg = transportMessage || (err?.message && err.message !== 'error' && err.message !== err.code
         ? err.message
-        : 'Hilante no está disponible. Tu mensaje sigue aquí.')
+        : 'El asistente no está disponible. Tu mensaje sigue aquí.')
       setReply({ content: errMsg, actions: [] })
     } finally {
       busyRef.current = false

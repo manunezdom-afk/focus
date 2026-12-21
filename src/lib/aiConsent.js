@@ -1,5 +1,5 @@
 // Consentimiento explícito para enviar datos a proveedores de IA externos.
-// Hilante envía el mensaje + contexto necesario de agenda a OpenAI.
+// El asistente envía el mensaje + contexto necesario de agenda a OpenAI.
 // El análisis opcional de fotos usa Anthropic; la transcripción de audio
 // del servidor está pausada. El reconocimiento web depende del navegador.
 // El permiso debe preceder al envío de texto/contexto o imágenes.

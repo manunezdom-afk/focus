@@ -30,7 +30,7 @@ test('unavailable auth validation preserves retry copy without requiring a new l
 test('quota, compatibility and application failures keep their own meaning', () => {
   for (const error of [
     { code: 'quota_exceeded', message: 'Alcanzaste el límite mensual.' },
-    { code: 'assistant_updating', message: 'Estamos actualizando Hilante.' },
+    { code: 'assistant_updating', message: 'Estamos actualizando el asistente.' },
     new TypeError('Cannot read properties of undefined'),
     new Error('No pude guardar los cambios.'),
     null,

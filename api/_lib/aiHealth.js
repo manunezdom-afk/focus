@@ -1,4 +1,4 @@
-// Chequeo de salud de Hilante sin llamar a ningún modelo (costo cero).
+// Chequeo de salud del asistente sin llamar a ningún modelo (costo cero).
 // Se sirve como /api/health (rewrite a focus-assistant?health=1) para no sumar
 // otra función serverless: el plan Hobby de Vercel permite 12 y ya hay 12.
 //

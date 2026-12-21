@@ -711,7 +711,7 @@ function NovaWidget({
       if (err.completedRetryable) { requestRef.current = null; clearLogicalRequest(localStorage, sentContext.userId, 'conversation') }
       const errMsg = transportMessage || (err?.message && typeof err.message === 'string' && err.message.length < 200
         ? err.message
-        : 'Hilante no está disponible. Tu mensaje sigue aquí.')
+        : 'El asistente no está disponible. Tu mensaje sigue aquí.')
       historyRef.current = [...historyRef.current, { role: 'assistant', content: errMsg }]
       setChatHistory([...historyRef.current])
       setReply('')
@@ -747,7 +747,7 @@ function NovaWidget({
           >
             auto_awesome
           </motion.span>
-          <span className="text-[13px] font-semibold text-slate-700">Hilante</span>
+          <span className="text-[13px] font-semibold text-slate-700">Focus</span>
         </div>
         <div className="flex items-center gap-1">
           {isDesktop && (
@@ -755,7 +755,7 @@ function NovaWidget({
           )}
           <button
             onClick={() => setIsOpen(false)}
-            aria-label="Cerrar Hilante"
+            aria-label="Cerrar asistente"
             className={`flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors ${isDesktop ? 'w-6 h-6' : 'w-10 h-10'}`}
           >
             <span className={`material-symbols-outlined ${isDesktop ? 'text-[13px]' : 'text-[18px]'}`}>close</span>
@@ -940,7 +940,7 @@ function NovaWidget({
           disabled={isLoading || isListening || isAnalyzingPhoto}
           className={`flex-shrink-0 flex items-center justify-center rounded-full text-slate-400 hover:text-blue-500 hover:bg-blue-50 active:scale-90 transition-all disabled:opacity-30 ${isDesktop ? 'w-8 h-8' : 'w-11 h-11'}`}
           style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}
-          aria-label="Enviar foto a Hilante"
+          aria-label="Enviar foto a Focus"
         >
           <motion.span
             className={`material-symbols-outlined ${isDesktop ? 'text-[17px]' : 'text-[20px]'}`}
@@ -1051,7 +1051,7 @@ function NovaWidget({
                   background: 'linear-gradient(135deg, #3b82f6 0%, #7c3aed 100%)',
                   boxShadow: '0 8px 24px rgba(59,130,246,0.35), 0 2px 8px rgba(0,0,0,0.1)',
                 }}
-                aria-label="Abrir Hilante"
+                aria-label="Abrir asistente"
               >
                 <motion.span
                   className="material-symbols-outlined text-[17px]"
@@ -1061,7 +1061,7 @@ function NovaWidget({
                 >
                   auto_awesome
                 </motion.span>
-                Hilante
+                Asistente
               </button>
             </div>
           </motion.div>
@@ -1123,7 +1123,7 @@ function NovaWidget({
                 paddingBottom: 'env(safe-area-inset-bottom, 0px)',
               }}
               role="dialog"
-              aria-label="Hilante"
+              aria-label="Asistente"
             >
               {/* Drag handle */}
               <div className="flex justify-center pt-2 pb-1 flex-shrink-0">

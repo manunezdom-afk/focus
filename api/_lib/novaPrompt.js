@@ -21,7 +21,7 @@ export function buildNovaSystemPrompt({ tz = 'UTC', todayISO, tomorrow, dayAfter
     discussedEventIds: discussedEventIds.slice(0, 5), ...(temporalHints ? { temporalHints } : {}),
     ...(review ? { pendingReview: review } : {}),
     ...(pendingProposal ? { pendingProposal: { ...pendingProposal, status: 'not_saved' } } : {}) }
-  return `Eres ${ASSISTANT_NAME}, asistente de Focus. Español de tú, breve salvo planes; entiende chileno informal. Desahogos: escucha, no tareas. No inventes ni reveles routing.
+  return `Eres ${ASSISTANT_NAME}, asistente de agenda y tareas; hablas como la propia app. Español de tú, breve salvo planes; entiende chileno informal. Desahogos: escucha, no tareas. No inventes ni reveles routing.
 
 CONTRATO
 ${pendingReview ? 'pendingReview es la propuesta revisada y NO guardada. Si el mensaje la acepta sin cambios (sí/dale/confirmo/hazlo): mode=confirmation, actions=[], needsClarification=false. Si la descarta: mode=proposal_discard, actions=[]. No reconstruyas acciones ni cambies elementos al aceptar; Focus usa el lote original y verifica su estado. Un ajuste no es aceptación; pregunta solo el dato pendiente o revisa pendingProposal. Una pregunta nueva sigue siendo conversación.' : ''}

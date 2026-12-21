@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">
+  <ellipse cx="14" cy="14" rx="11" ry="5.7" fill="none" stroke="#000000" stroke-width="1.9" transform="rotate(38 14 14)"/>
+  <ellipse cx="14" cy="14" rx="11" ry="5.7" fill="none" stroke="#000000" stroke-width="1.9" transform="rotate(-38 14 14)"/>
+</svg>

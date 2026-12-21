@@ -2,7 +2,7 @@
 
 > **LEE PRIMERO `docs/COORDINACION.md`.** Claude y Codex trabajan sobre el mismo trabajo, en una sola rama (`main`) y con un tablero compartido de «En curso». Antes de editar: `git fetch origin && git pull --rebase origin main`, lee el tablero y reserva tus archivos. Si no lo haces, se pisan.
 
-**Decisión 2026-09-10:** toda nueva petición conversacional válida, con sesión y consentimiento, desde Home o Hilante (texto/dictado y continuaciones) pasa por OpenAI. No usar parser, aprendizaje de memoria ni respuestas locales como atajo. Las reglas locales solo validan/calculan; las acciones manuales siguen sin IA. Conservar borrador y explicar fallos de autorización/red/presupuesto; replay no repite llamadas. Confirmar por texto requiere interpretación del modelo y ejecución del lote revisado con sus IDs y snapshots originales. Evidencia real exige ID de Responses, modelo devuelto y tokens; una etiqueta de routing o un mock no basta.
+**Decisión 2026-09-10:** toda nueva petición conversacional válida, con sesión y consentimiento, desde Home o la pestaña del asistente (texto/dictado y continuaciones) pasa por OpenAI. No usar parser, aprendizaje de memoria ni respuestas locales como atajo. Las reglas locales solo validan/calculan; las acciones manuales siguen sin IA. Conservar borrador y explicar fallos de autorización/red/presupuesto; replay no repite llamadas. Confirmar por texto requiere interpretación del modelo y ejecución del lote revisado con sus IDs y snapshots originales. Evidencia real exige ID de Responses, modelo devuelto y tokens; una etiqueta de routing o un mock no basta.
 
 > Versión 2026-05-26. Reglas nuevas arriba, protocolo Claude × Codex preservado abajo.
 
@@ -94,7 +94,7 @@ Como `main` se publica solo en producción (usefocus.me), antes de pushear algo 
 
 ## Base correcta: Focus 2.0 (lección del 2026-12-14)
 
-La app vigente es **Focus 2.0**: Hilante, pestañas Hoy · Pendientes · Agenda, build ≥ 40. Antes de trabajar, comprobar que la rama base la contiene (`grep CURRENT_PROJECT_VERSION ios-native/Focus.xcodeproj/project.pbxproj` debe dar 40 o más y `ios-native` debe mencionar Hilante). Si no, detenerse y avisar: el 13-14 de diciembre se trabajó sobre el `main` de agosto y, al pushear, Vercel publicó esa versión vieja en usefocus.me.
+La app vigente es **Focus 2.0**: asistente integrado (en el código, `Hilante*` y `nova*`), pestañas Hoy · Pendientes · Agenda · Focus, build ≥ 40. Antes de trabajar, comprobar que la rama base la contiene (`grep CURRENT_PROJECT_VERSION ios-native/Focus.xcodeproj/project.pbxproj` debe dar 40 o más y el código de `ios-native` debe mencionar Hilante, por ejemplo `HilanteInitiative.swift`). Si no, detenerse y avisar: el 13-14 de diciembre se trabajó sobre el `main` de agosto y, al pushear, Vercel publicó esa versión vieja en usefocus.me.
 
 ## 9. Nunca mezclar Focus iOS con Focus web si son carpetas distintas
 
@@ -183,12 +183,14 @@ Tiene `node_modules` y `mobile/.env` con keys de Supabase. No correr builds Expo
 
 ## Marca (vigente desde 2026-09)
 
-- El asistente se llama **Hilante** en todo lo visible (antes Nova; ver `docs/focus-2/ASSISTANT_NAME.md`). Los identificadores técnicos `nova*` (APIs, tablas, archivos, claves de storage) se conservan por compatibilidad con datos e historial: no renombrarlos ni mostrarlos al usuario.
+- **El asistente no tiene nombre propio: es Focus** (decisión del dueño, 2026-12-21; antes Hilante y, antes, Nova; ver `docs/focus-2/ASSISTANT_NAME.md`). En lo visible habla y se le habla como Focus («Focus te propone», «Escribe a Focus», pestaña «Focus»). Cuando un texto distingue la conversación con IA del resto de la app (límites, caídas, textos legales) se dice «el asistente», para que no parezca que toda la app falla. No escribir «Hilante» ni «Nova» en nada que vea el usuario.
+- Los identificadores técnicos `nova*` y `Hilante*` (APIs, tablas, archivos, tipos, claves de storage, banderas de prueba) se conservan por compatibilidad con datos e historial: no renombrarlos ni mostrarlos al usuario.
+- La marca del asistente es la misma de Focus: la **marca orbital redonda**, dos órbitas cruzadas en azul y lavanda (`FocusOrbits` y `FocusMark` en `ios-native/Focus/Shared/Theme.swift`, `HilanteLivingMark` en el chat, `OrbitalMark` en Assets para la pestaña). No usar rombos ni cuadrados para el asistente.
 - El ícono es la marca **orbital** azul/lavanda sobre tinta. Fuente de verdad única: `ios-native/Focus/Assets.xcassets/AppIcon.appiconset/AppIcon.png` (imagen generada, no hay SVG; ver `docs/focus-2/APP_ICON.md`). La marca dentro de la app iOS es `FocusMark` en `ios-native/Focus/Shared/Theme.swift`.
 
 ## Idioma de copy
 
-Toda copy visible al usuario va en **español neutral** (forma "tú"), nunca voseo argentino. Aplica a títulos, mensajes, empty states, errores, copy de Hilante, notificaciones push y system prompts.
+Toda copy visible al usuario va en **español neutral** (forma "tú"), nunca voseo argentino. Aplica a títulos, mensajes, empty states, errores, copy del asistente, notificaciones push y system prompts.
 
 **Prohibido:** vos, tenés, sos, querés, podés, movelas, dormí, disfrutá, metés, agendá, tocás, abrís, hacelo, fijate, escribí, pensá, andá, mirá, decime, ponete.
 

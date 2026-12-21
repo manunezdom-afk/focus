@@ -19,7 +19,7 @@ const context = {
 }
 const memory = 'Nova es el nombre de mi proyecto.'
 
-test('both system prompts identify Hilante while preserving Nova in user context', () => {
+test('both system prompts identify Focus while preserving Nova in user context', () => {
   const before = structuredClone(context)
   const prompts = [
     buildSystemPrompt({ dateContext, weatherContext: '', contacts: [], profile: null,
@@ -27,7 +27,8 @@ test('both system prompts identify Hilante while preserving Nova in user context
     buildOpenAISystemPrompt({ ...dateContext, memories: [memory], ...context }),
   ]
   for (const prompt of prompts) {
-    assert.match(prompt, /Eres Hilante, (?:la )?asistente/)
+    assert.match(prompt, /Eres Focus, (?:la )?asistente/)
+    assert.doesNotMatch(prompt, /Hilante/)
     assert.doesNotMatch(prompt, /Eres Nova,|Nova es una asistente/)
     for (const text of ['Reunión Proyecto Nova', 'Presentar Nova 2', 'Revisar presupuesto Nova', memory]) {
       assert.ok(prompt.includes(text), `user content must remain literal: ${text}`)
@@ -70,11 +71,11 @@ for (const [provider, call, messagesKey] of [
       { role: 'user', content: 'El proyecto se llama Nova, no lo cambies.' }]
     const message = 'Revisar Proyecto Nova mañana'
     try {
-      await assert.rejects(call({ systemPrompt: 'Eres Hilante, la asistente.',
+      await assert.rejects(call({ systemPrompt: 'Eres Focus, la asistente.',
         message, history, apiKey: 'test-no-network' }))
       assert.deepEqual(body[messagesKey].slice(-3), [...history, { role: 'user', content: message }])
       const instructions = body[messagesKey][0].content
-      assert.match(Array.isArray(instructions) ? instructions[0].text : instructions, /Eres Hilante/)
+      assert.match(Array.isArray(instructions) ? instructions[0].text : instructions, /Eres Focus/)
     } finally { globalThis.fetch = previousFetch }
   })
 }
@@ -91,13 +92,13 @@ test('action conversion preserves Nova in user titles and replaces unverified sa
   assert.equal(result.execution_pending, true)
 })
 
-test('human quota copy uses Hilante while stored Nova action keys remain compatible', () => {
+test('human quota copy says «el asistente» while stored Nova action keys remain compatible', () => {
   assert.equal(ACTION_TYPES.NOVA_MESSAGE, 'nova_message')
   assert.equal(ACTION_TYPES.NOVA_SMART_ACTION, 'nova_smart_action')
   assert.equal(ACTION_TYPES.NOVA_PREMIUM_MESSAGE, 'nova_premium_message')
   for (const type of [ACTION_TYPES.NOVA_MESSAGE, ACTION_TYPES.NOVA_SMART_ACTION, ACTION_TYPES.NOVA_PREMIUM_MESSAGE]) {
     const message = messageForLimit(PLANS.FREE, type)
-    assert.match(message, /Hilante/)
-    assert.doesNotMatch(message, /Nova/)
+    assert.match(message, /asistente/)
+    assert.doesNotMatch(message, /Nova|Hilante/)
   }
 })

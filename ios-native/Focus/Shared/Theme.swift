@@ -251,27 +251,40 @@ struct FocusAmbientBackground: View {
     }
 }
 
-/// A Focus-owned orbital mark: two rounded paths resolving around a clear center.
-/// Drawn in SwiftUI, with no bitmap downloads or perpetual animation.
+/// La marca orbital de Focus: dos órbitas redondas, azul y lavanda, que se
+/// cruzan alrededor de un centro despejado. Es también la cara del asistente
+/// (`HilanteLivingMark`) y el ícono de su pestaña (`OrbitalMark` en Assets).
+/// Dibujada en SwiftUI, sin imágenes descargadas ni animación perpetua.
 struct FocusMark: View {
     var size: CGFloat = 44
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.31, style: .continuous)
-                .fill(Theme.Colors.surface.opacity(0.8))
-            RoundedRectangle(cornerRadius: size * 0.18, style: .continuous)
-                .stroke(Theme.Colors.accentGradient, style: StrokeStyle(lineWidth: size * 0.065, lineCap: .round))
-                .frame(width: size * 0.47, height: size * 0.61)
-                .rotationEffect(.degrees(38))
-            RoundedRectangle(cornerRadius: size * 0.18, style: .continuous)
-                .trim(from: 0.08, to: 0.78)
-                .stroke(Theme.Colors.accentGradient, style: StrokeStyle(lineWidth: size * 0.065, lineCap: .round))
-                .frame(width: size * 0.47, height: size * 0.61)
-                .rotationEffect(.degrees(-38))
+            Circle().fill(Theme.Colors.surface.opacity(0.8))
+            FocusOrbits(size: size * 0.86)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+/// Las dos órbitas de la marca, sin fondo. `spread` abre o cierra el cruce.
+struct FocusOrbits: View {
+    var size: CGFloat
+    var spread: Double = 38
+
+    var body: some View {
+        ZStack {
+            orbit(Theme.Colors.focusAccent).rotationEffect(.degrees(spread))
+            orbit(Theme.Colors.novaAccent).rotationEffect(.degrees(-spread))
+        }
+        .frame(width: size, height: size)
+    }
+
+    private func orbit(_ color: Color) -> some View {
+        Ellipse()
+            .stroke(color, style: StrokeStyle(lineWidth: size * 0.0625, lineCap: .round))
+            .frame(width: size * 0.75, height: size * 0.39)
     }
 }
 

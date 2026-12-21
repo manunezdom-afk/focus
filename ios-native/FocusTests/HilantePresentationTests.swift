@@ -9,7 +9,7 @@ final class HilantePresentationTests: XCTestCase {
         let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
         XCTAssertEqual(components.path, HilanteReport.supportEmail)
         let items = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
-        XCTAssertEqual(items["subject"], "Reporte de respuesta de Hilante")
+        XCTAssertEqual(items["subject"], "Reporte de respuesta de Focus")
         XCTAssertTrue(items["body"]?.contains("Respuesta con **formato** & símbolos") == true)
         // Respuestas largas no producen URLs que Mail rechace.
         let long = HilanteReport.mailURL(for: String(repeating: "a", count: 10_000))

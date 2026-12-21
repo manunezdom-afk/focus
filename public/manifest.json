@@ -1,7 +1,7 @@
 {
-  "name": "Focus · Agenda y tareas con Hilante",
+  "name": "Focus · Agenda, tareas y asistente",
   "short_name": "Focus",
-  "description": "Revisa tus tareas y los eventos de hoy en un solo lugar. Inicia sesión para pedirle a Hilante que agende una reunión o guarde un pendiente.",
+  "description": "Revisa tus tareas y los eventos de hoy en un solo lugar. Inicia sesión para pedirle a Focus que agende una reunión o guarde un pendiente.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

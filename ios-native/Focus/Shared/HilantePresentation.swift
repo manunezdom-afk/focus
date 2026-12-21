@@ -124,7 +124,7 @@ struct HilanteTextInput: UIViewRepresentable {
     var placeholder: String
     var identifier: String
     var isEditable = true
-    var accessibilityLabel = "Escribe a Hilante"
+    var accessibilityLabel = "Escribe a Focus"
     var textStyle: UIFont.TextStyle = .body
     var maximumHeight: CGFloat = 160
     @Environment(\.sizeCategory) private var sizeCategory
@@ -336,20 +336,21 @@ private struct HilanteMarkGlyph: View {
     let size: CGFloat
     let motion: HilanteMarkMotion
     var body: some View {
+        // La marca orbital de Focus (ver `FocusOrbits`): dos órbitas redondas
+        // que se cruzan. Al escuchar se abren; al procesar giran en sentidos opuestos.
         ZStack {
-            RoundedRectangle(cornerRadius: size * (0.18 + motion.energy * 0.055), style: .continuous)
-                .stroke(Theme.Colors.accentGradient, style: StrokeStyle(lineWidth: size * 0.054, lineCap: .round))
-                .frame(width: size * (0.47 + motion.energy * 0.06), height: size * (0.61 + motion.energy * 0.1))
+            Ellipse()
+                .stroke(Theme.Colors.focusAccent, style: StrokeStyle(lineWidth: size * 0.0625, lineCap: .round))
+                .frame(width: size * (0.75 + motion.energy * 0.08), height: size * (0.39 + motion.energy * 0.07))
                 .rotationEffect(.degrees(38 + motion.energy * 9 + motion.weave * 21))
                 .scaleEffect(x: 1 + motion.weave * 0.09, y: 1 - motion.weave * 0.06)
-                .offset(x: size * motion.weave * 0.095, y: size * motion.lift * 0.055)
-            RoundedRectangle(cornerRadius: size * (0.18 + motion.energy * 0.04), style: .continuous)
-                .trim(from: 0.08, to: 0.78)
-                .stroke(Theme.Colors.accentGradient, style: StrokeStyle(lineWidth: size * 0.054, lineCap: .round))
-                .frame(width: size * (0.47 + motion.energy * 0.08), height: size * (0.61 + motion.energy * 0.06))
+                .offset(x: size * motion.weave * 0.06, y: size * motion.lift * 0.04)
+            Ellipse()
+                .stroke(Theme.Colors.novaAccent, style: StrokeStyle(lineWidth: size * 0.0625, lineCap: .round))
+                .frame(width: size * (0.75 + motion.energy * 0.06), height: size * (0.39 + motion.energy * 0.09))
                 .rotationEffect(.degrees(-38 - motion.energy * 8 - motion.weave * 21))
                 .scaleEffect(x: 1 - motion.weave * 0.09, y: 1 + motion.weave * 0.06)
-                .offset(x: -size * motion.weave * 0.095, y: -size * motion.lift * 0.055)
+                .offset(x: -size * motion.weave * 0.06, y: -size * motion.lift * 0.04)
         }
         .scaleEffect(motion.expansion)
     }

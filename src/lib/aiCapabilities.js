@@ -1,5 +1,5 @@
 // No credential or user content accompanies this compatibility check.
-export const ASSISTANT_UPDATING_MESSAGE = 'Estamos actualizando Hilante. Tu mensaje sigue aquí; vuelve a intentarlo en un momento.'
+export const ASSISTANT_UPDATING_MESSAGE = 'Estamos actualizando el asistente. Tu mensaje sigue aquí; vuelve a intentarlo en un momento.'
 const updating = () => Object.assign(new Error(ASSISTANT_UPDATING_MESSAGE), { code: 'assistant_updating' })
 
 export async function fetchWithAICompatibility(url, options = {}, fetchImpl = globalThis.fetch) {

@@ -178,7 +178,7 @@ test('al vencer la revisión, los modelos revisados siguen con su último precio
   pricingInternals.resetPricingAlerts()
   try {
     const price = getModelPricing('gpt-5.6-luna', { at: PRICING_REVIEW_UNTIL, requireCurrent: true })
-    assert.ok(price, 'Hilante no se apaga el mismo día que vence la revisión')
+    assert.ok(price, 'El asistente no se apaga el mismo día que vence la revisión')
     assert.equal(price.grace, true)
     assert.equal(price.stale, true)
     assert.equal(price.input, 0.20)

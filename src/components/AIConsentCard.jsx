@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 
 /**
- * Tarjeta de consentimiento previa al primer envío a Hilante.
+ * Tarjeta de consentimiento previa al primer envío al asistente.
  * Nombra a los proveedores de IA que reciben datos (Guideline 5.1.2(i)) y
  * enlaza la política de privacidad. El mensaje del usuario queda retenido
  * por el caller hasta que acepte; "Ahora no" lo devuelve al input.
@@ -23,7 +23,7 @@ export default function AIConsentCard({ onAccept, onCancel }) {
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-bold text-on-surface">
-            Hilante usa inteligencia artificial externa
+            Focus usa inteligencia artificial externa
           </p>
           <p className="mt-0.5 text-[12px] leading-snug text-outline">
             Para responder, tu mensaje y el contexto necesario de tu agenda

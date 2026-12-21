@@ -76,7 +76,7 @@ struct NovaView: View {
             }
 
             if store.syncCredentials == nil {
-                Label("Puedes guardar pendientes en este iPhone. Inicia sesión para conversar con \(AssistantBrand.displayName) en la nube.", systemImage: "iphone")
+                Label("Puedes guardar pendientes en este iPhone. Inicia sesión para conversar con el asistente.", systemImage: "iphone")
                     .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -474,7 +474,7 @@ struct NovaFeedbackView: View {
                 }
                 Button { nav.openNova() } label: {
                     HStack(spacing: 5) {
-                        Text("Ver en Hilante")
+                        Text("Ver la conversación")
                         Image(systemName: "arrow.up.right").font(.caption2.weight(.semibold))
                     }.font(.caption.weight(.medium)).frame(minHeight: 44)
                 }

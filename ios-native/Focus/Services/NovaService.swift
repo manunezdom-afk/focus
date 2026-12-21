@@ -421,7 +421,7 @@ struct NovaQuotaDetails {
         case "nova_premium_message": scope = "respuestas avanzadas"
         default: scope = "uso"
         }
-        var lines = ["Has alcanzado el límite\(periodLabel.map { " \($0)" } ?? "") de \(scope) de \(AssistantBrand.displayName)."]
+        var lines = ["Has alcanzado el límite\(periodLabel.map { " \($0)" } ?? "") de \(scope) del asistente."]
         if let used, let limit, used >= 0, limit > 0 {
             lines.append("Uso registrado: \(used) de \(limit).")
         }
@@ -492,11 +492,11 @@ enum NovaServiceError: Error, LocalizedError {
         case .unauthorized:        return "Tu sesión expiró. Vuelve a iniciar sesión cuando puedas."
         case .quotaExceeded(_, let details): return (details ?? .unspecified).displayMessage()
         case .rateLimited:         return "Hay demasiadas solicitudes en este momento. Espera un poco y vuelve a intentarlo."
-        case .badLLMOutput:        return "No pude entender bien lo que respondió \(AssistantBrand.displayName). Repite el mensaje, por favor."
-        case .serviceUnavailable, .completedRetryableRequest: return "\(AssistantBrand.displayName) no está disponible en este momento. Vuelve a intentarlo en un rato."
-        case .runtimeUpdating:    return "Estamos actualizando \(AssistantBrand.displayName). Tu mensaje sigue aquí; vuelve a intentarlo en un momento."
+        case .badLLMOutput:        return "No pude entender bien la respuesta. Repite el mensaje, por favor."
+        case .serviceUnavailable, .completedRetryableRequest: return "El asistente no está disponible en este momento. Vuelve a intentarlo en un rato."
+        case .runtimeUpdating:    return "Estamos actualizando el asistente. Tu mensaje sigue aquí; vuelve a intentarlo en un momento."
         case .offline:             return "Sin conexión. Tus cambios quedan en este iPhone hasta que vuelvas a tener internet."
-        case .timeout:             return "\(AssistantBrand.displayName) tardó más de lo esperado. Vuelve a intentarlo."
+        case .timeout:             return "El asistente tardó más de lo esperado. Vuelve a intentarlo."
         case .network:             return "Hubo un problema con la conexión. Vuelve a intentarlo."
         case .invalidResponse:     return "Algo no salió como esperaba. Vuelve a intentarlo."
         case .encoding:            return "No pude armar tu solicitud. Vuelve a intentarlo."
@@ -513,21 +513,21 @@ enum NovaServiceError: Error, LocalizedError {
     var loggedInFallbackNote: String {
         switch self {
         case .unauthorized:
-            return "Tu sesión expiró — esto quedó solo en este iPhone. Vuelve a iniciar sesión para sincronizarlo con \(AssistantBrand.displayName)."
+            return "Tu sesión expiró — esto quedó solo en este iPhone. Vuelve a iniciar sesión para sincronizarlo."
         case .quotaExceeded(_, let details):
             return (details ?? .unspecified).displayMessage() + " Esta petición se resolvió en este iPhone con el modo local."
         case .rateLimited:
             return "Hay demasiadas solicitudes en este momento. Esta petición se resolvió en este iPhone con el modo local."
         case .offline:
-            return "Sin conexión — lo resolví en este iPhone con el modo local. Se sincronizará con \(AssistantBrand.displayName) cuando vuelvas a tener internet."
+            return "Sin conexión — lo resolví en este iPhone con el modo local. Se sincronizará cuando vuelvas a tener internet."
         case .timeout:
-            return "\(AssistantBrand.displayName) (IA) tardó demasiado — usé el modo local de respaldo. Vuelve a intentarlo en un momento."
+            return "El asistente tardó demasiado — usé el modo local de respaldo. Vuelve a intentarlo en un momento."
         case .serviceUnavailable, .completedRetryableRequest:
-            return "\(AssistantBrand.displayName) (IA) no está disponible — usé el modo local de respaldo. Vuelve a intentarlo en un rato."
+            return "El asistente no está disponible — usé el modo local de respaldo. Vuelve a intentarlo en un rato."
         case .network:
-            return "Falló la conexión con \(AssistantBrand.displayName) — usé el modo local de respaldo. Revisa tu internet y vuelve a intentarlo."
+            return "Falló la conexión con el asistente — usé el modo local de respaldo. Revisa tu internet y vuelve a intentarlo."
         case .badLLMOutput, .server, .invalidResponse, .encoding, .decoding:
-            return "No pude contactar a \(AssistantBrand.displayName) (IA) — usé el modo local de respaldo. Vuelve a intentarlo en un momento."
+            return "No pude contactar al asistente — usé el modo local de respaldo. Vuelve a intentarlo en un momento."
         case .emptyMessage, .messageTooLong, .runtimeUpdating:
             return ""  // No aplica: estos no hacen fallback.
         }

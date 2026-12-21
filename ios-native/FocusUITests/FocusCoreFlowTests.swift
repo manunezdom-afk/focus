@@ -135,7 +135,7 @@ final class FocusCoreFlowTests: XCTestCase {
         screenshot("Resultado de captura")
         tab("Pendientes")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "task.edit.")).firstMatch.waitForExistence(timeout: 5))
-        tab("Hilante")
+        tab("Focus")
         XCTAssertTrue(app.staticTexts["Tengo que estudiar economía mañana"].waitForExistence(timeout: 5))
         XCTAssertTrue(element("nova.input").exists)
     }
@@ -190,7 +190,7 @@ final class FocusCoreFlowTests: XCTestCase {
     }
 
     func testNovaKeyboardNavigationAndEmptySend() {
-        tab("Hilante")
+        tab("Focus")
         XCTAssertFalse(element("nova.send").isEnabled)
         element("nova.input").tap()
         element("nova.input").typeText("Tengo que comprar pan")
@@ -217,18 +217,18 @@ final class FocusCoreFlowTests: XCTestCase {
     }
 
     func testHilanteLocalConversationCreatesReviewsDeletesAndKeepsHistoryAfterRestart() {
-        tab("Hilante")
+        tab("Focus")
         say("Dentista hoy a las 11")
         tab("Agenda")
         XCTAssertTrue(app.staticTexts["Dentista"].waitForExistence(timeout: 5))
-        tab("Hilante")
+        tab("Focus")
         say("Borra lo de dentista")
         XCTAssertTrue(element("nova.confirm").waitForExistence(timeout: 5))
         screenshot("Hilante revisión antes de eliminar")
         // Proposed deletion cannot change the agenda before explicit confirmation.
         tab("Agenda")
         XCTAssertTrue(app.staticTexts["Dentista"].exists)
-        tab("Hilante")
+        tab("Focus")
         element("nova.confirm").tap()
         XCTAssertFalse(element("nova.confirm").exists)
         tab("Agenda")
@@ -236,21 +236,21 @@ final class FocusCoreFlowTests: XCTestCase {
         app.terminate(); app.launchArguments = ["--ui-testing"]; app.launch()
         tab("Agenda")
         XCTAssertFalse(app.staticTexts["Dentista"].exists)
-        tab("Hilante")
+        tab("Focus")
         XCTAssertTrue(app.staticTexts["Borra lo de dentista"].waitForExistence(timeout: 5))
         screenshot("Hilante conversación persistida")
     }
 
     func testHilanteClarificationKeepsTitleAcrossTurnsAndDuplicateCaptureCreatesOnce() {
-        tab("Hilante")
+        tab("Focus")
         say("Ponme dentista")
         tab("Agenda")
         XCTAssertFalse(app.staticTexts["Dentista"].exists)
-        tab("Hilante")
+        tab("Focus")
         say("Hoy a las 11 de la mañana")
         tab("Agenda")
         XCTAssertTrue(app.staticTexts["Dentista"].waitForExistence(timeout: 5))
-        tab("Hilante")
+        tab("Focus")
         say("Dentista hoy a las 11 de la mañana")
         tab("Agenda")
         XCTAssertEqual(app.staticTexts.matching(identifier: "Dentista").count, 1)
@@ -258,14 +258,14 @@ final class FocusCoreFlowTests: XCTestCase {
     }
 
     func testHilanteMemoryCanBeReadAfterRestartAndForgotten() {
-        tab("Hilante")
+        tab("Focus")
         say("Cata es mi polola")
         say("Qué recuerdas")
         let memory = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Esto es lo que recuerdo", "Cata")).firstMatch
         XCTAssertTrue(memory.waitForExistence(timeout: 5))
         screenshot("Hilante memoria consultable")
         app.terminate(); app.launchArguments = ["--ui-testing"]; app.launch()
-        tab("Hilante")
+        tab("Focus")
         say("Qué sabes de mí")
         XCTAssertTrue(memory.waitForExistence(timeout: 5))
         say("Olvida todo")

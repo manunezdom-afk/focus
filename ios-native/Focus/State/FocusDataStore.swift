@@ -7971,7 +7971,7 @@ final class FocusDataStore: ObservableObject {
         // belongs to OpenAI. Local code validates the returned plan and persistence.
         NovaRouteTrace.selected(.init(route: .remoteAI, reason: "openai_required"))
         guard syncCredentials != nil else {
-            failNova("Inicia sesión para enviar tu mensaje a Hilante. Tu borrador sigue aquí.", input: trimmed)
+            failNova("Inicia sesión para enviar tu mensaje a Focus. Tu borrador sigue aquí.", input: trimmed)
             return
         }
         guard NovaAIConsent.granted else {

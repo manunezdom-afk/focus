@@ -1,4 +1,23 @@
-# Hilante — nombre del asistente de Focus
+# Nombre del asistente de Focus
+
+## Decisión vigente (21 de diciembre de 2026): el asistente es Focus
+
+El dueño decidió que el asistente **no tenga nombre aparte**: es Focus. «Hilante» no le gustaba, y tampoco el rombo de su pestaña ni los dos rectángulos girados que lo representaban en el chat. Entre Tino, Orbi, Faro y «solo Focus» eligió lo último, con la marca orbital redonda.
+
+Cómo se aplica:
+
+- **Quien habla es Focus.** «Focus te propone», «Soy Focus», «Escribe a Focus», «Pídele a Focus un plan». La pestaña de la conversación se llama «Focus».
+- **«El asistente» cuando hay que separar la IA del resto de la app.** Límites de uso, caídas del servicio y textos legales dicen «el asistente» («El asistente no está disponible. Tu mensaje sigue aquí.»), para que no se lea como que toda la app dejó de funcionar. La sección de Ajustes se llama «Asistente».
+- **Una sola marca.** El asistente usa la marca orbital de Focus: dos órbitas redondas cruzadas, azul y lavanda. En iOS: `FocusOrbits` y `FocusMark` (`Shared/Theme.swift`), `HilanteLivingMark` para la presencia animada del chat y el recurso `OrbitalMark` para la pestaña.
+- **Código sin renombrar.** Los identificadores `Hilante*` y `nova*` (tipos, archivos, tablas, claves de almacenamiento, banderas de prueba) se conservan por compatibilidad. La fuente del nombre visible es `AssistantBrand.displayName` en iOS y `ASSISTANT_NAME` en `api/_lib/assistantBrand.js`.
+
+No se revisó disponibilidad de marca porque no hay nombre nuevo que registrar: el asistente usa el nombre de la app.
+
+Lo que sigue es el registro histórico de la decisión anterior.
+
+---
+
+# Histórico: Hilante (7 de septiembre a 21 de diciembre de 2026)
 
 Decisión de producto: 7 de septiembre de 2026. Reemplaza el nombre visible **Nova** por **Hilante**. Focus conserva su nombre y su icono orbital.
 

@@ -20,7 +20,7 @@ async function mockAssistant(page, respond) {
 async function openHilante(page, { consent = true } = {}) {
   await page.goto('/?view=calendar')
   if (consent) await page.evaluate(() => localStorage.setItem('focus_ai_consent_v2', '1'))
-  const opener = page.getByRole('button', { name: 'Abrir Hilante', exact: true })
+  const opener = page.getByRole('button', { name: 'Abrir asistente', exact: true })
   await expect(opener).toBeVisible({ timeout: 10_000 })
   await opener.click()
   await expect(page.getByPlaceholder('Escribe o habla…')).toBeVisible()
@@ -37,7 +37,7 @@ async function savedEvents(page) {
     .flatMap(key => { try { const value = JSON.parse(localStorage.getItem(key)); return Array.isArray(value) ? value : [] } catch { return [] } }))
 }
 
-test.describe('Hilante — consentimiento y resultado verificable', () => {
+test.describe('Asistente — consentimiento y resultado verificable', () => {
   test.beforeEach(async ({ page }) => {
     await page.route('**/*', route => {
       const url = new URL(route.request().url())
@@ -86,7 +86,7 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
     await mockAssistant(page, ({ requestId }) => { calls++; return { body: reply(requestId, 'No debe recibirse.') } })
     await openHilante(page)
     await send(page, 'Este mensaje privado debe quedarse aquí')
-    await expect(page.getByText('Estamos actualizando Hilante. Tu mensaje sigue aquí; vuelve a intentarlo en un momento.', { exact: true })).toBeVisible()
+    await expect(page.getByText('Estamos actualizando el asistente. Tu mensaje sigue aquí; vuelve a intentarlo en un momento.', { exact: true })).toBeVisible()
     await expect(input(page)).toHaveValue('Este mensaje privado debe quedarse aquí')
     await expect(sendButton(page)).toBeEnabled()
     expect(calls).toBe(0)
@@ -105,14 +105,14 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
     await expect(page.getByText('Preparé una propuesta. Revisa los cambios en la bandeja antes de aplicarlos.', { exact: true })).toBeVisible()
     expect((await savedEvents(page)).filter(event => event.title === 'Gym E2E')).toHaveLength(0)
     await page.getByRole('button', { name: /Abrir bandeja/ }).click()
-    await expect(page.getByRole('heading', { name: 'Bandeja de Hilante', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bandeja de propuestas', exact: true })).toBeVisible()
     await page.getByRole('button', { name: /Aprobar/ }).click()
     await expect(page.getByText('Añadí Gym E2E en este dispositivo.', { exact: true }).first()).toBeVisible()
     await expect.poll(async () => (await savedEvents(page)).filter(event => event.title === 'Gym E2E').length).toBe(1)
     const stored = (await savedEvents(page)).find(event => event.title === 'Gym E2E')
     expect(stored.date).toBe(TODAY)
     await page.getByRole('button', { name: 'Cerrar bandeja', exact: true }).click()
-    await page.getByRole('button', { name: 'Abrir Hilante', exact: true }).click()
+    await page.getByRole('button', { name: 'Abrir asistente', exact: true }).click()
     await expect(input(page)).toHaveValue('')
     await input(page).fill('otro mensaje')
     await expect(sendButton(page)).toBeEnabled()
@@ -268,7 +268,7 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
       expect(stored).toHaveLength(1)
       expect(stored[0].date).toBe('2026-09-10')
       expect(parseTimeRange(stored[0].time).startH).toBe(21)
-      await page.getByRole('button', { name: 'Cerrar Hilante', exact: true }).click()
+      await page.getByRole('button', { name: 'Cerrar asistente', exact: true }).click()
       await page.getByRole('button', { name: 'JUE 10', exact: true }).click()
       await expect(page.getByText('Fútbol', { exact: true }).first()).toBeVisible()
       await page.getByRole('button', { name: 'Hoy', exact: true }).click()
@@ -309,7 +309,7 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
     const saved = (await savedEvents(page))[0]
     expect(parseTimeRange(saved.time).startH).toBe(Number(scenario.hour.slice(0, 2)))
     expect(saved.title).toBe(scenario.title)
-    if (!scenario.home) await page.getByRole('button', { name: 'Cerrar Hilante', exact: true }).click()
+    if (!scenario.home) await page.getByRole('button', { name: 'Cerrar asistente', exact: true }).click()
     else await page.getByRole('button', { name: 'Agenda', exact: true }).click()
     await page.getByRole('button', { name: 'JUE 10', exact: true }).click()
     await expect(page.getByText(scenario.title, { exact: true }).first()).toBeVisible()
@@ -348,7 +348,7 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
     await page.route('**/api/focus-assistant', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{incompleto' }))
     await openHilante(page)
     await send(page, 'comprar pan')
-    await expect(page.getByText('No pude verificar la respuesta de Hilante. Tu mensaje sigue aquí.', { exact: true })).toBeVisible()
+    await expect(page.getByText('No pude verificar la respuesta. Tu mensaje sigue aquí.', { exact: true })).toBeVisible()
     await expect(input(page)).toHaveValue('comprar pan')
     expect(await savedEvents(page)).toHaveLength(0)
   })
@@ -417,7 +417,7 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
     expect(requests[1].history.at(-1).content).toBe('Añadí Gym continuidad E2E en este dispositivo.')
   })
 
-  test('el recibo de Mi Día continúa en Hilante y una tarea nueva elimina la referencia', async ({ page }) => {
+  test('el recibo de Mi Día continúa en el asistente y una tarea nueva elimina la referencia', async ({ page }) => {
     const requests = []
     await mockAssistant(page, ({ requestId, body }) => {
       requests.push(body)
@@ -438,7 +438,7 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
     await expect(page.getByText('Añadí Gym entre vistas E2E en este dispositivo.', { exact: true }).first()).toBeVisible()
     const created = (await savedEvents(page)).find(event => event.title === 'Gym entre vistas E2E')
     await page.getByRole('button', { name: 'Agenda', exact: true }).click()
-    await page.getByRole('button', { name: 'Abrir Hilante', exact: true }).click()
+    await page.getByRole('button', { name: 'Abrir asistente', exact: true }).click()
     await send(page, 'mejor a las 11 AM')
     await expect(page.getByText('Actualicé el evento en este dispositivo.', { exact: true }).first()).toBeVisible()
     expect(requests[1].discussedEventIds).toEqual([created.id])
@@ -485,16 +485,16 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
         : { body: reply(requestId, 'Ya podemos continuar.') }
     })
     await openHilante(page)
-    await send(page, 'Hola Hilante')
+    await send(page, 'Hola Focus')
     await expect(page.getByText('Servicio temporalmente no disponible.', { exact: true })).toBeVisible()
-    await send(page, 'Hola Hilante')
+    await send(page, 'Hola Focus')
     await expect(page.getByText('Ya podemos continuar.', { exact: true })).toBeVisible()
     expect(ids).toHaveLength(2)
     expect(ids[0]).toBeTruthy()
     expect(ids[1]).not.toBe(ids[0])
   })
 
-  for (const surface of ['Hilante', 'Hoy']) {
+  for (const surface of ['Asistente', 'Hoy']) {
     test(`una desconexión en ${surface} conserva el borrador y reintenta el mismo UUID`, async ({ page }) => {
       const requests = []
       const title = `Lectura de red ${surface} E2E`
@@ -509,12 +509,12 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
           actions: [{ type: 'add_event', event: { title, date: TODAY, time: '10:00' } }], proposed_actions: [],
         }) })
       })
-      if (surface === 'Hilante') await openHilante(page)
+      if (surface === 'Asistente') await openHilante(page)
       else {
         await page.goto('/')
         await page.evaluate(() => localStorage.setItem('focus_ai_consent_v2', '1'))
       }
-      const composer = surface === 'Hilante' ? input(page) : page.getByRole('textbox').first()
+      const composer = surface === 'Asistente' ? input(page) : page.getByRole('textbox').first()
       const submit = () => sendButton(page)
       await composer.fill(message)
       await submit().click()
@@ -562,8 +562,8 @@ test.describe('Hilante — consentimiento y resultado verificable', () => {
     try {
       await send(page, 'mensaje en espera')
       await expect(page.getByText('mensaje en espera', { exact: true })).toBeVisible()
-      await page.getByRole('button', { name: 'Cerrar Hilante', exact: true }).click()
-      await page.getByRole('button', { name: 'Abrir Hilante', exact: true }).click()
+      await page.getByRole('button', { name: 'Cerrar asistente', exact: true }).click()
+      await page.getByRole('button', { name: 'Abrir asistente', exact: true }).click()
       await expect(page.getByText('mensaje en espera', { exact: true })).toBeVisible()
     } finally { finish() }
     await expect(page.getByText('Podemos continuar cuando quieras.', { exact: true })).toBeVisible()

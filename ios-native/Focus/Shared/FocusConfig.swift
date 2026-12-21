@@ -1,7 +1,11 @@
 import Foundation
 
+/// El asistente no tiene nombre propio: es Focus (decisión del dueño,
+/// 2026-12-21; antes Hilante y, antes, Nova). Cuando un texto distingue la
+/// conversación con IA del resto de la app, dice «el asistente». Los
+/// identificadores `Hilante*` y `nova*` del código se conservan.
 enum AssistantBrand {
-    static let displayName = "Hilante"
+    static let displayName = "Focus"
 }
 
 /// Reporte de respuestas de la IA (guía 1.2 de Apple). Cada reporte abre un

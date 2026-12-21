@@ -53,7 +53,7 @@ struct HomePriorityPlan {
         if totalItemCount == 0 {
             return recommendation == nil
                 ? "No hay nada urgente ahora."
-                : "Hilante detectó algo útil para hoy."
+                : "Focus detectó algo útil para hoy."
         }
         let urgentCount = items.filter { $0.tone == .urgent }.count
         if urgentCount > 0 {

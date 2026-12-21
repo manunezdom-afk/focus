@@ -200,7 +200,7 @@ function SlideIllustrationNova() {
           }}
         >
           <div className="mb-1 text-[10.5px] font-bold uppercase tracking-wide text-white/40">
-            Hilante propone
+            Focus propone
           </div>
           <div className="text-[12.5px] leading-snug text-white/90">
             Tu reunión pisa el evento de las 11. ¿La muevo a las 15?
@@ -283,7 +283,7 @@ const SLIDES = [
     eyebrow: 'Bienvenido',
     // Mismo mensaje que la bienvenida de la app iOS (OnboardingView.swift).
     title: 'Encuentra un hueco hoy.',
-    body: 'Guarda tus pendientes. Hilante puede avisarte cuando tengas tiempo para avanzar.',
+    body: 'Guarda tus pendientes. Focus puede avisarte cuando tengas tiempo para avanzar.',
   },
   {
     id: 'planner',
@@ -297,12 +297,12 @@ const SLIDES = [
     illustration: <SlideIllustrationTasksEvents />,
     eyebrow: 'Todo junto',
     title: 'Tareas y eventos, sin apps aparte.',
-    body: 'Lo que quieres hacer y el tiempo para hacerlo, en el mismo lugar. Hilante también te recuerda los dos.',
+    body: 'Lo que quieres hacer y el tiempo para hacerlo, en el mismo lugar. Focus también te recuerda los dos.',
   },
   {
     id: 'nova',
     illustration: <SlideIllustrationNova />,
-    eyebrow: 'Hilante',
+    eyebrow: 'Asistente',
     title: 'Actúa rápido. Tú siempre mandas.',
     body: 'Las peticiones claras se aplican al momento. Las propuestas y los borrados pasan por tu revisión antes de aplicarse.',
   },
@@ -311,7 +311,7 @@ const SLIDES = [
     illustration: <SlideIllustrationStart />,
     eyebrow: 'Listo',
     title: 'Armamos tu primer día.',
-    body: 'Añade una tarea o evento, o pídele a Hilante que organice tu día. Tu día arranca aquí.',
+    body: 'Añade una tarea o evento, o pídele a Focus que organice tu día. Tu día arranca aquí.',
     cta: 'Empezar',
   },
 ]

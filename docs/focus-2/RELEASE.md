@@ -9,10 +9,10 @@ Focus convierte lo que tienes en mente en un siguiente paso: **capturar → orga
 - **Hoy:** captura, pendientes que necesitan atención y agenda del día.
 - **Pendientes:** tareas con prioridad y fecha/hora límite opcionales; completar, editar y eliminar.
 - **Agenda:** día, semana y mes; eventos con inicio, término opcional y avisos.
-- **Hilante:** entrada natural y seguimiento, con el mismo ejecutor que Hoy.
+- **Focus (el asistente):** entrada natural y seguimiento, con el mismo ejecutor que Hoy.
 - **Ajustes:** cuenta, sincronización, memoria, consentimiento de IA, permisos y apariencia.
 
-Se empieza sin cuenta, con listas vacías y datos en este iPhone. Los ejemplos se identifican y no se guardan automáticamente. La captura manual funciona sin IA. Las conversaciones con Hilante requieren cuenta, conexión y consentimiento para enviarse a OpenAI. El dictado exige reconocimiento disponible en el dispositivo y permite revisar el texto.
+Se empieza sin cuenta, con listas vacías y datos en este iPhone. Los ejemplos se identifican y no se guardan automáticamente. La captura manual funciona sin IA. Las conversaciones con el asistente requieren cuenta, conexión y consentimiento para enviarse a OpenAI. El dictado exige reconocimiento disponible en el dispositivo y permite revisar el texto.
 
 El calendario del iPhone se consulta con permiso y se modifica en Calendario. Un evento del iPhone se puede eliminar de Focus: deja de verse en Focus y sigue igual en Calendario. Una fecha límite de tarea no programa automáticamente un aviso: los avisos se configuran en los eventos.
 
@@ -24,7 +24,7 @@ La versión comercial del proyecto es 1.0. Focus 2.0 identifica la etapa interna
 
 | Campo | Propuesta |
 | --- | --- |
-| Nombre | Focus: agenda con Hilante |
+| Nombre | Focus: agenda y asistente |
 | Subtítulo | Tareas y recordatorios por voz |
 | Palabras clave | planificador,calendario,pendientes,organizar,rutina,estudio,semana,asistente,ia,productividad |
 | Categoría | Productividad |
@@ -38,15 +38,15 @@ La versión comercial del proyecto es 1.0. Focus 2.0 identifica la etapa interna
 >
 > Abre Hoy para ver qué toca ahora y qué viene después. En Pendientes puedes dar prioridad a una tarea, añadirle una fecha y marcarla cuando termines. En Agenda puedes ver el día, la semana o el mes y elegir cuándo quieres recibir un aviso.
 >
-> Para organizar varios planes, escribe o dicta una petición a Hilante. Por ejemplo, pídele que te ayude a encontrar una hora para estudiar esta tarde. Puedes revisar su propuesta y pedirle que ajuste el horario antes de aceptarla.
+> Para organizar varios planes, escribe o dicta una petición a Focus. Por ejemplo, pídele que te ayude a encontrar una hora para estudiar esta tarde. Puedes revisar su propuesta y pedirle que ajuste el horario antes de aceptarla.
 >
-> El dictado necesita reconocimiento de voz disponible en tu dispositivo. Para conversar con Hilante necesitas una cuenta, conexión a internet y tu permiso para enviar la petición a OpenAI. Puedes seguir usando las herramientas manuales sin activar la IA.
+> El dictado necesita reconocimiento de voz disponible en tu dispositivo. Para conversar con el asistente necesitas una cuenta, conexión a internet y tu permiso para enviar la petición a OpenAI. Puedes seguir usando las herramientas manuales sin activar la IA.
 
 ### Notas para revisión
 
 Introducir los datos de acceso solo en los campos privados de App Review tras comprobarlos en el archivo de distribución. Texto sugerido para el equipo de revisión en inglés.
 
-> You can create tasks and events without signing in. Use Pendientes to add a task, then Agenda to add an event. For cloud sync and Hilante, enter the supplied review email on the sign-in screen. A password field will appear for that account. Other accounts use an email code.
+> You can create tasks and events without signing in. Use Pendientes to add a task, then Agenda to add an event. For cloud sync and the assistant, enter the supplied review email on the sign-in screen. A password field will appear for that account. Other accounts use an email code.
 >
 > To test the assistant, accept the AI disclosure and enter “Organiza mi tarde con una hora de estudio”. You can review the proposed time and ask for a change. Long-press a reply and choose “Reportar respuesta” to open an email draft. Calendar, microphone and notification permissions are optional. Removing an iPhone calendar event from Focus only hides it in Focus.
 
@@ -59,7 +59,7 @@ Introducir los datos de acceso solo en los campos privados de App Review tras co
 
 ### Capturas y decisiones previas al envío
 
-Usar la compilación firmada y una cuenta de prueba. Capturar Hoy con un compromiso próximo, Pendientes con la tarea completada, Agenda semanal, una propuesta de Hilante pendiente y Hoy en modo oscuro. Evitar información personal y credenciales. Las capturas de la web no corresponden a la ficha de iPhone.
+Usar la compilación firmada y una cuenta de prueba. Capturar Hoy con un compromiso próximo, Pendientes con la tarea completada, Agenda semanal, una propuesta de Focus pendiente y Hoy en modo oscuro. Evitar información personal y credenciales. Las capturas de la web no corresponden a la ficha de iPhone.
 
 Contrastar correo, identificador de usuario, contenido del usuario, identificador del dispositivo e interacción con el producto con el manifiesto y los servicios activos. Revisar el cuestionario de edad, el copyright, los países y el precio con el titular. Verificar permisos, dictado, sincronización, avisos, eliminación de cuenta y acceso de revisión en un iPhone antes de distribuir.
 
@@ -102,7 +102,7 @@ Pendiente de validación de distribución y recorridos externos:
 4. Sincronización entre dispositivos, offline/reconexión y separación de cuentas. Eliminar una cuenta de prueba autorizada y confirmar el borrado.
 5. Avisos locales y APNs en dispositivo: segundo plano, permisos denegados y desactivación en Ajustes. Verificar entorno APNs de distribución.
 6. Política, términos y soporte disponibles; declaraciones de datos coherentes con build y proveedores.
-7. Capturas reales con datos sintéticos de Hoy, Pendientes, Agenda, resultado de Hilante y modo oscuro. Retirar capturas antiguas.
+7. Capturas reales con datos sintéticos de Hoy, Pendientes, Agenda, resultado del asistente y modo oscuro. Retirar capturas antiguas.
 
 No se certifican requisitos de Apple con estas comprobaciones locales; deben contrastarse con su documentación oficial vigente. Subir builds o publicar requiere autorización del titular.
 
@@ -116,7 +116,7 @@ No se certifican requisitos de Apple con estas comprobaciones locales; deben con
 
 ## Revisión de IA y privacidad — 8 de septiembre de 2026
 
-La migración de chat de esta rama está preparada para OpenAI exclusivamente: Luna, Terra y Sol, con Hilante como nombre visible. Actualizar `.env.example`, la política HTML o el consentimiento no modifica por sí solo Vercel ni publica el backend. Antes de distribuir, comprobar las migraciones de admisión y presupuestos de la versión, los secretos canónicos y el runtime efectivo en el destino. Anthropic se conserva únicamente para fotos. DeepSeek y Google/Gemini no participan en solicitudes de chat de esta versión; los adaptadores de investigación no habilitan proveedores en producción.
+La migración de chat de esta rama está preparada para OpenAI exclusivamente: Luna, Terra y Sol, con Focus como nombre visible del asistente (antes Hilante). Actualizar `.env.example`, la política HTML o el consentimiento no modifica por sí solo Vercel ni publica el backend. Antes de distribuir, comprobar las migraciones de admisión y presupuestos de la versión, los secretos canónicos y el runtime efectivo en el destino. Anthropic se conserva únicamente para fotos. DeepSeek y Google/Gemini no participan en solicitudes de chat de esta versión; los adaptadores de investigación no habilitan proveedores en producción.
 
 - Fotos web: Anthropic, con consentimiento antes del envío, vista previa y confirmación de importación; 4 imágenes y 4 millones de caracteres base64 en total. Admisión, reserva y conciliación del gasto usan el presupuesto compartido. No se guarda la foto original en la base de datos de Focus.
 - La transcripción de audio del servidor permanece pausada hasta poder verificar duración y reservar su coste. El dictado nativo exige reconocimiento en el dispositivo. El dictado web usa SpeechRecognition del navegador, por lo que no se presenta como procesamiento necesariamente local.

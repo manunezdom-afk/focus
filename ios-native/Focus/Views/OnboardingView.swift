@@ -25,7 +25,7 @@ struct OnboardingView: View {
                             .tracking(-0.8)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Guarda tus pendientes. Hilante puede avisarte cuando tengas tiempo para avanzar.")
+                        Text("Guarda tus pendientes. Focus puede avisarte cuando tengas tiempo para avanzar.")
                             .font(.body)
                             .foregroundStyle(Theme.Colors.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -52,7 +52,7 @@ struct OnboardingView: View {
                 .foregroundStyle(Theme.Colors.focusAccent)
             exampleRow("Repasar apuntes", detail: "Sales de clase a las 11:00 y la entrega vence a las 12:00.", symbol: "checklist")
             Divider()
-            exampleRow("Hay 25 minutos en tu agenda", detail: "Consejo de Hilante al terminar la clase · 11:00", symbol: "bell")
+            exampleRow("Hay 25 minutos en tu agenda", detail: "Consejo de Focus al terminar la clase · 11:00", symbol: "bell")
         }
         .focusSurface(radius: 24, padding: 20)
     }

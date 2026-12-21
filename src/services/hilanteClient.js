@@ -25,16 +25,16 @@ export async function callFocusAssistant({ message, events, tasks, memories, his
   }
   let data
   try { data = await response.json() } catch {
-    if (response.ok) throw Object.assign(new Error('No pude verificar la respuesta de Hilante. Tu mensaje sigue aquí.'), { code: 'invalid_response' })
+    if (response.ok) throw Object.assign(new Error('No pude verificar la respuesta. Tu mensaje sigue aquí.'), { code: 'invalid_response' })
     data = {}
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw Object.assign(new Error('No pude verificar la respuesta de Hilante. Tu mensaje sigue aquí.'), { code: 'invalid_response' })
+    throw Object.assign(new Error('No pude verificar la respuesta. Tu mensaje sigue aquí.'), { code: 'invalid_response' })
   }
   if (!response.ok) {
-    const message = data.message || ({ auth_required: 'Inicia sesión para hablar con Hilante.',
-      quota_exceeded: 'Llegaste al límite de uso de Hilante.', ai_budget_reached: 'Se alcanzó el presupuesto de IA.',
-      rate_limit: 'Espera unos segundos antes de volver a enviar.' }[data.error]) || 'Hilante no está disponible. Tu mensaje sigue aquí.'
+    const message = data.message || ({ auth_required: 'Inicia sesión para hablar con Focus.',
+      quota_exceeded: 'Llegaste al límite de uso del asistente.', ai_budget_reached: 'Se alcanzó el presupuesto de IA.',
+      rate_limit: 'Espera unos segundos antes de volver a enviar.' }[data.error]) || 'El asistente no está disponible. Tu mensaje sigue aquí.'
     throw Object.assign(new Error(message), { code: data.error, status: response.status,
       completedRetryable: completedRetryableFailure(response.status, data, requestId) })
   }

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 
-// Propuestas explícitas del contrato vigente de Hilante. Ninguna se guarda
+// Propuestas explícitas del contrato vigente del asistente. Ninguna se guarda
 // antes de aprobarla. Todo proveedor y tráfico externo están interceptados.
 test.use({ serviceWorkers: 'block', screenshot: 'off', trace: 'off' })
 
@@ -38,7 +38,7 @@ async function openNovaAndSend(page, message) {
   await page.getByRole('button', { name: /enviar mensaje/i }).click()
 }
 
-test.describe('Hilante — representación de propuestas', () => {
+test.describe('Asistente — representación de propuestas', () => {
   test.beforeEach(async ({ page }) => {
     await page.route('**/*', route => ['localhost', '127.0.0.1'].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort())
     await page.route('**/api/ai-capabilities', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runtime: 'focus-openai-v1', chat_provider: 'openai' }) }))
@@ -168,7 +168,7 @@ test.describe('Hilante — representación de propuestas', () => {
     await page.goto('/?view=calendar')
     await openNovaAndSend(page, 'agenda algo confuso')
 
-    await expect(page.getByText('Hilante no está disponible. Tu mensaje sigue aquí.', { exact: true }))
+    await expect(page.getByText('El asistente no está disponible. Tu mensaje sigue aquí.', { exact: true }))
       .toBeVisible({ timeout: 6_000 })
     await expect(page.getByPlaceholder('Escribe o habla…')).toHaveValue('agenda algo confuso')
     await expect(page.getByRole('button', { name: 'Enviar mensaje' })).toBeEnabled()

@@ -107,7 +107,7 @@ struct MiDiaView: View {
         if dayCouldNotLoad, case .error(let message) = store.syncState { return message }
         if isUpdatingDay { return "Tus actividades aparecerán aquí al terminar." }
         if calendarNeedsPermission { return "Revisa el acceso al calendario del iPhone en Ajustes." }
-        return "Guarda una idea, un pendiente o un plan con Hilante."
+        return "Guarda una idea, un pendiente o un plan con Focus."
     }
 
     var body: some View {
@@ -654,7 +654,7 @@ struct MiDiaView: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Revisar con Hilante") {
+                Button("Revisar con Focus") {
                     nav.openNova(prompt: "Ayúdame con esta recomendación: \(suggestion.title). \(suggestion.detail)")
                 }
                 .font(.subheadline.weight(.medium))

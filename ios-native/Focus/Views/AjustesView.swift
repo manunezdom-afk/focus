@@ -215,7 +215,7 @@ struct AjustesView: View {
             NavigationLink("Lo que \(AssistantBrand.displayName) recuerda") { NovaMemoryListView() }
                 .accessibilityIdentifier("settings.memories")
         } header: {
-            Text(AssistantBrand.displayName)
+            Text("Asistente")
         } footer: {
             Text("Al desactivar la memoria, \(AssistantBrand.displayName) deja de aprender y usar tus preferencias guardadas. Puedes revisarlas o borrarlas.")
         }

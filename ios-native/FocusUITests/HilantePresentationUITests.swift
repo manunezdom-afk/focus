@@ -14,7 +14,7 @@ final class HilantePresentationUITests: XCTestCase {
         attachment.name = title; attachment.lifetime = .keepAlways; add(attachment)
     }
     private func openHilante() {
-        let tab = app.tabBars.buttons["Hilante"]
+        let tab = app.tabBars.buttons["Focus"]
         tab.tap()
         let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: tab)
         if XCTWaiter.wait(for: [selected], timeout: 3) != .completed { tab.tap() }
@@ -86,7 +86,7 @@ final class HilantePresentationUITests: XCTestCase {
         launch("thinking")
         XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 5))
         XCTAssertFalse(result.exists)
-        XCTAssertFalse(app.staticTexts["Hilante está trabajando…"].exists)
+        XCTAssertFalse(app.staticTexts["Focus está trabajando…"].exists)
         capture("Home thinking")
         app.buttons["Cancelar"].tap()
         XCTAssertFalse(app.otherElements["nova.progress"].exists)
@@ -95,8 +95,8 @@ final class HilantePresentationUITests: XCTestCase {
 
     func testThinkingSymbolMovesInHomeAndHilanteUntilCancelled() throws {
         launch("thinking")
-        for surface in ["Hoy", "Hilante"] {
-            if surface == "Hilante" { openHilante() }
+        for surface in ["Hoy", "Focus"] {
+            if surface == "Focus" { openHilante() }
             let progress = app.otherElements["nova.progress"]
             XCTAssertTrue(progress.waitForExistence(timeout: 5))
             let bounds = progress.frame
@@ -212,7 +212,7 @@ final class HomeReleaseCandidateUITests: XCTestCase {
         XCTAssertTrue(target.isSelected)
     }
     private func lifecycle() {
-        for name in ["Hilante", "Hoy", "Pendientes", "Hoy", "Agenda", "Hoy"] { tab(name) }
+        for name in ["Focus", "Hoy", "Pendientes", "Hoy", "Agenda", "Hoy"] { tab(name) }
         XCUIDevice.shared.press(.home)
         app.activate()
     }
@@ -241,7 +241,7 @@ final class HomeReleaseCandidateUITests: XCTestCase {
         tab("Agenda")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Salir")).firstMatch.exists
                       || app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Salir")).firstMatch.exists)
-        tab("Hilante")
+        tab("Focus")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", cardText)).firstMatch.exists)
         tab("Hoy")
         input.tap(); input.typeText("a las 7 paso a buscar a Juan")
@@ -365,7 +365,7 @@ final class HilanteFinalInteractionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Ocultar"].waitForExistence(timeout: 3))
         app.buttons["Ocultar"].tap()
         XCTAssertFalse(result.exists)
-        app.tabBars.buttons["Hilante"].tap()
+        app.tabBars.buttons["Focus"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Fútbol")).firstMatch.waitForExistence(timeout: 5))
         app.tabBars.buttons["Hoy"].tap()
         XCUIDevice.shared.press(.home); app.activate()
@@ -431,7 +431,7 @@ final class HilanteFinalInteractionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["nova.confirm"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["capture.result"].exists)
         shot("propuesta pendiente")
-        app.tabBars.buttons["Hilante"].tap()
+        app.tabBars.buttons["Focus"].tap()
         app.tabBars.buttons["Hoy"].tap()
         XCUIDevice.shared.press(.home); app.activate()
         XCTAssertTrue(app.buttons["nova.confirm"].exists)

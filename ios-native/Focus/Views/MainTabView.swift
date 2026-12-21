@@ -17,7 +17,7 @@ enum MainTab: Hashable, CaseIterable {
         case .miDia: return "sun.max"
         case .tareas: return "checklist"
         case .calendario: return "calendar"
-        case .nova: return "diamond"
+        case .nova: return "circle.circle"
         case .ajustes: return "gearshape"
         }
     }
@@ -99,7 +99,7 @@ struct MainTabView: View {
                     .tag(MainTab.calendario)
                     .accessibilityIdentifier("tab.agenda")
                 NovaView()
-                    .tabItem { Label(AssistantBrand.displayName, systemImage: "diamond") }
+                    .tabItem { Label { Text(AssistantBrand.displayName) } icon: { Image("OrbitalMark") } }
                     .tag(MainTab.nova)
                     .accessibilityIdentifier("tab.nova")
             }

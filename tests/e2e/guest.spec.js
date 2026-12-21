@@ -126,11 +126,11 @@ test('las colecciones antiguas sin propietario no se muestran a invitados', asyn
   await expect(title(page, 'Evento privado')).toHaveCount(0)
 })
 
-test('Hilante se abre desde la cabecera de Pendientes y no tapa controles al desplazarse', async ({ page }) => {
+test('El asistente se abre desde la cabecera de Pendientes y no tapa controles al desplazarse', async ({ page }) => {
   await page.goto('/?view=tasks')
-  const launcher = page.locator('main header').getByRole('button', { name: 'Abrir Hilante' })
+  const launcher = page.locator('main header').getByRole('button', { name: 'Abrir asistente' })
   await launcher.click()
   await expect(page.getByPlaceholder('Escribe o habla…')).toBeVisible()
-  await page.getByRole('button', { name: 'Cerrar Hilante' }).click()
+  await page.getByRole('button', { name: 'Cerrar asistente' }).click()
   await expect(launcher).toBeVisible()
 })

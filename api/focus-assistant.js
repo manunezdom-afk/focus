@@ -38,7 +38,7 @@ export default async function handler(req, res) {
     return res.status(result.httpStatus).json(result.body)
   } catch {
     return res.status(503).json({ error: 'assistant_unavailable', requestId,
-      message: `${ASSISTANT_NAME} no está disponible por un momento. Puedes crear tus pendientes manualmente.`, actions: [] })
+      message: 'El asistente no está disponible por un momento. Puedes crear tus pendientes manualmente.', actions: [] })
   }
 }
 

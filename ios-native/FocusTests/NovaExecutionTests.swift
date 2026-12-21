@@ -1168,7 +1168,7 @@ extension NovaExecutionTests {
             } catch let error as NovaServiceError {
                 guard case .runtimeUpdating = error else { return XCTFail("Unexpected error: \(error)") }
                 XCTAssertFalse(error.canFallbackToLocal)
-                XCTAssertTrue(error.errorDescription?.contains("Estamos actualizando Hilante") == true)
+                XCTAssertTrue(error.errorDescription?.contains("Estamos actualizando el asistente") == true)
             }
             let calls = NovaCapabilityURLProtocol.requests
             XCTAssertEqual(calls.count, 1)
