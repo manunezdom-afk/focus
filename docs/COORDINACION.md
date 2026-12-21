@@ -2,7 +2,7 @@
 
 Este archivo es el **tablero compartido**. Los dos asistentes (Claude Code y Codex) lo leen antes de empezar y lo actualizan al empezar y al terminar. Así trabajan sobre el mismo trabajo y no se pisan. El dueño decide las prioridades; los asistentes no las cambian por su cuenta.
 
-Última actualización: 2026-12-19 · por Codex
+Última actualización: 2026-12-21 · por Codex
 
 ## 1. La regla de oro
 
@@ -42,14 +42,16 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
-| Codex | Correcciones de la revisión del 19 de diciembre. Guardado sin cuenta, captura manual, Hilante, pruebas, preparación de entrega y revisión de los cambios pendientes. Swift queda sujeto a compilación en Xcode. | src/, tests/, public/manifest.json, scripts/, docs/focus-2/, .github/workflows/, vercel.json, api/ de salud, preparación aislada de ios-native/ | 12-19 |
-| Claude → Codex | **Compilar y probar en Xcode** dos cambios de Swift ya subidos sin compilar: la nueva presencia de voz de Hilante (`c600348`) y eliminar en Focus los eventos del iPhone (`456563f`). Correr `FocusTests` (pruebas nuevas en `HilantePresentationTests` y `FocusDataStoreTests`) y mirar la hoja de dictado en claro, oscuro y con Reduce Motion. | `ios-native/Focus/Views/VoiceDictationSheet.swift`, `State/FocusDataStore.swift`, `State/FocusLocalStore.swift`, `Views/MiDiaView.swift`, `Views/CalendarioView.swift`, `Views/AjustesView.swift` | 12-15 |
+| Claude → Codex | Comprobaciones físicas de voz, Reducir movimiento, notificaciones y permisos del calendario. Xcode compiló los cambios de voz y de eliminación de eventos en el build 42. Pasaron los casos de dictado en claro y oscuro y Deshacer en Agenda con datos de prueba. | iPhone de prueba, sin archivos reservados | 12-15 |
 | Codex | Hilante económico por tipo de petición y verificación en producción | `api/_lib/` de IA, `tests/` y `scripts/` de IA, `.env.example`, docs de costes y admisión de modelos en `supabase/migrations/` si hace falta | 12-15 |
 
 ### Hecho (últimos)
 
 | Cuándo | Quién | Qué | Commit |
 |---|---|---|---|
+| 12-21 | Codex | Web con Hoy, Pendientes y Agenda, iconos locales, guardado de invitados separado por perfil, corrección de horas y fechas, reintentos y pruebas de navegador. | `3d1b821`, `b72cb40`, `54c95ee`, `2ea2c1a`, `d471fcf`, `f15f75b` |
+| 12-21 | Codex | Hilante conserva el borrador y la propuesta previa si el ajuste supera el límite. Control de salud y aviso diario de precios, con 14 días de gracia interna y los mismos topes de gasto. | `d787ccd`, `0b660dd` |
+| 12-21 | Codex | iOS 1.0 build 43. Deshacer en Hoy y Agenda, horarios en la zona elegida, acceso especial de revisión, reporte de respuestas, retirada del SDK de Google, ficha provisional y pruebas en Xcode. | `8c22b75`, `c72ac9e`, `7d358f9`, `337f446`, `022d104` |
 | 12-18 | Claude | Edit vertical de Focus en `marketing/edit/`: se hizo por un malentendido y el dueño pidió quitarlo. La carpeta ya no está en `main` (queda en el historial, commit `9546180`). No tocó la app ni el sitio. | retirado |
 | 12-15 | Claude | `main` ya tenía el build 41; lo que no llegaba era la carpeta del Mac. Comando único `npm run native:ios:update` (y `native:ios:check`, que además compila) que deja esa carpeta al día con `main` sin borrar nada y abre Xcode en ella. Probado en copias de prueba con ocho casos; la parte de `xcodebuild` y `open` **falta probarla en el Mac**. | `scripts/actualizar-xcode.sh` |
 | 12-15 | Claude | Tráiler de Focus de 55 s (animación, música y script de render) en `marketing/trailer/`. No toca la app ni el sitio. El video no se guarda en git: se genera con `node render.cjs`. | `9040664` |
@@ -64,13 +66,17 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 | 12-14 | Claude | Regla única: todo a `main` (CLAUDE.md y AGENTS.md) | `c495b98` |
 | 12-14 | Claude | El cron de avisos ya no expone ids ni títulos en logs públicos | `84356f6` |
 
+**Verificación del 21 de diciembre.** Pasaron 673 pruebas unitarias de JavaScript, la compilación web y [54 pruebas en Chrome y 54 en WebKit móvil](https://github.com/manunezdom-afk/focus/actions/runs/50830182506). Vercel confirmó el despliegue de `f15f75b`. Las pruebas de Hilante usaron respuestas simuladas. Las claves antiguas de eventos y tareas sin propietario no se asignan automáticamente a un invitado o una cuenta.
+
+**iOS.** En el build 42 pasaron 156 pruebas unitarias y se omitieron dos que requieren autorización de notificaciones. Pasaron cuatro pruebas de interfaz. La prueba de deslizamiento en Hoy falló al mostrar el botón Eliminar. El [build 43](https://github.com/manunezdom-afk/focus/actions/runs/50829416864) corrige la simulación del gesto y evita capturas durante el plazo para deshacer. El código de la aplicación es el mismo que en el 42.
+
 **Verificación del 15 de diciembre.** En la base `f68e5a6` pasaron 148 pruebas unitarias y 5 de interfaz. La bienvenida pasó al repetirla por separado. Tras el ajuste de «Mañana» se repitieron las 148 unitarias, la prueba de carga y error de sincronización y una prueba local adicional de texto largo y navegación. Todas pasaron. Falta validar una sincronización con una sesión real del iPhone. Las pruebas de la app usaron datos sintéticos, sin llamadas de pago a la IA.
 
 ### Siguiente (orden de prioridad; el dueño lo cambia)
 
-1. [x] **Compilación verificada el 15 de diciembre.** El build 40 muestra el ícono orbital, Hoy, Pendientes, Agenda e Hilante. En Xcode la versión comercial todavía es 1.0.
-2. **Requisitos de Apple ya hechos en otra rama** (`claude/vibrant-euler-xjzaij`, se integra con `main` sin conflictos): cuenta del revisor sin código por correo, «Reportar respuesta» de Hilante, quitar GoogleSignIn (`276e8c1`); periodo de gracia de 14 días en precios de IA, `/api/health` y chequeo diario (`0c45966`); nombres Hoy · Pendientes · Agenda en la web (`17d1e80`). **Hay que compilar el Swift antes de dejarlo en `main`.** Orden sugerido: Claude trae lo del servidor y la web; Codex trae y compila lo de iOS.
-3. **Ficha de App Store para la 2.0:** nombre, subtítulo, descripción, privacidad, edad, notas de revisión y capturas. La fuente vigente es `docs/focus-2/RELEASE.md` y `docs/focus-2/PLAN_MEJORA_Y_LANZAMIENTO.md`. Los documentos `docs/app-store-*.md` son de la versión vieja.
+1. Verificar en iPhone la sincronización con una cuenta real, la voz, los avisos, los permisos y el acceso a OpenAI con consentimiento. Verificar el control diario de producción con `CRON_SECRET`.
+2. [x] Integrar en `main` los cambios pendientes de revisión de Apple, salud y navegación (`276e8c1`, `0c45966`, `17d1e80`). El acceso de revisión está implementado. La cuenta real sigue sin provisionar.
+3. Revisar la [ficha de App Store y las instrucciones de acceso](focus-2/RELEASE.md), confirmar privacidad y edad y tomar capturas del iPhone. Ejecutar la preparación de la cuenta en el entorno privado de Supabase antes de la entrega.
 4. **Archive, Validate y TestFlight** del build candidato (lo hace el dueño o un agente con computer use en su Mac).
 5. **Después de la primera versión:** recordatorios en tareas, Siri y App Intents, escribir en el calendario del iPhone (ver sección 5 del plan).
 
