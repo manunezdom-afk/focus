@@ -5,10 +5,14 @@ import SwiftUI
 struct VoiceDictationSheet: View {
     @StateObject private var service = NovaLiveService()
     @State private var retryTask: Task<Void, Never>?
-    @State private var draft = ""
+    @State private var draft: String
     @State private var prefix = ""
-    @State private var contentHeight: CGFloat = 430
-    @State private var selectedDetent: PresentationDetent = .height(430)
+    /// The sheet opens straight into listening, so it starts at that layout's
+    /// height. A different first value makes it resize while it is still rising.
+    @State private var contentHeight: CGFloat = Self.listeningHeight
+    @State private var selectedDetent: PresentationDetent = .height(Self.listeningHeight)
+    /// True from the first frame until the first dictation starts or fails.
+    @State private var opening = true
     @State private var inputHeight: CGFloat = 48
     @State private var editing = false
     @State private var intentionalDismissal = false
@@ -22,8 +26,24 @@ struct VoiceDictationSheet: View {
     var onTranscript: (String) -> Void
     var onSend: ((String) -> Void)? = nil
 
+    /// Height of the listening layout at the default text size.
+    private static let listeningHeight: CGFloat = 434
+
+    init(initialText: String = "", onTranscript: @escaping (String) -> Void, onSend: ((String) -> Void)? = nil) {
+        self.initialText = initialText
+        self.onTranscript = onTranscript
+        self.onSend = onSend
+        _draft = State(initialValue: initialText)
+    }
+
+    /// The microphone is on its way: the sheet has just appeared, or a
+    /// permission lookup or the audio start is in flight. The layout already
+    /// matches listening, so nothing moves when the microphone goes live.
+    private var connecting: Bool {
+        service.state == .requestingPermissions || (opening && service.state == .idle)
+    }
     private var busy: Bool {
-        service.state == .listening || service.state == .processing || service.state == .requestingPermissions
+        connecting || service.state == .listening || service.state == .processing
     }
     private var canUseText: Bool { !busy && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -67,10 +87,16 @@ struct VoiceDictationSheet: View {
                         .padding(.bottom, 18)
                 }
 
-                if !draft.isEmpty || !busy {
+                // The transcript keeps its place from the first frame, so the
+                // sheet does not jump taller when the first word arrives. At
+                // accessibility sizes the sheet is full height and the empty
+                // field would only push the controls down.
+                if !draft.isEmpty || !busy || !dynamicTypeSize.isAccessibilitySize {
                     HilanteTextInput(text: draft, focused: editing,
                         onTextChange: { draft = $0 }, onFocusChange: { editing = $0 },
-                        height: $inputHeight, placeholder: "Escribe o vuelve a dictar…", identifier: "voice.transcript",
+                        height: $inputHeight,
+                        placeholder: busy ? "Tus palabras aparecerán aquí…" : "Escribe o vuelve a dictar…",
+                        identifier: "voice.transcript",
                         isEditable: !busy, accessibilityLabel: busy ? "Transcripción en vivo" : "Editar transcripción",
                         textStyle: .body, maximumHeight: 150)
                         .frame(height: inputHeight)
@@ -118,8 +144,12 @@ struct VoiceDictationSheet: View {
         .onPreferenceChange(DictationHeightKey.self) { height in
             let next = min(560, max(330, ceil(height)))
             guard abs(contentHeight - next) > 1 else { return }
-            contentHeight = next
-            if !editing && !dynamicTypeSize.isAccessibilitySize { selectedDetent = .height(next) }
+            // A longer transcript or the review buttons change the height:
+            // the sheet glides to its new size instead of snapping.
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                contentHeight = next
+                if !editing && !dynamicTypeSize.isAccessibilitySize { selectedDetent = .height(next) }
+            }
         }
         .onChange(of: editing) { _, value in
             if value { selectedDetent = .large }
@@ -130,16 +160,17 @@ struct VoiceDictationSheet: View {
         .presentationCornerRadius(30)
         .task {
             if dynamicTypeSize.isAccessibilitySize { selectedDetent = .large }
-            draft = initialText
             #if DEBUG
             if CommandLine.arguments.contains("--ui-testing"),
                let fixture = CommandLine.arguments.first(where: { $0.hasPrefix("--voice-preview=") }) {
                 previewMode = String(fixture.split(separator: "=").last ?? "review")
+                opening = false
                 await installVoicePreview(previewMode ?? "review")
                 return
             }
             #endif
             await startDictation()
+            opening = false
         }
         .onChange(of: service.transcript) { _, transcript in
             // The service clears its transcript on cancellation. It must not
@@ -171,7 +202,9 @@ struct VoiceDictationSheet: View {
     }
 
     @ViewBuilder private var controls: some View {
-        if service.state == .listening {
+        if service.state == .listening || connecting {
+            // While the microphone opens this row already holds its place, so
+            // the sheet keeps one height from its first frame.
             HStack(spacing: 16) {
                 Text("Tú decides cuándo enviar")
                     .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
@@ -186,6 +219,10 @@ struct VoiceDictationSheet: View {
                 .buttonStyle(.plain).foregroundStyle(Theme.Colors.focusAccent)
                 .accessibilityLabel("Terminar dictado").accessibilityIdentifier("voice.stop")
             }
+            .opacity(connecting ? 0 : 1)
+            .allowsHitTesting(!connecting)
+            .accessibilityHidden(connecting)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: connecting)
         } else if !busy {
             if service.state == .denied {
                 Button("Abrir Ajustes del iPhone") {
@@ -265,7 +302,7 @@ struct VoiceDictationSheet: View {
         case .listening: return .listening
         case .processing: return .processing
         case .requestingPermissions: return .connecting
-        case .idle: return .resting
+        case .idle: return connecting ? .connecting : .resting
         case .denied, .error: return .unavailable
         }
     }
@@ -274,10 +311,12 @@ struct VoiceDictationSheet: View {
         switch service.state {
         case .listening: return service.isPausedForSilence ? "Sigue a tu ritmo" : "Te escucho"
         case .processing: return "Preparando tu texto"
-        case .requestingPermissions: return "Activa tu voz"
+        // "Activa tu voz" belongs to the system permission dialogs. With
+        // permission already granted the microphone is simply opening.
+        case .requestingPermissions: return service.isAskingPermission ? "Activa tu voz" : "Tu voz, en palabras"
         case .denied: return "Puedes seguir escribiendo"
         case .error: return "El dictado se interrumpió"
-        case .idle: return canUseText ? "Revisa y envía" : "Tu voz, en palabras"
+        case .idle: return canUseText && !connecting ? "Revisa y envía" : "Tu voz, en palabras"
         }
     }
 

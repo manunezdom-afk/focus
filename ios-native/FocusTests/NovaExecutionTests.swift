@@ -1,4 +1,6 @@
 import XCTest
+import AVFoundation
+import Speech
 @testable import Focus
 
 @MainActor
@@ -403,6 +405,89 @@ final class NovaDictationLifecycleTests: XCTestCase {
     ) -> NovaLiveService {
         NovaLiveService(permissions: .init(currentStatus: status, requestSpeech: speech,
                                           requestMicrophone: microphone))
+    }
+
+    /// A microphone whose start-up the test resolves by hand. No audio hardware is touched.
+    private final class ManualMicrophone {
+        typealias Opened = Result<AVAudioEngine, NovaLiveService.Microphone.Failure>
+        var opening: CheckedContinuation<Opened, Never>?
+        var closed = 0
+        let requested: XCTestExpectation
+
+        init(_ requested: XCTestExpectation) { self.requested = requested }
+
+        var microphone: NovaLiveService.Microphone {
+            .init(open: { _, _ in
+                await withCheckedContinuation { self.opening = $0; self.requested.fulfill() }
+            }, close: { _, _ in self.closed += 1 })
+        }
+    }
+
+    private func opening(_ manual: ManualMicrophone) -> NovaLiveService {
+        NovaLiveService(permissions: .init(currentStatus: { .authorized }, requestSpeech: { true },
+                                          requestMicrophone: { true }), microphone: manual.microphone)
+    }
+
+    func testMicrophoneOpensOffTheMainThreadAndThenListens() async {
+        let manual = ManualMicrophone(expectation(description: "microphone opening"))
+        let service = opening(manual)
+        let generation = service.sessionGeneration
+        let task = Task { await service.openMicrophone(for: generation, request: SFSpeechAudioBufferRecognitionRequest()) { nil } }
+        await fulfillment(of: [manual.requested], timeout: 1)
+        // The main actor is free here: the sheet keeps animating while the hardware starts.
+        XCTAssertEqual(service.state, .requestingPermissions)
+        XCTAssertFalse(service.isAskingPermission, "Opening the microphone is not a permission request")
+        manual.opening?.resume(returning: .success(AVAudioEngine()))
+        await task.value
+        XCTAssertEqual(service.state, .listening)
+        XCTAssertEqual(manual.closed, 0)
+        service.stop()
+        XCTAssertEqual(service.state, .processing)
+        XCTAssertEqual(manual.closed, 1, "Done releases the microphone at once")
+        service.cancel()
+        XCTAssertEqual(manual.closed, 1, "A microphone is closed exactly once")
+    }
+
+    func testSheetClosedWhileMicrophoneOpensNeverLeavesItOpen() async {
+        let manual = ManualMicrophone(expectation(description: "microphone opening"))
+        let service = opening(manual)
+        let generation = service.sessionGeneration
+        let task = Task {
+            await service.openMicrophone(for: generation, request: SFSpeechAudioBufferRecognitionRequest()) {
+                XCTFail("A closed sheet must not start recognition"); return nil
+            }
+        }
+        await fulfillment(of: [manual.requested], timeout: 1)
+        service.cancel()
+        manual.opening?.resume(returning: .success(AVAudioEngine()))
+        await task.value
+        XCTAssertEqual(manual.closed, 1)
+        XCTAssertEqual(service.state, .idle)
+    }
+
+    func testCancelledSheetTaskClosesALateMicrophone() async {
+        let manual = ManualMicrophone(expectation(description: "microphone opening"))
+        let service = opening(manual)
+        let generation = service.sessionGeneration
+        let task = Task { await service.openMicrophone(for: generation, request: SFSpeechAudioBufferRecognitionRequest()) { nil } }
+        await fulfillment(of: [manual.requested], timeout: 1)
+        task.cancel()
+        manual.opening?.resume(returning: .success(AVAudioEngine()))
+        await task.value
+        XCTAssertEqual(manual.closed, 1)
+        XCTAssertEqual(service.state, .idle)
+    }
+
+    func testMicrophoneThatCannotOpenReportsItAndStaysClosed() async {
+        let manual = ManualMicrophone(expectation(description: "microphone opening"))
+        let service = opening(manual)
+        let generation = service.sessionGeneration
+        let task = Task { await service.openMicrophone(for: generation, request: SFSpeechAudioBufferRecognitionRequest()) { nil } }
+        await fulfillment(of: [manual.requested], timeout: 1)
+        manual.opening?.resume(returning: .failure(.session))
+        await task.value
+        XCTAssertEqual(service.state, .error("No pude activar el micrófono. Intenta otra vez."))
+        XCTAssertEqual(manual.closed, 0)
     }
 
     func testCancelDuringSpeechPermissionDoesNotRequestMicrophone() async {

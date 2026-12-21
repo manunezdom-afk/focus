@@ -41,6 +41,9 @@ final class NovaLiveService: ObservableObject {
     @Published private(set) var audioSamples: [Float] = Array(repeating: 0, count: 24)
     @Published private(set) var isPausedForSilence = false
     @Published private(set) var notice: String?
+    /// True only while the system permission dialogs are on screen. Opening the
+    /// microphone with permission already granted is not a request.
+    @Published private(set) var isAskingPermission = false
     /// `true` cuando hay habla actualmente (energía por encima del piso de
     /// ruido). Calculado en el mismo loop del tap. Sirve para distinguir
     /// "pausa para pensar" vs "terminé de hablar":
@@ -72,17 +75,33 @@ final class NovaLiveService: ObservableObject {
         }
     }
 
+    /// The microphone's blocking calls. Injectable so that the order of
+    /// opening and closing can be verified without audio hardware.
+    struct Microphone {
+        enum Failure: Error { case session, noInput, engine }
+        /// Activates recording and starts an engine that feeds `request`.
+        var open: (_ request: SFSpeechAudioBufferRecognitionRequest,
+                   _ onLevel: @escaping (Float) -> Void) async -> Result<AVAudioEngine, Failure>
+        /// Stops that engine, ends the request's audio and releases recording.
+        var close: (_ engine: AVAudioEngine, _ request: SFSpeechAudioBufferRecognitionRequest?) -> Void
+
+        static var system: Microphone {
+            Microphone(open: { await VoiceAudioHardware.open(request: $0, onLevel: $1) },
+                       close: { VoiceAudioHardware.close($0, request: $1) })
+        }
+    }
+
     private let permissions: Permissions
+    private let microphone: Microphone
     private let recognizer: SFSpeechRecognizer?
     /// Every teardown invalidates suspended permission requests and queued audio callbacks.
     private(set) var sessionGeneration = UUID()
-    private var audioSessionIsActive = false
+    /// An engine that is recording. Holding it means the microphone is open.
     private var audioEngine: AVAudioEngine?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var finishTask: Task<Void, Never>?
     private var audioObservers: [NSObjectProtocol] = []
-    private var inputTapInstalled = false
     private var captureStartedAt: TimeInterval?
 
     /// Locale efectivo que usamos (para diagnóstico/UI). Resuelto en init.
@@ -124,14 +143,32 @@ final class NovaLiveService: ObservableObject {
     private var bufferTickCounter: Int = 0
     private var smoothedAudioLevel: Float = 0
 
-    init(permissions: Permissions = .system) {
-        self.permissions = permissions
+    /// A recognizer is reusable, and creating one talks to the system speech
+    /// service. One is kept so the voice sheet does not pay for it while it
+    /// animates in.
+    private static var sharedRecognizer: SFSpeechRecognizer?
+
+    private static func makeRecognizer() -> SFSpeechRecognizer? {
+        if let sharedRecognizer { return sharedRecognizer }
         // Preferir español de Chile, después español de España y el locale
         // del dispositivo. La disponibilidad del modelo local se verifica al iniciar.
-        let preferred = SFSpeechRecognizer(locale: Locale(identifier: "es_CL"))
-        let fallbackES = SFSpeechRecognizer(locale: Locale(identifier: "es_ES"))
-        let any = SFSpeechRecognizer()
-        let chosen = preferred ?? fallbackES ?? any
+        let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "es_CL"))
+            ?? SFSpeechRecognizer(locale: Locale(identifier: "es_ES"))
+            ?? SFSpeechRecognizer()
+        sharedRecognizer = recognizer
+        return recognizer
+    }
+
+    /// Readies speech recognition before the first tap on the microphone. It
+    /// asks for no permission and opens no audio.
+    static func prepare() {
+        _ = makeRecognizer()
+    }
+
+    init(permissions: Permissions = .system, microphone: Microphone = .system) {
+        self.permissions = permissions
+        self.microphone = microphone
+        let chosen = Self.makeRecognizer()
         self.recognizer = chosen
         self.activeLocaleIdentifier = chosen?.locale.identifier ?? "unavailable"
         observeAudioSession()
@@ -184,10 +221,13 @@ final class NovaLiveService: ObservableObject {
             return
         }
         if status == .notDetermined {
-            guard await requestAuthorization(for: generation) else { return }
+            isAskingPermission = true
+            let granted = await requestAuthorization(for: generation)
+            if sessionGeneration == generation { isAskingPermission = false }
+            guard granted else { return }
         }
         guard continueSession(generation) else { return }
-        startCapture(for: generation)
+        await startCapture(for: generation)
     }
 
     enum AuthorizationCombined {
@@ -226,10 +266,10 @@ final class NovaLiveService: ObservableObject {
             state = .denied
             return
         }
-        startCapture(for: generation)
+        await startCapture(for: generation)
     }
 
-    private func startCapture(for generation: UUID) {
+    private func startCapture(for generation: UUID) async {
         guard continueSession(generation) else { return }
         transcript = ""
         notice = nil
@@ -251,71 +291,63 @@ final class NovaLiveService: ObservableObject {
             return
         }
 
-        // Configurar sesión de audio para grabación. `.measurement` y
-        // `.duckOthers` dan buena calidad sin matar otro audio (música
-        // pausa, no se mata).
-        let audioSession = AVAudioSession.sharedInstance()
-        do {
-            try audioSession.setCategory(.record, mode: .measurement, options: [.duckOthers])
-            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-            audioSessionIsActive = true
-        } catch {
-            state = .error("No pude activar el micrófono. Intenta otra vez.")
-            return
-        }
-
-        // Crear engine + request + task.
-        let engine = AVAudioEngine()
+        // Each recording owns its request: a queued buffer from an old engine
+        // must never be appended to a newer recording's recognition request.
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.requiresOnDeviceRecognition = true
 
-        let inputNode = engine.inputNode
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
-        guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
-            tearDown()
-            state = .error("No hay un micrófono disponible. Revisa la conexión e intenta otra vez.")
-            return
+        await openMicrophone(for: generation, request: request) {
+            recognizer.recognitionTask(with: request) { [weak self] result, error in
+                let text = result?.bestTranscription.formattedString
+                let isFinal = result?.isFinal ?? false
+                let recognitionError = error as NSError?
+                Task { @MainActor [weak self] in
+                    self?.receiveRecognitionUpdate(text: text, isFinal: isFinal,
+                        error: recognitionError, generation: generation)
+                }
+            }
         }
-        // Each tap owns its request: a queued buffer from an old engine must
-        // never be appended to a newer recording's recognition request.
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
-            request.append(buffer)
-            // Audio level + VAD. Esta closure NO viene en MainActor —
-            // calculamos el level acá y hopeamos al main solo para
-            // publish + check del watchdog.
-            let level = Self.bufferLevel(buffer)
+    }
+
+    /// Opens the microphone away from the main thread. Activating the audio
+    /// session and starting the engine block for a noticeable moment, and the
+    /// voice sheet is still animating in when this runs. Kept separate from
+    /// `startCapture` so the order can be tested without audio hardware.
+    func openMicrophone(for generation: UUID, request: SFSpeechAudioBufferRecognitionRequest,
+                        recognize: () -> SFSpeechRecognitionTask?) async {
+        guard continueSession(generation) else { return }
+        state = .requestingPermissions
+        let opened = await microphone.open(request) { [weak self] level in
+            // Esta closure NO viene en MainActor: el nivel ya llega calculado
+            // y saltamos al main solo para publicar y revisar el silencio.
             Task { @MainActor [weak self] in
                 guard let self, self.sessionGeneration == generation,
                       self.state == .listening else { return }
                 self.receiveAudioLevel(level, generation: generation)
             }
         }
-
-        inputTapInstalled = true
-        self.audioEngine = engine
-        self.recognitionRequest = request
-        engine.prepare()
-        do {
-            try engine.start()
-        } catch {
-            state = .error("No pude iniciar la captura de audio.")
-            tearDown()
+        // The sheet may have been closed, or the session replaced, while the
+        // hardware was starting. That microphone must not stay open.
+        guard continueSession(generation) else {
+            if case .success(let engine) = opened { microphone.close(engine, request) }
             return
         }
-
-        self.recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            let text = result?.bestTranscription.formattedString
-            let isFinal = result?.isFinal ?? false
-            let recognitionError = error as NSError?
-            Task { @MainActor [weak self] in
-                self?.receiveRecognitionUpdate(text: text, isFinal: isFinal,
-                    error: recognitionError, generation: generation)
+        switch opened {
+        case .failure(let failure):
+            tearDown()
+            switch failure {
+            case .session: state = .error("No pude activar el micrófono. Intenta otra vez.")
+            case .noInput: state = .error("No hay un micrófono disponible. Revisa la conexión e intenta otra vez.")
+            case .engine: state = .error("No pude iniciar la captura de audio.")
             }
+        case .success(let engine):
+            audioEngine = engine
+            recognitionRequest = request
+            recognitionTask = recognize()
+            beginListening(at: ProcessInfo.processInfo.systemUptime)
+            startSilenceWatchdog(generation: generation)
         }
-
-        beginListening(at: ProcessInfo.processInfo.systemUptime)
-        startSilenceWatchdog(generation: generation)
     }
 
     /// Termina la grabación. Si hay transcripción acumulada, queda visible
@@ -325,21 +357,15 @@ final class NovaLiveService: ObservableObject {
     func stop() {
         guard state == .listening else { return }
         state = .processing
-        // Pedirle al request que termine de procesar el audio acumulado.
-        recognitionRequest?.endAudio()
-        removeInputTap()
-        audioEngine?.stop()
+        // Close capture now and ask the request to finish with the audio it
+        // already has. The recording session is released right away, rather
+        // than retaining the microphone indicator through the recognition
+        // finishing timeout.
+        closeMicrophone()
         audioLevel = 0
         smoothedAudioLevel = 0
         isSpeaking = false
         isPausedForSilence = false
-        // Capture is already closed; final recognition uses buffered audio.
-        // Release the recording session immediately, rather than retaining the
-        // microphone indicator through the recognition finishing timeout.
-        if audioSessionIsActive {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            audioSessionIsActive = false
-        }
         // No tearDown inmediato — esperamos al `isFinal` del recognizer.
         // Si el recognizer no llega a final (raro), forzamos teardown a los
         // 2 segundos.
@@ -417,11 +443,7 @@ final class NovaLiveService: ObservableObject {
         silenceCheckTask?.cancel()
         audioObservers.forEach { NotificationCenter.default.removeObserver($0) }
         recognitionTask?.cancel()
-        if inputTapInstalled { audioEngine?.inputNode.removeTap(onBus: 0) }
-        audioEngine?.stop()
-        if audioSessionIsActive {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        }
+        if let audioEngine { microphone.close(audioEngine, recognitionRequest) }
     }
 
     // MARK: - Internals
@@ -434,10 +456,16 @@ final class NovaLiveService: ObservableObject {
         state = .idle
     }
 
-    private func removeInputTap() {
-        guard inputTapInstalled else { return }
-        audioEngine?.inputNode.removeTap(onBus: 0)
-        inputTapInstalled = false
+    /// Stops capture and ends the request's audio. With an engine open the
+    /// hardware calls run in order off the main thread, so neither "Listo" nor
+    /// closing the sheet waits for the microphone to shut down.
+    private func closeMicrophone() {
+        if let engine = audioEngine {
+            microphone.close(engine, recognitionRequest)
+            audioEngine = nil
+        } else {
+            recognitionRequest?.endAudio()
+        }
     }
 
     private func tearDown() {
@@ -446,10 +474,8 @@ final class NovaLiveService: ObservableObject {
         finishTask = nil
         silenceCheckTask?.cancel()
         silenceCheckTask = nil
-        removeInputTap()
-        audioEngine?.stop()
-        audioEngine = nil
-        recognitionRequest?.endAudio()
+        isAskingPermission = false
+        closeMicrophone()
         recognitionRequest = nil
         recognitionTask?.cancel()
         recognitionTask = nil
@@ -462,12 +488,6 @@ final class NovaLiveService: ObservableObject {
         isPausedForSilence = false
         isSpeaking = false
         bufferTickCounter = 0
-        // Liberar la sesión para que no se quede activa bloqueando otros
-        // sonidos. Ignoramos el error — si falla, no es crítico.
-        if audioSessionIsActive {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            audioSessionIsActive = false
-        }
     }
 
     private func continueSession(_ generation: UUID) -> Bool {
@@ -575,5 +595,74 @@ final class NovaLiveService: ObservableObject {
         if level >= Self.speechEnergyThreshold { lastHighEnergyAt = uptime }
         isSpeaking = lastHighEnergyAt.map { uptime - $0 < 0.2 } ?? false
         if isSpeaking { isPausedForSilence = false }
+    }
+}
+
+
+/// The audio session and engine calls block their thread for tens to hundreds
+/// of milliseconds. They run here on one serial queue, so the interface never
+/// waits for the microphone and activation and release cannot reorder.
+private enum VoiceAudioHardware {
+    private static let queue = DispatchQueue(label: "me.usefocus.voice.audio", qos: .userInitiated)
+    /// Engines recording right now. Read and written only on `queue`.
+    private static var recording = 0
+
+    static func open(request: SFSpeechAudioBufferRecognitionRequest,
+                     onLevel: @escaping (Float) -> Void) async -> Result<AVAudioEngine, NovaLiveService.Microphone.Failure> {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: start(request: request, onLevel: onLevel)) }
+        }
+    }
+
+    static func close(_ engine: AVAudioEngine, request: SFSpeechAudioBufferRecognitionRequest?) {
+        queue.async {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+            // After the tap is gone no buffer can follow the end of audio.
+            request?.endAudio()
+            recording = max(0, recording - 1)
+            releaseSessionIfIdle()
+        }
+    }
+
+    private static func start(request: SFSpeechAudioBufferRecognitionRequest,
+                              onLevel: @escaping (Float) -> Void) -> Result<AVAudioEngine, NovaLiveService.Microphone.Failure> {
+        // `.measurement` y `.duckOthers` dan buena calidad sin matar otro
+        // audio (la música baja, no se corta).
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+        } catch {
+            releaseSessionIfIdle()
+            return .failure(.session)
+        }
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            releaseSessionIfIdle()
+            return .failure(.noInput)
+        }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+            onLevel(NovaLiveService.bufferLevel(buffer))
+        }
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            releaseSessionIfIdle()
+            return .failure(.engine)
+        }
+        recording += 1
+        return .success(engine)
+    }
+
+    /// Gives the session back once nothing records, so other audio resumes.
+    private static func releaseSessionIfIdle() {
+        guard recording == 0 else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

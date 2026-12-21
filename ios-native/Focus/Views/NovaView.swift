@@ -251,6 +251,13 @@ struct NovaCaptureField: View {
             showVoice = false
             showConsent = false
         }
+        .task {
+            // Ready speech recognition while the screen is idle, so the first
+            // tap on the microphone opens the voice sheet without a pause.
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            NovaLiveService.prepare()
+        }
         .sheet(isPresented: $showVoice, onDismiss: {
             guard voiceGeneration == store.accountGeneration else { return }
             voiceGeneration = nil
