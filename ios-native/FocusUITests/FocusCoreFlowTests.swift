@@ -297,24 +297,31 @@ final class FocusCoreFlowTests: XCTestCase {
         let row = app.cells.containing(.staticText, identifier: "Fútbol gesto QA").firstMatch
         for _ in 0..<4 where !row.isHittable { app.swipeUp() }
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        screenshot("Agenda con color semántico")
-        let swipeStart = row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
-        let swipeEnd = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        swipeStart.press(forDuration: 0.1, thenDragTo: swipeEnd)
+        // Resolve the row once. Following its moving frame throughout a drag
+        // can turn the gesture into a long press on a busy simulator.
+        func swipe(_ cell: XCUIElement, from: CGFloat, to: CGFloat) {
+            let frame = cell.frame
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            let start = origin.withOffset(CGVector(dx: frame.minX + frame.width * from, dy: frame.midY))
+            let end = origin.withOffset(CGVector(dx: frame.minX + frame.width * to, dy: frame.midY))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.15)
+        }
         let delete = app.buttons["Eliminar"].firstMatch
-        XCTAssertTrue(delete.waitForExistence(timeout: 3))
-        screenshot("Swipe parcial con Eliminar")
+        let undo = app.buttons["today.undoDelete"].firstMatch
+        swipe(row, from: 0.9, to: 0.52)
+        if !delete.waitForExistence(timeout: 4), row.isHittable, !undo.exists {
+            // Only retry revealing the menu. Never retry a deletion.
+            swipe(row, from: 0.85, to: 0.48)
+        }
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
         delete.tap()
-        XCTAssertTrue(element("today.undoDelete").waitForExistence(timeout: 5))
-        screenshot("Borrado con Deshacer")
-        element("today.undoDelete").tap()
-        XCTAssertTrue(app.staticTexts["Fútbol gesto QA"].waitForExistence(timeout: 5))
-        let restored = app.cells.containing(.staticText, identifier: "Fútbol gesto QA").firstMatch
-        screenshot("Evento restaurado")
-        let fullSwipeStart = restored.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
-        let fullSwipeEnd = restored.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
-        fullSwipeStart.press(forDuration: 0.1, thenDragTo: fullSwipeEnd)
-        XCTAssertTrue(element("today.undoDelete").waitForExistence(timeout: 5))
+        // Screenshot capture on CI can take longer than the 10 s undo window.
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        undo.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertFalse(undo.exists)
+        swipe(row, from: 0.98, to: 0.02)
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
         app.terminate(); app.launchArguments = ["--ui-testing"]; app.launch()
         XCTAssertFalse(app.staticTexts["Fútbol gesto QA"].exists)
         tab("Agenda")
