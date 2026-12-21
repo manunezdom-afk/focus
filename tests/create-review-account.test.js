@@ -122,3 +122,12 @@ test('App Review suma días civiles en Santiago al cambiar el horario de verano'
   assert.equal(tasks[2].due_date, '2026-04-04')
   assert.equal(tasks[1].due_date, '2026-04-05')
 })
+
+test('App Review rechaza contraseñas incompatibles antes de crear la cuenta', async () => {
+  const { admin, state } = fakeAdmin()
+  for (const password of ['corta', 'a'.repeat(129)]) {
+    await assert.rejects(provisionReviewAccount(admin, { password }), /12 y 128/)
+    assert.equal(state.user, null)
+    assert.deepEqual(state.events, [])
+  }
+})

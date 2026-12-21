@@ -83,8 +83,8 @@ function batches(userId, now) {
 export async function provisionReviewAccount(admin, { password, resumeId, now = new Date() }) {
   const resume = resumeId !== undefined
   if (resume && !UUID.test(resumeId)) throw new SetupError('Indica el UUID de revisión en APP_REVIEW_USER_ID.')
-  if (!resume && (typeof password !== 'string' || password.trim().length < 12)) {
-    throw new SetupError('APP_REVIEW_PASSWORD debe tener al menos 12 caracteres.')
+  if (!resume && (typeof password !== 'string' || password.trim().length < 12 || password.length > 128)) {
+    throw new SetupError('APP_REVIEW_PASSWORD debe tener entre 12 y 128 caracteres.')
   }
 
   // Verificar las columnas de las migraciones 015 y 018 antes de crear la cuenta.
