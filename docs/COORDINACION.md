@@ -42,6 +42,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
+| Claude (en el Mac del dueño, con Xcode) | Pedido directo del dueño (12-21): límite de mensajes por persona al día, un solo contador en vez de dos y hora real de reinicio. No toca el tope global de gasto. | `api/_lib/usageLimits.js`, `api/_lib/novaRuntime.js` (respuesta de límite), `api/_lib/novaAdmission.js` (gasto por persona), sus pruebas, `docs/focus-2/RELEASE.md` | 12-21 |
 | Claude (en el Mac del dueño, con Xcode) | **En espera del dueño:** repetir la batería de 25 peticiones reales al asistente. El 12-21 no llegó al modelo porque OpenAI rechaza la clave `OPENAI_API_KEY` de `.env.local` de este Mac (`401 invalid_api_key`). Con una clave válida: `node docs/focus-2/qa/assistant-battery-2026-12-21/run.mjs <salida.json>` (unos US$0,05 a 0,10; base de datos simulada, no toca Supabase ni cuentas). No edita `api/_lib/`, `tests/` ni `scripts/` de IA. Las pistas en contexto siguen aparcadas (no hay código). | `docs/focus-2/qa/assistant-battery-2026-12-21*` y `docs/focus-2/QA.md` | 12-21 |
 | Claude (en el Mac del dueño) | Tráiler nuevo de Focus en 3D con lo de los builds 44 a 51 (pedido del dueño, 12-21). Usa el simulador «iPhone 17 Pro Max» solo para capturas con datos de ejemplo. No toca la app ni el sitio. | `marketing/trailer-2/` (carpeta nueva) | 12-21 |
 | Codex | Validar build 43 en el simulador con un Mac Intel de GitHub tras dos cancelaciones por capacidad ARM. | `.github/workflows/ios.yml` | 12-21 |
