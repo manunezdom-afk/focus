@@ -116,7 +116,16 @@ Hecha en el Mac del titular, sin subir nada y sin tocar la cuenta de Apple Devel
 - **Web:** soporte, privacidad y términos responden 200 en `www.usefocus.me`. `/api/focus-assistant?health=1` responde `warn` (ver [la batería del asistente](qa/assistant-battery-2026-12-21.md)). Vercel no registra errores de ejecución en los últimos siete días.
 - **Asistente:** la batería de 25 peticiones reales no llegó al modelo porque OpenAI rechaza la clave local. Detalle y forma de repetirla en [qa/assistant-battery-2026-12-21.md](qa/assistant-battery-2026-12-21.md).
 
-Sigue pendiente y es del titular: crear o revisar la ficha en App Store Connect (nombre disponible, descripción, palabras clave, categoría, edad, precio y países), las respuestas de privacidad, las capturas de iPhone con datos sintéticos, la cuenta de revisión (`scripts/create-review-account.mjs`), exportar y subir el archivo desde Xcode, y probar por TestFlight el inicio de sesión con código, los avisos con la app cerrada, el widget y la eliminación de una cuenta de prueba.
+**Revisión final del mismo día (servidor `34e0064`, la app sigue en el build 51):**
+
+- **IA en producción:** OpenAI acepta la clave y da acceso al modelo del chat; lo comprueba el chequeo diario sin costo. El saldo de la cuenta de OpenAI no se comprueba.
+- **Tope de gasto, decisión del titular:** US$0,50 al día y US$5 al mes **para todos los usuarios juntos**, fijado en `api/_lib/novaAdmission.js` (una variable de entorno no puede subirlo). A unos US$0,002 por petición son cerca de 250 al día y 2.500 al mes. Al agotarse, el asistente deja de responder para todos, también para quien revise la app en Apple.
+- **Páginas públicas:** soporte ya dice que la cuenta se elimina en la app; términos ya no habla de acceso anticipado.
+- **Requisito de Apple:** hoy basta el SDK de iOS 26 (Xcode 26.6 instalado); el de iOS 27 se exige [desde abril de 2027](https://developer.apple.com/support/upcoming-requirements/).
+- **Nombre:** sin coincidencias visibles de «Focus: agenda y asistente» en las búsquedas de App Store de Chile, México, España y Estados Unidos. Solo App Store Connect confirma que esté libre.
+- **Capturas:** las cinco de 6,9″ están en [`app-store/screenshots-6.9/`](app-store/screenshots-6.9/).
+
+Sigue pendiente y es del titular: crear o revisar la ficha en App Store Connect (nombre disponible, descripción, palabras clave, categoría, edad, precio y países), las respuestas de privacidad, subir las capturas, la cuenta de revisión (`scripts/create-review-account.mjs`), exportar y subir el archivo desde Xcode, y probar por TestFlight el inicio de sesión con código, los avisos con la app cerrada, el widget y la eliminación de una cuenta de prueba.
 
 ## Privacidad: contraste local del 7 de septiembre de 2026
 
