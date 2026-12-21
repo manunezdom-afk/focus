@@ -42,6 +42,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
+| Claude (en el Mac del dueño, con Xcode) | Pedido del dueño (12-21): pistas en contexto para quien empieza (gestos de las filas y micrófono), en línea y de una en una, sin globos encima de la pantalla. | `ios-native/Focus/Views/MiDiaView.swift`, `TareasView.swift`, `CalendarioView.swift`, `NovaView.swift`, `FocusApp.swift`, archivos nuevos de pistas en `Models/` y `Views/`, pruebas en `FocusTests` y `FocusUITests`, `project.pbxproj` (build 49) | 12-21 |
 | Codex | Validar build 43 en el simulador con un Mac Intel de GitHub tras dos cancelaciones por capacidad ARM. | `.github/workflows/ios.yml` | 12-21 |
 | Claude → Codex | Comprobaciones físicas de voz, Reducir movimiento, notificaciones y permisos del calendario. Xcode compiló los cambios de voz y de eliminación de eventos en el build 42. Pasaron los casos de dictado en claro y oscuro y Deshacer en Agenda con datos de prueba. | iPhone de prueba, sin archivos reservados | 12-15 |
 | Codex | Hilante económico por tipo de petición y verificación en producción | `api/_lib/` de IA, `tests/` y `scripts/` de IA, `.env.example`, docs de costes y admisión de modelos en `supabase/migrations/` si hace falta | 12-15 |
