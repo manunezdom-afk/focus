@@ -112,7 +112,7 @@ KICKS = []
 def kick(t0, g=0.85, duck=True):
     t = T(0.42)
     ph = 2 * np.pi * (46 * t + (150 / 34) * (1 - np.exp(-34 * t)))
-    x = np.sin(ph) * np.exp(-t / 0.15) + 0.25 * filt(noise(0.42, 1), lo=2500) * np.exp(-t / 0.004)
+    x = np.sin(ph) * np.exp(-t / 0.15) + 0.32 * filt(noise(0.42, 1), lo=1800, hi=6000, order=2) * np.exp(-t / 0.005) * np.minimum(t / 0.0008, 1)
     put("dry", t0, np.tanh(x * 1.5), g * 0.7)
     if duck:
         KICKS.append(t0)
@@ -127,7 +127,7 @@ def clap(t0, g=0.3):
 
 def hat(t0, g=0.1, d=0.035, pan=0.2):
     t = T(d * 6)
-    put("dry", t0, filt(noise(d * 6, 1), lo=7500) * np.exp(-t / d), g * 0.5, pan)
+    put("dry", t0, filt(noise(d * 6, 1), lo=7000, hi=12500, order=2) * np.exp(-t / d), g * 0.5, pan)
 
 
 def boom(t0, g=1.0, d=3.2, f0=78, f1=30):
@@ -311,7 +311,7 @@ gate = np.interp(tt, [0, 7.96, 8.04, 9.9, 10.0], [1, 1, 0.10, 0.3, 1])
 wet *= gate[:, None]
 out = mix["dry"] + mix["duck"] + mix["room"] * 0.8 + reverb(mix["room"], 1.1, 0.008, 7000, 5) * 0.38 + hall_in * 0.62 * np.where((tt > 7.98) & (tt < 8.1), 0.2, 1)[:, None] + wet * 0.62
 out = filt(out[:N].astype(np.float64), lo=30, order=2)
-out += 0.45 * filt(out, lo=2800, order=1)
+out += 0.42 * filt(out, lo=2800, hi=9000, order=1)
 out *= np.interp(tt[:N], [0, 0.05, 62.4, 63.9], [0, 1, 1, 0])[:, None]
 out /= np.percentile(np.abs(out), 99.9)
 out = np.tanh(out * 0.85) * 0.86
