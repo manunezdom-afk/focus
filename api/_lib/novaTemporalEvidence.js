@@ -13,6 +13,18 @@ function amount(value) {
   return value.split(/\s+y\s+/).reduce((sum, part) => sum + numbers[part], 0)
 }
 
+/**
+ * Margins said as «15 minutos antes»: minutes before an anchor that only the
+ * caller can supply (a saved activity). They are never offsets from now.
+ */
+export function beforeOffsets(text) {
+  const pattern = new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\s+antes\\b`, 'g')
+  return [...norm(text).matchAll(pattern)].map(match => {
+    const hours = /^(?:h|hora|hr)/.test(match[2])
+    return amount(match[1]) * (hours ? 60 : 1) + (match[3] === 'media' ? 30 : match[3] === 'cuarto' ? 15 : 0)
+  }).filter(minutes => Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1440)
+}
+
 export function relativeTimeEvidence(text) {
   const value = norm(text)
   // A different civil day/reference is not an offset from now. Nor is a

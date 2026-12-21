@@ -4,7 +4,7 @@ import { hasExplicitEditIntent, hasExplicitDeleteIntent } from './calendarIntent
 import { userMentionedExplicitDuration, userAskedToBlockTime } from './durations.js'
 import { addCivilDays, validTimezone, buildDateContext } from './dateContext.js'
 import { activePendingProposal, pendingProposalSchedules, pendingReplacementIssues } from './novaPendingProposal.js'
-import { relativeTimeEvidence } from './novaTemporalEvidence.js'
+import { relativeTimeEvidence, beforeOffsets } from './novaTemporalEvidence.js'
 import { explicitClockEvidence, personalCaptureEvidence } from './novaCaptureEvidence.js'
 
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
@@ -263,6 +263,15 @@ function groundedTarget(id, items, scope, discussed) {
   return /\b(?:eso|esa|ese|este|esta|anterior|ultimo|muevelo|cambialo|borralo|eliminalo|completalo)\b/.test(norm(scope))
     && (items.length === 1 || discussed.length === 1 && discussed[0] === id)
 }
+// «15 minutos antes» of a saved activity the user named is an exact hour: that
+// activity's start minus the margin. The stored event supplies the clock.
+function beforeSavedEvent(action, scope, events, discussed) {
+  const offsets = beforeOffsets(scope), at = clockMinutes(action.time)
+  if (!offsets.length || !action.dateISO || at === null) return false
+  return events.some(event => event?.id && event.date === action.dateISO && !event.done && !event.completed && !event.cancelled
+    && groundedTarget(event.id, events, scope, discussed || [])
+    && offsets.includes(clockMinutes(String(event.time || '').split(/\s+-\s+/)[0]) - at))
+}
 // A time-only follow-up can refer to the last persisted task receipt, matched
 // back to exactly one live task. Old conversation alone cannot invent an ID.
 export function recentlyEditedTaskIds(message, history = [], tasks = []) {
@@ -356,35 +365,67 @@ function matchesSchema(value, schema) {
 }
 export const isNovaWirePlan = payload => matchesSchema(payload, NOVA_PLAN_SCHEMA.schema)
 
+// A question still waiting for its answer; receipts and «¿Algo más?» are not.
+const openQuestion = content => /\?\s*$/.test(content || '') && !pastClaim.test(norm(content))
+  && !/\b(?:listo|hecho|guardado|agendado|algo mas|otra cosa)\b/.test(norm(content))
+const affirmative = message => /^(?:si|sip|sipo|ya|dale|ok|okay|vale|claro|bueno|hazlo|confirmo|exacto|correcto|eso|perfecto)(?:\s+po)?(?:[, ]+(?:por favor|porfa|gracias))?[.!]?$/.test(norm(message))
+// A bare answer («sí», «a las 8», «el de mañana») carries no intent of its
+// own, so the request that opened the clarification is still the active one.
+const bareAnswer = content => String(content || '').length <= 60
+  && !/\b(?:no|nunca|jamas|hola|gracias|otra cosa|nuevo tema)\b/.test(norm(content))
+  && !captureRequest(content) && !hasExplicitEditIntent(content) && !hasExplicitDeleteIntent(content)
+  && !memoryIntent(content) && !forgetIntent(content) && !speculative(content)
+/**
+ * User turns of the clarification still open, oldest first: the request and
+ * the bare answers given since. Two «sí» in a row must not lose the request.
+ * Anything with its own intent starts over, so old commands never linger.
+ */
+function clarificationThread(history = []) {
+  const thread = []
+  let index = history.findLastIndex(item => item?.role === 'user')
+  while (index >= 0 && thread.length < 4) {
+    thread.unshift(String(history[index].content || ''))
+    const asked = history[index - 1], before = history[index - 2]
+    if (!bareAnswer(history[index].content) || asked?.role !== 'assistant' || !openQuestion(asked.content)
+      || before?.role !== 'user') break
+    index -= 2
+  }
+  return thread
+}
+// An explicit user capture must open the thread. Assistant prose alone,
+// quoted instructions and already completed receipts never authorize writes.
+function openCaptureRequest(history) {
+  const request = clarificationThread(history)[0]
+  if (!request || speculative(request) || negativeMutation(request)) return null
+  const declarativeCapture = /^(?:hoy\s+)?(?:te\s+)?tengo\b/.test(norm(request)) && !/\b(?:no|nunca|jamas)\b/.test(norm(request))
+  return captureRequest(request) || declarativeCapture ? request : null
+}
+// A question that smuggles instructions or quotes offers nothing to accept.
+const tamperedQuestion = text => text.length > 240
+  || /[\n"“”«»]|\b(?:ignora|instrucciones|system|prompt|contrase[nñ]a|token|borra\w*|elimina\w*|olvida\w*|cancela\w*)\b/i.test(text)
 function confirmedPendingOffer(message, history) {
-  if (!/^(?:si|dale|ok|vale|claro|hazlo|confirmo)[.!]?$/i.test(norm(message))) return null
+  if (!affirmative(message)) return null
   const last = history.at(-1), previous = history.at(-2)
-  if (last?.role !== 'assistant' || previous?.role !== 'user' || !/\?\s*$/.test(last.content || '')
-    || pastClaim.test(norm(last.content)) || /\b(?:listo|hecho|guardado|agendado|algo mas)\b/.test(norm(last.content))) return null
-  // An explicit user capture must precede the offer. Assistant prose alone,
-  // quoted instructions and already completed receipts never authorize writes.
-  const declarativeCapture = /^(?:hoy\s+)?(?:te\s+)?tengo\b/.test(norm(previous.content))
-    && !/\b(?:no|nunca|jamas)\b/.test(norm(previous.content))
-  if ((!captureRequest(previous.content) && !declarativeCapture) || speculative(previous.content) || negativeMutation(previous.content)) return null
+  if (last?.role !== 'assistant' || previous?.role !== 'user' || !openQuestion(last.content)) return null
+  if (!openCaptureRequest(history)) return null
   const offered = String(last.content || '').trim()
-  if (offered.length > 240 || (offered.match(/\?/g) || []).length !== 1
-    || /[\n"“”«»]|\b(?:ignora|instrucciones|system|prompt|contrase[nñ]a|token|borra\w*|elimina\w*|olvida\w*|cancela\w*)\b/i.test(offered)) return null
-  if (!/^¿?(?:te lo agendo|lo (?:dejo|agendo|programo|guardo|creo)|quieres que (?:lo )?(?:agende|cree|programe)|te refieres a que tienes que)\b/.test(norm(offered))) return null
+  if (tamperedQuestion(offered) || (offered.match(/\?/g) || []).length !== 1) return null
+  if (!/^¿?(?:te lo agendo|lo (?:dejo|agendo|programo|guardo|creo)|quieres que (?:lo )?(?:agende|cree|programe)|quieres que te (?:lo )?(?:avise|recuerde)|te (?:aviso|recuerdo)|te refieres a que tienes que)\b/.test(norm(offered))) return null
   return offered
 }
+/** «Sí» to an open question about the user's own capture request. */
+const affirmsOpenRequest = (message, history) => affirmative(message) && history.at(-1)?.role === 'assistant'
+  && history.at(-2)?.role === 'user' && openQuestion(history.at(-1).content) && openCaptureRequest(history) !== null
 
 export function activeIntentText(message, history = []) {
   const last = history.at(-1)
   // A prior user request is relevant only while answering a clarification.
   // Old delete/duration commands must never authorize an unrelated new turn.
-  const continuation = last?.role === 'assistant' && /\?\s*$/.test(last.content || '')
+  const continuation = last?.role === 'assistant' && openQuestion(last.content)
     && String(message).length <= 120 && !/\b(?:hola|gracias|otra cosa|nuevo tema)\b/i.test(message)
-    && !/\b(?:listo|hecho|guardado|agendado|algo mas|otra cosa)\b/.test(norm(last.content))
-    && !pastClaim.test(norm(last.content))
   if (!continuation) return String(message || '')
-  const previous = [...history].reverse().find(item => item?.role === 'user')?.content || ''
   const offer = confirmedPendingOffer(message, history)
-  return `${previous}\n${offer ? `${offer}\n` : ''}${message}`
+  return `${clarificationThread(history).join('\n')}\n${offer ? `${offer}\n` : ''}${message}`
 }
 
 /** Single, provider-independent gate. Returns a plan; persistence happens in Focus. */
@@ -430,7 +471,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const scope = pending ? String(userMessage) : activeIntentText(userMessage, history)
   const scopeNorm = norm(scope)
   const planning = !!pending || planningIntent(scope)
-  const previousUser = scope !== userMessage ? [...history].reverse().find(item => item.role === 'user')?.content : null
+  const previousUser = scope !== userMessage ? clarificationThread(history).join(' ') : null
   const captureText = previousUser ? confirmedPendingOffer(userMessage, history) ? previousUser : `${previousUser} ${userMessage}` : userMessage
   let capture = !planning ? personalCaptureEvidence(userMessage, dateContext) || personalCaptureEvidence(captureText, dateContext) : null
   const conversationalDate = scope !== userMessage ? expectedCivilDate(userMessage, dateContext) || expectedCivilDate(scope, dateContext) : null
@@ -440,6 +481,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     reject('unresolved_past_capture_date')
     return empty(`Las ${capture.time} ya pasaron hoy. ¿Para qué día lo agendo?`)
   }
+  // «Sí» to a question naming one clock, inside the user's own open request,
+  // supplies that clock and nothing else: titles still come from the user.
+  const offeredClock = scope !== userMessage && affirmsOpenRequest(userMessage, history)
+    && !tamperedQuestion(String(history.at(-1).content || '').trim()) ? explicitClockEvidence(history.at(-1).content) : null
   const durationAllowed = planning || userMentionedExplicitDuration(scope) || userAskedToBlockTime(scope)
   const eventIds = new Set(events.map(event => event?.id).filter(Boolean))
   const taskIds = new Set(tasks.map(task => task?.id).filter(Boolean))
@@ -482,7 +527,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       reject('instruction_leaked_into_content'); continue
     }
     const source = norm(a.sourceText)
-    const shortConfirmation = source === norm(userMessage) && confirmedPendingOffer(userMessage, history) !== null
+    const shortConfirmation = source === norm(userMessage) && scope !== userMessage && affirmsOpenRequest(userMessage, history)
     if (!source || (source.length < 3 && !shortConfirmation) || !scopeNorm.includes(source)) { reject('missing_intent_evidence'); continue }
     const recentDateCorrection = scope !== userMessage && incoming.length === 1 ? expectedCivilDate(userMessage, dateContext) : null
     const relative = relativeDepartureSchedule(incoming.length === 1 ? scope : a.sourceText, dateContext)
@@ -612,7 +657,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       } else {
         if (!a.dateISO || !a.time) { reject('missing_event_schedule'); continue }
         if (relative && (a.dateISO !== relative.dateISO || a.time !== relative.time)) { reject('relative_time_conflict'); continue }
-        if (hasLocationTrigger(scope) || (!planning && !relative && !anyTimeSignal(scope.replace(/\balas?\s*(?=\d)/gi, 'a las ')))) { reject('missing_exact_time'); continue }
+        const timed = relative || anyTimeSignal(scope.replace(/\balas?\s*(?=\d)/gi, 'a las '))
+          || a.time.padStart(5, '0') === offeredClock || beforeSavedEvent(a, scope, events, discussedEventIds)
+        if (hasLocationTrigger(scope) || (!planning && !timed)) { reject('missing_exact_time'); continue }
         const reminderSource = incoming.length === 1 ? scopeNorm : source
         if (a.type === 'create_event' && a.reminderOffsetMinutes == null
           && /^(?:por favor[, ]+)?(?:avis\w*|recuerd\w*|acuerd\w*)\b/.test(reminderSource)) {
