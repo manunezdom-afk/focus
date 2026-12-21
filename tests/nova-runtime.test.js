@@ -360,3 +360,17 @@ test('DOMException timeout code 23 is named timeout and retains its unknown paid
   assert.equal(logs[1].metadata.escalation_reason,'timeout')
  }finally{restore()}
 })
+
+test('al llegar al tope diario no se llama al modelo y la app recibe cuántos eran y cuándo vuelven', async () => {
+  const restore = environment(); let called = false
+  const admin = { async rpc(name) {
+    assert.equal(name, 'focus_ai_admit')
+    return { data: { status: 'quota', period: 'daily', used: 30, limit: 30 } }
+  } }
+  try {
+    const out = await invoke({ admin, provider: async () => { called = true } })
+    assert.equal(called, false); assert.equal(out.httpStatus, 429); assert.equal(out.body.error, 'quota_exceeded')
+    assert.deepEqual([out.body.action_type, out.body.period, out.body.used, out.body.limit], ['nova_message', 'daily', 30, 30])
+    assert.ok(Date.parse(out.body.reset_at) > Date.now()); assert.match(out.body.message, /^Usaste tus 30 mensajes de hoy/)
+  } finally { restore() }
+})

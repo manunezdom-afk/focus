@@ -3,7 +3,7 @@ import { buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText } from './openaiNova.js'
 import { activeIntentText, validateNovaPlan, relativeDepartureSchedule, recentlyEditedTaskIds } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
-import { ACTION_TYPES, messageForLimit } from './usageLimits.js'
+import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
 import { novaTierRoute, selectNovaRoutes, shouldEscalateNova } from './novaRouter.js'
@@ -33,14 +33,17 @@ export function providerEvidence(data) {
 }
 const unavailable = requestId => ({ httpStatus: 503, body: { error: 'assistant_unavailable', requestId,
   message: 'El asistente no está disponible por un momento. Puedes crear tus pendientes manualmente y volver a intentarlo.', actions: [], proposed_actions: [] } })
-function admissionResponse(admission, requestId, plan) {
+function admissionResponse(admission, requestId, plan, timezone) {
   if (admission.status === 'replay' && admission.response?.body) return admission.response
   if (['conflict', 'in_progress', 'concurrency', 'already_started'].includes(admission.status)) return { httpStatus: 409, body: {
     error: admission.status === 'conflict' ? 'request_conflict' : 'request_in_progress', requestId,
     message: admission.status === 'conflict' ? 'Este envío ya no puede repetirse. Revisa el resultado antes de iniciar otro.' : 'Hay una solicitud en curso. Espera un momento.', actions: [] } }
-  if (['rate', 'quota', 'budget', 'model_budget', 'model_quota', 'economy'].includes(admission.status)) return { httpStatus: 429, body: {
+  // La app muestra estos campos: cuántos mensajes eran y cuándo vuelven.
+  if (admission.status === 'quota') return { httpStatus: 429, body: { error: 'quota_exceeded', requestId, actions: [],
+    ...messageLimitDetails({ plan, period: admission.period, used: admission.used, limit: admission.limit, timezone }) } }
+  if (['rate', 'budget', 'model_budget', 'model_quota', 'economy'].includes(admission.status)) return { httpStatus: 429, body: {
     error: ['budget', 'model_budget', 'economy'].includes(admission.status) ? 'ai_budget_reached' : admission.status === 'rate' ? 'rate_limit' : 'quota_exceeded', requestId,
-    message: admission.status === 'quota' ? messageForLimit(plan, ACTION_TYPES.NOVA_MESSAGE) : 'Llegaste al límite de uso por ahora. Puedes seguir creando tus pendientes manualmente.', actions: [] } }
+    message: 'Llegaste al límite de uso por ahora. Puedes seguir creando tus pendientes manualmente.', actions: [] } }
   return unavailable(requestId)
 }
 const normalize = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -145,7 +148,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
     const recovered = await recoverNovaReplay({ admin, userId, requestId, message: body.message, actionType: ACTION_TYPES.NOVA_MESSAGE })
     if (recovered.status === 'replay') admission = recovered
   }
-  if (admission.status !== 'admitted') return admissionResponse(admission, requestId, plan)
+  if (admission.status !== 'admitted') return admissionResponse(admission, requestId, plan, body.clientTimezone)
   const leaseId = admission.lease_id
   const signal = AbortSignal.timeout(Math.max(1, 43000 - (Date.now() - started)))
   let actualUSD = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0
@@ -157,7 +160,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
     const authorization = await beginNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: index,
       route: { ...route, reason: previousError || route.routeReason }, reserveUSD: attemptReserve })
     if (authorization.status !== 'started') {
-      if (response.httpStatus !== 200) response = admissionResponse(authorization, requestId, plan)
+      if (response.httpStatus !== 200) response = admissionResponse(authorization, requestId, plan, body.clientTimezone)
       break
     }
     // No request is sent after a kill switch change, including during DB waits.

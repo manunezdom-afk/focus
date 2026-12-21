@@ -119,7 +119,16 @@ Hecha en el Mac del titular, sin subir nada y sin tocar la cuenta de Apple Devel
 **Revisión final del mismo día (servidor `34e0064`, la app sigue en el build 51):**
 
 - **IA en producción:** OpenAI acepta la clave y da acceso al modelo del chat; lo comprueba el chequeo diario sin costo. El saldo de la cuenta de OpenAI no se comprueba.
-- **Tope de gasto, decisión del titular:** US$0,50 al día y US$5 al mes **para todos los usuarios juntos**, fijado en `api/_lib/novaAdmission.js` (una variable de entorno no puede subirlo). A unos US$0,002 por petición son cerca de 250 al día y 2.500 al mes. Al agotarse, el asistente deja de responder para todos, también para quien revise la app en Apple.
+- **Mensajes por persona (decisión del titular):** 30 al día en el plan gratis, en `api/_lib/usageLimits.js`. Antes eran 20 mensajes y solo 10 con acciones; pasado ese segundo tope se pagaba al modelo y se descartaba el resultado. Al llegar al tope, la app dice cuántos eran y a qué hora vuelven: medianoche UTC, 21:00 en Chile en horario de verano. Un mensaje que falla también cuenta.
+- **Costo por mensaje:** entre US$0,0004 y US$0,0009 para uno normal y cerca de US$0,002 para uno largo; para planificar, US$0,001. Sale del tamaño de las 25 peticiones de la batería, con tokens estimados por longitud, y de la [tarifa de OpenAI](https://developers.openai.com/api/docs/pricing) (US$0,20 de entrada, US$0,02 en caché y US$1,20 de salida por millón). La medición real de septiembre dio US$0,00023 a US$0,00062. La cifra anterior de US$0,002 estaba sobrestimada.
+- **Tope total, pendiente del titular:** US$0,50 al día y US$5 al mes para todos los usuarios juntos (`api/_lib/novaAdmission.js`), cerca de 500 mensajes al día y 5.000 al mes. Con 30 personas son 5 o 6 mensajes diarios por persona durante todo el mes. Al agotarse, el asistente deja de responder para todos, también para quien revise la app en Apple. Cada persona tiene además un tope de US$0,15 al día y US$1,50 al mes.
+
+| Tope diario | 30 personas, uso medio (25 % del tope) | 30 personas, todas al máximo cada día |
+|---|---|---|
+| 20 mensajes | US$4,50 al mes | US$18 al mes |
+| **30 mensajes** | **US$6,80 al mes** | **US$27 al mes** |
+| 40 mensajes | US$9 al mes | US$36 al mes |
+
 - **Páginas públicas:** soporte ya dice que la cuenta se elimina en la app; términos ya no habla de acceso anticipado.
 - **Requisito de Apple:** hoy basta el SDK de iOS 26 (Xcode 26.6 instalado); el de iOS 27 se exige [desde abril de 2027](https://developer.apple.com/support/upcoming-requirements/).
 - **Nombre:** sin coincidencias visibles de «Focus: agenda y asistente» en las búsquedas de App Store de Chile, México, España y Estados Unidos. Solo App Store Connect confirma que esté libre.

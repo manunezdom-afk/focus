@@ -25,6 +25,7 @@ import {
   enforceLimit,
   getUserPlan,
   getLimit,
+  messageLimitDetails,
   recordUsage,
 } from '../api/_lib/usageLimits.js'
 
@@ -173,21 +174,21 @@ test('usuario free dentro del límite recibe ok=true', async () => {
 
 test('usuario free al límite recibe ok=false con mensaje', async () => {
   const admin = makeFakeAdmin({
-    usage: [{ user_id: USER, day: todayUtcISO(), endpoint: ACTION_TYPES.NOVA_MESSAGE, count: 20 }],
+    usage: [{ user_id: USER, day: todayUtcISO(), endpoint: ACTION_TYPES.NOVA_MESSAGE, count: 30 }],
   })
   const r = await checkLimit(admin, USER, PLANS.FREE, ACTION_TYPES.NOVA_MESSAGE)
   assert.equal(r.ok, false)
   assert.equal(r.plan, PLANS.FREE)
   assert.equal(r.action_type, ACTION_TYPES.NOVA_MESSAGE)
-  assert.match(r.message, /plan gratis/i)
+  assert.match(r.message, /Usaste todos tus mensajes de hoy/)
   assert.ok(r.resetAt, 'debe traer resetAt')
 })
 
 test('usuario early_access tiene techo más alto que free', async () => {
   const admin = makeFakeAdmin({
-    usage: [{ user_id: USER, day: todayUtcISO(), endpoint: ACTION_TYPES.NOVA_MESSAGE, count: 25 }],
+    usage: [{ user_id: USER, day: todayUtcISO(), endpoint: ACTION_TYPES.NOVA_MESSAGE, count: 35 }],
   })
-  // Free se bloquea a las 20; early_access sigue ok hasta 60
+  // Free se bloquea a las 30; early_access sigue ok hasta 60
   const free = await checkLimit(admin, USER, PLANS.FREE, ACTION_TYPES.NOVA_MESSAGE)
   const ea   = await checkLimit(admin, USER, PLANS.EARLY_ACCESS, ACTION_TYPES.NOVA_MESSAGE)
   assert.equal(free.ok, false)
@@ -222,21 +223,21 @@ test('recordUsage incrementa el contador del día actual', async () => {
   await recordUsage(admin, USER, ACTION_TYPES.NOVA_MESSAGE)
   await recordUsage(admin, USER, ACTION_TYPES.NOVA_MESSAGE)
   const r = await checkLimit(admin, USER, PLANS.FREE, ACTION_TYPES.NOVA_MESSAGE)
-  // El uso registrado ahora debería ser 2, dentro del límite de 20
+  // El uso registrado ahora debería ser 2, dentro del límite de 30
   assert.equal(r.ok, true)
-  assert.equal(r.remaining, 18)
+  assert.equal(r.remaining, 28)
 })
 
 test('enforceLimit verifica y registra uso', async () => {
   const admin = makeFakeAdmin()
-  // Llamar 5 veces con free + nova_smart_action (límite 10) debe quedar ok
+  // Llamar 5 veces con free + nova_smart_action (límite 30) debe quedar ok
   for (let i = 0; i < 5; i++) {
     const r = await enforceLimit(admin, USER, PLANS.FREE, ACTION_TYPES.NOVA_SMART_ACTION)
     assert.equal(r.ok, true, `intento ${i}: ${r.message}`)
   }
   // Verificar que se contaron
   const check = await checkLimit(admin, USER, PLANS.FREE, ACTION_TYPES.NOVA_SMART_ACTION)
-  assert.equal(check.remaining, 5)
+  assert.equal(check.remaining, 25)
 })
 
 test('enforceLimit en plan free al alcanzar el límite bloquea futuras llamadas', async () => {
@@ -301,4 +302,19 @@ test('old schema compare-and-swap retries a collision without losing an incremen
   const result = await recordUsage(admin, USER, ACTION_TYPES.NOVA_MESSAGE)
   assert.equal(result.ok, true)
   assert.equal(count, 6)
+})
+
+test('las acciones nunca se agotan antes que los mensajes', () => {
+  for (const plan of Object.values(PLANS))
+    assert.ok(getLimit(plan, ACTION_TYPES.NOVA_SMART_ACTION).daily >= getLimit(plan, ACTION_TYPES.NOVA_MESSAGE).daily, plan)
+})
+
+test('el aviso del tope dice la hora local en que vuelven los mensajes', () => {
+  const at = (timezone, now) => messageLimitDetails({ plan: 'free', period: 'daily', used: 30, limit: 30, timezone, now: new Date(now) })
+  const chile = at('America/Santiago', '2026-12-21T22:00:00Z')
+  assert.equal(chile.message, 'Usaste tus 30 mensajes de hoy con el asistente. Vuelves a tener mensajes hoy a las 21:00. Mientras tanto puedes crear pendientes y eventos a mano.')
+  assert.equal(chile.reset_at, '2026-12-22T00:00:00.000Z')
+  assert.match(at('America/Santiago', '2026-12-22T01:00:00Z').message, /mañana a las 21:00/)
+  assert.match(at('Europe/Madrid', '2026-12-21T22:00:00Z').message, /mañana a las 01:00/)
+  for (const timezone of [undefined, 'Zona/Falsa']) assert.doesNotMatch(at(timezone, '2026-12-21T22:00:00Z').message, /a las/)
 })

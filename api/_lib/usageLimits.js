@@ -76,9 +76,13 @@ export const VALID_ACTION_TYPES = new Set(Object.values(ACTION_TYPES))
 const HUGE = 100_000  // techo alto para admin sin perder enforcement total
 
 const LIMITS = Object.freeze({
+  // 30 mensajes al día por persona (decisión del dueño, 2026-12-21): a unos
+  // US$0,001 por mensaje son US$0,03 al día como mucho. Ver docs/focus-2/RELEASE.md.
+  // Las acciones comparten el tope de los mensajes: un tope menor descartaba el
+  // resultado DESPUÉS de pagar al modelo. El contador sigue solo como métrica.
   [PLANS.FREE]: {
-    [ACTION_TYPES.NOVA_MESSAGE]:         { daily: 20  },
-    [ACTION_TYPES.NOVA_SMART_ACTION]:    { daily: 10  },
+    [ACTION_TYPES.NOVA_MESSAGE]:         { daily: 30  },
+    [ACTION_TYPES.NOVA_SMART_ACTION]:    { daily: 30  },
     [ACTION_TYPES.NOVA_PREMIUM_MESSAGE]: { daily: 5   },
     [ACTION_TYPES.ORGANIZE_DAY]:         { daily: 3   },
     [ACTION_TYPES.WEEKLY_PLANNING]:      { weekly: 1  },
@@ -87,7 +91,7 @@ const LIMITS = Object.freeze({
   },
   [PLANS.EARLY_ACCESS]: {
     [ACTION_TYPES.NOVA_MESSAGE]:         { daily: 60  },
-    [ACTION_TYPES.NOVA_SMART_ACTION]:    { daily: 30  },
+    [ACTION_TYPES.NOVA_SMART_ACTION]:    { daily: 60  },
     [ACTION_TYPES.NOVA_PREMIUM_MESSAGE]: { daily: 20  },
     [ACTION_TYPES.ORGANIZE_DAY]:         { daily: 10  },
     [ACTION_TYPES.WEEKLY_PLANNING]:      { weekly: 3  },
@@ -96,7 +100,7 @@ const LIMITS = Object.freeze({
   },
   [PLANS.PLUS]: {
     [ACTION_TYPES.NOVA_MESSAGE]:         { daily: 200 },
-    [ACTION_TYPES.NOVA_SMART_ACTION]:    { daily: 100 },
+    [ACTION_TYPES.NOVA_SMART_ACTION]:    { daily: 200 },
     [ACTION_TYPES.NOVA_PREMIUM_MESSAGE]: { daily: 50  },
     [ACTION_TYPES.ORGANIZE_DAY]:         { daily: 30  },
     [ACTION_TYPES.WEEKLY_PLANNING]:      { weekly: 10 },
@@ -105,7 +109,7 @@ const LIMITS = Object.freeze({
   },
   [PLANS.PRO]: {
     [ACTION_TYPES.NOVA_MESSAGE]:         { daily: 1000 },
-    [ACTION_TYPES.NOVA_SMART_ACTION]:    { daily: 500  },
+    [ACTION_TYPES.NOVA_SMART_ACTION]:    { daily: 1000 },
     [ACTION_TYPES.NOVA_PREMIUM_MESSAGE]: { daily: 200  },
     [ACTION_TYPES.ORGANIZE_DAY]:         { daily: 100  },
     [ACTION_TYPES.WEEKLY_PLANNING]:      { weekly: 30  },
@@ -128,7 +132,7 @@ const LIMITS = Object.freeze({
 export const MESSAGES = Object.freeze({
   [PLANS.FREE]: {
     [ACTION_TYPES.NOVA_MESSAGE]:
-      `Llegaste al límite diario del asistente en el plan gratis. Puedes seguir usando tareas, eventos y notificaciones manualmente. Tu límite se reinicia mañana.`,
+      `Usaste todos tus mensajes de hoy con el asistente. Puedes seguir creando pendientes y eventos a mano.`,
     [ACTION_TYPES.NOVA_SMART_ACTION]:
       `Llegaste al límite diario de acciones inteligentes del asistente. Puedes seguir conversando, pero las acciones automáticas se reanudan mañana.`,
     [ACTION_TYPES.ORGANIZE_DAY]:
@@ -169,6 +173,26 @@ export function messageForLimit(plan, actionType) {
     MESSAGES?.[PLANS.FREE]?.[actionType] ||
     FALLBACK_LIMIT_MESSAGE
   )
+}
+
+/**
+ * Respuesta completa al llegar al tope de mensajes: cuántos eran y a qué hora
+ * local vuelven. El contador cierra a medianoche UTC, que en América cae en la
+ * tarde o noche del mismo día: decir «mañana» haría esperar de más.
+ */
+export function messageLimitDetails({ plan, period, used, limit, timezone, now = new Date() }) {
+  const base = { action_type: ACTION_TYPES.NOVA_MESSAGE, period, used, limit }
+  if (period !== 'daily' || !Number.isInteger(limit)) return { ...base, message: messageForLimit(plan, ACTION_TYPES.NOVA_MESSAGE) }
+  const reset = new Date(now)
+  reset.setUTCHours(24, 0, 0, 0)
+  let when = ''
+  try {
+    const day = date => date.toLocaleDateString('en-CA', { timeZone: timezone })
+    const time = reset.toLocaleTimeString('es', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    if (timezone) when = ` Vuelves a tener mensajes ${day(reset) === day(new Date(now)) ? 'hoy' : 'mañana'} a las ${time}.`
+  } catch { /* Zona horaria desconocida: se omite la hora, no se inventa. */ }
+  return { ...base, reset_at: reset.toISOString(),
+    message: `Usaste tus ${limit} mensajes de hoy con el asistente.${when} Mientras tanto puedes crear pendientes y eventos a mano.` }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
