@@ -106,6 +106,18 @@ Pendiente de validación de distribución y recorridos externos:
 
 No se certifican requisitos de Apple con estas comprobaciones locales; deben contrastarse con su documentación oficial vigente. Subir builds o publicar requiere autorización del titular.
 
+## Comprobación de distribución — 21 de diciembre de 2026 (build 51)
+
+Hecha en el Mac del titular, sin subir nada y sin tocar la cuenta de Apple Developer.
+
+- **Archivo Release:** `xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Release -destination "generic/platform=iOS" archive`, sin `-allowProvisioningUpdates`, termina en `ARCHIVE SUCCEEDED`. Contiene Focus 1.0 (51), solo iPhone, iOS 17.0 mínimo, 5,8 MB, el widget `FocusWidgetExtension` (51), los dos `PrivacyInfo.xcprivacy` y el App Group `group.me.usefocus.app` en la app y en el widget. Está firmado con Apple Development, como todo archivo antes de exportar: por eso muestra `aps-environment=development` y `get-task-allow=true`. Los valores de distribución solo se ven en la exportación para App Store.
+- **Firma de distribución:** el Mac tiene un certificado Apple Distribution. El perfil de App Store de `me.usefocus.app` que hay en el Mac es del 5 de mayo, anterior al widget, y no incluye el App Group. No hay perfil de App Store para `me.usefocus.app.FocusWidget`. Al distribuir, Xcode tiene que regenerar el primero y crear el segundo (firma automática en «Distribute App»). Eso cambia la cuenta de Apple Developer: lo hace o lo autoriza el titular.
+- **Lo que Apple revisa dentro de la app:** eliminar cuenta en Ajustes, consentimiento de IA por cuenta, «Reportar respuesta», textos de permiso de micrófono, voz y calendario, `ITSAppUsesNonExemptEncryption=false`, ícono de 1024 sin transparencia y ninguna compra ni plan de pago visible. Comprobado en el código y en el archivo, no en un recorrido de revisión.
+- **Web:** soporte, privacidad y términos responden 200 en `www.usefocus.me`. `/api/focus-assistant?health=1` responde `warn` (ver [la batería del asistente](qa/assistant-battery-2026-12-21.md)). Vercel no registra errores de ejecución en los últimos siete días.
+- **Asistente:** la batería de 25 peticiones reales no llegó al modelo porque OpenAI rechaza la clave local. Detalle y forma de repetirla en [qa/assistant-battery-2026-12-21.md](qa/assistant-battery-2026-12-21.md).
+
+Sigue pendiente y es del titular: crear o revisar la ficha en App Store Connect (nombre disponible, descripción, palabras clave, categoría, edad, precio y países), las respuestas de privacidad, las capturas de iPhone con datos sintéticos, la cuenta de revisión (`scripts/create-review-account.mjs`), exportar y subir el archivo desde Xcode, y probar por TestFlight el inicio de sesión con código, los avisos con la app cerrada, el widget y la eliminación de una cuenta de prueba.
+
 ## Privacidad: contraste local del 7 de septiembre de 2026
 
 - `Focus/PrivacyInfo.xcprivacy` declara `CA92.1` para UserDefaults privados y `1C8F.1` para el snapshot App Group. `FocusWidget/PrivacyInfo.xcprivacy` declara `1C8F.1` y está en Resources del widget. Apple distingue [datos privados y datos del mismo App Group](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype) y explica la [inclusión del manifiesto en el target](https://developer.apple.com/documentation/bundleresources/adding-a-privacy-manifest-to-your-app-or-third-party-sdk).
