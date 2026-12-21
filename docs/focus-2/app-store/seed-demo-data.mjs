@@ -4,7 +4,11 @@
 // de la app, ni cuentas, ni la red.
 //
 // Uso (la app debe estar cerrada):
-//   TZ=Etc/GMT+12 node seed-demo-data.mjs <udid-del-simulador> [--done=1]
+//   TZ=Etc/GMT+12 node seed-demo-data.mjs <udid-del-simulador> [--done=1] [--undated=2]
+//
+// --done=N      tareas completadas que se siembran (0 a 3).
+// --undated=N   tareas «Sin fecha» que se siembran (0 a 2). Con 0 la lista de
+//               Pendientes cabe entera sobre la barra de pestañas.
 //
 // El almacenamiento de pruebas es el que usa la app con `--ui-testing`:
 //   <contenedor>/Library/Application Support/Focus/UITests/guest/focus.v1.{events,tasks}.json
@@ -18,6 +22,7 @@ import { join } from 'node:path'
 const udid = process.argv[2]
 if (!udid) { console.error('Falta el UDID del simulador'); process.exit(2) }
 const doneCount = Number((process.argv.find((a) => a.startsWith('--done=')) ?? '--done=1').split('=')[1])
+const undatedCount = Number((process.argv.find((a) => a.startsWith('--undated=')) ?? '--undated=2').split('=')[1])
 
 const now = new Date()
 const iso = (d) => d.toISOString().replace(/\.\d{3}Z$/, 'Z')
@@ -74,8 +79,11 @@ const tasks = [
   task('Preparar la presentación', 'media', 'semana', { day: 2, time: [9, 0] }),
   task('Pedir hora en la peluquería', 'media', 'semana', { day: 3 }),
   task('Comprar los regalos', 'media', 'semana', { day: 4 }),
-  task('Renovar el seguro del auto', 'baja', 'algun_dia', null),
-  task('Ordenar el escritorio', 'baja', 'algun_dia', null),
+  task('Devolver los libros a la biblioteca', 'baja', 'semana', { day: 5 }),
+  ...[
+    task('Renovar el seguro del auto', 'baja', 'algun_dia', null),
+    task('Ordenar el escritorio', 'baja', 'algun_dia', null),
+  ].slice(0, undatedCount),
   // Completadas (las más recientes primero en la lista «Completadas»)
   ...[
     ['Pagar la cuenta de la luz', 'media', { day: 0 }, 9, 12],
