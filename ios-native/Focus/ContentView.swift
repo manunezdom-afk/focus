@@ -23,6 +23,25 @@ struct ContentView: View {
 
     var body: some View {
         Group {
+            #if DEBUG
+            if CommandLine.arguments.contains(where: { $0.hasPrefix("--widget-preview") }) {
+                WidgetGalleryView()
+            } else {
+                content
+            }
+            #else
+            content
+            #endif
+        }
+        .environment(\.focusSignIn) {
+            showSignIn = true
+            auth.exitDemo()
+        }
+        .background(Theme.Colors.background.ignoresSafeArea())
+    }
+
+    private var content: some View {
+        Group {
             if case .loading = auth.state {
                 BootView()
             } else if auth.isAuthenticatedOrDemo {
@@ -37,10 +56,5 @@ struct ContentView: View {
                 OnboardingView(onSignIn: { showSignIn = true })
             }
         }
-        .environment(\.focusSignIn) {
-            showSignIn = true
-            auth.exitDemo()
-        }
-        .background(Theme.Colors.background.ignoresSafeArea())
     }
 }

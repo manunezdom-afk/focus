@@ -107,6 +107,11 @@ struct AppSettings: Codable, Hashable {
     /// Lectura segura del flag del calendario del sistema.
     var systemCalendarOn: Bool { showSystemCalendar ?? false }
 
+    /// Cómo quiere la persona que Focus la llame. nil: todavía no lo dijo y
+    /// se usa el nombre de pila de su cuenta; vacío: prefiere que no se use
+    /// ningún nombre. Opcional para que los ajustes guardados sigan leyéndose.
+    var preferredName: String?
+
     static let defaults = AppSettings(
         notificationsEnabled: true,
         dailySummaryEnabled: true,

@@ -5099,6 +5099,16 @@ final class FocusDataStore: ObservableObject {
         return novaMessages.first { $0.id == id && $0.role == .nova }
     }
     @Published var settings: AppSettings
+    /// Nombre completo de la cuenta activa, si quien la creó lo dio. Lo trae
+    /// la app cuando cambia la sesión y solo se usa para saludar.
+    @Published var accountFullName: String? {
+        didSet { if accountFullName != oldValue { syncWidgetSnapshot() } }
+    }
+    /// Cómo llama Focus a la persona: lo que escribió en «Sobre ti» o, si no
+    /// ha dicho nada, el nombre de pila de su cuenta.
+    var personName: String? {
+        PersonalGreeting.resolve(preferred: settings.preferredName, account: accountFullName)
+    }
     /// Memoria de sesión para Nova. NO persiste a disco — se reinicia con
     /// cada launch. Permite resolver "agéndalo X" o "y X" usando el último
     /// intent procesado.
@@ -5940,46 +5950,78 @@ final class FocusDataStore: ObservableObject {
         return saved
     }
 
-    // MARK: - Widget snapshot (App Group)
+    // MARK: - Widgets (App Group)
 
-    /// Hex por sección — espejo de Theme.Colors.section* (el widget no
-    /// comparte el target, así que viaja como string en el snapshot).
-    private static let widgetSectionHex: [EventSection: String] = [
-        .foco: "2563EB", .reunion: "6366F1", .personal: "06B6D4",
-        .estudio: "8B5CF6", .descanso: "0D9488",
-        .entrenamiento: "16A34A", .reminder: "D97706",
-    ]
+    /// Las pruebas no escriben en los widgets del simulador ni leen su cola.
+    static let sharesWithWidgets: Bool = {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || NSClassFromString("XCTestCase") != nil { return false }
+        return !CommandLine.arguments.contains("--ui-testing")
+    }()
 
-    /// Escribe el snapshot de eventos de HOY (propios + calendario del
-    /// iPhone) al App Group y pide a WidgetKit que refresque. Formato JSON
-    /// mínimo: t=título, s/e=epoch inicio/fin, c=hex. Se llama en cada
-    /// persistEvents() y refreshSystemEvents() — barato (pocos KB).
+    /// A quién pertenece lo que ven los widgets: la cuenta activa (o el modo
+    /// sin cuenta) de este iPhone.
+    var widgetOwner: String { FocusLocalStore.scopedStorageKey(for: "widget") }
+
+    /// Deja a la vista de los widgets la agenda de los próximos días y los
+    /// pendientes sin hacer (propios y del calendario del iPhone), y les pide
+    /// refrescarse solo si algo cambió. Se llama cada vez que se guarda un
+    /// cambio y al volver a la app; es barato (pocos KB).
     func syncWidgetSnapshot() {
-        #if DEBUG
-        if CommandLine.arguments.contains("--ui-testing") { return }
-        #endif
-        guard let defaults = UserDefaults(suiteName: "group.me.usefocus.app") else { return }
-        let cal = Calendar.current
-        let today = (events + systemEvents)
-            .filter { cal.isDateInToday($0.startTime) }
-            .sorted { $0.startTime < $1.startTime }
-            .prefix(12)
-        let payload: [[String: Any]] = today.map { ev in
-            var item: [String: Any] = [
-                "t": ev.title,
-                "s": ev.startTime.timeIntervalSince1970,
-                "c": Self.widgetSectionHex[ev.section] ?? "2563EB",
-            ]
-            if let end = ev.endTime { item["e"] = end.timeIntervalSince1970 }
-            return item
+        guard Self.sharesWithWidgets else { return }
+        let snapshot = WidgetFeed.snapshot(events: events, systemEvents: systemEvents, tasks: tasks,
+                                           owner: widgetOwner, name: personName, now: Date())
+        if WidgetBridge.save(snapshot, to: WidgetBridge.defaults) {
+            WidgetCenter.shared.reloadAllTimelines()
         }
-        if let data = try? JSONSerialization.data(withJSONObject: payload) {
-            defaults.set(data, forKey: "widget.events.v1")
-        }
-        WidgetCenter.shared.reloadAllTimelines()
     }
+
+    /// Marca como hechos los pendientes que se tocaron en un widget mientras
+    /// Focus estaba cerrado, con la hora en que se tocaron, y los deja en la
+    /// cola de sincronización como cualquier otro cambio. Devuelve cuántos.
     @discardableResult
-    private func persistTasks() -> Bool { persistSyncSnapshot() }
+    func applyWidgetCompletions(now: Date = Date(), queue store: UserDefaults? = nil) -> Int {
+        // `store` solo lo pasan las pruebas, que usan una cola propia.
+        guard store != nil || Self.sharesWithWidgets else { return 0 }
+        let defaults = store ?? WidgetBridge.defaults
+        let queue = WidgetBridge.loadCompletions(from: defaults)
+        guard !queue.isEmpty else { return 0 }
+        let plan = WidgetBridge.resolve(queue, owner: widgetOwner,
+                                        pendingTaskIDs: Set(tasks.filter { !$0.done }.map(\.id)), now: now)
+        if !plan.apply.isEmpty {
+            // Si no se pudo guardar, la cola queda intacta para el próximo intento.
+            guard completeTasks(plan.apply.map { ($0.taskID, $0.at) }) else { return 0 }
+        }
+        WidgetBridge.saveCompletions(plan.keep, to: defaults)
+        // Con la cola al día el widget deja de ocultar por su cuenta lo marcado.
+        if store == nil { WidgetCenter.shared.reloadAllTimelines() }
+        return plan.apply.count
+    }
+
+    /// Completa varios pendientes de una vez y en silencio (sin vibración):
+    /// la persona ya recibió la confirmación donde los marcó.
+    private func completeTasks(_ items: [(id: UUID, at: Date)]) -> Bool {
+        let pending = items.filter { item in tasks.contains { $0.id == item.id && !$0.done } }
+        guard !pending.isEmpty else { return true }
+        guard commitLocalMutation({
+            for item in pending {
+                guard let index = tasks.firstIndex(where: { $0.id == item.id }) else { continue }
+                tasks[index].done = true
+                tasks[index].doneAt = item.at
+                enqueueSync(.task, id: item.id, operation: .upsert)
+            }
+        }) else { return false }
+        requestSync()
+        pending.forEach { _ in FocusTelemetry.record(.taskCompleted) }
+        return true
+    }
+
+    @discardableResult
+    private func persistTasks() -> Bool {
+        let saved = persistSyncSnapshot()
+        syncWidgetSnapshot()
+        return saved
+    }
     private func persistSuggestions()  { FocusLocalStore.save(suggestions, forKey: .suggestions) }
     private func persistNovaMessages() { FocusLocalStore.save(novaMessages, forKey: .novaMessages) }
     @discardableResult
@@ -9471,6 +9513,7 @@ final class FocusDataStore: ObservableObject {
         settings = copy
         if !settings.remindersEnabled { notificationPermissionDenied = false }
         HapticManager.shared.tick()
+        if before.preferredName != settings.preferredName { syncWidgetSnapshot() }
         if before.remindersEnabled != settings.remindersEnabled ||
             before.proactiveAdviceEnabled != settings.proactiveAdviceEnabled || before.adviceTopic != settings.adviceTopic ||
             before.adviceInterest != settings.adviceInterest {

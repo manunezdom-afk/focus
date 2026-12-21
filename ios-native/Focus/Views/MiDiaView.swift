@@ -14,6 +14,7 @@ struct MiDiaView: View {
     @State private var draft = ""
     @State private var homeNow = NovaResponder.referenceNow
     @State private var captureFocused = false
+    @State private var captureFocusRequests = 0
     @State private var showNewTask = false
     @State private var showNewEvent = false
     @State private var editingTask: FocusTask?
@@ -152,11 +153,15 @@ struct MiDiaView: View {
             List {
                 Group {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Hoy")
+                        Text(PersonalGreeting.text(name: store.personName, at: homeNow))
                             .font(.largeTitle.weight(.semibold))
                             .tracking(-0.8)
                             .foregroundStyle(Theme.Colors.textPrimary)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.7)
+                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("today.greeting")
                         Text(dateLabel)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Theme.Colors.textSecondary)
@@ -258,6 +263,11 @@ struct MiDiaView: View {
                 if scenePhase == .active { store.refreshHilanteInitiativesIfAutomatic() }
             }
             .task { store.refreshHilanteInitiativesIfAutomatic() }
+            .onChange(of: nav.pendingCaptureFocus, initial: true) { _, wanted in
+                guard wanted else { return }
+                nav.pendingCaptureFocus = false
+                captureFocusRequests += 1
+            }
             .task(id: firstStepsActive && !firstStepsHidden) { await refreshFirstSteps(retiringIfComplete: true) }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -302,7 +312,7 @@ struct MiDiaView: View {
                         EventDeletionUndoBanner(receipt: receipt, identifier: "today.undoDelete")
                     }
                     NovaCaptureField(text: $draft, identifier: "capture", placeholder: "¿Qué tienes en mente?",
-                                     restoresCarriedDraft: true,
+                                     restoresCarriedDraft: true, focusRequests: captureFocusRequests,
                                      onFocusChange: { captureFocused = $0 }) {}
                         .id("today.capture")
                 }

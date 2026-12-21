@@ -27,9 +27,25 @@ enum MainTab: Hashable, CaseIterable {
 // Retained for links from existing contextual actions.
 enum NovaSegment: Hashable { case bandeja, acciones, chat }
 
+/// Lo que hay que abrir porque alguien tocó un widget. Vive fuera de las
+/// vistas porque el toque puede llegar antes de que exista la pantalla principal.
+@MainActor
+final class DeepLinkInbox: ObservableObject {
+    static let shared = DeepLinkInbox()
+    @Published var pending: WidgetBridge.Link?
+
+    func receive(_ url: URL) {
+        guard let link = WidgetBridge.Link(url: url) else { return }
+        pending = link
+    }
+}
+
 @MainActor
 final class NavigationCoordinator: ObservableObject {
     @Published var selectedTab: MainTab = .miDia
+    /// Alguien pidió anotar algo desde fuera (el «+» de un widget): Hoy pone
+    /// el cursor en el campo de captura y apaga esta marca.
+    @Published var pendingCaptureFocus = false
     @Published var novaSegment: NovaSegment = .chat
     @Published var pendingNovaPrompt: String?
     @Published var pendingAdviceTaskID: UUID?
@@ -62,6 +78,18 @@ final class NavigationCoordinator: ObservableObject {
     }
 
     func openSettings() { showSettings = true }
+
+    func open(_ link: WidgetBridge.Link) {
+        showSettings = false
+        switch link {
+        case .today: selectedTab = .miDia
+        case .tasks: selectedTab = .tareas
+        case .agenda: selectedTab = .calendario
+        case .capture:
+            selectedTab = .miDia
+            pendingCaptureFocus = true
+        }
+    }
 }
 
 struct MainTabView: View {
@@ -69,6 +97,7 @@ struct MainTabView: View {
     @StateObject private var nav = NavigationCoordinator()
     @StateObject private var toast = ToastManager()
     @ObservedObject private var notificationService = LocalNotificationService.shared
+    @ObservedObject private var deepLinks = DeepLinkInbox.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -128,6 +157,11 @@ struct MainTabView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .focusReminderTapped)) { _ in
             nav.selectedTab = .miDia
+        }
+        .onChange(of: deepLinks.pending, initial: true) { _, link in
+            guard let link else { return }
+            deepLinks.pending = nil
+            nav.open(link)
         }
         .overlay(alignment: .top) {
             if let current = toast.current {

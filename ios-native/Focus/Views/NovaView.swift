@@ -213,6 +213,9 @@ struct NovaCaptureField: View {
     var placeholder: String
     /// Solo el campo de Hoy: es donde aterriza quien vuelve de iniciar sesión.
     var restoresCarriedDraft = false
+    /// Cada vez que este número cambia, el campo toma el cursor (lo pide el
+    /// «+» de un widget).
+    var focusRequests = 0
     var onFocusChange: (Bool) -> Void = { _ in }
     var onSend: () -> Void
     @State private var focused = false
@@ -266,6 +269,7 @@ struct NovaCaptureField: View {
             }
         }
         .onChange(of: focused) { _, value in onFocusChange(value) }
+        .onChange(of: focusRequests) { _, _ in focused = true }
         .onChange(of: store.accountGeneration) { _, _ in
             // Invalidate sheet callbacks before dismissing: voice preserves its
             // draft on a system dismissal, but that draft belongs to this account.

@@ -128,13 +128,21 @@ struct FocusApp: App {
             // fetch remoto + habilita upserts en mutaciones.
             .task(id: authChangeId) {
                 syncAuthIntoDataStore()
+                dataStore.accountFullName = authStore.currentFullName
+                dataStore.applyWidgetCompletions()
             }
+            // Un toque en un widget: el sistema entrega el enlace solo a Focus.
+            .onOpenURL { DeepLinkInbox.shared.receive($0) }
             // Al reactivarse la app, renovar el token si está por expirar.
             // Antes el refresh solo corría en AuthStore.init() → una sesión
             // viva > TTL del token quedaba con token muerto y Nova caía al
             // parser local (bug 2026-05-28).
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
+                    // Antes de traer lo remoto: lo marcado en un widget ya es
+                    // un cambio local más, y el día pudo haber cambiado.
+                    dataStore.applyWidgetCompletions()
+                    dataStore.syncWidgetSnapshot()
                     dataStore.refreshHomeReply()
                     authStore.refreshIfNeeded()
                     Task { await dataStore.fetchRemoteAndMerge() }

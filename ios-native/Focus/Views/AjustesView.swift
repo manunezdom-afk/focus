@@ -28,6 +28,8 @@ struct AjustesView: View {
     @State private var recoveryTargetID = ""
     @State private var recoveryMessage: String?
     @State private var showTour = false
+    @State private var nameDraft = ""
+    @FocusState private var nameFocused: Bool
 
     private enum RecoverySource { case legacy, guest }
 
@@ -46,6 +48,7 @@ struct AjustesView: View {
                 }
                 accountSection
                 recoverySection
+                aboutYouSection
                 novaSection
                 notificationsSection
                 adviceSection
@@ -212,6 +215,40 @@ struct AjustesView: View {
         } header: {
             Text("Cuenta y datos")
         }
+    }
+
+    /// Lo que Focus sabe de la persona para tratarla como a ella le gusta.
+    private var aboutYouSection: some View {
+        Section {
+            HStack(spacing: 12) {
+                Text("Tu nombre")
+                TextField("Cómo te llamo", text: $nameDraft)
+                    .multilineTextAlignment(.trailing)
+                    .textContentType(.givenName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($nameFocused)
+                    .onSubmit { nameFocused = false }
+                    .accessibilityIdentifier("settings.name")
+            }
+        } header: {
+            Text("Sobre ti")
+        } footer: {
+            Text("Focus te saluda por tu nombre en la app y en los widgets. Déjalo vacío si prefieres que no lo use.")
+        }
+        .onAppear { nameDraft = store.personName ?? "" }
+        .onChange(of: nameFocused) { _, editing in if !editing { saveName() } }
+        .onDisappear { saveName() }
+    }
+
+    /// Guarda el nombre solo si cambió. Vacío significa «no uses mi nombre»,
+    /// que no es lo mismo que no haberlo dicho nunca.
+    private func saveName() {
+        let cleaned = PersonalGreeting.preferred(nameDraft) ?? ""
+        guard cleaned != (store.personName ?? "") else { return }
+        store.updateSettings { $0.preferredName = cleaned }
+        nameDraft = cleaned
     }
 
     private var novaSection: some View {
