@@ -19,8 +19,8 @@ final class HilanteInitiativeTests: XCTestCase {
         FocusEvent(title: title, startTime: start, endTime: end)
     }
 
-    private func plan(_ tasks: [FocusTask], _ events: [FocusEvent], at now: Date) -> [HilanteInitiative] {
-        HilanteInitiativePlanner.candidates(tasks: tasks, events: events, now: now, calendar: calendar)
+    private func plan(_ tasks: [FocusTask], _ events: [FocusEvent], at now: Date, canRemind: Bool = false) -> [HilanteInitiative] {
+        HilanteInitiativePlanner.candidates(tasks: tasks, events: events, now: now, calendar: calendar, canRemind: canRemind)
     }
 
     override func setUp() async throws {
@@ -75,8 +75,56 @@ final class HilanteInitiativeTests: XCTestCase {
         XCTAssertNil(brief.proposal)
         XCTAssertEqual(brief.message,
                        "Buenos días. Hoy tienes 2 compromisos y 1 pendiente. Lo próximo es «Clase» a las 09:00. Hay 1 pendiente atrasado.")
-        XCTAssertNil(plan(tasks, events, at: date(10, 13)).first { $0.kind == .morningBrief })
         XCTAssertTrue(plan([], [], at: date(10, 8, 30)).isEmpty, "Un día vacío no merece un mensaje")
+    }
+
+    func testGreetingFitsTheTimeOfDay() throws {
+        let tasks = [FocusTask(title: "Pagar cuenta", dueDate: date(10)), FocusTask(title: "Atrasada", dueDate: date(8))]
+        let events = [block("Clase", date(10, 9), date(10, 10)), block("Dentista", date(10, 16), date(10, 17)),
+                      block("Fútbol", date(10, 21), date(10, 22)),
+                      block("Buscar a mi hermano", date(11, 8), date(11, 9)), block("Clase", date(11, 10), date(11, 11))]
+
+        let afternoon = try XCTUnwrap(plan(tasks, events, at: date(10, 13)).first)
+        XCTAssertEqual(afternoon.id, "brief-2026-03-10", "Un solo saludo por día, a la hora que sea")
+        XCTAssertEqual(afternoon.message,
+                       "Buenas tardes. Hoy te quedan 2 compromisos y 1 pendiente. Lo próximo es «Dentista» a las 16:00. Hay 1 pendiente atrasado.")
+        XCTAssertEqual(plan([], [block("Dentista", date(10, 16), date(10, 17))], at: date(10, 13)).first?.message,
+                       "Buenas tardes. Hoy te queda 1 compromiso. Lo próximo es «Dentista» a las 16:00.")
+        XCTAssertNil(plan([], [block("Clase", date(10, 9), date(10, 10))], at: date(10, 13)).first,
+                     "Si ya no queda nada hoy, no hay saludo de tarde")
+
+        let night = try XCTUnwrap(plan([], events, at: date(10, 20)).first)
+        XCTAssertEqual(night.kind, .morningBrief)
+        XCTAssertEqual(night.message,
+                       "Buenas noches. Hoy todavía tienes «Fútbol» a las 21:00. Mañana tienes 2 compromisos. El primero es «Buscar a mi hermano» a las 08:00.")
+        XCTAssertEqual(plan([], [block("Buscar a mi hermano", date(11, 8), date(11, 9))], at: date(10, 22)).first?.message,
+                       "Buenas noches. Mañana tienes «Buscar a mi hermano» a las 08:00.")
+        XCTAssertTrue(plan([], events, at: date(10, 3)).filter { $0.kind == .morningBrief }.isEmpty, "De madrugada no escribe")
+    }
+
+    func testProposesAReminderForAnActivityWithoutOne() throws {
+        let football = block("Jugar fútbol", date(10, 20), date(10, 21))
+        var warned = block("Dentista", date(10, 18), date(10, 19))
+        warned.reminderOffsets = [10]
+        let soon = block("Salir", date(10, 15, 30), date(10, 16))
+        let tomorrow = block("Buscar a mi hermano", date(11, 8), date(11, 9))
+        let events = [soon, warned, football, tomorrow]
+
+        let proposals = plan([], events, at: date(10, 15), canRemind: true).filter { $0.kind == .eventReminder }
+        XCTAssertEqual(proposals.count, 1, "Solo la actividad de hoy sin aviso y con margen")
+        let proposal = try XCTUnwrap(proposals.first)
+        XCTAssertEqual(proposal.proposal, .remind(eventID: football.id, minutes: 30))
+        XCTAssertEqual(proposal.message, "«Jugar fútbol» es hoy a las 20:00. ¿Te aviso 30 minutos antes?")
+        XCTAssertEqual(proposal.actionLabel, "Avisarme 30 min antes")
+        XCTAssertTrue(plan([], events, at: date(10, 15)).filter { $0.kind == .eventReminder }.isEmpty,
+                      "Con los avisos apagados no se propone ninguno")
+
+        XCTAssertTrue(HilanteInitiativePlanner.isStillValid(proposal, tasks: [], events: events, now: date(10, 19), calendar: calendar))
+        XCTAssertFalse(HilanteInitiativePlanner.isStillValid(proposal, tasks: [], events: events, now: date(10, 19, 40), calendar: calendar),
+                       "El momento del aviso ya pasó")
+        var already = football
+        already.reminderOffsets = [5]
+        XCTAssertFalse(HilanteInitiativePlanner.isStillValid(proposal, tasks: [], events: [already], now: date(10, 16), calendar: calendar))
     }
 
     func testEveningWrapAndOverdueMoveTasksToTheRightDay() throws {
@@ -109,7 +157,7 @@ final class HilanteInitiativeTests: XCTestCase {
     }
 
     func testShortRepliesAreRecognizedAndLongerTextIsNot() {
-        for text in ["Sí", "si", "Dale", "ok", "Hazlo", "¡Perfecto!", "sí, por favor"] {
+        for text in ["Sí", "si", "Dale", "ok", "Hazlo", "¡Perfecto!", "sí, por favor", "Avísame"] {
             XCTAssertEqual(HilanteInitiativePlanner.decision(in: text), true, text)
         }
         for text in ["No", "ahora no", "Mejor no.", "después"] {
@@ -178,6 +226,36 @@ final class HilanteInitiativeTests: XCTestCase {
         XCTAssertEqual(store.novaMessages.suffix(2).map(\.content), ["Dale", "Listo. Pasé 1 pendiente a hoy."])
     }
 
+    func testShortReplyToAnotherQuestionIsNotTakenByTheProposal() throws {
+        let now = local(15)
+        NovaResponder.testReferenceDate = now
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        XCTAssertTrue(store.addTask(FocusTask(title: "Renovar carnet", dueDate: local(0, dayOffset: -2))))
+        store.refreshHilanteInitiatives(now: now)
+        let pending = try XCTUnwrap(store.pendingHilanteInitiative)
+        XCTAssertTrue(store.answersInitiative(pending))
+
+        // La conversación siguió con otra pregunta: el «sí» siguiente es para esa.
+        store.novaMessages.append(NovaMessage(role: .user, content: "Acuérdame llevar las zapatillas", timestamp: now))
+        store.novaMessages.append(NovaMessage(role: .nova, content: "¿Quieres que te avise a las 19:45?", timestamp: now))
+        XCTAssertFalse(store.answersInitiative(pending))
+        XCTAssertEqual(store.pendingHilanteInitiative?.id, pending.id, "La propuesta sigue disponible en su tarjeta")
+    }
+
+    func testHilanteDoesNotWriteOverAQuestionThatAwaitsAnAnswer() throws {
+        let now = local(15)
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        XCTAssertTrue(store.addTask(FocusTask(title: "Renovar carnet", dueDate: local(0, dayOffset: -2))))
+        store.novaMessages.append(NovaMessage(role: .nova, content: "¿A qué hora más o menos?", timestamp: now))
+
+        store.refreshHilanteInitiatives(now: now.addingTimeInterval(60))
+        XCTAssertNil(store.pendingHilanteInitiative)
+        XCTAssertEqual(store.novaMessages.count, 1, "La pregunta sigue siendo lo último de la conversación")
+
+        store.refreshHilanteInitiatives(now: now.addingTimeInterval(16 * 60))
+        XCTAssertEqual(store.pendingHilanteInitiative?.kind, .moveOverdue)
+    }
+
     func testDismissSpacingAndSettingKeepHilanteQuiet() throws {
         let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
         XCTAssertTrue(store.addTask(FocusTask(title: "Primero", priority: .alta, dueDate: local(0))))
@@ -202,6 +280,34 @@ final class HilanteInitiativeTests: XCTestCase {
         XCTAssertNil(store.pendingHilanteInitiative)
         store.refreshHilanteInitiatives(now: now.addingTimeInterval(3 * 3600))
         XCTAssertEqual(store.novaMessages.count, written + 1, "Con el ajuste apagado no escribe")
+    }
+
+    func testAcceptingAReminderSetsItOnTheActivity() throws {
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        store.updateSettings { $0.notificationsEnabled = true; $0.remindersEnabled = true }
+        let football = FocusEvent(title: "Jugar fútbol", startTime: local(20), endTime: local(21), section: .entrenamiento)
+        XCTAssertTrue(store.addEvent(football))
+        XCTAssertTrue(store.addEvent(FocusEvent(title: "Buscar a mi hermano", startTime: local(8, dayOffset: 1),
+                                                endTime: local(9, dayOffset: 1), section: .personal)))
+
+        store.refreshHilanteInitiatives(now: local(15))
+        XCTAssertEqual(store.novaMessages.first?.content,
+                       "Buenas tardes. Hoy te queda 1 compromiso. Lo próximo es «Jugar fútbol» a las 20:00.")
+        let pending = try XCTUnwrap(store.pendingHilanteInitiative)
+        XCTAssertEqual(pending.kind, .eventReminder)
+
+        XCTAssertTrue(store.acceptHilanteInitiative(pending.id, now: local(15, 1)))
+        XCTAssertEqual(store.events.first { $0.id == football.id }?.reminderOffsets, [30])
+        XCTAssertEqual(store.novaMessages.last?.content, "Listo. Te aviso a las 19:30, 30 minutos antes de «Jugar fútbol».")
+        XCTAssertNil(store.pendingHilanteInitiative)
+
+        store.refreshHilanteInitiatives(now: local(16))
+        XCTAssertNil(store.pendingHilanteInitiative, "La actividad ya tiene su aviso")
+
+        let quiet = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        quiet.updateSettings { $0.remindersEnabled = false }
+        quiet.refreshHilanteInitiatives(now: local(16, 30))
+        XCTAssertNil(quiet.pendingHilanteInitiative, "Sin avisos activos no se proponen")
     }
 
     func testPendingProposalExpiresWhenItsWindowPasses() throws {

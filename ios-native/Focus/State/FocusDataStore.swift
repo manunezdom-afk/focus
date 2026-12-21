@@ -6572,6 +6572,26 @@ final class FocusDataStore: ObservableObject {
         return hilanteInitiatives.first { $0.status == .pending }
     }
 
+    /// Un «sí» responde a la propuesta de Hilante solo si es lo último que quedó
+    /// esperando respuesta: después de ella no hay nada que no haya escrito
+    /// Hilante por iniciativa propia. Si la conversación siguió con otra
+    /// pregunta, el «sí» es para esa pregunta.
+    func answersInitiative(_ initiative: HilanteInitiative) -> Bool {
+        let own = Set(hilanteInitiatives.compactMap(\.messageID))
+        let start = initiative.messageID
+            .flatMap { id in novaMessages.lastIndex { $0.id == id } }.map { $0 + 1 } ?? 0
+        return novaMessages[start...].allSatisfy { own.contains($0.id) }
+    }
+
+    /// Una pregunta de la conversación que todavía espera respuesta. Hilante
+    /// no escribe encima de ella para no separar la pregunta de su respuesta.
+    private func chatAwaitsAnAnswer(now: Date) -> Bool {
+        guard let last = novaMessages.last, last.role == .nova,
+              last.content.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"),
+              now.timeIntervalSince(last.timestamp) < 15 * 60 else { return false }
+        return !hilanteInitiatives.contains { $0.messageID == last.id }
+    }
+
     func refreshHilanteInitiativesIfAutomatic() {
         guard Self.hilanteInitiativeRunsAutomatically else { return }
         repairGenericEventSectionsOnce()
@@ -6640,10 +6660,16 @@ final class FocusDataStore: ObservableObject {
 
         var fresh: [HilanteInitiative] = []
         let lastWritten = hilanteInitiatives.map(\.createdAt).max()
-        if lastWritten.map({ now.timeIntervalSince($0) >= HilanteInitiativePlanner.proposalSpacing }) ?? true {
+        if lastWritten.map({ now.timeIntervalSince($0) >= HilanteInitiativePlanner.proposalSpacing }) ?? true,
+           !chatAwaitsAnAnswer(now: now) {
             let known = Set(hilanteInitiatives.map(\.id))
-            let candidates = HilanteInitiativePlanner.candidates(tasks: tasks, events: agenda, now: now, calendar: calendar)
-                .filter { !known.contains($0.id) }
+            // Hoy y mañana: el saludo de la noche adelanta lo que viene.
+            let nextDay = calendar.date(byAdding: .day, value: 1, to: now).map { eventsFor(date: $0) } ?? []
+            let canRemind = settings.notificationsEnabled && settings.remindersEnabled && !notificationPermissionDenied
+            let candidates = HilanteInitiativePlanner.candidates(
+                tasks: tasks, events: agenda + nextDay.filter { day in !agenda.contains { $0.id == day.id } },
+                now: now, calendar: calendar, canRemind: canRemind
+            ).filter { !known.contains($0.id) }
             if let note = candidates.first(where: { $0.proposal == nil }) { fresh.append(note) }
             let proposalsToday = hilanteInitiatives.filter {
                 $0.proposal != nil && calendar.isDate($0.createdAt, inSameDayAs: now)
@@ -6704,6 +6730,14 @@ final class FocusDataStore: ObservableObject {
             finish(.accepted,
                    reply: moved.count == 1 ? "Listo. Pasé 1 pendiente a \(target)." : "Listo. Pasé \(moved.count) pendientes a \(target).",
                    labels: moved.map { "\($0) · \(target)" })
+        case .remind(let eventID, let minutes):
+            guard var event = events.first(where: { $0.id == eventID }) else { return false }
+            event.reminderOffsets = [minutes]
+            event.reminderNotes = nil
+            guard updateEvent(event) else { return false }
+            let at = HilanteInitiativePlanner.clock(event.startTime.addingTimeInterval(TimeInterval(-minutes * 60)), calendar)
+            finish(.accepted, reply: "Listo. Te aviso a las \(at), \(minutes) minutos antes de «\(event.title)».",
+                   labels: ["\(event.title) · aviso \(at)"])
         }
         HapticManager.shared.success()
         return true
@@ -7899,7 +7933,7 @@ final class FocusDataStore: ObservableObject {
         }
         // Una respuesta corta a una propuesta de Hilante se resuelve en el iPhone.
         if !retrying, novaPendingProposal == nil, let initiative = pendingHilanteInitiative,
-           let accepts = HilanteInitiativePlanner.decision(in: trimmed) {
+           answersInitiative(initiative), let accepts = HilanteInitiativePlanner.decision(in: trimmed) {
             novaErrorMessage = nil
             novaLastFailedInput = nil
             novaMessages.append(NovaMessage(role: .user, content: trimmed))
