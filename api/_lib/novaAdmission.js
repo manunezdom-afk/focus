@@ -24,7 +24,8 @@ const chatRequestCap = () => numeric('AI_MAX_COST_PER_REQUEST_USD', 0.01, 0.01)
 export function admissionPolicy({ photo = false } = {}) {
   return {
     requests_per_minute: Math.floor(numeric('AI_USER_REQUESTS_PER_MINUTE', 5, 30)), max_concurrent: 1, lease_seconds: 55,
-    daily_budget_usd: numeric('AI_DAILY_BUDGET_USD', 0.50, 0.50), monthly_budget_usd: numeric('AI_MONTHLY_BUDGET_USD', 5, 5),
+    // Total de todos los usuarios juntos: US$1 al día y US$15 en 30 días (aprobado por el dueño, 2026-12-21).
+    daily_budget_usd: numeric('AI_DAILY_BUDGET_USD', 1, 1), monthly_budget_usd: numeric('AI_MONTHLY_BUDGET_USD', 15, 15),
     // Red de seguridad por persona, invisible en uso normal: 30 mensajes cuestan unos
     // US$0,03. Un entorno no puede subirla; así nadie agota solo el total de todos.
     user_daily_budget_usd: numeric('AI_USER_DAILY_BUDGET_USD', 0.15, 0.15), user_monthly_budget_usd: numeric('AI_USER_MONTHLY_BUDGET_USD', 1.50, 1.50),

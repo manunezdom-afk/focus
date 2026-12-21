@@ -46,3 +46,5 @@ jobs:
           fi
           # Las notificaciones remotas solo sirven al calendario web: se avisa sin dar el chequeo por fallido.
           jq -r 'select(.checks.apns.status != "ok") | "::notice::APNs sin configurar: la app usa avisos locales."' health.json
+          # Topes que aplica de verdad el servidor desplegado (una variable de Vercel puede bajarlos).
+          jq -r '.checks.budget_policy | "::notice::Tope total de IA activo: US$\(.daily_budget_usd) al día y US$\(.monthly_budget_usd) en 30 días."' health.json

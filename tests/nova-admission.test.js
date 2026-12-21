@@ -27,11 +27,11 @@ test('chat has hard limits per request, UTC day and rolling month', () => {
   const restore=environment()
   try {
     const p=admissionPolicy()
-    assert.equal(p.monthly_budget_usd,5);assert.equal(p.daily_budget_usd,.50)
+    assert.equal(p.monthly_budget_usd,15);assert.equal(p.daily_budget_usd,1)
     assert.equal(p.user_daily_budget_usd,.15);assert.equal(p.user_monthly_budget_usd,1.5);assert.equal(p.request_budget_usd,.01)
     assert.equal(p.sol_enabled,false)
     assert.equal(admissionPolicy({photo:true}).request_budget_usd,.05)
-    Object.assign(process.env,{AI_SOL_ENABLED:'true',AI_MAX_COST_PER_REQUEST_USD:'0.25',AI_DAILY_BUDGET_USD:'5',AI_MONTHLY_BUDGET_USD:'20',AI_USER_DAILY_BUDGET_USD:'9',AI_USER_MONTHLY_BUDGET_USD:'90'})
+    Object.assign(process.env,{AI_SOL_ENABLED:'true',AI_MAX_COST_PER_REQUEST_USD:'0.25',AI_DAILY_BUDGET_USD:'5',AI_MONTHLY_BUDGET_USD:'50',AI_USER_DAILY_BUDGET_USD:'9',AI_USER_MONTHLY_BUDGET_USD:'90'})
     assert.deepEqual(admissionPolicy(),p)
     assert.equal(p.sol_daily_budget_usd,.5);assert.equal(p.sol_monthly_budget_usd,3)
     assert.equal(p.sol_user_daily_requests,2);assert.equal(p.sol_user_monthly_requests,10)
