@@ -109,7 +109,10 @@ function spanOf(event) {
   const from = minutesOf(start), to = minutesOf(event.endTime || rangeEnd)
   return { from, to: to > from ? to : to !== null && to < from ? 1440 : from + 60 }
 }
-/** Para armar un plan sobra lo que ya terminó: la IA lo contaba como parte de la semana. */
+/** «Planea mi semana», «¿qué me conviene hacer ahora?»: decide lo que viene, no lo de ayer. */
+export const looksAhead = text => asksPlan(text) || /\b(?:conviene|deberia|que hago|recomiend\w*|aprovech\w*|por donde (?:empiezo|parto))\b/.test(norm(text))
+  && !/\b(?:ayer|anoche|anteayer|hice|hicimos|paso|pasad[ao]s?)\b/.test(norm(text))
+/** Ahí sobra lo que ya terminó: la IA lo contaba como si faltara. */
 export const stillAhead = (events, { todayISO, currentTime24 } = {}) => events.filter(event => {
   if (!todayISO || !event.date || event.date > todayISO) return true
   const { from, to } = spanOf(event)

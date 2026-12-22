@@ -354,8 +354,16 @@ function explicitPlanningWindows(text) {
   }
   return { free, sleep, ambiguous }
 }
+/** «Estudiar para la prueba del viernes», «terminar el informe para el jueves»: hasta qué día sirve hacerlo. */
+function preparationLimits(text, dateContext) {
+  const pattern = /\b([a-z]{4,}?)(?:ar|er|ir)\b[^.;,\n]{0,40}?\bpara\s+(?:la|el|las|los|una?|mi)\s+(?:[a-z ]{0,40}?\b(?:del?|el|de este)\s+)?((?:pasado )?manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/g
+  const next = name => [1, 2, 3, 4, 5, 6, 7].map(offset => addCivilDays(dateContext.todayISO, offset)).find(date => weekdayName(date) === name)
+  return !dateContext?.todayISO ? [] : [...norm(text).matchAll(pattern)].map(([said, stem, day]) => ({ said, stem, until: expectedCivilDate(day, dateContext) || next(day) }))
+}
+/** El día exacto, ya calculado: sola, la IA agendaba el estudio después de la prueba. */
+export const deadlineNote = (text, dateContext) => preparationLimits(text, dateContext).map(({ said, until }) => ` «${said}» va a más tardar el ${until}, mejor antes.`).join('')
 function planningIssues(schedules, events, scope, dateContext) {
-  const issues = new Set()
+  const issues = new Set(), limits = preparationLimits(scope, dateContext)
   const text = activityNorm(scope), windows = explicitPlanningWindows(text)
   if (windows.ambiguous) issues.add('ambiguous_planned_constraint')
   const edited = new Set(schedules.map(item => item.id).filter(Boolean))
@@ -370,6 +378,7 @@ function planningIssues(schedules, events, scope, dateContext) {
     const from = clockMinutes(item.time), to = from + item.duration
     if (from == null || to > 1440) { issues.add('invalid_planned_interval'); continue }
     if (day && item.date !== day && !namesDay(scope, item.date, dateContext) && !beforeDeadline(scope, item.date, dateContext)) issues.add('planned_date_conflict')
+    if (limits.some(({ stem, until }) => item.date > until && norm(item.title).includes(stem))) issues.add('planned_date_conflict')
     for (const match of text.matchAll(/\bno\s+([^.;,]{0,80}?)\b(antes|despues)\s+(?:de\s+)?(?:las?\s*)?(\d{1,2})(?::(\d{2}))?(?:\s*(am|pm))?/g)) {
       let hour = Number(match[3])
       if (match[5]) hour = hour % 12 + (match[5] === 'pm' ? 12 : 0)

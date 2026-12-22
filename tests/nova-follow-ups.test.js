@@ -493,7 +493,11 @@ test('sin pendientes, el pedido de un plan pregunta en vez de hablar de ellos', 
     .map(([title, date, time, endTime], index) => ({ ...event(`e-${index}`, title, date, time), endTime }))
   const seen = (message, extra) => day.map(({ title }) => title).filter(title => route(message, { events: day, ...extra }).systemPrompt.includes(title))
   assert.deepEqual(seen(guided), ['Trámite largo', 'Dentista']); assert.deepEqual(seen('comprar pan', { history: chat(guided, whatToDo) }), ['Trámite largo', 'Dentista'])
-  assert.equal(seen('¿qué hice hoy?').length, 4)
+  assert.deepEqual(seen('¿Qué me conviene hacer ahora?'), ['Trámite largo', 'Dentista'])
+  assert.match(route('¿Qué me conviene hacer ahora?', { history: chat('voy a buscar a mi hermano a las 3', 'Listo, agendado.') }).reminder, /Decide solo con lo que hay ahora/)
+  assert.match(route('estudiar para la prueba del viernes', { history: chat(guided, whatToDo) }).reminder, /va a más tardar el 2026-12-25/)
+  assert.doesNotMatch(route('estudiar', { history: chat(guided, whatToDo) }).reminder, /a más tardar/)
+  for (const message of ['¿qué hice hoy?', '¿qué me recomiendas para no repetir lo que pasó ayer?']) assert.equal(seen(message).length, 4, message)
 })
 test('«listo» a la propuesta la aplica aunque la IA cambie de tema', async () => {
   const out = await ask('listo', wirePlan([], { mode: 'chat_only', userConfirmationText: '¿Quieres que haga algo más?' }), open3('Ayúdame a planear mi semana'))
@@ -514,4 +518,15 @@ test('«alárgala media hora» suma a lo que ya dura', async () => {
     const out = await ask(text, edit('e-equipo', text, { durationMinutes }), { events: [team], history, discussedEventIds: ['e-equipo'] })
     assert.deepEqual(out.actions[0]?.updates, { endTime }, text)
   }
+})
+test('lo que prepara una prueba o una entrega queda antes de ese día', async () => {
+  const said = 'quiero ir al gimnasio 3 veces y estudiar para la prueba del viernes'
+  const plan = (...study) => wirePlan([...study.map(date => create('Estudiar para la prueba', date, '10:00', said, { durationMinutes: 120 })),
+    ...[days.mañana, days.viernes, days.domingo].map(date => create('Gimnasio', date, '18:00', said, { durationMinutes: 60 }))], { mode: 'proposal' })
+  const options = { events: [], tasks: [], history: chat(guided, whatToDo) }
+  const late = await ask(said, [plan(days.mañana, days.sábado), plan(days.mañana, days.jueves)], options)
+  assert.equal(late.calls, 2)
+  assert.deepEqual(late.proposed_actions.filter(({ event }) => /Estudiar/.test(event.title)).map(({ event }) => event.date), [days.mañana, days.jueves])
+  const early = await ask(said, plan(days.mañana, days.jueves), options)
+  assert.equal(early.calls, 1)
 })
