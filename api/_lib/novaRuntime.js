@@ -296,7 +296,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     if (result && !(before && (result.validation.ok === false || size(result) < size(before)))) response = { httpStatus: 200, body: { ...result,
       processing: { route: 'remote_ai', model: route.model, reason: route.routeReason,
         provider: providerEvidence(data), durationMs: Date.now() - attemptStarted, estimatedCostUSD: estimate } } }
-    if (shouldEscalateNova({ error, result, route, nextRoute: routes[index+1], body }) && admission.budget_level !== 'economy') continue
+    if (shouldEscalateNova({ error, result, route, nextRoute: routes[index+1], body, dateContext }) && admission.budget_level !== 'economy') continue
     break
   }
   // Ningún intento quedó libre de dudas: vale lo que la IA entendió. Si faltó algo

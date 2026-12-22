@@ -8,7 +8,7 @@ import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets, 
 import { acceptedAdvice, adviceSays, asksWhatWasDone, backedRecap, fixDayNames, repeatsLast, talkingAbout } from './novaAdvice.js'
 import { explicitClockEvidence, personalCaptureEvidence, clockMentions, clockRanges, saysClock, saysStart, saysEnd, contradictsClock } from './novaCaptureEvidence.js'
 
-import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, whichEventQuestion, leaksInstructions } from './novaPlanGuards.js'
+import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
   'save_memory', 'forget_memory', 'chat_only', 'clarify'])
@@ -518,6 +518,12 @@ function meansLastDiscussed(id, items, text, recent, incoming, type) {
   return recent.length === 1 || type.startsWith('delete') || groundedTitle(label(items.find(item => item?.id === id)), text, [])
     || recent.every(other => incoming.some(action => (action?.targetEventId || action?.targetTaskId) === other))
 }
+/** La IA copia identificadores de 36 letras y a veces cambia una. Si el comienzo o el final son de uno solo, es ese. */
+function sameId(id, known) {
+  if (known.has(id) || typeof id !== 'string') return id
+  const like = [...known].filter(other => other.length > 20 && (other.slice(0, 8) === id.slice(0, 8) || other.slice(-12) === id.slice(-12)))
+  return like.length === 1 ? like[0] : id
+}
 /** Nombra algún día: «hoy», «el jueves», «el 28», «la otra semana». */
 const mentionsDay = text => /\b(?:hoy|manana|pasado|ayer|dias?|fecha|semanas?|mes|finde|feriado|navidad|ano nuevo|lunes|martes|miercoles|jueves|viernes|sabado|domingo|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b|\b(?:el|al|dia)\s+\d{1,2}\b/.test(norm(text))
 function groundedTarget(id, items, scope, discussed, dateContext = null) {
@@ -528,7 +534,7 @@ function groundedTarget(id, items, scope, discussed, dateContext = null) {
   const sameName = items.filter(candidate => activityNorm(candidate.title || candidate.label) === activityNorm(title))
   if (sameName.length > 1 && !onlyOneThatDay(item, items, scope, dateContext) && !scope.includes(id) && !(item.date && scope.includes(item.date))
     && !(dateContext && isSingledOut(id, items, scope, dateContext))) return false
-  if (groundedTitle(title, scope, []) || onlyOneThatDay(item, items, scope, dateContext)) return true
+  if (groundedTitle(title, scope, []) || saysNickname(item.title || item.label, scope) || onlyOneThatDay(item, items, scope, dateContext)) return true
   return /\b(?:eso|esa|ese|este|esta|anterior|ultimo|muevelo|cambialo|borralo|eliminalo|completalo)\b/.test(norm(scope))
     && (items.length === 1 || discussed.length === 1 && discussed[0] === id)
 }
@@ -597,7 +603,7 @@ function groundedTaskTarget(id, tasks, scope, discussed, reopening = false) {
   const tokens = text => norm(text).match(/[a-z0-9]{3,}/g)?.filter(word => !ignored.has(word)) || []
   const source = tokens(scope)
   const found = tasks.filter(task => reopening || !task.done).map(task => ({ id: task.id,
-    words: tokens(task.label).filter(word => source.some(term => term === word || oneTypoApart(term, word))) }))
+    words: [...tokens(task.label).filter(word => source.some(term => term === word || oneTypoApart(term, word))), ...(saysNickname(task.label, scope) ? ['apodo'] : [])] }))
   const own = found.find(task => task.id === id)?.words || []
   // «Ya llamé al banco y terminé el informe» nombra dos: solo compite otra tarea
   // que calce con esas mismas palabras.
@@ -919,7 +925,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   if (payload.actions.length && payload.proposed_actions?.length) { reject('mixed_execution_modes'); return empty() }
   // Una lista más larga que el máximo, o cortada a medio escribir, no se bota: queda
   // lo que alcanzó y se dice hasta dónde llegó.
-  const incoming = listed.slice(0, NOVA_MAX_ACTIONS)
+  const eventIds = new Set(events.map(event => event?.id).filter(Boolean))
+  const taskIds = new Set(tasks.map(task => task?.id).filter(Boolean))
+  const incoming = listed.slice(0, NOVA_MAX_ACTIONS).map(action => plainObject(action) && (action.targetEventId || action.targetTaskId)
+    ? { ...action, targetEventId: sameId(action.targetEventId, eventIds), targetTaskId: sameId(action.targetTaskId, taskIds) } : action)
   const unfinished = cut || listed.length > incoming.length
   const remaining = () => {
     const last = actions.at(-1), name = last?.event?.title || last?.task?.label
@@ -977,10 +986,15 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const offeredClock = scope !== userMessage && affirmsOpenRequest(userMessage, history)
     && !tamperedQuestion(String(history.at(-1).content || '').trim()) ? explicitClockEvidence(history.at(-1).content, { clock24: true }) : null
   const durationAllowed = planning || !!advice || userMentionedExplicitDuration(scope) || userAskedToBlockTime(scope)
-  const eventIds = new Set(events.map(event => event?.id).filter(Boolean))
-  const taskIds = new Set(tasks.map(task => task?.id).filter(Boolean))
   const discussedTasks = recentlyEditedTaskIds(userMessage, history, tasks)
   const recentEvents = lastDiscussed(events, history, discussedEventIds), recentTasks = lastDiscussed(tasks, history)
+  // El único del que se venía hablando. La app también manda como «conversado» lo que
+  // calza con este mismo mensaje, y eso no dice cuál es: tiene que estar en el chat.
+  const soleEvent = recentEvents.length === 1 && history.some(item => groundedTitle(events.find(event => event.id === recentEvents[0])?.title || '', item?.content || '', [])) ? recentEvents[0] : null
+  // Ya se le preguntó cuál y contestó: no se pregunta dos veces lo mismo.
+  const askedWhich = /\bcual(?:es)?\b|\bte refieres\b/.test(norm(history.at(-1)?.role === 'assistant' ? history.at(-1).content : '')) && /\?\s*$/.test(history.at(-1).content)
+  // «¿Qué tengo mañana?» … «cambia la reunión a las 11»: es la de mañana.
+  const asksAbout = [history.findLast(item => item?.role === 'user')?.content || ''].find(text => /[?¿]|^\W*(?:y )?(?:que|cual|cuando|a que hora|tengo algo|hay algo|muestrame)\b/.test(norm(text)))
   const spared = scopeNorm.match(/\b(?:excepto|menos|salvo|pero (?:no|deja\w*))\b(.*)$/)?.[1] || ''
   const wholePeriod = /\b(?:borra|elimina|cancela|quita|saca)\w*\s+(?:me\s+)?lo\s+de(?:l| la| este| esta)?\s+(?:hoy|manana|pasado manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|fin de semana|semana|mes)\b/.test(scopeNorm)
   const bulkEventDate = (wholePeriod || /\b(?:(?:borra\w*|elimina\w*|cancela\w*|quita\w*|saca\w*)\s+(?:me\s+)?(?:todo|todos)|(?:limpi|vaci|despej)\w*)\b/.test(scopeNorm))
@@ -1156,6 +1170,12 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         // Borrar algo que no nombró, nunca; cambiarlo, solo si lo confirma.
         if (!told && (a.type === 'delete_event' ? (reject('ambiguous_event'), true) : doubt('ambiguous_event'))) continue
       }
+      // «Cambia la reunión con Nico», con una hoy y otra la semana que viene: ¿cuál?
+      // Lo que otra acción del mismo mensaje también cambia no está en duda.
+      const taken = new Set(incoming.filter(other => other !== incoming[index]).map(other => other?.targetEventId))
+      const rivals = planning || groundedBulkDeletion || referencedCorrection || undoing || askedWhich ? [] : competingEvents(targetId, events.filter(event => event.id === targetId || !taken.has(event.id)),
+        asksAbout ? `${asksAbout} ${naming}` : naming, { ...dateContext, soleId: soleEvent, recent, time: a.time })
+      if (rivals.length) { reject('competing_events'); guardQuestion = whichEventQuestion(rivals, dateContext || {}); continue }
       if (a.type === 'delete_event') {
         if (!clearing && !asks(hasExplicitDeleteIntent) && !asks(letsGo) && doubt('missing_delete_intent')) continue
         destructive = true
@@ -1190,8 +1210,6 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         if (!planning && !undoing && !requestedReminder && tellsNew(own) && !hasExplicitEditIntent(own)
           && saidForOtherDay(said?.before || own, original.date, dateContext) && doubt('missing_edit_intent')) continue
         if (!planning && !undoing && !asks(hasExplicitEditIntent) && !restated && !requestedReminder && !newLength && shift === null && doubt('missing_edit_intent')) continue
-        const rivals = planning || recent || referencedCorrection || undoing ? [] : competingEvents(targetId, events, naming, { ...dateContext, discussedEventIds })
-        if (rivals.length) { reject('competing_events'); guardQuestion = whichEventQuestion(rivals, dateContext); continue }
         const updates = {}
         if (a.time) updates.time = to12h(a.time)
         if (a.dateISO) updates.date = a.dateISO

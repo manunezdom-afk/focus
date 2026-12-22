@@ -72,6 +72,8 @@ const FILLER = new Set(['para', 'con', 'los', 'las', 'del', 'mis', 'una', 'uno',
 const words = value => norm(value).replace(/\bgym\b/g, 'gimnasio').match(/[a-z0-9]{3,}/g)?.filter(word => !FILLER.has(word)) || []
 const isLive = event => event?.id && !event.done && !event.completed && !event.cancelled
 const startOf = event => String(event.time || '').split(/\s+-\s+/)[0]
+/** «5:00 PM» o «17:00», en minutos desde medianoche. */
+const minutes = value => { const at = String(value || '').match(/^(\d{1,2}):(\d{2})\s*([ap])?/i); return at ? (at[3] ? Number(at[1]) % 12 + (/p/i.test(at[3]) ? 12 : 0) : Number(at[1])) * 60 + Number(at[2]) : null }
 
 /** Evento vigente del mismo día con el mismo título que el plan quiere crear. */
 export function sameDayTwin(event, events) {
@@ -79,51 +81,86 @@ export function sameDayTwin(event, events) {
   return title ? events.find(other => isLive(other) && other.date === event.date && words(other.title).join(' ') === title) || null : null
 }
 
+// La gente dice «Nico» y el evento guardado dice «Nicolás», o al revés.
+const NICKNAMES = { ale: 'alejandr', andy: 'andre', beto: 'alberto roberto humberto', checho: 'sergio', chelo: 'marcelo', coni: 'constanza', conny: 'constanza', cony: 'constanza',
+  cote: 'maria jose', edu: 'eduardo', emi: 'emili', fena: 'fernand', fer: 'fernand', flo: 'florencia', gabi: 'gabriel', gaby: 'gabriel', gus: 'gustavo', isa: 'isabel', isi: 'isidora',
+  jano: 'alejandro', juanjo: 'juan', juanpa: 'juan', kike: 'enrique', lalo: 'eduardo', lau: 'laura', leo: 'leonardo', lucho: 'luis', majo: 'maria', max: 'maximilian', memo: 'guillermo',
+  nacha: 'ignacia', nacho: 'ignacio', nando: 'fernando', nati: 'natalia', paco: 'francisco', pancha: 'francisca', pancho: 'francisco', pau: 'paul', pepa: 'josefa', pepe: 'jose', pili: 'pilar',
+  pipe: 'felipe', quique: 'enrique', tami: 'tamara', tomi: 'tomas', tono: 'antonio', vicky: 'victoria' }
+const shortens = (nick, name) => nick !== name && (nick.length >= 4 && name.startsWith(nick) || (NICKNAMES[nick] || '').split(' ').some(root => root && name.startsWith(root)))
+/** Nombres propios de un título: «Nicolás» y «Cuesta» en «Reunión con Nicolás de la Cuesta». */
+const namesIn = title => (String(title || '').match(/[\p{L}\d]+/gu) || []).flatMap((word, i, all) => i && (/^\p{Lu}/u.test(word) || norm(all[i - 1]) === 'con') ? [norm(word)] : [])
+/** Cuántos nombres del evento se dijeron por el apodo o por el nombre completo. */
+const nicknamed = (title, said) => namesIn(title).filter(name => !said.has(name) && [...said].some(word => shortens(word, name) || shortens(name, word))).length
+export const saysNickname = (title, text) => nicknamed(title, new Set(words(text))) > 0
+
 /**
- * Si la frase nombra por igual varios eventos vigentes y nada en ella señala
- * cuál, devuelve esos candidatos. Un día («el de hoy»), una hora («el de las
- * 8») o el evento del que se venía hablando bastan para elegir.
+ * Si la frase puede ser de varios eventos vigentes y nada en ella señala cuál,
+ * devuelve esos candidatos. Un día («el de hoy»), una hora («el de las 8») o ser
+ * lo único que se acaba de conversar (`soleId`) bastan para elegir.
+ *
+ * Visto el 22-12: con «Reunión con Nicolás» en una hora más y «Reunión con Nico»
+ * la semana siguiente, «cambia la reunión con Nico» movía la lejana sin preguntar.
+ * Lo que calza solo por el apodo, o cuando el elegido venía en una lista recién
+ * guardada (`recent`), compite únicamente si está más cerca que el elegido.
  */
-export function competingEvents(targetId, events, scope, { todayISO, tomorrow, discussedEventIds = [] } = {}) {
+export function competingEvents(targetId, events, scope, { todayISO, tomorrow, currentTime24, soleId = null, recent = false, time = null } = {}) {
   const target = events.find(event => event.id === targetId)
-  if (!target || !target.title || discussedEventIds[0] === targetId) return []
+  if (!target || !target.title || soleId === targetId) return []
   const text = norm(scope), said = new Set(words(scope))
-  const score = event => words(event.title).filter(word => said.has(word)).length
+  const exact = event => words(event.title).filter(word => said.has(word)).length
+  const score = event => exact(event) + nicknamed(event.title, said)
   const best = score(target)
   if (!best) return []
-  const rivals = events.filter(event => isLive(event) && event.title && (!event.date || event.date >= todayISO) && score(event) >= best)
-  if (rivals.length < 2 || !rivals.includes(target)) return []
+  const start = event => minutes(startOf(event)), now = minutes(currentTime24), moved = minutes(time)
+  const sooner = event => !!event.date && !!target.date && (event.date < target.date || event.date === target.date && start(event) < start(target))
+  // Lo de hoy que ya terminó, o que ya no puede ir a esa hora, no está en duda.
+  const gone = event => event.date === todayISO && now !== null && (start(event) !== null && start(event) + 90 < now || moved !== null && moved < now)
+  const competes = event => event !== target && !gone(event) && score(event) >= best
+    && (!recent && (exact(event) >= best || exact(target) < best) || sooner(event))
+  const upcoming = event => isLive(event) && event.title && (!event.date || event.date >= todayISO)
+  if (!upcoming(target)) return []
+  const rivals = events.filter(event => upcoming(event) && (event === target || competes(event)))
+  if (rivals.length < 2) return []
+  // «La de la próxima semana», «la primera»: eso ya lo resolvió quien leyó la agenda.
+  if (/\bde (?:esta|la) (?:(?:proxima|otra|siguiente) )?semana\b|\b(?:la|el) (?:proxim[oa]|primer[oa]?|ultim[oa]|segund[oa]|siguiente|otr[oa]|mas (?:cercan|tempran|proxim)[oa])\b(?! (?:semana|dia|mes|vez|hora))/.test(text)) return []
   const dayNames = event => {
     if (!event.date) return []
-    const [year, month, day] = civil(event.date)
-    return [event.date, WEEKDAYS[weekdayOf(year, month - 1, day)], `${day} de ${MONTHS[month - 1]}`,
+    const [, month, day] = civil(event.date)
+    return [event.date, `${day} de ${MONTHS[month - 1]}`, `(?:el |dia )${day}(?!\\s*(?::|hrs?\\b|horas?\\b))`,
       ...(event.date === todayISO ? ['hoy'] : []), ...(event.date === tomorrow ? ['manana'] : [])]
   }
+  const weekday = event => { if (!event.date) return []; const [year, month, day] = civil(event.date); return [WEEKDAYS[weekdayOf(year, month - 1, day)]] }
   const only = test => { const hit = rivals.filter(test); return hit.length === 1 ? hit[0] : null }
   const clock = event => {
-    const match = startOf(event).match(/^(\d{1,2}):?(\d{2})?/)
-    return !!match && new RegExp(`\\bde\\s+las?\\s+${Number(match[1])}(?!\\d)${Number(match[2] || 0) ? `:${match[2]}` : ''}`).test(text)
+    const at = start(event), hour = Math.floor(at / 60), rest = at % 60
+    return at !== null && new RegExp(`\\bde\\s+las?\\s+(?:${hour}|${hour % 12 || 12})(?!\\d)${rest ? `:${String(rest).padStart(2, '0')}` : ''}`).test(text)
   }
   // «del sábado» señala el evento; «al viernes» solo es el destino.
-  const chosen = only(event => dayNames(event).some(name => new RegExp(`\\b(?:de|del|de\\s+el)\\s+${name}\\b`).test(text)))
-    || only(clock) || only(event => dayNames(event).some(name => new RegExp(`(?<!\\b(?:al|para|para\\s+el|hasta|hasta\\s+el|a)\\s+)\\b${name}\\b`).test(text)))
+  const owned = names => names.some(name => new RegExp(`\\b(?:de|del|de\\s+el)\\s+${name.replace('(?:el |dia )', '(?:dia )?')}\\b`).test(text))
+  const loose = names => names.some(name => new RegExp(`(?<!\\b(?:al|para|para\\s+el|hasta|hasta\\s+el|a)\\s+)\\b${name}\\b`).test(text))
+  // «La del martes», dicho un martes, es la del martes que viene.
+  const byDay = names => only(event => names(dayNames(event))) || only(event => names([...dayNames(event), ...weekday(event)]))
+    || only(event => event.date !== todayISO && names(weekday(event)))
+  const chosen = byDay(owned) || only(clock) || byDay(loose)
   return chosen === target ? [] : rivals
 }
 /** Entre varios con el mismo nombre, la frase señala justo a este (o es el único que queda por venir). */
 export function isSingledOut(targetId, events, scope, context = {}) {
   const target = events.find(event => event.id === targetId)
   return !!target && !!context.todayISO && isLive(target) && !!target.date && target.date >= context.todayISO
-    && competingEvents(targetId, events, scope, { todayISO: context.todayISO, tomorrow: context.tomorrow }).length === 0
+    && competingEvents(targetId, events, scope, { todayISO: context.todayISO, tomorrow: context.tomorrow, currentTime24: context.currentTime24 }).length === 0
 }
 export function whichEventQuestion(candidates, { todayISO, tomorrow } = {}) {
   const when = event => {
-    const time = startOf(event)
+    const at = minutes(startOf(event)), time = at === null ? startOf(event) : `${Math.floor(at / 60)}:${String(at % 60).padStart(2, '0')}`
     if (!event.date) return time ? ` a las ${time}` : ''
     const [year, month, day] = civil(event.date)
     const label = event.date === todayISO ? 'hoy' : event.date === tomorrow ? 'mañana' : `el ${WEEKDAY_LABELS[weekdayOf(year, month - 1, day)]} ${day}`
     return ` ${label}${time ? ` a las ${time}` : ''}`
   }
-  const names = candidates.slice(0, 3).map(event => `«${String(event.title).slice(0, 60)}»${when(event)}`)
+  const order = event => `${event.date || '9'} ${String(minutes(startOf(event)) ?? 9999).padStart(4, '0')}`
+  const names = [...candidates].sort((a, b) => order(a) < order(b) ? -1 : 1).slice(0, 3).map(event => `«${String(event.title).slice(0, 60)}»${when(event)}`)
   return `Tienes más de uno: ${names.slice(0, -1).join(', ')} y ${names.at(-1)}. ¿A cuál te refieres?`
 }
 

@@ -61,12 +61,15 @@ test('un duplicado del mismo día queda como propuesta que lo explica; otro tít
 test('dos eventos posibles: pregunta cuál, salvo que la frase lo señale', () => {
   const edit = (targetEventId, message, extra) => check({ type: 'edit_event', title: 'Fútbol', targetEventId, time: '21:00' }, message, extra)
   const unclear = edit('sab', 'mueve el fútbol para las 9')
-  nothing(unclear); assert.match(unclear.reply, /«Jugar fútbol» hoy a las 8:00 PM y «Fútbol con los amigos» el sábado 26/)
+  nothing(unclear); assert.match(unclear.reply, /«Jugar fútbol» hoy a las 20:00 y «Fútbol con los amigos» el sábado 26/)
   assert.equal(executed(edit('sab', 'mueve el fútbol del sábado para las 9')), 1)
   assert.equal(executed(edit('hoy', 'mueve el fútbol de hoy para las 9')), 1)
   assert.equal(executed(edit('hoy', 'mueve el fútbol de las 8 para las 9')), 1)
   nothing(edit('sab', 'mueve el fútbol de hoy para las 9'))
-  assert.equal(executed(edit('sab', 'mueve el fútbol para las 9', { discussedEventIds: ['sab'] })), 1)
+  // Venían hablando de ese: no hay duda. Que la app lo mande como «conversado» no basta.
+  assert.equal(executed(edit('sab', 'mueve el fútbol para las 9', { discussedEventIds: ['sab'],
+    history: [{ role: 'user', content: '¿a qué hora es el fútbol con los amigos?' }, { role: 'assistant', content: 'El sábado a las 11:00.' }] })), 1)
+  nothing(edit('sab', 'mueve el fútbol para las 9', { discussedEventIds: ['sab'] }))
   // El gimnasio de la semana pasada no compite con el que viene.
   assert.equal(executed(check({ type: 'edit_event', title: 'Gimnasio', targetEventId: 'gym', time: '20:00' }, 'mueve el gimnasio del miércoles para las 8 de la noche')), 1)
 })
@@ -103,4 +106,66 @@ test('rutina semanal: varios con el mismo nombre se distinguen por el día', () 
   nothing(unclear); assert.match(unclear.reply, /miércoles 23.*viernes 25.*¿A cuál te refieres\?/)
   const remove = check({ type: 'delete_event', title: 'Gimnasio', targetEventId: 'gym-vie' }, 'borra el gimnasio del viernes', { events: weekly })
   assert.equal(executed(remove), 0); assert.equal(remove.proposed_actions[0].id, 'gym-vie')
+})
+
+// 22-12: a las 15:49 «cambia la reunión a las 4:30» movió la del martes siguiente y dejó
+// igual la de esa tarde. Una se guardó como «Nico» y la otra como «Nicolás».
+const tarde = buildDateContext(Date.parse('2026-12-22T18:50:00Z'), 'America/Santiago')
+const reuniones = [
+  { id: 'hoy', title: 'Reunión con Nicolás de la Cuesta', time: '5:00 PM', date: '2026-12-22' },
+  { id: 'gym', title: 'Gimnasio', time: '7:00 PM', date: '2026-12-28' },
+  { id: 'martes', title: 'Reunión con Nico', time: '5:00 PM', date: '2026-12-29' },
+]
+const lista = [{ role: 'user', content: 'el lunes gimnasio a las 7 y el martes reunión con Nico a las 5' },
+  { role: 'assistant', content: 'Listo. Guardé 2 actividades: «Gimnasio» el lunes 28 a las 19:00 y «Reunión con Nico» el martes 29 a las 17:00.' }]
+const cambiar = (id, message, extra = {}, action = {}) => check({ type: 'edit_event', targetEventId: id, time: '16:30', ...action }, message, { events: reuniones, dateContext: tarde, ...extra })
+const pregunta = out => { nothing(out); assert.match(out.reply, /«Reunión con Nicolás de la Cuesta» hoy a las 17:00 y «Reunión con Nico» el martes 29 a las 17:00\. ¿A cuál te refieres\?/) }
+
+test('un apodo que calza con algo más próximo se pregunta, nunca se elige lo lejano en silencio', () => {
+  for (const message of ['cambia la reunión con Nico a las 4:30', 'la reunión con nico al final es a las 4:30', 'cambia la reunión a las 4:30']) {
+    pregunta(cambiar('martes', message, { history: lista, discussedEventIds: ['martes', 'gym'] }))
+    pregunta(cambiar('martes', message))
+  }
+  // La app manda como «conversado» lo que calza con este mismo mensaje: no es una señal.
+  pregunta(cambiar('martes', 'cambia la reunión con Nico a las 4:30', { discussedEventIds: ['martes'] }))
+  pregunta(cambiar('hoy', 'cambia la reunión con Nico a las 4:30'))
+  pregunta(check({ type: 'delete_event', targetEventId: 'martes' }, 'cancela la reunión con Nico', { events: reuniones, dateContext: tarde }))
+})
+
+test('si dijo cuál, o ya se le preguntó, se cambia sin preguntar', () => {
+  const directo = (id, message, extra) => assert.equal(executed(cambiar(id, message, extra)), 1, `${id}: ${message}`)
+  for (const message of ['cambia la reunión de hoy a las 4:30', 'cambia la reunión de hoy con nico a las 4:30', 'cámbiame la reunión con Nicolás a las 4 y media']) directo('hoy', message)
+  for (const message of ['cambia la reunión del martes a las 4:30', 'mueve la reunión con Nico del 29 a las 4:30', 'cambia la reunión con Nico de la próxima semana a las 4:30']) directo('martes', message)
+  const which = [{ role: 'user', content: 'cambia la reunión con Nico a las 4:30' },
+    { role: 'assistant', content: 'Tienes más de uno: «Reunión con Nicolás de la Cuesta» hoy a las 17:00 y «Reunión con Nico» el martes 29 a las 17:00. ¿A cuál te refieres?' }]
+  for (const [id, message] of [['hoy', 'la de hoy'], ['hoy', 'la de Nicolás'], ['hoy', 'la primera'], ['martes', 'la del 29']]) directo(id, message, { history: which })
+  // Recién conversada y sola: es esa.
+  const una = [{ role: 'user', content: 'el otro martes a las 5 reunión con Nico' }, { role: 'assistant', content: 'Listo, Reunión con Nico el martes 29 a las 17:00.' }]
+  for (const message of ['cámbiala a las 4:30', 'cambia la reunión a las 4:30']) directo('martes', message, { history: una, discussedEventIds: ['martes'] })
+  directo('martes', 'cambia la reunión a las 4:30', { history: [{ role: 'user', content: '¿qué tengo el martes 29?' }, { role: 'assistant', content: 'Tienes «Reunión con Nico» a las 17:00.' }] })
+  // Una sola reunión con Nicolás: Nico es Nicolás.
+  assert.equal(executed(cambiar('hoy', 'cambia la reunión con Nico a las 4:30', { events: reuniones.slice(0, 2) })), 1)
+  // Lo de hoy que ya pasó, o que ya no alcanza a ser a esa hora, no está en duda.
+  assert.equal(executed(cambiar('martes', 'cambia la reunión con Nico a las 3', {}, { time: '15:00' })), 1)
+  assert.equal(executed(cambiar('martes', 'cambia la reunión con Nico a las 4:30', { events: [{ ...reuniones[0], time: '9:00 AM' }, reuniones[2]] })), 1)
+})
+
+test('un nombre completo no se confunde con un apodo más lejano, ni con verbos parecidos', () => {
+  const otros = [{ id: 'a', title: 'Trámite', time: '6:00 PM', date: '2026-12-29' }, { id: 'b', title: 'Sacar pasaporte', time: '6:00 PM', date: '2026-12-22' }, { id: 'c', title: 'Correr', time: '7:00 PM', date: '2026-12-22' }]
+  assert.equal(executed(cambiar('a', 'pasa el trámite a las 4:30', { events: otros })), 1)
+  assert.equal(executed(cambiar('a', 'corre el trámite a las 4:30', { events: otros })), 1)
+  const pancho = [{ id: 'p', title: 'Almuerzo con Francisco', time: '6:00 PM', date: '2026-12-23' }, { id: 'q', title: 'Almuerzo con la Cata', time: '1:00 PM', date: '2026-12-23' }]
+  assert.equal(executed(cambiar('p', 'cambia el almuerzo con el Pancho a las 4:30', { events: pancho })), 1)
+  // Las dos a la vez: nadie está en duda.
+  const both = validateNovaPlan({ payload: wirePlan(['hoy', 'martes'].map(id => wireAction({ type: 'edit_event', targetEventId: id, time: '16:30', sourceText: 'mueve las dos reuniones a las 4:30' }))),
+    userMessage: 'mueve las dos reuniones a las 4:30', events: reuniones, dateContext: tarde })
+  assert.ok(!both.validation.issues.includes('competing_events'))
+})
+
+test('un identificador mal copiado por la IA se corrige solo si es de uno solo', () => {
+  const guardado = { id: '3f2a9c14-7b61-4e0d-9a55-c1d20e7f8b36', title: 'Dentista', time: '4:00 PM', date: '2026-12-23' }
+  const mover = (id, agenda) => check({ type: 'edit_event', targetEventId: id, time: '17:00' }, 'mueve el dentista a las 5', { events: agenda, dateContext: tarde })
+  assert.equal(mover('3f2a9c14-7b61-4e0d-9a55-c1d20e7f8b3', [guardado]).actions[0].id, guardado.id)
+  assert.equal(mover('3f2a9c1-7b61-4e0d-9a55-c1d20e7f8b36', [guardado]).actions[0].id, guardado.id)
+  assert.ok(mover('00000000-0000-4000-8000-000000000001', [guardado]).validation.issues.includes('unknown_event'))
 })

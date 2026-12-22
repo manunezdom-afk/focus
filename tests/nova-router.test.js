@@ -72,7 +72,9 @@ test('escalation distinguishes repairable output from missing authority or data'
  const base={route:novaTierRoute('luna'),nextRoute:novaTierRoute('terra'),body:{message:'dentista mañana a las 11 AM'}}
  assert.equal(shouldEscalateNova({...base,error:{code:'invalid_json'}}),true)
  assert.equal(shouldEscalateNova({...base,result:{validation:{ok:false,issues:['low_confidence']}}}),true)
- for(const issue of ['unknown_event','negated_mutation','nonexistent_civil_time','reminder_needs_time']) assert.equal(shouldEscalateNova({...base,result:{validation:{ok:false,issues:[issue]}}}),false)
+ for(const issue of ['unknown_event','unknown_task','invalid_proposal_decision']) assert.equal(shouldEscalateNova({...base,result:{validation:{ok:false,issues:[issue]}}}),true)
+ assert.equal(shouldEscalateNova({...base,body:{...base.body,pendingReview:{}},result:{validation:{ok:false,issues:['invalid_proposal_decision']}}}),false)
+ for(const issue of ['negated_mutation','nonexistent_civil_time','reminder_needs_time']) assert.equal(shouldEscalateNova({...base,result:{validation:{ok:false,issues:[issue]}}}),false)
  assert.equal(shouldEscalateNova({...base,result:{shouldAskUser:true,reply:'¿A qué hora?'}}),true)
  assert.equal(shouldEscalateNova({...base,body:{message:'recuérdame llamar mañana'},result:{shouldAskUser:true,reply:'¿A qué hora?'}}),false)
  for(const status of [400,401,402,403,404,429]) assert.equal(shouldEscalateNova({...base,error:{status}}),false)

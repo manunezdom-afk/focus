@@ -1,4 +1,5 @@
 import { NOVA_DOUBTS, activeIntentText, relativeMotionMinutes } from './novaContract.js'
+import { competingEvents } from './novaPlanGuards.js'
 import { beforeOffsets, relativeOffsets } from './novaTemporalEvidence.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { novaInputTokenLimit, novaOutputTokenLimit } from './novaSafety.js'
@@ -107,20 +108,25 @@ export function selectNovaRoutes(body = {}) {
 
 const structural = new Set(['invalid_json', 'invalid_schema', 'incomplete_output', 'empty_output', 'output_too_large'])
 // Una duda del servidor se vuelve a pensar; no es motivo para no contestar.
-const repairable = new Set([...NOVA_DOUBTS, 'invalid_schema', 'low_confidence', 'missing_intent_evidence', 'task_with_invented_time', 'timed_departure_as_task', 'relative_time_conflict', 'capture_without_action', 'invalid_reminder', 'instruction_leaked_into_content', 'redundant_capture_clarification', 'explicit_time_conflict', 'superseded_time', 'incomplete_batch', 'unbacked_claim'])
+const repairable = new Set([...NOVA_DOUBTS, 'invalid_schema', 'low_confidence', 'missing_intent_evidence', 'task_with_invented_time', 'timed_departure_as_task', 'relative_time_conflict', 'capture_without_action', 'invalid_reminder', 'instruction_leaked_into_content', 'redundant_capture_clarification', 'explicit_time_conflict', 'superseded_time', 'incomplete_batch', 'unbacked_claim', 'unknown_event', 'unknown_task'])
 // En una lista con varias horas dichas, estas fallas son de lectura del modelo.
 const listRepairable = new Set([...repairable, 'missing_exact_time', 'missing_event_schedule', 'date_changed_intent', 'unrequested_creation',
   'duplicate_action', 'invalid_title', 'invalid_time', 'reminder_type_conflict', 'reminder_needs_time', 'mode_action_conflict', 'ambiguous_partial_execution'])
 /** «Tengo que comprar pan», «hay que pagar la luz»: algo por hacer, completo sin fecha. */
 const errand = /\b(?:(?:tengo|hay) que|debo|necesito) \w+(?:r|rle|rles|rlo|rla|rlos|rlas|rme|rte|rse|rnos)\b|\b(?:anota|anotame|apunta|apuntame|agrega|agregame)\b/
-/** Missing data, negation, unknown IDs and civil-date errors stay clarifications. */
-export function shouldEscalateNova({ error, result, route, nextRoute, body }) {
+/** Missing data, negation and civil-date errors stay clarifications. Un identificador que no existe es un error de copia de la IA. */
+export function shouldEscalateNova({ error, result, route, nextRoute, body, dateContext = null }) {
   if (!nextRoute) return false
   if ((error?.status >= 400 && error.status < 500) || error?.code === 'provider_refusal') return false
   const saidTimes = clockMentions(body?.message).length + relativeOffsets(body?.message).length
+  // «Cancela la reunión de hoy» leído como «descarta la propuesta», sin ninguna propuesta: se lee otra vez.
+  const misread = issue => issue === 'invalid_proposal_decision' && !body?.pendingReview
   if (result?.validation?.ok === false) return result.validation.issues.length > 0
-    && result.validation.issues.every(issue => (saidTimes >= 2 ? listRepairable : repairable).has(issue))
+    && result.validation.issues.every(issue => (saidTimes >= 2 ? listRepairable : repairable).has(issue) || misread(issue))
   if (result?.shouldAskUser) {
+    // «¿La de hoy con Nicolás o la del martes con Nico?»: con dos que calzan, esa pregunta hace falta.
+    if (/\bcual(?:es)?\b/.test(normalize(result.reply)) && dateContext?.todayISO
+      && (body?.events || []).some(event => competingEvents(event.id, body.events, body.message, dateContext).length > 1)) return false
     // Dictó una lista con sus horas y volvió solo una pregunta: se lee otra vez.
     if (saidTimes >= 3 && !body?.pendingProposal && !body?.pendingReview && !/[?¿]/.test(body?.message || '')) return true
     if (/\bhora\b/.test(normalize(result.reply)) && relativeOffsets(body.message).length) return true
