@@ -244,7 +244,7 @@ test('clock corrections never choose among absent, multiple, stale or mismatched
 test('homonymous events require a specific reference and a discussed ID never aliases a title',()=>{
  const homonyms=correctionEvents.map(event=>({...event,title:'Gym'}))
  const named=correctEvent('mueve Gym a las 11 AM',{events:homonyms,discussedEventIds:[]})
- assert.ok(named.validation.issues.includes('ambiguous_event'));assert.equal(named.actions.length,0)
+ assert.ok(named.validation.issues.includes('competing_events'));assert.equal(named.actions.length,0)
  const missingReference=correctEvent('mejor a las 11 AM',{events:homonyms,discussedEventIds:[]})
  assert.ok(missingReference.validation.issues.includes('ambiguous_event'))
  const referenced=correctEvent('mejor a las 11 AM',{events:homonyms})

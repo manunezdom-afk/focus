@@ -173,7 +173,7 @@ Hecha en el Mac del titular, sin subir nada y sin tocar la cuenta de Apple Devel
 - **Nombre:** sin coincidencias visibles de «Focus: agenda y asistente» en las búsquedas de App Store de Chile, México, España y Estados Unidos. Solo App Store Connect confirma que esté libre.
 - **Capturas:** las cinco de 6,9″ están en [`app-store/screenshots-6.9/`](app-store/screenshots-6.9/).
 
-Sigue pendiente y es del titular: autorizar la publicación de las respuestas de privacidad, los datos de contacto y la cuenta de revisión (`scripts/create-review-account.mjs`), y probar por TestFlight el inicio de sesión con código, los avisos con la app cerrada, el widget y la eliminación de una cuenta de prueba. El envío a revisión se hace solo con su visto bueno.
+Las respuestas de privacidad se publicaron el 22-12 y el build 54 está en TestFlight con enlace público. Sigue pendiente y es del titular: los datos de contacto y la cuenta de revisión (`scripts/create-review-account.mjs`), y probar por TestFlight el inicio de sesión con código, los avisos con la app cerrada, el widget y la eliminación de una cuenta de prueba. El envío a revisión se hace solo con su visto bueno.
 
 ## Privacidad: contraste local del 7 de septiembre de 2026
 

@@ -1,5 +1,5 @@
-import { activeIntentText, relativeMotionMinutes } from './novaContract.js'
-import { relativeOffsets } from './novaTemporalEvidence.js'
+import { NOVA_DOUBTS, activeIntentText, relativeMotionMinutes } from './novaContract.js'
+import { beforeOffsets, relativeOffsets } from './novaTemporalEvidence.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { novaInputTokenLimit, novaOutputTokenLimit } from './novaSafety.js'
 import { activePendingProposal } from './novaPendingProposal.js'
@@ -88,7 +88,8 @@ export function selectNovaRoutes(body = {}) {
 }
 
 const structural = new Set(['invalid_json', 'invalid_schema', 'incomplete_output', 'empty_output', 'output_too_large'])
-const repairable = new Set(['invalid_schema', 'low_confidence', 'missing_intent_evidence', 'task_with_invented_time', 'timed_departure_as_task', 'relative_time_conflict', 'capture_without_action', 'invalid_reminder', 'instruction_leaked_into_content', 'redundant_capture_clarification', 'explicit_time_conflict', 'superseded_time', 'incomplete_batch', 'unbacked_claim'])
+// Una duda del servidor se vuelve a pensar; no es motivo para no contestar.
+const repairable = new Set([...NOVA_DOUBTS, 'invalid_schema', 'low_confidence', 'missing_intent_evidence', 'task_with_invented_time', 'timed_departure_as_task', 'relative_time_conflict', 'capture_without_action', 'invalid_reminder', 'instruction_leaked_into_content', 'redundant_capture_clarification', 'explicit_time_conflict', 'superseded_time', 'incomplete_batch', 'unbacked_claim'])
 // En una lista con varias horas dichas, estas fallas son de lectura del modelo.
 const listRepairable = new Set([...repairable, 'missing_exact_time', 'missing_event_schedule', 'date_changed_intent', 'unrequested_creation',
   'duplicate_action', 'invalid_title', 'invalid_time', 'reminder_type_conflict', 'reminder_needs_time', 'mode_action_conflict', 'ambiguous_partial_execution'])
@@ -105,6 +106,17 @@ export function shouldEscalateNova({ error, result, route, nextRoute, body }) {
     // missing field it asks for is explicit in this request/active continuation.
     const scope = normalize(activeIntentText(body.message, body.history || []))
     if (relativeMotionMinutes(scope) !== null && /\b(?:minutos?|hora|\d{1,2}:00)\b/.test(normalize(result.reply))) return true
+    // «¿El turno empieza mañana a las 23:00?» repite lo que ya dijo, y la duración es
+    // opcional: con la hora dicha no hay nada que preguntar.
+    const asked = normalize(result.reply), said = clockMentions(body?.message), repeated = clockMentions(asked)
+    if (!body?.pendingProposal && !body?.pendingReview && !/[?¿]/.test(body?.message || '')) {
+      if (/\b(?:cuanto (?:tiempo|dura\w*)|duracion)\b/.test(asked) && (said.length || beforeOffsets(body?.message).length)) return true
+      if (said.length && repeated.length && repeated.every(time => said.includes(time))
+        && !/\b(?:que (?:dia|hora)|cual\w*|cuanto|cuando|o|manana o|tarde o)\b/.test(asked)) return true
+    }
+    // «Fútbol a las 5» sin día es hoy: preguntar el día es pedir algo que ya se sabe.
+    if (/\bque dia\b/.test(normalize(result.reply)) && clockMentions(body?.message).length
+      && !/\b(?:hoy|manana|ayer|lunes|martes|miercoles|jueves|viernes|sabado|domingo|semana|mes|dia)\b/.test(normalize(body.message))) return true
     return /\ba que hora\b/.test(normalize(result.reply)) && /\b(?:[012]?\d:[0-5]\d|a las?\s*\d{1,2}\s*(?:am\b|pm\b|a\.\s*m|p\.\s*m))/.test(scope)
   }
   if (result) return false

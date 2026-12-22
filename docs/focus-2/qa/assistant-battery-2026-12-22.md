@@ -74,3 +74,24 @@ El que queda (N5, «el viernes viajo a La Serena») pregunta la hora, que es raz
 ### ¿Hace falta un modelo mejor?
 
 `gpt-5.6-terra`, medido en tres de las conversaciones (V3, V8 y V10, 16 mensajes), cuesta diez veces más y no siguió mejor el hilo que Luna; pedirle a Luna que razone más (`--effort=low`) sube la mediana de 1,7 a 2,1 s y no reduce los fallos. Se mantiene Luna sin razonamiento en el primer intento.
+
+## Mensajes enredados, sin bloqueos por palabras (22-12, más tarde)
+
+El dueño mandó «No te dije que tengo un partido de fútbol a las dos de la tarde y a las 12 o sea como en dos horas más tengo que seguir trabajando Focus» y recibió «No alcancé a preparar el cambio». Repetido con la IA real, el modelo había entendido las dos cosas; el servidor descartó todo porque una venía como cambio de un evento y el mensaje no traía un verbo como «mueve» o «cambia». La corrección anterior (build 53) solo cubría siete de esas reglas y solo con conversación previa.
+
+```sh
+node docs/focus-2/qa/assistant-battery-2026-12-22/enredados.mjs salida.json   # 44 mensajes, unos US$0,02
+```
+
+Además de la respuesta del servidor, comprueba que la app instalada (build 54) la aceptaría.
+
+| Última vuelta | Resultado |
+|---|---|
+| Mensajes enredados | 31 de 31 con respuesta única salieron como se esperaba; los otros 13 se leyeron a mano |
+| Terminaron en un error genérico | 0 de 44 |
+| Rechazados por las reglas de la app | 0 de 44 |
+| Conversaciones largas (102 mensajes) | 0 errores genéricos |
+| Las 50 peticiones anteriores | 20 de 21 con respuesta única; la otra preguntó cuánto rato estudiar (corregido después) |
+| Mediana | 1,6 s; pensar dos veces lleva unos 3 s |
+
+La base de datos es simulada y las reglas de la app están copiadas en el probador, no ejecutadas en un iPhone. Son pocas vueltas de un modelo que varía.

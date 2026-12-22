@@ -72,12 +72,17 @@ test('escalation distinguishes repairable output from missing authority or data'
  const base={route:novaTierRoute('luna'),nextRoute:novaTierRoute('terra'),body:{message:'dentista mañana a las 11 AM'}}
  assert.equal(shouldEscalateNova({...base,error:{code:'invalid_json'}}),true)
  assert.equal(shouldEscalateNova({...base,result:{validation:{ok:false,issues:['low_confidence']}}}),true)
- for(const issue of ['unknown_event','negated_mutation','nonexistent_civil_time','reminder_needs_time','missing_delete_intent']) assert.equal(shouldEscalateNova({...base,result:{validation:{ok:false,issues:[issue]}}}),false)
+ for(const issue of ['unknown_event','negated_mutation','nonexistent_civil_time','reminder_needs_time']) assert.equal(shouldEscalateNova({...base,result:{validation:{ok:false,issues:[issue]}}}),false)
  assert.equal(shouldEscalateNova({...base,result:{shouldAskUser:true,reply:'¿A qué hora?'}}),true)
  assert.equal(shouldEscalateNova({...base,body:{message:'recuérdame llamar mañana'},result:{shouldAskUser:true,reply:'¿A qué hora?'}}),false)
  for(const status of [400,401,402,403,404,429]) assert.equal(shouldEscalateNova({...base,error:{status}}),false)
 })
 
+test('a wording doubt is thought over once more, never a reason to drop the answer',()=>{
+ const base={route:novaTierRoute('luna'),nextRoute:novaTierRoute('terra'),body:{message:'dentista mañana a las 11 AM'}}
+ for(const issue of ['missing_edit_intent','missing_delete_intent','missing_create_intent','missing_completion_intent','negated_activity','planned_schedule_conflict'])
+  assert.equal(shouldEscalateNova({...base,result:{validation:{ok:false,issues:[issue]}}}),true,issue)
+})
 test('relative departure repair is bounded and never escalates authority, quotas or vague time',()=>{
  const base={route:novaTierRoute('luna'),nextRoute:novaTierRoute('terra'),body:{message:'en 20 tengo que salir al dentista'}}
  for(const issue of ['timed_departure_as_task','relative_time_conflict'])
@@ -85,7 +90,7 @@ test('relative departure repair is bounded and never escalates authority, quotas
  assert.equal(shouldEscalateNova({...base,result:{shouldAskUser:true,reply:'¿En 20 minutos o a las 20:00?'}}),true)
  for(const message of ['en un rato voy al dentista','no salgo al dentista en 20','¿salgo al dentista en 20?'])
   assert.equal(shouldEscalateNova({...base,body:{message},result:{shouldAskUser:true,reply:'¿A qué hora?'}}),false)
- assert.equal(shouldEscalateNova({...base,result:{validation:{ok:false,issues:['relative_time_conflict','negated_activity']}}}),false)
+ assert.equal(shouldEscalateNova({...base,result:{validation:{ok:false,issues:['relative_time_conflict','negated_mutation']}}}),false)
  for(const status of [401,403,429]) assert.equal(shouldEscalateNova({...base,error:{status},result:{shouldAskUser:true,reply:'¿A qué hora?'}}),false)
  assert.equal(shouldEscalateNova({...base,nextRoute:null,result:{validation:{ok:false,issues:['timed_departure_as_task']}}}),false)
  assert.ok(selectNovaRoutes(base.body).every(route=>route.tier!=='sol'))

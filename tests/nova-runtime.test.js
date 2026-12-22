@@ -151,11 +151,11 @@ test('authentication failures never cause retries or cross-provider escalation',
   const restore = environment({ AI_ENABLE_PROVIDER_FALLBACK: 'true', OPENAI_API_KEY: 'offline-test' }); let calls = 0
   try { await invoke({ provider: async () => { calls++; throw Object.assign(new Error('secret'), { status: 401 }) } }); assert.equal(calls, 1) } finally { restore() }
 })
-test('invalid semantic plan does not spend another attempt to invent authorization', async () => {
+test('a plan the person did not clearly ask for is thought over once and never saved on its own', async () => {
   const restore = environment(); let calls = 0; const logs = []
   try {
     const out = await invoke({ message: 'estoy cansado', provider: async () => { calls++; return response(wirePlan([wireAction({ title: 'Estoy cansado', sourceText: 'estoy cansado' })])) }, track: async event => { logs.push(event); return { ok: true } } })
-    assert.equal(calls, 1); assert.equal(out.body.actions.length, 0); assert.equal(out.body.validation.ok, false); assert.equal(logs[0].success, false)
+    assert.equal(calls, 2); assert.equal(out.body.actions.length, 0); assert.equal(out.body.mode, 'proposal'); assert.equal(logs[0].success, false)
   } finally { restore() }
 })
 test('database failure to persist replay returns no actions', async () => {

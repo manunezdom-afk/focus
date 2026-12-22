@@ -1,0 +1,96 @@
+// La app instalada revisa cada respuesta con reglas propias y, si una sola cosa no
+// le cuadra, rechaza el mensaje entero («algo no me cuadró del todo»). Aquí se
+// deja la respuesta en la forma que esa revisión acepta (NovaActionValidator y
+// NovaService de iOS), para que lo que la IA entendió siempre llegue a la agenda.
+const fold = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const orphan = new Set(['jugar', 'comer', 'cenar', 'almorzar', 'dormir', 'salir', 'volver', 'estudiar', 'trabajar', 'leer', 'escribir',
+  'llamar', 'comprar', 'pagar', 'responder', 'preparar', 'revisar', 'limpiar'])
+const links = new Set(['a', 'para', 'de', 'del', 'con', 'sin', 'y', 'o', 'u', 'que', 'luego', 'despues'])
+const bare = text => fold(text).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
+function shorten(text, max) {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max + 1).replace(/\s+\S*$/, '').replace(/(?:\s+(?:a|de|del|con|y|o|el|la|los|las|en|para|por|que))+$/i, '')
+  return (cut || text.slice(0, max)).trim()
+}
+/** «No olvidar pagar la luz» → «Pagar la luz»; «Cena a las 9» → «Cena». */
+export function clientEventTitle(raw) {
+  const original = String(raw || '').replace(/\s+/g, ' ').trim()
+  let title = original
+    .replace(/\s*(?:[,(–-]\s*)?(?:\ba\s+las?\s+)?\b\d{1,2}:\d{2}(?:\s*(?:hrs?|[ap]\.?\s?m\.?))?\)?/gi, ' ')
+    .replace(/\s*\ba\s+las?\s+\d{1,2}\b(?:\s*(?:hrs?|[ap]\.?\s?m\.?))?/gi, ' ')
+    .replace(/\s*\ben\s+\d{1,3}\s*(?:min|hora)\w*(?:\s+más)?/gi, ' ')
+    .replace(/^(?:no\s+(?:me\s+)?olvidar(?:me)?|recordar(?:me)?|acordar(?:me|se)?|tengo\s+que|hay\s+que)\s+(?:de\s+)?(?=\S{3})/i, '')
+    .replace(/\s+/g, ' ').replace(/[\s,;:–-]+$/, '').trim() || original
+  const words = title.split(' ')
+  for (let i = 1; i < words.length; i++) {
+    const word = bare(words[i]), before = bare(words[i - 1])
+    // «Ordenar comer», «hermano jugar»: la app los lee como dos cosas pegadas.
+    if (orphan.has(word) && !links.has(before) || ['que', 'luego', 'despues'].includes(before) && /^(?:llevar|volver|comer|cenar|almorzar|salir|ir|hacer|tomar|traer|estudiar|trabajar|jugar|leer)$/.test(word)) {
+      if (['que', 'luego', 'despues'].includes(before)) words[i - 1] = 'y'
+      else words.splice(i, 0, 'y')
+      i++
+    }
+  }
+  title = shorten(words.join(' '), 60)
+  return title ? title[0].toUpperCase() + title.slice(1) : original
+}
+const minutes = value => {
+  const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i)
+  return match ? (match[3] ? Number(match[1]) % 12 + (/pm/i.test(match[3]) ? 12 : 0) : Number(match[1])) * 60 + Number(match[2]) : null
+}
+function clientEvent(event) {
+  const from = minutes(event.time), to = minutes(event.endTime)
+  // Esta versión no guarda un término al día siguiente: llega hasta las 23:59.
+  const endTime = to === null || from === null || to > from ? event.endTime : from < 1439 ? '11:59 PM' : null
+  return { ...event, title: clientEventTitle(event.title), ...('endTime' in event ? { endTime } : {}) }
+}
+const secret = /\b(?:contrasena|password|pin|cvv|token|clave privada|tarjeta de credito)\b/
+const sensitive = /\b(?:salud|diagnostic\w*|enfermedad\w*|cancer|diabetes|vih|embaraz\w*|medicacion|antidepresiv\w*|psicolog\w*|psiquiatr\w*|terapeuta|terapia|depresion|ansiedad|sexual\w*|orientacion|religion|catolic\w*|musulman\w*|judi\w*|politic\w*|sueldo|salario|deuda\w*|cuenta bancaria|rut|pasaporte|documento de identidad)\b/
+const asksToRemember = /^\s*(?:quiero que (?:recuerdes|guardes)|recuerda que|guarda (?:en tu memoria|que)|memoriza)\b/
+const canRemember = (memory, message) => {
+  const text = fold(`${memory?.key} ${memory?.value}`)
+  return !secret.test(text) && (!sensitive.test(text) || asksToRemember.test(fold(message)))
+}
+// Las dos expresiones de NovaService: anunciar un cambio y preguntar por uno hecho.
+const announces = /^(?:(?:listo[,.!]?|ya|hecho[,.!]?|te|lo|la)\s*)*(?:he\s+)?(?:cre[eé]|guard[eé]|agend[eé]|program[eé]|borr[eé]|elimin[eé]|actualic[eé]|complet[eé]|marqu[eé]|mov[ií]|a[nñ]ad[ií]|anot[eé]|dej[eé]|creado|guardado|agendado|eliminado|actualizado)(?![\p{L}\p{N}_])/iu
+const asksWhatWasDone = text => /\b(?:guard|agend|anot|cre|borr|elimin|cambi|mov|hic|pus|dej|registr|program|agreg|complet|record)(?:aste|iste)\b|\bqued(?:o|aron)\b|\besta(?:n)? (?:guardad|agendad|anotad|list)/.test(fold(text))
+export function clientText(text, message, recap = false) {
+  if (!text || recap && asksWhatWasDone(message)) return text
+  const parts = String(text).match(/[^.!?\n]+(?:[.!?]+|\n|$)\s*/g) || []
+  const kept = parts.filter(part => !announces.test(part.trim()))
+  return kept.length === parts.length ? text : kept.join('').trim()
+}
+
+/**
+ * Última parada antes de contestar. `pending` es la propuesta que la persona tiene
+ * abierta: la app solo acepta cambios nuevos si vienen junto con ella.
+ */
+export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null } = {}) {
+  if (body.proposalDecision) return body
+  const recap = body.mode === 'chat_only'
+  const received = [...body.actions || [], ...body.proposed_actions || []]
+  const actions = received.filter(action => action.type !== 'save_memory' || canRemember(action.memory, message)).map(action =>
+    ['add_event', 'add_recurring_event'].includes(action.type) ? { ...action, event: clientEvent(action.event) }
+      : action.type === 'add_task' ? { ...action, task: { ...action.task, label: shorten(action.task.label, 80) } } : action)
+  if (!received.length) {
+    const reply = clientText(body.reply, message, recap)
+    return reply === body.reply ? body : { ...body, reply: reply || 'Esto todavía no está en tu agenda. ¿Qué quieres que agende o anote?' }
+  }
+  const followUp = clientText(body.follow_up_question, message) || null
+  if (!actions.length) return { ...body, actions: [], proposed_actions: [], execution_pending: false, mode: 'chat_only', shouldAskUser: false,
+    reply: followUp || 'Es un dato delicado, así que solo lo recuerdo si me lo pides. Escribe «recuerda que…» y lo tendré presente.', follow_up_question: null }
+  const proposed = body.mode === 'proposal'
+  const open = pendingReview?.id || pendingProposal?.id
+  if (!open || body.replacesProposalId) return { ...body, follow_up_question: followUp, actions: proposed ? [] : actions, proposed_actions: proposed ? actions : [] }
+  // Hay una propuesta en pantalla y la persona pidió otra cosa: se suma a ella.
+  if (!pendingProposal) return { ...body, actions: [], proposed_actions: [], execution_pending: false, mode: 'clarification', shouldAskUser: true, follow_up_question: null,
+    reply: 'Tienes una propuesta sin responder. Pulsa Aplicar o descártala, y seguimos con esto.' }
+  const named = new Set(actions.flatMap(action => action.event ? [fold(action.event.title)] : action.type === 'edit_event' ? [action.id] : []))
+  const waiting = pendingProposal.actions.filter(action => !named.has(action.event ? fold(action.event.title) : action.id))
+    .map(action => action.event ? { type: 'add_event', event: { section: 'evening', icon: 'event', ...action.event } } : action)
+  const together = [...waiting, ...actions].slice(0, 12)
+  const id = String(received.find(action => action.actionId)?.actionId || '').split(':')[0]
+  return { ...body, reply: 'Revisa estos cambios antes de aplicarlos.', mode: 'proposal', actions: [], execution_pending: true, replacesProposalId: open,
+    proposed_actions: together.map((action, index) => id ? { ...action, actionId: `${id}:${index}` } : action),
+    follow_up_question: followUp || (waiting.length ? 'Lo sumé a la propuesta que tenías abierta.' : null) }
+}

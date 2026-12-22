@@ -1,11 +1,13 @@
 import { sanitizePendingReview } from './novaPendingReview.js'
 import { buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText } from './openaiNova.js'
-import { activeIntentText, conversationReply, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, recentlyEditedTaskIds } from './novaContract.js'
+import { NOVA_DOUBTS, activeIntentText, conversationReply, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, recentlyEditedTaskIds } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, asksAdvice, freeSlots, isAdvising, settleOldDays } from './novaAdvice.js'
 import { clockMentions } from './novaCaptureEvidence.js'
+import { clientSafeAnswer } from './novaClientSafe.js'
+import { activePendingProposal } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
@@ -121,6 +123,7 @@ const errorCode = error => ['AbortError','TimeoutError'].includes(error?.name) ?
   : typeof error?.code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(error.code) ? error.code
     : error?.status ? `http_${error.status}` : 'provider_error'
 
+const size = plan => plan ? plan.actions.length + plan.proposed_actions.length : 0
 const conversational = new Set(['unrequested_creation', 'missing_create_intent', 'missing_intent_evidence', 'missing_exact_time', 'invalid_memory_intent',
   'planned_schedule_conflict', 'mode_action_conflict'])
 /** Con conversación previa, fallas de «no lo pidió con esas palabras». */
@@ -177,7 +180,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
   if (admission.status !== 'admitted') return admissionResponse(admission, requestId, plan, body.clientTimezone)
   const leaseId = admission.lease_id
   const signal = AbortSignal.timeout(Math.max(1, 43000 - (Date.now() - started)))
-  let actualUSD = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0, partial = null, talk = null
+  let actualUSD = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0, partial = null, trusted = null, talk = null
+  const doubted = new Set()
   for (let index = 0; index < routes.length; index++) {
     if (signal.aborted || Date.now() - started >= 40000 || !paidAICallsEnabled()) break
     const route = routes[index]
@@ -206,6 +210,13 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       if (output.length > 100000) throw Object.assign(new Error('output_too_large'), { code: 'output_too_large' })
       let payload
       try { payload = expandNovaPlan(JSON.parse(output)) } catch { throw Object.assign(new Error('invalid_json'), { code: 'invalid_json' }) }
+      // Los bloques que ya están en la propuesta abierta no se piden de nuevo: al
+      // contestar se juntan con lo que esta persona acaba de agregar.
+      if (body.pendingProposal && payload.actions?.length > 1 && !activePendingProposal(body.message, body.pendingProposal, body.events)) {
+        const waiting = new Set(body.pendingProposal.actions.map(action => normalize(action.event?.title)).filter(Boolean))
+        const added = payload.actions.filter(action => !waiting.has(normalize(action.title)) || !/^create_/.test(action.type))
+        if (added.length) payload = { ...payload, actions: added }
+      }
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
@@ -216,13 +227,17 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       if (needsConversation(result, body)) {
         const proposed = validateNovaPlan({ ...review, inConversation: true })
         if (proposed.validation.ok && proposed.proposed_actions.length) result = proposed
-        else talk = conversationReply(payload, dateContext) || talk
       }
       if (!result.validation.ok) {
+        if (!payload.actions?.length) talk = conversationReply(payload, dateContext) || talk
         const kept = validateNovaPlan({ ...review, keepValid: true })
-        const size = plan => plan ? plan.actions.length + plan.proposed_actions.length : 0
         if (kept.validation.ok && size(kept) > size(partial?.plan)) partial = { plan: kept, data, route, startedAt: attemptStarted }
+        // Lo que la IA entendió, sin exigirle a la persona palabras exactas. La
+        // última lectura manda: ya sabía que la primera había dejado dudas.
+        const plain = validateNovaPlan({ ...review, trust: true, keepValid: true })
+        if (plain.validation.ok && (size(plain) || !size(trusted?.plan))) trusted = { plan: plain, data, route, startedAt: attemptStarted }
       }
+      result.validation.issues.forEach(issue => doubted.add(issue))
       if (!result.validation.ok) error = Object.assign(new Error('invalid_plan'), { code: 'invalid_plan' })
     } catch (failure) { error = failure }
     const usage = usageFor(data)
@@ -264,17 +279,18 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     if (shouldEscalateNova({ error, result, route, nextRoute: routes[index+1], body }) && admission.budget_level !== 'economy') continue
     break
   }
-  // Ningún intento quedó completo: se guarda lo claro y se pregunta lo que faltó,
-  // en vez de perder todas las actividades por una.
-  if (trackingOK && partial && (response.httpStatus !== 200 || response.body.validation?.ok === false)) {
-    response = { httpStatus: 200, body: { ...partial.plan, processing: { route: 'remote_ai', model: partial.route.model,
-      reason: partial.route.routeReason, provider: providerEvidence(partial.data), durationMs: Date.now() - partial.startedAt, estimatedCostUSD: actualUSD } } }
+  // Ningún intento quedó libre de dudas: vale lo que la IA entendió. Si faltó algo
+  // imposible de completar, se guarda lo claro y se pregunta solo por eso.
+  if (trackingOK && (response.httpStatus !== 200 || response.body.validation?.ok === false)) {
+    const best = size(partial?.plan) >= size(trusted?.plan) && partial ? partial : trusted
+    if (best) response = { httpStatus: 200, body: { ...best.plan, processing: { route: 'remote_ai', model: best.route.model,
+      reason: best.route.routeReason, provider: providerEvidence(best.data), durationMs: Date.now() - best.startedAt, estimatedCostUSD: actualUSD } } }
+    // Ni cambio ni propuesta, pero sí una respuesta útil: se conversa.
+    else if (talk && response.httpStatus === 200 && !response.body.validation.issues.some(issue => !NOVA_DOUBTS.has(issue) && !conversational.has(issue))) {
+      response.body = { ...response.body, mode: 'chat_only', reply: talk, shouldAskUser: false, confidence: 0.9, validation: { ok: true, issues: [] } }
+    }
   }
-  // Ni cambio ni propuesta, pero sí una respuesta útil: se conversa en vez de
-  // contestar «no alcancé a preparar el cambio».
-  if (trackingOK && talk && response.httpStatus === 200 && needsConversation(response.body, body)) {
-    response.body = { ...response.body, mode: 'chat_only', reply: talk, shouldAskUser: false, confidence: 0.9, validation: { ok: true, issues: [] } }
-  }
+  if (response.httpStatus === 200) response.body = clientSafeAnswer(response.body, body)
   if (trackingOK && response.httpStatus === 200 && (response.body.actions.length || response.body.proposed_actions.length)) {
     const quota = await consumeNovaQuota({ admin, userId, requestId, leaseId, actionType: ACTION_TYPES.NOVA_SMART_ACTION, plan })
     if (quota.status !== 'ok') response = quota.status === 'quota' ? { httpStatus: 200, body: { ...response.body,
@@ -288,7 +304,9 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
   const finalized = await finishNovaRequest({ admin, userId, requestId, leaseId, response, actualUSD,
     outcome: response.httpStatus === 200 ? 'success' : 'failed' })
   if (finalized.status !== 'completed') return unavailable(requestId)
-  console.info('[nova_request]', JSON.stringify({ request_id: requestId, attempts,
+  console.info('[nova_request]', JSON.stringify({ request_id: requestId, attempts, mode: response.body.mode,
+    // Códigos cerrados, nunca texto de la persona: dicen qué hizo dudar al servidor.
+    ...(doubted.size ? { doubts: [...doubted].slice(0, 8) } : {}), changes: size({ actions: response.body.actions || [], proposed_actions: response.body.proposed_actions || [] }),
     request_total_ms: Date.now() - started, status: response.httpStatus,
     estimated_cost_usd: Math.round(actualUSD * 1e9) / 1e9 }))
   return response
