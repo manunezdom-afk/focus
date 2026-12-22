@@ -1,0 +1,229 @@
+import XCTest
+import UserNotifications
+@testable import Focus
+
+@MainActor
+final class DayNotesTests: XCTestCase {
+    private var directory: URL!
+    private let account = UUID()
+
+    private var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = TimeZone(identifier: "America/Santiago")!
+        return value
+    }
+
+    private func date(_ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 3, day: day, hour: hour, minute: minute))!
+    }
+
+    private func moments(_ events: [FocusEvent] = [], notes: [DayNote] = [], at now: Date, perDay: Int = 3) -> [DayNotePlanner.Moment] {
+        DayNotePlanner.moments(events: events, notes: notes, now: now, perDay: perDay, calendar: calendar)
+    }
+
+    private func written(_ at: Date, _ status: DayNote.Status = .read) -> DayNote {
+        DayNote(id: UUID(), at: at, text: "¿Cómo va el portafolio?", kind: "seguimiento", status: status)
+    }
+
+    override func setUp() async throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("DayNotes-" + UUID().uuidString)
+        FocusLocalStore.useTestingDirectory(directory)
+    }
+
+    override func tearDown() async throws {
+        NovaAIConsent.revoke()
+        NovaResponder.testReferenceDate = nil
+        FocusLocalStore.flush()
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    // MARK: - Momentos
+
+    func testMomentsCoverTodayAndTomorrowInsideTheDay() {
+        let found = moments(notes: [written(date(8, 12))], at: date(10, 8))
+        XCTAssertEqual(found.filter { calendar.isDate($0.at, inSameDayAs: date(10)) }.count, 3)
+        XCTAssertEqual(found.filter { calendar.isDate($0.at, inSameDayAs: date(11)) }.count, 3)
+        XCTAssertTrue(found.allSatisfy { (10...21).contains(calendar.component(.hour, from: $0.at)) })
+        XCTAssertEqual(Set(found.map(\.id)).count, found.count)
+    }
+
+    func testTheFirstMessageArrivesSoonAfterTurningItOnButNeverAtNight() {
+        let first = moments(at: date(10, 13)).first
+        XCTAssertEqual(first?.at, date(10, 13, 3))
+        XCTAssertEqual(first?.isFirst, true)
+        XCTAssertFalse(moments(notes: [written(date(9, 11))], at: date(10, 13)).contains { $0.isFirst })
+        XCTAssertTrue(moments(at: date(10, 23)).allSatisfy { calendar.isDate($0.at, inSameDayAs: date(11)) })
+    }
+
+    func testMomentsAvoidActivitiesAndRemindersAndFollowWhatHappensOnce() throws {
+        let interview = FocusEvent(title: "Entrevista", startTime: date(10, 10), endTime: date(10, 12, 30), reminderOffsets: [30])
+        let call = FocusEvent(title: "Llamar", startTime: date(10, 15, 40), section: .reminder, isReminder: true)
+        let found = moments([interview, call], notes: [written(date(8, 12))], at: date(10, 8)).filter { calendar.isDate($0.at, inSameDayAs: date(10)) }
+        XCTAssertEqual(found.first { $0.afterEventID == interview.id }?.at, date(10, 12, 45))
+        for moment in found {
+            XCTAssertFalse(moment.at > date(10, 9, 40) && moment.at < date(10, 12, 40))
+            XCTAssertGreaterThanOrEqual(abs(moment.at.timeIntervalSince(date(10, 15, 40))), 15 * 60)
+        }
+        // Lo que hace todas las semanas no es noticia.
+        let gym = [-14, -7, 0].map { FocusEvent(title: "Gimnasio", startTime: date(17 + $0, 11), endTime: date(17 + $0, 12)) }
+        XCTAssertTrue(moments(gym, notes: [written(date(8, 12))], at: date(17, 8)).allSatisfy { $0.afterEventID == nil })
+    }
+
+    func testTheDailyLimitCountsWhatWasAlreadyWritten() {
+        XCTAssertTrue(moments(notes: [written(date(10, 11))], at: date(10, 13), perDay: 1).allSatisfy { calendar.isDate($0.at, inSameDayAs: date(11)) })
+    }
+
+    func testAcceptedNotesAreSpacedLimitedAndTiedToTheirActivity() throws {
+        let match = FocusEvent(title: "Partido", startTime: date(10, 10), endTime: date(10, 11))
+        let slots = [DayNotePlanner.Moment(id: "m1", at: date(10, 10, 45)), .init(id: "m2", at: date(10, 11, 15), afterEventID: match.id),
+                     .init(id: "m3", at: date(10, 16)), .init(id: "m4", at: date(10, 20, 30))]
+        func draft(_ moment: String, _ kind: String, _ event: UUID? = nil, _ text: String = "¿Cómo estuvo todo por allá?") -> DayNoteDraft {
+            DayNoteDraft(moment: moment, kind: kind, text: text, eventId: event?.uuidString)
+        }
+        func accept(_ drafts: [DayNoteDraft], perDay: Int = 3) -> [DayNote] {
+            DayNotePlanner.accept(drafts, moments: slots, events: [match], notes: [], now: date(10, 8), perDay: perDay, calendar: calendar)
+        }
+        // El de la actividad gana al que caía media hora antes.
+        XCTAssertEqual(accept([draft("m1", "idea"), draft("m2", "seguimiento", match.id), draft("m3", "dato")]).map(\.at), [date(10, 11, 15), date(10, 16)])
+        XCTAssertEqual(accept([draft("m2", "seguimiento", match.id), draft("m3", "dato")], perDay: 1).map(\.eventID), [match.id])
+        XCTAssertTrue(accept([draft("m9", "dato"), draft("m3", "dato", UUID()), draft("m4", "idea", nil, "Listo, agendé tu partido.")]).isEmpty)
+
+        let note = try XCTUnwrap(accept([draft("m2", "seguimiento", match.id)]).first)
+        XCTAssertTrue(note.stillApplies(to: [match]))
+        var moved = match; moved.startTime = date(10, 12)
+        XCTAssertFalse(note.stillApplies(to: [moved]))
+        XCTAssertFalse(note.stillApplies(to: []))
+    }
+
+    func testAsksOnceADayAndAgainOnlyIfThePersonToldSomethingNew() {
+        var book = DayNoteBook()
+        func may(_ now: Date, last: Date? = nil) -> Bool { book.mayAsk(now: now, lastUserMessage: last, calendar: calendar) }
+        XCTAssertTrue(may(date(10, 8)))
+        book.failedAt = [date(10, 8)]
+        XCTAssertFalse(may(date(10, 8, 10))); XCTAssertTrue(may(date(10, 8, 40)))
+        book = DayNoteBook(askedAt: [date(10, 8)])
+        XCTAssertFalse(may(date(10, 14))); XCTAssertFalse(may(date(10, 9), last: date(10, 8, 30)))
+        XCTAssertTrue(may(date(10, 14), last: date(10, 13)))
+        book.askedAt.append(date(10, 14))
+        XCTAssertFalse(may(date(10, 20), last: date(10, 19))); XCTAssertTrue(may(date(11, 8)))
+    }
+
+    // MARK: - En la app
+
+    private func makeStore(_ answer: @escaping (NovaService.DayNotesRequest) async throws -> [DayNoteDraft] = { _ in [] }) -> FocusDataStore {
+        let store = FocusDataStore(syncTransport: .init(fetchEvents: { _, _ in [] }, fetchTasks: { _, _ in [] }, upsertEvent: { _, _ in }, upsertTask: { _, _ in }, deleteEvent: { _, _ in }, deleteTask: { _, _ in }), restoreAccount: false, schedulesNotifications: false, dayNotesTransport: answer)
+        // El permiso es de la cuenta que la tienda deja activa.
+        NovaAIConsent.grant()
+        return store
+    }
+
+    func testNothingIsSentUntilThePersonAccepts() async {
+        var asked = 0
+        let store = makeStore { _ in asked += 1; return [] }
+        store.syncCredentials = .init(accessToken: "token", userId: account)
+        store.refreshDayNotes(now: date(10, 8), calendar: calendar)
+        await Task.yield()
+        XCTAssertEqual(asked, 0)
+        XCTAssertFalse(store.dayNotesOn)
+        XCTAssertFalse(store.offersDayNotes)
+        store.novaMessages = [NovaMessage(role: .user, content: "Hola")]
+        XCTAssertTrue(store.offersDayNotes)
+        NovaAIConsent.revoke()
+        let enabled = await store.setDayNotesEnabled(true)
+        XCTAssertFalse(enabled)
+    }
+
+    func testTheDayIsPreparedOnceAndTheMessageEntersTheConversationAtItsTime() async throws {
+        var requests: [NovaService.DayNotesRequest] = []
+        let store = makeStore { request in
+            requests.append(request)
+            return [DayNoteDraft(moment: request.moments[1].id, kind: "conocer", text: "¿Qué tema te da curiosidad últimamente?", eventId: nil)]
+        }
+        store.syncCredentials = .init(accessToken: "token", userId: account)
+        store.updateSettings { $0.dayNotesEnabled = true }
+        store.novaMessages = [NovaMessage(role: .user, content: "mañana tengo entrevista", timestamp: date(9, 20))]
+        store.refreshDayNotes(now: date(10, 8), calendar: calendar)
+        store.refreshDayNotes(now: date(10, 8), calendar: calendar)
+        for _ in 0..<50 where store.dayNotes.askedAt.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests.first?.history.first?.at, date(9, 20))
+        let note = try XCTUnwrap(store.dayNotes.notes.first)
+        XCTAssertEqual(note.status, .scheduled)
+
+        store.writeDueDayNotes(now: note.at.addingTimeInterval(-60))
+        XCTAssertEqual(store.novaMessages.count, 1)
+        store.writeDueDayNotes(now: note.at)
+        store.writeDueDayNotes(now: note.at.addingTimeInterval(60))
+        XCTAssertEqual(store.novaMessages.map(\.id).last, note.id)
+        XCTAssertEqual(store.novaMessages.count, 2)
+        NovaResponder.testReferenceDate = note.at.addingTimeInterval(60)
+        XCTAssertEqual(store.unreadDayNote?.id, note.id)
+        XCTAssertNil(store.homeReply, "Hoy muestra el mensaje una sola vez")
+        store.markDayNotesRead()
+        XCTAssertNil(store.unreadDayNote)
+    }
+
+    func testAMessageWaitsForAnOpenQuestionUnlessItsAlertWasTapped() {
+        let store = makeStore()
+        store.updateSettings { $0.dayNotesEnabled = true }
+        let moment = DayNotePlanner.Moment(id: "m1", at: date(10, 11))
+        store.receiveDayNotes([DayNoteDraft(moment: "m1", kind: "dato", text: "La película análoga crea primero un negativo.", eventId: nil)],
+                              moments: [moment], now: date(10, 8), calendar: calendar)
+        store.novaMessages = [NovaMessage(role: .nova, content: "¿A qué hora es?", timestamp: date(10, 10, 58))]
+        store.writeDueDayNotes(now: date(10, 11, 1))
+        XCTAssertEqual(store.novaMessages.count, 1)
+        store.openDayNote(store.dayNotes.notes[0].id)
+        XCTAssertEqual(store.novaMessages.count, 2)
+        XCTAssertEqual(store.dayNotes.notes[0].status, .read)
+    }
+
+    func testAMessageAboutAnActivityThatMovedIsNotWritten() throws {
+        let store = makeStore()
+        store.updateSettings { $0.dayNotesEnabled = true }
+        var exam = FocusEvent(title: "Prueba", startTime: date(10, 10), endTime: date(10, 11))
+        XCTAssertTrue(store.addEvent(exam))
+        store.receiveDayNotes([DayNoteDraft(moment: "m1", kind: "seguimiento", text: "¿Cómo te fue en la prueba?", eventId: exam.id.uuidString)],
+                              moments: [.init(id: "m1", at: date(10, 11, 15), afterEventID: exam.id)], now: date(10, 8), calendar: calendar)
+        XCTAssertEqual(store.dayNotes.notes.count, 1)
+        exam.startTime = date(12, 10); exam.endTime = date(12, 11)
+        XCTAssertTrue(store.updateEvent(exam))
+        store.writeDueDayNotes(now: date(10, 11, 20))
+        XCTAssertTrue(store.novaMessages.isEmpty)
+        XCTAssertTrue(store.dayNotes.notes.isEmpty)
+    }
+
+    func testAnExpiredSessionIsNotCountedAsAFailure() async throws {
+        var asked = 0
+        let store = makeStore { _ in asked += 1; throw NovaServiceError.unauthorized }
+        store.syncCredentials = .init(accessToken: "vencido", userId: account)
+        store.updateSettings { $0.dayNotesEnabled = true }
+        for _ in 0..<3 {
+            store.refreshDayNotes(now: date(10, 8), calendar: calendar)
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        XCTAssertEqual(asked, 1)
+        XCTAssertTrue(store.dayNotes.failedAt.isEmpty)
+        store.syncCredentials = .init(accessToken: "nuevo", userId: account)
+        store.refreshDayNotes(now: date(10, 8), calendar: calendar)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(asked, 2)
+    }
+
+    // MARK: - Aviso
+
+    func testTheAlertReadsLikeAMessageAndBelongsToTheQueue() {
+        let note = written(date(10, 11), .scheduled)
+        let request = FocusAlerts.noteRequest(note, owner: "cuenta")
+        XCTAssertTrue(FocusAlerts.isOurs(request.identifier))
+        XCTAssertEqual(request.content.body, note.text)
+        XCTAssertEqual(request.content.title, "")
+        XCTAssertEqual(request.content.userInfo["note"] as? String, note.id.uuidString)
+    }
+
+    func testOlderSettingsKeepWorkingAndNeverTurnItOnByThemselves() throws {
+        let encoded = try JSONEncoder().encode(AppSettings.defaults)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
+        XCTAssertNil(decoded.dayNotesEnabled)
+        XCTAssertEqual(decoded.dayNotesLimit, 3)
+    }
+}

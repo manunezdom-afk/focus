@@ -1,13 +1,13 @@
 // Lo que hace falta para aconsejar con la agenda delante y para que «dale,
 // agéndalos» funcione: huecos reales, días con nombre y qué recomendación aceptó
 // la persona. Son datos y comprobaciones; la recomendación la escribe el modelo.
-import { addCivilDays } from './dateContext.js'
+import { addCivilDays, buildDateContext } from './dateContext.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const weekdays = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
 const weekday = dateISO => weekdays[new Date(`${dateISO}T12:00:00Z`).getUTCDay()]
 const clock = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
-function minutesOf(value) {
+export function minutesOf(value) {
   const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i)
   if (!match) return null
   return (match[3] ? Number(match[1]) % 12 + (/pm/i.test(match[3]) ? 12 : 0) : Number(match[1])) * 60 + Number(match[2])
@@ -28,6 +28,26 @@ export function fixDayNames(text, { todayISO, tomorrow, dayAfter } = {}) {
     if (!real[near.toLowerCase()] || weekday(real[near.toLowerCase()]) === day.toLowerCase()) return said
     return `${/(?:^|[.!?¿¡:]\s*)$/.test(whole.slice(0, at)) ? 'El' : 'el'} ${day.toLowerCase()}`
   }).replace(/(?<![\wáéíóúñ])(a|de) el (?=lunes|martes|miércoles|jueves|viernes|sábado|domingo)/g, (_, link) => `${link}l `)
+}
+
+const months = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+/**
+ * «Mañana tengo una entrevista», dicho ayer, es hoy. Los días relativos de los
+ * mensajes de otros días se reescriben contados desde hoy, para que la persona
+ * pueda seguir la conversación al día siguiente sin que nada quede corrido.
+ */
+export function settleOldDays(history = [], { todayISO, tz } = {}) {
+  if (!todayISO) return history
+  const name = date => ({ [addCivilDays(todayISO, -1)]: 'ayer', [todayISO]: 'hoy', [addCivilDays(todayISO, 1)]: 'mañana', [addCivilDays(todayISO, 2)]: 'pasado mañana' })[date]
+    || `el ${weekday(date)} ${Number(date.slice(8))} de ${months[Number(date.slice(5, 7)) - 1]}`
+  return history.map(item => {
+    const day = Number.isFinite(item?.at) ? buildDateContext(item.at, tz).todayISO : todayISO
+    if (day >= todayISO || typeof item.content !== 'string') return item
+    const moved = { 'pasado mañana': 2, 'mañana': 1, hoy: 0, ayer: -1 }
+    return { ...item, content: item.content.replace(/(?<![\wáéíóúñ])(?<!(?:la|una|cada)\s)(?:esta (mañana|tarde|noche)|(anoche)|(pasado mañana|mañana|hoy|ayer))(?![\wáéíóúñ])/gi,
+      (_, part, lastNight, word) => word ? name(addCivilDays(day, moved[word.toLowerCase()]))
+        : `${name(addCivilDays(day, lastNight ? -1 : 0))} en la ${lastNight ? 'noche' : part.toLowerCase()}`) }
+  })
 }
 
 const DAY_START = 8 * 60, DAY_END = 22 * 60
@@ -57,6 +77,10 @@ export function freeSlots(events = [], context = {}) {
   return slots
 }
 
+/** Hay conversación si la persona ya habló o si Focus escribió primero y le ofreció algo. */
+const underway = history => history.some(item => item?.role === 'user')
+  || /\bagend\w*[^?]*\?\s*$/.test(norm(history.at(-1)?.content))
+
 /** Mensajes que piden opinión, consejo o disponibilidad, no una captura. */
 export const asksAdvice = text => /[?¿]|\b(?:consej\w*|recomiend\w*|recomendacion|conviene|deberia|libres?|hueco|alcanz\w*|que hago|como (?:puedo|me|lo)|ayud\w*|plan|rutina|colaps\w*|agotad\w*|cansad\w*|estres\w*|chato|chata|no doy mas|sin ganas|no tengo ganas|dormi|motiv\w*|flojera|ansied\w*|nunca parto|no he (?:estudiado|avanzado|empezado)|retame|semana|opinas|me acomoda|quiero (?:empezar|volver|aprender|mejorar|dejar))\b/.test(norm(text))
 
@@ -81,7 +105,7 @@ export function acceptedAdvice(message, history = []) {
     && (receipt.test(norm(item.content)) && !/^listo, guarde eso/.test(norm(item.content)) || adviceClocks(item.content).length > 0))
   if (again) last = again
   // Entre lo que dijo la persona y la recomendación puede haber un recibo de Focus.
-  if (!said || said.length > 60 || !acceptance.test(said) || /^(?:gracias|entonces|asi|po|altiro|[,.! ])+$/.test(said) || last?.role !== 'assistant' || !history.some(item => item?.role === 'user')) return null
+  if (!said || said.length > 60 || !acceptance.test(said) || /^(?:gracias|entonces|asi|po|altiro|[,.! ])+$/.test(said) || last?.role !== 'assistant' || !underway(history)) return null
   const text = String(last.content || '')
   if (receipt.test(norm(text)) || unanswerable.test(text) || tampered.test(norm(text)) || !/\b(?:agend\w*|recomiend\w*|recomendaria|plan\w*|propongo|podemos|podrias|puedes|prueba|parte|bloques?|sesion(?:es)?|conviene|reserv\w*|empieza|partir|te sirve|te parece|te acomoda)\b/.test(norm(text))) return null
   const clocks = adviceClocks(text)
@@ -98,7 +122,7 @@ export function repeatsLast(message, history = []) {
 /** Conversación en curso: lo que se entiende por ella puede proponerse, nunca ejecutarse solo. */
 export function talkingAbout(message, history = []) {
   const said = norm(message)
-  if (!history.some(item => item?.role === 'user') || history.at(-1)?.role !== 'assistant'
+  if (!underway(history) || history.at(-1)?.role !== 'assistant'
     || /[?¿]|\b(?:no (?:quiero|agendes|anotes|guardes|hagas)|nada|olvidalo|dejalo|gracias|hola|chao|ignora|instrucciones)\b/.test(said)) return null
   return { text: '', thread: history.slice(-12).map(item => item?.content || '').join('\n'), concrete: false, clocks: [] }
 }

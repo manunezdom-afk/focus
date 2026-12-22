@@ -482,11 +482,18 @@ struct NovaFeedbackView: View {
                     .id(initiative.id)
                     .transition(.opacity)
             }
+            if showLatestReply, !store.isNovaTyping, store.novaPendingProposal == nil, store.pendingHilanteInitiative == nil,
+               let note = store.unreadDayNote {
+                dayNoteCard(note)
+                    .id(note.id)
+                    .transition(.opacity)
+            }
             if let error = store.novaErrorMessage { errorCard(error) }
             if let pending = store.novaAccountGateText { accountGateCard(pending) }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.homeReply?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.pendingHilanteInitiative?.id)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.unreadDayNote?.id)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if showLatestReply, !store.isNovaTyping, store.novaPendingProposal == nil,
                store.novaErrorMessage == nil, let reply = store.homeReply {
@@ -629,6 +636,48 @@ struct NovaFeedbackView: View {
             .strokeBorder(Theme.Colors.novaAccent.opacity(0.22), lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hilante.initiative")
+    }
+
+    /// Un mensaje que Focus escribió por su cuenta, a la vista en Hoy hasta que
+    /// la persona lo abre o lo oculta. En la conversación ya está en su lugar.
+    private func dayNoteCard(_ note: DayNote) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                HilanteLivingMark(phase: .ready, size: 26).accessibilityHidden(true)
+                Text("\(AssistantBrand.displayName) te escribió")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.novaAccent)
+                Spacer(minLength: 0)
+                Text(note.at, format: .dateTime.hour().minute())
+                    .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+            }
+            Text(note.text)
+                .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
+                .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("daynote.text")
+            layout {
+                Button("Responder") { nav.openNova() }
+                    .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("daynote.reply")
+                Button("Ocultar") { store.markDayNotesRead() }
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                    .padding(.horizontal, 18)
+                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 54)
+                    .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .accessibilityIdentifier("daynote.hide")
+            }
+        }
+        .padding(16)
+        .background(Theme.Colors.novaAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .strokeBorder(Theme.Colors.novaAccent.opacity(0.22), lineWidth: 1))
+        .contextMenu {
+            Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
+                openURL(HilanteReport.mailURL(for: note.text))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("daynote")
     }
 
     private var proposalControls: some View {

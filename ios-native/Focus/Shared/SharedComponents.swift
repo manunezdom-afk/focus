@@ -1392,6 +1392,11 @@ struct NovaAIConsentSheet: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
+                Text("Si activas «Mensajes del día», lo mismo se envía una o dos veces al día, al abrir Focus, para preparar lo que te escribe. Está apagado hasta que tú lo actives.")
+                    .font(Theme.Typography.body)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 Text("El audio del dictado se transcribe en tu iPhone. Puedes revisar el texto antes de enviarlo. Puedes retirar este permiso en Ajustes y seguir creando pendientes y eventos manualmente.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)

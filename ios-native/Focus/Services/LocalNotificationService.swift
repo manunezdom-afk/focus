@@ -58,7 +58,7 @@ enum FocusAlerts {
 
     static func isOurs(_ identifier: String) -> Bool {
         [eventReminderPrefix, snoozePrefix, TaskAlert.identifierPrefix, MorningSummary.identifierPrefix,
-         ProactiveAdvice.identifierPrefix].contains { identifier.hasPrefix($0) }
+         ProactiveAdvice.identifierPrefix, DayNote.identifierPrefix].contains { identifier.hasPrefix($0) }
     }
 
     static func trigger(at date: Date) -> UNCalendarNotificationTrigger {
@@ -109,6 +109,16 @@ enum FocusAlerts {
         return UNNotificationRequest(identifier: TaskAlert.identifierPrefix + task.id.uuidString,
                                      content: content(for: payload, firingAt: alert.fireDate),
                                      trigger: trigger(at: alert.fireDate))
+    }
+
+    /// Un mensaje de Focus: sin título, para que se lea como quien escribe.
+    static func noteRequest(_ note: DayNote, owner: String) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.body = note.text
+        content.sound = .default
+        content.threadIdentifier = "focus-day-notes"
+        content.userInfo = ["note": note.id.uuidString, "owner": owner]
+        return UNNotificationRequest(identifier: DayNote.identifierPrefix + note.id.uuidString, content: content, trigger: trigger(at: note.at))
     }
 
     /// Silencioso: se queda esperando en la pantalla de bloqueo sin interrumpir.
@@ -211,6 +221,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         var tasks: [FocusTask] = []
         var advice: [ProactiveAdvice] = []
         var summaries: [MorningSummary] = []
+        /// Lo que Focus escribe durante el día, ya redactado.
+        var notes: [DayNote] = []
         /// Estilo elegido para el asistente: da el tono de los avisos.
         var style: NovaPersonality = .focus
         var name: String? = nil
@@ -241,6 +253,13 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let owner: String
     }
     @Published var pendingTaskTap: TaskTap?
+
+    /// Toque en un mensaje de Focus: abre la conversación en ese mensaje.
+    struct NoteTap: Equatable {
+        let noteID: UUID
+        let owner: String
+    }
+    @Published var pendingNoteTap: NoteTap?
 
     private override init() {
         super.init()
@@ -373,10 +392,11 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
 
         let available = max(0, 64 - (pending.count - ours.count) - (snoozed.count - staleSnoozes.count))
         let summaries = Array(plan.summaries.filter { $0.fireDate > now }.prefix(min(MorningSummary.daysAhead, available)))
+        let notes = Array(plan.notes.filter { $0.at > now }.sorted { $0.at < $1.at }.prefix(max(0, min(6, available - summaries.count))))
         let alerts = FocusAlerts.plannedAlerts(
             reminders: Self.plannedWindow(events: events, now: now, capacity: 64),
             tasks: TaskAlert.plan(tasks: tasks, events: events, now: now),
-            capacity: available - summaries.count
+            capacity: available - summaries.count - notes.count
         )
         var desired: [UNNotificationRequest] = alerts.compactMap { alert in
             switch alert {
@@ -391,6 +411,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             }
         }
         desired.append(contentsOf: summaries.map { FocusAlerts.summaryRequest($0, owner: snapshot.owner) })
+        desired.append(contentsOf: notes.map { FocusAlerts.noteRequest($0, owner: snapshot.owner) })
         // Persist scheduled times per account. Clearing a delivered notification
         // while Focus is closed must not release that day's allowance again.
         let bookings = FocusLocalStore.load([String: Date].self, forKey: .adviceBookings) ?? [:]
@@ -427,6 +448,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         // lock-screen tips and summaries.
         let old = delivered.map { $0.request.identifier }.filter {
             $0.hasPrefix(ProactiveAdvice.identifierPrefix) || $0.hasPrefix(MorningSummary.identifierPrefix)
+                || $0.hasPrefix(DayNote.identifierPrefix)
         }
         if !old.isEmpty { center.removeDeliveredNotifications(withIdentifiers: old) }
     }
@@ -522,7 +544,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let identifier = notification.request.identifier
         let isAdvice = identifier.hasPrefix(ProactiveAdvice.identifierPrefix)
         // El resumen de la mañana se muestra sin sonido, también con Focus abierto.
-        let isSummary = identifier.hasPrefix(MorningSummary.identifierPrefix)
+        // Un mensaje de Focus también: con la app abierta aparece en Hoy y en el chat.
+        let isSummary = identifier.hasPrefix(MorningSummary.identifierPrefix) || identifier.hasPrefix(DayNote.identifierPrefix)
         completionHandler(isAdvice ? [.list] : (isSummary ? [.banner, .list] : [.banner, .sound, .list]))
         // Let a foreground tip remain in Notification Center until the next edit
         // or activation. Explicit reminders should refill the finite queue.
@@ -571,6 +594,13 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
                 let tap = AdviceTap(destination: destination, taskID: (info["task"] as? String).flatMap(UUID.init(uuidString:)),
                                     expiresAt: Date(timeIntervalSince1970: expiry), owner: owner)
                 Task { @MainActor in self.pendingAdviceTap = tap }
+            }
+            completionHandler()
+            return
+        }
+        if response.notification.request.identifier.hasPrefix(DayNote.identifierPrefix) {
+            if let id = (info["note"] as? String).flatMap(UUID.init(uuidString:)), let owner = info["owner"] as? String {
+                Task { @MainActor in self.pendingNoteTap = NoteTap(noteID: id, owner: owner) }
             }
             completionHandler()
             return
@@ -625,6 +655,11 @@ extension LocalNotificationService {
                                location: "Sala 3"), in: 14)
         await add(AlertPayload(kind: .task, id: UUID(), owner: owner, title: "Enviar informe",
                                moment: now.addingTimeInterval(22 + 1_800), style: style, name: name), in: 22)
+        let note = UNMutableNotificationContent()
+        note.body = "¿Cómo te fue en la entrevista? Dijiste que estabas nervioso."
+        note.sound = .default
+        try? await center.add(UNNotificationRequest(identifier: Self.previewPrefix + "note", content: note,
+                                                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: 38, repeats: false)))
         var day = NotificationCopy.DayOverview()
         day.commitments = 3
         day.tasks = 2

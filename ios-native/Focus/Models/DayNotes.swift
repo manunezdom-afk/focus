@@ -1,0 +1,164 @@
+import Foundation
+
+/// Un mensaje que Focus le escribe a la persona en un momento del día, sin que
+/// ella haya preguntado: cómo le fue en algo, una idea o un dato de lo que le gusta.
+/// Llega como aviso y queda en la conversación con el mismo `id`.
+struct DayNote: Identifiable, Codable, Hashable {
+    enum Status: String, Codable { case scheduled, unread, read }
+
+    let id: UUID
+    let at: Date
+    let text: String
+    let kind: String
+    /// La actividad de la que habla, tal como estaba al escribirlo: si se mueve
+    /// o se borra, el mensaje ya no corresponde.
+    var eventID: UUID?
+    var eventStart: Date?
+    var eventTitle: String?
+    var status: Status = .scheduled
+
+    static let identifierPrefix = "focus-note-"
+
+    func stillApplies(to events: [FocusEvent]) -> Bool {
+        guard let eventID else { return true }
+        guard let event = events.first(where: { $0.id == eventID }) else { return false }
+        return event.status != .cancelled && event.startTime == eventStart && event.title == eventTitle
+    }
+}
+
+/// Lo que redacta el servidor para uno de los momentos que propuso el iPhone.
+struct DayNoteDraft: Decodable, Equatable {
+    let moment: String
+    let kind: String
+    let text: String
+    let eventId: String?
+}
+
+/// Los mensajes preparados y cuándo se pidieron.
+struct DayNoteBook: Codable, Equatable {
+    var notes: [DayNote] = []
+    var askedAt: [Date] = []
+    var failedAt: [Date] = []
+
+    /// Una vez al día, y una segunda si desde entonces la persona contó algo más.
+    func mayAsk(now: Date, lastUserMessage: Date?, calendar: Calendar) -> Bool {
+        let today = askedAt.filter { calendar.isDate($0, inSameDayAs: now) }
+        guard let last = today.max() else {
+            let failures = failedAt.filter { calendar.isDate($0, inSameDayAs: now) }
+            return failures.count < 4 && (failures.max().map { now.timeIntervalSince($0) >= 30 * 60 } ?? true)
+        }
+        return today.count < 2 && now.timeIntervalSince(last) >= 3 * 3600 && (lastUserMessage.map { $0 > last } ?? false)
+            && !failedAt.contains { $0 > last }
+    }
+}
+
+/// Elige cuándo escribir. Es determinista y no usa IA: el servidor solo decide qué decir.
+enum DayNotePlanner {
+    static let perDayRange = 1...3
+    /// Tres ratos del día, en minutos: media mañana, tarde y noche.
+    static let windows = [(from: 10 * 60 + 15, to: 12 * 60 + 40), (from: 15 * 60 + 30, to: 18 * 60 + 20), (from: 20 * 60, to: 21 * 60)]
+    static let spacing: TimeInterval = 90 * 60
+    /// Después de la última actividad se espera un poco antes de preguntar.
+    static let afterEvent: TimeInterval = 15 * 60
+    static let retention: TimeInterval = 14 * 86_400
+
+    struct Moment: Equatable {
+        let id: String
+        let at: Date
+        var afterEventID: UUID?
+        /// El que llega recién activados los mensajes: no puede quedar vacío.
+        var isFirst = false
+    }
+
+    /// Hoy y mañana, para que mañana llegue algo aunque la persona no abra Focus.
+    static func moments(events: [FocusEvent], notes: [DayNote], now: Date, perDay: Int, calendar: Calendar) -> [Moment] {
+        let active = events.filter { $0.status != .cancelled }
+        var found: [(at: Date, after: UUID?)] = [], first: Date?
+        for offset in 0...1 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now)) else { continue }
+            let already = notes.filter { $0.status != .scheduled && calendar.isDate($0.at, inSameDayAs: day) }
+            guard already.count < perDay else { continue }
+            func open(_ at: Date) -> Bool {
+                at.timeIntervalSince(now) >= 10 * 60 && isFree(at, events: active)
+                    && already.allSatisfy { abs($0.at.timeIntervalSince(at)) >= spacing }
+            }
+            // El primer mensaje llega al rato de activarlos, para saber cómo son.
+            if offset == 0, notes.allSatisfy({ $0.status == .scheduled }) {
+                let soon = now.addingTimeInterval(3 * 60), minutes = Self.minutes(soon, calendar)
+                if (9 * 60...21 * 60 + 30).contains(minutes), isFree(soon, events: active) { found.append((soon, nil)); first = soon }
+            }
+            for window in windows {
+                // No siempre a la misma hora, pero sin azar: se puede probar.
+                let jitter = (calendar.component(.day, from: day) * 7 + window.from) % 5 * 10
+                let slot = stride(from: window.from + jitter, through: window.to, by: 10).lazy
+                    .compactMap { calendar.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: day) }.first(where: open)
+                if let slot { found.append((slot, nil)) }
+            }
+            // Lo que se repite cada semana no es noticia; lo de una sola vez, sí.
+            let ended = active.compactMap { event -> (at: Date, after: UUID?)? in
+                guard event.isReminder != true, event.effectiveSource == .local, !isRoutine(event, in: active) else { return nil }
+                let end = finish(of: event)
+                guard calendar.isDate(end, inSameDayAs: day), (9 * 60 + 30...20 * 60 + 45).contains(minutes(end, calendar)) else { return nil }
+                let at = end.addingTimeInterval(afterEvent)
+                return open(at) ? (at, event.id) : nil
+            }.sorted { $0.at < $1.at }
+            found += ended.prefix(2)
+        }
+        return found.sorted { $0.at < $1.at }.prefix(12).enumerated().map { 
+            Moment(id: "m\($0.offset + 1)", at: $0.element.at, afterEventID: $0.element.after, isFirst: $0.element.at == first)
+        }
+    }
+
+    /// Une lo que redactó el servidor con sus momentos, sin amontonar mensajes:
+    /// primero lo que sigue a algo que la persona vivió, después el resto.
+    static func accept(_ drafts: [DayNoteDraft], moments: [Moment], events: [FocusEvent], notes: [DayNote],
+                       now: Date, perDay: Int, calendar: Calendar) -> [DayNote] {
+        let byID = Dictionary(moments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let written = notes.filter { $0.status != .scheduled }
+        var accepted: [DayNote] = []
+        func rank(_ draft: DayNoteDraft) -> Int { byID[draft.moment]?.isFirst == true ? 0 : draft.kind == "seguimiento" ? 1 : 2 }
+        for draft in drafts.sorted(by: { rank($0) < rank($1) }) {
+            let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let moment = byID[draft.moment], moment.at > now, !text.isEmpty, text.count <= 300,
+                  !NovaService.claimsExecutedMutation(text) else { continue }
+            let near = written + accepted
+            guard near.allSatisfy({ abs($0.at.timeIntervalSince(moment.at)) >= spacing }),
+                  near.filter({ calendar.isDate($0.at, inSameDayAs: moment.at) }).count < perDay else { continue }
+            var note = DayNote(id: UUID(), at: moment.at, text: text, kind: draft.kind)
+            if let raw = draft.eventId {
+                guard let event = events.first(where: { $0.id == UUID(uuidString: raw) }) else { continue }
+                note.eventID = event.id; note.eventStart = event.startTime; note.eventTitle = event.title
+            }
+            accepted.append(note)
+        }
+        return accepted.sorted { $0.at < $1.at }
+    }
+
+    private static func finish(of event: FocusEvent) -> Date {
+        // Sin duración conocida se cuenta una hora.
+        let end = event.inferredDuration == true ? nil : event.endTime
+        return end.flatMap { $0 > event.startTime ? $0 : nil } ?? event.startTime.addingTimeInterval(3600)
+    }
+
+    private static func minutes(_ date: Date, _ calendar: Calendar) -> Int {
+        calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+    }
+
+    /// Ni durante una actividad, ni encima de otro aviso.
+    private static func isFree(_ at: Date, events: [FocusEvent]) -> Bool {
+        events.allSatisfy { event in
+            if event.isReminder == true { return abs(event.startTime.timeIntervalSince(at)) >= 15 * 60 }
+            let alerts = (event.reminderOffsets ?? []).map { event.startTime.addingTimeInterval(-Double($0) * 60) }
+            return !(at > event.startTime.addingTimeInterval(-20 * 60) && at < finish(of: event).addingTimeInterval(10 * 60))
+                && alerts.allSatisfy { abs($0.timeIntervalSince(at)) >= 15 * 60 }
+        }
+    }
+
+    private static func isRoutine(_ event: FocusEvent, in events: [FocusEvent]) -> Bool {
+        func name(_ value: String) -> String {
+            value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es")).trimmingCharacters(in: .whitespaces)
+        }
+        let title = name(event.title)
+        return events.filter { abs($0.startTime.timeIntervalSince(event.startTime)) <= 21 * 86_400 && name($0.title) == title }.count >= 3
+    }
+}

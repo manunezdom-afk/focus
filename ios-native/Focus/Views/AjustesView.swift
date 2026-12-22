@@ -22,6 +22,9 @@ struct AjustesView: View {
     @State private var deleteAccountError: String?
     @State private var aiConsentGranted = NovaAIConsent.granted
     @State private var showAIConsent = false
+    /// Quiso activar los mensajes del día antes de permitir la IA externa.
+    @State private var dayNotesAwaitConsent = false
+    @State private var changingDayNotes = false
     @State private var showRecoveryConfirm = false
     @State private var recoverySource: RecoverySource = .legacy
     @State private var recoveryCount = 0
@@ -52,8 +55,9 @@ struct AjustesView: View {
                 aboutYouSection
                 novaSection
                 notificationsSection
-                adviceSection
+                dayNotesSection
                 initiativeSection
+                adviceSection
                 habitsSection
                 calendarSection
                 appearanceSection
@@ -116,7 +120,9 @@ struct AjustesView: View {
                     NovaAIConsent.grant()
                     aiConsentGranted = true
                     showAIConsent = false
+                    if dayNotesAwaitConsent { dayNotesAwaitConsent = false; setDayNotes(true) }
                 }, onDecline: {
+                    dayNotesAwaitConsent = false
                     showAIConsent = false
                 })
             }
@@ -414,6 +420,55 @@ struct AjustesView: View {
             Text("Consejos de Focus")
         } footer: {
             Text("Hasta un consejo al día entre las 9:00 y las 20:00, según tus pendientes, tu agenda y el interés que elijas.")
+        }
+    }
+
+    private var dayNotesSection: some View {
+        Section {
+            Toggle("Focus te escribe durante el día", isOn: Binding(
+                get: { store.dayNotesOn && aiConsentGranted },
+                set: { enabled in
+                    if enabled && !aiConsentGranted {
+                        dayNotesAwaitConsent = true
+                        showAIConsent = true
+                    } else {
+                        setDayNotes(enabled)
+                    }
+                }
+            ))
+            .disabled(changingDayNotes || !auth.isLoggedIn)
+            .accessibilityIdentifier("settings.daynotes")
+            if store.dayNotesOn && aiConsentGranted {
+                Picker("Cuántos mensajes", selection: Binding(
+                    get: { store.settings.dayNotesLimit },
+                    set: { limit in store.updateSettings { $0.dayNotesPerDay = limit } }
+                )) {
+                    Text("Uno al día").tag(1)
+                    Text("Hasta dos").tag(2)
+                    Text("Hasta tres").tag(3)
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("settings.daynotes.limit")
+                if notificationStatus == .denied {
+                    Button("Permitir avisos en Ajustes del iPhone", action: openSystemSettings)
+                        .accessibilityIdentifier("settings.daynotes.system")
+                }
+            }
+        } header: {
+            Text("Mensajes del día")
+        } footer: {
+            Text(auth.isLoggedIn
+                 ? "Mensajes cortos pensados para ti, entre las 10:00 y las 21:00: cómo te fue en algo, una idea para un rato libre o un dato de lo que te gusta. Para prepararlos, una o dos veces al día, al abrir Focus, se envían a OpenAI tu agenda, tus pendientes, parte de la conversación y lo que Focus recuerda de ti. No cuentan como mensajes tuyos."
+                 : "Inicia sesión para que Focus te escriba durante el día.")
+        }
+    }
+
+    private func setDayNotes(_ enabled: Bool) {
+        changingDayNotes = true
+        Task { @MainActor in
+            defer { changingDayNotes = false }
+            _ = await store.setDayNotesEnabled(enabled)
+            notificationStatus = await LocalNotificationService.shared.currentStatus()
         }
     }
 

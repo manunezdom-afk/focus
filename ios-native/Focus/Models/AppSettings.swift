@@ -124,6 +124,13 @@ struct AppSettings: Codable, Hashable {
     var habitProposalsEnabled: Bool?
     var habitProposalsOn: Bool { habitProposalsEnabled ?? true }
 
+    /// Focus escribe durante el día con IA. nil: todavía no se le ha preguntado;
+    /// envía datos sin un mensaje de la persona, así que nunca se enciende solo.
+    var dayNotesEnabled: Bool?
+    /// Cuántos mensajes al día, como máximo. nil: tres.
+    var dayNotesPerDay: Int?
+    var dayNotesLimit: Int { min(max(dayNotesPerDay ?? 3, DayNotePlanner.perDayRange.lowerBound), DayNotePlanner.perDayRange.upperBound) }
+
     var morningSummaryOn: Bool { morningSummaryEnabled == true }
     var morningSummaryTime: Int { MorningSummary.clamp(morningSummaryMinutes ?? MorningSummary.defaultMinutes) }
 

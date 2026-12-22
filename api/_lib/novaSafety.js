@@ -30,7 +30,7 @@ export function sanitizeNovaRequest(raw) {
     novaPersonality: text(raw.novaPersonality, 20),
     history: list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
       .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
-      .map(h => ({ role: h.role, content: text(h.content, 1000) })),
+      .map(h => ({ role: h.role, content: text(h.content, 1000), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) })),
     events: list(raw.events, 80).filter(e => e && !e.done && !e.completed && !e.cancelled && text(e.title, 120)).map(e => ({
       id: text(e.id, 64), title: text(e.title, 120), subtitle: text(e.subtitle, 160),
       time: text(e.time, 20), endTime: text(e.endTime, 20), date: text(e.date, 10), section: text(e.section, 20),

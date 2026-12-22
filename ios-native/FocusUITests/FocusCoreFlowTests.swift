@@ -60,6 +60,19 @@ final class FocusCoreFlowTests: XCTestCase {
         return XCTWaiter.wait(for: [gone], timeout: timeout) == .completed
     }
 
+    func testAMessageFromFocusIsShownOnceAndCanBeAnswered() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--day-note-preview"]
+        app.launch()
+        let text = app.staticTexts["daynote.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["capture.result"].exists)
+        app.buttons["daynote.reply"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "primero crea un negativo")).firstMatch.waitForExistence(timeout: 10))
+        app.tabBars.buttons["Hoy"].tap()
+        XCTAssertFalse(text.waitForExistence(timeout: 2))
+    }
+
     func testFirstLaunchHasOneClearStepAndNoFakeData() {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding"]

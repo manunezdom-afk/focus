@@ -414,6 +414,7 @@ enum HilantePresentationFixture {
         if args.contains("--ui-testing") {
             if args.contains("--appearance=dark") { store.settings.appearance = .dark }
             if args.contains("--appearance=light") { store.settings.appearance = .light }
+            if args.contains("--day-note-preview") { store.previewDayNote() }
         }
         if args.contains("--ui-testing"), let preview = args.first(where: { $0.hasPrefix("--home-preview=") }) {
             let day = Calendar.current.startOfDay(for: Date())

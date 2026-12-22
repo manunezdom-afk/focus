@@ -117,6 +117,7 @@ struct FocusApp: App {
             .preferredColorScheme(preferredColorScheme)
             .tint(Theme.Colors.focusAccent)
             .onReceive(NotificationCenter.default.publisher(for: .focusNotificationDelivered)) { _ in
+                dataStore.refreshHilanteInitiativesIfAutomatic()
                 dataStore.bootstrapLocalNotifications()
             }
             // «Listo» o «Hecho» en un aviso con Focus en marcha: se aplica ya.
@@ -134,6 +135,7 @@ struct FocusApp: App {
                 syncAuthIntoDataStore()
                 dataStore.accountFullName = authStore.currentFullName
                 dataStore.applyWidgetCompletions()
+                dataStore.refreshHilanteInitiativesIfAutomatic()
             }
             // Un toque en un widget: el sistema entrega el enlace solo a Focus.
             .onOpenURL { DeepLinkInbox.shared.receive($0) }

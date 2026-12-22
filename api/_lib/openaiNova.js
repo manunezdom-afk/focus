@@ -65,6 +65,11 @@ export async function callOpenAINova({
     },
     reasoning: { effort },
   }
+  return postOpenAIResponse({ body, apiKey, reqId, signal, timeoutMs })
+}
+
+/** Envío único a OpenAI: mismo tope de tiempo y de tamaño para cada función. */
+export async function postOpenAIResponse({ body, apiKey, reqId, signal, timeoutMs }) {
   const boundedSignal = AbortSignal.timeout(Math.max(1, Math.floor(Math.min(NOVA_CHAT_LIMITS.timeoutMs,
     Number.isFinite(timeoutMs) ? timeoutMs : NOVA_CHAT_LIMITS.timeoutMs))))
     const response = await fetch(OPENAI_RESPONSES_URL, {

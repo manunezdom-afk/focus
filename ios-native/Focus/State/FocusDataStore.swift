@@ -5075,13 +5075,20 @@ final class FocusDataStore: ObservableObject {
     @Published var suggestions: [NovaSuggestion]
     /// Lo que Hilante escribió por iniciativa propia, con su estado.
     @Published private(set) var hilanteInitiatives: [HilanteInitiative] = []
+    /// Lo que Focus le escribe durante el día: ver «Mensajes del día».
+    @Published private(set) var dayNotes = DayNoteBook()
+    private var dayNotesTask: Task<Void, Never>?
+    /// Una sesión vencida se renueva al abrir la app: con ella no se insiste.
+    private var dayNotesRejectedToken: String?
     @Published var novaMessages: [NovaMessage] {
         didSet {
             guard !restoringHomeReply else { return }
             // Removing a pending user turn or reloading history cannot republish an old reply.
             if let reply = novaMessages.last, reply.role == .nova,
                !oldValue.contains(where: { $0.id == reply.id }),
-               novaErrorMessage == nil, novaPendingProposal == nil {
+               novaErrorMessage == nil, novaPendingProposal == nil,
+               // Un mensaje del día tiene su propia tarjeta en Hoy.
+               !dayNotes.notes.contains(where: { $0.id == reply.id }) {
                 publishHomeReply(reply)
             } else if novaMessages.last?.id != oldValue.last?.id {
                 hideHomeReply(reason: .superseded)
@@ -5156,6 +5163,7 @@ final class FocusDataStore: ObservableObject {
     private let schedulesNotifications: Bool
     private var notificationRevision = UUID()
     private let novaTransport: (NovaService.Request) async throws -> NovaService.Result
+    private let dayNotesTransport: (NovaService.DayNotesRequest) async throws -> [DayNoteDraft]
     @Published private(set) var pendingSyncCount = 0
     @Published private(set) var localSaveError: String?
     @Published private(set) var notificationPermissionDenied = false
@@ -5187,7 +5195,9 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var pendingDeleteTaskIds: Set<UUID>
 
     init(syncTransport: FocusSyncTransport = .live, restoreAccount: Bool = true, schedulesNotifications: Bool = true,
-         novaTransport: @escaping (NovaService.Request) async throws -> NovaService.Result = NovaService.send) {
+         novaTransport: @escaping (NovaService.Request) async throws -> NovaService.Result = NovaService.send,
+         dayNotesTransport: @escaping (NovaService.DayNotesRequest) async throws -> [DayNoteDraft] = NovaService.dayNotes) {
+        self.dayNotesTransport = dayNotesTransport
         self.syncTransport = syncTransport
         self.novaTransport = novaTransport
         #if DEBUG
@@ -5247,6 +5257,7 @@ final class FocusDataStore: ObservableObject {
         // solo en la UI cuando no hay historial.
         self.novaMessages = FocusLocalStore.load([NovaMessage].self, forKey: .novaMessages) ?? []
         self.hilanteInitiatives = FocusLocalStore.load([HilanteInitiative].self, forKey: .hilanteInitiatives) ?? []
+        self.dayNotes = FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()
         self.settings = FocusLocalStore.load(AppSettings.self, forKey: .settings)
             ?? .defaults
 
@@ -5662,6 +5673,9 @@ final class FocusDataStore: ObservableObject {
         suggestions = FocusLocalStore.load([NovaSuggestion].self, forKey: .suggestions) ?? []
         novaMessages = FocusLocalStore.load([NovaMessage].self, forKey: .novaMessages) ?? []
         hilanteInitiatives = FocusLocalStore.load([HilanteInitiative].self, forKey: .hilanteInitiatives) ?? []
+        dayNotesTask?.cancel()
+        dayNotesTask = nil
+        dayNotes = FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()
         settings = FocusLocalStore.load(AppSettings.self, forKey: .settings) ?? .defaults
         dismissedDemoEventTitles = Set(FocusLocalStore.load([String].self, forKey: .dismissedDemoEvents) ?? [])
         dismissedDemoTaskTitles = Set(FocusLocalStore.load([String].self, forKey: .dismissedDemoTasks) ?? [])
@@ -6297,6 +6311,7 @@ final class FocusDataStore: ObservableObject {
             let events = self.settings.remindersEnabled ? self.events : []
             let wantsAdvice = self.settings.proactiveAdviceEnabled == true
             let wantsSummary = self.settings.morningSummaryOn
+            let wantsNotes = self.settings.dayNotesEnabled == true
             // El permiso se pide solo por un aviso que la persona puso en una
             // actividad; los avisos de pendientes esperan a que ya exista.
             let hasReminders = !LocalNotificationService.plannedWindow(events: events, now: Date(), capacity: 1).isEmpty
@@ -6305,7 +6320,7 @@ final class FocusDataStore: ObservableObject {
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
             let resolved = status == .notDetermined && hasReminders ? await service.requestAuthorization() : status
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
-            self.notificationPermissionDenied = resolved == .denied && (hasReminders || wantsAdvice || wantsSummary)
+            self.notificationPermissionDenied = resolved == .denied && (hasReminders || wantsAdvice || wantsSummary || wantsNotes)
             let allowed = [.authorized, .provisional, .ephemeral].contains(resolved)
             let tips = allowed && wantsAdvice ? ProactiveAdvice.plan(
                 events: self.events + self.systemEvents, tasks: self.tasks,
@@ -6320,7 +6335,9 @@ final class FocusDataStore: ObservableObject {
             await service.synchronize(LocalNotificationService.QueuePlan(
                 events: allowed ? events : [],
                 tasks: allowed && self.settings.remindersEnabled ? self.tasks : [],
-                advice: tips, summaries: summaries, style: style, name: name
+                advice: tips, summaries: summaries,
+                notes: allowed && wantsNotes ? self.dayNotes.notes.filter { $0.status == .scheduled && $0.stillApplies(to: self.events) } : [],
+                style: style, name: name
             ))
         }
     }
@@ -6721,7 +6738,158 @@ final class FocusDataStore: ObservableObject {
     func refreshHilanteInitiativesIfAutomatic() {
         guard Self.hilanteInitiativeRunsAutomatically else { return }
         repairGenericEventSectionsOnce()
+        refreshDayNotes()
         refreshHilanteInitiatives()
+    }
+
+    // MARK: - Mensajes del día
+
+    var dayNotesOn: Bool { settings.dayNotesEnabled == true }
+
+    /// Se le pregunta una sola vez, a quien ya conversa con Focus.
+    var offersDayNotes: Bool {
+        #if DEBUG
+        if settings.dayNotesEnabled == nil, CommandLine.arguments.contains("--day-note-invite") { return true }
+        #endif
+        return settings.dayNotesEnabled == nil && syncCredentials != nil && NovaAIConsent.granted
+            && novaMessages.contains { $0.role == .user }
+    }
+
+    /// El último mensaje que Focus escribió hoy y que todavía no se ha visto.
+    var unreadDayNote: DayNote? {
+        guard dayNotesOn, let note = dayNotes.notes.filter({ $0.status == .unread }).max(by: { $0.at < $1.at }),
+              Calendar.current.isDate(note.at, inSameDayAs: NovaResponder.referenceNow),
+              novaMessages.contains(where: { $0.id == note.id }) else { return nil }
+        return note
+    }
+
+    /// Activarlos pide el permiso de avisos. Sin él, los mensajes igual
+    /// aparecen en la conversación y en Hoy al abrir la app.
+    @discardableResult
+    func setDayNotesEnabled(_ enabled: Bool) async -> Bool {
+        guard enabled else { return updateSettings { $0.dayNotesEnabled = false } }
+        guard NovaAIConsent.granted else { return false }
+        let owner = accountGeneration
+        if schedulesNotifications { await LocalNotificationService.shared.requestAuthorization() }
+        guard owner == accountGeneration, updateSettings({ $0.dayNotesEnabled = true }) else { return false }
+        if Self.hilanteInitiativeRunsAutomatically { refreshDayNotes() }
+        return true
+    }
+
+    func refreshDayNotes(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) {
+        guard dayNotesOn else { return }
+        writeDueDayNotes(now: now)
+        prepareDayNotes(now: now, calendar: calendar)
+    }
+
+    /// Pasa a la conversación los mensajes cuya hora ya llegó. Si hay una pregunta
+    /// o una propuesta esperando respuesta, espera, salvo que la persona haya
+    /// tocado el aviso: entonces quiere contestar a ese mensaje.
+    func writeDueDayNotes(now: Date = NovaResponder.referenceNow, opening opened: UUID? = nil) {
+        guard opened != nil || (!isNovaTyping && novaPendingProposal == nil && !chatAwaitsAnAnswer(now: now)) else { return }
+        var book = dayNotes, conversation = novaMessages
+        for note in dayNotes.notes where note.status == .scheduled && (note.at <= now || note.id == opened) {
+            guard let index = book.notes.firstIndex(where: { $0.id == note.id }) else { continue }
+            guard note.id == opened || (note.stillApplies(to: events) && now.timeIntervalSince(note.at) < 36 * 3600) else {
+                book.notes.remove(at: index)
+                continue
+            }
+            book.notes[index].status = .unread
+            guard !conversation.contains(where: { $0.id == note.id }) else { continue }
+            let position = note.id == opened ? conversation.endIndex
+                : conversation.firstIndex { $0.timestamp > note.at } ?? conversation.endIndex
+            conversation.insert(NovaMessage(id: note.id, role: .nova, content: note.text, timestamp: note.at), at: position)
+        }
+        guard book != dayNotes else { return }
+        saveDayNotes(book)
+        guard conversation.count != novaMessages.count else { return }
+        novaMessages = conversation
+        persistNovaMessages()
+    }
+
+    /// Toque en el aviso: el mensaje queda al final de la conversación.
+    func openDayNote(_ id: UUID) {
+        writeDueDayNotes(opening: id)
+        markDayNotesRead()
+    }
+
+    func markDayNotesRead() {
+        var book = dayNotes
+        for index in book.notes.indices where book.notes[index].status == .unread { book.notes[index].status = .read }
+        if book != dayNotes { saveDayNotes(book) }
+    }
+
+    private func prepareDayNotes(now: Date, calendar: Calendar) {
+        guard dayNotesTask == nil, !isNovaTyping, NovaAIConsent.granted, let credentials = syncCredentials,
+              credentials.accessToken != dayNotesRejectedToken,
+              dayNotes.mayAsk(now: now, lastUserMessage: novaMessages.last { $0.role == .user }?.timestamp, calendar: calendar) else { return }
+        let perDay = settings.dayNotesLimit
+        let moments = DayNotePlanner.moments(events: events + systemEvents, notes: dayNotes.notes, now: now, perDay: perDay, calendar: calendar)
+        guard !moments.isEmpty else { return }
+        let today = calendar.startOfDay(for: now)
+        let around = events.filter {
+            $0.status != .cancelled && $0.startTime >= today.addingTimeInterval(-86_400) && $0.startTime < today.addingTimeInterval(8 * 86_400)
+        }.sorted { $0.startTime < $1.startTime }
+        let open = tasks.filter { !$0.done }.sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
+        let request = NovaService.DayNotesRequest(
+            events: Array(around.prefix(40)), tasks: Array(open.prefix(20)),
+            history: novaMessages.suffix(20).map { .init(role: $0.role == .user ? .user : .assistant, content: $0.content, at: $0.timestamp) },
+            userMemories: settings.novaMemoryEnabled ? NovaMemoryStore.shared.contextForRequest("") : [],
+            recent: dayNotes.notes.filter { $0.status != .scheduled }.sorted { $0.at < $1.at }.suffix(14).map(\.text),
+            moments: moments, perDay: perDay, name: personName,
+            personality: NovaService.Personality(rawValue: settings.novaPersonality.rawValue) ?? .focus,
+            accessToken: credentials.accessToken, now: now)
+        let generation = accountGeneration
+        dayNotesTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let drafts = try await self.dayNotesTransport(request)
+                guard !Task.isCancelled, self.accountGeneration == generation else { return }
+                self.dayNotesTask = nil
+                self.receiveDayNotes(drafts, moments: moments, now: now, calendar: calendar)
+            } catch {
+                guard !Task.isCancelled, self.accountGeneration == generation else { return }
+                self.dayNotesTask = nil
+                if case NovaServiceError.unauthorized = error {
+                    self.dayNotesRejectedToken = credentials.accessToken
+                    return
+                }
+                var book = self.dayNotes
+                book.failedAt = Array((book.failedAt + [now]).suffix(8))
+                self.saveDayNotes(book)
+            }
+        }
+    }
+
+    /// Reemplaza lo que estaba programado por lo recién escrito, que ya sabe más.
+    func receiveDayNotes(_ drafts: [DayNoteDraft], moments: [DayNotePlanner.Moment], now: Date = NovaResponder.referenceNow,
+                         calendar: Calendar = .current) {
+        guard dayNotesOn else { return }
+        var book = dayNotes
+        let fresh = DayNotePlanner.accept(drafts, moments: moments, events: events, notes: book.notes, now: now,
+                                          perDay: settings.dayNotesLimit, calendar: calendar)
+        if !fresh.isEmpty { book.notes.removeAll { $0.status == .scheduled && $0.at > now } }
+        book.notes = (book.notes + fresh).filter { now.timeIntervalSince($0.at) < DayNotePlanner.retention }
+        book.askedAt = Array((book.askedAt + [now]).suffix(8))
+        saveDayNotes(book)
+        resyncAllLocalNotifications()
+    }
+
+    #if DEBUG
+    /// QA (`--ui-testing --day-note-preview`): un mensaje recién llegado, sin red ni IA.
+    func previewDayNote() {
+        guard dayNotes.notes.isEmpty else { return }
+        settings.dayNotesEnabled = true
+        let note = DayNote(id: UUID(), at: NovaResponder.referenceNow.addingTimeInterval(-60),
+                           text: "En fotografía análoga, la película primero crea un negativo. ¿Ya revelaste algún rollo en casa?", kind: "dato")
+        dayNotes.notes = [note]
+        writeDueDayNotes()
+    }
+    #endif
+
+    private func saveDayNotes(_ book: DayNoteBook) {
+        dayNotes = book
+        FocusLocalStore.save(book, forKey: .dayNotes)
     }
 
     // MARK: - Tipo de actividad
@@ -8187,7 +8355,7 @@ final class FocusDataStore: ObservableObject {
         carriedDraft = nil
         if recordTelemetry { FocusTelemetry.record(.novaRequest) }
         let history = novaMessages.suffix(20).map {
-            NovaService.HistoryEntry(role: $0.role == .user ? .user : .assistant, content: $0.content)
+            NovaService.HistoryEntry(role: $0.role == .user ? .user : .assistant, content: $0.content, at: $0.timestamp)
         }
         novaMessages.append(NovaMessage(role: .user, content: trimmed))
         persistNovaMessages()
@@ -9670,7 +9838,7 @@ final class FocusDataStore: ObservableObject {
             before.adviceInterest != settings.adviceInterest ||
             // El estilo y el nombre cambian el texto de los avisos ya programados.
             before.novaPersonality != settings.novaPersonality || before.preferredName != settings.preferredName ||
-            before.morningSummaryEnabled != settings.morningSummaryEnabled ||
+            before.morningSummaryEnabled != settings.morningSummaryEnabled || before.dayNotesEnabled != settings.dayNotesEnabled ||
             before.morningSummaryMinutes != settings.morningSummaryMinutes {
             resyncAllLocalNotifications()
         }
@@ -9712,6 +9880,9 @@ final class FocusDataStore: ObservableObject {
         suggestions = []
         novaMessages = []
         hilanteInitiatives = []
+        dayNotesTask?.cancel()
+        dayNotesTask = nil
+        dayNotes = DayNoteBook()
         homeReplyState = nil
         homeReplyPhase = .hidden
         settings = .defaults

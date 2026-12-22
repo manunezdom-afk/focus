@@ -242,7 +242,7 @@ enum NovaService {
             mode: surface.rawValue,
             events: events.map { BackendEventDTO(local: $0) },
             tasks: tasks.map { BackendTaskDTO(local: $0) },
-            history: history.map { BackendHistoryEntry(role: $0.role.rawValue, content: $0.content) },
+            history: history.map { BackendHistoryEntry($0) },
             clientNow: Int(now.timeIntervalSince1970 * 1000),
             clientTimezone: timezone.identifier,
             discussedEventIds: discussedEventIds.map { $0.uuidString },
@@ -332,6 +332,66 @@ enum NovaService {
         }
     }
 
+    // MARK: - Mensajes del día
+
+    struct DayNotesRequest {
+        let events: [FocusEvent]
+        let tasks: [FocusTask]
+        let history: [HistoryEntry]
+        let userMemories: [String]
+        /// Lo que ya se le escribió, para no repetirlo.
+        let recent: [String]
+        let moments: [DayNotePlanner.Moment]
+        let perDay: Int
+        let name: String?
+        let personality: Personality
+        let accessToken: String
+        let now: Date
+    }
+
+    /// Pide qué decir en los momentos libres del día. No gasta un mensaje de la persona.
+    static func dayNotes(_ input: DayNotesRequest) async throws -> [DayNoteDraft] {
+        try await dayNotes(input, session: .shared, runtimeCheck: .shared)
+    }
+
+    static func dayNotes(_ input: DayNotesRequest, session: URLSession, runtimeCheck: RuntimeCheck,
+                         timezone: TimeZone = .current) async throws -> [DayNoteDraft] {
+        struct Moment: Encodable { let id: String, date: String, time: String, afterEventId: String?, first: Bool? }
+        struct Payload: Encodable {
+            let mode = "day-notes"
+            let clientNow: Int, clientTimezone: String, novaPersonality: String, name: String?, perDay: Int
+            let events: [BackendEventDTO], tasks: [BackendTaskDTO], history: [BackendHistoryEntry]
+            let userMemories: [String], recent: [String], moments: [Moment]
+        }
+        struct Answer: Decodable { let notes: [DayNoteDraft] }
+        let deadline = ProcessInfo.processInfo.systemUptime + 45
+        try await requireOpenAIChatRuntime(session: session, deadline: deadline, requiresReview: false, check: runtimeCheck)
+        try Task.checkCancellation()
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX"); clock.timeZone = timezone
+        func text(_ date: Date, _ format: String) -> String { clock.dateFormat = format; return clock.string(from: date) }
+        let payload = Payload(
+            clientNow: Int(input.now.timeIntervalSince1970 * 1000), clientTimezone: timezone.identifier,
+            novaPersonality: input.personality.rawValue, name: input.name, perDay: input.perDay,
+            events: input.events.map { BackendEventDTO(local: $0) }, tasks: input.tasks.map { BackendTaskDTO(local: $0) },
+            history: input.history.map { BackendHistoryEntry($0) }, userMemories: input.userMemories, recent: input.recent,
+            moments: input.moments.map { Moment(id: $0.id, date: text($0.at, "yyyy-MM-dd"), time: text($0.at, "HH:mm"), afterEventId: $0.afterEventID?.uuidString, first: $0.isFirst ? true : nil) })
+        var request = URLRequest(url: FocusConfig.apiOrigin.appendingPathComponent("api/focus-assistant"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = max(0.1, deadline - ProcessInfo.processInfo.systemUptime)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(input.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue(UUID().uuidString, forHTTPHeaderField: "X-Request-Id")
+        if let bypass = FocusConfig.vercelBypassToken { request.setValue(bypass, forHTTPHeaderField: "x-vercel-protection-bypass") }
+        request.httpBody = try jsonEncoder.encode(payload)
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw NovaServiceError.invalidResponse }
+        if http.statusCode == 401 || http.statusCode == 403 { throw NovaServiceError.unauthorized }
+        guard http.statusCode == 200 else { throw NovaServiceError.server(status: http.statusCode) }
+        return try jsonDecoder.decode(Answer.self, from: data).notes
+    }
+
     /// Check the deployed chat contract before transmitting any user content.
     /// Every send uses its own check, at most seconds old, so rollbacks are covered.
     private static func requireOpenAIChatRuntime(session: URLSession, deadline: TimeInterval, requiresReview: Bool, check: RuntimeCheck) async throws {
@@ -398,6 +458,8 @@ enum NovaService {
         enum Role: String { case user, assistant }
         let role: Role
         let content: String
+        /// Cuándo se escribió: «mañana» en un mensaje de ayer es hoy.
+        var at: Date? = nil
     }
 
     /// A provider throttle is temporary; only an explicit quota code means the
@@ -639,6 +701,13 @@ private struct BackendRequestPayload: Encodable {
 private struct BackendHistoryEntry: Encodable {
     let role: String
     let content: String
+    var at: Int? = nil
+
+    init(_ entry: NovaService.HistoryEntry) {
+        role = entry.role.rawValue
+        content = entry.content
+        at = entry.at.map { Int($0.timeIntervalSince1970 * 1000) }
+    }
 }
 
 /// Shape de evento que el backend espera (referencia en

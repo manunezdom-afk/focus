@@ -91,7 +91,7 @@ const bounded = (value, max, allowEmpty = false) => typeof value === 'string' &&
 const pastClaim = /\b(?:guard[eé]|agend[eé]|cre[eé]|borr[eé]|elimin[eé]|mov[ií]|actualic[eé]|registr[eé]|complet[eé]|he (?:creado|guardado|borrado)|te (?:lo )?recordar[eé]|te (?:voy a |lo voy a )?recordar|te avisar[eé]|voy a avisarte)\b/i
 // «¿Quieres que lo agende?» ofrece; «lo agendé» afirma. Sin tildes se ven iguales.
 const offers = text => String(text || '').replace(/¿[^?]*\?/g, ' ').replace(/\b(?:que|para que|y)\s+(?:(?:te|me|se|lo|la|los|las)\s+)*(?:guarde|agende|cree|borre|elimine|actualice|registre|complete)\b/gi, ' ')
-const claimsDone = text => pastClaim.test(norm(offers(text)))
+export const claimsDone = text => pastClaim.test(norm(offers(text)))
 const sentences = text => String(text || '').match(/[^.!?\n]+(?:[.!?]+|\n|$)\s*/g) || []
 /** Lo que el modelo dice además del recibo, sin las frases que repiten «ya lo guardé». */
 const besidesReceipt = text => sentences(text).filter(part => !claimsDone(part)
@@ -762,10 +762,15 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const pending = activePendingProposal(userMessage, pendingProposal, events)
   // «Dale, agéndalos» acepta la recomendación anterior del asistente. Con día y
   // hora en ella se crea; si no los traía, solo puede quedar como propuesta.
-  const advice = pending || pendingReview || confirmedPendingOffer(userMessage, history)
+  const accepted = pending || pendingReview || confirmedPendingOffer(userMessage, history)
     || affirmsOpenRequest(userMessage, history) && explicitClockEvidence(history.at(-1).content)
       && !tamperedQuestion(String(history.at(-1).content).trim()) ? null : acceptedAdvice(userMessage, history) || repeatsLast(userMessage, history)
         || (inConversation ? talkingAbout(userMessage, history) : null)
+  // «Dale» a algo que Focus escribió ayer: «hoy a las 18:00» ya no es hoy. Se
+  // muestra como propuesta para que la persona vea el día antes de guardar.
+  const written = history.at(-1)?.at
+  const stale = Number.isFinite(written) && dateContext?.todayISO && buildDateContext(written, dateContext.tz).todayISO < dateContext.todayISO
+  const advice = accepted && stale ? { ...accepted, concrete: false } : accepted
   if (inConversation && !advice) { reject('unrequested_creation'); return empty() }
   const scope = pending || advice ? String(userMessage) : activeIntentText(userMessage, history)
   const scopeNorm = norm(scope)

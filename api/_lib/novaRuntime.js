@@ -4,7 +4,7 @@ import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractRes
 import { activeIntentText, conversationReply, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, recentlyEditedTaskIds } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
-import { acceptedAdvice, asksAdvice, freeSlots, isAdvising } from './novaAdvice.js'
+import { acceptedAdvice, asksAdvice, freeSlots, isAdvising, settleOldDays } from './novaAdvice.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
@@ -14,7 +14,7 @@ import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCo
   beginNovaAttempt, settleNovaAttempt, recoverNovaReplay } from './novaAdmission.js'
 export { selectNovaRoutes } from './novaRouter.js'
 
-function usageFor(data) {
+export function usageFor(data) {
   const usage = data?.usage
   const input = usage?.input_tokens, output = usage?.output_tokens
   const cached = usage?.input_tokens_details?.cached_tokens
@@ -34,9 +34,9 @@ export function providerEvidence(data) {
   return { responseId: data.id, model: data.model, inputTokens: usage.input_tokens,
     outputTokens: usage.output_tokens, cachedInputTokens: usage.cached_input_tokens, reasoningTokens: usage.reasoning_tokens }
 }
-const unavailable = requestId => ({ httpStatus: 503, body: { error: 'assistant_unavailable', requestId,
+export const unavailable = requestId => ({ httpStatus: 503, body: { error: 'assistant_unavailable', requestId,
   message: 'El asistente no está disponible por un momento. Puedes crear tus pendientes manualmente y volver a intentarlo.', actions: [], proposed_actions: [] } })
-function admissionResponse(admission, requestId, plan, timezone) {
+export function admissionResponse(admission, requestId, plan, timezone) {
   if (admission.status === 'replay' && admission.response?.body) return admission.response
   if (['conflict', 'in_progress', 'concurrency', 'already_started'].includes(admission.status)) return { httpStatus: 409, body: {
     error: admission.status === 'conflict' ? 'request_conflict' : 'request_in_progress', requestId,
@@ -127,11 +127,12 @@ const conversational = new Set(['unrequested_creation', 'missing_create_intent',
 const needsConversation = (result, body) => result?.validation?.ok === false && body.history.length > 0 && !body.pendingProposal && !body.pendingReview
   && result.validation.issues.length > 0 && result.validation.issues.every(issue => conversational.has(issue))
 /** One production chat provider; every explicit attempt requires an atomic lease. */
-export async function executeNovaRequest({ admin, userId, requestId, body, plan,
+export async function executeNovaRequest({ admin, userId, requestId, body: received, plan,
   callProviders = { openai: callOpenAINova }, track = trackAIUsageEvent } = {}) {
   const started = Date.now()
   if (!paidAICallsEnabled() || !process.env.OPENAI_API_KEY?.trim()) return unavailable(requestId)
-  const dateContext = buildDateContext(body.clientNow, body.clientTimezone)
+  const dateContext = buildDateContext(received.clientNow, received.clientTimezone)
+  const body = { ...received, history: settleOldDays(received.history, dateContext) }
   let routes, reserveUSD
   try {
     routes = selectNovaRoutes(body)

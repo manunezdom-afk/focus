@@ -137,6 +137,7 @@ struct MainTabView: View {
                     .accessibilityIdentifier("tab.agenda")
                 NovaView()
                     .tabItem { Label { Text(AssistantBrand.displayName) } icon: { Image("OrbitalMark") } }
+                    .badge(store.unreadDayNote == nil ? 0 : 1)
                     .tag(MainTab.nova)
                     .accessibilityIdentifier("tab.nova")
             }
@@ -168,6 +169,20 @@ struct MainTabView: View {
             notificationService.pendingTaskTap = nil
             guard tap.owner == store.widgetOwner else { return }
             nav.openTask(tap.taskID, tasks: store.tasks)
+        }
+        .onChange(of: notificationService.pendingNoteTap, initial: true) { _, tap in
+            guard let tap else { return }
+            notificationService.pendingNoteTap = nil
+            guard tap.owner == FocusLocalStore.scopedStorageKey(for: "advice") else { return }
+            store.openDayNote(tap.noteID)
+            nav.showSettings = false
+            nav.openNova()
+        }
+        .onChange(of: nav.selectedTab) { _, tab in
+            if tab == .nova { store.markDayNotesRead() }
+        }
+        .onChange(of: store.unreadDayNote?.id) { _, id in
+            if id != nil, nav.selectedTab == .nova { store.markDayNotesRead() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .focusReminderTapped)) { _ in
             nav.selectedTab = .miDia

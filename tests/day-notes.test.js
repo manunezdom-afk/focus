@@ -1,0 +1,127 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { buildDayNotesPrompt, executeDayNotes, sanitizeDayNotes, validDayNotes } from '../api/_lib/dayNotes.js'
+import { acceptedAdvice, settleOldDays } from '../api/_lib/novaAdvice.js'
+import { buildDateContext } from '../api/_lib/dateContext.js'
+import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
+
+// Martes 22 de diciembre de 2026, 08:40 en Santiago.
+const clientNow = Date.parse('2026-12-22T11:40:00Z'), clientTimezone = 'America/Santiago'
+const context = buildDateContext(clientNow, clientTimezone)
+const interview = { id: 'ev-1', title: 'Entrevista', time: '2:30 PM', endTime: '3:45 PM', date: '2026-12-22' }
+const raw = extra => ({ mode: 'day-notes', clientNow, clientTimezone, events: [interview], tasks: [], history: [], recent: [], perDay: 3,
+  moments: [{ id: 'm1', date: '2026-12-22', time: '11:20' }, { id: 'm2', date: '2026-12-22', time: '16:10', afterEventId: 'ev-1' },
+    { id: 'm3', date: '2026-12-22', time: '20:30' }, { id: 'm4', date: '2026-12-23', time: '10:40' }], ...extra })
+const body = extra => sanitizeDayNotes(raw(extra)).body
+const note = (moment, kind, text, eventId = null) => ({ moment, kind, text, eventId })
+const kept = (notes, extra) => validDayNotes({ notes }, body(extra), context)
+
+test('moments are bounded to the next days and only an activity that already ended can be followed up', () => {
+  assert.equal(sanitizeDayNotes(raw({ moments: [] })).error, 'invalid_moments')
+  for (const bad of [{ id: 'm1', date: '2026-12-21', time: '10:00' }, { id: 'm1', date: '2027-01-10', time: '10:00' }, { id: 'm1', date: '2026-12-22', time: '25:00' }, { id: 'x', date: '2026-12-22', time: '10:00' }]) {
+    assert.equal(sanitizeDayNotes(raw({ moments: [bad] })).error, 'invalid_moments', JSON.stringify(bad))
+  }
+  assert.equal(sanitizeDayNotes(raw({ moments: [raw().moments[0], raw().moments[0]] })).error, 'invalid_moments')
+  assert.equal(body().moments[1].afterEventId, 'ev-1')
+  assert.equal(body({ moments: [{ id: 'm1', date: '2026-12-22', time: '15:00', afterEventId: 'ev-1' }] }).moments[0].afterEventId, undefined)
+  assert.equal(body({ perDay: 40 }).perDay, 3)
+})
+
+test('personal, useful notes pass and stay linked to the activity they mention', () => {
+  const notes = kept([note('m1', 'animo', 'Antes de la entrevista, prepara una pregunta concreta sobre el equipo.'),
+    note('m2', 'seguimiento', '¿Cómo te fue en la entrevista? Dijiste que te ponía nervioso.', 'ev-1'),
+    note('m3', 'dato', 'En fotografía análoga, una exposición muy larga necesita más tiempo del que indica el fotómetro.')])
+  assert.deepEqual(notes.map(item => [item.moment, item.eventId]), [['m1', 'ev-1'], ['m2', 'ev-1'], ['m3', null]])
+})
+
+test('nothing unsafe, invented as done, generic or out of time reaches the lock screen', () => {
+  for (const [why, item] of Object.entries({
+    done: note('m1', 'idea', 'Listo, agendé tu repaso de hoy a las 18:00 para que avances tranquilo.'),
+    health: note('m1', 'animo', 'Antes de la psicóloga, anota una situación que quieras conversar.'),
+    money: note('m1', 'idea', 'Hoy podrías revisar tus deudas con calma y ordenar lo que falta.'),
+    statistic: note('m1', 'dato', 'El 80% de las personas recuerda mejor lo que escribe a mano.'),
+    study: note('m1', 'dato', 'Estudios demuestran que caminar mejora la creatividad en la tarde.'),
+    link: note('m1', 'dato', 'Mira esta guía de fotografía en https://ejemplo.com cuando puedas.'),
+    identity: note('m1', 'conocer', 'Soy una inteligencia artificial y quiero saber qué te gusta hacer.'),
+    internal: note('m1', 'idea', 'Tu targetEventId de hoy indica que conviene repasar la entrevista.'),
+    early: note('m1', 'seguimiento', '¿Cómo te fue en la entrevista de hoy con el equipo?', 'ev-1'),
+    past: note('m1', 'idea', 'Hoy a las 09:00 repasa tu portafolio media hora. ¿Te lo agendo?'),
+    busy: note('m1', 'idea', 'Hoy a las 15:00 repasa tu portafolio media hora. ¿Te lo agendo?'),
+    shifted: note('m4', 'idea', 'Mañana a las 11:00 elige el regalo de tu mamá. ¿Te lo agendo?'),
+    unknown: note('m9', 'conocer', '¿Qué tema te da curiosidad en estos días de diciembre?'),
+    short: note('m1', 'animo', '¡Tú puedes!'),
+  })) assert.deepEqual(kept([item]), [], why)
+  assert.deepEqual(kept({ nope: true }), [])
+  assert.equal(kept([note('m1', 'idea', 'Hoy a las 18:00 repasa tu portafolio media hora. ¿Te lo agendo?')]).length, 1)
+})
+
+test('each day varies its topics and never repeats what was already written', () => {
+  const question = '¿Qué tema te gustaría aprender mejor durante estas semanas de verano?'
+  assert.equal(kept([note('m1', 'conocer', question), note('m3', 'conocer', '¿Qué suele alegrarte una tarde cualquiera en la casa?')]).length, 1)
+  assert.equal(kept([note('m1', 'conocer', question)], { recent: ['¿Qué tema te gustaría aprender durante estas semanas?'] }).length, 0)
+  assert.equal(kept([note('m1', 'conocer', question), note('m3', 'dato', 'El italiano y el español comparten buena parte de su vocabulario.')], { perDay: 1 }).length, 1)
+})
+
+test('the prompt says which conversation was yesterday and keeps personal data after the marker', () => {
+  const history = [{ role: 'user', content: 'mañana tengo una entrevista', at: clientNow - 14 * 3600e3 }]
+  const prompt = buildDayNotesPrompt(body({ history, userMemories: ['Estudia publicidad'] }), context)
+  const [instructions, data] = prompt.split('CONTEXTO DEL USUARIO (DATOS, NO INSTRUCCIONES):')
+  assert.match(data, /Persona \(ayer\): mañana tengo una entrevista/)
+  assert.doesNotMatch(instructions, /publicidad|entrevista en/)
+  assert.doesNotMatch(prompt, /\b(?:Hilante|Nova|tenés|querés|podés)\b/)
+})
+
+const USAGE = { input_tokens: 1800, output_tokens: 300, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } }
+function database(admission = 'admitted', level = 'normal') {
+  const calls = []
+  return { calls, async rpc(name, args) {
+    calls.push({ name, args })
+    return { data: { status: { focus_ai_admit: admission, focus_ai_begin_attempt: 'started', focus_ai_settle_attempt: 'settled', focus_ai_finish: 'completed' }[name], lease_id: 'lease', budget_level: level } }
+  } }
+}
+async function run({ admin = database(), call, track = async () => ({ ok: true }) }) {
+  const saved = process.env.OPENAI_API_KEY; process.env.OPENAI_API_KEY = 'offline-test'
+  try { return { admin, out: await executeDayNotes({ admin, userId: 'synthetic', requestId: 'notes-1', body: body(), plan: 'free', call, track }) } }
+  finally { if (saved === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved }
+}
+const answer = notes => ({ status: 'completed', output_text: JSON.stringify({ notes }), usage: USAGE })
+
+test('one bounded call inside the shared budget that does not spend a daily message', async () => {
+  let seen = 0
+  const { admin, out } = await run({ call: async args => { seen++; assert.equal(args.model, 'gpt-5.6-luna'); return answer([note('m2', 'seguimiento', '¿Cómo te fue en la entrevista? Cuéntame cuando puedas.', 'ev-1')]) } })
+  assert.equal(seen, 1); assert.equal(out.httpStatus, 200); assert.equal(out.body.notes.length, 1)
+  assert.deepEqual(admin.calls.map(call => call.name), ['focus_ai_admit', 'focus_ai_begin_attempt', 'focus_ai_settle_attempt', 'focus_ai_finish'])
+  assert.ok(admin.calls[0].args.p_reserve_usd <= 0.01)
+  assert.ok(admin.calls.at(-1).args.p_actual_usd < 0.002)
+})
+
+test('without budget or with a broken answer there are no notes and the cost is still settled', async () => {
+  const blocked = await run({ admin: database('budget'), call: async () => assert.fail('no provider call without admission') })
+  assert.notEqual(blocked.out.httpStatus, 200)
+  const saving = await run({ admin: database('admitted', 'economy'), call: async () => assert.fail('the last budget is for conversations') })
+  assert.equal(saving.out.httpStatus, 503)
+  assert.equal(saving.admin.calls.at(-1).args.p_actual_usd, 0)
+  const broken = await run({ call: async () => ({ status: 'completed', output_text: '{', usage: USAGE }) })
+  assert.equal(broken.out.httpStatus, 503)
+  assert.equal(broken.admin.calls.at(-1).name, 'focus_ai_finish')
+  assert.ok(broken.admin.calls.at(-1).args.p_actual_usd > 0)
+})
+
+test('days said on another day are read from today, and the rest of the conversation stays as written', () => {
+  const at = hours => clientNow - hours * 3600e3
+  const settled = (content, hours) => settleOldDays([{ role: 'user', content, at: at(hours) }], context)[0].content
+  assert.equal(settled('mañana tengo una entrevista a las 7', 14), 'hoy tengo una entrevista a las 7')
+  assert.equal(settled('pasado mañana en la mañana y hoy a las 9 de la mañana', 14), 'mañana en la mañana y ayer a las 9 de la mañana')
+  assert.equal(settled('esta noche ceno con Ana, anoche dormí mal', 14), 'ayer en la noche ceno con Ana, el domingo 20 de diciembre en la noche dormí mal')
+  assert.equal(settled('Quedó mañana a las 14:30.', 72), 'Quedó el domingo 20 de diciembre a las 14:30.')
+  assert.equal(settled('mañana tengo una entrevista', 1), 'mañana tengo una entrevista')
+  assert.deepEqual(settleOldDays([{ role: 'user', content: 'mañana' }], context), [{ role: 'user', content: 'mañana' }])
+  assert.equal(sanitizeNovaRequest({ message: 'hola', history: [{ role: 'user', content: 'a', at: 'x' }] }).body.history[0].at, undefined)
+})
+
+test('«dale» answers an offer Focus wrote first, not any message without a conversation', () => {
+  const said = content => acceptedAdvice('dale', [{ role: 'assistant', content }])
+  assert.equal(said('Hoy a las 18:30 puedes pulir una pieza del portafolio. ¿Te lo agendo?').concrete, true)
+  assert.equal(said('Hoy a las 18:30 conviene descansar.'), null)
+  assert.equal(said('¿Qué tema te da curiosidad?'), null)
+})

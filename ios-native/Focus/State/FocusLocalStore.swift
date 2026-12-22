@@ -22,6 +22,7 @@ enum FocusLocalStore {
         case novaMemories = "focus.v2.novaMemories"
         case hiddenSystemEvents = "focus.v2.hiddenSystemEvents"
         case hilanteInitiatives = "focus.v2.hilanteInitiatives"
+        case dayNotes = "focus.v2.dayNotes"
     }
 
     #if DEBUG

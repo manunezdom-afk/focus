@@ -1,6 +1,7 @@
 import handleCapabilities from './_lib/aiCapabilities.js'
 import handleHealth from './_lib/aiHealth.js'
 import { executeNovaRequest } from './_lib/novaRuntime.js'
+import { executeDayNotes, sanitizeDayNotes } from './_lib/dayNotes.js'
 import { sanitizeNovaRequest, novaRequestId } from './_lib/novaSafety.js'
 import { ASSISTANT_NAME } from './_lib/assistantBrand.js'
 import { rateLimited, clientIp } from './_lib/rateLimit.js'
@@ -28,13 +29,14 @@ export default async function handler(req, res) {
   if (auth.status !== 'authenticated') return res.status(401).json({ error: 'auth_required', message: `Inicia sesión para hablar con ${ASSISTANT_NAME}.` })
   const userId = auth.user.id
   if (req.body?.mode === 'today-context') return handleTodayContext(req, res, userId)
-  const validated = sanitizeNovaRequest(req.body)
+  const dayNotes = req.body?.mode === 'day-notes'
+  const validated = dayNotes ? sanitizeDayNotes(req.body) : sanitizeNovaRequest(req.body)
   if (validated.error) return res.status(400).json({ error: validated.error })
   const requestId = novaRequestId(req.headers['x-request-id'])
   const admin = getSupabaseAdmin()
   const plan = await getUserPlan(admin, userId)
   try {
-    const result = await executeNovaRequest({ admin, userId, requestId, body: validated.body, plan })
+    const result = await (dayNotes ? executeDayNotes : executeNovaRequest)({ admin, userId, requestId, body: validated.body, plan })
     return res.status(result.httpStatus).json(result.body)
   } catch {
     return res.status(503).json({ error: 'assistant_unavailable', requestId,

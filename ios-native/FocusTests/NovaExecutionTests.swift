@@ -1221,6 +1221,40 @@ extension NovaExecutionTests {
         }
     }
 
+    func testDayNotesSendMomentsWithTheirOwnDateAndReadTheServerAnswer() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NovaCapabilityURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        NovaCapabilityURLProtocol.configure(.init(), chatBody: #"{"requestId":"x","notes":[{"moment":"m1","kind":"dato","text":"Un dato.","eventId":null}],"actions":[],"proposed_actions":[]}"#)
+        let zone = TimeZone(identifier: "America/Santiago")!
+        let now = Date(timeIntervalSince1970: 1_798_026_000) // 2026-12-23 08:40 en Santiago
+        let event = FocusEvent(title: "Entrevista", startTime: now.addingTimeInterval(3600), endTime: now.addingTimeInterval(7200))
+        let notes = try await NovaService.dayNotes(.init(
+            events: [event], tasks: [FocusTask(title: "Portafolio")],
+            history: [.init(role: .user, content: "mañana tengo entrevista", at: now.addingTimeInterval(-50_000))],
+            userMemories: ["estudios: publicidad"], recent: ["¿Cómo va todo?"],
+            moments: [.init(id: "m1", at: now.addingTimeInterval(8100), afterEventID: event.id)], perDay: 2, name: "Ana",
+            personality: .cercana, accessToken: "token", now: now), session: session, runtimeCheck: .init(), timezone: zone)
+        XCTAssertEqual(notes, [DayNoteDraft(moment: "m1", kind: "dato", text: "Un dato.", eventId: nil)])
+
+        let calls = NovaCapabilityURLProtocol.requests
+        XCTAssertEqual(calls.map { $0.url?.path }, ["/api/ai-capabilities", "/api/focus-assistant"])
+        let body = try XCTUnwrap(calls.last?.httpBody)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(sent["mode"] as? String, "day-notes")
+        XCTAssertEqual(sent["clientNow"] as? Int, 1_798_026_000_000)
+        XCTAssertNil(sent["message"])
+        let moment = try XCTUnwrap((sent["moments"] as? [[String: Any]])?.first)
+        XCTAssertEqual(moment["afterEventId"] as? String, event.id.uuidString)
+        XCTAssertEqual(moment["time"] as? String, "10:55")
+        XCTAssertEqual((sent["history"] as? [[String: Any]])?.first?["at"] as? Int, 1_797_976_000_000)
+        #if DEBUG
+        // Permite pasar esta misma petición por la validación del servidor.
+        if let path = ProcessInfo.processInfo.environment["FOCUS_DAY_NOTES_DUMP"] { try body.write(to: URL(fileURLWithPath: path)) }
+        #endif
+    }
+
     func testMatchingRuntimeAllowsChatButRollbackIsCheckedAgain() async throws {
         NovaCapabilityURLProtocol.configure(.init())
         let session = capabilitySession()

@@ -66,8 +66,13 @@ struct MiDiaView: View {
 
     private var feedbackNeedsAttention: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil
-            || store.pendingHilanteInitiative != nil || store.novaAccountGateText != nil
+            || store.pendingHilanteInitiative != nil || store.novaAccountGateText != nil || store.unreadDayNote != nil
             || (store.homeReply != nil && store.homeReplyPhase == .fresh)
+    }
+
+    /// Una sola pregunta a la vez: primero lo pendiente y los primeros pasos.
+    private var offersDayNotes: Bool {
+        store.offersDayNotes && !captureFocused && !feedbackNeedsAttention && !showsFirstSteps
     }
 
     private var quietDay: Bool {
@@ -76,7 +81,7 @@ struct MiDiaView: View {
 
     private var hasFeedback: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil || store.homeReply != nil
-            || store.pendingHilanteInitiative != nil || store.novaAccountGateText != nil
+            || store.pendingHilanteInitiative != nil || store.novaAccountGateText != nil || store.unreadDayNote != nil
     }
 
     private var firstSteps: FirstSteps {
@@ -176,6 +181,7 @@ struct MiDiaView: View {
 
                     if !quietDay || hasFeedback || captureFocused { syncNotice }
                     if feedbackNeedsAttention { NovaFeedbackView(showLatestReply: true) }
+                    if offersDayNotes { dayNotesInvitation }
 
                     if showsFirstSteps && !captureFocused {
                         FirstStepsCard(steps: firstSteps, notificationStatus: $notificationStatus,
@@ -210,7 +216,7 @@ struct MiDiaView: View {
                     if !agendaLeads && !dayEvents.isEmpty { nextActivitySection }
                     if !feedbackNeedsAttention && hasFeedback { NovaFeedbackView(showLatestReply: true) }
                     if dayEvents.count > 1 { laterActivitiesSection }
-                    if !captureFocused && !feedbackNeedsAttention { adviceInvitation }
+                    if !captureFocused && !feedbackNeedsAttention && !offersDayNotes { adviceInvitation }
                         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: homeNow) ?? homeNow
                         let next = store.eventsFor(date: tomorrow).filter { $0.status != .cancelled && $0.status != .done }
                         if let first = next.first {
@@ -441,6 +447,49 @@ struct MiDiaView: View {
         .font(.subheadline.weight(.medium))
         .buttonStyle(.plain)
         .accessibilityIdentifier("today.empty.newEvent")
+    }
+
+    /// Escribir sin que la persona haya preguntado envía sus datos a la IA: se
+    /// explica y se pide antes, una sola vez. Después se cambia en Ajustes.
+    private var dayNotesInvitation: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("¿Te escribo durante el día?", systemImage: "bubble.left.and.text.bubble.right")
+                .font(.subheadline.weight(.semibold))
+            Text("Hasta tres mensajes pensados para ti: cómo te fue en algo, una idea para un rato libre o un dato de lo que te gusta.")
+                .font(.subheadline)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Para prepararlos, al abrir Focus se envían a OpenAI tu agenda, tus pendientes, parte de la conversación y lo que Focus recuerda de ti.")
+                .font(.footnote)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
+            layout {
+                Button { respondToDayNotesInvitation(true) } label: { Text("Sí, escríbeme").frame(minHeight: 44) }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("today.daynotes.enable")
+                Button { respondToDayNotesInvitation(false) } label: { Text("Ahora no").frame(minHeight: 44) }
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .accessibilityIdentifier("today.daynotes.dismiss")
+            }
+            .buttonStyle(.borderless)
+            .disabled(changingAdvice)
+            .controlSize(.large)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func respondToDayNotesInvitation(_ enabled: Bool) {
+        guard !changingAdvice else { return }
+        changingAdvice = true
+        Task { @MainActor in
+            defer { changingAdvice = false }
+            if await store.setDayNotesEnabled(enabled), enabled { toast.success("Listo. Te escribiré durante el día") }
+        }
     }
 
     @ViewBuilder private var adviceInvitation: some View {
