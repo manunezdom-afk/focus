@@ -16,6 +16,7 @@ export async function callOpenAINova({
   reqId,
   signal,
   history,
+  reminder = '',
   reasoningEffort,
   maxOutputTokens,
   maxInputTokens = 12000,
@@ -37,7 +38,7 @@ export async function callOpenAINova({
         }))
     : []
 
-  const boundedHistory = boundNovaInput({ systemPrompt, message, history: historyMessages, schema: NOVA_OPENAI_SCHEMA.schema,
+  const boundedHistory = boundNovaInput({ systemPrompt, message: message + reminder, history: historyMessages, schema: NOVA_OPENAI_SCHEMA.schema,
     maxInputTokens: Math.min(NOVA_CHAT_LIMITS.input, maxInputTokens) })
   const { instructions, context } = splitNovaSystemPrompt(systemPrompt)
   const cacheKey = createHash('sha256').update(instructions + JSON.stringify(NOVA_OPENAI_SCHEMA.schema)).digest('hex').slice(0, 20)
@@ -55,6 +56,7 @@ export async function callOpenAINova({
       { role: 'developer', content: [{ type: 'input_text', text: instructions, prompt_cache_breakpoint: { mode: 'explicit' } }] },
       ...(context ? [{ role: 'user', content: context }] : []),
       ...boundedHistory,
+      ...(reminder ? [{ role: 'developer', content: reminder }] : []),
       { role: 'user', content: message },
     ],
     text: {

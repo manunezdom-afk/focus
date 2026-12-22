@@ -53,7 +53,7 @@ Las instrucciones estables preceden al contexto variable. Caché explícita solo
 | Por solicitud, incluidos reintentos | US$0,25 |
 | Sol global diario UTC / últimos 30 días | US$0,50 / US$3 |
 | Sol por usuario diario / últimos 30 días | 2 / 10 solicitudes |
-| Rate / concurrencia por usuario | 5 por minuto / 1 |
+| Rate / concurrencia por usuario | 15 por minuto (desde el 2026-12-22; antes 5) / 1 |
 | Alertas / economía | 50%,75%,90% / 90% |
 
 El techo por solicitud permite una recuperación Terra→Sol bajo reserva; una solicitud compleja puede retener gran parte del presupuesto diario de su usuario hasta liquidarse. Al 90% Sol queda bloqueado y Terra requiere una razón; al agotarse se rechaza gasto nuevo. `AI_PAID_CALLS_ENABLED=false` corta chat y fotos. El control de base de datos `focus_ai_set_control(false)` bloquea inmediatamente admisiones e intentos nuevos, incluso con una reserva anterior, y conserva el replay válido. Es una RPC exclusiva de `service_role`; `focus_ai_get_control()` consulta su estado y `focus_ai_set_control(true)` restablece admisión. No cancela una llamada que ya salió al proveedor. Reaplicar la migración conserva el estado del interruptor. Los valores están en [`.env.example`](../../.env.example). La ventana monetaria de 30 días es móvil; los reportes de mes calendario UTC se etiquetan separadamente.

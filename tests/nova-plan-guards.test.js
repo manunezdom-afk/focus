@@ -82,7 +82,7 @@ test('los mensajes dicen qué corregir', () => {
   const missing = check({ type: 'delete_event', title: 'Dentista', targetEventId: 'dentista' }, 'borra la reunión con Pedro')
   nothing(missing); assert.match(missing.reply, /¿Con qué nombre y qué día/)
   const bulk = check({ type: 'delete_event', title: 'Dentista', targetEventId: 'dentista' }, 'borra todo lo de esta semana')
-  nothing(bulk); assert.match(bulk.reply, /borra todos mis eventos de mañana/)
+  assert.equal(bulk.mode, 'proposal'); assert.equal(bulk.actions.length, 0); assert.deepEqual(bulk.proposed_actions.map(action => action.id), ['dentista'])
   const refused = check({ type: 'create_event', title: 'Revisar carga', dateISO: '2026-12-22', time: '09:00' }, 'no me agendes nada para mañana')
   nothing(refused); assert.match(refused.reply, /^Entendido, no cambio nada/)
 })

@@ -4,7 +4,8 @@ import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractRes
 import { NOVA_DOUBTS, activeIntentText, conversationReply, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, recentlyEditedTaskIds } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
-import { acceptedAdvice, asksAdvice, freeSlots, isAdvising, settleOldDays } from './novaAdvice.js'
+import { acceptedAdvice, asksAdvice, freeSlots, isAdvising, relevantDiscussed, settleOldDays, splitConversation } from './novaAdvice.js'
+import { NOVA_REMINDER } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
 import { activePendingProposal } from './novaPendingProposal.js'
@@ -85,24 +86,31 @@ export function prepareNovaRoute(body, dateContext, route) {
   let slots = !body.pendingReview && (!times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext) : null
   // Un relato largo esconde más de una cosa aunque nombre una sola hora.
   const severalActivities = times >= 2 || times === 1 && (temporalClauses(intent).length >= 2 || intent.length > 240)
+  const { earlier, live } = splitConversation(body.history, body.clientNow)
+  const earlierConversation = earlier.map(item => `${item.role === 'user' ? 'Persona' : 'Focus'}: ${item.content.slice(0, 400)}`)
+  // Hace falta solo con conversación previa, que es lo que la IA imita. Con una propuesta
+  // abierta la hora nueva la ajusta: ahí mandan sus propias reglas.
+  const reminder = body.pendingProposal || body.pendingReview || !body.history.length ? '' : NOVA_REMINDER
   // La conversación pesa más que la parte menos relevante de la agenda cuando no
   // cabe todo: perder el hilo se nota más que no ver un pendiente lejano.
-  const openTurns = Math.min(body.history.length, 10)
+  const openTurns = Math.min(live.length, 10)
   while (true) {
-    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, temporalHints, severalActivities, freeSlots: slots, discussedEventIds: body.discussedEventIds,
+    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, temporalHints, severalActivities, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
       pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true })
     try {
-      const history = boundNovaInput({ systemPrompt, message: body.message, history: body.history,
+      const history = boundNovaInput({ systemPrompt, message: body.message + reminder, history: live,
         schema: NOVA_OPENAI_SCHEMA.schema, maxInputTokens })
       if (history.length < openTurns && !body.pendingReview && !body.pendingProposal) {
+        if (earlierConversation.length) { earlierConversation.splice(0, 2); continue }
         if (context.tasks.length > 2) { context.tasks.pop(); continue }
         if (context.events.length > 5) { context.events.pop(); continue }
       }
-      return { ...route, maxInputTokens, systemPrompt, history, memories: evidence,
-        inputTokens: novaInputUpperBound({ systemPrompt, message: body.message, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
+      return { ...route, maxInputTokens, systemPrompt, history, reminder, memories: evidence,
+        inputTokens: novaInputUpperBound({ systemPrompt, message: body.message + reminder, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
-      if (slots) slots = null
+      if (earlierConversation.length) earlierConversation.splice(0, 2)
+      else if (slots) slots = null
       else if (context.memories.length) context.memories.pop()
       else if (context.tasks.length) context.tasks.pop()
       else if (context.events.length) context.events.pop()
@@ -136,7 +144,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
   const started = Date.now()
   if (!paidAICallsEnabled() || !process.env.OPENAI_API_KEY?.trim()) return unavailable(requestId)
   const dateContext = buildDateContext(received.clientNow, received.clientTimezone)
-  const body = { ...received, history: settleOldDays(received.history, dateContext) }
+  const settled = { ...received, history: settleOldDays(received.history, dateContext) }
+  const body = { ...settled, ...relevantDiscussed(settled, dateContext) }
   let routes, reserveUSD
   try {
     routes = selectNovaRoutes(body)
@@ -203,7 +212,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     const attemptStarted = Date.now(); attempts++
     try {
       data = await callProviders.openai({ model: route.model, apiKey: process.env.OPENAI_API_KEY.trim(), reqId: requestId,
-        message: body.message, history: route.history, systemPrompt: route.systemPrompt,
+        message: body.message, history: route.history, reminder: route.reminder, systemPrompt: route.systemPrompt,
         maxOutputTokens: route.maxOutputTokens, maxInputTokens: route.maxInputTokens,
         reasoningEffort: route.reasoningEffort, timeoutMs: route.timeoutMs,
         signal: AbortSignal.any([signal, AbortSignal.timeout(route.timeoutMs)]) })

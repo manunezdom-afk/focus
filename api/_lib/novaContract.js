@@ -246,6 +246,9 @@ function negatedAction(text, type, name = '', quote = '', offDay = () => false) 
       /^(?:solo\s+)?(?:cambia\w*|modifica\w*|edita\w*|pon)\s+la\s+tarea\b/.test(clause.trim()))
     if (type === 'edit_task' && eventsOnly && explicitTaskClause) return false
     if (/^\s+(?:nada\s+mas|mas|ningun\w*\s+otr\w*|otr[oa]s?)\b/.test(match[1])) return false // «y no agendes nada más»
+    // «No borres todo, solo la clase de mañana»: la clase sí.
+    const only = match[1].match(/\b(?:solo|solamente|unicamente|sino|pero si)\b(.*)$/)?.[1]
+    if (only && name && groundedTitle(name, only, [])) return false
     const verbEnd = match.index + match[0].length - match[1].length, start = source ? value.indexOf(source) : -1
     // La cita es justo lo prohibido, con o sin su «no».
     if (start >= match.index ? start <= verbEnd + 12 : start >= 0 && start + source.length > verbEnd && !namedWords(value.slice(start, match.index)).length) return true
@@ -723,6 +726,12 @@ function confirmedPendingOffer(message, history) {
   if (!/^¿?(?:te lo agendo|lo (?:dejo|agendo|programo|guardo|creo)|quieres que (?:lo )?(?:agende|cree|programe)|quieres que te (?:lo )?(?:avise|recuerde)|te (?:aviso|recuerdo)|te refieres a que tienes que)\b/.test(norm(offered))) return null
   return offered
 }
+/** «Todo lo de esta semana», «todo lo del mes»: qué fechas abarca. «Todos mis eventos», todas. */
+function inBulkPeriod(date, text, context) {
+  const reach = /\bsemana\b/.test(text) ? /\b(?:proxima|que viene|otra)\b/.test(text) ? 14 : 7 : /\bmes\b/.test(text) ? 31 : null
+  return !date || !context?.todayISO || reach === null || date >= addCivilDays(context.todayISO, -reach) && date <= addCivilDays(context.todayISO, reach)
+}
+
 /** «Sí» to an open question about the user's own capture request. */
 const affirmsOpenRequest = (message, history) => affirmative(message) && history.at(-1)?.role === 'assistant'
   && history.at(-2)?.role === 'user' && openQuestion(history.at(-1).content) && openCaptureRequest(history) !== null
@@ -972,9 +981,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const taskIds = new Set(tasks.map(task => task?.id).filter(Boolean))
   const discussedTasks = recentlyEditedTaskIds(userMessage, history, tasks)
   const recentEvents = lastDiscussed(events, history, discussedEventIds), recentTasks = lastDiscussed(tasks, history)
-  const spared = scopeNorm.match(/\b(?:excepto|menos|salvo)\b(.*)$/)?.[1] || ''
-  const bulkEventDate = /\b(?:borra\w*|elimina\w*|cancela\w*|quita\w*|saca\w*)\s+(?:me\s+)?(?:todo|todos)\b/.test(scopeNorm)
-    && !/\b(?:solo|pero|si|cuando|semana|mes)\b/.test(scopeNorm)
+  const spared = scopeNorm.match(/\b(?:excepto|menos|salvo|pero (?:no|deja\w*))\b(.*)$/)?.[1] || ''
+  const wholePeriod = /\b(?:borra|elimina|cancela|quita|saca)\w*\s+(?:me\s+)?lo\s+de(?:l| la| este| esta)?\s+(?:hoy|manana|pasado manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|fin de semana|semana|mes)\b/.test(scopeNorm)
+  const bulkEventDate = (wholePeriod || /\b(?:(?:borra\w*|elimina\w*|cancela\w*|quita\w*|saca\w*)\s+(?:me\s+)?(?:todo|todos)|(?:limpi|vaci|despej)\w*)\b/.test(scopeNorm))
+    && !/\b(?:solo|pero|si|cuando|semana|mes)\b/.test(scopeNorm) && !namesSeveralDays(scope)
     ? expectedCivilDate(scope, dateContext) : null
   // Guarda lo que quedó claro y pregunta solo por lo que falta.
   const keep = question => {
@@ -984,7 +994,13 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       shouldAskUser: false, confidence: 0.9, requestId: id, smart_actions_blocked: false, smart_actions_message: null,
       follow_up_question: unfinished ? remaining() : question, execution_pending: true, validation: { ok: true, issues: [] }, _dropped: [...new Set(issues)] }
   }
-  const bulkEventIds = new Set(bulkEventDate ? events.filter(event => event.date === bulkEventDate && !(spared && groundedTitle(event.title, spared, []))).map(event => event.id) : [])
+  // «Borra todo lo de esta semana», «elimina todos mis pendientes»: vale lo que eligió
+  // la IA, porque la lista completa se muestra y se confirma antes de borrar nada.
+  const clearing = /\b(?:limpi|vaci|despej)\w*\b[^.!?]{0,40}\b(?:agenda|calendario|dia|semana|mes|hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|pendientes|tareas|lista)\b/.test(scopeNorm)
+  const everything = clearing || wholePeriod || hasExplicitDeleteIntent(scope) && /\b(?:todo|todos|toda|todas|(?:mis|los|las) (?:cosas|eventos|pendientes|tareas|recordatorios|actividades|planes))\b/.test(scopeNorm)
+  const kept = title => !!spared && groundedTitle(title, spared, [])
+  const bulkEventIds = new Set(bulkEventDate || everything ? events.filter(event => (bulkEventDate ? event.date === bulkEventDate : inBulkPeriod(event.date, scopeNorm, dateContext)) && !kept(event.title)).map(event => event.id) : [])
+  const bulkTaskIds = new Set(everything ? tasks.filter(task => (!bulkEventDate || task.date === bulkEventDate) && !kept(task.label)).map(task => task.id) : [])
   const actions = []
   const questions = []
   let destructive = false
@@ -1123,6 +1139,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       // «No, déjala como estaba»: vuelve a la hora anterior que decía el recibo.
       const undoing = incoming.length === 1 && (!!before || followsReceipt(a, userMessage, events, history, discussedEventIds))
       const groundedBulkDeletion = a.type === 'delete_event' && bulkEventIds.has(targetId)
+      // «Borra todo menos el asado»: lo de otro período, o lo que pidió conservar, se salta.
+      if (a.type === 'delete_event' && !groundedBulkDeletion && bulkEventIds.size
+        && (kept(events.find(event => event.id === targetId).title) || !groundedTarget(targetId, events, own, [], dateContext))) continue
       const recent = !planning && meansLastDiscussed(targetId, events, own, recentEvents, incoming, a.type)
       const naming = groundedTarget(targetId, events, own, discussedEventIds, dateContext) ? own : scope
       if (!groundedBulkDeletion && (!planning || a.type === 'delete_event') && !groundedTarget(targetId, events, naming, discussedEventIds, dateContext)
@@ -1138,7 +1157,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         if (!told && (a.type === 'delete_event' ? (reject('ambiguous_event'), true) : doubt('ambiguous_event'))) continue
       }
       if (a.type === 'delete_event') {
-        if (!asks(hasExplicitDeleteIntent) && !asks(letsGo) && doubt('missing_delete_intent')) continue
+        if (!clearing && !asks(hasExplicitDeleteIntent) && !asks(letsGo) && doubt('missing_delete_intent')) continue
         destructive = true
         action = { type: 'delete_event', id: targetId }
       } else {
@@ -1197,11 +1216,13 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     } else if (['edit_task', 'complete_task', 'delete_task'].includes(a.type)) {
       if (!taskIds.has(targetTask)) { reject('unknown_task'); continue }
       const reopening = a.type === 'complete_task' && a.done === false
-      if (!groundedTaskTarget(targetTask, tasks, own, discussedTasks, reopening) && !groundedTaskTarget(targetTask, tasks, scope, discussedTasks, reopening)
+      if (a.type === 'delete_task' && everything && !bulkTaskIds.has(targetTask)
+        && (kept(tasks.find(task => task.id === targetTask).label) || !groundedTaskTarget(targetTask, tasks, own, [], false))) continue
+      if (!(a.type === 'delete_task' && bulkTaskIds.has(targetTask)) && !groundedTaskTarget(targetTask, tasks, own, discussedTasks, reopening) && !groundedTaskTarget(targetTask, tasks, scope, discussedTasks, reopening)
         && !meansLastDiscussed(targetTask, tasks, own, recentTasks, incoming, a.type)
         && !(tasks.every(task => !task.label) && groundedTarget(targetTask, tasks, scope, []))) { reject('ambiguous_task'); continue }
       if (a.type === 'delete_task') {
-        if (!asks(hasExplicitDeleteIntent) && !asks(letsGo) && doubt('missing_delete_intent')) continue
+        if (!clearing && !asks(hasExplicitDeleteIntent) && !asks(letsGo) && doubt('missing_delete_intent')) continue
         destructive = true
         action = { type: 'delete_task', id: targetTask }
       } else if (a.type === 'complete_task') {
@@ -1388,7 +1409,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     : issues.includes('nonexistent_civil_time') ? 'Esa hora no existe ese día por el cambio de horario. ¿Qué otra hora te sirve?'
     : issues.some(issue => ['ambiguous_event', 'unknown_event', 'incomplete_event_group'].includes(issue))
       ? hasExplicitDeleteIntent(scope) && /\b(?:todo|todos|toda|todas)\b/.test(scopeNorm)
-        ? 'Puedo borrar los eventos de un día a la vez, y siempre te pido confirmarlo. Escribe, por ejemplo, «borra todos mis eventos de mañana».'
+        ? '¿Qué quieres borrar: lo de un día, lo de esta semana o algo en particular? Antes de borrar te muestro la lista.'
         : 'No sé con certeza a qué evento te refieres. ¿Con qué nombre y qué día está en tu agenda?'
       : issues.some(issue => ['explicit_time_conflict', 'relative_time_conflict'].includes(issue))
         ? 'No me quedó clara la hora. ¿Me escribes el día y la hora exactos?'

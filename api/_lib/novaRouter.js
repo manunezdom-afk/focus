@@ -111,6 +111,8 @@ const repairable = new Set([...NOVA_DOUBTS, 'invalid_schema', 'low_confidence', 
 // En una lista con varias horas dichas, estas fallas son de lectura del modelo.
 const listRepairable = new Set([...repairable, 'missing_exact_time', 'missing_event_schedule', 'date_changed_intent', 'unrequested_creation',
   'duplicate_action', 'invalid_title', 'invalid_time', 'reminder_type_conflict', 'reminder_needs_time', 'mode_action_conflict', 'ambiguous_partial_execution'])
+/** «Tengo que comprar pan», «hay que pagar la luz»: algo por hacer, completo sin fecha. */
+const errand = /\b(?:(?:tengo|hay) que|debo|necesito) \w+(?:r|rle|rles|rlo|rla|rlos|rlas|rme|rte|rse|rnos)\b|\b(?:anota|anotame|apunta|apuntame|agrega|agregame)\b/
 /** Missing data, negation, unknown IDs and civil-date errors stay clarifications. */
 export function shouldEscalateNova({ error, result, route, nextRoute, body }) {
   if (!nextRoute) return false
@@ -126,14 +128,11 @@ export function shouldEscalateNova({ error, result, route, nextRoute, body }) {
     // missing field it asks for is explicit in this request/active continuation.
     const scope = normalize(activeIntentText(body.message, body.history || []))
     if (relativeMotionMinutes(scope) !== null && /\b(?:minutos?|hora|\d{1,2}:00)\b/.test(normalize(result.reply))) return true
-    // «¿El turno empieza mañana a las 23:00?» repite lo que ya dijo, y la duración es
-    // opcional: con la hora dicha no hay nada que preguntar.
-    const asked = normalize(result.reply), said = clockMentions(body?.message), repeated = clockMentions(asked)
-    if (!body?.pendingProposal && !body?.pendingReview && !/[?¿]/.test(body?.message || '')) {
-      if (/\b(?:cuanto (?:tiempo|dura\w*)|duracion)\b/.test(asked) && (said.length || beforeOffsets(body?.message).length)) return true
-      if (said.length && repeated.length && repeated.every(time => said.includes(time))
-        && !/\b(?:que (?:dia|hora)|cual\w*|cuanto|cuando|o|manana o|tarde o)\b/.test(asked)) return true
-    }
+    // Con la hora dicha, o con algo por hacer («tengo que comprar el regalo»), que no
+    // necesita fecha, ya estaba completo. «¿Cuánto debería durar?», «¿para hoy o para
+    // otro día?»: pregunte lo que pregunte y como lo pregunte, se piensa otra vez.
+    if (!body?.pendingProposal && !body?.pendingReview && !/[?¿]/.test(body?.message || '')
+      && (saidTimes || beforeOffsets(body?.message).length || errand.test(normalize(body?.message)))) return true
     // «Fútbol a las 5» sin día es hoy: preguntar el día es pedir algo que ya se sabe.
     if (/\bque dia\b/.test(normalize(result.reply)) && clockMentions(body?.message).length
       && !/\b(?:hoy|manana|ayer|lunes|martes|miercoles|jueves|viernes|sabado|domingo|semana|mes|dia)\b/.test(normalize(body.message))) return true

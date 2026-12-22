@@ -23,6 +23,10 @@ test('group validation blocks omitted, invented and other-day IDs, exclusions an
     check(['one']), check(['one', 'two', 'other-day']), check(['one', 'fake']),
     check(['one', 'two'], 'No borres todos los eventos de mañana'),
     check(['one', 'two'], 'Borra todos los eventos de mañana excepto el almuerzo'),
-    check(['one', 'two'], 'Borra todos los eventos'),
   ]) assert.equal(out.actions.length + out.proposed_actions.length, 0, JSON.stringify(out))
+})
+test('without a single day, the list the assistant chose is shown and still needs confirmation', () => {
+  const out = check(['one', 'two', 'other-day'], 'Borra todos los eventos')
+  assert.equal(out.mode, 'proposal'); assert.equal(out.actions.length, 0)
+  assert.deepEqual(out.proposed_actions.map(a => a.id), ['one', 'two', 'other-day'])
 })

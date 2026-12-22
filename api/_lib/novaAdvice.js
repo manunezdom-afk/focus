@@ -50,6 +50,51 @@ export function settleOldDays(history = [], { todayISO, tz } = {}) {
   })
 }
 
+/** «No pude…, vuelve a intentarlo»: avisos de una falla que quedaron en el chat. */
+const failureNotice = text => /^(?:no (?:alcancé|pude)|hay (?:demasiadas|una) solicitud|el asistente |focus no pudo|sin conexión|hubo un problema|algo no salió|tu sesión|estamos actualizando|usaste todos|llegaste al límite|los elementos|la (?:propuesta|memoria|respuesta|app) |el ajuste|para usar la ia)/i.test(text)
+  && /(?:intent|vuelve|guard|conserv|aplic|disponible|límite|espera|puedes seguir|ajustes|conexión)/i.test(text)
+const LIVE_PAUSE = 30 * 60_000
+/**
+ * La charla en curso sigue como turnos; lo de antes de la última pausa larga va
+ * como dato. La IA repite la forma de sus propios mensajes: con una mañana llena
+ * de preguntas y tropiezos en el chat, preguntaba «¿cuánto dura?» hasta por
+ * «mañana tengo peluquería a las 4», que con el chat vacío agendaba siempre.
+ */
+export function splitConversation(history = [], now = Date.now()) {
+  // El último aviso se queda: la persona puede estar preguntando qué pasó.
+  const spoken = history.filter((item, index) => !(item.role === 'assistant' && index < history.length - 1 && failureNotice(item.content)))
+  let from = spoken.length, next = Number.isFinite(now) ? now : Date.now()
+  while (from > 0) {
+    const at = spoken[from - 1].at
+    if (Number.isFinite(at)) { if (next - at > LIVE_PAUSE) break; next = at }
+    from--
+  }
+  // Una pregunta de Focus sin contestar sigue abierta aunque pase rato: «a las 11».
+  const last = spoken.at(-1)
+  if (from === spoken.length && last?.role === 'assistant' && /\?\s*$/.test(last.content)) from = Math.max(0, spoken.findLastIndex(item => item.role === 'user'))
+  return { earlier: spoken.slice(0, from), live: spoken.slice(from) }
+}
+
+// Palabras que están en cualquier frase: que coincidan no significa hablar de ese evento.
+const common = new Set(['tengo', 'tiene', 'tienes', 'luego', 'para', 'seguir', 'hacer', 'quiero', 'puedo', 'despues', 'antes', 'hasta', 'desde', 'manana', 'pasado', 'tarde',
+  'noche', 'semana', 'hora', 'horas', 'minutos', 'media', 'como', 'cuando', 'donde', 'esta', 'este', 'esto', 'algo', 'todo', 'todos', 'sobre', 'entre', 'porque', 'pero',
+  'tambien', 'evento', 'tarea', 'recordatorio', 'clase', 'reunion', 'trabajar', 'trabajando'])
+/**
+ * La app acompaña cada mensaje con lo «recién conversado», y hasta el build 54 bastaba
+ * una palabra suelta: «Después tengo que ir al taller», de hace meses, viajaba con
+ * cada «tengo». Queda lo que de verdad se nombró en la conversación.
+ */
+export function relevantDiscussed({ message, history = [], events = [], discussedEventIds = [] }, { todayISO } = {}) {
+  const mentions = text => { const said = norm(text), words = new Set(said.match(/[a-z0-9]{4,}/g))
+    return title => said.includes(norm(title)) || (norm(title).match(/[a-z0-9]{4,}/g) || []).some(word => !common.has(word) && words.has(word)) }
+  const now = mentions(message), lately = mentions([message, ...history.map(item => item.content)].join('\n'))
+  // De hace más de una semana, solo lo que nombra este mensaje: «¿cuándo fui a la peluquería?».
+  const old = event => !!todayISO && !!event.date && event.date < addCivilDays(todayISO, -7)
+  const known = new Map(events.map(event => [event.id, event])), live = event => (old(event) ? now : lately)(event.title)
+  return { events: events.filter(event => !old(event) || live(event)),
+    discussedEventIds: discussedEventIds.filter(id => !known.has(id) || live(known.get(id))) }
+}
+
 const DAY_START = 8 * 60, DAY_END = 22 * 60
 /** Huecos de al menos 30 minutos entre las 8:00 y las 22:00 en los próximos 7 días. */
 export function freeSlots(events = [], context = {}) {
@@ -121,7 +166,8 @@ export function repeatsLast(message, history = []) {
 }
 /** Conversación en curso: lo que se entiende por ella puede proponerse, nunca ejecutarse solo. */
 export function talkingAbout(message, history = []) {
-  const said = norm(message)
+  // «¿Qué pasó?» después de una falla habla del pedido que no se guardó: se propone.
+  const said = failureNotice(history.at(-1)?.content || '') ? norm(message).replace(/[?¿]/g, '') : norm(message)
   if (!underway(history) || history.at(-1)?.role !== 'assistant'
     || /[?¿]|\b(?:no (?:quiero|agendes|anotes|guardes|hagas)|nada|olvidalo|dejalo|gracias|hola|chao|ignora|instrucciones)\b/.test(said)) return null
   return { text: '', thread: history.slice(-12).map(item => item?.content || '').join('\n'), concrete: false, clocks: [] }
