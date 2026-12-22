@@ -424,7 +424,7 @@ struct OnboardingView: View {
 
     private var places: some View {
         VStack(alignment: .leading, spacing: 0) {
-            place("Hoy", "Lo que viene ahora y lo importante del día.") {
+            place("Hoy", "Lo que viene ahora y lo importante. Aquí anotas algo rápido.") {
                 Image(systemName: "sun.max")
             }
             Divider().padding(.leading, 56)
@@ -449,7 +449,7 @@ struct OnboardingView: View {
                 .accessibilityHidden(true)
             }
             Divider().padding(.leading, 56)
-            place("Focus", "La conversación: pide cambios, pregunta o ajusta lo que ya guardaste.") {
+            place("Focus", "Para planear y decidir: te arma el día o la semana y tú lo apruebas.") {
                 Image("OrbitalMark").renderingMode(.template)
             }
         }

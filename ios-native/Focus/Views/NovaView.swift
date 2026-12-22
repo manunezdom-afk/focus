@@ -1,56 +1,176 @@
 import SwiftUI
 
-/// El historial explica las acciones; la captura se comparte con Hoy.
+/// La conversación con Focus. En Hoy se anota; aquí se planea, se decide y se
+/// le cuenta de uno. Abre siempre en lo último que se dijo.
 struct NovaView: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var nav: NavigationCoordinator
     @Environment(\.focusSignIn) private var focusSignIn
     @State private var draft = ""
+    @State private var writing = false
+    @State private var quickSend: String?
+    @State private var voiceRequests = 0
+    @State private var shown = Self.page
+    @State private var showMemory = false
+
+    /// Los mensajes que se dibujan de una vez: así el final siempre está en su lugar.
+    private static let page = 30
+
+    private var days: [ConversationDay] { ConversationDay.group(store.novaMessages.suffix(shown)) }
+
+    /// Mientras Focus trabaja o hay un plan por revisar no se ofrece nada más.
+    private var isBusy: Bool {
+        store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil || store.novaAccountGateText != nil
+    }
+
+    /// Lo que se agrega al final de la conversación sin ser un mensaje.
+    private var extras: [Bool] { [isBusy, store.pendingHilanteInitiative != nil, store.asksAboutCalendarUse] }
+
+    private var talkedToday: Bool {
+        store.novaMessages.last.map { Calendar.current.isDate($0.timestamp, inSameDayAs: NovaResponder.referenceNow) } ?? false
+    }
+
+    /// Sin cuenta no se puede pedir nada: se invita a crearla.
+    private var canAsk: Bool {
+        #if DEBUG
+        if CommandLine.arguments.contains("--nova-preview-flow") { return true }
+        #endif
+        return store.syncCredentials != nil
+    }
 
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 24) {
                         #if DEBUG
                         HilanteQABadge()
                         #endif
-                        if store.novaMessages.isEmpty { introduction }
-                        ForEach(store.novaMessages) { message in
-                            NovaConversationEntry(message: message).id(message.id)
+                        if store.novaMessages.count > shown { earlierButton(proxy) }
+                        ForEach(days) { day in
+                            DaySeparator(day: day.id)
+                            ForEach(day.messages) { message in
+                                NovaConversationEntry(message: message).id(message.id)
+                            }
                         }
+                        if store.novaMessages.isEmpty { introduction }
                         NovaFeedbackView(showLatestReply: false)
                         if store.asksAboutCalendarUse && !store.isNovaTyping { CalendarUseQuestion() }
-                        Color.clear.frame(height: 1).id("bottom")
+                        // Sin conversación de hoy, el día parte con algo que pedir.
+                        if !talkedToday && !isBusy && canAsk {
+                            if !store.novaMessages.isEmpty { newDay }
+                            FocusStartersView(style: .cards, onPick: pick)
+                        }
+                        Color.clear.frame(height: 1).id(Self.end)
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 16)
                     .padding(.bottom, 20)
                 }
+                .defaultScrollAnchor(store.novaMessages.isEmpty ? .top : .bottom)
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: store.novaMessages.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: store.isNovaTyping) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+                // Cada toque en la pestaña lleva a lo último, también si ya estaba abierta.
+                .onChange(of: nav.novaOpenings, initial: true) { _, _ in
+                    shown = Self.page
+                    showNewest(proxy)
+                }
+                .onChange(of: store.novaMessages.last?.id) { _, _ in showNewest(proxy) }
+                .onChange(of: store.isNovaTyping) { _, _ in showNewest(proxy) }
+                .onChange(of: extras) { _, _ in showNewest(proxy) }
+                .onChange(of: writing) { _, writing in if writing { showNewest(proxy) } }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    NovaCaptureField(text: $draft, identifier: "nova", placeholder: "¿Qué tienes en mente?") {}
-                        .padding(.horizontal, 16)
-                        .padding(.top, 10)
-                        .padding(.bottom, 8)
-                        .background(Theme.Colors.background.opacity(0.96))
+                    VStack(spacing: 10) {
+                        if talkedToday && !isBusy && !writing && draft.isEmpty && canAsk {
+                            FocusStartersView(style: .chips, onPick: pick)
+                        }
+                        NovaCaptureField(text: $draft, identifier: "nova", placeholder: "Pregunta o pide un plan",
+                                         onFocusChange: { writing = $0 }, quickSend: $quickSend, voiceRequests: voiceRequests) {}
+                            .padding(.horizontal, 16)
+                    }
+                    .padding(.top, 10)
+                    .padding(.bottom, 8)
+                    .background(Theme.Colors.background)
                 }
             }
             .background { FocusAmbientBackground() }
             .navigationTitle(AssistantBrand.displayName)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
+            .modifier(ReadableTitleBar())
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showMemory = true } label: {
+                        Image(systemName: "brain.head.profile").foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    .accessibilityLabel("Lo que \(AssistantBrand.displayName) recuerda de ti")
+                    .accessibilityIdentifier("nova.memory")
+                }
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(AssistantBrand.displayName).font(.headline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                        Text("Planea, pregunta y decide").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    // La barra no crece: con letra muy grande las dos líneas se cortarían.
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    .accessibilityElement(children: .combine)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { nav.openSettings() } label: {
                         Image(systemName: "gearshape").foregroundStyle(Theme.Colors.textSecondary)
                     }.accessibilityLabel("Ajustes")
                 }
             }
+            .sheet(isPresented: $showMemory) {
+                NavigationStack {
+                    NovaMemoryListView()
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo") { showMemory = false } } }
+                }
+            }
             .onAppear(perform: consumePrompt)
             .onChange(of: nav.pendingNovaPrompt) { _, _ in consumePrompt() }
+        }
+    }
+
+    private static let end = "bottom"
+
+    private func showNewest(_ proxy: ScrollViewProxy) {
+        proxy.scrollTo(Self.end, anchor: .bottom)
+        // Lo que recién se agregó todavía no tiene su tamaño: se repite ya medido.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))
+            proxy.scrollTo(Self.end, anchor: .bottom)
+        }
+    }
+
+    private func earlierButton(_ proxy: ScrollViewProxy) -> some View {
+        Button {
+            let first = store.novaMessages.suffix(shown).first?.id
+            shown += Self.page
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(30))
+                if let first { proxy.scrollTo(first, anchor: .top) }
+            }
+        } label: {
+            Text("Ver mensajes anteriores")
+                .font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .foregroundStyle(Theme.Colors.focusAccent)
+        .accessibilityIdentifier("nova.earlier")
+    }
+
+    private func pick(_ starter: FocusStarter) {
+        switch starter.action {
+        case .send(let text): quickSend = text
+        case .dictate: voiceRequests += 1
+        }
+    }
+
+    private var newDay: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            DaySeparator(day: Calendar.current.startOfDay(for: NovaResponder.referenceNow))
+            Text(store.personName.map { "¿En qué te ayudo, \($0)?" } ?? "¿En qué te ayudo?")
+                .font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
         }
     }
 
@@ -59,33 +179,18 @@ struct NovaView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HilanteLivingMark(phase: .resting, size: 64)
                     .padding(.bottom, 4)
-                Text("Dale un lugar\na lo que tienes en mente.")
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .font(.title.weight(.medium))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
-                Text("Escribe o dicta. Puedes revisar cada propuesta antes de aplicarla.")
+                Text("Planea tu tiempo\nconversando.")
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .font(.title.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text("En Hoy anotas algo rápido. Aquí Focus mira tu agenda y tus pendientes, te arma un plan y tú decides si se guarda.")
                     .font(.body).foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            // Las frases sugeridas son para el asistente: sin cuenta llevarían
-            // a un mensaje que no se puede enviar, así que su lugar lo ocupa
-            // la invitación a crearla.
-            if store.syncCredentials == nil {
-                accountInvitation
-            } else {
-                VStack(spacing: 0) {
-                    intentionCard("Guardar un pendiente", example: "Estudiar economía mañana",
-                                  icon: "checkmark.circle", prompt: "Tengo que estudiar economía mañana")
-                    Divider().padding(.leading, 48)
-                    intentionCard("Agendar una actividad", example: "Fútbol mañana a las 8 de la noche",
-                                  icon: "calendar.badge.plus", prompt: FocusExamples.prompts[0])
-                    Divider().padding(.leading, 48)
-                    intentionCard("Ordenar lo que sigue", example: "Empezar por lo importante",
-                                  icon: "line.3.horizontal.decrease", prompt: "Ordena mis pendientes")
-                }
-            }
+            // Sin cuenta no se puede pedir nada todavía: el lugar de las
+            // sugerencias lo ocupa la invitación a crearla.
+            if !canAsk { accountInvitation }
         }.padding(.top, 4)
     }
 
@@ -109,35 +214,127 @@ struct NovaView: View {
         .accessibilityIdentifier("nova.accountInvitation")
     }
 
-    private func intentionCard(_ title: String, example: String, icon: String, prompt: String) -> some View {
-        Button { draft = prompt } label: {
+    private func consumePrompt() {
+        guard let text = nav.pendingNovaPrompt else { return }
+        draft = text
+        nav.pendingNovaPrompt = nil
+    }
+}
+
+/// Los mensajes de un mismo día, seguidos.
+struct ConversationDay: Identifiable, Equatable {
+    let id: Date
+    var messages: [NovaMessage]
+
+    static func group(_ messages: some Sequence<NovaMessage>, calendar: Calendar = .current) -> [ConversationDay] {
+        messages.reduce(into: []) { days, message in
+            let day = calendar.startOfDay(for: message.timestamp)
+            // Un reloj que retrocedió no abre dos veces el mismo día.
+            if let last = days.last, day <= last.id { days[days.count - 1].messages.append(message) }
+            else { days.append(ConversationDay(id: day, messages: [message])) }
+        }
+    }
+
+    /// «Hoy», «Ayer» o «Lunes 21 de diciembre».
+    static func title(_ day: Date, now: Date, calendar: Calendar = .current) -> String {
+        if calendar.isDate(day, inSameDayAs: now) { return "Hoy" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) { return "Ayer" }
+        let format = DateFormatter()
+        format.calendar = calendar
+        format.timeZone = calendar.timeZone
+        format.locale = Locale(identifier: "es")
+        format.dateFormat = calendar.isDate(day, equalTo: now, toGranularity: .year) ? "EEEE d 'de' MMMM" : "d 'de' MMMM 'de' yyyy"
+        let text = format.string(from: day)
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+}
+
+private struct DaySeparator: View {
+    let day: Date
+
+    var body: some View {
+        Text(ConversationDay.title(day, now: NovaResponder.referenceNow))
+            .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+            .frame(maxWidth: .infinity)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Lo que se le puede pedir a Focus ahora, con un toque.
+struct FocusStartersView: View {
+    enum Style { case cards, chips }
+    @EnvironmentObject private var store: FocusDataStore
+    let style: Style
+    let onPick: (FocusStarter) -> Void
+
+    private var starters: [FocusStarter] {
+        FocusStarterPlanner.starters(
+            tasks: store.tasks, events: store.events + store.systemEvents,
+            memories: store.settings.novaMemoryEnabled ? NovaMemoryStore.shared.activeMemories.count : nil,
+            now: NovaResponder.referenceNow, limit: style == .cards ? 3 : FocusStarterPlanner.limit)
+    }
+
+    var body: some View {
+        switch style {
+        case .cards:
+            VStack(spacing: 0) {
+                ForEach(Array(starters.enumerated()), id: \.element.id) { index, starter in
+                    if index > 0 { Divider().padding(.leading, 60) }
+                    card(starter)
+                }
+            }
+            .padding(.vertical, 4)
+            .background(Theme.Colors.surface.opacity(0.82), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("nova.starters")
+        case .chips:
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) { ForEach(starters) { chip($0) } }
+                    .padding(.horizontal, 16)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("nova.starters")
+        }
+    }
+
+    private func card(_ starter: FocusStarter) -> some View {
+        Button { onPick(starter) } label: {
             HStack(spacing: 12) {
-                Image(systemName: icon)
+                Image(systemName: starter.symbol)
                     .font(.body.weight(.medium))
                     .foregroundStyle(Theme.Colors.focusAccent)
                     .frame(width: 36, height: 36)
                     .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 12))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                    Text(example).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                    Text(starter.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                    Text(starter.reason).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                 }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "arrow.up.left")
-                    .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                    .accessibilityHidden(true)
             }
-            .padding(.vertical, 12)
+            .padding(.horizontal, 12).padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Completa el borrador para que puedas revisarlo y enviarlo")
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("nova.starter.\(starter.id)")
     }
 
-    private func consumePrompt() {
-        guard let text = nav.pendingNovaPrompt else { return }
-        draft = text
-        nav.pendingNovaPrompt = nil
+    private func chip(_ starter: FocusStarter) -> some View {
+        Button { onPick(starter) } label: {
+            Label(starter.title, systemImage: starter.symbol)
+                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                .lineLimit(1)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(Theme.Colors.surface, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.Colors.border, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(starter.reason)
+        .accessibilityIdentifier("nova.starter.\(starter.id)")
     }
 }
 
@@ -185,6 +382,91 @@ private struct NovaConversationEntry: View {
     }
 }
 
+/// La conversación pasa por debajo del título sin mezclarse con él.
+private struct ReadableTitleBar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content.scrollEdgeEffectStyle(.hard, for: .top) } else { content }
+    }
+}
+
+/// El plan por aprobar, como se vería en la agenda: por día, con hora y color.
+private struct ProposalPlanView: View {
+    /// Lo secundario del plan, legible sobre la tarjeta en claro y en oscuro.
+    static let quiet = Theme.Colors.textPrimary.opacity(0.9)
+    let days: [ProposalDay]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(days) { day in
+                VStack(alignment: .leading, spacing: 12) {
+                    if let heading = day.heading(among: days, now: NovaResponder.referenceNow) {
+                        Text(heading)
+                            .font(.footnote.weight(.semibold)).foregroundStyle(Self.quiet)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    ForEach(day.lines) { ProposalLineRow(line: $0) }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct ProposalLineRow: View {
+    let line: ProposalLine
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var hourWidth: CGFloat = 46
+
+    private var tint: Color { line.kind == .removal ? Theme.Colors.danger : line.section?.color ?? Theme.Colors.focusAccent }
+    private var symbol: String {
+        switch line.kind {
+        case .task: return "circle"
+        case .change: return "arrow.triangle.2.circlepath"
+        case .removal: return "trash"
+        case .event, .other: return "arrow.right"
+        }
+    }
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        layout {
+            if dynamicTypeSize.isAccessibilitySize {
+                if let hours = line.hours { Text(hours).foregroundStyle(tint) }
+            } else {
+                leading.frame(width: hourWidth, alignment: .leading)
+                Capsule().fill(tint).frame(width: 3)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line.title).fontWeight(.medium).foregroundStyle(Theme.Colors.textPrimary)
+                    .strikethrough(line.kind == .removal, color: ProposalPlanView.quiet)
+                if let detail = line.detail {
+                    Text(detail).font(.footnote).foregroundStyle(ProposalPlanView.quiet)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([line.hours?.replacingOccurrences(of: "–", with: " a "), line.title, line.detail].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    @ViewBuilder private var leading: some View {
+        if let start = line.start {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(DateFormatters.hourMinute.string(from: start)).foregroundStyle(Theme.Colors.textPrimary)
+                if let end = line.end {
+                    Text(DateFormatters.hourMinute.string(from: end)).font(.footnote).foregroundStyle(ProposalPlanView.quiet)
+                }
+            }
+            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+        } else {
+            Image(systemName: symbol).foregroundStyle(tint)
+        }
+    }
+}
+
 private struct NovaSavedActionsView: View {
     var labels: [String]
 
@@ -219,6 +501,10 @@ struct NovaCaptureField: View {
     /// «+» de un widget).
     var focusRequests = 0
     var onFocusChange: (Bool) -> Void = { _ in }
+    /// Un pedido de un toque: sale por la misma puerta y no toca el borrador.
+    var quickSend: Binding<String?> = .constant(nil)
+    /// Cada vez que cambia, se abre el dictado.
+    var voiceRequests = 0
     var onSend: () -> Void
     @State private var focused = false
     @State private var inputHeight: CGFloat = 40
@@ -283,6 +569,12 @@ struct NovaCaptureField: View {
             if value { prepareAssistant() }
         }
         .onChange(of: focusRequests) { _, _ in focused = true }
+        .onChange(of: voiceRequests) { _, _ in openVoice() }
+        .onChange(of: quickSend.wrappedValue) { _, value in
+            guard let value else { return }
+            quickSend.wrappedValue = nil
+            submit(value, keepsDraft: true)
+        }
         .onChange(of: store.accountGeneration) { _, _ in
             // Invalidate sheet callbacks before dismissing: voice preserves its
             // draft on a system dismissal, but that draft belongs to this account.
@@ -365,9 +657,9 @@ struct NovaCaptureField: View {
                     return
                 }
                 NovaAIConsent.grant()
+                if trimmed == pendingText { text = "" }
                 pendingText = nil
                 showConsent = false
-                text = ""
                 store.resumeNovaMessageAfterConsent()
             } onDecline: {
                 guard let generation, generation == store.accountGeneration else { return }
@@ -380,13 +672,7 @@ struct NovaCaptureField: View {
 
     private var controls: some View {
         HStack(spacing: 4) {
-            Button {
-                focused = false
-                sendAfterDictation = false
-                reviewAfterDictation = false
-                voiceGeneration = store.accountGeneration
-                showVoice = true
-            } label: {
+            Button(action: openVoice) {
                 Image(systemName: "mic")
                     .font(.system(size: 20, weight: .medium))
                     .frame(width: 44, height: 44)
@@ -431,9 +717,17 @@ struct NovaCaptureField: View {
         Task { await NovaService.RuntimeCheck.shared.prepare() }
     }
 
+    private func openVoice() {
+        focused = false
+        sendAfterDictation = false
+        reviewAfterDictation = false
+        voiceGeneration = store.accountGeneration
+        showVoice = true
+    }
+
     private func submit() { submit(text) }
 
-    private func submit(_ text: String) {
+    private func submit(_ text: String, keepsDraft: Bool = false) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.utf16.count <= maxLength, store.novaWaitingText != value else { return }
         guard !store.isNovaTyping else {
@@ -441,15 +735,15 @@ struct NovaCaptureField: View {
             store.sendNovaMessageWhenFree(value)
             return
         }
-        send(value)
+        send(value, keepsDraft: keepsDraft)
     }
 
-    private func send(_ value: String) {
+    private func send(_ value: String, keepsDraft: Bool) {
         focused = false
         onSend()
         #if DEBUG
         if HilantePresentationFixture.submitIfNeeded(in: store, text: value) {
-            text = ""
+            if !keepsDraft { text = "" }
             return
         }
         #endif
@@ -458,7 +752,7 @@ struct NovaCaptureField: View {
             pendingText = value
             consentGeneration = store.accountGeneration
             showConsent = true
-        } else if store.novaLastFailedInput != value {
+        } else if store.novaLastFailedInput != value, !keepsDraft {
             text = ""
         }
     }
@@ -495,20 +789,25 @@ struct NovaFeedbackView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Label("Propuesta por revisar", systemImage: "square.and.pencil")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
-                    HilanteText(content: proposal.summary, compact: true)
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(Array(proposal.actionLabels.enumerated()), id: \.offset) { _, label in
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: "arrow.right").foregroundStyle(Theme.Colors.focusAccent)
-                                    .accessibilityHidden(true)
-                                Text(HilanteText.inline(label)).foregroundStyle(Theme.Colors.textPrimary)
-                            }.font(.subheadline)
+                    if proposal.needsSummary { HilanteText(content: proposal.summary, compact: true) }
+                    if proposal.lines.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(Array(proposal.actionLabels.enumerated()), id: \.offset) { _, label in
+                                HStack(alignment: .top, spacing: 10) {
+                                    Image(systemName: "arrow.right").foregroundStyle(Theme.Colors.focusAccent)
+                                        .accessibilityHidden(true)
+                                    Text(HilanteText.inline(label)).foregroundStyle(Theme.Colors.textPrimary)
+                                }.font(.subheadline)
+                            }
                         }
+                    } else {
+                        ProposalPlanView(days: ProposalDay.group(proposal.lines))
                     }
                     proposalControls
                 }
                 .padding(16)
-                .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 22))
+                // Lisa: el degradado de la pantalla no pasa por detrás de las letras.
+                .background(Theme.Colors.surfaceTinted, in: RoundedRectangle(cornerRadius: 22))
                 .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.Colors.focusAccent.opacity(0.25), lineWidth: 1))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("nova.proposal")
@@ -739,7 +1038,7 @@ struct NovaFeedbackView: View {
                 .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("nova.confirm")
                 .disabled(store.isNovaTyping)
             Button("Descartar") { store.cancelNovaProposal() }
-                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                .font(.subheadline.weight(.medium)).foregroundStyle(ProposalPlanView.quiet)
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .accessibilityIdentifier("nova.discard")

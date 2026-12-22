@@ -6389,11 +6389,41 @@ final class FocusDataStore: ObservableObject {
         return true
     }
 
+    /// El pendiente que un bloque recién agendado viene a resolver: el mismo
+    /// título y sin otro rato reservado más adelante.
+    private func pendingTask(for event: FocusEvent) -> FocusTask? {
+        guard event.isReminder != true else { return nil }
+        let title = NovaResponder.normalizeForFuzzy(event.title), now = Date()
+        return tasks.first { task in
+            !task.done && task.parentTaskId == nil && NovaResponder.normalizeForFuzzy(task.title) == title
+                && !events.contains { $0.id == task.linkedEventId && $0.startTime > now && $0.status != .cancelled }
+        }
+    }
+
+    /// Une el pendiente con su bloque: Hoy no lo muestra dos veces y, si no tenía
+    /// fecha, en Pendientes queda para ese día.
+    private func give(_ task: FocusTask, itsPlaceIn event: FocusEvent) {
+        var task = task
+        task.linkedEventId = event.id
+        if task.dueDate == nil { task.dueDate = Calendar.current.startOfDay(for: event.startTime) }
+        _ = updateTask(task)
+    }
+
     @discardableResult
     func updateEvent(_ event: FocusEvent) -> Bool {
         guard let index = events.firstIndex(where: { $0.id == event.id }) else { return keepInFocus(event) }
+        let calendar = Calendar.current, before = calendar.startOfDay(for: events[index].startTime), after = calendar.startOfDay(for: event.startTime)
         guard commitLocalMutation({
             events[index] = event
+            // El pendiente que se hace en ese bloque se mueve de día con él.
+            if before != after {
+                for id in event.linkedTaskIds {
+                    guard let task = tasks.firstIndex(where: { $0.id == id && $0.linkedEventId == event.id && !$0.done }),
+                          let due = tasks[task].dueDate, calendar.isDate(due, inSameDayAs: before) else { continue }
+                    tasks[task].dueDate = after
+                    enqueueSync(.task, id: id, operation: .upsert)
+                }
+            }
             events.sort { $0.startTime < $1.startTime }
             enqueueSync(.event, id: event.id, operation: .upsert)
         }) else { return false }
@@ -7438,7 +7468,9 @@ final class FocusDataStore: ObservableObject {
                     } else {
                         outcome.ignored.append("add_event(no_time_to_task_invalid)")
                     }
-                } else if let event = makeEvent(from: payload, userText: userText, isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming) {
+                } else if var event = makeEvent(from: payload, userText: userText, isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming) {
+                    let task = pendingTask(for: event)
+                    event.linkedTaskIds = task.map { [$0.id] } ?? []
                     // Anti-duplicado en el path del backend. El local path
                     // ya tenía esta defensa; ahora la centralizamos también
                     // acá para casos donde el backend genere la acción
@@ -7455,6 +7487,7 @@ final class FocusDataStore: ObservableObject {
                             outcome.ignored.append("persistence_failed")
                             break actionLoop
                         }
+                        if let task { give(task, itsPlaceIn: event) }
                         outcome.didMutate = true
                         outcome.changes.append(.event(event))
                         outcome.primaryEventId = event.id
@@ -8302,9 +8335,14 @@ final class FocusDataStore: ObservableObject {
     struct NovaPendingProposal: Identifiable {
         let id = UUID()
         let summary: String
+        /// Lo que lee el servidor para entender un ajuste («el sábado no puedo»).
         let actionLabels: [String]
+        /// Lo que lee la persona, por día. Vacío cuando bastan las etiquetas.
+        var lines: [ProposalLine] = []
         fileprivate let actions: [BackendAction]
         fileprivate let localIntents: [NovaIntent]
+        /// Con el plan a la vista, el título ya dice qué revisar; al eliminar o sin plan hay que explicarlo.
+        var needsSummary: Bool { lines.isEmpty || !localIntents.isEmpty }
         fileprivate let userText: String
         fileprivate let generation: UUID
         fileprivate var reviewedEvents: [FocusEvent] = []
@@ -8589,11 +8627,13 @@ final class FocusDataStore: ObservableObject {
         detectAndPromoteMentions(in: trimmed)
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
+        // Una serie semanal ocupa 12 semanas: va entera, para que «cámbialos a las 9» los cambie todos.
         let horizon = calendar.date(byAdding: .day, value: 45, to: today) ?? today
+        let ownHorizon = calendar.date(byAdding: .day, value: 120, to: today) ?? horizon
         let discussedIDs = Set(novaContext.freshDiscussedEvents.map(\.eventId))
         let contextEvents = assistantEvents.filter {
             $0.status != .done && $0.status != .cancelled &&
-            (($0.startTime >= today && $0.startTime <= horizon) || discussedIDs.contains($0.id))
+            (($0.startTime >= today && $0.startTime <= ($0.effectiveSource == .local ? ownHorizon : horizon)) || discussedIDs.contains($0.id))
         }.sorted { $0.startTime < $1.startTime }
         let discussedIds = novaContext.freshDiscussedEvents.map(\.eventId)
         let generation = accountGeneration
@@ -8830,7 +8870,7 @@ final class FocusDataStore: ObservableObject {
             } else { proposalRequest = userText }
             novaPendingProposal = NovaPendingProposal(
                 summary: "Revisa estos cambios antes de aplicarlos.",
-                actionLabels: actions.map(novaActionLabel), actions: actions,
+                actionLabels: actions.map(novaActionLabel), lines: proposalLines(for: actions), actions: actions,
                 localIntents: [], userText: proposalRequest, generation: accountGeneration,
                 reviewedEvents: reviewedEvents(for: actions), reviewedTasks: reviewedTasks(for: actions),
                 actionIDs: actionIDs,
@@ -8854,7 +8894,7 @@ final class FocusDataStore: ObservableObject {
             guard case .addRecurringEvent(_, let recurrence) = action else { return label }
             let pattern = recurrence.pattern.lowercased()
             let frequency = pattern == "daily" ? "cada día" : pattern == "weekdays" ? "de lunes a viernes" : "cada semana"
-            let count = min(recurrence.count ?? (pattern == "daily" ? 30 : pattern == "weekdays" ? 44 : 26), pattern == "weekly" ? 52 : 60)
+            let count = ProposalLine.count(recurrence)
             let weekdays = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
             let weekday = recurrence.weekday.flatMap { weekdays.indices.contains($0) ? weekdays[$0] : nil }
             let recurrenceDetails = [frequency, weekday, recurrence.startDate.map { "desde \($0)" }, "\(count) próximas"].compactMap { $0 }.joined(separator: " · ")
@@ -8881,6 +8921,65 @@ final class FocusDataStore: ObservableObject {
         case .saveMemory: return "Guardar una preferencia"
         case .forgetMemory: return "Olvidar información guardada"
         case .remember, .unsupported: return "Acción no disponible"
+        }
+    }
+
+    /// Los cambios como se leen en la agenda: cada uno en su día y con su hora.
+    func proposalLines(for actions: [BackendAction]) -> [ProposalLine] {
+        let now = NovaResponder.referenceNow
+        func moment(_ day: String?, _ time: String?) -> Date? { NovaTimeFormatter.resolveDate(dateString: day, timeString: time) }
+        func task(_ id: String) -> FocusTask? { tasks.first { $0.id.uuidString.lowercased() == id.lowercased() } }
+        func detail(_ parts: String?...) -> String? {
+            let said = parts.compactMap { $0 }.filter { !$0.isEmpty }
+            return said.isEmpty ? nil : said.joined(separator: " · ")
+        }
+        func created(_ payload: BackendEventCreate, _ recurrence: BackendRecurrence?, at index: Int) -> ProposalLine {
+            let day = payload.dateString ?? recurrence?.startDate, start = moment(day, payload.timeString)
+            let end = payload.endTimeString.flatMap { moment(day, $0) }.flatMap { limit in start.map { limit > $0 } == true ? limit : nil }
+            let isReminder = payload.icon?.lowercased() == "alarm"
+            let section = isReminder ? .reminder : sectionFromIcon(payload.icon ?? "") ?? NovaResponder.guessSection(for: payload.title) ?? .personal
+            let title = NovaResponder.normalizeForFuzzy(payload.title)
+            let isPending = !isReminder && recurrence == nil && tasks.contains { !$0.done && NovaResponder.normalizeForFuzzy($0.title) == title }
+            return ProposalLine(id: index, kind: .event, day: start ?? moment(day, "00:00"), start: start, end: end, title: payload.title,
+                detail: detail(payload.subtitle, payload.location, recurrence.map(ProposalLine.rhythm),
+                               payload.alarm == true ? "Con alarma" : nil, isPending ? "De tus pendientes" : nil), section: section)
+        }
+        return actions.enumerated().map { index, action in
+            switch action {
+            case .addEvent(let payload): return created(payload, nil, at: index)
+            case .addRecurringEvent(let payload, let recurrence): return created(payload, recurrence, at: index)
+            case .addTask(let new):
+                return ProposalLine(id: index, kind: .task, day: new.dateString.flatMap { moment($0, "00:00") }, title: new.label, detail: "Pendiente nuevo")
+            case .editEvent(let id, let updates):
+                guard let event = assistantEvent(UUID(uuidString: id)) else { break }
+                let moves = updates.dateString != nil || updates.timeString != nil
+                let day = updates.dateString ?? NovaTimeFormatter.formatISODate(from: event.startTime)
+                let start = moves ? moment(day, updates.timeString ?? NovaTimeFormatter.formatHourMinute(from: event.startTime)) ?? event.startTime : event.startTime
+                let end = updates.endTimeString.flatMap { moment(day, $0) }.flatMap { $0 > start ? $0 : nil }
+                return ProposalLine(id: index, kind: .change, day: start, start: start, end: end, title: updates.title ?? event.title,
+                    detail: detail(updates.title.map { _ in "Antes: «\(event.title)»" },
+                                   start != event.startTime ? ProposalLine.before(event.startTime, now: now) : nil,
+                                   updates.subtitle, updates.location, updates.alarm.map { $0 ? "Con alarma" : "Sin alarma" },
+                                   updates.alarm == nil && updates.reminderOffsets != nil ? "Cambia su aviso" : nil) ?? "Cambia", section: event.section)
+            case .deleteEvent(let id):
+                guard let event = assistantEvent(UUID(uuidString: id)) else { break }
+                return ProposalLine(id: index, kind: .removal, day: event.startTime, start: event.startTime, title: event.title, detail: "Se elimina", section: event.section)
+            case .deleteTask(let id):
+                return ProposalLine(id: index, kind: .removal, day: task(id)?.dueDate, title: task(id)?.title ?? "Tarea", detail: "Se elimina de tus pendientes")
+            case .completeTask(let id, let done):
+                return ProposalLine(id: index, kind: .change, day: task(id)?.dueDate, title: task(id)?.title ?? "Tarea", detail: done ? "Queda hecha" : "Vuelve a tus pendientes")
+            case .editTask(let id, let updates):
+                let old = task(id), day = updates.clearsDate ? nil : updates.date.flatMap { moment($0, "00:00") } ?? old?.dueDate
+                let start = updates.time.flatMap { moment(updates.date ?? old?.dueDate.map { NovaTimeFormatter.formatISODate(from: $0) }, $0) }
+                let was = updates.date == nil ? nil : old?.dueDate.map { ProposalLine.before($0, hasTime: false, now: now) } ?? "De tus pendientes"
+                return ProposalLine(id: index, kind: .change, day: day, start: start, title: updates.label ?? old?.title ?? "Tarea",
+                    detail: detail(updates.label == nil ? nil : old.map { "Antes: «\($0.title)»" }, was, updates.priority.map { "Prioridad \($0.lowercased())" },
+                                   updates.clearsDate ? "Queda sin fecha" : nil, updates.clearsTime ? "Queda sin hora" : nil,
+                                   updates.done.map { $0 ? "Queda hecha" : "Vuelve a tus pendientes" }))
+            case .saveMemory(_, let value, _): return ProposalLine(id: index, kind: .other, title: value, detail: "Focus lo va a recordar")
+            case .toggleTask, .forgetMemory, .remember, .unsupported: break
+            }
+            return ProposalLine(id: index, kind: .other, title: novaActionLabel(action))
         }
     }
 
@@ -9003,7 +9102,7 @@ final class FocusDataStore: ObservableObject {
         let deletions = localDeletionActions.keys.sorted().compactMap { localDeletionActions[$0] }
         if !confirmed, !deletions.isEmpty {
             novaPendingProposal = NovaPendingProposal(
-                summary: "Confirma qué quieres eliminar.", actionLabels: deletions.map(novaActionLabel),
+                summary: "Confirma qué quieres eliminar.", actionLabels: deletions.map(novaActionLabel), lines: proposalLines(for: deletions),
                 actions: [], localIntents: intents, userText: userText, generation: accountGeneration,
                 reviewedEvents: reviewedEvents(for: deletions), reviewedTasks: reviewedTasks(for: deletions),
                 localDeletionActions: localDeletionActions

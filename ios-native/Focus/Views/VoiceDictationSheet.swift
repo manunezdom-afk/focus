@@ -72,7 +72,7 @@ struct VoiceDictationSheet: View {
                 HStack(spacing: 8) {
                     Text(AssistantBrand.displayName).font(.subheadline.weight(.semibold))
                     Text("Voz").font(.caption.weight(.medium))
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .foregroundStyle(Theme.Colors.textPrimary)
                         .padding(.horizontal, 9).padding(.vertical, 4)
                         .background(Theme.Colors.focusAccentSoft, in: Capsule())
                     Spacer(minLength: 8)

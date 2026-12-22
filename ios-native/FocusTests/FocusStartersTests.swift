@@ -1,0 +1,108 @@
+import XCTest
+@testable import Focus
+
+/// Lo que la pestaña Focus ofrece pedir con un toque, y lo que pasa al aplicarlo.
+final class FocusStartersTests: XCTestCase {
+    private var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = TimeZone(identifier: "America/Santiago")!
+        return value
+    }
+
+    /// Marzo de 2026: el 10 es martes, el 8 domingo y el 9 lunes.
+    private func date(_ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 3, day: day, hour: hour, minute: minute))!
+    }
+
+    private func starters(_ tasks: [FocusTask] = [], _ events: [FocusEvent] = [], memories: Int? = 9, at now: Date) -> [FocusStarter] {
+        FocusStarterPlanner.starters(tasks: tasks, events: events, memories: memories, now: now, calendar: calendar)
+    }
+
+    private func sent(_ starter: FocusStarter?) -> String? {
+        guard case .send(let text) = starter?.action else { return nil }
+        return text
+    }
+
+    func testAnEmptyAccountStartsByTellingItsWeekOutLoud() {
+        let found = starters(memories: 0, at: date(10, 9))
+        XCTAssertEqual(found.map(\.id), ["tell", "know", "help"])
+        XCTAssertEqual(found.first?.action, .dictate)
+        // Con la memoria apagada no se ofrece algo que no se guardaría.
+        XCTAssertEqual(starters(memories: nil, at: date(10, 9)).map(\.id), ["tell", "help"])
+    }
+
+    func testTheOfferFollowsTheTimeOfDay() {
+        let class9 = FocusEvent(title: "Clases", startTime: date(11, 8), endTime: date(11, 10))
+        let dentist = FocusEvent(title: "Dentista", startTime: date(10, 17), endTime: date(10, 18))
+        let morning = starters([], [dentist, class9], at: date(10, 9))
+        XCTAssertEqual(morning.first?.id, "day")
+        XCTAssertEqual(morning.first?.reason, "Lo próximo: Dentista, a las 17:00.")
+        let afternoon = starters([], [dentist, class9], at: date(10, 14))
+        XCTAssertEqual(afternoon.first?.id, "now")
+        XCTAssertEqual(afternoon.first?.reason, "Tienes libre hasta las 17:00.")
+        XCTAssertEqual(starters([], [dentist, class9], at: date(10, 17, 20)).first?.reason, "Estás en Dentista.")
+        let night = starters([], [dentist, class9], at: date(10, 21))
+        XCTAssertEqual(night.first?.id, "tomorrow")
+        XCTAssertEqual(night.first?.reason, "Empiezas a las 8:00 con Clases.")
+        // Pasada la medianoche, «hoy» es el día que empieza.
+        XCTAssertEqual(starters([], [class9], at: date(11, 1)).first?.id, "day")
+        // Domingo por la tarde y lunes por la mañana: primero la semana.
+        XCTAssertEqual(starters([], [class9], at: date(8, 18)).first?.id, "week")
+        XCTAssertEqual(starters([], [class9], at: date(9, 9)).first?.id, "week")
+    }
+
+    func testAnExamIsPreparedOnceAndAppointmentsAreNot() {
+        let exam = FocusEvent(title: "Prueba de historia", startTime: date(13, 10))
+        let found = starters([], [exam], at: date(10, 9)).first
+        XCTAssertEqual(found?.id, "prepare")
+        XCTAssertEqual(found?.title, "Preparar Prueba de historia")
+        XCTAssertEqual(found?.reason, "Es el viernes a las 10:00.")
+        XCTAssertEqual(sent(found), "Ayúdame a preparar «Prueba de historia» del viernes: ármame un plan con mis horas libres.")
+        XCTAssertEqual(sent(starters([], [exam], at: date(12, 9)).first), "Ayúdame a preparar «Prueba de historia» de mañana: ármame un plan con mis horas libres.")
+        let study = FocusEvent(title: "Estudiar para prueba de historia", startTime: date(12, 16), endTime: date(12, 18))
+        XCTAssertFalse(starters([], [exam, study], at: date(10, 9)).contains { $0.id == "prepare" })
+        for title in ["Control médico", "Control dental", "Clases", "Preparar la presentación"] {
+            XCTAssertFalse(FocusStarterPlanner.needsPreparation(title), title)
+        }
+        for title in ["Examen final", "Entrevista de trabajo", "Viaje a Concepción", "Presentación con el equipo"] {
+            XCTAssertTrue(FocusStarterPlanner.needsPreparation(title), title)
+        }
+    }
+
+    func testPendingWorkGetsOrderAndATimeUnlessItIsAlreadyPlanned() {
+        let report = FocusTask(title: "Informe de química", dueDate: date(12))
+        let late = FocusTask(title: "Pagar la luz", dueDate: date(8)), loose = [FocusTask(title: "Regalo"), FocusTask(title: "Lavar el auto")]
+        let found = starters([report, late] + loose, at: date(10, 14))
+        XCTAssertEqual(found.first { $0.id == "tidy" }?.reason, "Tienes 1 atrasado y 2 sin fecha.")
+        let slot = found.first { $0.id == "slot" }
+        XCTAssertEqual(slot?.title, "Buscar un rato para informe de química")
+        XCTAssertEqual(slot?.reason, "Es para el jueves.")
+        XCTAssertEqual(sent(slot), "¿Cuándo me conviene hacer «Informe de química»? Propónme un horario libre antes del jueves.")
+        let block = FocusEvent(title: "Informe de química", startTime: date(11, 9), endTime: date(11, 11), linkedTaskIds: [report.id])
+        XCTAssertFalse(starters([report], [block], at: date(10, 14)).contains { $0.id == "slot" })
+        var done = report; done.done = true
+        XCTAssertEqual(starters([done], at: date(10, 14)).first?.id, "tell")
+    }
+
+    func testNeverOffersMoreThanFourAndEveryRequestIsReadable() {
+        let events = [FocusEvent(title: "Entrevista de práctica profesional en la universidad", startTime: date(12, 10)),
+                      FocusEvent(title: "Clases", startTime: date(10, 16), endTime: date(10, 18))]
+        let tasks = [FocusTask(title: "A"), FocusTask(title: "B"), FocusTask(title: "Informe", dueDate: date(12))]
+        for hour in 0..<24 {
+            let found = starters(tasks, events, memories: 1, at: date(10, hour))
+            XCTAssertEqual(found.count, 4)
+            XCTAssertEqual(Set(found.map(\.id)).count, 4)
+            XCTAssertTrue(found.allSatisfy { $0.title.count <= 48 && !$0.reason.contains("\n") && $0.reason.hasSuffix(".") }, "\(found)")
+        }
+    }
+
+    func testTheConversationIsSplitByDay() {
+        let messages = [date(8, 23, 50), date(9, 0, 10), date(9, 12), date(10, 9)].map { NovaMessage(role: .user, content: "x", timestamp: $0) }
+        let days = ConversationDay.group(messages, calendar: calendar)
+        XCTAssertEqual(days.map(\.messages.count), [1, 2, 1])
+        XCTAssertEqual(days.map { ConversationDay.title($0.id, now: date(10, 20), calendar: calendar) }, ["Domingo 8 de marzo", "Ayer", "Hoy"])
+        // Un mensaje con la hora corrida no repite un día que ya pasó.
+        let back = ConversationDay.group(messages + [NovaMessage(role: .nova, content: "y", timestamp: date(9, 13))], calendar: calendar)
+        XCTAssertEqual(back.map(\.messages.count), [1, 2, 2])
+    }
+}

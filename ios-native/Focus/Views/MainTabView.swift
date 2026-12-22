@@ -42,7 +42,10 @@ final class DeepLinkInbox: ObservableObject {
 
 @MainActor
 final class NavigationCoordinator: ObservableObject {
-    @Published var selectedTab: MainTab = .miDia
+    /// La barra de pestañas la asigna en cada toque, también en la que ya está abierta.
+    @Published var selectedTab: MainTab = .miDia {
+        didSet { if selectedTab == .nova { novaOpenings += 1 } }
+    }
     /// Alguien pidió anotar algo desde fuera (el «+» de un widget): Hoy pone
     /// el cursor en el campo de captura y apaga esta marca.
     @Published var pendingCaptureFocus = false
@@ -51,6 +54,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published var pendingAdviceTaskID: UUID?
     @Published var pendingCalendarDate: Date?
     @Published var showSettings = false
+    /// Sube cada vez que se abre la conversación, aunque ya estuviera a la vista.
+    @Published private(set) var novaOpenings = 0
 
     func openNova(prompt: String? = nil, segment: NovaSegment? = nil) {
         if let prompt, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

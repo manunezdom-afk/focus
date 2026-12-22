@@ -239,6 +239,77 @@ final class NovaExecutionTests: XCTestCase {
         XCTAssertEqual(store.events.count, 1)
     }
 
+    /// «Planea mi semana» agenda pendientes que ya existen: el bloque y el
+    /// pendiente son lo mismo, en Hoy, en Pendientes y al moverlo de día.
+    func testAPlannedBlockBelongsToItsPendingTaskAndMovesWithIt() throws {
+        let store = store()
+        func day(_ value: String) -> Date { NovaTimeFormatter.parseISODate(value)! }
+        func block(_ title: String, _ date: String, icon: String = "event") -> BackendAction {
+            .addEvent(BackendEventCreate(title: title, timeString: "15:00", endTimeString: icon == "event" ? "16:00" : nil, dateString: date,
+                section: nil, icon: icon, reminderOffsets: nil, reminderNotes: nil, location: nil, notes: nil, subtitle: nil))
+        }
+        let gift = FocusTask(title: "Comprar un regalo"), report = FocusTask(title: "Informe de química", dueDate: day("2027-09-17"))
+        let bank = FocusTask(title: "Llamar al banco")
+        for task in [gift, report, bank] { XCTAssertTrue(store.addTask(task)) }
+        store.receiveNovaResult(response([], mode: .proposal, proposed: [block("comprar un regalo", "2027-09-14"), block("Informe de química", "2027-09-15")]),
+                                userText: "Ayúdame a planear mi semana")
+        XCTAssertTrue(store.tasks.allSatisfy { $0.linkedEventId == nil }, "Nada cambia antes de aplicar")
+        store.confirmNovaProposal()
+        func task(_ original: FocusTask) throws -> FocusTask { try XCTUnwrap(store.tasks.first { $0.id == original.id }) }
+        let event = try XCTUnwrap(store.events.first { $0.linkedTaskIds == [gift.id] })
+        XCTAssertEqual(try task(gift).linkedEventId, event.id)
+        XCTAssertEqual(try task(gift).dueDate, day("2027-09-14"), "Sin fecha, queda para el día de su bloque")
+        XCTAssertNotNil(try task(report).linkedEventId)
+        XCTAssertEqual(try task(report).dueDate, day("2027-09-17"), "La fecha de entrega no se toca")
+        XCTAssertEqual(store.tasks.count, 3)
+
+        let move = BackendEventUpdates(title: nil, timeString: nil, endTimeString: nil, dateString: "2027-09-16", location: nil, reminderOffsets: nil, reminderNotes: nil)
+        store.receiveNovaResult(response([.editEvent(id: event.id.uuidString, updates: move)], requestID: "move"), userText: "mueve lo del regalo al jueves 16")
+        XCTAssertEqual(try task(gift).dueDate, day("2027-09-16"), "Se mueve de día con su bloque")
+        // Un aviso no reserva un rato: el pendiente sigue suelto.
+        store.receiveNovaResult(response([block("Llamar al banco", "2027-09-14", icon: "alarm")], requestID: "bank"), userText: "recuérdame llamar al banco el martes a las 3")
+        XCTAssertNil(try task(bank).linkedEventId)
+        XCTAssertNil(try task(bank).dueDate)
+        FocusLocalStore.flush()
+        XCTAssertEqual(FocusDataStore(restoreAccount: false, schedulesNotifications: false).tasks.first { $0.id == gift.id }?.dueDate, day("2027-09-16"))
+    }
+
+    func testAProposalReadsLikeTheAgendaDayByDay() throws {
+        let store = store()
+        func day(_ value: String) -> Date { NovaTimeFormatter.parseISODate(value)! }
+        let now = day("2027-09-14").addingTimeInterval(9 * 3600)
+        NovaResponder.testReferenceDate = now
+        defer { NovaResponder.testReferenceDate = nil }
+        func block(_ title: String, _ date: String, _ from: String, _ to: String? = nil) -> BackendEventCreate {
+            BackendEventCreate(title: title, timeString: from, endTimeString: to, dateString: date, section: nil, icon: "event",
+                reminderOffsets: nil, reminderNotes: nil, location: nil, notes: nil, subtitle: nil)
+        }
+        let gift = FocusTask(title: "Comprar un regalo"), report = FocusTask(title: "Informe de química", dueDate: day("2027-09-17"))
+        let bank = FocusTask(title: "Llamar al banco")
+        for task in [gift, report, bank] { XCTAssertTrue(store.addTask(task)) }
+        let meeting = FocusEvent(title: "Reunión de equipo", startTime: day("2027-09-14").addingTimeInterval(15 * 3600),
+                                 endTime: day("2027-09-14").addingTimeInterval(16 * 3600), section: .reunion)
+        XCTAssertTrue(store.addEvent(meeting))
+        let lines = store.proposalLines(for: [
+            .addTask(BackendTaskCreate(label: "Comprar pan", priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil, dateString: "2027-09-15")),
+            .addEvent(block("Comprar un regalo", "2027-09-15", "4:00 PM", "5:30 PM")),
+            .addEvent(block("Fútbol", "2027-09-15", "9:00 AM")),
+            .editTask(id: report.id.uuidString, updates: BackendTaskUpdates(date: "2027-09-16")),
+            .editEvent(id: meeting.id.uuidString, updates: BackendEventUpdates(title: nil, timeString: "16:30", endTimeString: nil, dateString: nil,
+                location: nil, reminderOffsets: nil, reminderNotes: nil)),
+            .deleteTask(id: bank.id.uuidString),
+            .addRecurringEvent(block("Clases de guitarra", "2027-09-21", "18:00"), BackendRecurrence(pattern: "weekly", weekday: 2, count: nil, startDate: "2027-09-21"))
+        ])
+        let days = ProposalDay.group(lines)
+        XCTAssertEqual(days.map { $0.heading(among: days, now: now) }, ["Hoy", "Mañana", "Jueves 16 de septiembre", "Martes 21 de septiembre", "Sin fecha"])
+        XCTAssertNil(days.last.flatMap { $0.heading(among: [$0], now: now) }, "Si nada tiene fecha, no hace falta decirlo")
+        XCTAssertEqual(days.map { $0.lines.map(\.title) }, [["Reunión de equipo"], ["Fútbol", "Comprar un regalo", "Comprar pan"], ["Informe de química"], ["Clases de guitarra"], ["Llamar al banco"]])
+        XCTAssertEqual(days.map { $0.lines.map(\.hours) }, [["16:30"], ["09:00", "16:00–17:30", nil], [nil], ["18:00"], [nil]])
+        XCTAssertEqual(days.map { $0.lines.map(\.detail) }, [["Antes: hoy a las 15:00"], [nil, "De tus pendientes", "Pendiente nuevo"],
+            ["Antes: viernes 17 de septiembre"], ["Cada martes · 26 veces"], ["Se elimina de tus pendientes"]])
+        XCTAssertEqual(days[1].lines[0].section, .entrenamiento)
+    }
+
     func testDestructiveResponseNeedsConfirmationAndUsesActualItemLabel() {
         let store = store()
         store.receiveNovaResult(response([event()]), userText: "dentista a las 11")

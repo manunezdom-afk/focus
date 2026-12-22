@@ -429,6 +429,25 @@ enum HilantePresentationFixture {
             mode: mode, proposedActions: mode == .proposal ? [action] : [], requestId: UUID().uuidString)
     }
 
+    /// Un plan de varios días sobre lo que trae `--home-preview=activities`.
+    private static func plan(in store: FocusDataStore) -> NovaService.Result {
+        func block(_ title: String, _ days: Int, _ from: String, _ to: String) -> BackendAction {
+            let day = Calendar.current.date(byAdding: .day, value: days, to: NovaResponder.referenceNow) ?? NovaResponder.referenceNow
+            return .addEvent(BackendEventCreate(title: title, timeString: from, endTimeString: to, dateString: NovaTimeFormatter.formatISODate(from: day),
+                section: nil, icon: "event", reminderOffsets: nil, reminderNotes: nil, location: nil, notes: nil, subtitle: nil))
+        }
+        var actions = [block("Cerrar la propuesta", 1, "10:00", "11:30"), block("Entrenar", 1, "19:00", "20:00"),
+                       block("Revisar el presupuesto", 2, "09:00", "10:00"), BackendAction.addTask(BackendTaskCreate(label: "Comprar pan",
+                           priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil, dateString: nil))]
+        if let meeting = store.events.first(where: { $0.title == "Reunión de equipo" }) {
+            actions.append(.editEvent(id: meeting.id.uuidString, updates: BackendEventUpdates(title: nil, timeString: "16:30", endTimeString: "17:00",
+                dateString: nil, location: nil, reminderOffsets: nil, reminderNotes: nil)))
+        }
+        return NovaService.Result(reply: "", actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1, shouldAskUser: false,
+            mode: .proposal, proposedActions: actions, requestId: UUID().uuidString,
+            followUpQuestion: "Repartí tus pendientes entre mañana y pasado, y moví la reunión para que no se cruce. ¿Te parece?")
+    }
+
     static func install(in store: FocusDataStore) {
         let args = CommandLine.arguments
         if args.contains("--ui-testing") {
@@ -469,6 +488,25 @@ enum HilantePresentationFixture {
             store.novaMessages = [NovaMessage(role: .user, content: "QA · Hoy tengo fútbol a las 21:00")]
             store.receiveNovaResult(result(mode: mode == "proposal" ? .proposal : .chatWithAction,
                                            blocked: mode == "error"), userText: "Hoy tengo fútbol a las 21:00")
+            return
+        }
+        if mode == "plan" {
+            let request = "Ayúdame a planear mi semana"
+            store.novaMessages = [NovaMessage(role: .user, content: request)]
+            store.receiveNovaResult(plan(in: store), userText: request)
+            return
+        }
+        if mode == "history" || mode == "yesterday" {
+            // Tres días de conversación: la pestaña debe abrir en lo último.
+            let last = mode == "yesterday" ? 1 : 0
+            store.novaMessages = (0..<72).map { index in
+                let age = TimeInterval((last + 2 - index / 24) * 86_400 - (index % 24) * 30)
+                let day = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-age + 60)
+                return NovaMessage(role: index.isMultiple(of: 2) ? .user : .nova,
+                                   content: index == 71 ? "Este es el último mensaje." : "Mensaje \(index + 1) de la conversación, con texto suficiente para ocupar un par de líneas.",
+                                   timestamp: day)
+            }
+            FocusLocalStore.saveSync(store.novaMessages, forKey: .novaMessages)
             return
         }
         let content = mode == "short" ? "Tu siguiente paso: **revisar la propuesta**." : """

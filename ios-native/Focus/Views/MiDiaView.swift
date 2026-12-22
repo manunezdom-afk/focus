@@ -324,7 +324,7 @@ struct MiDiaView: View {
                     if let receipt = store.pendingEventDeletion {
                         EventDeletionUndoBanner(receipt: receipt, identifier: "today.undoDelete")
                     }
-                    NovaCaptureField(text: $draft, identifier: "capture", placeholder: "¿Qué tienes en mente?",
+                    NovaCaptureField(text: $draft, identifier: "capture", placeholder: "Anota o dicta algo",
                                      restoresCarriedDraft: true, focusRequests: captureFocusRequests,
                                      onFocusChange: { captureFocused = $0 }) {}
                         .id("today.capture")

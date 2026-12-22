@@ -192,21 +192,28 @@ final class NovaLiveService: ObservableObject {
     private static var sharedRecognizer: SFSpeechRecognizer?
 
     private static func makeRecognizer() -> SFSpeechRecognizer? {
-        if let sharedRecognizer { return sharedRecognizer }
-        // El español de Chile y, si este iPhone no tiene su modelo, el primero
-        // que pueda transcribir sin salir del teléfono.
+        if sharedRecognizer == nil { sharedRecognizer = spanishRecognizer() }
+        return sharedRecognizer
+    }
+
+    /// El español de Chile y, si este iPhone no tiene su modelo, el primero
+    /// que pueda transcribir sin salir del teléfono.
+    private nonisolated static func spanishRecognizer() -> SFSpeechRecognizer? {
         let spanish = ["es_CL", "es_MX", "es_US", "es_ES"].lazy
             .compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }
-        let recognizer = spanish.first(where: \.supportsOnDeviceRecognition)
-            ?? spanish.first ?? SFSpeechRecognizer()
-        sharedRecognizer = recognizer
-        return recognizer
+        return spanish.first(where: \.supportsOnDeviceRecognition) ?? spanish.first ?? SFSpeechRecognizer()
     }
 
     /// Readies speech recognition before the first tap on the microphone. It
-    /// asks for no permission and opens no audio.
+    /// asks for no permission and opens no audio. Preguntarle al servicio de voz
+    /// puede tardar, y pasa justo cuando se acaba de abrir la app: fuera del hilo
+    /// de la pantalla no estorba al primer toque.
     static func prepare() {
-        _ = makeRecognizer()
+        guard sharedRecognizer == nil else { return }
+        Task.detached(priority: .utility) {
+            let recognizer = spanishRecognizer()
+            await MainActor.run { if sharedRecognizer == nil { sharedRecognizer = recognizer } }
+        }
     }
 
     init(permissions: Permissions = .system, microphone: Microphone = .system,
