@@ -463,7 +463,7 @@ class Picada(Ciudad):
     """Caída libre sobre el calendario encendido."""
     BEATS = [58.5] * 10; K0 = 50.0
     def extra(s): s.base = s.base * 2.4
-    def camera(s, t): q = (t - 58.5) / .5; k = q ** 1.5; return dict(loc=(s.hx + 3.2 - 2.9 * k, 2 + 13 * k, 13.5 - 11.6 * k), at=(s.hx + .6 - .4 * k, 14 + 16 * k, .6), roll=-.75 + .75 * k, lens=s.z(21, 18), shake=.004)
+    def camera(s, t): q = max(0, (t - 58.5) / .5); k = q ** 1.5; return dict(loc=(s.hx + 3.2 - 2.9 * k, 2 + 13 * k, 13.5 - 11.6 * k), at=(s.hx + .6 - .4 * k, 14 + 16 * k, .6), roll=-.75 + .75 * k, lens=s.z(21, 18), shake=.004)
 
 @plano('P18c', 59.0, 59.5)
 class Onda(Voz):
