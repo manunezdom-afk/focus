@@ -3,6 +3,9 @@ const fields = ['title', 'date', 'time', 'endTime', 'location', 'subtitle', 'rem
 const clone = value => JSON.parse(JSON.stringify(value))
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right)
 
+// El mismo máximo que acepta el servidor (NOVA_MAX_ACTIONS en novaPendingReview.js).
+export const MAX_PROPOSAL_ACTIONS = 30
+
 export function pendingReviewContext(suggestions = []) {
   const groups = new Map()
   for (const item of suggestions) {
@@ -10,7 +13,7 @@ export function pendingReviewContext(suggestions = []) {
     groups.set(item.batchId, [...(groups.get(item.batchId) || []), item])
   }
   for (const [id, items] of groups) {
-    if (!items.length || items.length > 12 || items.some(item => item.status !== 'pending')) continue
+    if (!items.length || items.length > MAX_PROPOSAL_ACTIONS || items.some(item => item.status !== 'pending')) continue
     const originalRequest = items[0].payload?.proposalContext?.originalRequest
     if (!originalRequest || originalRequest.length > 4000 || items.some(item => item.payload?.proposalContext?.id !== id ||
         item.payload.proposalContext.originalRequest !== originalRequest)) continue
@@ -47,7 +50,7 @@ export function pendingCalendarProposal(suggestions = []) {
     groups.get(item.batchId).push(item)
   }
   for (const [id, items] of groups) {
-    if (id.length > 128 || !items.length || items.length > 12 || items.some(item => item.status !== 'pending')) continue
+    if (id.length > 128 || !items.length || items.length > MAX_PROPOSAL_ACTIONS || items.some(item => item.status !== 'pending')) continue
     const originalRequest = items[0].payload?.proposalContext?.originalRequest
     if (typeof originalRequest !== 'string' || !originalRequest.trim() || originalRequest.length > 4000) continue
     if (items.some(item => item.payload?.proposalContext?.id !== id || item.payload.proposalContext.originalRequest !== originalRequest)) continue

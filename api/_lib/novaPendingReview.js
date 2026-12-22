@@ -1,9 +1,14 @@
+/**
+ * Cuántos cambios caben en un mensaje. Un dictado de dos minutos trae unos 25; con
+ * 12 se rechazaba el mensaje entero. iOS y la web usan el mismo número.
+ */
+export const NOVA_MAX_ACTIONS = 30
 // Review context describes an immutable client proposal, never saved state.
 export function sanitizePendingReview(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
       typeof raw.id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(raw.id) ||
       typeof raw.originalRequest !== 'string' || !raw.originalRequest.trim() || raw.originalRequest.length > 4000 ||
-      !Array.isArray(raw.actionLabels) || !raw.actionLabels.length || raw.actionLabels.length > 12 ||
+      !Array.isArray(raw.actionLabels) || !raw.actionLabels.length || raw.actionLabels.length > NOVA_MAX_ACTIONS ||
       raw.actionLabels.some(label => typeof label !== 'string' || !label.trim() || label.length > 400)) return null
   return { id: raw.id, originalRequest: raw.originalRequest, actionLabels: [...raw.actionLabels] }
 }

@@ -63,6 +63,21 @@ export function reserveRequestCost(routes) {
   if (amount > chatRequestCap()) throw Object.assign(new Error('request_cost_limit'), { code: 'request_cost_limit' })
   return amount
 }
+/**
+ * Un mensaje largo pide más espacio del que pagan dos intentos en el peor caso. La
+ * respuesta se ajusta a lo que el tope permite y se aparta el tope completo: el
+ * segundo intento solo parte si lo que costó de verdad el primero le deja lugar.
+ */
+export function affordableRoute(route) {
+  const cap = chatRequestCap()
+  let maxOutputTokens = route.maxOutputTokens
+  while (maxOutputTokens > 1024 && reserveAttemptCost({ ...route, maxOutputTokens }) > cap) maxOutputTokens = Math.max(1024, maxOutputTokens - 256)
+  return maxOutputTokens === route.maxOutputTokens ? route : { ...route, maxOutputTokens }
+}
+export function reserveWithinCap(routes) {
+  reserveRequestCost(routes.slice(0, 1))
+  return Math.min(chatRequestCap(), Math.round(routes.reduce((sum, route) => sum + reserveAttemptCost(route), 0) * 1000) / 1000)
+}
 const admissionOperations = new Set(['focus_ai_admit', 'focus_ai_begin_attempt', 'focus_ai_settle_attempt',
   'focus_ai_consume', 'focus_ai_finish', 'focus_ai_model_metrics', 'focus_ai_get_control', 'focus_ai_set_control', 'durable_replay_read'])
 function admissionDiagnostic(operation, outcome, started, signal, error) {

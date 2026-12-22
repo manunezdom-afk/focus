@@ -114,13 +114,41 @@ async function readBoundedResponse(response) {
   return data
 }
 
+const writtenText = data => (Array.isArray(data?.output) ? data.output : []).flatMap(item => Array.isArray(item?.content) ? item.content : [])
+  .map(content => typeof content?.text === 'string' ? content.text : '').join('') || (typeof data?.output_text === 'string' ? data.output_text : '')
+
+/**
+ * La lista era tan larga que la respuesta se cortó a medio escribir. Las acciones
+ * que alcanzó a cerrar están completas: se revisan como cualquier otra y se avisa
+ * que falta el resto. Devuelve null si no hay ninguna completa.
+ */
+export function salvageNovaPlan(text) {
+  const head = /"actions"\s*:\s*\[/.exec(String(text || ''))
+  if (!head) return null
+  const actions = []
+  let depth = 0, from = 0, quoted = false
+  for (let i = head.index + head[0].length; i < text.length; i++) {
+    const char = text[i]
+    if (quoted) { if (char === '\\') i++; else if (char === '"') quoted = false }
+    else if (char === '"') quoted = true
+    else if (char === '{') { if (!depth++) from = i }
+    else if (char === '}') {
+      if (--depth) continue
+      try { actions.push(JSON.parse(text.slice(from, i + 1))) } catch { return null }
+    } else if (char === ']' && !depth) break
+  }
+  return actions.length ? { mode: /"mode"\s*:\s*"proposal"/.test(text.slice(0, head.index)) ? 'proposal' : 'chat_with_action', actions, needsClarification: false, clarificationQuestion: null, userConfirmationText: '' } : null
+}
+
 /**
  * Extrae el texto JSON del payload de Responses API. Soporta ambos shapes
  * que OpenAI ha usado: `output_text` (atajo) y `output[].content[].text`.
  * Si no encuentra texto, lanza.
  */
 export function extractResponsesText(data) {
-  if (data?.status && data.status !== 'completed') throw Object.assign(new Error('incomplete_output'), { code: 'incomplete_output' })
+  if (data?.status && data.status !== 'completed') throw Object.assign(new Error('incomplete_output'), { code: 'incomplete_output',
+    // Solo si se acabó el espacio; una respuesta filtrada o cancelada no se rescata.
+    ...(data.status === 'incomplete' && data.incomplete_details?.reason === 'max_output_tokens' ? { partial: writtenText(data) } : {}) })
   if (data?.output?.some(item => item?.content?.some(content => content?.type === 'refusal'))) throw Object.assign(new Error('provider_refusal'), { code: 'provider_refusal' })
   if (typeof data?.output_text === 'string' && data.output_text.length > 0) {
     return data.output_text

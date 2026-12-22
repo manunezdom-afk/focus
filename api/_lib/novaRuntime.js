@@ -1,6 +1,6 @@
 import { sanitizePendingReview } from './novaPendingReview.js'
 import { buildDateContext } from './dateContext.js'
-import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText } from './openaiNova.js'
+import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText, salvageNovaPlan } from './openaiNova.js'
 import { NOVA_DOUBTS, activeIntentText, conversationReply, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, recentlyEditedTaskIds } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
@@ -12,7 +12,7 @@ import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimit
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
 import { novaTierRoute, selectNovaRoutes, shouldEscalateNova } from './novaRouter.js'
-import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost,
+import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost, reserveWithinCap, affordableRoute,
   beginNovaAttempt, settleNovaAttempt, recoverNovaReplay } from './novaAdmission.js'
 export { selectNovaRoutes } from './novaRouter.js'
 
@@ -83,7 +83,8 @@ export function prepareNovaRoute(body, dateContext, route) {
   const times = clockMentions(intent).length + relativeOffsets(intent).length
   // Con los huecos ya calculados el consejo es concreto y no choca con la agenda.
   let slots = !body.pendingReview && (!times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext) : null
-  const severalActivities = times >= 2 || times === 1 && temporalClauses(intent).length >= 2
+  // Un relato largo esconde más de una cosa aunque nombre una sola hora.
+  const severalActivities = times >= 2 || times === 1 && (temporalClauses(intent).length >= 2 || intent.length > 240)
   // La conversación pesa más que la parte menos relevante de la agenda cuando no
   // cabe todo: perder el hilo se nota más que no ver un pendiente lejano.
   const openTurns = Math.min(body.history.length, 10)
@@ -148,10 +149,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       if (error.code !== 'input_budget_exceeded') throw error
       routes = [primary]
     }
-    try { reserveUSD = reserveRequestCost(routes) } catch (error) {
-      if (error.code !== 'request_cost_limit' || routes.length < 2) throw error
-      routes = routes.slice(0, 1); reserveUSD = reserveRequestCost(routes)
-    }
+    routes = routes.map(affordableRoute)
+    reserveUSD = reserveWithinCap(routes)
   } catch (error) {
     return error.code === 'input_budget_exceeded' ? { httpStatus: 400, body: { error: 'input_budget_exceeded', requestId,
       message: 'Divide este mensaje en solicitudes más pequeñas para poder revisarlas bien.', actions: [] } } : unavailable(requestId)
@@ -187,6 +186,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     const route = routes[index]
     if (index > 0 && previousError === 'redundant_capture_clarification') route.routeReason = 'clarification_repair'
     const attemptReserve = reserveAttemptCost(route)
+    // Con un mensaje largo el segundo intento cabe solo si el primero costó poco.
+    if (index > 0 && Math.round((actualUSD + attemptReserve) * 1e9) / 1e9 > reserveUSD) break
     const authorization = await beginNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: index,
       route: { ...route, reason: previousError || route.routeReason }, reserveUSD: attemptReserve })
     if (authorization.status !== 'started') {
@@ -198,7 +199,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       await settleNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: index, actualUSD: 0, outcome: 'failed' })
       break
     }
-    let data, result, error
+    let data, result, error, understood = null
     const attemptStarted = Date.now(); attempts++
     try {
       data = await callProviders.openai({ model: route.model, apiKey: process.env.OPENAI_API_KEY.trim(), reqId: requestId,
@@ -206,10 +207,16 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
         maxOutputTokens: route.maxOutputTokens, maxInputTokens: route.maxInputTokens,
         reasoningEffort: route.reasoningEffort, timeoutMs: route.timeoutMs,
         signal: AbortSignal.any([signal, AbortSignal.timeout(route.timeoutMs)]) })
-      const output = extractResponsesText(data)
-      if (output.length > 100000) throw Object.assign(new Error('output_too_large'), { code: 'output_too_large' })
-      let payload
-      try { payload = expandNovaPlan(JSON.parse(output)) } catch { throw Object.assign(new Error('invalid_json'), { code: 'invalid_json' }) }
+      let payload, cut = false
+      try {
+        const output = extractResponsesText(data)
+        if (output.length > 100000) throw Object.assign(new Error('output_too_large'), { code: 'output_too_large' })
+        try { payload = expandNovaPlan(JSON.parse(output)) } catch { throw Object.assign(new Error('invalid_json'), { code: 'invalid_json' }) }
+      } catch (failure) {
+        payload = failure.partial ? expandNovaPlan(salvageNovaPlan(failure.partial)) : null
+        if (!payload) throw failure
+        cut = true
+      }
       // Los bloques que ya están en la propuesta abierta no se piden de nuevo: al
       // contestar se juntan con lo que esta persona acaba de agregar.
       if (body.pendingProposal && payload.actions?.length > 1 && !activePendingProposal(body.message, body.pendingProposal, body.events)) {
@@ -220,7 +227,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId }
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut }
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
       // muestra como propuesta, y nada se guarda sin que la persona la acepte.
@@ -236,6 +243,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
         // última lectura manda: ya sabía que la primera había dejado dudas.
         const plain = validateNovaPlan({ ...review, trust: true, keepValid: true })
         if (plain.validation.ok && (size(plain) || !size(trusted?.plan))) trusted = { plan: plain, data, route, startedAt: attemptStarted }
+        if (plain.validation.ok) understood = plain
       }
       result.validation.issues.forEach(issue => doubted.add(issue))
       if (!result.validation.ok) error = Object.assign(new Error('invalid_plan'), { code: 'invalid_plan' })
@@ -273,7 +281,10 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     previousError = result?.validation?.issues.includes('redundant_capture_clarification') ? 'redundant_capture_clarification'
       : error ? errorCode(error) : result?.shouldAskUser ? 'resolvable_clarification' : 'none'
     if (!trackingOK) { response = unavailable(requestId); break }
-    if (result) response = { httpStatus: 200, body: { ...result,
+    // Se pensó otra vez una respuesta que ya servía: gana la que anota más.
+    const before = response.httpStatus === 200 && response.body.validation?.ok !== false ? response.body : null
+    if (before && result?.validation.ok === false && size(understood) > size(before)) result = understood
+    if (result && !(before && (result.validation.ok === false || size(result) < size(before)))) response = { httpStatus: 200, body: { ...result,
       processing: { route: 'remote_ai', model: route.model, reason: route.routeReason,
         provider: providerEvidence(data), durationMs: Date.now() - attemptStarted, estimatedCostUSD: estimate } } }
     if (shouldEscalateNova({ error, result, route, nextRoute: routes[index+1], body }) && admission.budget_level !== 'economy') continue

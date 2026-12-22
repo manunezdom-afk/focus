@@ -12,7 +12,18 @@ const profiles = Object.freeze({
   terra: { input: 18000, output: 1600, reasoningEffort: 'none', timeoutMs: 18000, events: 24, tasks: 20, memories: 8 },
   sol: { input: 24000, output: 3000, reasoningEffort: 'low', timeoutMs: 26000, events: 40, tasks: 30, memories: 8 },
 })
-export const NOVA_CHAT_LIMITS = Object.freeze({ ...profiles.sol })
+export const NOVA_CHAT_LIMITS = Object.freeze({ ...profiles.sol, output: 4000, timeoutMs: 30000 })
+/**
+ * Un minuto de dictado son 15 o 20 cosas, y escribir cada una ocupa unos 75 tokens.
+ * Con el espacio de un mensaje corto la respuesta se cortaba y se perdía la lista
+ * entera. El largo solo da más espacio y más tiempo: el modelo y su precio son los
+ * mismos, y el tope de costo por mensaje también.
+ */
+const listRoom = body => Math.min(NOVA_CHAT_LIMITS.output, Math.max(String(body.message || '').length * 4,
+  // Ajustar una propuesta obliga a escribirla completa otra vez.
+  (body.pendingProposal?.actions?.length || 0) * 110))
+/** El mensaje cuenta entero contra la entrada: si es largo trae su propio espacio. */
+const messageRoom = body => Math.max(0, Buffer.byteLength(String(body.message || ''), 'utf8') - 1200)
 const normalize = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const matches = (text, pattern) => [...text.matchAll(pattern)].length
 const setting = (name, fallback, ceiling) => {
@@ -22,7 +33,7 @@ const setting = (name, fallback, ceiling) => {
   return Math.min(Math.floor(value), ceiling)
 }
 
-/** Pure, inspectable routing. Length and total stored context are never signals. */
+/** Pure, inspectable routing. Length and total stored context never change the tier. */
 export function analyzeNovaRequest(body = {}) {
   const current = normalize(body.message)
   const text = normalize(activeIntentText(body.message, body.history || []))
@@ -48,8 +59,11 @@ export function analyzeNovaRequest(body = {}) {
   }).length
   const signals = { planning, week, constraints, conflicts, bulkDestructive, independentClauses, explicitTimes, timeMentions, references, continuation, relevantItems,
     ...(pending ? { pendingRefinement: true, pendingBlocks: pending.actions.length } : {}) }
+  // «Ayúdame a organizar la semana: mañana a las 10… a las 12…»: con todas las horas ya
+  // dichas hay que anotar, no planificar, y pensar de más solo la hace esperar.
+  const dictated = !pending && timeMentions >= 6 && constraints < 2 && !conflicts
   const deep = originalDecision?.tier === 'sol' || pending && week && constraints >= 1 && pending.actions.length >= 4
-    || planning && ((week && (constraints >= 2 || actions >= 4 || relevantItems >= 12))
+    || planning && !dictated && ((week && (constraints >= 2 || actions >= 4 || relevantItems >= 12))
     || (conflicts && constraints >= 2) || (constraints >= 4 && actions >= 4))
   const moderate = planning || conflicts || bulkDestructive || independentClauses >= 3 || timeMentions >= 3
     || (references >= 2 && (body.history || []).length >= 4)
@@ -61,14 +75,15 @@ export function analyzeNovaRequest(body = {}) {
   return { tier, reason, signals }
 }
 
-export function novaTierRoute(complexity, repairing = false) {
+export function novaTierRoute(complexity, repairing = false, room = 0) {
   if (!Object.hasOwn(profiles, complexity)) throw Object.assign(new Error('unsupported_model_tier'), { code: 'unsupported_model_tier' })
   const profile = profiles[complexity]
   // An ordinary capture gets a little more space only if it actually needs repair.
-  const output = repairing ? Math.max(profile.output, profiles.terra.output) : profile.output
+  const output = Math.max(profile.output, repairing ? profiles.terra.output : 0, room)
   const inputCap = setting('AI_NOVA_LUNA_MAX_INPUT_TOKENS', profile.input, profile.input)
   const outputCap = setting('AI_NOVA_LUNA_MAX_OUTPUT_TOKENS', output, output)
   return { ...profile, provider: 'openai', tier: 'luna', model: NOVA_CHAT_MODEL,
+    timeoutMs: room > profile.output ? Math.min(NOVA_CHAT_LIMITS.timeoutMs, Math.max(profile.timeoutMs, 8000 + output * 6)) : profile.timeoutMs,
     maxInputTokens: Math.min(inputCap, novaInputTokenLimit(profile.input)),
     maxOutputTokens: novaOutputTokenLimit(process.env.AI_MAX_OUTPUT_TOKENS, outputCap, outputCap) }
 }
@@ -76,13 +91,16 @@ export function novaTierRoute(complexity, repairing = false) {
 export function selectNovaRoutes(body = {}) {
   const decision = analyzeNovaRequest(body)
   const captures = !decision.signals.planning && decision.tier !== 'sol'
+  const room = listRoom(body), extra = messageRoom(body)
   // Una lista de actividades usa menos agenda de contexto, para que el segundo
   // intento siempre quepa en el tope de costo por petición.
-  const fit = route => captures && decision.tier === 'terra' ? { ...route, maxInputTokens: Math.min(route.maxInputTokens, 12300) } : route
+  const fit = route => ({ ...route, maxInputTokens: Math.min(NOVA_CHAT_LIMITS.input,
+    (captures && decision.tier === 'terra' ? Math.min(route.maxInputTokens, 12300) : route.maxInputTokens) + extra) })
+  const first = fit(novaTierRoute(decision.tier, false, room)), second = fit(novaTierRoute(decision.tier, true, room))
   return [
-    { ...fit(novaTierRoute(decision.tier)), routeReason: decision.reason, decision },
+    { ...first, routeReason: decision.reason, decision },
     // El segundo intento razona un poco: repetir igual solo repetiría el error.
-    { ...fit(novaTierRoute(decision.tier, true)), ...(captures ? { reasoningEffort: 'low', timeoutMs: 18000 } : {}),
+    { ...second, ...(captures ? { reasoningEffort: 'low', timeoutMs: Math.max(18000, second.timeoutMs) } : {}),
       routeReason: 'reserved_recovery', decision },
   ]
 }
@@ -101,6 +119,8 @@ export function shouldEscalateNova({ error, result, route, nextRoute, body }) {
   if (result?.validation?.ok === false) return result.validation.issues.length > 0
     && result.validation.issues.every(issue => (saidTimes >= 2 ? listRepairable : repairable).has(issue))
   if (result?.shouldAskUser) {
+    // Dictó una lista con sus horas y volvió solo una pregunta: se lee otra vez.
+    if (saidTimes >= 3 && !body?.pendingProposal && !body?.pendingReview && !/[?¿]/.test(body?.message || '')) return true
     if (/\bhora\b/.test(normalize(result.reply)) && relativeOffsets(body.message).length) return true
     // A model may over-ask a clearly supplied hour. Retry only when the exact
     // missing field it asks for is explicit in this request/active continuation.
@@ -118,6 +138,18 @@ export function shouldEscalateNova({ error, result, route, nextRoute, body }) {
     if (/\bque dia\b/.test(normalize(result.reply)) && clockMentions(body?.message).length
       && !/\b(?:hoy|manana|ayer|lunes|martes|miercoles|jueves|viernes|sabado|domingo|semana|mes|dia)\b/.test(normalize(body.message))) return true
     return /\ba que hora\b/.test(normalize(result.reply)) && /\b(?:[012]?\d:[0-5]\d|a las?\s*\d{1,2}\s*(?:am\b|pm\b|a\.\s*m|p\.\s*m))/.test(scope)
+  }
+  if (result && !body?.pendingProposal && !body?.pendingReview && !/[?¿]/.test(body?.message || '')) {
+    const made = (result.actions?.length || 0) + (result.proposed_actions?.length || 0)
+    // «Entendí: el partido es a las 14:00 y sigues a las 12:00», y no lo anotó.
+    if (!made && saidTimes >= 2) return true
+    // «¿Quieres que anote comprar pan, leche y huevos?» a quien acaba de pedirlo.
+    const content = text => normalize(text).match(/[a-z]{4,}/g) || [], told = content(body?.message), offered = new Set(content(result.reply))
+    if (!made && /\bquieres que (?:te |lo |la |los |las )*(?:anote|agregue|agende|guarde|cree|registre|programe|ponga)\b/.test(normalize(result.reply))
+      && told.length && told.filter(word => offered.has(word)).length * 2 > told.length) return true
+    // Anotó casi todo y preguntó por una hora que ya le habían dicho.
+    const doubt = /\?/.test(result.follow_up_question || '') ? clockMentions(result.follow_up_question) : [], said = clockMentions(body?.message)
+    if (made && saidTimes >= 2 && doubt.length && doubt.every(time => said.includes(time)) && !/\b(?:te lo|te los|te la|te las|te|lo|los) agend/.test(normalize(result.follow_up_question))) return true
   }
   if (result) return false
   return !!error && (structural.has(error.code) || error.status >= 500 || !error.status)

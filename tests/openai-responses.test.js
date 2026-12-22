@@ -41,7 +41,7 @@ test('Luna limits output including reasoning',async()=>{
  globalThis.fetch=async(_url,options)=>{requests.push(JSON.parse(options.body));return {ok:true,json:async()=>({status:'completed',output_text:'{}'})}}
  try {
   for(const reasoningEffort of ['none','low']) await callOpenAINova({reasoningEffort,systemPrompt:'safe',message:'hola',apiKey:'offline-test',maxOutputTokens:99999})
-  assert.deepEqual(requests.map(r=>r.max_output_tokens),[3000,3000])
+  assert.deepEqual(requests.map(r=>r.max_output_tokens),[4000,4000])
   assert.deepEqual(requests.map(r=>r.reasoning.effort),['none','low'])
  }finally{globalThis.fetch=saved}
 })
@@ -61,9 +61,9 @@ test('provider timeouts are capped per request and preserve an earlier runtime c
  globalThis.fetch=async(_url,options)=>{signals.push(options.signal);return{ok:true,json:async()=>({status:'completed',output_text:'{}'})}}
  try {
   for(const timeoutMs of [12000,18000,999999])await callOpenAINova({systemPrompt:'safe',message:'hola',apiKey:'offline-test',timeoutMs})
-  assert.deepEqual(timeouts,[12000,18000,26000])
+  assert.deepEqual(timeouts,[12000,18000,30000])
   const overall=new AbortController();overall.abort(new DOMException('Global request deadline','TimeoutError'))
   await callOpenAINova({model:'gpt-5.6-luna',systemPrompt:'safe',message:'hola',apiKey:'offline-test',signal:overall.signal})
-  assert.equal(timeouts.at(-1),26000);assert.equal(signals.at(-1).aborted,true);assert.equal(signals.at(-1).reason,overall.signal.reason)
+  assert.equal(timeouts.at(-1),30000);assert.equal(signals.at(-1).aborted,true);assert.equal(signals.at(-1).reason,overall.signal.reason)
  }finally{globalThis.fetch=savedFetch;AbortSignal.timeout=savedTimeout}
 })

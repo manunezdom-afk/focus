@@ -2,6 +2,7 @@
 // le cuadra, rechaza el mensaje entero («algo no me cuadró del todo»). Aquí se
 // deja la respuesta en la forma que esa revisión acepta (NovaActionValidator y
 // NovaService de iOS), para que lo que la IA entendió siempre llegue a la agenda.
+import { NOVA_MAX_ACTIONS } from './novaPendingReview.js'
 const fold = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const orphan = new Set(['jugar', 'comer', 'cenar', 'almorzar', 'dormir', 'salir', 'volver', 'estudiar', 'trabajar', 'leer', 'escribir',
   'llamar', 'comprar', 'pagar', 'responder', 'preparar', 'revisar', 'limpiar'])
@@ -88,9 +89,11 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
   const named = new Set(actions.flatMap(action => action.event ? [fold(action.event.title)] : action.type === 'edit_event' ? [action.id] : []))
   const waiting = pendingProposal.actions.filter(action => !named.has(action.event ? fold(action.event.title) : action.id))
     .map(action => action.event ? { type: 'add_event', event: { section: 'evening', icon: 'event', ...action.event } } : action)
-  const together = [...waiting, ...actions].slice(0, 12)
+  const together = [...waiting, ...actions].slice(0, NOVA_MAX_ACTIONS)
+  const outside = waiting.length + actions.length - together.length
   const id = String(received.find(action => action.actionId)?.actionId || '').split(':')[0]
   return { ...body, reply: 'Revisa estos cambios antes de aplicarlos.', mode: 'proposal', actions: [], execution_pending: true, replacesProposalId: open,
     proposed_actions: together.map((action, index) => id ? { ...action, actionId: `${id}:${index}` } : action),
-    follow_up_question: followUp || (waiting.length ? 'Lo sumé a la propuesta que tenías abierta.' : null) }
+    follow_up_question: outside ? `Lo sumé a la propuesta que tenías abierta, pero ${outside === 1 ? 'quedó 1 cambio' : `quedaron ${outside} cambios`} fuera. Aplícala y repíteme lo que falta.`
+      : followUp || (waiting.length ? 'Lo sumé a la propuesta que tenías abierta.' : null) }
 }

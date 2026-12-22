@@ -3,6 +3,7 @@
 // quitar los bloqueos por palabras. Revisa cada respuesta con las mismas reglas que
 // aplica la app instalada (build 54). No toca Supabase ni cuentas. Unos US$0,08; tope US$0,14.
 // Uso: node …/enredados.mjs <salida.json> [--only=M01,M02]
+import './red.mjs'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { randomUUID } from 'node:crypto'

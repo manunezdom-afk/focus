@@ -11,7 +11,12 @@ function withPeriod(hour, period) {
   if (/noche/.test(period)) return base < 6 ? base : base + 12
   return base + (/pm|tarde/.test(period) ? 12 : 0)
 }
-export function explicitClockEvidence(text) {
+/**
+ * La hora que quedó dicha sin lugar a dudas. «A las 4:30» puede ser de la mañana o de
+ * la tarde igual que «a las 4»: el teléfono escribe así lo que se dicta. Solo «04:30»,
+ * «16:30» o un «de la tarde» lo dejan claro. `clock24`: texto de Focus, que usa 24 horas.
+ */
+export function explicitClockEvidence(text, { clock24 = false } = {}) {
   const value = norm(text)
   const pattern = new RegExp(`\\b(a las?\\s+)?(${hourWord})(?::([0-5]\\d))?\\s*(am|pm|de la manana|de la madrugada|de la tarde|de la noche)?\\b`, 'g')
   const clocks = []
@@ -27,7 +32,7 @@ export function explicitClockEvidence(text) {
     if (match[4]) {
       if (hour < 1 || hour > 12) continue
       hour = withPeriod(hour, match[4])
-    } else if (!match[3] && hour <= 12) { clocks.push(null); continue } // Ambiguous starts must not turn a range end into the start.
+    } else if (hour <= 12 && (!match[3] || !clock24 && !/^0/.test(match[2]))) { clocks.push(null); continue } // Ambiguous starts must not turn a range end into the start.
     if (hour > 23) continue
     clocks.push(`${String(hour).padStart(2, '0')}:${match[3] || '00'}`)
   }
@@ -57,6 +62,15 @@ export function clockMentions(text) {
 export const saysClock = (text, time) => {
   const [hour, minute] = String(time).split(':').map(Number)
   return clockMentions(text).includes((hour % 12) * 60 + minute)
+}
+
+/** «De nueve a once estudio»: también dijo la hora en que empieza. */
+export const saysStart = (text, time) => {
+  if (saysClock(text, time)) return true
+  const [hour, minute] = String(time).split(':').map(Number)
+  const range = new RegExp(`\\b(?:de|desde|entre)\\s+(?:las?\\s+)?(${hourWord})(?:[:.]([0-5]\\d)|\\s+y\\s+(media|cuarto))?\\s+(?:a|y|hasta)\\s+(?:las?\\s+)?${hourWord}\\b`, 'g')
+  return [...norm(text).matchAll(range)].some(match => (hourOf(match[1]) % 12) * 60
+    + Number(match[2] || (match[3] === 'media' ? 30 : match[3] ? 15 : 0)) === (hour % 12) * 60 + minute)
 }
 
 /**

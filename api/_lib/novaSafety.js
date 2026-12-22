@@ -8,6 +8,14 @@ import { sanitizePendingProposal } from './novaPendingProposal.js'
 // reach a prompt; diagnostics never contain the user's input or provider body.
 /** Mensajes de conversación que se leen: unas diez idas y vueltas. */
 export const HISTORY_MESSAGES = 20
+/**
+ * De cada mensaje anterior bastan 1000 caracteres, salvo del último que escribió la
+ * persona: si contesta una pregunta sobre un dictado largo, hay que verlo completo.
+ */
+const historyLimits = history => {
+  const last = history.findLastIndex(item => item.role === 'user')
+  return history.map((item, index) => ({ ...item, content: item.content.slice(0, index === last ? 4000 : 1000) }))
+}
 const text = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : ''
 const list = (value, limit) => Array.isArray(value) ? value.slice(0, limit) : []
 
@@ -28,9 +36,9 @@ export function sanitizeNovaRequest(raw) {
     clientNow: typeof raw.clientNow === 'number' && Number.isFinite(raw.clientNow) ? raw.clientNow : undefined,
     clientTimezone: text(raw.clientTimezone, 80),
     novaPersonality: text(raw.novaPersonality, 20),
-    history: list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
+    history: historyLimits(list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
       .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
-      .map(h => ({ role: h.role, content: text(h.content, 1000), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) })),
+      .map(h => ({ role: h.role, content: h.content.trim(), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),
     events: list(raw.events, 80).filter(e => e && !e.done && !e.completed && !e.cancelled && text(e.title, 120)).map(e => ({
       id: text(e.id, 64), title: text(e.title, 120), subtitle: text(e.subtitle, 160),
       time: text(e.time, 20), endTime: text(e.endTime, 20), date: text(e.date, 10), section: text(e.section, 20),
@@ -110,8 +118,8 @@ export function novaInputUpperBound({ systemPrompt = '', message = '', history =
   return fixed + looseTokens(context + JSON.stringify(history)) + Buffer.byteLength(message, 'utf8') + 256
 }
 export function boundNovaInput({ systemPrompt, message, history = [], schema, maxInputTokens = novaInputTokenLimit() }) {
-  const boundedHistory = history.filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
-    .slice(-HISTORY_MESSAGES).map(h => ({ role: h.role, content: h.content.slice(0, 1000) }))
+  const boundedHistory = historyLimits(history.filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
+    .slice(-HISTORY_MESSAGES).map(h => ({ role: h.role, content: h.content })))
   while (boundedHistory.length && novaInputUpperBound({ systemPrompt, message, history: boundedHistory, schema }) > maxInputTokens) boundedHistory.shift()
   if (novaInputUpperBound({ systemPrompt, message, history: boundedHistory, schema }) > maxInputTokens) {
     const error = new Error('input_budget_exceeded'); error.code = 'input_budget_exceeded'; throw error
