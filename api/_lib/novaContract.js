@@ -369,7 +369,7 @@ function planningIssues(schedules, events, scope, dateContext) {
   for (const item of schedules) {
     const from = clockMinutes(item.time), to = from + item.duration
     if (from == null || to > 1440) { issues.add('invalid_planned_interval'); continue }
-    if (day && item.date !== day) issues.add('planned_date_conflict')
+    if (day && item.date !== day && !namesDay(scope, item.date, dateContext)) issues.add('planned_date_conflict')
     for (const match of text.matchAll(/\bno\s+([^.;,]{0,80}?)\b(antes|despues)\s+(?:de\s+)?(?:las?\s*)?(\d{1,2})(?::(\d{2}))?(?:\s*(am|pm))?/g)) {
       let hour = Number(match[3])
       if (match[5]) hour = hour % 12 + (match[5] === 'pm' ? 12 : 0)
@@ -935,6 +935,8 @@ const weekdayNames = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'vier
 const weekdayName = dateISO => weekdayNames[new Date(`${dateISO}T12:00:00Z`).getUTCDay()]
 const accented = day => ({ miercoles: 'miércoles', sabado: 'sábado' })[day] || day
 const namesDay = (text, dateISO, context) => new RegExp(`\\b${weekdayName(dateISO)}\\b`).test(norm(text)) || expectedCivilDate(text, context) === dateISO
+  // «Prepara mañana y qué dejo listo hoy»: nombró los dos.
+  || dateISO === context?.todayISO && /\bhoy\b/.test(norm(text)) || dateISO === context?.tomorrow && /(?<!\b(?:la|esta) )\bmanana\b/.test(norm(text))
 /**
  * «El viernes a las 12 de la noche» es cuando termina el viernes: sábado 00:00.
  * Devuelve ese día, o null si la frase no nombra así la medianoche.
@@ -1370,7 +1372,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       if (capture && !closing && a.dateISO && a.dateISO !== (smallHours && capture.dateISO === dateContext.todayISO ? a.dateISO : capture.dateISO) && doubt('date_changed_intent')) continue
     }
     // «Mañana no, el jueves a las once»: nombró los dos y la IA eligió uno.
-    if (a.dateISO && expectedDate && a.dateISO !== expectedDate && !new RegExp(`\\b${weekdayName(a.dateISO)}\\b`).test(norm(dayText)) && doubt('date_changed_intent')) continue
+    if (a.dateISO && expectedDate && a.dateISO !== expectedDate && !new RegExp(`\\b${weekdayName(a.dateISO)}\\b`).test(norm(dayText))
+      && !(planning && namesDay(userMessage, a.dateISO, dateContext)) && doubt('date_changed_intent')) continue
     if (a.dateISO && a.time && dateContext?.tz) {
       const occurrences = civilTimeOccurrences(a.dateISO, a.time, dateContext.tz)
       if (!occurrences) { reject('nonexistent_civil_time'); continue }

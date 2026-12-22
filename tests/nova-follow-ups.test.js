@@ -343,3 +343,10 @@ test('«recuérdame tomar agua cada 2 horas» parte en dos horas, sin preguntar 
   assert.ok(all(out).every(({ event }) => event.title === 'Tomar agua' && event.date === days.hoy))
   assert.equal(out.calls, 1)
 })
+test('un plan que nombra dos días («mañana» y «hoy») usa los dos sin dudar', async () => {
+  const text = 'Ayúdame a preparar mañana: qué tengo, qué dejo listo hoy y cuándo hago mis pendientes.'
+  const out = await ask(text, wirePlan([create('Comprar pan', days.hoy, '20:00', 'preparar mañana', { durationMinutes: 30 }),
+    create('Hacer el informe', days.mañana, '13:00', 'preparar mañana', { durationMinutes: 120 })], { mode: 'proposal', userConfirmationText: 'Hoy el pan y mañana el informe. ¿Te lo agendo?' }), { events: [], tasks: ['Comprar pan', 'Hacer el informe'].map((label, index) => ({ id: `t-${index}`, label, done: false, date: null })) })
+  assert.deepEqual(out.proposed_actions.map(({ event }) => event.date), [days.hoy, days.mañana])
+  assert.equal(out.calls, 1)
+})
