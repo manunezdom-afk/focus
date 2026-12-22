@@ -21,7 +21,7 @@ amanecer las notas se vuelven pájaros que cruzan la marca.
 | 33–35,5 | La frase se vuelve bloques de la Agenda | «Dilo como te salga.» «Focus lo agenda.» |
 | 35,5–40 | Un hueco libre entre bloques; propuesta | «Encuentra el espacio.» «Tú decides.» |
 | 40–44,5 | El mes como ciudad de noche; una rutina se enciende | «Aprende tus costumbres.» |
-| 44,5–49,5 | Mesa de noche: el aviso y el mensaje de la mañana | «Te lo recuerda como un amigo.» «Y te escribe primero.» |
+| 44,5–49,5 | Una mesa de noche: el aviso de las 14:50 y el mensaje de las 18:30 | «Te lo recuerda como un amigo.» «Y te escribe primero.» |
 | 49,5–54 | Una sola nota en calma | «Respira.» |
 | 54–62 | Amanecer, notas que se vuelven pájaros, montaje | «Menos en la cabeza.» «Todo en un solo lugar.» |
 | 62–66 | La marca gigante sobre el mar | «Más en la vida.» |
@@ -54,6 +54,9 @@ $PY post/montaje.py v pronto    # 1080×1920
 ./post/revisar.sh out/focus-trailer-3-4k-pronto.mp4     # formato, negros, sonoridad y hoja de cuadros
 ./post/livianas.sh out/focus-trailer-3-4k-pronto.mp4    # copia de menos de 30 MB para mandar por mensaje
 ```
+
+Con prisa: `./entregar.sh h` (o `v`) espera a que termine el render, monta en 1080p con los dos
+finales, mide el resultado y deja las copias de menos de 30 MB en `out/focus-trailer-3-movil-*.mp4`.
 
 Para rehacer un plano: borra su carpeta en `out/h/` (o los cuadros malos), corre `./rendir.sh h P16`
 y borra los tramos de `out/tramos/h/` que lo contienen antes de volver a montar. En una Mac de 8 GB,

@@ -26,7 +26,7 @@ const T = {
   lema: [67.50, 99, ['Menos en la cabeza. Más en la vida.'], ['Menos en la cabeza.', 'Más en la vida.'], { h: [120, 0.5, 0.683, 'center'], v: [76, 0.5, 0.645, 'center'] }, 500],
   gratis: [69.70, 99, ['Gratis · Empieza sin cuenta'], ['Gratis · Empieza sin cuenta'], { h: [66, 0.5, 0.892, 'center'], v: [44, 0.5, 0.815, 'center'] }, 500],
 };
-const VELO = { recuerda: { h: 0.45, v: 0.72 }, escribe: { h: 0.45, v: 0.72 }, costumbres: { h: 0.35, v: 0.2 } };   // cuánto se oscurece el fondo detrás de un texto
+const VELO = { recuerda: { h: 0.45, v: 0.72 }, escribe: { h: 0.45, v: 0.72 } };   // cuánto se oscurece el fondo detrás de un texto
 const CTA = { pronto: 'Muy pronto en el App Store', tienda: 'Descárgala en el App Store' };
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true }); const page = await browser.newPage();
