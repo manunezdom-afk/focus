@@ -2,7 +2,7 @@
 
 Este archivo es el **tablero compartido**. Los dos asistentes (Claude Code y Codex) lo leen antes de empezar y lo actualizan al empezar y al terminar. Así trabajan sobre el mismo trabajo y no se pisan. El dueño decide las prioridades; los asistentes no las cambian por su cuenta.
 
-Última actualización: 2026-12-21 · por Claude
+Última actualización: 2026-12-22 · por Claude
 
 ## 1. La regla de oro
 
@@ -42,7 +42,6 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
-| Claude (en el Mac del dueño, con Xcode) | **En espera del dueño:** repetir la batería de 25 peticiones reales al asistente. El 12-21 no llegó al modelo porque OpenAI rechaza la clave `OPENAI_API_KEY` de `.env.local` de este Mac (`401 invalid_api_key`). Con una clave válida: `node docs/focus-2/qa/assistant-battery-2026-12-21/run.mjs <salida.json>` (unos US$0,05 a 0,10; base de datos simulada, no toca Supabase ni cuentas). No edita `api/_lib/`, `tests/` ni `scripts/` de IA. Las pistas en contexto siguen aparcadas (no hay código). | `docs/focus-2/qa/assistant-battery-2026-12-21*` y `docs/focus-2/QA.md` | 12-21 |
 | Codex | Validar build 43 en el simulador con un Mac Intel de GitHub tras dos cancelaciones por capacidad ARM. | `.github/workflows/ios.yml` | 12-21 |
 | Claude → Codex | Comprobaciones físicas de voz, Reducir movimiento, notificaciones y permisos del calendario. Xcode compiló los cambios de voz y de eliminación de eventos en el build 42. Pasaron los casos de dictado en claro y oscuro y Deshacer en Agenda con datos de prueba. | iPhone de prueba, sin archivos reservados | 12-15 |
 | Codex | Hilante económico por tipo de petición y verificación en producción | `api/_lib/` de IA, `tests/` y `scripts/` de IA, `.env.example`, docs de costes y admisión de modelos en `supabase/migrations/` si hace falta | 12-15 |
@@ -51,6 +50,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Cuándo | Quién | Qué | Commit |
 |---|---|---|---|
+| 12-22 | Claude | **El asistente probado con la IA real (gpt-5.6-luna): 25 frases con varias actividades y horas confusas, más la batería de 25 para confundirlo. Solo servidor; la app sigue en el build 51.** La IA acertaba casi siempre y nuestras reglas descartaban respuestas buenas. Corregido en `api/_lib/`: abreviaturas («a la u», «al doc»), «a las 20 para las 10», «1 horita», «antes a las 6», una hora sin AM/PM entre otras dos, guardar lo claro y preguntar solo por lo que falta, no repetir lo ya guardado al contestar, «no, mejor el viernes» sobre lo recién hablado, aviso sobre el evento de ese día y hora, «acuérdate de que…» y «el viernes a las 12 de la noche» (sábado 00:00, con revisión). **Fallo de fondo:** con la agenda llena se validaba con la conversación recortada y se perdía la petición original; ahora se valida con la completa y el recorte protege la conversación abierta. 798 pruebas. Gasto: unos US$0,10. Detalle en `docs/focus-2/qa/assistant-battery-2026-12-21.md`. | «fix(asistente): … vistos con la IA real» |
 | 12-21 | Claude | **El asistente entiende «en 1 hora más» y varios eventos en un mensaje (error reportado por el dueño). Solo servidor; la app sigue en el build 51.** Toqué `api/_lib/` de IA, reservado por Codex. La hora relativa la calcula el servidor y ya no se rechaza por minutos; la cita del modelo tolera «10 pm» por «10 p.m.»; una lista incompleta se reintenta y, si uno falla, se guardan los demás y se pregunta solo por ese; cinco eventos con agenda llena conservan el segundo intento dentro de US$0,01. `tests/nova-several-activities.test.js` cubre 17 frases con cinco formas de respuesta simulada. **Falta la prueba con la IA real:** la clave de `.env.local` sigue dando 401. | «fix(asistente): varias actividades y horas relativas» |
 | 12-21 | Claude | **Tráiler nuevo de Focus en 3D, con música y lo de los builds 44 a 51 (pedido del dueño).** 64 s, 4K a 60 cuadros, más una versión vertical 1080×1920. Cada una tiene dos cierres: «Descárgala en el App Store» y «Muy pronto en el App Store», para usar hasta que la app se publique. Todo con datos de ejemplo. Los videos están en `marketing/trailer-2/out/` del Mac del dueño, fuera de git por su tamaño; el `README.md` de la carpeta explica cómo regenerarlos. Sustituye a `marketing/trailer/`, que aún dice «Hilante». No toca la app ni el sitio. | `557200c`, `fe74be5`, `c0fbf66` |
 | 12-21 | Claude | **Tope total de gasto de IA: US$1 al día y US$15 en 30 días, para todos los usuarios juntos (aprobado por el dueño).** Antes US$0,50 y US$5. El chequeo diario muestra los topes activos. | «feat(asistente): tope total de IA» |

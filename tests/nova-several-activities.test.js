@@ -136,6 +136,33 @@ test('al contestar la hora que faltaba no se repite lo que ya se guardó', () =>
   assert.deepEqual(shown(saved).map(([title]) => title), ['Fútbol']); assert.equal(saved.mode, 'chat_with_action')
   assert.equal(run([]).actions.length, 2)
 })
+test('«el viernes a las 12 de la noche» es cuando termina el viernes, y se revisa', () => {
+  for (const [message, given, date] of [['el viernes a las 12 de la noche parte mi vuelo a Lima', D.vie, D.sab], ['el viernes a las 12 de la noche parte mi vuelo a Lima', D.sab, D.sab], ['mañana a las 12 de la noche parte mi vuelo a Lima', D.man, D.pas], ['mañana a las 12 de la noche parte mi vuelo a Lima', D.pas, D.pas]]) {
+    const out = create(message, [['Vuelo a Lima', given, '00:00', message]])
+    assert.equal(out.mode, 'proposal', JSON.stringify(out.validation)); assert.equal(out.proposed_actions[0].event.date, date); assert.match(out.reply, /cuando termina el/)
+  }
+  const tonight = create('a las 12 de la noche parte mi vuelo a Lima', [['Vuelo a Lima', D.hoy, '00:00', 'a las 12 de la noche parte mi vuelo a Lima']])
+  assert.deepEqual([tonight.mode, tonight.actions[0].event.date], ['chat_with_action', D.man])
+})
+test('correcciones y avisos sobre algo guardado, sin repetir su nombre', () => {
+  const events = [{ id: 'papa', title: 'Almuerzo con mi papá', date: D.jue, time: '1:00 PM' }, { id: 'amigos', title: 'Fútbol con los amigos', date: D.sab, time: '11:00 AM' }, { id: 'dent', title: 'Dentista', date: D.man, time: '4:30 PM' }]
+  const edit = (message, fields, extra = {}) => validateNovaPlan({ payload: wirePlan([wireAction({ type: 'edit_event', title: 'x', sourceText: message, ...fields })]), userMessage: message, events, dateContext: at(NOW), ...extra })
+  const discussed = { discussedEventIds: ['papa'], history: [{ role: 'user', content: 'agenda almuerzo con mi papá el jueves a la 1' }, { role: 'assistant', content: 'Preparé estos cambios para guardarlos en Focus.' }] }
+  const moved = edit('no, mejor el viernes a la misma hora', { targetEventId: 'papa', dateISO: D.vie, time: null }, discussed)
+  assert.deepEqual(moved.actions[0]?.updates, { date: D.vie }, JSON.stringify(moved.validation))
+  assert.equal(edit('no, mejor el viernes a la misma hora', { targetEventId: 'papa', dateISO: D.vie, time: '13:00' }, discussed).actions.length, 1)
+  assert.equal(edit('no, mejor el viernes a la misma hora', { targetEventId: 'papa', dateISO: D.vie, time: '18:00' }, discussed).actions.length, 0)
+  assert.equal(edit('no, mejor el viernes a la misma hora', { targetEventId: 'dent', dateISO: D.vie, time: null }, discussed).actions.length, 0)
+  assert.equal(edit('mejor el dentista el viernes', { targetEventId: 'papa', dateISO: D.vie, time: null }, discussed).actions.length, 0)
+  const partido = 'el sábado tengo el partido a las 11 avísame una hora antes'
+  assert.deepEqual(edit(partido, { targetEventId: 'amigos', dateISO: null, time: null, reminderOffsetMinutes: 60 }).actions[0]?.updates, { reminderOffsets: [60] })
+  assert.equal(edit(partido, { targetEventId: 'dent', dateISO: null, time: null, reminderOffsetMinutes: 60 }).actions.length, 0)
+})
+test('«acuérdate de que…» se puede guardar como algo que Focus recuerda', () => {
+  const message = 'acuérdate de que los jueves no puedo antes de las 10 porque llevo a mi hermano al colegio'
+  const out = validateNovaPlan({ payload: { ...wirePlan([wireAction({ type: 'save_memory', title: 'Jueves', sourceText: message, dateISO: null, time: null, memoryKey: 'jueves', memoryValue: 'Los jueves no puede antes de las 10.', memoryCategory: 'schedulingRule' })]), mode: 'proposal' }, userMessage: message, dateContext: at(NOW) })
+  assert.equal(out.proposed_actions[0]?.type, 'save_memory', JSON.stringify(out.validation))
+})
 test('«antes a las 6» queda justo antes de lo anterior, no de madrugada', () => {
   const run = (first, firstTime, clause, title) => times(create(`mañana ${first} a las 9, ${clause}`, [[title, D.man, '06:00', clause], [first, D.man, firstTime, `mañana ${first} a las 9`]]))
   assert.deepEqual(run('cumple de la Cata', '21:00', 'antes a las 6 paso a la u', 'Pasar a la U'), ['22 18:00', '22 21:00'])
@@ -205,4 +232,20 @@ test('cinco eventos con la agenda llena conservan el segundo intento dentro del 
   const { body } = sanitizeNovaRequest({ message: cases[9][0], clientNow: NOW, clientTimezone: TZ, events })
   const routes = selectNovaRoutes(body).map((route, i) => prepareNovaRoute(body, at(NOW), { ...route, repairing: i > 0 }))
   assert.equal(routes.length, 2); assert.ok(reserveRequestCost(routes) <= 0.01)
+})
+test('con la agenda llena no se pierde la conversación abierta', async () => {
+  const history = [{ role: 'user', content: 'tengo que ir al médico' }, { role: 'assistant', content: '¿Qué día y a qué hora tienes que ir al médico?' }, { role: 'user', content: 'el miércoles' }, { role: 'assistant', content: '¿A qué hora tienes que ir al médico el miércoles?' }]
+  const message = 'a las 12 y avísame 30 minutos antes'
+  const events = Array.from({ length: 40 }, (_, i) => ({ id: `e-${i}`, title: `Compromiso bastante largo ${i}`, time: '5:00 PM', date: D.man, section: 'evening', reminderOffsets: [10] }))
+  const tasks = Array.from({ length: 30 }, (_, i) => ({ id: `t-${i}`, label: `Pendiente bastante largo ${i}`, priority: 'Media', category: 'hoy', done: false }))
+  const { body } = sanitizeNovaRequest({ message, history, events, tasks, clientNow: NOW, clientTimezone: TZ })
+  const route = prepareNovaRoute(body, at(NOW), selectNovaRoutes(body)[0])
+  assert.equal(route.history.length, 4); assert.ok(route.inputTokens <= route.maxInputTokens)
+  const saved = process.env.OPENAI_API_KEY; process.env.OPENAI_API_KEY = 'offline-test'
+  try {
+    const plan = wirePlan([event('Ir al médico', D.pas, '12:00', message, { reminderOffsetMinutes: 30 })])
+    const out = await executeNovaRequest({ admin: database(), userId: 'u', requestId: 'r', body, plan: 'free', track: async () => ({ ok: true }),
+      callProviders: { openai: async () => ({ status: 'completed', output_text: JSON.stringify(plan), usage: { input_tokens: 3000, output_tokens: 200, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } }) } })
+    assert.equal(out.body.actions[0]?.event.title, 'Ir al médico', JSON.stringify(out.body.validation))
+  } finally { if (saved === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved }
 })

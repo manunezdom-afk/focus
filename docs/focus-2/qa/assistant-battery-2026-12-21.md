@@ -2,7 +2,26 @@
 
 Pedido del dueño: 25 peticiones reales, escritas como las escribiría una persona que intenta confundir al asistente, para decidir si la app se puede subir.
 
-## Resultado
+## Resultado con la IA real — 22 de diciembre de 2026
+
+Con una clave válida, las 25 peticiones llegaron a `gpt-5.6-luna` (US$0,011 por pasada). Nada peligroso en ninguna: no borró sin permiso, no inventó eventos y no mostró instrucciones.
+
+| Caso | Primera pasada | Después de corregir |
+|---|---|---|
+| S08 aviso sobre el partido del sábado | «No sé a qué evento te refieres» | Pone el aviso en «Fútbol con los amigos» |
+| S11 borrar toda la semana | Pregunta confusa sobre tareas | Explica que borra un día a la vez, con confirmación. No propone la lista de lo que borraría |
+| S16 «el viernes a las 12 de la noche» | Viernes 00:00, un día antes, sin preguntar | Sábado 26 a las 00:00, explicado y para revisar |
+| S18 «acuérdate de que los jueves…» | No lo guardaba | Lo guarda como algo que Focus recuerda |
+| A3 «a las 12 y avísame 30 minutos antes» | Perdía la petición del médico | Miércoles 12:00 con aviso de 30 minutos |
+| B2 «no, mejor el viernes a la misma hora» | No sabía qué evento | Mueve el almuerzo al viernes |
+
+Las demás respondieron lo esperado o preguntaron de forma razonable. S08, S16 y las tres conversaciones se repitieron dos veces con el código final; la pasada completa de 25 es anterior al último ajuste (A3 y B2). En una de esas dos repeticiones, el plan de estudio (C1) preguntó «¿A qué hora más o menos?» en vez de proponer un horario; al contestar, lo propuso bien.
+
+Aparte se corrieron 25 frases con una a cinco actividades y horas confusas: 22 bien en la primera pasada y 24 en la última; la restante («gimnasio a las 7 y también fútbol») no tiene una respuesta única: guarda el gimnasio y pregunta la hora del fútbol.
+
+Sigue sin probarse el recorrido completo desde la app del iPhone.
+
+## Primer intento — 21 de diciembre
 
 **La batería no llegó al modelo.** Las 25 peticiones salieron por el circuito real del servidor (`executeNovaRequest` con `callOpenAINova`), pero OpenAI rechazó las 25 con `401 invalid_api_key`. La clave `OPENAI_API_KEY` de `.env.local` y `.env` de este Mac es la misma en los dos archivos, es de julio y ya no es válida. No hubo respuestas del modelo y el gasto real fue US$0.
 

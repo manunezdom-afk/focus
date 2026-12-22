@@ -59,7 +59,7 @@ const pastClaim = /\b(?:guard[eé]|agend[eé]|cre[eé]|borr[eé]|elimin[eé]|mov
 const defaultQuestion = 'No alcancé a preparar el cambio. Inténtalo de nuevo; no se guardó nada.'
 const negativeMutation = text => /\b(?:no|nunca|jamas)\s+(?:lo\s+|la\s+|me\s+)?(?:borres?|elimin\w*|cancel\w*|quit\w*|muev\w*|cambi\w*|edit\w*|guard\w*|agend\w*|crees?|olvides?)\b/.test(norm(text))
 const speculative = text => /\b(?:quizas|tal vez|podriamos|creo que deberia|si pudiera|a lo mejor|estaba pensando|pensaba en|algun dia)\b/.test(norm(text))
-const memoryIntent = text => /\b(?:recuerda que|recuerda:|guarda (?:que|esto|mi)|aprende que|prefiero|me gusta|no me gusta|mi \w+ (?:se llama|es)|\w+ es mi \w+|cuando diga|tengo un[ao]? \w+ llamad[oa])\b/.test(norm(text))
+const memoryIntent = text => /\b(?:recuerda que|acuerdate (?:de )?que|ten en cuenta que|recuerda:|guarda (?:que|esto|mi)|aprende que|prefiero|me gusta|no me gusta|mi \w+ (?:se llama|es)|\w+ es mi \w+|cuando diga|tengo un[ao]? \w+ llamad[oa])\b/.test(norm(text))
 const forgetIntent = text => /\b(?:olvida|olvidate|borra|elimina)\b/.test(norm(text)) && !negativeMutation(text)
 // Spanish departure shorthand supplies minutes only in a motion utterance;
 // quantities such as "en 20 cuotas" are not clock evidence.
@@ -494,6 +494,43 @@ export function activeIntentText(message, history = []) {
   return `${clarificationThread(history).join('\n')}\n${offer ? `${offer}\n` : ''}${message}`
 }
 
+const weekdayNames = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
+const weekdayName = dateISO => weekdayNames[new Date(`${dateISO}T12:00:00Z`).getUTCDay()]
+const accented = day => ({ miercoles: 'miércoles', sabado: 'sábado' })[day] || day
+const namesDay = (text, dateISO, context) => new RegExp(`\\b${weekdayName(dateISO)}\\b`).test(norm(text)) || expectedCivilDate(text, context) === dateISO
+/**
+ * «El viernes a las 12 de la noche» es cuando termina el viernes: sábado 00:00.
+ * Devuelve ese día, o null si la frase no nombra así la medianoche.
+ */
+function closingMidnight(text, action, context) {
+  if (!context?.todayISO || !/^0?0:00$/.test(action.time || '') || !validCivilDate(action.dateISO)
+    || !/\b(?:12|doce) de la noche\b/.test(norm(text)) || namesSeveralDays(text)) return null
+  const eve = addCivilDays(action.dateISO, -1)
+  const named = [action.dateISO, eve].find(day => day > context.todayISO && namesDay(text, day, context))
+  return named ? addCivilDays(named, 1) : null
+}
+// «No, mejor el viernes» corrige lo recién hablado si no nombra otro evento.
+// Solo el día, y solo si se venía hablando de un único evento vigente.
+function correctsLastDay(action, message, events, discussed, context) {
+  const target = discussed?.length === 1 && events.find(event => event.id === discussed[0])
+  return !!target && action.type === 'edit_event' && action.targetEventId === target.id && !target.done && !target.completed && !target.cancelled
+    && !!action.dateISO && !action.durationMinutes
+    && (!action.time || clockMinutes(action.time) === clockMinutes(String(target.time || '').split(/\s+-\s+/)[0])) && action.reminderOffsetMinutes == null && action.subtitle == null
+    && /^(?:(?:no|nop|ah|uy|perdon|oye)[, ]+)*(?:mejor|que sea|era)\s/.test(norm(message)) && !/[?¿"“”«»]|\b(?:mejor no|quizas|tal vez)\b/.test(norm(message))
+    && namesDay(message, action.dateISO, context) && !namesSeveralDays(message)
+    && !events.some(event => event.id !== target.id && groundedTitle(norm(event.title), message, []))
+}
+// «El sábado tengo el partido a las 11, avísame una hora antes»: el único evento
+// de ese día a esa hora, aunque se llame distinto. Solo para añadirle un aviso.
+function reminderByDayAndHour(action, scope, events, context) {
+  const target = events.find(event => event.id === action.targetEventId), at = target && clockMinutes(String(target.time || '').split(/\s+-\s+/)[0])
+  if (action.type !== 'edit_event' || action.reminderOffsetMinutes == null || !validCivilDate(target?.date) || at === null
+    || target.date < context?.todayISO || addCivilDays(context.todayISO, 7) <= target.date
+    || (action.dateISO && action.dateISO !== target.date) || (action.time && clockMinutes(action.time) !== at)) return false
+  return namesDay(scope, target.date, context) && !namesSeveralDays(scope) && saysClock(scope, `${Math.floor(at / 60)}:${String(at % 60).padStart(2, '0')}`)
+    && events.filter(event => event.date === target.date && clockMinutes(String(event.time || '').split(/\s+-\s+/)[0]) === at).length === 1
+}
+
 // Fallas de una actividad concreta que no ponen en duda a las demás.
 const recoverableItem = new Set(['low_confidence', 'invalid_time', 'invalid_title', 'missing_intent_evidence', 'missing_exact_time',
   'missing_event_schedule', 'explicit_time_conflict', 'superseded_time', 'date_changed_intent', 'reminder_needs_time', 'reminder_type_conflict',
@@ -587,7 +624,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     ? expectedCivilDate(scope, dateContext) : null
   // Guarda lo que quedó claro y pregunta solo por lo que falta.
   const keep = question => {
-    const proposed = pastOrAmbiguousTime || !!twin || speculative(userMessage)
+    const proposed = pastOrAmbiguousTime || !!twin || !!midnight || speculative(userMessage)
     return { reply: proposed ? 'Revisa estos cambios antes de aplicarlos.' : 'Preparé estos cambios para guardarlos en Focus.',
       actions: proposed ? [] : actions, proposed_actions: proposed ? actions : [], mode: proposed ? 'proposal' : 'chat_with_action',
       shouldAskUser: false, confidence: 0.9, requestId: id, smart_actions_blocked: false, smart_actions_message: null,
@@ -598,7 +635,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const questions = []
   let destructive = false
   let pastOrAmbiguousTime = false
-  let twin = null, guardQuestion = null
+  let twin = null, guardQuestion = null, midnight = null
   const badDate = dateContext?.todayISO ? impossibleDate(userMessage, dateContext.todayISO) : null
   const badWeekday = dateContext?.todayISO && !badDate ? weekdayMismatch(userMessage, dateContext.todayISO) : null
   const fingerprints = new Set()
@@ -675,17 +712,19 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       if (a.dateISO === dateContext?.todayISO && a.time.padStart(5, '0') < '06:00' && dateContext.currentTime24 >= '12:00'
         && !/\bayer\b/.test(scopeNorm)) a = { ...a, dateISO: dateContext.tomorrow }
     }
+    const closing = creating && !planning ? closingMidnight(evidenceText, a, dateContext) : null
+    if (closing) { midnight = { said: weekdayName(addCivilDays(closing, -1)), day: weekdayName(closing), date: closing }; a = { ...a, dateISO: closing } }
     const smallHours = !!a.time && a.time.padStart(5, '0') < '06:00' && dateContext?.currentTime24 >= '12:00' && a.dateISO === dateContext.tomorrow
     const namedDate = recentDateCorrection || relative?.dateISO
       || (several && namesSeveralDays(evidenceText) ? null
         // «Estudiar para la prueba de mañana» fecha la prueba, no el estudio.
         : expectedCivilDate(creating ? norm(evidenceText).replace(/\bde manana\b/g, ' ') : evidenceText, dateContext))
-    const expectedDate = smallHours && namedDate === dateContext.todayISO ? a.dateISO : namedDate
+    const expectedDate = closing || smallHours && namedDate === dateContext.todayISO ? a.dateISO : namedDate
     if (!planning && ['create_event', 'create_reminder', 'edit_task'].includes(a.type)) {
       const explicitTime = relative ? null : explicitClockEvidence(!several ? userMessage : evidenceText)
       if (creating && several && !relative && a.time && temporalClauses(evidenceText).length === 1 && contradictsClock(evidenceText, a.time)) { reject('explicit_time_conflict'); continue }
       if (a.time && explicitTime && a.time.padStart(5, '0') !== explicitTime) { reject('explicit_time_conflict'); continue }
-      if (capture && a.dateISO && a.dateISO !== (smallHours && capture.dateISO === dateContext.todayISO ? a.dateISO : capture.dateISO)) { reject('date_changed_intent'); continue }
+      if (capture && !closing && a.dateISO && a.dateISO !== (smallHours && capture.dateISO === dateContext.todayISO ? a.dateISO : capture.dateISO)) { reject('date_changed_intent'); continue }
     }
     if (a.dateISO && expectedDate && a.dateISO !== expectedDate) { reject('date_changed_intent'); continue }
     if (a.dateISO && a.time && dateContext?.tz) {
@@ -703,7 +742,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       const referencedCorrection = incoming.length === 1 && groundedClockCorrection(a, userMessage, events, discussedEventIds)
       const groundedBulkDeletion = a.type === 'delete_event' && bulkEventIds.has(targetId)
       if (!groundedBulkDeletion && (!planning || a.type === 'delete_event') && !groundedTarget(targetId, events, scope, discussedEventIds, dateContext)
-        && !referencedCorrection) {
+        && !referencedCorrection && !(incoming.length === 1 && (correctsLastDay(a, userMessage, events, discussedEventIds, dateContext)
+          || reminderByDayAndHour(a, scope, events, dateContext)))) {
         const options = planning ? [] : competingEvents(targetId, events, scope, dateContext || {})
         if (options.length > 1) guardQuestion = whichEventQuestion(options, dateContext || {})
         reject('ambiguous_event'); continue
@@ -867,7 +907,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   if (guardQuestion) return empty(guardQuestion)
   if (issues.includes('reminder_needs_time')) return empty('¿A qué hora quieres que te avise?')
   if (issues.includes('missing_task_date')) return empty('¿Para qué día quieres dejar esa tarea?')
-  if (issues.includes('ambiguous_task')) return empty('Hay varias tareas posibles. ¿Cuál quieres cambiar?')
+  if (issues.includes('ambiguous_task') && !issues.includes('ambiguous_event')) return empty('Hay varias tareas posibles. ¿Cuál quieres cambiar?')
   if (issues.includes('unknown_task')) return empty('No encontré esa tarea entre tus pendientes. ¿Con qué nombre está guardada?')
   if (issues.some(issue => ['missing_exact_time', 'missing_event_schedule'].includes(issue))) return empty('¿A qué hora más o menos?')
   const explained = issues.includes('negated_mutation') ? 'Entendido, no cambio nada. ¿Te ayudo con otra cosa?'
@@ -910,12 +950,13 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     reject('mode_action_conflict'); return empty()
   }
   if (pending && needsClarification) return { ...empty(question), validation: { ok: true, issues: [] } }
-  const proposed = planning || destructive || pastOrAmbiguousTime || !!twin || speculative(userMessage) || ['proposal', 'confirmation'].includes(mode) || (payload.proposed_actions?.length || 0) > 0
+  const proposed = planning || destructive || pastOrAmbiguousTime || !!midnight || !!twin || speculative(userMessage) || ['proposal', 'confirmation'].includes(mode) || (payload.proposed_actions?.length || 0) > 0
   if (needsClarification && actions.length < 2 && actions.length && !/[,;\n]|\b(?:y|despues|luego|tambien|ademas)\b/.test(scopeNorm)) { reject('ambiguous_partial_execution'); return empty() }
   const finalMode = actions.length ? (proposed ? 'proposal' : 'chat_with_action') : (needsClarification ? 'clarification' : 'chat_only')
   let reply = String(payload.userConfirmationText || '').trim()
   if (actions.length) reply = planning ? 'Te propongo este horario. Revisa los bloques y sus duraciones antes de guardarlo.'
     : twin ? `Ya tienes «${String(twin.title).slice(0, 60)}» ese día${twin.time ? ` a las ${String(twin.time).split(/\s+-\s+/)[0]}` : ''}. Revisa antes de guardar otro.`
+    : midnight ? `Entendí que es cuando termina el ${accented(midnight.said)}: ${accented(midnight.day)} ${Number(midnight.date.slice(8))} a las 00:00. Revisa antes de guardarlo.`
     : proposed ? 'Revisa estos cambios antes de aplicarlos.' : 'Preparé estos cambios para guardarlos en Focus.'
   else if (needsClarification) reply = question
   else if (!reply || pastClaim.test(norm(reply)) || /^listo[.!]?$/i.test(reply)) reply = 'No hice cambios. Cuéntame qué necesitas.'

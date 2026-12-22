@@ -77,12 +77,19 @@ export function prepareNovaRoute(body, dateContext, route) {
   const intent = activeIntentText(body.message, body.history)
   const times = clockMentions(intent).length + relativeOffsets(intent).length
   const severalActivities = times >= 2 || times === 1 && temporalClauses(intent).length >= 2
+  // La conversación abierta («¿qué día?» · «el miércoles» · «a las 12») pesa más
+  // que la parte menos relevante de la agenda cuando no cabe todo.
+  const openTurns = Math.min(body.history.length, intent !== body.message ? 2 * (intent.split('\n').length - 1) : 2)
   while (true) {
     const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, temporalHints, severalActivities, discussedEventIds: body.discussedEventIds,
       pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true })
     try {
       const history = boundNovaInput({ systemPrompt, message: body.message, history: body.history,
         schema: NOVA_OPENAI_SCHEMA.schema, maxInputTokens })
+      if (history.length < openTurns && !body.pendingReview && !body.pendingProposal) {
+        if (context.tasks.length > 2) { context.tasks.pop(); continue }
+        if (context.events.length > 5) { context.events.pop(); continue }
+      }
       return { ...route, maxInputTokens, systemPrompt, history, memories: context.memories,
         inputTokens: novaInputUpperBound({ systemPrompt, message: body.message, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
@@ -187,8 +194,9 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
       if (output.length > 100000) throw Object.assign(new Error('output_too_large'), { code: 'output_too_large' })
       let payload
       try { payload = JSON.parse(output) } catch { throw Object.assign(new Error('invalid_json'), { code: 'invalid_json' }) }
-      const review = { payload, userMessage: body.message, history: route.history,
-        events: body.events, tasks: body.tasks, memories: route.memories, discussedEventIds: body.discussedEventIds,
+      const review = { payload, userMessage: body.message,
+        // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
+        history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, discussedEventIds: body.discussedEventIds,
         pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId }
       result = validateNovaPlan(review)
       if (!result.validation.ok) {
