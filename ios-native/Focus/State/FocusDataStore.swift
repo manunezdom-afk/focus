@@ -5238,7 +5238,9 @@ final class FocusDataStore: ObservableObject {
         self.syncTransport = syncTransport
         self.novaTransport = novaTransport
         #if DEBUG
-        self.schedulesNotifications = schedulesNotifications && !CommandLine.arguments.contains("--ui-testing")
+        // `--real-alerts`: la prueba que espera a que el iPhone entregue el aviso.
+        let arguments = CommandLine.arguments
+        self.schedulesNotifications = schedulesNotifications && (!arguments.contains("--ui-testing") || arguments.contains("--real-alerts"))
         #else
         self.schedulesNotifications = schedulesNotifications
         #endif
@@ -10908,7 +10910,7 @@ extension FocusDataStore {
         func text(_ event: FocusEvent) -> String {
             let end = event.inferredDuration == false && event.isReminder != true ? event.endTime.map { "-" + hour.string(from: $0) } ?? "" : ""
             return [event.title, day.string(from: event.startTime), hour.string(from: event.startTime) + end,
-                    event.isReminder == true ? "recordatorio" : nil,
+                    event.isReminder == true ? "recordatorio" : nil, event.alarm == true ? "alarma" : nil,
                     event.reminderOffsets.flatMap { $0.isEmpty ? nil : "avisa " + $0.map(String.init).joined(separator: ",") + " antes" },
                     event.subtitle.map { "detalle: \($0)" }, event.location.map { "lugar: \($0)" }].compactMap { $0 }.joined(separator: " | ")
         }

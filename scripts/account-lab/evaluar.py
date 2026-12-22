@@ -17,7 +17,7 @@ def leer(l):
     r = dict(l=l, clase=clase, t=titulo)
     if clase == '+evento':
         r['d'] = p[1][:10]; h = p[2].split('-'); r['h'] = h[0]; r['fin'] = h[1] if len(h) > 1 else None
-        r['rec'] = 'recordatorio' in p[3:]
+        r['rec'], r['alarma'] = 'recordatorio' in p[3:], 'alarma' in p[3:]
         a = [x for x in p[3:] if x.startswith('avisa ')]; r['aviso'] = int(a[0].split()[1].split(',')[0]) if a else None
         s = [x for x in p[3:] if re.match(r'x\d+ hasta', x)]
         r['serie'] = (int(re.match(r'x(\d+)', s[0])[1]), json.loads(re.search(r'\[.*\]', s[0])[0])) if s else None
@@ -36,6 +36,7 @@ def falla(e, r, d):
         if e.get('fin') != r['fin']: m.append(f"fin {r['fin']} ≠ {e.get('fin')}")
         if e.get('aviso') and r['aviso'] != e['aviso']: m.append(f"aviso {r['aviso']}")
         if e.get('rec') and not r['rec']: m.append('no es recordatorio')
+        if bool(e.get('alarma')) != r['alarma']: m.append('con alarma' if r['alarma'] else 'sin alarma')
         if e.get('serie'):
             if not r['serie']: m.append('no se repite')
         elif r['serie']: m.append(f"se repite {r['serie']}")
@@ -56,7 +57,10 @@ for c in C:
         if espera and isinstance(espera[0], str):
             for x in espera:
                 if x[0] == '-': bien = any(r['clase'] in ('-evento','-tarea') and cuadra(x[1:], r['t']) for r in cambios)
-                else: bien = any(r['clase'][0] == '~' and x[1:] in r['l'].split('->')[-1] for r in cambios)
+                else:
+                    cual, _, queda = x[1:].rpartition('@')
+                    bien = any(r['clase'][0] == '~' and cuadra(cual, r['t']) and queda in r['l'].split('->')[-1] for r in cambios)
+                    if cual and sum(r['clase'][0] == '~' for r in cambios) != 1: problemas.append(f'turno {n}: cambió otra cosa')
                 if not bien: problemas.append(f'turno {n}: falta {x}')
             continue
         libres = list(cambios)
@@ -77,6 +81,10 @@ for c in C:
         for r in libres:
             if any(cuadra(o['t'], r['t']) for o in c.get('opcional', [])) or (r['clase'] == '+memoria'): continue
             problemas.append('sobra ' + r['l'])
+    if c.get('espera'):
+        fin = next((x for x in notas.get(c['id'], []) if 'avisos_que_llegaron' in x), {})
+        if not fin.get('avisos_esperados') and not any(x.get('alarmas') for x in notas.get(c['id'], [])): problemas.append('no puso ningún aviso')
+        elif fin.get('avisos_que_llegaron') != fin.get('avisos_esperados'): problemas.append(f"llegaron {fin.get('avisos_que_llegaron')} de {fin.get('avisos_esperados')} avisos")
     ok, mal = ok + (not problemas), mal + bool(problemas)
     print(('OK  ' if not problemas else 'MAL ') + c['id'], ' // '.join(problemas))
     for n in range(9):

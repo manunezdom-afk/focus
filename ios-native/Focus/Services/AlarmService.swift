@@ -179,7 +179,7 @@ final class AlarmService {
                 presentation: AlarmPresentation(alert: alert, countdown: AlarmPresentation.Countdown(title: title)),
                 metadata: FocusAlarmMetadata(),
                 // El azul de la marca, en un color fijo que se puede guardar.
-                tintColor: Color(red: 0.36, green: 0.47, blue: 1)))
+                tintColor: Color(red: 0.62, green: 0.69, blue: 1)))
     }
     #endif
 }

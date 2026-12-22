@@ -402,13 +402,25 @@ enum HilantePresentationFixture {
             guard !Task.isCancelled, let store, store.isNovaTyping,
                   store.novaMessages.last(where: { $0.role == .user })?.id == message.id else { return }
             store.isNovaTyping = false
-            store.receiveNovaResult(result(mode: .chatWithAction), userText: "Hoy tengo fútbol a las 21:00")
+            store.receiveNovaResult(result(mode: .chatWithAction, soon: soon), userText: soon == nil ? "Hoy tengo fútbol a las 21:00" : text)
         }
         return true
     }
 
-    private static func result(mode: NovaService.Mode, blocked: Bool = false) -> NovaService.Result {
-        let action = BackendAction.addEvent(BackendEventCreate(title: "QA · Fútbol", timeString: "21:00",
+    /// `--nova-preview-soon=1`: lo que contesta el servidor a «tengo que… en 1
+    /// minuto». Con `--nova-preview-alarm`, a «despiértame en 1 minuto».
+    private static var soon: BackendEventCreate? {
+        let args = CommandLine.arguments, flag = "--nova-preview-soon="
+        guard let minutes = args.first(where: { $0.hasPrefix(flag) }).flatMap({ Double($0.dropFirst(flag.count)) }) else { return nil }
+        // Al minuto más cercano, como el servidor.
+        let start = Date().addingTimeInterval(minutes * 60 + 30), alarm = args.contains("--nova-preview-alarm")
+        return BackendEventCreate(title: alarm ? "Despertar QA" : "Buscar a mi hermano QA", timeString: NovaTimeFormatter.formatHourMinute(from: start),
+            endTimeString: nil, dateString: NovaTimeFormatter.formatISODate(from: start), section: "evening", icon: alarm ? "alarm" : "event",
+            reminderOffsets: alarm ? [0] : nil, reminderNotes: nil, location: nil, notes: nil, subtitle: nil, alarm: alarm ? true : nil)
+    }
+
+    private static func result(mode: NovaService.Mode, blocked: Bool = false, soon: BackendEventCreate? = nil) -> NovaService.Result {
+        let action = BackendAction.addEvent(soon ?? BackendEventCreate(title: "QA · Fútbol", timeString: "21:00",
             endTimeString: "22:00", dateString: NovaTimeFormatter.formatISODate(from: NovaResponder.referenceNow),
             section: "evening", icon: "sports_soccer", reminderOffsets: nil, reminderNotes: nil,
             location: nil, notes: nil, subtitle: nil))
