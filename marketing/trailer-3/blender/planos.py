@@ -251,10 +251,11 @@ class Voz(Base):
     VZ, VY = (lambda s, t: lerp(1.5, 2.6, ss(30, 33, t)) if t < 33 else 2.7), .08
     HIT, HIT2 = 33.0, 34.25
     def build(s):
-        world((.0012, .0018, .0045)); G = .215; nx, ny = 92, 66; X, Y = np.meshgrid((np.arange(nx) - nx / 2 + s.z(.5, 0)) * G, (np.arange(ny) - ny * .58) * G); s.X, s.Y = X.ravel(), Y.ravel(); N = len(s.X); s.d = np.hypot(s.X, s.Y); V, F = rbox(G * .84, G * .84, 2.0, .022, K=2, seg=1); V[:, 2] -= 2.0
+        world((.0012, .0018, .0045)); G = .215; GI = math.radians(27)            # la cuadrícula va girada: si la cámara mira a lo largo de una fila, la ranura se ve como una línea negra que parpadea
+        X, Y = np.meshgrid(np.arange(-60, 60) * G, np.arange(-60, 60) * G); X, Y = (X * math.cos(GI) - Y * math.sin(GI)).ravel(), (X * math.sin(GI) + Y * math.cos(GI)).ravel(); k = (np.abs(X) < 9.9) & (Y > -8.3) & (Y < 6.0); s.X, s.Y = X[k], Y[k]; N = len(s.X); s.d = np.hypot(s.X, s.Y); V, F = rbox(G * .84, G * .84, 2.0, .022, K=2, seg=1); V[:, 2] -= 2.0
         m, b, t = pbr('barra', (.085, .095, .130), 1.0, .30); e = nd(t, 'Attribute', attribute_name='e').outputs['Fac']; tp = nd(t, 'Attribute', attribute_name='top').outputs['Fac']; hu = nd(t, 'Attribute', attribute_name='hue').outputs['Fac']
         t.links.new(mth(t, 'MULTIPLY', e, mth(t, 'POWER', tp, 5.0)), b.inputs['Emission Strength']); t.links.new(ramp(t, hu, [(0, (.10, .26, 1)), (.5, (.24, .30, 1)), (1, (.46, .20, 1))]), b.inputs['Emission Color']); haze(m, .045, (.0016, .0028, .0075))
-        s.b = Swarm('barras', V, F, N, m, seed=5); s.b.vattr('top', np.clip(1 + V[:, 2] / .55, 0, 1)); s.b.attr('hue', np.clip(.5 + s.X / 12, 0, 1)); s.b.attr('e', np.zeros(N)); s.I = np.tile(np.eye(3), (N, 1, 1)); s.jit = s.b.rng.uniform(-.02, .02, N); s.sw.append((s.b, s.state))
+        s.b = Swarm('barras', V, F, N, m, seed=5); s.b.vattr('top', np.clip(1 + V[:, 2] / .55, 0, 1)); s.b.attr('hue', np.clip(.5 + s.X / 12, 0, 1)); s.b.attr('e', np.zeros(N)); s.I = np.tile(np.array(rot(GI, 'Z').to_3x3()), (N, 1, 1)); s.jit = s.b.rng.uniform(-.02, .02, N); s.sw.append((s.b, s.state))
         s.ph = Phone('voz_00.jpg', tone=TI, rough=.24, detail=False, back=(.020, .026, .050)); s.mv.add(s.ph.root, s.pose); s.pl = area((0, -.8, 1.3), (0, -2.5, 0), 1.0, 1.4, (.36, .46, 1), 8, .3); s.pl.visible_glossy = False
         area((-9, 6, 5), (0, 0, 0), 2, 12, (.42, .60, 1), 1500, .4); area((9, 4, 4), (0, 0, 0), 2, 12, (.56, .34, 1), 1500, .4); area((0, 12, 6), (0, 0, 0), 16, 1.6, (.70, .82, 1), 900, .4); s.k1 = area((-2.6, -2.2, 2.4), (0, 0, 1.2), .45, 3.0, (.66, .80, 1), 60, .4); s.k2 = area((2.5, -1.4, 2.2), (0, 0, 1.2), .35, 3.0, (.58, .40, 1), 60, .4)
     def env(s, x): return np.interp(x, _VT, _VE)

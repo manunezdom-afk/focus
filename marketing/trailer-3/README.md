@@ -51,14 +51,20 @@ PY=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
 $PY post/montaje.py h pronto    # 3840×2160 con «Muy pronto en el App Store»
 $PY post/montaje.py h tienda    # 3840×2160 con «Descárgala en el App Store»
 $PY post/montaje.py v pronto    # 1080×1920
+./post/revisar.sh out/focus-trailer-3-4k-pronto.mp4     # formato, negros, sonoridad y hoja de cuadros
+./post/livianas.sh out/focus-trailer-3-4k-pronto.mp4    # copia de menos de 30 MB para mandar por mensaje
 ```
 
 Para rehacer un plano: borra su carpeta en `out/h/` (o los cuadros malos), corre `./rendir.sh h P16`
 y borra los tramos de `out/tramos/h/` que lo contienen antes de volver a montar. En una Mac de 8 GB,
 una sola instancia de Blender a la vez.
 
-Vistas rápidas: `./ver.sh P12 722,755` para un plano y
-`$PY post/montaje.py h --cuadros 12.5,33.1 --hoja prueba.jpg` para el montaje.
+Vistas rápidas: `./ver.sh P12 722,755` para un plano, `./previas.sh v` para ver los encuadres de
+todos los planos con sus textos y `$PY post/montaje.py h --cuadros 12.5,33.1 --hoja prueba.jpg`
+para el montaje.
+
+El vertical no es un recorte: es otro render. En `planos.py`, `VZ` y `VY` acercan y bajan la cámara
+de cada plano solo en ese formato.
 
 `out/` y `tex/` no se suben a git por su tamaño.
 

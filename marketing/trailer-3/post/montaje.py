@@ -3,6 +3,7 @@
   PY=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
   $PY post/montaje.py h pronto            → out/tramos/h/…  y  out/focus-trailer-3-4k-pronto.mp4
   $PY post/montaje.py h --cuadros 12.5,33.1 --hoja prueba.jpg      (vista rápida, segundos)
+  $PY post/montaje.py h pronto --procesos 1 --listos               (solo los tramos que ya tienen todos sus cuadros)
 """
 import sys, os, json, subprocess, time, math; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from acabado import *
@@ -130,6 +131,15 @@ class Montaje:
                 if a >= b or d >= e: continue
                 m, sh = m[a - y0:b - y0, d - x0:e - x0], sh[a - y0:b - y0, d - x0:e - x0]; R = o[a:b, d:e]; R *= 1 - .42 * al * np.clip(sh, 0, 1); R *= 1 - m[..., 3:] * al; R += m[..., :3] * al
                 if 'final' in c and 70.2 < t < 71.2: z = (np.arange(d, e) - x0) / m.shape[1] - (t - 70.2) * 1.5 + .2; R -= (np.exp(-(z / .10) ** 2)[None, :, None] * m[..., 3:] * np.array((.30, .22, .0), F)) * (R > .8)
+def completo(fmt, f0, f1):
+    """¿Están en el disco todos los cuadros que usa este tramo, fundidos incluidos?"""
+    def hay(n, f): return n is None or os.path.exists(f'{ROOT}/out/{fmt}/{n}/{f:05d}.exr')
+    for f in range(f0, f1):
+        t = f / FPS + 1e-6; n = next(x[0] for x in SEG if x[1] <= t < x[2])
+        if not hay(n, f): return False
+        for c, k in MIX.items():
+            if -k <= f - round(c * FPS) < k and not all(hay(x[0], f) for x in SEG if abs(x[2] - c) < 1e-6 or abs(x[1] - c) < 1e-6): return False
+    return True
 def worker(a):
     fmt, final, f0, f1, out = a; M = Montaje(fmt, final); br = (18, '80M') if fmt == 'h' else (16, '30M')
     p = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{M.W}x{M.H}', '-r', str(FPS), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd,format=yuv420p', '-c:v', 'libx264', '-preset', 'fast', '-crf', str(br[0]), '-maxrate', br[1], '-bufsize', '120M', '-threads', '4', '-x264-params', 'keyint=48:colorprim=bt709:transfer=bt709:colormatrix=bt709', out + '.tmp.mp4'], stdin=subprocess.PIPE); t = time.time()
@@ -144,7 +154,9 @@ if __name__ == '__main__':
     import multiprocessing as mp
     d = f'{ROOT}/out/tramos/{fmt}'; os.makedirs(d, exist_ok=True); STEP, FIN = 60, 1620; J, L = [], []                       # desde 67,5 s cada final va aparte
     for f0 in range(0, TOTAL, STEP): o = f'{d}/{f0:05d}{"-" + final if f0 >= FIN else ""}.mp4'; L.append(o); os.path.exists(o) or J.append((fmt, final, f0, f0 + STEP, o))
+    if '--listos' in a: J = [j for j in J if completo(fmt, j[2], j[3])]
     if J:
         with mp.get_context('spawn').Pool(int(opt.get('procesos', 3)), maxtasksperchild=4) as P: list(P.imap_unordered(worker, J))
+    if (n := sum(not os.path.exists(o) for o in L)): sys.exit(f'faltan {n} de {len(L)} tramos')
     open(f'{d}/lista.txt', 'w').write(''.join(f"file '{os.path.abspath(x)}'\n" for x in L)); suf = '-pronto' if final == 'pronto' else ''; out = f'{ROOT}/out/focus-trailer-3-{"vertical" if fmt == "v" else "4k"}{suf}.mp4'
     subprocess.check_call(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', f'{d}/lista.txt', '-i', f'{ROOT}/out/musica.wav', '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart', '-metadata', 'title=Focus', out]); print('listo:', os.path.abspath(out), os.path.getsize(out) // 1048576, 'MB')
