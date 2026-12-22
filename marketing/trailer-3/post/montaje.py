@@ -72,7 +72,7 @@ class Montaje:
             i = f - round(c * FPS)
             if -4 <= i < 5:
                 e = (.05, .16, .45, 1.0)[i + 4] if i < 0 else (.80, .42, .20, .09, .03)[i]
-                if kind == 'barrido': L = k * w * (1.0 if abs(math.cos(ang)) > .5 else h / w); sg = 1 if i < 0 else -1; o = (.02, .07, .22, .62)[i + 4] if i < 0 else (.42, .16, .06, .02, 0)[i]; X, Y = math.cos(ang), math.sin(ang); a = aff(a, 1, 0, sg * o * L * X, sg * o * L * Y); a = smear(a, 0, 0, e * L * .55 * X, e * L * .55 * Y)
+                if kind == 'barrido': L = k * w * (1.0 if abs(math.cos(ang)) > .5 else h / w); sg = 1 if i < 0 else -1; o = (.02, .07, .22, .62)[i + 4] if i < 0 else (.42, .16, .06, .02, 0)[i]; X, Y = math.cos(ang), math.sin(ang); a = aff(np.minimum(a, 4 + 20 * (1 - e) ** 6), 1, 0, sg * o * L * X, sg * o * L * Y); a = smear(smear(a, 0, 0, e * L * .34 * X, e * L * .34 * Y), 0, 0, e * L * .24 * X, e * L * .24 * Y)     # un rayo o un reflejo se estira suave, sin bordes duros
                 else: a = smear(aff(a, 1 + k * e * (.55 if i < 0 else .22), ang * e * (.30 if i < 0 else -.22)), k * e * .55, ang * e * .35)
         sx = sy = sr = z = 0.0
         for c, amp in SHAKE:
