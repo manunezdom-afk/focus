@@ -1208,6 +1208,54 @@ extension NovaExecutionTests {
         XCTAssertEqual(NovaCapabilityURLProtocol.requests.map { $0.httpMethod }, ["GET"])
     }
 
+    func testRuntimeCheckedWhileTypingServesOneMessageOnly() async throws {
+        NovaCapabilityURLProtocol.configure(.init())
+        let session = capabilitySession()
+        defer { session.invalidateAndCancel() }
+        let check = NovaService.RuntimeCheck()
+        await check.prepare(session: session)
+        await check.prepare(session: session)
+        _ = try await NovaService.send(message: "Hola", events: [], tasks: [], history: [],
+            accessToken: "synthetic-only", session: session, runtimeCheck: check)
+        XCTAssertEqual(NovaCapabilityURLProtocol.requests.map { $0.httpMethod }, ["GET", "POST"])
+        XCTAssertNil(NovaCapabilityURLProtocol.requests.first?.value(forHTTPHeaderField: "Authorization"))
+        // El siguiente mensaje no hereda esa comprobación.
+        NovaCapabilityURLProtocol.configure(.init(body: #"{"runtime":"previous","chat_provider":"deepseek"}"#))
+        do {
+            _ = try await NovaService.send(message: "Segundo mensaje privado", events: [], tasks: [], history: [],
+                accessToken: "synthetic-only", session: session, runtimeCheck: check)
+            XCTFail("A used check must not authorize another message")
+        } catch let error as NovaServiceError {
+            guard case .runtimeUpdating = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        XCTAssertEqual(NovaCapabilityURLProtocol.requests.map { $0.httpMethod }, ["GET"])
+    }
+
+    func testExpiredOrFailedRuntimeCheckIsRepeatedBeforeSending() async throws {
+        let session = capabilitySession()
+        defer { session.invalidateAndCancel() }
+        let check = NovaService.RuntimeCheck()
+        NovaCapabilityURLProtocol.configure(.init(networkFailure: true))
+        await check.prepare(session: session)
+        do {
+            _ = try await NovaService.send(message: "Mensaje privado", events: [], tasks: [], history: [],
+                accessToken: "synthetic-only", session: session, runtimeCheck: check)
+            XCTFail("A failed check must not authorize a message")
+        } catch let error as NovaServiceError {
+            guard case .runtimeUpdating = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        XCTAssertEqual(NovaCapabilityURLProtocol.requests.map { $0.httpMethod }, ["GET", "GET"])
+
+        NovaCapabilityURLProtocol.configure(.init())
+        let now = ProcessInfo.processInfo.systemUptime
+        await check.prepare(session: session, now: now - NovaService.RuntimeCheck.lifetime - 1)
+        let expired = await check.take(now: now)
+        XCTAssertNil(expired)
+        // Espera a que esa consulta termine para no mezclarla con otra prueba.
+        for _ in 0..<60 where NovaCapabilityURLProtocol.requests.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(NovaCapabilityURLProtocol.requests.count, 1)
+    }
+
     func testAutomaticCaptureDoesNotTrustAnUnrequestedDuration() throws {
         let store = store()
         let payload = BackendEventCreate(title: "Dentista", timeString: "11:00", endTimeString: "12:00",

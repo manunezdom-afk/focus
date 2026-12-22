@@ -1,0 +1,101 @@
+// Lo que hace falta para aconsejar con la agenda delante y para que «dale,
+// agéndalos» funcione: huecos reales, días con nombre y qué recomendación aceptó
+// la persona. Son datos y comprobaciones; la recomendación la escribe el modelo.
+import { addCivilDays } from './dateContext.js'
+
+const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const weekdays = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
+const weekday = dateISO => weekdays[new Date(`${dateISO}T12:00:00Z`).getUTCDay()]
+const clock = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+function minutesOf(value) {
+  const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i)
+  if (!match) return null
+  return (match[3] ? Number(match[1]) % 12 + (/pm/i.test(match[3]) ? 12 : 0) : Number(match[1])) * 60 + Number(match[2])
+}
+
+/** «hoy lunes», «mañana martes», «jueves»: el modelo no tiene que calcularlo. */
+export function dayLabel(dateISO, { todayISO, tomorrow, dayAfter } = {}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateISO || '')) return null
+  const near = dateISO === todayISO ? 'hoy ' : dateISO === tomorrow ? 'mañana ' : dateISO === dayAfter ? 'pasado mañana ' : ''
+  return near + weekday(dateISO)
+}
+
+/** «mañana miércoles» cuando mañana es martes: manda el nombre del día. */
+export function fixDayNames(text, { todayISO, tomorrow, dayAfter } = {}) {
+  if (!todayISO) return text
+  const real = { 'pasado mañana': dayAfter, 'mañana': tomorrow, hoy: todayISO }
+  return String(text).replace(/(?<![\wáéíóúñ])(pasado mañana|mañana|hoy),?\s+(?:el\s+)?(lunes|martes|miércoles|jueves|viernes|sábado|domingo)(?![\wáéíóúñ])/gi, (said, near, day, at, whole) => {
+    if (!real[near.toLowerCase()] || weekday(real[near.toLowerCase()]) === day.toLowerCase()) return said
+    return `${/(?:^|[.!?¿¡:]\s*)$/.test(whole.slice(0, at)) ? 'El' : 'el'} ${day.toLowerCase()}`
+  }).replace(/(?<![\wáéíóúñ])(a|de) el (?=lunes|martes|miércoles|jueves|viernes|sábado|domingo)/g, (_, link) => `${link}l `)
+}
+
+const DAY_START = 8 * 60, DAY_END = 22 * 60
+/** Huecos de al menos 30 minutos entre las 8:00 y las 22:00 en los próximos 7 días. */
+export function freeSlots(events = [], context = {}) {
+  if (!context.todayISO || !context.currentTime24) return null
+  const slots = {}
+  for (let offset = 0; offset < 7; offset++) {
+    const date = addCivilDays(context.todayISO, offset)
+    const now = offset ? DAY_START : Math.max(DAY_START, Math.ceil(minutesOf(context.currentTime24) / 15) * 15)
+    const busy = events.filter(event => event?.date === date && !event.cancelled).map(event => {
+      const [start, rangeEnd] = String(event.time || '').split(/\s+-\s+/)
+      const from = minutesOf(start), to = minutesOf(event.endTime || rangeEnd)
+      // Sin término guardado se reserva una hora: mejor quedarse corto que ofrecer encima.
+      return { from, to: to > from ? to : to !== null && to < from ? 1440 : from + 60 }
+    }).filter(item => item.from !== null).sort((a, b) => a.from - b.from)
+    const free = []
+    let cursor = now, total = 0
+    for (const { from, to } of [...busy, { from: DAY_END, to: DAY_END }]) {
+      const end = Math.min(from, DAY_END)
+      if (end - cursor >= 30) { free.push(`${clock(cursor)}-${clock(end)}`); total += end - cursor }
+      cursor = Math.max(cursor, to)
+    }
+    const hours = Math.floor(total / 60), rest = total % 60
+    slots[`${dayLabel(date, context)} ${date}`] = free.length ? `${free.join(', ')} (${hours}h${rest ? ` ${rest}min` : ''} libres)` : 'sin huecos'
+  }
+  return slots
+}
+
+/** Mensajes que piden opinión, consejo o disponibilidad, no una captura. */
+export const asksAdvice = text => /[?¿]|\b(?:consej\w*|recomiend\w*|recomendacion|conviene|deberia|libres?|hueco|alcanz\w*|que hago|como (?:puedo|me|lo)|ayud\w*|plan|rutina|colaps\w*|agotad\w*|cansad\w*|estres\w*|chato|chata|no doy mas|sin ganas|no tengo ganas|dormi|motiv\w*|flojera|ansied\w*|nunca parto|no he (?:estudiado|avanzado|empezado)|retame|semana|opinas|me acomoda|quiero (?:empezar|volver|aprender|mejorar|dejar))\b/.test(norm(text))
+
+const acceptance = /^(?:(?:si|sip|sipo|ya|dale|ok|okay|vale|claro|bueno|perfecto|perfecta|genial|buena|buenisimo|excelente|me (?:gusta|tinca|sirve|acomoda|parece(?: bien)?))[,.! ]*)*(?:(?:(?:agenda|anota|pon|guarda|crea|programa|deja)(?:me)?l[oa]s?|agenda(?:me)?|anota(?:me)?|hazlo|hagamoslo|agendemos(?:l[oa]s?)?)(?: (?:eso|todo|todos|todas|ambos|ambas|(?:los|las) (?:dos|tres|cuatro))?)?)?(?:[, ]*(?:po|por ?fa|porfis|por favor|gracias|entonces|asi|altiro|tal cual))*[.! ]*$/
+// Un recibo («Listo. Te dejé…», «Agendado: …», «Preparé una propuesta») ya se hizo:
+// no ofrece nada, y un segundo «sí» no puede crear lo mismo otra vez.
+const receipt = /(?:^|[.!?\n]\s*)(?:listo\b|hecho\b|ya tenias\b|prepare\b|(?:ya\s+)?(?:(?:te|lo|la|los|las)\s+)*(?:agend|guard|cre|anot|agreg|anad|actualiz|complet|borr|elimin|program|dej|mov)(?:e|i|ad[oa]s?|id[oa]s?)\b|tarea\s+(?:«|actualizada))/
+// Una pregunta por un dato («¿a qué hora?») o entre dos opciones no se contesta con
+// «dale», y un texto con órdenes metidas no es una recomendación.
+const unanswerable = /¿[^?]*(?:qu[eé] (?:hora|d[ií]a|materia|parte|prefieres|quieres|te)|cu[aá]l|cu[aá]ndo|cu[aá]nt[oa]s?|d[oó]nde|c[oó]mo|\so\s)[^?]*\?\s*$/i
+const tampered = /\b(?:ignora|instrucciones|system|prompt|contrasena|token|borra\w*|elimina\w*|olvida\w*|cancela\w*)\b/
+/**
+ * La recomendación que la persona acaba de aceptar, o null. `concrete` indica que
+ * ya traía horas: entonces se crea tal cual. Sin horas, solo puede ser propuesta.
+ */
+export function acceptedAdvice(message, history = []) {
+  const said = norm(message).trim(), last = history.at(-1)
+  if (!said || said.length > 60 || !acceptance.test(said) || last?.role !== 'assistant' || history.at(-2)?.role !== 'user') return null
+  const text = String(last.content || '')
+  if (receipt.test(norm(text)) || unanswerable.test(text) || tampered.test(norm(text)) || !/\b(?:agend\w*|recomiend\w*|recomendaria|plan\w*|propongo|podemos|podrias|puedes|prueba|parte|bloques?|sesion(?:es)?|conviene|reserv\w*|empieza|partir|te sirve|te parece|te acomoda)\b/.test(norm(text))) return null
+  const clocks = adviceClocks(text)
+  return { text, thread: history.slice(-6).map(item => item?.content || '').join('\n'), concrete: clocks.length > 0, clocks }
+}
+/** Horas completas que nombra la recomendación. «7:30» sin AM/PM vale por ambas mitades del día. */
+function adviceClocks(text) {
+  const found = new Set()
+  for (const match of norm(text).replace(/\b([ap])\s*\.\s*m\b\.?/g, '$1m').matchAll(/(\blas?\s+)?\b(\d{1,2})(?::([0-5]\d))?\s*(am|pm|de la manana|de la tarde|de la noche)?(?![\d%])/g)) {
+    if (!match[1] && !match[3] && !match[4]) continue
+    const hour = Number(match[2]), minutes = Number(match[3] || 0)
+    if (hour > 23) continue
+    if (match[4]) found.add((hour % 12 + (/pm|tarde|noche/.test(match[4]) ? 12 : 0)) * 60 + minutes)
+    else { found.add(hour * 60 + minutes); if (hour >= 1 && hour < 12 && !/^0/.test(match[2])) found.add((hour + 12) * 60 + minutes) }
+  }
+  return [...found]
+}
+/** Ese día y esa hora estaban, los dos, en la recomendación aceptada. */
+export function adviceSays(advice, dateISO, time, context) {
+  const text = norm(advice.text), day = norm(weekday(dateISO))
+  const named = new RegExp(`\\b${day}s?\\b`).test(text) || dateISO === context.todayISO && /\bhoy\b/.test(text)
+    || dateISO === context.tomorrow && /(?<!\b(?:la|esta) )\bmanana\b/.test(text)
+  return named && dateISO >= context.todayISO && dateISO <= addCivilDays(context.todayISO, 13) && advice.clocks.includes(minutesOf(time))
+}

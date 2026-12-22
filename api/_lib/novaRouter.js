@@ -88,7 +88,7 @@ export function selectNovaRoutes(body = {}) {
 }
 
 const structural = new Set(['invalid_json', 'invalid_schema', 'incomplete_output', 'empty_output', 'output_too_large'])
-const repairable = new Set(['invalid_schema', 'low_confidence', 'missing_intent_evidence', 'task_with_invented_time', 'timed_departure_as_task', 'relative_time_conflict', 'capture_without_action', 'instruction_leaked_into_content', 'redundant_capture_clarification', 'explicit_time_conflict', 'superseded_time', 'incomplete_batch'])
+const repairable = new Set(['invalid_schema', 'low_confidence', 'missing_intent_evidence', 'task_with_invented_time', 'timed_departure_as_task', 'relative_time_conflict', 'capture_without_action', 'invalid_reminder', 'instruction_leaked_into_content', 'redundant_capture_clarification', 'explicit_time_conflict', 'superseded_time', 'incomplete_batch'])
 // En una lista con varias horas dichas, estas fallas son de lectura del modelo.
 const listRepairable = new Set([...repairable, 'missing_exact_time', 'missing_event_schedule', 'date_changed_intent', 'unrequested_creation',
   'duplicate_action', 'invalid_title', 'invalid_time', 'reminder_type_conflict', 'reminder_needs_time', 'mode_action_conflict', 'ambiguous_partial_execution'])

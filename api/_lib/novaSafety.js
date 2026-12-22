@@ -1,3 +1,4 @@
+import { splitNovaSystemPrompt } from './novaPrompt.js'
 import { sanitizePendingReview } from './novaPendingReview.js'
 import { randomUUID } from 'node:crypto'
 import { validTimezone } from './dateContext.js'
@@ -92,8 +93,14 @@ export function novaInputTokenLimit(fallback = 12000) {
 
 // UTF-8 bytes provide a deliberately conservative token bound for budget
 // reservations. Message framing and schema also count. Never trim user intent.
+// Lo que escribe la persona se cuenta a un token por byte. Las instrucciones y el
+// esquema son texto nuestro y fijo: medidos con el modelo real ocupan 3,3 bytes
+// por token, así que contarlos a 2 sigue sobrando y deja sitio para la agenda.
 export function novaInputUpperBound({ systemPrompt = '', message = '', history = [], schema } = {}) {
-  return Buffer.byteLength(systemPrompt + message + JSON.stringify(history) + (schema ? JSON.stringify(schema) : ''), 'utf8') + 256
+  const { instructions, context } = splitNovaSystemPrompt(systemPrompt)
+  const fixed = context ? Math.ceil(Buffer.byteLength(instructions + (schema ? JSON.stringify(schema) : ''), 'utf8') / 2)
+    : Buffer.byteLength(instructions + (schema ? JSON.stringify(schema) : ''), 'utf8')
+  return fixed + Buffer.byteLength(context + message + JSON.stringify(history), 'utf8') + 256
 }
 export function boundNovaInput({ systemPrompt, message, history = [], schema, maxInputTokens = novaInputTokenLimit() }) {
   const boundedHistory = history.filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')

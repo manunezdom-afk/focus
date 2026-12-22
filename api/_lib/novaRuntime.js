@@ -1,9 +1,10 @@
 import { sanitizePendingReview } from './novaPendingReview.js'
 import { buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText } from './openaiNova.js'
-import { activeIntentText, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, recentlyEditedTaskIds } from './novaContract.js'
+import { activeIntentText, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, recentlyEditedTaskIds } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
+import { acceptedAdvice, asksAdvice, freeSlots } from './novaAdvice.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
@@ -73,15 +74,17 @@ export function prepareNovaRoute(body, dateContext, route) {
   const temporalHints = relativeDepartureSchedule(body.message, dateContext)
     || relativeDepartureSchedule(activeIntentText(body.message, body.history), dateContext)
     // Varias actividades: una hora ya calculada por cada «en N horas más».
-    || (list => list.length ? list : null)(relativeSchedules(body.message, dateContext))
+    || (list => list.length ? list : null)([...relativeSchedules(body.message, dateContext), ...anchoredSchedules(body.message, body.events, dateContext)])
   const intent = activeIntentText(body.message, body.history)
   const times = clockMentions(intent).length + relativeOffsets(intent).length
+  // Con los huecos ya calculados el consejo es concreto y no choca con la agenda.
+  let slots = !body.pendingReview && (!times && asksAdvice(body.message) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext) : null
   const severalActivities = times >= 2 || times === 1 && temporalClauses(intent).length >= 2
   // La conversación abierta («¿qué día?» · «el miércoles» · «a las 12») pesa más
   // que la parte menos relevante de la agenda cuando no cabe todo.
   const openTurns = Math.min(body.history.length, intent !== body.message ? 2 * (intent.split('\n').length - 1) : 2)
   while (true) {
-    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, temporalHints, severalActivities, discussedEventIds: body.discussedEventIds,
+    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, temporalHints, severalActivities, freeSlots: slots, discussedEventIds: body.discussedEventIds,
       pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true })
     try {
       const history = boundNovaInput({ systemPrompt, message: body.message, history: body.history,
@@ -94,7 +97,8 @@ export function prepareNovaRoute(body, dateContext, route) {
         inputTokens: novaInputUpperBound({ systemPrompt, message: body.message, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
-      if (context.memories.length) context.memories.pop()
+      if (slots) slots = null
+      else if (context.memories.length) context.memories.pop()
       else if (context.tasks.length) context.tasks.pop()
       else if (context.events.length) context.events.pop()
       else {
@@ -193,7 +197,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
       const output = extractResponsesText(data)
       if (output.length > 100000) throw Object.assign(new Error('output_too_large'), { code: 'output_too_large' })
       let payload
-      try { payload = JSON.parse(output) } catch { throw Object.assign(new Error('invalid_json'), { code: 'invalid_json' }) }
+      try { payload = expandNovaPlan(JSON.parse(output)) } catch { throw Object.assign(new Error('invalid_json'), { code: 'invalid_json' }) }
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, discussedEventIds: body.discussedEventIds,

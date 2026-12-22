@@ -52,12 +52,19 @@ export function sanitizePendingProposal(raw, events = []) {
   }
   return { id: raw.id, status: 'not_saved', originalRequest: raw.originalRequest.trim(), actions }
 }
+const dayName = '(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)'
+/** Lo que el ajuste pide cambiar de forma explícita: otro día u otra duración. */
+export function pendingChanges(message) {
+  const current = norm(message)
+  return { day: new RegExp(`(?<!\\b(?:la|esta)\\s)\\b${dayName}\\b`).test(current),
+    duration: /\b(?:\d{1,3}|un|una|dos|tres|cuatro|cinco|seis|media|quince|treinta|cuarenta|cincuenta)\s+(?:horas?|minutos?|min|hrs?)\b(?!\s+(?:mas\s+tarde|mas\s+temprano|antes|despues))/.test(current) }
+}
 export function activePendingProposal(message, raw, events = []) {
   const pending = sanitizePendingProposal(raw, events)
   if (!pending) return null
   const original = norm(pending.originalRequest), current = norm(message)
   if (!/\b(?:organiz\w*|orden\w*|planific\w*|reorganiz\w*|distribu\w*|armame)\b/.test(original) ||
-      !/\b(?:dia|hoy|manana|tarde|semana|horario|agenda)\b/.test(original) ||
+      !/\b(?:dia|hoy|manana|tarde|noche|semana|horario|agenda|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(original) ||
       /\bno (?:quiero que |me )?(?:organiz\w*|orden\w*|planifi\w*)\b/.test(original)) return null
   // A new objective, consent, deletion, or memory statement never inherits
   // an old planning request. Only an explicit scheduling refinement does.
@@ -65,7 +72,11 @@ export function activePendingProposal(message, raw, events = []) {
   const refinement = /\b(?:ajusta\w*|refina\w*|reorganiza\w*|redistribuye\w*)\b/.test(current) ||
     /\b(?:mejor|mueve|muevelo|cambia|cambialo|adelanta\w*|atrasa\w*)\b/.test(current) && /\b(?:las?|am|pm|antes|despues|manana|hoy|tarde|horario|plan|propuesta|bloque)\b|\d{1,2}:\d{2}/.test(current) ||
     /\b(?:no|nunca)\b[^.!?]{0,80}\b(?:antes|despues)\s+(?:de\s+)?(?:las?\s+)?\d{1,2}\b/.test(current) ||
-    /\b(?:deja\w*|mant[eé]n|respeta)\b[^.!?]{0,60}\b(?:libre|fij[oa]|horario|limite)\b/.test(current)
+    /\b(?:deja\w*|mant[eé]n|respeta)\b[^.!?]{0,60}\b(?:libre|fij[oa]|horario|limite)\b/.test(current) ||
+    // «Ponlo más tarde», «que sean 2 horas», «mejor el jueves»: ajustes cortos que
+    // hablan de la propuesta en pantalla. Una actividad nueva no entra por aquí.
+    current.length <= 80 && !/[?¿]/.test(current) && (/^(?:(?:no|ya|ok|si|pero|mejor|y)[, ]+)*(?:(?:pon|deja|pasa|muev|muevan|corr|cambi|haz)[a-z]*l[oa]s?\b|mas\s+(?:tarde|temprano|cort[oa]s?|larg[oa]s?)\b|que\s+(?:sean?|dure[n]?|empiece[n]?|parta[n]?|termine[n]?|quede[n]?)\b)/.test(current) ||
+      new RegExp(`^(?:no[, ]+)?mejor\\s+(?:para\\s+)?(?:el\\s+|pasado\\s+)?${dayName}(?:\\s+(?:a\\s+la\\s+misma\\s+hora|en\\s+la\\s+(?:manana|tarde|noche)))?[.! ]*$`).test(current))
   return refinement ? pending : null
 }
 export function pendingProposalSchedules(pending, events = []) {
@@ -80,7 +91,7 @@ export function pendingProposalSchedules(pending, events = []) {
 // A refinement replaces the entire pending calendar batch. Do not silently
 // drop a block, add a new objective, convert an edit into a duplicate, or alter
 // allocations while satisfying a new cutoff. Unsupported changes ask again.
-export function pendingReplacementIssues(pending, actions, events = []) {
+export function pendingReplacementIssues(pending, actions, events = [], asked = { day: false, duration: false }) {
   if (actions.some(action => !['add_event', 'edit_event'].includes(action.type))) return ['pending_proposal_non_calendar_action']
   const expected = pendingProposalSchedules(pending, events)
   const actual = pendingProposalSchedules({ actions }, events)
@@ -97,9 +108,9 @@ export function pendingReplacementIssues(pending, actions, events = []) {
   }
   const before = totals(expected), after = totals(actual)
   if (before.size !== after.size || [...before.keys()].some(key => !after.has(key))) return ['pending_proposal_incomplete_replacement']
-  if ([...before].some(([key, value]) => value.duration !== after.get(key).duration ||
+  if (!asked.duration && [...before].some(([key, value]) => value.duration !== after.get(key).duration ||
       (key.startsWith('edit:') || value.duration === 0) && value.count !== after.get(key).count)) return ['pending_proposal_duration_changed']
-  if ([...before].some(([key, value]) => value.dates.size !== after.get(key).dates.size ||
+  if (!asked.day && [...before].some(([key, value]) => value.dates.size !== after.get(key).dates.size ||
       [...value.dates].some(date => !after.get(key).dates.has(date)))) return ['pending_proposal_date_changed']
   return []
 }

@@ -245,7 +245,7 @@ struct NovaCaptureField: View {
         VStack(alignment: .leading, spacing: 8) {
             composerLayout {
                 HilanteTextInput(text: text, focused: focused,
-                                 onTextChange: { text = $0; store.forgetCarriedDraft() },
+                                 onTextChange: { text = $0; store.forgetCarriedDraft(); prepareAssistant() },
                                  onFocusChange: { focused = $0 },
                                  height: $inputHeight, placeholder: placeholder, identifier: "\(identifier).input")
                     .transaction { $0.animation = nil }
@@ -268,7 +268,10 @@ struct NovaCaptureField: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
-        .onChange(of: focused) { _, value in onFocusChange(value) }
+        .onChange(of: focused) { _, value in
+            onFocusChange(value)
+            if value { prepareAssistant() }
+        }
         .onChange(of: focusRequests) { _, _ in focused = true }
         .onChange(of: store.accountGeneration) { _, _ in
             // Invalidate sheet callbacks before dismissing: voice preserves its
@@ -315,6 +318,8 @@ struct NovaCaptureField: View {
                 guard let generation, generation == store.accountGeneration else { return }
                 text = transcript; sendAfterDictation = true
             })
+            .onAppear(perform: prepareAssistant)
+            .onDisappear(perform: prepareAssistant)
         }
         .onChange(of: store.novaLastFailedInput) { _, failed in
             if text.isEmpty, let failed { text = failed }
@@ -382,6 +387,12 @@ struct NovaCaptureField: View {
     private func restoreCarriedDraft() {
         guard restoresCarriedDraft, text.isEmpty, let carried = store.carriedDraft else { return }
         text = carried
+    }
+
+    /// Deja lista la conexión mientras se escribe, para que responder tarde menos.
+    private func prepareAssistant() {
+        guard store.syncCredentials != nil, NovaAIConsent.granted else { return }
+        Task { await NovaService.RuntimeCheck.shared.prepare() }
     }
 
     private func submit() {

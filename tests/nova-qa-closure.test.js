@@ -141,13 +141,13 @@ test('la tabla renderizada lista todos los tipos (una línea por tipo)', () => {
 // ─── 2. Subtítulos en el contrato OpenAI ────────────────────────────────────
 
 test('schema: subtitle y targetEventId existen y son required (strict mode)', () => {
-  const props = NOVA_OPENAI_SCHEMA.schema.properties.actions.items.properties
-  assert.ok(props.subtitle, 'falta subtitle en schema')
-  assert.ok(props.targetEventId, 'falta targetEventId en schema')
-  const req = NOVA_OPENAI_SCHEMA.schema.properties.actions.items.required
-  assert.ok(req.includes('subtitle'))
-  assert.ok(req.includes('targetEventId'))
-  const types = props.type.enum
+  const variants = NOVA_OPENAI_SCHEMA.schema.properties.actions.items.anyOf
+  const create = variants.find(item => item.properties.type.enum.includes('create_event'))
+  const edit = variants.find(item => item.properties.type.enum.includes('edit_event'))
+  assert.ok(create.required.includes('subtitle'), 'falta subtitle en schema')
+  assert.ok(edit.required.includes('subtitle')); assert.ok(edit.required.includes('targetEventId'), 'falta targetEventId en schema')
+  for (const item of variants) assert.deepEqual(item.required, Object.keys(item.properties))
+  const types = variants.flatMap(item => item.properties.type.enum)
   for (const t of ['create_task', 'edit_event', 'delete_event']) {
     assert.ok(types.includes(t), `falta type ${t}`)
   }
@@ -330,7 +330,7 @@ function promptContext(prompt) {
 
 test('prompt: contexto serializado conserva IDs, tareas, memoria y tema activo', () => {
   const context = promptContext(FULL_PROMPT)
-  assert.deepEqual(context.events, KNOWN_EVENTS)
+  assert.deepEqual(context.events, KNOWN_EVENTS.map(event => ({ ...event, day: event.date === '2026-06-10' ? 'hoy miércoles' : 'mañana jueves' })))
   assert.equal(context.tasks[0].label, 'Comprar pan')
   assert.deepEqual(context.discussedEventIds, ['ev-futbol'])
   assert.deepEqual(context.memories, ['Cata es la polola del usuario'])

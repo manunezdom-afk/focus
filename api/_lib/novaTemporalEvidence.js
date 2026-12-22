@@ -25,6 +25,32 @@ export function beforeOffsets(text) {
   }).filter(minutes => Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1440)
 }
 
+/** «1 hora después de la clase»: minutos después de una actividad guardada. */
+export function afterOffsets(text) {
+  return [...norm(text).matchAll(new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\s+despues\\b`, 'g'))].map(minutesIn)
+    .filter(minutes => Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1440)
+}
+const minutesIn = match => amount(match[1]) * (/^(?:h|hora|hr)/.test(match[2]) ? 60 : 1) + (match[3] === 'media' ? 30 : match[3] === 'cuarto' ? 15 : 0)
+
+/**
+ * «Se atrasó 20 minutos», «ahora es media hora más tarde»: cuánto se corre un
+ * evento guardado. Es una resta o una suma, así que la hace el servidor. Un aviso
+ * («avísame 10 minutos antes») o un margen respecto de otra cosa no corre nada.
+ */
+export function shiftMinutes(text) {
+  const value = norm(text)
+  if (/[?¿]|\b(?:no|nunca|jamas|quizas|tal vez|a lo mejor)\b/.test(value)) return null
+  const shifts = temporalClauses(value).filter(clause => !/\b(?:avis|recuerd|acuerd)\w*/.test(clause)).flatMap(clause =>
+    [...clause.matchAll(new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\b`, 'g'))].flatMap(match => {
+      const before = clause.slice(0, match.index), after = clause.slice(match.index + match[0].length)
+      if (/\b(?:en|dentro de|dura\w*|por|durante)\s*$/.test(before) || /^\s+(?:antes|despues)\s+del?\b/.test(after)) return []
+      const later = /^\s+(?:mas\s+tarde|despues)\b/.test(after), sooner = /^\s+(?:mas\s+temprano|antes)\b/.test(after)
+      const sign = later ? 1 : sooner ? -1 : /\b(?:atras|retras|corr|posterg|aplaz|pospon|pospus)\w*/.test(before) ? 1 : /\badelant\w*/.test(before) ? -1 : 0
+      return sign ? [sign * minutesIn(match)] : []
+    }))
+  return shifts.length === 1 && Number.isSafeInteger(shifts[0]) && Math.abs(shifts[0]) <= 720 ? shifts[0] : null
+}
+
 export function relativeTimeEvidence(text) {
   const value = norm(text)
   // A different civil day/reference is not an offset from now. Nor is a

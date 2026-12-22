@@ -1,10 +1,10 @@
 import { novaOutputTokenLimit, boundNovaInput } from './novaSafety.js'
-import { NOVA_PLAN_SCHEMA, validateNovaPlan } from './novaContract.js'
+import { NOVA_WIRE_SCHEMA, expandNovaPlan, validateNovaPlan } from './novaContract.js'
 import { createHash } from 'node:crypto'
 import { NOVA_CHAT_MODEL, NOVA_CHAT_LIMITS } from './novaRouter.js'
 import { splitNovaSystemPrompt } from './novaPrompt.js'
 export { buildNovaSystemPrompt as buildOpenAISystemPrompt } from './novaPrompt.js'
-export const NOVA_OPENAI_SCHEMA = NOVA_PLAN_SCHEMA
+export const NOVA_OPENAI_SCHEMA = NOVA_WIRE_SCHEMA
 const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses'
 const DEFAULT_MAX_OUTPUT_TOKENS = 1024
 
@@ -135,5 +135,5 @@ export function extractResponsesText(data) {
 
 
 export function convertOpenAIToBackendResponse(options) {
-  return validateNovaPlan({ ...options, payload: options.payload ?? options.openaiPayload })
+  return validateNovaPlan({ ...options, payload: expandNovaPlan(options.payload ?? options.openaiPayload) })
 }

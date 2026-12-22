@@ -205,14 +205,15 @@ enum NovaService {
         requestID: UUID = UUID(),
         pendingProposal: PendingProposal? = nil,
         pendingReview: PendingReview? = nil,
-        session: URLSession = .shared
+        session: URLSession = .shared,
+        runtimeCheck: RuntimeCheck = .shared
     ) async throws -> Result {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw NovaServiceError.emptyMessage }
         guard trimmed.count <= 4000 else { throw NovaServiceError.messageTooLong }
 
         let deadline = ProcessInfo.processInfo.systemUptime + 55
-        try await requireOpenAIChatRuntime(session: session, deadline: deadline, requiresReview: pendingReview != nil)
+        try await requireOpenAIChatRuntime(session: session, deadline: deadline, requiresReview: pendingReview != nil, check: runtimeCheck)
         try Task.checkCancellation()
 
         let url = FocusConfig.apiOrigin.appendingPathComponent("api/focus-assistant")
@@ -325,8 +326,37 @@ enum NovaService {
     }
 
     /// Check the deployed chat contract before transmitting any user content.
-    /// No stored positive result: every send also covers server rollbacks.
-    private static func requireOpenAIChatRuntime(session: URLSession, deadline: TimeInterval, requiresReview: Bool) async throws {
+    /// Every send uses its own check, at most seconds old, so rollbacks are covered.
+    private static func requireOpenAIChatRuntime(session: URLSession, deadline: TimeInterval, requiresReview: Bool, check: RuntimeCheck) async throws {
+        var supportsReview = await check.take()
+        if supportsReview == nil { supportsReview = try await fetchChatRuntime(session: session, deadline: deadline) }
+        guard !requiresReview || supportsReview == true else { throw NovaServiceError.runtimeUpdating }
+    }
+
+    /// La misma comprobación, adelantada mientras la persona escribe o dicta para
+    /// que no se sume a la espera del mensaje. No envía nada de la persona, sirve
+    /// para un solo mensaje y caduca en segundos: el siguiente vuelve a comprobar.
+    actor RuntimeCheck {
+        static let shared = RuntimeCheck()
+        static let lifetime: TimeInterval = 30
+        private var pending: (task: Task<Bool?, Never>, startedAt: TimeInterval)?
+
+        func prepare(session: URLSession = .shared, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+            if let pending, now - pending.startedAt < 20 { return }
+            pending = (Task { try? await NovaService.fetchChatRuntime(session: session, deadline: ProcessInfo.processInfo.systemUptime + 5) }, now)
+        }
+
+        /// nil si no hay una comprobación vigente o si falló: se repite al enviar.
+        func take(now: TimeInterval = ProcessInfo.processInfo.systemUptime) async -> Bool? {
+            guard let current = pending else { return nil }
+            pending = nil
+            guard now - current.startedAt <= Self.lifetime else { return nil }
+            return await current.task.value
+        }
+    }
+
+    /// Devuelve si el servidor sabe decidir propuestas; lanza si no es el esperado.
+    private static func fetchChatRuntime(session: URLSession, deadline: TimeInterval) async throws -> Bool {
         let url = FocusConfig.apiOrigin.appendingPathComponent("api/ai-capabilities")
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
         request.httpMethod = "GET"
@@ -343,10 +373,10 @@ enum NovaService {
                   data.count <= 1024,
                   let capability = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   capability["runtime"] as? String == "focus-openai-v1",
-                  capability["chat_provider"] as? String == "openai",
-                  !requiresReview || capability["proposal_decisions"] as? Bool == true else {
+                  capability["chat_provider"] as? String == "openai" else {
                 throw NovaServiceError.runtimeUpdating
             }
+            return capability["proposal_decisions"] as? Bool == true
         } catch {
             if Task.isCancelled { throw CancellationError() }
             throw NovaServiceError.runtimeUpdating

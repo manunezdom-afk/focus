@@ -53,7 +53,8 @@ test('missing reminder hour or block start requires a valid empty clarification,
 test('standalone timed reminders must use their reminder type, preserving notification semantics',()=>{
  const message='avisarme en 20 minutos tomar agua'
  const wrong=validate(wirePlan([event({title:'Tomar agua',sourceText:message,time:'12:20',category:'salud'})]),message)
- assert.equal(wrong.validation.ok,false);assert.ok(wrong.validation.issues.includes('reminder_type_conflict'))
+ // Desde 2026-12-22 se corrige en vez de gastar otro intento: queda igual que el recordatorio.
+ assert.equal(wrong.validation.ok,true);assert.equal(wrong.actions[0].event.icon,'alarm');assert.equal(wrong.actions[0].event.endTime,null)
  const correct=validate(wirePlan([event({type:'create_reminder',title:'Tomar agua',sourceText:message,time:'12:20',category:'salud'})]),message)
  assert.equal(correct.validation.ok,true);assert.equal(correct.actions[0].event.icon,'alarm');assert.equal(correct.actions[0].event.endTime,null)
 })
@@ -84,7 +85,8 @@ test('Luna retains twelve relevant context items and the entire 1000-byte intent
  }).body
  const route=prepareNovaRoute(body,dateContext,novaTierRoute('luna'))
  const context=JSON.parse(splitNovaSystemPrompt(route.systemPrompt).context.slice(NOVA_CONTEXT_MARKER.length))
- assert.deepEqual(context.events,body.events);assert.deepEqual(context.tasks,body.tasks)
+ const asSent=items=>items.map(item=>({...Object.fromEntries(Object.entries(item).filter(([,value])=>value!==''&&value!==null&&!(Array.isArray(value)&&!value.length))),day:'mañana miércoles'}))
+ assert.deepEqual(context.events,asSent(body.events));assert.deepEqual(context.tasks,asSent(body.tasks))
  assert.deepEqual([...context.memories].sort(),[...memories].sort())
  assert.deepEqual(route.history,body.history);assert.ok(route.inputTokens<=12000)
  const saved=globalThis.fetch;let sent
