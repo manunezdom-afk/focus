@@ -112,14 +112,14 @@ test('rutina semanal: varios con el mismo nombre se distinguen por el día', () 
 // igual la de esa tarde. Una se guardó como «Nico» y la otra como «Nicolás».
 const tarde = buildDateContext(Date.parse('2026-12-22T18:50:00Z'), 'America/Santiago')
 const reuniones = [
-  { id: 'hoy', title: 'Reunión con Nicolás de la Cuesta', time: '5:00 PM', date: '2026-12-22' },
+  { id: 'hoy', title: 'Reunión con Nicolás de la Prueba', time: '5:00 PM', date: '2026-12-22' },
   { id: 'gym', title: 'Gimnasio', time: '7:00 PM', date: '2026-12-28' },
   { id: 'martes', title: 'Reunión con Nico', time: '5:00 PM', date: '2026-12-29' },
 ]
 const lista = [{ role: 'user', content: 'el lunes gimnasio a las 7 y el martes reunión con Nico a las 5' },
   { role: 'assistant', content: 'Listo. Guardé 2 actividades: «Gimnasio» el lunes 28 a las 19:00 y «Reunión con Nico» el martes 29 a las 17:00.' }]
 const cambiar = (id, message, extra = {}, action = {}) => check({ type: 'edit_event', targetEventId: id, time: '16:30', ...action }, message, { events: reuniones, dateContext: tarde, ...extra })
-const pregunta = out => { nothing(out); assert.match(out.reply, /«Reunión con Nicolás de la Cuesta» hoy a las 17:00 y «Reunión con Nico» el martes 29 a las 17:00\. ¿A cuál te refieres\?/) }
+const pregunta = out => { nothing(out); assert.match(out.reply, /«Reunión con Nicolás de la Prueba» hoy a las 17:00 y «Reunión con Nico» el martes 29 a las 17:00\. ¿A cuál te refieres\?/) }
 
 test('un apodo que calza con algo más próximo se pregunta, nunca se elige lo lejano en silencio', () => {
   for (const message of ['cambia la reunión con Nico a las 4:30', 'la reunión con nico al final es a las 4:30', 'cambia la reunión a las 4:30']) {
@@ -137,7 +137,7 @@ test('si dijo cuál, o ya se le preguntó, se cambia sin preguntar', () => {
   for (const message of ['cambia la reunión de hoy a las 4:30', 'cambia la reunión de hoy con nico a las 4:30', 'cámbiame la reunión con Nicolás a las 4 y media']) directo('hoy', message)
   for (const message of ['cambia la reunión del martes a las 4:30', 'mueve la reunión con Nico del 29 a las 4:30', 'cambia la reunión con Nico de la próxima semana a las 4:30']) directo('martes', message)
   const which = [{ role: 'user', content: 'cambia la reunión con Nico a las 4:30' },
-    { role: 'assistant', content: 'Tienes más de uno: «Reunión con Nicolás de la Cuesta» hoy a las 17:00 y «Reunión con Nico» el martes 29 a las 17:00. ¿A cuál te refieres?' }]
+    { role: 'assistant', content: 'Tienes más de uno: «Reunión con Nicolás de la Prueba» hoy a las 17:00 y «Reunión con Nico» el martes 29 a las 17:00. ¿A cuál te refieres?' }]
   for (const [id, message] of [['hoy', 'la de hoy'], ['hoy', 'la de Nicolás'], ['hoy', 'la primera'], ['martes', 'la del 29']]) directo(id, message, { history: which })
   // Recién conversada y sola: es esa.
   const una = [{ role: 'user', content: 'el otro martes a las 5 reunión con Nico' }, { role: 'assistant', content: 'Listo, Reunión con Nico el martes 29 a las 17:00.' }]

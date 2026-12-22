@@ -88,7 +88,7 @@ const NICKNAMES = { ale: 'alejandr', andy: 'andre', beto: 'alberto roberto humbe
   nacha: 'ignacia', nacho: 'ignacio', nando: 'fernando', nati: 'natalia', paco: 'francisco', pancha: 'francisca', pancho: 'francisco', pau: 'paul', pepa: 'josefa', pepe: 'jose', pili: 'pilar',
   pipe: 'felipe', quique: 'enrique', tami: 'tamara', tomi: 'tomas', tono: 'antonio', vicky: 'victoria' }
 const shortens = (nick, name) => nick !== name && (nick.length >= 4 && name.startsWith(nick) || (NICKNAMES[nick] || '').split(' ').some(root => root && name.startsWith(root)))
-/** Nombres propios de un título: «Nicolás» y «Cuesta» en «Reunión con Nicolás de la Cuesta». */
+/** Nombres propios de un título: «Nicolás» y «Prueba» en «Reunión con Nicolás de la Prueba». */
 const namesIn = title => (String(title || '').match(/[\p{L}\d]+/gu) || []).flatMap((word, i, all) => i && (/^\p{Lu}/u.test(word) || norm(all[i - 1]) === 'con') ? [norm(word)] : [])
 /** Cuántos nombres del evento se dijeron por el apodo o por el nombre completo. */
 const nicknamed = (title, said) => namesIn(title).filter(name => !said.has(name) && [...said].some(word => shortens(word, name) || shortens(name, word))).length
