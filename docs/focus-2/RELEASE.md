@@ -1,6 +1,6 @@
 # Preparación de release — Focus 2.0
 
-Actualizado el 21 de diciembre de 2026. Reemplaza la ficha antigua de App Store y el QA de Capacitor. Fuente iOS: **ios-native/Focus.xcodeproj**, scheme **Focus**. Decisiones y registro de validación: [README.md](README.md).
+Actualizado el 22 de diciembre de 2026. Reemplaza la ficha antigua de App Store y el QA de Capacitor. Fuente iOS: **ios-native/Focus.xcodeproj**, scheme **Focus**. Decisiones y registro de validación: [README.md](README.md).
 
 ## Producto actual
 
@@ -74,11 +74,20 @@ Introducir los datos de acceso solo en los campos privados de App Review tras co
 
 ### Respuestas de privacidad (App Store Connect)
 
-Sin rastreo y sin publicidad. Todo se declara vinculado a la cuenta y solo para «Funcionalidad de la app», igual que `PrivacyInfo.xcprivacy`: correo electrónico, ID de usuario, ID del dispositivo, otro contenido del usuario e interacción con el producto. Desde el build 54 se declara también **nombre**: si la persona activa los mensajes del día, el nombre con que Focus la saluda se envía a OpenAI. Falta añadirlo al manifiesto en el próximo build.
+Sin rastreo y sin publicidad. Todo se declara vinculado a la cuenta y para «Funcionalidad de la app»: correo electrónico, ID de usuario, ID del dispositivo, otro contenido del usuario, interacción con el producto y, desde el build 54, **nombre** (si la persona activa los mensajes del día, el nombre con que Focus la saluda se envía a OpenAI). **Nombre** y **otro contenido del usuario** llevan además «Personalización del producto», porque esos mensajes son sugerencias hechas con lo que Focus sabe de la persona. En el próximo build hay que poner lo mismo en `PrivacyInfo.xcprivacy`: añadir el nombre y esa finalidad.
+
+Las respuestas quedaron guardadas en App Store Connect el 22-12. Publicarlas es una declaración del titular: se hace con su visto bueno.
 
 ### Precio y países (aprobado por el titular el 22-12)
 
-Gratis, sin compras dentro de la app. Primero solo en Latinoamérica.
+Gratis, sin compras dentro de la app. Primero solo en Latinoamérica: 17 países de habla hispana. Brasil queda fuera mientras la app no esté en portugués.
+
+### Lo que ya está cargado en App Store Connect (22-12)
+
+- Idioma principal español (México), con nombre, subtítulo, textos y cinco capturas. Apple pide ahora las de 6,3″ (1206×2622); salen de las de `app-store/screenshots-6.9/` reducidas con `sips`.
+- Inglés (EE. UU.) venía de mayo con el nombre «UseFocus». Lleva una descripción breve que avisa que la app está solo en español.
+- Categoría Productividad, edad 13+ y salida **manual**: aunque Apple la apruebe, no se publica sola.
+- Build 54 subido. TestFlight: textos para quienes prueban y notas de revisión. Se reutiliza el grupo externo «focus piloto», que ya tiene enlace público con 10 cupos.
 
 ### Preparar la cuenta sin afectar a usuarios existentes
 
@@ -164,7 +173,7 @@ Hecha en el Mac del titular, sin subir nada y sin tocar la cuenta de Apple Devel
 - **Nombre:** sin coincidencias visibles de «Focus: agenda y asistente» en las búsquedas de App Store de Chile, México, España y Estados Unidos. Solo App Store Connect confirma que esté libre.
 - **Capturas:** las cinco de 6,9″ están en [`app-store/screenshots-6.9/`](app-store/screenshots-6.9/).
 
-Sigue pendiente y es del titular: crear o revisar la ficha en App Store Connect (nombre disponible, descripción, palabras clave, categoría, edad, precio y países), las respuestas de privacidad, subir las capturas, la cuenta de revisión (`scripts/create-review-account.mjs`), exportar y subir el archivo desde Xcode, y probar por TestFlight el inicio de sesión con código, los avisos con la app cerrada, el widget y la eliminación de una cuenta de prueba.
+Sigue pendiente y es del titular: autorizar la publicación de las respuestas de privacidad, los datos de contacto y la cuenta de revisión (`scripts/create-review-account.mjs`), y probar por TestFlight el inicio de sesión con código, los avisos con la app cerrada, el widget y la eliminación de una cuenta de prueba. El envío a revisión se hace solo con su visto bueno.
 
 ## Privacidad: contraste local del 7 de septiembre de 2026
 
