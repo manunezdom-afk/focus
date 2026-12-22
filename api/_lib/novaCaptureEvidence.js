@@ -39,7 +39,8 @@ export function explicitClockEvidence(text) {
  * sirve para reconocer que una hora la dijo la persona, no para elegirla.
  */
 export function clockMentions(text) {
-  const value = norm(text), found = []
+  // «a las 20 para las 10» es 9:40: ese primer «las» no nombra las 20 horas.
+  const value = norm(text).replace(/\blas?\s+((?:cuarto|cinco|diez|veinte|veinticinco|5|10|20|25)\s+(?:minutos\s+)?(?:para|pa)\s+las?\s)/g, '$1'), found = []
   const minutesOf = (mm, extra) => Number(mm || (extra === 'media' ? 30 : extra === 'cuarto' ? 15 : /^\d+$/.test(extra || '') ? extra : 0))
   const pattern = new RegExp(`(?:\\b(cuarto|cinco|diez|veinte|veinticinco|5|10|20|25)\\s+(?:minutos\\s+)?(?:para|pa)\\s+)?(\\blas?\\s+|\\btipo\\s+)?\\b(${hourWord})(?:[:.]([0-5]\\d))?(?:\\s+y\\s+(media|cuarto|\\d{1,2}(?!\\s*(?:horas?|minutos?))))?\\s*(am\\b|pm\\b|hrs?\\b|de la (?:manana|madrugada|tarde|noche)\\b)?`, 'g')
   for (const match of value.matchAll(pattern)) {
@@ -56,6 +57,18 @@ export function clockMentions(text) {
 export const saysClock = (text, time) => {
   const [hour, minute] = String(time).split(':').map(Number)
   return clockMentions(text).includes((hour % 12) * 60 + minute)
+}
+
+/**
+ * La cláusula nombra una sola hora completa («dsp como a las 12») y la elegida
+ * es otra. Calla ante cualquier cosa que pueda mover esa hora («las 8 y diez»,
+ * «media hora antes de las 6», «hasta las 9»).
+ */
+export function contradictsClock(clause, time) {
+  const value = norm(clause)
+  if (/\b(?:antes|despues de|hasta|desde|entre|termin\w*|dura\w*|minut\w*|mins?|horas?|horitas?|hrs?|menos|para las?|pa las?)\b/.test(value)) return false
+  const rest = new RegExp(`\\b(?:las?|tipo)\\s+${hourWord}(?:[:.][0-5]\\d)?(?:\\s+y\\s+(?:media|cuarto))?(?!\\s*(?:y\\b|con\\s+\\d|en\\s+\\d|o\\b|a\\s+las?\\b|pico|\\d|(?:cinco|diez|quince|veinte|veinticinco|treinta|cuarenta|cincuenta)\\b))`)
+  return rest.test(value) && clockMentions(clause).length === 1 && !saysClock(clause, time)
 }
 
 // Existing product rule: an undated personal capture is today, only if still

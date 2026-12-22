@@ -104,6 +104,71 @@ test('lo que sigue sin aceptarse: horas cruzadas, actividades inventadas y órde
   assert.deepEqual(run([styles.literal(message, brother)]).validation.issues, ['incomplete_batch'])
 })
 
+// —— Vistos con la IA real el 2026-12-22 ——
+const create = (message, items, now = NOW) => validateNovaPlan({ payload: wirePlan(items.map(item => event(...item))), userMessage: message, dateContext: at(now) })
+const times = out => shown(out).map(([, date, time]) => `${date.slice(8)} ${to24(time)}`)
+test('abreviaturas: «a la u», «al doc», «el cumple» son actividades dichas', () => {
+  const message = 'tengo q ir al doc mañana tipo 9 y dsps a las 11 a la u y en la noche a las 9 pizza con los cabros'
+  for (const [doc, uni] of [['Ir al doc', 'Ir a la U'], ['Doctor', 'Universidad'], ['Ir al doctor', 'Ir a la universidad']]) {
+    const out = create(message, [[doc, D.man, '09:00', 'ir al doc mañana tipo 9'], [uni, D.man, '11:00', 'dsps a las 11 a la u'], ['Pizza con los cabros', D.man, '21:00', 'en la noche a las 9 pizza con los cabros']])
+    assert.equal(out.validation.ok, true, JSON.stringify(out.validation)); assert.deepEqual(times(out), ['22 09:00', '22 11:00', '22 21:00'])
+  }
+  assert.equal(create('mañana a las 9 cumple de la Cata', [['Cumpleaños', D.man, '21:00', 'mañana a las 9 cumple']]).validation.ok, true)
+})
+test('«Pasar a la U» también está dicho, y «1 horita» es 1 hora', () => {
+  const message = 'mañana cumple de la cata a las 9, antes a las 6 paso a la u y tipo 4 voy al depa de juan'
+  assert.deepEqual(times(create(message, [['Ir al depa de Juan', D.man, '16:00', 'tipo 4 voy al depa de juan'], ['Pasar a la U', D.man, '18:00', 'antes a las 6 paso a la u'], ['Cumple de la Cata', D.man, '21:00', 'mañana cumple de la cata a las 9']])), ['22 16:00', '22 18:00', '22 21:00'])
+  assert.deepEqual(relativeSchedules('oye en 1 horita mas tengo q ir a buscar a mi hermano y dsp como a las 12 me junto con los cabros', at(NOW)).map(({ time }) => time), ['22:22'])
+  assert.deepEqual(relativeSchedules('en una horita y media salgo', at(NOW)).map(({ time }) => time), ['22:52'])
+})
+test('guarda la actividad clara y pregunta solo por la que no tiene hora', () => {
+  const message = 'tengo gimnasio mañana a las 7 y también fútbol'
+  const ask = question => validateNovaPlan({ payload: { ...wirePlan([event('Gimnasio', D.man, '07:00', 'tengo gimnasio mañana a las 7')]), mode: 'clarification', needsClarification: true, clarificationQuestion: question, userConfirmationText: question }, userMessage: message, dateContext: at(NOW) })
+  const out = ask('¿A qué hora es el fútbol mañana?')
+  assert.deepEqual(times(out), ['22 07:00']); assert.equal(out.follow_up_question, '¿A qué hora es el fútbol mañana?')
+  for (const doubt of ['¿El gimnasio es a las 7 de la mañana?', '¿A las 7 de la mañana o de la tarde?']) assert.equal(ask(doubt).actions.length, 0, doubt)
+})
+test('al contestar la hora que faltaba no se repite lo que ya se guardó', () => {
+  const history = [{ role: 'user', content: 'tengo gimnasio mañana a las 7 y también fútbol' }, { role: 'assistant', content: 'Preparé estos cambios para guardarlos en Focus. ¿A qué hora es el fútbol mañana?' }]
+  const plan = wirePlan([event('Gimnasio', D.man, '07:00', 'tengo gimnasio mañana a las 7'), event('Fútbol', D.man, '21:00', 'también fútbol')])
+  const run = events => validateNovaPlan({ payload: plan, userMessage: 'a las 9', history, events, dateContext: at(NOW) })
+  const saved = run([{ id: 'g', title: 'Gimnasio', date: D.man, time: '7:00 AM' }])
+  assert.deepEqual(shown(saved).map(([title]) => title), ['Fútbol']); assert.equal(saved.mode, 'chat_with_action')
+  assert.equal(run([]).actions.length, 2)
+})
+test('«antes a las 6» queda justo antes de lo anterior, no de madrugada', () => {
+  const run = (first, firstTime, clause, title) => times(create(`mañana ${first} a las 9, ${clause}`, [[title, D.man, '06:00', clause], [first, D.man, firstTime, `mañana ${first} a las 9`]]))
+  assert.deepEqual(run('cumple de la Cata', '21:00', 'antes a las 6 paso a la u', 'Pasar a la U'), ['22 18:00', '22 21:00'])
+  assert.deepEqual(run('dentista', '09:00', 'antes a las 6 paso a la u', 'Pasar a la U'), ['22 06:00', '22 09:00'])
+  assert.deepEqual(run('cumple de la Cata', '21:00', 'antes a las 6 de la mañana paso a la u', 'Pasar a la U'), ['22 06:00', '22 21:00'])
+})
+test('si el modelo cambia la hora dicha en una lista, se rechaza y se reintenta', () => {
+  const message = 'en 1 hora más busco a mi hermano y dsp como a las 12 me junto con los cabros'
+  const run = time => create(message, [['Buscar a mi hermano', D.hoy, '22:22', 'en 1 hora más busco a mi hermano'], ['Juntarme con los cabros', time < '06' ? D.man : D.hoy, time, 'dsp como a las 12 me junto con los cabros']])
+  assert.ok(run('23:22').validation.issues.includes('explicit_time_conflict'))
+  assert.equal(run('00:00').validation.ok, true)
+  // Formas de decir la hora que la mueven: aquí no se opina.
+  for (const [said, time] of [['a las 8 y diez', '08:10'], ['a las 8 menos cuarto', '07:45'], ['a las ocho treinta', '08:30'], ['a las 8 30', '08:30'], ['media hora antes de las 9', '08:30'], ['a las 8 y 20', '08:20'], ['a las veinte', '20:00']]) {
+    const out = create(`mañana ${said} dentista y a las 11 reunión`, [['Dentista', D.man, time, `mañana ${said} dentista`], ['Reunión', D.man, '11:00', 'a las 11 reunión']])
+    assert.ok(!out.validation.issues.includes('explicit_time_conflict'), said)
+  }
+})
+test('una abreviatura no autoriza actividades que nadie nombró', () => {
+  for (const title of ['Concierto', 'Paracaidismo', 'TV', 'Ir a la U', 'Ir a']) {
+    const out = create('mañana a las 9 dentista con Ana para la muela', [[title, D.man, '09:00', 'mañana a las 9 dentista']])
+    assert.ok(out.validation.issues.includes('unrequested_creation'), title)
+  }
+})
+test('una hora sin AM/PM entre otras dos sigue el orden en que se dijo', () => {
+  const message = 'mañana a cuarto para las 8 gimnasio, a las 20 para las 10 reunión con Juan y a las 12:30 almuerzo'
+  assert.deepEqual(times(create(message, [['Gimnasio', D.man, '07:45', 'mañana a cuarto para las 8 gimnasio'], ['Reunión con Juan', D.man, '21:40', 'a las 20 para las 10 reunión con Juan'], ['Almuerzo', D.man, '12:30', 'a las 12:30 almuerzo']])), ['22 07:45', '22 09:40', '22 12:30'])
+  // Lo dicho manda: con «de la noche», 24 horas o un plan nocturno no se toca.
+  for (const [middle, title, time] of [['a las 9 de la noche reunión', 'Reunión', '21:00'], ['a las 21:40 reunión', 'Reunión', '21:40'], ['a las 9 cena con Ana', 'Cena con Ana', '21:00']]) {
+    const out = create(`mañana a las 8 gimnasio, ${middle} y a las 12:30 almuerzo`, [['Gimnasio', D.man, '08:00', 'mañana a las 8 gimnasio'], [title, D.man, time, middle], ['Almuerzo', D.man, '12:30', 'a las 12:30 almuerzo']])
+    assert.deepEqual(times(out), ['22 08:00', `22 ${time}`, '22 12:30'], middle)
+  }
+})
+
 // —— Petición completa, con los dos intentos ——
 const database = () => ({ async rpc(name) {
   return { data: { focus_ai_admit: { status: 'admitted', lease_id: 'l', budget_level: 'normal' }, focus_ai_begin_attempt: { status: 'started', budget_level: 'normal' },

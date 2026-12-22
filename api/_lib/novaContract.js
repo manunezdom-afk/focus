@@ -5,7 +5,7 @@ import { userMentionedExplicitDuration, userAskedToBlockTime } from './durations
 import { addCivilDays, validTimezone, buildDateContext } from './dateContext.js'
 import { activePendingProposal, pendingProposalSchedules, pendingReplacementIssues } from './novaPendingProposal.js'
 import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets } from './novaTemporalEvidence.js'
-import { explicitClockEvidence, personalCaptureEvidence, clockMentions, saysClock } from './novaCaptureEvidence.js'
+import { explicitClockEvidence, personalCaptureEvidence, clockMentions, saysClock, contradictsClock } from './novaCaptureEvidence.js'
 
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, whichEventQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
@@ -276,6 +276,43 @@ function groundedTitle(title, source, memories) {
   return words.length > 0 ? words.some(word => evidence.includes(word)
     || evidence.split(/\W+/).some(candidate => oneTypoApart(word, candidate))) : evidence.includes(norm(title))
 }
+// «A la u», «al doc», «el cumple»: la gente abrevia y el modelo escribe la palabra
+// completa, o deja un título sin palabras de tres letras («Ir a la U»). Vale solo
+// para títulos nuevos: nunca para decidir qué evento guardado se cambia o borra.
+const titleFiller = new Set(['a','al','de','del','el','en','la','las','lo','los','mi','mis','un','una','y','con','por','para','ir','voy','tengo','hoy'])
+const notAbbreviation = new Set([...titleFiller, 'como','cada','esta','este','hora','horas','manana','tarde','noche','media','mas','muy','que','sin','sus','tipo','desde','despues','antes','luego','tambien','cuarto'])
+function groundedNewTitle(title, source, memories) {
+  if (groundedTitle(title, source, memories)) return true
+  const said = (activityNorm(source).match(/[a-z0-9]+/g) || []).flatMap(word => word === 'u' ? ['u', 'universidad'] : word === 'tv' ? ['tv', 'television'] : [word])
+  const words = (activityNorm(title).match(/[a-z0-9]+/g) || []).filter(word => !titleFiller.has(word))
+  if (!words.length) return false
+  return words.some(word => word.length < 3 ? /^[a-z]+$/.test(word) && said.includes(word) : said.some(token => token === word
+    || token.length >= 3 && !notAbbreviation.has(token) && word.length > token.length && word.startsWith(token)))
+}
+// «A las 7:45…, a las 20 para las 10… y a las 12:30…»: una hora sin AM/PM dicha
+// entre otras dos del mismo día va entre ellas. Solo corrige la mitad del día
+// cuando la elegida rompe ese orden y la otra lo cumple.
+const eveningActivity = /\b(?:cen\w*|carrete\w*|fiesta\w*|pelicula\w*|peli|cine|concierto\w*|bar|tragos?|copete\w*|dormir\w*|asado\w*|previa|discoteca|disco)\b/
+function inSpokenOrder(incoming, message) {
+  const clauses = temporalClauses(message)
+  const saidPeriod = /\b(?:[ap]\s*\.?\s*m|tarde|noche|madrugada|(?:de|en|por) la manana|1[3-9]|2[0-3]\s*(?:[:.]|hrs?|horas?))\b/
+  return incoming.map((action, i) => {
+    // «Cumpleaños a las 9, antes a las 6 paso a la u»: justo antes, no de madrugada.
+    const at = validClockTime(action?.time) && action.dateISO ? clockMinutes(action.time) : null
+    const own = at !== null && at < 720 ? clauses.findIndex(clause => /^(?:y\s+)?antes\b/.test(clause) && saysClock(clause, action.time)) : -1
+    if (own > 0 && !saidPeriod.test(clauses[own]) && !/\b(?:desayun|despert|despiert|levant)/.test(clauses[own])
+      && incoming.some(a => a !== action && a?.dateISO === action.dateISO && validClockTime(a.time) && saysClock(clauses[own - 1], a.time) && clockMinutes(a.time) > at + 720))
+      return { ...action, time: `${String(Math.floor(at / 60) + 12).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}` }
+    const trio = [incoming[i - 1], action, incoming[i + 1]]
+    if (trio.some(a => !['create_event', 'create_reminder'].includes(a?.type) || !validClockTime(a.time) || !a.dateISO || a.dateISO !== action.dateISO)) return action
+    const [before, , after] = trio.map(a => clockMinutes(a.time)), other = (at + 720) % 1440
+    if (!(before < after) || (at > before && at < after) || !(other > before && other < after)) return action
+    const said = clauses.filter(clause => saysClock(clause, action.time))
+    if (said.length !== 1 || eveningActivity.test(`${norm(said[0])} ${norm(action.title)}`)
+      || saidPeriod.test(said[0])) return action
+    return { ...action, time: `${String(Math.floor(other / 60)).padStart(2, '0')}:${String(other % 60).padStart(2, '0')}` }
+  })
+}
 function groundedTarget(id, items, scope, discussed, dateContext = null) {
   const item = items.find(candidate => candidate.id === id)
   if (!item) return false
@@ -463,7 +500,7 @@ const recoverableItem = new Set(['low_confidence', 'invalid_time', 'invalid_titl
   'task_with_invented_time', 'timed_departure_as_task', 'instruction_leaked_into_content', 'unrequested_creation', 'duplicate_action'])
 function missingItemQuestion(action, scope) {
   const title = String(action?.title || '').trim()
-  return bounded(title, 60) && groundedTitle(title, scope, []) && !reminderInstruction.test(title)
+  return bounded(title, 60) && groundedNewTitle(title, scope, []) && !reminderInstruction.test(title)
     ? `Me faltó «${title}». ¿Qué día y a qué hora es?` : 'Me faltó una de las actividades. ¿Cuál era y a qué hora?'
 }
 /**
@@ -567,7 +604,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const fingerprints = new Set()
   const plannedSchedules = []
   const failed = []
-  for (const [index, original] of incoming.entries()) {
+  for (const [index, original] of (planning ? incoming : inSpokenOrder(incoming, userMessage)).entries()) {
     let a = original
     const reject = code => { issues.push(code); failed.push({ action: original, code }) }
     if (!plainObject(a) || !NOVA_ACTION_TYPES.includes(a.type)) { reject('invalid_action'); continue }
@@ -646,6 +683,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     const expectedDate = smallHours && namedDate === dateContext.todayISO ? a.dateISO : namedDate
     if (!planning && ['create_event', 'create_reminder', 'edit_task'].includes(a.type)) {
       const explicitTime = relative ? null : explicitClockEvidence(!several ? userMessage : evidenceText)
+      if (creating && several && !relative && a.time && temporalClauses(evidenceText).length === 1 && contradictsClock(evidenceText, a.time)) { reject('explicit_time_conflict'); continue }
       if (a.time && explicitTime && a.time.padStart(5, '0') !== explicitTime) { reject('explicit_time_conflict'); continue }
       if (capture && a.dateISO && a.dateISO !== (smallHours && capture.dateISO === dateContext.todayISO ? a.dateISO : capture.dateISO)) { reject('date_changed_intent'); continue }
     }
@@ -755,7 +793,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       }
       const evidence = pending ? `${scope}\n${pendingProposalSchedules(pending, events).map(event => event.title).join('\n')}`
         : planning && a.type !== 'create_task' ? `${scope}\n${tasks.map(task => task.label).join('\n')}` : scope
-      if ((!planning && (informational(scope) || conversational(scope))) || !groundedTitle(a.title, evidence, planning ? [] : memories)) { reject('unrequested_creation'); continue }
+      if ((!planning && (informational(scope) || conversational(scope))) || !groundedNewTitle(a.title, evidence, planning ? [] : memories)) { reject('unrequested_creation'); continue }
       if (a.type === 'create_task') {
         if (informational(scope) || conversational(scope)) { reject('unrequested_creation'); continue }
         // A task would silently discard an explicit departure time. Ask the
@@ -789,6 +827,11 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         if (a.subtitle?.trim() && detailAddsWords(a.title, a.subtitle)) event.subtitle = a.subtitle.trim()
         if (a.reminderOffsetMinutes != null) event.reminderOffsets = [a.reminderOffsetMinutes]
         action = { type: 'add_event', event }
+        // Al contestar «a las 9» por el fútbol, el gimnasio del mensaje anterior ya
+        // está guardado: no se vuelve a proponer si la respuesta no lo nombra.
+        if (several && !planning && scope !== userMessage && !groundedNewTitle(event.title, userMessage, [])
+          && events.some(saved => saved?.date === event.date && activityNorm(saved.title) === activityNorm(event.title)
+            && clockMinutes(String(saved.time || '').split(/\s+-\s+/)[0]) === clockMinutes(a.time))) continue
         if (!planning) twin ||= sameDayTwin(event, events)
         if (planning) plannedSchedules.push({ title: a.title, date: a.dateISO, time: a.time, duration: a.durationMinutes })
       }
@@ -854,7 +897,18 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   }
   const question = payload.clarificationQuestion || questions[0] || implicitQuestion || null
   if (needsClarification && !bounded(question, 400)) { reject('missing_clarification'); return empty() }
-  if (mode === 'clarification' && actions.length) { reject('mode_action_conflict'); return empty() }
+  if (mode === 'clarification' && actions.length) {
+    // «Gimnasio mañana a las 7 y también fútbol»: el gimnasio está claro y solo
+    // falta el fútbol. Si la duda es sobre lo ya preparado, no se guarda nada.
+    const asked = quoteTokens(question)
+    const aboutKept = /\b(?:manana o|tarde o|noche o|am o|pm o)\b/.test(norm(question)) || !actions.every(action => {
+      const title = quoteTokens(action.event?.title || action.task?.label).filter(word => word.length > 2 && !titleFiller.has(word))
+      return title.length > 0 && !title.some(word => asked.includes(word))
+    })
+    if (onlyCreates && !aboutKept && /[?]/.test(question) && !pastClaim.test(norm(question))
+      && /[,;\n]|\b(?:y|despues|luego|tambien|ademas)\b/.test(scopeNorm)) return keep(question)
+    reject('mode_action_conflict'); return empty()
+  }
   if (pending && needsClarification) return { ...empty(question), validation: { ok: true, issues: [] } }
   const proposed = planning || destructive || pastOrAmbiguousTime || !!twin || speculative(userMessage) || ['proposal', 'confirmation'].includes(mode) || (payload.proposed_actions?.length || 0) > 0
   if (needsClarification && actions.length < 2 && actions.length && !/[,;\n]|\b(?:y|despues|luego|tambien|ademas)\b/.test(scopeNorm)) { reject('ambiguous_partial_execution'); return empty() }

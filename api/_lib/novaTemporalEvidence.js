@@ -7,7 +7,7 @@ const small = ['cero','uno','dos','tres','cuatro','cinco','seis','siete','ocho',
 const numbers = Object.fromEntries(small.map((word, i) => [word, i]))
 Object.assign(numbers, { un: 1, una: 1, media: 0.5, medio: 0.5, treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60 })
 const quantity = `(?:\\d{1,4}(?:[.,]\\d+)?|(?:treinta|cuarenta|cincuenta)\\s+y\\s+(?:${small.slice(1,10).join('|')})|${Object.keys(numbers).join('|')})`
-const unit = '(?:minutos?|mins?|horas?|hrs?|h)'
+const unit = '(?:minutos?|minutitos?|mins?|horas?|horitas?|hrs?|h)'
 function amount(value) {
   if (/^\d/.test(value)) return Number(value.replace(',', '.'))
   return value.split(/\s+y\s+/).reduce((sum, part) => sum + numbers[part], 0)
@@ -60,7 +60,7 @@ export function relativeTimeEvidence(text) {
 const joinPeriod = text => norm(text).replace(/\b([ap])\s*\.\s*m\b\.?/g, '$1m').replace(/(\d)([ap]m)\b/g, '$1 $2')
 // «y» separa actividades, salvo dentro de una cantidad («hora y media»,
 // «cuarenta y cinco») o de una hora («las 8 y cuarto», «las 9 y 20»).
-const separator = new RegExp(`[,;\\n]+|\\.(?=\\s|$)|(?<!\\bhoras?)\\s+y\\s+(?!(?:media(?!\\s+hora)|cuarto|pico|${small.slice(1, 10).join('|')}|\\d{1,2})\\b(?!\\s*(?:horas?|minutos?|mins?|hrs?)\\s+(?:mas|despues)))|(?<=\\bhoras?)\\s+y\\s+(?!media\\b|cuarto\\b|(?:${quantity})\\s*(?:minutos?|mins?|mas)\\b)|(?<!(?:horas?|minutos?|mins?|hrs?)\\s+)\\bdespues\\b(?!\\s+del?\\b)|\\b(?:luego|tambien|ademas)\\b`, 'g')
+const separator = new RegExp(`[,;\\n]+|\\.(?=\\s|$)|(?<!\\bhor(?:a|ita)s?)\\s+y\\s+(?!(?:media(?!\\s+hora)|cuarto|pico|${small.slice(1, 10).join('|')}|\\d{1,2})\\b(?!\\s*(?:horas?|minutos?|mins?|hrs?)\\s+(?:mas|despues)))|(?<=\\bhor(?:a|ita)s?)\\s+y\\s+(?!media\\b|cuarto\\b|(?:${quantity})\\s*(?:minutos?|mins?|mas)\\b)|(?<!(?:horas?|minutos?|mins?|hrs?)\\s+)\\b(?:despues|desp|dsps?)\\b(?!\\s+del?\\b)|\\b(?:luego|tambien|ademas)\\b`, 'g')
 export const temporalClauses = text => joinPeriod(text).split(separator).map(part => part.trim()).filter(Boolean)
 /** Cada «en N horas más» del mensaje, por separado: [{ phrase, minutes }]. */
 export function relativeOffsets(text) {
