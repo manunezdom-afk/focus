@@ -104,7 +104,7 @@ test('dictated task edit preserves identity and date; a receipt grounds the next
 })
 
 test('missing/ambiguous task and missing date ask a specific question without creating another item', () => {
-  for (const [tasks, issue] of [[[], 'unknown_task'], [[task, { ...task, id: 'other' }], 'ambiguous_task'],
+  for (const [tasks, issue] of [[[], 'unknown_task'], [[task, { ...task, id: 'other' }], 'competing_tasks'],
     [[{ ...task, date: null }], 'missing_task_date']]) {
     const out = validate(wirePlan([edit()]), editMessage, { tasks })
     assert.ok(out.validation.issues.includes(issue), JSON.stringify(out.validation))

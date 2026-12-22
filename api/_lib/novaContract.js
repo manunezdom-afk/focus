@@ -8,7 +8,7 @@ import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets, 
 import { acceptedAdvice, adviceSays, asksWhatWasDone, backedRecap, fixDayNames, repeatsLast, talkingAbout } from './novaAdvice.js'
 import { explicitClockEvidence, personalCaptureEvidence, clockMentions, clockRanges, saysClock, saysStart, saysEnd, contradictsClock } from './novaCaptureEvidence.js'
 
-import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, leaksInstructions } from './novaPlanGuards.js'
+import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, whichTaskQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
   'save_memory', 'forget_memory', 'chat_only', 'clarify'])
@@ -99,8 +99,8 @@ const sentences = text => String(text || '').match(/[^.!?\n]+(?:[.!?]+|\n|$)\s*/
 const besidesReceipt = text => sentences(text).filter(part => !claimsDone(part)
   && !/^\s*¡?(?:listo|hecho|anotado|agendado|guardado|perfecto|genial|ok|preparé|revisa)\b[^.!?]{0,60}[.!]*\s*$/i.test(part)
   && !/^\s*¡?(?:(?:lo|la|te|ya|voy a|también)\s+)*(?:guardaré|recordaré|anotaré|agendaré|tendré en cuenta|tendré presente|recordar|guardar)(?![\wáéíóú])/i.test(part)).join('').trim()
-/** «a las08:00» y «¿lo agendo?.»: tropiezos de escritura del modelo. */
-const tidy = (text, dateContext) => fixDayNames(String(text || ''), dateContext)
+/** «a las08:00», «¿lo agendo?.» y «descansa.】【。»: tropiezos de escritura del modelo. */
+const tidy = (text, dateContext) => fixDayNames(String(text || '').replace(/【[^】]{0,40}】|[\u3000-\u303f]+/g, ''), dateContext)
   .replace(/\b(las|los|la|de|a|por|solo|en|y|hasta|desde|durante|cada|unos|unas|haz|máximo|son)(\d)/gi, '$1 $2').replace(/([?!])\./g, '$1').trim()
 const defaultQuestion = 'No me quedó claro qué quieres que anote. ¿Me dices la actividad y la hora?'
 /**
@@ -109,7 +109,7 @@ const defaultQuestion = 'No me quedó claro qué quieres que anote. ¿Me dices l
  * la IA lo piensa otra vez y, si insiste, la persona ve el cambio y decide.
  */
 export const NOVA_DOUBTS = new Set(['low_confidence', 'speculative_intent', 'missing_intent_evidence', 'explicit_time_conflict', 'date_changed_intent',
-  'ambiguous_event', 'missing_delete_intent', 'missing_edit_intent', 'missing_completion_intent', 'completion_state_conflict', 'task_date_changed_without_request',
+  'ambiguous_event', 'ambiguous_task', 'missing_delete_intent', 'missing_edit_intent', 'missing_completion_intent', 'completion_state_conflict', 'task_date_changed_without_request',
   'unrequested_task_title', 'task_edit_as_creation', 'negated_activity', 'unrequested_creation', 'missing_create_intent', 'timed_departure_as_task',
   'task_with_invented_time', 'mode_action_conflict', 'ambiguous_partial_execution', 'redundant_capture_clarification', 'capture_without_action', 'missing_clarification',
   'pending_proposal_non_calendar_action', 'pending_proposal_incomplete_replacement', 'pending_proposal_duration_changed', 'pending_proposal_date_changed',
@@ -646,13 +646,17 @@ export function recentlyEditedTaskIds(message, history = [], tasks = []) {
   return matches.length === 1 ? [matches[0].id] : []
 }
 
-function groundedTaskTarget(id, tasks, scope, discussed, reopening = false) {
-  if (discussed.length === 1 && discussed[0] === id) return true
+/** Las tareas que calzan con lo que dijo, y con qué palabras. */
+function matchingTasks(tasks, scope, reopening) {
   const ignored = new Set(['comprar','hacer','tarea','para','con','los','las','una','del'])
   const tokens = text => norm(text).match(/[a-z0-9]{3,}/g)?.filter(word => !ignored.has(word)) || []
   const source = tokens(scope)
-  const found = tasks.filter(task => reopening || !task.done).map(task => ({ id: task.id,
+  return tasks.filter(task => reopening || !task.done).map(task => ({ id: task.id,
     words: [...tokens(task.label).filter(word => source.some(term => term === word || oneTypoApart(term, word))), ...(saysNickname(task.label, scope) ? ['apodo'] : [])] }))
+}
+function groundedTaskTarget(id, tasks, scope, discussed, reopening = false) {
+  if (discussed.length === 1 && discussed[0] === id) return true
+  const found = matchingTasks(tasks, scope, reopening)
   const own = found.find(task => task.id === id)?.words || []
   // «Ya llamé al banco y terminé el informe» nombra dos: solo compite otra tarea
   // que calce con esas mismas palabras.
@@ -1302,7 +1306,16 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         && (kept(tasks.find(task => task.id === targetTask).label) || !groundedTaskTarget(targetTask, tasks, own, [], false))) continue
       if (!(a.type === 'delete_task' && bulkTaskIds.has(targetTask)) && !groundedTaskTarget(targetTask, tasks, own, discussedTasks, reopening) && !groundedTaskTarget(targetTask, tasks, scope, discussedTasks, reopening)
         && !meansLastDiscussed(targetTask, tasks, own, recentTasks, incoming, a.type)
-        && !(tasks.every(task => !task.label) && groundedTarget(targetTask, tasks, scope, []))) { reject('ambiguous_task'); continue }
+        && !(tasks.every(task => !task.label) && groundedTarget(targetTask, tasks, scope, []))) {
+        const found = matchingTasks(tasks, scope, reopening), said = found.find(task => task.id === targetTask)?.words || []
+        const alike = said.length ? tasks.filter(task => said.every(word => found.find(other => other.id === task.id)?.words.includes(word))) : []
+        if (alike.length > 1) { reject('competing_tasks'); guardQuestion = whichTaskQuestion(alike, dateContext || {}); continue }
+        // Si tiene una sola, es esa. Con varias, la que la IA leyó en la conversación si
+        // al mirarla otra vez insiste; borrar algo que no nombró, nunca.
+        const only = tasks.filter(task => reopening ? task.done : !task.done)
+        if (!(only.length === 1 && only[0].id === targetTask)
+          && (a.type === 'delete_task' ? (reject('ambiguous_task'), true) : doubt('ambiguous_task'))) continue
+      }
       if (a.type === 'delete_task') {
         if (!clearing && !asks(hasExplicitDeleteIntent) && !asks(letsGo) && doubt('missing_delete_intent')) continue
         destructive = true

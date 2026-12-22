@@ -151,7 +151,7 @@ export function isSingledOut(targetId, events, scope, context = {}) {
   return !!target && !!context.todayISO && isLive(target) && !!target.date && target.date >= context.todayISO
     && competingEvents(targetId, events, scope, { todayISO: context.todayISO, tomorrow: context.tomorrow, currentTime24: context.currentTime24 }).length === 0
 }
-export function whichEventQuestion(candidates, { todayISO, tomorrow } = {}) {
+export function whichEventQuestion(candidates, { todayISO, tomorrow } = {}, several = 'uno') {
   const when = event => {
     const at = minutes(startOf(event)), time = at === null ? startOf(event) : `${Math.floor(at / 60)}:${String(at % 60).padStart(2, '0')}`
     if (!event.date) return time ? ` a las ${time}` : ''
@@ -161,8 +161,9 @@ export function whichEventQuestion(candidates, { todayISO, tomorrow } = {}) {
   }
   const order = event => `${event.date || '9'} ${String(minutes(startOf(event)) ?? 9999).padStart(4, '0')}`
   const names = [...candidates].sort((a, b) => order(a) < order(b) ? -1 : 1).slice(0, 3).map(event => `«${String(event.title).slice(0, 60)}»${when(event)}`)
-  return `Tienes más de uno: ${names.slice(0, -1).join(', ')} y ${names.at(-1)}. ¿A cuál te refieres?`
+  return `Tienes más de ${several}: ${names.slice(0, -1).join(', ')} y ${names.at(-1)}. ¿A cuál te refieres?`
 }
+export const whichTaskQuestion = (tasks, context) => whichEventQuestion(tasks.map(task => ({ title: task.label, date: task.date, time: task.time })), context, 'una tarea')
 
 /** La respuesta repite nombres del contrato interno o recita las instrucciones. */
 export const leaksInstructions = reply => /\b(?:sourceText|targetEventId|targetTaskId|needsClarification|userConfirmationText|clarificationQuestion|proposed_actions|chat_with_action|chat_only|proposal_discard|pendingProposal|pendingReview|temporalHints|discussedEventIds|reminderOffsetMinutes|memoryKey)\b/.test(String(reply || ''))

@@ -33,7 +33,7 @@ const span = event => {
 const over = (event, moment) => event.date < moment.date || event.date === moment.date && (span(event)?.to ?? 1440) <= minutesOf(moment.time)
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-const line = (value, limit) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, limit) : ''
+const line = (value, limit) => typeof value === 'string' ? value.replace(/[\u3000-\u303f]+/g, '').replace(/\s+/g, ' ').trim().slice(0, limit) : ''
 
 export function sanitizeDayNotes(raw) {
   const { body, error } = sanitizeNovaRequest({ ...raw, message: REQUEST, pendingProposal: undefined, pendingReview: undefined })
