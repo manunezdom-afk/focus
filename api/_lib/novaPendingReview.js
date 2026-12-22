@@ -51,7 +51,9 @@ export function coversReview(labels, actions, { events = [], tasks = [], message
   const removed = name => /\b(?:quita\w*|saca\w*|elimina\w*|borra\w*|sin|menos|excepto)\b/.test(said) && name.split(' ').some(word => word.length > 3 && said.includes(word))
   return wanted.length > 0 && wanted.every(item => {
     if (!item) return false
-    const at = left.findIndex(other => other.kind === item.kind && other.name === item.name)
+    // «Editar» una tarea es darle su día; si el ajuste ya le trae una hora, es la misma.
+    const blocked = item.kind === 'cambiar' && tasks.some(task => fold(task.label) === item.name)
+    const at = left.findIndex(other => other.name === item.name && (other.kind === item.kind || blocked && other.kind === 'crear'))
     if (at < 0) return item.kind === 'crear' && removed(item.name)
     if (item.kind !== 'crear') left.splice(at, 1)
     return true
@@ -75,6 +77,8 @@ export function draftsFromLabels(labels, { events = [], tasks = [], date = null 
       const event = only(events.filter(item => fold(item.title) === fold(gone) && Number(String(item.date).slice(8)) === Number(number) && hour(item) === clock))
       return event ? { type: 'delete_event', id: event.id } : null
     }
+    const [, placed, on] = text.match(/^Editar (.+): (\d{4}-\d{2}-\d{2})$/) || [], pendingTask = placed ? only(tasks.filter(item => fold(item.label) === fold(placed))) : null
+    if (pendingTask) return { type: 'edit_task', id: pendingTask.id, updates: { date: on } }
     const listed = text.match(/^Eliminar: (.+)$/)?.[1], match = listed ? only(tasks.filter(item => fold(item.label) === fold(listed))) : null
     return match ? { type: 'delete_task', id: match.id } : null
   })

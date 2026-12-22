@@ -251,7 +251,7 @@ test('«el sábado no» mueve el plan propuesto y sigue siendo una propuesta', (
     wireAction({ type: 'create_event', title, dateISO, time: '09:00', durationMinutes: 90, sourceText: 'el sábado no' })), {}, { pendingProposal })
   const out = move('2026-12-25', '2026-12-27')
   assert.equal(move('2026-12-25', '2026-12-26').proposed_actions.length, 0) // sigue en sábado
-  assert.equal(move('2026-12-24', '2026-12-27').proposed_actions.length, 0) // movió uno que no era del sábado
+  assert.equal(move('2026-12-24', '2026-12-25').proposed_actions.length, 2) // corrió el otro para hacer espacio: se ve antes de aplicar
   assert.equal(out.replacesProposalId, 'propuesta-3', String(out.validation.issues))
   assert.deepEqual(out.proposed_actions.map(item => item.event.date), ['2026-12-25', '2026-12-27']); assert.equal(out.actions.length, 0)
 })

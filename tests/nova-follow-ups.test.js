@@ -350,3 +350,107 @@ test('un plan que nombra dos días («mañana» y «hoy») usa los dos sin dudar
   assert.deepEqual(out.proposed_actions.map(({ event }) => event.date), [days.hoy, days.mañana])
   assert.equal(out.calls, 1)
 })
+test('«antes de mañana» es un plazo y «mejor solo mañana» recorta el plan', async () => {
+  const report = { id: 't-informe', label: 'Hacer el informe', done: false, date: days.mañana }
+  const text = '¿Cuándo me conviene hacer «Hacer el informe»? Propónme un horario libre antes de mañana.'
+  const out = await ask(text, wirePlan([create('Hacer el informe', days.hoy, '17:00', text, { durationMinutes: 120 })], { mode: 'proposal' }), { events: [], tasks: [report] })
+  assert.equal(out.calls, 1)
+  assert.equal(all(out)[0].event.date, days.hoy)
+  const request = 'Ayúdame a preparar «Entrevista» del jueves', said = 'mejor solo mañana en la tarde'
+  const blocks = [[days.mañana, '10:00 AM', '11:00 AM'], [days.jueves, '8:00 AM', '10:00 AM']]
+  const cut = await ask(said, wirePlan([create('Preparar entrevista', days.mañana, '13:00', said, { durationMinutes: 60 })], { mode: 'proposal' }), {
+    events: [], history: chat(request, onScreen), pendingReview: review(request, ...blocks.map(([date, from, to]) => `Crear: Preparar entrevista · ${date} · ${from}–${to}`)),
+    pendingProposal: { id: 'propuesta-1', originalRequest: request, actions: blocks.map(([date, time, endTime]) => ({ type: 'add_event', event: { title: 'Preparar entrevista', date, time, endTime } })) } })
+  assert.equal(cut.calls, 1)
+  assert.deepEqual(names(cut.proposed_actions), [['add_event', 'Preparar entrevista', '1:00 PM']])
+})
+test('si el texto de la IA cruza las horas de su propio plan, se muestra el plan y no ese texto', async () => {
+  const text = 'Ayúdame a planear mi día: qué hago primero y a qué hora hago mis pendientes.'
+  const tasks = ['Comprar pan', 'Mandar el correo'].map((label, index) => ({ id: `t-${index}`, label, done: false, date: null }))
+  const plan = [create('Comprar pan', days.hoy, '18:00', text, { durationMinutes: 30 }), create('Mandar el correo', days.hoy, '21:00', text, { durationMinutes: 30 })]
+  const crossed = await ask(text, wirePlan(plan, { mode: 'proposal', userConfirmationText: 'Primero manda el correo en el hueco de 18:00 a 19:00; después compra el pan entre 21:00 y 21:30. ¿Te agendo ambos bloques?' }), { events: [], tasks })
+  assert.equal(all(crossed).length, 2)
+  assert.equal(crossed.follow_up_question, null)
+  for (const good of ['Primero compra el pan de 18:00 a 18:30 y manda el correo a las 21:00. ¿Te agendo ambos bloques?', 'A las 18:00 compra pan; a las 21:00 manda el correo. ¿Lo agendo?',
+    'Te propongo comprar pan y mandar el correo entre las 18:00 y las 21:30. ¿Te parece?']) {
+    const out = await ask(text, wirePlan(plan, { mode: 'proposal', userConfirmationText: good }), { events: [], tasks })
+    assert.equal(out.follow_up_question, good)
+  }
+})
+test('en un plan, la hora que la IA le pone a un pendiente es su bloque, como los demás', async () => {
+  const text = 'Ayúdame a planear mi semana: reparte mis pendientes entre los días, según lo que ya tengo agendado.'
+  const tasks = [{ id: 't-regalo', label: 'Comprar un regalo', done: false, date: null }, { id: 't-informe', label: 'Mandar el informe', done: false, date: days.lunes }]
+  // Con el día escrito, o sin él porque la tarea ya lo tenía.
+  for (const dateISO of [days.lunes, null]) {
+    const out = await ask(text, wirePlan([create('Comprar un regalo', days.mañana, '10:00', text, { durationMinutes: 60 }),
+      wireAction({ type: 'edit_task', targetTaskId: 't-informe', dateISO, time: '11:00', sourceText: text })],
+    { mode: 'proposal', userConfirmationText: 'Te propongo comprar el regalo mañana a las 10:00 y mandar el informe el lunes a las 11:00. ¿Te parece?' }), { events: [], tasks })
+    assert.equal(out.calls, 1)
+    assert.deepEqual(out.proposed_actions.map(({ event }) => [event.title, event.date, event.time, event.endTime]), [['Comprar un regalo', days.mañana, '10:00 AM', '11:00 AM'], ['Mandar el informe', days.lunes, '11:00 AM', '11:30 AM']])
+  }
+})
+test('«dale» a «hazlo hoy de 16:00 a 18:00» agenda ese bloque, con su duración', async () => {
+  const tasks = [{ id: 't-informe', label: 'Hacer el informe', done: false, date: days.mañana }]
+  const history = chat('¿Cuándo me conviene hacer «Hacer el informe»? Propónme un horario libre antes de mañana.', 'Te conviene hacerlo hoy martes de 16:00 a 18:00: es un bloque libre y llegas con el informe listo.')
+  const out = await ask('dale', wirePlan([wireAction({ type: 'edit_task', targetTaskId: 't-informe', dateISO: days.hoy, time: '16:00', sourceText: 'dale' })]), { events: [], tasks, history })
+  assert.equal(out.calls, 1)
+  assert.deepEqual(out.actions.map(({ type, event }) => [type, event.title, event.date, event.time, event.endTime]), [['add_event', 'Hacer el informe', days.hoy, '4:00 PM', '6:00 PM']])
+})
+test('si la persona dice la hora de la tarea, se cambia la tarea', async () => {
+  const text = 'pon la tarea del informe para mañana a las 5'
+  const tasks = [{ id: 't-informe', label: 'Hacer el informe', done: false, date: days.jueves }]
+  const out = await ask(text, wirePlan([wireAction({ type: 'edit_task', targetTaskId: 't-informe', dateISO: days.mañana, time: '17:00', sourceText: text })]), { events: [], tasks })
+  assert.deepEqual(all(out).map(({ type, updates }) => [type, updates.time]), [['edit_task', '17:00']])
+})
+const plan3 = [['Comprar un regalo', days.hoy], ['Lavar el auto', days.mañana], ['Ordenar la pieza', days.jueves]]
+const blocks3 = (dates, sourceText) => plan3.map(([title], index) => create(title, dates[index], '18:00', sourceText, { durationMinutes: 60 }))
+const open3 = request => ({ events: [], tasks: plan3.map(([label], index) => ({ id: `t-${index}`, label, done: false, date: null })), history: chat(request.split('\n')[0], onScreen),
+  pendingReview: review(request, ...plan3.map(([title, date]) => `Crear: ${title} · ${date} · 6:00 PM–7:00 PM`)),
+  pendingProposal: { id: 'propuesta-1', originalRequest: request, actions: plan3.map(([title, date]) => ({ type: 'add_event', event: { title, date, time: '6:00 PM', endTime: '7:00 PM' } })) } })
+test('«mañana no puedo», «y el jueves tampoco»: el plan se corre sin dudar y no pierde nada', async () => {
+  for (const [said, dates] of [['mañana no puedo', [days.hoy, days.jueves, days.viernes]], ['no puedo mañana', [days.hoy, days.viernes, days.jueves]],
+    ['mañana y el jueves no puedo', [days.hoy, days.viernes, days.sábado]]]) {
+    const out = await ask(said, wirePlan(blocks3(dates, said), { mode: 'proposal' }), open3('Ayúdame a planear mi semana'))
+    assert.equal(out.calls, 1, said)
+    assert.deepEqual(out.proposed_actions.map(({ event }) => event.date), [...dates].sort(), said)
+    assert.equal(out.replacesProposalId, 'propuesta-1')
+  }
+  // El ajuste anterior sigue valiendo, y nada queda en un día que dejó fuera.
+  const again = open3('Ayúdame a planear mi semana\nmañana no puedo'), said = 'y el jueves tampoco'
+  const wrong = await ask(said, [wirePlan(blocks3([days.hoy, days.mañana, days.viernes], said), { mode: 'proposal' }), wirePlan(blocks3([days.hoy, days.viernes, days.sábado], said), { mode: 'proposal' })], again)
+  assert.equal(wrong.calls, 2)
+  assert.deepEqual(wrong.proposed_actions.map(({ event }) => event.date), [days.hoy, days.viernes, days.sábado])
+})
+test('repartir pendientes por día los cambia de fecha: no los anota otra vez', async () => {
+  const text = 'Ayúdame a planear mi semana: reparte mis pendientes entre los días, según lo que ya tengo agendado.'
+  const tasks = plan3.map(([label], index) => ({ id: `t-${index}`, label, done: false, date: null }))
+  for (const type of ['create_task', 'create_event', 'edit_task']) {
+    const out = await ask(text, wirePlan(plan3.map(([title], index) => wireAction({ type, title: type === 'edit_task' ? '' : title, targetTaskId: type === 'edit_task' ? `t-${index}` : null,
+      dateISO: [days.mañana, days.jueves, days.sábado][index], time: null, sourceText: text })), { mode: 'proposal', userConfirmationText: 'Te propongo repartirlos así. ¿Te parece?' }), { events: [], tasks })
+    assert.equal(out.calls, 1, type)
+    assert.deepEqual(out.proposed_actions.map(({ type, id, updates }) => [type, id, updates.date]), [['edit_task', 't-0', days.mañana], ['edit_task', 't-1', days.jueves], ['edit_task', 't-2', days.sábado]], type)
+  }
+  // Y ese plan también se ajusta: con el ajuste, una tarea puede ganar su hora.
+  const said = 'mañana no puedo', labels = [days.mañana, days.jueves, days.sábado].map((date, index) => `Editar ${plan3[index][0]}: ${date}`)
+  const moved = await ask(said, wirePlan([create('Comprar un regalo', days.viernes, '10:00', said, { durationMinutes: 30 }), ...[1, 2].map(index =>
+    wireAction({ type: 'edit_task', targetTaskId: `t-${index}`, dateISO: [days.jueves, days.sábado][index - 1], sourceText: said }))], { mode: 'proposal' }), { events: [], tasks, history: chat(text, onScreen), pendingReview: review(text, ...labels) })
+  assert.equal(moved.calls, 1)
+  assert.equal(moved.replacesProposalId, 'propuesta-1')
+  assert.deepEqual(moved.proposed_actions.map(({ type }) => type), ['add_event', 'edit_task', 'edit_task'])
+})
+test('«ok» a la propuesta en pantalla la aplica aunque la IA vuelva a preguntar', async () => {
+  for (const userConfirmationText of ['¿Quieres confirmar el plan propuesto para comprar un regalo hoy?', 'La propuesta sigue pendiente de confirmación. Di «confirmo» para guardarla.']) {
+    const out = await ask('ok', wirePlan([], { mode: 'chat_only', userConfirmationText }), open3('Ayúdame a planear mi semana'))
+    assert.deepEqual(out.proposalDecision, { id: 'propuesta-1', decision: 'confirm' })
+  }
+  const other = await ask('ok, pero más tarde', wirePlan([], { mode: 'chat_only', userConfirmationText: '¿Quieres confirmar el plan?' }), open3('Ayúdame a planear mi semana'))
+  assert.equal(other.proposalDecision, undefined)
+})
+test('pedir otra cosa con un plan por días en pantalla la suma al plan', async () => {
+  const text = 'Ayúdame a planear mi semana', said = 'y mañana a las 6 tengo dentista'
+  const tasks = plan3.map(([label], index) => ({ id: `t-${index}`, label, done: false, date: null }))
+  const out = await ask(said, wirePlan([create('Dentista', days.mañana, '18:00', said)]), { events: [], tasks, history: chat(text, onScreen),
+    pendingReview: review(text, `Editar Comprar un regalo: ${days.jueves}`, `Editar Lavar el auto: ${days.viernes}`) })
+  assert.equal(out.replacesProposalId, 'propuesta-1')
+  assert.deepEqual(out.proposed_actions.map(({ type, id, event }) => id || `${type} ${event.title}`), ['t-0', 't-1', 'add_event Dentista'])
+})

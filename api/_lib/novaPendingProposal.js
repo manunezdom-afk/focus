@@ -56,6 +56,20 @@ export function sanitizePendingProposal(raw, events = []) {
   return { id: raw.id, status: 'not_saved', originalRequest: raw.originalRequest.trim(), actions, ...(tasks.length ? { tasks } : {}) }
 }
 const dayName = '(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)'
+const anyDay = '(?:hoy|pasado manana|manana|lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)'
+const dayList = `(?:(?:el|los|este) )?${anyDay}(?:(?:,? y|,| ni) (?:(?:el|los) )?${anyDay})*`
+const filler = '^(?:(?:no|ya|ok|si|pero|y|uy|pucha|perdon|ah|es que|oye)[, ]+)*'
+const wholeDays = [
+  new RegExp(`${filler}(${dayList}),? (?:no|tampoco)(?: (?:puedo|podre|voy a poder|alcanzo|estoy|tengo tiempo|me (?:sirve|acomoda|tinca)))?$`),
+  new RegExp(`${filler}(?:no|tampoco) (?:puedo|podre|voy a poder|alcanzo|estoy|tengo tiempo)(?: ni)? (${dayList})(?: tampoco)?$`),
+  new RegExp(`${filler}(${dayList}) (?:estoy ocupad[oa]|lo tengo (?:ocupado|lleno))(?: todo el dia)?$`)
+]
+/** Los días enteros que la persona deja fuera: «el sábado no puedo», «y mañana tampoco». */
+export function daysOff(message) {
+  const said = norm(message).replace(/[.!¡]/g, ' ').replace(/\s+/g, ' ').trim()
+  const days = wholeDays.map(pattern => said.match(pattern)?.[1]).find(Boolean)
+  return days ? days.match(new RegExp(anyDay, 'g')).map(day => day.replace(/^(sabado|domingo)s$/, '$1')) : []
+}
 /** Lo que el ajuste pide cambiar de forma explícita: otro día u otra duración. */
 export function pendingChanges(message) {
   const current = norm(message)
@@ -75,13 +89,13 @@ export function activePendingProposal(message, raw, events = []) {
   // A new objective, consent, deletion, or memory statement never inherits
   // an old planning request. Only an explicit scheduling refinement does.
   if (/\b(?:otra cosa|nuevo tema|olvida|borra|elimina|cancela|guarda|aplica|confirmo|recuerda que|aprende que)\b/.test(current)) return null
-  const refinement = /\b(?:ajusta\w*|refina\w*|reorganiza\w*|redistribuye\w*)\b/.test(current) ||
+  const refinement = daysOff(message).length > 0 || /\b(?:ajusta\w*|refina\w*|reorganiza\w*|redistribuye\w*)\b/.test(current) ||
     /\b(?:mejor|mueve|muevelo|cambia|cambialo|adelanta\w*|atrasa\w*)\b/.test(current) && /\b(?:las?|am|pm|antes|despues|manana|hoy|tarde|horario|plan|propuesta|bloque)\b|\d{1,2}:\d{2}/.test(current) ||
     /\b(?:no|nunca)\b[^.!?]{0,80}\b(?:antes|despues)\s+(?:de\s+)?(?:las?\s+)?\d{1,2}\b/.test(current) ||
     /\b(?:deja\w*|mant[eé]n|respeta)\b[^.!?]{0,60}\b(?:libre|fij[oa]|horario|limite)\b/.test(current) ||
     // «Ponlo más tarde», «que sean 2 horas», «mejor el jueves»: ajustes cortos que
     // hablan de la propuesta en pantalla. Una actividad nueva no entra por aquí.
-    current.length <= 80 && !/[?¿]/.test(current) && (/^(?:(?:no|ya|ok|si|pero|mejor|y)[, ]+)*(?:(?:pon|deja|pasa|muev|muevan|corr|cambi|haz)[a-z]*l[oa]s?\b|(?:pon|agrega|anade|suma)les?\s+(?!otr[oa]\b)|(?:mejor\s+)?a\s+las?\s+\w+(?::\d{2})?[.! ]*$|(?:pero\s+)?(?:el|los)\s+(?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)\s+no\b(?:\s+puedo)?[.! ]*$|mas\s+(?:tarde|temprano|cort[oa]s?|larg[oa]s?)\b|que\s+(?:sean?|dure[n]?|empiece[n]?|parta[n]?|termine[n]?|quede[n]?)\b)/.test(current) ||
+    current.length <= 80 && !/[?¿]/.test(current) && (/^(?:(?:no|ya|ok|si|pero|mejor|y)[, ]+)*(?:(?:pon|deja|pasa|muev|muevan|corr|cambi|haz)[a-z]*l[oa]s?\b|(?:pon|agrega|anade|suma)les?\s+(?!otr[oa]\b)|(?:mejor\s+)?a\s+las?\s+\w+(?::\d{2})?[.! ]*$|mas\s+(?:tarde|temprano|cort[oa]s?|larg[oa]s?)\b|que\s+(?:sean?|dure[n]?|empiece[n]?|parta[n]?|termine[n]?|quede[n]?)\b)/.test(current) ||
       new RegExp(`^(?:no[, ]+)?mejor\\s+(?:para\\s+)?(?:el\\s+|pasado\\s+)?${dayName}(?:\\s+(?:a\\s+la\\s+misma\\s+hora|en\\s+la\\s+(?:manana|tarde|noche)))?[.! ]*$`).test(current))
   return refinement ? pending : null
 }

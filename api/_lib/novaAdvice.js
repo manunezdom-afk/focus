@@ -120,7 +120,7 @@ export function freeSlots(events = [], context = {}, message = '') {
     for (const { from, to } of [...busy, { from: dayEnd, to: dayEnd }]) {
       const end = Math.min(from, dayEnd)
       if (end - cursor >= 30) { free.push(`${clock(cursor)}-${clock(end)}`); total += end - cursor }
-      cursor = Math.max(cursor, to)
+      cursor = Math.max(cursor, Math.ceil(to / 15) * 15)
     }
     const hours = Math.floor(total / 60), rest = total % 60
     slots[`${dayLabel(date, context)} ${date}`] = free.length ? `${free.join(', ')} (${hours}h${rest ? ` ${rest}min` : ''} libres)` : 'sin huecos'
