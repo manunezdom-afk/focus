@@ -7,7 +7,7 @@ import { PRICING_REVIEW_UNTIL, PRICING_GRACE_DAYS } from '../api/_lib/aiPricing.
 
 const ENV_KEYS = ['OPENAI_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'ANTHROPIC_API_KEY',
   'CRON_SECRET', 'AI_PAID_CALLS_ENABLED', 'APNS_TEAM_ID', 'APNS_KEY_ID', 'APNS_PRIVATE_KEY', 'VITE_SUPABASE_URL',
-  'AI_ECONOMY_BUDGET_PERCENT', 'AI_SOL_SHARE_ALERT_PERCENT', 'AI_USER_REQUESTS_PER_MINUTE']
+  'AI_ECONOMY_BUDGET_PERCENT', 'AI_SOL_SHARE_ALERT_PERCENT', 'AI_USER_MESSAGES_PER_MINUTE']
 
 function withEnv(values, fn) {
   const saved = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]))
@@ -88,7 +88,7 @@ test('health: precios en gracia avisan y precios vencidos fallan', () => {
 })
 
 test('health: las políticas que invalidan la admisión impiden un resultado positivo', () => {
-  for (const key of ['AI_ECONOMY_BUDGET_PERCENT', 'AI_SOL_SHARE_ALERT_PERCENT', 'AI_USER_REQUESTS_PER_MINUTE']) {
+  for (const key of ['AI_ECONOMY_BUDGET_PERCENT', 'AI_SOL_SHARE_ALERT_PERCENT', 'AI_USER_MESSAGES_PER_MINUTE']) {
     withEnv({ ...configured, [key]: '0' }, () => {
       assert.equal(staticHealthChecks().budget_policy.status, 'fail', key)
     })

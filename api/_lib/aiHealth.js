@@ -52,7 +52,8 @@ export function staticHealthChecks({ now = new Date() } = {}) {
       { configured: apns.configured, environment: apns.environment }),
     budget_policy: check(budgetConfigured ? 'ok' : 'fail', {
       daily_budget_usd: policy.daily_budget_usd, monthly_budget_usd: policy.monthly_budget_usd,
-      requests_per_minute: policy.requests_per_minute }),
+      requests_per_minute: policy.requests_per_minute, user_daily_budget_usd: policy.user_daily_budget_usd,
+      user_monthly_budget_usd: policy.user_monthly_budget_usd, request_budget_usd: policy.request_budget_usd }),
   }
 }
 
