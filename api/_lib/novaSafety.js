@@ -36,6 +36,8 @@ export function sanitizeNovaRequest(raw) {
     clientNow: typeof raw.clientNow === 'number' && Number.isFinite(raw.clientNow) ? raw.clientNow : undefined,
     clientTimezone: text(raw.clientTimezone, 80),
     novaPersonality: text(raw.novaPersonality, 20),
+    // La app que lo envía sabe poner alarmas; las anteriores solo avisan.
+    alarms: raw.alarms === true,
     history: historyLimits(list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
       .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
       .map(h => ({ role: h.role, content: h.content.trim(), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),
@@ -43,6 +45,7 @@ export function sanitizeNovaRequest(raw) {
       id: text(e.id, 64), title: text(e.title, 120), subtitle: text(e.subtitle, 160),
       time: text(e.time, 20), endTime: text(e.endTime, 20), date: text(e.date, 10), section: text(e.section, 20),
       reminderOffsets: list(e.reminderOffsets, 5).filter(n => Number.isInteger(n) && n >= 0 && n <= 10080),
+      ...(e.alarm === true ? { alarm: true } : {}),
     })),
     tasks: list(raw.tasks, 50).filter(t => t && text(t.label, 120)).map(t => ({
       id: text(t.id, 64), label: text(t.label, 120), done: t.done === true,

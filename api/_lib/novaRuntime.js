@@ -95,7 +95,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   // cabe todo: perder el hilo se nota más que no ver un pendiente lejano.
   const openTurns = Math.min(live.length, 10)
   while (true) {
-    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, temporalHints, severalActivities, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
+    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, temporalHints, severalActivities, alarms: body.alarms, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
       pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true })
     try {
       const history = boundNovaInput({ systemPrompt, message: body.message + reminder, history: live,

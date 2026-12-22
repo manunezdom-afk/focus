@@ -37,7 +37,7 @@ const phrases = [
   ['el viernes trabajo de nueve a seis de la tarde', E('Trabajo', 'viernes', '09:00', { min: 540 })],
   ['mañana desde las 10 hasta las 12 estudio', E('Estudiar', 'mañana', '10:00', { min: 120 })],
   ['mañana desde las diez hasta las doce estudio', E('Estudiar', 'mañana', '10:00', { min: 120 })],
-  ['mañana gimnasio a las 7 de la tarde por una hora', E('Gimnasio', 'mañana', '19:00', { min: 60 })],
+  ['mañana natación a las 7 de la tarde por una hora', E('Natación', 'mañana', '19:00', { min: 60 })],
   ['mañana a las 7 de la tarde pádel una hora y media', E('Pádel', 'mañana', '19:00', { min: 90 })],
   ['mañana a las cuatro reunión de media hora con Pablo', E('Reunión con Pablo', 'mañana', '16:00', { min: 30 })],
   ['el lunes entre las 9 y las 10 paso a la notaría', E('Pasar a la notaría', 'lunes', '09:00', { min: 60 })],

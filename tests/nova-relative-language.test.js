@@ -36,6 +36,13 @@ for(const [message,title,minutes] of cases)test(`relative event: ${message}`,()=
   assert.deepEqual(fixed.actions,out.actions)
  }
 })
+// Dicho casi al cambiar el minuto, «en 1 minuto» no puede quedar para una hora que ya pasó cuando llega la respuesta.
+for(const [second,minutes,expected] of [[55,1,'10:15'],[20,1,'10:14'],[50,5,'10:19'],[10,5,'10:18']])test(`relative event: en ${minutes} min a los ${second} segundos`,()=>{
+ const now=buildDateContext(Date.parse(`2026-09-10T13:13:${second}Z`),'America/Santiago'),message=`en ${minutes} minutos tengo que sacar la comida del horno`
+ const out=validateNovaPlan({userMessage:message,dateContext:now,payload:wirePlan([wireAction({type:'create_event',title:'Sacar la comida del horno',sourceText:message,dateISO:now.todayISO,time:'10:13'})])})
+ assert.equal(out.validation.ok,true,JSON.stringify(out.validation))
+ assert.equal(buildDateContext(Date.parse(`2026-09-10T${expected}:00-03:00`),'America/Santiago').currentTime12.replace(/^0/,'').slice(0,5),out.actions[0].event.time.slice(0,5))
+})
 for(const [message,time,date] of [['hoy más rato como a las 5 salgo','17:00',context.todayISO],['mañana como a las 8 tengo fútbol','20:00',context.tomorrow]])test(message,()=>{
  const out=result(message,message.includes('fútbol')?'Fútbol':'Salir',time,date)
  assert.equal(out.validation.ok,true,JSON.stringify(out.validation));assert.equal(out.actions[0].event.date,date)
