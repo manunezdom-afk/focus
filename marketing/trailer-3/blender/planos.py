@@ -92,7 +92,9 @@ class Congelado(Papeles):
     VZ = 1.85
     N, density, seed = 900, .060, 3; FL = [(10.0, .9)]
     def extra(s):
-        s.n.c1 *= 1; m, b, t = pbr('letra', (.75, .8, .9), 0, .35, Emission_Color=(.86, .91, 1), Emission_Strength=.95); s.tx = text(('Tu cabeza\nno es una\nagenda.' if s.v else 'Tu cabeza\nno es una agenda.'), s.z(.80, .62), m, depth=.03, bevel=.006, leading=.98); s.tx.matrix_world = STAND; s.tm = b
+        s.n.c1 *= 1; m, b, t = pbr('letra', (.10, .13, .24), .0, .28, Emission_Color=(.86, .91, 1), Emission_Strength=.95, Coat_Weight=.6)
+        nz = nd(t, 'SeparateXYZ', {0: nd(t, 'VectorTransform', {0: nd(t, 'NewGeometry').outputs['Normal']}, vector_type='NORMAL', convert_from='WORLD', convert_to='OBJECT')}).outputs[2]; t.links.new(nd(t, 'Mix', {0: nd(t, 'MapRange', {0: nz, 1: .82, 2: .98}).outputs[0], 6: (.012, .018, .045, 1), 7: (.86, .91, 1, 1)}, data_type='RGBA').outputs[2], b.inputs['Emission Color'])      # solo el frente brilla; los costados quedan en sombra
+        s.tx = text(('Tu cabeza\nno es una\nagenda.' if s.v else 'Tu cabeza\nno es una agenda.'), s.z(.80, .62), m, depth=.03, bevel=.006, leading=.98); s.tx.matrix_world = STAND; s.tm = b
         near = np.hypot(np.cos(s.th + s.w * 9) * s.r0, np.sin(s.th + s.w * 9) * s.r0); s.core = turned('nucleo', [(.001, -1), (.6, -.8), (1, 0), (.6, .8)], emit('nucleo', (.75, .85, 1), 60)[0], K=24); s.pl = link(bpy.data.objects.new('pl', bpy.data.lights.new('pl', 'POINT'))); s.pl.data.color = (.6, .72, 1); s.pl.data.shadow_soft_size = .2
     def tau(s, t): return 9.0 + .05 * (t - 10.0)
     def state(s, t):
