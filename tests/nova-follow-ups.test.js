@@ -488,6 +488,12 @@ test('sin pendientes, el pedido de un plan pregunta en vez de hablar de ellos', 
   assert.doesNotMatch(route('tengo que comprar pan').reminder, /no tiene pendientes/)
   const building = route('comprar pan y estudiar a las 5', { history: chat(guided, whatToDo) })
   assert.match(building.reminder, /un create_event por cosa/); assert.match(building.systemPrompt, /"freeSlots"/)
+  // Son las 12:00: lo que ya terminó no se cuenta como parte de la semana.
+  const day = [['Desayuno con Ana', '2026-12-22', '9:00 AM', '10:00 AM'], ['Trámite largo', '2026-12-22', '11:30 AM', '1:00 PM'], ['Cena de equipo', '2026-12-21', '8:00 PM', '10:00 PM'], ['Dentista', '2026-12-23', '9:00 AM', '10:00 AM']]
+    .map(([title, date, time, endTime], index) => ({ ...event(`e-${index}`, title, date, time), endTime }))
+  const seen = (message, extra) => day.map(({ title }) => title).filter(title => route(message, { events: day, ...extra }).systemPrompt.includes(title))
+  assert.deepEqual(seen(guided), ['Trámite largo', 'Dentista']); assert.deepEqual(seen('comprar pan', { history: chat(guided, whatToDo) }), ['Trámite largo', 'Dentista'])
+  assert.equal(seen('¿qué hice hoy?').length, 4)
 })
 test('«listo» a la propuesta la aplica aunque la IA cambie de tema', async () => {
   const out = await ask('listo', wirePlan([], { mode: 'chat_only', userConfirmationText: '¿Quieres que haga algo más?' }), open3('Ayúdame a planear mi semana'))

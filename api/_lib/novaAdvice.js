@@ -103,18 +103,25 @@ function dayWindow(message) {
     || (/[?¿]/.test(message) && !/\bno\b/.test(text) && text.match(/\b(?:en|por|durante|toda) la (tarde|noche|manana)\b/g)?.length === 1 ? text.match(/\b(?:en|por|durante|toda) la (tarde|noche|manana)\b/)[1] : null)
   return { tarde: [13 * 60, 20 * 60], noche: [19 * 60, 23 * 60], manana: [DAY_START, 13 * 60] }[part] || [DAY_START, DAY_END]
 }
+/** De qué minuto a qué minuto va. Sin término guardado se reserva una hora: mejor quedarse corto que ofrecer encima. */
+function spanOf(event) {
+  const [start, rangeEnd] = String(event.time || '').split(/\s+-\s+/)
+  const from = minutesOf(start), to = minutesOf(event.endTime || rangeEnd)
+  return { from, to: to > from ? to : to !== null && to < from ? 1440 : from + 60 }
+}
+/** Para armar un plan sobra lo que ya terminó: la IA lo contaba como parte de la semana. */
+export const stillAhead = (events, { todayISO, currentTime24 } = {}) => events.filter(event => {
+  if (!todayISO || !event.date || event.date > todayISO) return true
+  const { from, to } = spanOf(event)
+  return event.date === todayISO && (from === null || to > minutesOf(currentTime24))
+})
 export function freeSlots(events = [], context = {}, message = '') {
   if (!context.todayISO || !context.currentTime24) return null
   const slots = {}, [dayStart, dayEnd] = dayWindow(message)
   for (let offset = 0; offset < 7; offset++) {
     const date = addCivilDays(context.todayISO, offset)
     const now = offset ? dayStart : Math.max(dayStart, Math.ceil(minutesOf(context.currentTime24) / 15) * 15)
-    const busy = events.filter(event => event?.date === date && !event.cancelled).map(event => {
-      const [start, rangeEnd] = String(event.time || '').split(/\s+-\s+/)
-      const from = minutesOf(start), to = minutesOf(event.endTime || rangeEnd)
-      // Sin término guardado se reserva una hora: mejor quedarse corto que ofrecer encima.
-      return { from, to: to > from ? to : to !== null && to < from ? 1440 : from + 60 }
-    }).filter(item => item.from !== null).sort((a, b) => a.from - b.from)
+    const busy = events.filter(event => event?.date === date && !event.cancelled).map(spanOf).filter(item => item.from !== null).sort((a, b) => a.from - b.from)
     const free = []
     let cursor = now, total = 0
     for (const { from, to } of [...busy, { from: dayEnd, to: dayEnd }]) {
