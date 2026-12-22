@@ -566,7 +566,7 @@ function repeats(text, dateISO) {
   const weekday = weekdayNames.indexOf(day), startDate = dateISO
   if (/\b(?:de lunes a viernes|dias? de semana|dias habiles)\b/.test(value)) return weekday > 0 && weekday < 6 ? { pattern: 'weekdays', count: 22, startDate } : null
   if (/\b(?:todos los dias|cada dia|diariamente|a diario)\b/.test(value)) return { pattern: 'daily', count: 14, startDate }
-  const list = value.match(/\b(?:todos los|todas las semanas (?:el|los)|cada|los)\s+((?:(?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)(?:\s*,\s*|\s+y\s+(?:los\s+)?)?)+)/)?.[1]
+  const list = value.match(/\b(?:todos los|todas las semanas (?:el|los)|cada|los)\s+((?:(?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)(?:\s*,\s*|\s+y\s+(?:los\s+)?|\s+)?)+)/)?.[1]
   return list && new RegExp(`\\b${day}s?\\b`).test(list) ? { pattern: 'weekly', weekday, count: 12, startDate } : null
 }
 // A time-only follow-up can refer to the last persisted task receipt, matched
@@ -746,9 +746,10 @@ const namesDay = (text, dateISO, context) => new RegExp(`\\b${weekdayName(dateIS
  * «El viernes a las 12 de la noche» es cuando termina el viernes: sábado 00:00.
  * Devuelve ese día, o null si la frase no nombra así la medianoche.
  */
+const saysMidnight = text => /\b(?:medianoche|media noche|(?:12|doce) de la noche)\b/.test(norm(text))
 function closingMidnight(text, action, context) {
   if (!context?.todayISO || !/^0?0:00$/.test(action.time || '') || !validCivilDate(action.dateISO)
-    || !/\b(?:12|doce) de la noche\b/.test(norm(text)) || namesSeveralDays(text)) return null
+    || !saysMidnight(text) || namesSeveralDays(text)) return null
   const eve = addCivilDays(action.dateISO, -1)
   const named = [action.dateISO, eve].find(day => day > context.todayISO && namesDay(text, day, context))
   return named ? addCivilDays(named, 1) : null
@@ -1082,12 +1083,12 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       // Misma hora de la esfera con AM/PM explícito: gana lo que dijo la persona.
       if (said && a.time.padStart(5, '0') !== said && clockMinutes(a.time) % 720 === clockMinutes(said) % 720) a = { ...a, time: said }
       // Dicho de tarde o de noche, «a las 12 de la noche» y «a la 1» son la noche que viene.
-      if (a.dateISO === dateContext?.todayISO && a.time.padStart(5, '0') < '06:00' && dateContext.currentTime24 >= '12:00'
+      if (a.dateISO === dateContext?.todayISO && a.time.padStart(5, '0') < '06:00' && (dateContext.currentTime24 >= '12:00' || saysMidnight(evidenceText))
         && !/\bayer\b/.test(scopeNorm)) a = { ...a, dateISO: dateContext.tomorrow }
     }
     const closing = creating && !planning ? closingMidnight(evidenceText, a, dateContext) : null
     if (closing) { midnight = { said: weekdayName(addCivilDays(closing, -1)), day: weekdayName(closing), date: closing }; a = { ...a, dateISO: closing } }
-    const smallHours = !!a.time && a.time.padStart(5, '0') < '06:00' && dateContext?.currentTime24 >= '12:00' && a.dateISO === dateContext.tomorrow
+    const smallHours = !!a.time && a.time.padStart(5, '0') < '06:00' && (dateContext?.currentTime24 >= '12:00' || saysMidnight(evidenceText)) && a.dateISO === dateContext?.tomorrow
     // «Hoy fue un día raro… el sábado la ayudo»: el día es el de su frase.
     const dayText = !several && said && namesSeveralDays(evidenceText) ? own : evidenceText
     const namedDate = recentDateCorrection || relative?.dateISO
@@ -1280,7 +1281,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         // A task would silently discard an explicit departure time. Ask the
         // reserved recovery model to interpret it; never fabricate an event.
         if (relative && doubt('timed_departure_as_task')) continue
-        if (!advice && !createIntent(scope) && !justNames(scope, incoming) && doubt('missing_create_intent')) continue
+        const datedFact = !!a.dateISO && !/[?¿]/.test(own) && mentionsDay(own)
+        if (!advice && !datedFact && !createIntent(scope) && !justNames(scope, incoming) && doubt('missing_create_intent')) continue
         if (a.time && doubt('task_with_invented_time')) continue
         const reminderScope = incoming.length === 1 ? scopeNorm : source
         if (/\b(?:avis\w*|recuerd\w*|acuerd\w*)\b/.test(reminderScope)
