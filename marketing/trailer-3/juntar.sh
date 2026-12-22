@@ -1,0 +1,3 @@
+#!/bin/bash
+# Une varias hojas de vista rápida en una sola: ./juntar.sh salida.jpg hoja1.jpg hoja2.jpg …
+O=$1; shift; A=(); for f in "$@"; do [ -f "$f" ] && A+=(-i "$f"); done; N=$((${#A[@]}/2)); [ $N -eq 1 ] && cp "${A[1]}" "$O" || ffmpeg -v error -y "${A[@]}" -filter_complex "vstack=$N" "$O"

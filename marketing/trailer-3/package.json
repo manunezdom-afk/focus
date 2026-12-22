@@ -1,0 +1,14 @@
+{
+  "name": "focus-trailer-3",
+  "private": true,
+  "type": "module",
+  "description": "Tráiler de Focus renderizado con Blender (Cycles).",
+  "scripts": {
+    "tex": "node texturas.mjs && node textos.mjs && /Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13 blender/cielo.py",
+    "musica": "python3 musica/musica.py",
+    "render": "./rendir.sh h && ./rendir.sh v"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}
