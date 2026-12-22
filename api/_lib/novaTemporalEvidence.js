@@ -25,6 +25,30 @@ export function beforeOffsets(text) {
   }).filter(minutes => Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1440)
 }
 
+/**
+ * «Un día antes y una hora antes», «2 horas y 10 minutos antes»: los avisos que se
+ * pidieron juntos con `offset`, en minutos. «15 minutos antes para salir 10 minutos
+ * antes» son dos cosas distintas y no se juntan.
+ */
+export function noticeOffsets(text, offset) {
+  const value = norm(text).replace(/\b(?:el dia|la noche) (?:antes|anterior)\b/g, '1 dia antes')
+  const found = [...value.matchAll(new RegExp(`\\b(${quantity})\\s*(${unit}|dias?|semanas?)(?:\\s+y\\s+(media|cuarto))?\\b`, 'g'))]
+  const groups = []
+  found.forEach((match, index) => {
+    const next = found[index + 1], from = match.index + match[0].length, before = /^\s+antes\b/.test(value.slice(from))
+    const item = { before, minutes: amount(match[1]) * (match[2].startsWith('d') ? 1440 : match[2].startsWith('s') ? 10080 : /^h/.test(match[2]) ? 60 : 1) + (match[3] === 'media' ? 30 : match[3] ? 15 : 0) }
+    const last = groups.at(-1)
+    if (last?.open) last.items.push(item)
+    else groups.push({ items: [item] })
+    const gap = next ? value.slice(from, next.index) : ''
+    groups.at(-1).open = before ? /^\s+antes\s*(?:,|\by\b|,\s*y\b)\s*(?:(?:tambien|despues|luego|otr[oa]|avisame|recuerdame)\s+)*$/.test(gap)
+      : /^\s*(?:,|\by\b|,\s*y\b)\s*(?:(?:tambien|otr[oa])\s+)*$/.test(gap) && !/\b(?:dur\w*|por|durante)\s*$/.test(value.slice(0, match.index))
+  })
+  // El «antes» del final vale para toda la lista: «un día y una hora antes».
+  const group = groups.find(({ items }) => items.at(-1).before && items.some(item => item.minutes === offset))
+  return [...new Set((group?.items || []).map(item => item.minutes))].filter(minutes => Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 10080).sort((a, b) => b - a)
+}
+
 /** «1 hora después de la clase»: minutos después de una actividad guardada. */
 export function afterOffsets(text) {
   return [...norm(text).matchAll(new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\s+despues\\b`, 'g'))].map(minutesIn)

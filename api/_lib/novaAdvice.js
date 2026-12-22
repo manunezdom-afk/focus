@@ -199,10 +199,13 @@ function adviceClocks(text) {
   }
   return [...found]
 }
+/** La recomendación nombraba ese día. */
+export function adviceNamesDay(advice, dateISO, context) {
+  const text = norm(advice.text)
+  return new RegExp(`\\b${norm(weekday(dateISO))}s?\\b`).test(text) || dateISO === context.todayISO && /\bhoy\b/.test(text)
+    || dateISO === context.tomorrow && /(?<!\b(?:la|esta) )\bmanana\b/.test(text)
+}
 /** Ese día y esa hora estaban, los dos, en la recomendación aceptada. */
 export function adviceSays(advice, dateISO, time, context) {
-  const text = norm(advice.text), day = norm(weekday(dateISO))
-  const named = new RegExp(`\\b${day}s?\\b`).test(text) || dateISO === context.todayISO && /\bhoy\b/.test(text)
-    || dateISO === context.tomorrow && /(?<!\b(?:la|esta) )\bmanana\b/.test(text)
-  return named && dateISO >= context.todayISO && dateISO <= addCivilDays(context.todayISO, 13) && advice.clocks.includes(minutesOf(time))
+  return adviceNamesDay(advice, dateISO, context) && dateISO >= context.todayISO && dateISO <= addCivilDays(context.todayISO, 13) && advice.clocks.includes(minutesOf(time))
 }
