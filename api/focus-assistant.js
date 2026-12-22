@@ -1,6 +1,7 @@
 import handleCapabilities from './_lib/aiCapabilities.js'
 import handleHealth from './_lib/aiHealth.js'
 import { executeNovaRequest } from './_lib/novaRuntime.js'
+import { iosBuild } from './_lib/novaClientSafe.js'
 import { executeDayNotes, sanitizeDayNotes } from './_lib/dayNotes.js'
 import { sanitizeNovaRequest, novaRequestId } from './_lib/novaSafety.js'
 import { ASSISTANT_NAME } from './_lib/assistantBrand.js'
@@ -32,6 +33,9 @@ export default async function handler(req, res) {
   const dayNotes = req.body?.mode === 'day-notes'
   const validated = dayNotes ? sanitizeDayNotes(req.body) : sanitizeNovaRequest(req.body)
   if (validated.error) return res.status(400).json({ error: validated.error })
+  // La app que no sabe de alarmas tampoco avisa por su cuenta: ver `missingAlerts`.
+  const build = iosBuild(req.headers['user-agent'])
+  Object.assign(validated.body, { iosBuild: build, quietApp: !!build && !validated.body.alarms })
   const requestId = novaRequestId(req.headers['x-request-id'])
   const admin = getSupabaseAdmin()
   const plan = await getUserPlan(admin, userId)

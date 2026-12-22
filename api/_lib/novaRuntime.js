@@ -324,7 +324,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
   const finalized = await finishNovaRequest({ admin, userId, requestId, leaseId, response, actualUSD,
     outcome: response.httpStatus === 200 ? 'success' : 'failed' })
   if (finalized.status !== 'completed') return unavailable(requestId)
-  console.info('[nova_request]', JSON.stringify({ request_id: requestId, attempts, mode: response.body.mode,
+  console.info('[nova_request]', JSON.stringify({ request_id: requestId, attempts, mode: response.body.mode, ios_build: body.iosBuild || null,
     // Códigos cerrados, nunca texto de la persona: dicen qué hizo dudar al servidor.
     ...(doubted.size ? { doubts: [...doubted].slice(0, 8) } : {}), changes: size({ actions: response.body.actions || [], proposed_actions: response.body.proposed_actions || [] }),
     request_total_ms: Date.now() - started, status: response.httpStatus,

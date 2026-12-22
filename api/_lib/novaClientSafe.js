@@ -39,11 +39,25 @@ const minutes = value => {
   const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i)
   return match ? (match[3] ? Number(match[1]) % 12 + (/pm/i.test(match[3]) ? 12 : 0) : Number(match[1])) * 60 + Number(match[2]) : null
 }
-function clientEvent(event) {
+/** El número de build de la app de iPhone que llama, o null si es otra cosa. */
+export const iosBuild = userAgent => Number(/^Focus\/(\d+)(?:\.\d+)* CFNetwork\//.exec(String(userAgent || ''))?.[1]) || null
+/**
+ * Las versiones de iPhone hasta la 54 callan si una actividad llega sin avisos. Se
+ * le ponen los de la app nueva: diez minutos antes y a la hora, o justo a la hora si
+ * era «recuérdame…». Un «una hora antes» que la IA no trajo lo lee esa app sola.
+ */
+function missingAlerts(event, message, alone) {
+  const text = fold(message)
+  if (alone && /\b(?:min\w*|h|hs|hrs?|horas?)\s+antes\b/.test(text)) return null
+  return event.icon === 'alarm' || alone && /\b(?:recuerd|recorda|acuerd|acorda|avis|alarma|despiert|despert|olvid)/.test(text) ? [0] : [10, 0]
+}
+function clientEvent(event, alertsFor) {
   const from = minutes(event.time), to = minutes(event.endTime)
+  const alerts = alertsFor && from !== null && event.reminderOffsets == null ? alertsFor(event) : null
   // Esta versión no guarda un término al día siguiente: llega hasta las 23:59.
   const endTime = to === null || from === null || to > from ? event.endTime : from < 1439 ? '11:59 PM' : null
-  return { ...event, title: clientEventTitle(event.title), ...('endTime' in event ? { endTime } : {}) }
+  return { ...event, title: clientEventTitle(event.title), ...('endTime' in event ? { endTime } : {}),
+    ...(alerts ? { reminderOffsets: alerts } : {}) }
 }
 const secret = /\b(?:contrasena|password|pin|cvv|token|clave privada|tarjeta de credito)\b/
 const sensitive = /\b(?:salud|diagnostic\w*|enfermedad\w*|cancer|diabetes|vih|embaraz\w*|medicacion|antidepresiv\w*|psicolog\w*|psiquiatr\w*|terapeuta|terapia|depresion|ansiedad|sexual\w*|orientacion|religion|catolic\w*|musulman\w*|judi\w*|politic\w*|sueldo|salario|deuda\w*|cuenta bancaria|rut|pasaporte|documento de identidad)\b/
@@ -66,12 +80,14 @@ export function clientText(text, message, recap = false) {
  * Última parada antes de contestar. `pending` es la propuesta que la persona tiene
  * abierta: la app solo acepta cambios nuevos si vienen junto con ella.
  */
-export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null } = {}) {
+export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null, quietApp = false } = {}) {
   if (body.proposalDecision) return body
   const recap = body.mode === 'chat_only'
   const received = [...body.actions || [], ...body.proposed_actions || []]
+  const alone = received.filter(action => action.event).length === 1
+  const alertsFor = quietApp ? event => missingAlerts(event, message, alone) : null
   const actions = received.filter(action => action.type !== 'save_memory' || canRemember(action.memory, message)).map(action =>
-    ['add_event', 'add_recurring_event'].includes(action.type) ? { ...action, event: clientEvent(action.event) }
+    ['add_event', 'add_recurring_event'].includes(action.type) ? { ...action, event: clientEvent(action.event, alertsFor) }
       : action.type === 'add_task' ? { ...action, task: { ...action.task, label: shorten(action.task.label, 80) } } : action)
   if (!received.length) {
     const reply = clientText(body.reply, message, recap)
