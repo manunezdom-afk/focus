@@ -381,6 +381,8 @@ final class HomeReplyPersistenceTests: XCTestCase {
         subject.receiveNovaResult(result, userText: "Completa QA lectura y agrega QA pan")
         XCTAssertTrue(subject.tasks.first(where: { $0.id == task.id })?.done == true)
         XCTAssertEqual(subject.tasks.filter { $0.title == existing.title }.count, 1)
-        XCTAssertTrue(try XCTUnwrap(subject.homeReply).actionLabels.isEmpty)
+        let reply = try XCTUnwrap(subject.homeReply)
+        XCTAssertEqual(reply.actionLabels, ["Completé «QA lectura»."])
+        XCTAssertEqual(reply.receiptNotes, "Ya tenías «QA pan» en tus pendientes.")
     }
 }

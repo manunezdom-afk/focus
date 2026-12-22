@@ -8,10 +8,10 @@ import AVFoundation
 /// Scope V1:
 /// - Solo voz → texto. NO hay respuesta hablada (TTS).
 /// - NO hay streaming full-duplex tipo Live API.
-/// - Locale preferido `es_CL`, fallback `es_ES`, fallback default del device.
-/// - El caller decide cuándo `start()` y `stop()`. La transcripción final
-///   se entrega cuando el caller invoca `stop()` o el reconocedor emite el
-///   resultado `isFinal`.
+/// - Español de Chile y, si el iPhone no lo tiene descargado, otro español.
+/// - Quien dicta decide cuándo terminar. El reconocedor cierra una frase en
+///   cada pausa y puede detenerse solo: el dictado sigue y lo dicho se
+///   conserva (`VoiceTranscript`).
 ///
 /// Permisos: el caller llama `requestAuthorization()` antes de `start()`.
 /// Si rechaza, `start()` no hace nada y `state` queda en `.denied`.
@@ -79,48 +79,88 @@ final class NovaLiveService: ObservableObject {
     /// opening and closing can be verified without audio hardware.
     struct Microphone {
         enum Failure: Error { case session, noInput, engine }
-        /// Activates recording and starts an engine that feeds `request`.
-        var open: (_ request: SFSpeechAudioBufferRecognitionRequest,
+        /// Activates recording and starts an engine that delivers to `feed`.
+        var open: (_ feed: VoiceAudioFeed,
                    _ onLevel: @escaping (Float) -> Void) async -> Result<AVAudioEngine, Failure>
-        /// Stops that engine, ends the request's audio and releases recording.
-        var close: (_ engine: AVAudioEngine, _ request: SFSpeechAudioBufferRecognitionRequest?) -> Void
+        /// Stops that engine, ends the feed's audio and releases recording.
+        var close: (_ engine: AVAudioEngine, _ feed: VoiceAudioFeed?) -> Void
 
         static var system: Microphone {
-            Microphone(open: { await VoiceAudioHardware.open(request: $0, onLevel: $1) },
-                       close: { VoiceAudioHardware.close($0, request: $1) })
+            Microphone(open: { await VoiceAudioHardware.open(feed: $0, onLevel: $1) },
+                       close: { VoiceAudioHardware.close($0, feed: $1) })
+        }
+    }
+
+    /// One result, free of Speech types so a real dictation can be replayed in tests.
+    struct RecognitionUpdate {
+        var text: String?
+        /// The recognizer ended this phrase; its next result starts from empty text.
+        var closesPhrase = false
+        var isFinal = false
+        var error: NSError?
+    }
+
+    /// The system recognizer. Injectable because the simulator has no speech model.
+    struct Recognition {
+        /// Why dictation cannot start, in the words the person reads. `nil` when it can.
+        var unavailable: () -> String?
+        /// Starts one run over `request`. Updates arrive on the main thread, in order.
+        var start: (_ request: SFSpeechAudioBufferRecognitionRequest,
+                    _ update: @escaping (RecognitionUpdate) -> Void) -> SFSpeechRecognitionTask?
+
+        @MainActor static var system: Recognition {
+            let recognizer = NovaLiveService.makeRecognizer()
+            return Recognition(unavailable: {
+                guard let recognizer, recognizer.isAvailable else {
+                    return "Reconocimiento de voz no disponible en este momento."
+                }
+                // El consentimiento promete dictado local. No habilitar una subida
+                // automática de audio cuando falta el modelo de reconocimiento.
+                return recognizer.supportsOnDeviceRecognition ? nil
+                    : "El dictado sin conexión no está disponible en este iPhone. Puedes escribir tu petición."
+            }, start: { request, update in
+                recognizer?.recognitionTask(with: request) { result, error in
+                    let result = RecognitionUpdate(
+                        text: result?.bestTranscription.formattedString,
+                        // These details only come with a phrase that has just ended.
+                        closesPhrase: result?.speechRecognitionMetadata != nil,
+                        isFinal: result?.isFinal ?? false, error: error as NSError?)
+                    // Each result builds on the previous one, so order matters.
+                    DispatchQueue.main.async { update(result) }
+                }
+            })
         }
     }
 
     private let permissions: Permissions
     private let microphone: Microphone
-    private let recognizer: SFSpeechRecognizer?
+    private let recognition: Recognition
     /// Every teardown invalidates suspended permission requests and queued audio callbacks.
     private(set) var sessionGeneration = UUID()
     /// An engine that is recording. Holding it means the microphone is open.
     private var audioEngine: AVAudioEngine?
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var audioFeed: VoiceAudioFeed?
     private var recognitionTask: SFSpeechRecognitionTask?
+    /// Identifies the current run: a late result of an earlier one is ignored.
+    private var recognitionRun = 0
+    /// Runs started in a row without hearing a single new word.
+    private var fruitlessRuns = 0
+    private var resumeTask: Task<Void, Never>?
+    private var spoken = VoiceTranscript()
     private var finishTask: Task<Void, Never>?
     private var audioObservers: [NSObjectProtocol] = []
     private var captureStartedAt: TimeInterval?
 
-    /// Locale efectivo que usamos (para diagnóstico/UI). Resuelto en init.
-    let activeLocaleIdentifier: String
-
-    /// **VAD (Voice Activity Detection) con doble timeout**:
-    /// - `silenceShortSeconds` aplica cuando el usuario aún no dijo nada
-    ///   (transcript vacío). Si arranca el mic pero no habla, paramos
-    ///   rápido para no dejar pegado.
-    /// - `silenceLongSeconds` aplica cuando ya hay transcript. Le damos
-    ///   más tiempo para que pueda pausar y pensar en medio de una frase
-    ///   sin que se corte.
-    /// Ambos son condicionados a que ADEMÁS el audio level esté bajo
-    /// sostenido (gateado por `lowEnergyHoldSeconds`), porque a veces el
-    /// recognizer demora en emitir texto aunque el usuario esté hablando
-    /// — usar solo timer de transcript causaba cortes prematuros.
-    private static let silenceShortSeconds: Double = 6.0
-    private static let silenceLongSeconds: Double = 4.0
+    /// El micrófono se cierra solo si nadie habla. Contar muchas cosas lleva
+    /// pausas para pensar o para mirar una lista: lo que se dijera con el
+    /// micrófono ya cerrado se perdería, así que la espera es larga. Además el
+    /// audio tiene que estar bajo un momento (`lowEnergyHoldSeconds`), porque el
+    /// texto a veces llega después que la voz.
+    static let silenceWithoutWords: Double = 10
+    static let silenceAfterWords: Double = 15
     private static let lowEnergyHoldSeconds: Double = 0.6
+    /// Tope para no dejar un micrófono abierto por olvido.
+    static let longestDictation: Double = 300
     /// Umbral de energía debajo del cual consideramos "silencio". 0.05 en
     /// el rango 0…1 (-46dB aprox post-normalize). Más bajo = más
     /// estricto, más alto = corta antes con ruido ambiente.
@@ -150,11 +190,12 @@ final class NovaLiveService: ObservableObject {
 
     private static func makeRecognizer() -> SFSpeechRecognizer? {
         if let sharedRecognizer { return sharedRecognizer }
-        // Preferir español de Chile, después español de España y el locale
-        // del dispositivo. La disponibilidad del modelo local se verifica al iniciar.
-        let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "es_CL"))
-            ?? SFSpeechRecognizer(locale: Locale(identifier: "es_ES"))
-            ?? SFSpeechRecognizer()
+        // El español de Chile y, si este iPhone no tiene su modelo, el primero
+        // que pueda transcribir sin salir del teléfono.
+        let spanish = ["es_CL", "es_MX", "es_US", "es_ES"].lazy
+            .compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }
+        let recognizer = spanish.first(where: \.supportsOnDeviceRecognition)
+            ?? spanish.first ?? SFSpeechRecognizer()
         sharedRecognizer = recognizer
         return recognizer
     }
@@ -165,12 +206,11 @@ final class NovaLiveService: ObservableObject {
         _ = makeRecognizer()
     }
 
-    init(permissions: Permissions = .system, microphone: Microphone = .system) {
+    init(permissions: Permissions = .system, microphone: Microphone = .system,
+         recognition: Recognition? = nil) {
         self.permissions = permissions
         self.microphone = microphone
-        let chosen = Self.makeRecognizer()
-        self.recognizer = chosen
-        self.activeLocaleIdentifier = chosen?.locale.identifier ?? "unavailable"
+        self.recognition = recognition ?? .system
         observeAudioSession()
     }
 
@@ -272,6 +312,8 @@ final class NovaLiveService: ObservableObject {
     private func startCapture(for generation: UUID) async {
         guard continueSession(generation) else { return }
         transcript = ""
+        spoken = VoiceTranscript()
+        fruitlessRuns = 0
         notice = nil
         audioLevel = 0
         smoothedAudioLevel = 0
@@ -279,35 +321,53 @@ final class NovaLiveService: ObservableObject {
         lastHighEnergyAt = nil
         bufferTickCounter = 0
 
-        guard let recognizer, recognizer.isAvailable else {
-            state = .error("Reconocimiento de voz no disponible en este momento.")
+        if let reason = recognition.unavailable() {
+            state = .error(reason)
             return
         }
 
-        // El consentimiento promete dictado local. No habilitar una subida
-        // automática de audio cuando falta el modelo de reconocimiento.
-        guard recognizer.supportsOnDeviceRecognition else {
-            state = .error("El dictado sin conexión no está disponible en este iPhone. Puedes escribir tu petición.")
-            return
-        }
+        let request = Self.makeRequest()
+        await openMicrophone(for: generation, request: request) { recognize(request, for: generation) }
+    }
 
-        // Each recording owns its request: a queued buffer from an old engine
-        // must never be appended to a newer recording's recognition request.
+    private static func makeRequest() -> SFSpeechAudioBufferRecognitionRequest {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.requiresOnDeviceRecognition = true
+        return request
+    }
 
-        await openMicrophone(for: generation, request: request) {
-            recognizer.recognitionTask(with: request) { [weak self] result, error in
-                let text = result?.bestTranscription.formattedString
-                let isFinal = result?.isFinal ?? false
-                let recognitionError = error as NSError?
-                Task { @MainActor [weak self] in
-                    self?.receiveRecognitionUpdate(text: text, isFinal: isFinal,
-                        error: recognitionError, generation: generation)
-                }
+    private func recognize(_ request: SFSpeechAudioBufferRecognitionRequest,
+                           for generation: UUID) -> SFSpeechRecognitionTask? {
+        recognitionRun += 1
+        let run = recognitionRun
+        return recognition.start(request) { [weak self] update in
+            MainActor.assumeIsolated {
+                guard let self, self.recognitionRun == run else { return }
+                self.receiveRecognitionUpdate(text: update.text, closesPhrase: update.closesPhrase,
+                    isFinal: update.isFinal, error: update.error, generation: generation)
             }
         }
+    }
+
+    /// The recognizer stopped by itself (a failure, a limit of its own) while
+    /// the person keeps talking. The same microphone goes on with a new run;
+    /// audio is kept from this instant even if the run starts a moment later.
+    private func resumeRecognition(for generation: UUID) -> Bool {
+        guard audioEngine != nil, let audioFeed, fruitlessRuns < 3 else { return false }
+        fruitlessRuns += 1
+        recognitionRun += 1
+        let request = Self.makeRequest()
+        audioFeed.use(request)
+        let wait = UInt64(fruitlessRuns - 1) * 400_000_000
+        resumeTask?.cancel()
+        resumeTask = Task { @MainActor [weak self] in
+            if wait > 0 { try? await Task.sleep(nanoseconds: wait) }
+            guard !Task.isCancelled, let self, self.sessionGeneration == generation,
+                  self.state == .listening || self.state == .processing else { return }
+            self.recognitionTask = self.recognize(request, for: generation)
+        }
+        return true
     }
 
     /// Opens the microphone away from the main thread. Activating the audio
@@ -318,7 +378,10 @@ final class NovaLiveService: ObservableObject {
                         recognize: () -> SFSpeechRecognitionTask?) async {
         guard continueSession(generation) else { return }
         state = .requestingPermissions
-        let opened = await microphone.open(request) { [weak self] level in
+        // Each recording owns its feed: a queued buffer from an old engine
+        // must never reach a newer recording's recognition.
+        let feed = VoiceAudioFeed(request)
+        let opened = await microphone.open(feed) { [weak self] level in
             // Esta closure NO viene en MainActor: el nivel ya llega calculado
             // y saltamos al main solo para publicar y revisar el silencio.
             Task { @MainActor [weak self] in
@@ -330,7 +393,7 @@ final class NovaLiveService: ObservableObject {
         // The sheet may have been closed, or the session replaced, while the
         // hardware was starting. That microphone must not stay open.
         guard continueSession(generation) else {
-            if case .success(let engine) = opened { microphone.close(engine, request) }
+            if case .success(let engine) = opened { microphone.close(engine, feed) }
             return
         }
         switch opened {
@@ -343,7 +406,7 @@ final class NovaLiveService: ObservableObject {
             }
         case .success(let engine):
             audioEngine = engine
-            recognitionRequest = request
+            audioFeed = feed
             recognitionTask = recognize()
             beginListening(at: ProcessInfo.processInfo.systemUptime)
             startSilenceWatchdog(generation: generation)
@@ -366,9 +429,9 @@ final class NovaLiveService: ObservableObject {
         smoothedAudioLevel = 0
         isSpeaking = false
         isPausedForSilence = false
-        // No tearDown inmediato — esperamos al `isFinal` del recognizer.
-        // Si el recognizer no llega a final (raro), forzamos teardown a los
-        // 2 segundos.
+        // No tearDown inmediato — esperamos al `isFinal` del recognizer, que
+        // trae las últimas palabras. Si no llega (raro), a los 2 segundos se
+        // termina con lo que ya estaba escrito.
         let generation = sessionGeneration
         finishTask?.cancel()
         finishTask = Task { @MainActor [weak self] in
@@ -386,6 +449,7 @@ final class NovaLiveService: ObservableObject {
     func cancel() {
         tearDown()
         transcript = ""
+        spoken = VoiceTranscript()
         notice = nil
         state = .idle
     }
@@ -412,6 +476,13 @@ final class NovaLiveService: ObservableObject {
                AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
                AVAudioSession.RouteChangeReason.noSuitableRouteForCategory.rawValue,
                AVAudioSession.RouteChangeReason.routeConfigurationChange.rawValue].contains(reason) else { return }
+        pauseIfMicrophoneStopped()
+    }
+
+    /// Unos audífonos que se conectan no cambian el micrófono en uso. El
+    /// dictado solo se detiene si el motor de audio dejó de grabar.
+    private func pauseIfMicrophoneStopped() {
+        guard audioEngine?.isRunning != true else { return }
         pauseForInterruption(.routeChanged)
     }
 
@@ -425,6 +496,13 @@ final class NovaLiveService: ObservableObject {
             let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
             Task { @MainActor [weak self] in self?.handleRouteChange(reason: reason) }
         })
+        audioObservers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] notification in
+            let changed = (notification.object as? AVAudioEngine).map(ObjectIdentifier.init)
+            Task { @MainActor [weak self] in
+                guard let self, let engine = self.audioEngine, ObjectIdentifier(engine) == changed else { return }
+                self.pauseIfMicrophoneStopped()
+            }
+        })
         for name in [AVAudioSession.mediaServicesWereResetNotification, AVAudioSession.mediaServicesWereLostNotification] {
             audioObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor [weak self] in self?.pauseForInterruption(.mediaServicesReset) }
@@ -435,15 +513,16 @@ final class NovaLiveService: ObservableObject {
     /// Cleanup defensivo cuando el service se desinstancia (ej. logout
     /// destruye MiDiaView). Sin esto, el audio engine podría quedar
     /// activo en memoria hasta que iOS lo recicle. `tearDown` libera el
-    /// inputNode, el audioEngine, el recognitionRequest y la audio session.
+    /// inputNode, el audioEngine, el reconocimiento y la audio session.
     deinit {
         // No podemos usar @MainActor desde deinit; las propiedades que
         // tocamos son thread-safe (audioEngine sync) o solo metadata.
         finishTask?.cancel()
         silenceCheckTask?.cancel()
         audioObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        resumeTask?.cancel()
         recognitionTask?.cancel()
-        if let audioEngine { microphone.close(audioEngine, recognitionRequest) }
+        if let audioEngine { microphone.close(audioEngine, audioFeed) }
     }
 
     // MARK: - Internals
@@ -461,10 +540,10 @@ final class NovaLiveService: ObservableObject {
     /// closing the sheet waits for the microphone to shut down.
     private func closeMicrophone() {
         if let engine = audioEngine {
-            microphone.close(engine, recognitionRequest)
+            microphone.close(engine, audioFeed)
             audioEngine = nil
         } else {
-            recognitionRequest?.endAudio()
+            audioFeed?.end()
         }
     }
 
@@ -476,7 +555,10 @@ final class NovaLiveService: ObservableObject {
         silenceCheckTask = nil
         isAskingPermission = false
         closeMicrophone()
-        recognitionRequest = nil
+        audioFeed = nil
+        resumeTask?.cancel()
+        resumeTask = nil
+        recognitionRun += 1
         recognitionTask?.cancel()
         recognitionTask = nil
         lastSpeechAt = nil
@@ -501,23 +583,39 @@ final class NovaLiveService: ObservableObject {
     }
 
     /// Kept separate from Speech's callback to test stale results without a microphone.
-    func receiveRecognitionUpdate(text: String?, isFinal: Bool, error: NSError?, generation: UUID) {
+    func receiveRecognitionUpdate(text: String?, closesPhrase: Bool = false, isFinal: Bool,
+                                  error: NSError?, generation: UUID) {
         guard sessionGeneration == generation,
               state == .listening || state == .processing else { return }
         if let text {
-            if text != transcript { lastSpeechAt = ProcessInfo.processInfo.systemUptime }
-            transcript = text
-            if isFinal {
-                finalizeListening()
-                return
+            spoken.receive(text, closes: closesPhrase || isFinal)
+            if spoken.text != transcript {
+                transcript = spoken.text
+                lastSpeechAt = ProcessInfo.processInfo.systemUptime
+                fruitlessRuns = 0
             }
         }
-        if let error {
-            let isCancelled = error.domain == "kAFAssistantErrorDomain"
-                && (error.code == 209 || error.code == 216)
-            tearDown()
-            state = isCancelled ? .idle : .error("No pude entender el audio. Intenta otra vez.")
+        guard isFinal || error != nil else { return }
+        spoken.close()
+        guard state == .listening else { finalizeListening(); return }
+        // Nobody asked to finish: keep listening.
+        if resumeRecognition(for: generation) { return }
+        guard let error else { finalizeListening(); return }
+        let heard = !transcript.isEmpty
+        tearDown()
+        if heard {
+            notice = "El dictado se detuvo. Tu texto sigue aquí; puedes dictar más."
+            state = .idle
+        } else {
+            state = .error(Self.explanation(for: error))
         }
+    }
+
+    private static func explanation(for error: NSError) -> String {
+        // The iPhone's own Dictation switch is off, so no app can transcribe.
+        error.domain == "kLSRErrorDomain" && error.code == 201
+            ? "Activa Dictado en Ajustes > General > Teclado y vuelve a intentarlo. También puedes escribir."
+            : "No pude entender el audio. Intenta otra vez."
     }
 
     /// Monotonic lifecycle clocks are testable without recording audio.
@@ -536,8 +634,9 @@ final class NovaLiveService: ObservableObject {
         let energyIdle = uptime - (lastHighEnergyAt ?? started)
         isPausedForSilence = energyIdle >= 0.8 && speechIdle >= 0.8
         let timeout = transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? Self.silenceShortSeconds : Self.silenceLongSeconds
-        if uptime - started >= 60 || (speechIdle >= timeout && energyIdle >= Self.lowEnergyHoldSeconds) {
+            ? Self.silenceWithoutWords : Self.silenceAfterWords
+        if uptime - started >= Self.longestDictation
+            || (speechIdle >= timeout && energyIdle >= Self.lowEnergyHoldSeconds) {
             stop()
         }
     }
@@ -598,6 +697,113 @@ final class NovaLiveService: ObservableObject {
     }
 }
 
+/// Todo lo dictado hasta ahora.
+///
+/// El reconocedor del iPhone cierra la frase en cada pausa (y cada minuto) y
+/// empieza la siguiente con el texto vacío; al terminar puede entregar incluso
+/// un resultado sin texto. Aquí se junta todo: ni una pausa, ni un resultado
+/// vacío, ni un error borran lo dicho. Una frase solo desaparece cuando la que
+/// llega ya la contiene.
+struct VoiceTranscript: Equatable {
+    private(set) var phrases: [String] = []
+    private(set) var live = ""
+
+    var text: String { (phrases + [live]).reduce("", Self.join) }
+
+    /// `closes`: el reconocedor terminó esta frase; lo siguiente será otra.
+    mutating func receive(_ text: String, closes: Bool) {
+        let phrase = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !phrase.isEmpty {
+            if Self.startsOver(from: live, to: phrase) { close() }
+            live = phrase
+            dropRepeated()
+        }
+        if closes { close() }
+    }
+
+    mutating func close() {
+        guard !live.isEmpty else { return }
+        phrases.append(live)
+        live = ""
+    }
+
+    /// El mismo tramo puede llegar otra vez, igual o ampliado.
+    private mutating func dropRepeated() {
+        let words = Self.words(live)
+        var earlier: [String] = []
+        var repeated = 0
+        for (index, phrase) in phrases.enumerated().reversed() {
+            earlier = Self.words(phrase) + earlier
+            if earlier.count > words.count { break }
+            if words.starts(with: earlier) { repeated = phrases.count - index }
+        }
+        phrases.removeLast(repeated)
+    }
+
+    /// Una corrección conserva casi toda la frase; una frase nueva parte con
+    /// una o dos palabras. Resguardo por si no llega el aviso de cierre.
+    private static func startsOver(from old: String, to new: String) -> Bool {
+        let before = words(old), after = words(new)
+        guard before.count >= 4, after.count * 2 <= before.count else { return false }
+        // «El número es nueve ocho siete…» pasa a «El número es 987…».
+        let inDigits = after.first == before.first
+            && after.contains { $0.contains(where: \.isNumber) && !before.contains($0) }
+        return !inDigits
+    }
+
+    /// Una pausa se escribe como una coma, nunca como un punto: quien dicta se
+    /// detiene a mitad de una idea («…al dentista | mañana a las 9») y un punto
+    /// le diría al asistente que son dos cosas distintas.
+    static func join(_ left: String, _ right: String) -> String {
+        guard !left.isEmpty, !right.isEmpty else { return left + right }
+        let open = words(left).last.map(connectors.contains) ?? false
+        let ended = left.last.map(".!?…".contains) ?? false, paused = left.last.map(",;:".contains) ?? false
+        return left + (open || ended || paused ? " " : ", ") + (ended ? right : continued(right))
+    }
+
+    /// El reconocedor escribe con mayúscula cada comienzo. A mitad de una frase
+    /// sobra, salvo en siglas y nombres propios evidentes («IVA», «Juan Pérez»).
+    private static func continued(_ phrase: String) -> String {
+        let parts = phrase.split(separator: " ", maxSplits: 2)
+        guard let first = parts.first, first.dropFirst().allSatisfy({ !$0.isUppercase }),
+              !(parts.count > 1 && parts[1].first?.isUppercase == true) else { return phrase }
+        return phrase.prefix(1).lowercased() + phrase.dropFirst()
+    }
+
+    private static let connectors: Set<String> = [
+        "a", "al", "con", "como", "de", "del", "e", "el", "en", "entre", "hasta", "desde", "la", "las", "lo", "los",
+        "mi", "mis", "ni", "o", "para", "pero", "por", "porque", "que", "sin", "su", "sus", "tipo", "tu", "u", "un",
+        "una", "y",
+    ]
+
+    private static func words(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .split(whereSeparator: \.isWhitespace)
+            .map { $0.trimmingCharacters(in: .punctuationCharacters) }.filter { !$0.isEmpty }
+    }
+}
+
+/// Delivers the microphone's audio to whichever recognition is current, so
+/// recognition can start over in the middle of a dictation without closing the
+/// microphone. The engine appends from its own thread.
+final class VoiceAudioFeed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+
+    init(_ request: SFSpeechAudioBufferRecognitionRequest) { self.request = request }
+
+    func use(_ next: SFSpeechAudioBufferRecognitionRequest) {
+        lock.withLock { request = next }
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        lock.withLock { request }?.append(buffer)
+    }
+
+    func end() {
+        lock.withLock { request }?.endAudio()
+    }
+}
 
 /// The audio session and engine calls block their thread for tens to hundreds
 /// of milliseconds. They run here on one serial queue, so the interface never
@@ -607,25 +813,25 @@ private enum VoiceAudioHardware {
     /// Engines recording right now. Read and written only on `queue`.
     private static var recording = 0
 
-    static func open(request: SFSpeechAudioBufferRecognitionRequest,
+    static func open(feed: VoiceAudioFeed,
                      onLevel: @escaping (Float) -> Void) async -> Result<AVAudioEngine, NovaLiveService.Microphone.Failure> {
         await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: start(request: request, onLevel: onLevel)) }
+            queue.async { continuation.resume(returning: start(feed: feed, onLevel: onLevel)) }
         }
     }
 
-    static func close(_ engine: AVAudioEngine, request: SFSpeechAudioBufferRecognitionRequest?) {
+    static func close(_ engine: AVAudioEngine, feed: VoiceAudioFeed?) {
         queue.async {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
             // After the tap is gone no buffer can follow the end of audio.
-            request?.endAudio()
+            feed?.end()
             recording = max(0, recording - 1)
             releaseSessionIfIdle()
         }
     }
 
-    private static func start(request: SFSpeechAudioBufferRecognitionRequest,
+    private static func start(feed: VoiceAudioFeed,
                               onLevel: @escaping (Float) -> Void) -> Result<AVAudioEngine, NovaLiveService.Microphone.Failure> {
         // `.measurement` y `.duckOthers` dan buena calidad sin matar otro
         // audio (la música baja, no se corta).
@@ -645,7 +851,7 @@ private enum VoiceAudioHardware {
             return .failure(.noInput)
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            request.append(buffer)
+            feed.append(buffer)
             onLevel(NovaLiveService.bufferLevel(buffer))
         }
         engine.prepare()

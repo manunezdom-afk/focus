@@ -23,7 +23,19 @@ final class FocusAppDelegate: NSObject, UIApplicationDelegate {
     }
 }
 
+#if DEBUG
+/// Las pruebas del dictado con grabaciones no abren la app, ni la cuenta, ni los datos.
 @main
+enum FocusLauncher {
+    static func main() {
+        if VoiceLab.requested { VoiceLabApp.main() } else { FocusApp.main() }
+    }
+}
+#endif
+
+#if !DEBUG
+@main
+#endif
 struct FocusApp: App {
     @UIApplicationDelegateAdaptor(FocusAppDelegate.self) private var appDelegate
     @StateObject private var dataStore = FocusDataStore()
@@ -112,6 +124,9 @@ struct FocusApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+            #if DEBUG
+            .safeAreaInset(edge: .top, spacing: 0) { AccountLabBanner() }
+            #endif
             .environmentObject(dataStore)
             .environmentObject(authStore)
             .preferredColorScheme(preferredColorScheme)
@@ -168,6 +183,7 @@ struct FocusApp: App {
             .task {
                 dataStore.bootstrapLocalNotifications()
                 #if DEBUG
+                if AccountLab.requested { await AccountLab.shared.run(dataStore) }
                 // QA: `--alert-preview` deja ver los avisos reales en unos segundos.
                 if let flag = CommandLine.arguments.first(where: { $0.hasPrefix("--alert-preview") }) {
                     if flag.hasSuffix("=clear") {
@@ -208,6 +224,7 @@ struct FocusApp: App {
     }
 
     private func syncAuthIntoDataStore() {
+        dataStore.renewAccessToken = { [weak authStore] rejected in await authStore?.accessToken(replacing: rejected) }
         if case .loggedIn(let session) = authStore.state,
            let userId = UUID(uuidString: session.userId) {
             dataStore.applyAuthChange(

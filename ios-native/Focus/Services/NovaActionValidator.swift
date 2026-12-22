@@ -1,113 +1,71 @@
 import Foundation
 
-/// Validador post-IA: corre sobre las `BackendAction` que devuelve Haiku/
-/// Sonnet ANTES de aplicarlas al store. Captura los patrones de "ruido"
-/// más comunes que rompían el flujo del usuario en beta:
+/// Última revisión de las `BackendAction` del asistente antes de guardarlas.
 ///
-/// 1. **Títulos concatenados** — "Salir a jugar fútbol que llevar la
-///    pelota" (verbos de cláusulas distintas pegados).
-/// 2. **Títulos con hora pegada** — "Comer a las 4" (la hora ya va en
-///    `time`, no debe aparecer en `title`).
-/// 3. **Categoría reunión sin trigger** — el modelo a veces emite
-///    icon="groups" para cualquier evento social. Reunión solo si el
-///    usuario dijo literalmente reunión / junta / meet / call / 1:1 /
-///    standup / demo.
-/// 4. **Títulos vacíos o demasiado largos** — síntoma de prompt failure.
-///
-/// Política:
-/// - Si el validador rechaza **alguna** acción → NO aplica ninguna y
-///   pide al usuario revisar. Aplicar a medias es peor que pedir
-///   confirmación: el usuario puede creer que ejecutó todo cuando
-///   en realidad faltan piezas.
-/// - Si todas las acciones pasan pero hay un *sanitize* leve (downgrade
-///   de icon "groups" a "event" sin trigger de reunión), las acciones
-///   se aplican con la corrección.
-///
-/// El validador NO intenta corregir títulos sucios — esos casos viene
-/// de mala estructuración del modelo y es más seguro preguntar que
-/// adivinar.
+/// Política vigente desde 2026-12-22 (decisión del dueño: menos reglas que
+/// botan lo que la IA entendió bien):
+/// - Lo que tiene arreglo se arregla: una hora pegada al título, espacios de
+///   más, un título eterno o un término anterior al inicio.
+/// - Lo imposible (sin nombre, con un día o una hora que no existen) queda
+///   fuera solo eso. Lo demás se guarda y la persona se entera de qué faltó.
+/// - Una lista entera nunca se pierde por un detalle de una de sus partes.
 enum NovaActionValidator {
-    /// Resultado de validar una tanda de acciones del backend.
+    /// Resultado de revisar una tanda de acciones.
     struct Result {
-        /// Acciones consideradas seguras para aplicar al store. Vacío si
-        /// alguna acción fue rechazada — en ese caso, el caller debe
-        /// mostrar `suggestedQuestion` y NO aplicar nada.
+        /// Acciones listas para guardar, ya corregidas.
         let safeActions: [BackendAction]
-        /// Acciones que se descartaron por riesgo, con la razón legible.
+        /// Posición de cada acción segura en la lista recibida: con ella se
+        /// arma el identificador que impide guardarla dos veces.
+        let safeIndices: [Int]
+        /// Lo que quedó fuera y por qué («no me quedó clara la hora»).
         let rejected: [(action: BackendAction, reason: String)]
-        /// True si el caller debe tratar la respuesta como pregunta (no
-        /// ejecutar) en vez de éxito.
+        /// No quedó nada que guardar: hay que preguntar.
         let shouldAsk: Bool
-        /// Mensaje humano sugerido para la pregunta. nil si no se necesita.
         let suggestedQuestion: String?
+        /// Qué contarle a la persona cuando lo demás sí se guarda.
+        let leftOut: String?
     }
 
-    /// Punto de entrada. Decide qué acciones son seguras para aplicar.
-    /// `userText` es el texto original del usuario (lo usamos para
-    /// validar la presencia de triggers como "reunión").
-    static func validate(
-        actions: [BackendAction],
-        userText: String
-    ) -> Result {
+    /// `userText` es lo que escribió la persona: decide si «reunión» es una
+    /// categoría real y si pidió recordar algo sensible.
+    static func validate(actions: [BackendAction], userText: String) -> Result {
         let lower = userText.lowercased()
-        var safe: [BackendAction] = []
+        var safe: [BackendAction] = [], indices: [Int] = []
         var rejected: [(BackendAction, String)] = []
 
-        for action in actions {
+        for (index, action) in actions.enumerated() {
+            let outcome: Checked
             switch action {
-            case .addEvent(let evt):
-                if let reason = risky(event: evt, userTextLower: lower) {
-                    rejected.append((action, reason))
-                } else {
-                    safe.append(.addEvent(sanitized(evt, userTextLower: lower)))
-                }
-
-            case .addRecurringEvent(let evt, let recurrence):
-                if let reason = risky(event: evt, userTextLower: lower) {
-                    rejected.append((action, reason))
-                } else {
-                    safe.append(.addRecurringEvent(
-                        sanitized(evt, userTextLower: lower),
-                        recurrence
-                    ))
-                }
-
+            case .addEvent(let event):
+                outcome = checked(event, userTextLower: lower) { .addEvent($0) }
+            case .addRecurringEvent(let event, let recurrence):
+                outcome = checked(event, userTextLower: lower) { .addRecurringEvent($0, recurrence) }
             case .addTask(let task):
-                if let reason = riskyTaskTitle(task.label) ?? (task.dateString != nil && NovaTimeFormatter.parseISODate(task.dateString) == nil ? "Fecha inválida" : nil) {
-                    rejected.append((action, reason))
-                } else {
-                    safe.append(action)
-                }
-
+                if let title = tidyTitle(task.label, times: []) {
+                    let validDay = task.dateString == nil || NovaTimeFormatter.parseISODate(task.dateString) != nil
+                    outcome = validDay ? .safe(.addTask(BackendTaskCreate(
+                        label: title, priority: task.priority, category: task.category, linkedEventId: task.linkedEventId,
+                        parentTaskId: task.parentTaskId, dateString: task.dateString))) : .rejected(unclearDay)
+                } else { outcome = .rejected(unnamed) }
             case .saveMemory(let key, let value, _):
-                if NovaMemoryPrivacy.canRemember(key + " " + value, userText: userText) { safe.append(action) }
-                else { rejected.append((action, "La información sensible necesita una petición explícita para recordarla")) }
-
+                outcome = NovaMemoryPrivacy.canRemember(key + " " + value, userText: userText) ? .safe(action)
+                    : .rejected("es información sensible y solo la recuerdo si me lo pides directamente")
             case .unsupported:
-                rejected.append((action, "Acción no disponible"))
-
-            case .editEvent, .editTask, .completeTask, .deleteEvent, .toggleTask, .deleteTask,
-                 .remember, .forgetMemory:
-                // Acciones de mantenimiento/edición + memoria — el riesgo es
-                // bajo, pasan tal cual. saveMemory/forgetMemory (V2 2026-05-27)
-                // van directo al NovaMemoryStore sin tocar calendario, así que
-                // anti-basura no aplica.
-                safe.append(action)
+                outcome = .rejected("todavía no puedo hacerlo")
+            case .editEvent, .editTask, .completeTask, .deleteEvent, .toggleTask, .deleteTask, .remember, .forgetMemory:
+                // Los cambios sobre algo que ya existe se comprueban contra la
+                // agenda al aplicarlos.
+                outcome = .safe(action)
+            }
+            switch outcome {
+            case .safe(let tidy): safe.append(tidy); indices.append(index)
+            case .rejected(let reason): rejected.append((action, reason))
             }
         }
-
-        let hasRejections = !rejected.isEmpty
-        return Result(
-            // Política conservadora: si hay rechazo, NO aplicar nada.
-            // Aplicar solo las "buenas" puede dejar al usuario con un
-            // estado parcial confuso ("agendaste 2 de 3").
-            safeActions: hasRejections ? [] : safe,
-            rejected: rejected,
-            shouldAsk: hasRejections,
-            suggestedQuestion: hasRejections
-                ? "Te entendí varias cosas, pero algo no me cuadró del todo. ¿Las revisamos juntos antes de guardar?"
-                : nil
-        )
+        return Result(safeActions: safe, safeIndices: indices, rejected: rejected,
+                      shouldAsk: safe.isEmpty && !rejected.isEmpty,
+                      suggestedQuestion: safe.isEmpty ? question(for: rejected) : nil,
+                      leftOut: safe.isEmpty ? nil : note(for: rejected))
     }
 
     static func isDestructive(_ action: BackendAction) -> Bool {
@@ -122,211 +80,110 @@ enum NovaActionValidator {
                    options: .regularExpression) != nil
     }
 
-    // MARK: - Validaciones de eventos
+    // MARK: - Eventos
 
-    /// Devuelve la razón (legible) si el evento es "sospechoso" y debería
-    /// pedir confirmación. nil si es seguro.
-    ///
-    /// Nota: la categoría "groups" sin trigger NO se rechaza acá — se
-    /// arregla silenciosamente en `sanitized()` (downgrade a "event").
-    /// Rechazar bloquearía toda la tanda por un detalle de clasificación
-    /// que el cliente puede corregir sin involucrar al usuario.
-    private static func risky(event: BackendEventCreate, userTextLower lower: String) -> String? {
-        if let r = riskyEventTitle(event.title) { return r }
-        if let date = event.dateString, NovaTimeFormatter.parseISODate(date) == nil {
-            return "Fecha inválida"
-        }
+    private enum Checked { case safe(BackendAction), rejected(String) }
+    private static let unnamed = "no me quedó claro qué es"
+    private static let unclearDay = "no me quedó claro el día"
+    private static let unclearTime = "no me quedó clara la hora"
+
+    private static func checked(_ event: BackendEventCreate, userTextLower lower: String,
+                                as action: (BackendEventCreate) -> BackendAction) -> Checked {
+        guard let title = tidyTitle(event.title, times: [event.timeString, event.endTimeString]) else { return .rejected(unnamed) }
+        if let date = event.dateString, NovaTimeFormatter.parseISODate(date) == nil { return .rejected(unclearDay) }
+        var end = event.endTimeString
         if let time = event.timeString, !time.isEmpty {
-            guard let start = NovaTimeFormatter.resolveDate(dateString: event.dateString, timeString: time) else { return "Hora inválida o ambigua" }
-            if let end = event.endTimeString {
-                guard let endDate = NovaTimeFormatter.resolveDate(dateString: event.dateString, timeString: end), endDate > start else { return "Fin inválido" }
-            }
+            guard let start = NovaTimeFormatter.resolveDate(dateString: event.dateString, timeString: time) else { return .rejected(unclearTime) }
+            // Un término ilegible o anterior al inicio no vale la pena perder el
+            // evento: se guarda con su hora de inicio.
+            if let written = end, NovaTimeFormatter.resolveDate(dateString: event.dateString, timeString: written).map({ $0 > start }) != true { end = nil }
         }
-        return nil
+        // «Reunión» solo si la persona habló de una: el modelo a veces usa ese
+        // ícono para cualquier plan con gente.
+        let icon = event.icon?.lowercased() == "groups" && !mentionsReunionTrigger(lower) ? "event" : event.icon
+        return .safe(action(BackendEventCreate(
+            title: title, timeString: event.timeString, endTimeString: end, dateString: event.dateString,
+            section: event.section, icon: icon, reminderOffsets: event.reminderOffsets, reminderNotes: event.reminderNotes,
+            location: event.location, notes: event.notes, subtitle: event.subtitle)))
     }
 
-    /// Reglas duras para títulos de evento.
-    private static func riskyEventTitle(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "título vacío" }
-        let lower = trimmed.lowercased()
+    // MARK: - Títulos
 
-        // Patrón 0 — TÍTULO BASURA (lista negra). Cuando `cleanTitle`
-        // strippea agresivamente o el modelo emite un placeholder, el
-        // título termina siendo un genérico que no aporta significado.
-        // Caso real reportado (beta-12, papá del usuario): bloque con
-        // título "Horas" — residuo de strippear "a las 5" sin consumir
-        // "horas". Rechazamos para que el flujo pida aclaración en vez de
-        // crear ruido en el calendario.
-        //
-        // La lista es CONSERVADORA: solo strings que NUNCA serían un
-        // título legítimo POR SÍ SOLOS (sin más palabras). Si el título
-        // es "Reunión de equipo" no matchea — el strip preservó contenido.
-        // Si es "Reunión", tampoco — el user pudo decir "reunión" suelto
-        // como tema.
-        let bareGarbageTitles: Set<String> = [
-            "hora", "horas",
-            "hoy", "mañana", "manana",
-            "evento", "recordatorio",
-            "a las", "a las 5",
-            "ev", "rec", "tarea sin título",
-            "..."
-        ]
-        // Normalizamos: lower + sin puntuación final (.,!?:;) — "Horas." y
-        // "horas" se tratan igual. Conservamos espacios internos para que
-        // "a las 5" siga matcheando.
-        var normalized = lower
-        while let last = normalized.last,
-              ".,!?:;".contains(last) {
-            normalized.removeLast()
-        }
-        normalized = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
-        if bareGarbageTitles.contains(normalized) {
-            return "título genérico/placeholder ('\(trimmed)')"
-        }
-        // Patrón 0b — TÍTULO solo dígitos / solo hora ("5", "5:00", "17:00",
-        // "5 horas"). Strip de fecha/hora demasiado agresivo. La hora va en
-        // `time`, el título no puede SER la hora.
-        if normalized.range(of: #"^\d{1,2}(:\d{2})?$"#, options: .regularExpression) != nil {
-            return "título es solo una hora ('\(trimmed)')"
-        }
-        if normalized.range(of: #"^\d{1,2}\s*(horas?|min|minutos?|h|hs)$"#, options: .regularExpression) != nil {
-            return "título es una duración suelta ('\(trimmed)')"
-        }
+    private static let maximumTitleLength = 120
 
-        // Patrón A — verbos encadenados con palabra-puente explícita:
-        // "X que (verb)" / "X luego (de) (verb)" / "X después (de) (verb)".
-        let chainVerbs = "(llevar|volver|comer|cenar|almorzar|salir|ir|hacer|tomar|traer|estudiar|trabajar|jugar|leer)"
-        let concatPatterns = [
-            "\\bque \(chainVerbs)\\b",
-            "\\bluego (?:de )?\(chainVerbs)\\b",
-            "\\bdespu(?:é|e)s (?:de )?\(chainVerbs)\\b",
-        ]
-        for pattern in concatPatterns {
-            if lower.range(of: pattern, options: .regularExpression) != nil {
-                return "título con verbo encadenado de otra acción"
-            }
+    /// El título listo para guardar, o `nil` si no nombra nada («Horas», «5:00»).
+    /// `times`: las horas del propio evento. Solo esas se quitan del título
+    /// («Comer a las 4» → «Comer»); «Leer Juan 3:16» se queda como está.
+    static func tidyTitle(_ raw: String, times: [String?]) -> String? {
+        var title = raw.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let clocks = times.compactMap { NovaTimeFormatter.parseHourMinute($0) }
+        if !clocks.isEmpty {
+            title = removing(#"(?i)[\s,;–-]*\b(?:a|desde|para)\s+las?\s+(\d{1,2})(?::(\d{2}))?(?:\s*(?:[ap]\.?\s?m\.?|hrs?|horas?))?(?:\s+de\s+la\s+(?:mañana|tarde|noche|madrugada))?(?![\w:])"#, from: title, matching: clocks)
+            title = removing(#"(?i)[\s,;–-]*\b(\d{1,2}):(\d{2})(?:\s*(?:[ap]\.?\s?m\.?|hrs?|horas?))?(?![\w:])"#, from: title, matching: clocks)
         }
-
-        // Patrón A2 — VERBO DE ACCIÓN HUÉRFANO. Detecta el caso del bug
-        // 2026-05-13: "Ir a buscar a mi hermano   jugar counter" — dos
-        // acciones se fusionaron en un solo título sin conector. La señal
-        // es un verbo de acción común (jugar/comer/dormir/etc.) en MEDIO
-        // del título sin ir precedido de una preposición ligadora
-        // ("a"/"para"/"de"). En títulos sanos, esos verbos solo aparecen
-        // al inicio o como complemento ("ir A buscar", "salir A comer").
-        if let reason = orphanActionVerbReason(in: lower) { return reason }
-
-        // Patrón A3 — ESPACIOS MÚLTIPLES. Dos o más espacios consecutivos
-        // dentro del título son una señal fuerte de mala concatenación
-        // de cláusulas (el modelo pegó dos strings con un buffer extra).
-        if trimmed.range(of: #"\s{2,}"#, options: .regularExpression) != nil {
-            return "título tiene espacios múltiples — concatenación"
+        title = title.trimmingCharacters(in: CharacterSet(charactersIn: " ,;–-"))
+        guard names(title) else {
+            // Quitar la hora no puede dejar al evento sin nombre.
+            let whole = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return names(whole) ? whole : nil
         }
-
-        // Patrón B — hora pegada en el título. La hora va en `time`,
-        // nunca en `title`.
-        if lower.range(of: #"\b\d{1,2}:\d{2}\b"#, options: .regularExpression) != nil {
-            return "título tiene una hora pegada (la hora va en time, no en title)"
-        }
-        if lower.range(of: #"\ba la(?:s)? \d{1,2}\b"#, options: .regularExpression) != nil {
-            return "título contiene 'a las N'"
-        }
-        if lower.range(of: #"\ben \d{1,3}\s*(min|hora)"#, options: .regularExpression) != nil {
-            return "título contiene 'en N min/hora'"
-        }
-
-        // Patrón C — título demasiado largo. Casi siempre signo de
-        // concatenación de varias cláusulas en un solo string.
-        if trimmed.count > 60 {
-            return "título demasiado largo (\(trimmed.count) chars)"
-        }
-
-        return nil
+        guard title.count > maximumTitleLength else { return title }
+        let cut = title.prefix(maximumTitleLength)
+        return String(cut.lastIndex(of: " ").map { cut[..<$0] } ?? cut) + "…"
     }
 
-    /// Tokeniza el título y busca verbos de acción "huérfanos" — verbos
-    /// que en español típicamente SON la acción principal (no
-    /// complemento de otra). Si aparecen en medio del título sin estar
-    /// precedidos por una preposición que los introduce como complemento
-    /// ("a", "para", "de", "con", "sin", "y", "o"), es señal de
-    /// concatenación.
-    ///
-    /// Ejemplos:
-    /// - "Ir a buscar a mi hermano" → "buscar" precedido de "a" ✓ OK.
-    /// - "Salir a comer" → "comer" precedido de "a" ✓ OK.
-    /// - "Comprar pan y leche" → no contiene verbos huérfanos ✓ OK.
-    /// - "Ir a buscar a mi hermano jugar counter" → "jugar" precedido
-    ///   de "hermano" (sustantivo) ✗ RECHAZAR.
-    /// - "Dormir Volver a casa" → "Volver" precedido de "Dormir"
-    ///   (otro verbo huérfano) ✗ RECHAZAR.
-    private static func orphanActionVerbReason(in lower: String) -> String? {
-        // Verbos cuya aparición en medio del título suele indicar OTRA
-        // acción independiente. Excluimos verbos auxiliares/ligeros como
-        // "ir", "hacer", "tomar" que suelen ser complemento ("ir a Y",
-        // "hacer la X", "tomar café").
-        let orphanVerbs: Set<String> = [
-            "jugar", "comer", "cenar", "almorzar", "dormir", "salir",
-            "volver", "estudiar", "trabajar", "leer", "escribir",
-            "llamar", "comprar", "pagar", "responder", "preparar",
-            "revisar", "limpiar",
-        ]
-        // Conectores que VÁLIDAMENTE introducen un verbo como complemento.
-        let validConnectors: Set<String> = [
-            "a", "para", "de", "del", "con", "sin", "y", "o", "u",
-            "que", "luego", "después", "despues",  // ya cubiertos por concatPatterns, doble red
-        ]
-
-        // Tokeniza por espacios. Conservamos solo tokens "palabra".
-        let tokens = lower
-            .components(separatedBy: .whitespacesAndNewlines)
-            .map { $0.trimmingCharacters(in: CharacterSet.punctuationCharacters) }
-            .filter { !$0.isEmpty }
-
-        for i in 1..<tokens.count where orphanVerbs.contains(tokens[i]) {
-            let prev = tokens[i - 1]
-            if !validConnectors.contains(prev) {
-                return "título tiene verbo huérfano '\(tokens[i])' sin conector — concatenación"
-            }
+    private static func removing(_ pattern: String, from title: String, matching clocks: [(Int, Int)]) -> String {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return title }
+        var result = title
+        for match in regex.matches(in: title, range: NSRange(title.startIndex..., in: title)).reversed() {
+            guard let whole = Range(match.range, in: title), let hourRange = Range(match.range(at: 1), in: title),
+                  let hour = Int(title[hourRange]) else { continue }
+            let minute = Range(match.range(at: 2), in: title).flatMap { Int(title[$0]) } ?? 0
+            guard clocks.contains(where: { $0.0 % 12 == hour % 12 && $0.1 == minute }) else { continue }
+            result.replaceSubrange(whole, with: "")
         }
-        return nil
+        return result
     }
 
-    /// Tareas (sin hora) son más permisivas — la "y" entre objetos es
-    /// común ("comprar pan y leche"). Solo validamos vacío y longitud.
-    private static func riskyTaskTitle(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "tarea vacía" }
-        if trimmed.count > 80 {
-            return "tarea demasiado larga"
-        }
-        return nil
+    /// Restos de una fecha o una hora, o nada: no dicen qué hay que hacer.
+    private static func names(_ title: String) -> Bool {
+        let bare = title.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " .,!?:;…"))
+        guard !bare.isEmpty, !["hora", "horas", "hoy", "mañana", "manana", "a las", "ev", "rec"].contains(bare) else { return false }
+        return bare.range(of: #"^(?:a\s+las?\s+)?\d{1,2}(?::\d{2})?\s*(?:horas?|min(?:utos?)?|hs?|[ap]\.?\s?m\.?)?$"#, options: .regularExpression) == nil
     }
 
-    // MARK: - Sanitization (corrección leve, no bloqueante)
+    // MARK: - Qué contarle a la persona
 
-    /// Si el evento es seguro pero algún detalle es sospechoso, devolvemos
-    /// una copia con el detalle corregido. Por ahora solo: icon "groups"
-    /// sin trigger → cambia a "event" (genérico). El título se respeta.
-    private static func sanitized(_ evt: BackendEventCreate, userTextLower lower: String) -> BackendEventCreate {
-        var iconOut = evt.icon
-        if let icon = evt.icon, icon.lowercased() == "groups",
-           !mentionsReunionTrigger(lower) {
-            iconOut = "event"
+    private static func name(of action: BackendAction) -> String? {
+        switch action {
+        case .addEvent(let event), .addRecurringEvent(let event, _):
+            return tidyTitle(event.title, times: [event.timeString])
+        case .addTask(let task): return tidyTitle(task.label, times: [])
+        default: return nil
         }
-        return BackendEventCreate(
-            title: evt.title,
-            timeString: evt.timeString,
-            endTimeString: evt.endTimeString,
-            dateString: evt.dateString,
-            section: evt.section,
-            icon: iconOut,
-            reminderOffsets: evt.reminderOffsets,
-            reminderNotes: evt.reminderNotes,
-            location: evt.location,
-            notes: evt.notes,
-            subtitle: evt.subtitle
-        )
+    }
+
+    private static func question(for rejected: [(action: BackendAction, reason: String)]) -> String? {
+        guard let first = rejected.first else { return nil }
+        guard rejected.count == 1 else {
+            let named = rejected.compactMap { name(of: $0.action) }.map { "«\($0)»" }
+            return named.count == rejected.count
+                ? "No pude guardar \(named.formatted(.list(type: .and).locale(Locale(identifier: "es")))): me faltó entender el día o la hora. ¿Me los dices de nuevo?"
+                : "No pude guardar esos cambios. ¿Me los dices de nuevo con el día y la hora?"
+        }
+        if case .saveMemory = first.action { return "No lo guardé: \(first.reason)." }
+        guard let name = name(of: first.action) else { return "No pude guardarlo: \(first.reason). ¿Me lo dices de otra forma?" }
+        return "No pude guardar «\(name)»: \(first.reason). ¿Me lo dices de nuevo?"
+    }
+
+    private static func note(for rejected: [(action: BackendAction, reason: String)]) -> String? {
+        guard !rejected.isEmpty else { return nil }
+        return rejected.map { item in
+            if case .saveMemory = item.action { return "Una cosa no la guardé en mi memoria: \(item.reason)." }
+            guard let name = name(of: item.action) else { return "Una parte quedó fuera: \(item.reason). Dímela de otra forma." }
+            return "«\(name)» quedó fuera: \(item.reason). Dímelo de nuevo."
+        }.joined(separator: "\n")
     }
 
     // MARK: - Helpers
@@ -467,25 +324,25 @@ enum NovaActionValidatorTests {
         check(label: "validator: clean → shouldAsk false",
               actual: r1.shouldAsk, expected: false, failures: &failures)
 
-        // 2. Título concatenado se rechaza.
-        let badEvent = mockEvent(title: "Salir a jugar fútbol que llevar la pelota", icon: "event")
+        // 2. Un título con dos verbos es de la persona o del modelo: se guarda.
+        let chained = mockEvent(title: "Salir a jugar fútbol que llevar la pelota", icon: "event")
         let r2 = NovaActionValidator.validate(
-            actions: [.addEvent(badEvent)],
+            actions: [.addEvent(chained)],
             userText: "salir a jugar fútbol y llevar la pelota a las 11"
         )
-        check(label: "validator: concat 'que llevar' rechazado",
-              actual: r2.safeActions.count, expected: 0, failures: &failures)
-        check(label: "validator: concat → shouldAsk true",
-              actual: r2.shouldAsk, expected: true, failures: &failures)
+        check(label: "validator: un título largo no bota el evento",
+              actual: r2.safeActions.count, expected: 1, failures: &failures)
 
-        // 3. Hora pegada al título se rechaza.
-        let timeInTitle = mockEvent(title: "Comer a las 4", icon: "restaurant")
-        let r3 = NovaActionValidator.validate(
-            actions: [.addEvent(timeInTitle)],
-            userText: "tengo que comer a las 4"
-        )
-        check(label: "validator: 'a las 4' pegado rechazado",
-              actual: r3.shouldAsk, expected: true, failures: &failures)
+        // 3. La hora pegada al título se quita, solo si es la del evento.
+        for (raw, time, expected) in [("Comer a las 4", "4:00 PM", "Comer"), ("Vuelo 14:30", "2:30 PM", "Vuelo"),
+                                      ("Dentista  a las 5 de la tarde", "5:00 PM", "Dentista"),
+                                      ("Leer Juan 3:16", "9:00 PM", "Leer Juan 3:16"), ("Reunión 1:1", "1:00 PM", "Reunión 1:1"),
+                                      ("Salir a las 8 con Ana", "8:00 PM", "Salir con Ana")] {
+            let result = NovaActionValidator.validate(actions: [.addEvent(mockEvent(title: raw, icon: "event", time: time))], userText: raw)
+            if case .addEvent(let tidy) = result.safeActions.first {
+                check(label: "validator: título «\(raw)»", actual: tidy.title, expected: expected, failures: &failures)
+            } else { failures.append("validator: «\(raw)» se perdió") }
+        }
 
         // 4. Categoría reunión sin trigger → sanitize a "event".
         let fakeReunion = mockEvent(title: "Comer con papá", icon: "groups")
@@ -529,15 +386,13 @@ enum NovaActionValidatorTests {
             failures.append("validator: evento con subtitle no pasó validación")
         }
 
-        // 6. Título demasiado largo se rechaza.
-        let longTitle = String(repeating: "x", count: 65)
-        let huge = mockEvent(title: longTitle, icon: "event")
-        let r6 = NovaActionValidator.validate(
-            actions: [.addEvent(huge)],
-            userText: "x"
-        )
-        check(label: "validator: título >60 chars rechazado",
-              actual: r6.shouldAsk, expected: true, failures: &failures)
+        // 6. Un título eterno se acorta en una palabra; el evento no se pierde.
+        let huge = mockEvent(title: String(repeating: "palabra ", count: 40), icon: "event")
+        let r6 = NovaActionValidator.validate(actions: [.addEvent(huge)], userText: "x")
+        if case .addEvent(let short) = r6.safeActions.first {
+            check(label: "validator: título eterno acortado", actual: short.title.count <= 121 && short.title.hasSuffix("palabra…"),
+                  expected: true, failures: &failures)
+        } else { failures.append("validator: el título largo se perdió") }
 
         // 7. Tarea pasa con "y" entre objetos.
         let breadAndMilk = BackendTaskCreate(
@@ -551,52 +406,32 @@ enum NovaActionValidatorTests {
         check(label: "validator: 'pan y leche' tarea pasa",
               actual: r7.safeActions.count, expected: 1, failures: &failures)
 
-        // 8. Mix: una acción mala bloquea TODO el lote.
-        let mixActions: [BackendAction] = [
+        // 8. Una acción imposible queda fuera sola y se cuenta cuál fue.
+        let mix: [BackendAction] = [
             .addEvent(mockEvent(title: "Ir a jugar fútbol", icon: "event")),
-            .addEvent(mockEvent(title: "Salir que llevar pelota", icon: "event")),
+            .addEvent(mockEvent(title: "Dentista", icon: "event", time: "25:99")),
+            .addEvent(mockEvent(title: "Horas", icon: "event")),
+            .addTask(breadAndMilk),
         ]
-        let r8 = NovaActionValidator.validate(
-            actions: mixActions,
-            userText: "ir a jugar fútbol y llevar la pelota"
-        )
-        check(label: "validator: una mala bloquea las 2 buenas",
-              actual: r8.safeActions.count, expected: 0, failures: &failures)
-        check(label: "validator: mix → shouldAsk true",
-              actual: r8.shouldAsk, expected: true, failures: &failures)
+        let r8 = NovaActionValidator.validate(actions: mix, userText: "fútbol, dentista y comprar pan y leche")
+        check(label: "validator: lo bueno se guarda", actual: r8.safeActions.count, expected: 2, failures: &failures)
+        check(label: "validator: cada acción conserva su posición", actual: r8.safeIndices, expected: [0, 3], failures: &failures)
+        check(label: "validator: no pregunta si hay algo que guardar", actual: r8.shouldAsk, expected: false, failures: &failures)
+        check(label: "validator: nombra lo que quedó fuera", actual: r8.leftOut?.contains("«Dentista» quedó fuera: no me quedó clara la hora") == true,
+              expected: true, failures: &failures)
 
-        // ───── Bug del screenshot 2026-05-13 ──────────────────────────
-        //
-        // Sonnet emitió título "Ir a buscar a mi hermano   jugar counter"
-        // que concatena dos acciones distintas. El validator anterior NO
-        // lo detectaba porque no contiene "que jugar" ni "luego jugar"
-        // (los patrones explícitos). Ahora detectamos:
-        //   - verbo de acción huérfano (jugar precedido por "hermano")
-        //   - espacios múltiples ("hermano   jugar")
+        // 9. Si no queda nada, pregunta por lo que faltó.
+        let r9 = NovaActionValidator.validate(actions: [mix[1]], userText: "dentista")
+        check(label: "validator: sin nada que guardar pregunta", actual: r9.shouldAsk, expected: true, failures: &failures)
+        check(label: "validator: la pregunta nombra el evento", actual: r9.suggestedQuestion?.contains("«Dentista»") == true,
+              expected: true, failures: &failures)
 
-        // 9. Verbo huérfano "jugar" sin conector después de sustantivo.
-        let orphanCase = mockEvent(
-            title: "Ir a buscar a mi hermano jugar counter", icon: "event"
-        )
-        let r9 = NovaActionValidator.validate(
-            actions: [.addEvent(orphanCase)],
-            userText: "ir a buscar a mi hermano luego jugar counter"
-        )
-        check(label: "validator: 'hermano jugar' verbo huérfano rechazado",
-              actual: r9.shouldAsk, expected: true, failures: &failures)
-        check(label: "validator: 'hermano jugar' safeActions vacío",
-              actual: r9.safeActions.count, expected: 0, failures: &failures)
-
-        // 10. Espacios múltiples se rechazan.
-        let doubleSpaceCase = mockEvent(
-            title: "Ir a buscar a mi hermano   jugar counter", icon: "event"
-        )
-        let r10 = NovaActionValidator.validate(
-            actions: [.addEvent(doubleSpaceCase)],
-            userText: "ir a buscar a mi hermano luego jugar counter"
-        )
-        check(label: "validator: 'hermano   jugar' espacios múltiples rechazado",
-              actual: r10.shouldAsk, expected: true, failures: &failures)
+        // 10. Un término anterior al inicio se quita y el evento queda.
+        let backwards = BackendEventCreate(title: "Clase", timeString: "10:00 AM", endTimeString: "9:00 AM", dateString: nil,
+            section: nil, icon: "event", reminderOffsets: nil, reminderNotes: nil, location: nil, notes: nil, subtitle: nil)
+        if case .addEvent(let tidy) = NovaActionValidator.validate(actions: [.addEvent(backwards)], userText: "clase").safeActions.first {
+            check(label: "validator: término imposible fuera", actual: tidy.endTimeString, expected: nil, failures: &failures)
+        } else { failures.append("validator: el evento con término imposible se perdió") }
 
         // 11. NO REGRESIÓN — títulos legítimos con verbos ligados a
         //     través de "a", "para", "de", "y", "o" pasan tal cual.

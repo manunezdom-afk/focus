@@ -161,8 +161,8 @@ private struct NovaConversationEntry: View {
                     if !message.actionLabels.isEmpty {
                         NovaSavedActionsView(labels: message.actionLabels)
                     }
-                    // El recibo ya lo dice: no se repite debajo.
-                    if message.actionLabels != [message.content] { HilanteText(content: message.content) }
+                    // Lo que ya dice el recibo no se repite debajo.
+                    if message.actionLabels != [message.content] { HilanteText(content: message.textBesideReceipt) }
                 }
             }
             .accessibilityElement(children: .contain)
@@ -226,15 +226,18 @@ struct NovaCaptureField: View {
     @State private var showVoice = false
     @State private var voiceGeneration: UUID?
     @State private var sendAfterDictation = false
+    /// «Enviar» llegó del dictado mientras Focus aún respondía lo anterior.
+    @State private var sendWhenFree = false
     @State private var reviewAfterDictation = false
     @State private var showConsent = false
     @State private var consentGeneration: UUID?
     @State private var pendingText: String?
 
-    private let maxLength = 1800
+    private let maxLength = NovaService.maximumMessageLength
+    private var length: Int { text.utf16.count }
     private var canSend: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        text.count <= maxLength && !store.isNovaTyping
+        length <= maxLength && !store.isNovaTyping
     }
     private var composerLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize
@@ -246,7 +249,7 @@ struct NovaCaptureField: View {
         VStack(alignment: .leading, spacing: 8) {
             composerLayout {
                 HilanteTextInput(text: text, focused: focused,
-                                 onTextChange: { text = $0; store.forgetCarriedDraft(); prepareAssistant() },
+                                 onTextChange: { text = $0; sendWhenFree = false; store.forgetCarriedDraft(); prepareAssistant() },
                                  onFocusChange: { focused = $0 },
                                  height: $inputHeight, placeholder: placeholder, identifier: "\(identifier).input")
                     .transaction { $0.animation = nil }
@@ -260,11 +263,14 @@ struct NovaCaptureField: View {
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
                     .strokeBorder(focused ? Theme.Colors.focusAccent.opacity(0.7) : .clear, lineWidth: 1)
             }
-            if text.count > maxLength {
+            if sendWhenFree {
+                Text("Lo envío apenas termine de responderte.")
+                    .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+            } else if length > maxLength {
                 Text("Haz tu mensaje un poco más corto (máximo \(maxLength) caracteres).")
                     .font(.caption).foregroundStyle(Theme.Colors.danger)
-            } else if text.count > 1500 {
-                Text("\(text.count)/\(maxLength)")
+            } else if length > maxLength - 400 {
+                Text("\(length)/\(maxLength)")
                     .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -281,6 +287,7 @@ struct NovaCaptureField: View {
             text = ""
             pendingText = nil
             sendAfterDictation = false
+            sendWhenFree = false
             reviewAfterDictation = false
             voiceGeneration = nil
             consentGeneration = nil
@@ -305,7 +312,7 @@ struct NovaCaptureField: View {
             voiceGeneration = nil
             if sendAfterDictation {
                 sendAfterDictation = false
-                submit()
+                if store.isNovaTyping { sendWhenFree = true } else { submit() }
             } else if reviewAfterDictation {
                 reviewAfterDictation = false
                 focused = true
@@ -324,6 +331,11 @@ struct NovaCaptureField: View {
         }
         .onChange(of: store.novaLastFailedInput) { _, failed in
             if text.isEmpty, let failed { text = failed }
+        }
+        .onChange(of: store.isNovaTyping) { _, typing in
+            guard !typing, sendWhenFree else { return }
+            sendWhenFree = false
+            submit()
         }
         .sheet(isPresented: $showConsent, onDismiss: {
             guard consentGeneration == store.accountGeneration else { return }
@@ -538,6 +550,10 @@ struct NovaFeedbackView: View {
                         Text("Y \(reply.actionLabels.count - 2) más")
                             .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                     }
+                    if let notes = reply.receiptNotes {
+                        Text(notes).font(.caption).foregroundStyle(Theme.Colors.textSecondary).lineLimit(4)
+                            .accessibilityIdentifier("capture.result.notes")
+                    }
                 }
                 Button { nav.openNova() } label: {
                     HStack(spacing: 5) {
@@ -587,9 +603,14 @@ struct NovaFeedbackView: View {
         .accessibilityIdentifier("nova.progress")
     }
 
+    /// Un dictado largo tarda más: decir que llegó entero evita que parezca perdido.
+    private var sentALongMessage: Bool {
+        (store.novaMessages.last { $0.role == .user }?.content.count ?? 0) > 160
+    }
+
     private func progressText(prolonged: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("Preparando tu respuesta…")
+            Text(sentALongMessage ? "Recibí todo. Estoy ordenando cada cosa…" : "Preparando tu respuesta…")
                 .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
             if prolonged {
                 Text("Está tardando un poco. Puedes cancelar y conservar tu mensaje.")

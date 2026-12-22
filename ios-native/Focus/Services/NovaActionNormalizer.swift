@@ -1285,26 +1285,33 @@ enum NovaActionNormalizer {
     /// Se usa para **gatear el `endTimeString` que devuelve el backend**:
     /// si el modelo IA inventa una hora-fin pero el usuario nunca la dijo,
     /// se ignora y el evento queda como punto en el tiempo.
+    ///
+    /// Espejo de `userMentionedExplicitDuration` (`api/_lib/durations.js`): si
+    /// cambia uno, cambia el otro. El dictado escribe las horas con números o
+    /// con palabras, así que «de nueve a once» vale igual que «de 9 a 11».
     static func userMentionedExplicitEndTime(in text: String) -> Bool {
         let lower = text.lowercased()
-        let patterns: [String] = [
-            // "de X a Y" / "de las X a las Y" / "X a Y" con horas
-            #"\bde\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\s*(?:[ap]\.?\s*m\.?)?\s+a\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\b"#,
-            #"\b\d{1,2}(?::\d{2})?\s*(?:[ap]\.?\s*m\.?)?\s+a\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\s*(?:de\s+la\s+(?:tarde|mañana|manana|noche))?\b"#,
-            // "hasta las X" / "hasta X"
-            #"\bhasta\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\b"#,
-            // "por N horas" / "durante N min"
-            #"\b(?:por|durante)\s+\d{1,3}\s*(?:h|hs|hrs?|hora|horas|min|minutos?)\b"#,
-            // "por una hora" / "por media hora" / "por dos horas"
-            #"\b(?:por|durante)\s+(?:un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|media|medio)\s+(?:hora|horas|min|minutos?)\b"#,
-        ]
-        for pattern in patterns {
-            if lower.range(of: pattern, options: [.regularExpression]) != nil {
-                return true
-            }
-        }
-        return false
+        return explicitEndPatterns.contains { lower.range(of: $0, options: .regularExpression) != nil }
     }
+
+    private static let explicitEndPatterns: [String] = {
+        let hour = #"(?:\d{1,2}(?::\d{2})?|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?:\s+y\s+(?:media|cuarto))?"#
+        let period = #"(?:\s*(?:[ap]\.?\s?m\.?|hrs?)|\s+de\s+la\s+(?:mañana|manana|tarde|noche|madrugada))?"#
+        return [
+            // «de X a Y», «desde las X hasta las Y», «entre X y Y», «5 a 7»
+            "\\b(?:de|desde|entre)\\s+(?:la?s?\\s+)?\(hour)\(period)\\s+(?:a|y|hasta)\\s+(?:la?s?\\s+)?\(hour)(?![\\w:])",
+            #"\b\d{1,2}(?::\d{2})?\s*(?:[ap]\.?\s*m\.?)?\s+a\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?(?![\w:])"#,
+            // «hasta las X»
+            "\\bhasta\\s+(?:como\\s+)?(?:a\\s+)?(?:la?s?\\s+)?\(hour)(?![\\w:])",
+            // «salgo a las X», «termina a las X», «se acaba a las X»
+            "\\b(?:salgo|sale|salimos|termin\\w*|acab\\w*)\\s+(?:como\\s+)?a\\s+las?\\s+\(hour)(?![\\w:])",
+            // «por 2 horas», «durante 30 min», «una clase de 2 horas», «1h», «90 min»
+            #"\b\d{1,3}\s*(?:h|hs|hrs|min|minutos?|horas?)\b"#,
+            // «por una hora», «media hora», «dos horitas», «hora y media»
+            #"\b(?:un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|media|medio)\s+(?:hora|horas|horitas?|min|minutos?)\b"#,
+            #"\bhora\s+y\s+media\b"#,
+        ]
+    }()
 
     /// True si el usuario mencionó algún marcador de **hora del día** en el
     /// texto. Cubre formatos numéricos ("a las 4", "16:00", "tipo 5"),

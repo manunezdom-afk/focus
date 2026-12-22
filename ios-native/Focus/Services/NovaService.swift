@@ -17,6 +17,12 @@ enum NovaService {
 
     // MARK: - Public API
 
+    /// Lo que el servidor acepta en un mensaje, contado como lo cuenta él
+    /// (`utf16`). Son unos cuatro minutos de dictado.
+    static let maximumMessageLength = 4000
+    /// Cambios que puede traer una respuesta (`NOVA_MAX_ACTIONS` en el servidor).
+    static let maximumActions = 30
+
     /// Origen de la llamada — el backend no lo usa todavía, pero lo
     /// pasamos como flag a futuro para diferenciar costos por surface.
     enum Surface: String {
@@ -113,12 +119,13 @@ enum NovaService {
 
         static func appending(_ message: String, to originalRequest: String) -> String? {
             let combined = originalRequest + "\n" + message
-            return combined.utf16.count <= 4000 ? combined : nil
+            return combined.utf16.count <= maximumMessageLength ? combined : nil
         }
 
         init?(id: String, originalRequest: String, actions: [BackendAction]) {
             guard !id.isEmpty, id.count <= 128, !originalRequest.isEmpty,
-                  originalRequest.utf16.count <= 4000, !actions.isEmpty, actions.count <= 12 else { return nil }
+                  originalRequest.utf16.count <= maximumMessageLength,
+                  !actions.isEmpty, actions.count <= maximumActions else { return nil }
             let encoded = actions.compactMap(PendingCalendarAction.init)
             guard encoded.count == actions.count else { return nil }
             self.id = id; self.originalRequest = originalRequest; self.actions = encoded
@@ -163,7 +170,7 @@ enum NovaService {
         let events: [FocusEvent]
         let tasks: [FocusTask]
         let history: [HistoryEntry]
-        let accessToken: String
+        var accessToken: String
         let personality: Personality
         let surface: Surface
         let discussedEventIds: [UUID]
@@ -217,7 +224,7 @@ enum NovaService {
     ) async throws -> Result {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw NovaServiceError.emptyMessage }
-        guard trimmed.count <= 4000 else { throw NovaServiceError.messageTooLong }
+        guard trimmed.utf16.count <= maximumMessageLength else { throw NovaServiceError.messageTooLong }
 
         let deadline = ProcessInfo.processInfo.systemUptime + 55
         try await requireOpenAIChatRuntime(session: session, deadline: deadline, requiresReview: pendingReview != nil, check: runtimeCheck)
@@ -256,21 +263,7 @@ enum NovaService {
             throw NovaServiceError.encoding(error)
         }
 
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch let urlErr as URLError where urlErr.code == .timedOut {
-            throw NovaServiceError.timeout
-        } catch let urlErr as URLError where [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed].contains(urlErr.code) {
-            throw NovaServiceError.offline
-        } catch {
-            throw NovaServiceError.network(error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw NovaServiceError.invalidResponse
-        }
-
+        let (data, http) = try await transmit(request, session: session, deadline: deadline)
         switch http.statusCode {
         case 200:
             do {
@@ -319,6 +312,13 @@ enum NovaService {
             }
         case 401, 403:
             throw NovaServiceError.unauthorized
+        case 409:
+            // Seguía en eso cuando se acabó el plazo.
+            guard refusal(in: data) != "request_in_progress" else { throw NovaServiceError.timeout }
+            // Ese envío se cortó a medias y ya no se puede repetir. Aquí no se
+            // guardó nada, así que el próximo intento va con otra identidad: con
+            // la misma, el mismo texto fallaría siempre.
+            throw NovaServiceError.completedRetryableRequest(requestID: requestID)
         case 429:
             throw rateLimitError(from: data)
         case 502:
@@ -330,6 +330,51 @@ enum NovaService {
         default:
             throw NovaServiceError.server(status: http.statusCode)
         }
+    }
+
+    // MARK: - Señal
+
+    /// Fallas que suelen durar un momento: pasar de Wi-Fi a datos, un ascensor,
+    /// volver a la app después de un rato.
+    private static let passingFailures: Set<URLError.Code> = [
+        .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .secureConnectionFailed]
+
+    /// Envía y, si la señal pestañea, repite exactamente lo mismo. Un mensaje
+    /// lleva siempre la misma identidad (`X-Request-Id`), así que repetirlo no
+    /// lo hace dos veces: el servidor devuelve lo que ya hizo, o avisa con un
+    /// 409 que sigue en eso (o en el mensaje anterior) y basta con esperarlo.
+    private static func transmit(_ original: URLRequest, session: URLSession, deadline: TimeInterval,
+                                 attempts: Int = 3) async throws -> (Data, HTTPURLResponse) {
+        var request = original
+        var failures = 0
+        while true {
+            // De vuelta de segundo plano el plazo pudo pasar: se intenta igual.
+            request.timeoutInterval = max(failures == 0 ? 0.1 : 20, deadline - ProcessInfo.processInfo.systemUptime)
+            do {
+                let (data, response) = try await session.data(for: request)
+                guard let http = response as? HTTPURLResponse else { throw NovaServiceError.invalidResponse }
+                guard http.statusCode == 409, refusal(in: data) == "request_in_progress",
+                      ProcessInfo.processInfo.systemUptime + 2 < deadline else { return (data, http) }
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+            } catch let error as URLError {
+                failures += 1
+                if passingFailures.contains(error.code), failures < attempts {
+                    try await Task.sleep(nanoseconds: UInt64(failures) * 700_000_000)
+                    continue
+                }
+                switch error.code {
+                case .timedOut: throw NovaServiceError.timeout
+                case .dataNotAllowed: throw NovaServiceError.offline
+                case let code where passingFailures.contains(code): throw NovaServiceError.offline
+                default: throw NovaServiceError.network(error)
+                }
+            }
+        }
+    }
+
+    private static func refusal(in data: Data) -> String? {
+        struct Refusal: Decodable { let error: String? }
+        return (try? jsonDecoder.decode(Refusal.self, from: data))?.error
     }
 
     // MARK: - Mensajes del día
@@ -410,7 +455,7 @@ enum NovaService {
 
         func prepare(session: URLSession = .shared, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
             if let pending, now - pending.startedAt < 20 { return }
-            pending = (Task { try? await NovaService.fetchChatRuntime(session: session, deadline: ProcessInfo.processInfo.systemUptime + 5) }, now)
+            pending = (Task { try? await NovaService.fetchChatRuntime(session: session, deadline: ProcessInfo.processInfo.systemUptime + 5, attempts: 1) }, now)
         }
 
         /// nil si no hay una comprobación vigente o si falló: se repite al enviar.
@@ -423,18 +468,21 @@ enum NovaService {
     }
 
     /// Devuelve si el servidor sabe decidir propuestas; lanza si no es el esperado.
-    private static func fetchChatRuntime(session: URLSession, deadline: TimeInterval) async throws -> Bool {
+    /// Quedarse sin señal no es lo mismo: se dice tal cual, para que la persona
+    /// sepa qué pasó.
+    private static func fetchChatRuntime(session: URLSession, deadline: TimeInterval, attempts: Int = 3) async throws -> Bool {
         let url = FocusConfig.apiOrigin.appendingPathComponent("api/ai-capabilities")
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
         request.httpMethod = "GET"
         request.httpShouldHandleCookies = false
-        request.timeoutInterval = max(0.1, min(5, deadline - ProcessInfo.processInfo.systemUptime))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("no-store, no-cache", forHTTPHeaderField: "Cache-Control")
         request.setValue("no-cache", forHTTPHeaderField: "Pragma")
         do {
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+            // Con señal lenta esto puede tardar: 5 segundos botaban el mensaje.
+            let (data, http) = try await transmit(request, session: session,
+                deadline: min(deadline, ProcessInfo.processInfo.systemUptime + 15), attempts: attempts)
+            guard http.statusCode == 200,
                   http.url?.scheme == url.scheme, http.url?.host == url.host, http.url?.port == url.port,
                   http.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("application/json") == true,
                   data.count <= 1024,
@@ -444,6 +492,8 @@ enum NovaService {
                 throw NovaServiceError.runtimeUpdating
             }
             return capability["proposal_decisions"] as? Bool == true
+        } catch let error as NovaServiceError {
+            throw error
         } catch {
             if Task.isCancelled { throw CancellationError() }
             throw NovaServiceError.runtimeUpdating
@@ -594,7 +644,7 @@ enum NovaServiceError: Error, LocalizedError {
         case .badLLMOutput:        return "No pude entender bien la respuesta. Repite el mensaje, por favor."
         case .serviceUnavailable, .completedRetryableRequest: return "El asistente no está disponible en este momento. Vuelve a intentarlo en un rato."
         case .runtimeUpdating:    return "Estamos actualizando el asistente. Tu mensaje sigue aquí; vuelve a intentarlo en un momento."
-        case .offline:             return "Sin conexión. Tus cambios quedan en este iPhone hasta que vuelvas a tener internet."
+        case .offline:             return "Sin conexión a internet. Tu mensaje sigue aquí: envíalo cuando vuelva la señal."
         case .timeout:             return "El asistente tardó más de lo esperado. Vuelve a intentarlo."
         case .network:             return "Hubo un problema con la conexión. Vuelve a intentarlo."
         case .invalidResponse:     return "Algo no salió como esperaba. Vuelve a intentarlo."

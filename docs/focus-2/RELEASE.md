@@ -74,7 +74,7 @@ Introducir los datos de acceso solo en los campos privados de App Review tras co
 
 ### Respuestas de privacidad (App Store Connect)
 
-Sin rastreo y sin publicidad. Todo se declara vinculado a la cuenta y para «Funcionalidad de la app»: correo electrónico, ID de usuario, ID del dispositivo, otro contenido del usuario, interacción con el producto y, desde el build 54, **nombre** (si la persona activa los mensajes del día, el nombre con que Focus la saluda se envía a OpenAI). **Nombre** y **otro contenido del usuario** llevan además «Personalización del producto», porque esos mensajes son sugerencias hechas con lo que Focus sabe de la persona. En el próximo build hay que poner lo mismo en `PrivacyInfo.xcprivacy`: añadir el nombre y esa finalidad.
+Sin rastreo y sin publicidad. Todo se declara vinculado a la cuenta y para «Funcionalidad de la app»: correo electrónico, ID de usuario, ID del dispositivo, otro contenido del usuario, interacción con el producto y, desde el build 54, **nombre** (si la persona activa los mensajes del día, el nombre con que Focus la saluda se envía a OpenAI). **Nombre** y **otro contenido del usuario** llevan además «Personalización del producto», porque esos mensajes son sugerencias hechas con lo que Focus sabe de la persona. Desde el build 55, `PrivacyInfo.xcprivacy` declara lo mismo.
 
 Las respuestas quedaron guardadas en App Store Connect el 22-12. Publicarlas es una declaración del titular: se hace con su visto bueno.
 

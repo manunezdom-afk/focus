@@ -143,6 +143,9 @@ struct MainTabView: View {
             }
         }
         .tint(Theme.Colors.focusAccent)
+        #if DEBUG
+        .onAppear { if AccountLab.requested { nav.openNova() } }
+        #endif
         .environmentObject(nav)
         .environmentObject(toast)
         .sheet(isPresented: $nav.showSettings) {

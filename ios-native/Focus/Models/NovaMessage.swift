@@ -26,3 +26,19 @@ struct NovaMessage: Identifiable, Codable, Hashable {
         self.actionLabels = actionLabels
     }
 }
+
+extension NovaMessage {
+    /// Lo que acompaña al recibo. Cada elemento ya se ve en la lista de guardados.
+    var textBesideReceipt: String {
+        guard !actionLabels.isEmpty else { return content }
+        return content.components(separatedBy: "\n").filter { !$0.hasPrefix("• ") }.joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Lo que ya existía o quedó fuera: va en párrafos aparte, después del recibo.
+    var receiptNotes: String? {
+        guard !actionLabels.isEmpty else { return nil }
+        let notes = content.components(separatedBy: "\n\n").dropFirst().joined(separator: "\n")
+        return notes.isEmpty ? nil : notes
+    }
+}

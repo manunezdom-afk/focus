@@ -15,6 +15,9 @@ struct VoiceDictationSheet: View {
     @State private var opening = true
     @State private var inputHeight: CGFloat = 48
     @State private var editing = false
+    /// «Enviar» se tocó con el micrófono abierto: se envía al recibir las últimas palabras.
+    @State private var sending = false
+    @State private var confirmingDiscard = false
     @State private var intentionalDismissal = false
     @State private var previewMode: String?
     @Environment(\.dismiss) private var dismiss
@@ -45,7 +48,18 @@ struct VoiceDictationSheet: View {
     private var busy: Bool {
         connecting || service.state == .listening || service.state == .processing
     }
-    private var canUseText: Bool { !busy && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var hasText: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var canUseText: Bool { !busy && hasText }
+    /// What was already written plus everything heard in this take.
+    private var composed: String { VoiceTranscript.join(prefix, service.transcript) }
+    /// One message has a maximum length. Dictation ends a little before it, so
+    /// the last words still fit and the text can always be sent.
+    private var isFull: Bool { draft.utf16.count >= NovaService.maximumMessageLength - 150 }
+    /// Losing a sentence to a stray tap is a nuisance; losing a minute of
+    /// dictation is not acceptable without asking.
+    private var isLongTake: Bool {
+        draft.split(whereSeparator: \.isWhitespace).count - initialText.split(whereSeparator: \.isWhitespace).count >= 12
+    }
 
     var body: some View {
         ScrollView {
@@ -57,11 +71,16 @@ struct VoiceDictationSheet: View {
                         .padding(.horizontal, 9).padding(.vertical, 4)
                         .background(Theme.Colors.focusAccentSoft, in: Capsule())
                     Spacer(minLength: 8)
-                    Button { close(discarding: true) } label: {
+                    Button { if isLongTake { confirmingDiscard = true } else { close(discarding: true) } } label: {
                         Image(systemName: "xmark").font(.body.weight(.medium)).frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain).foregroundStyle(Theme.Colors.textSecondary)
                     .accessibilityLabel("Cancelar dictado").accessibilityIdentifier("voice.cancel")
+                    .confirmationDialog("¿Qué hago con lo que dictaste?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+                        Button("Guardarlo para después") { close(discarding: false) }
+                        Button("Descartarlo", role: .destructive) { close(discarding: true) }
+                        Button("Seguir dictando", role: .cancel) {}
+                    }
                 }
 
                 HilanteVoicePresence(mode: presenceMode, level: service.audioLevel,
@@ -98,7 +117,7 @@ struct VoiceDictationSheet: View {
                         placeholder: busy ? "Tus palabras aparecerán aquí…" : "Escribe o vuelve a dictar…",
                         identifier: "voice.transcript",
                         isEditable: !busy, accessibilityLabel: busy ? "Transcripción en vivo" : "Editar transcripción",
-                        textStyle: .body, maximumHeight: 150)
+                        textStyle: .body, maximumHeight: 150, followsEnd: busy)
                         .frame(height: inputHeight)
                         .padding(.horizontal, 15).padding(.vertical, 8)
                         .background(Theme.Colors.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -176,9 +195,22 @@ struct VoiceDictationSheet: View {
             // The service clears its transcript on cancellation. It must not
             // erase the reviewed draft or a prefix after the sheet is closed.
             guard !intentionalDismissal else { return }
-            draft = [prefix, transcript].filter { !$0.isEmpty }.joined(separator: " ")
+            draft = VoiceTranscript.join(prefix, transcript)
+            if isFull { service.stop() }
         }
         .onChange(of: service.state) { old, new in
+            // Talking for a while never touches the screen. Without this the
+            // iPhone locks itself and the dictation is cut.
+            UIApplication.shared.isIdleTimerDisabled = new == .listening
+            if sending, new != .listening, new != .processing {
+                sending = false
+                // También si salió de la app justo después de tocar «Enviar»,
+                // pero nunca si se arrepintió y tocó la X.
+                if new == .idle, !intentionalDismissal {
+                    draft = composed
+                    if hasText { deliver(); return }
+                }
+            }
             guard scenePhase == .active else { return }
             if old == .processing && new == .idle { HapticManager.shared.tick() }
             if case .error = new { HapticManager.shared.warning() }
@@ -201,74 +233,92 @@ struct VoiceDictationSheet: View {
         }
     }
 
+    /// The same two places in every state: on the left the microphone, on the
+    /// right «Enviar». Nothing moves under the finger when a take ends.
     @ViewBuilder private var controls: some View {
-        if service.state == .listening || connecting {
-            // While the microphone opens this row already holds its place, so
-            // the sheet keeps one height from its first frame.
-            HStack(spacing: 16) {
-                Text("Tú decides cuándo enviar")
-                    .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Button { retryTask?.cancel(); retryTask = nil; service.stop() } label: {
-                    Label("Listo", systemImage: "stop.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 22).frame(minHeight: 48)
-                        .background(Theme.Colors.focusAccentSoft, in: Capsule())
-                }
-                .buttonStyle(.plain).foregroundStyle(Theme.Colors.focusAccent)
-                .accessibilityLabel("Terminar dictado").accessibilityIdentifier("voice.stop")
+        if service.state == .denied {
+            Button("Abrir Ajustes del iPhone") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             }
-            .opacity(connecting ? 0 : 1)
-            .allowsHitTesting(!connecting)
-            .accessibilityHidden(connecting)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: connecting)
-        } else if !busy {
-            if service.state == .denied {
-                Button("Abrir Ajustes del iPhone") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                }
-                .buttonStyle(.bordered).frame(minHeight: 44).accessibilityIdentifier("voice.settings")
-            }
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                : AnyLayout(HStackLayout(spacing: 12))
-            layout {
-                if service.state != .denied {
-                    Button {
-                        editing = false
-                        retryTask?.cancel()
-                        retryTask = Task { await startDictation() }
-                    } label: {
-                        Label(canUseText ? "Dictar más" : "Dictar", systemImage: "mic")
-                            .font(.subheadline.weight(.medium)).frame(minHeight: 46)
-                    }
-                    .buttonStyle(.bordered).buttonBorderShape(.capsule).accessibilityIdentifier("voice.retry")
-                }
-                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                if canUseText {
-                    Button {
-                        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        intentionalDismissal = true
-                        editing = false
-                        stopActivity()
-                        if let onSend { onSend(text) } else { onTranscript(text) }
-                        dismiss()
-                    } label: {
-                        Label(onSend == nil ? "Usar texto" : "Enviar", systemImage: "arrow.up")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 24).frame(minHeight: 48)
-                            .foregroundStyle(.white).background(Theme.Colors.actionGradient, in: Capsule())
-                    }
-                    .buttonStyle(.plain).accessibilityIdentifier("voice.use")
-                }
-            }
-            if canUseText && onSend != nil {
-                Button("Volver al texto") { close(discarding: false) }
-                    .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
-                    .accessibilityIdentifier("voice.review")
-            }
+            .buttonStyle(.bordered).frame(minHeight: 44).accessibilityIdentifier("voice.settings")
         }
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            if busy { stopButton } else if service.state != .denied { dictateButton }
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            if busy || canUseText { sendButton }
+        }
+        // While the microphone opens this row already holds its place, so
+        // the sheet keeps one height from its first frame.
+        .opacity(connecting ? 0 : 1)
+        .allowsHitTesting(!connecting)
+        .accessibilityHidden(connecting)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: connecting)
+        if canUseText && onSend != nil {
+            Button("Volver al texto") { close(discarding: false) }
+                .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityIdentifier("voice.review")
+        }
+    }
+
+    private var stopButton: some View {
+        Button { retryTask?.cancel(); retryTask = nil; service.stop() } label: {
+            Label("Listo", systemImage: "stop.fill")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 22).frame(minHeight: 48)
+                .background(Theme.Colors.focusAccentSoft, in: Capsule())
+        }
+        .buttonStyle(.plain).foregroundStyle(Theme.Colors.focusAccent)
+        .disabled(service.state == .processing).opacity(service.state == .processing ? 0.5 : 1)
+        .accessibilityLabel("Terminar dictado").accessibilityIdentifier("voice.stop")
+    }
+
+    private var dictateButton: some View {
+        Button {
+            editing = false
+            retryTask?.cancel()
+            retryTask = Task { await startDictation() }
+        } label: {
+            Label(canUseText ? "Dictar más" : "Dictar", systemImage: "mic")
+                .font(.subheadline.weight(.medium)).frame(minHeight: 46)
+        }
+        .buttonStyle(.bordered).buttonBorderShape(.capsule)
+        .disabled(isFull)
+        .accessibilityIdentifier("voice.retry")
+    }
+
+    private var sendButton: some View {
+        Button(action: send) {
+            Label(onSend == nil ? "Usar texto" : "Enviar", systemImage: "arrow.up")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 24).frame(minHeight: 48)
+                .foregroundStyle(.white).background(Theme.Colors.actionGradient, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!hasText || sending).opacity(!hasText || sending ? 0.45 : 1)
+        .accessibilityIdentifier("voice.use")
+    }
+
+    /// With the microphone open, the last words are still on their way: close
+    /// it and send when they arrive (`onChange` of the service's state).
+    private func send() {
+        if service.state == .listening || service.state == .processing {
+            sending = true
+            service.stop()
+        } else {
+            deliver()
+        }
+    }
+
+    private func deliver() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        intentionalDismissal = true
+        editing = false
+        stopActivity()
+        if let onSend { onSend(text) } else { onTranscript(text) }
+        dismiss()
     }
 
     private func close(discarding: Bool) {
@@ -283,6 +333,7 @@ struct VoiceDictationSheet: View {
     private func stopActivity() {
         retryTask?.cancel(); retryTask = nil
         service.cancel()
+        UIApplication.shared.isIdleTimerDisabled = false
     }
 
     private func startDictation() async {
@@ -310,7 +361,7 @@ struct VoiceDictationSheet: View {
     private var statusTitle: String {
         switch service.state {
         case .listening: return service.isPausedForSilence ? "Sigue a tu ritmo" : "Te escucho"
-        case .processing: return "Preparando tu texto"
+        case .processing: return sending ? "Enviando a Focus" : "Preparando tu texto"
         // "Activa tu voz" belongs to the system permission dialogs. With
         // permission already granted the microphone is simply opening.
         case .requestingPermissions: return service.isAskingPermission ? "Activa tu voz" : "Tu voz, en palabras"
@@ -322,7 +373,9 @@ struct VoiceDictationSheet: View {
 
     private var statusDetail: String {
         switch service.state {
-        case .listening: return service.isPausedForSilence ? "El micrófono sigue abierto. Nada se envía solo." : "Di lo que necesitas organizar."
+        case .listening:
+            if hasText { return "Cuando termines, toca Enviar." }
+            return service.isPausedForSilence ? "El micrófono sigue abierto. Nada se envía solo." : "Di lo que necesitas organizar."
         case .processing: return "Micrófono cerrado. Un momento…"
         case .requestingPermissions: return "El audio se transcribe en este iPhone."
         case .idle: return canUseText ? "Corrige una palabra o continúa dictando." : "El audio se transcribe en este iPhone."
@@ -333,6 +386,7 @@ struct VoiceDictationSheet: View {
     private var message: String? {
         if case .error(let message) = service.state { return message }
         if service.state == .denied { return "Activa Micrófono y Reconocimiento de voz para dictar. También puedes escribir aquí." }
+        if isFull && !busy { return "Este mensaje ya está completo. Envíalo y dicta el resto en otro." }
         return service.notice
     }
 

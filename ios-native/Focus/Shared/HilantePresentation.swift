@@ -127,6 +127,8 @@ struct HilanteTextInput: UIViewRepresentable {
     var accessibilityLabel = "Escribe a Focus"
     var textStyle: UIFont.TextStyle = .body
     var maximumHeight: CGFloat = 160
+    /// Keeps the newest line in view while text arrives by itself (dictation).
+    var followsEnd = false
     @Environment(\.sizeCategory) private var sizeCategory
 
     func makeUIView(context: Context) -> ComposerTextView {
@@ -162,6 +164,7 @@ struct HilanteTextInput: UIViewRepresentable {
         view.isEditable = isEditable
         view.accessibilityLabel = accessibilityLabel
         view.maximumHeight = maximumHeight
+        view.followsEnd = followsEnd
         // End editing before applying an external clear (send/dictation).
         if !focused && view.isFirstResponder { view.resignFirstResponder() }
         // While editing, UIKit is authoritative. A queued SwiftUI height update
@@ -197,6 +200,7 @@ struct HilanteTextInput: UIViewRepresentable {
         let placeholderLabel = UILabel()
         var heightChanged: ((CGFloat) -> Void)?
         var maximumHeight: CGFloat = 160
+        var followsEnd = false
         private var measuredHeight: CGFloat = 0
         private var updatingLayout = false
         override init(frame: CGRect, textContainer: NSTextContainer?) {
@@ -237,6 +241,9 @@ struct HilanteTextInput: UIViewRepresentable {
             if abs(measuredHeight - ceil(target)) > 0.5 {
                 measuredHeight = ceil(target)
                 heightChanged?(measuredHeight)
+            }
+            if followsEnd, needsScroll, !isTracking, !isDecelerating {
+                contentOffset = CGPoint(x: 0, y: max(0, natural - bounds.height))
             }
         }
     }

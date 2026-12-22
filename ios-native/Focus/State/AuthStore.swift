@@ -103,6 +103,15 @@ final class AuthStore: ObservableObject {
         }
     }
 
+    /// Un permiso distinto del que el servidor rechazó. Espera la renovación que
+    /// ya esté en marcha o la pide; `nil` si no se pudo.
+    func accessToken(replacing rejected: String) async -> String? {
+        for _ in 0..<40 where isRefreshing { try? await Task.sleep(nanoseconds: 250_000_000) }
+        if case .loggedIn(let session) = state, session.accessToken == rejected { await attemptRefresh(using: session) }
+        guard case .loggedIn(let session) = state, session.accessToken != rejected else { return nil }
+        return session.accessToken
+    }
+
     private func attemptRefresh(using expired: SupabaseSession) async {
         guard !isRefreshing else { return }
         isRefreshing = true
