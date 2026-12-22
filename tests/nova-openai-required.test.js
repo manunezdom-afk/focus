@@ -15,7 +15,7 @@ const fixtureResponse = plan => ({ id: 'resp_SIMULATED_ONLY', model: 'gpt-5.6-lu
   usage: { input_tokens: 900, output_tokens: 150, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } })
 const request = (message, extra = {}) => sanitizeNovaRequest({ message, clientNow: now, clientTimezone: 'America/Santiago', ...extra }).body
 
-for (const [message, decision] of [['sí', 'confirm'], ['confirmo', 'confirm'], ['no', 'discard']]) test(`model decision ${message} is bound to the reviewed proposal`, () => {
+for (const [message, decision] of [['sí', 'confirm'], ['confirmo', 'confirm'], ['ya agéndalo', 'confirm'], ['Dale, guárdalos todos porfa', 'confirm'], ['me gusta, agéndalo', 'confirm'], ['ok', 'confirm'], ['no', 'discard']]) test(`model decision ${message} is bound to the reviewed proposal`, () => {
   const output = validateNovaPlan({ payload: wirePlan([], { mode: decision === 'confirm' ? 'confirmation' : 'proposal_discard' }),
     userMessage: message, pendingReview: review, dateContext, requestId: 'new-message' })
   assert.equal(output.validation.ok, true)
@@ -23,7 +23,7 @@ for (const [message, decision] of [['sí', 'confirm'], ['confirmo', 'confirm'], 
   assert.deepEqual(output.actions, [])
 })
 test('a model cannot use confirmation to invent, revise or silently change targets', () => {
-  for (const [message, pendingReview] of [['sí', null], ['sí pero solo la primera', review], ['quizás', review], ['no', review]]) {
+  for (const [message, pendingReview] of [['sí', null], ['sí pero solo la primera', review], ['quizás', review], ['no', review], ['gracias', review], ['ya, pero agéndalo más tarde', review], ['dale, agenda también el cine', review], ['me gusta', review], ['no lo agendes', review]]) {
     const result = validateNovaPlan({ payload: wirePlan([], { mode: 'confirmation' }), userMessage: message, pendingReview, dateContext })
     assert.equal(result.validation.ok, false); assert.equal(result.proposalDecision, undefined)
   }

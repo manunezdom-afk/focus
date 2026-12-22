@@ -1,10 +1,10 @@
 import { sanitizePendingReview } from './novaPendingReview.js'
 import { buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText } from './openaiNova.js'
-import { activeIntentText, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, recentlyEditedTaskIds } from './novaContract.js'
+import { activeIntentText, conversationReply, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, recentlyEditedTaskIds } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
-import { acceptedAdvice, asksAdvice, freeSlots } from './novaAdvice.js'
+import { acceptedAdvice, asksAdvice, freeSlots, isAdvising } from './novaAdvice.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
@@ -61,15 +61,17 @@ function relevantContext(body, dateContext, route) {
     + (item.date === dateContext.todayISO ? 10 : item.date === dateContext.tomorrow ? 8 : 0)
   const events = [...body.events].sort((a,b) => score(b,b.title)-score(a,a.title)).slice(0, route.events)
   const tasks = [...body.tasks].sort((a,b) => score(b,b.label)-score(a,a.label)).slice(0, route.tasks)
-  const memoryQuery = /\b(?:que sabes|que recuerdas|mis preferencias)\b/.test(text)
-  const memories = [...body.userMemories, ...body.memories.map(memory => memory.content)]
-    .map((content,index) => ({ content, index, score: terms.filter(term => normalize(content).includes(term)).length }))
-    .filter(item => item.score > 0 || memoryQuery || planning && /\b(?:prefiero|estudi|dorm|trabaj|horario|gusta)/.test(normalize(item.content)))
-    .sort((a,b) => b.score-a.score || a.index-b.index).slice(0, route.memories).map(item => item.content)
-  return { events, tasks, memories }
+  // Lo que Focus sabe de la persona va siempre, primero lo relacionado con el
+  // mensaje: «¿qué guardaste?» o «quiero ir al gimnasio» no repiten sus palabras.
+  const known = [...new Set([...body.userMemories, ...body.memories.map(memory => memory.content)])]
+    .map((content,index) => ({ content, index, score: terms.filter(term => normalize(content).includes(term)).length
+      + (planning && /\b(?:prefier|estudi|dorm|trabaj|horario|gusta)/.test(normalize(content)) ? 1 : 0) }))
+    .sort((a,b) => b.score-a.score || a.index-b.index).slice(0, route.memories)
+  // Solo los relacionados sirven de prueba para un título nuevo.
+  return { events, tasks, memories: known.map(item => item.content), evidence: known.filter(item => item.score > 0).map(item => item.content) }
 }
 export function prepareNovaRoute(body, dateContext, route) {
-  const context = relevantContext(body, dateContext, route)
+  const { evidence, ...context } = relevantContext(body, dateContext, route)
   let maxInputTokens = route.maxInputTokens
   const temporalHints = relativeDepartureSchedule(body.message, dateContext)
     || relativeDepartureSchedule(activeIntentText(body.message, body.history), dateContext)
@@ -78,11 +80,11 @@ export function prepareNovaRoute(body, dateContext, route) {
   const intent = activeIntentText(body.message, body.history)
   const times = clockMentions(intent).length + relativeOffsets(intent).length
   // Con los huecos ya calculados el consejo es concreto y no choca con la agenda.
-  let slots = !body.pendingReview && (!times && asksAdvice(body.message) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext) : null
+  let slots = !body.pendingReview && (!times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext) : null
   const severalActivities = times >= 2 || times === 1 && temporalClauses(intent).length >= 2
-  // La conversación abierta («¿qué día?» · «el miércoles» · «a las 12») pesa más
-  // que la parte menos relevante de la agenda cuando no cabe todo.
-  const openTurns = Math.min(body.history.length, intent !== body.message ? 2 * (intent.split('\n').length - 1) : 2)
+  // La conversación pesa más que la parte menos relevante de la agenda cuando no
+  // cabe todo: perder el hilo se nota más que no ver un pendiente lejano.
+  const openTurns = Math.min(body.history.length, 10)
   while (true) {
     const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, temporalHints, severalActivities, freeSlots: slots, discussedEventIds: body.discussedEventIds,
       pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true })
@@ -93,7 +95,7 @@ export function prepareNovaRoute(body, dateContext, route) {
         if (context.tasks.length > 2) { context.tasks.pop(); continue }
         if (context.events.length > 5) { context.events.pop(); continue }
       }
-      return { ...route, maxInputTokens, systemPrompt, history, memories: context.memories,
+      return { ...route, maxInputTokens, systemPrompt, history, memories: evidence,
         inputTokens: novaInputUpperBound({ systemPrompt, message: body.message, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
@@ -119,6 +121,11 @@ const errorCode = error => ['AbortError','TimeoutError'].includes(error?.name) ?
   : typeof error?.code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(error.code) ? error.code
     : error?.status ? `http_${error.status}` : 'provider_error'
 
+const conversational = new Set(['unrequested_creation', 'missing_create_intent', 'missing_intent_evidence', 'missing_exact_time', 'invalid_memory_intent',
+  'planned_schedule_conflict', 'mode_action_conflict'])
+/** Con conversación previa, fallas de «no lo pidió con esas palabras». */
+const needsConversation = (result, body) => result?.validation?.ok === false && body.history.length > 0 && !body.pendingProposal && !body.pendingReview
+  && result.validation.issues.length > 0 && result.validation.issues.every(issue => conversational.has(issue))
 /** One production chat provider; every explicit attempt requires an atomic lease. */
 export async function executeNovaRequest({ admin, userId, requestId, body, plan,
   callProviders = { openai: callOpenAINova }, track = trackAIUsageEvent } = {}) {
@@ -169,7 +176,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
   if (admission.status !== 'admitted') return admissionResponse(admission, requestId, plan, body.clientTimezone)
   const leaseId = admission.lease_id
   const signal = AbortSignal.timeout(Math.max(1, 43000 - (Date.now() - started)))
-  let actualUSD = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0, partial = null
+  let actualUSD = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0, partial = null, talk = null
   for (let index = 0; index < routes.length; index++) {
     if (signal.aborted || Date.now() - started >= 40000 || !paidAICallsEnabled()) break
     const route = routes[index]
@@ -200,9 +207,16 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
       try { payload = expandNovaPlan(JSON.parse(output)) } catch { throw Object.assign(new Error('invalid_json'), { code: 'invalid_json' }) }
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
-        history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, discussedEventIds: body.discussedEventIds,
+        history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
         pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId }
       result = validateNovaPlan(review)
+      // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
+      // muestra como propuesta, y nada se guarda sin que la persona la acepte.
+      if (needsConversation(result, body)) {
+        const proposed = validateNovaPlan({ ...review, inConversation: true })
+        if (proposed.validation.ok && proposed.proposed_actions.length) result = proposed
+        else talk = conversationReply(payload, dateContext) || talk
+      }
       if (!result.validation.ok) {
         const kept = validateNovaPlan({ ...review, keepValid: true })
         const size = plan => plan ? plan.actions.length + plan.proposed_actions.length : 0
@@ -254,6 +268,11 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
   if (trackingOK && partial && (response.httpStatus !== 200 || response.body.validation?.ok === false)) {
     response = { httpStatus: 200, body: { ...partial.plan, processing: { route: 'remote_ai', model: partial.route.model,
       reason: partial.route.routeReason, provider: providerEvidence(partial.data), durationMs: Date.now() - partial.startedAt, estimatedCostUSD: actualUSD } } }
+  }
+  // Ni cambio ni propuesta, pero sí una respuesta útil: se conversa en vez de
+  // contestar «no alcancé a preparar el cambio».
+  if (trackingOK && talk && response.httpStatus === 200 && needsConversation(response.body, body)) {
+    response.body = { ...response.body, mode: 'chat_only', reply: talk, shouldAskUser: false, confidence: 0.9, validation: { ok: true, issues: [] } }
   }
   if (trackingOK && response.httpStatus === 200 && (response.body.actions.length || response.body.proposed_actions.length)) {
     const quota = await consumeNovaQuota({ admin, userId, requestId, leaseId, actionType: ACTION_TYPES.NOVA_SMART_ACTION, plan })

@@ -133,6 +133,8 @@ export function targetsUnchanged(action, { events = [], tasks = [], memories = [
   return true
 }
 
+const asksWhatWasDone = text => /\b(?:guard|agend|anot|cre|borr|elimin|cambi|mov|hic|pus|dej|registr|program|agreg|complet|record)(?:aste|iste)\b|\bqued(?:o|aron)\b|\besta(?:n)? (?:guardad|agendad|anotad|list)/
+  .test(String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())
 export function prepareAssistantResponse(data, context = {}, { requestId, message, forceReview = false } = {}) {
   if (!object(data) || (data.requestId && String(data.requestId).toLowerCase() !== String(requestId).toLowerCase())) return failure('No pude verificar la respuesta. Inténtalo de nuevo.')
   if (data.smartActionsBlocked || data.smart_actions_blocked) return failure('Las acciones de IA no están disponibles con tu límite actual. Puedes crear el pendiente manualmente.')
@@ -147,7 +149,8 @@ export function prepareAssistantResponse(data, context = {}, { requestId, messag
   const reply = typeof data.reply === 'string' ? data.reply : ''
   if (!['chat_only', 'chat_with_action', 'clarification', 'proposal'].includes(mode)) return failure('No pude verificar la respuesta.')
   if (['chat_only', 'clarification'].includes(mode) || data.shouldAskUser || (data.confidence != null && (!Number.isFinite(data.confidence) || data.confidence < 0.55))) {
-    if (claimsExecution(reply)) return failure('No hay cambios guardados que confirmen esa respuesta. Repite la solicitud.')
+    // «¿Qué guardaste?» se contesta contando lo ya hecho: no anuncia nada nuevo.
+    if (claimsExecution(reply) && !(mode === 'chat_only' && !data.shouldAskUser && asksWhatWasDone(message))) return failure('No hay cambios guardados que confirmen esa respuesta. Repite la solicitud.')
     return { ok: true, kind: 'chat', message: reply, actions: [] }
   }
   if (data.replacesProposalId && (mode !== 'proposal' || data.replacesProposalId !== context.pendingProposal?.id)) return failure('La propuesta cambió mientras la ajustaba. Conservé la versión actual sin aplicar.')
@@ -164,7 +167,9 @@ export function prepareAssistantResponse(data, context = {}, { requestId, messag
   const actions = raw.map((action, index) => normalizeAssistantAction(action, context, `${requestId}:${index}`))
   if (actions.some(action => !action)) return failure('Faltan datos válidos o el elemento ya no existe. Revisa la solicitud; todavía no apliqué cambios.')
   const review = forceReview || mode === 'proposal' || actions.some(action => ['delete_event', 'delete_task', 'save_memory', 'forget_memory'].includes(action.type))
-  return { ok: true, kind: review ? 'review' : 'execute', actions, message: review ? 'Preparé una propuesta. Revisa los cambios en la bandeja antes de aplicarlos.' : '' }
+  // Lo que el asistente dice además del recibo («entonces mejor el jueves…»).
+  const extra = typeof data.follow_up_question === 'string' ? data.follow_up_question.trim() : ''
+  return { ok: true, kind: review ? 'review' : 'execute', actions, aside: extra && !claimsExecution(extra) ? extra : '', message: review ? 'Preparé una propuesta. Revisa los cambios en la bandeja antes de aplicarlos.' : '' }
 }
 
 export function actionLabel(action) {

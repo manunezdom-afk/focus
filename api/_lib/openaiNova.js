@@ -1,4 +1,4 @@
-import { novaOutputTokenLimit, boundNovaInput } from './novaSafety.js'
+import { novaOutputTokenLimit, boundNovaInput, HISTORY_MESSAGES } from './novaSafety.js'
 import { NOVA_WIRE_SCHEMA, expandNovaPlan, validateNovaPlan } from './novaContract.js'
 import { createHash } from 'node:crypto'
 import { NOVA_CHAT_MODEL, NOVA_CHAT_LIMITS } from './novaRouter.js'
@@ -30,7 +30,7 @@ export async function callOpenAINova({
   const historyMessages = Array.isArray(history)
     ? history
         .filter(h => h && typeof h.content === 'string' && h.content.trim().length > 0)
-        .slice(-12)  // últimos 12 turnos máximo
+        .slice(-HISTORY_MESSAGES)
         .map(h => ({
           role: h.role === 'assistant' ? 'assistant' : 'user',
           content: h.content,

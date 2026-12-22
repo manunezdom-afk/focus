@@ -396,7 +396,7 @@ export default function FocusBar({
         events,
         tasks,
         memories,
-        history: historyRef.current.slice(0, -1).slice(-12), requestId, discussedEventIds, pendingProposal: sentContext.pendingProposal, pendingReview: sentContext.pendingReview,
+        history: historyRef.current.slice(0, -1).slice(-20), requestId, discussedEventIds, pendingProposal: sentContext.pendingProposal, pendingReview: sentContext.pendingReview,
       })
       if (!mountedRef.current || liveRef.current.epoch !== sentContext.epoch) return
       const prepared = prepareAssistantResponse(result, sentContext, { requestId, message: msg })
@@ -411,7 +411,7 @@ export default function FocusBar({
       const undoable = receipts.filter(item => item.undo)
       if (undoable.length) onShowUndo?.(receipts.map(item => item.message).join(' '), () => undoable.forEach(item => item.undo()))
       if (!outcome.ok) setText(current => current || msg)
-      const message = outcome.message || 'No pude aplicar la respuesta.'
+      const message = [outcome.message || 'No pude aplicar la respuesta.', outcome.ok && prepared.aside].filter(Boolean).join('\n\n')
       historyRef.current = [...historyRef.current, { role: 'assistant', content: message }]
       try { sessionStorage.setItem(assistantSessionKey('history', sentContext.userId), JSON.stringify(historyRef.current.slice(-40))) } catch {}
       setReply({ content: message, actions })

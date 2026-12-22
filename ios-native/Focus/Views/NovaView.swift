@@ -161,7 +161,8 @@ private struct NovaConversationEntry: View {
                     if !message.actionLabels.isEmpty {
                         NovaSavedActionsView(labels: message.actionLabels)
                     }
-                    HilanteText(content: message.content)
+                    // El recibo ya lo dice: no se repite debajo.
+                    if message.actionLabels != [message.content] { HilanteText(content: message.content) }
                 }
             }
             .accessibilityElement(children: .contain)

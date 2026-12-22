@@ -682,7 +682,7 @@ function NovaWidget({
 
     try {
       const data = await callFocusAssistant({ message: msg, events, tasks, memories,
-        history: historyRef.current.slice(0, -1).slice(-12), requestId, discussedEventIds,
+        history: historyRef.current.slice(0, -1).slice(-20), requestId, discussedEventIds,
         pendingProposal: sentContext.pendingProposal, pendingReview: sentContext.pendingReview })
       if (!mountedRef.current || liveRef.current.epoch !== sentContext.epoch) return
       const prepared = prepareAssistantResponse(data, sentContext, { requestId, message: msg, forceReview: proposeMode })
@@ -698,7 +698,7 @@ function NovaWidget({
         setChips((outcome.receipts || []).map(receipt => ({ id: receipt.action.actionId, icon: 'check_circle', label: receipt.message, done: true })))
       }
       if (!outcome.ok) setInput(current => current || msg)
-      const message = outcome.message || 'No pude aplicar la respuesta.'
+      const message = [outcome.message || 'No pude aplicar la respuesta.', outcome.ok && prepared.aside].filter(Boolean).join('\n\n')
       historyRef.current = [...historyRef.current, { role: 'assistant', content: message }]
       setChatHistory([...historyRef.current])
       setReply('')

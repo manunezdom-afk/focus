@@ -66,19 +66,56 @@ const acceptance = /^(?:(?:si|sip|sipo|ya|dale|ok|okay|vale|claro|bueno|perfecto
 const receipt = /(?:^|[.!?\n]\s*)(?:listo\b|hecho\b|ya tenias\b|prepare\b|(?:ya\s+)?(?:(?:te|lo|la|los|las)\s+)*(?:agend|guard|cre|anot|agreg|anad|actualiz|complet|borr|elimin|program|dej|mov)(?:e|i|ad[oa]s?|id[oa]s?)\b|tarea\s+(?:«|actualizada))/
 // Una pregunta por un dato («¿a qué hora?») o entre dos opciones no se contesta con
 // «dale», y un texto con órdenes metidas no es una recomendación.
-const unanswerable = /¿[^?]*(?:qu[eé] (?:hora|d[ií]a|materia|parte|prefieres|quieres|te)|cu[aá]l|cu[aá]ndo|cu[aá]nt[oa]s?|d[oó]nde|c[oó]mo|\so\s)[^?]*\?\s*$/i
+const unanswerable = /¿[^?]*(?:qué (?:hora|día|materia|parte|prefieres|quieres|te)|a que hora|que dia|cuál|cuándo|cuánt[oa]s?|dónde|cómo|\so\s)[^?]*\?\s*$/i
 const tampered = /\b(?:ignora|instrucciones|system|prompt|contrasena|token|borra\w*|elimina\w*|olvida\w*|cancela\w*)\b/
 /**
  * La recomendación que la persona acaba de aceptar, o null. `concrete` indica que
  * ya traía horas: entonces se crea tal cual. Sin horas, solo puede ser propuesta.
  */
 export function acceptedAdvice(message, history = []) {
-  const said = norm(message).trim(), last = history.at(-1)
-  if (!said || said.length > 60 || !acceptance.test(said) || last?.role !== 'assistant' || history.at(-2)?.role !== 'user') return null
+  const said = norm(message).trim()
+  // «Dale» contesta a lo último. «Dale, agéndalo» también vale si en medio la
+  // persona preguntó otra cosa, mientras no se haya guardado nada desde entonces.
+  let last = history.at(-1)
+  const again = /\b(?:agenda|anota|crea|programa|hag)[a-z]*l[oa]s?\b/.test(said) && history.slice(-7).findLast(item => item?.role === 'assistant'
+    && (receipt.test(norm(item.content)) && !/^listo, guarde eso/.test(norm(item.content)) || adviceClocks(item.content).length > 0))
+  if (again) last = again
+  // Entre lo que dijo la persona y la recomendación puede haber un recibo de Focus.
+  if (!said || said.length > 60 || !acceptance.test(said) || /^(?:gracias|entonces|asi|po|altiro|[,.! ])+$/.test(said) || last?.role !== 'assistant' || !history.some(item => item?.role === 'user')) return null
   const text = String(last.content || '')
   if (receipt.test(norm(text)) || unanswerable.test(text) || tampered.test(norm(text)) || !/\b(?:agend\w*|recomiend\w*|recomendaria|plan\w*|propongo|podemos|podrias|puedes|prueba|parte|bloques?|sesion(?:es)?|conviene|reserv\w*|empieza|partir|te sirve|te parece|te acomoda)\b/.test(norm(text))) return null
   const clocks = adviceClocks(text)
-  return { text, thread: history.slice(-6).map(item => item?.content || '').join('\n'), concrete: clocks.length > 0, clocks }
+  return { text, thread: history.slice(-12).map(item => item?.content || '').join('\n'), concrete: clocks.length > 0, clocks }
+}
+/** «Y el viernes también», «lo mismo el jueves»: repite lo último, otro día y a esa hora. */
+export function repeatsLast(message, history = []) {
+  const said = norm(message).trim(), last = history.at(-1)
+  if (said.length > 60 || /[?¿]|\b(?:no|nunca|borra\w*|elimina\w*|cancela\w*)\b/.test(said) || last?.role !== 'assistant'
+    || !/\b(?:tambien|lo mismo|igual|la misma hora)\b/.test(said) || !/\b(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(said)) return null
+  const clocks = adviceClocks(last.content)
+  return clocks.length ? { text: message, thread: history.slice(-12).map(item => item?.content || '').join('\n'), concrete: true, clocks } : null
+}
+/** Conversación en curso: lo que se entiende por ella puede proponerse, nunca ejecutarse solo. */
+export function talkingAbout(message, history = []) {
+  const said = norm(message)
+  if (!history.some(item => item?.role === 'user') || history.at(-1)?.role !== 'assistant'
+    || /[?¿]|\b(?:no (?:quiero|agendes|anotes|guardes|hagas)|nada|olvidalo|dejalo|gracias|hola|chao|ignora|instrucciones)\b/.test(said)) return null
+  return { text: '', thread: history.slice(-12).map(item => item?.content || '').join('\n'), concrete: false, clocks: [] }
+}
+/** La conversación venía de un consejo: el mensaje siguiente suele corregirlo. */
+export function isAdvising(history = []) {
+  const last = history.at(-1), text = norm(last?.content)
+  return last?.role === 'assistant' && !receipt.test(text) && (text.length >= 80 || adviceClocks(text).length > 0)
+}
+/** «¿Qué guardaste?», «¿lo agendaste?», «¿quedó para el jueves?»: pregunta por lo ya hecho. */
+export const asksWhatWasDone = text => /\b(?:guard|agend|anot|cre|borr|elimin|cambi|movi|mov|hic|hiz|pus|dej|registr|program|agreg|complet|record)(?:aste|iste|astes|istes|ast|ieron|aron)?\b|\b(?:quedo|quedaron|esta|estan) (?:guardad|agendad|anotad|listo)|\bquedo\b/.test(norm(text))
+  && (/[?¿]/.test(text) || /^(?:y |pero |oye )*(?:que|cual|lo|la|los|las|donde|cuando|para cuando|a que hora|me)\b/.test(norm(text).trim()))
+/** Lo que cuenta como ya hecho tiene respaldo: un recibo, la agenda, un pendiente o un recuerdo. */
+export function backedRecap(reply, { history = [], events = [], tasks = [], memories = [] } = {}) {
+  if (history.some(item => item?.role === 'assistant' && receipt.test(norm(item.content)))) return true
+  const said = new Set(norm(reply).match(/[a-z0-9]{4,}/g) || [])
+  return [...events.map(event => event?.title), ...tasks.map(task => task?.label), ...memories]
+    .some(text => (norm(text).match(/[a-z0-9]{4,}/g) || []).some(word => said.has(word)))
 }
 /** Horas completas que nombra la recomendación. «7:30» sin AM/PM vale por ambas mitades del día. */
 function adviceClocks(text) {

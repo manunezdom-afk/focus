@@ -8,11 +8,16 @@ export function sanitizePendingReview(raw) {
   return { id: raw.id, originalRequest: raw.originalRequest, actionLabels: [...raw.actionLabels] }
 }
 
+// «Ya, agéndalo», «dale porfa», «ok, guárdalos todos». Cualquier otra palabra
+// («solo la primera», «pero más tarde») deja de ser un sí a todo el lote.
+const yes = '(?:si|sip|sipo|ya|dale|ok|okay|vale|claro|perfecto|genial|de acuerdo|esta bien|confirmo|confirmar|aplicar|aplica|hazlo|hagamoslo)'
+const order = '(?:(?:aplica|agenda|anota|guarda|crea|programa|pon)(?:me)?(?:l[oa]s?| la propuesta)(?: (?:todo|todos|todas|ambos|ambas))?)'
+const accepts = new RegExp(`^(?:(?:bueno|buena|excelente|me (?:gusta|tinca|sirve|parece(?: bien)?)) )*(?:${yes}|${order})(?: (?:${yes}|${order}|po|por ?fa|porfis|por favor|gracias|entonces|altiro|asi))*$`)
 // Authorization check AFTER model interpretation; never a route around OpenAI.
 export function permitsProposalDecision(message, decision) {
   const text = String(message).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/[¡!¿?.,;]/g, '').trim().replace(/\s+/g, ' ')
   return decision === 'confirm'
-    ? /^(?:si(?: aplica(?:lo| la propuesta)?| confirmo)?|dale|confirmo|confirmar|aplicar|aplica(?:lo| la propuesta)?|hazlo|de acuerdo)(?: por favor)?$/.test(text)
+    ? text.length <= 60 && accepts.test(text)
     : /^(?:no|mejor no|cancelar|cancela(?: la propuesta)?|descartar|descarta(?: la propuesta)?)(?: por favor)?$/.test(text)
 }

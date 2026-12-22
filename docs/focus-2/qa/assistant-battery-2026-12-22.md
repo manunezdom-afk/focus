@@ -40,3 +40,37 @@ Medido y no activado: el nivel rápido de OpenAI (`service_tier: "priority"`) ba
 | «Organízame el miércoles…» y después «ponlo más tarde», «que sean 2 horas», «mejor el jueves» | Rechazado | Ajusta la propuesta, que se sigue confirmando a mano |
 
 Aceptar un consejo solo puede crear lo que la recomendación decía, con ese día y esa hora. No borra, no cambia lo guardado, y un segundo «sí» después del recibo no crea nada otra vez. Las pruebas están en `tests/nova-advice.test.js` y `tests/nova-compact-plan.test.js`.
+
+## Conversaciones largas (la misma tarde)
+
+El dueño mandó una captura: contó que le gusta ir en la mañana al Sportlife, preguntó «¿qué guardaste?» y Focus contestó «No hice cambios. Cuéntame qué necesitas». Reproducido 3 de 3 veces. El modelo había contestado bien («Guardé que prefieres ir al Sportlife por la mañana») y el servidor lo reemplazó.
+
+```sh
+node docs/focus-2/qa/assistant-battery-2026-12-22/conversaciones.mjs salida.json             # 18 conversaciones, 102 mensajes, unos US$0,07
+node docs/focus-2/qa/assistant-battery-2026-12-22/conversaciones.mjs salida.json --only=V1,N3
+```
+
+Simula la app: recibos, propuestas y recuerdos entre mensaje y mensaje. Marca «REGLA» cuando el servidor cambió lo que escribió el modelo.
+
+| | Primera vuelta | Ahora |
+|---|---|---|
+| V1 a V10, usadas para corregir (55 mensajes) | 12 estropeados por reglas | 0 |
+| N1 a N8, escritas después (47 mensajes) | 2 | 1 |
+| Mediana | 1,6 s | 1,5 s |
+
+El que queda (N5, «el viernes viajo a La Serena») pregunta la hora, que es razonable. Son vueltas únicas de un modelo que varía: otra vuelta puede dar uno o dos casos distintos.
+
+### Qué se perdía
+
+| Causa | Cambio |
+|---|---|
+| Con 30 eventos y 15 tareas solo cabían los 2 últimos mensajes (máximo 6) | Hasta 20; entre 10 y 20 con la agenda llena |
+| Los recuerdos solo viajaban si compartían una palabra con el mensaje | Van siempre, primero los relacionados. Los sensibles siguen sin salir del iPhone |
+| Al guardar algo, el modelo no podía decir nada más | Sigue conversando debajo del recibo |
+| «¿Qué guardaste?» se tomaba por una promesa falsa | Se contesta si hay respaldo (recibo, agenda o recuerdo); si no lo hay, se reintenta |
+| «Dale agéndalo» después de otra pregunta, «y el viernes también», «no, mejor a la 1», «déjala como estaba», «y café» | Se entienden por la conversación, con la hora y el día comprobados |
+| Lo que solo se entiende por el contexto | Queda como propuesta por confirmar en vez de rechazarse |
+
+### ¿Hace falta un modelo mejor?
+
+`gpt-5.6-terra`, medido en tres de las conversaciones (V3, V8 y V10, 16 mensajes), cuesta diez veces más y no siguió mejor el hilo que Luna; pedirle a Luna que razone más (`--effort=low`) sube la mediana de 1,7 a 2,1 s y no reduce los fallos. Se mantiene Luna sin razonamiento en el primer intento.

@@ -63,8 +63,11 @@ export function activePendingProposal(message, raw, events = []) {
   const pending = sanitizePendingProposal(raw, events)
   if (!pending) return null
   const original = norm(pending.originalRequest), current = norm(message)
-  if (!/\b(?:organiz\w*|orden\w*|planific\w*|reorganiz\w*|distribu\w*|armame)\b/.test(original) ||
-      !/\b(?:dia|hoy|manana|tarde|noche|semana|horario|agenda|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(original) ||
+  // Los bloques nuevos salidos de una conversación («mejor en dos partes») se
+  // ajustan igual que los de un plan: nada está guardado y vuelve a proponerse.
+  const planned = /\b(?:organiz\w*|orden\w*|planific\w*|reorganiz\w*|distribu\w*|armame)\b/.test(original)
+    && /\b(?:dia|hoy|manana|tarde|noche|semana|horario|agenda|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(original)
+  if (!planned && pending.actions.some(action => action.type !== 'add_event') ||
       /\bno (?:quiero que |me )?(?:organiz\w*|orden\w*|planifi\w*)\b/.test(original)) return null
   // A new objective, consent, deletion, or memory statement never inherits
   // an old planning request. Only an explicit scheduling refinement does.
@@ -75,7 +78,7 @@ export function activePendingProposal(message, raw, events = []) {
     /\b(?:deja\w*|mant[eé]n|respeta)\b[^.!?]{0,60}\b(?:libre|fij[oa]|horario|limite)\b/.test(current) ||
     // «Ponlo más tarde», «que sean 2 horas», «mejor el jueves»: ajustes cortos que
     // hablan de la propuesta en pantalla. Una actividad nueva no entra por aquí.
-    current.length <= 80 && !/[?¿]/.test(current) && (/^(?:(?:no|ya|ok|si|pero|mejor|y)[, ]+)*(?:(?:pon|deja|pasa|muev|muevan|corr|cambi|haz)[a-z]*l[oa]s?\b|mas\s+(?:tarde|temprano|cort[oa]s?|larg[oa]s?)\b|que\s+(?:sean?|dure[n]?|empiece[n]?|parta[n]?|termine[n]?|quede[n]?)\b)/.test(current) ||
+    current.length <= 80 && !/[?¿]/.test(current) && (/^(?:(?:no|ya|ok|si|pero|mejor|y)[, ]+)*(?:(?:pon|deja|pasa|muev|muevan|corr|cambi|haz)[a-z]*l[oa]s?\b|(?:pon|agrega|anade|suma)les?\s+(?!otr[oa]\b)|(?:mejor\s+)?a\s+las?\s+\w+(?::\d{2})?[.! ]*$|(?:pero\s+)?(?:el|los)\s+(?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)\s+no\b(?:\s+puedo)?[.! ]*$|mas\s+(?:tarde|temprano|cort[oa]s?|larg[oa]s?)\b|que\s+(?:sean?|dure[n]?|empiece[n]?|parta[n]?|termine[n]?|quede[n]?)\b)/.test(current) ||
       new RegExp(`^(?:no[, ]+)?mejor\\s+(?:para\\s+)?(?:el\\s+|pasado\\s+)?${dayName}(?:\\s+(?:a\\s+la\\s+misma\\s+hora|en\\s+la\\s+(?:manana|tarde|noche)))?[.! ]*$`).test(current))
   return refinement ? pending : null
 }

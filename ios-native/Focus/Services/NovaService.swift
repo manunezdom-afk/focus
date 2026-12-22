@@ -188,6 +188,13 @@ enum NovaService {
                     options: .regularExpression) != nil
     }
 
+    /// «¿Qué guardaste?», «¿lo agendaste?», «¿para cuándo quedó?»: pregunta por algo ya hecho.
+    static func asksWhatWasDone(_ text: String) -> Bool {
+        let said = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_CL"))
+        return said.range(of: #"\b(?:guard|agend|anot|cre|borr|elimin|cambi|mov|hic|pus|dej|registr|program|agreg|complet|record)(?:aste|iste)\b|\bqued(?:o|aron)\b|\besta(?:n)? (?:guardad|agendad|anotad|list)"#,
+                          options: .regularExpression) != nil
+    }
+
     /// Llama al backend. Lanza `NovaServiceError` para que el caller
     /// conserve el borrador y comunique el estado real sin fallback local.
     static func send(

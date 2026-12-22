@@ -878,7 +878,7 @@ extension NovaExecutionTests {
         XCTAssertNil(NovaMemoryStore.shared.tryLearnFromUserText("prefiero que mi contraseña sea secreta"))
     }
 
-    func testRelevantMemoryDoesNotUploadUnrelatedSensitiveContext() {
+    func testMemoriesGoRelatedFirstAndSensitiveOnesNeverLeave() {
         let memory = NovaMemoryStore.shared
         memory.reloadForCurrentAccount()
         memory.clearAll()
@@ -886,10 +886,46 @@ extension NovaExecutionTests {
         memory.upsert(NovaMemory(category: .projectContext, key: "informe", value: "El informe trimestral se entrega a dirección"))
         memory.upsert(NovaMemory(category: .courseAlias, key: "historia", value: "Historia contemporánea"))
         let context = memory.contextForRequest("preparar informe trimestral")
-        XCTAssertEqual(context.count, 1)
+        XCTAssertEqual(context.count, 2)
         XCTAssertTrue(context.first?.contains("informe") == true)
+        XCTAssertTrue(context.last?.contains("Historia") == true)
         XCTAssertFalse(context.joined().contains("psicóloga"))
-        XCTAssertFalse(context.joined().contains("Historia"))
+    }
+
+    /// La conversación del dueño (22-12): el gusto se guarda, el consejo sigue y
+    /// «¿qué guardaste?» se puede contestar.
+    func testSavingAPreferenceKeepsTheConversationGoing() {
+        let store = store()
+        store.settings.novaMemoryEnabled = true
+        NovaMemoryStore.shared.reloadForCurrentAccount()
+        NovaMemoryStore.shared.clearAll()
+        let advice = "Entonces mejor el jueves a las 09:00 en el Sportlife. ¿Te lo agendo?"
+        var saved = response([.saveMemory(key: "gimnasio", value: "Prefieres ir al Sportlife en la mañana", category: "preference")])
+        saved.followUpQuestion = advice
+        store.receiveNovaResult(saved, userText: "me gusta ir en la mañana al sportlife")
+        XCTAssertNil(store.novaErrorMessage)
+        XCTAssertEqual(store.novaMessages.suffix(2).map(\.content), ["Recordaré esto: «Prefieres ir al Sportlife en la mañana».", advice])
+
+        let recap = "Guardé que prefieres ir al Sportlife en la mañana."
+        store.receiveNovaResult(response([], mode: .chatOnly, reply: recap), userText: "que guardaste ?")
+        XCTAssertNil(store.novaErrorMessage)
+        XCTAssertEqual(store.novaMessages.last?.content, recap)
+        // Sin que la persona lo pregunte, anunciar un cambio que no viene sigue siendo un error.
+        store.receiveNovaResult(response([], mode: .chatOnly, reply: recap), userText: "me gusta ir en la mañana")
+        XCTAssertNotNil(store.novaErrorMessage)
+    }
+
+    func testAMemoryThatMustNotBeSavedDoesNotCutTheConversation() {
+        let store = store()
+        store.settings.novaMemoryEnabled = true
+        NovaMemoryStore.shared.reloadForCurrentAccount()
+        NovaMemoryStore.shared.clearAll()
+        var sensitive = response([.saveMemory(key: "salud", value: "Tienes ansiedad", category: "preference")])
+        sensitive.followUpQuestion = "Lamento que lo estés pasando mal. Hoy deja solo lo urgente."
+        store.receiveNovaResult(sensitive, userText: "ando con ansiedad por la u")
+        XCTAssertNil(store.novaErrorMessage)
+        XCTAssertTrue(NovaMemoryStore.shared.activeMemories.isEmpty)
+        XCTAssertEqual(store.novaMessages.last?.content, "Lamento que lo estés pasando mal. Hoy deja solo lo urgente.")
     }
 
     func testMemoryWriteFailureDoesNotClaimItLearnedOrLosePreviousMemory() throws {

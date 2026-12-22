@@ -8,8 +8,8 @@ import { activePendingProposal } from './novaPendingProposal.js'
 // select a more expensive provider model, including during recovery.
 export const NOVA_CHAT_MODEL = 'gpt-5.6-luna'
 const profiles = Object.freeze({
-  luna: { input: 12000, output: 1024, reasoningEffort: 'none', timeoutMs: 12000, events: 12, tasks: 12, memories: 4 },
-  terra: { input: 18000, output: 1600, reasoningEffort: 'none', timeoutMs: 18000, events: 24, tasks: 20, memories: 6 },
+  luna: { input: 12000, output: 1024, reasoningEffort: 'none', timeoutMs: 12000, events: 20, tasks: 15, memories: 8 },
+  terra: { input: 18000, output: 1600, reasoningEffort: 'none', timeoutMs: 18000, events: 24, tasks: 20, memories: 8 },
   sol: { input: 24000, output: 3000, reasoningEffort: 'low', timeoutMs: 26000, events: 40, tasks: 30, memories: 8 },
 })
 export const NOVA_CHAT_LIMITS = Object.freeze({ ...profiles.sol })
@@ -88,7 +88,7 @@ export function selectNovaRoutes(body = {}) {
 }
 
 const structural = new Set(['invalid_json', 'invalid_schema', 'incomplete_output', 'empty_output', 'output_too_large'])
-const repairable = new Set(['invalid_schema', 'low_confidence', 'missing_intent_evidence', 'task_with_invented_time', 'timed_departure_as_task', 'relative_time_conflict', 'capture_without_action', 'invalid_reminder', 'instruction_leaked_into_content', 'redundant_capture_clarification', 'explicit_time_conflict', 'superseded_time', 'incomplete_batch'])
+const repairable = new Set(['invalid_schema', 'low_confidence', 'missing_intent_evidence', 'task_with_invented_time', 'timed_departure_as_task', 'relative_time_conflict', 'capture_without_action', 'invalid_reminder', 'instruction_leaked_into_content', 'redundant_capture_clarification', 'explicit_time_conflict', 'superseded_time', 'incomplete_batch', 'unbacked_claim'])
 // En una lista con varias horas dichas, estas fallas son de lectura del modelo.
 const listRepairable = new Set([...repairable, 'missing_exact_time', 'missing_event_schedule', 'date_changed_intent', 'unrequested_creation',
   'duplicate_action', 'invalid_title', 'invalid_time', 'reminder_type_conflict', 'reminder_needs_time', 'mode_action_conflict', 'ambiguous_partial_execution'])

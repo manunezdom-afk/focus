@@ -7206,6 +7206,7 @@ final class FocusDataStore: ObservableObject {
                     outcome.ignored.append("edit_event(id_not_found)")
                     continue
                 }
+                let previousStart = event.startTime
                 guard applyUpdates(updates, to: &event) else {
                     outcome.ignored.append("edit_event(invalid_time)")
                     break actionLoop
@@ -7215,7 +7216,10 @@ final class FocusDataStore: ObservableObject {
                     break actionLoop
                 }
                 outcome.didMutate = true
-                outcome.summary = "Actualicé «\(event.title)»."
+                // Con la hora nueva y la anterior en el recibo, «¿para cuándo quedó?»
+                // y «déjala como estaba» se entienden en el mensaje siguiente.
+                outcome.summary = event.startTime == previousStart ? "Actualicé «\(event.title)»."
+                    : "Actualicé «\(event.title)»: \(momentLabel(event.startTime)) (antes, \(momentLabel(previousStart)))."
                 outcome.primaryEventId = event.id
                 updateNovaContext(
                     from: userText,
@@ -7349,7 +7353,7 @@ final class FocusDataStore: ObservableObject {
                 // Si el backend ya armó un userConfirmationText (reply),
                 // ese gana — usamos solo summary genérico como fallback.
                 if (outcome.summary ?? "").isEmpty {
-                    outcome.summary = "Listo, guardé eso."
+                    outcome.summary = "Recordaré esto: «\(value.trimmingCharacters(in: CharacterSet(charactersIn: ". ")))»."
                 }
                 HapticManager.shared.success()
                 _ = saved
@@ -7960,13 +7964,15 @@ final class FocusDataStore: ObservableObject {
     /// Bajo el modelo unificado "todo con hora = bloque" usamos "bloque" en
     /// vez de mezclar "evento"/"recordatorio". Más simple para el usuario.
     private func summaryForCreatedEvent(_ event: FocusEvent) -> String {
+        "Listo, \(event.title) \(momentLabel(event.startTime))."
+    }
+
+    /// «mañana a las 17:00», «el jueves 24 a las 09:00».
+    private func momentLabel(_ date: Date) -> String {
         let cal = Calendar.current
-        let dayLabel: String
-        if cal.isDateInToday(event.startTime) { dayLabel = "hoy" }
-        else if cal.isDateInTomorrow(event.startTime) { dayLabel = "mañana" }
-        else { dayLabel = "el \(DateFormatters.weekdayDay.string(from: event.startTime).lowercased())" }
-        let timeLabel = DateFormatters.hourMinute.string(from: event.startTime)
-        return "Listo, \(event.title) \(dayLabel) a las \(timeLabel)."
+        let dayLabel = cal.isDateInToday(date) ? "hoy" : cal.isDateInTomorrow(date) ? "mañana"
+            : "el \(DateFormatters.weekdayDay.string(from: date).lowercased())"
+        return "\(dayLabel) a las \(DateFormatters.hourMinute.string(from: date))"
     }
 
     /// Parsea un `id` string del backend a UUID. Si no es UUID válido,
@@ -8180,7 +8186,7 @@ final class FocusDataStore: ObservableObject {
         novaAccountGateText = nil
         carriedDraft = nil
         if recordTelemetry { FocusTelemetry.record(.novaRequest) }
-        let history = novaMessages.suffix(12).map {
+        let history = novaMessages.suffix(20).map {
             NovaService.HistoryEntry(role: $0.role == .user ? .user : .assistant, content: $0.content)
         }
         novaMessages.append(NovaMessage(role: .user, content: trimmed))
@@ -8345,7 +8351,10 @@ final class FocusDataStore: ObservableObject {
             failNova("\(AssistantBrand.displayName) no pudo aplicar los cambios en este momento. No se guardó ninguna acción de esta respuesta. Puedes crear o editar tus pendientes manualmente.", input: userText)
             return
         }
-        if (result.mode == .chatOnly || result.mode == .clarification || result.shouldAskUser || !result.confidence.isFinite || result.confidence < 0.55),
+        // «¿Qué guardaste?» se contesta contando lo ya hecho: no anuncia nada nuevo.
+        let recap = result.mode == .chatOnly && result.confidence.isFinite && result.confidence >= 0.55
+            && NovaService.asksWhatWasDone(userText)
+        if !recap, (result.mode == .chatOnly || result.mode == .clarification || result.shouldAskUser || !result.confidence.isFinite || result.confidence < 0.55),
            NovaService.claimsExecutedMutation(result.reply) {
             failNova("La respuesta anunció cambios sin una acción verificable. No guardé ningún cambio de esa respuesta.", input: userText)
             return
@@ -8368,7 +8377,19 @@ final class FocusDataStore: ObservableObject {
             failNova("El ajuste necesita una propuesta para revisar. Conservé la anterior sin aplicar.", input: userText)
             return
         }
-        let candidates = result.mode == .proposal ? result.proposedActions : result.actions
+        // Lo que el asistente dice además del recibo («entonces mejor el jueves…»).
+        let aside = result.followUpQuestion.flatMap { $0.isEmpty || NovaService.claimsExecutedMutation($0) ? nil : $0 }
+        // Un recuerdo que no corresponde guardar (sensible, o con la memoria apagada)
+        // se omite sin cortar la conversación.
+        let received = result.mode == .proposal ? result.proposedActions : result.actions
+        let candidates = received.filter { action in
+            guard case .saveMemory(let key, let value, _) = action, aside != nil || received.count > 1 else { return true }
+            return settings.novaMemoryEnabled && NovaMemoryPrivacy.canRemember(key + " " + value, userText: userText)
+        }
+        if candidates.isEmpty, !received.isEmpty, let aside {
+            appendNovaReply(aside)
+            return
+        }
         let validation = NovaActionValidator.validate(actions: candidates, userText: userText)
         guard !validation.shouldAsk else {
             failNova(validation.suggestedQuestion ?? "No pude preparar esos cambios con seguridad.", input: userText)
@@ -8402,15 +8423,13 @@ final class FocusDataStore: ObservableObject {
                 actionIDs: actionIDs,
                 reviewedMemories: actions.contains(where: { if case .forgetMemory = $0 { return true }; return false }) ? NovaMemoryStore.shared.activeMemories : nil
             )
-            appendNovaReply("Preparé una propuesta. Revisa los cambios y pulsa Aplicar para confirmarlos.")
+            appendNovaReply([aside, "Preparé una propuesta. Revisa los cambios y pulsa Aplicar para confirmarlos."]
+                .compactMap { $0 }.joined(separator: "\n\n"))
             return
         }
         executeNovaActions(actions, userText: userText, actionIDs: actionIDs)
         if novaErrorMessage == nil { FocusLocalStore.clear(.novaPendingRequest) }
-        if novaErrorMessage == nil, let question = result.followUpQuestion, !question.isEmpty,
-           !NovaService.claimsExecutedMutation(question) {
-            appendNovaReply(question)
-        }
+        if novaErrorMessage == nil, let aside { appendNovaReply(aside) }
     }
 
     private func novaActionLabel(_ action: BackendAction) -> String {
@@ -9939,10 +9958,12 @@ final class NovaMemoryStore {
         }
         let query = tokens(text)
         var remaining = 1600
-        return activeMemories.filter {
-            !NovaMemoryPrivacy.isSensitive($0.key + " " + $0.value)
-                && !query.intersection(tokens($0.key + " " + $0.value)).isEmpty
-        }.prefix(8).compactMap { memory in
+        // Lo que sabe de la persona va siempre, primero lo relacionado con el
+        // mensaje: «quiero ir al gimnasio» no nombra «Sportlife en la mañana».
+        // Lo sensible nunca sale del iPhone.
+        let allowed = activeMemories.filter { !NovaMemoryPrivacy.isSensitive($0.key + " " + $0.value) }
+        let related = allowed.filter { !query.intersection(tokens($0.key + " " + $0.value)).isEmpty }
+        return (related + allowed.filter { memory in !related.contains { $0.id == memory.id } }).prefix(12).compactMap { memory in
             let line = String((memory.key + ": " + memory.value).prefix(240))
             guard line.count <= remaining else { return nil }
             remaining -= line.count
