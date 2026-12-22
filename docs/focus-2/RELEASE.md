@@ -40,7 +40,29 @@ La versión comercial del proyecto es 1.0. Focus 2.0 identifica la etapa interna
 >
 > Para organizar varios planes, escribe o dicta una petición a Focus. Por ejemplo, pídele que te ayude a encontrar una hora para estudiar esta tarde. Puedes revisar su propuesta y pedirle que ajuste el horario antes de aceptarla.
 >
-> El dictado necesita reconocimiento de voz disponible en tu dispositivo. Para conversar con el asistente necesitas una cuenta, conexión a internet y tu permiso para enviar la petición a OpenAI. Puedes seguir usando las herramientas manuales sin activar la IA.
+> Si quieres, Focus también te escribe: hasta tres mensajes al día para preguntarte cómo te fue en algo, proponerte una idea para un rato libre o contarte un dato de lo que te gusta. Puedes contestarle en el chat. Viene apagado y lo activas tú.
+>
+> El dictado necesita reconocimiento de voz disponible en tu dispositivo. Para conversar con el asistente y recibir sus mensajes necesitas una cuenta, conexión a internet y tu permiso para enviar los datos a OpenAI. Puedes seguir usando las herramientas manuales sin activar la IA.
+
+### Texto promocional
+
+> Anota lo que tienes en mente, mira tu día de un vistazo y pídele a Focus que te ayude a organizarlo. Puedes empezar sin cuenta.
+
+### TestFlight
+
+Descripción para quienes la prueban:
+
+> Focus reúne tus pendientes, tu agenda y un asistente que te ayuda a organizar el día. Esta es una versión de prueba: puede tener errores.
+
+Qué probar:
+
+> 1. Escribe o dicta varios planes en un solo mensaje, con las horas como te salgan: «mañana dentista a las 4, el viernes cumpleaños de mi mamá y en una hora más tengo que salir».
+> 2. Sigue la conversación: cambia una hora, pide un consejo o contesta «dale».
+> 3. Activa «¿Te escribo durante el día?» en Hoy y cuéntanos si los mensajes te sirven.
+> 4. Pon un aviso a un evento, cierra la app y revisa que llegue.
+> 5. Agrega el widget de Focus a tu pantalla de inicio.
+>
+> Si algo falla, toma una captura y toca «Compartir comentarios beta».
 
 ### Notas para revisión
 
@@ -48,7 +70,15 @@ Introducir los datos de acceso solo en los campos privados de App Review tras co
 
 > You can create tasks and events without signing in. Use Pendientes to add a task, then Agenda to add an event. For cloud sync and the assistant, enter the supplied review email on the sign-in screen. A password field will appear for that account. Other accounts use an email code.
 >
-> To test the assistant, accept the AI disclosure and enter “Organiza mi tarde con una hora de estudio”. You can review the proposed time and ask for a change. Long-press a reply and choose “Reportar respuesta” to open an email draft. Calendar, microphone and notification permissions are optional. Removing an iPhone calendar event from Focus only hides it in Focus.
+> To test the assistant, accept the AI disclosure and enter “Organiza mi tarde con una hora de estudio”. You can review the proposed time and ask for a change. Long-press a reply and choose “Reportar respuesta” to open an email draft. Daily messages are off by default. To see them, tap “Sí, escríbeme” in Hoy or open Ajustes → Mensajes del día; the first one arrives as a local notification a few minutes later during daytime. Calendar, microphone and notification permissions are optional. Removing an iPhone calendar event from Focus only hides it in Focus.
+
+### Respuestas de privacidad (App Store Connect)
+
+Sin rastreo y sin publicidad. Todo se declara vinculado a la cuenta y solo para «Funcionalidad de la app», igual que `PrivacyInfo.xcprivacy`: correo electrónico, ID de usuario, ID del dispositivo, otro contenido del usuario e interacción con el producto. Desde el build 54 se declara también **nombre**: si la persona activa los mensajes del día, el nombre con que Focus la saluda se envía a OpenAI. Falta añadirlo al manifiesto en el próximo build.
+
+### Precio y países (aprobado por el titular el 22-12)
+
+Gratis, sin compras dentro de la app. Primero solo en Latinoamérica.
 
 ### Preparar la cuenta sin afectar a usuarios existentes
 
