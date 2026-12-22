@@ -1,5 +1,5 @@
 import { splitNovaSystemPrompt } from './novaPrompt.js'
-import { sanitizePendingReview } from './novaPendingReview.js'
+import { sanitizePendingReview, proposalFromReview } from './novaPendingReview.js'
 import { randomUUID } from 'node:crypto'
 import { validTimezone } from './dateContext.js'
 import { sanitizePendingProposal } from './novaPendingProposal.js'
@@ -59,7 +59,7 @@ export function sanitizeNovaRequest(raw) {
     contacts: [], profile: null, behavior: null, location: null,
   }
   result.pendingReview = sanitizePendingReview(raw.pendingReview)
-  result.pendingProposal = sanitizePendingProposal(raw.pendingProposal, result.events)
+  result.pendingProposal = sanitizePendingProposal(raw.pendingProposal, result.events) || sanitizePendingProposal(proposalFromReview(result.pendingReview), result.events)
   return { body: result }
 }
 

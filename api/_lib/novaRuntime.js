@@ -1,7 +1,7 @@
 import { sanitizePendingReview } from './novaPendingReview.js'
 import { buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText, salvageNovaPlan } from './openaiNova.js'
-import { NOVA_DOUBTS, activeIntentText, conversationReply, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, recentlyEditedTaskIds } from './novaContract.js'
+import { NOVA_DOUBTS, activeIntentText, conversationReply, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, asksAdvice, freeSlots, isAdvising, relevantDiscussed, settleOldDays, splitConversation } from './novaAdvice.js'
@@ -79,11 +79,11 @@ export function prepareNovaRoute(body, dateContext, route) {
   const temporalHints = relativeDepartureSchedule(body.message, dateContext)
     || relativeDepartureSchedule(activeIntentText(body.message, body.history), dateContext)
     // Varias actividades: una hora ya calculada por cada «en N horas más».
-    || (list => list.length ? list : null)([...relativeSchedules(body.message, dateContext), ...anchoredSchedules(body.message, body.events, dateContext)])
+    || (list => list.length ? list : null)([...relativeSchedules(body.message, dateContext), ...anchoredSchedules(body.message, body.events, dateContext), ...repeatedStart(body.message, dateContext)])
   const intent = activeIntentText(body.message, body.history)
   const times = clockMentions(intent).length + relativeOffsets(intent).length
   // Con los huecos ya calculados el consejo es concreto y no choca con la agenda.
-  let slots = !body.pendingReview && (!times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext) : null
+  let slots = !body.pendingReview && (!times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message) : null
   // Un relato largo esconde más de una cosa aunque nombre una sola hora.
   const severalActivities = times >= 2 || times === 1 && (temporalClauses(intent).length >= 2 || intent.length > 240)
   const { earlier, live } = splitConversation(body.history, body.clientNow)
@@ -229,7 +229,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       // Los bloques que ya están en la propuesta abierta no se piden de nuevo: al
       // contestar se juntan con lo que esta persona acaba de agregar.
       if (body.pendingProposal && payload.actions?.length > 1 && !activePendingProposal(body.message, body.pendingProposal, body.events)) {
-        const waiting = new Set(body.pendingProposal.actions.map(action => normalize(action.event?.title)).filter(Boolean))
+        const waiting = new Set([...body.pendingProposal.actions.map(action => action.event?.title), ...(body.pendingProposal.tasks || [])].filter(Boolean).map(normalize))
         const added = payload.actions.filter(action => !waiting.has(normalize(action.title)) || !/^create_/.test(action.type))
         if (added.length) payload = { ...payload, actions: added }
       }

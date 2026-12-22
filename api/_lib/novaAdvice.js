@@ -97,12 +97,18 @@ export function relevantDiscussed({ message, history = [], events = [], discusse
 
 const DAY_START = 8 * 60, DAY_END = 22 * 60
 /** Huecos de al menos 30 minutos entre las 8:00 y las 22:00 en los próximos 7 días. */
-export function freeSlots(events = [], context = {}) {
+/** «Organízame la tarde», «¿qué puedo hacer en la noche?»: solo se ofrece ese tramo. */
+function dayWindow(message) {
+  const text = norm(message), part = text.match(/\b(?:organi\w+|orden\w+|planific\w+|arm\w+|distribu\w+)\s+(?:bien\s+)?(?:la|mi|esta|toda la)\s+(tarde|noche|manana)\b/)?.[1]
+    || (/[?¿]/.test(message) && !/\bno\b/.test(text) && text.match(/\b(?:en|por|durante|toda) la (tarde|noche|manana)\b/g)?.length === 1 ? text.match(/\b(?:en|por|durante|toda) la (tarde|noche|manana)\b/)[1] : null)
+  return { tarde: [13 * 60, 20 * 60], noche: [19 * 60, 23 * 60], manana: [DAY_START, 13 * 60] }[part] || [DAY_START, DAY_END]
+}
+export function freeSlots(events = [], context = {}, message = '') {
   if (!context.todayISO || !context.currentTime24) return null
-  const slots = {}
+  const slots = {}, [dayStart, dayEnd] = dayWindow(message)
   for (let offset = 0; offset < 7; offset++) {
     const date = addCivilDays(context.todayISO, offset)
-    const now = offset ? DAY_START : Math.max(DAY_START, Math.ceil(minutesOf(context.currentTime24) / 15) * 15)
+    const now = offset ? dayStart : Math.max(dayStart, Math.ceil(minutesOf(context.currentTime24) / 15) * 15)
     const busy = events.filter(event => event?.date === date && !event.cancelled).map(event => {
       const [start, rangeEnd] = String(event.time || '').split(/\s+-\s+/)
       const from = minutesOf(start), to = minutesOf(event.endTime || rangeEnd)
@@ -111,8 +117,8 @@ export function freeSlots(events = [], context = {}) {
     }).filter(item => item.from !== null).sort((a, b) => a.from - b.from)
     const free = []
     let cursor = now, total = 0
-    for (const { from, to } of [...busy, { from: DAY_END, to: DAY_END }]) {
-      const end = Math.min(from, DAY_END)
+    for (const { from, to } of [...busy, { from: dayEnd, to: dayEnd }]) {
+      const end = Math.min(from, dayEnd)
       if (end - cursor >= 30) { free.push(`${clock(cursor)}-${clock(end)}`); total += end - cursor }
       cursor = Math.max(cursor, to)
     }

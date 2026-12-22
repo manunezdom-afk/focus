@@ -140,7 +140,7 @@ test('a second refinement retains a prior cutoff without history and cannot inhe
  assert.equal(valid.mode,'proposal');assert.equal(valid.replacesProposalId,proposal.id)
  assert.deepEqual(valid.actions,[])
  assert.deepEqual(valid.proposed_actions.map(action=>[action.event.title,action.event.time,action.event.endTime]),
-  [['Estudiar','6:00 PM','8:00 PM'],['Gym','4:00 PM','5:00 PM']])
+  [['Gym','4:00 PM','5:00 PM'],['Estudiar','6:00 PM','8:00 PM']]) // En el orden del día.
  const late=actions.map(action=>({...action}));late[0].time='21:00'
  const rejected=check(late)
  assert.equal(rejected.validation.ok,false)

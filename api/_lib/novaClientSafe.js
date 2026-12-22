@@ -2,6 +2,7 @@
 // le cuadra, rechaza el mensaje entero («algo no me cuadró del todo»). Aquí se
 // deja la respuesta en la forma que esa revisión acepta (NovaActionValidator y
 // NovaService de iOS), para que lo que la IA entendió siempre llegue a la agenda.
+import { draftsFromLabels } from './novaPendingReview.js'
 import { NOVA_MAX_ACTIONS } from './novaPendingReview.js'
 const fold = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const orphan = new Set(['jugar', 'comer', 'cenar', 'almorzar', 'dormir', 'salir', 'volver', 'estudiar', 'trabajar', 'leer', 'escribir',
@@ -80,7 +81,7 @@ export function clientText(text, message, recap = false) {
  * Última parada antes de contestar. `pending` es la propuesta que la persona tiene
  * abierta: la app solo acepta cambios nuevos si vienen junto con ella.
  */
-export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null, quietApp = false } = {}) {
+export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null, events = [], tasks = [], quietApp = false } = {}) {
   if (body.proposalDecision) return body
   const recap = body.mode === 'chat_only'
   const received = [...body.actions || [], ...body.proposed_actions || []]
@@ -100,10 +101,13 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
   const open = pendingReview?.id || pendingProposal?.id
   if (!open || body.replacesProposalId) return { ...body, follow_up_question: followUp, actions: proposed ? [] : actions, proposed_actions: proposed ? actions : [] }
   // Hay una propuesta en pantalla y la persona pidió otra cosa: se suma a ella.
-  if (!pendingProposal) return { ...body, actions: [], proposed_actions: [], execution_pending: false, mode: 'clarification', shouldAskUser: true, follow_up_question: null,
+  const days = new Set(actions.map(action => action.event?.date || action.task?.date).filter(Boolean)), date = days.size === 1 ? [...days][0] : null
+  const drafts = pendingReview ? draftsFromLabels(pendingReview.actionLabels, { events, tasks, date }) || pendingProposal?.actions : pendingProposal.actions
+  if (!drafts) return { ...body, actions: [], proposed_actions: [], execution_pending: false, mode: 'clarification', shouldAskUser: true, follow_up_question: null,
     reply: 'Tienes una propuesta sin responder. Pulsa Aplicar o descártala, y seguimos con esto.' }
-  const named = new Set(actions.flatMap(action => action.event ? [fold(action.event.title)] : action.type === 'edit_event' ? [action.id] : []))
-  const waiting = pendingProposal.actions.filter(action => !named.has(action.event ? fold(action.event.title) : action.id))
+  const nameOf = action => action.event ? fold(action.event.title) : action.task ? `tarea ${fold(action.task.label)}` : action.id
+  const named = new Set(actions.filter(action => action.event || action.task || action.id).map(nameOf))
+  const waiting = drafts.filter(action => !named.has(nameOf(action)))
     .map(action => action.event ? { type: 'add_event', event: { section: 'evening', icon: 'event', ...action.event } } : action)
   const together = [...waiting, ...actions].slice(0, NOVA_MAX_ACTIONS)
   const outside = waiting.length + actions.length - together.length

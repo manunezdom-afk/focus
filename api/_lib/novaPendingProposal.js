@@ -52,7 +52,8 @@ export function sanitizePendingProposal(raw, events = []) {
       actions.push({ type: 'edit_event', id: original.id, updates })
     } else return null
   }
-  return { id: raw.id, status: 'not_saved', originalRequest: raw.originalRequest.trim(), actions }
+  const tasks = Array.isArray(raw.tasks) ? raw.tasks.filter(label => bounded(label, 120)).slice(0, NOVA_MAX_ACTIONS) : []
+  return { id: raw.id, status: 'not_saved', originalRequest: raw.originalRequest.trim(), actions, ...(tasks.length ? { tasks } : {}) }
 }
 const dayName = '(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)'
 /** Lo que el ajuste pide cambiar de forma explícita: otro día u otra duración. */
@@ -96,7 +97,7 @@ export function pendingProposalSchedules(pending, events = []) {
 // A refinement replaces the entire pending calendar batch. Do not silently
 // drop a block, add a new objective, convert an edit into a duplicate, or alter
 // allocations while satisfying a new cutoff. Unsupported changes ask again.
-export function pendingReplacementIssues(pending, actions, events = [], asked = { day: false, duration: false }) {
+export function pendingReplacementIssues(pending, actions, events = [], asked = { day: false, duration: false }, message = '') {
   if (actions.some(action => !['add_event', 'edit_event'].includes(action.type))) return ['pending_proposal_non_calendar_action']
   const expected = pendingProposalSchedules(pending, events)
   const actual = pendingProposalSchedules({ actions }, events)
@@ -111,7 +112,11 @@ export function pendingReplacementIssues(pending, actions, events = [], asked = 
     }
     return groups
   }
-  const before = totals(expected), after = totals(actual)
+  const before = totals(expected), after = totals(actual), said = norm(message)
+  // «Saca el baño»: lo que pidió sacar no tiene que volver.
+  if (/\b(?:quita|saca|elimina|borra|sin|menos|excepto)\w*\b/.test(said)) for (const key of [...before.keys()]) {
+    if (!after.has(key) && after.size && key.split(/[:\s]+/).slice(1).some(word => word.length > 3 && said.includes(word))) before.delete(key)
+  }
   if (before.size !== after.size || [...before.keys()].some(key => !after.has(key))) return ['pending_proposal_incomplete_replacement']
   if (!asked.duration && [...before].some(([key, value]) => value.duration !== after.get(key).duration ||
       (key.startsWith('edit:') || value.duration === 0) && value.count !== after.get(key).count)) return ['pending_proposal_duration_changed']

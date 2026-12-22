@@ -225,3 +225,121 @@ test('«todos los meses», después de anotarla, agrega los que siguen', async (
     assert.ok(all(out).every(({ type, task }) => type === 'add_task' && task.label === 'Pagar el arriendo'))
   }
 })
+
+test('«cada 8 horas por 3 días» deja todos los avisos, y dice cuál es el último', async () => {
+  const text = 'tengo que tomar un antibiótico cada 8 horas por 3 días, empiezo mañana a las 8 de la mañana'
+  const out = await ask(text, wirePlan([create('Tomar antibiótico', days.mañana, '08:00', text, { type: 'create_reminder', category: 'salud' })], { userConfirmationText: 'Te lo recordaré cada 8 horas durante 3 días.' }), { events: [] })
+  assert.deepEqual(out.actions.map(({ type, event, recurrence }) => [type, event.date, event.time, recurrence.pattern, recurrence.count]), [
+    ['add_recurring_event', days.mañana, '8:00 AM', 'daily', 3], ['add_recurring_event', days.mañana, '4:00 PM', 'daily', 3], ['add_recurring_event', addDays(days.mañana, 1), '12:00 AM', 'daily', 3]])
+  assert.equal(new Set(out.actions.map(action => action.actionId)).size, 3)
+  assert.match(out.follow_up_question, /^Son 9 avisos: el último es el \S+ \d+ a las 00:00\.$/)
+  // Cada 2 horas no se repite de noche: llega hasta las 22:00.
+  const water = 'recuérdame tomar agua cada 2 horas desde las 4 de la tarde'
+  const today = await ask(water, wirePlan([create('Tomar agua cada 2 horas', days.mañana, '16:00', water, { type: 'create_reminder' })]), { events: [] })
+  assert.deepEqual(all(today).map(({ type, event }) => [type, event.title, event.time]), ['4:00 PM', '6:00 PM', '8:00 PM', '10:00 PM'].map(time => ['add_event', 'Tomar agua', time]))
+})
+test('un plan para toda la semana trae cada día que nombra', async () => {
+  const text = 'hazme un plan de estudio para toda la semana, 1 hora al día', first = days.mañana, dates = Array.from({ length: 5 }, (_, index) => addDays(first, index))
+  const name = date => `${new Date(`${date}T12:00:00Z`).toLocaleDateString('es', { weekday: 'long', timeZone: 'UTC' })} ${Number(date.slice(8))}`
+  const block = create('Estudiar', first, '08:00', text, { durationMinutes: 60, category: 'estudio' })
+  const range = await ask(text, wirePlan([block], { mode: 'proposal', userConfirmationText: `Propongo estudiar 1 hora al día de ${name(dates[0])} a ${name(dates[4])}, a las 08:00. ¿Confirmas el plan?` }), { events: [] })
+  assert.deepEqual(range.proposed_actions.map(({ event }) => [event.date, event.time, event.endTime]), dates.map(date => [date, '8:00 AM', '9:00 AM']))
+  const list = await ask(text, wirePlan([block], { mode: 'proposal', userConfirmationText: `Entonces: ${name(dates[0])}, ${name(dates[2])} y ${name(dates[4])}, a las 08:00. ¿Confirmas?` }), { events: [] })
+  assert.deepEqual(list.proposed_actions.map(({ event }) => event.date), [dates[0], dates[2], dates[4]])
+})
+test('un pago con día y sin hora es un pendiente: no pregunta la hora', async () => {
+  const text = 'el 5 de cada mes pago el arriendo y el 10 la tarjeta'
+  const out = await ask(text, wirePlan([create('Pagar el arriendo', '2027-01-05', null, 'el 5 de cada mes pago el arriendo'), create('Pagar la tarjeta', '2027-01-10', null, 'el 10 la tarjeta')]), { tasks: [], events: [] })
+  assert.equal(all(out).length, 12)
+  assert.deepEqual(all(out).filter(({ task }) => task.label === 'Pagar la tarjeta').map(({ task }) => task.date).sort(), ['2027-01-10', '2027-02-10', '2027-03-10', '2027-04-10', '2027-05-10', '2027-06-10'])
+  // Lo que ya estaba anotado no va dos veces.
+  const rent = { id: 't-renta', label: 'Pagar el arriendo', done: false, date: '2027-01-05' }, history = chat('necesito acordarme de pagar el arriendo el 5', 'Tarea «Pagar el arriendo» agregada.')
+  for (const action of [{ type: 'edit_task', targetTaskId: 't-renta', dateISO: '2027-01-05' }, { type: 'create_task', title: 'Pagar el arriendo', dateISO: '2027-01-05' }]) {
+    const more = await ask('todos los meses', wirePlan([wireAction({ sourceText: 'todos los meses', ...action })]), { tasks: [rent], history })
+    assert.deepEqual(more.actions.map(({ task }) => task.date), ['2027-02-05', '2027-03-05', '2027-04-05', '2027-05-05', '2027-06-05'], action.type)
+    assert.equal(more.calls, 1, action.type)
+  }
+})
+test('el segundo aviso sin decir de qué es de lo que se acaba de anotar', async () => {
+  const text = 'mañana a las 3 tengo reunión, avísame un día antes y una hora antes'
+  const out = await ask(text, wirePlan([create('Reunión', days.mañana, '15:00', 'mañana a las 3 tengo reunión, avísame un día antes', { reminderOffsetMinutes: 1440 }),
+    wireAction({ type: 'edit_event', reminderOffsetMinutes: 60, confidence: 'low', sourceText: 'una hora antes' })], { needsClarification: true, clarificationQuestion: '¿Quieres que también te avise una hora antes de la reunión?' }), { events: [] })
+  assert.deepEqual(out.actions.map(({ event }) => [event.title, event.reminderOffsets]), [['Reunión', [1440, 60]]])
+  assert.equal(out.calls, 1)
+  assert.equal(out.follow_up_question, null)
+})
+
+const onScreen = 'Preparé una propuesta. Revisa los cambios y pulsa Aplicar para confirmarlos.'
+const review = (originalRequest, ...actionLabels) => ({ id: 'propuesta-1', originalRequest, actionLabels })
+const names = list => list.map(({ type, event, task, id }) => [type, event?.title || task?.label || id, event?.time || task?.date || null])
+test('una propuesta con tareas se ajusta igual que una de puros horarios', async () => {
+  const text = 'organízame la tarde de mañana: estudiar 2 horas, gimnasio 1 hora y comprar comida', said = 'mejor el gimnasio primero'
+  const pendingReview = review(text, `Crear: Estudiar · ${days.mañana} · 1:00 PM–3:00 PM`, `Crear: Gimnasio · ${days.mañana} · 3:00 PM–4:00 PM`, 'Añadir tarea: Comprar comida')
+  const batch = [create('Gimnasio', days.mañana, '13:00', said, { durationMinutes: 60 }), create('Estudiar', days.mañana, '14:00', said, { durationMinutes: 120 }),
+    wireAction({ type: 'create_task', title: 'Comprar comida', dateISO: days.mañana, sourceText: said })]
+  for (const actions of [batch, batch.slice(0, 2)]) {
+    const out = await ask(said, wirePlan(actions, { mode: 'proposal', userConfirmationText: 'Primero gimnasio y después estudiar. ¿Confirmas?' }), { events: [], tasks: [], pendingReview, history: chat(text, onScreen) })
+    assert.deepEqual(names(out.proposed_actions), [['add_event', 'Gimnasio', '1:00 PM'], ['add_event', 'Estudiar', '2:00 PM'], ['add_task', 'Comprar comida', days.mañana]])
+    assert.equal(out.replacesProposalId, 'propuesta-1')
+    assert.equal(out.calls, 1)
+  }
+})
+test('«el estudio en la mañana», «el jueves no puedo» y «saca el baño» ajustan la propuesta', async () => {
+  const blocks = (...list) => list.map(([title, date, time, endTime]) => ({ type: 'add_event', event: { title, date, time, endTime } }))
+  const turn = (text, request, before, after, fields = {}) => ask(text, wirePlan(after.map(([title, date, time, durationMinutes]) => create(title, date, time, text, { durationMinutes })), { mode: 'proposal' }), {
+    events: [], history: chat(request, onScreen), pendingReview: review(request, ...before.map(([title, date, time, end]) => `Crear: ${title} · ${date} · ${time}–${end}`)),
+    pendingProposal: { id: 'propuesta-1', originalRequest: request, actions: blocks(...before) }, ...fields })
+  const morning = await turn('el estudio en la mañana', 'ordéname el sábado: lavar el auto y estudiar 2 horas',
+    [['Lavar el auto', days.sábado, '7:00 PM', '8:00 PM'], ['Estudiar', days.sábado, '8:00 PM', '10:00 PM']], [['Lavar el auto', days.sábado, '19:00', 60], ['Estudiar', days.sábado, '09:00', 120]])
+  assert.deepEqual(names(morning.proposed_actions), [['add_event', 'Estudiar', '9:00 AM'], ['add_event', 'Lavar el auto', '7:00 PM']])
+  assert.equal(morning.calls, 1)
+  const week = [days.mañana, days.jueves, days.viernes].map(date => ['Estudiar', date, '9:00 AM', '10:00 AM'])
+  const off = await turn('el jueves no puedo', 'hazme un plan de estudio para toda la semana, 1 hora al día', week, [['Estudiar', days.mañana, '09:00', 60], ['Estudiar', days.viernes, '09:00', 60]])
+  assert.deepEqual(off.proposed_actions.map(({ event }) => event.date), [days.mañana, days.viernes])
+  assert.equal(off.calls, 1)
+  const house = [['Ordenar la cocina', days.sábado, '9:00 AM', '10:00 AM'], ['Ordenar el baño', days.sábado, '10:00 AM', '11:00 AM']]
+  const less = await turn('saca el baño', 'hazme un plan para ordenar mi casa el sábado', house, [['Ordenar la cocina', days.sábado, '09:00', 60]])
+  assert.deepEqual(names(less.proposed_actions), [['add_event', 'Ordenar la cocina', '9:00 AM']])
+  assert.equal(less.replacesProposalId, 'propuesta-1')
+})
+test('con algo por borrar en pantalla, un encargo nuevo se suma: no se queda esperando', async () => {
+  const doctor = event('e-medico', 'Médico', days.mañana, '10:00 AM'), day = Number(days.mañana.slice(8))
+  const context = { events: [doctor], tasks: [], history: chat('mañana a las 10 tengo médico', 'Listo, Médico mañana a las 10:00.', 'cancélalo', onScreen), pendingReview: review('cancélalo', `Eliminar: Médico · ${day} dic · 10:00`) }
+  const said = 'y agrega dentista el viernes a las 5', dentist = create('Dentista', days.viernes, '17:00', said, { category: 'salud' })
+  for (const [mode, actions] of [['chat_with_action', [dentist]], ['proposal', [wireAction({ type: 'delete_event', targetEventId: 'e-medico', sourceText: said }), dentist]]]) {
+    const out = await ask(said, wirePlan(actions, { mode }), context)
+    assert.deepEqual(names(out.proposed_actions), [['delete_event', 'e-medico', null], ['add_event', 'Dentista', '5:00 PM']], mode)
+    assert.equal(out.replacesProposalId, 'propuesta-1', mode)
+  }
+})
+test('descartar y aplicar se entienden como los dice la gente', async () => {
+  const context = { events: [event('e-medico', 'Médico', days.mañana, '10:00 AM')], history: chat('cancela el médico', onScreen), pendingReview: review('cancela el médico', 'Eliminar: Médico · 23 dic · 10:00') }
+  for (const text of ['no, mejor déjalo', 'no, déjalo así', 'mejor no', 'no gracias', 'olvídalo', 'no lo borres']) {
+    const out = await ask(text, wirePlan([], { mode: 'proposal_discard' }), context)
+    assert.equal(out.proposalDecision?.decision, 'discard', text)
+  }
+  for (const text of ['listo, agéndalo', 'sí', 'ya, dale', 'está perfecto, aplícalo']) {
+    const out = await ask(text, wirePlan([], { mode: 'confirmation' }), context)
+    assert.equal(out.proposalDecision?.decision, 'confirm', text)
+  }
+  // «No, a las 6» o «pero el jueves no» no botan ni aplican nada por su cuenta.
+  for (const [text, mode] of [['no, mejor a las 6', 'proposal_discard'], ['sí, pero el jueves no', 'confirmation']]) {
+    const out = await ask(text, [wirePlan([], { mode }), wirePlan([], { mode })], context)
+    assert.equal(out.proposalDecision, undefined, text)
+  }
+  // Si lo último fue una pregunta del ajuste, «agéndalo» no aplica lo que no pidió.
+  const asked = await ask('ya, agéndalo', wirePlan([], { mode: 'chat_only', userConfirmationText: '¿Con qué día reemplazo el jueves?' }), { ...context, history: [...context.history, ...chat('el jueves no puedo', '¿Qué otro día quieres usar?')] })
+  assert.equal(asked.proposalDecision, undefined)
+})
+test('«cámbialos a las 9» habla de toda la serie', async () => {
+  const yoga = Array.from({ length: 4 }, (_, index) => event(`e-yoga-${index}`, 'Yoga', addDays(days.lunes, index * 7), '8:00 AM'))
+  const out = await ask('cámbialos a las 9', edit('e-yoga-0', 'cámbialos a las 9', { time: '09:00' }), { events: yoga, history: chat('todos los lunes a las 8 yoga', 'Listo. Te dejé «Yoga» todos los lunes a las 08:00 (4 próximas).', 'bórralos', onScreen, 'no, déjalos', 'De acuerdo. No apliqué la propuesta.') })
+  assert.equal(all(out).length, 4)
+})
+test('«recuérdame tomar agua cada 2 horas» parte en dos horas, sin preguntar desde cuándo', async () => {
+  const text = 'recuérdame tomar agua cada 2 horas'
+  const out = await ask(text, wirePlan([create('Tomar agua', days.hoy, '14:00', text, { type: 'create_reminder' })]), { events: [] })
+  assert.ok(all(out).length > 1)
+  assert.ok(all(out).every(({ event }) => event.title === 'Tomar agua' && event.date === days.hoy))
+  assert.equal(out.calls, 1)
+})
