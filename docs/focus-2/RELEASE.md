@@ -14,7 +14,9 @@ Focus convierte lo que tienes en mente en un siguiente paso: **capturar → orga
 
 Se empieza sin cuenta, con listas vacías y datos en este iPhone. Los ejemplos se identifican y no se guardan automáticamente. La captura manual funciona sin IA. Las conversaciones con el asistente requieren cuenta, conexión y consentimiento para enviarse a OpenAI. El dictado exige reconocimiento disponible en el dispositivo y permite revisar el texto.
 
-El calendario del iPhone se consulta con permiso y se modifica en Calendario. Un evento del iPhone se puede eliminar de Focus: deja de verse en Focus y sigue igual en Calendario. Una fecha límite de tarea no programa automáticamente un aviso: los avisos se configuran en los eventos.
+El calendario del iPhone se consulta con permiso, que se ofrece en la bienvenida, y nunca se modifica. Desde el build 55, un evento del iPhone se abre, se cambia y se elimina en Focus: lo cambiado pasa a ser un evento de Focus y el original sigue igual en Calendario. El asistente conoce esos eventos solo si la persona lo permite (título, día y hora).
+
+Toda actividad con hora avisa 10 minutos antes y a la hora, salvo que la persona elija otra cosa en Ajustes o en la actividad. Con iOS 26 y su permiso, también puede sonar como alarma («despiértame a las 9»); no aparece en la app Reloj. Un pendiente con hora avisa 30 minutos antes de vencer.
 
 No anunciar importación desde fotos, recordatorios geográficos, voz conversacional continua, conexiones directas con Google/Outlook ni planificación autónoma.
 
@@ -58,9 +60,11 @@ Qué probar:
 
 > 1. Escribe o dicta varios planes en un solo mensaje, con las horas como te salgan: «mañana dentista a las 4, el viernes cumpleaños de mi mamá y en una hora más tengo que salir».
 > 2. Sigue la conversación: cambia una hora, pide un consejo o contesta «dale».
-> 3. Activa «¿Te escribo durante el día?» en Hoy y cuéntanos si los mensajes te sirven.
-> 4. Pon un aviso a un evento, cierra la app y revisa que llegue.
-> 5. Agrega el widget de Focus a tu pantalla de inicio.
+> 3. Dile «tengo que salir en 5 minutos» y revisa que llegue el aviso, con Focus abierto y cerrado.
+> 4. Si tu iPhone tiene iOS 26, pídele «despiértame mañana a las 8»: suena como alarma, también en silencio.
+> 5. Trae el calendario de tu iPhone y entra a una videollamada con el botón «Unirse».
+> 6. Activa «¿Te escribo durante el día?» en Hoy y cuéntanos si los mensajes te sirven.
+> 7. Agrega el widget de Focus a tu pantalla de inicio.
 >
 > Si algo falla, toma una captura y toca «Compartir comentarios beta».
 
@@ -70,7 +74,9 @@ Introducir los datos de acceso solo en los campos privados de App Review tras co
 
 > You can create tasks and events without signing in. Use Pendientes to add a task, then Agenda to add an event. For cloud sync and the assistant, enter the supplied review email on the sign-in screen. A password field will appear for that account. Other accounts use an email code.
 >
-> To test the assistant, accept the AI disclosure and enter “Organiza mi tarde con una hora de estudio”. You can review the proposed time and ask for a change. Long-press a reply and choose “Reportar respuesta” to open an email draft. Daily messages are off by default. To see them, tap “Sí, escríbeme” in Hoy or open Ajustes → Mensajes del día; the first one arrives as a local notification a few minutes later during daytime. Calendar, microphone and notification permissions are optional. Removing an iPhone calendar event from Focus only hides it in Focus.
+> To test the assistant, accept the AI disclosure and enter “Organiza mi tarde con una hora de estudio”. You can review the proposed time and ask for a change. Long-press a reply and choose “Reportar respuesta” to open an email draft. Daily messages are off by default. To see them, tap “Sí, escríbeme” in Hoy or open Ajustes → Mensajes del día; the first one arrives as a local notification a few minutes later during daytime. Calendar, microphone, notification and alarm permissions are optional.
+>
+> On iOS 26, ask “Despiértame mañana a las 8” to set an alarm (AlarmKit). iOS asks for the alarm permission the first time; without it, Focus sends a notification instead. iPhone calendar events can be opened, edited and removed inside Focus. An edited event is kept as a Focus event and the original in Calendar is never changed. The assistant only receives their title, day and time if the user allows it.
 
 ### Respuestas de privacidad (App Store Connect)
 
@@ -87,6 +93,7 @@ Gratis, sin compras dentro de la app. Primero solo en Latinoamérica: 17 países
 - Idioma principal español (México), con nombre, subtítulo, textos y cinco capturas. Apple pide ahora las de 6,3″ (1206×2622); salen de las de `app-store/screenshots-6.9/` reducidas con `sips`.
 - Inglés (EE. UU.) venía de mayo con el nombre «UseFocus». Lleva una descripción breve que avisa que la app está solo en español.
 - Categoría Productividad, edad 13+ y salida **manual**: aunque Apple la apruebe, no se publica sola.
+- **Al subir el build 55:** cambiar en App Store Connect los textos de «Qué probar» y las notas de revisión por los de arriba (avisos, alarmas y calendario). Lo cargado hoy es del build 54.
 - Build 54 subido. TestFlight: textos para quienes prueban y notas de revisión. Se reutiliza el grupo externo «focus piloto», que ya tiene enlace público con 10 cupos.
 
 ### Preparar la cuenta sin afectar a usuarios existentes

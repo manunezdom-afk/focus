@@ -20,6 +20,35 @@ El dueño reportó: «cuando le hablo con muchas cosas, no lo manda, se queda qu
 | iPhone | Lo recién creado subía a la nube y volvía con diferencias invisibles; si justo pedías cambiarlo, decía «Los elementos cambiaron». | Solo cuenta como cambio lo que una persona vería. |
 | iPhone | Tocar la X después de «Enviar» mandaba igual. | La X siempre cancela. |
 
+## Lo que apareció el mismo día y también quedó resuelto
+
+| Dónde | Qué pasaba | Arreglo |
+|---|---|---|
+| Servidor | «Cambia la reunión a las 4:30»: había dos reuniones con nombres parecidos y se cambió la de la otra semana. | Con dos que calzan, se pregunta cuál. «La de hoy» o «la del martes» se entienden solas. |
+| Servidor | A los cinco mensajes seguidos decía que esperara. | Quince por minuto. Una variable de Vercel seguía imponiendo el límite viejo; el chequeo diario ahora muestra el que rige de verdad. |
+| iPhone | «Tengo que… en 5 minutos» se guardaba y no avisaba: solo avisaba si el mensaje decía «recuérdame» o «avísame». | Toda actividad con hora avisa 10 minutos antes y a la hora, también con Focus abierto. Se cambia en Ajustes o en cada actividad, y el recibo dice cuándo va a avisar. |
+| Servidor | «En 1 minuto», dicho a los 55 segundos, daba una hora que ya había pasado al llegar la respuesta. | Se cuenta desde el minuto más cercano. |
+| Servidor | «El sábado a las 9 es el cumpleaños de mi mamá, ¿qué le regalo?» se contestaba como si estuviera guardado, sin guardarlo. | Se anota y se contesta. Si la IA solo contesta, lo piensa otra vez. |
+| Servidor | Repetir algo que ya estaba guardado proponía duplicarlo. | No se duplica; lo nuevo (un aviso, una alarma, cuánto dura) se agrega a la actividad que está. |
+| iPhone | Un evento del Calendario mostraba el link escrito en gris y al tocarlo mandaba al Calendario. | Se abre y se cambia en Focus, y el link es un botón («Unirse a Zoom»). |
+
+Alarmas (nuevo): «despiértame a las 9» pone una alarma con AlarmKit, que suena con el iPhone en silencio. Necesita iOS 26 y un permiso aparte. Sin eso llega una notificación, y Focus lo dice. La alarma vive en Focus: no aparece en la app Reloj.
+
+### Con la IA real, sin tocar cuentas
+
+| Qué | Resultado |
+|---|---|
+| 18 mensajes que cuentan algo, preguntan algo o las dos cosas, seis veces cada uno | 108 de 108 |
+| 25 pedidos de alarma o aviso, tres veces cada uno | 75 de 75 |
+| 27 pedidos con el chat y la agenda llenos, dos veces cada uno | 54 de 54 |
+| 6 cambios con dos reuniones parecidas, tres veces cada uno | 17 de 18; en el otro preguntó cuál, sin cambiar nada |
+
+### Límites que se conocen
+
+- Un evento que termina pasada la medianoche se guarda hasta las 23:59.
+- Un evento del iPhone cambiado en Focus no sigue los cambios posteriores del original, y el aviso del Calendario suena a la hora vieja.
+- El iPhone guarda una cantidad limitada de alarmas: Focus pone las 24 más próximas y las demás avisan con una notificación hasta que se vuelve a abrir la app.
+
 ## Cómo se prueba
 
 - `scripts/voice-lab.sh largo`: pasa una grabación por el mismo código del micrófono dentro del iPhone y compara palabra por palabra. El audio no sale del teléfono.
