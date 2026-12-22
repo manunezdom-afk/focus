@@ -29,8 +29,12 @@ for(const [message,title,minutes] of cases)test(`relative event: ${message}`,()=
  assert.equal(out.mode,'chat_with_action');assert.equal(out.actions.length,1)
  assert.equal(out.actions[0].event.date,expected.todayISO)
  assert.equal(out.actions[0].event.endTime,null)
- const wrong=result(message,title,'15:00')
- assert.ok(wrong.validation.issues.includes('relative_time_conflict'));assert.equal(wrong.actions.length,0)
+ // La suma la hace el servidor: un error de cálculo del modelo no llega a la persona.
+ for(const slip of ['15:00',expected.currentTime24.slice(0,3)+'00']){
+  const fixed=result(message,title,slip)
+  assert.equal(fixed.validation.ok,true,JSON.stringify(fixed.validation))
+  assert.deepEqual(fixed.actions,out.actions)
+ }
 })
 for(const [message,time,date] of [['hoy más rato como a las 5 salgo','17:00',context.todayISO],['mañana como a las 8 tengo fútbol','20:00',context.tomorrow]])test(message,()=>{
  const out=result(message,message.includes('fútbol')?'Fútbol':'Salir',time,date)

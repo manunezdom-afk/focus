@@ -3,22 +3,59 @@
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/\b([ap])\s*\.\s*m\.?/g, '$1m')
 const words = ['cero','una','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once','doce']
+const hourWord = `(?:\\d{1,2}|${words.slice(1).join('|')}|uno)`
+const hourOf = word => /^\d/.test(word) ? Number(word) : word === 'uno' ? 1 : words.indexOf(word)
+// «12 de la noche» es medianoche y «1 de la noche» es la madrugada, no las 13.
+function withPeriod(hour, period) {
+  const base = hour % 12
+  if (/noche/.test(period)) return base < 6 ? base : base + 12
+  return base + (/pm|tarde/.test(period) ? 12 : 0)
+}
 export function explicitClockEvidence(text) {
   const value = norm(text)
-  const number = `(?:\\d{1,2}|${words.slice(1).join('|')}|uno)`
-  const pattern = new RegExp(`\\b(a las?\\s+)?(${number})(?::([0-5]\\d))?\\s*(am|pm|de la manana|de la madrugada|de la tarde|de la noche)?\\b`, 'g')
+  const pattern = new RegExp(`\\b(a las?\\s+)?(${hourWord})(?::([0-5]\\d))?\\s*(am|pm|de la manana|de la madrugada|de la tarde|de la noche)?\\b`, 'g')
   const clocks = []
   for (const match of value.matchAll(pattern)) {
     if (!match[1] && !match[3] && !match[4]) continue
-    let hour = /^\d/.test(match[2]) ? Number(match[2]) : match[2] === 'uno' ? 1 : words.indexOf(match[2])
+    const before = value.slice(0, match.index), after = value.slice(match.index + match[0].length)
+    // «20 para las 9», «las 20 y media», «de 4 a 5 pm», «hasta las 11 pm»: esa
+    // cifra no es por sí sola la hora de inicio, así que no puede contradecirla.
+    if (/^\s*(?:horas?\s+|hrs?\s+)?(?:y\s+(?:media|cuarto|pico|\d{1,2}\b(?!\s*(?:horas?|minutos?|:)))|[0-5]\d\b|\.[0-5]\d\b|(?:minutos?\s+)?(?:para|pa)\s+las?\s+(?:\d|[a-z]+\b))/.test(after)
+      || /\b(?:para|pa|hasta|antes de|despues de)\s+(?:las?\s+)?$/.test(before)
+      || new RegExp(`\\b(?:de|desde|entre)\\s+(?:las?\\s+)?${hourWord}(?::[0-5]\\d)?\\s*(?:am|pm)?\\s+(?:a|y|hasta)\\s+(?:las?\\s+)?$`).test(before + (match[1] || ''))) { clocks.push(null); continue }
+    let hour = hourOf(match[2])
     if (match[4]) {
       if (hour < 1 || hour > 12) continue
-      hour = hour % 12 + (/pm|tarde|noche/.test(match[4]) ? 12 : 0)
+      hour = withPeriod(hour, match[4])
     } else if (!match[3] && hour <= 12) { clocks.push(null); continue } // Ambiguous starts must not turn a range end into the start.
     if (hour > 23) continue
     clocks.push(`${String(hour).padStart(2, '0')}:${match[3] || '00'}`)
   }
   return clocks.length === 1 ? clocks[0] : null
+}
+
+/**
+ * Horas de reloj nombradas en el texto, en minutos de una esfera de 12 horas:
+ * sirve para reconocer que una hora la dijo la persona, no para elegirla.
+ */
+export function clockMentions(text) {
+  const value = norm(text), found = []
+  const minutesOf = (mm, extra) => Number(mm || (extra === 'media' ? 30 : extra === 'cuarto' ? 15 : /^\d+$/.test(extra || '') ? extra : 0))
+  const pattern = new RegExp(`(?:\\b(cuarto|cinco|diez|veinte|veinticinco|5|10|20|25)\\s+(?:minutos\\s+)?(?:para|pa)\\s+)?(\\blas?\\s+|\\btipo\\s+)?\\b(${hourWord})(?:[:.]([0-5]\\d))?(?:\\s+y\\s+(media|cuarto|\\d{1,2}(?!\\s*(?:horas?|minutos?))))?\\s*(am\\b|pm\\b|hrs?\\b|de la (?:manana|madrugada|tarde|noche)\\b)?`, 'g')
+  for (const match of value.matchAll(pattern)) {
+    if (!match[2] && !match[4] && !match[6]) continue
+    if (/^hrs?$/.test(match[6] || '') && (/\b(?:en|por|durante|dentro de|unas?|como)\s+$/.test(value.slice(0, match.index)) || /^\s+mas\b/.test(value.slice(match.index + match[0].length)))) continue
+    const hour = hourOf(match[3])
+    if (hour > 24) continue
+    const early = { cuarto: 15, cinco: 5, diez: 10, veinte: 20, veinticinco: 25 }[match[1]] ?? Number(match[1] || 0)
+    found.push(((hour % 12) * 60 + minutesOf(match[4], match[5]) - early + 720) % 720)
+  }
+  for (const word of value.match(/\b(?:mediodia|medio dia|medianoche)\b/g) || []) if (word) found.push(0)
+  return found
+}
+export const saysClock = (text, time) => {
+  const [hour, minute] = String(time).split(':').map(Number)
+  return clockMentions(text).includes((hour % 12) * 60 + minute)
 }
 
 // Existing product rule: an undated personal capture is today, only if still
@@ -29,6 +66,8 @@ export function personalCaptureEvidence(text, context) {
   if (!/^(?:(?:hoy(?: dia)?|manana|pasado manana)\s+)?(?:te\s+)?(?:tengo(?: que)?|debo|necesito|voy|salgo|me voy)\s+\S/.test(value)) return null
   const time = explicitClockEvidence(value)
   if (!time) return null
+  // «la prueba de mañana» nombra la prueba, no el día de esta actividad.
+  if (/\bde manana\b/.test(value)) return null
   let dateISO, source
   if (/\bpasado manana\b/.test(value)) { dateISO = context.dayAfter; source = 'explicit' }
   else if (/\bmanana\b/.test(value.replace(/de la manana/g, ''))) { dateISO = context.tomorrow; source = 'explicit' }
@@ -36,6 +75,8 @@ export function personalCaptureEvidence(text, context) {
   else {
     if (/\b(?:ayer|lunes|martes|miercoles|jueves|viernes|sabado|domingo|dia|semana|mes|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|proxim\w*|otra|ese|entonces)\b|\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}/.test(value)) return null
     dateISO = context.todayISO; source = 'default_today'
+    // Dicho de tarde o de noche, «a la 1 de la madrugada» es la que viene.
+    if (time < '06:00' && context.currentTime24 >= '12:00') { dateISO = context.tomorrow; source = 'next_small_hours' }
   }
   if (!dateISO) return null
   return { time, dateISO, source, elapsed: dateISO < context.todayISO || dateISO === context.todayISO && time <= context.currentTime24 }

@@ -154,9 +154,9 @@ test('exact relative departures cannot silently become tasks or the wrong clock 
   const task=validate(wirePlan([wireAction({title,sourceText:message})]),message)
   assert.deepEqual(task.validation.issues,['timed_departure_as_task']);assert.equal(task.actions.length,0)
   const wrong=validate(wirePlan([event({title,sourceText:message,time:'20:00'})]),message)
-  assert.ok(wrong.validation.issues.includes('relative_time_conflict'));assert.equal(wrong.actions.length,0)
   const correct=validate(wirePlan([event({title,sourceText:message,time:relative.time,dateISO:relative.dateISO})]),message)
   assert.equal(correct.validation.ok,true,JSON.stringify(correct.validation))
+  assert.deepEqual(wrong.actions,correct.actions)
  }
 })
 

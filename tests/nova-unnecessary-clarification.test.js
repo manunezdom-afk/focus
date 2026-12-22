@@ -117,7 +117,9 @@ test('missing/ambiguous task and missing date ask a specific question without cr
 test('explicit 10 AM overrides a contextual 22:00 interpretation; reminder instructions are never titles', () => {
   const message = 'mañana tengo que ir a un bar con la agustina a las 10 de la mañana acuérdame'
   const wrong = validate(wirePlan([action(message, { title: 'Ir a un bar con Agustina', dateISO: context.tomorrow, time: '22:00' })]), message)
-  assert.ok(wrong.validation.issues.includes('explicit_time_conflict'))
+  assert.equal(wrong.actions[0].event.time, '10:00 AM')
+  const other = validate(wirePlan([action(message, { title: 'Ir a un bar con Agustina', dateISO: context.tomorrow, time: '11:30' })]), message)
+  assert.ok(other.validation.issues.includes('explicit_time_conflict'))
   const correct = validate(wirePlan([action(message, { title: 'Ir a un bar con Agustina', dateISO: context.tomorrow, time: '10:00' })]), message)
   assert.equal(correct.validation.ok, true)
   const leaked = validate(wirePlan([action(message, { title: 'Ir a un bar con Agustina acuérdame', dateISO: context.tomorrow, time: '10:00' })]), message)

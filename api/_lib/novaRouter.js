@@ -1,4 +1,6 @@
 import { activeIntentText, relativeMotionMinutes } from './novaContract.js'
+import { relativeOffsets } from './novaTemporalEvidence.js'
+import { clockMentions } from './novaCaptureEvidence.js'
 import { novaInputTokenLimit, novaOutputTokenLimit } from './novaSafety.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 
@@ -36,6 +38,7 @@ export function analyzeNovaRequest(body = {}) {
   const bulkDestructive = /\b(?:borra\w*|elimina\w*|olvida\w*)[^.!?]{0,60}\b(?:todo|todos|toda|todas|complet[oa])\b/.test(text)
   const actions = matches(text, /\b(?:comprar|pagar|llamar|mandar|enviar|estudiar|gym|gimnasio|futbol|universidad|clase|prueba|reunion|dormir|sueno|trabajar|focus)\b/g)
   const explicitTimes = matches(text, /\b(?:a las?\s*\w+|\d{1,2}:\d{2})\b/g)
+  const timeMentions = clockMentions(body.message).length + relativeOffsets(body.message).length
   const independentClauses = text.split(/[,;\n]|\s+y\s+/).filter(part => /\b(?:crear?|anota|agrega|mueve|borra|completa|comprar|pagar|llamar|mandar|enviar|estudiar|gym|futbol|reunion|dentista|clase)\b/.test(part)).length
   const references = matches(current, /\b(?:ese|esa|eso|anterior|segundo|primero|ultimo|ambos|los dos|cambialo|muevelo)\b/g)
   const continuation = text !== current
@@ -43,17 +46,17 @@ export function analyzeNovaRequest(body = {}) {
     const words = normalize(item.title || item.label).match(/[a-z]{4,}/g) || []
     return words.some(word => text.includes(word))
   }).length
-  const signals = { planning, week, constraints, conflicts, bulkDestructive, independentClauses, explicitTimes, references, continuation, relevantItems,
+  const signals = { planning, week, constraints, conflicts, bulkDestructive, independentClauses, explicitTimes, timeMentions, references, continuation, relevantItems,
     ...(pending ? { pendingRefinement: true, pendingBlocks: pending.actions.length } : {}) }
   const deep = originalDecision?.tier === 'sol' || pending && week && constraints >= 1 && pending.actions.length >= 4
     || planning && ((week && (constraints >= 2 || actions >= 4 || relevantItems >= 12))
     || (conflicts && constraints >= 2) || (constraints >= 4 && actions >= 4))
-  const moderate = planning || conflicts || bulkDestructive || independentClauses >= 3
+  const moderate = planning || conflicts || bulkDestructive || independentClauses >= 3 || timeMentions >= 3
     || (references >= 2 && (body.history || []).length >= 4)
     || (relevantItems >= 12 && /\b(?:compara|elige|prioriza)\b/.test(text))
   const tier = deep ? 'sol' : moderate ? 'terra' : 'luna'
   const reason = deep ? (week ? 'weekly_constraints' : 'conflicting_constraints')
-    : planning ? 'planning' : conflicts ? 'schedule_conflict' : bulkDestructive ? 'bulk_destructive_request' : independentClauses >= 3 ? 'multiple_actions'
+    : planning ? 'planning' : conflicts ? 'schedule_conflict' : bulkDestructive ? 'bulk_destructive_request' : independentClauses >= 3 || timeMentions >= 3 ? 'multiple_actions'
       : moderate ? 'contextual_references' : continuation ? 'simple_continuation' : 'everyday_request'
   return { tier, reason, signals }
 }
@@ -72,26 +75,37 @@ export function novaTierRoute(complexity, repairing = false) {
 
 export function selectNovaRoutes(body = {}) {
   const decision = analyzeNovaRequest(body)
+  const captures = !decision.signals.planning && decision.tier !== 'sol'
+  // Una lista de actividades usa menos agenda de contexto, para que el segundo
+  // intento siempre quepa en el tope de costo por petición.
+  const fit = route => captures && decision.tier === 'terra' ? { ...route, maxInputTokens: Math.min(route.maxInputTokens, 12300) } : route
   return [
-    { ...novaTierRoute(decision.tier), routeReason: decision.reason, decision },
-    { ...novaTierRoute(decision.tier, true), routeReason: 'reserved_recovery', decision },
+    { ...fit(novaTierRoute(decision.tier)), routeReason: decision.reason, decision },
+    // El segundo intento razona un poco: repetir igual solo repetiría el error.
+    { ...fit(novaTierRoute(decision.tier, true)), ...(captures ? { reasoningEffort: 'low', timeoutMs: 18000 } : {}),
+      routeReason: 'reserved_recovery', decision },
   ]
 }
 
 const structural = new Set(['invalid_json', 'invalid_schema', 'incomplete_output', 'empty_output', 'output_too_large'])
-const repairable = new Set(['invalid_schema', 'low_confidence', 'missing_intent_evidence', 'task_with_invented_time', 'timed_departure_as_task', 'relative_time_conflict', 'capture_without_action', 'instruction_leaked_into_content', 'redundant_capture_clarification', 'explicit_time_conflict', 'superseded_time'])
+const repairable = new Set(['invalid_schema', 'low_confidence', 'missing_intent_evidence', 'task_with_invented_time', 'timed_departure_as_task', 'relative_time_conflict', 'capture_without_action', 'instruction_leaked_into_content', 'redundant_capture_clarification', 'explicit_time_conflict', 'superseded_time', 'incomplete_batch'])
+// En una lista con varias horas dichas, estas fallas son de lectura del modelo.
+const listRepairable = new Set([...repairable, 'missing_exact_time', 'missing_event_schedule', 'date_changed_intent', 'unrequested_creation',
+  'duplicate_action', 'invalid_title', 'invalid_time', 'reminder_type_conflict', 'reminder_needs_time', 'mode_action_conflict', 'ambiguous_partial_execution'])
 /** Missing data, negation, unknown IDs and civil-date errors stay clarifications. */
 export function shouldEscalateNova({ error, result, route, nextRoute, body }) {
   if (!nextRoute) return false
   if ((error?.status >= 400 && error.status < 500) || error?.code === 'provider_refusal') return false
+  const saidTimes = clockMentions(body?.message).length + relativeOffsets(body?.message).length
   if (result?.validation?.ok === false) return result.validation.issues.length > 0
-    && result.validation.issues.every(issue => repairable.has(issue))
+    && result.validation.issues.every(issue => (saidTimes >= 2 ? listRepairable : repairable).has(issue))
   if (result?.shouldAskUser) {
+    if (/\bhora\b/.test(normalize(result.reply)) && relativeOffsets(body.message).length) return true
     // A model may over-ask a clearly supplied hour. Retry only when the exact
     // missing field it asks for is explicit in this request/active continuation.
     const scope = normalize(activeIntentText(body.message, body.history || []))
     if (relativeMotionMinutes(scope) !== null && /\b(?:minutos?|hora|\d{1,2}:00)\b/.test(normalize(result.reply))) return true
-    return /\ba que hora\b/.test(normalize(result.reply)) && /\b(?:[012]?\d:[0-5]\d|a las?\s*\d{1,2}\s*(?:am|pm))\b/.test(scope)
+    return /\ba que hora\b/.test(normalize(result.reply)) && /\b(?:[012]?\d:[0-5]\d|a las?\s*\d{1,2}\s*(?:am\b|pm\b|a\.\s*m|p\.\s*m))/.test(scope)
   }
   if (result) return false
   return !!error && (structural.has(error.code) || error.status >= 500 || !error.status)

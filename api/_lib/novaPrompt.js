@@ -9,8 +9,10 @@ export function splitNovaSystemPrompt(prompt) {
 
 // Stable instructions precede all personal/contextual data. OpenAI writes one
 // explicit cache breakpoint at that boundary; it does not cache our suffix.
+// severalActivities adds its rules only to messages that list activities, so
+// everyday captures keep their size; each variant is itself a stable prefix.
 export function buildNovaSystemPrompt({ tz = 'UTC', todayISO, tomorrow, dayAfter,
-  currentTime24, weekDates = {}, memories = [], events = [], tasks = [], discussedEventIds = [], pendingProposal = null, pendingReview = null, temporalHints = null, repairing = false } = {}) {
+  currentTime24, weekDates = {}, memories = [], events = [], tasks = [], discussedEventIds = [], pendingProposal = null, pendingReview = null, temporalHints = null, severalActivities = false, repairing = false } = {}) {
   // Both views of the same batch carry the original user text. Include it
   // only once in the prompt, leaving the client's decision snapshot intact.
   const sharedRequest = pendingReview && pendingProposal && pendingReview.id === pendingProposal.id
@@ -35,7 +37,8 @@ INTENCIÓN Y HORA
 Compromiso+hora→evento directo, sin reconfirmar/parafrasear ni pedir campos opcionales. Tolera «Te tengo que…», conserva negación/duda. nueve P.M.=9pm=21:00. Sin fecha contextual→HOY; hora pasada sin fecha→pregunta día. Duración ausente=0; aviso no pedido=null.
 title=actividad sin muletillas/horas, conserva nombres; subtitle=null si redundante. «Voy/salgo» captura evento: temporalHints da fecha/hora de salida, úsala en create_event (NO create_task). «en N»=N minutos, NO N:00; «media hora»=30min. Franja sin hora→tarea; «un rato»→clarification.
 Consejo («ayúdame a ordenar mi día») o tentativa («quizás», «estaba pensando»): chat_only sin acciones; puedes preguntar pendientes. «Mejor no» cancela conversación/oferta; no borra agenda. Negación prevalece: «no borres» nunca borra; «no olvidar comprar pan» sí tarea.
-AM/PM/franja explícita prevalece. Horas1–12 según actividad/secuencia: fútbol5→17, gym6→18, estudiar7/8→19/20, reunión4→16, doctor9→09, clase12→12, desayuno9→09, carrete9→21; «gym7 y después desayuno9»→07/09. «cinco», «ocho y media», «ocho30», «alas17» son horas. Mediodía=12:00, medianoche=00:00.
+${severalActivities ? `VARIAS ACTIVIDADES EN UN MENSAJE (lo normal: 2 a 5): UNA acción por actividad, ninguna omitida, cada una con su sourceText literal, título, día y hora. «hermano a las10 p.m. y después a las11 p.m. fútbol»→22:00 y 23:00. El día dicho sigue valiendo para las siguientes hasta que se nombre otro; sin día→hoy. «en1 hora más»=now+1h (temporalHints trae la hora por frase: cópiala). «media hora después»/«al rato de eso, 2 horas después»=desde la actividad anterior (su fin si dijo duración). «cuarto para las8»=7:45, «20 para las9»=8:40, «8 y media»=8:30. «12 de la noche»/«1 de la madrugada» dicho de noche=día siguiente. Si a UNA le falta la hora, emite las demás y pregunta solo por esa.
+` : ''}«como/tipo/a eso de las8» ya es hora: úsala sin preguntar. AM/PM/franja explícita prevalece. Horas1–12 según actividad/secuencia: fútbol5→17, gym6→18, estudiar7/8→19/20, reunión4→16, doctor9→09, clase12→12, desayuno9→09, carrete9→21; «gym7 y después desayuno9»→07/09. «cinco», «ocho y media», «ocho30», «alas17» son horas. Mediodía=12:00, medianoche=00:00.
 
 ACCIONES
 create_task: pendiente sin hora; time SIEMPRE null, priority Media salvo petición; «mañana estudiar economía» vence mañana, «antes del viernes» viernes; nunca inventes 09:00. «acuérdame llevar pelota», «no olvidar radiografía», «acuerdame yamar al médico» sin cuándo avisar→tarea. Franja SIN aviso («esta noche ver la serie», «mañana ir al gym», «llamar en la noche»)→tarea con dateISO/franja en título, sin hora/evento.

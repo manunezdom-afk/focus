@@ -1,8 +1,10 @@
 import { sanitizePendingReview } from './novaPendingReview.js'
 import { buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText } from './openaiNova.js'
-import { activeIntentText, validateNovaPlan, relativeDepartureSchedule, recentlyEditedTaskIds } from './novaContract.js'
+import { activeIntentText, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, recentlyEditedTaskIds } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
+import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
+import { clockMentions } from './novaCaptureEvidence.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
@@ -70,8 +72,13 @@ export function prepareNovaRoute(body, dateContext, route) {
   let maxInputTokens = route.maxInputTokens
   const temporalHints = relativeDepartureSchedule(body.message, dateContext)
     || relativeDepartureSchedule(activeIntentText(body.message, body.history), dateContext)
+    // Varias actividades: una hora ya calculada por cada «en N horas más».
+    || (list => list.length ? list : null)(relativeSchedules(body.message, dateContext))
+  const intent = activeIntentText(body.message, body.history)
+  const times = clockMentions(intent).length + relativeOffsets(intent).length
+  const severalActivities = times >= 2 || times === 1 && temporalClauses(intent).length >= 2
   while (true) {
-    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, temporalHints, discussedEventIds: body.discussedEventIds,
+    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, temporalHints, severalActivities, discussedEventIds: body.discussedEventIds,
       pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true })
     try {
       const history = boundNovaInput({ systemPrompt, message: body.message, history: body.history,
@@ -151,7 +158,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
   if (admission.status !== 'admitted') return admissionResponse(admission, requestId, plan, body.clientTimezone)
   const leaseId = admission.lease_id
   const signal = AbortSignal.timeout(Math.max(1, 43000 - (Date.now() - started)))
-  let actualUSD = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0
+  let actualUSD = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0, partial = null
   for (let index = 0; index < routes.length; index++) {
     if (signal.aborted || Date.now() - started >= 40000 || !paidAICallsEnabled()) break
     const route = routes[index]
@@ -180,9 +187,15 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
       if (output.length > 100000) throw Object.assign(new Error('output_too_large'), { code: 'output_too_large' })
       let payload
       try { payload = JSON.parse(output) } catch { throw Object.assign(new Error('invalid_json'), { code: 'invalid_json' }) }
-      result = validateNovaPlan({ payload, userMessage: body.message, history: route.history,
+      const review = { payload, userMessage: body.message, history: route.history,
         events: body.events, tasks: body.tasks, memories: route.memories, discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId })
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId }
+      result = validateNovaPlan(review)
+      if (!result.validation.ok) {
+        const kept = validateNovaPlan({ ...review, keepValid: true })
+        const size = plan => plan ? plan.actions.length + plan.proposed_actions.length : 0
+        if (kept.validation.ok && size(kept) > size(partial?.plan)) partial = { plan: kept, data, route, startedAt: attemptStarted }
+      }
       if (!result.validation.ok) error = Object.assign(new Error('invalid_plan'), { code: 'invalid_plan' })
     } catch (failure) { error = failure }
     const usage = usageFor(data)
@@ -223,6 +236,12 @@ export async function executeNovaRequest({ admin, userId, requestId, body, plan,
         provider: providerEvidence(data), durationMs: Date.now() - attemptStarted, estimatedCostUSD: estimate } } }
     if (shouldEscalateNova({ error, result, route, nextRoute: routes[index+1], body }) && admission.budget_level !== 'economy') continue
     break
+  }
+  // Ningún intento quedó completo: se guarda lo claro y se pregunta lo que faltó,
+  // en vez de perder todas las actividades por una.
+  if (trackingOK && partial && (response.httpStatus !== 200 || response.body.validation?.ok === false)) {
+    response = { httpStatus: 200, body: { ...partial.plan, processing: { route: 'remote_ai', model: partial.route.model,
+      reason: partial.route.routeReason, provider: providerEvidence(partial.data), durationMs: Date.now() - partial.startedAt, estimatedCostUSD: actualUSD } } }
   }
   if (trackingOK && response.httpStatus === 200 && (response.body.actions.length || response.body.proposed_actions.length)) {
     const quota = await consumeNovaQuota({ admin, userId, requestId, leaseId, actionType: ACTION_TYPES.NOVA_SMART_ACTION, plan })

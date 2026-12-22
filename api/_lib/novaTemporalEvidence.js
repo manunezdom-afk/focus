@@ -30,7 +30,8 @@ export function relativeTimeEvidence(text) {
   // A different civil day/reference is not an offset from now. Nor is a
   // question, negation or tentative thought authority to schedule something.
   if (/[?¿]|\b(?:no|nunca|jamas|quizas|tal vez|podriamos|a lo mejor|manana|ayer|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b|\d{4}-\d{2}-\d{2}/.test(value)) return null
-  const pattern = new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\b`, 'g')
+  // «1 hora y 20 minutos», «2 horas 15 minutos», «una hora y media».
+  const pattern = new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto)|(?:\\s+y|\\s+con)?\\s+(${quantity})(?:\\s*(?:minutos?|mins?)|(?=\\s+mas\\b)))?\\b`, 'g')
   const evidence = []
   for (const match of value.matchAll(pattern)) {
     const before = value.slice(0, match.index), after = value.slice(match.index + match[0].length)
@@ -47,10 +48,25 @@ export function relativeTimeEvidence(text) {
     if (/^\s*(?:mas\s*)?(?:antes|despues|desde|tras|o)\b/.test(after)
       || /\b(?:entre|de)\s+\S+\s+(?:y|a)\s*$/.test(before)) continue
     const hours = /^(?:h|hora|hr)/.test(match[2])
-    const minutes = amount(match[1]) * (hours ? 60 : 1) + (match[3] === 'media' ? 30 : match[3] === 'cuarto' ? 15 : 0)
-    if (!Number.isSafeInteger(minutes) || minutes <= 0 || minutes > 10080 || (match[3] && !hours)) continue
+    const minutes = amount(match[1]) * (hours ? 60 : 1) + (match[3] === 'media' ? 30 : match[3] === 'cuarto' ? 15 : 0) + (match[4] ? amount(match[4]) : 0)
+    if (!Number.isSafeInteger(minutes) || minutes <= 0 || minutes > 10080 || ((match[3] || match[4]) && !hours)) continue
     evidence.push({ minutes, start: match.index, end: match.index + match[0].length,
       text: String(text).slice(match.index, match.index + match[0].length) })
   }
   return evidence.length === 1 ? evidence[0] : null
+}
+
+// «10 p.m.» y «10 pm» son la misma hora; el punto no separa cláusulas.
+const joinPeriod = text => norm(text).replace(/\b([ap])\s*\.\s*m\b\.?/g, '$1m').replace(/(\d)([ap]m)\b/g, '$1 $2')
+// «y» separa actividades, salvo dentro de una cantidad («hora y media»,
+// «cuarenta y cinco») o de una hora («las 8 y cuarto», «las 9 y 20»).
+const separator = new RegExp(`[,;\\n]+|\\.(?=\\s|$)|(?<!\\bhoras?)\\s+y\\s+(?!(?:media(?!\\s+hora)|cuarto|pico|${small.slice(1, 10).join('|')}|\\d{1,2})\\b(?!\\s*(?:horas?|minutos?|mins?|hrs?)\\s+(?:mas|despues)))|(?<=\\bhoras?)\\s+y\\s+(?!media\\b|cuarto\\b|(?:${quantity})\\s*(?:minutos?|mins?|mas)\\b)|(?<!(?:horas?|minutos?|mins?|hrs?)\\s+)\\bdespues\\b(?!\\s+del?\\b)|\\b(?:luego|tambien|ademas)\\b`, 'g')
+export const temporalClauses = text => joinPeriod(text).split(separator).map(part => part.trim()).filter(Boolean)
+/** Cada «en N horas más» del mensaje, por separado: [{ phrase, minutes }]. */
+export function relativeOffsets(text) {
+  return temporalClauses(text).flatMap(clause => {
+    // «la prueba de mañana» no cambia desde cuándo se cuentan las horas.
+    const found = relativeTimeEvidence(clause.replace(/\bdel?\s+(?:manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/g, ' '))
+    return found ? [{ phrase: clause.slice(0, 120), minutes: found.minutes }] : []
+  })
 }
