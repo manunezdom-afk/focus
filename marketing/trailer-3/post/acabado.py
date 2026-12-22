@@ -15,9 +15,8 @@ def blur3(a):
     p = np.pad(a, ((2, 2), (0, 0), (0, 0)), 'edge'); a = (p[:-4] + 4 * p[1:-3] + 6 * p[2:-2] + 4 * p[3:-1] + p[4:]) / 16
     p = np.pad(a, ((0, 0), (2, 2), (0, 0)), 'edge'); return (p[:, :-4] + 4 * p[:, 1:-3] + 6 * p[:, 2:-2] + 4 * p[:, 3:-1] + p[:, 4:]) / 16
 def up(a, h, w):
-    y = (np.arange(h) + .5) * a.shape[0] / h - .5; x = (np.arange(w) + .5) * a.shape[1] / w - .5
-    y0 = np.clip(np.floor(y).astype(int), 0, a.shape[0] - 1); y1 = np.minimum(y0 + 1, a.shape[0] - 1); x0 = np.clip(np.floor(x).astype(int), 0, a.shape[1] - 1); x1 = np.minimum(x0 + 1, a.shape[1] - 1)
-    fy = np.clip(y - y0, 0, 1)[:, None, None].astype(F); fx = np.clip(x - x0, 0, 1)[None, :, None].astype(F); r = a[y0] * (1 - fy) + a[y1] * fy; return r[:, x0] * (1 - fx) + r[:, x1] * fx
+    """Ampliación bilineal."""
+    b = oiio.ImageBufAlgo.resample(oiio.ImageBuf(np.ascontiguousarray(a, F)), interpolate=True, roi=oiio.ROI(0, w, 0, h, 0, 1, 0, a.shape[2])); return np.asarray(b.get_pixels(oiio.FLOAT), F).reshape(h, w, a.shape[2])
 def glow(a, k=.10, levels=6, tint=(1.0, .98, 1.06), thr=.0):
     """Difusión de lente: reparte un poco de luz en halos cada vez más anchos."""
     s = np.minimum(a, 24); s = np.maximum(s - thr, 0) if thr else s; pyr = []; q = s

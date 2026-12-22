@@ -21,14 +21,17 @@ FLASH = [(4.5, AZ, 1.6, .07), (7.5, AZ, .8, .06), (8.5, AZ, .6, .05), (9.25, AZ,
 MOVE = {2.5: ('barrido', .42, -PI / 2), 7.5: ('barrido', .60, 0), 8.5: ('zoom', .30, 0), 9.25: ('zoom', .45, 0), 17.5: ('zoom', .28, 0), 19.5: ('zoom', .40, .15), 21.0: ('zoom', .50, .5), 25.0: ('barrido', .30, -PI / 2), 29.5: ('barrido', .75, PI), 35.5: ('barrido', .75, PI), 38.5: ('zoom', .45, 0), 40.0: ('zoom', .60, .9), 57.0: ('barrido', .60, 0), 58.5: ('barrido', .55, PI / 2), 59.0: ('zoom', .40, .8), 59.5: ('zoom', .30, 0), 60.0: ('barrido', .50, PI), 61.0: ('zoom', .45, -.9), 61.5: ('barrido', .50, 0), 62.0: ('zoom', .35, 0)}
 SWEEP = [(18.5, .9), (22.0, .8), (23.0, .8), (23.5, .7), (24.0, .8), (17.5, .6)]                     # barra de luz que cruza justo en el corte
 ABERR = [(4.5, 1.0), (7.5, .8), (10.0, 1.2), (15.0, 1.6), (33.0, 1.1), (37.5, 1.6), (54.0, 1.2), (59.5, 1.4), (62.0, 1.0), (66.0, 1.5)]
+SHAKE = [(4.5, .8), (6.5, .8), (7.5, .7), (8.5, .6), (10.0, .9), (15.0, 1.2), (21.0, .5), (25.0, .6), (33.0, .6), (37.5, 1.0), (54.0, 1.1), (57.0, .6), (58.5, .8), (59.5, .9), (61.0, .7), (62.0, 1.1), (64.0, .5), (66.0, .9)]   # sacudida de cámara en los golpes fuertes
 MIX = {44.5: 7, 49.5: 8}                                                                            # fundidos (cuadros a cada lado)
 def sm(x): x = min(1.0, max(0.0, x)); return x * x * (3 - 2 * x)
 def buf(a): return oiio.ImageBuf(np.ascontiguousarray(a.astype(F)))
 def aff(a, s=1.0, r=0.0, dx=0.0, dy=0.0, filt='triangle'):
     """Escala, giro y desplazamiento con bordes en espejo."""
     h, w = a.shape[:2]; cx, cy = w / 2, h / 2; c, n = math.cos(r) * s, math.sin(r) * s; M = (c, n, 0, -n, c, 0, cx - cx * c + cy * n + dx, cy - cx * n - cy * c + dy, 1); b = oiio.ImageBufAlgo.warp(buf(a), M, filtername=filt, wrap='mirror', roi=oiio.ROI(0, w, 0, h, 0, 1, 0, a.shape[2])); return np.asarray(b.get_pixels(oiio.FLOAT), F).reshape(h, w, a.shape[2])
-def smear(a, s=0.0, r=0.0, dx=0.0, dy=0.0, n=4):
-    """Desenfoque de movimiento de cámara: 2ⁿ copias a lo largo de la trayectoria."""
+def smear(a, s=0.0, r=0.0, dx=0.0, dy=0.0):
+    """Desenfoque de movimiento de cámara: 2ⁿ copias a lo largo de la trayectoria, tan juntas que no se distinguen."""
+    L = math.hypot(dx, dy) + (abs(s) + abs(r)) * math.hypot(*a.shape[:2]) / 2; n = max(1, min(8, math.ceil(math.log2(max(1, L / 1.6)))))
+    if L < .7: return a
     for i in range(n): k = 2 ** i / 2 ** n; a = .5 * (a + aff(a, (1 + s) ** k, r * k, dx * k, dy * k))
     return a
 _disc = {}
@@ -40,8 +43,8 @@ def defocus(a, rad):
         y, x = np.mgrid[0:H, 0:W_].astype(F); y = np.minimum(y, H - y); x = np.minimum(x, W_ - x); d = np.clip(rad + .5 - np.hypot(x, y), 0, 1); d *= 1 + .35 * np.clip(np.hypot(x, y) / rad, 0, 1) ** 4; _disc.clear(); _disc[key] = np.fft.rfft2(d / d.sum())
     q = np.pad(np.minimum(a, 30), ((p, p), (p, p), (0, 0)), 'reflect'); return np.fft.irfft2(np.fft.rfft2(q, axes=(0, 1)) * _disc[key][..., None], s=(H, W_), axes=(0, 1))[p:p + h, p:p + w].astype(F)
 class Montaje:
-    def __init__(s, fmt, final='pronto', ancho=None):
-        s.v = fmt == 'v'; s.fmt, s.final = fmt, final; s.W, s.H = (1080, 1920) if s.v else (3840, 2160); s.src = os.path.join(ROOT, 'out', fmt); j = json.load(open(os.path.join(ROOT, 'tex/textos.json')))[fmt]; s.caps = [c for k, c in j.items() if not k.startswith('cta_') or c.get('final') == final]; s.im, s.vg = {}, {}; r = np.random.default_rng(7); gh, gw = s.H // 2 * 1 + 200, s.W // 2 + 200; k = .62 if s.v else .5
+    def __init__(s, fmt, final='pronto', origen=None):
+        s.v = fmt == 'v'; s.fmt, s.final = fmt, final; s.W, s.H = (1080, 1920) if s.v else (3840, 2160); s.src = origen or os.path.join(ROOT, 'out', fmt); j = json.load(open(os.path.join(ROOT, 'tex/textos.json')))[fmt]; s.caps = [c for k, c in j.items() if not k.startswith('cta_') or c.get('final') == final]; s.im, s.vg, s.rad = {}, {}, {}; r = np.random.default_rng(7); k = .62 if s.v else .5
         g = r.standard_normal((int(s.H * k) + 160, int(s.W * k) + 160, 1)).astype(F); g = up(g, s.H + 200, s.W + 200)[..., 0]; g += r.standard_normal(g.shape).astype(F) * .45; s.gr = (g / g.std()).astype(np.float16)
     # ── imagen base ──
     def read(s, n, f):
@@ -69,21 +72,31 @@ class Montaje:
                 e = (.05, .16, .45, 1.0)[i + 4] if i < 0 else (.80, .42, .20, .09, .03)[i]
                 if kind == 'barrido': L = k * w * (1.0 if abs(math.cos(ang)) > .5 else h / w); sg = 1 if i < 0 else -1; o = (.02, .07, .22, .62)[i + 4] if i < 0 else (.42, .16, .06, .02, 0)[i]; X, Y = math.cos(ang), math.sin(ang); a = aff(a, 1, 0, sg * o * L * X, sg * o * L * Y); a = smear(a, 0, 0, e * L * .55 * X, e * L * .55 * Y)
                 else: a = smear(aff(a, 1 + k * e * (.55 if i < 0 else .22), ang * e * (.30 if i < 0 else -.22)), k * e * .55, ang * e * .35)
+        sx = sy = sr = z = 0.0
+        for c, amp in SHAKE:
+            q = t - c
+            if -1e-6 <= q < .75: e = amp * math.exp(-q / .16) * h; sx += e * .0075 * math.sin(q * 61 + c); sy += e * .0110 * math.cos(q * 73 + 2 * c); sr += amp * math.exp(-q / .16) * .0040 * math.sin(q * 47 + 3 * c); z += amp * math.exp(-q / .16) * .020
+        if z > .0015: a = aff(a, 1 + z, sr, sx, sy)
         for c, amp in ABERR:
             q = t - c
             if -1e-6 <= q < .42: z = .0065 * amp * math.exp(-q / .10); a = np.concatenate([aff(a[..., :1], 1 + z), a[..., 1:2], aff(a[..., 2:], 1 - z * .8)], 2)
         for c, col, amp, tau in FLASH:
             q = t - c
-            if -1e-6 <= q < tau * 7: e = amp * math.exp(-(q / tau) ** 1.15); a = a * (1 + .55 * min(e, 3)) + np.array(col, F) * (e * .16 + max(0, e - 1.2) * .22)
+            if -1e-6 <= q < tau * 7:            # la luz llena el cuadro y se recoge hacia el centro, sin velo gris
+                e = amp * math.exp(-(q / tau) ** 1.15)
+                if (h, w) not in s.rad: y, x = np.mgrid[0:h, 0:w].astype(F); s.rad[(h, w)] = (((x - w / 2) / (.5 * w)) ** 2 + ((y - h * .52) / (.5 * w)) ** 2)[..., None]
+                R = .30 + .55 * min(e, 3); G = np.exp(-s.rad[(h, w)] / (R * R)); a = a * (1 + .75 * min(e, 3) * (.35 + .65 * G)) + np.array(col, F) * (.05 * min(e, 1.5) * G + max(0, e - 1.0) ** 1.3 * .42 * (.25 * min(1, e / 3) + G))
             elif -.09 < q < 0 and amp > 2: a = a * (1 + .4 * amp * (1 + q / .09))
         for c, amp in SWEEP:
             q = (f - round(c * FPS) + 4) / 8
             if 0 <= q <= 1.05: y, x = np.mgrid[0:h, 0:w].astype(F); u = (x + y * .35) / (w + h * .35) - (-.15 + 1.3 * q); e = amp * math.sin(PI * min(1, q)) ** .8; a = a * (1 + np.exp(-(u / .16) ** 2) * 1.6 * e)[..., None] + (np.exp(-(u / .10) ** 2) * .11 + np.exp(-(u / .30) ** 2) * .035)[..., None] * np.array((.62, .74, 1.0), F) * e
         if (h, w) not in s.vg: s.vg[(h, w)] = vignette(h, w, .30)
         k = look(n); st = k.get('st', 0); a = finish(a, k['ev'], k['bloom'], st, k['con'], k['sat'], k.get('lift', (0, 0, 0)), k.get('gain', (1, 1, 1)), s.vg[(h, w)])
+        if w < W: a = a + (a - blur3(a)) * .34                                                       # nitidez leve antes de ampliar
         o = resize(a, W, H, 'lanczos3') if (w, h) != (W, H) else a
-        if w < W: o = o + (o - np.asarray(oiio.ImageBufAlgo.fixNonFinite(buf(up(half(o), H, W) if H % 2 == 0 and W % 2 == 0 else o)).get_pixels(oiio.FLOAT), F).reshape(o.shape)) * .28   # nitidez leve tras ampliar
-        o *= sm(t / .7) * (1 - sm((t - 74.25) / .7)); s.texts(o, t, scale); s.bars(o, t, scale); r = np.random.default_rng(f); y, x = r.integers(0, 190, 2); g = s.gr[y:y + H, x:x + W].astype(F); l = np.clip(o[..., 1], 0, 1); o += (g * (.0085 + .030 * l * (1 - l)) * (1 if scale == 1 else .35))[..., None]; return np.clip(o, 0, 1)
+        k = sm(t / .7) * (1 - sm((t - 74.25) / .7))
+        if k < 1: o *= k
+        s.texts(o, t, scale); s.bars(o, t, scale); r = np.random.default_rng(f); y, x = r.integers(0, 190, 2); g = s.gr[y:y + H, x:x + W].astype(F); l = np.clip(o[..., 1], 0, 1); g *= (.0085 + .030 * l * (1 - l)) * (1 if scale == 1 else .35); o += g[..., None]; return np.clip(o, 0, 1, out=o)
     def bars(s, o, t, k):
         """Franjas 2,39:1 en la tormenta y en «Respira.»; se abren de golpe con la música."""
         if s.v: return
@@ -122,7 +135,7 @@ def worker(a):
 if __name__ == '__main__':
     a = sys.argv[1:]; opt = {x[2:]: a[i + 1] for i, x in enumerate(a) if x.startswith('--') and i + 1 < len(a)}; fmt = a[0]; final = a[1] if len(a) > 1 and not a[1].startswith('--') else 'pronto'
     if 'cuadros' in opt:
-        M = Montaje(fmt, final); sc = float(opt.get('escala', .25)); im = [M.frame(int(round(float(x) * FPS)), sc) for x in opt['cuadros'].split(',')]; c = int(opt.get('columnas', 3)); h, w = im[0].shape[:2]; r = -(-len(im) // c); S = np.full((r * (h + 4), c * (w + 4), 3), .25, F)
+        M = Montaje(fmt, final, opt.get('origen')); sc = float(opt.get('escala', .25)); im = [M.frame(int(round(float(x) * FPS)), sc) for x in opt['cuadros'].split(',')]; c = int(opt.get('columnas', 3)); h, w = im[0].shape[:2]; r = -(-len(im) // c); S = np.full((r * (h + 4), c * (w + 4), 3), .25, F)
         for i, x in enumerate(im): y, z = divmod(i, c); S[y * (h + 4):y * (h + 4) + h, z * (w + 4):z * (w + 4) + w] = x
         write(opt['hoja'], S); sys.exit()
     import multiprocessing as mp

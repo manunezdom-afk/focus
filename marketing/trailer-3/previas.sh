@@ -1,0 +1,7 @@
+#!/bin/bash
+# Encuadres antes de gastar horas: dos o tres cuadros chicos por plano, montados con sus textos.
+#   ./previas.sh v|h [P01 P02 …]   → out/previas/v/hoja-1.jpg, hoja-2.jpg…
+cd "$(dirname "$0")"; PY=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13; M=$1; shift; D=out/previas/$M; mkdir -p "$D"; [ "$M" = v ] && R=360x640 || R=640x360
+C=("P01 12,40" "P02 66,100" "P03 120,160" "P04 190,215,235" "P05 250,300,335" "P07 366,410" "P08 432,460" "P09 476,495" "P10 512,540,558,570,590" "P11 640,668,700" "P12 730,755,788,812,842" "P13 868,890,912" "P13b 935,952" "P14 972,1012,1050" "P15 1085,1120,1160" "P16 1204,1240,1275" "P17 1312,1350" "P18a 1376,1398" "P18b 1410" "P18c 1422" "P18d 1434" "P18e 1452" "P18f 1470" "P18g 1482" "P19 1500,1540,1572" "P20 1592,1640,1715")
+SOLO="$*"; T=(); for c in "${C[@]}"; do s=${c% *}; f=${c#* }; T+=("${f//,/ }"); if [ ${#SOLO} -eq 0 ] || [[ " $SOLO " == *" $s "* ]]; then nice -n 5 blender -b -P blender/render.py -- --shot "$s" --frames "$f" --res $R --spp 12 --out "$D/$s" --force 2>&1 | grep --line-buffered -E "^OK $s armado|Error|error:|Traceback|File \""; fi; done
+L=(${T[*]}); n=0; for ((i = 0; i < ${#L[@]}; i += 21)); do n=$((n + 1)); q=$(printf '%s\n' "${L[@]:i:21}" | awk '{printf "%s%.5f", (NR>1?",":""), $1/24}'); $PY post/montaje.py $M --origen "$D" --cuadros "$q" --escala $([ $M = v ] && echo .24 || echo .15625) --columnas $([ $M = v ] && echo 7 || echo 3) --hoja "$D/hoja-$n.jpg"; done
