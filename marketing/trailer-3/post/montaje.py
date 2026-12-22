@@ -113,6 +113,9 @@ class Montaje:
         for c in s.caps:
             if not c['t0'] - .01 <= t < c['t1'] + .02: continue
             px, word = c['px'], c.get('palabras')
+            if c.get('velo'):                                   # el fondo se oscurece un poco detrás del texto
+                e = c['velo'] * sm((t - c['t0']) / .4) * (1 - sm((t - c['t1'] + .3) / .3)); x0, y0 = min(i['x'] for i in c['items']), min(i['y'] for i in c['items']); x1, y1 = max(i['x'] + i['w'] for i in c['items']), max(i['y'] + i['h'] for i in c['items']); H, W = o.shape[:2]
+                y, x = (np.arange(H, dtype=F) / scale - (y0 + y1) / 2) / ((y1 - y0) * .75), (np.arange(W, dtype=F) / scale - (x0 + x1) / 2) / ((x1 - x0) * .72); o *= 1 - e * (np.exp(-y ** 4)[:, None] * np.exp(-x ** 4)[None])[..., None]
             for it in c['items']:
                 q = t - it['t'] + .5 / FPS
                 if q <= 0: continue

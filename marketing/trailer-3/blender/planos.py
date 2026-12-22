@@ -13,7 +13,14 @@ def flick(t, times, w=.09):
         if x >= -.02: v += a * (pulse(x + .001, w) + .75 * pulse(x - .125, w * .9) + .35 * pulse(x - .29, w * 1.6))
     return v
 class Base:
-    def __init__(s, sc, ar): s.sc, s.ar, s.mv, s.sw = sc, ar, Mover(), []; s.v = ar < 1; s.build(); s.cam = Cam(sc, s.camera, s.mv)
+    def __init__(s, sc, ar): s.sc, s.ar, s.mv, s.sw = sc, ar, Mover(), []; s.v = ar < 1; s.build(); s.seco(); s.cam = Cam(sc, s.lente, s.mv)
+    VZ, VY = 1.0, 0.0                                                   # solo vertical: acercamiento y cuánto baja el motivo (fracción del alto); número o función de t
+    def lente(s, t):
+        q = s.camera(t)
+        if not s.v: return q
+        z, y = (x(t) if callable(x) else x for x in (s.VZ, s.VY)); return {**q, 'lens': q.get('lens', 50) * z, 'f': q.get('f', 0) * z, 'shake': q.get('shake', 0) / z ** .6, 'sy': y / s.ar}
+    def seco(s):
+        if s.v and isinstance(getattr(s, 'p', None), Pool): unlink(s.p.ob, [o for o in s.sc.collection.all_objects if o.type == 'LIGHT' and o.data.type == 'AREA' and o.visible_glossy])
     def z(s, h, v): return v if s.v else h
     def update(s, f, t):
         s.mv.apply(f, t); s.cam.apply(t)
@@ -43,6 +50,7 @@ class Papeles(Base):
 @plano('P01', 0.0, 2.5)
 class Nota(Base):
     """Una sola nota cae frente al lente."""
+    VZ = 1.15
     def build(s):
         m, _ = paper(); s.n = Notes(5, m, 5, n=22); s.n.c1[:] = (.55, .7, -.5, .8, .5); s.sw.append((s.n, s.state)); L = s.n.me.uv_layers[0].data; u = np.empty(len(L) * 2, np.float32); L.foreach_get('uv', u); u = u.reshape(5, -1, 2); c = np.floor(u.mean(1) * 4); u += (np.array([[0, 3], [2, 3], [1, 0], [3, 3], [1, 3]])[:, None] - c[:, None]) / 4; L.foreach_set('uv', u.ravel())
         world((.002, .003, .008)); s.k = area((-1.5, -1.05, 1.5), (0, 0, 0), .5, .5, (.90, .94, 1), 21, .4); area((.5, 1.7, 1.9), (0, 0, 0), 1.0, .5, (.80, .90, 1), 80, .4); area((-1.9, 1.4, -.2), (0, 0, 0), .4, 2.6, (.25, .42, 1), 55, .4); area((1.9, 1.2, -.5), (0, 0, 0), .4, 2.2, (.55, .34, 1), 34, .4)
@@ -81,6 +89,7 @@ class Vortice(Papeles):
 @plano('P05', 10.0, 14.5)
 class Congelado(Papeles):
     """Todo se detiene. Después, el papel se comprime en un punto de luz."""
+    VZ = 1.85
     N, density, seed = 900, .060, 3; FL = [(10.0, .9)]
     def extra(s):
         s.n.c1 *= 1; m, b, t = pbr('letra', (.75, .8, .9), 0, .35, Emission_Color=(.86, .91, 1), Emission_Strength=.95); s.tx = text(('Tu cabeza\nno es una\nagenda.' if s.v else 'Tu cabeza\nno es una agenda.'), s.z(.80, .62), m, depth=.03, bevel=.006, leading=.98); s.tx.matrix_world = STAND; s.tm = b
@@ -137,6 +146,7 @@ class Agua(Base):
 @plano('P07', 15.0, 17.5)
 class Nace(Agua):
     """Golpe: un anillo de luz corre por el agua y las cintas se encienden con chispas."""
+    VZ, VY = 1.7, .03
     calm = .016
     def head(s, t): return eo(15.02, 16.75, t, 1.7)
     def extra(s):
@@ -164,6 +174,7 @@ class Cintas(Agua):
 @plano('P09', 19.5, 21.0)
 class Portal(Agua):
     """El nombre, y la cámara cruza la marca."""
+    VZ, VY = (lambda s, t: lerp(2.2, 1.0, ei(20.0, 20.8, t, 2))), .02
     Z = 1.62
     def extra(s):
         m, b, _ = pbr('nombre', (.8, .85, 1), 0, .25, Emission_Color=(.88, .93, 1), Emission_Strength=1.25); s.tb = b; s.tx = text('Focus', .60, m, 'SemiBold', .02, .004); s.tx.matrix_world = trs((0, -.35, .40), STAND)
@@ -178,6 +189,7 @@ TI = (.33, .345, .385)
 @plano('P10', 21.0, 25.0)
 class Metal(Base):
     """Detalles del teléfono al ritmo del pulso, y un giro que termina de frente."""
+    VZ = lambda s, t: 1.15 if t < 22 else 1.55 if t < 23 else 1.5 if t < 23.5 else 1.15 if t < 24 else 2.2
     def build(s):
         world((.0015, .002, .004)); s.ph = Phone('d-hoy.jpg', tone=TI, rough=.24, back=(.020, .026, .050)); s.mv.add(s.ph.root, s.pose); s.k = [area((0, 0, 3), (0, 0, 0), w, h, c, 1, .42) for w, h, c in ((.34, 2.6, (.80, .89, 1)), (.30, 3.0, (.40, .55, 1)), (1.6, .5, (1, 1, 1)), (.9, .9, (.60, .42, 1)))]
     def put(s, i, loc, at, e): s.k[i].matrix_world = look(loc, at); light_set(s.k[i], e)
@@ -202,6 +214,7 @@ class Metal(Base):
 @plano('P11', 25.0, 29.5)
 class Hoy(Base):
     """El teléfono emerge del agua, se enciende y suelta sus tarjetas."""
+    VZ, VY = (lambda s, t: lerp(2.2, 2.9, sss(25, 27, t))), (lambda s, t: lerp(.125, .045, ss(26, 29.2, t)))
     X = .78
     def build(s):
         world((.0014, .0022, .0055)); s.x = 0 if s.v else s.X; s.p = Pool(size=80, hz=.030, hcol=(.0018, .0032, .0085), calm=.012, center=(s.x, 0)); s.ph = Phone('d-hoy.jpg', tone=TI, rough=.24, detail=False, back=(.020, .026, .050)); s.mv.add(s.ph.root, s.pose)
@@ -233,9 +246,10 @@ _VT = np.arange(28, 36, 1 / 96); _VE = np.array([voice(x) for x in _VT])
 @plano('P12', 29.5, 35.5)
 class Voz(Base):
     """Un campo de miles de barras de metal que se mueve con la voz y desemboca en el teléfono."""
+    VZ, VY = (lambda s, t: lerp(1.5, 2.6, ss(30, 33, t)) if t < 33 else 2.7), .08
     HIT, HIT2 = 33.0, 34.25
     def build(s):
-        world((.0012, .0018, .0045)); G = .215; nx, ny = 92, 66; X, Y = np.meshgrid((np.arange(nx) - nx / 2 + .5) * G, (np.arange(ny) - ny * .58) * G); s.X, s.Y = X.ravel(), Y.ravel(); N = len(s.X); s.d = np.hypot(s.X, s.Y); V, F = rbox(G * .84, G * .84, 2.0, .022, K=2, seg=1); V[:, 2] -= 2.0
+        world((.0012, .0018, .0045)); G = .215; nx, ny = 92, 66; X, Y = np.meshgrid((np.arange(nx) - nx / 2 + s.z(.5, 0)) * G, (np.arange(ny) - ny * .58) * G); s.X, s.Y = X.ravel(), Y.ravel(); N = len(s.X); s.d = np.hypot(s.X, s.Y); V, F = rbox(G * .84, G * .84, 2.0, .022, K=2, seg=1); V[:, 2] -= 2.0
         m, b, t = pbr('barra', (.085, .095, .130), 1.0, .30); e = nd(t, 'Attribute', attribute_name='e').outputs['Fac']; tp = nd(t, 'Attribute', attribute_name='top').outputs['Fac']; hu = nd(t, 'Attribute', attribute_name='hue').outputs['Fac']
         t.links.new(mth(t, 'MULTIPLY', e, mth(t, 'POWER', tp, 5.0)), b.inputs['Emission Strength']); t.links.new(ramp(t, hu, [(0, (.10, .26, 1)), (.5, (.24, .30, 1)), (1, (.46, .20, 1))]), b.inputs['Emission Color']); haze(m, .045, (.0016, .0028, .0075))
         s.b = Swarm('barras', V, F, N, m, seed=5); s.b.vattr('top', np.clip(1 + V[:, 2] / .55, 0, 1)); s.b.attr('hue', np.clip(.5 + s.X / 12, 0, 1)); s.b.attr('e', np.zeros(N)); s.I = np.tile(np.eye(3), (N, 1, 1)); s.jit = s.b.rng.uniform(-.02, .02, N); s.sw.append((s.b, s.state))
@@ -264,6 +278,7 @@ class Voz(Base):
 @plano('P13', 35.5, 38.5)
 class Bloques(Base):
     """El día como monolitos: queda un hueco y el bloque nuevo cae justo ahí."""
+    VZ, VY = 1.3, .05
     HIT = 37.5; HR = 2.55
     def build(s):
         world((.0012, .002, .005)); s.p = Pool(size=90, hz=.030, hcol=(.0018, .0032, .0085), calm=.0, rough=.07, base=(.006, .007, .010)); X = lambda h: (h - 13) * s.HR; s.X = X; s.nb = None
@@ -289,6 +304,7 @@ class Bloques(Base):
 @plano('P13b', 38.5, 40.0)
 class Decide(Base):
     """La propuesta en el teléfono: un toque y queda."""
+    VZ, VY = 2.1, .06
     TAP = 39.25; A, B = 'd-propuesta.jpg', 'd-ok.jpg'; RECT, RR = (60, 644, 1262, 1238), 72
     def build(s):
         world((.0014, .002, .005)); s.ph = Phone(s.A, tone=TI, rough=.24, detail=False, back=(.020, .026, .050)); s.mv.add(s.ph.root, s.pose); s.sl = Slab(s.A, s.RECT, s.RR, thick=.022); s.ph.hole(s.sl); s.mv.add(s.sl.root, s.card)
@@ -338,12 +354,14 @@ class Ciudad(Base):
 
 @plano('P14', 40.0, 44.5, post=7)
 class Costumbres(Ciudad):
+    VZ = 1.15
     def camera(s, t):
         hx = s.hx; k = sss(42.4, 44.6, t); y = catmull(t, [(40.0, -3.4), (41.2, -.2), (42.4, 2.5), (44.5, 5.4), (45.0, 6.1)]); z = lerp(.92, 6.6, k); x = lerp(hx + .10, hx + s.z(1.9, .3), k); return dict(loc=(x, y - 2.2 * k, z), at=(lerp(hx + .02, hx + s.z(2.1, .2), k), y + 9 + 8 * k, lerp(.72, .2, k)), roll=lerp(.16, 0, ss(40, 41.5, t)), lens=s.z(26, 21), f=1.8, focus=4.2 + 7 * k, shake=.0016 + sum(.0035 * pulse(t - q, .10) for q in s.BEATS))
 
 @plano('P15', 44.5, 49.5, pre=7, post=8)
 class Aviso(Base):
     """De noche, sobre piedra mojada: vibra, se enciende y el aviso se levanta."""
+    VZ, VY = 2.0, .04
     B1, B2 = 45.0, 47.25
     def build(s):
         world((.0022, .0032, .0075)); R = np.random.RandomState(4); m, b, t = pbr('piedra', (.012, .013, .017), 0, .3, IOR=1.45, Coat_Weight=1.0, Coat_IOR=1.33); g = nd(t, 'NewGeometry').outputs['Position']; n1 = nd(t, 'TexNoise', {'Vector': g, 'Scale': 1.1, 'Detail': 8, 'Roughness': .62}).outputs[0]; n2 = nd(t, 'TexNoise', {'Vector': g, 'Scale': 26, 'Detail': 5, 'Roughness': .6}).outputs[0]; wet = nd(t, 'MapRange', {0: n1, 1: .40, 2: .60}, interpolation_type='SMOOTHERSTEP').outputs[0]
@@ -372,16 +390,17 @@ class Aviso(Base):
 @plano('P16', 49.5, 54.0, pre=8)
 class Respira(Base):
     """Silencio: una nota toca el agua quieta y empieza a aclarar."""
+    VZ, VY = 2.1, .04
     TOUCH = 51.25
     def build(s):
-        s.b, s.mx = dawn(1.0); s.mx.inputs[0].default_value = 1.0; s.p = Pool(size=1500, hz=0, calm=.004, rough=.02, base=(.002, .004, .008)); m, _ = paper('papel', trans=.3); s.n = Notes(1, m, 5, n=18, size=.62); s.n.c1[:] = -.30; s.n.c2[:] = .12; s.sw.append((s.n, s.note))
-        s.tx, s.tf, _ = fadetext('Respira.', s.z(1.10, .80), 1.15, track=1.03); s.tx.matrix_world = trs((0, 4.6, s.z(.86, 1.0)), STAND); s.k = area((-1.6, -3.4, 2.2), (0, .1, .5), 1.0, 1.0, (.86, .90, 1), 240, .4); s.k.visible_glossy = False
+        s.b, s.mx = dawn(1.0); s.mx.inputs[0].default_value = 1.0; s.p = Pool(size=1500, hz=0, calm=.004, rough=.02, base=(.002, .004, .008)); m, _ = paper('papel', trans=.3); s.n = Notes(1, m, 5, n=18, size=.80); s.n.c1[:] = -.34; s.n.c2[:] = .14; s.sw.append((s.n, s.note))
+        s.tx, s.tf, _ = fadetext('Respira.', s.z(1.10, .80), 1.15, track=1.03); s.tx.visible_glossy = False; s.tx.matrix_world = trs((0, 4.6, s.z(.86, 1.0)), STAND); s.k = area((-1.6, -3.4, 2.2), (0, .1, .5), 1.0, 1.0, (.86, .90, 1), 170, .4); s.k.visible_glossy = False
     def note(s, t):
         from mathutils import Euler
-        q = clamp((t - 49.5) / (s.TOUCH - 49.5)); z = .015 + 2.05 * (1 - q) ** 1.15; sw = (1 - q) ** .7; x = .10 + .46 * sw * math.sin(t * 3.2); f = max(0, t - s.TOUCH); z += .007 * math.sin(f * 5) * math.exp(-f / .9) if f else 0; e = Euler((-.05 + .30 * sw * math.cos(t * 3.2), .62 * sw * math.sin(t * 3.2 + 1.2), PI - .16 + .05 * (t - 51)), 'XYZ').to_matrix() @ Matrix.Rotation(PI, 3, 'Y'); return dict(P=np.array([(x, .12, z)]), R=np.array([e]), V=s.n.curl(t if q < 1 else s.TOUCH, .5 * sw + .02), S=np.float32(1))
-    def camera(s, t): q = (t - 49.5) / 4.5; return dict(loc=(-.10 + .06 * q, s.z(-3.3, -4.3) + .42 * q, .52 - .05 * q), at=(0, 4.6, .66), lens=s.z(34, 34), f=1.3, focus=lerp(s.z(3.35, 4.4), s.z(7.7, 8.7), sss(51.5, 52.3, t)), shake=.0007)
+        q = clamp((t - 49.5) / (s.TOUCH - 49.5)); z = .115 + 2.05 * (1 - q) ** 1.15; sw = (1 - q) ** .7; x = .10 + .46 * sw * math.sin(t * 3.2); f = max(0, t - s.TOUCH); z += .007 * math.sin(f * 5) * math.exp(-f / .9) if f else 0; e = Euler((.17 + .30 * sw * math.cos(t * 3.2), .62 * sw * math.sin(t * 3.2 + 1.2), -.16 + .05 * (t - 51)), 'XYZ').to_matrix(); return dict(P=np.array([(x, .75, z)]), R=np.array([e]), V=s.n.curl(t if q < 1 else s.TOUCH, .5 * sw + .02), S=np.float32(1))
+    def camera(s, t): q = (t - 49.5) / 4.5; return dict(loc=(-.10 + .06 * q, s.z(-3.3, -4.3) + .42 * q, .52 - .05 * q), at=(0, 4.6, .66), lens=s.z(34, 34), f=1.3, focus=lerp(s.z(3.95, 5.0), s.z(7.7, 8.7), sss(51.5, 52.3, t)), shake=.0007)
     def tick(s, t):
-        k = ss(52.6, 54.0, t); s.b.inputs[1].default_value = lerp(1.25, .30, ei(53.0, 54, t, 2)) if t < 54 else .3; s.mx.inputs[0].default_value = 1 - ei(52.8, 54.0, t, 2.2); s.p.w.default_value = t * .12; s.p.ring(0, t, s.TOUCH, 1.15, .010, .34, 0, 24, 1.9, center=(.10, .12)); s.p.ring(1, t, s.TOUCH + .35, .9, .005, .26, 0, 30, 1.6, center=(.10, .12)); light_set(s.k, 240 * ss(49.5, 50.2, t)); s.tf(ss(51.35, 52.1, t))
+        k = ss(52.6, 54.0, t); s.b.inputs[1].default_value = lerp(1.25, .30, ei(53.0, 54, t, 2)) if t < 54 else .3; s.mx.inputs[0].default_value = 1 - ei(52.8, 54.0, t, 2.2); s.p.w.default_value = t * .12; s.p.ring(0, t, s.TOUCH, 1.15, .010, .34, 0, 24, 1.9, center=(.10, .75)); s.p.ring(1, t, s.TOUCH + .35, .9, .005, .26, 0, 30, 1.6, center=(.10, .75)); light_set(s.k, 170 * ss(49.5, 50.2, t)); s.tf(ss(51.35, 52.1, t))
 
 class Amanecer(Base):
     """Mar abierto con el sol saliendo. Lo comparten el vuelo, el teléfono y la marca gigante."""
@@ -403,12 +422,14 @@ class Amanecer(Base):
 @plano('P17', 54.0, 57.0)
 class Vuelo(Amanecer):
     """Estalla la luz: volamos a ras del agua entre las notas, que ahora son aves."""
+    VZ, VY = 1.3, .13
     def camera(s, t): q = t - 54; y = 9.0 * q * (1 + .12 * q); return dict(loc=(.9 * math.sin(q * .9 + .3), y - 5.0, 1.45 + .55 * q + .25 * math.sin(q * 1.6)), at=(1.0 * math.sin(q * .7), y + 30, 3.9 + .5 * q), roll=.14 * math.sin(q * 1.15 + .4), lens=s.z(24, 19), f=0, shake=.0010 + .010 * pulse(q, .25))
     def more(s, t): q = t - 54; s.b.inputs[1].default_value = s.EV * (1 + 1.1 * pulse(q, .35))
 
 @plano('P19', 62.0, 66.0)
 class Puerta(Amanecer):
     """La marca, enorme, sobre el mar; las aves la cruzan y nosotros con ellas."""
+    VZ, VY = (lambda s, t: lerp(1.9, 1.0, ss(64.3, 65.9, t))), (lambda s, t: lerp(.10, 0, ss(63.0, 64.2, t)))
     T0 = 62.0; NB = 420; BS = .85; R = 15.0; Y = 118.0; Z = 15.5
     def extra(s): s.mk = Mark(depth=.9, thick=.016); s.mv.add(s.mk.root, lambda t: trs((0, s.Y, s.Z), rot(.10 * math.sin((t - 62) * .5), 'Z') @ rot(.05 * (t - 62), 'Y') @ STAND, s.R / .70)); s.gl = area((0, s.Y - 3, s.Z), (0, 0, 0), 20, 20, (.50, .56, 1), 60000, .4); s.gl.visible_glossy = False
     def cy(s, t): return catmull(t, [(62, 0.0), (63, 13.0), (64, 34.0), (65, 72.0), (65.7, 122.0), (66.1, 160.0)])
@@ -422,6 +443,7 @@ class Puerta(Amanecer):
 @plano('P18a', 57.0, 58.5)
 class SobreElMar(Amanecer):
     """El teléfono vuela sobre el agua, en modo claro; cambia de pantalla con cada pulso."""
+    VZ, VY = 1.9, .06
     T0 = 57.0; NB = 150; SC = 3.0
     def extra(s): s.ph = Phone('l-hoy.jpg', tone=(.50, .50, .52), rough=.22, detail=False, back=(.55, .55, .60), glow=1.0); s.mv.add(s.ph.root, s.pose)
     def flock_init(s): super().flock_init(); s.o[:, 2] += 1.2; s.o[:26, 1] += 10
@@ -438,6 +460,7 @@ class Picada(Ciudad):
 
 @plano('P18c', 59.0, 59.5)
 class Onda(Voz):
+    VZ, VY = 2.2, .05
     HIT, HIT2 = 58.93, 59.25
     def pose(s, t): return trs((0, 0, 1.45), rot(-.5 + 2.4 * (t - 59), 'Z') @ STAND)
     def camera(s, t): q = t - 59; a = -1.9 + 1.0 * q; return dict(loc=(6.3 * math.cos(a), 6.3 * math.sin(a), 4.9 - 1.7 * q), at=(0, 0, .75), roll=.18 - .3 * q, lens=s.z(27, 21), shake=.006)
@@ -445,6 +468,7 @@ class Onda(Voz):
 
 @plano('P18d', 59.5, 60.0)
 class Impacto(Bloques):
+    VZ, VY = 1.15, 0
     HIT = 59.5
     def build(s): super().build(); s.sp.sz *= .45; s.sp.mat.node_tree.nodes['Emission'].inputs[1].default_value = 22
     def fall(s, t): b = .10 * math.exp(-(t - s.HIT) / .09) * abs(math.sin((t - s.HIT) * 26)) if t > s.HIT else 0; return trs((s.c, 0, .004 + b + max(0, s.HIT - t) * 40))
@@ -453,6 +477,7 @@ class Impacto(Bloques):
 @plano('P18e', 60.0, 61.0)
 class Sala(Base):
     """Una fila de teléfonos que se encienden uno tras otro."""
+    VZ = 1.5
     SC = ['d-mes.jpg', 'd-pend.jpg', 'd-hoy.jpg', 'd-widgets.jpg', 'l-hoy.jpg', 'l-agenda.jpg', 'l-pend.jpg']
     def build(s):
         world((.0014, .0022, .0055)); s.p = Pool(size=80, hz=.03, hcol=(.0018, .0032, .0085), calm=.008); s.ph = []; A = s.z(.36, .30); R = s.z(5.2, 5.2)
@@ -472,6 +497,7 @@ class Giro(Agua):
 @plano('P18g', 61.5, 62.0)
 class AvesCerca(Amanecer):
     """Una nota hecha ave pasa rozando el lente."""
+    VZ, VY = 1.15, .10
     T0 = 61.5; NB = 170; BS = .62
     def flock_init(s): r = s.fl.rng; N = s.NB; s.o = np.stack([r.normal(size=N) * 3.4, r.uniform(-3, 30, N), 3.0 + r.normal(size=N) * 1.7], 1); s.vel = np.stack([r.normal(size=N) * .5, r.uniform(-1.4, 1.0, N), r.normal(size=N) * .4], 1); s.o[:3] = [(-.75, -2.4, 3.05), (1.15, -1.0, 3.7), (-1.9, .6, 2.4)]; s.vel[:3] = [(.9, 2.2, .1), (-.3, .8, 0), (.4, .4, .1)]
     def camera(s, t): q = t - 61.5; y = 9 * q; return dict(loc=(.1, y - 4.6, 2.9), at=(-.1 + .5 * q, y + 6, 3.25), roll=.12 - .2 * q, lens=s.z(38, 28), f=1.6, focus=2.9 + 1.0 * q, shake=.003)
@@ -479,8 +505,9 @@ class AvesCerca(Amanecer):
 @plano('P20', 66.0, 75.0)
 class Final(Base):
     """Hora azul: la marca sobre el agua en calma, con su reflejo."""
+    VZ, VY = 2.5, .03
     def build(s):
         s.b, s.mx = dawn(1.0); s.mx.inputs[0].default_value = 1.0; s.p = Pool(size=1500, hz=0, calm=.0035, rough=.02, base=(.002, .004, .008), ringcol=(.55, .66, 1)); s.mk = Mark(); s.mv.add(s.mk.root, lambda t: trs((0, 0, s.z(2.72, 3.55)), rot(.9 * (1 - eo(65.6, 68.5, t, 3)), 'Z') @ STAND, s.z(1.30, 1.25)))
-        s.tx, s.tf, _ = fadetext('Focus', s.z(.92, .92), 1.15, track=.97); s.tx.matrix_world = trs((0, -.1, s.z(1.12, 1.95)), STAND); area((-4, -3, 4.5), (0, 0, 2.6), .7, 4, (.64, .80, 1), 150, .4); area((4.4, -1, 3.4), (0, 0, 2.6), .6, 4, (.62, .42, 1), 170, .4)
+        s.tx, s.tf, _ = fadetext('Focus', s.z(.92, .92), 1.15, track=.97); s.tx.matrix_world = trs((0, -.1, s.z(1.12, 1.95)), STAND); s.tx.visible_glossy = False; area((-4, -3, 4.5), (0, 0, 2.6), .7, 4, (.64, .80, 1), 150, .4); area((4.4, -1, 3.4), (0, 0, 2.6), .6, 4, (.62, .42, 1), 170, .4)
     def camera(s, t): k = eo(66, 72.2, t, 2.2); return dict(loc=(0, lerp(s.z(-7.2, -10.6), s.z(-9.4, -12.4), k), lerp(1.15, 1.45, k)), at=(0, 0, lerp(s.z(1.9, 2.4), s.z(1.32, 1.75), k)), lens=s.z(36, 33), f=0, shake=.0006 + .008 * pulse(t - 66, .2))
     def tick(s, t): q = t - 66; s.b.inputs[1].default_value = 1.35; s.mk.glow(.95 + 6 * pulse(q, .28)); s.tf(ss(66.55, 67.3, t)); s.p.w.default_value = t * .15; s.p.ring(0, t, 66.0, 5.0, .030, .55, 1.6, 8, 1.3); s.p.ring(1, t, 66.2, 3.0, .018, .5, .2, 11, 1.8)

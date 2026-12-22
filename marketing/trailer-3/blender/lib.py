@@ -219,6 +219,9 @@ def setup(sc, W, H, spp, motion=True, denoise=True, bounces=5, thr=0.02):
     c.caustics_reflective = False; c.caustics_refractive = False; c.sample_clamp_indirect = 6; c.sample_clamp_direct = 0; c.blur_glossy = 0.6; c.use_light_tree = True; c.tile_size = 4096
     i = r.image_settings; i.file_format = 'OPEN_EXR'; i.color_mode = 'RGB'; i.color_depth = '16'; i.exr_codec = 'DWAA'
     sc.view_settings.view_transform = 'Raw'
+def unlink(floor, lights):
+    """Que el piso no refleje estas luces (el resto de la escena sí)."""
+    for l in lights: c = bpy.data.collections.new('sin_' + l.name); c.objects.link(floor); l.light_linking.receiver_collection = c; c.collection_objects[0].light_linking.link_state = 'EXCLUDE'
 class Cam:
     """fn(t) → dict(loc, at | m, roll, lens, focus, f, shake)"""
     def __init__(s, sc, fn, mover):
@@ -230,6 +233,6 @@ class Cam:
             return M
         s.m = m; mover.add(s.ob, m)
     def apply(s, t):
-        q = s.fn(t); s.d.lens = q.get('lens', 50); fs = q.get('f', 0)
+        q = s.fn(t); s.d.lens = q.get('lens', 50); s.d.shift_y = q.get('sy', 0.0); fs = q.get('f', 0)
         s.d.dof.use_dof = fs > 0
         if fs > 0: s.d.dof.focus_distance = q.get('focus') or (Vector(q['at']) - Vector(q['loc'])).length; s.d.dof.aperture_fstop = fs; s.d.dof.aperture_blades = 0
