@@ -797,10 +797,10 @@ final class FocusTabUITests: XCTestCase {
                 open("Focus")
                 XCTAssertTrue((mode == "plan" ? app.buttons["nova.confirm"] : starters.firstMatch).waitForExistence(timeout: 10))
                 shot("Focus \(appearance) \(mode)")
-                let bar = app.navigationBars.firstMatch.frame.maxY
+                let bar = app.navigationBars.firstMatch
                 try app.performAccessibilityAudit(for: [.contrast, .sufficientElementDescription]) { issue in
-                    // Un mensaje viejo que va pasando por debajo del título no se está leyendo.
-                    if let element = issue.element, element.frame.minY < bar, element.frame.maxY > bar { return true }
+                    // Un mensaje viejo que va pasando por debajo del título no se está leyendo; el título sí se revisa.
+                    if let element = issue.element, element.frame.minY < bar.frame.maxY, !bar.staticTexts[element.label].exists { return true }
                     issues.append("\(appearance) \(mode): \(issue.compactDescription) · \(issue.element?.label ?? "sin elemento")")
                     return true // Se juntan todos: la prueba falla al final si hay alguno.
                 }
@@ -839,9 +839,9 @@ final class FocusTabUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Lo que Focus recuerda"].waitForExistence(timeout: 10))
         shot("Focus memoria")
         app.buttons["Listo"].tap()
-        // Sin nada guardado, lo primero es contarlo hablando.
-        app.buttons["nova.starter.tell"].tap()
-        XCTAssertTrue(app.staticTexts["Voz"].waitForExistence(timeout: 10))
+        // Sin nada guardado, no se habla de pendientes que no hay: Focus pregunta qué hay que hacer.
+        app.buttons["nova.starter.week"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "pregúntame qué tengo que hacer")).firstMatch.waitForExistence(timeout: 10))
         app.terminate()
         launch(extra: [])
         open("Focus")

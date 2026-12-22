@@ -16,7 +16,9 @@ iphone_copy() {
     --domain-identifier me.usefocus.app --source "$1" --destination "$2" >/dev/null
 }
 # iphone_run <segundos máximos> <argumentos…>: abre Focus y muestra lo que imprime.
+# Cierra Focus si estaba abierto: primero se le pregunta a quien usa el iPhone.
 iphone_run() {
+  [[ "${IPHONE_LIBRE:-}" == 1 ]] || { echo "Esto cierra Focus en el iPhone. Pregunta a su dueño y repite con IPHONE_LIBRE=1." >&2; return 1; }
   local limit="$1"; shift
   xcrun devicectl device process launch --console --terminate-existing --device "$(iphone_id)" me.usefocus.app -- "$@" 2>&1 &
   local app=$!; ( sleep "$limit"; kill "$app" 2>/dev/null ) & local timer=$!

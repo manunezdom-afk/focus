@@ -564,6 +564,47 @@ final class FocusDataStoreTests: XCTestCase {
         XCTAssertFalse(store.undoEventDeletion(receipt))
     }
 
+    #if DEBUG
+    /// Una prueba en la cuenta real que se cortó: al abrir Focus otra vez se va lo
+    /// suyo y queda todo lo que la persona hizo antes y después.
+    func testAnInterruptedLabRunOnlyRemovesWhatItWrote() throws {
+        let store = makeStore(SyncFake()), start = Date()
+        func say(_ text: String, _ reply: String) {
+            store.novaMessages += [NovaMessage(role: .user, content: text), NovaMessage(role: .nova, content: reply)]
+        }
+        let mine = FocusEvent(title: "Clases", startTime: start.addingTimeInterval(3600))
+        let deletedLater = FocusEvent(title: "Trabajar", startTime: start.addingTimeInterval(7200))
+        [mine, deletedLater].forEach { XCTAssertTrue(store.addEvent($0)) }
+        say("tengo clases", "Listo.")
+        let known = NovaMemory(category: .preference, key: "cafe", value: "Toma café", updatedAt: start)
+        XCTAssertTrue(FocusLocalStore.saveSync([known], forKey: .novaMemories))
+        let snapshot = store.labSnapshot(), before = store.novaMessages
+
+        var touched = Set<UUID>()
+        store.onLocalWrite = { touched.insert($0) }
+        let test = FocusEvent(title: "Sacar la ropa", startTime: start.addingTimeInterval(180))
+        XCTAssertTrue(store.addEvent(test))
+        store.onLocalWrite = nil
+        XCTAssertEqual(touched, [test.id])
+        say("sacar la ropa en 3 minutos", "Listo, te aviso.")
+        let learned = NovaMemory(category: .preference, key: "ropa", value: "Lava los martes", updatedAt: start.addingTimeInterval(1))
+
+        // Lo que la persona hizo después de que se cortó.
+        let later = FocusEvent(title: "Cena", startTime: start.addingTimeInterval(9000))
+        XCTAssertTrue(store.addEvent(later))
+        XCTAssertTrue(store.deleteEvent(deletedLater.id))
+        say("tengo una cena", "Listo, Cena.")
+        let newer = NovaMemory(category: .preference, key: "cena", value: "Cena tarde", updatedAt: start.addingTimeInterval(60))
+        XCTAssertTrue(FocusLocalStore.saveSync([known, learned, newer], forKey: .novaMemories))
+        let after = store.novaMessages.suffix(2)
+
+        store.labUndo(snapshot, touched: touched, said: ["sacar la ropa en 3 minutos"], until: start.addingTimeInterval(30))
+        XCTAssertEqual(store.events.map(\.title), ["Clases", "Cena"])
+        XCTAssertEqual(store.novaMessages, before + after)
+        XCTAssertEqual(FocusLocalStore.load([NovaMemory].self, forKey: .novaMemories)?.map(\.key), ["cafe", "cena"])
+    }
+    #endif
+
     private func makeStore(_ fake: SyncFake) -> FocusDataStore {
         FocusDataStore(syncTransport: fake.transport, restoreAccount: false, schedulesNotifications: false)
     }

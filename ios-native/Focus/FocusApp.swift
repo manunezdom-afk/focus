@@ -184,7 +184,7 @@ struct FocusApp: App {
             .task {
                 dataStore.bootstrapLocalNotifications()
                 #if DEBUG
-                if AccountLab.requested { await AccountLab.shared.run(dataStore) }
+                if AccountLab.requested { await AccountLab.shared.run(dataStore) } else { await AccountLab.shared.tidy(dataStore) }
                 // QA: `--alert-preview` deja ver los avisos reales en unos segundos.
                 if let flag = CommandLine.arguments.first(where: { $0.hasPrefix("--alert-preview") }) {
                     if flag.hasSuffix("=clear") {

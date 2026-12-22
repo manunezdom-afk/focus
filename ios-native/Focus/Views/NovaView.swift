@@ -9,7 +9,6 @@ struct NovaView: View {
     @State private var draft = ""
     @State private var writing = false
     @State private var quickSend: String?
-    @State private var voiceRequests = 0
     @State private var shown = Self.page
     @State private var showMemory = false
 
@@ -59,7 +58,7 @@ struct NovaView: View {
                         // Sin conversación de hoy, el día parte con algo que pedir.
                         if !talkedToday && !isBusy && canAsk {
                             if !store.novaMessages.isEmpty { newDay }
-                            FocusStartersView(style: .cards, onPick: pick)
+                            FocusStartersView(style: .cards) { quickSend = $0.request }
                         }
                         Color.clear.frame(height: 1).id(Self.end)
                     }
@@ -81,10 +80,10 @@ struct NovaView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(spacing: 10) {
                         if talkedToday && !isBusy && !writing && draft.isEmpty && canAsk {
-                            FocusStartersView(style: .chips, onPick: pick)
+                            FocusStartersView(style: .chips) { quickSend = $0.request }
                         }
                         NovaCaptureField(text: $draft, identifier: "nova", placeholder: "Pregunta o pide un plan",
-                                         onFocusChange: { writing = $0 }, quickSend: $quickSend, voiceRequests: voiceRequests) {}
+                                         onFocusChange: { writing = $0 }, quickSend: $quickSend) {}
                             .padding(.horizontal, 16)
                     }
                     .padding(.top, 10)
@@ -155,13 +154,6 @@ struct NovaView: View {
         }
         .foregroundStyle(Theme.Colors.focusAccent)
         .accessibilityIdentifier("nova.earlier")
-    }
-
-    private func pick(_ starter: FocusStarter) {
-        switch starter.action {
-        case .send(let text): quickSend = text
-        case .dictate: voiceRequests += 1
-        }
     }
 
     private var newDay: some View {
@@ -503,8 +495,6 @@ struct NovaCaptureField: View {
     var onFocusChange: (Bool) -> Void = { _ in }
     /// Un pedido de un toque: sale por la misma puerta y no toca el borrador.
     var quickSend: Binding<String?> = .constant(nil)
-    /// Cada vez que cambia, se abre el dictado.
-    var voiceRequests = 0
     var onSend: () -> Void
     @State private var focused = false
     @State private var inputHeight: CGFloat = 40
@@ -569,7 +559,6 @@ struct NovaCaptureField: View {
             if value { prepareAssistant() }
         }
         .onChange(of: focusRequests) { _, _ in focused = true }
-        .onChange(of: voiceRequests) { _, _ in openVoice() }
         .onChange(of: quickSend.wrappedValue) { _, value in
             guard let value else { return }
             quickSend.wrappedValue = nil
@@ -1040,7 +1029,7 @@ struct NovaFeedbackView: View {
             Button("Descartar") { store.cancelNovaProposal() }
                 .font(.subheadline.weight(.medium)).foregroundStyle(ProposalPlanView.quiet)
                 .frame(maxWidth: .infinity, minHeight: 54)
-                .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .accessibilityIdentifier("nova.discard")
         }
     }

@@ -10,7 +10,8 @@ import UserNotifications
 /// `--account-lab=<archivo en Documents/pruebas>` · `--only=C01,C02` ·
 /// `--account-lab-plan` (solo dice el plan y los mensajes de hoy) ·
 /// `--account-lab-capture` (guarda en `pedidos` lo que se enviaría, sin gastar mensajes) ·
-/// `--account-lab-clean` (borra lo que haya dejado una prueba interrumpida) ·
+/// `--account-lab-clean` (borra lo que haya dejado una prueba interrumpida; también
+/// se borra solo la próxima vez que se abre Focus) ·
 /// `--account-lab-forget=<texto>` (saca del chat ese mensaje de prueba y su aviso de límite) ·
 /// `--account-lab-avisos` (dice qué avisos y alarmas tiene puestos el iPhone, sin textos) ·
 /// `--ritmo=6` (segundos entre un mensaje y el siguiente, como una persona) ·
@@ -38,7 +39,10 @@ final class AccountLab: ObservableObject {
 
     private struct Journal: Codable {
         var snapshot: FocusDataStore.LabSnapshot
+        /// Lo que escribió la prueba en curso y lo que dijo.
         var touched: Set<UUID>
+        var said: [String]?
+        var until: Date?
     }
 
     private var journal: Journal?
@@ -71,11 +75,7 @@ final class AccountLab: ObservableObject {
         guard await wait(30, { store.syncCredentials != nil && store.lastSyncAt != nil && store.syncState == .idle }) else {
             out(["error": "sin sesión o sin sincronizar", "sesion": store.syncCredentials != nil, "estado": "\(store.syncState)"]); return finish()
         }
-        if let data = try? Data(contentsOf: journalURL), let left = try? JSONDecoder().decode(Journal.self, from: data) {
-            journal = left
-            store.labUndo(left.snapshot, touched: left.touched)
-            out(["limpieza": left.touched.count, "igual": store.labDifferences(left.snapshot)])
-        }
+        await tidy(store)
         if CommandLine.arguments.contains("--account-lab-avisos") { await reportAlerts(store) }
         if let text = argument("account-lab-forget") { out(["olvidados": store.labForget(text), "quedan": store.novaMessages.count]) }
         await reportPlan(store)
@@ -88,6 +88,19 @@ final class AccountLab: ObservableObject {
         out(closing)
         if synced, let journal, store.labDifferences(journal.snapshot).isEmpty { try? FileManager.default.removeItem(at: journalURL) }
         finish()
+    }
+
+    /// Una prueba que se cortó no deja nada: se borra al abrir Focus otra vez, sin
+    /// tocar lo que la persona haya hecho desde entonces.
+    func tidy(_ store: FocusDataStore) async {
+        guard let data = try? Data(contentsOf: journalURL), let left = try? JSONDecoder().decode(Journal.self, from: data),
+              await wait(30, { store.syncCredentials != nil && store.lastSyncAt != nil && store.syncState == .idle && !store.isNovaTyping && store.novaPendingProposal == nil }) else { return }
+        // Un diario antiguo no dice qué escribió: son los textos de sus casos.
+        let cases = (try? Data(contentsOf: folder.appendingPathComponent("casos.json"))).flatMap { try? JSONDecoder().decode([Case].self, from: $0) } ?? []
+        let saved = (try? FileManager.default.attributesOfItem(atPath: journalURL.path))?[.modificationDate] as? Date
+        store.labUndo(left.snapshot, touched: left.touched, said: left.said ?? cases.flatMap { $0.di ?? [] }, until: left.until ?? saved ?? .distantPast)
+        out(["limpieza": left.touched.count, "distinto": store.labDifferences(left.snapshot)])
+        try? FileManager.default.removeItem(at: journalURL)
     }
 
     private func finish() {
@@ -108,10 +121,15 @@ final class AccountLab: ObservableObject {
     private func runCases(_ name: String, _ store: FocusDataStore) async {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
               let all = try? JSONDecoder().decode([Case].self, from: data) else { return out(["error": "no pude leer \(name)"]) }
+        // Si la persona está conversando, la prueba se mezclaría con lo suyo.
+        let last = store.novaMessages.last { $0.role == .user }?.timestamp ?? .distantPast
+        guard store.novaPendingProposal == nil, Date().timeIntervalSince(last) > 300 else {
+            return out(["error": "la persona está conversando con Focus: escribió hace menos de 5 minutos o tiene una propuesta sin responder"])
+        }
         let only = argument("only").map { Set($0.split(separator: ",").map(String.init)) }
         let cases = all.filter { only?.contains($0.id) ?? true }
-        let snapshot = journal?.snapshot ?? store.labSnapshot()
-        journal = Journal(snapshot: snapshot, touched: [])
+        let snapshot = store.labSnapshot()
+        journal = Journal(snapshot: snapshot, touched: [], said: [])
         save()
         // Cada escritura se anota antes de guardarse: si la prueba se corta, la
         // siguiente sabe qué borrar.
@@ -121,7 +139,6 @@ final class AccountLab: ObservableObject {
         }
         for (index, test) in cases.enumerated() {
             status = "Prueba \(index + 1) de \(cases.count)"
-            store.labStartConversation(snapshot)
             var messages = test.di ?? []
             if let voice = test.voz {
                 let heard = await VoiceLab.transcribe(voice, speed: 3)
@@ -132,12 +149,14 @@ final class AccountLab: ObservableObject {
             for day in test.agenda ?? [] { out(["caso": test.id, "agenda": day, "hay": day < 0 ? store.labTasks() : store.labAgenda(day)]) }
             for (turn, message) in messages.enumerated() { await say(message, turn: turn, in: test, store) }
             if let seconds = test.espera { await waitForAlerts(seconds, test.id) }
-            store.labUndo(snapshot, touched: journal?.touched ?? [])
+            store.labUndo(snapshot, touched: journal?.touched ?? [], said: journal?.said ?? [])
+            // Ya no hay nada de este caso: si se corta después, no queda nada que deshacer.
+            journal = Journal(snapshot: snapshot, touched: [], said: [])
+            save()
             let differences = store.labDifferences(snapshot)
             if !differences.isEmpty { out(["caso": test.id, "diferencias": differences]) }
         }
         store.onLocalWrite = nil
-        store.labStartConversation(snapshot)
     }
 
     private func capture(_ message: String, _ id: String, _ store: FocusDataStore) async {
@@ -154,6 +173,8 @@ final class AccountLab: ObservableObject {
         let pace = argument("ritmo").flatMap(Double.init) ?? 6
         _ = await wait(pace) { Date().timeIntervalSince(self.lastSent) >= pace }
         lastSent = Date()
+        journal?.said?.append(message.trimmingCharacters(in: .whitespacesAndNewlines))
+        save()
         let before = store.labState(), count = store.novaMessages.count, began = Date()
         store.sendNovaMessage(message)
         // Aquí el Mac puede poner otra app delante, para probar que salir no corta la respuesta.
@@ -176,6 +197,7 @@ final class AccountLab: ObservableObject {
         line["cambios"] = store.labChanges(since: before)
         if let error = store.novaErrorMessage { line["error"] = error }
         out(line)
+        save()
     }
 
     /// Lo que el iPhone tiene puesto para lo recién creado y, llegada la hora, lo
@@ -223,6 +245,7 @@ final class AccountLab: ObservableObject {
     }
 
     private func save() {
+        journal?.until = Date()
         guard let journal, let data = try? JSONEncoder().encode(journal) else { return }
         try? data.write(to: journalURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }

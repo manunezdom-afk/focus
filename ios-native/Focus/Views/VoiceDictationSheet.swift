@@ -74,7 +74,7 @@ struct VoiceDictationSheet: View {
                     Text("Voz").font(.caption.weight(.medium))
                         .foregroundStyle(Theme.Colors.textPrimary)
                         .padding(.horizontal, 9).padding(.vertical, 4)
-                        .background(Theme.Colors.focusAccentSoft, in: Capsule())
+                        .background(Theme.Colors.surface, in: Capsule())
                     Spacer(minLength: 8)
                     Button { if isLongTake { confirmingDiscard = true } else { close(discarding: true) } } label: {
                         Image(systemName: "xmark").font(.body.weight(.medium)).frame(width: 44, height: 44)
@@ -301,7 +301,7 @@ struct VoiceDictationSheet: View {
             Label(onSend == nil ? "Usar texto" : "Enviar", systemImage: "arrow.up")
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 24).frame(minHeight: 48)
-                .foregroundStyle(.white).background(Theme.Colors.actionGradient, in: Capsule())
+                .foregroundStyle(.white).background(Theme.Colors.actionFill, in: Capsule())
         }
         .buttonStyle(.plain)
         .disabled(!hasText || sending).opacity(!hasText || sending ? 0.45 : 1)

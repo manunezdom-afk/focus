@@ -10911,19 +10911,29 @@ extension FocusDataStore {
                            initiatives: hilanteInitiatives, dayNotes: dayNotes)
     }
 
-    /// Cada prueba parte de la conversación que la persona tiene de verdad.
-    func labStartConversation(_ snapshot: LabSnapshot) {
+    /// Cada prueba parte de la conversación que la persona tiene de verdad: salen
+    /// los mensajes de la prueba con su respuesta y queda todo lo demás.
+    private func labStartConversation(_ snapshot: LabSnapshot, said: [String]) {
         novaPendingProposal = nil
-        novaErrorMessage = nil
-        novaLastFailedInput = nil
         novaContext = NovaContext()
-        FocusLocalStore.clear(.novaPendingRequest)
-        novaMessages = snapshot.messages
+        // Un mensaje de la persona que quedó sin respuesta sigue listo para reintentar.
+        if novaLastFailedInput.map(said.contains) ?? true {
+            novaErrorMessage = nil
+            novaLastFailedInput = nil
+            FocusLocalStore.clear(.novaPendingRequest)
+        }
+        let own = Set(snapshot.messages.map(\.id))
+        var testing = false
+        novaMessages.removeAll { message in
+            if own.contains(message.id) { testing = false } else if message.role == .user { testing = said.contains(message.content) }
+            return testing
+        }
         persistNovaMessages()
     }
 
     /// Borra lo creado y repone lo editado. Solo toca lo que la prueba escribió.
-    func labUndo(_ snapshot: LabSnapshot, touched: Set<UUID>) {
+    /// `until`: cuándo se cortó, si se limpia después; lo posterior es de la persona.
+    func labUndo(_ snapshot: LabSnapshot, touched: Set<UUID>, said: [String], until: Date? = nil) {
         let ownEvents = Dictionary(uniqueKeysWithValues: snapshot.events.map { ($0.id, $0) })
         let ownTasks = Dictionary(uniqueKeysWithValues: snapshot.tasks.map { ($0.id, $0) })
         let watcher = onLocalWrite
@@ -10952,12 +10962,21 @@ extension FocusDataStore {
             }
             events.sort { $0.startTime < $1.startTime }
         }
-        labStartConversation(snapshot)
-        hilanteInitiatives = snapshot.initiatives
-        persistHilanteInitiatives()
-        dayNotes = snapshot.dayNotes
-        FocusLocalStore.save(dayNotes, forKey: .dayNotes)
-        _ = FocusLocalStore.saveSync(snapshot.memories, forKey: .novaMemories)
+        labStartConversation(snapshot, said: said)
+        var memories = snapshot.memories
+        if let until {
+            let own = Dictionary(uniqueKeysWithValues: memories.map { ($0.id, $0) })
+            memories = (FocusLocalStore.load([NovaMemory].self, forKey: .novaMemories) ?? []).compactMap { $0.updatedAt > until ? $0 : own[$0.id] }
+            let before = Set(snapshot.initiatives.map(\.id))
+            hilanteInitiatives.removeAll { notice in !before.contains(notice.id) && touched.contains { notice.id.contains($0.uuidString) } }
+            persistHilanteInitiatives()
+        } else {
+            hilanteInitiatives = snapshot.initiatives
+            persistHilanteInitiatives()
+            dayNotes = snapshot.dayNotes
+            FocusLocalStore.save(dayNotes, forKey: .dayNotes)
+        }
+        _ = FocusLocalStore.saveSync(memories, forKey: .novaMemories)
         NovaMemoryStore.shared.reloadForCurrentAccount()
         requestSync()
         resyncAllLocalNotifications()

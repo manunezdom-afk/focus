@@ -18,17 +18,27 @@ final class FocusStartersTests: XCTestCase {
         FocusStarterPlanner.starters(tasks: tasks, events: events, memories: memories, now: now, calendar: calendar)
     }
 
-    private func sent(_ starter: FocusStarter?) -> String? {
-        guard case .send(let text) = starter?.action else { return nil }
-        return text
+    func testAnEmptyAccountStartsByTellingItsWeek() {
+        let found = starters(memories: 0, at: date(10, 9))
+        XCTAssertEqual(found.map(\.id), ["week", "know", "help"])
+        XCTAssertEqual(found.first?.reason, "Dile qué tienes que hacer y te lo reparte.")
+        // Con la memoria apagada no se ofrece algo que no se guardaría.
+        XCTAssertEqual(starters(memories: nil, at: date(10, 9)).map(\.id), ["week", "help"])
     }
 
-    func testAnEmptyAccountStartsByTellingItsWeekOutLoud() {
-        let found = starters(memories: 0, at: date(10, 9))
-        XCTAssertEqual(found.map(\.id), ["tell", "know", "help"])
-        XCTAssertEqual(found.first?.action, .dictate)
-        // Con la memoria apagada no se ofrece algo que no se guardaría.
-        XCTAssertEqual(starters(memories: nil, at: date(10, 9)).map(\.id), ["tell", "help"])
+    /// Visto en la cuenta del dueño (22-12): sin pendientes anotados, el pedido
+    /// hablaba de ellos y la respuesta no servía de nada.
+    func testWithoutPendingTasksItAsksWhatThereIsToDo() {
+        let class9 = FocusEvent(title: "Clases", startTime: date(11, 8), endTime: date(11, 10))
+        var done = FocusTask(title: "Comprar pan"); done.done = true
+        for hour in 0..<24 {
+            let found = starters([done], [class9], at: date(10, hour))
+            XCTAssertTrue(found.allSatisfy { !$0.request.contains("pendiente") && !$0.reason.contains("pendiente") }, "\(hour): \(found.map(\.request))")
+            XCTAssertTrue(found.first { $0.id == "week" }?.request.contains("pregúntame qué tengo que hacer") == true)
+        }
+        XCTAssertEqual(starters([], [class9], at: date(10, 21)).first?.request,
+                       "Ayúdame a preparar mañana: pregúntame qué tengo que hacer y busca a qué hora me conviene cada cosa.")
+        XCTAssertTrue(starters([FocusTask(title: "Comprar pan")], [class9], at: date(10, 21)).first?.request.contains("mis pendientes") == true)
     }
 
     func testTheOfferFollowsTheTimeOfDay() {
@@ -57,8 +67,8 @@ final class FocusStartersTests: XCTestCase {
         XCTAssertEqual(found?.id, "prepare")
         XCTAssertEqual(found?.title, "Preparar Prueba de historia")
         XCTAssertEqual(found?.reason, "Es el viernes a las 10:00.")
-        XCTAssertEqual(sent(found), "Ayúdame a preparar «Prueba de historia» del viernes: ármame un plan con mis horas libres.")
-        XCTAssertEqual(sent(starters([], [exam], at: date(12, 9)).first), "Ayúdame a preparar «Prueba de historia» de mañana: ármame un plan con mis horas libres.")
+        XCTAssertEqual(found?.request, "Ayúdame a preparar «Prueba de historia» del viernes: ármame un plan con mis horas libres.")
+        XCTAssertEqual(starters([], [exam], at: date(12, 9)).first?.request, "Ayúdame a preparar «Prueba de historia» de mañana: ármame un plan con mis horas libres.")
         let study = FocusEvent(title: "Estudiar para prueba de historia", startTime: date(12, 16), endTime: date(12, 18))
         XCTAssertFalse(starters([], [exam, study], at: date(10, 9)).contains { $0.id == "prepare" })
         for title in ["Control médico", "Control dental", "Clases", "Preparar la presentación"] {
@@ -77,11 +87,11 @@ final class FocusStartersTests: XCTestCase {
         let slot = found.first { $0.id == "slot" }
         XCTAssertEqual(slot?.title, "Buscar un rato para informe de química")
         XCTAssertEqual(slot?.reason, "Es para el jueves.")
-        XCTAssertEqual(sent(slot), "¿Cuándo me conviene hacer «Informe de química»? Propónme un horario libre antes del jueves.")
+        XCTAssertEqual(slot?.request, "¿Cuándo me conviene hacer «Informe de química»? Propónme un horario libre antes del jueves.")
         let block = FocusEvent(title: "Informe de química", startTime: date(11, 9), endTime: date(11, 11), linkedTaskIds: [report.id])
         XCTAssertFalse(starters([report], [block], at: date(10, 14)).contains { $0.id == "slot" })
         var done = report; done.done = true
-        XCTAssertEqual(starters([done], at: date(10, 14)).first?.id, "tell")
+        XCTAssertEqual(starters([done], at: date(10, 14)).first?.id, "week")
     }
 
     func testNeverOffersMoreThanFourAndEveryRequestIsReadable() {
