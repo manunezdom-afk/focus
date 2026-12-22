@@ -5,7 +5,7 @@ import { userMentionedExplicitDuration, userAskedToBlockTime } from './durations
 import { addCivilDays, validTimezone, buildDateContext } from './dateContext.js'
 import { daysOff, activePendingProposal, pendingChanges, pendingProposalSchedules, pendingReplacementIssues, sanitizePendingProposal } from './novaPendingProposal.js'
 import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets, afterOffsets, lengthChange, shiftMinutes, noticeOffsets } from './novaTemporalEvidence.js'
-import { acceptedAdvice, adviceNamesDay, adviceSays, asksAdvice, asksWhatWasDone, backedRecap, fixDayNames, repeatsLast, talkingAbout } from './novaAdvice.js'
+import { acceptedAdvice, adviceNamesDay, adviceSays, asksAdvice, asksPlan, asksWhatWasDone, backedRecap, fixDayNames, repeatsLast, talkingAbout } from './novaAdvice.js'
 import { explicitClockEvidence, personalCaptureEvidence, clockMentions, clockRanges, saysClock, saysStart, saysEnd, contradictsClock } from './novaCaptureEvidence.js'
 
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, whichTaskQuestion, leaksInstructions } from './novaPlanGuards.js'
@@ -114,7 +114,7 @@ export const NOVA_DOUBTS = new Set(['low_confidence', 'speculative_intent', 'mis
   'task_with_invented_time', 'mode_action_conflict', 'ambiguous_partial_execution', 'redundant_capture_clarification', 'capture_without_action', 'missing_clarification',
   'pending_proposal_non_calendar_action', 'pending_proposal_incomplete_replacement', 'pending_proposal_duration_changed', 'pending_proposal_date_changed',
   'ambiguous_planned_constraint', 'planned_date_conflict', 'planned_time_constraint', 'planned_free_period_conflict', 'planned_sleep_conflict',
-  'planned_schedule_conflict', 'planned_missing_activity', 'planned_session_count', 'planned_duration_constraint'])
+  'planned_schedule_conflict', 'planned_missing_activity', 'planned_session_count', 'planned_duration_constraint', 'planned_without_date', 'plan_left_as_tasks'])
 const negativeMutation = text => /\b(?:no|nunca|jamas)\s+(?:lo\s+|la\s+|me\s+)?(?:borres?|elimin\w*|cancel\w*|quit\w*|muev\w*|cambi\w*|edit\w*|guard\w*|agend\w*|crees?|olvides?)\b/.test(norm(text))
 const speculative = text => /\b(?:quizas|tal vez|podriamos|creo que deberia|si pudiera|a lo mejor|estaba pensando|pensaba en|algun dia)\b/.test(norm(text))
 const memoryIntent = text => /\b(?:recuerda que|acuerdate (?:de )?que|ten en cuenta que|recuerda:|guarda (?:que|esto|mi)|aprende que|prefiero|me gusta|no me gusta|mi \w+ (?:se llama|es)|\w+ es mi \w+|cuando diga|tengo un[ao]? \w+ llamad[oa])\b/.test(norm(text))
@@ -358,7 +358,10 @@ function explicitPlanningWindows(text) {
 function preparationLimits(text, dateContext) {
   const pattern = /\b([a-z]{4,}?)(?:ar|er|ir)\b[^.;,\n]{0,40}?\bpara\s+(?:la|el|las|los|una?|mi)\s+(?:[a-z ]{0,40}?\b(?:del?|el|de este)\s+)?((?:pasado )?manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/g
   const next = name => [1, 2, 3, 4, 5, 6, 7].map(offset => addCivilDays(dateContext.todayISO, offset)).find(date => weekdayName(date) === name)
-  return !dateContext?.todayISO ? [] : [...norm(text).matchAll(pattern)].map(([said, stem, day]) => ({ said, stem, until: expectedCivilDate(day, dateContext) || next(day) }))
+  // Para una prueba se llega preparado: el mismo día ya es tarde, salvo que hoy no quede tiempo.
+  const before = (said, date) => !/\b(?:prueba|examen|certamen|control|solemne|disertacion|presentacion|exposicion|entrevista)\b/.test(said) || date <= dateContext.todayISO
+    || date === addCivilDays(dateContext.todayISO, 1) && dateContext.currentTime24 >= '21:30' ? date : addCivilDays(date, -1)
+  return !dateContext?.todayISO ? [] : [...norm(text).matchAll(pattern)].map(([said, stem, day]) => ({ said, stem, until: before(said, expectedCivilDate(day, dateContext) || next(day)) }))
 }
 /** El día exacto, ya calculado: sola, la IA agendaba el estudio después de la prueba. */
 export const deadlineNote = (text, dateContext) => preparationLimits(text, dateContext).map(({ said, until }) => ` «${said}» va a más tardar el ${until}, mejor antes.`).join('')
@@ -373,7 +376,8 @@ function planningIssues(schedules, events, scope, dateContext) {
     return { date: event.date, from, to: to != null && to > from ? to : from, title: event.title }
   }).filter(event => event.from != null)
   const intervals = []
-  const day = !/\bsemana\b/.test(text) ? expectedCivilDate(text, dateContext) : null
+  // «Estudiar para la prueba de mañana» no pide el plan para mañana.
+  const day = !/\bsemana\b/.test(text) ? expectedCivilDate(limits.reduce((rest, { said }) => rest.replace(said, ' '), norm(scope)), dateContext) : null
   for (const item of schedules) {
     const from = clockMinutes(item.time), to = from + item.duration
     if (from == null || to > 1440) { issues.add('invalid_planned_interval'); continue }
@@ -1127,6 +1131,8 @@ export function conversationReply(payload, dateContext) {
  * con el correo a las 21:00 en el plan). Vale el plan: ese texto no se muestra.
  */
 function contradictsPlan(text, actions) {
+  // Dice a qué hora va cada cosa y solo quedarían pendientes sin hora.
+  if (actions.length && actions.every(action => /_task$/.test(action.type)) && clockMentions(text).length > 1) return true
   const blocks = actions.filter(action => action.type === 'add_event' && action.event?.time).map(({ event }) => ({
     words: namedWords(event.title).filter(word => word.length > 3).map(word => word.slice(0, 5)),
     clocks: [clockMinutes(event.time), clockMinutes(event.endTime)] }))
@@ -1179,15 +1185,33 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const wanted = listed.slice(0, NOVA_MAX_ACTIONS).map(action => plainObject(action) && (action.targetEventId || action.targetTaskId)
     ? { ...action, targetEventId: sameId(action.targetEventId, eventIds), targetTaskId: sameId(action.targetTaskId, taskIds) } : action)
   const unfinished = cut || listed.length > wanted.length
+  // «Planea mi día», «prepara mañana»: el día del plan, para lo que vino con hora y sin fecha.
+  const asked = String(userMessage), plan = building || asksPlan(asked)
+  const request = building && history.findLast(item => item?.role === 'user' && asksPlan(item.content))?.content || asked
+  const planDay = plan && (expectedCivilDate(request, dateContext) || /\b(?:mi|el) dia\b/.test(norm(request)) && dateContext?.todayISO) || null
+  // «Mi semana» son los siete días que vienen: «el miércoles», dicho un martes, es mañana.
+  if (plan && dateContext?.todayISO && /\bsemana\b/.test(norm(request)) && !/\b(?:proxim\w*|siguiente|subsiguiente|que viene|otra semana|mes)\b/.test(norm(`${request} ${asked}`))) for (const [index, action] of wanted.entries()) {
+    const sooner = action?.type === 'create_event' && validCivilDate(action.dateISO) && action.dateISO > addCivilDays(dateContext.todayISO, 7) ? addCivilDays(action.dateISO, -7) : null
+    if (sooner && new RegExp(`\\b${weekdayName(sooner)}s?\\b`).test(norm(asked))) wanted[index] = { ...action, dateISO: sooner }
+  }
   // En un plan por días, un pendiente que ya existe cambia de día: no se anota otra vez.
   if (mode === 'proposal') for (const [index, action] of wanted.entries()) {
     const task = ['create_task', 'create_event'].includes(action?.type) && action.dateISO && !action.time
       && tasks.find(task => !task.done && activityNorm(task.label) === activityNorm(action.title || ''))
     if (task) wanted[index] = { ...action, type: 'edit_task', targetTaskId: task.id, title: '', priority: null }
-    // Solo le puso hora: es para el día que la tarea ya tenía.
-    const dated = action?.type === 'edit_task' && action.time && !action.dateISO && tasks.find(task => task.id === action.targetTaskId && !task.done && validCivilDate(task.date))
-    if (dated) wanted[index] = { ...action, dateISO: dated.date }
+    // Solo le puso hora: es para el día que la tarea ya tenía o el que se está planeando.
+    const dated = action?.type === 'edit_task' && action.time && !action.dateISO && tasks.find(task => task.id === action.targetTaskId && !task.done)
+    const day = dated && (validCivilDate(dated.date) ? dated.date : planDay)
+    if (day) wanted[index] = { ...action, dateISO: day }
   }
+  // Contó qué tiene que hacer para que se lo repartan: como pendientes sueltos no hay plan.
+  // Tampoco si le dice a qué hora va cada cosa y en la agenda quedaría sin hora.
+  const saysHours = plan && mode === 'proposal' && clockMentions(String(payload.userConfirmationText || '')).length > 1
+  if (building && wanted.some(action => action?.type === 'create_task')
+    || saysHours && !wanted.some(action => action?.time) && wanted.some(action => /_task$/.test(action?.type || ''))) unsure('plan_left_as_tasks')
+  // Sin pedir repetirla, la misma actividad casi todos los días llena la semana.
+  if (plan && !pendingReview && !pendingProposal && !/\b(?:veces|sesiones|bloques|horas|diari\w*|(?:todos|cada|varios|\d) (?:los )?dias?|todas? las?|toda la semana|de lunes a)\b/.test(norm(asked))
+    && wanted.some(action => action?.type === 'create_event' && wanted.filter(other => other?.type === 'create_event' && activityNorm(other.title || '') === activityNorm(action.title || '')).length > 3)) unsure('planned_session_count')
   // «Cada 8 horas por 3 días»: si la IA escribió cada hora, basta la primera; Focus calcula las demás.
   const creates = wanted.filter(action => /^create_/.test(action?.type || '')), sameTitle = action => creates.filter(other => activityNorm(withoutSpacing(other.title)) === activityNorm(withoutSpacing(action.title)))
   const followed = action => (action.time && spacedHours(String(userMessage), action.dateISO, action.time)) || (action.dateISO && spacedDates(String(userMessage), action.dateISO))
@@ -1364,7 +1388,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     }
     // En un plan, o con «dale» a «hazlo hoy de 16:00 a 18:00».
     const given = (planning || advice) && timesTask(a) ? tasks.find(task => task?.id === a.targetTaskId && !task.done) : null
-    if (given) a = { ...a, type: 'create_event', targetTaskId: null, title: given.label, subtitle: null, category: null, reminderOffsetMinutes: null, alert: null,
+    // Pidió repartir sus pendientes: esa es la prueba, aunque la IA cite el nombre de la tarea.
+    if (given) a = { ...a, ...(plan ? { sourceText: asked } : {}), type: 'create_event', targetTaskId: null, title: given.label, subtitle: null, category: null, reminderOffsetMinutes: null, alert: null,
       durationMinutes: spanFrom(a.time, `${advice?.thread || ''}\n${payload.userConfirmationText || ''}`) || 30 }
     if (pending && !['create_event', 'edit_event'].includes(a.type) && doubt('pending_proposal_non_calendar_action')) continue
     if (a.confidence === 'low' && doubt('low_confidence')) continue
@@ -1380,6 +1405,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     // «No me pongas alarma para el gimnasio» pide justo ese cambio.
     if (!['none', 'notification'].includes(a.alert) && negatedAction(userMessage, a.type, a.targetEventId && events.find(event => event?.id === a.targetEventId)?.title || a.title || tasks.find(task => task?.id === a.targetTaskId)?.label, a.sourceText,
       span => saidForOtherDay(span, a.dateISO || events.find(event => event?.id === a.targetEventId)?.date, dateContext))) { reject('negated_mutation'); continue }
+    // En un plan, con hora y sin día: falta decidirlo, no es una fecha que no exista.
+    if (plan && mode === 'proposal' && a.time && !a.dateISO) { reject('planned_without_date'); continue }
     if (a.dateISO != null && !validCivilDate(a.dateISO)) { reject('invalid_date'); continue }
     if (a.time != null && !validClockTime(a.time)) { reject('invalid_time'); continue }
     if (a.priority != null && !['Alta', 'Media', 'Baja'].includes(a.priority)) { reject('invalid_priority'); continue }

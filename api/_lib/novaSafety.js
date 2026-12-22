@@ -106,10 +106,10 @@ export function novaInputTokenLimit(fallback = 12000) {
 
 // UTF-8 bytes provide a deliberately conservative token bound for budget
 // reservations. Message framing and schema also count. Never trim user intent.
-// El mensaje actual se cuenta a un token por byte. Las instrucciones y el esquema
-// son texto nuestro y fijo: medidos con el modelo real ocupan 3,3 bytes por token.
-// La agenda y la conversación, unos 2,6: contar el ASCII a 2 y el resto a 1 sigue
-// sobrando. A un token por byte solo cabían los dos últimos mensajes y se perdía el hilo.
+// Las instrucciones y el esquema son texto nuestro y fijo: medidos con el modelo
+// real ocupan 3,3 bytes por token. La agenda, la conversación y lo que la persona
+// escribe o dicta, unos 2,6: contar el ASCII a 2 y el resto a 1 sigue sobrando. A un
+// token por byte se perdía el hilo y un dictado de dos minutos no cabía.
 const looseTokens = value => {
   const bytes = Buffer.byteLength(value, 'utf8'), ascii = value.replace(/[^\x00-\x7f]/g, '').length
   return Math.ceil(ascii / 2) + bytes - ascii
@@ -118,7 +118,7 @@ export function novaInputUpperBound({ systemPrompt = '', message = '', history =
   const { instructions, context } = splitNovaSystemPrompt(systemPrompt)
   const fixed = context ? Math.ceil(Buffer.byteLength(instructions + (schema ? JSON.stringify(schema) : ''), 'utf8') / 2)
     : Buffer.byteLength(instructions + (schema ? JSON.stringify(schema) : ''), 'utf8')
-  return fixed + looseTokens(context + JSON.stringify(history)) + Buffer.byteLength(message, 'utf8') + 256
+  return fixed + looseTokens(context + JSON.stringify(history)) + looseTokens(message) + 256
 }
 export function boundNovaInput({ systemPrompt, message, history = [], schema, maxInputTokens = novaInputTokenLimit() }) {
   const boundedHistory = historyLimits(history.filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')

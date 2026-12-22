@@ -4,8 +4,8 @@ import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractRes
 import { NOVA_DOUBTS, activeIntentText, conversationReply, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
-import { acceptedAdvice, asksAdvice, asksPlan, buildingPlan, freeSlots, isAdvising, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead } from './novaAdvice.js'
-import { NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_REMINDER } from './novaPrompt.js'
+import { acceptedAdvice, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll } from './novaAdvice.js'
+import { NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_THAT_IS_ALL } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
 import { activePendingProposal } from './novaPendingProposal.js'
@@ -84,7 +84,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   const times = clockMentions(intent).length + relativeOffsets(intent).length
   // Con los huecos ya calculados el consejo es concreto y no choca con la agenda.
   const { earlier, live } = splitConversation(body.history, body.clientNow)
-  const building = !body.pendingProposal && !body.pendingReview && buildingPlan(body.message, live)
+  const building = !body.pendingProposal && !body.pendingReview && (buildingPlan(body.message, live) || plansWhatItSays(body.message))
   const ahead = looksAhead(body.message)
   if (building || ahead) context.events = stillAhead(context.events, dateContext)
   let slots = !body.pendingReview && (building || !times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message) : null
@@ -93,9 +93,11 @@ export function prepareNovaRoute(body, dateContext, route) {
   const earlierConversation = earlier.map(item => `${item.role === 'user' ? 'Persona' : 'Focus'}: ${item.content.slice(0, 400)}`)
   // Hace falta solo con conversación previa, que es lo que la IA imita. Con una propuesta
   // abierta la hora nueva la ajusta: ahí mandan sus propias reglas.
-  const reminder = body.pendingProposal || body.pendingReview ? '' : building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
+  const prefers = clockMentions(body.message).length ? hourPreferences([...body.userMemories, ...body.memories]) : []
+  const reminder = body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
     : (body.history.length ? NOVA_REMINDER + (ahead ? NOVA_AHEAD : '') : '')
-      + (asksPlan(body.message) ? (body.tasks.some(task => !task.done) ? '' : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : '')
+      + (asksPlan(body.message) ? (body.tasks.some(task => !task.done) ? NOVA_PLAN : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : ''))
+      + (prefers.length ? ` Una hora sin AM/PM de eso mismo va como prefiere: ${prefers.map(text => `«${text}»`).join(' ')}.` : '')
   // La conversación pesa más que la parte menos relevante de la agenda cuando no
   // cabe todo: perder el hilo se nota más que no ver un pendiente lejano.
   const openTurns = Math.min(live.length, 10)

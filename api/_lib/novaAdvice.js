@@ -2,6 +2,7 @@
 // agéndalos» funcione: huecos reales, días con nombre y qué recomendación aceptó
 // la persona. Son datos y comprobaciones; la recomendación la escribe el modelo.
 import { addCivilDays, buildDateContext } from './dateContext.js'
+import { clockMentions } from './novaCaptureEvidence.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const weekdays = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
@@ -198,6 +199,12 @@ const planNoun = '(?:dias?|hoy|manana|tarde|noche|semana|finde|fin de semana|age
 const planRequest = new RegExp(`\\b${planVerb}\\s+(?:bien\\s+)?(?:(?:el|la|lo|los|las|mi|mis|todo|toda|de|este|esta)\\s+)*${planNoun}\\b`)
 /** «Ayúdame a planear mi semana», «organízame el día», «prepárame mañana»: pide un plan. */
 export const asksPlan = text => planRequest.test(norm(text)) && !/\b(?:tengo que|debo|recuerd\w*|acuerd\w*|anota\w*|no (?:quiero|me))\b/.test(norm(text).split(planRequest)[0])
+/** «Organízame la semana: tengo que estudiar y comprar un regalo»: pide el plan y ya dice qué va en él. */
+export const plansWhatItSays = text => asksPlan(text) && clockMentions(text).length < 2 && (/(?<!\bque )\b(?:tengo que|necesito|debo|hay que|quiero) (?!(?:planea|planifica|organiza|ordena|prepara|arma|reparti|distribui|sabe|ve)r)[a-z]+(?:ar|er|ir)(?:me|l[aeo]s?)?\b/.test(norm(text)) || /:\s*[a-z]+(?:ar|er|ir)(?:me|l[aeo]s?)?\b/.test(norm(text)))
+/** «Nada más», «eso es todo»: terminó de contar qué va en el plan. */
+export const thatIsAll = text => /^\W*(?:no,? )?(?:(?:creo que |por ahora |ya )*(?:nada mas|eso es todo|eso seria(?: todo)?|solo eso|eso no mas|con eso (?:basta|esta bien)|nada|eso))(?:,? (?:por ahora|creo|gracias|esta semana|hoy|manana))*\W*$/.test(norm(text).trim())
+/** Lo que prefiere sobre la hora del día decide «a las 7» antes que la costumbre. */
+export const hourPreferences = memories => memories.map(item => String(item?.content ?? item)).filter(text => /\b(?:prefier\w*|le gusta|te gusta|suele\w*)\b/.test(norm(text)) && /\b(?:manana|mananas|temprano|tarde|tardes|noche|noches)\b/.test(norm(text))).slice(0, 3)
 /**
  * Pidió un plan y Focus le preguntó qué tiene que hacer: lo que cuente ahora se
  * reparte en su agenda. Antes quedaba como pendientes sueltos, sin plan.
@@ -207,7 +214,9 @@ export function buildingPlan(message, history = []) {
   if (last?.role !== 'assistant' || /[?¿]/.test(message) || acceptance.test(said) || /\b(?:nada|gracias|olvidalo|dejalo|chao|no quiero|mejor no)\b/.test(said)) return false
   const from = history.findLastIndex(item => item?.role === 'user' && asksPlan(item.content))
   const since = history.slice(from + 1)
-  return from >= 0 && since.filter(item => item?.role === 'user').length <= 2 && !since.some(item => item?.role === 'assistant' && /\bpropuesta\b|\bte propongo\b/.test(norm(item.content)))
+  return from >= 0 && since.filter(item => item?.role === 'user').length <= 2 && !since.some(item => item?.role === 'assistant' && /\bpropuesta\b|\bte propongo\b/.test(norm(item.content))
+    // «Dime todo lo que tienes que hacer y te propongo el mejor horario» todavía pregunta.
+    && !/\b(?:dime|cuentame|que (?:mas )?(?:tienes|necesitas|debes|quieres)(?: que)? hacer)\b/.test(norm(item.content)))
 }
 /** «¿Qué guardaste?», «¿lo agendaste?», «¿quedó para el jueves?»: pregunta por lo ya hecho. */
 export const asksWhatWasDone = text => /\b(?:guard|agend|anot|cre|borr|elimin|cambi|movi|mov|hic|hiz|pus|dej|registr|program|agreg|complet|record)(?:aste|iste|astes|istes|ast|ieron|aron)?\b|\b(?:quedo|quedaron|esta|estan) (?:guardad|agendad|anotad|listo)|\bquedo\b/.test(norm(text))

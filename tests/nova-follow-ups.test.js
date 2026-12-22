@@ -8,7 +8,7 @@ import { ask, days } from './helpers/novaPerfect.js'
 import { asksPlan, buildingPlan } from '../api/_lib/novaAdvice.js'
 import { prepareNovaRoute } from '../api/_lib/novaRuntime.js'
 import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
-import { novaTierRoute } from '../api/_lib/novaRouter.js'
+import { novaTierRoute, selectNovaRoutes } from '../api/_lib/novaRouter.js'
 import { buildDateContext } from '../api/_lib/dateContext.js'
 
 const event = (id, title, date, time, extra = {}) => ({ id, title, date, time, ...extra })
@@ -461,6 +461,8 @@ test('pedir otra cosa con un plan por días en pantalla la suma al plan', async 
 })
 
 const guided = 'Ayúdame a planear mi semana: pregúntame qué tengo que hacer y repártelo entre los días.'
+const noon = Date.parse('2026-12-22T15:00:00Z')
+const route = (message, extra = {}) => prepareNovaRoute(sanitizeNovaRequest({ message, clientNow: noon, clientTimezone: 'America/Santiago', ...extra }).body, buildDateContext(noon, 'America/Santiago'), novaTierRoute('luna'))
 const whatToDo = 'Esta semana estás libre. Dime todo lo que tienes que hacer, aunque no sepas las horas, y lo reparto.'
 test('lo que cuenta al planear llega como plan con horas, no como pendientes sueltos', async () => {
   const said = 'tengo que comprar los regalos, terminar un trabajo y ver a mi abuela'
@@ -481,10 +483,8 @@ test('se sabe cuándo está armando un plan y cuándo ya es otra cosa', () => {
   assert.ok(buildingPlan('comprar pan', [...thread, ...chat('mañana gimnasio a las 7 am', 'Listo, Ir al gimnasio mañana a las 07:00.'), { role: 'assistant', content: '¿Qué más tienes que hacer?' }]))
 })
 test('sin pendientes, el pedido de un plan pregunta en vez de hablar de ellos', () => {
-  const now = Date.parse('2026-12-22T15:00:00Z')
-  const route = (message, extra = {}) => prepareNovaRoute(sanitizeNovaRequest({ message, clientNow: now, clientTimezone: 'America/Santiago', ...extra }).body, buildDateContext(now, 'America/Santiago'), novaTierRoute('luna'))
   assert.match(route(guided).reminder, /no tiene pendientes anotados/)
-  assert.doesNotMatch(route(guided, { tasks: [{ id: 't-1', label: 'Comprar pan', done: false }] }).reminder, /no tiene pendientes/)
+  assert.match(route(guided, { tasks: [{ id: 't-1', label: 'Comprar pan', done: false }] }).reminder, /mode=proposal con la acción de cada uno/)
   assert.doesNotMatch(route('tengo que comprar pan').reminder, /no tiene pendientes/)
   const building = route('comprar pan y estudiar a las 5', { history: chat(guided, whatToDo) })
   assert.match(building.reminder, /un create_event por cosa/); assert.match(building.systemPrompt, /"freeSlots"/)
@@ -495,7 +495,7 @@ test('sin pendientes, el pedido de un plan pregunta en vez de hablar de ellos', 
   assert.deepEqual(seen(guided), ['Trámite largo', 'Dentista']); assert.deepEqual(seen('comprar pan', { history: chat(guided, whatToDo) }), ['Trámite largo', 'Dentista'])
   assert.deepEqual(seen('¿Qué me conviene hacer ahora?'), ['Trámite largo', 'Dentista'])
   assert.match(route('¿Qué me conviene hacer ahora?', { history: chat('voy a buscar a mi hermano a las 3', 'Listo, agendado.') }).reminder, /Decide solo con lo que hay ahora/)
-  assert.match(route('estudiar para la prueba del viernes', { history: chat(guided, whatToDo) }).reminder, /va a más tardar el 2026-12-25/)
+  assert.match(route('estudiar para la prueba del viernes', { history: chat(guided, whatToDo) }).reminder, /va a más tardar el 2026-12-24/)
   assert.doesNotMatch(route('estudiar', { history: chat(guided, whatToDo) }).reminder, /a más tardar/)
   for (const message of ['¿qué hice hoy?', '¿qué me recomiendas para no repetir lo que pasó ayer?']) assert.equal(seen(message).length, 4, message)
 })
@@ -527,6 +527,94 @@ test('lo que prepara una prueba o una entrega queda antes de ese día', async ()
   const late = await ask(said, [plan(days.mañana, days.sábado), plan(days.mañana, days.jueves)], options)
   assert.equal(late.calls, 2)
   assert.deepEqual(late.proposed_actions.filter(({ event }) => /Estudiar/.test(event.title)).map(({ event }) => event.date), [days.mañana, days.jueves])
+  // El mismo día de la prueba también es tarde; un informe sí se termina ese día.
+  const sameDay = await ask(said, [plan(days.mañana, days.viernes), plan(days.mañana, days.jueves)], options)
+  assert.equal(sameDay.calls, 2)
+  const report = 'terminar el informe para el viernes y comprar pan'
+  const due = await ask(report, wirePlan([create('Terminar el informe', days.viernes, '10:00', report, { durationMinutes: 120 }), create('Comprar pan', days.jueves, '12:00', report, { durationMinutes: 30 })], { mode: 'proposal' }), options)
+  assert.equal(due.calls, 1)
   const early = await ask(said, plan(days.mañana, days.jueves), options)
   assert.equal(early.calls, 1)
+})
+test('en el plan de un día, un pendiente con hora y sin fecha es para ese día', async () => {
+  const tasks = plan3.map(([label], index) => ({ id: `t-${index}`, label, done: false, date: null }))
+  const timed = tasks.map(({ id }, index) => wireAction({ type: 'edit_task', targetTaskId: id, dateISO: '', time: ['11:00', '15:00', '17:00'][index], sourceText: plan3[index][0] }))
+  for (const [text, date] of [['Ayúdame a planear mi día: qué hago primero y a qué hora hago mis pendientes.', days.hoy], ['Ayúdame a preparar mañana: qué tengo, qué dejo listo hoy y cuándo hago mis pendientes.', days.mañana]]) {
+    const out = await ask(text, wirePlan(timed, { mode: 'proposal', userConfirmationText: '¿Lo agendo así?' }), { events: [], tasks })
+    assert.equal(out.calls, 1, text)
+    assert.deepEqual(out.proposed_actions.map(({ type, event }) => [type, event?.date]), plan3.map(() => ['add_event', date]), text)
+  }
+  // En la semana no se sabe qué día es: se piensa otra vez en vez de preguntar por una fecha.
+  const whole = plan3.map(([, ], index) => wireAction({ type: 'edit_task', targetTaskId: `t-${index}`, dateISO: [days.mañana, days.jueves, days.sábado][index], sourceText: plan3[index][0] }))
+  const week = await ask('Ayúdame a planear mi semana', [wirePlan(timed, { mode: 'proposal' }), wirePlan(whole, { mode: 'proposal', userConfirmationText: '¿Lo agendo así?' })], { events: [], tasks })
+  assert.equal(week.calls, 2); assert.equal(week.proposed_actions.length, 3)
+})
+test('lo que cuenta para el plan no queda como pendientes sueltos', async () => {
+  const said = 'ir al gimnasio a las 7 de la mañana, comprar un regalo y estudiar'
+  const loose = wirePlan([create('Ir al gimnasio', days.mañana, '07:00', said), ...['Comprar un regalo', 'Estudiar'].map(title => wireAction({ type: 'create_task', title, sourceText: said }))])
+  const whole = wirePlan([['Ir al gimnasio', '07:00'], ['Comprar un regalo', '10:00'], ['Estudiar', '16:00']].map(([title, time]) => create(title, days.mañana, time, said, { durationMinutes: 60 })), { mode: 'proposal', userConfirmationText: '¿Lo agendo así?' })
+  const options = { events: [], tasks: [], history: chat('Ayúdame a preparar mañana: pregúntame qué tengo que hacer', whatToDo) }
+  const out = await ask(said, [loose, whole], options)
+  assert.equal(out.calls, 2); assert.deepEqual(out.proposed_actions.map(({ event }) => event.title), ['Ir al gimnasio', 'Comprar un regalo', 'Estudiar'])
+  // Al preguntar, Focus a veces dice «y te propongo el mejor horario»: todavía no propuso nada.
+  const asking = { ...options, history: chat('Ayúdame a preparar mañana: pregúntame qué tengo que hacer', 'Mañana estás libre. Dime todo lo que tienes que hacer, aunque no sepas la hora, y te propongo el mejor horario para cada cosa.') }
+  assert.equal((await ask(said, [loose, whole], asking)).calls, 2)
+  // Si insiste, no se pierde nada.
+  const kept = await ask(said, loose, options)
+  assert.equal(all(kept).length, 3)
+})
+test('«lunes y miércoles» en el plan de la semana empieza por el que viene primero', async () => {
+  // Hoy es martes 22: el miércoles es mañana, no el de la semana siguiente.
+  const said = 'voy a la universidad lunes y miércoles a las 10 y quiero ordenar la pieza', next = day => day.replace(/\d\d$/, value => String(+value + 7).padStart(2, '0'))
+  const plan = wirePlan([create('Universidad', '2026-12-28', '10:00', said), create('Universidad', next(days.mañana), '10:00', said), create('Ordenar la pieza', days.jueves, '11:00', said, { durationMinutes: 60 })], { mode: 'proposal' })
+  const dates = out => out.proposed_actions.filter(({ event }) => event.title === 'Universidad').map(({ event }) => event.date)
+  assert.deepEqual(dates(await ask(said, plan, { events: [], tasks: [], history: chat(guided, whatToDo) })), [days.mañana, '2026-12-28'])
+  // Si pidió la próxima semana, se respeta.
+  assert.deepEqual(dates(await ask(said, plan, { events: [], tasks: [], history: chat('Ayúdame a planear la próxima semana: pregúntame qué tengo que hacer', whatToDo) })), ['2026-12-28', next(days.mañana)])
+})
+test('pedir el plan diciendo qué va en él lo arma de una vez, sin repetir cada cosa', async () => {
+  const said = 'Organízame la semana: tengo que estudiar para historia, comprar un regalo y visitar a mi abuela'
+  assert.match(route(said, { tasks: [] }).reminder, /te está contando qué tiene que hacer/)
+  // Un relato con sus horas se anota como siempre, no se vuelve a repartir.
+  assert.doesNotMatch(route('ayúdame a organizar la semana, mañana tengo que ir al dentista a las 10 y después tengo que ir al banco a las 12', { tasks: [] }).reminder, /te está contando qué tiene que hacer/)
+  assert.doesNotMatch(route(guided, { tasks: [] }).reminder, /te está contando qué tiene que hacer/)
+  const study = dates => dates.map(date => create('Estudiar para historia', date, '10:00', said, { durationMinutes: 120 }))
+  const rest = [create('Comprar un regalo', days.jueves, '15:00', said, { durationMinutes: 60 }), create('Visitar a mi abuela', days.sábado, '16:00', said, { durationMinutes: 120 })]
+  const week = [days.mañana, days.jueves, days.viernes, days.sábado, days.domingo]
+  const out = await ask(said, [wirePlan([...study(week), ...rest], { mode: 'proposal' }), wirePlan([...study([days.mañana]), ...rest], { mode: 'proposal' })], { events: [], tasks: [] })
+  assert.equal(out.calls, 2); assert.equal(out.proposed_actions.length, 3)
+  // Si pide todos los días, son todos los días.
+  const daily = said.replace('estudiar para historia', 'estudiar para historia todos los días')
+  assert.equal((await ask(daily, wirePlan([...study(week), ...rest], { mode: 'proposal' }), { events: [], tasks: [] })).calls, 1)
+})
+test('con la propuesta en pantalla, «nada más» pregunta si se guarda', () => {
+  const review = { id: 'p-1', originalRequest: 'estudiar para la prueba del lunes', actionLabels: ['Crear · Estudiar'] }
+  for (const text of ['nada más', 'eso es todo', 'no, nada más por ahora', 'solo eso']) assert.match(route(text, { pendingReview: review }).reminder, /pregúntale si la guardas/, text)
+  for (const text of ['nada más el jueves', 'dale', 'agrega ordenar la pieza']) assert.equal(route(text, { pendingReview: review }).reminder, '', text)
+})
+test('una hora sin AM/PM va como la persona prefiere', () => {
+  const memories = ['Prefiere ir al gimnasio por la mañana', 'Estudias periodismo']
+  assert.match(route('ir al gimnasio a las 7 mañana', { userMemories: memories }).reminder, /como prefiere: «Prefiere ir al gimnasio por la mañana»\./)
+  assert.doesNotMatch(route('comprar pan', { userMemories: memories }).reminder, /como prefiere/)
+})
+test('decir la hora y dejarlo sin hora se piensa otra vez, y nunca se cuenta', async () => {
+  const tasks = plan3.map(([label], index) => ({ id: `t-${index}`, label, done: false, date: null }))
+  const text = 'Mañana compra un regalo a las 10:00, lava el auto a las 12:00 y llama al banco a las 15:00. ¿Lo agendo así?'
+  const bare = wirePlan(tasks.map(({ id, label }) => wireAction({ type: 'edit_task', targetTaskId: id, dateISO: days.mañana, sourceText: label })), { mode: 'proposal', userConfirmationText: text })
+  const timed = wirePlan(tasks.map(({ id, label }, index) => wireAction({ type: 'edit_task', targetTaskId: id, dateISO: days.mañana, time: ['10:00', '12:00', '15:00'][index], sourceText: label })), { mode: 'proposal', userConfirmationText: text })
+  const said = 'Ayúdame a preparar mañana: qué tengo, qué dejo listo hoy y cuándo hago mis pendientes.'
+  const out = await ask(said, [bare, timed], { events: [], tasks })
+  assert.equal(out.calls, 2); assert.ok(out.proposed_actions.every(({ event }) => event?.time))
+  const kept = await ask(said, bare, { events: [], tasks })
+  assert.equal(kept.proposed_actions.length, 3); assert.doesNotMatch(`${kept.reply} ${kept.follow_up_question || ''}`, /10:00/)
+})
+test('un dictado de cuatro minutos cabe, también dentro de un plan y con la conversación', () => {
+  const part = 'mañana tengo que ir al dentista a las 10 después pasar al banco a dejar unos papeles y a las dos almuerzo con mi mamá y tengo que comprar pan leche y huevos '
+  const talk = Array.from({ length: 8 }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', content: index % 2 ? 'Listo, Reunión de equipo mañana de 15:00 a 16:00.' : 'agrega la reunión de equipo mañana a las 3', at: noon - (20 - index) * 20000 }))
+  const planning = [...talk, { role: 'user', content: guided, at: noon - 9000 }, { role: 'assistant', content: whatToDo, at: noon - 8000 }]
+  for (const history of [talk, planning]) for (const length of [300, 1600, 4000]) {
+    const { body } = sanitizeNovaRequest({ message: part.repeat(40).slice(0, length), history, clientNow: noon, clientTimezone: 'America/Santiago' })
+    const [first, second] = selectNovaRoutes(body).map((item, index) => prepareNovaRoute(body, buildDateContext(noon, 'America/Santiago'), index ? { ...item, repairing: true } : item))
+    assert.ok(first.history.length >= 8, `${length}: ${first.history.length}`); assert.ok(second.history.length >= 6)
+  }
 })
