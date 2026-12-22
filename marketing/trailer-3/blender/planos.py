@@ -14,6 +14,7 @@ def flick(t, times, w=.09):
     return v
 class Base:
     def __init__(s, sc, ar): s.sc, s.ar, s.mv, s.sw = sc, ar, Mover(), []; s.v = ar < 1; s.build(); s.seco(); s.cam = Cam(sc, s.lente, s.mv)
+    arbol = False                                                       # el árbol de luces de Cycles solo mejora la tormenta; en lo demás duplica el tiempo y no se nota
     VZ, VY = 1.0, 0.0                                                   # solo vertical: acercamiento y cuánto baja el motivo (fracción del alto); número o función de t
     def lente(s, t):
         q = s.camera(t)
@@ -32,6 +33,7 @@ def light_set(o, e): o.data.energy = e
 # ═════════ ACTO 1 · RUIDO ═════════
 class Papeles(Base):
     """Notas en el vacío: caen, giran, se congelan y se comprimen en un punto."""
+    arbol = True
     N, seed, density, R = 700, 3, .055, (1.4, 11.0)
     FL = [(7.5, 1), (8.5, 1.3), (9.25, 1.5)]
     def build(s):
@@ -50,6 +52,7 @@ class Papeles(Base):
 @plano('P01', 0.0, 2.5)
 class Nota(Base):
     """Una sola nota cae frente al lente."""
+    arbol = True
     VZ = 1.15
     def build(s):
         m, _ = paper(); s.n = Notes(5, m, 5, n=22); s.n.c1[:] = (.55, .7, -.5, .8, .5); s.sw.append((s.n, s.state)); L = s.n.me.uv_layers[0].data; u = np.empty(len(L) * 2, np.float32); L.foreach_get('uv', u); u = u.reshape(5, -1, 2); c = np.floor(u.mean(1) * 4); u += (np.array([[0, 3], [2, 3], [1, 0], [3, 3], [1, 3]])[:, None] - c[:, None]) / 4; L.foreach_set('uv', u.ravel())
@@ -109,6 +112,7 @@ class Congelado(Papeles):
 @plano('P03', 4.5, 7.5)
 class Tormenta(Base):
     """El mar de noche y una tromba hecha de notas."""
+    arbol = True
     FL = [(4.5, 1.2), (5.5, .8), (6.25, .5), (6.5, 1.3), (7.0, .9), (7.25, .8)]
     def build(s):
         s.hs = []; m, s.w, _, _ = water(rough=.09, ripple=.10, scale=.9); s.hs.append(haze(m, .0085, (0, 0, 0))); s.oc, s.om = ocean(140, 5, 12, wave=9.5, wind=22, chop=1.35, seed=4, align=.25, mat=m)
@@ -314,7 +318,7 @@ class Decide(Base):
         area((-2.3, -1.4, .6), (0, 0, 0), .42, 3.2, (.64, .78, 1), 60, .4); area((2.3, -.8, .3), (0, 0, 0), .34, 3.2, (.58, .38, 1), 76, .4); area((0, .9, 2.4), (0, 0, 0), 2.0, .5, (1, 1, 1), 34, .4); s.gl = area((0, -.9, .4), (0, 0, .35), .8, .4, (.40, .46, 1), 0, .5); s.gl.visible_glossy = False
     def pose(s, t): return trs((s.z(-.62, 0), 0, 0), rot(.34 - .26 * eo(38.4, 40.0, t, 2), 'Z') @ rot(-.04, 'X') @ STAND)
     def card(s, t): k = eo(38.5, 39.0, t, 3) * (1 - ei(39.45, 39.75, t, 2)); p = .035 * (ss(39.15, 39.25, t) - ss(39.25, 39.42, t)); return s.pose(t) @ Matrix.Translation(s.sl.c + Vector((0, 0, .05 + (.30 - p) * k))) @ Matrix.Scale(1 + .16 * k - p, 4)
-    def camera(s, t): q = t - 38.5; return dict(loc=(s.z(-.10, .05) + .10 * q, s.z(-3.3, -4.4) + .30 * q, .42), at=(s.z(-.02, 0), 0, s.z(.20, .22)), lens=s.z(50, 44), f=2.4, focus=s.z(3.0, 4.1) - .3 * q, shake=.0012 + .008 * pulse(t - 38.5, .15) + .006 * pulse(t - s.TAP, .12))
+    def camera(s, t): q = t - 38.5; return dict(loc=(s.z(-.19, .05) + .10 * q, s.z(-3.3, -4.4) + .30 * q, .42), at=(s.z(-.11, 0), 0, s.z(.20, .22)), lens=s.z(50, 44), f=2.4, focus=s.z(3.0, 4.1) - .3 * q, shake=.0012 + .008 * pulse(t - 38.5, .15) + .006 * pulse(t - s.TAP, .12))
     def tick(s, t):
         k = pulse(t - s.TAP, .14); s.sl.b.inputs['Emission Strength'].default_value = 1.15 * (1 + 1.1 * k); s.sl.eb.inputs['Emission Strength'].default_value = .55 + 5 * k; light_set(s.gl, 60 * k); done = t >= 39.7; s.ph.show(s.B if done else s.A); s.ph.glow(1.15 + 1.2 * pulse(t - 39.7, .10))
         for o in list(s.sl.root.children) + [s.sl.gap]: o.hide_render = done

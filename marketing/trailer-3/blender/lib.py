@@ -209,14 +209,14 @@ def basis(fwd, up=(0, 0, 1)):
 # ───────── render ─────────
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; sc.render.fps = FPS; sc.frame_start = 0; sc.frame_end = 5000; return sc
-def setup(sc, W, H, spp, motion=True, denoise=True, bounces=5, thr=0.02):
+def setup(sc, W, H, spp, motion=True, denoise=True, bounces=5, thr=0.02, tree=False):
     r = sc.render; r.resolution_x, r.resolution_y, r.resolution_percentage = W, H, 100; r.engine = 'CYCLES'; r.use_persistent_data = True; r.use_motion_blur = motion; r.motion_blur_shutter = HALF * 2
     p = bpy.context.preferences.addons['cycles'].preferences; p.compute_device_type = 'METAL'; p.get_devices()
     for d in p.devices: d.use = d.type == 'METAL'
     c = sc.cycles; c.device = 'GPU'; c.samples = spp; c.use_adaptive_sampling = True; c.adaptive_threshold = thr; c.adaptive_min_samples = max(8, spp // 4)
     c.use_denoising = denoise; c.denoiser = 'OPENIMAGEDENOISE'; c.denoising_use_gpu = True; c.denoising_input_passes = 'RGB_ALBEDO_NORMAL'; c.denoising_prefilter = 'FAST'; c.denoising_quality = 'HIGH'
     c.max_bounces = bounces; c.diffuse_bounces = 1; c.glossy_bounces = min(4, bounces); c.transmission_bounces = bounces; c.transparent_max_bounces = 12; c.volume_bounces = 0
-    c.caustics_reflective = False; c.caustics_refractive = False; c.sample_clamp_indirect = 6; c.sample_clamp_direct = 0; c.blur_glossy = 0.6; c.use_light_tree = True; c.tile_size = 4096
+    c.caustics_reflective = False; c.caustics_refractive = False; c.sample_clamp_indirect = 6; c.sample_clamp_direct = 0; c.blur_glossy = 0.6; c.use_light_tree = tree; c.tile_size = 4096
     i = r.image_settings; i.file_format = 'OPEN_EXR'; i.color_mode = 'RGB'; i.color_depth = '16'; i.exr_codec = 'DWAA'
     sc.view_settings.view_transform = 'Raw'
 def unlink(floor, lights):

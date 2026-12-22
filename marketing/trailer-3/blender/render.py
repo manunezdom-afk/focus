@@ -11,7 +11,7 @@ for name in opt['shot'].split(','):
     else: frames = [int(x) for x in fr.split(',')]
     todo = [f for f in frames if opt.get('force') or not os.path.exists(f'{out}/{f:05d}.exr')]
     if not todo: continue
-    sc = reset(); setup(sc, W, H, max(8, round(spp * getattr(S, 'q', 1.0))), bounces=getattr(S, 'bounces', 5), thr=getattr(S, 'thr', .02)); t = time.time(); s = S(sc, W / H); print(f'OK {name} armado {time.time() - t:.1f}s', flush=True)
+    sc = reset(); setup(sc, W, H, max(8, round(spp * getattr(S, 'q', 1.0))), bounces=getattr(S, 'bounces', 5), thr=getattr(S, 'thr', .02), tree=getattr(S, 'arbol', False)); t = time.time(); s = S(sc, W / H); print(f'OK {name} armado {time.time() - t:.1f}s', flush=True)
     for f in todo:
         t = time.time(); s.update(f, f / FPS); sc.frame_set(f); tmp = f'{out}/.{f:05d}.exr'; sc.render.filepath = tmp; sc.render.use_file_extension = False
         bpy.ops.render.render(write_still=True); os.replace(tmp, f'{out}/{f:05d}.exr'); print(f'OK {name} {f} {time.time() - t:.1f}s', flush=True)
