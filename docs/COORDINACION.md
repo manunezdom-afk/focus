@@ -42,6 +42,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
+| Claude | **Web de presentación «universo Focus» (pedido del dueño): `/` pasa a ser una página 3D con el tráiler 3 como video principal y la app web se muda entera a `/app`.** Los enlaces viejos (`/?view=`, correos, login, avisos, app instalada) se reenvían a `/app`. No toca `ios-native/` ni `api/`. | `index.html`, `app.html`, `src/universo/`, `public/universo/`, `public/sw.js`, `public/manifest.json`, `vercel.json`, `vite.config.js`, `package*.json`, `src/context/AuthContext.jsx` (solo la URL de vuelta), `tests/e2e/` | 12-22 |
 | Claude | **Build 55: falta probarla de verdad en el iPhone del dueño.** El código está en `main` (`e55b376`, `1c96298`). Quedan 25 pruebas reales en su cuenta y comprobar que lleguen un aviso con Focus abierto, otro con Focus cerrado y una alarma. Después se pide el visto bueno para TestFlight. | `scripts/account-lab/`, `docs/focus-2/qa/voice-2026-12-22/`; en `ios-native/` solo lo que esas pruebas obliguen a corregir | 12-22 |
 | Claude | Tráiler 3: render realista en Blender, más transiciones y música más intensa (pedido del dueño). No toca la app ni el sitio. | `marketing/trailer-3/` | 12-22 |
 | Codex | Validar build 43 en el simulador con un Mac Intel de GitHub tras dos cancelaciones por capacidad ARM. | `.github/workflows/ios.yml` | 12-21 |
