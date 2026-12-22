@@ -209,11 +209,13 @@ test('lo que sigue a un recibo cambia ese evento: hora, detalle y «como estaba�
   const listo = 'Listo, Dentista mañana a las 16:30.'
   assert.equal(change('no, mejor a la 1', { time: '13:00' }, listo).actions[0]?.updates.time, '1:00 PM')
   assert.equal(change('ponle que lleve el carnet', { subtitle: 'Llevar el carnet' }, listo).actions[0]?.updates.subtitle, 'Llevar el carnet')
+  // Aunque antes se haya hablado de otra cosa, manda lo que nombra el último recibo.
+  assert.equal(change('no, mejor a la 1', { time: '13:00' }, listo, ['e-dentista', 'e-otro']).actions[0]?.updates.time, '1:00 PM')
   // El modelo se equivoca de hora: manda la que anotó el recibo.
   const back = change('no, déjalo como estaba', { time: '17:00' }, 'Actualicé «Dentista»: mañana a las 16:30 (antes, mañana a las 15:00).')
   assert.deepEqual(back.actions[0]?.updates, { time: '3:00 PM', date: '2026-12-22' })
   for (const [message, action, receipt, ids] of [['no, mejor a la 1', { time: '15:00' }, listo], ['ponle que lleve el carnet', { subtitle: 'Llevar radiografías' }, listo],
-    ['no, mejor a la 1', { time: '13:00' }, 'Listo, Cine mañana a las 21:00.'], ['no, mejor a la 1', { time: '13:00' }, listo, ['e-dentista', 'e-otro']]]) {
+    ['no, mejor a la 1', { time: '13:00' }, 'Listo, Cine mañana a las 21:00.'], ['no, mejor a la 1', { time: '13:00' }, 'Preparé estos cambios.', ['e-dentista', 'e-otro']]]) {
     assert.equal(change(message, action, receipt, ids).actions.length, 0, message)
   }
 })

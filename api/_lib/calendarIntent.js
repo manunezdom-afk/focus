@@ -19,19 +19,19 @@ const EDIT_VERB_PATTERNS = [
   /\bmov[eé]r[a-záéíóú]*\b/i,
   /\bc[aá]mbi[a-záéíóú]*\b/i,
   /\bedit[a-záéíóú]*\b/i,
-  /\bmodific[a-záéíóú]*\b/i,
-  /\breagend[a-záéíóú]*\b/i,
+  /\bmodif[ií][a-záéíóú]*\b/i,
+  /\breag[eé]nd[a-záéíóú]*\b/i,
   /\bp[aá]sal[a-záéíóú]*\b/i,
   /\bcorr[ea-záéíóú]*\s+(?:lo|la|el|al|para|a las|a la|de|de\s+las|hasta|desde|m[aá]s)/i, // "corre las 3 a las 4", "corre el evento", evita "corre" verbo
-  /\badelant[a-záéíóú]*\b/i,
-  /\batras[a-záéíóú]*\b/i,
-  /\bborr[a-záéíóú]*\b/i,
-  /\belimin[a-záéíóú]*\b/i,
-  /\bcancel[a-záéíóú]*\b/i,
+  /\badel[aá]nt[a-záéíóú]*\b/i,
+  /\batr[aá]s[a-záéíóú]*\b/i,
+  /\bb[oó]rr[a-záéíóú]*\b/i,
+  /\belim[ií]n[a-záéíóú]*\b/i,
+  /\bcanc[eé]l[a-záéíóú]*\b/i,
   /\bquit[a-záéíóú]*\b/i,
   /\breagrup[a-záéíóú]*\b/i,
   /\bdesplaz[a-záéíóú]*\b/i,
-  /\bdesagend[a-záéíóú]*\b/i,
+  /\bdesag[eé]nd[a-záéíóú]*\b/i,
   // Correcciones conversacionales post-creación (QA-closure 2026-06-10).
   // El usuario corrige lo que Nova acaba de crear sin usar un verbo de
   // edición clásico: "mejor no", "no lo pongas", "mejor mañana", "ponlo
@@ -82,10 +82,10 @@ const EDIT_VERB_PATTERNS = [
 // "le") es edición de un campo, no borrado del evento; "quita/quítalo/quítame"
 // (objeto directo) sí es borrado.
 const DELETE_VERB_PATTERNS = [
-  /\bborr[a-záéíóú]*\b/i,
-  /\belimin[a-záéíóú]*\b/i,
-  /\bcancel[a-záéíóú]*\b/i,
-  /\bdesagend[a-záéíóú]*\b/i,
+  /\bb[oó]rr[a-záéíóú]*\b/i,
+  /\belim[ií]n[a-záéíóú]*\b/i,
+  /\bcanc[eé]l[a-záéíóú]*\b/i,
+  /\bdesag[eé]nd[a-záéíóú]*\b/i,
   /\bqu[ií]ta(l[oa]|me|los|las)?\b/i, // quita / quítalo / quítala / quítame — NO "quítale"
   /\bmejor no\b/i,
   /\bno l[oa] (pongas|agendes|crees|guardes|anotes)\b/i,

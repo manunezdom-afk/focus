@@ -3,29 +3,9 @@
 // Cada una tiene que salir igual y a la primera.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { executeNovaRequest } from '../api/_lib/novaRuntime.js'
-import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
+import { ask, days } from './helpers/novaPerfect.js'
 import { wirePlan, wireAction } from './helpers/novaFixtures.js'
 
-const NOW = Date.parse('2026-12-22T13:09:10Z') // martes, 10:09 en Santiago
-const days = { hoy: '2026-12-22', mañana: '2026-12-23', jueves: '2026-12-24', viernes: '2026-12-25', sábado: '2026-12-26', domingo: '2026-12-27', lunes: '2026-12-28', martes: '2026-12-29' }
-const events = [{ id: 'e-dentista', title: 'Dentista', date: days.hoy, time: '6:00 PM' }, { id: 'e-teorias', title: 'Clase de Teorías', date: days.mañana, time: '10:00 AM', endTime: '11:30 AM' },
-  { id: 'e-gym', title: 'Gimnasio', date: days.mañana, time: '7:00 PM' }, { id: 'e-juan', title: 'Reunión con Juan Pablo', date: days.jueves, time: '4:00 PM' },
-  { id: 'e-partido', title: 'Partido', date: days.sábado, time: '3:00 PM' }]
-const tasks = [{ id: 't-banco', label: 'Llamar al banco', done: false }, { id: 't-regalo', label: 'Comprar regalo de la Cata', done: false }, { id: 't-informe', label: 'Terminar el informe', done: false }]
-const admin = { rpc: async name => ({ data: { focus_ai_admit: { status: 'admitted', lease_id: 'l', budget_level: 'normal' }, focus_ai_begin_attempt: { status: 'started', budget_level: 'normal' },
-  focus_ai_settle_attempt: { status: 'settled' }, focus_ai_consume: { status: 'ok' }, focus_ai_finish: { status: 'completed' } }[name] }) }
-const usage = { input_tokens: 900, output_tokens: 90, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } }
-async function ask(message, plan) {
-  const saved = process.env.OPENAI_API_KEY; process.env.OPENAI_API_KEY = 'offline-test'
-  let calls = 0
-  try {
-    const { body } = sanitizeNovaRequest({ message, events, tasks, clientNow: NOW, clientTimezone: 'America/Santiago' })
-    const out = await executeNovaRequest({ admin, userId: 'synthetic-user', requestId: 'req-1', body, plan: 'free', track: async () => ({ ok: true }),
-      callProviders: { openai: async () => { calls++; return { status: 'completed', output_text: JSON.stringify(plan), usage } } } })
-    return { ...out.body, calls }
-  } finally { saved === undefined ? delete process.env.OPENAI_API_KEY : process.env.OPENAI_API_KEY = saved }
-}
 const clock = text => { const m = /^(\d{1,2}):(\d{2})(?: (AM|PM))?$/.exec(text || ''); return m ? `${String(m[3] ? Number(m[1]) % 12 + (m[3] === 'PM' ? 12 : 0) : Number(m[1])).padStart(2, '0')}:${m[2]}` : text || null }
 const shown = action => {
   const item = action.event || action.task || action.updates || {}

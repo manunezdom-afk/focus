@@ -151,7 +151,7 @@ test('correcciones y avisos sobre algo guardado, sin repetir su nombre', () => {
   const moved = edit('no, mejor el viernes a la misma hora', { targetEventId: 'papa', dateISO: D.vie, time: null }, discussed)
   assert.deepEqual(moved.actions[0]?.updates, { date: D.vie }, JSON.stringify(moved.validation))
   assert.equal(edit('no, mejor el viernes a la misma hora', { targetEventId: 'papa', dateISO: D.vie, time: '13:00' }, discussed).actions.length, 1)
-  assert.equal(edit('no, mejor el viernes a la misma hora', { targetEventId: 'papa', dateISO: D.vie, time: '18:00' }, discussed).actions.length, 0)
+  assert.equal(edit('no, mejor el viernes a la misma hora', { targetEventId: 'papa', dateISO: D.vie, time: '18:00' }, discussed).actions[0]?.updates.time, undefined, 'La misma hora es la que ya tenía')
   assert.equal(edit('no, mejor el viernes a la misma hora', { targetEventId: 'dent', dateISO: D.vie, time: null }, discussed).actions.length, 0)
   assert.equal(edit('mejor el dentista el viernes', { targetEventId: 'papa', dateISO: D.vie, time: null }, discussed).actions.length, 0)
   const partido = 'el sábado tengo el partido a las 11 avísame una hora antes'

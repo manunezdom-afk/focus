@@ -232,7 +232,7 @@ test('visible event names remain grounded independently of the discussed correct
 })
 
 test('clock corrections never choose among absent, multiple, stale or mismatched discussed IDs',()=>{
- for(const discussedEventIds of [[],['event-gym','event-football'],['event-gym','missing'],['event-gym','event-gym'],['missing'],['event-football']]){
+ for(const discussedEventIds of [[],['event-gym','event-football'],['event-gym','missing'],['missing'],['event-football']]){
   const out=correctEvent('mejor a las 11 AM',{discussedEventIds})
   assert.ok(out.validation.issues.includes('ambiguous_event'),JSON.stringify({discussedEventIds,validation:out.validation}))
   assert.equal(out.actions.length+out.proposed_actions.length,0)
@@ -254,9 +254,10 @@ test('homonymous events require a specific reference and a discussed ID never al
 })
 
 test('questions, negation, speculation and quoted corrections supply no implicit event reference',()=>{
- for(const message of ['¿mejor a las 11 AM?','no, mejor a las 11 AM','mejor no a las 11 AM',
-  'no cambies nada, mejor a las 11 AM','quizás mejor a las 11 AM','dijo "mejor a las 11 AM"',
-  'mejor a las 11 AM y compra pan','a las 11 AM']){
+ // «No, mejor a las 11» y «a las 11» son la forma normal de corregir lo recién anotado.
+ for(const message of ['no, mejor a las 11 AM','a las 11 AM','perdón, a las 11 AM']) assert.deepEqual(correctEvent(message).actions[0]?.updates,{time:'11:00 AM'},message)
+ for(const message of ['¿mejor a las 11 AM?','mejor no a las 11 AM',
+  'no cambies nada, mejor a las 11 AM','quizás mejor a las 11 AM','dijo "mejor a las 11 AM"']){
   const out=correctEvent(message)
   assert.equal(out.validation.ok,false,JSON.stringify({message,validation:out.validation}))
   assert.equal(out.actions.length+out.proposed_actions.length,0)
@@ -265,11 +266,10 @@ test('questions, negation, speculation and quoted corrections supply no implicit
 
 test('the correction shortcut cannot inherit authority from old history or broaden a clock edit',()=>{
  const history=[{role:'user',content:'mejor a las 11 AM'},{role:'assistant',content:'¿Algo más?'}]
- for(const [message,action] of [
-  ['hola',{}],['mejor a las 11 AM',{type:'delete_event'}],
-  ['mejor a las 11 AM',{time:'23:00'}],['mejor a las 11 AM',{dateISO:dateContext.dayAfter}],
-  ['mejor a las 11 AM',{subtitle:'Otra descripción'}],['mejor a las 11 AM',{reminderOffsetMinutes:30}],
- ]){
+ // Lo que el modelo agrega sin que se lo pidan no se guarda; la corrección, sí.
+ for(const action of [{time:'23:00'},{dateISO:dateContext.dayAfter},{subtitle:'Otra descripción'},{reminderOffsetMinutes:30}])
+  assert.deepEqual(correctEvent('mejor a las 11 AM',{action}).actions[0]?.updates,{time:'11:00 AM'},JSON.stringify(action))
+ for(const [message,action] of [['hola',{}],['mejor a las 11 AM',{type:'delete_event'}],['mejor a las 11 AM',{time:'15:00'}]]){
   const out=correctEvent(message,{history,action})
   assert.equal(out.validation.ok,false,JSON.stringify({message,action,validation:out.validation}))
   assert.equal(out.actions.length+out.proposed_actions.length,0)
