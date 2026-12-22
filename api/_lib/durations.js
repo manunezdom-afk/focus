@@ -71,12 +71,16 @@ export function inferDefaultDurationMinutes(titleOrText) {
 export function userMentionedExplicitDuration(text) {
   if (typeof text !== 'string' || !text.trim()) return false
   const lower = text.toLowerCase()
+  // El dictado escribe las horas con números o con palabras: «de nueve a once» vale igual.
+  const hour = '(?:\\d{1,2}(?::\\d{2})?|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?:\\s+y\\s+(?:media|cuarto))?'
+  const period = '(?:\\s*(?:[ap]\\.?\\s?m\\.?|hrs?)|\\s+de\\s+la\\s+(?:mañana|manana|tarde|noche|madrugada))?'
   const patterns = [
-    // "de X a Y" / "de las X a las Y" / "entre X y Y"
-    /\bde\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\s+a\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\b/,
-    /\bentre\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\s+y\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\b/,
+    // "de X a Y" / "desde las X hasta las Y" / "entre X y Y"
+    new RegExp(`\\b(?:de|desde|entre)\\s+(?:la?s?\\s+)?${hour}${period}\\s+(?:a|y|hasta)\\s+(?:la?s?\\s+)?${hour}(?![\\w:])`),
     // "hasta las X"
-    /\bhasta\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?\b/,
+    new RegExp(`\\bhasta\\s+(?:como\\s+)?(?:a\\s+)?(?:la?s?\\s+)?${hour}(?![\\w:])`),
+    // "salgo a las X" / "termina a las X" / "se acaba a las X"
+    new RegExp(`\\b(?:salgo|sale|salimos|termin\\w*|acab\\w*)\\s+(?:como\\s+)?a\\s+las?\\s+${hour}(?![\\w:])`),
     // "por/durante N min|horas"
     /\b(?:por|durante)\s+\d{1,3}\s*(?:h|hs|hrs?|horas?|min|minutos?)\b/,
     // "por una hora" / "por media hora" / "durante dos horas"
@@ -94,7 +98,7 @@ export function userMentionedExplicitDuration(text) {
     // legítima del usuario.
     /\b\d{1,3}\s*(?:h|hs|hrs)\b/,
     /\b\d{1,3}\s+(?:min|minutos?|horas?)\b/,
-    /\b(?:un|una|dos|tres|cuatro|cinco|seis|media)\s+(?:hora|horas|min|minutos?)\b/,
+    /\b(?:un|una|dos|tres|cuatro|cinco|seis|siete|ocho|media)\s+(?:hora|horas|horitas?|min|minutos?)\b/,
   ]
   return patterns.some(re => re.test(lower))
 }

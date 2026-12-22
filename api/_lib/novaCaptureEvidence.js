@@ -64,13 +64,23 @@ export const saysClock = (text, time) => {
   return clockMentions(text).includes((hour % 12) * 60 + minute)
 }
 
+/** Tramos dichos («de nueve a once», «desde las 8:30 hasta las 10», «entre 9 y 10»), en minutos de la esfera. */
+export function clockRanges(text) {
+  const minuteWords = '(?:[:.]([0-5]\\d)|\\s+y\\s+(media|cuarto))?', period = '(?:\\s*(?:am|pm|hrs?)\\b|\\s+de la (?:manana|tarde|noche|madrugada))?'
+  const range = new RegExp(`\\b(?:de|desde|entre)\\s+(?:las?\\s+)?(${hourWord})${minuteWords}${period}\\s+(?:a|y|hasta)\\s+(?:las?\\s+)?(${hourWord})${minuteWords}(?![\\w:])`, 'g')
+  const at = (hour, digits, word) => (hourOf(hour) % 12) * 60 + Number(digits || (word === 'media' ? 30 : word ? 15 : 0))
+  return [...norm(text).matchAll(range)].map(m => ({ from: at(m[1], m[2], m[3]), to: at(m[4], m[5], m[6]) }))
+}
 /** «De nueve a once estudio»: también dijo la hora en que empieza. */
 export const saysStart = (text, time) => {
   if (saysClock(text, time)) return true
   const [hour, minute] = String(time).split(':').map(Number)
-  const range = new RegExp(`\\b(?:de|desde|entre)\\s+(?:las?\\s+)?(${hourWord})(?:[:.]([0-5]\\d)|\\s+y\\s+(media|cuarto))?\\s+(?:a|y|hasta)\\s+(?:las?\\s+)?${hourWord}\\b`, 'g')
-  return [...norm(text).matchAll(range)].some(match => (hourOf(match[1]) % 12) * 60
-    + Number(match[2] || (match[3] === 'media' ? 30 : match[3] ? 15 : 0)) === (hour % 12) * 60 + minute)
+  return clockRanges(text).some(range => range.from === (hour % 12) * 60 + minute)
+}
+/** «Entro a las 9 y salgo a las 6»: la segunda hora es el término, no otra actividad. */
+export const saysEnd = (text, time, duration) => {
+  const [hour, minute] = String(time).split(':').map(Number), end = (hour * 60 + minute + duration) % 720
+  return clockMentions(text).includes(end) || clockRanges(text).some(range => range.to === end)
 }
 
 /**

@@ -6,7 +6,7 @@ import { addCivilDays, validTimezone, buildDateContext } from './dateContext.js'
 import { activePendingProposal, pendingChanges, pendingProposalSchedules, pendingReplacementIssues } from './novaPendingProposal.js'
 import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets, afterOffsets, shiftMinutes } from './novaTemporalEvidence.js'
 import { acceptedAdvice, adviceSays, asksWhatWasDone, backedRecap, fixDayNames, repeatsLast, talkingAbout } from './novaAdvice.js'
-import { explicitClockEvidence, personalCaptureEvidence, clockMentions, saysClock, saysStart, contradictsClock } from './novaCaptureEvidence.js'
+import { explicitClockEvidence, personalCaptureEvidence, clockMentions, clockRanges, saysClock, saysStart, saysEnd, contradictsClock } from './novaCaptureEvidence.js'
 
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, whichEventQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
@@ -187,7 +187,7 @@ function quoteMatch(source, scope) {
   const words = new Set(said)
   return cited.length >= 2 && cited.every(word => words.has(word)) ? 'reordered' : null
 }
-const anyTimeSignal = text => relativeTimeEvidence(text) !== null || relativeOffsets(text).length > 0 || clockMentions(text).length > 0 || relativeMotionMinutes(text) !== null || /\b(?:[012]?\d:[0-5]\d|a las? \w+|de \d{1,2} a \d{1,2}|tipo \w+|en (?:\d+|un[ao]?|dos|tres|media) (?:min\w*|hora\w*)|mediodia|medianoche|\d{1,2}\s*(?:am|pm)|(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|manana|hoy)\s+\d{1,2})\b/.test(norm(text))
+const anyTimeSignal = text => relativeTimeEvidence(text) !== null || relativeOffsets(text).length > 0 || clockMentions(text).length > 0 || clockRanges(text).length > 0 || relativeMotionMinutes(text) !== null || /\b(?:[012]?\d:[0-5]\d|a las? \w+|de \d{1,2} a \d{1,2}|tipo \w+|en (?:\d+|un[ao]?|dos|tres|media) (?:min\w*|hora\w*)|mediodia|medianoche|\d{1,2}\s*(?:am|pm)|(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|manana|hoy)\s+\d{1,2})\b/.test(norm(text))
 const hasLocationTrigger = text => /\bcuando (?:llegue|llegues|salga|salgas|este|estes)\b/.test(norm(text))
 /**
  * Las cláusulas completas donde está la cita. En un dictado largo cada cosa se
@@ -278,6 +278,12 @@ const motionCaptureIntent = text => !speculative(text) && !/[?¿]|\b(?:no|nunca|
   && /^(?:(?:hoy|manana|pasado manana|esta (?:tarde|noche))\s+)?(?:(?:despues (?:de|del) (?:almuerzo|comer)|por la (?:manana|tarde|noche))\s+)?(?:me voy|voy|salgo)\s+(?:a|al|pa|para|donde)\b/.test(norm(text))
 const createIntent = text => !negatedShortTask(text) && (/\b(?:necesito|tengo que|debo|quiero|anota|agend\w*|crea\w*|agrega\w*|recuerd\w*|acuerd\w*|avis\w*|pendiente|tarea|no olvidar|[a-z]{3,}(?:ar|er|ir))\b/.test(norm(text)) || shortTaskIntent(text) || motionCaptureIntent(text))
 const conversational = text => /^(?:[¿?]\s*)?(?:ayudame a (?:ordenar|organizar|priorizar)|no se (?:por donde|como) empezar|que (?:es mejor|deberia|conviene)|por donde (?:empiezo|empezar))\b/.test(norm(text))
+// «Pan, leche y huevos»: el mensaje es solo la lista de lo que la IA anotó.
+const justNames = (text, incoming) => {
+  const titles = norm(incoming.map(item => item?.title || '').join(' ')), named = (norm(text).match(/[a-z0-9]{3,}/g) || []).filter(word => !/^(?:con|para|del|los|las|una|uno|unos|unas|mas|por|que)$/.test(word))
+  return named.length > 0 && named.every(word => titles.includes(word))
+    && !/[?¿]|\b(?:no|ni|nunca|si|que|como|donde|cuando|me|te|se|estoy|estas|esta|estamos|estan|soy|eres|es|son|somos|ando|tengo|tienes|tiene|tenemos|siento|creo|quizas|tal vez|muy|tan|hola|gracias)\b/.test(norm(text))
+}
 // A conversational question is not a missing field in a capture. Recover only
 // explicit capture requests mislabeled chat_only; keep advice in the chat flow.
 const captureRequest = text => !conversational(text) && !negatedShortTask(text) && (/^(?:por favor[, ]+)?(?:necesito|tengo que|debo|quiero|anota|agend\w*|crea\w*|agrega\w*|ponme|recuerd\w*|acuerd\w*|avis\w*|pendiente|tarea|no olvidar|[a-z]{3,}(?:ar|er|ir))\b/.test(norm(text)) || shortTaskIntent(text))
@@ -1063,7 +1069,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       if (a.time && explicitTime && a.time.padStart(5, '0') !== explicitTime && doubt('explicit_time_conflict')) continue
       if (capture && !closing && a.dateISO && a.dateISO !== (smallHours && capture.dateISO === dateContext.todayISO ? a.dateISO : capture.dateISO) && doubt('date_changed_intent')) continue
     }
-    if (a.dateISO && expectedDate && a.dateISO !== expectedDate && doubt('date_changed_intent')) continue
+    // «Mañana no, el jueves a las once»: nombró los dos y la IA eligió uno.
+    if (a.dateISO && expectedDate && a.dateISO !== expectedDate && !new RegExp(`\\b${weekdayName(a.dateISO)}\\b`).test(norm(dayText)) && doubt('date_changed_intent')) continue
     if (a.dateISO && a.time && dateContext?.tz) {
       const occurrences = civilTimeOccurrences(a.dateISO, a.time, dateContext.tz)
       if (!occurrences) { reject('nonexistent_civil_time'); continue }
@@ -1221,7 +1228,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         // A task would silently discard an explicit departure time. Ask the
         // reserved recovery model to interpret it; never fabricate an event.
         if (relative && doubt('timed_departure_as_task')) continue
-        if (!advice && !createIntent(scope) && doubt('missing_create_intent')) continue
+        if (!advice && !createIntent(scope) && !justNames(scope, incoming) && doubt('missing_create_intent')) continue
         if (a.time && doubt('task_with_invented_time')) continue
         const reminderScope = incoming.length === 1 ? scopeNorm : source
         if (/\b(?:avis\w*|recuerd\w*|acuerd\w*)\b/.test(reminderScope)
@@ -1303,7 +1310,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const onlyCreates = !planning && !pending && !unfinished && incoming.length > 0
     && incoming.every(a => ['create_event', 'create_reminder', 'create_task'].includes(a?.type))
   if (onlyCreates && !issues.length && !payload.needsClarification && !questions.length
-    && actions.length < timedActivities(userMessage)) {
+    && actions.length + incoming.filter(a => a.time && a.durationMinutes > 0 && saysEnd(scope, a.time, a.durationMinutes)).length < timedActivities(userMessage)) {
     reject('incomplete_batch')
     if (keepValid) return keep('Creo que me faltó una de las actividades. ¿Cuál era y a qué hora?')
   }
