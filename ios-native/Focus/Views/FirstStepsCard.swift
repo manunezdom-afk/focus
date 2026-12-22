@@ -3,8 +3,8 @@ import UIKit
 import UserNotifications
 
 /// Lista de primeros pasos en Hoy. Enseña haciendo: cada paso es una acción
-/// real de un toque y se tacha cuando de verdad ocurrió. Los permisos del
-/// iPhone se piden aquí, con su motivo al lado, y no en la bienvenida.
+/// real de un toque y se tacha cuando de verdad ocurrió. Lo que la persona ya
+/// contestó en la bienvenida (su nombre, su calendario) aparece tachado.
 struct FirstStepsCard<ManualActions: View>: View {
     @EnvironmentObject private var store: FocusDataStore
     @Environment(\.focusSignIn) private var focusSignIn
@@ -328,11 +328,7 @@ struct FirstStepsCard<ManualActions: View>: View {
         working = .calendar
         Task { @MainActor in
             defer { working = nil }
-            let service = SystemCalendarService.shared
-            let granted = service.isAuthorized ? true : await service.requestAccess()
-            store.updateSettings { $0.showSystemCalendar = granted }
-            store.refreshSystemEvents()
-            if !granted { showCalendarDenied = true }
+            if !(await store.connectSystemCalendar()) { showCalendarDenied = true }
         }
     }
 

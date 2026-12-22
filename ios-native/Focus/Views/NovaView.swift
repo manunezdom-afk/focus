@@ -20,6 +20,7 @@ struct NovaView: View {
                             NovaConversationEntry(message: message).id(message.id)
                         }
                         NovaFeedbackView(showLatestReply: false)
+                        if store.asksAboutCalendarUse && !store.isNovaTyping { CalendarUseQuestion() }
                         Color.clear.frame(height: 1).id("bottom")
                     }
                     .padding(.horizontal, 20)
@@ -223,11 +224,10 @@ struct NovaCaptureField: View {
     @State private var inputHeight: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showVoice = false
     @State private var voiceGeneration: UUID?
     @State private var sendAfterDictation = false
-    /// «Enviar» llegó del dictado mientras Focus aún respondía lo anterior.
-    @State private var sendWhenFree = false
     @State private var reviewAfterDictation = false
     @State private var showConsent = false
     @State private var consentGeneration: UUID?
@@ -235,10 +235,10 @@ struct NovaCaptureField: View {
 
     private let maxLength = NovaService.maximumMessageLength
     private var length: Int { text.utf16.count }
-    private var canSend: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        length <= maxLength && !store.isNovaTyping
-    }
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Ya se tocó «Enviar» y espera a que Focus termine de responder.
+    private var waiting: Bool { !trimmed.isEmpty && store.novaWaitingText == trimmed }
+    private var canSend: Bool { !trimmed.isEmpty && length <= maxLength && !waiting }
     private var composerLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
@@ -249,7 +249,10 @@ struct NovaCaptureField: View {
         VStack(alignment: .leading, spacing: 8) {
             composerLayout {
                 HilanteTextInput(text: text, focused: focused,
-                                 onTextChange: { text = $0; sendWhenFree = false; store.forgetCarriedDraft(); prepareAssistant() },
+                                 onTextChange: {
+                                     if waiting { store.holdWaitingMessage() }
+                                     text = $0; store.forgetCarriedDraft(); prepareAssistant()
+                                 },
                                  onFocusChange: { focused = $0 },
                                  height: $inputHeight, placeholder: placeholder, identifier: "\(identifier).input")
                     .transaction { $0.animation = nil }
@@ -263,7 +266,7 @@ struct NovaCaptureField: View {
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
                     .strokeBorder(focused ? Theme.Colors.focusAccent.opacity(0.7) : .clear, lineWidth: 1)
             }
-            if sendWhenFree {
+            if waiting {
                 Text("Lo envío apenas termine de responderte.")
                     .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
             } else if length > maxLength {
@@ -287,7 +290,6 @@ struct NovaCaptureField: View {
             text = ""
             pendingText = nil
             sendAfterDictation = false
-            sendWhenFree = false
             reviewAfterDictation = false
             voiceGeneration = nil
             consentGeneration = nil
@@ -296,6 +298,13 @@ struct NovaCaptureField: View {
             restoreCarriedDraft()
         }
         .onAppear(perform: restoreCarriedDraft)
+        .onChange(of: scenePhase) { _, phase in
+            // Con el dictado abierto, su hoja guarda lo que va.
+            if phase == .background, !showVoice { store.keepDraft(text, in: identifier); FocusLocalStore.flush() }
+        }
+        .onChange(of: text) { _, value in
+            if let kept = store.unsentDraft(in: identifier), kept != value { store.keepDraft("", in: identifier) }
+        }
         .onChange(of: store.novaAccountGateText) { previous, current in
             // Al guardarlo como pendiente el texto ya tiene su lugar.
             if current == nil, store.novaLastFailedInput == nil, let previous, text == previous { text = "" }
@@ -310,9 +319,10 @@ struct NovaCaptureField: View {
         .sheet(isPresented: $showVoice, onDismiss: {
             guard voiceGeneration == store.accountGeneration else { return }
             voiceGeneration = nil
+            store.keepDraft("", in: identifier)
             if sendAfterDictation {
                 sendAfterDictation = false
-                if store.isNovaTyping { sendWhenFree = true } else { submit() }
+                submit()
             } else if reviewAfterDictation {
                 reviewAfterDictation = false
                 focused = true
@@ -324,7 +334,13 @@ struct NovaCaptureField: View {
                 text = transcript; reviewAfterDictation = true
             }, onSend: { transcript in
                 guard let generation, generation == store.accountGeneration else { return }
-                text = transcript; sendAfterDictation = true
+                text = transcript
+                // Sale ya, sin esperar a que la hoja baje: así da lo mismo si la
+                // persona deja la app en ese instante.
+                if sendsAtOnce { submit(transcript) } else { sendAfterDictation = true }
+            }, onProgress: { transcript in
+                guard let generation, generation == store.accountGeneration else { return }
+                store.keepDraft(transcript, in: identifier)
             })
             .onAppear(perform: prepareAssistant)
             .onDisappear(perform: prepareAssistant)
@@ -332,10 +348,8 @@ struct NovaCaptureField: View {
         .onChange(of: store.novaLastFailedInput) { _, failed in
             if text.isEmpty, let failed { text = failed }
         }
-        .onChange(of: store.isNovaTyping) { _, typing in
-            guard !typing, sendWhenFree else { return }
-            sendWhenFree = false
-            submit()
+        .onChange(of: store.novaWaitingText) { waited, current in
+            if current == nil, let waited, waited == trimmed, waited == store.novaWaitingTextSent { text = "" }
         }
         .sheet(isPresented: $showConsent, onDismiss: {
             guard consentGeneration == store.accountGeneration else { return }
@@ -381,7 +395,7 @@ struct NovaCaptureField: View {
             .buttonStyle(.plain).foregroundStyle(Theme.Colors.textSecondary)
             .accessibilityLabel("Dictar").accessibilityIdentifier("\(identifier).voice")
             .accessibilityHint("Abre el micrófono; podrás revisar el texto antes de enviarlo")
-            .disabled(store.isNovaTyping)
+            .disabled(waiting)
             if dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
             Button(action: submit) {
                 Image(systemName: "arrow.up").font(.system(size: 20, weight: .semibold))
@@ -398,8 +412,17 @@ struct NovaCaptureField: View {
     /// lee sin consumirlo: el cambio de cuenta llega justo después de que la
     /// pantalla aparece y limpia el campo, y entonces hay que reponerlo.
     private func restoreCarriedDraft() {
-        guard restoresCarriedDraft, text.isEmpty, let carried = store.carriedDraft else { return }
-        text = carried
+        guard text.isEmpty else { return }
+        if restoresCarriedDraft, let carried = store.carriedDraft { text = carried }
+        else if let kept = store.unsentDraft(in: identifier) { text = kept }
+    }
+
+    /// Sin cuenta o sin permiso para la IA hay otra pantalla que mostrar antes.
+    private var sendsAtOnce: Bool {
+        #if DEBUG
+        if CommandLine.arguments.contains("--nova-preview-flow") { return true }
+        #endif
+        return store.syncCredentials != nil && NovaAIConsent.granted
     }
 
     /// Deja lista la conexión mientras se escribe, para que responder tarde menos.
@@ -408,14 +431,20 @@ struct NovaCaptureField: View {
         Task { await NovaService.RuntimeCheck.shared.prepare() }
     }
 
-    private func submit() {
-        guard canSend else { return }
+    private func submit() { submit(text) }
+
+    private func submit(_ text: String) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.utf16.count <= maxLength, store.novaWaitingText != value else { return }
+        guard !store.isNovaTyping else {
+            focused = false
+            store.sendNovaMessageWhenFree(value)
+            return
+        }
         send(value)
     }
 
     private func send(_ value: String) {
-        guard !store.isNovaTyping else { return }
         focused = false
         onSend()
         #if DEBUG
@@ -535,7 +564,7 @@ struct NovaFeedbackView: View {
                         .map { ($0.marker.map { "\($0) " } ?? "") + $0.text }.joined(separator: "\n")
                     Text(HilanteText.inline(excerpt))
                         .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
-                        .lineSpacing(2).lineLimit(store.homeReplyPhase == .compact ? 2 : 3)
+                        .lineSpacing(2).lineLimit(store.homeReplyPhase == .compact ? 3 : 4)
                         .accessibilityIdentifier("capture.result")
                 } else {
                     Text(reply.actionLabels.count == 1 ? "Guardado en este iPhone" : "Guardados en este iPhone")
@@ -543,7 +572,8 @@ struct NovaFeedbackView: View {
                     ForEach(Array(reply.actionLabels.prefix(2).enumerated()), id: \.offset) { index, label in
                         Text(label)
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                            .lineLimit(2)
+                            // Una edición dice la hora nueva y la anterior: se lee entera.
+                            .lineLimit(4)
                             .accessibilityIdentifier(index == 0 ? "capture.result" : "capture.result.additional")
                     }
                     if reply.actionLabels.count > 2 {

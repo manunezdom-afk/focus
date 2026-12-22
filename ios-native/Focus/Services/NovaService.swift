@@ -142,6 +142,7 @@ enum NovaService {
             var subtitle: String? = nil
             var reminderOffsets: [Int]? = nil
             var reminderNotes: [String]? = nil
+            var alarm: Bool? = nil
         }
         let type: String
         var id: String? = nil
@@ -154,12 +155,12 @@ enum NovaService {
                 type = "add_event"
                 event = Fields(title: value.title, time: value.timeString, endTime: value.endTimeString,
                     date: value.dateString, location: value.location, subtitle: value.subtitle,
-                    reminderOffsets: value.reminderOffsets, reminderNotes: value.reminderNotes)
+                    reminderOffsets: value.reminderOffsets, reminderNotes: value.reminderNotes, alarm: value.alarm)
             case .editEvent(let target, let value):
                 type = "edit_event"; id = target
                 updates = Fields(title: value.title, time: value.timeString, endTime: value.endTimeString,
                     date: value.dateString, location: value.location, subtitle: value.subtitle,
-                    reminderOffsets: value.reminderOffsets, reminderNotes: value.reminderNotes)
+                    reminderOffsets: value.reminderOffsets, reminderNotes: value.reminderNotes, alarm: value.alarm)
             default: return nil
             }
         }
@@ -263,6 +264,11 @@ enum NovaService {
             throw NovaServiceError.encoding(error)
         }
 
+        #if DEBUG
+        // `AccountLab`: el pedido tal cual sale de este iPhone, sin gastar un mensaje.
+        if let labCapture, let body = request.httpBody { labCapture(body); throw CancellationError() }
+        #endif
+
         let (data, http) = try await transmit(request, session: session, deadline: deadline)
         switch http.statusCode {
         case 200:
@@ -331,6 +337,10 @@ enum NovaService {
             throw NovaServiceError.server(status: http.statusCode)
         }
     }
+
+    #if DEBUG
+    static var labCapture: ((Data) -> Void)?
+    #endif
 
     // MARK: - Señal
 
@@ -731,6 +741,8 @@ private struct BackendRequestPayload: Encodable {
     let userMemories: [String]?
     let pendingProposal: NovaService.PendingProposal?
     let pendingReview: NovaService.PendingReview?
+    /// Esta versión sabe poner alarmas (`AlarmService`): el asistente puede pedirlas.
+    let alarms = true
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -745,6 +757,7 @@ private struct BackendRequestPayload: Encodable {
         case userMemories
         case pendingProposal
         case pendingReview
+        case alarms
     }
 }
 
@@ -771,6 +784,7 @@ private struct BackendEventDTO: Encodable {
     let date: String?
     let section: String
     let reminderOffsets: [Int]?
+    let alarm: Bool?
 
     init(local event: FocusEvent) {
         self.id = event.id.uuidString
@@ -779,6 +793,7 @@ private struct BackendEventDTO: Encodable {
         self.time = NovaTimeFormatter.formatHourMinute(from: event.startTime)
         self.endTime = event.displayAsPointInTime ? nil : event.endTime.map(NovaTimeFormatter.formatHourMinute)
         self.reminderOffsets = event.reminderOffsets
+        self.alarm = event.alarm == true ? true : nil
         self.date = NovaTimeFormatter.formatISODate(from: event.startTime)
         let hour = Calendar.current.component(.hour, from: event.startTime)
         self.section = hour >= 14 ? "evening" : "focus"
@@ -951,6 +966,8 @@ struct BackendEventCreate {
     /// el subtitle por-evento del backend se perdía — el compilador ahora
     /// obliga a propagarlo en toda copia del payload.
     let subtitle: String?
+    /// Que suene como alarma, no como un aviso más.
+    var alarm: Bool? = nil
 }
 
 /// Recurrencia (matchea shape backend).
@@ -972,6 +989,8 @@ struct BackendEventUpdates {
     let reminderNotes: [String]?
     /// Subtítulo nuevo. nil = no tocar; string vacío "" = quitar el actual.
     var subtitle: String? = nil
+    /// Ponerle o quitarle la alarma. nil = no tocar.
+    var alarm: Bool? = nil
 }
 
 /// Datos para crear una tarea.
@@ -1144,12 +1163,13 @@ private struct RawAction: Decodable {
         let reminderNotes: [String]?
         let location: String?
         let notes: String?
+        let alarm: Bool?
 
         enum CodingKeys: String, CodingKey {
             case title, subtitle, time, endTime, date, section, icon
             case reminderOffsets
             case reminderNotes
-            case location, notes
+            case location, notes, alarm
         }
 
         func toModel() -> BackendEventCreate {
@@ -1164,7 +1184,8 @@ private struct RawAction: Decodable {
                 reminderNotes: reminderNotes,
                 location: location,
                 notes: notes,
-                subtitle: subtitle
+                subtitle: subtitle,
+                alarm: alarm
             )
         }
     }
@@ -1178,11 +1199,12 @@ private struct RawAction: Decodable {
         let reminderOffsets: [Int]?
         let reminderNotes: [String]?
         let subtitle: String?
+        let alarm: Bool?
 
         init() {
             title = nil; time = nil; endTime = nil; date = nil
             location = nil; reminderOffsets = nil; reminderNotes = nil
-            subtitle = nil
+            subtitle = nil; alarm = nil
         }
 
         init(from decoder: Decoder) throws {
@@ -1195,10 +1217,11 @@ private struct RawAction: Decodable {
             self.reminderOffsets = try c.decodeIfPresent([Int].self, forKey: .reminderOffsets)
             self.reminderNotes = try c.decodeIfPresent([String].self, forKey: .reminderNotes)
             self.subtitle = try c.decodeIfPresent(String.self, forKey: .subtitle)
+            self.alarm = try c.decodeIfPresent(Bool.self, forKey: .alarm)
         }
 
         enum CodingKeys: String, CodingKey {
-            case title, time, endTime, date, location, reminderOffsets, reminderNotes, subtitle
+            case title, time, endTime, date, location, reminderOffsets, reminderNotes, subtitle, alarm
         }
 
         func toModel() -> BackendEventUpdates {
@@ -1210,7 +1233,8 @@ private struct RawAction: Decodable {
                 location: location,
                 reminderOffsets: reminderOffsets,
                 reminderNotes: reminderNotes,
-                subtitle: subtitle
+                subtitle: subtitle,
+                alarm: alarm
             )
         }
     }

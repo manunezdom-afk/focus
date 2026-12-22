@@ -158,6 +158,9 @@ final class NovaLiveService: ObservableObject {
     /// texto a veces llega después que la voz.
     static let silenceWithoutWords: Double = 10
     static let silenceAfterWords: Double = 15
+    /// Con el micrófono ya cerrado: sin texto nuevo en este rato no falta nada más.
+    var quietBeforeFinishing: Double = 2
+    static let longestFinish: Double = 15
     private static let lowEnergyHoldSeconds: Double = 0.6
     /// Tope para no dejar un micrófono abierto por olvido.
     static let longestDictation: Double = 300
@@ -429,16 +432,17 @@ final class NovaLiveService: ObservableObject {
         smoothedAudioLevel = 0
         isSpeaking = false
         isPausedForSilence = false
-        // No tearDown inmediato — esperamos al `isFinal` del recognizer, que
-        // trae las últimas palabras. Si no llega (raro), a los 2 segundos se
-        // termina con lo que ya estaba escrito.
-        let generation = sessionGeneration
+        // Las últimas palabras vienen en camino: se cierra con el resultado final.
+        // Si no llega, cuando deja de llegar texto. Un plazo fijo cortaba la
+        // última frase cuando el iPhone transcribía con atraso.
+        let generation = sessionGeneration, stopped = ProcessInfo.processInfo.systemUptime
         finishTask?.cancel()
         finishTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard !Task.isCancelled, let self, self.sessionGeneration == generation else { return }
-            if self.state == .processing {
-                self.finalizeListening()
+            while let self, !Task.isCancelled, self.sessionGeneration == generation, self.state == .processing {
+                let now = ProcessInfo.processInfo.systemUptime
+                let quiet = now - max(stopped, self.lastSpeechAt ?? stopped)
+                guard quiet < self.quietBeforeFinishing, now - stopped < Self.longestFinish else { return self.finalizeListening() }
+                try? await Task.sleep(nanoseconds: UInt64((self.quietBeforeFinishing - quiet) * 1_000_000_000))
             }
         }
     }

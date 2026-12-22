@@ -1,5 +1,6 @@
 #if DEBUG
 import SwiftUI
+import UserNotifications
 
 /// Pruebas en la cuenta real, desde el iPhone real: escribe en la conversación
 /// de verdad, con la agenda de verdad y el servidor de producción, y después
@@ -8,7 +9,11 @@ import SwiftUI
 ///
 /// `--account-lab=<archivo en Documents/pruebas>` · `--only=C01,C02` ·
 /// `--account-lab-plan` (solo dice el plan y los mensajes de hoy) ·
+/// `--account-lab-capture` (guarda en `pedidos` lo que se enviaría, sin gastar mensajes) ·
 /// `--account-lab-clean` (borra lo que haya dejado una prueba interrumpida) ·
+/// `--account-lab-forget=<texto>` (saca del chat ese mensaje de prueba y su aviso de límite) ·
+/// `--account-lab-avisos` (dice qué avisos y alarmas tiene puestos el iPhone, sin textos) ·
+/// `--ritmo=6` (segundos entre un mensaje y el siguiente, como una persona) ·
 /// `--hold=600` (deja la pantalla encendida al terminar).
 @MainActor
 final class AccountLab: ObservableObject {
@@ -27,6 +32,8 @@ final class AccountLab: ObservableObject {
         var confirma: Bool?
         /// Imprime la agenda de esos días para comprobar una respuesta.
         var agenda: [Int]?
+        /// Segundos que espera a que llegue de verdad el aviso de lo que se pidió.
+        var espera: Int?
     }
 
     private struct Journal: Codable {
@@ -35,8 +42,12 @@ final class AccountLab: ObservableObject {
     }
 
     private var journal: Journal?
+    private var lastSent = Date.distantPast
     private let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("pruebas")
     private var journalURL: URL { folder.appendingPathComponent("diario.json") }
+    /// Los resultados también quedan aquí: la conexión con el Mac se puede cortar.
+    private var resultsURL: URL { folder.appendingPathComponent("salida.txt") }
+    private var captures: Bool { CommandLine.arguments.contains("--account-lab-capture") }
 
     private func argument(_ name: String) -> String? {
         CommandLine.arguments.first { $0.hasPrefix("--\(name)=") }.map { String($0.dropFirst(name.count + 3)) }
@@ -47,11 +58,16 @@ final class AccountLab: ObservableObject {
         guard let data = try? JSONSerialization.data(withJSONObject: values, options: [.sortedKeys, .withoutEscapingSlashes]),
               let line = String(data: data, encoding: .utf8) else { return }
         print("LAB " + line); fflush(stdout)
+        guard let file = try? FileHandle(forWritingTo: resultsURL) else { return }
+        defer { try? file.close() }
+        _ = try? file.seekToEnd()
+        try? file.write(contentsOf: Data(("LAB " + line + "\n").utf8))
     }
 
     func run(_ store: FocusDataStore) async {
         UIApplication.shared.isIdleTimerDisabled = true
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: folder.appendingPathComponent("pedidos"), withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: resultsURL.path, contents: nil)
         guard await wait(30, { store.syncCredentials != nil && store.lastSyncAt != nil && store.syncState == .idle }) else {
             out(["error": "sin sesión o sin sincronizar", "sesion": store.syncCredentials != nil, "estado": "\(store.syncState)"]); return finish()
         }
@@ -60,6 +76,8 @@ final class AccountLab: ObservableObject {
             store.labUndo(left.snapshot, touched: left.touched)
             out(["limpieza": left.touched.count, "igual": store.labDifferences(left.snapshot)])
         }
+        if CommandLine.arguments.contains("--account-lab-avisos") { await reportAlerts(store) }
+        if let text = argument("account-lab-forget") { out(["olvidados": store.labForget(text), "quedan": store.novaMessages.count]) }
         await reportPlan(store)
         if let name = argument("account-lab") { await runCases(name, store) }
         // La nube queda igual que el iPhone antes de cerrar.
@@ -106,21 +124,36 @@ final class AccountLab: ObservableObject {
             store.labStartConversation(snapshot)
             var messages = test.di ?? []
             if let voice = test.voz {
-                let heard = await VoiceLab.transcribe(voice)
+                let heard = await VoiceLab.transcribe(voice, speed: 3)
                 out(["caso": test.id, "escuchado": heard])
                 messages.append(heard)
             }
+            if captures, let first = messages.first { await capture(first, test.id, store); continue }
             for day in test.agenda ?? [] { out(["caso": test.id, "agenda": day, "hay": day < 0 ? store.labTasks() : store.labAgenda(day)]) }
             for (turn, message) in messages.enumerated() { await say(message, turn: turn, in: test, store) }
+            if let seconds = test.espera { await waitForAlerts(seconds, test.id) }
             store.labUndo(snapshot, touched: journal?.touched ?? [])
             let differences = store.labDifferences(snapshot)
             if !differences.isEmpty { out(["caso": test.id, "diferencias": differences]) }
         }
         store.onLocalWrite = nil
+        store.labStartConversation(snapshot)
+    }
+
+    private func capture(_ message: String, _ id: String, _ store: FocusDataStore) async {
+        let file = folder.appendingPathComponent("pedidos/\(id).json")
+        NovaService.labCapture = { try? $0.write(to: file, options: .atomic) }
+        defer { NovaService.labCapture = nil }
+        store.sendNovaMessage(message)
+        _ = await wait(60) { !store.isNovaTyping }
+        out(["caso": id, "guardado": FileManager.default.fileExists(atPath: file.path)])
     }
 
     private func say(_ message: String, turn: Int, in test: Case, _ store: FocusDataStore) async {
         _ = await wait(600) { UIApplication.shared.applicationState == .active }
+        let pace = argument("ritmo").flatMap(Double.init) ?? 6
+        _ = await wait(pace) { Date().timeIntervalSince(self.lastSent) >= pace }
+        lastSent = Date()
         let before = store.labState(), count = store.novaMessages.count, began = Date()
         store.sendNovaMessage(message)
         // Aquí el Mac puede poner otra app delante, para probar que salir no corta la respuesta.
@@ -143,6 +176,50 @@ final class AccountLab: ObservableObject {
         line["cambios"] = store.labChanges(since: before)
         if let error = store.novaErrorMessage { line["error"] = error }
         out(line)
+    }
+
+    /// Lo que el iPhone tiene puesto para lo recién creado y, llegada la hora, lo
+    /// que entregó: es la lista del propio iPhone, no lo que Focus cree.
+    private func waitForAlerts(_ seconds: Int, _ id: String) async {
+        let center = UNUserNotificationCenter.current(), mine = journal?.touched ?? []
+        func about(_ request: UNNotificationRequest) -> Bool {
+            (request.content.userInfo["eventId"] as? String).flatMap(UUID.init(uuidString:)).map(mine.contains) == true
+        }
+        let clock = DateFormatter()
+        clock.dateFormat = "HH:mm:ss"
+        // Las notificaciones y las alarmas se ponen justo después de guardar.
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        let waiting = await center.pendingNotificationRequests().filter(about)
+        out(["caso": id, "permiso_alarmas": "\(AlarmService.shared.access)", "alarmas": AlarmService.shared.labAlarms,
+             "avisos_puestos": waiting.compactMap { ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() }.sorted().map(clock.string)])
+        let limit = Date().addingTimeInterval(Double(seconds))
+        var arrived = Set<String>()
+        while Date() < limit, arrived.count < waiting.count {
+            for notice in await center.deliveredNotifications() where about(notice.request) && arrived.insert(notice.request.identifier).inserted {
+                let content = notice.request.content
+                out(["caso": id, "llego_a_las": clock.string(from: notice.date), "vista_a_las": clock.string(from: Date()),
+                     "aviso": [content.title, content.subtitle, content.body].filter { !$0.isEmpty },
+                     "en_pantalla": UIApplication.shared.applicationState == .active])
+            }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        out(["caso": id, "avisos_que_llegaron": arrived.count, "avisos_esperados": waiting.count, "alarmas": AlarmService.shared.labAlarms])
+    }
+
+    /// Los permisos y la cola de avisos de la persona, sin decir de qué son.
+    private func reportAlerts(_ store: FocusDataStore) async {
+        let center = UNUserNotificationCenter.current(), settings = await center.notificationSettings()
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        let clock = DateFormatter()
+        clock.dateFormat = "dd HH:mm"
+        let dates = await center.pendingNotificationRequests().filter { $0.identifier.hasPrefix(FocusAlerts.eventReminderPrefix) }
+            .compactMap { ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() }.sorted()
+        out(["permiso_avisos": settings.authorizationStatus.rawValue, "tiras": settings.alertSetting.rawValue, "sonido": settings.soundSetting.rawValue,
+             "centro": settings.notificationCenterSetting.rawValue, "bloqueo": settings.lockScreenSetting.rawValue,
+             "resumen_programado": settings.scheduledDeliverySetting.rawValue, "avisos_encendidos": store.settings.remindersEnabled,
+             "cuando": store.settings.eventAlerts.rawValue, "proximas_actividades": store.events.filter { $0.startTime > Date() }.count,
+             "avisos_puestos": dates.prefix(20).map(clock.string), "total": dates.count,
+             "permiso_alarmas": "\(AlarmService.shared.access)", "alarmas": AlarmService.shared.labAlarms])
     }
 
     private func save() {

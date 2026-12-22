@@ -297,7 +297,7 @@ final class HilanteInitiativeTests: XCTestCase {
         XCTAssertEqual(pending.kind, .eventReminder)
 
         XCTAssertTrue(store.acceptHilanteInitiative(pending.id, now: local(15, 1)))
-        XCTAssertEqual(store.events.first { $0.id == football.id }?.reminderOffsets, [30])
+        XCTAssertEqual(store.events.first { $0.id == football.id }?.reminderOffsets, [30, 0], "También avisa a la hora")
         XCTAssertEqual(store.novaMessages.last?.content, "Listo. Te aviso a las 19:30, 30 minutos antes de «Jugar fútbol».")
         XCTAssertNil(store.pendingHilanteInitiative)
 

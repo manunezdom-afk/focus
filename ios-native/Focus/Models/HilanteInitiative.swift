@@ -152,7 +152,7 @@ enum HilanteInitiativePlanner {
             // Con margen: proponer un aviso que sonaría en minutos no ayuda.
             let margin = TimeInterval((lead + 15) * 60)
             for event in ahead.filter({
-                $0.effectiveSource == .local && ($0.reminderOffsets ?? []).isEmpty
+                $0.effectiveSource == .local && $0.reminderOffsets == nil && $0.alarm != true
                     && $0.startTime.timeIntervalSince(now) >= margin
             }).prefix(3) {
                 result.append(make(
@@ -198,7 +198,7 @@ enum HilanteInitiativePlanner {
         case .remind(let eventID, let minutes):
             guard let event = events.first(where: { $0.id == eventID }),
                   event.status != .done, event.status != .cancelled else { return false }
-            return (event.reminderOffsets ?? []).isEmpty
+            return event.reminderOffsets == nil && event.alarm != true
                 && event.startTime.timeIntervalSince(now) > TimeInterval(minutes * 60)
         case .addHabit(let title, let start, _, _, _, _):
             // `events` trae también el día siguiente: la costumbre puede ser de mañana.

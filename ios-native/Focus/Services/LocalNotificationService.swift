@@ -83,6 +83,8 @@ enum FocusAlerts {
         content.sound = .default
         content.userInfo = payload.userInfo
         content.categoryIdentifier = category(for: payload)
+        // Los avisos de una misma actividad se apilan juntos.
+        content.threadIdentifier = payload.id.uuidString
         return content
     }
 
@@ -90,7 +92,7 @@ enum FocusAlerts {
                              name: String?) -> UNNotificationRequest {
         let offset = NotificationCopy.minutes(from: fireDate, to: event.startTime)
         let note = event.reminderOffsets?.firstIndex(of: offset).flatMap { event.reminderNote(at: $0) }
-        let place = event.location?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let place = event.placeLabel
         let payload = AlertPayload(
             kind: .event, id: event.id, owner: owner, title: event.title, moment: event.startTime,
             section: event.section, isReminder: event.isReminder == true, style: style,
@@ -217,6 +219,10 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     struct QueuePlan {
         /// Actividades de Focus (vacío si los avisos están apagados).
         var events: [FocusEvent] = []
+        /// Avisos de una actividad a la que no se le eligió ninguno.
+        var standardAlerts = EventAlertStyle.beforeAndStart.offsets
+        /// Actividades que ya suenan como alarma: no avisan dos veces.
+        var alarms: Set<UUID> = []
         /// Pendientes: de aquí salen los avisos de vencimiento.
         var tasks: [FocusTask] = []
         var advice: [ProactiveAdvice] = []
@@ -328,10 +334,11 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
 
     /// iOS keeps a finite pending queue. Select the nearest reminders globally,
     /// rather than allowing a distant recurrence to occupy all available slots.
-    static func plannedWindow(events: [FocusEvent], now: Date, capacity: Int = 64) -> [PlannedReminder] {
+    static func plannedWindow(events: [FocusEvent], now: Date, capacity: Int = 64,
+                              standard: [Int] = EventAlertStyle.beforeAndStart.offsets) -> [PlannedReminder] {
         let candidates = events.filter { $0.status != .done && $0.status != .cancelled }
             .flatMap { event in
-                plannedFireDates(for: event, now: now).map { PlannedReminder(eventID: event.id, fireDate: $0) }
+                plannedFireDates(for: event, now: now, standard: standard).map { PlannedReminder(eventID: event.id, fireDate: $0) }
             }
             .sorted {
                 if $0.fireDate != $1.fireDate { return $0.fireDate < $1.fireDate }
@@ -379,7 +386,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             ? WidgetBridge.loadCompletions(from: WidgetBridge.defaults).filter { $0.owner == snapshot.markOwner } : []
         let markedEvents = Set(marks.filter(\.isEvent).map(\.taskID))
         let markedTasks = Set(marks.filter { !$0.isEvent }.map(\.taskID))
-        let events = plan.events.filter { !markedEvents.contains($0.id) }
+        let events = plan.events.filter { !markedEvents.contains($0.id) && !plan.alarms.contains($0.id) }
         let tasks = plan.tasks.filter { !markedTasks.contains($0.id) }
         let byID = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let tasksByID = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -394,7 +401,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let summaries = Array(plan.summaries.filter { $0.fireDate > now }.prefix(min(MorningSummary.daysAhead, available)))
         let notes = Array(plan.notes.filter { $0.at > now }.sorted { $0.at < $1.at }.prefix(max(0, min(6, available - summaries.count))))
         let alerts = FocusAlerts.plannedAlerts(
-            reminders: Self.plannedWindow(events: events, now: now, capacity: 64),
+            reminders: Self.plannedWindow(events: events, now: now, capacity: 64, standard: plan.standardAlerts),
             tasks: TaskAlert.plan(tasks: tasks, events: events, now: now),
             capacity: available - summaries.count - notes.count
         )
@@ -500,21 +507,16 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         return UNNotificationRequest(identifier: tip.id, content: content, trigger: FocusAlerts.trigger(at: tip.fireDate))
     }
 
-    /// Calcula las fechas reales en las que se van a disparar las notifs
-    /// del evento. Aplica los offsets pidiendo `startTime - offset minutos`.
-    /// Filtra las que quedaron en el pasado (ej. usuario crea evento para
-    /// dentro de 3 min con offset de 10 min → la notif ya pasó, no la
-    /// programamos pero sí seguimos con el resto).
+    /// Las horas en que de verdad va a avisar una actividad: sin las que ya
+    /// pasaron. Toda actividad con hora avisa, aunque nadie lo haya pedido con
+    /// esas palabras («tengo que ir a buscar a mi hermano en 20 minutos»).
     /// Pure planning boundary: tests can verify delivery dates without asking
     /// for permission or enqueuing a system notification.
-    static func plannedFireDates(for event: FocusEvent, now: Date) -> [Date] {
-        guard event.startTime > now else { return [] }
-        let offsets = event.reminderOffsets ?? []
-        if offsets.isEmpty { return event.isReminder == true ? [event.startTime] : [] }
-        return Set(offsets.filter { $0 >= 0 })
+    static func plannedFireDates(for event: FocusEvent, now: Date,
+                                 standard: [Int] = EventAlertStyle.beforeAndStart.offsets) -> [Date] {
+        event.alertOffsets(standard: standard)
             .map { event.startTime.addingTimeInterval(-Double($0) * 60) }
             .filter { $0 > now }
-            .sorted()
     }
 
     // MARK: - Debug

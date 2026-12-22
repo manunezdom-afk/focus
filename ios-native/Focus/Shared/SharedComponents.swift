@@ -1363,6 +1363,80 @@ struct FocusToggle: View {
     }
 }
 
+// MARK: - Link de un evento
+
+/// Entra a la videollamada con un toque, como el botón del Calendario del iPhone.
+struct EventLinkButton: View {
+    let link: EventLink
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button {
+            HapticManager.shared.tap()
+            openURL(link.url)
+        } label: {
+            Label(link.title, systemImage: link.symbol)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.Colors.focusAccent)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Copiar link", systemImage: "doc.on.doc") { UIPasteboard.general.url = link.url }
+        }
+        .accessibilityHint("Abre \(link.url.host ?? "el link")")
+        .accessibilityIdentifier("event.link")
+    }
+}
+
+// MARK: - El asistente y el calendario del iPhone
+
+/// Los eventos del iPhone van a la IA solo si la persona dice que sí: se
+/// explica y se pregunta una vez. Después se cambia en Ajustes.
+struct CalendarUseQuestion: View {
+    @EnvironmentObject private var store: FocusDataStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    static let title = "¿El asistente también usa tu calendario?"
+    static let detail = "Ya ves los eventos de tu iPhone en Focus. Si lo permites, puedes pedirle «mueve la reunión de las 11» o preguntarle a qué hora te desocupas."
+    static let footnote = "Cuando le escribes, el título, el día y la hora de tus próximos eventos se envían a OpenAI. Tu Calendario del iPhone no se modifica."
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(Self.title, systemImage: "calendar")
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(Self.detail)
+                .font(.subheadline)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(Self.footnote)
+                .font(.footnote)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
+            layout {
+                Button { store.updateSettings { $0.assistantUsesCalendar = true } } label: { Text("Sí, que lo use").frame(minHeight: 44) }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("calendarUse.allow")
+                Button { store.updateSettings { $0.assistantUsesCalendar = false } } label: { Text("Solo mostrarlo").frame(minHeight: 44) }
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .accessibilityIdentifier("calendarUse.deny")
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("calendarUse")
+    }
+}
+
 // MARK: - Consentimiento IA (Guideline 5.1.2(i))
 
 /// Sheet que se presenta ANTES del primer mensaje a Nova que sale al
@@ -1387,7 +1461,7 @@ struct NovaAIConsentSheet: View {
                 }
                 .padding(.top, Theme.Spacing.xl)
 
-                Text("Para responder, tu mensaje, parte de la conversación reciente y el contexto necesario de Focus (eventos, tareas y memorias cuyo uso esté activado) se envían a **OpenAI**, nuestro proveedor de inteligencia artificial. No usamos tus datos para publicidad ni los vendemos.")
+                Text("Para responder, tu mensaje, parte de la conversación reciente y el contexto necesario de Focus (eventos, tareas y memorias cuyo uso esté activado) se envían a **OpenAI**, nuestro proveedor de inteligencia artificial. Los eventos del calendario del iPhone van solo si lo permites. No usamos tus datos para publicidad ni los vendemos.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

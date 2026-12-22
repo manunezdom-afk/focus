@@ -77,6 +77,13 @@ final class FocusCoreFlowTests: XCTestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding"]
         app.launch()
+        // Lo primero es cómo se llama; se puede no decir.
+        XCTAssertTrue(element("onboarding.name.field").waitForExistence(timeout: 10))
+        XCTAssertFalse(element("onboarding.name.save").isEnabled)
+        element("onboarding.name.field").tap()
+        element("onboarding.name.field").typeText("Valentina")
+        screenshot("Bienvenida 0: cómo te llamas")
+        element("onboarding.name.save").tap()
         // La bienvenida muestra el producto antes de hablar de cuentas.
         XCTAssertTrue(element("onboarding.next").waitForExistence(timeout: 10))
         XCTAssertTrue(waitUntilHittable(app.staticTexts["Di lo que tienes en mente."]))
@@ -95,14 +102,21 @@ final class FocusCoreFlowTests: XCTestCase {
         XCTAssertTrue(element("onboarding.proposal.result").waitForExistence(timeout: 5))
         screenshot("Bienvenida 3: Focus también te escribe")
         element("onboarding.next").tap()
+        // El calendario del iPhone se ofrece a la vista, no en Ajustes.
+        XCTAssertTrue(waitUntilHittable(element("onboarding.calendar.connect")))
+        screenshot("Bienvenida 4: trae tu calendario")
+        element("onboarding.calendar.skip").tap()
         XCTAssertTrue(waitUntilHittable(element("onboarding.start")))
         XCTAssertTrue(element("onboarding.signIn").exists)
         XCTAssertFalse(element("onboarding.skip").exists)
-        screenshot("Bienvenida 4: cómo quieres empezar")
+        screenshot("Bienvenida 5: cómo quieres empezar")
         element("onboarding.start").tap()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 5))
         // Hoy recibe con los primeros pasos, sin datos de ejemplo guardados.
         XCTAssertTrue(element("today.firstSteps").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("today.greeting").label.hasSuffix(", Valentina"))
+        XCTAssertEqual(element("today.firstSteps.name").value as? String, "Hecho")
+        XCTAssertEqual(element("today.firstSteps.calendar").value as? String, "Pendiente")
         XCTAssertTrue(element("today.empty.newTask").exists)
         XCTAssertTrue(element("today.empty.newEvent").exists)
         XCTAssertFalse(app.buttons["today.advice.enable"].exists)
@@ -159,9 +173,13 @@ final class FocusCoreFlowTests: XCTestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding"]
         app.launch()
-        // «Saltar» lleva directo a elegir cómo empezar.
-        XCTAssertTrue(element("onboarding.skip").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("onboarding.name.skip").waitForExistence(timeout: 10))
+        element("onboarding.name.skip").tap()
+        // «Saltar» pasa por alto la explicación, no la oferta del calendario.
+        XCTAssertTrue(waitUntilHittable(element("onboarding.skip")))
         element("onboarding.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.calendar.skip")))
+        element("onboarding.calendar.skip").tap()
         XCTAssertTrue(waitUntilHittable(element("onboarding.signIn")))
         element("onboarding.signIn").tap()
         XCTAssertTrue(element("login.email").waitForExistence(timeout: 5))
@@ -173,6 +191,48 @@ final class FocusCoreFlowTests: XCTestCase {
         if app.buttons["Listo"].exists { app.buttons["Listo"].tap() }
         element("login.local").tap()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 5))
+    }
+
+    func testTheIPhoneCalendarLivesInFocusFromTheWelcome() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding", "--calendar-preview"]
+        app.launch()
+        XCTAssertTrue(element("onboarding.name.skip").waitForExistence(timeout: 10))
+        element("onboarding.name.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.skip")))
+        element("onboarding.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.calendar.connect")))
+        element("onboarding.calendar.connect").tap()
+        XCTAssertTrue(app.staticTexts["Listo. Traje 3 eventos."].waitForExistence(timeout: 5))
+        screenshot("Bienvenida: calendario conectado")
+        element("onboarding.calendar.allow").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.start")))
+        element("onboarding.start").tap()
+        XCTAssertTrue(element("capture.input").waitForExistence(timeout: 5))
+        XCTAssertFalse(element("calendarUse").exists, "Ya se contestó en la bienvenida")
+
+        // La fila de mañana queda al final de Hoy, bajo la barra para escribir.
+        app.swipeUp()
+        element("today.tomorrow").tap()
+        // El link no se lee: es un botón. Y nada manda al Calendario.
+        XCTAssertTrue(app.buttons["Unirse a Zoom"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Unirse a Teams"].exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "zoom.us")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Calendario del iPhone"].exists)
+        screenshot("Agenda con videollamadas")
+
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "event.edit.", "Dentista")).firstMatch.tap()
+        let title = element("event.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Se abre en Focus")
+        XCTAssertTrue(element("event.fromIPhone").exists)
+        screenshot("Un evento del iPhone abierto en Focus")
+        title.tap()
+        title.typeText("QA")
+        element("event.save").tap()
+        let changed = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@ AND label CONTAINS %@", "event.edit.", "Dentista", "QA"))
+        XCTAssertTrue(changed.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "event.edit.", "Dentista")).count, 1,
+                       "No se ve dos veces")
     }
 
     func testSettingsSignInOpensEmailAndCanReturnToWelcome() {

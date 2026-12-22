@@ -3,25 +3,37 @@ import SwiftUI
 /// Bienvenida de Focus. Son pocas pantallas, se pueden saltar y muestran el
 /// producto funcionando en lugar de describirlo:
 ///
-/// 1. Dices lo que tienes en mente y Focus lo ordena (ejemplo animado).
-/// 2. Dónde queda cada cosa (las cuatro pestañas).
-/// 3. Focus también escribe primero (una propuesta que se responde de un toque).
-/// 4. Cómo empezar: con cuenta, que enciende la conversación, o sin ella.
+/// 1. Cómo se llama la persona.
+/// 2. Dices lo que tienes en mente y Focus lo ordena (ejemplo animado).
+/// 3. Dónde queda cada cosa (las cuatro pestañas).
+/// 4. Focus también escribe primero (una propuesta que se responde de un toque).
+/// 5. Traer el calendario del iPhone, y si el asistente también lo usa.
+/// 6. Cómo empezar: con cuenta, que enciende la conversación, o sin ella.
 ///
-/// Los ejemplos están marcados como tales y nunca se guardan. Aquí no se pide
-/// ningún permiso del iPhone: se piden después, en contexto, desde Hoy.
+/// Los ejemplos están marcados como tales y nunca se guardan. El nombre y el
+/// calendario acompañan a la cuenta que se abra después. El resto de los
+/// permisos del iPhone se pide en contexto, desde Hoy.
 struct OnboardingView: View {
     enum Mode { case firstRun, replay }
-    enum Page: Int, CaseIterable, Hashable { case capture, places, initiative, start }
+    enum Page: Int, CaseIterable, Hashable { case name, capture, places, initiative, calendar, start }
+    private enum CalendarStep { case ask, connected, denied }
 
     @EnvironmentObject private var auth: AuthStore
+    @EnvironmentObject private var store: FocusDataStore
+    @Environment(\.openURL) private var openURL
     @AppStorage("focus.v1.hasSeenOnboarding") private var hasSeenOnboarding = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 34
     @State private var page: Page
+    @State private var name = ""
+    @FocusState private var nameFocused: Bool
+    @State private var calendarStep = CalendarStep.ask
+    @State private var connectingCalendar = false
 
     private let mode: Mode
+    /// Solo a quien llega por primera vez se le pregunta su nombre y su calendario.
+    private let asks: Bool
     private let onSignIn: () -> Void
     private let onClose: () -> Void
 
@@ -31,21 +43,22 @@ struct OnboardingView: View {
         mode = .firstRun
         self.onSignIn = onSignIn
         onClose = {}
-        let seen = UserDefaults.standard.bool(forKey: "focus.v1.hasSeenOnboarding")
-        _page = State(initialValue: seen ? .start : .capture)
+        asks = !UserDefaults.standard.bool(forKey: "focus.v1.hasSeenOnboarding")
+        _page = State(initialValue: asks ? .name : .start)
     }
 
     /// «Cómo funciona Focus», desde Ajustes: las mismas pantallas sin la
     /// elección de cuenta.
     init(replayOnClose onClose: @escaping () -> Void) {
         mode = .replay
+        asks = false
         onSignIn = {}
         self.onClose = onClose
         _page = State(initialValue: .capture)
     }
 
     private var pages: [Page] {
-        mode == .replay ? [.capture, .places, .initiative] : Page.allCases
+        asks ? Page.allCases : [.capture, .places, .initiative] + (mode == .replay ? [] : [.start])
     }
 
     private var isLastPage: Bool { page == pages.last }
@@ -74,7 +87,13 @@ struct OnboardingView: View {
             }
         }
         .background(FocusAmbientBackground())
-        .onAppear { if mode == .firstRun { FocusTelemetry.record(.onboardingStarted) } }
+        .onAppear {
+            if mode == .firstRun { FocusTelemetry.record(.onboardingStarted) }
+            guard asks else { return }
+            name = PersonalGreeting.preferred(store.settings.preferredName) ?? ""
+            if !store.systemEvents.isEmpty { calendarStep = .connected }
+        }
+        .onChange(of: page) { _, current in if current != .name { nameFocused = false } }
     }
 
     // MARK: - Barra superior e inferior
@@ -91,12 +110,12 @@ struct OnboardingView: View {
                     .font(.subheadline.weight(.medium))
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("onboarding.close")
-            } else if page != .start {
-                Button("Saltar") { go(to: .start) }
+            } else if ![.name, .calendar, .start].contains(page) {
+                Button("Saltar") { go(to: asks ? .calendar : .start) }
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .frame(minHeight: 44)
-                    .accessibilityHint("Va directo a elegir cómo empezar")
+                    .accessibilityHint("Pasa por alto la explicación")
                     .accessibilityIdentifier("onboarding.skip")
             }
         }
@@ -110,9 +129,11 @@ struct OnboardingView: View {
     private var bottomBar: some View {
         VStack(spacing: 14) {
             if pages.count > 1 { pageDots }
-            if page == .start {
-                startActions
-            } else {
+            switch page {
+            case .name: nameActions
+            case .calendar: calendarActions
+            case .start: startActions
+            default:
                 Button(isLastPage ? "Entendido" : "Continuar") {
                     if isLastPage { finishReplay() } else { advance() }
                 }
@@ -145,16 +166,167 @@ struct OnboardingView: View {
             Button("Crear cuenta o iniciar sesión") { finish(signingIn: true) }
                 .buttonStyle(FocusPrimaryButtonStyle())
                 .accessibilityIdentifier("onboarding.signIn")
-            Button { finish(signingIn: false) } label: {
-                Text("Empezar sin cuenta")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("onboarding.start")
+            secondary("Empezar sin cuenta", "onboarding.start") { finish(signingIn: false) }
         }
+    }
+
+    private func secondary(_ title: String, _ identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+
+    // MARK: - Su nombre
+
+    private var nameField: some View {
+        TextField("Tu nombre", text: $name)
+            .font(.title2.weight(.medium))
+            .textContentType(.givenName)
+            .textInputAutocapitalization(.words)
+            .autocorrectionDisabled()
+            .submitLabel(.continue)
+            .focused($nameFocused)
+            .onSubmit(saveName)
+            .padding(.horizontal, 18)
+            .frame(minHeight: 60)
+            .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(Theme.Colors.focusAccent.opacity(nameFocused ? 0.6 : 0.2), lineWidth: 1))
+            .accessibilityLabel("Tu nombre")
+            .accessibilityIdentifier("onboarding.name.field")
+            .task {
+                // Después de que la pantalla termina de aparecer.
+                try? await Task.sleep(for: .milliseconds(500))
+                if page == .name, name.isEmpty { nameFocused = true }
+            }
+    }
+
+    private var nameActions: some View {
+        VStack(spacing: 4) {
+            Button("Continuar", action: saveName)
+                .buttonStyle(FocusPrimaryButtonStyle())
+                .disabled(PersonalGreeting.preferred(name) == nil)
+                .accessibilityIdentifier("onboarding.name.save")
+            Button("Prefiero no decirlo") {
+                name = ""
+                store.answerWelcome { $0.preferredName = "" }
+                advance()
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Theme.Colors.textSecondary)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("onboarding.name.skip")
+        }
+    }
+
+    private func saveName() {
+        guard let name = PersonalGreeting.preferred(name) else { return }
+        store.answerWelcome { $0.preferredName = name }
+        advance()
+    }
+
+    // MARK: - Su calendario
+
+    private var upcoming: [FocusEvent] {
+        store.systemEvents.filter { ($0.endTime ?? $0.startTime) > Date() }.sorted { $0.startTime < $1.startTime }
+    }
+
+    @ViewBuilder private var calendarContent: some View {
+        switch calendarStep {
+        case .ask:
+            heading("Trae tu calendario a Focus.",
+                    "Tus reuniones y clases del iPhone aparecen junto a lo demás, sin volver a escribirlas.")
+            VStack(alignment: .leading, spacing: 14) {
+                fact("calendar", "Ves todo tu día en un solo lugar.")
+                fact("video", "Entras a tus videollamadas con un toque.")
+                fact("checkmark.shield", "Tu Calendario del iPhone no se modifica.")
+            }
+        case .connected:
+            let events = upcoming
+            heading(events.isEmpty ? "Listo. Tu calendario está conectado."
+                        : events.count == 1 ? "Listo. Traje 1 evento." : "Listo. Traje \(events.count) eventos.",
+                    events.isEmpty ? "Cuando agregues algo en tu iPhone, lo verás también en Focus." : "Esto es lo primero que viene.")
+            if !events.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(events.prefix(3)) { event in
+                        HStack(alignment: .top, spacing: 12) {
+                            RoundedRectangle(cornerRadius: 2).fill(event.accentColor).frame(width: 3)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(event.title).font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Theme.Colors.textPrimary)
+                                Text(event.startTime.formatted(.dateTime.weekday(.wide).day().hour().minute()))
+                                    .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(8)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .focusSurface(radius: 20, padding: 8)
+                .accessibilityIdentifier("onboarding.calendar.events")
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(CalendarUseQuestion.title)
+                    .font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                Text(CalendarUseQuestion.detail)
+                    .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                Text(CalendarUseQuestion.footnote)
+                    .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        case .denied:
+            heading("Falta el permiso.",
+                    "Para traer tus eventos, permite a Focus el acceso a Calendarios en los Ajustes del iPhone. También puedes hacerlo después, desde Hoy.")
+        }
+    }
+
+    @ViewBuilder private var calendarActions: some View {
+        VStack(spacing: 10) {
+            switch calendarStep {
+            case .ask:
+                Button("Traer mi calendario", action: connectCalendar)
+                    .buttonStyle(FocusPrimaryButtonStyle())
+                    .disabled(connectingCalendar)
+                    .accessibilityIdentifier("onboarding.calendar.connect")
+                secondary("Ahora no", "onboarding.calendar.skip") { go(to: .start) }
+            case .connected:
+                Button("Sí, que lo use") { answerCalendarUse(true) }
+                    .buttonStyle(FocusPrimaryButtonStyle())
+                    .accessibilityIdentifier("onboarding.calendar.allow")
+                secondary("Solo mostrarlo", "onboarding.calendar.deny") { answerCalendarUse(false) }
+            case .denied:
+                Button("Abrir Ajustes del iPhone") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .buttonStyle(FocusPrimaryButtonStyle())
+                secondary("Seguir sin calendario", "onboarding.calendar.skip") { go(to: .start) }
+            }
+        }
+    }
+
+    private func connectCalendar() {
+        guard !connectingCalendar else { return }
+        connectingCalendar = true
+        Task { @MainActor in
+            let connected = await store.connectSystemCalendar()
+            if connected { store.answerWelcome { $0.showSystemCalendar = true } }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { calendarStep = connected ? .connected : .denied }
+            connectingCalendar = false
+        }
+    }
+
+    private func answerCalendarUse(_ allowed: Bool) {
+        store.answerWelcome { $0.assistantUsesCalendar = allowed }
+        go(to: .start)
     }
 
     // MARK: - Navegación
@@ -187,6 +359,12 @@ struct OnboardingView: View {
     @ViewBuilder private func content(for item: Page, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: compact ? 18 : 24) {
             switch item {
+            case .name:
+                heading("Hola. ¿Cómo te llamas?",
+                        "Así te saludará Focus en la app, en los widgets y en los avisos.")
+                nameField
+            case .calendar:
+                calendarContent
             case .capture:
                 heading("Di lo que tienes en mente.",
                         "Escríbelo o díctalo como te salga. Focus lo convierte en actividades y pendientes.")

@@ -148,7 +148,8 @@ enum DayNotePlanner {
     private static func isFree(_ at: Date, events: [FocusEvent]) -> Bool {
         events.allSatisfy { event in
             if event.isReminder == true { return abs(event.startTime.timeIntervalSince(at)) >= 15 * 60 }
-            let alerts = (event.reminderOffsets ?? []).map { event.startTime.addingTimeInterval(-Double($0) * 60) }
+            let alerts = event.alertOffsets(standard: EventAlertStyle.beforeAndStart.offsets)
+                .map { event.startTime.addingTimeInterval(-Double($0) * 60) }
             return !(at > event.startTime.addingTimeInterval(-20 * 60) && at < finish(of: event).addingTimeInterval(10 * 60))
                 && alerts.allSatisfy { abs($0.timeIntervalSince(at)) >= 15 * 60 }
         }

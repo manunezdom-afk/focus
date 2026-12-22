@@ -141,6 +141,9 @@ private struct VoiceLabScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
             VoiceLab.out("CERRADA DESDE EL TELÉFONO")
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            VoiceLab.out("TELÉFONO BLOQUEADO U OTRA APP DELANTE")
+        }
         .task { UIApplication.shared.isIdleTimerDisabled = true; await VoiceLab.run() }
     }
 }

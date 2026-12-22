@@ -19,6 +19,7 @@ struct VoiceDictationSheet: View {
     @State private var sending = false
     @State private var confirmingDiscard = false
     @State private var intentionalDismissal = false
+    @State private var keptAt = Date.distantPast
     @State private var previewMode: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -28,14 +29,18 @@ struct VoiceDictationSheet: View {
     var initialText = ""
     var onTranscript: (String) -> Void
     var onSend: ((String) -> Void)? = nil
+    /// Copia de lo que va, por si iOS cierra la app antes de terminar.
+    var onProgress: ((String) -> Void)? = nil
 
     /// Height of the listening layout at the default text size.
     private static let listeningHeight: CGFloat = 434
 
-    init(initialText: String = "", onTranscript: @escaping (String) -> Void, onSend: ((String) -> Void)? = nil) {
+    init(initialText: String = "", onTranscript: @escaping (String) -> Void, onSend: ((String) -> Void)? = nil,
+         onProgress: ((String) -> Void)? = nil) {
         self.initialText = initialText
         self.onTranscript = onTranscript
         self.onSend = onSend
+        self.onProgress = onProgress
         _draft = State(initialValue: initialText)
     }
 
@@ -196,6 +201,7 @@ struct VoiceDictationSheet: View {
             // erase the reviewed draft or a prefix after the sheet is closed.
             guard !intentionalDismissal else { return }
             draft = VoiceTranscript.join(prefix, transcript)
+            if Date().timeIntervalSince(keptAt) > 5 { keptAt = Date(); onProgress?(draft) }
             if isFull { service.stop() }
         }
         .onChange(of: service.state) { old, new in
@@ -221,6 +227,7 @@ struct VoiceDictationSheet: View {
                 retryTask?.cancel(); retryTask = nil
                 service.pauseForInterruption(.background)
                 editing = false
+                onProgress?(draft); FocusLocalStore.flush()
             }
         }
         .onDisappear {
@@ -403,6 +410,16 @@ struct VoiceDictationSheet: View {
         case "processing":
             draft = "Hoy tengo fútbol a las 21:00"
             service.state = .processing
+        case "long":
+            // Hablar mucho y con pausas: el reconocedor cierra una frase en cada
+            // una y el micrófono sigue abierto.
+            service.beginListening(at: ProcessInfo.processInfo.systemUptime)
+            for phrase in ["Mañana a las 10 tengo dentista", "Después a las 12 tengo que ir al banco", "A las 2 almuerzo con mi mamá",
+                           "El jueves a las 9 de la noche partido de fútbol", "El viernes a las 9 clase de inglés",
+                           "También tengo que comprar pan leche y huevos", "Y el sábado a las 8 cumpleaños de la Vale"] {
+                service.receiveRecognitionUpdate(text: phrase, closesPhrase: true, isFinal: false, error: nil, generation: service.sessionGeneration)
+                try? await Task.sleep(for: .milliseconds(150))
+            }
         case "listening", "silence", "sequence":
             let started = ProcessInfo.processInfo.systemUptime
             service.beginListening(at: started)

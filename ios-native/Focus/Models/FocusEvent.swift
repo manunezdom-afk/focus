@@ -130,6 +130,39 @@ struct FocusEvent: Identifiable, Codable, Hashable {
     /// decoder usa decodeIfPresent para Optionals). Nil cuando el evento
     /// es simple ("dentista hoy a las 4" → solo title, sin subtitle).
     var subtitle: String?
+    /// Suena como alarma, aunque el iPhone esté en silencio («despiértame a las
+    /// 9»). Vive en el iPhone donde se pidió: la nube no la guarda.
+    var alarm: Bool? = nil
+
+    /// Minutos antes del inicio en que avisa: los elegidos para esta actividad
+    /// (una lista vacía es «sin aviso») o, si nadie eligió, los de siempre.
+    func alertOffsets(standard: [Int]) -> [Int] {
+        let own = Set((reminderOffsets ?? []).filter { $0 >= 0 })
+        if !own.isEmpty { return own.sorted(by: >) }
+        if isReminder == true || alarm == true { return [0] }
+        return reminderOffsets == nil ? standard : []
+    }
+
+    /// «10 minutos», «1 hora», «1 día».
+    static func leadLabel(_ minutes: Int) -> String {
+        func count(_ value: Int, _ unit: String) -> String { "\(value) \(unit)\(value == 1 ? "" : "s")" }
+        if minutes >= 1440, minutes % 1440 == 0 { return count(minutes / 1440, "día") }
+        if minutes >= 60, minutes % 60 == 0 { return count(minutes / 60, "hora") }
+        if minutes > 60 { return "\(minutes / 60) h \(minutes % 60) min" }
+        return count(minutes, "minuto")
+    }
+
+    /// Los avisos elegidos para esta actividad, en una línea. `nil` si avisa
+    /// como siempre: no hace falta repetirlo en cada tarjeta.
+    var alertLabel: String? {
+        let own = Set((reminderOffsets ?? []).filter { $0 >= 0 }).sorted(by: >)
+        let text = own.map { $0 == 0 ? "a la hora" : Self.leadLabel($0) + " antes" }.joined(separator: " y ")
+        if alarm == true { return own.isEmpty || own == [0] ? "Alarma" : "Alarma " + text }
+        if own.isEmpty { return reminderOffsets != nil && isReminder != true && effectiveSource == .local ? "Sin aviso" : nil }
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    var alertSymbol: String { alarm == true ? "alarm" : reminderOffsets?.isEmpty == true ? "bell.slash" : "bell" }
 
     /// Origen efectivo del evento. Si `source` es nil (data legacy) lo
     /// tratamos como `.local`.
@@ -189,7 +222,8 @@ struct FocusEvent: Identifiable, Codable, Hashable {
         inferredDuration: Bool? = nil,
         reminderOffsets: [Int]? = nil,
         reminderNotes: [String]? = nil,
-        subtitle: String? = nil
+        subtitle: String? = nil,
+        alarm: Bool? = nil
     ) {
         self.id = id
         self.title = title
@@ -211,6 +245,7 @@ struct FocusEvent: Identifiable, Codable, Hashable {
         self.reminderOffsets = reminderOffsets
         self.reminderNotes = reminderNotes
         self.subtitle = subtitle
+        self.alarm = alarm
     }
 
     /// Devuelve la nota custom para el offset en posición `index`. Maneja
@@ -251,4 +286,88 @@ struct FocusEvent: Identifiable, Codable, Hashable {
         guard let end = endTime else { return false }
         return startTime <= now && end >= now
     }
+}
+
+// MARK: - Link del evento
+
+/// A dónde entrar desde un evento: su videollamada o, si no hay, el link que trae.
+struct EventLink: Equatable {
+    let url: URL
+    /// «Zoom», «Teams»… `nil` si es un link cualquiera.
+    let service: String?
+
+    var title: String { service.map { "Unirse a \($0)" } ?? "Abrir link" }
+    var symbol: String { service == nil ? "link" : "video.fill" }
+
+    private static let services: [(host: String, name: String)] = [
+        ("zoom.us", "Zoom"), ("zoom.com", "Zoom"), ("zoomgov.com", "Zoom"),
+        ("teams.microsoft.com", "Teams"), ("teams.live.com", "Teams"), ("teams.cloud.microsoft", "Teams"),
+        ("webex.com", "Webex"), ("meet.google.com", "Meet"), ("facetime.apple.com", "FaceTime"),
+        ("call.whatsapp.com", "WhatsApp"), ("meet.jit.si", "Jitsi"), ("whereby.com", "Whereby"),
+        ("meet.goto.com", "GoTo"), ("gotomeeting.com", "GoTo"), ("chime.aws", "Chime"), ("discord.gg", "Discord")
+    ]
+    /// Las invitaciones de estos traen también links de ayuda y de ajustes.
+    private static let mixed: Set<String> = ["Zoom", "Teams", "Webex"]
+    private static let joins = ["/j/", "/w/", "/my/", "/wc/", "/s/", "/ej/", "/meet/", "meetup-join", "j.php", "/join"]
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    static func found(in text: String) -> [(link: EventLink, range: Range<String.Index>)] {
+        guard text.contains("."), let detector else { return [] }
+        return detector.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
+            guard let range = Range(match.range, in: text), let raw = match.url.map(unwrapped),
+                  ["http", "https"].contains(raw.scheme?.lowercased() ?? ""), let host = raw.host?.lowercased() else { return nil }
+            let path = raw.absoluteString.lowercased()
+            let service = services.first { host == $0.host || host.hasSuffix("." + $0.host) }?.name
+            if let service, !mixed.contains(service) || joins.contains(where: path.contains) {
+                var secure = URLComponents(url: raw, resolvingAgainstBaseURL: false)
+                secure?.scheme = "https"
+                return (EventLink(url: secure?.url ?? raw, service: service), range)
+            }
+            // «acta.md» no es un link: uno cualquiera tiene que venir escrito como tal.
+            let written = text[range].lowercased()
+            guard written.hasPrefix("http") || written.hasPrefix("www.") else { return nil }
+            return (EventLink(url: raw, service: nil), range)
+        }
+    }
+
+    /// Outlook envuelve los links en uno suyo; adentro viene el de verdad.
+    private static func unwrapped(_ url: URL) -> URL {
+        guard url.host?.lowercased().hasSuffix("safelinks.protection.outlook.com") == true,
+              let inner = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value
+        else { return url }
+        return URL(string: inner) ?? url
+    }
+}
+
+extension FocusEvent {
+    /// La videollamada, esté donde esté. Si no hay, el link del evento o de su
+    /// lugar; el de las notas solo si las escribió la persona.
+    var link: EventLink? {
+        var other: EventLink?
+        for (text, counts) in [(url, true), (location, true), (notes, effectiveSource == .local)] {
+            let links = EventLink.found(in: text ?? "").map(\.link)
+            if let call = links.first(where: { $0.service != nil }) { return call }
+            if counts, other == nil { other = links.first }
+        }
+        return other
+    }
+
+    /// El lugar para leer, sin el link: ese tiene su propio botón.
+    var placeLabel: String? {
+        guard var place = location, !place.isEmpty else { return nil }
+        for match in EventLink.found(in: place).reversed() { place.removeSubrange(match.range) }
+        let parts = place.split(whereSeparator: { ";|\n".contains($0) })
+            .map { $0.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ",-–·()<>"))) }
+            .filter { !$0.isEmpty }
+        // «Reunión de Microsoft Teams» ya lo dice el botón; «Sala 4» no.
+        let shown = link?.service == nil ? parts : parts.filter { part in
+            !part.lowercased().split(whereSeparator: { !$0.isLetter }).allSatisfy { Self.callWords.contains(String($0)) }
+        }
+        return shown.isEmpty ? nil : shown.joined(separator: " · ")
+    }
+
+    private static let callWords: Set<String> = [
+        "reunión", "reunion", "meeting", "videollamada", "llamada", "online", "virtual", "en", "línea", "linea", "de", "por", "vía",
+        "via", "microsoft", "google", "teams", "zoom", "meet", "webex", "facetime", "whatsapp"
+    ]
 }

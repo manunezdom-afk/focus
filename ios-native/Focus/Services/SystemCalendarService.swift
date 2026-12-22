@@ -5,8 +5,9 @@ import UIKit
 
 /// Lector del calendario del sistema (EventKit). **READ-ONLY por diseño**:
 /// Focus muestra los eventos del iPhone (iCloud, Google, Outlook — cualquier
-/// cuenta configurada en Ajustes de iOS) dentro de Mi Día y Calendario, pero
-/// no los edita ni los sube a Supabase.
+/// cuenta configurada en Ajustes de iOS) dentro de Mi Día y Calendario y nunca
+/// escribe en ellos. Si la persona cambia uno en Focus, pasa a ser un evento de
+/// Focus (`FocusDataStore.updateEvent`) y el original deja de mostrarse aquí.
 ///
 /// Contrato de seguridad con el sync: `SupabaseSyncService` lee
 /// `store.events`; los eventos del sistema viven en `store.systemEvents` —
@@ -66,7 +67,10 @@ final class SystemCalendarService {
     /// - all-day (el timeline de Focus es horario; un all-day como bloque
     ///   00:00–24:00 taparía el día entero),
     /// - calendarios de cumpleaños (ruido que iOS ya muestra a su manera).
-    func events(from start: Date, to end: Date) -> [FocusEvent] {
+    ///
+    /// `owner`: la cuenta abierta. Un evento que se cambia en Focus conserva su
+    /// id, y en la nube ese id no puede repetirse entre dos cuentas.
+    func events(from start: Date, to end: Date, owner: UUID?) -> [FocusEvent] {
         guard isAuthorized else { return [] }
         let predicate = eventStore.predicateForEvents(
             withStart: start, end: end, calendars: nil
@@ -76,25 +80,28 @@ final class SystemCalendarService {
         var seen = Set<String>()
         return eventStore.events(matching: predicate)
             .filter { !$0.isAllDay && $0.calendar?.type != .birthday }
-            .compactMap { Self.mapToFocusEvent($0) }
+            .compactMap { Self.mapToFocusEvent($0, owner: owner) }
             .filter { seen.insert($0.calendarDuplicateKey).inserted }
     }
 
     // MARK: - Mapeo
 
-    private static func mapToFocusEvent(_ ek: EKEvent) -> FocusEvent? {
+    private static func mapToFocusEvent(_ ek: EKEvent, owner: UUID?) -> FocusEvent? {
         guard let start = ek.startDate else { return nil }
         let title = (ek.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
+
+        let occurrence = "\(ek.eventIdentifier ?? title)|\(start.timeIntervalSince1970)"
+        let notes = ek.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
 
         var mapped = FocusEvent(
             // UUID determinístico: mismo evento (misma ocurrencia) → mismo id
             // entre fetches. Sin esto, cada refresh regeneraría ids random y
             // SwiftUI re-animaría todas las filas. Las ocurrencias de un
             // recurrente comparten eventIdentifier → incluimos el start.
-            id: stableUUID("\(ek.eventIdentifier ?? title)|\(start.timeIntervalSince1970)"),
+            id: stableUUID((owner.map { "\($0)|" } ?? "") + occurrence),
             title: title,
-            notes: nil,
+            notes: notes?.isEmpty == false ? String(notes!.prefix(4_000)) : nil,
             startTime: start,
             endTime: ek.endDate,
             // Heurística mínima: con invitados se lee como reunión; el resto
@@ -104,7 +111,8 @@ final class SystemCalendarService {
             location: ek.location?.trimmingCharacters(in: .whitespacesAndNewlines),
             source: .apple,
             externalCalendarId: ek.calendar?.calendarIdentifier,
-            externalEventId: ek.eventIdentifier
+            externalEventId: occurrence,
+            url: ek.url?.absoluteString
         )
         if let color = ek.calendar?.cgColor {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0

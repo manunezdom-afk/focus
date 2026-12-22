@@ -5147,7 +5147,18 @@ final class FocusDataStore: ObservableObject {
     @Published var novaContext: NovaContext = NovaContext()
     /// True mientras Nova "tipea" la respuesta. Se usa en el Chat para
     /// mostrar el indicador de 3 puntos.
-    @Published var isNovaTyping: Bool = false
+    @Published var isNovaTyping: Bool = false {
+        didSet {
+            guard oldValue, !isNovaTyping, novaWaitingText != nil else { return }
+            // Después de que la respuesta termine de aplicarse.
+            Task { [weak self] in self?.sendWaitingMessage() }
+        }
+    }
+    /// Dictado o escrito mientras Focus aún respondía lo anterior. Sale solo al
+    /// terminar, aunque la persona haya cambiado de pestaña.
+    @Published private(set) var novaWaitingText: String?
+    /// El último que ya salió, para que su campo se vacíe.
+    private(set) var novaWaitingTextSent: String?
 
     // MARK: - Sync state (Bloque 3 — Supabase events/tasks)
 
@@ -5191,6 +5202,8 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var pendingSyncCount = 0
     @Published private(set) var localSaveError: String?
     @Published private(set) var notificationPermissionDenied = false
+    /// Pidió una alarma y el iPhone no la deja sonar: avisa con una notificación.
+    @Published private(set) var alarmPermissionDenied = false
     var localPersistenceError: String? { localSaveError }
     @Published private(set) var hasUnassignedLegacyData = FocusLocalStore.hasUnassignedLegacyData
 
@@ -5321,7 +5334,7 @@ final class FocusDataStore: ObservableObject {
     func refreshSystemEvents() {
         #if DEBUG
         if let systemEventsFixture {
-            systemEvents = Self.visibleSystemEvents(systemEventsFixture, hidden: hiddenSystemEvents)
+            systemEvents = visibleSystemEvents(systemEventsFixture)
             return
         }
         #endif
@@ -5344,9 +5357,8 @@ final class FocusDataStore: ObservableObject {
             hiddenSystemEvents = remembered
             FocusLocalStore.save(remembered, forKey: .hiddenSystemEvents)
         }
-        let refreshed = Self.visibleSystemEvents(
-            SystemCalendarService.shared.events(from: windowStart, to: windowEnd),
-            hidden: hiddenSystemEvents)
+        let refreshed = visibleSystemEvents(
+            SystemCalendarService.shared.events(from: windowStart, to: windowEnd, owner: activeAccountID))
         if refreshed != systemEvents {
             systemEvents = refreshed
             if notificationsFollowAgenda { resyncAllLocalNotifications() }
@@ -5354,14 +5366,60 @@ final class FocusDataStore: ObservableObject {
         syncWidgetSnapshot()
     }
 
-    /// Lo que Focus muestra del calendario del iPhone: todo menos lo que el
-    /// usuario eliminó aquí.
-    static func visibleSystemEvents(_ fetched: [FocusEvent], hidden: [HiddenSystemEvent]) -> [FocusEvent] {
-        guard !hidden.isEmpty else { return fetched }
-        let ids = Set(hidden.map(\.id))
-        let keys = Set(hidden.map(\.key))
-        return fetched.filter { !ids.contains($0.id) && !keys.contains($0.calendarDuplicateKey) }
+    /// Lo que Focus muestra del calendario del iPhone: todo menos lo que la
+    /// persona eliminó aquí y lo que cambió, que ya es un evento de Focus.
+    private func visibleSystemEvents(_ fetched: [FocusEvent]) -> [FocusEvent] {
+        let ids = Set(hiddenSystemEvents.map(\.id)), keys = Set(hiddenSystemEvents.map(\.key))
+        let changed = Set(events.compactMap(\.externalEventId))
+        return fetched.filter { event in
+            !ids.contains(event.id) && !keys.contains(event.calendarDuplicateKey)
+                && !(event.externalEventId.map(changed.contains) ?? false)
+        }
     }
+
+    /// Pide el permiso si falta y trae los eventos. Devuelve si quedó conectado.
+    func connectSystemCalendar() async -> Bool {
+        #if DEBUG
+        if CommandLine.arguments.contains("--ui-testing"), CommandLine.arguments.contains("--calendar-preview") {
+            updateSettings { $0.showSystemCalendar = true }
+            previewSystemCalendar()
+            return true
+        }
+        #endif
+        let service = SystemCalendarService.shared
+        let granted = service.isAuthorized ? true : await service.requestAccess()
+        updateSettings { $0.showSystemCalendar = granted }
+        refreshSystemEvents()
+        return granted
+    }
+
+    /// El calendario se ve en Focus y falta saber si el asistente también lo usa.
+    var asksAboutCalendarUse: Bool {
+        settings.assistantUsesCalendar == nil && !systemEvents.isEmpty && (syncCredentials != nil || systemCalendarIsPreview)
+    }
+
+    #if DEBUG
+    private var systemCalendarIsPreview: Bool { systemEventsFixture != nil }
+
+    /// QA (`--ui-testing --calendar-preview`): el calendario de alguien con
+    /// videollamadas, sin permiso ni EventKit.
+    func previewSystemCalendar(now: Date = Date()) {
+        let day = Calendar.current.startOfDay(for: now).addingTimeInterval(86_400)
+        func event(_ title: String, _ from: Double, _ hours: Double, place: String? = nil, notes: String? = nil) -> FocusEvent {
+            FocusEvent(title: title, notes: notes, startTime: day.addingTimeInterval(from * 3_600),
+                       endTime: day.addingTimeInterval((from + hours) * 3_600), section: .reunion, location: place,
+                       source: .apple, externalEventId: title)
+        }
+        receiveSystemEventsForTesting([
+            event("Reunión de equipo", 11, 1.5, place: "Reunión de Microsoft Teams",
+                  notes: "Unirse: https://teams.microsoft.com/l/meetup-join/19%3ameeting_QA/0"),
+            event("Inicio de proyecto", 15, 0.5, place: "https://us06web.zoom.us/j/81100000000?pwd=QA-ejemplo.1"),
+            event("Dentista", 18, 1, place: "Av. Providencia 123")
+        ])
+    }
+    #else
+    private var systemCalendarIsPreview: Bool { false }
+    #endif
 
     /// Un borrado o su reversión solo se confirman si el archivo quedó escrito.
     private func commitHiddenSystemEvents(_ next: [HiddenSystemEvent]) -> Bool {
@@ -5378,7 +5436,7 @@ final class FocusDataStore: ObservableObject {
         let hidden = HiddenSystemEvent(id: event.id, key: event.calendarDuplicateKey,
                                        endsAt: event.endTime ?? event.startTime)
         guard commitHiddenSystemEvents(hiddenSystemEvents + [hidden]) else { return false }
-        systemEvents = Self.visibleSystemEvents(systemEvents, hidden: hiddenSystemEvents)
+        systemEvents = visibleSystemEvents(systemEvents)
         if notificationsFollowAgenda { resyncAllLocalNotifications() }
         syncWidgetSnapshot()
         return true
@@ -5596,30 +5654,32 @@ final class FocusDataStore: ObservableObject {
     /// de procesar el intent — así el parser ya tiene el topic focus
     /// correcto para resolver referencias implícitas en el MISMO turno.
     ///
-    /// Match: substring case-insensitive entre el texto y title de cada
-    /// evento. Mínimo 4 chars de overlap para evitar falsos positivos
-    /// (palabras cortas como "ir", "de" no cuentan).
-    func detectAndPromoteMentions(in userText: String) {
-        let lowerText = userText.lowercased()
-            .folding(options: .diacriticInsensitive, locale: .current)
-        for event in events {
-            let lowerTitle = event.title.lowercased()
-                .folding(options: .diacriticInsensitive, locale: .current)
-            guard !lowerTitle.isEmpty, lowerTitle.count >= 4 else { continue }
-            // Match A: el título entero aparece en el texto.
-            // Match B: ≥1 palabra "fuerte" del título (≥4 chars) aparece en el texto.
-            let directMatch = lowerText.contains(lowerTitle)
-            let wordMatch: Bool = {
-                let words = lowerTitle.split(separator: " ")
-                    .map(String.init)
-                    .filter { $0.count >= 4 && !["clase", "evento", "tarea", "reunion"].contains($0) }
-                return words.contains { lowerText.contains($0) }
-            }()
-            if directMatch || wordMatch {
-                promoteDiscussedEvent(eventId: event.id, title: event.title)
-            }
+    /// Cuenta el título entero o una palabra propia de él, completa. Las que
+    /// están en cualquier frase no: «Después tengo que ir al taller» viajaba con
+    /// cada mensaje que dijera «tengo», y Focus creía que se hablaba de eso.
+    func detectAndPromoteMentions(in userText: String, now: Date = Date()) {
+        func plain(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_CL")).lowercased() }
+        func words(_ text: String) -> [String] { text.split { !$0.isLetter && !$0.isNumber }.map(String.init) }
+        let said = plain(userText), saidWords = Set(words(said))
+        let mentioned = assistantEvents.filter { event in
+            let title = plain(event.title).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard title.count >= 4 else { return false }
+            return said.contains(title) || words(title).contains { $0.count >= 4 && !Self.everydayWords.contains($0) && saidWords.contains($0) }
         }
+        // Queda de primero lo que viene más pronto: de una actividad que se repite,
+        // la próxima y no la de dentro de tres meses.
+        let gone = mentioned.filter { $0.startTime < now }.sorted { $0.startTime < $1.startTime }
+        let coming = mentioned.filter { $0.startTime >= now }.sorted { $0.startTime > $1.startTime }
+        for event in gone.suffix(5) + coming.suffix(5) { promoteDiscussedEvent(eventId: event.id, title: event.title) }
     }
+
+    /// Las mismas que descarta el servidor (`common` en `novaAdvice.js`).
+    private static let everydayWords: Set<String> = [
+        "tengo", "tiene", "tienes", "luego", "para", "seguir", "hacer", "quiero", "puedo", "despues", "antes", "hasta", "desde",
+        "manana", "pasado", "tarde", "noche", "semana", "hora", "horas", "minutos", "media", "como", "cuando", "donde", "esta", "este",
+        "esto", "algo", "todo", "todos", "sobre", "entre", "porque", "pero", "tambien", "evento", "tarea", "recordatorio", "clase",
+        "reunion", "trabajar", "trabajando"
+    ]
 
     /// Guarda una aclaración pendiente. El siguiente turno del usuario
     /// (corto: solo hora, solo día, "sí", "no", etc.) puede usar este
@@ -5682,7 +5742,30 @@ final class FocusDataStore: ObservableObject {
         }
     }
 
+    // MARK: - Bienvenida
+
+    /// Lo que la persona contesta antes de entrar (su nombre, si trae su
+    /// calendario) acompaña a la primera cuenta que abra después.
+    static let welcomeKey = "focus.v2.welcomeAnswers"
+
+    func answerWelcome(_ mutator: (inout AppSettings) -> Void) {
+        guard updateSettings(mutator) else { return }
+        UserDefaults.standard.set(true, forKey: Self.welcomeKey)
+    }
+
+    private func carryWelcome(from guest: AppSettings) {
+        guard activeAccountID != nil, UserDefaults.standard.bool(forKey: Self.welcomeKey) else { return }
+        var carried = settings
+        carried.preferredName = carried.preferredName ?? guest.preferredName
+        carried.showSystemCalendar = carried.showSystemCalendar ?? guest.showSystemCalendar
+        carried.assistantUsesCalendar = carried.assistantUsesCalendar ?? guest.assistantUsesCalendar
+        guard FocusLocalStore.saveSync(carried, forKey: .settings) else { return }
+        settings = carried
+        UserDefaults.standard.removeObject(forKey: Self.welcomeKey)
+    }
+
     private func loadCurrentAccount() {
+        let previous = settings
         restoringHomeReply = true
         homeReplyDeadlineTask?.cancel()
         let snapshot = FocusLocalStore.load(FocusSyncSnapshot.self, forKey: .syncSnapshot)
@@ -5697,11 +5780,13 @@ final class FocusDataStore: ObservableObject {
         pendingDeleteTaskIds = Set(outbox.mutations.filter { $0.entity == .task && $0.operation == .delete }.map(\.id))
         suggestions = FocusLocalStore.load([NovaSuggestion].self, forKey: .suggestions) ?? []
         novaMessages = FocusLocalStore.load([NovaMessage].self, forKey: .novaMessages) ?? []
+        unsentDrafts = nil
         hilanteInitiatives = FocusLocalStore.load([HilanteInitiative].self, forKey: .hilanteInitiatives) ?? []
         dayNotesTask?.cancel()
         dayNotesTask = nil
         dayNotes = FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()
         settings = FocusLocalStore.load(AppSettings.self, forKey: .settings) ?? .defaults
+        carryWelcome(from: previous)
         dismissedDemoEventTitles = Set(FocusLocalStore.load([String].self, forKey: .dismissedDemoEvents) ?? [])
         dismissedDemoTaskTitles = Set(FocusLocalStore.load([String].self, forKey: .dismissedDemoTasks) ?? [])
         novaContext = NovaContext()
@@ -5885,6 +5970,8 @@ final class FocusDataStore: ObservableObject {
             lastSyncAt = Date()
             retryAttempt = 0
             syncState = .idle
+            // Un evento del iPhone cambiado en otro dispositivo ya llegó como de Focus.
+            if !systemEvents.isEmpty { refreshSystemEvents() }
         } catch is CancellationError {
             // Ownership changed or the user cleared local data.
         } catch {
@@ -5933,6 +6020,7 @@ final class FocusDataStore: ObservableObject {
                 if let prior = byId[row.id] {
                     event.status = prior.status
                     event.featured = prior.featured
+                    event.alarm = prior.alarm
                     event.linkedTaskIds = prior.linkedTaskIds
                 }
                 byId[row.id] = event
@@ -6227,7 +6315,7 @@ final class FocusDataStore: ObservableObject {
             FocusTelemetry.record(.reminderCreated)
         }
         requestSync()
-        syncLocalNotification(for: event)
+        resyncAllLocalNotifications()
         HapticManager.shared.success()
         if settings.novaMemoryEnabled { NovaMemoryStore.shared.passivelyLearnFromEvent(title: event.title) }
         return true
@@ -6235,7 +6323,10 @@ final class FocusDataStore: ObservableObject {
 
     @discardableResult
     func deleteEvent(_ id: UUID) -> Bool {
-        guard events.contains(where: { $0.id == id && $0.effectiveSource == .local }) else { return false }
+        guard events.contains(where: { $0.id == id && $0.effectiveSource == .local }) else {
+            // Uno del calendario del iPhone solo deja de verse en Focus.
+            return systemEvents.first { $0.id == id }.map(hideSystemEvent) ?? false
+        }
         guard commitLocalMutation({
             events.removeAll { $0.id == id }
             enqueueSync(.event, id: id, operation: .delete)
@@ -6258,15 +6349,8 @@ final class FocusDataStore: ObservableObject {
     /// en Focus y sigue intacto en el Calendario.
     @discardableResult
     func deleteEventWithUndo(_ id: UUID) -> EventDeletionReceipt? {
-        let removed: FocusEvent
-        if let event = events.first(where: { $0.id == id && $0.effectiveSource == .local }) {
-            guard deleteEvent(id) else { return nil }
-            removed = event
-        } else {
-            guard let external = systemEvents.first(where: { $0.id == id && $0.effectiveSource == .apple }),
-                  hideSystemEvent(external) else { return nil }
-            removed = external
-        }
+        guard let removed = events.first(where: { $0.id == id && $0.effectiveSource == .local })
+            ?? systemEvents.first(where: { $0.id == id }), deleteEvent(id) else { return nil }
 
         // Hoy y Agenda comparten una única acción. Cambiar de pestaña no
         // reinicia el plazo ni permite recuperar un borrado anterior.
@@ -6305,35 +6389,33 @@ final class FocusDataStore: ObservableObject {
 
     @discardableResult
     func updateEvent(_ event: FocusEvent) -> Bool {
-        guard let index = events.firstIndex(where: { $0.id == event.id }) else { return false }
+        guard let index = events.firstIndex(where: { $0.id == event.id }) else { return keepInFocus(event) }
         guard commitLocalMutation({
             events[index] = event
             events.sort { $0.startTime < $1.startTime }
             enqueueSync(.event, id: event.id, operation: .upsert)
         }) else { return false }
         requestSync()
-        syncLocalNotification(for: event)
+        resyncAllLocalNotifications()
         HapticManager.shared.tick()
         return true
     }
 
-    /// Re-sincroniza la notificación local para `event`. Tres ramas:
-    /// - (`isReminder == true` ∨ tiene `reminderOffsets`) + `startTime > now`
-    ///   + permisos OK + toggle ON → programa (idempotente).
-    /// - Cualquier otro caso → cancela la pendiente si existía (cubre el
-    ///   flujo "evento dejó de ser recordatorio" o "se movió al pasado").
-    ///
-    /// Cambio 2026-05-13: ahora también programamos cuando el evento tiene
-    /// `reminderOffsets` aunque NO sea `isReminder`. Caso típico: usuario
-    /// tiene "Ducharme" 10:00 (evento regular) y le pide a Nova "acuérdame
-    /// 10 min antes" → seteamos reminderOffsets=[10]. Antes esto entraba
-    /// al guard y se cancelaba la notif.
-    ///
-    /// Si el toggle está apagado o falta permiso, cancelamos cualquier
-    /// pendiente sobrante — así el usuario que apaga el switch deja de ver
-    /// alertas inmediatamente.
-    private func syncLocalNotification(for event: FocusEvent) {
-        resyncAllLocalNotifications()
+    /// Cambiar aquí un evento del calendario del iPhone lo vuelve de Focus: se
+    /// guarda con el cambio y el original deja de verse. El Calendario no se toca.
+    private func keepInFocus(_ event: FocusEvent) -> Bool {
+        guard let original = systemEvents.first(where: { $0.id == event.id }) else { return false }
+        guard event != original else { return true }
+        var own = event
+        own.source = .local
+        guard hideSystemEvent(original) else { return false }
+        guard addEvent(own) else {
+            let reason = localSaveError
+            _ = restoreSystemEvent(original)
+            localSaveError = reason
+            return false
+        }
+        return true
     }
 
     /// One global window protects the nearest 64 alerts across all events and
@@ -6349,12 +6431,13 @@ final class FocusDataStore: ObservableObject {
         Task { [weak self] in
             guard let self, self.accountGeneration == generation, self.notificationRevision == revision else { return }
             let events = self.settings.remindersEnabled ? self.events : []
+            let standard = self.settings.eventAlerts.offsets
             let wantsAdvice = self.settings.proactiveAdviceEnabled == true
             let wantsSummary = self.settings.morningSummaryOn
             let wantsNotes = self.settings.dayNotesEnabled == true
             // El permiso se pide solo por un aviso que la persona puso en una
             // actividad; los avisos de pendientes esperan a que ya exista.
-            let hasReminders = !LocalNotificationService.plannedWindow(events: events, now: Date(), capacity: 1).isEmpty
+            let hasReminders = !LocalNotificationService.plannedWindow(events: events, now: Date(), capacity: 1, standard: standard).isEmpty
             let service = LocalNotificationService.shared
             let status = await service.currentStatus()
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
@@ -6372,13 +6455,29 @@ final class FocusDataStore: ObservableObject {
                 events: self.agendaWithSystemEvents, tasks: self.tasks, minutes: self.settings.morningSummaryTime,
                 name: name, style: style, now: Date()
             ) : []
-            await service.synchronize(LocalNotificationService.QueuePlan(
-                events: allowed ? events : [],
+            var plan = LocalNotificationService.QueuePlan(
+                events: allowed ? events : [], standardAlerts: standard,
                 tasks: allowed && self.settings.remindersEnabled ? self.tasks : [],
                 advice: tips, summaries: summaries,
                 notes: allowed && wantsNotes ? self.dayNotes.notes.filter { $0.status == .scheduled && $0.stillApplies(to: self.events) } : [],
                 style: style, name: name
-            ))
+            )
+            // Una alarma es un pedido aparte: suena aunque los avisos estén apagados.
+            let hasAlarms = !AlarmService.planned(self.events, now: Date()).isEmpty
+            let asksFirst = hasAlarms && AlarmService.shared.access == .notDetermined
+            if asksFirst {
+                // Mientras el iPhone pregunta si Focus puede poner alarmas, ya
+                // queda la notificación: la persona puede irse sin responder.
+                await service.synchronize(plan)
+                guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
+            }
+            plan.alarms = await AlarmService.shared.synchronize(self.events)
+            guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
+            self.alarmPermissionDenied = hasAlarms && AlarmService.shared.access == .denied
+            if asksFirst, self.alarmPermissionDenied {
+                self.appendNovaReply("Sin ese permiso no puede sonar como alarma: te llegará una notificación. Puedes permitir las alarmas de Focus en Ajustes del iPhone.")
+            }
+            await service.synchronize(plan)
         }
     }
 
@@ -6388,6 +6487,14 @@ final class FocusDataStore: ObservableObject {
         let own = Set(events.map(\.calendarDuplicateKey))
         return events + systemEvents.filter { !own.contains($0.calendarDuplicateKey) }
     }
+
+    /// Lo que el asistente conoce y puede cambiar: lo de Focus y, solo si la
+    /// persona lo permitió, su calendario del iPhone.
+    private var assistantEvents: [FocusEvent] {
+        settings.assistantUsesCalendar == true ? agendaWithSystemEvents : events
+    }
+
+    private func assistantEvent(_ id: UUID?) -> FocusEvent? { assistantEvents.first { $0.id == id } }
 
     /// Hay avisos cuyo contenido depende de la agenda completa.
     private var notificationsFollowAgenda: Bool {
@@ -6867,7 +6974,7 @@ final class FocusDataStore: ObservableObject {
         let moments = DayNotePlanner.moments(events: events + systemEvents, notes: dayNotes.notes, now: now, perDay: perDay, calendar: calendar)
         guard !moments.isEmpty else { return }
         let today = calendar.startOfDay(for: now)
-        let around = events.filter {
+        let around = assistantEvents.filter {
             $0.status != .cancelled && $0.startTime >= today.addingTimeInterval(-86_400) && $0.startTime < today.addingTimeInterval(8 * 86_400)
         }.sorted { $0.startTime < $1.startTime }
         let open = tasks.filter { !$0.done }.sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
@@ -7105,7 +7212,7 @@ final class FocusDataStore: ObservableObject {
                    labels: moved.map { "\($0) · \(target)" })
         case .remind(let eventID, let minutes):
             guard var event = events.first(where: { $0.id == eventID }) else { return false }
-            event.reminderOffsets = [minutes]
+            event.reminderOffsets = settings.eventAlerts == .onRequest ? [minutes] : [minutes, 0]
             event.reminderNotes = nil
             guard updateEvent(event) else { return false }
             let at = HilanteInitiativePlanner.clock(event.startTime.addingTimeInterval(TimeInterval(-minutes * 60)), calendar)
@@ -7176,6 +7283,8 @@ final class FocusDataStore: ObservableObject {
         var repeated: [String] = []
         /// Lo que quedó fuera y por qué, contado en palabras.
         var leftOut: [String] = []
+        /// Lo que cambió de hora o de aviso: el recibo dice cuándo va a avisar.
+        var alerting: [FocusEvent] = []
         /// ID del evento creado o editado en esta tanda (si aplica). Para
         /// que el caller pueda saltar a Calendario / abrir detail.
         var primaryEventId: UUID? = nil
@@ -7222,7 +7331,7 @@ final class FocusDataStore: ObservableObject {
             if actionIDs.indices.contains(index), novaAppliedActionIDs.contains(actionIDs[index]) { continue }
             switch action {
             case .editEvent(let raw, _), .deleteEvent(let raw):
-                guard let id = parseEventId(raw), var event = events.first(where: { $0.id == id }) else {
+                guard var event = assistantEvent(parseEventId(raw)) else {
                     outcome.ignored = ["event_not_found"]
                     return outcome
                 }
@@ -7349,6 +7458,7 @@ final class FocusDataStore: ObservableObject {
                         outcome.primaryEventId = event.id
                         outcome.primaryIsReminder = event.isReminder == true
                         outcome.createdEvents.append(event)
+                        outcome.alerting.append(event)
                         updateNovaContext(
                             from: userText,
                             title: event.title,
@@ -7380,6 +7490,7 @@ final class FocusDataStore: ObservableObject {
                         : .series(first: first, every: Self.frequencyLabel(recurrence, first: first.startTime), count: created.count))
                     outcome.primaryEventId = created.first?.id
                     outcome.createdEvents.append(contentsOf: created)
+                    outcome.alerting.append(contentsOf: created)
                     updateNovaContext(
                         from: userText,
                         title: payload.title,
@@ -7393,13 +7504,12 @@ final class FocusDataStore: ObservableObject {
                 }
 
             case .editEvent(let idString, let updates):
-                guard let id = parseEventId(idString),
-                      var event = events.first(where: { $0.id == id }) else {
+                guard var event = assistantEvent(parseEventId(idString)) else {
                     outcome.ignored.append("edit_event(id_not_found)")
                     outcome.leftOut.append("Un cambio quedó fuera: ese evento ya no está en tu agenda.")
                     continue
                 }
-                let previousStart = event.startTime
+                let previousStart = event.startTime, fromIPhone = event.effectiveSource != .local
                 guard applyUpdates(updates, to: &event) else {
                     outcome.ignored.append("edit_event(invalid_time)")
                     break actionLoop
@@ -7413,6 +7523,9 @@ final class FocusDataStore: ObservableObject {
                 // y «déjala como estaba» se entienden en el mensaje siguiente.
                 outcome.changes.append(.other(event.startTime == previousStart ? "Actualicé «\(event.title)»."
                     : "Actualicé «\(event.title)»: \(momentLabel(event.startTime)) (antes, \(momentLabel(previousStart)))."))
+                if event.startTime != previousStart || updates.reminderOffsets != nil || updates.alarm != nil { outcome.alerting.append(event) }
+                let note = "El cambio queda en Focus: en el Calendario del iPhone sigue como estaba."
+                if fromIPhone, !outcome.leftOut.contains(note) { outcome.leftOut.append(note) }
                 outcome.primaryEventId = event.id
                 updateNovaContext(
                     from: userText,
@@ -7425,19 +7538,20 @@ final class FocusDataStore: ObservableObject {
                 )
 
             case .deleteEvent(let idString):
-                guard let id = parseEventId(idString),
-                      let event = events.first(where: { $0.id == id }) else {
+                guard let event = assistantEvent(parseEventId(idString)) else {
                     outcome.ignored.append("delete_event(id_not_found)")
                     outcome.leftOut.append("Un evento que querías borrar ya no estaba en tu agenda.")
                     continue
                 }
                 let title = event.title
-                guard deleteEvent(id) else {
+                guard deleteEvent(event.id) else {
                     outcome.ignored.append("persistence_failed")
                     break actionLoop
                 }
                 outcome.didMutate = true
                 outcome.changes.append(.other("Eliminé «\(title)»."))
+                let note = "Lo quité de Focus: en el Calendario del iPhone sigue."
+                if event.effectiveSource != .local, !outcome.leftOut.contains(note) { outcome.leftOut.append(note) }
                 clearNovaContext()
 
             case .addTask(let payload):
@@ -7680,6 +7794,38 @@ final class FocusDataStore: ObservableObject {
         return start + "–" + DateFormatters.hourMinute.string(from: end)
     }
 
+    /// «Te aviso 10 minutos antes y a la hora.» Dice lo que de verdad va a
+    /// sonar, también cuando falta un permiso. `nil` si cada uno avisa distinto.
+    private func alertSentence(for saved: [FocusEvent], now: Date = Date()) -> String? {
+        let ahead = saved.filter { $0.startTime > now }
+        guard !ahead.isEmpty else { return nil }
+        if ahead.contains(where: { $0.alarm == true }) {
+            switch AlarmService.shared.access {
+            case .authorized, .notDetermined:
+                return ahead.allSatisfy { $0.alarm == true } ? "Suena como alarma, aunque el iPhone esté en silencio." : nil
+            case .denied: return "Te llegará una notificación. Para que suene como alarma, permite las alarmas de Focus en Ajustes del iPhone."
+            case .unavailable: return "Te llegará una notificación: para que suene como alarma, tu iPhone necesita iOS 26."
+            }
+        }
+        guard settings.remindersEnabled else {
+            // Los apagó a propósito: solo se recuerda si pidió un aviso.
+            return ahead.contains { $0.isReminder == true || $0.reminderOffsets?.isEmpty == false }
+                ? "No te avisaré: los avisos están apagados en Ajustes de Focus." : nil
+        }
+        guard !notificationPermissionDenied else { return "No podré avisarte: Focus no tiene permiso de notificaciones en este iPhone." }
+        let leads = ahead.map { event in
+            LocalNotificationService.plannedFireDates(for: event, now: now, standard: settings.eventAlerts.offsets)
+                .map { Int((event.startTime.timeIntervalSince($0) / 60).rounded()) }
+        }
+        guard let first = leads.first, leads.allSatisfy({ $0 == first }) else { return nil }
+        guard !first.isEmpty else { return settings.eventAlerts == .onRequest ? nil : "No te avisaré." }
+        let several = ahead.count > 1
+        if first == [0] { return several ? "Te aviso a la hora de cada uno." : "Te aviso a esa hora." }
+        let parts = first.map { $0 == 0 ? "a la hora" : FocusEvent.leadLabel($0) + " antes" }
+        let when = parts.count == 1 ? parts[0] : parts.dropLast().joined(separator: ", ") + " y " + parts[parts.count - 1]
+        return "Te aviso \(several ? "de cada uno " : "")\(when)."
+    }
+
     private static func reminderLead(_ event: FocusEvent) -> String? {
         guard let minutes = event.reminderOffsets?.first, minutes > 0 else { return nil }
         return minutes < 60 ? "\(minutes) min antes"
@@ -7832,10 +7978,10 @@ final class FocusDataStore: ObservableObject {
         //      Caso del user spec: "tengo partido tipo 3 acuérdame 20 min
         //      antes de echar las zapatillas a la mochila" extrae offset=20
         //      Y note="Echar las zapatillas a la mochila".
-        //   3. Si tampoco, queda nil → notif al startTime.
-        let resolvedOffsets: [Int]?
+        //   3. Si tampoco, queda nil → los avisos de siempre (`EventAlertStyle`).
+        var resolvedOffsets: [Int]?
         let resolvedNotes: [String]?
-        if let fromBackend = payload.reminderOffsets, !fromBackend.isEmpty {
+        if let fromBackend = payload.reminderOffsets {
             resolvedOffsets = fromBackend
             resolvedNotes = payload.reminderNotes
         } else if !isMultiEventBatch,
@@ -7850,6 +7996,8 @@ final class FocusDataStore: ObservableObject {
             resolvedOffsets = nil
             resolvedNotes = nil
         }
+        let alarm = payload.alarm == true
+        resolvedOffsets = resolvedOffsets.map { reachableAlerts($0, start: startTime, alarm: alarm) }
 
         let finalTitle = cleanedTitle
         let finalSubtitle = presentation.subtitle
@@ -7865,8 +8013,19 @@ final class FocusDataStore: ObservableObject {
             inferredDuration: inferredFlag,
             reminderOffsets: resolvedOffsets,
             reminderNotes: resolvedNotes,
-            subtitle: finalSubtitle
+            subtitle: finalSubtitle,
+            alarm: alarm ? true : nil
         )
+    }
+
+    /// Los avisos que pidió y, además, uno a la hora: «recuérdame 10 minutos
+    /// antes» de algo que empieza en 5 no puede quedar en silencio. Quien prefiere
+    /// solo los avisos que pide, o una alarma, recibe el de la hora si los suyos
+    /// ya pasaron.
+    private func reachableAlerts(_ offsets: [Int], start: Date, alarm: Bool, now: Date = Date()) -> [Int] {
+        guard !offsets.isEmpty, !offsets.contains(0) else { return offsets }
+        let arrives = offsets.contains { $0 > 0 && start.addingTimeInterval(-Double($0) * 60) > now }
+        return arrives && (alarm || settings.eventAlerts == .onRequest) ? offsets : offsets + [0]
     }
 
     /// Convierte un `BackendEventCreate` en `FocusTask` cuando el usuario
@@ -7965,7 +8124,7 @@ final class FocusDataStore: ObservableObject {
     private func applyUpdates(_ updates: BackendEventUpdates, to event: inout FocusEvent) -> Bool {
         guard updates.title != nil || updates.dateString != nil || updates.timeString != nil
             || updates.endTimeString != nil || updates.location != nil || updates.reminderOffsets != nil
-            || updates.subtitle != nil else { return false }
+            || updates.subtitle != nil || updates.alarm != nil else { return false }
         if let title = updates.title, title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
         if let newTitle = updates.title?.trimmingCharacters(in: .whitespacesAndNewlines),
            !newTitle.isEmpty {
@@ -7993,8 +8152,11 @@ final class FocusDataStore: ObservableObject {
         if let loc = updates.location?.trimmingCharacters(in: .whitespacesAndNewlines) {
             event.location = loc.isEmpty ? nil : loc
         }
+        if let alarm = updates.alarm { event.alarm = alarm ? true : nil }
         if let newOffsets = updates.reminderOffsets {
-            event.reminderOffsets = newOffsets
+            event.reminderOffsets = reachableAlerts(newOffsets, start: event.startTime, alarm: event.alarm == true)
+            // «No me avises de eso»: tampoco a la hora.
+            if newOffsets.isEmpty { event.isReminder = nil; event.alarm = nil }
             // Si el update trae notes paralelas, las preservamos. Si no, dejamos
             // las viejas (puede que el backend solo actualice offsets sin tocar
             // las notas existentes).
@@ -8050,7 +8212,8 @@ final class FocusDataStore: ObservableObject {
                 let single = BackendEventCreate(title: payload.title, timeString: payload.timeString,
                     endTimeString: payload.endTimeString, dateString: NovaTimeFormatter.formatISODate(from: current),
                     section: payload.section, icon: payload.icon, reminderOffsets: payload.reminderOffsets,
-                    reminderNotes: payload.reminderNotes, location: payload.location, notes: payload.notes, subtitle: payload.subtitle)
+                    reminderNotes: payload.reminderNotes, location: payload.location, notes: payload.notes, subtitle: payload.subtitle,
+                    alarm: payload.alarm)
                 guard let event = makeEvent(from: single, userText: userText,
                     isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming) else { return nil }
                 planned.append(event)
@@ -8191,7 +8354,36 @@ final class FocusDataStore: ObservableObject {
     private var novaRequestTask: Task<Void, Never>?
     private var novaRequestID: UUID?
 
+    /// Envía ahora o, si Focus está respondiendo, apenas termine.
+    func sendNovaMessageWhenFree(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isNovaTyping else { return sendNovaMessage(trimmed) }
+        novaWaitingTextSent = nil
+        novaWaitingText = trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// La persona volvió a editarlo: ahora sale cuando ella lo envíe.
+    func holdWaitingMessage() { novaWaitingText = nil }
+
+    private func sendWaitingMessage() {
+        guard !isNovaTyping, let text = novaWaitingText else { return }
+        // Si lo anterior falló, primero se resuelve eso: este texto sigue en su campo.
+        if novaErrorMessage == nil {
+            #if DEBUG
+            if HilantePresentationFixture.submitIfNeeded(in: self, text: text) {
+                novaWaitingTextSent = text
+                novaWaitingText = nil
+                return
+            }
+            #endif
+            sendNovaMessage(text)
+            if novaMessages.last(where: { $0.role == .user })?.content == text { novaWaitingTextSent = text }
+        }
+        novaWaitingText = nil
+    }
+
     func cancelNovaRequest(preservingProposal: Bool = false, preservingInput: Bool = false) {
+        novaWaitingText = nil
         let cancelledInput = preservingInput && isNovaTyping
             ? novaMessages.last(where: { $0.role == .user })?.content : nil
         novaRequestTask?.cancel()
@@ -8240,6 +8432,26 @@ final class FocusDataStore: ObservableObject {
 
     func forgetCarriedDraft() {
         carriedDraft = nil
+    }
+
+    /// Lo escrito o dictado que aún no se envía, por campo. Si iOS cierra la app,
+    /// vuelve a su lugar: hablar un minuto y perderlo no puede pasar.
+    private var unsentDrafts: [String: String]?
+
+    func keepDraft(_ text: String, in field: String) {
+        var drafts = unsentDrafts ?? FocusLocalStore.load([String: String].self, forKey: .unsentDrafts) ?? [:]
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        defer { unsentDrafts = drafts }
+        guard (drafts[field] ?? "") != value else { return }
+        drafts[field] = value.isEmpty ? nil : value
+        if drafts.isEmpty { FocusLocalStore.clear(.unsentDrafts) } else { FocusLocalStore.save(drafts, forKey: .unsentDrafts) }
+    }
+
+    func unsentDraft(in field: String) -> String? {
+        if unsentDrafts == nil { unsentDrafts = FocusLocalStore.load([String: String].self, forKey: .unsentDrafts) ?? [:] }
+        guard let draft = unsentDrafts?[field] else { return nil }
+        // Lo que ya salió no vuelve al campo.
+        return novaMessages.suffix(10).contains { $0.role == .user && $0.content == draft } ? nil : draft
     }
 
     func resumeNovaMessageAfterConsent() {
@@ -8377,7 +8589,7 @@ final class FocusDataStore: ObservableObject {
         let today = calendar.startOfDay(for: Date())
         let horizon = calendar.date(byAdding: .day, value: 45, to: today) ?? today
         let discussedIDs = Set(novaContext.freshDiscussedEvents.map(\.eventId))
-        let contextEvents = events.filter {
+        let contextEvents = assistantEvents.filter {
             $0.status != .done && $0.status != .cancelled &&
             (($0.startTime >= today && $0.startTime <= horizon) || discussedIDs.contains($0.id))
         }.sorted { $0.startTime < $1.startTime }
@@ -8392,7 +8604,10 @@ final class FocusDataStore: ObservableObject {
             failNova("No pude guardar la solicitud en este iPhone. Libera espacio e inténtalo de nuevo.", input: trimmed)
             return
         }
-        let sentEvents = Array(contextEvents.prefix(80))
+        // Si no caben todos, los del calendario nunca dejan fuera a los de Focus.
+        let own = contextEvents.filter { $0.effectiveSource == .local }.prefix(80)
+        let sentEvents = (own + contextEvents.filter { $0.effectiveSource != .local }.prefix(80 - own.count))
+            .sorted { $0.startTime < $1.startTime }
         let taskQuery = (trimmed + " " + (novaMessages.suffix(3).map(\.content).joined(separator: " ")))
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_CL"))
         func taskRelevance(_ task: FocusTask) -> Int {
@@ -8489,7 +8704,7 @@ final class FocusDataStore: ObservableObject {
     /// vacío, el origen): eso no es un cambio y no puede botar un «mejor a las 6»
     /// ni un «bórrala» dichos a los pocos segundos.
     private func isStillTheSame(_ seen: FocusEvent) -> Bool {
-        guard let now = events.first(where: { $0.id == seen.id }) else { return false }
+        guard let now = assistantEvent(seen.id) else { return false }
         let gap = { (a: Date?, b: Date?) in abs((a ?? .distantPast).timeIntervalSince(b ?? .distantPast)) }
         return now.title == seen.title && gap(now.startTime, seen.startTime) < 1 && gap(now.endTime, seen.endTime) < 1
             && now.status == seen.status && (now.subtitle ?? "") == (seen.subtitle ?? "")
@@ -8644,11 +8859,11 @@ final class FocusDataStore: ObservableObject {
             return label + " · " + recurrenceDetails
         case .addTask(let task): return "Añadir tarea: \(task.label)"
         case .editEvent(let id, let updates):
-            let name = events.first { $0.id.uuidString.lowercased() == id.lowercased() }?.title ?? "evento"
+            let name = assistantEvent(UUID(uuidString: id))?.title ?? "evento"
             let changes = [updates.title, updates.dateString, updates.timeString.map { "inicio \($0)" }, updates.endTimeString.map { "término \($0)" }, updates.subtitle, updates.location].compactMap { $0 }.joined(separator: " · ")
             return "Editar \(name): \(changes)"
         case .deleteEvent(let id):
-            guard let event = events.first(where: { $0.id.uuidString.lowercased() == id.lowercased() }) else { return "Eliminar evento" }
+            guard let event = assistantEvent(UUID(uuidString: id)) else { return "Eliminar evento" }
             return "Eliminar: \(event.title) · \(DateFormatters.shortDayMonth.string(from: event.startTime)) · \(DateFormatters.hourMinute.string(from: event.startTime))"
         case .deleteTask(let id): return "Eliminar: \(tasks.first { $0.id.uuidString.lowercased() == id.lowercased() }?.title ?? "tarea")"
         case .completeTask(let id, let done):
@@ -8670,7 +8885,7 @@ final class FocusDataStore: ObservableObject {
     private func reviewedEvents(for actions: [BackendAction]) -> [FocusEvent] {
         actions.compactMap { action in
             switch action {
-            case .editEvent(let raw, _), .deleteEvent(let raw): return events.first { $0.id.uuidString.lowercased() == raw.lowercased() }
+            case .editEvent(let raw, _), .deleteEvent(let raw): return assistantEvent(UUID(uuidString: raw))
             default: return nil
             }
         }
@@ -8691,7 +8906,7 @@ final class FocusDataStore: ObservableObject {
         let receipt = [outcome.summary, outcome.details].compactMap { $0 }.joined(separator: "\n")
         // Lo repetido y lo que quedó fuera se cuentan siempre: nadie debería
         // descubrir días después que algo no se guardó.
-        let notes = outcome.repeated + [leftOut].compactMap { $0 } + outcome.leftOut
+        let notes = [alertSentence(for: outcome.alerting)].compactMap { $0 } + outcome.repeated + [leftOut].compactMap { $0 } + outcome.leftOut
         if outcome.ignored.contains(where: { $0.contains("persistence_failed") }) {
             failNova(outcome.didMutate
                 ? receipt + "\nNo pude guardar el resto. Al reintentar, conservaré los cambios ya guardados."
@@ -9356,8 +9571,7 @@ final class FocusDataStore: ObservableObject {
             }
             // Reemplazar offsets — no acumular. Si el user dice "30 min antes",
             // queremos UNA notif a -30 min, no las viejas + la nueva.
-            // `syncLocalNotification` cancela las pendientes anteriores por id
-            // antes de programar la nueva, así que no hay duplicados.
+            // Al guardar se vuelven a programar todos, así que no hay duplicados.
             var updated = event
             updated.reminderOffsets = [offsetMinutes]
             if let note, !note.isEmpty {
@@ -9854,7 +10068,7 @@ final class FocusDataStore: ObservableObject {
             // El estilo y el nombre cambian el texto de los avisos ya programados.
             before.novaPersonality != settings.novaPersonality || before.preferredName != settings.preferredName ||
             before.morningSummaryEnabled != settings.morningSummaryEnabled || before.dayNotesEnabled != settings.dayNotesEnabled ||
-            before.morningSummaryMinutes != settings.morningSummaryMinutes {
+            before.morningSummaryMinutes != settings.morningSummaryMinutes || before.eventAlertStyle != settings.eventAlertStyle {
             resyncAllLocalNotifications()
         }
         return true
@@ -9894,6 +10108,7 @@ final class FocusDataStore: ObservableObject {
         refreshPendingDeletes()
         suggestions = []
         novaMessages = []
+        unsentDrafts = [:]
         hilanteInitiatives = []
         dayNotesTask?.cancel()
         dayNotesTask = nil
@@ -10665,6 +10880,20 @@ extension FocusDataStore {
         return result
     }
 
+    /// Saca del chat un mensaje de prueba junto con el aviso de límite que recibió.
+    func labForget(_ text: String) -> Int {
+        var messages = novaMessages, index = 0
+        while index + 1 < messages.count {
+            if messages[index].role == .user, messages[index].content == text,
+               messages[index + 1].role == .nova, messages[index + 1].content.hasPrefix("Hay demasiadas solicitudes") {
+                messages.removeSubrange(index...index + 1)
+            } else { index += 1 }
+        }
+        let removed = novaMessages.count - messages.count
+        if removed > 0 { novaMessages = messages; persistNovaMessages(); FocusLocalStore.flush() }
+        return removed
+    }
+
     struct LabState { var events: [UUID: FocusEvent]; var tasks: [UUID: FocusTask]; var memories: [UUID: NovaMemory] }
     func labState() -> LabState {
         LabState(events: Dictionary(uniqueKeysWithValues: events.map { ($0.id, $0) }),
@@ -10674,7 +10903,8 @@ extension FocusDataStore {
 
     func labChanges(since before: LabState) -> [String] {
         let day = DateFormatter(), hour = DateFormatter()
-        day.locale = Locale(identifier: "es_CL"); day.dateFormat = "yyyy-MM-dd EEE"; hour.dateFormat = "HH:mm"
+        day.locale = Locale(identifier: "es_CL"); day.dateFormat = "yyyy-MM-dd EEE"
+        hour.locale = Locale(identifier: "en_US_POSIX"); hour.dateFormat = "HH:mm"
         func text(_ event: FocusEvent) -> String {
             let end = event.inferredDuration == false && event.isReminder != true ? event.endTime.map { "-" + hour.string(from: $0) } ?? "" : ""
             return [event.title, day.string(from: event.startTime), hour.string(from: event.startTime) + end,

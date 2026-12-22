@@ -753,6 +753,24 @@ final class NovaDictationLifecycleTests: XCTestCase {
         XCTAssertEqual(voice.closed, 1)
     }
 
+    /// El iPhone transcribe con atraso: con el micrófono cerrado, la última frase
+    /// sigue llegando de a poco y no se corta a la mitad.
+    func testTheLastSentenceIsWaitedForWhileItKeepsArriving() async {
+        let voice = ReplayedVoice()
+        voice.service.quietBeforeFinishing = 1.5
+        await voice.service.beginDictation()
+        voice.say("El sábado cumpleaños a las 9")
+        voice.service.stop()
+        for more in [" de la noche", " de la noche y el domingo", " de la noche y el domingo salir a correr", " de la noche y el domingo salir a correr a las 10"] {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            XCTAssertEqual(voice.service.state, .processing)
+            voice.say("El sábado cumpleaños a las 9" + more)
+        }
+        for _ in 0..<100 where voice.service.state == .processing { try? await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertEqual(voice.service.state, .idle, "Sin el resultado final termina solo")
+        XCTAssertEqual(voice.service.transcript, "El sábado cumpleaños a las 9 de la noche y el domingo salir a correr a las 10")
+    }
+
     func testARecognizerThatStopsOnItsOwnKeepsListeningWithTheSameText() async {
         let voice = ReplayedVoice()
         await voice.service.beginDictation()
@@ -828,6 +846,24 @@ extension NovaExecutionTests {
             upsertTask: { _, _ in throw SupabaseSyncError.network("test offline") },
             deleteEvent: { _, _ in throw SupabaseSyncError.network("test offline") },
             deleteTask: { _, _ in throw SupabaseSyncError.network("test offline") })
+    }
+
+    func testOnlyWhatWasReallyNamedCountsAsDiscussed() {
+        let store = store()
+        func add(_ title: String, _ days: Double) -> UUID {
+            let event = FocusEvent(title: title, startTime: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) + days * 86_400))
+            XCTAssertTrue(store.addEvent(event)); return event.id
+        }
+        let old = add("Después tengo que ir al taller", -60), dentist = add("Dentista", 1)
+        let gym = (1...8).map { add("Gimnasio", Double($0 * 7)) }
+        store.detectAndPromoteMentions(in: "Mañana tengo peluquería a las 4 y después una reunión")
+        XCTAssertEqual(store.novaContext.freshDiscussedEvents.map(\.eventId), [], "«tengo» y «después» están en cualquier frase")
+        store.detectAndPromoteMentions(in: "¿a qué hora es el DENTISTA?")
+        XCTAssertEqual(store.novaContext.freshDiscussedEvents.map(\.eventId), [dentist])
+        store.detectAndPromoteMentions(in: "¿cuándo fui al taller?")
+        XCTAssertEqual(store.novaContext.topicEvent?.eventId, old)
+        store.detectAndPromoteMentions(in: "mueve el gimnasio a las 7")
+        XCTAssertEqual(store.novaContext.freshDiscussedEvents.map(\.eventId), Array(gym.prefix(5)), "Primero la próxima vez, no la de dentro de dos meses")
     }
 
     func testMovingEventPreservesItsDurationAndSurvivesRestart() throws {
@@ -1021,6 +1057,66 @@ extension NovaExecutionTests {
         }
     }
 
+    /// Algo dictado mientras Focus responde espera su turno y sale solo. Si lo
+    /// anterior falló o se canceló, queda en su campo: nada sale sin querer.
+    func testAMessageSentWhileFocusAnswersWaitsAndGoesOutAfterwards() async throws {
+        var messages: [String] = []
+        var release: CheckedContinuation<Void, Never>?
+        var fails = false
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+            messages.append(request.message)
+            if messages.count % 2 == 1 { await withCheckedContinuation { release = $0 } }
+            if fails { throw NovaServiceError.timeout }
+            return NovaService.Result(reply: "Te leo.", actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1,
+                shouldAskUser: false, mode: .chatOnly, proposedActions: [], requestId: request.requestID.uuidString)
+        })
+        store.settings.novaMemoryEnabled = false
+        store.syncCredentials = .init(accessToken: "test-only", userId: UUID())
+        NovaAIConsent.grant()
+        defer { store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
+        func until(_ ready: () -> Bool) async throws {
+            for _ in 0..<300 where !ready() { try await Task.sleep(for: .milliseconds(10)) }
+        }
+
+        store.sendNovaMessage("primero")
+        try await until { release != nil }
+        store.sendNovaMessageWhenFree(" segundo ")
+        XCTAssertEqual(store.novaWaitingText, "segundo")
+        XCTAssertEqual(messages, ["primero"])
+        release?.resume(); release = nil
+        try await until { messages.count == 2 && !store.isNovaTyping }
+        XCTAssertEqual(messages, ["primero", "segundo"])
+        XCTAssertNil(store.novaWaitingText)
+        XCTAssertEqual(store.novaWaitingTextSent, "segundo")
+        XCTAssertEqual(store.novaMessages.filter { $0.role == .user }.map(\.content), ["primero", "segundo"])
+
+        fails = true
+        store.sendNovaMessage("tercero")
+        try await until { release != nil }
+        store.sendNovaMessageWhenFree("cuarto")
+        release?.resume(); release = nil
+        try await until { !store.isNovaTyping && store.novaWaitingText == nil }
+        XCTAssertEqual(messages.last, "tercero")
+        XCTAssertNil(store.novaWaitingTextSent)
+        XCTAssertEqual(store.novaLastFailedInput, "tercero")
+
+        store.sendNovaMessageWhenFree("sin nada en curso sale de inmediato")
+        XCTAssertTrue(store.isNovaTyping)
+        XCTAssertNil(store.novaWaitingText)
+        try await until { !store.isNovaTyping }
+        XCTAssertEqual(messages.last, "sin nada en curso sale de inmediato")
+
+        store.sendNovaMessage("quinto")
+        try await until { release != nil }
+        store.sendNovaMessageWhenFree("sexto")
+        store.cancelNovaRequest(preservingProposal: true, preservingInput: true)
+        XCTAssertNil(store.novaWaitingText)
+        release?.resume(); release = nil
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(messages.last, "quinto")
+        XCTAssertNil(store.novaWaitingTextSent)
+    }
+
     /// iOS cerró la app con la respuesta en camino: al volver, el mensaje está
     /// ahí, y reintentar es el mismo envío.
     func testAMessageInterruptedByClosingTheAppCanBeRetried() async throws {
@@ -1061,6 +1157,26 @@ extension NovaExecutionTests {
         // Contestado: abrir otra vez no vuelve a ofrecerlo.
         let calm = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false)
         XCTAssertNil(calm.novaLastFailedInput)
+    }
+
+    /// Lo dictado sin enviar vuelve a su campo si iOS cierra la app; lo que ya
+    /// salió, lo descartado y lo de otra cuenta, no.
+    func testAnUnsentDraftSurvivesClosingTheAppAndNeverReturnsOnceSent() {
+        func reopen() -> FocusDataStore { FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false) }
+        let text = "Mañana dentista a las 10 y el jueves partido"
+        store().keepDraft("  \(text) ", in: "capture"); FocusLocalStore.flush()
+        let back = reopen()
+        XCTAssertEqual(back.unsentDraft(in: "capture"), text)
+        XCTAssertNil(back.unsentDraft(in: "nova"), "Cada campo tiene lo suyo")
+        back.novaMessages = [NovaMessage(role: .user, content: text)]
+        XCTAssertNil(back.unsentDraft(in: "capture"), "Ya se envió")
+        back.novaMessages = []
+        back.applyAuthChange(accessToken: "test-only", userId: UUID())
+        XCTAssertNil(back.unsentDraft(in: "capture"), "Es de otra cuenta")
+        back.applyAuthChange(accessToken: nil, userId: nil)
+        XCTAssertEqual(back.unsentDraft(in: "capture"), text)
+        back.keepDraft("", in: "capture"); FocusLocalStore.flush()
+        XCTAssertNil(reopen().unsentDraft(in: "capture"), "Lo descartó")
     }
 
     /// Crear algo, cambiarlo y borrarlo enseguida, con la nube llegando en
@@ -2284,5 +2400,135 @@ extension NovaExecutionTests {
     }
     private func question(_ text: String) -> NovaService.Result {
         response([], mode: .clarification, ask: true, reply: text)
+    }
+
+    // MARK: - Avisos y alarmas
+
+    /// Una actividad que empieza dentro de `minutes`, como la manda el servidor.
+    private func soon(_ title: String, in minutes: Double, icon: String = "event", offsets: [Int]? = nil, alarm: Bool? = nil) -> BackendAction {
+        let start = Date().addingTimeInterval(minutes * 60 + 5)
+        return .addEvent(BackendEventCreate(title: title, timeString: DateFormatters.hourMinute.string(from: start), endTimeString: nil,
+            dateString: NovaTimeFormatter.formatISODate(from: start), section: nil, icon: icon, reminderOffsets: offsets,
+            reminderNotes: nil, location: nil, notes: nil, subtitle: nil, alarm: alarm))
+    }
+
+    func testTheReceiptSaysWhenItWillAlert() throws {
+        let cases: [(BackendAction, String, [Int]?)] = [
+            (soon("Buscar a mi hermano", in: 60), "Te aviso 10 minutos antes y a la hora.", nil),
+            (soon("Buscar a mi hermano", in: 5), "Te aviso a esa hora.", nil),
+            // «Avísame 10 minutos antes» de algo que empieza en 5 no se queda callado.
+            (soon("Buscar a mi hermano", in: 5, offsets: [10]), "Te aviso a esa hora.", [10, 0]),
+            (soon("Sacar la comida del horno", in: 60, icon: "alarm"), "Te aviso a esa hora.", nil),
+            (soon("Dentista", in: 300, offsets: [120]), "Te aviso 2 horas antes y a la hora.", [120, 0]),
+            (soon("Dentista", in: 60, offsets: []), "No te avisaré.", []),
+        ]
+        for (action, sentence, offsets) in cases {
+            let store = store()
+            store.settings.notificationsEnabled = true
+            store.receiveNovaResult(response([action], requestID: UUID().uuidString), userText: "tengo que ir a buscar a mi hermano")
+            XCTAssertEqual(store.novaMessages.last?.receiptNotes, sentence)
+            XCTAssertEqual(store.events.first?.reminderOffsets, offsets, sentence)
+        }
+        let store = store()
+        store.settings.notificationsEnabled = true
+        store.settings.eventAlertStyle = .onRequest
+        store.receiveNovaResult(response([soon("Dentista", in: 60)], requestID: UUID().uuidString), userText: "dentista en una hora")
+        XCTAssertNil(store.novaMessages.last?.receiptNotes, "Eligió avisos solo si los pide")
+    }
+
+    func testAskingToBeWokenUpSetsAnAlarmAndSaysWhatWillReallyHappen() throws {
+        defer { AlarmService.testAccess = nil }
+        let expected: [(AlarmService.Access, String)] = [
+            (.authorized, "Suena como alarma, aunque el iPhone esté en silencio."),
+            (.denied, "Te llegará una notificación. Para que suene como alarma, permite las alarmas de Focus en Ajustes del iPhone."),
+            (.unavailable, "Te llegará una notificación: para que suene como alarma, tu iPhone necesita iOS 26."),
+        ]
+        for (access, sentence) in expected {
+            AlarmService.testAccess = access
+            let store = store()
+            store.settings.notificationsEnabled = true
+            store.receiveNovaResult(response([soon("Despertar", in: 600, icon: "alarm", offsets: [0], alarm: true)], requestID: UUID().uuidString),
+                                    userText: "despiértame a las 9")
+            let saved = try XCTUnwrap(store.events.first)
+            XCTAssertEqual(saved.alarm, true)
+            XCTAssertEqual(saved.isReminder, true)
+            XCTAssertEqual(saved.reminderOffsets, [0])
+            XCTAssertEqual(store.novaMessages.last?.receiptNotes, sentence)
+            XCTAssertEqual(AlarmService.planned(store.events, now: Date()).map(\.eventID), [saved.id])
+            // Si la alarma no puede sonar, la notificación sí llega.
+            XCTAssertEqual(LocalNotificationService.plannedFireDates(for: saved, now: Date()), [saved.startTime])
+        }
+    }
+
+    func testAnAlarmCanBeAddedMovedAndRemoved() throws {
+        AlarmService.testAccess = .authorized
+        defer { AlarmService.testAccess = nil }
+        let store = store()
+        store.settings.notificationsEnabled = true
+        store.receiveNovaResult(response([soon("Dentista", in: 600)], requestID: UUID().uuidString), userText: "dentista en 10 horas")
+        let id = try XCTUnwrap(store.events.first?.id)
+        func change(_ text: String, time: String? = nil, offsets: [Int]? = nil, alarm: Bool? = nil) -> String? {
+            let updates = BackendEventUpdates(title: nil, timeString: time, endTimeString: nil, dateString: nil, location: nil,
+                                              reminderOffsets: offsets, reminderNotes: nil, alarm: alarm)
+            store.receiveNovaResult(response([.editEvent(id: id.uuidString, updates: updates)], requestID: UUID().uuidString), userText: text)
+            return store.novaMessages.last?.receiptNotes
+        }
+        XCTAssertEqual(change("ponle una alarma al dentista", offsets: [0], alarm: true), "Suena como alarma, aunque el iPhone esté en silencio.")
+        XCTAssertEqual(store.events.first?.alarm, true)
+        let later = DateFormatters.hourMinute.string(from: try XCTUnwrap(store.events.first).startTime.addingTimeInterval(1_800))
+        XCTAssertEqual(change("mueve el dentista media hora", time: later), "Suena como alarma, aunque el iPhone esté en silencio.")
+        XCTAssertEqual(store.events.first?.alarm, true, "Cambiar la hora no le quita la alarma")
+        XCTAssertEqual(change("quítale la alarma al dentista", offsets: [0], alarm: false), "Te aviso a esa hora.")
+        XCTAssertNil(store.events.first?.alarm)
+        XCTAssertEqual(change("no me avises del dentista", offsets: [], alarm: false), "No te avisaré.")
+        XCTAssertTrue(AlarmService.planned(store.events, now: Date()).isEmpty)
+        XCTAssertTrue(LocalNotificationService.plannedFireDates(for: try XCTUnwrap(store.events.first), now: Date()).isEmpty)
+    }
+
+    func testIPhoneCalendarReachesTheAssistantOnlyWithPermissionAndChangesStayInFocus() async throws {
+        let day = Calendar.current.startOfDay(for: Date()).addingTimeInterval(86_400)
+        let meeting = FocusEvent(title: "Reunión de equipo", notes: "Privado", startTime: day.addingTimeInterval(11 * 3_600),
+                                 endTime: day.addingTimeInterval(12.5 * 3_600), location: "https://us06web.zoom.us/j/811?pwd=x.1",
+                                 source: .apple, externalEventId: "calendario|1")
+        let dentist = FocusEvent(title: "Dentista", startTime: day.addingTimeInterval(18 * 3_600), source: .apple, externalEventId: "calendario|2")
+        var sent: [[String]] = []
+        var reply = question("¿Cuál?")
+        let subject = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+            sent.append(request.events.map(\.title))
+            return reply
+        })
+        subject.settings.novaMemoryEnabled = false
+        subject.syncCredentials = .init(accessToken: "synthetic-only", userId: UUID())
+        NovaAIConsent.grant()
+        subject.receiveSystemEventsForTesting([meeting, dentist])
+
+        XCTAssertTrue(subject.asksAboutCalendarUse)
+        await sendFixture(subject, "mueve la reunión de equipo a las 4:30")
+        XCTAssertEqual(sent, [[]], "Sin permiso no sale ningún evento del iPhone")
+        XCTAssertTrue(subject.updateSettings { $0.assistantUsesCalendar = false })
+        XCTAssertFalse(subject.asksAboutCalendarUse, "Se pregunta una sola vez")
+        await sendFixture(subject, "¿y ahora la ves?")
+        XCTAssertEqual(sent.last, [])
+
+        XCTAssertTrue(subject.updateSettings { $0.assistantUsesCalendar = true })
+        reply = response([.editEvent(id: meeting.id.uuidString, updates: BackendEventUpdates(title: nil, timeString: "16:30",
+                            endTimeString: nil, dateString: nil, location: nil, reminderOffsets: nil, reminderNotes: nil))],
+                         reply: "Listo.", requestID: UUID().uuidString)
+        await sendFixture(subject, "mueve la reunión de equipo a las 16:30")
+        XCTAssertEqual(sent.last, ["Reunión de equipo", "Dentista"])
+        let own = try XCTUnwrap(subject.events.first)
+        XCTAssertEqual(own.startTime, day.addingTimeInterval(16.5 * 3_600))
+        XCTAssertEqual(own.endTime, day.addingTimeInterval(18 * 3_600), "Conserva cuánto dura")
+        XCTAssertEqual(own.effectiveSource, .local)
+        XCTAssertEqual(own.link?.title, "Unirse a Zoom")
+        XCTAssertEqual(subject.systemEvents.map(\.title), ["Dentista"])
+        XCTAssertEqual(subject.novaMessages.last?.content.contains("en el Calendario del iPhone sigue como estaba"), true)
+
+        reply = response([], mode: .proposal, proposed: [.deleteEvent(id: dentist.id.uuidString)], reply: "¿La elimino?", requestID: UUID().uuidString)
+        await sendFixture(subject, "borra el dentista")
+        XCTAssertEqual(subject.systemEvents.count, 1, "Borrar siempre se confirma")
+        subject.confirmNovaProposal()
+        XCTAssertTrue(subject.systemEvents.isEmpty)
+        XCTAssertEqual(subject.events.map(\.id), [own.id])
     }
 }

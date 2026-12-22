@@ -74,6 +74,28 @@ enum AdviceTopic: String, Codable, CaseIterable {
     }
 }
 
+/// Cuándo avisa una actividad a la que no se le eligió un aviso propio.
+enum EventAlertStyle: String, Codable, CaseIterable, Identifiable {
+    case beforeAndStart, start, onRequest
+
+    var id: String { rawValue }
+    /// Minutos antes del inicio.
+    var offsets: [Int] {
+        switch self {
+        case .beforeAndStart: return [10, 0]
+        case .start: return [0]
+        case .onRequest: return []
+        }
+    }
+    var label: String {
+        switch self {
+        case .beforeAndStart: return "10 minutos antes y a la hora"
+        case .start: return "A la hora"
+        case .onRequest: return "Solo si lo pido"
+        }
+    }
+}
+
 struct AppSettings: Codable, Hashable {
     var notificationsEnabled: Bool
     var dailySummaryEnabled: Bool
@@ -106,6 +128,14 @@ struct AppSettings: Codable, Hashable {
 
     /// Lectura segura del flag del calendario del sistema.
     var systemCalendarOn: Bool { showSystemCalendar ?? false }
+
+    /// nil: 10 minutos antes y a la hora.
+    var eventAlertStyle: EventAlertStyle?
+    var eventAlerts: EventAlertStyle { eventAlertStyle ?? .beforeAndStart }
+
+    /// El asistente también conoce los eventos del iPhone. nil: todavía no se
+    /// le ha preguntado; se envían a la IA, así que nunca se enciende solo.
+    var assistantUsesCalendar: Bool?
 
     /// Cómo quiere la persona que Focus la llame. nil: todavía no lo dijo y
     /// se usa el nombre de pila de su cuenta; vacío: prefiere que no se use

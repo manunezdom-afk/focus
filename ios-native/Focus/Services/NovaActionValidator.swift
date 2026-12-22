@@ -104,7 +104,7 @@ enum NovaActionValidator {
         return .safe(action(BackendEventCreate(
             title: title, timeString: event.timeString, endTimeString: end, dateString: event.dateString,
             section: event.section, icon: icon, reminderOffsets: event.reminderOffsets, reminderNotes: event.reminderNotes,
-            location: event.location, notes: event.notes, subtitle: event.subtitle)))
+            location: event.location, notes: event.notes, subtitle: event.subtitle, alarm: event.alarm)))
     }
 
     // MARK: - Títulos

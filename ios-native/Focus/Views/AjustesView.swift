@@ -313,6 +313,16 @@ struct AjustesView: View {
             .disabled(requestingNotifications)
             .accessibilityIdentifier("settings.reminders")
 
+            if store.settings.remindersEnabled {
+                Picker("Cuándo avisar", selection: Binding(
+                    get: { store.settings.eventAlerts },
+                    set: { value in store.updateSettings { $0.eventAlertStyle = value } }
+                )) {
+                    ForEach(EventAlertStyle.allCases) { Text($0.label).tag($0) }
+                }
+                .accessibilityIdentifier("settings.eventAlerts")
+            }
+
             Toggle("Resumen de la mañana", isOn: Binding(
                 get: { store.settings.morningSummaryOn },
                 set: { enabled in
@@ -363,7 +373,7 @@ struct AjustesView: View {
         } header: {
             Text("Notificaciones")
         } footer: {
-            Text("Eliges el aviso de cada evento al crearlo o editarlo. Un pendiente con hora te avisa 30 minutos antes de vencer. El resumen de la mañana te cuenta tu día, sin sonido, a la hora que elijas. El tono de los avisos sigue el estilo de respuesta que eliges arriba, en Asistente.")
+            Text("Toda actividad con hora te avisa; en cada una puedes elegir otro aviso. Si quieres que suene aunque el iPhone esté en silencio, pídele a Focus una alarma. Un pendiente con hora te avisa 30 minutos antes de vencer. El resumen de la mañana te cuenta tu día, sin sonido, a la hora que elijas. El tono de los avisos sigue el estilo de respuesta que eliges arriba, en Asistente.")
         }
     }
 
@@ -540,10 +550,18 @@ struct AjustesView: View {
             ))
             .disabled(requestingCalendar)
             .accessibilityIdentifier("settings.calendar")
+            if store.settings.systemCalendarOn {
+                Toggle("El asistente también los usa", isOn: Binding(
+                    get: { store.settings.assistantUsesCalendar == true },
+                    set: { value in store.updateSettings { $0.assistantUsesCalendar = value } }
+                ))
+                .accessibilityIdentifier("settings.calendar.assistant")
+            }
         } header: {
-            Text("Calendario")
+            Text("Calendario del iPhone")
         } footer: {
-            Text("Trae los eventos de tus calendarios a Focus. Si eliminas uno aquí, se quita solo de Focus; para modificarlo, se abre Calendario.")
+            Text("Trae los eventos de tus calendarios a Focus. Lo que cambies o elimines aquí queda en Focus: el Calendario no se modifica."
+                 + (store.settings.systemCalendarOn ? " Si el asistente los usa, cuando le escribes se envían a OpenAI el título, el día y la hora." : ""))
         }
     }
 
@@ -658,11 +676,7 @@ struct AjustesView: View {
         requestingCalendar = true
         Task { @MainActor in
             defer { requestingCalendar = false }
-            let service = SystemCalendarService.shared
-            let granted = service.isAuthorized ? true : await service.requestAccess()
-            store.updateSettings { $0.showSystemCalendar = granted }
-            store.refreshSystemEvents()
-            if !granted { showCalendarDeniedAlert = true }
+            if !(await store.connectSystemCalendar()) { showCalendarDeniedAlert = true }
         }
     }
 

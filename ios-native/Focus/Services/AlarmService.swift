@@ -1,0 +1,185 @@
+import Foundation
+import SwiftUI
+#if canImport(AlarmKit)
+import AlarmKit
+#endif
+
+/// Las alarmas que la persona le pide a Focus («despiértame a las 9»). Suenan
+/// como las del reloj: también con el iPhone en silencio o en un modo de
+/// concentración. Apple lo permite a las apps desde iOS 26; antes de eso, o sin
+/// permiso, la actividad avisa con una notificación.
+@MainActor
+final class AlarmService {
+    static let shared = AlarmService()
+
+    enum Access: Equatable { case unavailable, notDetermined, denied, authorized }
+
+    struct Planned: Equatable {
+        let id: UUID
+        let eventID: UUID
+        let date: Date
+        let title: String
+    }
+
+    /// Las más próximas. El iPhone guarda una cantidad limitada; la lista se
+    /// completa cada vez que se abre Focus, y las demás avisan mientras tanto
+    /// con una notificación.
+    static let capacity = 24
+    /// Lo mismo que pospone el reloj del iPhone.
+    static let snooze: TimeInterval = 9 * 60
+    /// Título y hora de cada alarma puesta: el sistema no los devuelve.
+    private static let recordsKey = "focus.v2.alarms"
+
+    private var last: Task<Set<UUID>, Never>?
+
+    #if DEBUG
+    static var testAccess: Access?
+    #endif
+
+    var access: Access {
+        #if DEBUG
+        if let access = Self.testAccess { return access }
+        #endif
+        #if canImport(AlarmKit)
+        if #available(iOS 26.0, *) {
+            switch AlarmManager.shared.authorizationState {
+            case .authorized: return .authorized
+            case .denied: return .denied
+            default: return .notDetermined
+            }
+        }
+        #endif
+        return .unavailable
+    }
+
+    #if DEBUG
+    /// Las alarmas que el iPhone tiene puestas de verdad, para las pruebas.
+    var labAlarms: [[String: String]] {
+        #if canImport(AlarmKit)
+        guard #available(iOS 26.0, *) else { return [] }
+        let clock = ISO8601DateFormatter()
+        clock.timeZone = .current
+        return ((try? AlarmManager.shared.alarms) ?? []).map { alarm in
+            var line = ["id": alarm.id.uuidString, "estado": "\(alarm.state)"]
+            if case .fixed(let date) = alarm.schedule { line["hora"] = clock.string(from: date) }
+            return line
+        }
+        #else
+        return []
+        #endif
+    }
+    #endif
+
+    // MARK: - Qué alarmas van
+
+    static func planned(_ events: [FocusEvent], now: Date, capacity: Int = capacity) -> [Planned] {
+        Array(all(events).filter { $0.date > now }.sorted {
+            $0.date != $1.date ? $0.date < $1.date : $0.id.uuidString < $1.id.uuidString
+        }.prefix(capacity))
+    }
+
+    /// Las de actividades vigentes, también las que ya sonaron.
+    private static func all(_ events: [FocusEvent]) -> [Planned] {
+        events.filter { $0.alarm == true && $0.status != .done && $0.status != .cancelled }.flatMap { event in
+            event.alertOffsets(standard: []).map { lead in
+                Planned(id: alarmID(event.id, lead: lead), eventID: event.id,
+                        date: event.startTime.addingTimeInterval(-Double(lead) * 60), title: event.title)
+            }
+        }
+    }
+
+    /// Una actividad puede tener una alarma a la hora y otra antes: cada una
+    /// con su identificador, siempre el mismo.
+    static func alarmID(_ event: UUID, lead: Int) -> UUID {
+        var bytes = event.uuid
+        bytes.12 ^= UInt8(truncatingIfNeeded: lead >> 24)
+        bytes.13 ^= UInt8(truncatingIfNeeded: lead >> 16)
+        bytes.14 ^= UInt8(truncatingIfNeeded: lead >> 8)
+        bytes.15 ^= UInt8(truncatingIfNeeded: lead)
+        return UUID(uuid: bytes)
+    }
+
+    // MARK: - Ponerlas en el iPhone
+
+    /// Deja puestas las alarmas de `events` y ninguna otra. Devuelve las
+    /// actividades cuyas alarmas quedaron puestas; el resto avisa con una
+    /// notificación. Si llegan dos cambios seguidos, se aplican en orden.
+    func synchronize(_ events: [FocusEvent]) async -> Set<UUID> {
+        let previous = last
+        let task = Task { @MainActor () -> Set<UUID> in
+            _ = await previous?.value
+            return await self.apply(events, now: Date())
+        }
+        last = task
+        return await task.value
+    }
+
+    private func apply(_ events: [FocusEvent], now: Date) async -> Set<UUID> {
+        #if canImport(AlarmKit)
+        guard #available(iOS 26.0, *) else { return [] }
+        let manager = AlarmManager.shared
+        let planned = Self.planned(events, now: now)
+        var records = UserDefaults.standard.dictionary(forKey: Self.recordsKey) as? [String: String] ?? [:]
+        let set = (try? manager.alarms) ?? []
+        guard !planned.isEmpty || !set.isEmpty else { return [] }
+
+        func record(_ alarm: Planned) -> String { "\(Int(alarm.date.timeIntervalSince1970))|\(alarm.title)" }
+        let wanted = Dictionary(planned.map { ($0.id, record($0)) }, uniquingKeysWith: { first, _ in first })
+        let current = Set(Self.all(events).map(\.id))
+        var active = Set<UUID>()
+        for alarm in set {
+            // Una que suena o está pospuesta sigue hasta que la persona la
+            // detenga; las demás, mientras no cambien.
+            let stays = alarm.state == .scheduled
+                ? wanted[alarm.id].map { $0 == records[alarm.id.uuidString] } ?? false
+                : current.contains(alarm.id)
+            if stays { active.insert(alarm.id) } else { try? manager.cancel(id: alarm.id) }
+        }
+
+        var ready = Set<UUID>(), failed = Set<UUID>()
+        if !planned.isEmpty, manager.authorizationState == .notDetermined { _ = try? await manager.requestAuthorization() }
+        if manager.authorizationState == .authorized {
+            for alarm in planned {
+                if !active.contains(alarm.id) {
+                    do { _ = try await manager.schedule(id: alarm.id, configuration: Self.configuration(for: alarm)) }
+                    catch {
+                        debugLog("[AlarmService] scheduling failed")
+                        failed.insert(alarm.eventID)
+                        continue
+                    }
+                }
+                records[alarm.id.uuidString] = record(alarm)
+                ready.insert(alarm.eventID)
+            }
+        }
+        UserDefaults.standard.set(records.filter { key, _ in wanted.keys.contains { $0.uuidString == key } }, forKey: Self.recordsKey)
+        return ready.subtracting(failed)
+        #else
+        return []
+        #endif
+    }
+
+    #if canImport(AlarmKit)
+    @available(iOS 26.0, *)
+    private static func configuration(for alarm: Planned) -> AlarmManager.AlarmConfiguration<FocusAlarmMetadata> {
+        let title = LocalizedStringResource(stringLiteral: alarm.title)
+        let snoozeButton = AlarmButton(text: "Posponer", textColor: .white, systemImageName: "zzz")
+        let alert: AlarmPresentation.Alert
+        if #available(iOS 26.1, *) {
+            alert = AlarmPresentation.Alert(title: title, secondaryButton: snoozeButton, secondaryButtonBehavior: .countdown)
+        } else {
+            alert = AlarmPresentation.Alert(
+                title: title, stopButton: AlarmButton(text: "Detener", textColor: .white, systemImageName: "stop.fill"),
+                secondaryButton: snoozeButton, secondaryButtonBehavior: .countdown)
+        }
+        return AlarmManager.AlarmConfiguration(
+            countdownDuration: Alarm.CountdownDuration(preAlert: nil, postAlert: snooze),
+            schedule: .fixed(alarm.date),
+            attributes: AlarmAttributes(
+                presentation: AlarmPresentation(alert: alert, countdown: AlarmPresentation.Countdown(title: title)),
+                metadata: FocusAlarmMetadata(),
+                // El azul de la marca, en un color fijo que se puede guardar.
+                tintColor: Color(red: 0.36, green: 0.47, blue: 1)))
+    }
+    #endif
+}

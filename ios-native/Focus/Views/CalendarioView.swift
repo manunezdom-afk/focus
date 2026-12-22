@@ -17,7 +17,6 @@ struct CalendarioView: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
     @EnvironmentObject private var nav: NavigationCoordinator
-    @Environment(\.openURL) private var openURL
     @State private var selectedDate: Date = Calendar.current.startOfDay(for: Date())
     @State private var viewMode: ViewMode = .week
     @State private var showCreateEvent = false
@@ -251,44 +250,34 @@ struct CalendarioView: View {
         } else {
             VStack(spacing: Theme.Spacing.md) {
                 ForEach(displayEvents) { event in
-                    // Los del calendario del iPhone no se editan aquí (Focus
-                    // no escribe en EventKit), pero sí se pueden eliminar de
-                    // Focus: dejan de verse aquí y siguen en el Calendario.
-                    let isSystemEvent = event.effectiveSource == .apple
-                    HStack(spacing: 0) {
-                        Button {
-                            if isSystemEvent {
-                                if let url = URL(string: "calshow:\(event.startTime.timeIntervalSinceReferenceDate)") { openURL(url) }
-                            } else {
-                                editingEvent = event
-                            }
-                        } label: {
-                            CalendarEventCard(event: event)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("event.edit.\(event.id.uuidString)")
+                    // Los del calendario del iPhone se abren, cambian y
+                    // eliminan aquí mismo; en el Calendario siguen intactos.
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            Button { editingEvent = event } label: { CalendarEventCard(event: event) }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("event.edit.\(event.id.uuidString)")
 
-                        Menu {
-                            if isSystemEvent {
-                                Button("Abrir en Calendario", systemImage: "calendar") {
-                                    if let url = URL(string: "calshow:\(event.startTime.timeIntervalSinceReferenceDate)") { openURL(url) }
-                                }
-                            } else {
+                            Menu {
                                 Button("Editar", systemImage: "pencil") { editingEvent = event }
-                            }
-                            Button(isSystemEvent ? "Eliminar de Focus" : "Eliminar", systemImage: "trash", role: .destructive) {
-                                if store.deleteEventWithUndo(event.id) == nil {
-                                    toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo."))
+                                Button(event.effectiveSource == .apple ? "Eliminar de Focus" : "Eliminar",
+                                       systemImage: "trash", role: .destructive) {
+                                    if store.deleteEventWithUndo(event.id) == nil {
+                                        toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo."))
+                                    }
                                 }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .frame(width: 44, height: 44)
                             }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .frame(width: 44, height: 44)
+                            .accessibilityLabel("Opciones de \(event.title)")
+                            .accessibilityIdentifier("event.options.\(event.id.uuidString)")
                         }
-                        .accessibilityLabel("Opciones de \(event.title)")
-                        .accessibilityIdentifier("event.options.\(event.id.uuidString)")
+                        .padding(.trailing, 4)
+                        if let link = event.link {
+                            EventLinkButton(link: link).padding([.horizontal, .bottom], 14)
+                        }
                     }
-                    .padding(.trailing, 4)
                     .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20))
                     .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.Colors.borderSoft, lineWidth: 0.5))
 
@@ -406,17 +395,15 @@ private struct CalendarEventCard: View {
                 if let subtitle = event.subtitle, !subtitle.isEmpty {
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
                 }
-                if let location = event.location, !location.isEmpty {
-                    Label(location, systemImage: "mappin")
+                if let place = event.placeLabel {
+                    Label(place, systemImage: "mappin")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if event.status == .done {
                     Label("Completado", systemImage: "checkmark.circle").font(.caption).foregroundStyle(.secondary)
                 }
-                if event.effectiveSource == .apple {
-                    Text("Calendario del iPhone").font(.caption).foregroundStyle(.secondary)
-                } else if let offsets = event.reminderOffsets, !offsets.isEmpty {
-                    Label(offsets.map { $0 == 0 ? "A la hora" : "\($0) min antes" }.joined(separator: " · "), systemImage: "bell")
+                if let alert = event.alertLabel {
+                    Label(alert, systemImage: event.alertSymbol)
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -427,7 +414,7 @@ private struct CalendarEventCard: View {
         .padding(20)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(event.effectiveSource == .apple ? "Abre Calendario del iPhone" : "Editar evento")
+        .accessibilityHint("Abre el evento para verlo o editarlo")
     }
 }
 
@@ -435,6 +422,7 @@ private struct CalendarEventCard: View {
 
 struct NuevoEventoSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: FocusDataStore
     private let original: FocusEvent?
     let onSave: (FocusEvent) -> Bool
     @State private var title: String
@@ -447,7 +435,9 @@ struct NuevoEventoSheet: View {
     /// En un evento nuevo el tipo sigue al título («Fútbol» → Entrenamiento)
     /// hasta que la persona elige uno a mano.
     @State private var sectionChosen = false
-    @State private var reminder: Int
+    /// nil: la persona no ha tocado el aviso.
+    @State private var reminder: Int?
+    @State private var alarm: Bool
     @State private var saveError: String?
 
     init(initialDate: Date, onSave: @escaping (FocusEvent) -> Bool) {
@@ -477,7 +467,7 @@ struct NuevoEventoSheet: View {
         _endTime = State(initialValue: original?.endTime ?? start.addingTimeInterval(3600))
         _hasEndTime = State(initialValue: original.map { $0.endTime != nil && !$0.displayAsPointInTime } ?? true)
         _section = State(initialValue: original?.section ?? .personal)
-        _reminder = State(initialValue: Self.reminderSelection(original))
+        _alarm = State(initialValue: original?.alarm == true)
     }
 
     var body: some View {
@@ -490,13 +480,20 @@ struct NuevoEventoSheet: View {
                             .accessibilityIdentifier("event.saveError")
                     }
                 }
+                if let link = original?.link {
+                    Section {
+                        EventLinkButton(link: link)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+                }
                 Section("Qué tienes planeado") {
                     TextField("Título del evento", text: $title, axis: .vertical)
                         .lineLimit(1...5)
                         .accessibilityIdentifier("event.title")
                 }
 
-                Section("Cuándo") {
+                Section {
                     DatePicker("Inicio", selection: $startTime, displayedComponents: [.date, .hourAndMinute])
                         .accessibilityIdentifier("event.start")
                     Toggle("Hora de término", isOn: $hasEndTime)
@@ -511,25 +508,37 @@ struct NuevoEventoSheet: View {
                                 .accessibilityIdentifier("event.dateError")
                         }
                     }
+                } header: {
+                    Text("Cuándo")
+                } footer: {
+                    if comesFromIPhone {
+                        Text("Viene del calendario de tu iPhone. Lo que cambies queda en Focus; el Calendario no se modifica.")
+                            .accessibilityIdentifier("event.fromIPhone")
+                    }
                 }
 
                 Section {
-                    Picker("Recordatorio", selection: $reminder) {
-                        Text("Sin aviso").tag(-1)
-                        Text("A la hora de inicio").tag(0)
-                        Text("5 minutos antes").tag(5)
-                        Text("10 minutos antes").tag(10)
-                        Text("15 minutos antes").tag(15)
-                        Text("30 minutos antes").tag(30)
-                        Text("1 hora antes").tag(60)
-                        Text("1 día antes").tag(1440)
-                        if let original, Self.reminderSelection(original) == -2 {
-                            Text("Conservar avisos actuales").tag(-2)
+                    Picker("Aviso", selection: reminderBinding) {
+                        Text("Sin aviso").tag(Self.noAlert)
+                        Text("A la hora").tag(0)
+                        ForEach(Self.leads, id: \.self) { lead in
+                            Text("\(FocusEvent.leadLabel(lead)) antes y a la hora").tag(lead)
+                        }
+                        if savedReminder == Self.ownAlerts, let label = original?.alertLabel {
+                            Text(label).tag(Self.ownAlerts)
                         }
                     }
                     .accessibilityIdentifier("event.reminder")
+                    if AlarmService.shared.access != .unavailable, reminderSelection != Self.noAlert {
+                        Toggle("Que suene como alarma", isOn: alarmBinding)
+                            .accessibilityIdentifier("event.alarm")
+                    }
                 } footer: {
-                    Text("Los avisos necesitan permiso de notificaciones en este iPhone.")
+                    if alarm {
+                        Text("Suena aunque el iPhone esté en silencio, como la alarma del reloj.")
+                    } else if store.notificationPermissionDenied {
+                        Text("Focus no tiene permiso de notificaciones en este iPhone.")
+                    }
                 }
 
                 Section("Detalles") {
@@ -541,7 +550,7 @@ struct NuevoEventoSheet: View {
                         guard original == nil, !sectionChosen else { return }
                         section = NovaResponder.guessSection(for: value) ?? .personal
                     }
-                    TextField("Ubicación (opcional)", text: $location)
+                    TextField("Ubicación o link (opcional)", text: $location)
                         .accessibilityIdentifier("event.location")
                     TextField("Notas (opcional)", text: $notes, axis: .vertical)
                         .lineLimit(2...6)
@@ -567,18 +576,44 @@ struct NuevoEventoSheet: View {
         }
     }
 
+    private var comesFromIPhone: Bool { original?.effectiveSource == .apple }
+
     private var canSave: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (!hasEndTime || endTime > startTime)
     }
 
-    private static func reminderSelection(_ event: FocusEvent?) -> Int {
-        guard let event else { return -1 }
-        let offsets = event.reminderOffsets ?? []
-        if offsets.count > 1 { return -2 }
-        if let offset = offsets.first {
-            return [0, 5, 10, 15, 30, 60, 1440].contains(offset) ? offset : -2
-        }
-        return event.isReminder == true ? 0 : -1
+    // MARK: Aviso
+
+    private static let noAlert = -1
+    /// Avisos que no están en la lista («20 minutos antes»): se conservan.
+    private static let ownAlerts = -2
+    private static let leads = [5, 10, 15, 30, 60, 1440]
+
+    /// Lo que muestra la lista sin que la persona haya tocado nada: lo guardado
+    /// o, si nadie eligió, el aviso de siempre.
+    private var savedReminder: Int {
+        let offsets = original?.alertOffsets(standard: store.settings.eventAlerts.offsets) ?? store.settings.eventAlerts.offsets
+        if offsets.isEmpty { return Self.noAlert }
+        if offsets == [0] { return 0 }
+        return offsets.count == 2 && offsets[1] == 0 && Self.leads.contains(offsets[0]) ? offsets[0] : Self.ownAlerts
+    }
+
+    private var reminderSelection: Int { reminder ?? savedReminder }
+
+    private var reminderBinding: Binding<Int> {
+        Binding(get: { reminderSelection }, set: { value in
+            reminder = value
+            if value == Self.noAlert { alarm = false }
+        })
+    }
+
+    /// Una alarma suena a la hora, no también 10 minutos antes, salvo que la
+    /// persona lo elija después.
+    private var alarmBinding: Binding<Bool> {
+        Binding(get: { alarm }, set: { value in
+            alarm = value
+            if value, reminder == nil, original?.reminderOffsets == nil { reminder = 0 }
+        })
     }
 
     private func save() {
@@ -600,11 +635,12 @@ struct NuevoEventoSheet: View {
 
         // Preserve every untouched field, including completion, links,
         // custom reminder notes, subtitle and external calendar metadata.
-        if reminder != Self.reminderSelection(original) {
-            event.reminderOffsets = reminder >= 0 ? [reminder] : nil
+        if let reminder, reminder != savedReminder {
+            event.reminderOffsets = reminder == Self.noAlert ? [] : reminder == 0 ? [0] : [reminder, 0]
             event.reminderNotes = nil
-            if reminder == -1 { event.isReminder = false }
+            if reminder == Self.noAlert { event.isReminder = false }
         }
+        if alarm != (original?.alarm == true) { event.alarm = alarm ? true : nil }
         if onSave(event) {
             dismiss()
         } else {

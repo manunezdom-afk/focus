@@ -70,7 +70,12 @@ struct MiDiaView: View {
             || (store.homeReply != nil && store.homeReplyPhase == .fresh)
     }
 
-    /// Una sola pregunta a la vez: primero lo pendiente y los primeros pasos.
+    /// Una sola pregunta a la vez, y nunca encima de una respuesta por revisar.
+    private var asksAboutCalendarUse: Bool {
+        store.asksAboutCalendarUse && !captureFocused && !feedbackNeedsAttention
+    }
+
+    /// Primero lo pendiente y los primeros pasos.
     private var offersDayNotes: Bool {
         store.offersDayNotes && !captureFocused && !feedbackNeedsAttention && !showsFirstSteps
     }
@@ -181,7 +186,7 @@ struct MiDiaView: View {
 
                     if !quietDay || hasFeedback || captureFocused { syncNotice }
                     if feedbackNeedsAttention { NovaFeedbackView(showLatestReply: true) }
-                    if offersDayNotes { dayNotesInvitation }
+                    if asksAboutCalendarUse { CalendarUseQuestion() } else if offersDayNotes { dayNotesInvitation }
 
                     if showsFirstSteps && !captureFocused {
                         FirstStepsCard(steps: firstSteps, notificationStatus: $notificationStatus,
@@ -216,7 +221,7 @@ struct MiDiaView: View {
                     if !agendaLeads && !dayEvents.isEmpty { nextActivitySection }
                     if !feedbackNeedsAttention && hasFeedback { NovaFeedbackView(showLatestReply: true) }
                     if dayEvents.count > 1 { laterActivitiesSection }
-                    if !captureFocused && !feedbackNeedsAttention && !offersDayNotes { adviceInvitation }
+                    if !captureFocused && !feedbackNeedsAttention && !offersDayNotes && !asksAboutCalendarUse { adviceInvitation }
                         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: homeNow) ?? homeNow
                         let next = store.eventsFor(date: tomorrow).filter { $0.status != .cancelled && $0.status != .done }
                         if let first = next.first {
@@ -733,10 +738,7 @@ struct MiDiaView: View {
                 .foregroundStyle(Theme.Colors.danger)
                 .frame(width: 44, height: 52)
                 .accessibilityHidden(true)
-            Button {
-                if event.effectiveSource == .local { editingEvent = event }
-                else if let url = URL(string: "calshow:\(event.startTime.timeIntervalSinceReferenceDate)") { openURL(url) }
-            } label: {
+            Button { editingEvent = event } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(event.title).font(.body.weight(.medium)).foregroundStyle(.primary)
                     Text(reason).font(.caption).foregroundStyle(Theme.Colors.danger)
@@ -828,29 +830,25 @@ struct MiDiaView: View {
                 RoundedRectangle(cornerRadius: 2).fill(event.accentColor).frame(width: 3)
                     .accessibilityHidden(true)
             }
-            Button {
-                if event.effectiveSource == .local { editingEvent = event }
-                else if let url = URL(string: "calshow:\(event.startTime.timeIntervalSinceReferenceDate)") { openURL(url) }
-            } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Image(systemName: event.effectiveSource == .local ? event.section.symbol : "calendar")
-                            .font(.caption).foregroundStyle(event.accentColor).accessibilityHidden(true)
-                        Text(event.title).font(featured ? .title2.weight(.semibold) : .body.weight(.medium)).foregroundStyle(.primary)
-                    }
-                    if let subtitle = event.subtitle, !subtitle.isEmpty {
-                        Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    if let location = event.location, !location.isEmpty {
-                        Label(location, systemImage: "mappin").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if event.effectiveSource != .local {
-                        Text("Calendario del iPhone").font(.caption).foregroundStyle(.secondary)
-                    } else if let offsets = event.reminderOffsets, !offsets.isEmpty {
-                        reminderDetails(event, offsets: offsets)
-                    }
-                }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            }.buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 10) {
+                Button { editingEvent = event } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            Image(systemName: event.effectiveSource == .local ? event.section.symbol : "calendar")
+                                .font(.caption).foregroundStyle(event.accentColor).accessibilityHidden(true)
+                            Text(event.title).font(featured ? .title2.weight(.semibold) : .body.weight(.medium)).foregroundStyle(.primary)
+                        }
+                        if let subtitle = event.subtitle, !subtitle.isEmpty {
+                            Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        if let place = event.placeLabel {
+                            Label(place, systemImage: "mappin").font(.caption).foregroundStyle(.secondary)
+                        }
+                        if event.alertLabel != nil { reminderDetails(event, offsets: event.reminderOffsets ?? []) }
+                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }.buttonStyle(.plain)
+                if let link = event.link { EventLinkButton(link: link) }
+            }
             if event.isReminder == true && event.effectiveSource == .local {
                 Button {
                     var done = event; done.status = .done
@@ -877,11 +875,6 @@ struct MiDiaView: View {
                     toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo."))
                 }
             } label: { Label("Eliminar", systemImage: "trash") }.tint(.red)
-            if event.effectiveSource != .local {
-                Button {
-                    if let url = URL(string: "calshow:\(event.startTime.timeIntervalSinceReferenceDate)") { openURL(url) }
-                } label: { Label("Calendario", systemImage: "calendar") }
-            }
         }
     }
 
@@ -915,11 +908,19 @@ struct MiDiaView: View {
                 }
             }
             .padding(.top, 7)
-        } else {
-            Label(offsets.map { $0 == 0 ? "A la hora" : "\($0) min antes" }.joined(separator: " · "), systemImage: "bell")
+        } else if let alert = event.alertLabel {
+            Label(alert, systemImage: event.alertSymbol)
                 .font(.caption).foregroundStyle(.secondary)
         }
-        if !store.settings.remindersEnabled || store.notificationPermissionDenied {
+        if event.alarm == true {
+            if store.alarmPermissionDenied {
+                Text("Sin permiso de alarmas: te llegará una notificación")
+                    .font(.caption)
+                    .foregroundStyle(Theme.Colors.warning)
+            }
+        } else if event.reminderOffsets?.isEmpty == true {
+            EmptyView()
+        } else if !store.settings.remindersEnabled || store.notificationPermissionDenied {
             Text(store.notificationPermissionDenied ? "Sin permiso para avisarte" : "Avisos desactivados")
                 .font(.caption)
                 .foregroundStyle(Theme.Colors.warning)

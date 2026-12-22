@@ -210,11 +210,47 @@ final class FocusDataStoreTests: XCTestCase {
         let start = now.addingTimeInterval(600)
         let event = FocusEvent(title: "Planned alert", startTime: start, reminderOffsets: [30, 5, 0, 5, -1])
         XCTAssertEqual(LocalNotificationService.plannedFireDates(for: event, now: now), [start.addingTimeInterval(-300), start])
-        let regular = FocusEvent(title: "No alert requested", startTime: start)
-        XCTAssertTrue(LocalNotificationService.plannedFireDates(for: regular, now: now).isEmpty)
         let reminder = FocusEvent(title: "At start", startTime: start, isReminder: true)
         XCTAssertEqual(LocalNotificationService.plannedFireDates(for: reminder, now: now), [start])
         XCTAssertTrue(LocalNotificationService.plannedFireDates(for: reminder, now: start).isEmpty)
+    }
+
+    /// «Tengo que ir a buscar a mi hermano en 5 minutos» no dice «avísame», y
+    /// aun así tiene que avisar.
+    func testEveryTimedActivityAlertsUnlessToldNotTo() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func alerts(in minutes: Double, _ offsets: [Int]? = nil, _ style: EventAlertStyle = .beforeAndStart) -> [Int] {
+            let event = FocusEvent(title: "Buscar a mi hermano", startTime: now.addingTimeInterval(minutes * 60), reminderOffsets: offsets)
+            return LocalNotificationService.plannedFireDates(for: event, now: now, standard: style.offsets)
+                .map { Int(event.startTime.timeIntervalSince($0) / 60) }
+        }
+        XCTAssertEqual(alerts(in: 60), [10, 0])
+        XCTAssertEqual(alerts(in: 5), [0], "En 5 minutos ya no alcanza el de 10 antes, pero sí el de la hora")
+        XCTAssertEqual(alerts(in: 60, nil, .start), [0])
+        XCTAssertEqual(alerts(in: 60, nil, .onRequest), [])
+        XCTAssertEqual(alerts(in: 60, [30, 0], .onRequest), [30, 0], "Lo que se pidió avisa siempre")
+        XCTAssertEqual(alerts(in: 60, []), [], "«Sin aviso» es sin aviso")
+        XCTAssertEqual(AppSettings.defaults.eventAlerts, .beforeAndStart)
+    }
+
+    func testAlarmsAreTheNearestOnesAndKeepTheirIdentity() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func alarm(_ title: String, in minutes: Double, _ offsets: [Int]? = [0], status: EventStatus = .scheduled) -> FocusEvent {
+            FocusEvent(title: title, startTime: now.addingTimeInterval(minutes * 60), status: status, reminderOffsets: offsets, alarm: true)
+        }
+        let wake = alarm("Despertar", in: 480), flight = alarm("Vuelo", in: 240, [60, 0])
+        let events = [wake, flight, alarm("Hecha", in: 30, status: .done), alarm("Pasada", in: -5),
+                      FocusEvent(title: "Dentista", startTime: now.addingTimeInterval(3_600))]
+        let planned = AlarmService.planned(events, now: now)
+        XCTAssertEqual(planned.map(\.title), ["Vuelo", "Vuelo", "Despertar"])
+        XCTAssertEqual(planned.map(\.date), [flight.startTime.addingTimeInterval(-3_600), flight.startTime, wake.startTime])
+        XCTAssertEqual(Set(planned.map(\.id)).count, 3, "Cada alarma se puede cambiar por separado")
+        XCTAssertEqual(planned.last?.id, wake.id)
+        XCTAssertEqual(AlarmService.planned(events, now: now).map(\.id), planned.map(\.id), "El mismo pedido es siempre la misma alarma")
+        XCTAssertEqual(AlarmService.planned((1...40).map { alarm("Número \($0)", in: Double($0)) }, now: now).last?.title,
+                       "Número \(AlarmService.capacity)")
+        // Una alarma no avisa además con una notificación, salvo que no haya podido ponerse.
+        XCTAssertEqual(LocalNotificationService.plannedFireDates(for: wake, now: now), [wake.startTime])
     }
 
     func testSettingsWriteFailurePreservesPreviousPreference() throws {
@@ -399,6 +435,119 @@ final class FocusDataStoreTests: XCTestCase {
         XCTAssertTrue(store.events.isEmpty)
         store.receiveSystemEventsForTesting([event])
         XCTAssertEqual(store.systemEvents.map(\.id), [event.id])
+    }
+
+    func testChangingAnIPhoneEventMakesItOneOfFocusWithoutShowingItTwice() throws {
+        let store = makeStore(SyncFake())
+        let start = Date().addingTimeInterval(3600)
+        let meeting = FocusEvent(title: "Reunión", notes: "Llevar informe", startTime: start, endTime: start.addingTimeInterval(1800),
+                                 location: "Sala 4", source: .apple, externalEventId: "calendario|1")
+        store.receiveSystemEventsForTesting([meeting])
+        XCTAssertTrue(store.updateEvent(meeting))
+        XCTAssertTrue(store.events.isEmpty, "Abrirla y guardar sin cambios no la copia")
+
+        var moved = meeting
+        moved.startTime = start.addingTimeInterval(7200)
+        moved.endTime = start.addingTimeInterval(9000)
+        XCTAssertTrue(store.updateEvent(moved))
+        let own = try XCTUnwrap(store.events.first)
+        XCTAssertEqual(own.id, meeting.id)
+        XCTAssertEqual(own.startTime, moved.startTime)
+        XCTAssertEqual(own.effectiveSource, .local)
+        XCTAssertEqual(own.notes, "Llevar informe")
+        store.receiveSystemEventsForTesting([meeting])
+        XCTAssertTrue(store.systemEvents.isEmpty, "El Calendario la sigue entregando a la hora de antes")
+
+        // Al reinstalar se pierde lo ocultado, pero la copia de Focus vuelve de la nube.
+        FocusLocalStore.flush()
+        FocusLocalStore.clear(.hiddenSystemEvents)
+        FocusLocalStore.flush()
+        let reinstalled = makeStore(SyncFake())
+        reinstalled.receiveSystemEventsForTesting([meeting])
+        XCTAssertEqual(reinstalled.events.map(\.id), [meeting.id])
+        XCTAssertTrue(reinstalled.systemEvents.isEmpty)
+    }
+
+    func testDeletingAChangedIPhoneEventNeverBringsTheOldOneBack() throws {
+        let store = makeStore(SyncFake())
+        let start = Date().addingTimeInterval(3600)
+        let meeting = FocusEvent(title: "Reunión", startTime: start, source: .apple, externalEventId: "calendario|1")
+        store.receiveSystemEventsForTesting([meeting])
+        var renamed = meeting
+        renamed.title = "Reunión con el equipo"
+        XCTAssertTrue(store.updateEvent(renamed))
+        let receipt = try XCTUnwrap(store.deleteEventWithUndo(meeting.id))
+        store.receiveSystemEventsForTesting([meeting])
+        XCTAssertTrue(store.events.isEmpty)
+        XCTAssertTrue(store.systemEvents.isEmpty)
+        XCTAssertTrue(store.undoEventDeletion(receipt))
+        XCTAssertEqual(store.events.map(\.title), ["Reunión con el equipo"])
+    }
+
+    func testAnIPhoneEventThatCannotBeSavedStaysAsItWas() {
+        let store = makeStore(SyncFake())
+        let meeting = FocusEvent(title: "Reunión", startTime: Date().addingTimeInterval(3600), source: .apple, externalEventId: "calendario|1")
+        store.receiveSystemEventsForTesting([meeting])
+        var renamed = meeting
+        renamed.title = "Otra"
+        defer { FocusLocalStore.testRejectSynchronousWrite = nil }
+        for key in [FocusLocalStore.Key.hiddenSystemEvents, .syncSnapshot] {
+            FocusLocalStore.testRejectSynchronousWrite = { $0 == key }
+            XCTAssertFalse(store.updateEvent(renamed))
+            XCTAssertNotNil(store.localSaveError)
+            XCTAssertTrue(store.events.isEmpty)
+            XCTAssertEqual(store.systemEvents.map(\.title), ["Reunión"])
+        }
+    }
+
+    func testWelcomeAnswersFollowTheFirstAccountOnly() {
+        UserDefaults.standard.removeObject(forKey: "focus.v2.welcomeAnswers")
+        let store = makeStore(SyncFake())
+        store.answerWelcome { $0.preferredName = "Vale"; $0.showSystemCalendar = true }
+        store.answerWelcome { $0.assistantUsesCalendar = false }
+        store.applyAuthChange(accessToken: "uno", userId: UUID())
+        XCTAssertEqual(store.settings.preferredName, "Vale")
+        XCTAssertEqual(store.settings.showSystemCalendar, true)
+        XCTAssertEqual(store.settings.assistantUsesCalendar, false)
+        store.applyAuthChange(accessToken: "dos", userId: UUID())
+        XCTAssertNil(store.settings.preferredName, "Otra cuenta en este iPhone contesta por sí misma")
+        XCTAssertNil(store.settings.assistantUsesCalendar)
+        store.applyAuthChange(accessToken: nil, userId: nil)
+    }
+
+    func testTheVideoCallIsFoundWhereverTheInvitationPutsIt() {
+        func event(_ place: String? = nil, notes: String? = nil, source: EventSource = .apple) -> FocusEvent {
+            FocusEvent(title: "Reunión", notes: notes, startTime: Date(), location: place, source: source)
+        }
+        let zoom = event("https://us06web.zoom.us/j/81100000000?pwd=aBcDeF-gHi.1")
+        XCTAssertEqual(zoom.link?.title, "Unirse a Zoom")
+        XCTAssertEqual(zoom.link?.url.absoluteString, "https://us06web.zoom.us/j/81100000000?pwd=aBcDeF-gHi.1")
+        XCTAssertNil(zoom.placeLabel, "El link no se lee como lugar")
+        XCTAssertEqual(event("zoom.us/j/811").link?.url.absoluteString, "https://zoom.us/j/811")
+        XCTAssertNil(event("https://support.zoom.us/hc/es").link?.service, "Un link de ayuda no es la reunión")
+
+        let invitation = """
+        ________________
+        Reunión de Microsoft Teams
+        ¿Necesita ayuda? <https://aka.ms/JoinTeamsMeeting?omkt=es-ES>
+        Opciones: https://teams.microsoft.com/meetingOptions/?organizerId=1
+        Unirse: https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=%7b%7d
+        """
+        let teams = event("Reunión de Microsoft Teams", notes: invitation)
+        XCTAssertEqual(teams.link?.title, "Unirse a Teams")
+        XCTAssertEqual(teams.link?.url.path.contains("meetup-join"), true)
+        XCTAssertNil(teams.placeLabel, "Lo dice el botón")
+        XCTAssertEqual(event("Reunión de Microsoft Teams; Sala 4B", notes: invitation).placeLabel, "Sala 4B")
+        XCTAssertEqual(event("Reunión de Microsoft Teams").placeLabel, "Reunión de Microsoft Teams", "Sin link, se lee el lugar")
+        XCTAssertEqual(event(notes: "Ayuda: https://support.google.com/a\nhttps://meet.google.com/abc-defg-hij").link?.title, "Unirse a Meet")
+        let wrapped = "https://nam02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fteams.microsoft.com%2Fl%2Fmeetup-join%2F19&data=05"
+        XCTAssertEqual(event(notes: wrapped).link?.url.host, "teams.microsoft.com")
+
+        XCTAssertNil(event("Av. Providencia 123, Santiago").link)
+        XCTAssertEqual(event("Av. Providencia 123, Santiago").placeLabel, "Av. Providencia 123, Santiago")
+        XCTAssertNil(event(notes: "Revisar acta.md", source: .local).link)
+        XCTAssertNil(event(notes: "Firma: https://ejemplo.cl").link, "De una invitación ajena solo sirve la videollamada")
+        XCTAssertEqual(event(notes: "Leer https://ejemplo.cl/guia", source: .local).link?.title, "Abrir link")
     }
 
     func testUndoIsInvalidAfterAccountSwitch() throws {

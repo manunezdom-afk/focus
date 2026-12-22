@@ -396,8 +396,9 @@ enum HilantePresentationFixture {
         let message = NovaMessage(role: .user, content: text)
         store.novaMessages.append(message)
         store.isNovaTyping = true
+        let delay = args.first { $0.hasPrefix("--nova-preview-delay=") }.flatMap { Double($0.dropFirst("--nova-preview-delay=".count)) } ?? 4
         Task { @MainActor [weak store] in
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let store, store.isNovaTyping,
                   store.novaMessages.last(where: { $0.role == .user })?.id == message.id else { return }
             store.isNovaTyping = false
@@ -422,6 +423,8 @@ enum HilantePresentationFixture {
             if args.contains("--appearance=dark") { store.settings.appearance = .dark }
             if args.contains("--appearance=light") { store.settings.appearance = .light }
             if args.contains("--day-note-preview") { store.previewDayNote() }
+            // Con la bienvenida, el calendario llega cuando la persona lo pide.
+            if args.contains("--calendar-preview"), !args.contains("--onboarding"), store.systemEvents.isEmpty { store.previewSystemCalendar() }
         }
         if args.contains("--ui-testing"), let preview = args.first(where: { $0.hasPrefix("--home-preview=") }) {
             let day = Calendar.current.startOfDay(for: Date())

@@ -25,7 +25,7 @@ struct ProactiveAdvice: Identifiable, Equatable {
         let active = events.filter { $0.status != .done && $0.status != .cancelled }
         let quietMargin: TimeInterval = 30 * 60
         let reminders = active.flatMap {
-            LocalNotificationService.plannedFireDates(for: $0, now: now.addingTimeInterval(-quietMargin))
+            LocalNotificationService.plannedFireDates(for: $0, now: now.addingTimeInterval(-quietMargin), standard: [])
         }.sorted()
         let today = calendar.startOfDay(for: now)
         return (0...1).compactMap { offset in

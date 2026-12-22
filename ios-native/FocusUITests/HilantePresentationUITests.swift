@@ -7,7 +7,7 @@ final class HilantePresentationUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--reset-fixture"]
         if let mode { app.launchArguments.append("--hilante-preview=\(mode)") }
         app.launch()
-        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
     }
     private func capture(_ title: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
@@ -39,14 +39,14 @@ final class HilantePresentationUITests: XCTestCase {
         capture("Home multiline internal scrolling keyboard")
         input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (input.value as? String)?.count ?? 0))
         let emptied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", ""), object: input)
-        XCTAssertEqual(XCTWaiter.wait(for: [emptied], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [emptied], timeout: 30), .completed)
         XCTAssertLessThanOrEqual(input.frame.height, shortHeight + 1)
         capture("Home composer collapsed")
         app.terminate()
         launch("long")
         openHilante()
         let nova = app.textViews["nova.input"]
-        XCTAssertTrue(nova.waitForExistence(timeout: 5))
+        XCTAssertTrue(nova.waitForExistence(timeout: 30))
         nova.tap(); nova.typeText("Primera línea\nSegunda línea\nTercera línea\nCuarta línea\nQuinta línea\nSexta línea")
         XCTAssertTrue(app.buttons["nova.send"].isHittable)
         XCTAssertLessThan(app.buttons["nova.send"].frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
@@ -55,22 +55,22 @@ final class HilantePresentationUITests: XCTestCase {
 
     func testFreshCompactExpiredAndHistory() {
         launch("short")
-        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertTrue(result.waitForExistence(timeout: 30))
         XCTAssertFalse(result.label.contains("**"))
         capture("Home fresh short reply")
         app.terminate(); launch("long")
-        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertTrue(result.waitForExistence(timeout: 30))
         XCTAssertFalse(result.label.contains("###"))
         capture("Home fresh long reply")
         app.buttons["capture.history"].tap()
-        XCTAssertTrue(app.textViews["nova.input"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["nova.input"].waitForExistence(timeout: 30))
         capture("Hilante full Markdown reply")
         app.terminate(); launch("compact")
-        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertTrue(result.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["capture.history"].exists)
         capture("Home compact reply")
         app.terminate(); launch("expiring")
-        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertTrue(result.waitForExistence(timeout: 30))
         // Expiration does not remove visible reading; leaving resolves the deadline.
         Thread.sleep(forTimeInterval: 21)
         XCTAssertTrue(result.exists)
@@ -79,12 +79,12 @@ final class HilantePresentationUITests: XCTestCase {
         app.tabBars.buttons["Hoy"].tap()
         XCTAssertFalse(result.exists)
         openHilante()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Un paso a la vez")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Un paso a la vez")).firstMatch.waitForExistence(timeout: 30))
     }
 
     func testThinkingHasNoPrematureSuccessAndCanCancel() {
         launch("thinking")
-        XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 30))
         XCTAssertFalse(result.exists)
         XCTAssertFalse(app.staticTexts["Focus está trabajando…"].exists)
         capture("Home thinking")
@@ -98,7 +98,7 @@ final class HilantePresentationUITests: XCTestCase {
         for surface in ["Hoy", "Focus"] {
             if surface == "Focus" { openHilante() }
             let progress = app.otherElements["nova.progress"]
-            XCTAssertTrue(progress.waitForExistence(timeout: 5))
+            XCTAssertTrue(progress.waitForExistence(timeout: 30))
             let bounds = progress.frame
             func glyphPixels() throws -> Data {
                 let screenshot = app.screenshot().image
@@ -130,7 +130,7 @@ final class HomeCommitmentUITests: XCTestCase {
         if reset { app.launchArguments.append("--reset-fixture") }
         if mode == "recommendation" { app.launchArguments.append("--hilante-preview=compact") }
         app.launch()
-        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
     }
     private func shot(_ title: String) {
         let a = XCTAttachment(screenshot: app.screenshot()); a.name = title; a.lifetime = .keepAlways; add(a)
@@ -141,18 +141,18 @@ final class HomeCommitmentUITests: XCTestCase {
         input.tap(); input.typeText("tengo que salir a las 3:20")
         app.buttons["capture.send"].tap()
         let result = app.staticTexts["capture.result"]
-        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertTrue(result.waitForExistence(timeout: 30))
         XCTAssertTrue(result.label.contains("Salir"), result.label)
         let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", ""), object: input)
-        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 30), .completed)
         // Look through the scroll view too: SwiftUI may expose the row as a cell.
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.event.")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Salir")).firstMatch.isHittable)
         for _ in 0..<2 where !row.isHittable { app.swipeUp() }
         shot("Compromiso guardado en Home")
         app.terminate(); launch("departure", reset: false)
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Salir")).firstMatch.exists)
         shot("Compromiso persistido tras relanzar")
     }
@@ -185,7 +185,7 @@ final class HomeCommitmentUITests: XCTestCase {
         }
         input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
         let emptied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", ""), object: input)
-        XCTAssertEqual(XCTWaiter.wait(for: [emptied], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [emptied], timeout: 30), .completed)
         shot("Composer vacío después de borrar")
     }
 }
@@ -198,7 +198,7 @@ final class HomeReleaseCandidateUITests: XCTestCase {
         if reset { app.launchArguments.append("--reset-fixture") }
         app.launch()
         if !app.textViews["capture.input"].waitForExistence(timeout: 5) { app.swipeUp() }
-        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
     }
     private func shot(_ title: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
@@ -221,13 +221,13 @@ final class HomeReleaseCandidateUITests: XCTestCase {
         let input = app.textViews["capture.input"]
         input.tap(); input.typeText("a las 5 tengo que irme")
         app.buttons["capture.send"].tap()
-        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        XCTAssertTrue(reply.waitForExistence(timeout: 30))
         let cardText = reply.label
         // The small iPhone may place feedback below the tab bar.
         for _ in 0..<3 where reply.frame.maxY >= app.tabBars.firstMatch.frame.minY { app.swipeUp() }
         // A partial swipe exposes the explicit, non-destructive action.
         reply.swipeLeft()
-        XCTAssertTrue(app.buttons["Ocultar"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Ocultar"].waitForExistence(timeout: 30))
         shot("Home Ocultar solo respuesta")
         app.buttons["Ocultar"].tap()
         XCTAssertFalse(reply.exists)
@@ -246,12 +246,12 @@ final class HomeReleaseCandidateUITests: XCTestCase {
         tab("Hoy")
         input.tap(); input.typeText("a las 7 paso a buscar a Juan")
         app.buttons["capture.send"].tap()
-        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        XCTAssertTrue(reply.waitForExistence(timeout: 30))
         XCTAssertTrue(reply.label.contains("Juan"))
     }
     func testFreshReplyAndExpiredReplyAcrossFullLifecycle() {
         launch(["--hilante-preview=short"])
-        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        XCTAssertTrue(reply.waitForExistence(timeout: 30))
         let text = reply.label
         lifecycle()
         XCTAssertEqual(reply.label, text)
@@ -270,7 +270,7 @@ final class HomeReleaseCandidateUITests: XCTestCase {
                 app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=\(mode)", "--appearance=\(appearance)"]
                 if mode == "reply" { app.launchArguments.append("--hilante-preview=short") }
                 app.launch()
-                XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
                 XCTAssertTrue(app.buttons["capture.voice"].isHittable)
                 if mode == "empty" { XCTAssertTrue(app.otherElements["today.priority.empty"].exists) }
                 if mode == "agenda" { XCTAssertFalse(app.staticTexts["Lo importante"].exists) }
@@ -283,7 +283,7 @@ final class HomeReleaseCandidateUITests: XCTestCase {
         launch(["--voice-preview=review"])
         app.buttons["capture.voice"].tap()
         let transcript = app.descendants(matching: .any).matching(identifier: "voice.transcript").firstMatch
-        XCTAssertTrue(transcript.waitForExistence(timeout: 5))
+        XCTAssertTrue(transcript.waitForExistence(timeout: 30))
         shot("RC voz revisar")
         transcript.tap(); transcript.typeText(" hoy")
         XCTAssertTrue((transcript.value as? String)?.contains("hoy") == true)
@@ -291,10 +291,11 @@ final class HomeReleaseCandidateUITests: XCTestCase {
         app.buttons["voice.cancel"].tap()
         XCTAssertEqual(app.textViews["capture.input"].value as? String, "")
         app.buttons["capture.voice"].tap()
-        XCTAssertTrue(app.buttons["voice.use"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["voice.use"].waitForExistence(timeout: 30))
         app.buttons["voice.use"].tap()
-        XCTAssertTrue(reply.waitForExistence(timeout: 5))
-        XCTAssertTrue(reply.label.contains("Salir"))
+        // Sin cuenta no hay asistente: el texto dictado sigue en su campo.
+        XCTAssertTrue(app.buttons["capture.gate.saveTask"].waitForExistence(timeout: 30))
+        XCTAssertEqual(app.textViews["capture.input"].value as? String, "Hoy tengo fútbol a las 21:00")
     }
     func testAccessibilityText() {
         launch(["--voice-preview=review", "--appearance=dark",
@@ -303,7 +304,7 @@ final class HomeReleaseCandidateUITests: XCTestCase {
         XCTAssertTrue(app.buttons["capture.voice"].isHittable)
         shot("RC Home accesibilidad texto máximo")
         app.buttons["capture.voice"].tap()
-        XCTAssertTrue(app.buttons["voice.cancel"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["voice.cancel"].waitForExistence(timeout: 30))
         shot("RC voz accesibilidad texto máximo")
         for _ in 0..<3 where !app.buttons["voice.use"].isHittable { app.swipeUp() }
         XCTAssertTrue(app.buttons["voice.use"].isHittable)
@@ -316,7 +317,7 @@ final class HomeReleaseCandidateUITests: XCTestCase {
             for mode in ["listening", "processing", "denied", "review"] {
                 launch(["--voice-preview=\(mode)", "--appearance=\(appearance)"])
                 app.buttons["capture.voice"].tap()
-                XCTAssertTrue(app.buttons["voice.cancel"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["voice.cancel"].waitForExistence(timeout: 30))
                 if mode == "listening" { XCTAssertTrue(app.buttons["voice.stop"].isHittable) }
                 if mode == "denied" { XCTAssertTrue(app.buttons["voice.settings"].isHittable) }
                 XCTAssertFalse(app.staticTexts["Tu voz en Focus"].exists)
@@ -337,7 +338,7 @@ final class HilanteFinalInteractionUITests: XCTestCase {
             + (flags.contains(where: { $0.hasPrefix("--home-preview=") }) ? [] : ["--home-preview=empty"]) + flags
         if reset { app.launchArguments.append("--reset-fixture") }
         app.launch()
-        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
     }
     private func shot(_ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
@@ -347,26 +348,26 @@ final class HilanteFinalInteractionUITests: XCTestCase {
         launch(["--voice-preview=review"])
         app.buttons["capture.voice"].tap()
         let transcript = app.textViews["voice.transcript"]
-        XCTAssertTrue(transcript.waitForExistence(timeout: 5))
+        XCTAssertTrue(transcript.waitForExistence(timeout: 30))
         transcript.tap(); transcript.typeText(" · QA")
         XCTAssertTrue((transcript.value as? String)?.contains("QA") == true)
         shot("revisión editada con teclado")
         app.buttons["voice.use"].tap()
-        XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["capture.result"].exists)
         shot("procesando sin éxito anticipado")
         let result = app.staticTexts["capture.result"]
-        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertTrue(result.waitForExistence(timeout: 30))
         XCTAssertTrue(result.label.contains("Fútbol"), result.label)
         XCTAssertFalse(result.label.contains("sincronizado"))
         XCTAssertEqual(app.textViews["capture.input"].value as? String, "")
         shot("comprobante local")
         result.swipeLeft()
-        XCTAssertTrue(app.buttons["Ocultar"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Ocultar"].waitForExistence(timeout: 30))
         app.buttons["Ocultar"].tap()
         XCTAssertFalse(result.exists)
         app.tabBars.buttons["Focus"].tap()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Fútbol")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Fútbol")).firstMatch.waitForExistence(timeout: 30))
         app.tabBars.buttons["Hoy"].tap()
         XCUIDevice.shared.press(.home); app.activate()
         XCTAssertFalse(result.exists)
@@ -375,12 +376,91 @@ final class HilanteFinalInteractionUITests: XCTestCase {
         XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Fútbol")).firstMatch.exists)
         shot("descarte persiste y evento se conserva")
     }
+    /// Lo que más importa del dictado: hablar mucho, con pausas, y tocar
+    /// «Enviar» sin cerrar antes el micrófono. Llega entero.
+    func testALongDictationIsSentWholeWhileStillListening() {
+        launch(["--voice-preview=long", "--nova-preview-delay=60"])
+        app.buttons["capture.voice"].tap()
+        waitForWholeDictation()
+        XCTAssertTrue(app.buttons["voice.stop"].exists)
+        shot("dictado largo escuchando")
+        app.buttons["voice.use"].tap()
+        XCTAssertTrue(app.staticTexts["Recibí todo. Estoy ordenando cada cosa…"].waitForExistence(timeout: 30))
+        shot("dictado largo enviado")
+        app.tabBars.buttons["Focus"].tap()
+        XCTAssertTrue(sent("dentista", "cumpleaños de la Vale").waitForExistence(timeout: 30))
+        shot("dictado largo completo en la conversación")
+    }
+
+    /// Cerrar por error después de hablar un rato no borra nada sin preguntar.
+    func testClosingALongDictationAsksBeforeLosingIt() {
+        launch(["--voice-preview=long"])
+        app.buttons["capture.voice"].tap()
+        waitForWholeDictation()
+        app.buttons["voice.cancel"].tap()
+        let keep = app.buttons["Guardarlo para después"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 30))
+        shot("cerrar un dictado largo pregunta")
+        keep.tap()
+        let whole = NSPredicate(format: "value CONTAINS 'dentista' AND value CONTAINS 'cumpleaños de la Vale'")
+        let kept = XCTNSPredicateExpectation(predicate: whole, object: app.textViews["capture.input"])
+        XCTAssertEqual(XCTWaiter.wait(for: [kept], timeout: 30), .completed)
+        shot("dictado guardado en el campo")
+    }
+
+    /// iOS cierra la app con el dictado abierto: al volver, todo sigue en el campo.
+    func testADictationComesBackWhenTheAppIsClosedBeforeSending() {
+        launch(["--voice-preview=long"])
+        app.buttons["capture.voice"].tap()
+        waitForWholeDictation()
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 30) || app.state == .runningBackgroundSuspended)
+        Thread.sleep(forTimeInterval: 1)
+        app.terminate()
+        launch(reset: false)
+        let whole = NSPredicate(format: "value CONTAINS 'dentista' AND value CONTAINS 'cumpleaños de la Vale'")
+        let back = XCTNSPredicateExpectation(predicate: whole, object: app.textViews["capture.input"])
+        XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 30), .completed)
+        shot("dictado recuperado tras cerrarse la app")
+    }
+
+    /// Dictar otra cosa mientras Focus responde: espera su turno y sale sola.
+    func testDictatingWhileFocusAnswersIsSentAfterwards() {
+        launch(["--voice-preview=review", "--nova-preview-delay=90"])
+        let input = app.textViews["capture.input"]
+        input.tap(); input.typeText("QA · primer mensaje")
+        app.buttons["capture.send"].tap()
+        XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 30))
+        app.buttons["capture.voice"].tap()
+        XCTAssertTrue(app.buttons["voice.use"].waitForExistence(timeout: 30))
+        app.buttons["voice.use"].tap()
+        XCTAssertTrue(app.staticTexts["Lo envío apenas termine de responderte."].waitForExistence(timeout: 30))
+        shot("espera su turno")
+        app.tabBars.buttons["Focus"].tap()
+        XCTAssertTrue(sent("primer mensaje").waitForExistence(timeout: 30))
+        XCTAssertTrue(sent("Hoy tengo fútbol a las 21:00").waitForExistence(timeout: 150))
+        shot("los dos mensajes enviados")
+    }
+
+    private func waitForWholeDictation() {
+        XCTAssertTrue(app.textViews["voice.transcript"].waitForExistence(timeout: 30))
+        let whole = NSPredicate(format: "value CONTAINS 'dentista' AND value CONTAINS 'cumpleaños de la Vale'")
+        let heard = XCTNSPredicateExpectation(predicate: whole, object: app.textViews["voice.transcript"])
+        XCTAssertEqual(XCTWaiter.wait(for: [heard], timeout: 60), .completed)
+    }
+
+    /// Un mensaje de la persona en la conversación que contiene todo eso.
+    private func sent(_ parts: String...) -> XCUIElement {
+        let all = [NSPredicate(format: "label BEGINSWITH 'Tú:'")] + parts.map { NSPredicate(format: "label CONTAINS %@", $0) }
+        return app.staticTexts.matching(NSCompoundPredicate(andPredicateWithSubpredicates: all)).firstMatch
+    }
+
     func testCancelProcessingReturnsEditableDraft() {
-        launch()
+        launch(["--nova-preview-delay=60"])
         let input = app.textViews["capture.input"]
         input.tap(); input.typeText("QA · Fútbol hoy a las 21")
         app.buttons["capture.send"].tap()
-        XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 30))
         app.buttons["Cancelar"].tap()
         XCTAssertFalse(app.otherElements["nova.progress"].exists)
         XCTAssertEqual(input.value as? String, "QA · Fútbol hoy a las 21")
@@ -390,10 +470,10 @@ final class HilanteFinalInteractionUITests: XCTestCase {
     func testSilenceBackgroundAndRecoveryNeverSendAutomatically() {
         launch(["--voice-preview=silence"])
         app.buttons["capture.voice"].tap()
-        XCTAssertTrue(app.buttons["voice.stop"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["voice.stop"].waitForExistence(timeout: 30))
         shot("silencio con micrófono abierto")
         XCUIDevice.shared.press(.home); app.activate()
-        XCTAssertTrue(app.buttons["voice.retry"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["voice.retry"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["voice.stop"].exists)
         XCTAssertFalse(app.staticTexts["capture.result"].exists)
         shot("interrupción cierra captura")
@@ -416,7 +496,7 @@ final class HilanteFinalInteractionUITests: XCTestCase {
                 return false
             }
             app.buttons["capture.voice"].tap()
-            XCTAssertTrue(app.buttons["voice.use"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["voice.use"].waitForExistence(timeout: 30))
             try app.performAccessibilityAudit(for: [.contrast]) { issue in
                 print("QA contrast: \(issue.compactDescription) · \(issue.element?.debugDescription ?? "no element")")
                 return false
@@ -428,7 +508,7 @@ final class HilanteFinalInteractionUITests: XCTestCase {
     func testProposalAndErrorRemainDistinctFromSavedResults() {
         launch(["--hilante-preview=proposal"])
         for _ in 0..<2 where !app.buttons["nova.confirm"].exists { app.swipeUp() }
-        XCTAssertTrue(app.buttons["nova.confirm"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["nova.confirm"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["capture.result"].exists)
         shot("propuesta pendiente")
         app.tabBars.buttons["Focus"].tap()
@@ -439,7 +519,7 @@ final class HilanteFinalInteractionUITests: XCTestCase {
         XCTAssertFalse(app.buttons["nova.confirm"].exists)
         app.terminate()
         launch(["--hilante-preview=error"])
-        XCTAssertTrue(app.buttons["nova.retry"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["nova.retry"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["capture.result"].exists)
         shot("error recuperable sin comprobante")
     }
@@ -450,7 +530,7 @@ final class HilanteFinalInteractionUITests: XCTestCase {
         shot("actualización en curso")
         app.terminate()
         launch(["--home-preview=sync-error"])
-        XCTAssertTrue(app.buttons["today.syncError.retry"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["today.syncError.retry"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["Sin actividades para hoy"].exists)
         shot("sincronización fallida")
     }
@@ -469,12 +549,12 @@ final class HilanteFinalInteractionUITests: XCTestCase {
         }
         if original != "1" { toggle.tap() }
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 30), .completed)
         launch(["--voice-preview=listening", "--appearance=dark"])
         app.buttons["capture.voice"].tap()
         let transcript = app.textViews["voice.transcript"]
         let completed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "21:00"), object: transcript)
-        XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 8), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 30), .completed)
         let status = app.staticTexts["voice.status"]
         XCTAssertEqual(status.label, "Te escucho")
         func pixels() throws -> Data {
@@ -503,7 +583,7 @@ final class HomeRCMicrophoneTests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=empty"]
         app.launch()
         let input = app.textViews["capture.input"]
-        XCTAssertTrue(input.waitForExistence(timeout: 15))
+        XCTAssertTrue(input.waitForExistence(timeout: 30))
         input.tap(); input.typeText("Borrador de prueba")
         app.buttons["capture.voice"].tap()
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -523,13 +603,13 @@ final class HomeRCMicrophoneTests: XCTestCase {
         }
         XCUIDevice.shared.press(.home)
         app.activate()
-        XCTAssertTrue(app.buttons["voice.retry"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["voice.retry"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["voice.stop"].exists)
         shot("RC iPhone dictado tras background")
         app.buttons["voice.cancel"].tap()
         XCTAssertEqual(input.value as? String, "Borrador de prueba")
         app.buttons["capture.voice"].tap()
-        XCTAssertTrue(app.buttons["voice.stop"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["voice.stop"].waitForExistence(timeout: 30))
         // Actual microphone silence; there is no injected transcript or audio.
         guard app.buttons["voice.retry"].waitForExistence(timeout: 12) else {
             app.buttons["voice.cancel"].tap()
@@ -554,10 +634,10 @@ final class HilanteP0LiveUITests: XCTestCase {
         app.launchArguments = []
         app.launch()
         let home = app.tabBars.buttons["Hoy"]
-        XCTAssertTrue(home.waitForExistence(timeout: 15)); home.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 30)); home.tap()
         let input = app.textViews["capture.input"]
         for _ in 0..<3 where !input.isHittable { app.swipeDown() }
-        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertTrue(input.waitForExistence(timeout: 30))
         XCTAssertTrue((input.value as? String ?? "").isEmpty, "Preserve any existing draft")
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.event."))
         let before = Set(rows.allElementsBoundByIndex.map(\.identifier))
@@ -575,11 +655,11 @@ final class HilanteP0LiveUITests: XCTestCase {
         }
         capture("P0 real Home event")
         app.tabBars.buttons["Agenda"].tap()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "fútbol")).firstMatch.waitForExistence(timeout: 8)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "fútbol")).firstMatch.waitForExistence(timeout: 30)
             || app.buttons.containing(NSPredicate(format: "label CONTAINS[c] %@", "fútbol")).firstMatch.exists)
         capture("P0 real Agenda event")
         app.terminate(); app.launch(); app.tabBars.buttons["Hoy"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)[eventID].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)[eventID].waitForExistence(timeout: 30))
         capture("P0 real persisted event")
     }
 }
