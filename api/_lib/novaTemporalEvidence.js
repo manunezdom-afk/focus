@@ -75,6 +75,23 @@ export function shiftMinutes(text) {
   return shifts.length === 1 && Number.isSafeInteger(shifts[0]) && Math.abs(shifts[0]) <= 720 ? shifts[0] : null
 }
 
+/**
+ * «Alárgala media hora», «que dure 20 minutos más», «acórtala una hora»: cuánto cambia
+ * lo que dura, con signo. «Hazla de 2 horas» o «alárgala a 2 horas» dicen el total.
+ */
+export function lengthChange(text) {
+  const value = norm(text)
+  if (/[?¿]|\b(?:no|nunca|quizas|tal vez|a lo mejor)\b/.test(value)) return null
+  const found = [...value.matchAll(new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\b`, 'g'))]
+  if (found.length !== 1) return null
+  const before = value.slice(0, found[0].index), after = value.slice(found[0].index + found[0][0].length)
+  if (/\b(?:a|de|hasta)\s*$/.test(before)) return null
+  const shorter = /\b(?:acort|recort|reduc|achic)\w*/.test(before) || /^\s+(?:menos|mas\s+cort\w*)\b/.test(after)
+  const longer = /\b(?:alarg|extiend|extend|agrand|prolong|agreg|sum)\w*/.test(before) || /^\s+mas\s+larg/.test(after)
+    || /\bdur\w*/.test(before) && /^\s+mas\b(?!\s+(?:tarde|temprano))/.test(after)
+  return shorter || longer ? (shorter ? -1 : 1) * minutesIn(found[0]) : null
+}
+
 export function relativeTimeEvidence(text) {
   const value = norm(text)
   // A different civil day/reference is not an offset from now. Nor is a

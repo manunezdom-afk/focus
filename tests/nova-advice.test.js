@@ -100,7 +100,9 @@ test('«organízame el miércoles» propone una hora en vez de preguntarla', () 
   const text = 'organízame el miércoles para estudiar teorías 3 horas sin mover lo que ya tengo'
   const free = run(text, [{ ...block, time: '15:00' }])
   assert.equal(free.mode, 'proposal', String(free.validation.issues)); assert.equal(free.actions.length, 0)
-  assert.ok(run(text, [{ ...block, time: '10:00' }]).validation.issues.includes('planned_schedule_conflict'))
+  // Encima de la reunión de las 11: se corre a cuando termina.
+  const busy = run(text, [{ ...block, time: '10:00' }])
+  assert.deepEqual(busy.proposed_actions.map(({ event }) => [event.time, event.endTime]), [['12:00 PM', '3:00 PM']])
 })
 test('ajustar la propuesta en pantalla con palabras normales', () => {
   const pendingProposal = { id: 'propuesta-1', originalRequest: 'organízame el miércoles para estudiar teorías 3 horas',

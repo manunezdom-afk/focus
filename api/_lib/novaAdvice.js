@@ -183,6 +183,22 @@ export function isAdvising(history = []) {
   const last = history.at(-1), text = norm(last?.content)
   return last?.role === 'assistant' && !receipt.test(text) && (text.length >= 80 || adviceClocks(text).length > 0)
 }
+const planVerb = '(?:plane(?:ar|a|ame|emos)|planifi(?:car|ca|came|quemos)|organi(?:zar|za|zame|cemos)|orden(?:ar|a|ame|emos)|prepar(?:ar|a|ame|emos)|arm(?:ar|a|ame|emos)|repart(?:ir|e|eme|amos)|distribu(?:ir|ye|yeme|yamos))'
+const planNoun = '(?:dias?|hoy|manana|tarde|noche|semana|finde|fin de semana|agenda|horario|pendientes|tareas|lunes|martes|miercoles|jueves|viernes|sabado|domingo)'
+const planRequest = new RegExp(`\\b${planVerb}\\s+(?:bien\\s+)?(?:(?:el|la|lo|los|las|mi|mis|todo|toda|de|este|esta)\\s+)*${planNoun}\\b`)
+/** «Ayúdame a planear mi semana», «organízame el día», «prepárame mañana»: pide un plan. */
+export const asksPlan = text => planRequest.test(norm(text)) && !/\b(?:tengo que|debo|recuerd\w*|acuerd\w*|anota\w*|no (?:quiero|me))\b/.test(norm(text).split(planRequest)[0])
+/**
+ * Pidió un plan y Focus le preguntó qué tiene que hacer: lo que cuente ahora se
+ * reparte en su agenda. Antes quedaba como pendientes sueltos, sin plan.
+ */
+export function buildingPlan(message, history = []) {
+  const said = norm(message).trim(), last = history.at(-1)
+  if (last?.role !== 'assistant' || /[?¿]/.test(message) || acceptance.test(said) || /\b(?:nada|gracias|olvidalo|dejalo|chao|no quiero|mejor no)\b/.test(said)) return false
+  const from = history.findLastIndex(item => item?.role === 'user' && asksPlan(item.content))
+  const since = history.slice(from + 1)
+  return from >= 0 && since.filter(item => item?.role === 'user').length <= 2 && !since.some(item => item?.role === 'assistant' && /\bpropuesta\b|\bte propongo\b/.test(norm(item.content)))
+}
 /** «¿Qué guardaste?», «¿lo agendaste?», «¿quedó para el jueves?»: pregunta por lo ya hecho. */
 export const asksWhatWasDone = text => /\b(?:guard|agend|anot|cre|borr|elimin|cambi|movi|mov|hic|hiz|pus|dej|registr|program|agreg|complet|record)(?:aste|iste|astes|istes|ast|ieron|aron)?\b|\b(?:quedo|quedaron|esta|estan) (?:guardad|agendad|anotad|listo)|\bquedo\b/.test(norm(text))
   && (/[?¿]/.test(text) || /^(?:y |pero |oye )*(?:que|cual|lo|la|los|las|donde|cuando|para cuando|a que hora|me)\b/.test(norm(text).trim()))

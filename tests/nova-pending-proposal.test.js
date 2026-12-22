@@ -82,11 +82,14 @@ test('a replacement cannot omit a requested activity, shorten its duration or cr
  const omitted=revisedActions().slice(1)
  const shortened=revisedActions();shortened[0].durationMinutes=120
  const late=revisedActions();late[0].time='18:00';late[1].time='16:00'
- for(const actions of [omitted,shortened,late]){
+ for(const actions of [omitted,shortened]){
   const out=validate(wirePlan(actions,{mode:'proposal'}))
   assert.equal(out.validation.ok,false,JSON.stringify(out))
   assert.equal(out.replacesProposalId,undefined);assert.equal(out.actions.length+out.proposed_actions.length,0)
  }
+ // Encima del fútbol de las 20: se corre a la tarde y termina a tiempo.
+ const moved=validate(wirePlan(late,{mode:'proposal'}))
+ assert.equal(moved.validation.ok,true);assert.deepEqual(moved.proposed_actions.map(({event})=>`${event.title} ${event.time}-${event.endTime}`),['Gym 4:00 PM-5:00 PM','Focus 5:00 PM-8:00 PM'])
 })
 
 test('refinement preserves fixed saved events rather than converting them into movable draft blocks',()=>{

@@ -4,8 +4,8 @@ import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractRes
 import { NOVA_DOUBTS, activeIntentText, conversationReply, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
-import { acceptedAdvice, asksAdvice, freeSlots, isAdvising, relevantDiscussed, settleOldDays, splitConversation } from './novaAdvice.js'
-import { NOVA_REMINDER } from './novaPrompt.js'
+import { acceptedAdvice, asksAdvice, asksPlan, buildingPlan, freeSlots, isAdvising, relevantDiscussed, settleOldDays, splitConversation } from './novaAdvice.js'
+import { NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_REMINDER } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
 import { activePendingProposal } from './novaPendingProposal.js'
@@ -83,14 +83,16 @@ export function prepareNovaRoute(body, dateContext, route) {
   const intent = activeIntentText(body.message, body.history)
   const times = clockMentions(intent).length + relativeOffsets(intent).length
   // Con los huecos ya calculados el consejo es concreto y no choca con la agenda.
-  let slots = !body.pendingReview && (!times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message) : null
+  const { earlier, live } = splitConversation(body.history, body.clientNow)
+  const building = !body.pendingProposal && !body.pendingReview && buildingPlan(body.message, live)
+  let slots = !body.pendingReview && (building || !times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message) : null
   // Un relato largo esconde más de una cosa aunque nombre una sola hora.
   const severalActivities = times >= 2 || times === 1 && (temporalClauses(intent).length >= 2 || intent.length > 240)
-  const { earlier, live } = splitConversation(body.history, body.clientNow)
   const earlierConversation = earlier.map(item => `${item.role === 'user' ? 'Persona' : 'Focus'}: ${item.content.slice(0, 400)}`)
   // Hace falta solo con conversación previa, que es lo que la IA imita. Con una propuesta
   // abierta la hora nueva la ajusta: ahí mandan sus propias reglas.
-  const reminder = body.pendingProposal || body.pendingReview || !body.history.length ? '' : NOVA_REMINDER
+  const reminder = body.pendingProposal || body.pendingReview ? '' : building ? NOVA_BUILDING_PLAN
+    : (body.history.length ? NOVA_REMINDER : '') + (asksPlan(body.message) && !body.tasks.some(task => !task.done) ? NOVA_EMPTY_PLAN : '')
   // La conversación pesa más que la parte menos relevante de la agenda cuando no
   // cabe todo: perder el hilo se nota más que no ver un pendiente lejano.
   const openTurns = Math.min(live.length, 10)
@@ -105,7 +107,7 @@ export function prepareNovaRoute(body, dateContext, route) {
         if (context.tasks.length > 2) { context.tasks.pop(); continue }
         if (context.events.length > 5) { context.events.pop(); continue }
       }
-      return { ...route, maxInputTokens, systemPrompt, history, reminder, memories: evidence,
+      return { ...route, maxInputTokens, systemPrompt, history, reminder, building, memories: evidence,
         inputTokens: novaInputUpperBound({ systemPrompt, message: body.message + reminder, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
@@ -236,7 +238,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut }
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building }
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
       // muestra como propuesta, y nada se guarda sin que la persona la acepte.

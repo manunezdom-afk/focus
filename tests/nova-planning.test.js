@@ -21,9 +21,18 @@ test('minimum start time and requested work duration cannot silently disappear',
  const short=evaluate([event('Focus','09:00',60),event('Gym','13:00')])
  assert.ok(short.validation.issues.includes('planned_duration_constraint'))
 })
-test('plans cannot overlap each other or known occupied blocks',()=>{
- assert.ok(evaluate([event('Focus','09:00',180),event('Gym','11:00')]).validation.issues.includes('planned_schedule_conflict'))
- assert.ok(evaluate([event('Focus','09:00',180),event('Gym','19:30')]).validation.issues.includes('planned_schedule_conflict'))
+test('a block the AI left on top of another moves to the nearest free time of that part of the day',()=>{
+ const hours=out=>{assert.equal(out.validation.ok,true,String(out.validation.issues));return out.proposed_actions.map(({event})=>`${event.title} ${event.time}-${event.endTime}`)}
+ assert.deepEqual(hours(evaluate([event('Focus','09:00',180),event('Gym','11:00')])),['Focus 9:00 AM-12:00 PM','Gym 12:00 PM-1:00 PM'])
+ assert.deepEqual(hours(evaluate([event('Focus','09:00',180),event('Gym','19:30')])),['Focus 9:00 AM-12:00 PM','Gym 7:00 PM-8:00 PM'])
+ // El texto de la IA nombraba la hora anterior: no se muestra junto a la nueva.
+ const told=validateNovaPlan({payload:wirePlan([event('Focus','09:00',180),event('Gym','11:00')],{userConfirmationText:'Focus a las 09:00 y Gym a las 11:00.'}),userMessage:message,dateContext,requestId:'plan-2',events:[]})
+ assert.doesNotMatch(told.follow_up_question||'',/11:00/)
+})
+test('plans cannot overlap each other or known occupied blocks when nothing can move',()=>{
+ // Todo el día ocupado.
+ const full=[{id:'work',title:'Trabajo',date:'2026-09-09',time:'9:00 AM',endTime:'11:00 PM'}]
+ assert.ok(evaluate([event('Focus','09:00',180),event('Gym','13:00')],{events:full}).validation.issues.includes('planned_schedule_conflict'))
 })
 test('planning may schedule a real task, never invent a new objective',()=>{
  const context={userMessage:'organízame la tarde de mañana',tasks:[{id:'economics',label:'Estudiar economía'}],events:[]}

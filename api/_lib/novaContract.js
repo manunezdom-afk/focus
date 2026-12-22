@@ -4,7 +4,7 @@ import { hasExplicitEditIntent, hasExplicitDeleteIntent } from './calendarIntent
 import { userMentionedExplicitDuration, userAskedToBlockTime } from './durations.js'
 import { addCivilDays, validTimezone, buildDateContext } from './dateContext.js'
 import { daysOff, activePendingProposal, pendingChanges, pendingProposalSchedules, pendingReplacementIssues, sanitizePendingProposal } from './novaPendingProposal.js'
-import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets, afterOffsets, shiftMinutes, noticeOffsets } from './novaTemporalEvidence.js'
+import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets, afterOffsets, lengthChange, shiftMinutes, noticeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, adviceNamesDay, adviceSays, asksAdvice, asksWhatWasDone, backedRecap, fixDayNames, repeatsLast, talkingAbout } from './novaAdvice.js'
 import { explicitClockEvidence, personalCaptureEvidence, clockMentions, clockRanges, saysClock, saysStart, saysEnd, contradictsClock } from './novaCaptureEvidence.js'
 
@@ -411,7 +411,7 @@ function planningIssues(schedules, events, scope, dateContext) {
       const word = title.match(/[a-z]{4,}/)?.[0]?.replace(/(?:ar|er|ir|io|o)$/, '')
       const position = word ? clause.indexOf(word) : -1
       return { title, distance: subjectStem ? title.includes(subjectStem) ? 0 : Infinity
-        : position < 0 ? Infinity : Math.abs(position - offset) }
+        : position < 0 ? Infinity : position < offset ? offset - position : position - offset + 30 }
     }).sort((a,b) => a.distance-b.distance)
     const candidate = candidates[0]
     if (subjectStem && (!candidate || !Number.isFinite(candidate.distance))) { issues.add('planned_missing_activity'); continue }
@@ -431,6 +431,36 @@ function planningIssues(schedules, events, scope, dateContext) {
     if (maximum ? minutes > required : minimum ? minutes < required : minutes !== required) issues.add('planned_duration_constraint')
   }
   return [...issues]
+}
+/**
+ * Mover un bloque del plan puede dejarlo encima de otro. Si su hora la eligió la IA,
+ * se corre al hueco más cercano de la misma mañana, tarde o noche; lo que dijo la
+ * persona no se toca, y si no cabe queda como estaba para avisar del choque.
+ */
+function makeRoom(incoming, { events, kept, said, dateContext }) {
+  const span = (date, from, to) => ({ date, from, to: Math.max(from, to ?? from) })
+  const clash = (a, b) => a.date === b.date && (a.from === b.from || a.to > a.from && b.from >= a.from && b.from < a.to || b.to > b.from && a.from >= b.from && a.from < b.to)
+  const edited = new Set(incoming.map(a => a?.targetEventId).filter(Boolean))
+  const placed = events.filter(event => !edited.has(event.id)).flatMap(event => {
+    const [start, end] = String(event.time || '').split(/\s+-\s+/), from = clockMinutes(start)
+    return from === null ? [] : [span(event.date, from, clockMinutes(event.endTime || end))]
+  })
+  const blocks = incoming.map(a => a?.type === 'create_event' && validCivilDate(a.dateISO) && validClockTime(a.time)
+    ? span(a.dateISO, clockMinutes(a.time), clockMinutes(a.time) + (a.durationMinutes || 0)) : null)
+  const stays = blocks.map((block, index) => !!block && (saysClock(said, incoming[index].time)
+    || kept.some(item => norm(item.title) === norm(incoming[index].title) && item.date === block.date && clockMinutes(item.time) === block.from)))
+  placed.push(...blocks.filter((block, index) => stays[index]))
+  return incoming.map((a, index) => {
+    const block = blocks[index]
+    if (!block || stays[index]) return a
+    const length = block.to - block.from, now = block.date === dateContext?.todayISO ? clockMinutes(dateContext.currentTime24) ?? 0 : 0
+    const [opens, closes] = [[8 * 60, 13 * 60], [13 * 60, 19 * 60], [19 * 60, 23 * 60]].find(([, end]) => block.from < end) || [0, 1440]
+    const free = from => !placed.some(other => clash(span(block.date, from, from + length), other))
+    const steps = Array.from({ length: 24 }, (_, step) => (step + 1) * 15).flatMap(step => [block.from + step, block.from - step])
+    const from = free(block.from) ? block.from : steps.find(at => at >= Math.max(opens, now) && at < closes && at + length <= 23 * 60 && free(at)) ?? block.from
+    placed.push(span(block.date, from, from + length))
+    return from === block.from ? a : { ...a, time: `${String(Math.floor(from / 60)).padStart(2, '0')}:${String(from % 60).padStart(2, '0')}` }
+  })
 }
 // Infinitive/reflexive forms share evidence only for creation titles. This
 // never broadens ID/reference matching for edits or destructive actions.
@@ -1108,7 +1138,7 @@ function spanFrom(time, text) {
 }
 /** Single, provider-independent gate. Returns a plan; persistence happens in Focus. */
 export function validateNovaPlan({ payload, userMessage = '', history = [], events = [], tasks = [],
-  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false } = {}) {
+  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false } = {}) {
   const id = requestId || reqId || null
   const issues = []
   const doubts = new Set()
@@ -1179,9 +1209,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   }
   // «Ya, guárdalo» con la propuesta en pantalla es aplicarla tal como se ve.
   const applies = !!pendingReview && mode !== 'proposal_discard' && /\bpropuesta\b/.test(norm(history.findLast(item => item?.role === 'assistant')?.content)) && /\b(?:guard|agend|aplic|anot|confirm|hazlo)/.test(norm(userMessage)) && permitsProposalDecision(userMessage, 'confirm')
-  // «Ok», y la IA habla otra vez de confirmar el plan: la persona ya contestó.
+  // «Ok» o «listo» a la propuesta, y la IA pregunta otra vez o cambia de tema: la persona ya contestó.
+  const offered = norm(history.findLast(item => item?.role === 'assistant')?.content)
   const asksAgain = !!pendingReview && !incoming.length && ['chat_only', 'clarification'].includes(mode) && permitsProposalDecision(userMessage, 'confirm')
-    && /\b(?:confirm|aplic|guard|agend|propuest|plan)/.test(norm(`${payload.clarificationQuestion || ''} ${payload.userConfirmationText || ''}`))
+    && (/\b(?:propuesta|propongo|confirmas|aplicar)\b/.test(offered) || /\b(?:confirm|aplic|guard|agend|propuest|plan)/.test(norm(`${payload.clarificationQuestion || ''} ${payload.userConfirmationText || ''}`)))
   if ((mode === 'confirmation' && !incoming.length) || mode === 'proposal_discard' || applies || asksAgain) {
     const reviewed = sanitizePendingReview(pendingReview)
     const decision = mode === 'proposal_discard' ? 'discard' : 'confirm'
@@ -1217,7 +1248,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   // Ponerle hora a un pendiente es darle su bloque en la agenda, igual que a los demás.
   const timesTask = a => a?.type === 'edit_task' && !!a.time && !!a.dateISO && !saysClock(String(userMessage), a.time)
   const placesTask = a => a?.type === 'edit_task' && !!a.dateISO && tasks.some(task => task?.id === a.targetTaskId && !task.done)
-  const plans = !accepted && mode === 'proposal' && incoming.length > 0 && incoming.every(a => a?.type === 'create_event' || timesTask(a) || placesTask(a)) && asksAdvice(userMessage)
+  const plans = !accepted && mode === 'proposal' && incoming.length > 0 && incoming.every(a => a?.type === 'create_event' || timesTask(a) || placesTask(a)) && (building || asksAdvice(userMessage))
   // «Mañana no puedo», ahora o en un ajuste anterior: el plan no usa esos días.
   const offNow = pendingReview || pending ? daysOff(userMessage) : []
   const daysLeftOut = [...offNow, ...(pending || revised ? String((pending || pendingReview).originalRequest).split('\n').flatMap(daysOff) : [])
@@ -1300,7 +1331,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     }
     spaced = dates
   }
-  for (const [index, original] of (planning ? incoming : pastMidnight(inSpokenOrder(incoming, userMessage), userMessage)).entries()) {
+  for (const [index, original] of (planning ? makeRoom(incoming, { events, dateContext, kept: pendingProposalSchedules(pending || pendingProposal, events),
+    said: [(pending || pendingReview)?.originalRequest, ...history.filter(item => item?.role === 'user').slice(-3).map(item => item.content), userMessage].filter(Boolean).join('\n') }) : pastMidnight(inSpokenOrder(incoming, userMessage), userMessage)).entries()) {
     let a = original
     const reject = code => { issues.push(code); failed.push({ action: original, code }) }
     const doubt = code => unsure(code, reject)
@@ -1501,8 +1533,12 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
           && (/\b(?:vuelv\w*|volvemos|volver|regres\w*|termin\w*|acab\w*|hasta)\b/.test(norm(own)) || /\b(?:salgo|sale|salimos)\b/.test(norm(own)) && /\b(?:trabaj\w*|clases?|turno|colegio|universidad|oficina|escuela|prueba)\b/.test(norm(original.title)))
           && !/\b(?:empi\w*|part\w*|desde)\b/.test(norm(own)) ? to12h(a.time) : null
         if (ending) a = { ...a, time: null, durationMinutes: 0, dateISO: a.dateISO === original.date ? null : a.dateISO }
+        // «Alárgala media hora» le suma a lo que ya dura; la IA a veces mandaba solo la media hora.
+        const change = planning || undoing || starts === null || a.time && clockMinutes(a.time) !== starts ? null : lengthChange(own)
+        const ends = clockMinutes(original.endTime || String(original.time || '').split(/\s+-\s+/)[1]), lasts = ends > starts ? ends - starts : 60
+        if (change !== null && lasts + change > 0) a = { ...a, time: null, durationMinutes: lasts + change }
         // «Hazla de 2 horas» cambia cuánto dura, no cuándo empieza.
-        const newLength = a.durationMinutes > 0 && userMentionedExplicitDuration(scope) && /\b(?:haz\w*|dur\w*|alarg\w*|acort\w*|extiend\w*)\b/.test(scopeNorm)
+        const newLength = a.durationMinutes > 0 && (change !== null || userMentionedExplicitDuration(scope) && /\b(?:haz\w*|dur\w*|alarg\w*|acort\w*|extiend\w*)\b/.test(scopeNorm))
         // «El dentista al final es a las 7» nombra el evento y la hora: basta. Solo se
         // duda si ese evento ya empezó hoy: «seguir con X a las 12» es otro bloque.
         const at = startMinutes(original)
