@@ -23,7 +23,9 @@ export function budgetAlertPercentages() {
 const chatRequestCap = () => numeric('AI_MAX_COST_PER_REQUEST_USD', 0.01, 0.01)
 export function admissionPolicy({ photo = false } = {}) {
   return {
-    requests_per_minute: Math.floor(numeric('AI_USER_REQUESTS_PER_MINUTE', 5, 30)), max_concurrent: 1, lease_seconds: 55,
+    // Conversar es responder corto y seguido («sí», «a las 5», «bórrala»): con 5 por
+    // minuto se cortaba una charla normal. El gasto lo limitan los topes de abajo.
+    requests_per_minute: Math.floor(numeric('AI_USER_REQUESTS_PER_MINUTE', 15, 30)), max_concurrent: 1, lease_seconds: 55,
     // Total de todos los usuarios juntos: US$1 al día y US$15 en 30 días (aprobado por el dueño, 2026-12-21).
     daily_budget_usd: numeric('AI_DAILY_BUDGET_USD', 1, 1), monthly_budget_usd: numeric('AI_MONTHLY_BUDGET_USD', 15, 15),
     // Red de seguridad por persona, invisible en uso normal: 30 mensajes cuestan unos

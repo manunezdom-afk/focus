@@ -28,6 +28,8 @@ test('chat has hard limits per request, UTC day and rolling month', () => {
   try {
     const p=admissionPolicy()
     assert.equal(p.monthly_budget_usd,15);assert.equal(p.daily_budget_usd,1)
+    // Una charla de respuestas cortas pasa fácil de cinco mensajes por minuto.
+    assert.equal(p.requests_per_minute,15)
     assert.equal(p.user_daily_budget_usd,.15);assert.equal(p.user_monthly_budget_usd,1.5);assert.equal(p.request_budget_usd,.01)
     assert.equal(p.sol_enabled,false)
     assert.equal(admissionPolicy({photo:true}).request_budget_usd,.05)
