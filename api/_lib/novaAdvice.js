@@ -203,6 +203,9 @@ export const asksPlan = text => planRequest.test(norm(text)) && !/\b(?:tengo que
 export const plansWhatItSays = text => asksPlan(text) && clockMentions(text).length < 2 && (/(?<!\bque )\b(?:tengo que|necesito|debo|hay que|quiero) (?!(?:planea|planifica|organiza|ordena|prepara|arma|reparti|distribui|sabe|ve)r)[a-z]+(?:ar|er|ir)(?:me|l[aeo]s?)?\b/.test(norm(text)) || /:\s*[a-z]+(?:ar|er|ir)(?:me|l[aeo]s?)?\b/.test(norm(text)))
 /** «Nada más», «eso es todo»: terminó de contar qué va en el plan. */
 export const thatIsAll = text => /^\W*(?:no,? )?(?:(?:creo que |por ahora |ya )*(?:nada mas|eso es todo|eso seria(?: todo)?|solo eso|eso no mas|con eso (?:basta|esta bien)|nada|eso))(?:,? (?:por ahora|creo|gracias|esta semana|hoy|manana))*\W*$/.test(norm(text).trim())
+/** «También tengo que lavar el auto», con la propuesta en pantalla: va en el mismo plan. */
+export const addsToPlan = text => !/[?¿]/.test(text) && !/\b(?:no|quita\w*|saca\w*|borra\w*|elimina\w*|cambia\w*|mueve\w*)\b/.test(norm(text)) && (/^\W*(?:y |ah |oye |bueno |ya )*(?:tambien|ademas|agrega\w*|suma\w*|se me olvid\w*|falta\w*|tengo que|necesito)\b/.test(norm(text).trim())
+  || norm(text).length <= 60 && /\btambien\W*$/.test(norm(text)))
 /** Lo que prefiere sobre la hora del día decide «a las 7» antes que la costumbre. */
 export const hourPreferences = memories => memories.map(item => String(item?.content ?? item)).filter(text => /\b(?:prefier\w*|le gusta|te gusta|suele\w*)\b/.test(norm(text)) && /\b(?:manana|mananas|temprano|tarde|tardes|noche|noches)\b/.test(norm(text))).slice(0, 3)
 /**

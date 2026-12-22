@@ -4,8 +4,8 @@ import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractRes
 import { NOVA_DOUBTS, activeIntentText, conversationReply, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
-import { acceptedAdvice, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll } from './novaAdvice.js'
-import { NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_THAT_IS_ALL } from './novaPrompt.js'
+import { acceptedAdvice, addsToPlan, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll } from './novaAdvice.js'
+import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_THAT_IS_ALL } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
 import { activePendingProposal } from './novaPendingProposal.js'
@@ -86,15 +86,18 @@ export function prepareNovaRoute(body, dateContext, route) {
   const { earlier, live } = splitConversation(body.history, body.clientNow)
   const building = !body.pendingProposal && !body.pendingReview && (buildingPlan(body.message, live) || plansWhatItSays(body.message))
   const ahead = looksAhead(body.message)
+  // Solo si lo que está en pantalla es un plan: cambiar o borrar algo suelto no lo es.
+  const adding = !!(body.pendingProposal || body.pendingReview) && addsToPlan(body.message)
+    && [(body.pendingReview || body.pendingProposal).originalRequest || '', ...body.history.slice(-6).filter(item => item.role === 'user').map(item => item.content)].some(asksPlan)
   if (building || ahead) context.events = stillAhead(context.events, dateContext)
-  let slots = !body.pendingReview && (building || !times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message) : null
+  let slots = (adding || !body.pendingReview) && (adding || building || !times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message) : null
   // Un relato largo esconde más de una cosa aunque nombre una sola hora.
   const severalActivities = times >= 2 || times === 1 && (temporalClauses(intent).length >= 2 || intent.length > 240)
   const earlierConversation = earlier.map(item => `${item.role === 'user' ? 'Persona' : 'Focus'}: ${item.content.slice(0, 400)}`)
   // Hace falta solo con conversación previa, que es lo que la IA imita. Con una propuesta
   // abierta la hora nueva la ajusta: ahí mandan sus propias reglas.
   const prefers = clockMentions(body.message).length ? hourPreferences([...body.userMemories, ...body.memories]) : []
-  const reminder = body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
+  const reminder = body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
     : (body.history.length ? NOVA_REMINDER + (ahead ? NOVA_AHEAD : '') : '')
       + (asksPlan(body.message) ? (body.tasks.some(task => !task.done) ? NOVA_PLAN : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : ''))
       + (prefers.length ? ` Una hora sin AM/PM de eso mismo va como prefiere: ${prefers.map(text => `«${text}»`).join(' ')}.` : '')
@@ -112,7 +115,7 @@ export function prepareNovaRoute(body, dateContext, route) {
         if (context.tasks.length > 2) { context.tasks.pop(); continue }
         if (context.events.length > 5) { context.events.pop(); continue }
       }
-      return { ...route, maxInputTokens, systemPrompt, history, reminder, building, memories: evidence,
+      return { ...route, maxInputTokens, systemPrompt, history, reminder, building, adding, memories: evidence,
         inputTokens: novaInputUpperBound({ systemPrompt, message: body.message + reminder, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
@@ -243,7 +246,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building }
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding }
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
       // muestra como propuesta, y nada se guarda sin que la persona la acepte.

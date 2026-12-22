@@ -618,3 +618,25 @@ test('un dictado de cuatro minutos cabe, también dentro de un plan y con la con
     assert.ok(first.history.length >= 8, `${length}: ${first.history.length}`); assert.ok(second.history.length >= 6)
   }
 })
+test('«también tengo que…» se suma al plan que está en pantalla, con su hora', async () => {
+  const pendingReview = { id: 'p-1', originalRequest: 'comprar un regalo', actionLabels: [`Crear: Comprar un regalo · ${days.mañana} · 10:00 AM–11:00 AM`] }
+  const history = chat('Ayúdame a preparar mañana: pregúntame qué tengo que hacer', whatToDo, 'comprar un regalo', 'Preparé una propuesta. Revisa los cambios y pulsa Aplicar para confirmarlos.')
+  const said = 'también tengo que lavar el auto y llamar al banco'
+  const plan = wirePlan([['Comprar un regalo', '10:00', 60], ['Lavar el auto', '11:15', 60], ['Llamar al banco', '12:30', 30]].map(([title, time, durationMinutes]) => create(title, days.mañana, time, said, { durationMinutes })), { mode: 'proposal' })
+  const out = await ask(said, plan, { events: [], tasks: [], history, pendingReview })
+  assert.equal(out.calls, 1); assert.equal(out.replacesProposalId, 'p-1')
+  assert.deepEqual(out.proposed_actions.map(({ event }) => event.title), ['Comprar un regalo', 'Lavar el auto', 'Llamar al banco'])
+  for (const text of [said, 'el gimnasio también', 'ah y se me olvidaba juntarme con un amigo']) assert.match(route(text, { pendingReview, history }).reminder, /le suma algo a la propuesta/, text)
+  // Sacar, cambiar o preguntar no es sumar.
+  for (const text of ['saca el regalo', 'mejor a las 5', '¿también puedo ir al gimnasio?', 'no, tampoco eso']) assert.doesNotMatch(route(text, { pendingReview, history }).reminder, /le suma algo a la propuesta/, text)
+})
+test('lo que prepara algo de la agenda queda antes de que empiece', async () => {
+  const exam = event('e-prueba', 'Prueba de historia', days.viernes, '10:00 AM')
+  const said = 'Ayúdame a preparar «Prueba de historia» del viernes: ármame un plan con mis horas libres.'
+  const plan = (...blocks) => wirePlan(blocks.map(([date, time]) => create('Preparar Prueba de historia', date, time, said, { durationMinutes: 120 })), { mode: 'proposal' })
+  const out = await ask(said, [plan([days.jueves, '08:00'], [days.viernes, '11:00']), plan([days.jueves, '08:00'], [days.jueves, '16:00'])], { events: [exam], tasks: [] })
+  assert.equal(out.calls, 2); assert.ok(out.proposed_actions.every(({ event }) => event.date < days.viernes))
+  // Si insiste, lo que ya no sirve se saca.
+  const kept = await ask(said, plan([days.jueves, '08:00'], [days.viernes, '11:00']), { events: [exam], tasks: [] })
+  assert.deepEqual(kept.proposed_actions.map(({ event }) => event.date), [days.jueves])
+})
