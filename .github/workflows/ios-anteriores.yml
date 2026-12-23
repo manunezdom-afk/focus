@@ -14,10 +14,16 @@ on:
         description: Esperar avisos de verdad (tarda más)
         type: boolean
         default: false
+      versiones:
+        description: Versiones de iOS
+        default: '["17.5", "18.6", "26.2"]'
+      veces:
+        description: Repetir hasta que falle, cada vez con Focus recién instalada
+        default: '1'
 permissions:
   contents: read
 concurrency:
-  group: ios-anteriores-${{ github.ref }}-${{ inputs.pruebas }}-${{ inputs.avisos }}
+  group: ios-anteriores-${{ github.ref }}-${{ inputs.pruebas }}-${{ inputs.avisos }}-${{ inputs.versiones }}-${{ inputs.veces }}
   cancel-in-progress: true
 jobs:
   iphone:
@@ -28,16 +34,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - ios: '17.5'
-            iphone: iPhone SE (3rd generation)
-          - ios: '18.6'
-            iphone: iPhone 16
-          - ios: '26.2'
-            iphone: iPhone 17
+        ios: ${{ fromJSON(inputs.versiones) }}
     env:
       IOS: ${{ matrix.ios }}
-      IPHONE: ${{ matrix.iphone }}
+      IPHONE: ${{ matrix.ios == '17.5' && 'iPhone SE (3rd generation)' || matrix.ios == '18.6' && 'iPhone 16' || 'iPhone 17' }}
+      VECES: ${{ inputs.veces }}
       PRUEBAS: ${{ inputs.pruebas }}
       # xcodebuild se la pasa a las pruebas sin el prefijo.
       TEST_RUNNER_FOCUS_REAL_ALERTS: ${{ inputs.avisos && '1' || '0' }}
@@ -75,10 +76,14 @@ jobs:
           set -o pipefail
           elegidas=()
           for prueba in $PRUEBAS; do elegidas+=("-only-testing:$prueba"); done
-          xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
-            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios -resultBundlePath resultado.xcresult \
-            -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" test-without-building 2>&1 | tee pasos.txt \
-            | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE|identifier: '"
+          for vez in $(seq 1 "$VECES"); do
+            # Recién instalada, el iPhone vuelve a preguntar los permisos.
+            [ "$vez" = 1 ] || { rm -rf resultado.xcresult; xcrun simctl uninstall "$UDID" me.usefocus.app; }
+            xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
+              -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios -resultBundlePath resultado.xcresult \
+              -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" test-without-building 2>&1 | tee pasos.txt \
+              | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE|identifier: '"
+          done
       # Con el permiso que acaban de dar las pruebas de pantalla: los consejos y su orden en
       # la cola de verdad del iPhone. Una prueba omitida no cuenta como buena.
       - name: Consejos con Focus abierto
@@ -99,8 +104,19 @@ jobs:
           xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios -resultBundlePath alarma.xcresult \
             -parallel-testing-enabled NO -testLanguage es -testRegion CL \
-            -only-testing:FocusTests/FocusDataStoreTests/testMovingARingingAlarmPlacesItAtTheNewHour test-without-building 2>&1 \
+            -only-testing:FocusTests/FocusDataStoreTests/testMovingARingingAlarmPlacesItAtTheNewHour test-without-building 2>&1 | tee alarma.txt \
             | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|Executed|TEST EXECUTE"
+          test "$(grep -cE "^Test Case .* passed \(" alarma.txt)" -eq 1
+      # Si Focus se cerró sola, por qué: el informe de la caída, lo que anotó el iPhone y lo último que escribió Focus.
+      - name: Caídas
+        if: failure()
+        run: |
+          sleep 20
+          python3 scripts/ver-caidas.py ~/Library/Logs/DiagnosticReports || true
+          xcrun simctl spawn "$UDID" log show --last 90m --style compact \
+            --predicate 'eventMessage CONTAINS "me.usefocus.app" AND (eventMessage CONTAINS[c] "exited" OR eventMessage CONTAINS "SIG" OR eventMessage CONTAINS[c] "terminat")' | cut -c1-400 | tail -60 || true
+          xcrun xcresulttool export diagnostics --path resultado.xcresult --output-path diagnostico > /dev/null || true
+          find diagnostico -name 'StandardOutputAndStandardError-me.usefocus.app*' -exec tail -n 40 {} + | cut -c1-600 || true
       - name: Resumen
         if: always()
         run: |
