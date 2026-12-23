@@ -1121,9 +1121,10 @@ final class FocusCoreFlowTests: FocusUITestCase {
         screenshot("Conexiones con Google Calendar")
         element("connections.google").tap()
         let connect = element("connector.connect")
-        XCTAssertTrue(connect.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.navigationBars["Google Calendar"].waitForExistence(timeout: 20))
         screenshot("Google Calendar, antes de conectar")
-        for _ in 1...4 where !connect.isHittable { dragForm() }
+        // En un iPhone SE el botón queda más abajo y recién existe al llegar a él.
+        for _ in 1...5 where !(connect.exists && connect.isHittable) { dragForm() }
         screenshot("Google Calendar, el botón")
         connect.tap()
         XCTAssertTrue(element("connector.connected").waitForExistence(timeout: 20))

@@ -46,12 +46,13 @@ Pedido del dueño (23-12-2026), por un amigo suyo que tiene todo en Google Calen
 
 ## Encender Google Calendar
 
-Lo hace el dueño, con su cuenta de Google:
+El cliente OAuth de iOS ya existe («Focus iOS», 12-05-2026), en el proyecto de Google Cloud que usa el «Entrar con Google» de la web. Revisado el 23-12-2026, falta, con el visto bueno del dueño:
 
-1. En Google Cloud, crear un proyecto y activar **Google Calendar API**.
-2. Pantalla de consentimiento: público **Externo**, los dos permisos de la tabla, y publicar la app. En modo de prueba la conexión se cae cada 7 días.
-3. Crear un cliente OAuth de tipo **iOS** con el identificador `me.usefocus.app`.
-4. Pasar solo el **ID de cliente** (no es secreto). Va en `FocusConfig.googleClientID`; con eso aparece en Conexiones. Falta entonces probarlo con una cuenta real, subir `WhatsNew.current` y repartir un build.
+1. Activar **Google Calendar API**: está apagada.
+2. En la marca, cambiar el nombre, que todavía es «kairos», por Focus y poner la página, la privacidad y las condiciones de `usefocus.me`. Es lo que ve la persona al dar permiso, también al entrar en la web.
+3. Sumar los dos permisos de la tabla.
+4. Publicar la app. Hoy está en «Prueba»: solo entran las cuentas anotadas ahí, también en la web, y la conexión se cae cada 7 días.
+5. Poner el ID de cliente (no es secreto) en `FocusConfig.googleClientID`; con eso aparece en Conexiones. Probarlo con una cuenta real, subir `WhatsNew.current` y repartir un build.
 
 Sin verificar, Google muestra una pantalla de advertencia y admite 100 personas en total. La verificación de estos permisos (son «sensibles», no «restringidos») pide el dominio en Search Console, la política de privacidad, un video de la app y el motivo de cada permiso; Google dice que puede tomar hasta 10 días y no pide auditoría.
 
