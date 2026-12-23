@@ -81,6 +81,7 @@
 		D0A762B700000000000000A1 /* ActivityArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B700000000000000A2 /* ActivityArt.swift */; };
 		D0A762B700000000000000A3 /* ActivityArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B700000000000000A2 /* ActivityArt.swift */; };
 		D0A762B800000000000000A1 /* ActivityArtView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B800000000000000A2 /* ActivityArtView.swift */; };
+		D0A762B900000000000000A1 /* VoiceWaveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B900000000000000A2 /* VoiceWaveView.swift */; };
 		D0A763C000000000000000A1 /* Connections.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763C000000000000000A2 /* Connections.swift */; };
 		D0A762B400000000000000A1 /* FreeTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B400000000000000A2 /* FreeTime.swift */; };
 		D0A7000156000000000000C1 /* ProposalPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7000156000000000000C2 /* ProposalPlan.swift */; };
@@ -226,6 +227,7 @@
 		D0A762B000000000000000A2 /* KnowMe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnowMe.swift; sourceTree = "<group>"; };
 		D0A762B700000000000000A2 /* ActivityArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityArt.swift; sourceTree = "<group>"; };
 		D0A762B800000000000000A2 /* ActivityArtView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityArtView.swift; sourceTree = "<group>"; };
+		D0A762B900000000000000A2 /* VoiceWaveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceWaveView.swift; sourceTree = "<group>"; };
 		D0A763C000000000000000A2 /* Connections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Connections.swift; sourceTree = "<group>"; };
 		D0A762B400000000000000A2 /* FreeTime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreeTime.swift; sourceTree = "<group>"; };
 		D0A7000156000000000000C2 /* ProposalPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProposalPlan.swift; sourceTree = "<group>"; };
@@ -408,6 +410,7 @@
 				FA0000000000000000000050 /* Theme.swift */,
 				7C1E5A2D9B3F4E60A1D2C4B1 /* WidgetBridge.swift */,
 				D0A762B800000000000000A2 /* ActivityArtView.swift */,
+				D0A762B900000000000000A2 /* VoiceWaveView.swift */,
 				FA0000000000000000000072 /* SharedComponents.swift */,
 				F20000000000000000000011 /* HilantePresentation.swift */,
 				FA0000000000000000000075 /* FocusConfig.swift */,
@@ -698,6 +701,7 @@
 				D0A762B000000000000000A1 /* KnowMe.swift in Sources */,
 				D0A762B700000000000000A1 /* ActivityArt.swift in Sources */,
 				D0A762B800000000000000A1 /* ActivityArtView.swift in Sources */,
+				D0A762B900000000000000A1 /* VoiceWaveView.swift in Sources */,
 				D0A763C000000000000000A1 /* Connections.swift in Sources */,
 				D0A762B400000000000000A1 /* FreeTime.swift in Sources */,
 				D0A7000156000000000000C1 /* ProposalPlan.swift in Sources */,
@@ -987,7 +991,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 65;
+				CURRENT_PROJECT_VERSION = 66;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1013,7 +1017,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 65;
+				CURRENT_PROJECT_VERSION = 66;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1037,7 +1041,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 65;
+				CURRENT_PROJECT_VERSION = 66;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1063,7 +1067,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 65;
+				CURRENT_PROJECT_VERSION = 66;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

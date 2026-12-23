@@ -58,7 +58,7 @@ La [evaluación remota final V8](qa/ai-experience-remote-final.json) ejecutó lo
 | Qué hace la persona | Qué pasa |
 |---|---|
 | Toca el micrófono | Se abre sin cambiar de pantalla. Las palabras aparecen donde está el cursor a medida que habla. Lo que ya estaba escrito no se toca. |
-| Habla | Lo que el iPhone todavía puede corregir se ve en gris; cuando queda firme pasa al color normal. El cursor es una barra que sube y baja con el volumen real de la voz. |
+| Habla | Sobre el texto se mueven ondas con el nivel real de la voz; en silencio son puntos (build 66, pedido del dueño). Las palabras entran de a una y despacio, y el cursor las acompaña. Lo que el iPhone todavía puede corregir se ve en gris; cuando queda firme pasa al color normal. Con «Reducir movimiento» no hay ondas: dice «Te escucho». |
 | Toca el botón otra vez | Deja de escuchar y espera las últimas palabras. El texto queda en el campo, sin enviar. |
 | Mantiene apretado el botón | Dicta mientras lo aprieta y termina al soltar. Si suelta antes de que el micrófono se abra, se lo dice: no queda escuchando solo. |
 | Toca «Enviar» mientras habla | Espera las últimas palabras y envía todo. |
@@ -68,7 +68,7 @@ La [evaluación remota final V8](qa/ai-experience-remote-final.json) ejecutó lo
 
 Diferencia con Claude Code, a propósito: nunca envía solo. Ahí un segundo toque puede enviar; aquí un mensaje crea o cambia cosas en la agenda, así que siempre se toca «Enviar».
 
-Dónde está cada cosa: `FieldDictation.swift` (empezar, terminar, cancelar, el texto y la barra del cursor), `HilanteTextInput` en `HilantePresentation.swift` (el campo) y `NovaLiveService.swift` (micrófono, reconocedor, silencios y permisos). La voz se transcribe siempre en el iPhone (`requiresOnDeviceRecognition`): el audio no sale del teléfono. Al ocultar la app, entrar una llamada, cambiar de pestaña o abrir otra pantalla encima, el micrófono se cierra en el acto. Las últimas palabras llegan un instante después: quedan en el campo o, si ya se había tocado «Enviar», salen completas en el mensaje. Se dicta en un campo a la vez.
+Dónde está cada cosa: `FieldDictation.swift` (empezar, terminar, cancelar, el texto y la barra del cursor), `VoiceWaveView.swift` (las ondas), `HilanteTextInput` en `HilantePresentation.swift` (el campo) y `NovaLiveService.swift` (micrófono, reconocedor, silencios y permisos). La voz se transcribe siempre en el iPhone (`requiresOnDeviceRecognition`): el audio no sale del teléfono. Al ocultar la app, entrar una llamada, cambiar de pestaña o abrir otra pantalla encima, el micrófono se cierra en el acto. Las últimas palabras llegan un instante después: quedan en el campo o, si ya se había tocado «Enviar», salen completas en el mensaje. Se dicta en un campo a la vez.
 
 Con «Reducir movimiento» la barra no se mueve y las palabras no se desvanecen. VoiceOver no lee las palabras mientras se dicta, para que el micrófono no lo oiga: lee lo dictado, o el problema, al terminar.
 

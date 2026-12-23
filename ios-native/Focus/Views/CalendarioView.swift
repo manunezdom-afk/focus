@@ -385,7 +385,7 @@ private struct CalendarEventCard: View {
 
     var body: some View {
         layout {
-            ActivityArtView(art: event.art, tint: event.artColor, size: 36, motion: isDone ? .still : .loop)
+            ActivityArtView(art: event.art, tint: event.artColor, size: 24, motion: isDone ? .still : .loop)
                 .opacity(isDone ? 0.5 : 1)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -508,7 +508,7 @@ struct NuevoEventoSheet: View {
                             .accessibilityIdentifier("event.title")
                         // Cambia mientras se escribe.
                         let art = ActivityArt.of(title, kind: section.rawValue)
-                        ActivityArtView(art: art, tint: art.color(or: section.color), size: 32)
+                        ActivityArtView(art: art, tint: art.color(or: section.color), size: 24)
                     }
                     // Completado por error no había cómo volver atrás, y ya no avisaba.
                     if original?.status == .done {

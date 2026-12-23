@@ -304,7 +304,7 @@ struct NuevaTareaSheet: View {
                             .titleField($title, focused: $titleFocused)
                             .accessibilityIdentifier("task.title")
                         if let art = ActivityArt.recognize(title) {
-                            ActivityArtView(art: art, tint: art.color(or: Theme.Colors.focusAccent), size: 32)
+                            ActivityArtView(art: art, tint: art.color(or: Theme.Colors.focusAccent), size: 24)
                         }
                     }
                 }

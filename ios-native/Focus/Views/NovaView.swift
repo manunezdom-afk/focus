@@ -493,7 +493,7 @@ private struct ProposalLineRow: View {
 
     @ViewBuilder private var drawing: some View {
         if let art = line.art {
-            ActivityArtView(art: art, tint: tint, size: 28, motion: line.kind == .removal ? .still : .loop)
+            ActivityArtView(art: art, tint: tint, size: 20, motion: line.kind == .removal ? .still : .loop)
         }
     }
 
@@ -528,7 +528,7 @@ private struct NovaSavedActionsView: View {
                 HStack(spacing: 10) {
                     // Solo el nombre: el día y la hora que siguen no dicen de qué es.
                     if !label.hasPrefix("Recordaré"), let art = ActivityArt.recognize(label.components(separatedBy: " · ")[0]) {
-                        ActivityArtView(art: art, tint: art.color(or: Theme.Colors.focusAccent), size: 28)
+                        ActivityArtView(art: art, tint: art.color(or: Theme.Colors.focusAccent), size: 20)
                     }
                     Text(label).fontWeight(.medium).foregroundStyle(Theme.Colors.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)

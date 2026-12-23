@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// El dibujo de una actividad, junto a su nombre: tres personas que se asoman en
-/// una reunión, una pelota que bota en el fútbol. Línea fina, un solo color y un gesto
-/// corto (el dueño los pidió minimalistas). El movimiento lo lleva el sistema (Core
+/// una reunión, una pelota que bota en el fútbol. Línea fina, chico, de un color apagado y
+/// con un gesto corto (el dueño los pidió minimalistas y que no se impongan). El movimiento lo lleva el sistema (Core
 /// Animation), así que una lista llena de dibujos no ocupa a la app.
 struct ActivityArtView: View {
     enum Motion: Equatable {
@@ -16,15 +16,28 @@ struct ActivityArtView: View {
 
     let art: ActivityArt
     var tint: Color
-    var size: CGFloat = 32
+    var size: CGFloat = 22
     var motion: Motion = .loop
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ActivityArtCanvas(art: art, tint: UIColor(tint), motion: reduceMotion ? .still : motion)
+        ActivityArtCanvas(art: art, tint: Self.quiet(tint), motion: reduceMotion ? .still : motion)
             .frame(width: size, height: size)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+
+    /// Casi el gris de los textos secundarios, con un toque del color: varios colores vivos
+    /// juntos en una lista pesaban más que los nombres.
+    static func quiet(_ tint: Color) -> UIColor {
+        let color = UIColor(tint), gray = UIColor(Theme.Colors.textSecondary)
+        return UIColor { traits in
+            var from = (r: CGFloat(0), g: CGFloat(0), b: CGFloat(0), a: CGFloat(0)), to = from
+            gray.resolvedColor(with: traits).getRed(&from.r, green: &from.g, blue: &from.b, alpha: &from.a)
+            color.resolvedColor(with: traits).getRed(&to.r, green: &to.g, blue: &to.b, alpha: &to.a)
+            func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * 0.38 }
+            return UIColor(red: mix(from.r, to.r), green: mix(from.g, to.g), blue: mix(from.b, to.b), alpha: 1)
+        }
     }
 }
 
@@ -46,7 +59,7 @@ struct TaskArtView: View {
 
     var body: some View {
         if !task.done, !dynamicTypeSize.isAccessibilitySize, let art = ActivityArt.recognize(task.title) {
-            ActivityArtView(art: art, tint: art.color(or: Theme.Colors.focusAccent), size: 28, motion: .once)
+            ActivityArtView(art: art, tint: art.color(or: Theme.Colors.focusAccent), size: 20, motion: .once)
         }
     }
 }
@@ -139,7 +152,7 @@ final class ActivityArtUIView: UIView {
         for part in parts { part.view.layer.removeAllAnimations() }
         guard window != nil, motion != .still, !Self.isQuiet else { return }
         // Dos dibujos vecinos no se mueven a la vez, como si fueran uno solo.
-        let start = CACurrentMediaTime() + Double.random(in: 0.25...0.9), cycle = Double.random(in: 4.6...5.6)
+        let start = CACurrentMediaTime() + Double.random(in: 0.25...0.9), cycle = Double.random(in: 6.5...8)
         let forever = motion == .loop && !ProcessInfo.processInfo.isLowPowerModeEnabled
         for part in parts {
             for move in part.moves {

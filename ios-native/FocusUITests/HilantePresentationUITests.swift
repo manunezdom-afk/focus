@@ -563,6 +563,33 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         }
     }
 
+    /// Las ondas siguen la voz mientras las palabras van apareciendo debajo.
+    func testTheWaveMovesWithTheVoiceWhileWordsAppear() throws {
+        for appearance in ["light", "dark"] {
+            launch(["--voice-preview=slow", "--appearance=\(appearance)"])
+            let input = app.textViews["capture.input"], wave = app.staticTexts["voice.status"]
+            app.buttons["capture.voice"].tap()
+            XCTAssertTrue(wave.waitForExistence(timeout: 20))
+            waitForWords("dentista", in: input)
+            XCTAssertEqual(wave.label, "Te escucho")
+            XCTAssertGreaterThan(wave.frame.width, app.frame.width * 0.4, "Las ondas usan el ancho del campo")
+            XCTAssertLessThanOrEqual(wave.frame.maxX, app.buttons["voice.cancel"].frame.minX + 1)
+            var seen = Set<Data>()
+            for index in 0..<4 {
+                shot("ondas \(appearance) \(index)")
+                let image = try XCTUnwrap(app.screenshot().image.cgImage), scale = CGFloat(image.width) / app.frame.width
+                let area = wave.frame.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+                seen.insert(try XCTUnwrap(image.cropping(to: area)?.dataProvider?.data) as Data)
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+            XCTAssertGreaterThan(seen.count, 2, "Las ondas están quietas")
+            app.buttons["voice.stop"].tap()
+            XCTAssertTrue(app.buttons["capture.voice"].waitForExistence(timeout: 20))
+            shot("ondas \(appearance) al terminar")
+            app.terminate()
+        }
+    }
+
     /// Cerrar por error después de hablar un rato no borra nada sin preguntar.
     func testClosingALongDictationAsksBeforeLosingIt() {
         launch(["--voice-preview=long"])

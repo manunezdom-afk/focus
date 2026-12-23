@@ -837,9 +837,9 @@ struct MiDiaView: View {
         let layout = huge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: featured ? .center : .top, spacing: 14))
         return layout {
-            if !inList && (!featured || huge) { ActivityArtView(art: event.art, tint: event.artColor, size: 40) }
+            if !inList && (!featured || huge) { ActivityArtView(art: event.art, tint: event.artColor, size: 28) }
             eventDetails(event, widestHour: widestHour, overdue: overdue, featured: featured, inList: inList)
-            if featured && !huge { ActivityArtView(art: event.art, tint: event.artColor, size: 62) }
+            if featured && !huge { ActivityArtView(art: event.art, tint: event.artColor, size: 36) }
         }.fixedSize(horizontal: false, vertical: true)
         .padding(featured ? 22 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)

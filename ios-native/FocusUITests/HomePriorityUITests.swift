@@ -84,7 +84,7 @@ final class HomePriorityUITests: FocusUITestCase {
             attachScreenshot("Dibujos en \(tab)")
             // Descansa entre un movimiento y otro: se mira durante un ciclo completo.
             var seen = Set<Data>()
-            for _ in 0..<18 where seen.count < 2 {
+            for _ in 0..<28 where seen.count < 2 {
                 let image = try XCTUnwrap(app.screenshot().image.cgImage), scale = CGFloat(image.width) / app.frame.width
                 let row = first.frame.insetBy(dx: 0, dy: -30)
                 let strip = CGRect(x: 0, y: row.minY * scale, width: CGFloat(image.width), height: row.height * scale)

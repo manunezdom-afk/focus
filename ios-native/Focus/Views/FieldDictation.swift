@@ -349,22 +349,25 @@ struct DictationInk {
         /// Cuándo dejó de estar en duda.
         var firm: TimeInterval?
     }
-    static let appearing = 0.18, settling = 0.25
+    static let appearing = 0.5, settling = 0.45
+    /// Entre una palabra y la siguiente. Si llegan muchas juntas, la última no espera más que `longestWait`.
+    static let step = 0.09, longestWait = 0.9
     private(set) var words: [Word] = []
 
     /// `calm`: sin transiciones, para «Reducir movimiento» y para textos muy largos.
     mutating func follow(_ dictated: DictatedText, at now: TimeInterval, calm: Bool = false) {
         let text = dictated.text as NSString, end = NSMaxRange(dictated.range)
-        var next: [Word] = [], fresh = 0.0, from = dictated.range.location
+        var next: [Word] = [], from = dictated.range.location
         while from < end {
             let gap = text.rangeOfCharacter(from: .whitespacesAndNewlines, range: NSRange(location: from, length: end - from))
             let stop = gap.location == NSNotFound ? end : gap.location
             if stop > from {
                 let known = next.count < words.count ? words[next.count] : nil
                 let isFirm = stop - dictated.range.location <= dictated.settled
-                // Varias palabras juntas entran una tras otra, no de golpe.
-                let born = known?.born ?? (calm ? now - 1 : now + min(fresh * 0.045, 0.4))
-                if known == nil { fresh += 1 }
+                // Entran una tras otra, también cuando llegan varias de golpe o antes de que
+                // se vea la anterior.
+                let queued = next.last.map { max(now, $0.born + Self.step) } ?? now
+                let born = known?.born ?? (calm ? now - 1 : min(queued, now + Self.longestWait))
                 next.append(Word(range: NSRange(location: from, length: stop - from), born: born,
                                  firm: isFirm ? known?.firm ?? (calm ? now - 1 : max(now, born)) : nil))
             }
@@ -376,7 +379,8 @@ struct DictationInk {
     static func look(of word: Word, at now: TimeInterval) -> (opacity: Double, firmness: Double) {
         func done(_ since: TimeInterval, _ length: Double) -> Double {
             let t = min(max((now - since) / length, 0), 1)
-            return t * (2 - t)
+            // Empieza y termina despacio.
+            return t * t * (3 - 2 * t)
         }
         return (done(word.born, appearing), word.firm.map { done($0, settling) } ?? 0)
     }
@@ -430,6 +434,12 @@ final class DictationPen {
     }
 
     var end: Int { NSMaxRange(shown.range) }
+    /// Hasta dónde se ve ya: el cursor acompaña a las palabras, no se les adelanta.
+    private var visibleEnd: Int {
+        let now = CACurrentMediaTime()
+        return ink.words.last { $0.born <= now }.map { min(NSMaxRange($0.range), end) } ?? shown.range.location
+    }
+    private var aimedAt = -1
     private var isCalm: Bool { UIAccessibility.isReduceMotionEnabled || shown.text.utf16.count > Self.longest }
 
     /// Las palabras cuyo texto cambió desde `location` se pintan de nuevo.
@@ -457,7 +467,8 @@ final class DictationPen {
 
     /// Dónde va el cursor. Dentro de la misma línea se desliza; a otra línea, salta.
     func aim() {
-        guard let view, let end = view.position(from: view.beginningOfDocument, offset: NSMaxRange(shown.range)) else { return }
+        aimedAt = ink.words.isEmpty ? end : visibleEnd
+        guard let view, let end = view.position(from: view.beginningOfDocument, offset: aimedAt) else { return }
         let rect = view.caretRect(for: end)
         guard rect.minY.isFinite, rect.height.isFinite, rect.height > 0 else { return }
         let next = CGRect(x: min(max(rect.minX, 0), max(view.bounds.width - 3, 0)), y: rect.minY, width: 3, height: rect.height)
@@ -474,17 +485,18 @@ final class DictationPen {
         }
         view.noticeCaret()
         paint(at: now, from: nil)
+        if !ink.words.isEmpty, visibleEnd != aimedAt { aim() }
         let still = UIAccessibility.isReduceMotionEnabled
-        x += (target.minX - x) * 0.45
+        x += (target.minX - x) * 0.2
         let voice = phase == .listening && !still ? CGFloat(min(max(meter.now, 0), 1)) : 0
-        level += (voice - level) * 0.4
+        level += (voice - level) * 0.2
         let breath = still ? 1 : 0.6 + 0.4 * sin(now * 2 * .pi / 1.4)
         let light: CGFloat = isDrying || isYielding ? 0 : phase == .listening ? 1 : phase == .opening ? breath : 0.45
         bar.alpha += (light - bar.alpha) * (still ? 1 : 0.25)
         if holder.bounds.size != target.size { holder.bounds.size = target.size }
         holder.center = CGPoint(x: x + target.width / 2, y: target.midY)
-        // En silencio es un cursor corto; hablando llega al alto de la línea y un poco más.
-        let height = still ? target.height : target.height * min(0.55 + 0.75 * level, 1.15)
+        // La voz se ve en las ondas de arriba: aquí apenas respira con ella.
+        let height = still ? target.height : target.height * min(0.7 + 0.4 * level, 1)
         bar.frame = CGRect(x: 0, y: (target.height - height) / 2, width: target.width, height: height)
         guard isDrying, bar.alpha < 0.02, ink.words.allSatisfy({ isDone($0, at: now) }) else { return true }
         view.finishDrying()
@@ -551,8 +563,11 @@ struct DictationRow: View {
     @ObservedObject var dictation: FieldDictation
     @ObservedObject var service: NovaLiveService
     @State private var asksFirst = false
+    /// Abrir o terminar está tardando: ahí sí hay que decirlo.
+    @State private var isSlow = false
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(_ dictation: FieldDictation) {
         self.dictation = dictation
@@ -571,21 +586,45 @@ struct DictationRow: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         // La pregunta es de este dictado: si termina solo, no queda pendiente para el próximo.
         .onChange(of: dictation.isActive) { _, active in if !active { asksFirst = false } }
+        .task(id: dictation.phase) {
+            isSlow = false
+            guard dictation.phase == .opening || dictation.phase == .finishing else { return }
+            try? await Task.sleep(for: .seconds(1.2))
+            if !Task.isCancelled { isSlow = true }
+        }
     }
 
     private var live: some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 8))
         return layout {
-            Text(status)
-                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("voice.status")
-            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            ZStack(alignment: .leading) {
+                if showsWave {
+                    VoiceWaveView(meter: service.meter, phase: dictation.phase)
+                        .frame(height: 26).frame(maxWidth: .infinity)
+                        .accessibilityElement().accessibilityLabel(status)
+                        .accessibilityAddTraits([.isStaticText, .updatesFrequently]).accessibilityIdentifier("voice.status")
+                        .transition(.opacity)
+                } else {
+                    Text(status)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("voice.status")
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsWave)
             // Un dictado largo que ya está terminando queda en el campo: no hay tiempo de preguntar.
             if dictation.phase != .finishing || dictation.isSending || !dictation.isLong { cancel }
         }
         .frame(minHeight: 44)
+    }
+
+    /// Las ondas dicen que escucha mejor que un texto. Con «Reducir movimiento», al pedir un
+    /// permiso, al enviar o cuando algo tarda, se lee qué pasa.
+    private var showsWave: Bool {
+        !reduceMotion && !isSlow && !dictation.isSending && !service.isAskingPermission
     }
 
     private var cancel: some View {

@@ -1,6 +1,6 @@
 # El dibujo de cada actividad
 
-Pedido del dueño (23-12-2026, build 65): «si digo tengo una reunión, que salgan 3 personitas animadas al lado; si digo tengo fútbol, que salga una pelota de fútbol. Dependiendo de cada actividad». Después: «hazlo un poco más minimalista los iconos». Por eso son de línea fina, de un solo color, sin fondo ni adornos, y con un gesto corto.
+Pedido del dueño (23-12-2026, build 65): «si digo tengo una reunión, que salgan 3 personitas animadas al lado; si digo tengo fútbol, que salga una pelota de fútbol. Dependiendo de cada actividad». Después: «hazlo un poco más minimalista los iconos». Y después: «aún más pequeños, están muy invasivos visualmente o no sé si son los colores». Por eso son chicos, de línea fina, casi grises con un toque de color (`ActivityArtView.quiet`), sin fondo ni adornos, y se mueven poco.
 
 ## Dónde se ven
 

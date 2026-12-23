@@ -778,20 +778,63 @@ final class HilantePresentationTests: XCTestCase {
         XCTAssertEqual(ink.words.count, 2)
         XCTAssertEqual(DictationInk.look(of: ink.words[0], at: 10).opacity, 0)
         XCTAssertGreaterThan(ink.words[1].born, ink.words[0].born, "Dos palabras juntas entran una tras otra")
-        XCTAssertEqual(DictationInk.look(of: ink.words[0], at: 10.2).opacity, 1)
-        XCTAssertEqual(DictationInk.look(of: ink.words[0], at: 10.2).firmness, 0)
+        let halfway = DictationInk.look(of: ink.words[0], at: 10.25).opacity
+        XCTAssertGreaterThan(halfway, 0.3, "Aparece de a poco")
+        XCTAssertLessThan(halfway, 0.7, "Aparece de a poco")
+        XCTAssertEqual(DictationInk.look(of: ink.words[0], at: 10.5).opacity, 1)
+        XCTAssertEqual(DictationInk.look(of: ink.words[0], at: 10.5).firmness, 0)
         // Corregir una palabra no la hace parpadear.
         ink.follow(text("Mañana al dentista"), at: 11)
         XCTAssertEqual(DictationInk.look(of: ink.words[1], at: 11).opacity, 1)
         XCTAssertEqual(DictationInk.look(of: ink.words[2], at: 11).opacity, 0)
         ink.follow(text("Mañana al dentista", settled: 9), at: 12)
-        XCTAssertEqual(DictationInk.look(of: ink.words[0], at: 12.3).firmness, 1)
+        XCTAssertEqual(DictationInk.look(of: ink.words[0], at: 12.5).firmness, 1)
         XCTAssertNil(ink.words[2].firm)
+        // Lo que llega antes de que se vea lo anterior espera su turno, pero nunca mucho.
+        var fast = DictationInk()
+        fast.follow(text("uno dos tres cuatro"), at: 30)
+        fast.follow(text("uno dos tres cuatro cinco"), at: 30.05)
+        XCTAssertGreaterThan(fast.words[4].born, fast.words[3].born)
+        fast.follow(text((1...60).map(String.init).joined(separator: " ")), at: 31)
+        XCTAssertTrue(fast.words.allSatisfy { $0.born <= 31 + DictationInk.longestWait })
         // Con «Reducir movimiento» cada cosa aparece ya terminada.
         var calm = DictationInk()
         calm.follow(text("Mañana", settled: 6), at: 20, calm: true)
         XCTAssertEqual(DictationInk.look(of: calm.words[0], at: 20).opacity, 1)
         XCTAssertEqual(DictationInk.look(of: calm.words[0], at: 20).firmness, 1)
+    }
+
+    func testTheWaveFollowsTheVoiceAndNothingElse() throws {
+        let size = CGSize(width: 220, height: 26)
+        func wave(_ voice: [CGFloat?]) -> VoiceWave {
+            var wave = VoiceWave(capacity: 42)
+            for level in voice { for _ in 0..<60 { wave.advance(by: 1.0 / 60, voice: level) } }
+            return wave
+        }
+        let silence = wave([0.1, 0.15]).lines(in: size)
+        XCTAssertTrue(silence.allSatisfy { $0.height < VoiceWave.line + 0.5 }, "En silencio son puntos")
+        XCTAssertGreaterThan(silence.count, 35, "Los puntos llenan la línea desde el principio")
+        let speaking = wave([0.65]), quietly = wave([0.4])
+        XCTAssertGreaterThan(speaking.heights[2], 0.6)
+        XCTAssertLessThan(quietly.heights[2], speaking.heights[2] - 0.2, "Hablar más bajo se ve más bajo")
+        XCTAssertLessThan(try XCTUnwrap(wave([0.65, 0.1]).heights.first), 0.05, "Al callar, baja")
+        XCTAssertTrue(wave([0.65, nil]).heights.allSatisfy { $0 < 0.05 }, "Al terminar se apaga")
+        XCTAssertTrue(speaking.lines(in: size).allSatisfy { $0.height <= size.height && $0.x <= size.width }, "No se sale de su lugar")
+        // Avanzan sin saltos: entre un cuadro y otro, cada línea se mueve apenas.
+        var moving = speaking
+        for _ in 0..<30 {
+            let before = moving.lines(in: size)
+            moving.advance(by: 1.0 / 60, voice: 0.65)
+            let after = moving.lines(in: size)
+            for line in before.dropFirst(2).dropLast(3) {
+                XCTAssertLessThan(after.map { abs($0.x - line.x) }.min() ?? 99, 1.3)
+            }
+        }
+        // Un nivel imposible o una pausa larga del sistema no lo rompen.
+        var odd = VoiceWave(capacity: 0)
+        odd.advance(by: 40, voice: .nan)
+        odd.advance(by: 40, voice: 7)
+        XCTAssertTrue(odd.lines(in: size).allSatisfy { $0.height.isFinite && $0.height <= size.height })
     }
 
     func testReplyLifetimeAndConfirmedReceipt() {
