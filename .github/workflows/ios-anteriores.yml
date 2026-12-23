@@ -100,8 +100,12 @@ jobs:
               [ "$vistas" -lt 5 ] || continue
               ocupada=0; vistas=$((vistas+1))
               { echo "procesador $cpu %, prueba quieta $quieta s, $(tail -1 pasos.txt | cut -c1-160)"; } > "pegada$vistas.txt"
-              sudo sample "$pid" 2 -mayDie -file "pila$vistas.txt" >> "pegada$vistas.txt" 2>&1
+              ps -o %cpu,rss,time -p "$pid" >> "pegada$vistas.txt"
+              # Qué pantalla se redibuja, si el cambio a prueba lo anota con Self._logChanges().
+              xcrun simctl spawn "$UDID" log show --last 20s --info --debug --style compact --predicate 'process == "Focus" AND subsystem == "com.apple.SwiftUI"' > "cambios$vistas.txt" 2>&1 &
+              sudo sample "$pid" 5 10 -file "pila$vistas.txt" > /dev/null 2>&1
               sudo cat "pila$vistas.txt" >> "pegada$vistas.txt" 2>/dev/null
+              wait $!
               sleep 15
             done
           }
@@ -183,8 +187,11 @@ jobs:
         run: |
           for f in pegada*.txt; do
             [ -f "$f" ] || { echo "Focus nunca se quedó pegada"; break; }
-            echo "PEGADA $f · $(head -1 "$f")"; sed -n '/^Call graph:/,/Thread_[0-9]* *[^m]*$/p' "$f" | grep -vE "^ *$" | cut -c1-330 | head -150
-            echo "PEGADA (de Focus)"; grep -E "\(in Focus" "$f" | sed -E 's/^[ +!:|]*//' | sort | uniq -c | sort -rn | cut -c1-260 | head -40
+            n=${f//[^0-9]/}; echo "PEGADA $f · $(head -3 "$f" | tr '\n' ' ')"
+            awk '/^Call graph:/{f=1;next} /^Total number in stack/{f=0} f' "$f" | sed -E 's/^[ +!:|]*//; s/ +\[0x.*//; s/ \+ 0x[0-9a-f,. x]+//' | cut -c1-240 > hilos.txt || true
+            wc -l hilos.txt; head -260 hilos.txt || true
+            echo "PEGADA (de Focus)"; grep -E "\(in Focus" hilos.txt | sort | uniq -c | sort -rn | head -40 || true
+            echo "PEGADA (pantallas)"; sed -E 's/^.*(SwiftUI|Changed)[^]]*\] ?//' "cambios$n.txt" 2>/dev/null | cut -c1-200 | sort | uniq -c | sort -rn | head -30 || true
           done
       - name: Resumen
         if: always()
