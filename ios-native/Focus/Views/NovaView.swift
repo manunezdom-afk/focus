@@ -521,7 +521,123 @@ struct NovaCaptureField: View {
             : AnyLayout(HStackLayout(alignment: .bottom, spacing: 4))
     }
 
+    // En partes: junta, esta vista no compila en los Mac más lentos.
     var body: some View {
+        fieldWithVoice
+            .onChange(of: store.novaLastFailedInput) { _, failed in
+                if text.isEmpty, let failed { text = failed }
+            }
+            .onChange(of: store.novaWaitingText) { waited, current in
+                if current == nil, let waited, waited == trimmed, waited == store.novaWaitingTextSent { text = "" }
+            }
+            .sheet(isPresented: $showConsent, onDismiss: {
+                guard consentGeneration == store.accountGeneration else { return }
+                consentGeneration = nil
+                store.cancelNovaConsentRequest()
+                pendingText = nil
+            }) {
+                let generation = consentGeneration
+                NovaAIConsentSheet {
+                    guard let generation, generation == store.accountGeneration,
+                          store.novaConsentPendingText != nil else {
+                        showConsent = false
+                        return
+                    }
+                    store.grantAIConsent()
+                    if trimmed == pendingText { text = "" }
+                    pendingText = nil
+                    showConsent = false
+                    store.resumeNovaMessageAfterConsent()
+                } onDecline: {
+                    guard let generation, generation == store.accountGeneration else { return }
+                    store.cancelNovaConsentRequest()
+                    pendingText = nil
+                    showConsent = false
+                }
+            }
+    }
+
+    private var fieldWithVoice: some View {
+        fieldWithState
+            .sheet(isPresented: $showVoice, onDismiss: {
+                guard voiceGeneration == store.accountGeneration else { return }
+                voiceGeneration = nil
+                store.keepDraft("", in: identifier)
+                if sendAfterDictation {
+                    sendAfterDictation = false
+                    submit()
+                } else if reviewAfterDictation {
+                    reviewAfterDictation = false
+                    focused = true
+                }
+            }) {
+                let generation = voiceGeneration
+                VoiceDictationSheet(initialText: text, onTranscript: { transcript in
+                    guard let generation, generation == store.accountGeneration else { return }
+                    text = transcript; reviewAfterDictation = true
+                }, onSend: { transcript in
+                    guard let generation, generation == store.accountGeneration else { return }
+                    text = transcript
+                    // Sale ya, sin esperar a que la hoja baje: así da lo mismo si la
+                    // persona deja la app en ese instante.
+                    if sendsAtOnce { submit(transcript) } else { sendAfterDictation = true }
+                }, onProgress: { transcript in
+                    guard let generation, generation == store.accountGeneration else { return }
+                    store.keepDraft(transcript, in: identifier)
+                })
+                .onAppear(perform: prepareAssistant)
+                .onDisappear(perform: prepareAssistant)
+            }
+    }
+
+    private var fieldWithState: some View {
+        field
+            .onChange(of: focused) { _, value in
+                onFocusChange(value)
+                if value { prepareAssistant() }
+            }
+            .onChange(of: focusRequests) { _, _ in focused = true }
+            .onChange(of: quickSend.wrappedValue) { _, value in
+                guard let value else { return }
+                quickSend.wrappedValue = nil
+                submit(value, keepsDraft: true)
+            }
+            .onChange(of: store.accountGeneration) { _, _ in
+                // Invalidate sheet callbacks before dismissing: voice preserves its
+                // draft on a system dismissal, but that draft belongs to this account.
+                focused = false
+                text = ""
+                pendingText = nil
+                sendAfterDictation = false
+                reviewAfterDictation = false
+                voiceGeneration = nil
+                consentGeneration = nil
+                showVoice = false
+                showConsent = false
+                restoreCarriedDraft()
+            }
+            .onAppear(perform: restoreCarriedDraft)
+            .onChange(of: scenePhase) { _, phase in
+                // Con el dictado abierto, su hoja guarda lo que va.
+                if phase == .background, !showVoice { store.keepDraft(text, in: identifier); FocusLocalStore.flush() }
+            }
+            .onChange(of: text) { _, value in
+                if let kept = store.unsentDraft(in: identifier), kept != value { store.keepDraft("", in: identifier) }
+            }
+            .onChange(of: store.novaAccountGateText) { previous, current in
+                // Al guardarlo como pendiente el texto ya tiene su lugar.
+                if current == nil, store.novaLastFailedInput == nil, let previous, text == previous { text = "" }
+            }
+            .task {
+                // Ready speech recognition while the screen is idle, so the first
+                // tap on the microphone opens the voice sheet without a pause.
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                NovaLiveService.prepare()
+            }
+    }
+
+    private var field: some View {
         VStack(alignment: .leading, spacing: 8) {
             composerLayout {
                 HilanteTextInput(text: text, focused: focused,
@@ -552,109 +668,6 @@ struct NovaCaptureField: View {
                 Text("\(length)/\(maxLength)")
                     .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-        }
-        .onChange(of: focused) { _, value in
-            onFocusChange(value)
-            if value { prepareAssistant() }
-        }
-        .onChange(of: focusRequests) { _, _ in focused = true }
-        .onChange(of: quickSend.wrappedValue) { _, value in
-            guard let value else { return }
-            quickSend.wrappedValue = nil
-            submit(value, keepsDraft: true)
-        }
-        .onChange(of: store.accountGeneration) { _, _ in
-            // Invalidate sheet callbacks before dismissing: voice preserves its
-            // draft on a system dismissal, but that draft belongs to this account.
-            focused = false
-            text = ""
-            pendingText = nil
-            sendAfterDictation = false
-            reviewAfterDictation = false
-            voiceGeneration = nil
-            consentGeneration = nil
-            showVoice = false
-            showConsent = false
-            restoreCarriedDraft()
-        }
-        .onAppear(perform: restoreCarriedDraft)
-        .onChange(of: scenePhase) { _, phase in
-            // Con el dictado abierto, su hoja guarda lo que va.
-            if phase == .background, !showVoice { store.keepDraft(text, in: identifier); FocusLocalStore.flush() }
-        }
-        .onChange(of: text) { _, value in
-            if let kept = store.unsentDraft(in: identifier), kept != value { store.keepDraft("", in: identifier) }
-        }
-        .onChange(of: store.novaAccountGateText) { previous, current in
-            // Al guardarlo como pendiente el texto ya tiene su lugar.
-            if current == nil, store.novaLastFailedInput == nil, let previous, text == previous { text = "" }
-        }
-        .task {
-            // Ready speech recognition while the screen is idle, so the first
-            // tap on the microphone opens the voice sheet without a pause.
-            try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled else { return }
-            NovaLiveService.prepare()
-        }
-        .sheet(isPresented: $showVoice, onDismiss: {
-            guard voiceGeneration == store.accountGeneration else { return }
-            voiceGeneration = nil
-            store.keepDraft("", in: identifier)
-            if sendAfterDictation {
-                sendAfterDictation = false
-                submit()
-            } else if reviewAfterDictation {
-                reviewAfterDictation = false
-                focused = true
-            }
-        }) {
-            let generation = voiceGeneration
-            VoiceDictationSheet(initialText: text, onTranscript: { transcript in
-                guard let generation, generation == store.accountGeneration else { return }
-                text = transcript; reviewAfterDictation = true
-            }, onSend: { transcript in
-                guard let generation, generation == store.accountGeneration else { return }
-                text = transcript
-                // Sale ya, sin esperar a que la hoja baje: así da lo mismo si la
-                // persona deja la app en ese instante.
-                if sendsAtOnce { submit(transcript) } else { sendAfterDictation = true }
-            }, onProgress: { transcript in
-                guard let generation, generation == store.accountGeneration else { return }
-                store.keepDraft(transcript, in: identifier)
-            })
-            .onAppear(perform: prepareAssistant)
-            .onDisappear(perform: prepareAssistant)
-        }
-        .onChange(of: store.novaLastFailedInput) { _, failed in
-            if text.isEmpty, let failed { text = failed }
-        }
-        .onChange(of: store.novaWaitingText) { waited, current in
-            if current == nil, let waited, waited == trimmed, waited == store.novaWaitingTextSent { text = "" }
-        }
-        .sheet(isPresented: $showConsent, onDismiss: {
-            guard consentGeneration == store.accountGeneration else { return }
-            consentGeneration = nil
-            store.cancelNovaConsentRequest()
-            pendingText = nil
-        }) {
-            let generation = consentGeneration
-            NovaAIConsentSheet {
-                guard let generation, generation == store.accountGeneration,
-                      store.novaConsentPendingText != nil else {
-                    showConsent = false
-                    return
-                }
-                store.grantAIConsent()
-                if trimmed == pendingText { text = "" }
-                pendingText = nil
-                showConsent = false
-                store.resumeNovaMessageAfterConsent()
-            } onDecline: {
-                guard let generation, generation == store.accountGeneration else { return }
-                store.cancelNovaConsentRequest()
-                pendingText = nil
-                showConsent = false
             }
         }
     }

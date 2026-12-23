@@ -37,71 +37,64 @@ struct AjustesView: View {
 
     private enum RecoverySource { case legacy, guest }
 
+    // En partes: junta, esta pantalla no compila en los Mac más lentos.
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    FocusPageIntro(
-                        title: "A tu manera.",
-                        subtitle: "Tu cuenta, tus preferencias y tu privacidad.",
-                        symbol: "slider.horizontal.3",
-                        compact: true
-                    )
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                    .listRowBackground(Color.clear)
-                }
-                accountSection
-                recoverySection
-                aboutYouSection
-                novaSection
-                notificationsSection
-                dayNotesSection
-                initiativeSection
-                adviceSection
-                habitsSection
-                calendarSection
-                appearanceSection
-                privacySection
-                Section("Acerca de Focus") {
-                    Button { showTour = true } label: {
-                        HStack {
-                            Label("Cómo funciona Focus", systemImage: "questionmark.circle")
-                                .foregroundStyle(Theme.Colors.textPrimary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(Theme.Colors.textSecondary.opacity(0.6))
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .accessibilityHint("Repite la bienvenida y muestra los primeros pasos que falten")
-                    .accessibilityIdentifier("settings.tour")
-                    LabeledContent("Versión", value: AppVersion.displayString)
-                }
+        NavigationStack { settingsWithDialogs }
+    }
+
+    private var settingsForm: some View {
+        Form {
+            Section {
+                FocusPageIntro(
+                    title: "A tu manera.",
+                    subtitle: "Tu cuenta, tus preferencias y tu privacidad.",
+                    symbol: "slider.horizontal.3",
+                    compact: true
+                )
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                .listRowBackground(Color.clear)
             }
-            .scrollContentBackground(.hidden)
-            .background { FocusAmbientBackground(intensity: 0.3) }
-            .tint(Theme.Colors.focusAccent)
-            .navigationTitle("Ajustes")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Cerrar") { nav.showSettings = false }
-                        .accessibilityIdentifier("settings.close")
-                }
+            accountSection
+            recoverySection
+            aboutYouSection
+            novaSection
+            notificationsSection
+            dayNotesSection
+            initiativeSection
+            adviceSection
+            habitsSection
+            calendarSection
+            appearanceSection
+            privacySection
+            aboutFocusSection
+        }
+        .scrollContentBackground(.hidden)
+        .background { FocusAmbientBackground(intensity: 0.3) }
+        .tint(Theme.Colors.focusAccent)
+        .navigationTitle("Ajustes")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Cerrar") { nav.showSettings = false }
+                    .accessibilityIdentifier("settings.close")
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if let error = store.localSaveError {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.Colors.danger)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
-                        .background(Theme.Colors.surface)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("settings.saveError")
-                }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let error = store.localSaveError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Colors.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                    .background(Theme.Colors.surface)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("settings.saveError")
             }
+        }
+    }
+
+    private var settingsWithSheets: some View {
+        settingsForm
             .task { await refreshPermissions() }
             .onChange(of: store.localSaveError) { _, error in
                 if let error {
@@ -126,6 +119,10 @@ struct AjustesView: View {
                     showAIConsent = false
                 })
             }
+    }
+
+    private var settingsWithDialogs: some View {
+        settingsWithSheets
             .confirmationDialog("Cerrar sesión", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
                 Button("Cerrar sesión", role: .destructive) {
                     nav.showSettings = false
@@ -180,6 +177,24 @@ struct AjustesView: View {
             } message: {
                 Text(deleteAccountError ?? "")
             }
+    }
+
+    private var aboutFocusSection: some View {
+        Section("Acerca de Focus") {
+            Button { showTour = true } label: {
+                HStack {
+                    Label("Cómo funciona Focus", systemImage: "questionmark.circle")
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.Colors.textSecondary.opacity(0.6))
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityHint("Repite la bienvenida y muestra los primeros pasos que falten")
+            .accessibilityIdentifier("settings.tour")
+            LabeledContent("Versión", value: AppVersion.displayString)
         }
     }
 
