@@ -37,23 +37,47 @@ final class ProactiveAdviceTests: XCTestCase {
         XCTAssertEqual(advice.expiresAt, date(7, 11, 25))
         XCTAssertEqual(advice.kind, .taskWindow)
         XCTAssertEqual(advice.destination, .tasks)
-        XCTAssertFalse(advice.body.contains("privado"))
+        XCTAssertEqual(advice.body, "Buen momento para avanzar con «Plazo real privado». Es para hoy.")
     }
 
     func testTightAgendaGivesDestinationTimeAndExpiresBeforeFirstEvent() throws {
         let events = [block(7, 11, 12), block(7, 10, 11)]
         let advice = try XCTUnwrap(ProactiveAdvice.plan(events: events, tasks: [], now: date(7, 8), calendar: calendar).first)
-        XCTAssertEqual(advice.fireDate, date(7, 9, 40))
+        XCTAssertEqual(advice.fireDate, date(7, 9, 15))
         XCTAssertEqual(advice.expiresAt, date(7, 10))
         XCTAssertEqual(advice.destination, .today)
         XCTAssertEqual(advice.kind, .tightAgenda)
-        XCTAssertTrue(advice.body.contains("10:00"))
-        XCTAssertFalse(advice.body.contains("privado"))
+        XCTAssertEqual(advice.title, "Dos cosas casi seguidas")
+        func at(_ hour: Int) -> String { NotificationCopy.atClock(date(7, hour), timeZone: calendar.timeZone) }
+        XCTAssertEqual(advice.body, "«Título privado» termina \(at(11)) y «Título privado» empieza \(at(11)). ¿Alcanzas a llegar?")
+        let clash = [block(7, 11, 14), FocusEvent(title: "Buscar a mi hermano", startTime: date(7, 13))]
+        let crossed = try XCTUnwrap(ProactiveAdvice.plan(events: clash, tasks: [], now: date(7, 8), calendar: calendar).first)
+        XCTAssertEqual(crossed.title, "Se te cruzan dos cosas")
+        XCTAssertEqual(crossed.body, "«Título privado» termina \(at(14)) y «Buscar a tu hermano» empieza \(at(13)). ¿Mueves una?")
         XCTAssertNil(advice.taskID)
         XCTAssertTrue(ProactiveAdvice.plan(events: events, tasks: [], now: date(7, 10), calendar: calendar).isEmpty)
         var cancelled = events
         cancelled[0].status = .cancelled
         XCTAssertTrue(ProactiveAdvice.plan(events: cancelled, tasks: [], now: date(7, 8), calendar: calendar).isEmpty)
+    }
+
+    /// Toda actividad avisa 10 minutos antes: el consejo no llega pegado a ese aviso.
+    func testAdviceKeepsItsDistanceFromTheUsualAlerts() {
+        let task = FocusTask(title: "Terminar el informe", dueDate: date(7))
+        func plan(_ events: [FocusEvent]) -> ProactiveAdvice? {
+            ProactiveAdvice.plan(events: events, tasks: [task], now: date(7, 8), calendar: calendar, standard: [10, 0]).first
+        }
+        XCTAssertEqual(plan([])?.fireDate, date(7, 9))
+        XCTAssertEqual(plan([])?.body, "Buen momento para terminar el informe. Es para hoy.")
+        let soon = FocusEvent(title: "Dentista", startTime: date(7, 9, 35), endTime: date(7, 10))
+        XCTAssertEqual(plan([soon])?.fireDate, date(7, 13))
+        let two = [block(7, 11, 12), block(7, 10, 11)]
+        XCTAssertEqual(ProactiveAdvice.plan(events: two, tasks: [], now: date(7, 8), calendar: calendar, standard: [10, 0]).first?.fireDate, date(7, 9, 15))
+        // Cerca del resumen de la mañana o de un mensaje de Focus, espera al rato siguiente.
+        XCTAssertEqual(ProactiveAdvice.plan(events: [], tasks: [task], now: date(7, 8), calendar: calendar,
+                                            others: [date(7, 8, 30), date(7, 13, 30)]).first?.fireDate, date(7, 17))
+        XCTAssertEqual(ProactiveAdvice.plan(events: [], tasks: [task], now: date(7, 7), calendar: calendar,
+                                            others: [date(7, 8)]).first?.fireDate, date(7, 9))
     }
 
     func testNoAdviceDuringBusyTimeAroundReminderOrInQuietHours() {
@@ -121,9 +145,10 @@ final class ProactiveAdviceTests: XCTestCase {
                                                             calendar: calendar, interest: section).first)
             XCTAssertEqual(advice.kind, .interest)
             XCTAssertEqual(advice.destination, .today)
-            XCTAssertEqual(advice.fireDate, date(7, 10, 45))
+            XCTAssertEqual(advice.fireDate, date(7, 10, 15))
             XCTAssertEqual(advice.expiresAt, event.startTime)
-            XCTAssertFalse((advice.title + advice.body).contains("privado"))
+            XCTAssertEqual(advice.title, "Se acerca «Nombre privado»")
+            XCTAssertFalse((advice.title + advice.body).contains("Lugar"))
             messages.insert(advice.body)
         }
         XCTAssertEqual(messages.count, sections.count)
@@ -269,14 +294,32 @@ final class AdviceQueuePolicyTests: XCTestCase {
 /// system queue with a synthetic task for tomorrow, then cancels the request.
 @MainActor
 final class AdviceNotificationCenterTests: XCTestCase {
+    /// Focus también ordena sus avisos al abrirse: quien llega segundo deja su lista y
+    /// vuelve antes de que esté puesta. Se espera a que la cola quede como se pidió.
+    private func queue(until ready: ([UNNotificationRequest]) -> Bool) async throws -> [UNNotificationRequest] {
+        var queued: [UNNotificationRequest] = []
+        for _ in 0..<60 {
+            queued = await UNUserNotificationCenter.current().pendingNotificationRequests()
+            if ready(queued) { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return queued
+    }
+
+    /// Solo corre en el simulador: lo que quede en la cola es de otra prueba.
+    private func emptyQueue() async throws {
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        _ = try await queue(until: \.isEmpty)
+    }
+
     func testSchedulesRetainsAndCancelsAnActualPendingAdvice() async throws {
         let center = UNUserNotificationCenter.current()
         let status = await center.notificationSettings().authorizationStatus
         try XCTSkipUnless([.authorized, .provisional, .ephemeral].contains(status),
                           "Run the advice UI permission test on this simulator first.")
-        let pending = await center.pendingNotificationRequests()
-        let delivered = await center.deliveredNotifications()
-        try XCTSkipUnless(pending.isEmpty && delivered.isEmpty, "Use an empty QA simulator notification queue.")
+        try await emptyQueue()
 
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AdviceQueue-" + UUID().uuidString)
         FocusLocalStore.useTestingDirectory(directory)
@@ -292,7 +335,7 @@ final class AdviceNotificationCenterTests: XCTestCase {
             try? FileManager.default.removeItem(at: directory)
         }
         await service.synchronizeReminders(for: [], advice: [tip])
-        var queued = await center.pendingNotificationRequests()
+        var queued = try await queue { $0.contains { $0.identifier == tip.id } }
         createdIDs = queued.filter { $0.content.userInfo["dayID"] as? String == tip.id }.map(\.identifier)
         XCTAssertEqual(createdIDs.count, 1)
         let request = try XCTUnwrap(queued.first(where: { createdIDs.contains($0.identifier) }))
@@ -301,22 +344,20 @@ final class AdviceNotificationCenterTests: XCTestCase {
         XCTAssertEqual(request.content.userInfo["owner"] as? String, owner)
         XCTAssertEqual(request.content.userInfo["task"] as? String, task.id.uuidString)
         XCTAssertNotNil(request.content.sound)
-        XCTAssertFalse((request.content.title + request.content.body).contains(task.title))
+        XCTAssertTrue(request.content.body.contains(task.title))
 
         await service.synchronizeReminders(for: [], advice: [tip])
         queued = await center.pendingNotificationRequests()
         XCTAssertEqual(queued.map(\.identifier), createdIDs)
         await service.synchronizeReminders(for: [], advice: [])
-        queued = await center.pendingNotificationRequests()
+        queued = try await queue(until: \.isEmpty)
         XCTAssertTrue(queued.isEmpty)
     }
     func testSystemDeliversOneTipAndKeepsTheRequestedReminder() async throws {
         let center = UNUserNotificationCenter.current()
         let status = await center.notificationSettings().authorizationStatus
         try XCTSkipUnless([.authorized, .provisional, .ephemeral].contains(status), "Requires the simulator permission flow.")
-        let pending = await center.pendingNotificationRequests()
-        let delivered = await center.deliveredNotifications()
-        try XCTSkipUnless(pending.isEmpty && delivered.isEmpty, "Requires the empty QA simulator.")
+        try await emptyQueue()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AdviceDelivery-" + UUID().uuidString)
         FocusLocalStore.useTestingDirectory(directory)
         let service = LocalNotificationService.shared
@@ -324,7 +365,7 @@ final class AdviceNotificationCenterTests: XCTestCase {
         let fire = Date(timeIntervalSince1970: ceil(now.timeIntervalSince1970) + 5)
         let id = ProactiveAdvice.identifierPrefix + UUID().uuidString
         let tip = ProactiveAdvice(id: id, fireDate: fire, expiresAt: fire.addingTimeInterval(300),
-                                  title: "Consejo de prueba", body: "Ventana de prueba en simulador.", destination: .today, kind: .tightAgenda)
+                                  title: "Tienes un rato libre", body: "Buen momento para terminar el informe. Es para hoy.", destination: .today, kind: .tightAgenda)
         let event = FocusEvent(title: "Recordatorio de prueba", startTime: now.addingTimeInterval(3600), isReminder: true)
         let eventPrefix = LocalNotificationService.identifier(for: event.id)
         var ownIDs = [id]
@@ -334,7 +375,7 @@ final class AdviceNotificationCenterTests: XCTestCase {
             try? FileManager.default.removeItem(at: directory)
         }
         await service.synchronizeReminders(for: [event], advice: [tip])
-        let queued = await center.pendingNotificationRequests()
+        let queued = try await queue { $0.contains { $0.identifier.hasPrefix(eventPrefix) } }
         let reminder = try XCTUnwrap(queued.first { $0.identifier.hasPrefix(eventPrefix) })
         ownIDs.append(reminder.identifier)
         var observed: UNNotification?
@@ -347,6 +388,8 @@ final class AdviceNotificationCenterTests: XCTestCase {
         let later = ProactiveAdvice(id: id, fireDate: fire.addingTimeInterval(1800), expiresAt: fire.addingTimeInterval(2400),
                                     title: tip.title, body: tip.body, destination: .today, kind: .tightAgenda)
         await service.synchronizeReminders(for: [event], advice: [later])
+        _ = try await queue { !$0.isEmpty }
+        try await Task.sleep(nanoseconds: 1_000_000_000) // Si un segundo consejo fuera a colarse, ya estaría.
         let after = await center.pendingNotificationRequests()
         XCTAssertEqual(after.map(\.identifier), [reminder.identifier])
         await service.synchronizeReminders(for: [])

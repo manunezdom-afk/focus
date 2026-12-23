@@ -6500,18 +6500,18 @@ final class FocusDataStore: ObservableObject {
             let resolved = status == .notDetermined && (hasReminders || !notes.isEmpty) ? await service.requestAuthorization() : status
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
             self.notificationPermissionDenied = resolved == .denied
-                && (hasReminders || self.settings.proactiveAdviceEnabled == true || wantsSummary || wantsNotes)
+                && (hasReminders || self.settings.proactiveAdviceEnabled == true || self.settings.morningSummaryEnabled == true || wantsNotes)
             let allowed = [.authorized, .provisional, .ephemeral].contains(resolved)
-            let tips = allowed && wantsAdvice ? ProactiveAdvice.plan(
-                events: self.events + self.systemEvents, tasks: self.tasks,
-                kinds: self.settings.adviceKinds, interest: self.settings.adviceInterest
-            // Un consejo y un mensaje de Focus no llegan casi juntos.
-            ).filter { tip in !notes.contains { abs($0.at.timeIntervalSince(tip.fireDate)) < 3600 } } : []
             let style = self.settings.novaPersonality
             let name = self.personName
             let summaries = allowed && wantsSummary ? MorningSummary.plan(
-                events: self.agendaWithSystemEvents, tasks: self.tasks, minutes: self.settings.morningSummaryTime,
-                name: name, style: style, now: Date()
+                events: self.agendaWithSystemEvents, tasks: self.tasks, minutes: self.morningSummaryTime,
+                name: name, style: style, now: Date(), skippingEmptyDays: self.settings.morningSummaryEnabled == nil
+            ) : []
+            let tips = allowed && wantsAdvice ? ProactiveAdvice.plan(
+                events: self.events + self.systemEvents, tasks: self.tasks,
+                kinds: self.settings.adviceKinds, interest: self.settings.adviceInterest, standard: standard,
+                others: summaries.map(\.fireDate) + notes.map(\.at)
             ) : []
             var plan = LocalNotificationService.QueuePlan(
                 events: allowed ? events : [], standardAlerts: standard,
@@ -6565,8 +6565,14 @@ final class FocusDataStore: ObservableObject {
         settings.remindersEnabled || notificationsFollowAgenda
     }
 
-    /// El resumen de la mañana se activa con un toque explícito: recién ahí
-    /// se pide el permiso de notificaciones, si faltaba.
+    /// Quien nunca eligió la hora del resumen lo recibe media hora antes de lo
+    /// primero de su día, según su propia agenda; después la cambia cuando quiera.
+    var morningSummaryTime: Int {
+        MorningSummary.clamp(settings.morningSummaryMinutes
+            ?? PersonalHabits.suggestedSummaryMinutes(events: agendaWithSystemEvents, now: Date()))
+    }
+
+    /// Volver a encender el resumen pide el permiso de notificaciones, si faltaba.
     @discardableResult
     func setMorningSummaryEnabled(_ enabled: Bool) async -> Bool {
         if !enabled { return updateSettings { $0.morningSummaryEnabled = false } }
@@ -6577,13 +6583,7 @@ final class FocusDataStore: ObservableObject {
             _ = updateSettings { $0.morningSummaryEnabled = false }
             return false
         }
-        // Quien nunca eligió la hora la recibe media hora antes de lo primero
-        // de su día, según su propia agenda; después la cambia cuando quiera.
-        let suggested = PersonalHabits.suggestedSummaryMinutes(events: agendaWithSystemEvents, now: Date())
-        return updateSettings {
-            $0.morningSummaryEnabled = true
-            if $0.morningSummaryMinutes == nil { $0.morningSummaryMinutes = suggested }
-        }
+        return updateSettings { $0.morningSummaryEnabled = true }
     }
 
     /// The system prompt for suggestions is shown only after an explicit tap.

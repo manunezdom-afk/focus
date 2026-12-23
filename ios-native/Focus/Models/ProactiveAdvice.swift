@@ -1,7 +1,7 @@
 import Foundation
 
-/// A single contextual, local suggestion for a civil day. Notification text
-/// stays useful on a locked phone without exposing event or task titles.
+/// Un consejo al día sobre lo que hay en su agenda, calculado en el iPhone. Nombra la
+/// actividad, como los demás avisos: iOS ya oculta el texto si la persona lo pidió así.
 struct ProactiveAdvice: Identifiable, Equatable {
     enum Destination: String { case today, tasks }
     enum Kind: String { case tightAgenda, taskWindow, interest }
@@ -19,13 +19,14 @@ struct ProactiveAdvice: Identifiable, Equatable {
     @MainActor
     static func plan(
         events: [FocusEvent], tasks: [FocusTask], now: Date = Date(), calendar: Calendar = .current,
-        kinds: Set<Kind> = [.taskWindow, .tightAgenda, .interest], interest: EventSection? = nil
+        kinds: Set<Kind> = [.taskWindow, .tightAgenda, .interest], interest: EventSection? = nil, standard: [Int] = [],
+        others: [Date] = []
     ) -> [Self] {
         guard !kinds.isEmpty else { return [] }
         let active = events.filter { $0.status != .done && $0.status != .cancelled }
-        let quietMargin: TimeInterval = 30 * 60
+        let quietMargin: TimeInterval = 30 * 60, ahead: TimeInterval = 45 * 60
         let reminders = active.flatMap {
-            LocalNotificationService.plannedFireDates(for: $0, now: now.addingTimeInterval(-quietMargin), standard: [])
+            LocalNotificationService.plannedFireDates(for: $0, now: now.addingTimeInterval(-quietMargin), standard: standard)
         }.sorted()
         let today = calendar.startOfDay(for: now)
         return (0...1).compactMap { offset in
@@ -46,6 +47,8 @@ struct ProactiveAdvice: Identifiable, Equatable {
             func canNotify(at date: Date) -> Bool {
                 date > now && date >= opening && date < closing
                     && !reminders.contains { abs($0.timeIntervalSince(date)) <= quietMargin }
+                    // El resumen y los mensajes de Focus: nunca dos en la misma hora.
+                    && !others.contains { abs($0.timeIntervalSince(date)) < 3600 }
             }
             let parts = calendar.dateComponents([.year, .month, .day], from: day)
             guard let year = parts.year, let month = parts.month, let dayOfMonth = parts.day else { return nil }
@@ -56,13 +59,17 @@ struct ProactiveAdvice: Identifiable, Equatable {
                       first.id != second.id, end > first.startTime,
                       second.startTime.timeIntervalSince(end) <= 10 * 60
                 else { return nil }
-                let fire = first.startTime.addingTimeInterval(-20 * 60)
+                // Antes que el aviso de la actividad, para no llegar pegado a él.
+                let fire = first.startTime.addingTimeInterval(-ahead)
                 guard canNotify(at: fire), !agenda.contains(where: { occupies($0, from: fire, to: fire.addingTimeInterval(1)) })
                 else { return nil }
-                let clock = String(format: "%02d:%02d", calendar.component(.hour, from: first.startTime),
-                                   calendar.component(.minute, from: first.startTime))
-                return Self(id: id, fireDate: fire, expiresAt: first.startTime, title: "Dos compromisos con poco margen",
-                            body: "El primero empieza a las \(clock). Revisa en Hoy si necesitas ajustar los horarios.",
+                func at(_ date: Date) -> String { NotificationCopy.atClock(date, timeZone: calendar.timeZone) }
+                let (one, other) = (SpokenTitle(first.title).cited, SpokenTitle(second.title).cited)
+                let crossed = second.startTime < end
+                return Self(id: id, fireDate: fire, expiresAt: first.startTime,
+                            title: crossed ? "Se te cruzan dos cosas" : "Dos cosas casi seguidas",
+                            body: "\(one) termina \(at(end)) y \(other) empieza \(at(second.startTime)). "
+                                + (crossed ? "¿Mueves una?" : "¿Alcanzas a llegar?"),
                             destination: .today, kind: .tightAgenda)
             }.first : nil
             // An opted-in preparation tip fills an otherwise quiet day.
@@ -71,14 +78,14 @@ struct ProactiveAdvice: Identifiable, Equatable {
                 if let tightAgenda { return tightAgenda }
                 guard kinds.contains(.interest), let interest, let body = preparation(for: interest) else { return nil }
                 for event in commitments where event.section == interest && event.effectiveSource == .local {
-                    let fire = event.startTime.addingTimeInterval(-15 * 60)
+                    let fire = event.startTime.addingTimeInterval(-ahead)
                     guard calendar.isDate(event.startTime, inSameDayAs: day),
                           !(event.reminderOffsets ?? []).contains(where: { $0 >= 0 }),
                           canNotify(at: fire),
                           !agenda.contains(where: { occupies($0, from: fire, to: event.startTime) })
                     else { continue }
                     return Self(id: id, fireDate: fire, expiresAt: event.startTime,
-                                title: "Prepara tu próxima actividad", body: body,
+                                title: "Se acerca \(SpokenTitle(event.title).cited)", body: body,
                                 destination: .today, kind: .interest)
                 }
                 return nil
@@ -118,8 +125,7 @@ struct ProactiveAdvice: Identifiable, Equatable {
             let finish = fire.addingTimeInterval(windowLength)
             guard let task = pending.first(where: { $0.deadline >= finish })?.task else { return agendaAdvice() }
             return Self(id: id, fireDate: fire, expiresAt: fire.addingTimeInterval(windowLength),
-                        title: "Hay 25 minutos en tu agenda",
-                        body: "Puedes aprovechar este espacio para avanzar un pendiente que vence hoy.",
+                        title: "Tienes un rato libre", body: "Buen momento para \(SpokenTitle(task.title).pursuit). Es para hoy.",
                         destination: .tasks, kind: .taskWindow, taskID: task.id)
         }
     }

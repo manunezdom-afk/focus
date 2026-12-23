@@ -406,6 +406,20 @@ enum SpokenTitle: Equatable {
         }
     }
 
+    /// El título entre comillas, hablándole a la persona: «Ir a buscar a tu hermano».
+    var cited: String {
+        switch self {
+        case .action(let text), .thing(let text): return "«\(text.prefix(1).uppercased() + text.dropFirst())»"
+        case .quoted(let text): return text.isEmpty ? "algo" : "«\(text)»"
+        }
+    }
+
+    /// Lo que se puede hacer con un pendiente: «terminar el informe», «avanzar con «Informe»».
+    var pursuit: String {
+        if case .action(let text) = self { return text }
+        return "avanzar con \(self == .quoted("") ? "un pendiente" : cited)"
+    }
+
     /// El infinitivo en minúsculas y hablándole a la persona («ducharme» →
     /// «ducharte»; «llamarla» queda igual), o `nil` si la palabra no es
     /// claramente un infinitivo.
@@ -701,10 +715,10 @@ struct MorningSummary: Equatable, Identifiable {
     }
 
     /// `events` trae las actividades de Focus y las del calendario del iPhone
-    /// que la app muestra, sin repetidas.
+    /// que la app muestra, sin repetidas. A quien no lo pidió no se le avisa de un día vacío.
     static func plan(events: [FocusEvent], tasks: [FocusTask], minutes: Int, name: String?, style: NovaPersonality,
                      now: Date, calendar: Calendar = .current, days: Int = daysAhead,
-                     locale: Locale = .current) -> [MorningSummary] {
+                     locale: Locale = .current, skippingEmptyDays: Bool = false) -> [MorningSummary] {
         let time = clamp(minutes)
         let today = calendar.startOfDay(for: now)
         var result: [MorningSummary] = []
@@ -714,6 +728,7 @@ struct MorningSummary: Equatable, Identifiable {
                   let fire = calendar.date(bySettingHour: time / 60, minute: time % 60, second: 0, of: day),
                   fire > now else { continue }
             let overview = overview(events: events, tasks: tasks, from: fire, day: day, nextDay: nextDay, calendar: calendar)
+            if skippingEmptyDays && overview.isEmpty { continue }
             let parts = calendar.dateComponents([.year, .month, .day], from: day)
             let id = identifierPrefix + String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
             result.append(MorningSummary(id: id, fireDate: fire, text: NotificationCopy.summary(

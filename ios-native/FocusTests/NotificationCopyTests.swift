@@ -695,6 +695,10 @@ final class NotificationCopyTests: XCTestCase {
                        + "Tienes 3 pendientes atrasados.")
         XCTAssertTrue(early[1].text.subtitle.hasPrefix("Martes"), early[1].text.subtitle)
         XCTAssertTrue(early[2].text.body.hasPrefix("Hoy no tienes nada en la agenda."), early[2].text.body)
+        // A quien no lo pidió no se le avisa de un día vacío.
+        XCTAssertEqual(MorningSummary.plan(events: data.events, tasks: data.tasks, minutes: 8 * 60, name: nil, style: .focus, now: at(7),
+                                           calendar: calendar, locale: spain, skippingEmptyDays: true).map(\.id),
+                       ["focus-summary-2026-12-21", "focus-summary-2026-12-22"])
 
         let afterwards = plan(now: at(8))
         XCTAssertEqual(afterwards.map(\.fireDate), [at(8, dayOffset: 1), at(8, dayOffset: 2), at(8, dayOffset: 3)],
@@ -724,29 +728,29 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertNil(AlertPayload(userInfo: request.content.userInfo))
     }
 
-    func testTheSummaryIsOffUntilThePersonAsksForIt() throws {
-        XCTAssertFalse(AppSettings.defaults.morningSummaryOn)
-        XCTAssertEqual(AppSettings.defaults.morningSummaryTime, 8 * 60)
+    func testTheSummaryComesOnItsOwnUntilThePersonTurnsItOff() throws {
+        XCTAssertTrue(AppSettings.defaults.morningSummaryOn)
         var settings = AppSettings.defaults
         settings.morningSummaryEnabled = true
         settings.morningSummaryMinutes = 7 * 60 + 15
         let copy = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
         XCTAssertTrue(copy.morningSummaryOn)
-        XCTAssertEqual(copy.morningSummaryTime, 7 * 60 + 15)
-        settings.morningSummaryMinutes = 23 * 60
-        XCTAssertEqual(settings.morningSummaryTime, 11 * 60 + 59)
+        XCTAssertEqual(copy.morningSummaryMinutes, 7 * 60 + 15)
+        settings.morningSummaryEnabled = false
+        XCTAssertFalse(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)).morningSummaryOn)
 
         // Los ajustes guardados antes de que existiera el resumen siguen leyéndose.
         var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(AppSettings.defaults)) as? [String: Any])
         legacy.removeValue(forKey: "morningSummaryEnabled")
         legacy.removeValue(forKey: "morningSummaryMinutes")
         let old = try JSONDecoder().decode(AppSettings.self, from: JSONSerialization.data(withJSONObject: legacy))
-        XCTAssertFalse(old.morningSummaryOn)
+        XCTAssertTrue(old.morningSummaryOn)
 
         let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
-        XCTAssertTrue(store.updateSettings { $0.morningSummaryEnabled = true; $0.morningSummaryMinutes = 6 * 60 + 30 })
-        XCTAssertTrue(store.settings.morningSummaryOn)
-        XCTAssertEqual(store.settings.morningSummaryTime, 6 * 60 + 30)
+        XCTAssertTrue(store.updateSettings { $0.morningSummaryMinutes = 6 * 60 + 30 })
+        XCTAssertEqual(store.morningSummaryTime, 6 * 60 + 30)
+        XCTAssertTrue(store.updateSettings { $0.morningSummaryMinutes = 23 * 60 })
+        XCTAssertEqual(store.morningSummaryTime, 11 * 60 + 59)
     }
 
     // MARK: - Focus escribe primero, por el nombre

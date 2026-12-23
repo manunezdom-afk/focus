@@ -339,11 +339,11 @@ struct AjustesView: View {
 
             if store.settings.morningSummaryOn {
                 DatePicker("Hora del resumen", selection: Binding(
-                    get: { summaryTime(store.settings.morningSummaryTime) },
+                    get: { summaryTime(store.morningSummaryTime) },
                     set: { date in
                         let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
                         let minutes = MorningSummary.clamp((parts.hour ?? 8) * 60 + (parts.minute ?? 0))
-                        guard minutes != store.settings.morningSummaryTime else { return }
+                        guard minutes != store.morningSummaryTime else { return }
                         store.updateSettings { $0.morningSummaryMinutes = minutes }
                     }
                 ), in: summaryTime(MorningSummary.allowedMinutes.lowerBound)...summaryTime(MorningSummary.allowedMinutes.upperBound),

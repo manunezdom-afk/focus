@@ -144,10 +144,11 @@ struct AppSettings: Codable, Hashable {
     /// ningún nombre. Opcional para que los ajustes guardados sigan leyéndose.
     var preferredName: String?
 
-    /// Resumen de la mañana: un aviso al día con lo que ese día trae.
-    /// Opcional (nil: apagado) para que los ajustes guardados sigan leyéndose.
+    /// Resumen de la mañana: un aviso al día con lo que ese día trae. nil: encendido,
+    /// solo los días en que hay algo; si la persona lo apaga, queda en false.
     var morningSummaryEnabled: Bool?
-    /// Hora del resumen, en minutos desde la medianoche. nil: las 8:00.
+    /// Hora del resumen, en minutos desde la medianoche. nil: media hora antes de lo
+    /// primero que suele tener, o las 8:00.
     var morningSummaryMinutes: Int?
 
     /// Proponer lo que la persona suele hacer cada semana cuando falta en su
@@ -163,8 +164,7 @@ struct AppSettings: Codable, Hashable {
     var dayNotesPerDay: Int?
     var dayNotesLimit: Int { min(max(dayNotesPerDay ?? 3, DayNotePlanner.perDayRange.lowerBound), DayNotePlanner.perDayRange.upperBound) }
 
-    var morningSummaryOn: Bool { morningSummaryEnabled == true }
-    var morningSummaryTime: Int { MorningSummary.clamp(morningSummaryMinutes ?? MorningSummary.defaultMinutes) }
+    var morningSummaryOn: Bool { morningSummaryEnabled != false }
 
     static let defaults = AppSettings(
         notificationsEnabled: true,

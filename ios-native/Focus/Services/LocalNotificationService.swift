@@ -208,7 +208,7 @@ enum FocusAlerts {
 }
 
 /// Local notification queue: event reminders, alerts for tasks that are about
-/// to be due, the optional morning summary and optional suggestions. All of it
+/// to be due, the morning summary, suggestions and Focus's own messages. All of it
 /// works from the device's snapshot, including while offline.
 @MainActor
 final class LocalNotificationService: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
