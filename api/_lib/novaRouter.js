@@ -114,6 +114,20 @@ const listRepairable = new Set([...repairable, 'missing_exact_time', 'missing_ev
   'duplicate_action', 'invalid_title', 'invalid_time', 'reminder_type_conflict', 'reminder_needs_time', 'mode_action_conflict', 'ambiguous_partial_execution'])
 /** «Tengo que comprar pan», «hay que pagar la luz»: algo por hacer, completo sin fecha. */
 const errand = /\b(?:(?:tengo|hay) que|debo|necesito) \w+(?:r|rle|rles|rlo|rla|rlos|rlas|rme|rte|rse|rnos)\b|\b(?:anota|anotame|apunta|apuntame|agrega|agregame)\b/
+/** Con muchas horas dichas, las que no quedaron en ninguna acción ni estaban ya en la agenda. */
+export function skippedClocks(body, result) {
+  const said = [...new Set(clockMentions(body?.message))]
+  if (said.length < 4) return []
+  const minutes = value => { const [, hour, minute] = String(value || '').match(/(\d{1,2}):(\d{2})/) || []; return hour ? (Number(hour) % 12) * 60 + Number(minute) : null }
+  const made = [...(result?.actions || []), ...(result?.proposed_actions || [])].map(action => action.event || action.updates || action.task || {})
+  // De la agenda cuenta solo lo que nombra: otra cosa a esa misma hora no la resuelve.
+  const told = normalize(body.message), known = (body.events || []).filter(event => (normalize(event.title).match(/[a-z]{4,}/g) || []).some(word => told.includes(word)))
+  const used = new Set([...made, ...known].flatMap(item => {
+    const start = minutes(item.time)
+    return [start, minutes(item.endTime), ...(start === null ? [] : (item.reminderOffsets || []).map(offset => ((start - offset) % 720 + 720) % 720))]
+  }))
+  return said.filter(clock => !used.has(clock))
+}
 /** Missing data, negation and civil-date errors stay clarifications. Un identificador que no existe es un error de copia de la IA. */
 export function shouldEscalateNova({ error, result, route, nextRoute, body, dateContext = null }) {
   if (!nextRoute) return false
@@ -146,6 +160,8 @@ export function shouldEscalateNova({ error, result, route, nextRoute, body, date
   }
   if (result && !body?.pendingProposal && !body?.pendingReview && !/[?¿]/.test(body?.message || '')) {
     const made = (result.actions?.length || 0) + (result.proposed_actions?.length || 0)
+    // Contó muchas cosas con hora y una de esas horas no quedó en nada: puede habérsela saltado.
+    if (made >= 3 && skippedClocks(body, result).length) return true
     // «Entendí: el partido es a las 14:00 y sigues a las 12:00», y no lo anotó.
     if (!made && saidTimes >= 2) return true
     // «¿Quieres que anote comprar pan, leche y huevos?» a quien acaba de pedirlo.

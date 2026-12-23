@@ -48,9 +48,9 @@ test('«salgo a las 8» contesta por el sábado del que se hablaba', async () =>
   assert.deepEqual(out.actions.map(({ event }) => [event.title, event.date, event.time]), [['Ir a la playa', days.sábado, '8:00 AM']])
   assert.equal(out.calls, 1)
 })
-test('sin ningún día conversado, una hora que ya pasó se pregunta', async () => {
+test('sin ningún día conversado, una hora que ya pasó es la de mañana', async () => {
   const out = await ask('salgo a las 8 de la mañana', wirePlan([create('Salir', days.hoy, '08:00', 'salgo a las 8 de la mañana')]))
-  assert.match(out.reply, /ya pasaron hoy/)
+  assert.deepEqual(out.actions.map(({ event }) => [event.title, event.date, event.time]), [['Salir', days.mañana, '8:00 AM']])
 })
 
 test('«¿me puedes armar un plan para estudiar?» muestra el plan, no pregunta la hora', async () => {
@@ -639,4 +639,23 @@ test('lo que prepara algo de la agenda queda antes de que empiece', async () => 
   // Si insiste, lo que ya no sirve se saca.
   const kept = await ask(said, plan([days.jueves, '08:00'], [days.viernes, '11:00']), { events: [exam], tasks: [] })
   assert.deepEqual(kept.proposed_actions.map(({ event }) => event.date), [days.jueves])
+})
+test('en un dictado con muchas horas, la que no quedó en nada se vuelve a mirar', async () => {
+  const said = 'mañana tengo dentista a las 10, almuerzo con mi mamá a las 2 y reunión a las 4:30, y el domingo a las 5 tengo que estudiar para la prueba de cálculo del lunes que es a las 8:30 de la mañana'
+  const most = [['Dentista', days.mañana, '10:00'], ['Almuerzo con mi mamá', days.mañana, '14:00'], ['Reunión', days.mañana, '16:30'], ['Estudiar para la prueba de cálculo', days.domingo, '17:00']].map(args => create(...args, said))
+  const whole = [...most, create('Prueba de cálculo', days.lunes, '08:30', said)]
+  const titles = out => all(out).map(({ event }) => event.title)
+  const fixed = await ask(said, [wirePlan(most), wirePlan(whole)], { events: [] })
+  assert.equal(fixed.calls, 2); assert.deepEqual(titles(fixed), whole.map(action => action.title))
+  assert.equal(fixed.mode, 'chat_with_action')
+  // Si a la segunda sigue igual, o trae menos, vale lo que ya había entendido: se guarda y no se pregunta nada.
+  for (const second of [wirePlan(most), wirePlan(most.slice(0, 2))]) {
+    const kept = await ask(said, [wirePlan(most), second], { events: [] })
+    assert.deepEqual(titles(kept), most.map(action => action.title)); assert.equal(kept.mode, 'chat_with_action'); assert.equal(kept.shouldAskUser, false)
+  }
+  // Otra cosa a esa misma hora en la agenda no la resuelve.
+  assert.equal((await ask(said, [wirePlan(most), wirePlan(whole)], { events: [event('e-otra', 'Kinesiología', days.jueves, '8:30 AM')] })).calls, 2)
+  // Completo a la primera, o con la hora ya en la agenda: una sola vez.
+  assert.equal((await ask(said, wirePlan(whole), { events: [] })).calls, 1)
+  assert.equal((await ask(said, wirePlan(most), { events: [event('e-calculo', 'Prueba de cálculo', days.lunes, '8:30 AM')] })).calls, 1)
 })

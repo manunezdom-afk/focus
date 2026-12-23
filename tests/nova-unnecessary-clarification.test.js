@@ -60,13 +60,12 @@ test('tentative and negated statements never become confirmed commitments', () =
   }
 })
 
-test('a past undated time asks only for the missing day and cannot silently become tomorrow', () => {
+test('una hora sin día que hoy ya pasó queda para mañana, y se dice', () => {
   const dateContext = buildDateContext(Date.parse('2026-09-11T01:00:00Z'), 'America/Santiago')
   for (const payload of [wirePlan([action(original)]), wirePlan([action(original, { dateISO: dateContext.tomorrow })])]) {
     const out = validate(payload, original, { dateContext })
-    assert.deepEqual(out.actions, [])
-    assert.deepEqual(out.proposed_actions, [])
-    assert.equal(out.reply, 'Las 21:00 ya pasaron hoy. ¿Para qué día lo agendo?')
+    assert.deepEqual(out.actions.map(item => [item.event.date, item.event.time]), [[dateContext.tomorrow, '9:00 PM']])
+    assert.equal(out.follow_up_question, 'Quedó para mañana porque las 21:00 de hoy ya pasaron.')
   }
   assert.equal(personalCaptureEvidence('Tengo fútbol el viernes a las 21:00', context), null)
   assert.equal(validate(wirePlan([action(original, { dateISO: context.tomorrow })])).validation.ok, false)

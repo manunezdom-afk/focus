@@ -1,19 +1,19 @@
 import { sanitizePendingReview } from './novaPendingReview.js'
 import { buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText, salvageNovaPlan } from './openaiNova.js'
-import { NOVA_DOUBTS, activeIntentText, conversationReply, expandNovaPlan, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
+import { NOVA_DOUBTS, activeIntentText, conversationReply, eitherHalf, expandNovaPlan, tellsPast, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, addsToPlan, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll } from './novaAdvice.js'
-import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_THAT_IS_ALL } from './novaPrompt.js'
+import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_THAT_IS_ALL, NOVA_TOLD, eitherHalfNote, skippedHoursNote } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
-import { novaTierRoute, selectNovaRoutes, shouldEscalateNova } from './novaRouter.js'
-import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost, reserveWithinCap, affordableRoute,
+import { novaTierRoute, selectNovaRoutes, shouldEscalateNova, skippedClocks } from './novaRouter.js'
+import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost, reserveWithinCap, affordableRoute, routeWithin,
   beginNovaAttempt, settleNovaAttempt, recoverNovaReplay } from './novaAdmission.js'
 export { selectNovaRoutes } from './novaRouter.js'
 
@@ -97,9 +97,11 @@ export function prepareNovaRoute(body, dateContext, route) {
   // Hace falta solo con conversación previa, que es lo que la IA imita. Con una propuesta
   // abierta la hora nueva la ajusta: ahí mandan sus propias reglas.
   const prefers = clockMentions(body.message).length ? hourPreferences([...body.userMemories, ...body.memories]) : []
+  const either = building || asksPlan(body.message) ? null : eitherHalf(body.message, live, dateContext)
   const reminder = body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
     : (body.history.length ? NOVA_REMINDER + (ahead ? NOVA_AHEAD : '') : '')
       + (asksPlan(body.message) ? (body.tasks.some(task => !task.done) ? NOVA_PLAN : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : ''))
+      + (either ? eitherHalfNote(either) : '') + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')
       + (prefers.length ? ` Una hora sin AM/PM de eso mismo va como prefiere: ${prefers.map(text => `«${text}»`).join(' ')}.` : '')
   // La conversación pesa más que la parte menos relevante de la agenda cuando no
   // cabe todo: perder el hilo se nota más que no ver un pendiente lejano.
@@ -198,15 +200,21 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
   if (admission.status !== 'admitted') return admissionResponse(admission, requestId, plan, body.clientTimezone)
   const leaseId = admission.lease_id
   const signal = AbortSignal.timeout(Math.max(1, 43000 - (Date.now() - started)))
-  let actualUSD = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0, partial = null, trusted = null, talk = null
+  let actualUSD = 0, written = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0, partial = null, trusted = null, talk = null
   const doubted = new Set()
   for (let index = 0; index < routes.length; index++) {
     if (signal.aborted || Date.now() - started >= 40000 || !paidAICallsEnabled()) break
-    const route = routes[index]
+    let route = routes[index]
     if (index > 0 && previousError === 'redundant_capture_clarification') route.routeReason = 'clarification_repair'
-    const attemptReserve = reserveAttemptCost(route)
-    // Con un mensaje largo el segundo intento cabe solo si el primero costó poco.
-    if (index > 0 && Math.round((actualUSD + attemptReserve) * 1e9) / 1e9 > reserveUSD) break
+    let attemptReserve = reserveAttemptCost(route)
+    const skipped = index > 0 && response.httpStatus === 200 ? skippedClocks(body, response.body) : []
+    // Con un mensaje largo el segundo intento cabe solo si el primero costó poco. Para
+    // mirar otra vez algo que se saltó, pide el espacio que ocupó la primera respuesta.
+    if (index > 0 && Math.round((actualUSD + attemptReserve) * 1e9) / 1e9 > reserveUSD) {
+      const smaller = skipped.length && written ? routeWithin(route, reserveUSD - actualUSD, Math.ceil(written * 1.25) + 200) : null
+      if (!smaller) break
+      route = smaller; attemptReserve = reserveAttemptCost(route)
+    }
     const authorization = await beginNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: index,
       route: { ...route, reason: previousError || route.routeReason }, reserveUSD: attemptReserve })
     if (authorization.status !== 'started') {
@@ -222,7 +230,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     const attemptStarted = Date.now(); attempts++
     try {
       data = await callProviders.openai({ model: route.model, apiKey: process.env.OPENAI_API_KEY.trim(), reqId: requestId,
-        message: body.message, history: route.history, reminder: route.reminder, systemPrompt: route.systemPrompt,
+        message: body.message, history: route.history, reminder: route.reminder + (skipped.length ? skippedHoursNote(skipped) : ''), systemPrompt: route.systemPrompt,
         maxOutputTokens: route.maxOutputTokens, maxInputTokens: route.maxInputTokens,
         reasoningEffort: route.reasoningEffort, timeoutMs: route.timeoutMs,
         signal: AbortSignal.any([signal, AbortSignal.timeout(route.timeoutMs)]) })
@@ -270,6 +278,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     const usage = usageFor(data)
     const pricing = getModelPricing(route.model, { at: new Date(attemptStarted), inputTokens: usage.input_tokens })
     const known = usage.source !== 'unavailable'
+    written = known ? usage.output_tokens || 0 : 0
     const estimate = known ? calculateAICost({ model: route.model, ...usage, at: new Date(attemptStarted) }).cost_usd_unrounded : attemptReserve
     actualUSD = Math.round((actualUSD + estimate) * 1e9) / 1e9
     const cacheReadSavings = known ? usage.cached_input_tokens * (pricing.input - pricing.cachedInput) / 1e6 : undefined

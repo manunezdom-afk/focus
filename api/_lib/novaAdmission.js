@@ -78,6 +78,15 @@ export function affordableRoute(route) {
   while (maxOutputTokens > 1024 && reserveAttemptCost({ ...route, maxOutputTokens }) > cap) maxOutputTokens = Math.max(1024, maxOutputTokens - 256)
   return maxOutputTokens === route.maxOutputTokens ? route : { ...route, maxOutputTokens }
 }
+/**
+ * Con la primera respuesta ya se sabe cuánto espacio ocupa la segunda: pide lo que
+ * cabe en lo que queda del tope, o nada (null) si no alcanza para escribirla entera.
+ */
+export function routeWithin(route, budgetUSD, neededTokens) {
+  let maxOutputTokens = route.maxOutputTokens
+  while (maxOutputTokens >= neededTokens && reserveAttemptCost({ ...route, maxOutputTokens }) > budgetUSD) maxOutputTokens -= 128
+  return maxOutputTokens >= Math.max(1, neededTokens) ? { ...route, maxOutputTokens } : null
+}
 export function reserveWithinCap(routes) {
   reserveRequestCost(routes.slice(0, 1))
   return Math.min(chatRequestCap(), Math.round(routes.reduce((sum, route) => sum + reserveAttemptCost(route), 0) * 1000) / 1000)
