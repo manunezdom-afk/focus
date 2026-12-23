@@ -18,7 +18,7 @@ async function setup(page) {
 test.describe('Navegación entre vistas', () => {
   test('los 4 tabs cambian la vista correctamente', async ({ page }) => {
     await setup(page)
-    await page.goto('/')
+    await page.goto('/app')
     await page.waitForLoadState('networkidle')
 
     // Hoy (default): se ve el header "Hoy"
@@ -47,7 +47,7 @@ test.describe('Navegación entre vistas', () => {
 
   test('aria-current="page" se actualiza al cambiar de tab', async ({ page }) => {
     await setup(page)
-    await page.goto('/')
+    await page.goto('/app')
     await page.waitForLoadState('networkidle')
 
     // En Hoy, el botón "Hoy" tiene aria-current="page".
@@ -65,7 +65,7 @@ test.describe('Navegación entre vistas', () => {
   test('reload preserva la vista activa via querystring', async ({ page }) => {
     await setup(page)
     // Llegar a una vista vía query y recargar — la app respeta el ?view=
-    await page.goto('/?view=tasks')
+    await page.goto('/app?view=tasks')
     await page.waitForLoadState('networkidle')
     await expect(page.getByRole('heading', { name: /^pendientes$/i }).first()).toBeVisible()
 

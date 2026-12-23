@@ -1,7 +1,10 @@
 // Service Worker de Focus
 // Estrategia de caché (ajustada tras medir cold start en iPhone con red lenta):
 //
-//   1. Documento HTML / navegación  → STALE-WHILE-REVALIDATE.
+//   0. Presentación y páginas legales (/, /privacidad…) → red primero.
+//      No son la app: se guarda una copia solo para poder abrirlas sin red.
+//
+//   1. Documento de la app (/app)   → STALE-WHILE-REVALIDATE.
 //      Antes era network-first: en iPhone PWA, con red 4G variable, el usuario
 //      veía pantalla negra hasta 1200 ms esperando el HTML. Ahora servimos el
 //      shell cacheado al instante y refrescamos en background. La próxima
@@ -23,11 +26,16 @@
 const VERSION = 'v19'
 const SHELL_CACHE = `focus-shell-${VERSION}`
 const ASSETS_CACHE = `focus-assets-${VERSION}`
-const CURRENT_CACHES = [SHELL_CACHE, ASSETS_CACHE]
+// Marca que deja app.html cuando Focus corre instalada en un iPhone (ver el router).
+const INSTALLED_CACHE = 'focus-instalada'
+const CURRENT_CACHES = [SHELL_CACHE, ASSETS_CACHE, INSTALLED_CACHE]
 
-const OFFLINE_FALLBACK = '/index.html'
+// La app vive en /app. Se pide así y no como /app.html porque Vercel (cleanUrls)
+// redirige el .html, y una respuesta redirigida no sirve para una navegación.
+const APP_SHELL = '/app'
+const isAppPath = (pathname) => pathname === APP_SHELL || pathname === '/app.html' || pathname.startsWith('/app/') || pathname.startsWith('/focus/')
 const PRECACHE_URLS = [
-  OFFLINE_FALLBACK,
+  APP_SHELL,
   '/manifest.json',
   '/fonts/material-symbols-outlined.woff2',
   // Iconos de notificación: el browser los pide fuera del ciclo de la app
@@ -41,6 +49,8 @@ const PRECACHE_URLS = [
 // Solo se usa cuando NO hay cache (primer install). En modo SWR la red
 // refresca en background sin bloquear al usuario, así que no es crítico.
 const NAV_NETWORK_TIMEOUT_MS = 3000
+// Con una copia guardada de la presentación, esto es lo máximo que se espera a la red.
+const PAGE_NETWORK_TIMEOUT_MS = 2500
 // Timeout por URL del precache. Evita que un fetch colgado en iPhone deje
 // el install del SW en loop — si una URL tarda, la saltamos y continuamos.
 const PRECACHE_URL_TIMEOUT_MS = 4000
@@ -60,7 +70,7 @@ self.addEventListener('install', (event) => {
             const res = await fetch(url, { cache: 'reload', signal: controller.signal })
             if (res && res.ok) {
               // Usar el mismo almacén que consulta el controlador de fetch.
-              const cache = await caches.open(url === OFFLINE_FALLBACK ? SHELL_CACHE : ASSETS_CACHE)
+              const cache = await caches.open(url === APP_SHELL ? SHELL_CACHE : ASSETS_CACHE)
               await cache.put(url, res.clone())
             }
           } catch {
@@ -108,8 +118,7 @@ self.addEventListener('activate', (event) => {
 // cuando el controlador cambie. Resultado: cold start percibido ≈ 0 ms.
 async function staleWhileRevalidateDocument(request) {
   const cache = await caches.open(SHELL_CACHE)
-  const cached =
-    (await cache.match(request)) || (await cache.match(OFFLINE_FALLBACK))
+  const cached = await cache.match(APP_SHELL)
 
   const networkFetch = (async () => {
     const controller = new AbortController()
@@ -121,7 +130,7 @@ async function staleWhileRevalidateDocument(request) {
       })
       clearTimeout(t)
       if (res && res.ok) {
-        cache.put(OFFLINE_FALLBACK, res.clone()).catch(() => {})
+        cache.put(APP_SHELL, res.clone()).catch(() => {})
       }
       return res
     } catch {
@@ -148,6 +157,25 @@ async function staleWhileRevalidateDocument(request) {
     'background:#7c6bff;color:#fff;border:0;font-weight:600">Reintentar</button></body>',
     { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
   )
+}
+
+// Red primero para lo que no es la app. La copia se guarda por ruta, sin
+// parámetros. Sin red ni copia, se abre la app, que sí funciona sin conexión.
+async function networkFirstPage(request) {
+  const cache = await caches.open(SHELL_CACHE)
+  const key = new URL(request.url).pathname
+  const cached = await cache.match(key)
+  const controller = new AbortController()
+  const t = cached ? setTimeout(() => controller.abort(), PAGE_NETWORK_TIMEOUT_MS) : null
+  try {
+    const res = await fetch(request, { signal: controller.signal, cache: 'no-store' })
+    if (res.ok && !res.redirected) cache.put(key, res.clone()).catch(() => {})
+    return res
+  } catch {
+    return cached || (await cache.match(APP_SHELL)) || Response.error()
+  } finally {
+    clearTimeout(t)
+  }
 }
 
 async function cacheFirstImmutable(request) {
@@ -185,13 +213,21 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return
   if (url.pathname.startsWith('/api/')) return
 
-  // 1. Navegación → stale-while-revalidate (shell cacheado al instante +
-  //    refresh en background). En primer install sin cache, cae a red con
-  //    timeout amplio. Ver la función para el razonamiento completo.
+  // 1. Navegación a la app → stale-while-revalidate (shell cacheado al
+  //    instante + refresh en background). En primer install sin cache, cae a
+  //    red con timeout amplio. El resto de páginas va a la red primero.
   if (request.mode === 'navigate') {
-    event.respondWith(staleWhileRevalidateDocument(request))
+    event.respondWith((async () => {
+      // iOS abre siempre la dirección con la que se instaló («/»). Con la marca se va a la app sin esperar a la red.
+      if (url.pathname === '/' && (await (await caches.open(INSTALLED_CACHE)).match('/instalada'))) return Response.redirect(APP_SHELL + url.search)
+      return isAppPath(url.pathname) ? staleWhileRevalidateDocument(request) : networkFirstPage(request)
+    })())
     return
   }
+
+  // Las texturas y el tráiler de la presentación los guarda el navegador por
+  // su cuenta (Cache-Control). Aquí ocuparían el espacio de la app.
+  if (url.pathname.startsWith('/universo/')) return
 
   // 2. Assets hasheados de Vite → cache-first inmutable.
   if (url.pathname.startsWith('/assets/')) {
@@ -388,7 +424,11 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close()
 
   const action = event.action
-  const targetUrl = event.notification.data?.url || '/'
+  // Los avisos ya enviados (y el backend) apuntan a «/» o «/?view=…», de cuando
+  // la app vivía en la raíz. Se abren en /app con los mismos parámetros.
+  const target = new URL(event.notification.data?.url || APP_SHELL, self.location.origin)
+  if (target.origin === self.location.origin && (target.pathname === '/' || target.pathname.startsWith('/focus/'))) target.pathname = APP_SHELL
+  const targetUrl = target.href
 
   // "Listo"/"Completar": el usuario marcó la notificación desde el propio
   // toast. No abrimos la app — ya cumplió su función. El notification.close()
@@ -432,14 +472,14 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     (async () => {
       const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-      for (const client of list) {
-        if (client.url.includes(self.location.origin)) {
-          client.focus()
-          if ('navigate' in client) client.navigate(targetUrl)
-          return
-        }
-      }
-      return self.clients.openWindow(targetUrl)
+      // Solo se reutiliza una ventana que ya tenga la app, no la presentación.
+      const open = list.find((client) => {
+        const u = new URL(client.url)
+        return u.origin === self.location.origin && isAppPath(u.pathname)
+      })
+      if (!open) return self.clients.openWindow(targetUrl)
+      open.focus()
+      if ('navigate' in open) open.navigate(targetUrl)
     })()
   )
 })

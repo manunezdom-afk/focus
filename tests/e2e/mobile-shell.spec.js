@@ -24,7 +24,7 @@ async function setupCleanState(page) {
 test.describe('Mobile shell — base estructural', () => {
   test('html, body y #root comparten color de fondo (sin "borde negro")', async ({ page }) => {
     await setupCleanState(page)
-    await page.goto('/')
+    await page.goto('/app')
     // Esperamos que React monte y el boot splash termine. Sin esto el
     // estilo computed del html durante el splash es dark y rompe el assert.
     await page.waitForLoadState('networkidle')
@@ -44,7 +44,7 @@ test.describe('Mobile shell — base estructural', () => {
 
   test('no existe scroll horizontal en mobile', async ({ page }) => {
     await setupCleanState(page)
-    await page.goto('/')
+    await page.goto('/app')
     await page.waitForLoadState('networkidle')
     await page.waitForTimeout(1500)
     const overflow = await page.evaluate(() => ({
@@ -62,7 +62,7 @@ test.describe('Mobile shell — base estructural', () => {
 
   test('AuthModal abre con los 4 métodos visibles (signin/signup/Google/OTP)', async ({ page }) => {
     await setupCleanState(page)
-    await page.goto('/')
+    await page.goto('/app')
     await page.waitForLoadState('networkidle')
     await page.waitForTimeout(1500)
     const authBtn = page.locator('button[aria-label="Iniciar sesión"]').first()
@@ -84,7 +84,7 @@ test.describe('Mobile shell — base estructural', () => {
     // botón tiene el handler enlazado y no está disabled. La navegación
     // real requeriría mockear la respuesta de Supabase, fuera de scope.
     await setupCleanState(page)
-    await page.goto('/')
+    await page.goto('/app')
     await page.waitForLoadState('networkidle')
     await page.waitForTimeout(1500)
     await page.locator('button[aria-label="Iniciar sesión"]').first().click()

@@ -1,325 +1,238 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" class="plano">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Focus · Agenda, tareas y asistente</title>
-    <meta name="description" content="Revisa tus tareas y los eventos de hoy en un solo lugar. Inicia sesión para pedirle a Focus que agende una reunión o guarde un pendiente." />
+    <script id="reenvio">
+      // La app web vivía en esta dirección. Lo que todavía apunta aquí sigue de
+      // largo a /app con sus datos: app instalada, avisos (?view=), correos de
+      // confirmación o contraseña y la vuelta del inicio de sesión.
+      (function () {
+        var d = document.documentElement, l = location, q = l.search, h = l.hash
+        d.className = 'js'
+        var veces = 0; try { veces = +sessionStorage.getItem('focus-reenvio') || 0 } catch (e) {}
+        var anota = function () { try { sessionStorage.setItem('focus-reenvio', veces + 1) } catch (e) {} }
+        // Un service worker anterior puede entregar esta página en la dirección de
+        // la app. Se le deja guardada la app de verdad y se vuelve a cargar. No se
+        // da de baja: con él se irían los avisos de la persona.
+        if (/^\/app(\/|\.html$|$)/.test(l.pathname)) {
+          if (veces > 2 || !window.caches) return
+          window.__aLaApp = true; d.classList.add('de-paso'); anota()
+          Promise.all([fetch('/app', { cache: 'no-store' }), caches.keys()]).then(function (r) {
+            if (!r[0].ok) throw 0
+            return Promise.all(r[1].filter(function (k) { return /^focus-shell-/.test(k) }).map(function (k) {
+              return caches.open(k).then(function (c) { return Promise.all([l.href, '/app', '/index.html'].map(function (u) { return c.put(u, r[0].clone()) })) })
+            }))
+          }).then(function () { l.reload() }, function () {
+            if (navigator.onLine !== false) return l.replace('/')
+            var avisa = function () { document.body.innerHTML = '<p style="padding:48px 24px 12px;font:17px system-ui">Sin conexión. Vuelve a abrir Focus cuando tengas internet.</p><button style="margin-left:24px;padding:12px 20px;font:17px system-ui" onclick="location.reload()">Reintentar</button>'; d.className = 'js' }
+            document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', avisa) : avisa()
+          })
+          return
+        }
+        var nativa = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()
+        var instalada = nativa || navigator.standalone === true || ['standalone', 'window-controls-overlay', 'minimal-ui'].some(function (m) { return matchMedia('(display-mode: ' + m + ')').matches })
+        var deApp = /^\/focus\//.test(l.pathname) || /[?&](view|date|confirmed|recovery|code|token_hash|error|error_code|error_description)=/.test(q) || /[#&](access_token|refresh_token|error|error_code|error_description|type)=/.test(h)
+        // La pestaña donde la app estaba abierta al publicar: se recarga y tiene service worker, pero nunca vio esta página.
+        var vista = 1; try { vista = sessionStorage.getItem('focus-vista'); sessionStorage.setItem('focus-vista', 1) } catch (e) {}
+        var nav = window.performance && performance.getEntriesByType && performance.getEntriesByType('navigation')[0]
+        var eraLaApp = !vista && !!nav && nav.type === 'reload' && !!(navigator.serviceWorker && navigator.serviceWorker.controller)
+        if ((instalada || deApp || eraLaApp) && veces < 3) { window.__aLaApp = true; d.classList.add('de-paso'); if (instalada) anota(); l.replace((nativa ? '/app.html' : '/app') + q + h) }
+      })()
+    </script>
+    <!-- De paso hacia la app: la presentación no se asoma. -->
+    <style>.de-paso body { visibility: hidden; }</style>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Focus: menos en la cabeza, más en la vida</title>
+    <meta name="description" content="Dile a Focus lo que tienes en mente. Lo ordena, le busca una hora y te avisa a tiempo. Mira el tráiler y empieza gratis, sin cuenta." />
+    <link rel="canonical" href="https://www.usefocus.me/" />
+    <meta name="theme-color" content="#04060c" />
+    <meta name="color-scheme" content="dark" />
 
-    <!-- Iconos -->
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=5" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=5" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=5" />
 
-    <!-- Manifest -->
-    <link rel="manifest" href="/manifest.json" />
-
-    <!-- Canónica — Vercel deploya tanto www como apex; canonical apunta al
-         host oficial para evitar contenido duplicado en buscadores. -->
-    <link rel="canonical" href="https://www.usefocus.me/" />
-
-    <!-- Theme colors (claro/oscuro) -->
-    <meta name="theme-color" content="#0058bc" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#06080f" media="(prefers-color-scheme: dark)" />
-
-    <!-- iOS PWA -->
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Focus" />
-
-    <!-- Open Graph (para compartir en redes) -->
     <meta property="og:site_name" content="Focus" />
-    <meta property="og:title" content="Focus · Agenda, tareas y asistente" />
-    <meta property="og:description" content="Revisa tus tareas y los eventos de hoy en un solo lugar. Inicia sesión para pedirle a Focus que agende una reunión o guarde un pendiente." />
+    <meta property="og:title" content="Focus: menos en la cabeza, más en la vida" />
+    <meta property="og:description" content="Dile a Focus lo que tienes en mente. Lo ordena, le busca una hora y te avisa a tiempo." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://www.usefocus.me/" />
-    <meta property="og:image" content="https://www.usefocus.me/icons/icon-512.png?v=5" />
-    <meta property="og:image:alt" content="Icono de Focus" />
-    <meta property="og:image:type" content="image/png" />
-    <meta property="og:image:width" content="512" />
-    <meta property="og:image:height" content="512" />
+    <meta property="og:image" content="https://www.usefocus.me/universo/portada.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="La marca de Focus sobre el mar, con el texto: Menos en la cabeza. Más en la vida." />
     <meta property="og:locale" content="es_ES" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Focus: menos en la cabeza, más en la vida" />
+    <meta name="twitter:description" content="Dile a Focus lo que tienes en mente. Lo ordena, le busca una hora y te avisa a tiempo." />
+    <meta name="twitter:image" content="https://www.usefocus.me/universo/portada.jpg" />
 
-    <!-- Twitter Card — usa la misma og:image como fallback. -->
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="Focus · Agenda, tareas y asistente" />
-    <meta name="twitter:description" content="Revisa tus tareas y los eventos de hoy en un solo lugar. Inicia sesión para pedirle a Focus que agende una reunión o guarde un pendiente." />
-    <meta name="twitter:image" content="https://www.usefocus.me/icons/icon-512.png?v=5" />
-    <meta name="twitter:image:alt" content="Icono de Focus" />
+    <!-- Si el guion de la página no llega o no corre, se lee la versión fija, sin el capítulo del tráiler. -->
+    <script>addEventListener('load', function () { var d = document.documentElement; if (!window.__aLaApp && !/vivo|plano/.test(d.className)) { d.className += ' plano'; document.getElementById('trailer-focus').hidden = true } })</script>
+    <noscript><style>#trailer-focus { display: none; }</style></noscript>
 
-    <link rel="preload" as="font" type="font/woff2" href="/fonts/material-symbols-outlined.woff2" crossorigin />
-
-    <style>
-      /* Margin reset universal. El bg lo define src/index.css con --app-bg
-         (claro) por default y --boot-bg (oscuro) cuando hay clases
-         focus-dark-boot/focus-continuity. Antes html arrancaba con
-         background-color:#06080f hard-coded en el <html>, lo que provocaba
-         que durante transiciones del teclado iOS o al cerrar overlays
-         apareciera un "borde negro" porque html era oscuro y body claro.
-         Ahora ambos comparten --app-bg salvo durante boot dark. */
-      html, body { margin: 0; }
-      /* Boot dark — sólo cuando hay welcome/onboarding pendiente (clase
-         añadida por el script inline más abajo). Mantiene continuidad con
-         el splash inline #focus-splash y con el splash nativo de iOS. */
-      html.focus-dark-boot, html.focus-dark-boot body,
-      html.focus-continuity, html.focus-continuity body {
-        background-color: #06080f;
-      }
-
-      /* ── Instant boot splash ───────────────────────────────────────────────
-         HTML+CSS puros dentro de #root. Pinta al instante con el primer parseo
-         del HTML, sin depender del bundle JS ni de fuentes externas.
-
-         Diseño: espejamos el threshold scene (WelcomeScreen) para que el
-         handoff inline→React sea invisible — el usuario percibe una sola
-         pantalla de bienvenida, no dos. Por eso NO hay wordmark grande,
-         tagline ni dots: esos elementos no existen en WelcomeScreen. Tiny
-         "FOCUS" arriba + orbe central + nada más. Cuando React monta, el
-         saludo/hairline/subline fade-in encima sin que nada se mueva. */
-      #focus-splash {
-        position: fixed;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: radial-gradient(ellipse at 50% 42%, #0a1226 0%, #06080f 70%);
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", system-ui, Roboto, Helvetica, Arial, sans-serif;
-        z-index: 0;
-        padding-bottom: env(safe-area-inset-bottom, 0px);
-        overflow: hidden;
-      }
-      /* Aurora inline — los mismos blobs que pinta AuroraBackground variant
-         "threshold" en WelcomeScreen. Sin esta capa, al montar React los blobs
-         aparecían de golpe y el usuario percibía un "cambio" entre el splash
-         inline y la pantalla de bienvenida. Mismas dims/colores/blur/fade, y
-         los keyframes auroraDrift1/2/3 están en src/index.css — al arrancar
-         la animación comienza en translate(0,0), exactamente donde renderiza
-         React al montar. Handoff invisible.
-         Nota: sin animación aquí a propósito — en HTML puro no cargan las
-         @keyframes definidas por el bundle. Los blobs estáticos coinciden
-         con el frame 0 de la animación de React; el usuario no alcanza a
-         ver la diferencia (~100–200 ms). */
-      #focus-splash .aurora {
-        position: absolute;
-        inset: 0;
-        overflow: hidden;
-        pointer-events: none;
-      }
-      #focus-splash .aurora .blob {
-        position: absolute;
-        border-radius: 50%;
-        filter: blur(120px);
-      }
-      /* Mismas tonalidades que AuroraBackground variant="threshold":
-         tres blobs en familia azul alineados con el icono de la marca
-         (#60a5fa → #2563eb → #1d4ed8). Antes b2/b3 eran morado/rosa y
-         creaban un degradado violáceo que no concordaba con el icono. */
-      #focus-splash .aurora .b1 {
-        top: -160px; left: -160px;
-        width: 560px; height: 560px;
-        background: rgba(96,165,250,0.30);
-      }
-      #focus-splash .aurora .b2 {
-        top: 15%; right: -180px;
-        width: 520px; height: 520px;
-        background: rgba(37,99,235,0.26);
-      }
-      #focus-splash .aurora .b3 {
-        bottom: 5%; left: 20%;
-        width: 480px; height: 480px;
-        background: rgba(29,78,216,0.22);
-      }
-      #focus-splash .aurora .fade {
-        position: absolute;
-        inset: 0;
-        background: linear-gradient(180deg, transparent 0%, rgba(6,8,15,0.3) 60%, rgba(6,8,15,0.85) 100%);
-      }
-      #focus-splash .center-col {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        position: relative;
-        z-index: 1;
-      }
-      /* Spacers invisibles que reservan el espacio del greeting + hairline +
-         subline del WelcomeScreen. Sin ellos, el orbe del splash quedaría en
-         el centro exacto de la pantalla, pero el del WelcomeScreen queda ~60px
-         más arriba (porque debajo hay contenido que empuja). Estos placeholders
-         hacen que el orbe inline aparezca en la misma posición que cuando React
-         renderiza la escena — no hay salto vertical al hacer el handoff. */
-      #focus-splash .spacer-greeting { height: 37px; }
-      #focus-splash .spacer-hairline { height: 1px; margin-top: 20px; }
-      #focus-splash .spacer-subline  { height: 23px; margin-top: 16px; }
-      /* Wordmark superior — espeja exactamente el que muestra WelcomeScreen */
-      #focus-splash .top-wordmark {
-        position: absolute;
-        left: 0;
-        right: 0;
-        top: calc(env(safe-area-inset-top, 0px) + clamp(28px, 6vh, 56px));
-        z-index: 1;
-        text-align: center;
-        font-size: clamp(11px, 1.2vw, 13px);
-        letter-spacing: 0.42em;
-        font-weight: 500;
-        text-transform: uppercase;
-        color: rgba(255,255,255,0.55);
-        user-select: none;
-      }
-      /* Icono Focus inline — el mismo icono orbital de la app iOS
-         (icon-192.png se deriva del AppIcon nativo con
-         `npm run build:icons`). Mostrar el icono de la app aquí
-         (mainstream-app pattern, Instagram/Spotify enseñan su logo en
-         cold start) hace el handoff splash→React→app coherente: el
-         usuario ve siempre el mismo símbolo. */
-      #focus-splash .icon-wrap {
-        position: relative;
-        width: 96px;
-        height: 96px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin-bottom: 36px;
-        filter: drop-shadow(0 16px 38px rgba(29,78,216,0.45));
-      }
-      #focus-splash .icon-wrap img {
-        width: 100%;
-        height: 100%;
-        border-radius: 21px;
-      }
-
-      /* Señal de vida para cold starts lentos en iPhone. Aparece recién a
-         los 2.2s, así que en booteos rápidos (PC, iPhone con bundle
-         cacheado) nadie la ve. Ubicada donde WelcomeScreen pinta luego su
-         hint "toca para continuar" — misma posición, tamaño y letter-spacing
-         → handoff visual continuo si React llega a montar después. */
-      #focus-splash .loading-hint {
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(24px, 4vh, 36px));
-        text-align: center;
-        font-size: 11px;
-        letter-spacing: 0.08em;
-        color: rgba(255,255,255,0.4);
-        opacity: 0;
-        animation: focusSplashHint 0.5s ease-out 2.2s forwards;
-        user-select: none;
-        z-index: 1;
-      }
-      @keyframes focusSplashHint {
-        to { opacity: 0.4; }
-      }
-
-      /* Escape hatch cuando el boot pasa los 6 s (red pésima, SW raro,
-         bundle parseando lento). Damos al usuario un botón para reintentar
-         en vez de dejarlo adivinando si el celular se colgó o no. */
-      #focus-splash-reload {
-        position: absolute;
-        left: 50%;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(60px, 9vh, 90px));
-        transform: translateX(-50%);
-        display: none;
-        padding: 10px 20px;
-        border-radius: 999px;
-        border: 1px solid rgba(255,255,255,0.18);
-        background: rgba(124,107,255,0.15);
-        color: rgba(255,255,255,0.9);
-        font-size: 13px;
-        font-weight: 600;
-        letter-spacing: 0.02em;
-        cursor: pointer;
-        -webkit-tap-highlight-color: transparent;
-        z-index: 2;
-      }
-      #focus-splash-reload.show { display: inline-block; animation: focusSplashReload 0.4s ease-out forwards; }
-      @keyframes focusSplashReload { from { opacity: 0; transform: translateX(-50%) translateY(6px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
-
-      @media (prefers-reduced-motion: reduce) {
-        #focus-splash .loading-hint { animation: none; opacity: 0.4; }
-      }
-    </style>
-
-    <script>
-      (function () {
-        try {
-          var raw = sessionStorage.getItem('focus_aurora_continuity');
-          if (raw) {
-            var data = JSON.parse(raw);
-            if (data && data.t && Date.now() - data.t <= 4000) {
-              document.documentElement.classList.add('focus-continuity');
-            }
-          }
-        } catch (_) {}
-
-        // Dark boot guard: si vamos a mostrar onboarding o welcome, mantenemos
-        // el body oscuro desde el primer parseo del HTML. Evita el flash blanco
-        // entre el splash inline y el primer render de React. Se remueve cuando
-        // la experiencia oscura dispara su exit (ver App.jsx / FirstLaunchOnboarding).
-        try {
-          var onboardingDone = localStorage.getItem('focus_onboarding_completed_v1') === '1';
-          var today = new Date().toISOString().slice(0, 10);
-          var lastWelcome = localStorage.getItem('focus_welcome_last');
-          var welcomePending = lastWelcome !== today;
-          if (!onboardingDone || welcomePending) {
-            document.documentElement.classList.add('focus-dark-boot');
-          }
-        } catch (_) {
-          // sin storage asumimos primer boot: dark es el default más seguro
-          document.documentElement.classList.add('focus-dark-boot');
-        }
-      })();
-    </script>
+    <link rel="preload" as="font" type="font/woff2" href="/universo/fuentes/inter-display-semibold.woff2" crossorigin />
+    <link rel="stylesheet" href="/src/universo/universo.css" />
   </head>
   <body>
-    <div id="root">
-      <!-- Splash inline: se pinta al instante y React lo reemplaza al montar
-           con BootSplash, que tiene el mismo layout (icono Focus centrado +
-           wordmark arriba + mismos blobs azules). El handoff inline→React es
-           invisible porque ambas pantallas son idénticas. -->
-      <div id="focus-splash" aria-hidden="true">
-        <div class="aurora">
-          <div class="blob b1"></div>
-          <div class="blob b2"></div>
-          <div class="blob b3"></div>
-          <div class="fade"></div>
-        </div>
-        <div class="top-wordmark">Focus</div>
-        <div class="center-col">
-          <div class="icon-wrap">
-            <img src="/icons/icon-192.png?v=5" alt="" aria-hidden="true"/>
+    <a class="saltar" href="#inicio">Saltar al contenido</a>
+
+    <div class="fondo">
+      <div class="cine" id="cine">
+        <video id="trailer" muted playsinline preload="none" poster="/universo/video/cartel.webp" aria-label="Tráiler de Focus, 75 segundos">
+          <source src="/universo/video/trailer-3-av1.mp4" type='video/mp4; codecs="av01.0.08M.10"' />
+          <source src="/universo/video/trailer-3-hevc.mp4" type='video/mp4; codecs="hvc1.1.6.L120.90"' />
+          <source src="/universo/video/trailer-3.mp4" type="video/mp4" />
+        </video>
+      </div>
+      <canvas id="mundo" aria-hidden="true"></canvas>
+    </div>
+
+    <header class="barra">
+      <a class="logo" href="#inicio" aria-label="Focus, ir al inicio"><img src="/universo/marca.svg" alt="" width="30" height="30" />Focus</a>
+      <nav aria-label="Principal">
+        <a class="enlace" href="#trailer-focus" data-ir="cine">Tráiler</a>
+        <a class="boton boton-vidrio" href="/app">Abrir Focus</a>
+      </nav>
+    </header>
+
+    <nav class="ruta" aria-label="Capítulos">
+      <a href="#inicio" data-ir="umbral"><span>Inicio</span></a>
+      <a href="#trailer-focus" data-ir="cine"><span>Tráiler</span></a>
+      <a href="#tu-dia" data-ir="dia"><span>Tu día</span></a>
+      <a href="#voz" data-ir="voz"><span>Dictado</span></a>
+      <a href="#espacio" data-ir="espacio"><span>Un hueco libre</span></a>
+      <a href="#costumbres" data-ir="ciudad"><span>Costumbres</span></a>
+      <a href="#avisos" data-ir="amigo"><span>Avisos</span></a>
+      <a href="#empezar" data-ir="amanecer"><span>Empezar</span></a>
+    </nav>
+
+    <main>
+      <section class="cap" id="inicio" data-cap="umbral" style="--largo: 270">
+        <div class="cuadro">
+          <div class="texto texto-inicio" data-de="-1" data-a="0.24">
+            <h1>Tu cabeza no es una agenda.</h1>
+            <p>Dile a Focus lo que tienes en mente. Lo ordena, le busca una hora y te avisa a tiempo.</p>
+            <div class="acciones">
+              <button class="boton boton-luz" type="button" data-trailer><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.8v14.4c0 .8.9 1.3 1.6.8l11-7.2c.6-.4.6-1.2 0-1.6l-11-7.2C7.9 3.5 7 4 7 4.8z" /></svg>Ver el tráiler</button>
+              <a class="boton boton-vidrio" href="/app">Abrir Focus en la web</a>
+            </div>
           </div>
         </div>
-        <p class="loading-hint">preparando tu día…</p>
-        <button id="focus-splash-reload" type="button" onclick="location.reload()">Recargar</button>
-      </div>
-    </div>
-    <script>
-      // Escape hatch: si a los 6 s el bundle todavía no montó React (el splash
-      // sigue visible), mostramos un botón de "Recargar". En iPhone con red
-      // pésima o un SW en estado raro el usuario antes se quedaba mirando el
-      // orbe sin saber si el celular se había colgado. El botón se autodestruye
-      // en cuanto React monta (reemplaza #root).
-      (function () {
-        var timer = setTimeout(function () {
-          var btn = document.getElementById('focus-splash-reload');
-          if (btn && document.getElementById('focus-splash')) btn.classList.add('show');
-        }, 6000);
-        // Si React monta antes, el #focus-splash desaparece por el re-render
-        // de createRoot; limpiamos el timer en un MutationObserver simple para
-        // no dejar el timer corriendo eternamente.
-        try {
-          var root = document.getElementById('root');
-          var obs = new MutationObserver(function () {
-            if (!document.getElementById('focus-splash')) {
-              clearTimeout(timer);
-              obs.disconnect();
-            }
-          });
-          obs.observe(root, { childList: true, subtree: false });
-        } catch (_) {}
-      })();
-    </script>
-    <script type="module" src="/src/main.jsx"></script>
+      </section>
+
+      <section class="cap" id="trailer-focus" data-cap="cine" style="--largo: 210" aria-labelledby="t-cine">
+        <div class="cuadro">
+          <h2 class="oculto" id="t-cine">El tráiler de Focus</h2>
+          <button class="cine-toque" type="button" data-cine="toque" tabindex="-1" aria-hidden="true"></button>
+          <button class="boton boton-luz cine-invita" type="button" data-cine="invita"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15 8.5a5 5 0 0 1 0 7M17.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>Ver con sonido</button>
+          <div class="cine-mandos">
+            <button type="button" data-cine="play" aria-label="Pausar el tráiler"><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.8v14.4c0 .8.9 1.3 1.600.8l11-7.2c.6-.4.6-1.2 0-1.600l-11-7.2C7.9 3.5 7 4 7 4.8z" /></svg><svg class="i-pausa" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h3v15H7zM14 4.5h3v15h-3z" /></svg></button>
+            <input type="range" min="0" max="1000" value="0" step="1" data-cine="linea" aria-label="Avance del tráiler" />
+            <button type="button" data-cine="sonido" aria-label="Activar el sonido"><svg class="i-mudo" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5" /></svg><svg class="i-suena" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" /></svg></button>
+            <button type="button" data-cine="grande" aria-label="Pantalla completa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="cap" id="tu-dia" data-cap="dia" style="--largo: 300">
+        <div class="cuadro">
+          <div class="texto" data-de="0.02">
+            <h2>Todo tu día, de un vistazo.</h2>
+            <ul class="vistas">
+              <li data-de="0.02" data-a="0.38"><strong>Hoy</strong> te muestra lo próximo y lo importante.</li>
+              <li data-de="0.38" data-a="0.68"><strong>Pendientes</strong> guarda tus tareas, con su prioridad.</li>
+              <li data-de="0.68"><strong>Agenda</strong> te deja ver el día, la semana o el mes.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="cap" id="voz" data-cap="voz" style="--largo: 280">
+        <div class="cuadro">
+          <div class="texto" data-de="0" data-a="0.66">
+            <h2>Dilo como te salga.</h2>
+            <p class="dictado" data-dictado="0.08 0.56">mañana fútbol a las 9 de la noche y el miércoles cena con mi mamá a las 8 y media</p>
+          </div>
+          <div class="texto" data-de="0.68">
+            <h2>Focus lo agenda.</h2>
+            <ul class="guardados">
+              <li><b>Fútbol</b><span>mañana, 21:00</span></li>
+              <li><b>Cena con mi mamá</b><span>miércoles, 20:30</span></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="cap" id="espacio" data-cap="espacio" style="--largo: 300">
+        <div class="cuadro">
+          <div class="texto" data-de="0" data-a="0.42">
+            <h2>Encuentra el espacio.</h2>
+            <p>Si algo no tiene hora, Focus busca dónde cabe en tu día.</p>
+          </div>
+          <div class="texto" data-de="0.44">
+            <h2>Tú decides.</h2>
+            <div class="propuesta" role="group" aria-label="Focus te propone">
+              <p class="propuesta-quien"><img src="/universo/marca.svg" alt="" width="20" height="20" />Focus te propone</p>
+              <p>Tienes libre de 12:30 a 13:00. ¿Agendo «Enviar la propuesta al cliente» en ese espacio? Vence hoy a las 17:00.</p>
+              <div class="acciones">
+                <button class="boton boton-iris" type="button" data-espacio="si">Agendar a las 12:30</button>
+                <button class="boton boton-vidrio" type="button" data-espacio="no">Ahora no</button>
+              </div>
+              <p class="propuesta-eco" role="status" data-eco></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="cap" id="costumbres" data-cap="ciudad" style="--largo: 240">
+        <div class="cuadro">
+          <div class="texto" data-de="0">
+            <h2>Aprende tus costumbres.</h2>
+            <p>Si entrenas siempre a la misma hora, Focus lo nota y te propone repetirlo. Lo aprende en tu iPhone.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="cap" id="avisos" data-cap="amigo" style="--largo: 270">
+        <div class="cuadro">
+          <div class="texto" data-de="0" data-a="0.5">
+            <h2>Te lo recuerda como un amigo.</h2>
+            <p>En el iPhone, lo que tiene hora te avisa 10 minutos antes y en el momento. Puedes cambiarlo cuando quieras.</p>
+          </div>
+          <div class="texto" data-de="0.52">
+            <h2>Y te escribe primero.</h2>
+            <p>En el iPhone, hasta tres mensajes al día para saber cómo te fue o darte una idea. Vienen apagados: los activas tú.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="cap" id="empezar" data-cap="amanecer" style="--largo: 360">
+        <div class="cuadro cuadro-final">
+          <p class="lema" data-de="0" data-a="0.24">Respira.</p>
+          <p class="lema" data-de="0.33" data-a="0.56">Menos en la cabeza.</p>
+          <div class="final" data-de="0.66">
+            <h2>Más en la vida.</h2>
+            <p class="tienda">Muy pronto en el App Store</p>
+            <div class="acciones">
+              <a class="boton boton-luz" href="/app">Abrir Focus en la web</a>
+              <button class="boton boton-vidrio" type="button" data-trailer>Ver el tráiler otra vez</button>
+            </div>
+            <p class="nota">Gratis. Empieza sin cuenta.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="pie">
+      <p>Para conversar con el asistente o recibir sus mensajes del día necesitas una cuenta, conexión a internet y tu permiso para enviar los datos a OpenAI. Puedes crear eventos y pendientes sin activarlo.</p>
+      <nav aria-label="Legal">
+        <a href="/privacidad">Privacidad</a>
+        <a href="/terminos">Términos</a>
+        <a href="/soporte">Soporte</a>
+      </nav>
+    </footer>
+
+    <script type="module" src="/src/universo/main.js"></script>
   </body>
 </html>

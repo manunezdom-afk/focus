@@ -18,7 +18,7 @@ async function setupCleanState(page) {
 test.describe('CRUD de tareas — flujo manual', () => {
   test('crear tarea en "Hoy" → aparece en la lista', async ({ page }) => {
     await setupCleanState(page)
-    await page.goto('/?view=tasks')
+    await page.goto('/app?view=tasks')
     await page.waitForLoadState('networkidle')
 
     // Lista vacía: el CTA del empty state es "Añadir tarea a Hoy".
@@ -42,7 +42,7 @@ test.describe('CRUD de tareas — flujo manual', () => {
 
   test('feedback tras crear tarea: input cambia a placeholder "Añade otra tarea…"', async ({ page }) => {
     await setupCleanState(page)
-    await page.goto('/?view=tasks')
+    await page.goto('/app?view=tasks')
     await page.waitForLoadState('networkidle')
 
     const addBtn = page.getByRole('button', { name: /añadir tarea a hoy/i }).first()
@@ -60,7 +60,7 @@ test.describe('CRUD de tareas — flujo manual', () => {
 
   test('toggle done: tap al checkmark marca/desmarca la tarea', async ({ page }) => {
     await setupCleanState(page)
-    await page.goto('/?view=tasks')
+    await page.goto('/app?view=tasks')
     await page.waitForLoadState('networkidle')
 
     // Crear una tarea para tener algo que togglear.
@@ -86,7 +86,7 @@ test.describe('CRUD de tareas — flujo manual', () => {
 
   test('botón Añadir está disabled si el input está vacío', async ({ page }) => {
     await setupCleanState(page)
-    await page.goto('/?view=tasks')
+    await page.goto('/app?view=tasks')
     await page.waitForLoadState('networkidle')
 
     await page.getByRole('button', { name: /añadir tarea a hoy/i }).first().click()

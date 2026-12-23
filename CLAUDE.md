@@ -51,12 +51,19 @@ La app vigente es **Focus 2.0**: asistente integrado (en el código, `Hilante*` 
 | Carpeta | Qué es | Tocar |
 |---|---|---|
 | `/src`, `/public`, `/api`, `vercel.json` | App web + APIs Vercel → producción `usefocus.me` | Con cuidado |
+| `/index.html`, `/src/universo`, `/public/universo` | **Presentación 3D de Focus → `usefocus.me/`** (three.js, sin React; ver `marketing/universo-web/README.md`) | Con cuidado |
 | `/supabase` | Migraciones + schema DB | Solo con migraciones nuevas |
 | `/ios-native` | **App iOS nativa Swift/SwiftUI — fuente de verdad mobile** | Aquí va el trabajo mobile |
 | `/legacy-capacitor-ios` | Viejo wrapper Capacitor iOS (archivado) | No tocar |
 | `/legacy-expo` | Vieja app Expo/React Native (archivada) | No tocar |
 
 Ver `IOS_NATIVE_MIGRATION.md` para el plan completo de la app nativa.
+
+### `/` es la presentación, `/app` es la app web (2026-12-22)
+
+- La app web (React) vive en **`usefocus.me/app`** (`app.html` → `src/main.jsx`). La raíz (`index.html` → `src/universo/main.js`) es la presentación de Focus.
+- Todo enlace nuevo a la app (avisos, correos, redirecciones de inicio de sesión, atajos del manifiesto) apunta a `/app`, con sus parámetros: `/app?view=tasks`.
+- Lo viejo que todavía apunta a `/` no se rompe: el script `#reenvio` de `index.html` y el service worker lo mandan a `/app`. `tests/web-universo.test.js` lo cuida; no quitar esos reenvíos.
 
 ## Mobile builds — iOS Nativo (Swift/SwiftUI)
 

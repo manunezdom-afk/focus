@@ -11,10 +11,10 @@ import { test } from '@playwright/test'
 test.skip(({ browserName }) => browserName !== 'webkit', 'Solo iOS WebKit')
 
 const VIEWS = [
-  { name: 'planner', path: '/' },
-  { name: 'calendar', path: '/?view=calendar' },
-  { name: 'tasks', path: '/?view=tasks' },
-  { name: 'settings', path: '/?view=settings' },
+  { name: 'planner', path: '/app' },
+  { name: 'calendar', path: '/app?view=calendar' },
+  { name: 'tasks', path: '/app?view=tasks' },
+  { name: 'settings', path: '/app?view=settings' },
 ]
 
 async function setup(page) {
@@ -61,7 +61,7 @@ for (const v of VIEWS) {
 
 test('screenshot: Nova con teclado simulado', async ({ page }) => {
   await setup(page)
-  await page.goto('/?view=calendar')
+  await page.goto('/app?view=calendar')
   await page.waitForTimeout(1200)
   const pill = page.getByRole('button', { name: /abrir nova/i })
   await pill.click()

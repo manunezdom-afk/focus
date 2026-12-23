@@ -18,7 +18,7 @@ async function mockAssistant(page, respond) {
   })
 }
 async function openHilante(page, { consent = true } = {}) {
-  await page.goto('/?view=calendar')
+  await page.goto('/app?view=calendar')
   if (consent) await page.evaluate(() => localStorage.setItem('focus_ai_consent_v2', '1'))
   const opener = page.getByRole('button', { name: 'Abrir asistente', exact: true })
   await expect(opener).toBeVisible({ timeout: 10_000 })
@@ -293,7 +293,7 @@ test.describe('Asistente — consentimiento y resultado verificable', () => {
     })
     if (scenario.home) {
       await page.setViewportSize({ width: 393, height: 852 })
-      await page.goto('/')
+      await page.goto('/app')
       await page.getByRole('textbox').first().fill(scenario.message)
       await page.getByRole('textbox').first().press('Enter')
       const consent = page.getByRole('alertdialog', { name: 'Consentimiento para usar inteligencia artificial' })
@@ -430,7 +430,7 @@ test.describe('Asistente — consentimiento y resultado verificable', () => {
         actions: [{ type: 'edit_event', id, updates: { time: '11:00' } }], proposed_actions: [] } }
         : { body: reply(requestId, 'Indica qué evento quieres cambiar.') }
     })
-    await page.goto('/')
+    await page.goto('/app')
     await page.evaluate(() => localStorage.setItem('focus_ai_consent_v2', '1'))
     const composer = page.getByRole('textbox').first()
     await composer.fill('Crea Gym entre vistas E2E hoy a las 10')
@@ -511,7 +511,7 @@ test.describe('Asistente — consentimiento y resultado verificable', () => {
       })
       if (surface === 'Asistente') await openHilante(page)
       else {
-        await page.goto('/')
+        await page.goto('/app')
         await page.evaluate(() => localStorage.setItem('focus_ai_consent_v2', '1'))
       }
       const composer = surface === 'Asistente' ? input(page) : page.getByRole('textbox').first()

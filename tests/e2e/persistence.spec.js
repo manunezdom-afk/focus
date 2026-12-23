@@ -20,7 +20,7 @@ test.describe('Persistencia en localStorage', () => {
       localStorage.setItem('focus_user_profile', 'no es JSON tampoco')
     })
 
-    await page.goto('/?view=tasks')
+    await page.goto('/app?view=tasks')
     await page.waitForLoadState('networkidle')
 
     await expect(page.getByRole('heading', { name: /^pendientes$/i }).first()).toBeVisible({ timeout: 4000 })
@@ -35,7 +35,7 @@ test.describe('Persistencia en localStorage', () => {
       localStorage.setItem('focus_boot_splash_seen', '1')
       localStorage.setItem('focus_install_dismissed', 'true')
     })
-    await page.goto('/?view=tasks')
+    await page.goto('/app?view=tasks')
     await page.waitForLoadState('networkidle')
 
     // Crear tarea en Tareas.

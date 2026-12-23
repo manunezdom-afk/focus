@@ -8,6 +8,7 @@ on:
       - 'tests/e2e/**'
       - 'public/**'
       - 'index.html'
+      - 'app.html'
       - 'playwright.config.js'
       - 'package*.json'
       - '.github/workflows/web-tests.yml'

@@ -48,7 +48,7 @@ function buildNotificationUrl(event = {}) {
   const params = new URLSearchParams()
   params.set('view', 'day')
   if (date) params.set('date', date)
-  return `/?${params.toString()}`
+  return `/app?${params.toString()}`
 }
 
 function assetForKind(kind) {

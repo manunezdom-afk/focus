@@ -29,7 +29,7 @@ async function mockNovaResponse(page, body) {
 }
 
 async function openNovaAndSend(page, message) {
-  const pill = page.getByRole('button', { name: /abrir hilante/i })
+  const pill = page.getByRole('button', { name: /abrir asistente/i })
   await expect(pill).toBeVisible({ timeout: 10_000 })
   await pill.click()
   const input = page.getByPlaceholder(/escribe o habla/i)
@@ -66,7 +66,7 @@ test.describe('Asistente — representación de propuestas', () => {
         },
       }],
     })
-    await page.goto('/?view=calendar')
+    await page.goto('/app?view=calendar')
     await openNovaAndSend(page, 'almuerzo con maría a las 2 PM')
 
     // El chip de propuesta debe aparecer con el título exacto
@@ -84,7 +84,7 @@ test.describe('Asistente — representación de propuestas', () => {
         task: { label: 'Comprar pan', priority: 'Media', category: 'hoy' },
       }],
     })
-    await page.goto('/?view=calendar')
+    await page.goto('/app?view=calendar')
     await openNovaAndSend(page, 'comprar pan')
 
     await expect(page.getByText(/Crear tarea: Comprar pan/i)).toBeVisible({ timeout: 6_000 })
@@ -99,7 +99,7 @@ test.describe('Asistente — representación de propuestas', () => {
         recurrence: { pattern: 'weekly', weekday: 1, startDate: TODAY, count: 12 },
       }],
     })
-    await page.goto('/?view=calendar')
+    await page.goto('/app?view=calendar')
     await openNovaAndSend(page, 'yoga todos los lunes a las 8')
 
     // UNA sola propuesta para crear (no 12 chips). El cliente expande al aplicar.
@@ -116,7 +116,7 @@ test.describe('Asistente — representación de propuestas', () => {
       reply: '¿Cuánto dura? 30 min, 1 h, 2 h, o sin hora de término.',
       actions: [],
     })
-    await page.goto('/?view=calendar')
+    await page.goto('/app?view=calendar')
     await openNovaAndSend(page, 'estudiar Teorías')
 
     // El reply aparece en el chat
@@ -142,7 +142,7 @@ test.describe('Asistente — representación de propuestas', () => {
         },
       ],
     })
-    await page.goto('/?view=calendar')
+    await page.goto('/app?view=calendar')
     await openNovaAndSend(page, 'reunión con Nico 3pm y prepara agenda')
 
     await expect(page.getByText(/Crear: Reunión con Nico/i)).toBeVisible({ timeout: 6_000 })
@@ -165,7 +165,7 @@ test.describe('Asistente — representación de propuestas', () => {
         }),
       })
     })
-    await page.goto('/?view=calendar')
+    await page.goto('/app?view=calendar')
     await openNovaAndSend(page, 'agenda algo confuso')
 
     await expect(page.getByText('El asistente no está disponible. Tu mensaje sigue aquí.', { exact: true }))

@@ -40,7 +40,7 @@ async function draftEvent(page, text) {
 }
 
 test('dos tareas creadas en sesiones distintas sobreviven a la recarga', async ({ page }) => {
-  await page.goto('/?view=tasks')
+  await page.goto('/app?view=tasks')
   const tasks = ['Preparar informe', 'Revisar datos']
   for (const name of tasks) {
     await draftTask(page, name)
@@ -55,7 +55,7 @@ test('dos tareas creadas en sesiones distintas sobreviven a la recarga', async (
 
 test('Clase 15:00 se guarda con hora y vuelve a verse al recargar', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-19T16:00:00Z'))
-  await page.goto('/?view=calendar')
+  await page.goto('/app?view=calendar')
   await draftEvent(page, 'Clase 15:00')
   await add(page).click()
   await expect(title(page, 'Clase')).toBeVisible()
@@ -68,7 +68,7 @@ test('Clase 15:00 se guarda con hora y vuelve a verse al recargar', async ({ pag
 
 test('mañana cambia el día guardado y el día abierto en Agenda', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-19T16:00:00Z'))
-  await page.goto('/?view=calendar')
+  await page.goto('/app?view=calendar')
   await draftEvent(page, 'Cine mañana a las 19')
   await add(page).click()
   await expect(title(page, 'Cine')).toBeVisible()
@@ -82,7 +82,7 @@ for (const [view, key, phrase, fill] of [
   ['calendar', 'focus_events_guest', 'Clase 15:00', draftEvent],
 ]) {
   test(view + ' conserva el borrador si falta espacio y permite reintentar una sola vez', async ({ page }) => {
-    await page.goto('/?view=' + view)
+    await page.goto('/app?view=' + view)
     const input = await fill(page, phrase)
     await page.evaluate(key => {
       const set = Storage.prototype.setItem
@@ -105,7 +105,7 @@ for (const [view, key, phrase, fill] of [
 
 test('una fecha escrita de otro año actualiza el mes y la semana visibles', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-19T16:00:00Z'))
-  await page.goto('/?view=calendar')
+  await page.goto('/app?view=calendar')
   await draftEvent(page, 'Concierto 2027-01-05 a las 21')
   await add(page).click()
   await expect(title(page, 'Concierto')).toBeVisible()
@@ -118,16 +118,16 @@ test('las colecciones antiguas sin propietario no se muestran a invitados', asyn
     localStorage.setItem('focus_events', JSON.stringify([{ id: 'legacy', title: 'Evento privado', date: '2026-12-19' }]))
   })
   await page.clock.setFixedTime(new Date('2026-12-19T16:00:00Z'))
-  await page.goto('/?view=tasks')
+  await page.goto('/app?view=tasks')
   await expect(page.getByRole('heading', { name: 'Pendientes', exact: true }).first()).toBeVisible()
   await expect(title(page, 'Tarea privada')).toHaveCount(0)
-  await page.goto('/?view=calendar')
+  await page.goto('/app?view=calendar')
   await expect(page.getByRole('heading', { name: 'Agenda', exact: true }).first()).toBeVisible()
   await expect(title(page, 'Evento privado')).toHaveCount(0)
 })
 
 test('El asistente se abre desde la cabecera de Pendientes y no tapa controles al desplazarse', async ({ page }) => {
-  await page.goto('/?view=tasks')
+  await page.goto('/app?view=tasks')
   const launcher = page.locator('main header').getByRole('button', { name: 'Abrir asistente' })
   await launcher.click()
   await expect(page.getByPlaceholder('Escribe o habla…')).toBeVisible()

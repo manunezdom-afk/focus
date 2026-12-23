@@ -19,7 +19,7 @@ async function setupCleanState(page) {
 test.describe('CRUD de eventos — flujo manual', () => {
   test('crear evento desde CalendarView → aparece en la grilla', async ({ page }) => {
     await setupCleanState(page)
-    await page.goto('/?view=calendar')
+    await page.goto('/app?view=calendar')
     await page.waitForLoadState('networkidle')
 
     // Día vacío: aparece el CTA "Añadir evento". Click abre QuickAddSheet.
@@ -48,7 +48,7 @@ test.describe('CRUD de eventos — flujo manual', () => {
 
   test('cancelar el sheet no crea evento', async ({ page }) => {
     await setupCleanState(page)
-    await page.goto('/?view=calendar')
+    await page.goto('/app?view=calendar')
     await page.waitForLoadState('networkidle')
 
     const addBtn = page.getByRole('button', { name: /añadir evento/i }).first()
@@ -66,7 +66,7 @@ test.describe('CRUD de eventos — flujo manual', () => {
 
   test('botón Añadir está disabled si el input está vacío', async ({ page }) => {
     await setupCleanState(page)
-    await page.goto('/?view=calendar')
+    await page.goto('/app?view=calendar')
     await page.waitForLoadState('networkidle')
 
     const addBtn = page.getByRole('button', { name: /añadir evento/i }).first()

@@ -32,9 +32,15 @@ export default defineConfig({
     // cambio de una línea en App.jsx invalidaba los 175 KB de vendors → 2 s
     // extra de red en cada deploy.
     rollupOptions: {
+      // Dos páginas: la presentación (/) y la app web (/app).
+      input: { index: 'index.html', app: 'app.html' },
       output: {
         manualChunks(id) {
+          // Ayudante de import() de Vite: aparte, para que la presentación no
+          // descargue las dependencias de la app.
+          if (id.includes('vite/preload-helper')) return 'cargador'
           if (!id.includes('node_modules')) return undefined
+          if (id.includes('node_modules/three/')) return 'vendor-three'
           if (id.includes('react') || id.includes('scheduler')) return 'vendor-react'
           if (id.includes('framer-motion')) return 'vendor-motion'
           return 'vendor'

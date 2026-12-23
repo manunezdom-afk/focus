@@ -205,7 +205,7 @@ export function AuthProvider({ children }) {
     const name = String(options?.name ?? '').trim()
     const emailRedirectTo = Capacitor.isNativePlatform()
       ? 'me.usefocus.app://login-callback'
-      : (typeof window !== 'undefined' ? `${window.location.origin}/?confirmed=1` : undefined)
+      : (typeof window !== 'undefined' ? `${window.location.origin}/app?confirmed=1` : undefined)
     const { data, error } = await supabase.auth.signUp({
       email: clean,
       password: String(password ?? ''),
@@ -228,7 +228,7 @@ export function AuthProvider({ children }) {
     const clean = String(email || '').trim().toLowerCase()
     const redirectTo = Capacitor.isNativePlatform()
       ? 'me.usefocus.app://login-callback?recovery=1'
-      : (typeof window !== 'undefined' ? `${window.location.origin}/?recovery=1` : undefined)
+      : (typeof window !== 'undefined' ? `${window.location.origin}/app?recovery=1` : undefined)
     const { error } = await supabase.auth.resetPasswordForEmail(clean, { redirectTo })
     if (error) throw error
   }, [])
@@ -301,7 +301,7 @@ export function AuthProvider({ children }) {
       // perdiendo el gesture y quedándose en blanco en mobile.
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: window.location.origin },
+        options: { redirectTo: `${window.location.origin}/app` },
       })
       if (error) throw error
     }
