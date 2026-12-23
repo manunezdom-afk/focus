@@ -1,4 +1,4 @@
-name: Focus en iOS 17, 18 y 26
+name: Focus en iOS 17, 18, 26 y 27
 # Focus funciona desde iOS 17, y el Mac del dueño solo tiene simuladores de iOS 26: así
 # llegó a la gente un build que no podía sincronizar en iOS 17 (22-12-2026).
 # Se corre a mano antes de repartir un build: gh workflow run ios-anteriores.yml
@@ -16,7 +16,7 @@ on:
         default: false
       versiones:
         description: Versiones de iOS
-        default: '["17.5", "18.6", "26.2"]'
+        default: '["17.5", "18.6", "26.2", "27.2"]'
       veces:
         description: Repetir hasta que falle, cada vez con Focus recién instalada
         default: '1'
@@ -26,7 +26,8 @@ jobs:
   iphone:
     name: iOS ${{ matrix.ios }}
     # Los Mac ARM de GitHub pueden pasar horas en cola; los Intel parten al instante.
-    runs-on: macos-15-intel
+    # iOS 27 solo está en el Mac que trae Xcode 27 (github.com/actions/runner-images).
+    runs-on: ${{ startsWith(matrix.ios, '27') && 'xcode-27' || 'macos-15-intel' }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
@@ -46,7 +47,7 @@ jobs:
       - name: Preparar el iPhone
         run: |
           sudo systemsetup -settimezone America/Santiago || true
-          sudo xcode-select -s /Applications/Xcode_26.3.app
+          case "$IOS" in 27*) sudo xcode-select -s /Applications/Xcode_27.2.app ;; *) sudo xcode-select -s /Applications/Xcode_26.3.app ;; esac
           xcodebuild -version
           runtime="com.apple.CoreSimulator.SimRuntime.iOS-${IOS/./-}"
           df -h / | tail -1
@@ -122,7 +123,7 @@ jobs:
           test "$(grep -cE "^Test Case .* passed \(" consejos.txt)" -eq 2
       # Necesita el permiso de alarmas que acaba de dar testAnAlarmReallyRings.
       - name: Alarma pospuesta y cambiada de hora
-        if: always() && inputs.avisos && startsWith(matrix.ios, '26')
+        if: always() && inputs.avisos && (startsWith(matrix.ios, '26') || startsWith(matrix.ios, '27'))
         run: |
           set -o pipefail
           xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
