@@ -50,6 +50,27 @@ final class HomePriorityUITests: FocusUITestCase {
         XCTAssertFalse(app.buttons["Ver las demás tareas"].exists)
     }
 
+    /// Como en la app de verdad: con la hora real y los consejos encendidos. En iOS 18.6, Hoy se
+    /// redibujaba sin fin al guardar algo o cambiar de pestaña, y Focus no respondía más.
+    func testFocusKeepsRespondingWithTheRealClockAndAdvice() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--hilante-initiative"]
+        app.launch()
+        openTab("Tareas")
+        createHighPriorityTask("Cerrar presupuesto")
+        for round in 1...4 {
+            for tab in ["Hoy", "Focus", "Agenda", "Tareas"] {
+                app.tabBars.buttons[tab].tap()
+                XCTAssertTrue(app.tabBars.buttons[tab].isSelected, "vuelta \(round), \(tab)")
+            }
+        }
+        createHighPriorityTask("Enviar propuesta")
+        openTab("Hoy")
+        XCTAssertTrue(priorityRows.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(priorityRows.count, 2)
+        attachScreenshot("Hoy después de cambiar de pestaña")
+    }
+
     /// Antes de iOS 26 el sistema no difumina lo que pasa bajo la barra: al deslizar, el
     /// saludo se leía encima de los botones.
     func testTheGreetingNeverShowsThroughTheTopBar() throws {
