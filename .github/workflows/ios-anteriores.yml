@@ -60,7 +60,7 @@ jobs:
       - name: Preparar el iPhone
         run: |
           sudo systemsetup -settimezone America/Santiago || true
-          case "$IOS" in 27*) sudo xcode-select -s /Applications/Xcode_27.2.app ;; *) sudo xcode-select -s "$(ls -d /Applications/Xcode_26.3.app /Applications/Xcode_26*.app 2>/dev/null | head -1)" ;; esac
+          case "$IOS" in 27*) sudo xcode-select -s /Applications/Xcode_27.2.app ;; *) x=/Applications/Xcode_26.3.app; [ -d "$x" ] || x=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); sudo xcode-select -s "$x" ;; esac
           xcodebuild -version
           runtime="com.apple.CoreSimulator.SimRuntime.iOS-${IOS/./-}"
           df -h / | tail -1
