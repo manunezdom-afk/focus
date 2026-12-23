@@ -702,7 +702,7 @@ final class FocusTabUITests: XCTestCase {
         shot("Focus plan")
         XCTAssertTrue(app.buttons["nova.confirm"].isHittable)
         app.buttons["nova.confirm"].tap()
-        XCTAssertTrue(app.staticTexts["Guardados en este iPhone"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Guardados en Focus"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["nova.confirm"].exists)
         shot("Focus plan guardado")
         open("Agenda")

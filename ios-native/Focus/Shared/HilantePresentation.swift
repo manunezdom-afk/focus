@@ -463,7 +463,7 @@ enum HilantePresentationFixture {
             let mode = String(preview.split(separator: "=").last ?? "")
             if mode == "loading" { store.syncState = .syncing }
             if mode == "sync-error" {
-                store.syncState = .error("QA · No hay conexión. Tus cambios locales siguen en este iPhone.")
+                store.previewSyncError("QA · No hay conexión. Tus cambios locales siguen en este iPhone.")
             }
             if mode == "calendar-permission" {
                 // Presentation preference in the isolated QA store only. Never

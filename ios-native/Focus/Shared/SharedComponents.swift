@@ -1466,7 +1466,7 @@ struct NovaAIConsentSheet: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text("Si activas «Mensajes del día», lo mismo se envía una o dos veces al día, al abrir Focus, para preparar lo que te escribe. Está apagado hasta que tú lo actives.")
+                Text("Focus también te escribe durante el día. Para prepararlo, lo mismo se envía una o dos veces al día, al abrir Focus. Puedes apagarlo cuando quieras en Ajustes, en «Mensajes del día».")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -5932,25 +5932,33 @@ final class FocusDataStore: ObservableObject {
     private func runSync(generation: UUID) async {
         guard let credentials = syncCredentials else { return }
         syncState = .syncing
+        // Lo que el servidor no acepta queda guardado para otra vuelta y no frena al resto.
+        var refused: [FocusSyncOutbox.Mutation] = []
         do {
             repeat {
-                while let mutation = outbox.mutations.first {
+                while let mutation = outbox.mutations.first(where: { !refused.contains($0) }) {
                     try Task.checkCancellation()
                     guard accountGeneration == generation else { return }
                     // Capture current data with its queued revision before await.
-                    switch (mutation.entity, mutation.operation) {
-                    case (.event, .upsert):
-                        if let event = events.first(where: { $0.id == mutation.id }) {
-                            try await syncTransport.upsertEvent(RemoteFocusEvent(local: event, userId: credentials.userId), credentials.accessToken)
+                    do {
+                        switch (mutation.entity, mutation.operation) {
+                        case (.event, .upsert):
+                            if let event = events.first(where: { $0.id == mutation.id }) {
+                                try await syncTransport.upsertEvent(RemoteFocusEvent(local: event, userId: credentials.userId), credentials.accessToken)
+                            }
+                        case (.task, .upsert):
+                            if let task = tasks.first(where: { $0.id == mutation.id }) {
+                                try await syncTransport.upsertTask(RemoteFocusTask(local: task, userId: credentials.userId), credentials.accessToken)
+                            }
+                        case (.event, .delete):
+                            try await syncTransport.deleteEvent(mutation.id, credentials.accessToken)
+                        case (.task, .delete):
+                            try await syncTransport.deleteTask(mutation.id, credentials.accessToken)
                         }
-                    case (.task, .upsert):
-                        if let task = tasks.first(where: { $0.id == mutation.id }) {
-                            try await syncTransport.upsertTask(RemoteFocusTask(local: task, userId: credentials.userId), credentials.accessToken)
-                        }
-                    case (.event, .delete):
-                        try await syncTransport.deleteEvent(mutation.id, credentials.accessToken)
-                    case (.task, .delete):
-                        try await syncTransport.deleteTask(mutation.id, credentials.accessToken)
+                    } catch let error as SupabaseSyncError where error.refusesThisChange {
+                        guard accountGeneration == generation else { return }
+                        refused.append(mutation)
+                        continue
                     }
                     try Task.checkCancellation()
                     guard accountGeneration == generation else { return }
@@ -5967,9 +5975,10 @@ final class FocusDataStore: ObservableObject {
                 mergeRemoteTasks(incomingTasks.filter { $0.userId == credentials.userId })
                 // A mutation made while fetching is protected by the outbox and
                 // will be uploaded before a subsequent remote reconciliation.
-            } while !outbox.mutations.isEmpty
+            } while outbox.mutations.contains { !refused.contains($0) }
             guard accountGeneration == generation else { return }
             lastSyncAt = Date()
+            UserDefaults.standard.set(true, forKey: hasSyncedKey)
             retryAttempt = 0
             syncState = .idle
             // Un evento del iPhone cambiado en otro dispositivo ya llegó como de Focus.
@@ -5984,18 +5993,32 @@ final class FocusDataStore: ObservableObject {
     }
 
     /// Copy honesta según la causa: sin internet en el iPhone no es lo mismo
-    /// que un servidor que no responde (antes siempre decía «cuando haya
-    /// conexión», aunque el iPhone tuviera internet).
+    /// que una conexión que falla o una respuesta que no sirve, y no se culpa a
+    /// un servidor que puede estar bien.
     static func syncErrorMessage(for error: Error) -> String {
         switch error as? SupabaseSyncError {
         case .offline?:
             return "Sin internet. Tus cambios están guardados en este iPhone y se subirán solos al volver la conexión."
         case .rlsRejected?, .notAuthenticated?:
             return "Tu sesión necesita renovarse. Tus cambios están guardados en este iPhone."
+        case .network?:
+            return "La conexión está fallando. Tus cambios están guardados en este iPhone y se subirán solos."
         default:
-            return "El servidor de Focus no responde. Tus cambios están guardados en este iPhone y se subirán solos."
+            return "Focus no pudo ponerse al día. Tus cambios están guardados en este iPhone y se subirán solos."
         }
     }
+
+    private var hasSyncedKey: String { FocusLocalStore.scopedStorageKey(for: "hasSynced") }
+    /// Este iPhone ya tiene algo de la cuenta, o alguna vez la leyó completa: lo que
+    /// está guardado aquí es su día, aunque ahora no haya conexión.
+    var hasAccountDay: Bool {
+        lastSyncAt != nil || !events.isEmpty || !tasks.isEmpty || UserDefaults.standard.bool(forKey: hasSyncedKey)
+    }
+
+    #if DEBUG
+    /// Solo para pruebas de pantalla: como queda después de fallar varias veces.
+    func previewSyncError(_ message: String) { retryAttempt = 3; syncState = .error(message) }
+    #endif
 
     private func scheduleRetry(generation: UUID) {
         retryAttempt = min(retryAttempt + 1, 6)
@@ -6464,23 +6487,26 @@ final class FocusDataStore: ObservableObject {
             guard let self, self.accountGeneration == generation, self.notificationRevision == revision else { return }
             let events = self.settings.remindersEnabled ? self.events : []
             let standard = self.settings.eventAlerts.offsets
-            let wantsAdvice = self.settings.proactiveAdviceEnabled == true
+            let wantsAdvice = self.settings.proactiveAdviceOn
             let wantsSummary = self.settings.morningSummaryOn
             let wantsNotes = self.settings.dayNotesEnabled == true
-            // El permiso se pide solo por un aviso que la persona puso en una
-            // actividad; los avisos de pendientes esperan a que ya exista.
+            let notes = wantsNotes ? self.dayNotes.notes.filter { $0.status == .scheduled && $0.at > Date() && $0.stillApplies(to: self.events) } : []
+            // El permiso se pide cuando hay algo que avisar: una actividad con hora o un
+            // mensaje de Focus. Los pendientes y consejos esperan a que ya exista.
             let hasReminders = !LocalNotificationService.plannedWindow(events: events, now: Date(), capacity: 1, standard: standard).isEmpty
             let service = LocalNotificationService.shared
             let status = await service.currentStatus()
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
-            let resolved = status == .notDetermined && hasReminders ? await service.requestAuthorization() : status
+            let resolved = status == .notDetermined && (hasReminders || !notes.isEmpty) ? await service.requestAuthorization() : status
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
-            self.notificationPermissionDenied = resolved == .denied && (hasReminders || wantsAdvice || wantsSummary || wantsNotes)
+            self.notificationPermissionDenied = resolved == .denied
+                && (hasReminders || self.settings.proactiveAdviceEnabled == true || wantsSummary || wantsNotes)
             let allowed = [.authorized, .provisional, .ephemeral].contains(resolved)
             let tips = allowed && wantsAdvice ? ProactiveAdvice.plan(
                 events: self.events + self.systemEvents, tasks: self.tasks,
                 kinds: self.settings.adviceKinds, interest: self.settings.adviceInterest
-            ) : []
+            // Un consejo y un mensaje de Focus no llegan casi juntos.
+            ).filter { tip in !notes.contains { abs($0.at.timeIntervalSince(tip.fireDate)) < 3600 } } : []
             let style = self.settings.novaPersonality
             let name = self.personName
             let summaries = allowed && wantsSummary ? MorningSummary.plan(
@@ -6491,7 +6517,7 @@ final class FocusDataStore: ObservableObject {
                 events: allowed ? events : [], standardAlerts: standard,
                 tasks: allowed && self.settings.remindersEnabled ? self.tasks : [],
                 advice: tips, summaries: summaries,
-                notes: allowed && wantsNotes ? self.dayNotes.notes.filter { $0.status == .scheduled && $0.stillApplies(to: self.events) } : [],
+                notes: allowed ? notes : [],
                 style: style, name: name
             )
             // Una alarma es un pedido aparte: suena aunque los avisos estén apagados.
@@ -6530,7 +6556,7 @@ final class FocusDataStore: ObservableObject {
 
     /// Hay avisos cuyo contenido depende de la agenda completa.
     private var notificationsFollowAgenda: Bool {
-        settings.proactiveAdviceEnabled == true || settings.morningSummaryOn
+        settings.proactiveAdviceOn || settings.morningSummaryOn
     }
 
     /// Hay avisos cuyo contenido depende de los pendientes: los de
@@ -6940,6 +6966,13 @@ final class FocusDataStore: ObservableObject {
               Calendar.current.isDate(note.at, inSameDayAs: NovaResponder.referenceNow),
               novaMessages.contains(where: { $0.id == note.id }) else { return nil }
         return note
+    }
+
+    /// El permiso de IA incluye los mensajes del día, y la hoja lo dice: quedan
+    /// encendidos sin otra pregunta. Quien ya decidió conserva su elección.
+    func grantAIConsent() {
+        NovaAIConsent.grant()
+        if settings.dayNotesEnabled == nil { updateSettings { $0.dayNotesEnabled = true } }
     }
 
     /// Activarlos pide el permiso de avisos. Sin él, los mensajes igual

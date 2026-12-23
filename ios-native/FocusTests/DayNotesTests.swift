@@ -133,6 +133,20 @@ final class DayNotesTests: XCTestCase {
         XCTAssertFalse(enabled)
     }
 
+    /// La hoja del permiso de IA lo dice: al aceptar, Focus empieza a escribir.
+    func testAcceptingTheAIPermissionTurnsThemOnUnlessThePersonHadTurnedThemOff() {
+        NovaAIConsent.revoke()
+        let store = makeStore()
+        XCTAssertFalse(store.dayNotesOn)
+        store.grantAIConsent()
+        XCTAssertTrue(NovaAIConsent.granted)
+        XCTAssertTrue(store.dayNotesOn)
+        XCTAssertFalse(store.offersDayNotes)
+        store.updateSettings { $0.dayNotesEnabled = false }
+        store.grantAIConsent()
+        XCTAssertFalse(store.dayNotesOn)
+    }
+
     func testTheDayIsPreparedOnceAndTheMessageEntersTheConversationAtItsTime() async throws {
         var requests: [NovaService.DayNotesRequest] = []
         let store = makeStore { request in

@@ -228,14 +228,39 @@ final class AdviceQueuePolicyTests: XCTestCase {
         XCTAssertEqual(changed.add.map(\.identifier), [edited.identifier])
     }
 
-    func testOldSettingsDecodeWithAdviceOff() throws {
+    /// Los consejos vienen encendidos; quien los apagó los sigue teniendo apagados.
+    func testAdviceComesOnAndStaysOffForWhoeverTurnedItOff() throws {
         var settings = AppSettings.defaults
         settings.remindersEnabled = false
         let json = try JSONEncoder().encode(settings)
         let copy = try JSONDecoder().decode(AppSettings.self, from: json)
         XCTAssertNil(copy.proactiveAdviceEnabled)
+        XCTAssertTrue(copy.proactiveAdviceOn)
         XCTAssertNil(copy.adviceInterest)
         XCTAssertFalse(copy.remindersEnabled)
+        settings.proactiveAdviceEnabled = false
+        XCTAssertFalse(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)).proactiveAdviceOn)
+    }
+
+    /// Con Focus abierto, consejos, mensajes y avisos se ven y suenan como con la app cerrada.
+    func testEveryAlertShowsWhileFocusIsOpen() {
+        for prefix in [ProactiveAdvice.identifierPrefix, DayNote.identifierPrefix, FocusAlerts.eventReminderPrefix, TaskAlert.identifierPrefix, FocusAlerts.snoozePrefix] {
+            XCTAssertEqual(LocalNotificationService.presentation(for: prefix + "x"), [.banner, .sound, .list], prefix)
+        }
+        XCTAssertEqual(LocalNotificationService.presentation(for: MorningSummary.identifierPrefix + "x"), [.banner, .list])
+        let tip = ProactiveAdvice(id: ProactiveAdvice.identifierPrefix + "x", fireDate: Date(), expiresAt: Date(), title: "Consejo", body: "Hoy",
+                                  destination: .today, kind: .taskWindow)
+        let content = LocalNotificationService.adviceRequest(tip, owner: "cuenta").content
+        XCTAssertNotNil(content.sound)
+        XCTAssertEqual(content.interruptionLevel, .active)
+    }
+
+    /// El que llega con Focus abierto no se borra al segundo; los de antes sí se retiran.
+    func testAnAlertThatJustArrivedIsNotRemoved() {
+        let now = Date(), note = DayNote.identifierPrefix + "a", tip = ProactiveAdvice.identifierPrefix + "b", summary = MorningSummary.identifierPrefix + "c"
+        XCTAssertEqual(LocalNotificationService.stale([(note, now.addingTimeInterval(-2)), (tip, now.addingTimeInterval(-600))], now: now), [])
+        XCTAssertEqual(LocalNotificationService.stale([(note, now.addingTimeInterval(-3700)), (summary, now.addingTimeInterval(-9000)),
+                                                       (FocusAlerts.eventReminderPrefix + "d", now.addingTimeInterval(-9000))], now: now), [note, summary])
     }
 }
 
@@ -275,7 +300,7 @@ final class AdviceNotificationCenterTests: XCTestCase {
         XCTAssertEqual(trigger.nextTriggerDate(), tip.fireDate)
         XCTAssertEqual(request.content.userInfo["owner"] as? String, owner)
         XCTAssertEqual(request.content.userInfo["task"] as? String, task.id.uuidString)
-        XCTAssertNil(request.content.sound)
+        XCTAssertNotNil(request.content.sound)
         XCTAssertFalse((request.content.title + request.content.body).contains(task.title))
 
         await service.synchronizeReminders(for: [], advice: [tip])
@@ -285,7 +310,7 @@ final class AdviceNotificationCenterTests: XCTestCase {
         queued = await center.pendingNotificationRequests()
         XCTAssertTrue(queued.isEmpty)
     }
-    func testSystemDeliversOneSilentTipAndKeepsTheRequestedReminder() async throws {
+    func testSystemDeliversOneTipAndKeepsTheRequestedReminder() async throws {
         let center = UNUserNotificationCenter.current()
         let status = await center.notificationSettings().authorizationStatus
         try XCTSkipUnless([.authorized, .provisional, .ephemeral].contains(status), "Requires the simulator permission flow.")
@@ -318,7 +343,7 @@ final class AdviceNotificationCenterTests: XCTestCase {
             if observed != nil { break }
             try await Task.sleep(nanoseconds: 1_000_000_000)
         }
-        XCTAssertEqual(try XCTUnwrap(observed).request.content.interruptionLevel, .passive)
+        XCTAssertEqual(try XCTUnwrap(observed).request.content.interruptionLevel, .active)
         let later = ProactiveAdvice(id: id, fireDate: fire.addingTimeInterval(1800), expiresAt: fire.addingTimeInterval(2400),
                                     title: tip.title, body: tip.body, destination: .today, kind: .tightAgenda)
         await service.synchronizeReminders(for: [event], advice: [later])

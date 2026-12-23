@@ -101,8 +101,10 @@ struct AppSettings: Codable, Hashable {
     var dailySummaryEnabled: Bool
     var smartSuggestionsEnabled: Bool
     var remindersEnabled: Bool
-    // Optional so previous accounts keep all preferences and can opt in separately.
+    /// Consejos sobre su propio día, calculados en el iPhone. nil: encendidos; si la
+    /// persona los apaga, queda en false.
     var proactiveAdviceEnabled: Bool?
+    var proactiveAdviceOn: Bool { proactiveAdviceEnabled != false }
     var adviceTopic: AdviceTopic?
     var adviceInterest: EventSection?
     /// Hilante escribe primero y deja propuestas. Opcional para conservar las
@@ -154,8 +156,8 @@ struct AppSettings: Codable, Hashable {
     var habitProposalsEnabled: Bool?
     var habitProposalsOn: Bool { habitProposalsEnabled ?? true }
 
-    /// Focus escribe durante el día con IA. nil: todavía no se le ha preguntado;
-    /// envía datos sin un mensaje de la persona, así que nunca se enciende solo.
+    /// Focus escribe durante el día con IA. Se enciende al dar el permiso de IA, que
+    /// lo dice. nil: lo dio cuando la hoja prometía que venía apagado, y se le pregunta.
     var dayNotesEnabled: Bool?
     /// Cuántos mensajes al día, como máximo. nil: tres.
     var dayNotesPerDay: Int?

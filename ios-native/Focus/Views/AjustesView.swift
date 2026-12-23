@@ -117,7 +117,7 @@ struct AjustesView: View {
             }
             .sheet(isPresented: $showAIConsent) {
                 NovaAIConsentSheet(onAccept: {
-                    NovaAIConsent.grant()
+                    store.grantAIConsent()
                     aiConsentGranted = true
                     showAIConsent = false
                     if dayNotesAwaitConsent { dayNotesAwaitConsent = false; setDayNotes(true) }
@@ -386,7 +386,7 @@ struct AjustesView: View {
     private var adviceSection: some View {
         Section {
             Toggle("Recibir consejos", isOn: Binding(
-                get: { store.settings.proactiveAdviceEnabled == true },
+                get: { store.settings.proactiveAdviceOn },
                 set: { enabled in
                     changingAdvice = true
                     Task { @MainActor in

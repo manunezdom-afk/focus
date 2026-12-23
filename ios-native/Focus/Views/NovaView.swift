@@ -464,7 +464,7 @@ private struct NovaSavedActionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(labels.count == 1 ? "Guardado en este iPhone" : "Guardados en este iPhone")
+            Text(labels.count == 1 ? "Guardado en Focus" : "Guardados en Focus")
                 .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
             ForEach(Array(labels.enumerated()), id: \.offset) { _, label in
                 HStack(alignment: .top, spacing: 10) {
@@ -645,7 +645,7 @@ struct NovaCaptureField: View {
                     showConsent = false
                     return
                 }
-                NovaAIConsent.grant()
+                store.grantAIConsent()
                 if trimmed == pendingText { text = "" }
                 pendingText = nil
                 showConsent = false
@@ -855,7 +855,7 @@ struct NovaFeedbackView: View {
                         .lineSpacing(2).lineLimit(store.homeReplyPhase == .compact ? 3 : 4)
                         .accessibilityIdentifier("capture.result")
                 } else {
-                    Text(reply.actionLabels.count == 1 ? "Guardado en este iPhone" : "Guardados en este iPhone")
+                    Text(reply.actionLabels.count == 1 ? "Guardado en Focus" : "Guardados en Focus")
                         .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                     ForEach(Array(reply.actionLabels.prefix(2).enumerated()), id: \.offset) { index, label in
                         Text(label)

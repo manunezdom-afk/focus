@@ -50,6 +50,43 @@ final class HomePriorityUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Ver demás pendientes"].exists)
     }
 
+    /// Antes de iOS 26 el sistema no difumina lo que pasa bajo la barra: al deslizar, el
+    /// saludo se leía encima de los botones.
+    func testTheGreetingNeverShowsThroughTheTopBar() throws {
+        if #available(iOS 26.0, *) { throw XCTSkip("Desde iOS 26 lo difumina el sistema.") }
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=activities"]
+        app.launch()
+        let greeting = element("today.greeting"), bar = app.navigationBars.firstMatch
+        XCTAssertTrue(greeting.waitForExistence(timeout: 15))
+        XCTAssertGreaterThanOrEqual(greeting.frame.minY, bar.frame.maxY - 2)
+        attachScreenshot("Hoy sin deslizar")
+        let distance = greeting.frame.midY - bar.frame.midY + 10
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -distance)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        Thread.sleep(forTimeInterval: 0.6)
+        attachScreenshot("Hoy con el saludo bajo la barra")
+        // Entre el botón de Ajustes y el nombre de la app: ahí solo puede verse el fondo.
+        let left = app.buttons["today.settings"].frame.maxX + 6
+        let area = CGRect(x: left, y: bar.frame.minY + 4, width: app.frame.midX - 52 - left, height: bar.frame.height - 8)
+        let contrast = try contrast(in: area)
+        print("BARRA · saludo \(greeting.frame) · barra \(bar.frame) · contraste \(contrast)")
+        XCTAssertLessThan(contrast, 0.35, "El saludo se lee a través de la barra.")
+    }
+
+    /// Diferencia entre lo más claro y lo más oscuro de una zona de la pantalla, de 0 a 1.
+    private func contrast(in area: CGRect) throws -> Double {
+        let screen = try XCTUnwrap(app.screenshot().image.cgImage)
+        let scale = CGFloat(screen.width) / app.frame.width
+        let crop = try XCTUnwrap(screen.cropping(to: area.applying(CGAffineTransform(scaleX: scale, y: scale)).integral))
+        var pixels = [UInt8](repeating: 0, count: crop.width * crop.height)
+        let context = try XCTUnwrap(CGContext(data: &pixels, width: crop.width, height: crop.height, bitsPerComponent: 8, bytesPerRow: crop.width,
+                                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+        let sorted = pixels.sorted()
+        return Double(sorted[sorted.count * 99 / 100] - sorted[sorted.count / 100]) / 255
+    }
+
     private func createHighPriorityTask(_ title: String) {
         element("task.new").tap()
         let field = element("task.title")

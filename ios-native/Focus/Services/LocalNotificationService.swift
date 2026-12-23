@@ -451,13 +451,18 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         }
         let delivered = await center.deliveredNotifications()
         guard current(snapshot) else { return }
-        // Once Focus is open the user sees the latest agenda. Remove old
-        // lock-screen tips and summaries.
-        let old = delivered.map { $0.request.identifier }.filter {
-            $0.hasPrefix(ProactiveAdvice.identifierPrefix) || $0.hasPrefix(MorningSummary.identifierPrefix)
-                || $0.hasPrefix(DayNote.identifierPrefix)
-        }
+        let old = Self.stale(delivered.map { ($0.request.identifier, $0.date) }, now: Date())
         if !old.isEmpty { center.removeDeliveredNotifications(withIdentifiers: old) }
+    }
+
+    /// Con Focus abierto ya se ve lo de ahora: se retiran los consejos, mensajes y
+    /// resúmenes de antes. El que acaba de llegar se queda: antes se borraba solo, un
+    /// segundo después de aparecer.
+    static func stale(_ delivered: [(id: String, at: Date)], now: Date) -> [String] {
+        delivered.filter { item in
+            now.timeIntervalSince(item.at) >= 3600
+                && [ProactiveAdvice.identifierPrefix, MorningSummary.identifierPrefix, DayNote.identifierPrefix].contains { item.id.hasPrefix($0) }
+        }.map(\.id)
     }
 
     static func queueChanges(pending: [UNNotificationRequest], desired: [UNNotificationRequest])
@@ -498,7 +503,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let content = UNMutableNotificationContent()
         content.title = tip.title
         content.body = tip.body
-        content.interruptionLevel = .passive
+        content.sound = .default
         content.threadIdentifier = "focus-hilante-advice"
         var info: [String: Any] = ["dayID": tip.id, "owner": owner, "destination": tip.destination.rawValue,
                                    "fire": tip.fireDate.timeIntervalSince1970, "expiry": tip.expiresAt.timeIntervalSince1970]
@@ -530,31 +535,24 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
 
     // MARK: - UNUserNotificationCenterDelegate
 
-    /// Llamado por iOS cuando una notif está por entregarse y la app está
-    /// en FOREGROUND. Sin esto, iOS suprime el banner — el usuario nunca
-    /// vería la notificación si justo tiene la app abierta.
-    ///
-    /// Configuración V1: mostramos `banner` (alerta arriba), `sound`
-    /// (default) y agregamos a la `list` del Notification Center. No
-    /// usamos `badge` para no llenar el icon de la app con un número
-    /// que el usuario no podría limpiar fácilmente.
+    /// Con Focus abierto todo aviso llega igual que con la app cerrada: arriba, con
+    /// sonido y en el centro de notificaciones. El resumen de la mañana nunca suena.
+    /// Sin `badge`: la persona no tendría cómo quitar ese número.
+    nonisolated static func presentation(for identifier: String) -> UNNotificationPresentationOptions {
+        identifier.hasPrefix(MorningSummary.identifierPrefix) ? [.banner, .list] : [.banner, .sound, .list]
+    }
+
+    /// Lo llama iOS cuando un aviso está por mostrarse y Focus está abierto. Sin esto
+    /// no se vería nada.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        let identifier = notification.request.identifier
-        let isAdvice = identifier.hasPrefix(ProactiveAdvice.identifierPrefix)
-        // El resumen de la mañana se muestra sin sonido, también con Focus abierto.
-        // Un mensaje de Focus también: con la app abierta aparece en Hoy y en el chat.
-        let isSummary = identifier.hasPrefix(MorningSummary.identifierPrefix) || identifier.hasPrefix(DayNote.identifierPrefix)
-        completionHandler(isAdvice ? [.list] : (isSummary ? [.banner, .list] : [.banner, .sound, .list]))
-        // Let a foreground tip remain in Notification Center until the next edit
-        // or activation. Explicit reminders should refill the finite queue.
-        if !isAdvice {
-            Task { @MainActor in
-                NotificationCenter.default.post(name: .focusNotificationDelivered, object: nil)
-            }
+        completionHandler(Self.presentation(for: notification.request.identifier))
+        // Refill the finite queue and write the day note into the conversation.
+        Task { @MainActor in
+            NotificationCenter.default.post(name: .focusNotificationDelivered, object: nil)
         }
     }
 

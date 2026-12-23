@@ -12,6 +12,13 @@ enum SupabaseSyncError: Error, LocalizedError {
     case server(Int, String)
     case decoding(String)
 
+    /// El servidor contestó que ese cambio no lo acepta: repetirlo no lo arregla y
+    /// no es motivo para frenar a los demás.
+    var refusesThisChange: Bool {
+        if case .server(let code, _) = self { return [400, 403, 409, 413, 422].contains(code) }
+        return false
+    }
+
     var errorDescription: String? {
         switch self {
         case .notAuthenticated:
@@ -74,14 +81,45 @@ enum SupabaseSyncService {
         return e
     }()
 
-    private static let decoder: JSONDecoder = {
+    static let decoder: JSONDecoder = {
         let d = JSONDecoder()
-        d.dateDecodingStrategy = .iso8601
+        d.dateDecodingStrategy = .custom { decoder in
+            let value = try decoder.singleValueContainer(), text = try value.decode(String.self)
+            guard let date = serverDate(text) else {
+                throw DecodingError.dataCorruptedError(in: value, debugDescription: "Fecha del servidor ilegible")
+            }
+            return date
+        }
         d.keyDecodingStrategy = .convertFromSnakeCase
         return d
     }()
 
     // MARK: - Helpers
+
+    private static let wholeSeconds = ISO8601DateFormatter()
+
+    /// La base manda la hora con fracciones de segundo («20:47:33.123456+00:00»). El
+    /// lector `.iso8601` de Swift las acepta en iOS 26, pero no en iOS 17: ahí fallaba
+    /// cada lectura y la app decía que el servidor no respondía.
+    static func serverDate(_ text: String) -> Date? {
+        let fraction = text.range(of: #"\.\d+"#, options: .regularExpression)
+        let whole = fraction.map { text.replacingCharacters(in: $0, with: "") } ?? text
+        guard let date = wholeSeconds.date(from: whole) else { return nil }
+        return fraction.flatMap { Double("0" + text[$0]) }.map(date.addingTimeInterval) ?? date
+    }
+
+    /// Una fila que no se entiende no deja sin leer a las demás.
+    private struct Lossy<Row: Decodable>: Decodable {
+        let row: Row?
+        init(from decoder: Decoder) throws { row = try? Row(from: decoder) }
+    }
+
+    static func rows<Row: Decodable>(_ type: Row.Type, in data: Data) throws -> (rows: [Row], count: Int) {
+        let page = try decoder.decode([Lossy<Row>].self, from: data), rows = page.compactMap(\.row)
+        // Si no se entiende ninguna, el problema no es de una fila: se avisa.
+        if rows.isEmpty, !page.isEmpty { _ = try decoder.decode([Row].self, from: data) }
+        return (rows, page.count)
+    }
 
     /// Construye la URL para una tabla con query params opcionales.
     private static func url(table: String, query: [URLQueryItem] = []) throws -> URL {
@@ -132,7 +170,7 @@ enum SupabaseSyncService {
         switch http.statusCode {
         case 404:
             throw SupabaseSyncError.tableNotFound
-        case 401, 403:
+        case 401:
             throw SupabaseSyncError.rlsRejected
         default:
             throw SupabaseSyncError.server(http.statusCode, bodyString)
@@ -148,7 +186,7 @@ enum SupabaseSyncService {
     }
 
     private static func fetchRows<Row: Decodable>(table: String, accessToken: String, userId: String) async throws -> [Row] {
-        var result: [Row] = []
+        var result: [Row] = [], read = 0
         let pageSize = 500
         while true {
             try Task.checkCancellation()
@@ -156,7 +194,7 @@ enum SupabaseSyncService {
                 URLQueryItem(name: "user_id", value: "eq.\(userId)"),
                 URLQueryItem(name: "order", value: "id.asc"),
                 URLQueryItem(name: "limit", value: String(pageSize)),
-                URLQueryItem(name: "offset", value: String(result.count))
+                URLQueryItem(name: "offset", value: String(read))
             ])
             var request = URLRequest(url: endpoint)
             request.httpMethod = "GET"
@@ -165,10 +203,11 @@ enum SupabaseSyncService {
             }
             let (data, response) = try await performRequest(request)
             guard (200..<300).contains(response.statusCode) else { try interpretError(response, body: data) }
-            let page: [Row]
-            do { page = try decoder.decode([Row].self, from: data) }
+            let page: (rows: [Row], count: Int)
+            do { page = try rows(Row.self, in: data) }
             catch { throw SupabaseSyncError.decoding("\(error)") }
-            result.append(contentsOf: page)
+            result.append(contentsOf: page.rows)
+            read += page.count
             if page.count < pageSize { return result }
         }
     }

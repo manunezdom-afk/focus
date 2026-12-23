@@ -7,13 +7,12 @@ final class AdviceSettingsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testEmptyHomeIsQuietAndTopicPersistsWithoutEnablingNotifications() {
+    func testAdviceComesOnAndTheTopicPersists() {
         launch("empty")
         XCTAssertTrue(app.descendants(matching: .any)["today.priority.empty"].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["today.advice.enable"].exists)
         openAdviceSettings()
         let toggle = app.switches["settings.advice"].firstMatch
-        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertEqual(toggle.value as? String, "1")
         let picker = app.buttons["settings.adviceTopic"].firstMatch
         reveal(picker)
         picker.tap()
@@ -34,48 +33,23 @@ final class AdviceSettingsUITests: XCTestCase {
         XCTAssertTrue([picker.label, picker.value as? String ?? ""].joined(separator: " ").contains("Compromisos seguidos"))
         reveal(interest)
         XCTAssertTrue([interest.label, interest.value as? String ?? ""].joined(separator: " ").contains("Estudio"))
-        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertEqual(toggle.value as? String, "1")
     }
 
-    func testContextualInvitationCanBeDismissedAcrossLaunches() {
+    /// Los consejos llegan solos: Hoy no pide activarlos. Se apagan en Ajustes, sin
+    /// tocar los recordatorios, y siguen apagados al volver a abrir.
+    func testTheyTurnOffInSettingsOnTheirOwnAndStayOff() {
         launch("one")
-        let dismiss = app.buttons["today.advice.dismiss"]
-        reveal(dismiss)
-        dismiss.tap()
-        XCTAssertTrue(dismiss.waitForNonExistence(timeout: 5))
-        app.terminate()
-
-        launch("one", reset: false)
         let pending = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.priority.task.open.")).firstMatch
         XCTAssertTrue(pending.waitForExistence(timeout: 8))
         app.swipeUp()
         XCTAssertFalse(app.buttons["today.advice.enable"].exists)
-    }
-
-    #if targetEnvironment(simulator)
-    func testOptInAcceptsSystemPermissionAndCanBeTurnedOffIndependently() {
-        launch("one")
         app.buttons["today.settings"].tap()
         let manual = app.switches["settings.reminders"].firstMatch
         reveal(manual)
         let prior = manual.value as? String
         XCTAssertNotNil(prior)
         app.buttons["settings.close"].tap()
-        let enable = app.buttons["today.advice.enable"]
-        reveal(enable)
-        enable.tap()
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let allow = springboard.alerts.buttons.matching(NSPredicate(
-            format: "label IN %@", ["Allow", "Permitir"]
-        )).firstMatch
-        let firstPermission = allow.waitForExistence(timeout: 5)
-        if firstPermission { allow.tap() }
-        let evidence = XCTAttachment(string: firstPermission
-            ? "Se aceptó el primer permiso de iOS desde la invitación en Hoy."
-            : "No apareció el diálogo de iOS. Se comprueba a continuación que los consejos quedaron activos.")
-        evidence.lifetime = .keepAlways
-        add(evidence)
-        XCTAssertTrue(enable.waitForNonExistence(timeout: 8))
         openAdviceSettings()
         let toggle = app.switches["settings.advice"].firstMatch
         XCTAssertEqual(toggle.value as? String, "1")
@@ -84,12 +58,15 @@ final class AdviceSettingsUITests: XCTestCase {
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
         let off = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in toggle.value as? String == "0" }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed)
+        app.terminate()
+        launch("one", reset: false)
+        openAdviceSettings()
+        XCTAssertEqual(toggle.value as? String, "0")
         app.buttons["settings.close"].tap()
         app.buttons["today.settings"].tap()
         reveal(manual)
         XCTAssertEqual(manual.value as? String, prior)
     }
-    #endif
 
     private func launch(_ scenario: String, reset: Bool = true) {
         app.launchArguments = ["--ui-testing", "--home-preview=" + scenario]

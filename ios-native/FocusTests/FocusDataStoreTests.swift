@@ -564,6 +564,80 @@ final class FocusDataStoreTests: XCTestCase {
         XCTAssertFalse(store.undoEventDeletion(receipt))
     }
 
+    /// La base manda la hora con fracciones de segundo. En iOS 17 el lector de Swift no
+    /// las entiende: toda la agenda dejaba de llegar y Hoy decía que el servidor no respondía.
+    func testServerDatesAreReadTheSameOnEveryIOS() throws {
+        let whole = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-22T23:47:33+00:00"))
+        for (text, extra) in [("2026-12-22T23:47:33.123456+00:00", 0.123456), ("2026-12-22T23:47:33.5+00:00", 0.5),
+                              ("2026-12-22T20:47:33.123-03:00", 0.123), ("2026-12-22T23:47:33+00:00", 0), ("2026-12-22T23:47:33Z", 0)] {
+            let date = try XCTUnwrap(SupabaseSyncService.serverDate(text), text)
+            XCTAssertEqual(date.timeIntervalSince(whole), extra, accuracy: 0.0005, text)
+        }
+        XCTAssertNil(SupabaseSyncService.serverDate("mañana"))
+        XCTAssertNil(SupabaseSyncService.serverDate(""))
+    }
+
+    /// Filas tal como las entrega el servidor, con `created_at` y `updated_at` en microsegundos.
+    func testServerRowsAreReadAndOneBadRowDoesNotHideTheOthers() throws {
+        func event(_ id: String, _ start: String) -> String {
+            #"{"id":"\#(id)","user_id":"11111111-1111-4111-8111-111111111111","title":"Dentista","start_time":"\#(start)","end_time":null,"is_reminder":false,"inferred_duration":false,"section":"salud","source":"local","created_at":"2026-12-22T23:47:33.123456+00:00","updated_at":"2026-12-22T23:47:34.9+00:00","deleted_at":null,"subtitle":null,"reminder_offsets":[10,0]}"#
+        }
+        let good = event("22222222-2222-4222-8222-222222222222", "2026-12-23T19:00:00+00:00")
+        let bad = event("33333333-3333-4333-8333-333333333333", "ayer")
+        let page = try SupabaseSyncService.rows(RemoteFocusEvent.self, in: Data("[\(good),\(bad)]".utf8))
+        XCTAssertEqual(page.rows.map(\.title), ["Dentista"])
+        XCTAssertEqual(page.count, 2)
+        XCTAssertNotNil(page.rows.first?.createdAt)
+        XCTAssertEqual(page.rows.first?.toLocal()?.startTime, ISO8601DateFormatter().date(from: "2026-12-23T19:00:00Z"))
+        let task = #"[{"id":"44444444-4444-4444-8444-444444444444","user_id":"11111111-1111-4111-8111-111111111111","title":"Pagar la luz","is_completed":true,"done_at":"2026-12-22T23:47:33.7+00:00","due_date":"2026-12-24","due_time":null,"subtasks":[],"created_at":"2026-12-22T23:47:33.123456+00:00","updated_at":"2026-12-22T23:47:33.123456+00:00","deleted_at":null}]"#
+        XCTAssertNotNil(try SupabaseSyncService.rows(RemoteFocusTask.self, in: Data(task.utf8)).rows.first?.doneAt)
+        // Si no se entiende ninguna fila, se avisa: no se finge que la cuenta está vacía.
+        XCTAssertThrowsError(try SupabaseSyncService.rows(RemoteFocusEvent.self, in: Data("[\(bad)]".utf8)))
+        XCTAssertEqual(try SupabaseSyncService.rows(RemoteFocusEvent.self, in: Data("[]".utf8)).count, 0)
+    }
+
+    /// Un cambio que el servidor no acepta se queda esperando; los demás suben y lo nuevo llega.
+    func testARefusedChangeDoesNotStopTheOthers() async {
+        let fake = SyncFake(), store = makeStore(fake), user = UUID(), start = Date().addingTimeInterval(3600)
+        store.applyAuthChange(accessToken: "token", userId: user)
+        await store.fetchRemoteAndMerge()
+        fake.refusedTitles = ["Rechazado"]
+        fake.events = [RemoteFocusEvent(local: FocusEvent(title: "De otro iPhone", startTime: start), userId: user)]
+        XCTAssertTrue(store.addEvent(FocusEvent(title: "Rechazado", startTime: start)))
+        XCTAssertTrue(store.addEvent(FocusEvent(title: "Cena", startTime: start)))
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(store.syncState, .idle)
+        XCTAssertTrue(fake.uploadedTitles.contains("Cena"))
+        XCTAssertEqual(Set(store.events.map(\.title)), ["Rechazado", "Cena", "De otro iPhone"])
+        XCTAssertEqual(store.pendingSyncCount, 1)
+        // Cuando el servidor ya lo acepta, sube solo en la vuelta siguiente.
+        fake.refusedTitles = []
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(store.pendingSyncCount, 0)
+        XCTAssertTrue(fake.uploadedTitles.contains("Rechazado"))
+    }
+
+    /// Lo que está en el iPhone es su día: una conexión mala no lo tapa con un error.
+    func testABadConnectionDoesNotReplaceTheDayThatIsAlreadyHere() async {
+        let fake = SyncFake(), store = makeStore(fake)
+        fake.offline = true
+        store.applyAuthChange(accessToken: "token", userId: UUID())
+        await store.fetchRemoteAndMerge()
+        XCTAssertFalse(store.hasAccountDay)
+        XCTAssertTrue(store.addEvent(FocusEvent(title: "Dentista", startTime: Date().addingTimeInterval(90_000))))
+        XCTAssertTrue(store.hasAccountDay)
+        guard case .error(let message) = store.syncState else { return XCTFail("debía fallar") }
+        XCTAssertFalse(message.contains("servidor"))
+        // Una cuenta vacía que alguna vez se leyó completa también es su día.
+        let other = makeStore(fake)
+        fake.offline = false
+        other.applyAuthChange(accessToken: "token", userId: UUID())
+        await other.fetchRemoteAndMerge()
+        other.lastSyncAt = nil
+        XCTAssertTrue(other.events.isEmpty && other.tasks.isEmpty)
+        XCTAssertTrue(other.hasAccountDay)
+    }
+
     #if DEBUG
     /// Una prueba en la cuenta real que se cortó: al abrir Focus otra vez se va lo
     /// suyo y queda todo lo que la persona hizo antes y después.
@@ -615,6 +689,7 @@ private final class SyncFake {
     var events: [RemoteFocusEvent] = []
     var tasks: [RemoteFocusTask] = []
     var offline = false
+    var refusedTitles: Set<String> = []
     var enforceGlobalOwners = false
     var uploadedTitles: [String] = []
     var beforeEventUpload: (() async -> Void)?
@@ -633,6 +708,7 @@ private final class SyncFake {
             },
             upsertEvent: { [self] row, _ in
                 if offline { throw SupabaseSyncError.network("offline") }
+                if refusedTitles.contains(row.title) { throw SupabaseSyncError.server(400, "") }
                 if enforceGlobalOwners, let existing = events.first(where: { $0.id == row.id }), existing.userId != row.userId {
                     throw SupabaseSyncError.rlsRejected
                 }
