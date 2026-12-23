@@ -2,7 +2,7 @@
 
 Este archivo es el **tablero compartido**. Los dos asistentes (Claude Code y Codex) lo leen antes de empezar y lo actualizan al empezar y al terminar. Así trabajan sobre el mismo trabajo y no se pisan. El dueño decide las prioridades; los asistentes no las cambian por su cuenta.
 
-Última actualización: 2026-12-23 · por Claude
+Última actualización: 2026-12-23 · por Claude (nube)
 
 ## 1. La regla de oro
 
@@ -42,6 +42,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
+| Claude (nube) | **El asistente sigue la charla cuando le respondes (pedido del dueño, 12-23).** Al contestar un mensaje del día («¿Cómo te fue en la reunión?»), el servidor sabe de qué actividad hablaba, la nombra y ofrece un paso concreto; usa además el tono elegido en Ajustes. Solo servidor, cambios chicos; no toca Swift. Se cruza con `api/_lib/nova*` del build 63: avisar si choca. | `api/_lib/novaPrompt.js`, `api/_lib/novaRuntime.js`, `api/_lib/novaSafety.js`, `api/_lib/personality.js`, `tests/nova-follow-up.test.js` | 12-23 |
 | Claude | **Build 63: conexiones (pedido del dueño).** Ajustes → «Conexiones» para que Focus use lo que la persona ya tiene (calendario, Recordatorios, Todoist, Notion y Gmail) y una presentación animada de la novedad al actualizar. | `ios-native/Focus/` (nuevos `Connect*`, `WhatsNew*`; toca `AjustesView`, `MainTabView`, `FocusDataStore`), `api/_lib/nova*`, `public/conectar.html`, `public/privacidad.html` | 12-23 |
 | Claude | **25 pruebas reales en la cuenta y el iPhone del dueño (pedido suyo).** Están escritas y pasan con el teléfono simulado. Falta que deje el iPhone conectado, desbloqueado y sin usar Focus unos 15 minutos: `scripts/account-lab.sh`. | `scripts/account-lab/`, `docs/focus-2/qa/voice-2026-12-22/` | 12-22 |
 | Claude | Tráiler 3: render realista en Blender, más transiciones y música más intensa (pedido del dueño). No toca la app ni el sitio. | `marketing/trailer-3/` | 12-22 |
