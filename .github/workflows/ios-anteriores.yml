@@ -22,9 +22,6 @@ on:
         default: '1'
 permissions:
   contents: read
-concurrency:
-  group: ios-anteriores-${{ github.ref }}-${{ inputs.pruebas }}-${{ inputs.avisos }}-${{ inputs.versiones }}-${{ inputs.veces }}
-  cancel-in-progress: true
 jobs:
   iphone:
     name: iOS ${{ matrix.ios }}
@@ -74,18 +71,42 @@ jobs:
       - name: Probar
         run: |
           set -o pipefail
-          elegidas=()
-          for prueba in $PRUEBAS; do elegidas+=("-only-testing:$prueba"); done
+          informes=~/Library/Logs/DiagnosticReports
+          probar() { # carpeta del resultado, pruebas…
+            local destino=$1 elegidas=() prueba; shift
+            for prueba in "$@"; do elegidas+=("-only-testing:$prueba"); done
+            rm -rf "$destino"
+            xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
+              -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios -resultBundlePath "$destino" \
+              -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" test-without-building 2>&1 | tee pasos.txt \
+              | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE|identifier: '"
+          }
+          # Falló por algo que no es de Focus: este Mac no alcanzó a abrirla, o se cayó la pieza que
+          # Xcode mete en la app para probarla (visto en iOS 17.5, 23-12-2026). En un iPhone no existe.
+          ajeno() {
+            grep -qE "error: .*(background assertion|Failed to (launch|terminate))" pasos.txt && return 0
+            grep -q "crash reports corresponding to unexpected termination" pasos.txt || return 1
+            local espera codigo
+            for espera in $(seq 1 30); do # el informe puede tardar varios minutos
+              codigo=0; python3 scripts/ver-caidas.py --ajenas "$informes" || codigo=$?
+              [ "$codigo" = 2 ] || break
+              sleep 10
+            done
+            [ "$codigo" = 0 ] || return 1
+            mkdir -p caidas-ajenas; mv "$informes"/Focus*.ips caidas-ajenas/
+          }
           for vez in $(seq 1 "$VECES"); do
             [ "$VECES" = 1 ] || echo "VEZ $vez de $VECES"
             # Recién instalada, el iPhone vuelve a preguntar los permisos.
-            [ "$vez" = 1 ] || { rm -rf resultado.xcresult; xcrun simctl bootstatus "$UDID" -b > /dev/null; xcrun simctl uninstall "$UDID" me.usefocus.app; }
-            xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
-              -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios -resultBundlePath resultado.xcresult \
-              -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" test-without-building 2>&1 | tee pasos.txt \
-              | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE|identifier: '" && continue
-            # Repitiendo, que este Mac no alcance a abrir Focus no dice nada de la app.
-            [ "$VECES" != 1 ] && grep -qE "error: .*(background assertion|Failed to (launch|terminate))" pasos.txt || exit 1
+            [ "$vez" = 1 ] || { xcrun simctl bootstatus "$UDID" -b > /dev/null; xcrun simctl uninstall "$UDID" me.usefocus.app; }
+            probar resultado.xcresult $PRUEBAS && continue
+            ajeno || exit 1
+            [ "$VECES" = 1 ] || continue
+            # Se repite solo lo que falló, y ahora tiene que pasar.
+            fallidas=$(sed -nE "s/^Test Case '-\[([A-Za-z]+)\.([A-Za-z0-9]+) ([A-Za-z0-9_]+)\]' failed.*/\1\/\2\/\3/p" pasos.txt | sort -u)
+            [ -n "$fallidas" ] || exit 1
+            echo "SE REPITE:" $fallidas
+            probar repeticion.xcresult $fallidas || { rm -rf resultado.xcresult; mv repeticion.xcresult resultado.xcresult; exit 1; }
           done
       # Con el permiso que acaban de dar las pruebas de pantalla: los consejos y su orden en
       # la cola de verdad del iPhone. Una prueba omitida no cuenta como buena.
