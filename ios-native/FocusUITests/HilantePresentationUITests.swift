@@ -917,11 +917,13 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
             throw XCTSkip("Abre Configuración > Accesibilidad > Movimiento en el simulador antes de esta prueba de sistema.")
         }
         let original = toggle.value as? String
+        // En iOS 26 solo responde el interruptor, no toda la fila.
+        let knob = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
         defer {
             settings.activate()
-            if original != "1", toggle.value as? String == "1" { toggle.tap() }
+            if original != "1", toggle.value as? String == "1" { knob.tap() }
         }
-        if original != "1" { toggle.tap() }
+        if original != "1" { knob.tap() }
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 30), .completed)
         launch(["--voice-preview=listening", "--appearance=dark"])
