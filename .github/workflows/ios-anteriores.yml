@@ -73,6 +73,18 @@ jobs:
         run: |
           set -o pipefail
           informes=~/Library/Logs/DiagnosticReports
+          # Si Focus se queda pegada (20 s seguidos sin soltar el procesador), dónde está: visto en iOS 18.6 el 23-12-2026.
+          vigilar_pegadas() {
+            local ocupada=0 vistas=0 pid cpu
+            while sleep 5; do
+              pid=$(pgrep -x Focus | head -1); [ -n "$pid" ] || { ocupada=0; continue; }
+              cpu=$(ps -o %cpu= -p "$pid" | cut -d. -f1 | tr -d ' '); [ "${cpu:-0}" -ge 80 ] && ocupada=$((ocupada+1)) || ocupada=0
+              [ "$ocupada" -ge 4 ] || continue
+              ocupada=0; vistas=$((vistas+1)); [ "$vistas" -le 4 ] || continue
+              sample "$pid" 2 -mayDie -file "pegada$vistas.txt" > /dev/null 2>&1 || true
+            done
+          }
+          vigilar_pegadas & vigia=$!; trap 'kill $vigia 2>/dev/null || true' EXIT
           probar() { # carpeta del resultado, pruebas…
             local destino=$1 elegidas=() prueba; shift
             for prueba in "$@"; do elegidas+=("-only-testing:$prueba"); done
@@ -145,6 +157,14 @@ jobs:
             --predicate 'eventMessage CONTAINS "me.usefocus.app" AND (eventMessage CONTAINS[c] "exited" OR eventMessage CONTAINS "SIG" OR eventMessage CONTAINS[c] "terminat")' | cut -c1-400 | tail -60 || true
           xcrun xcresulttool export diagnostics --path resultado.xcresult --output-path diagnostico > /dev/null || true
           find diagnostico -name 'StandardOutputAndStandardError-me.usefocus.app*' -exec tail -n 40 {} + | cut -c1-600 || true
+      - name: Dónde se quedó pegada
+        if: always()
+        run: |
+          for f in pegada*.txt; do
+            [ -f "$f" ] || { echo "Focus nunca se quedó pegada"; break; }
+            echo "PEGADA $f"; sed -n '/^Call graph:/,/Thread_[0-9]* *[^m]*$/p' "$f" | grep -vE "^ *$" | cut -c1-330 | head -150
+            echo "PEGADA (de Focus)"; grep -E "\(in Focus" "$f" | sed -E 's/^[ +!:|]*//' | sort | uniq -c | sort -rn | cut -c1-260 | head -40
+          done
       - name: Resumen
         if: always()
         run: |
