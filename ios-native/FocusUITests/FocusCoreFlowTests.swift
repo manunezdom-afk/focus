@@ -738,6 +738,16 @@ final class FocusCoreFlowTests: FocusUITestCase {
         return nil
     }
 
+    /// La primera vez, el iPhone pregunta si Focus puede avisar. En iOS 17.5 Focus se cerró sola
+    /// una vez justo después de aceptar.
+    func testAllowingNotificationsKeepsFocusOpen() throws {
+        let system = try openForRealAlerts()
+        ask("Tengo que ir a buscar a mi hermano en \(minutesToAlert) minutos", allowingIn: system)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Te aviso a esa hora")).firstMatch.waitForExistence(timeout: 40))
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     /// Sin decir «recuérdame»: «tengo que ir a buscar a mi hermano en 1 minuto».
     func testAnActivityReallyAlertsWithFocusOpenAndClosed() throws {
         let system = try openForRealAlerts()

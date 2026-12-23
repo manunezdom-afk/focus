@@ -77,12 +77,15 @@ jobs:
           elegidas=()
           for prueba in $PRUEBAS; do elegidas+=("-only-testing:$prueba"); done
           for vez in $(seq 1 "$VECES"); do
+            [ "$VECES" = 1 ] || echo "VEZ $vez de $VECES"
             # Recién instalada, el iPhone vuelve a preguntar los permisos.
-            [ "$vez" = 1 ] || { rm -rf resultado.xcresult; xcrun simctl uninstall "$UDID" me.usefocus.app; }
+            [ "$vez" = 1 ] || { rm -rf resultado.xcresult; xcrun simctl bootstatus "$UDID" -b > /dev/null; xcrun simctl uninstall "$UDID" me.usefocus.app; }
             xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
               -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios -resultBundlePath resultado.xcresult \
               -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" test-without-building 2>&1 | tee pasos.txt \
-              | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE|identifier: '"
+              | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE|identifier: '" && continue
+            # Repitiendo, que este Mac no alcance a abrir Focus no dice nada de la app.
+            [ "$VECES" != 1 ] && grep -qE "error: .*(background assertion|Failed to (launch|terminate))" pasos.txt || exit 1
           done
       # Con el permiso que acaban de dar las pruebas de pantalla: los consejos y su orden en
       # la cola de verdad del iPhone. Una prueba omitida no cuenta como buena.
@@ -111,8 +114,11 @@ jobs:
       - name: Caídas
         if: failure()
         run: |
-          sleep 20
+          # El Mac tarda en escribir el informe, y para leer lo que anotó el iPhone tiene que estar encendido.
+          for espera in 1 2 3 4 5 6; do ls ~/Library/Logs/DiagnosticReports | grep -q '^Focus' && break; sleep 10; done
+          ls -l ~/Library/Logs/DiagnosticReports | cut -c1-200 | tail -20
           python3 scripts/ver-caidas.py ~/Library/Logs/DiagnosticReports || true
+          xcrun simctl bootstatus "$UDID" -b > /dev/null || true
           xcrun simctl spawn "$UDID" log show --last 90m --style compact \
             --predicate 'eventMessage CONTAINS "me.usefocus.app" AND (eventMessage CONTAINS[c] "exited" OR eventMessage CONTAINS "SIG" OR eventMessage CONTAINS[c] "terminat")' | cut -c1-400 | tail -60 || true
           xcrun xcresulttool export diagnostics --path resultado.xcresult --output-path diagnostico > /dev/null || true
