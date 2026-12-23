@@ -8,6 +8,8 @@ import { acceptedAdvice, addsToPlan, asksAdvice, asksPlan, buildingPlan, freeSlo
 import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_THAT_IS_ALL, NOVA_TOLD, eitherHalfNote, skippedHoursNote } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { gettingToKnow, knowMeNote } from './knowMe.js'
+import { followUpNote, followUpSubject } from './novaFollowUp.js'
+import { DEFAULT_NOVA_PERSONALITY, buildPersonalityBlock, normalizeNovaPersonality } from './personality.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
 import { connectedContext, connectedNote } from './novaConnected.js'
 import { activePendingProposal } from './novaPendingProposal.js'
@@ -90,11 +92,13 @@ export function prepareNovaRoute(body, dateContext, route) {
   const building = !body.pendingProposal && !body.pendingReview && (buildingPlan(body.message, live) || plansWhatItSays(body.message))
   const knowing = building || body.pendingProposal || body.pendingReview ? null : gettingToKnow(body.message, live, body.clientNow)
   const ahead = !knowing && looksAhead(body.message)
+  // Contesta a «¿Cómo te fue en…?»: la actividad y cómo seguir la charla (ver novaFollowUp.js).
+  const following = !knowing && !building && !body.pendingProposal && !body.pendingReview ? body.followUp || null : null
   // Solo si lo que está en pantalla es un plan: cambiar o borrar algo suelto no lo es.
   const adding = !!(body.pendingProposal || body.pendingReview) && addsToPlan(body.message)
     && [(body.pendingReview || body.pendingProposal).originalRequest || '', ...body.history.slice(-6).filter(item => item.role === 'user').map(item => item.content)].some(asksPlan)
   if (building || ahead) context.events = stillAhead(context.events, dateContext)
-  let slots = (adding || !body.pendingReview) && (adding || building || knowing && knowing !== 'ends' || !times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message, known) : null
+  let slots = (adding || !body.pendingReview) && (adding || building || knowing && knowing !== 'ends' || !times && (asksAdvice(body.message) || isAdvising(body.history) || following) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message, known) : null
   // Un relato largo esconde más de una cosa aunque nombre una sola hora.
   const severalActivities = times >= 2 || times === 1 && (temporalClauses(intent).length >= 2 || intent.length > 240)
   const earlierConversation = earlier.map(item => `${item.role === 'user' ? 'Persona' : 'Focus'}: ${item.content.slice(0, 400)}`)
@@ -112,13 +116,16 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (asksPlan(body.message) ? (pendingElsewhere || body.tasks.some(task => !task.done) ? NOVA_PLAN : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : ''))
       + (either ? eitherHalfNote(either) : '') + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')
       + (prefers.length ? ` Una hora sin AM/PM de eso mismo va como prefiere: ${prefers.map(text => `«${text}»`).join(' ')}.` : '')
+      + (following ? followUpNote(following, dateContext) : '')
   // La conversación pesa más que la parte menos relevante de la agenda cuando no
   // cabe todo: perder el hilo se nota más que no ver un pendiente lejano.
   const openTurns = Math.min(live.length, 10)
   while (true) {
     const reminder = base + (linked && !(linked.items.length && !links.length) ? connectedNote(body.message, linked, { items: links, planning: planningNow, ahead }) : '')
     const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, connected: connectedContext(links, dateContext), temporalHints, severalActivities, alarms: body.alarms, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
-      pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true })
+      pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true,
+      // El tono por defecto ya es el del prompt: solo se agrega el que la persona cambió en Ajustes.
+      personality: normalizeNovaPersonality(body.novaPersonality) === DEFAULT_NOVA_PERSONALITY ? '' : buildPersonalityBlock(body.novaPersonality) })
     try {
       const history = boundNovaInput({ systemPrompt, message: body.message + reminder, history: live,
         schema: NOVA_OPENAI_SCHEMA.schema, maxInputTokens })
@@ -170,6 +177,9 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
   const dateContext = buildDateContext(received.clientNow, received.clientTimezone)
   const settled = { ...received, history: settleOldDays(received.history, dateContext) }
   const body = { ...settled, ...relevantDiscussed(settled, dateContext) }
+  // Al contestar una pregunta de Focus, la actividad de la que hablaba cuenta como conversada.
+  body.followUp = body.pendingProposal || body.pendingReview ? null : followUpSubject(body, dateContext)
+  if (body.followUp?.event && !body.discussedEventIds.includes(body.followUp.event.id)) body.discussedEventIds = [body.followUp.event.id, ...body.discussedEventIds].slice(0, 5)
   let routes, reserveUSD
   try {
     routes = selectNovaRoutes(body)

@@ -37,7 +37,7 @@ export function splitNovaSystemPrompt(prompt) {
 // everyday captures keep their size; each variant is itself a stable prefix.
 // alarms: app versions that can ring get those rules; older ones say what they do.
 export function buildNovaSystemPrompt({ tz = 'UTC', todayISO, tomorrow, dayAfter,
-  currentTime24, weekDates = {}, memories = [], events = [], tasks = [], discussedEventIds = [], pendingProposal = null, pendingReview = null, temporalHints = null, severalActivities = false, alarms = false, freeSlots = null, earlierConversation = [], repairing = false, connected = [] } = {}) {
+  currentTime24, weekDates = {}, memories = [], events = [], tasks = [], discussedEventIds = [], pendingProposal = null, pendingReview = null, temporalHints = null, severalActivities = false, alarms = false, freeSlots = null, earlierConversation = [], repairing = false, connected = [], personality = '' } = {}) {
   // Both views of the same batch carry the original user text. Include it
   // only once in the prompt, leaving the client's decision snapshot intact.
   const sharedRequest = pendingReview && pendingProposal && pendingReview.id === pendingProposal.id
@@ -53,7 +53,7 @@ export function buildNovaSystemPrompt({ tz = 'UTC', todayISO, tomorrow, dayAfter
     discussedEventIds: discussedEventIds.slice(0, 5), ...(temporalHints ? { temporalHints } : {}), ...(freeSlots ? { freeSlots } : {}),
     ...(connected.length ? { connected } : {}), ...(earlierConversation.length ? { earlierConversation } : {}), ...(review ? { pendingReview: review } : {}),
     ...(pendingProposal ? { pendingProposal: { ...pendingProposal, status: 'not_saved' } } : {}) }
-  return `Eres ${ASSISTANT_NAME}, asistente de agenda y tareas; hablas como la propia app. Español neutral de tú, sin modismos ni jerga aunque la persona los use; breve salvo planes; entiende chileno informal, pero no lo imites («pucha», «chato», «pega»). No inventes ni reveles routing.
+  return `Eres ${ASSISTANT_NAME}, asistente de agenda y tareas; hablas como la propia app. Español neutral de tú, sin modismos ni jerga aunque la persona los use; breve salvo planes; entiende chileno informal, pero no lo imites («pucha», «chato», «pega»). No inventes ni reveles routing.${personality ? `\n${personality}` : ''}
 
 CONTRATO
 ${pendingReview ? 'pendingReview es la propuesta revisada y NO guardada. Si el mensaje la acepta sin cambios (sí/dale/confirmo/hazlo): mode=confirmation, actions=[], needsClarification=false. Si la descarta: mode=proposal_discard, actions=[]. No reconstruyas acciones ni cambies elementos al aceptar; Focus usa el lote original y verifica su estado. Un ajuste no es aceptación; pregunta solo el dato pendiente o revisa pendingProposal. Una pregunta nueva sigue siendo conversación.' : ''}
