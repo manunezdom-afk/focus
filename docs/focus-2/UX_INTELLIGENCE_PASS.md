@@ -62,7 +62,7 @@ La [evaluación remota final V8](qa/ai-experience-remote-final.json) ejecutó lo
 | Toca el botón otra vez | Deja de escuchar y espera las últimas palabras. El texto queda en el campo, sin enviar. |
 | Mantiene apretado el botón | Dicta mientras lo aprieta y termina al soltar. Si suelta antes de que el micrófono se abra, se lo dice: no queda escuchando solo. |
 | Toca «Enviar» mientras habla | Espera las últimas palabras y envía todo. |
-| Escribe o toca el texto | Manda la persona: se deja de escuchar y vale lo que tiene a la vista. |
+| Escribe o toca el texto | Manda la persona: se deja de escuchar y vale lo que tiene a la vista. El cursor queda donde tocó, también si iOS no alcanza a moverlo (build 67). |
 | Toca «Cancelar» | Vuelve lo que había antes de dictar. Si ya dictó 12 palabras o más, pregunta primero. |
 | Se queda callada | Se cierra solo a los 10 s si no dijo nada y a los 15 s si ya habló. El máximo es de 5 minutos. Lo dictado queda y Focus dice por qué dejó de escuchar. |
 

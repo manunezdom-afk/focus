@@ -330,6 +330,33 @@ final class HilantePresentationTests: XCTestCase {
         }
     }
 
+    /// En un iPhone lento, iOS abre el teclado y no lleva el cursor adonde se tocó.
+    @MainActor func testTheCaretGoesWhereTheTextWasTouched() async throws {
+        for iOSMovesIt in [false, true] {
+            let screen = try await Screen()
+            await screen.dictate()
+            screen.speaker.say("Mañana tengo fútbol")
+            screen.expect("Mañana tengo fútbol")
+            screen.input.touched(at: CGPoint(x: 3, y: screen.input.bounds.height / 2))
+            screen.input.becomeFirstResponder()
+            await screen.wait("Deja de escuchar") { screen.dictation.phase != .listening }
+            if iOSMovesIt { screen.input.selectedRange = NSRange(location: 6, length: 0) }
+            screen.speaker.say("Mañana tengo fútbol a las 9", final: true)
+            await screen.wait("Llega el resto") { screen.dictation.phase == .off && screen.field.text == "Mañana tengo fútbol a las 9" }
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertEqual(screen.input.selectedRange, NSRange(location: iOSMovesIt ? 6 : 0, length: 0), iOSMovesIt ? "Manda iOS" : "Donde se tocó")
+            screen.close()
+        }
+        // Abrir el teclado sin haber tocado el texto deja el cursor al final.
+        let screen = try await Screen()
+        await screen.dictate()
+        screen.speaker.say("Mañana tengo fútbol", final: true)
+        screen.input.becomeFirstResponder()
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(screen.input.selectedRange.location, 19)
+        screen.close()
+    }
+
     /// iOS a veces avisa de un cambio que no cambió nada, y con eso se dejaba de escuchar.
     @MainActor func testANoticeWithoutChangesKeepsListening() async throws {
         for keyboard in [false, true] {

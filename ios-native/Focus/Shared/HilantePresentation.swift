@@ -226,6 +226,7 @@ struct HilanteTextInput: UIViewRepresentable {
                 guard view.text != dictation.shown.text else { return }
                 if view.isClosing || !view.isFirstResponder, dictation.corrected(view.text) { return }
             }
+            view.awaitedCaret = nil
             // Primero lo escrito: si no, un mensaje que falló mientras se dictaba cree que el campo está libre.
             parent.onTextChange(textView.text)
             if view.isDictating { parent.dictation?.typed() }
@@ -241,11 +242,18 @@ struct HilanteTextInput: UIViewRepresentable {
             // Al cerrar una pregunta («¿Qué hago con lo que dictaste?») iOS abre otra vez el teclado que
             // estaba abierto: nadie tocó el texto, y se sigue escuchando.
             if let view = textView as? ComposerTextView, view.isDictating,
-               !view.dictatesWithKeyboard || view.selectedRange != view.writtenSelection { parent.dictation?.touched() }
+               !view.dictatesWithKeyboard || view.selectedRange != view.writtenSelection {
+                view.expectCaret()
+                parent.dictation?.touched()
+            }
             parent.onFocusChange(true)
         }
         func textViewDidEndEditing(_ textView: UITextView) { parent.onFocusChange(false) }
-        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { (scrollView as? ComposerTextView)?.isReading = true }
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            guard let view = scrollView as? ComposerTextView else { return }
+            view.isReading = true
+            view.touch = nil
+        }
     }
 
     final class ComposerTextView: UITextView {
@@ -287,6 +295,37 @@ struct HilanteTextInput: UIViewRepresentable {
             return super.resignFirstResponder()
         }
 
+        // MARK: Tocar el texto mientras se dicta
+
+        /// Dónde y cuándo se tocó por última vez.
+        fileprivate(set) var touch: (point: CGPoint, at: TimeInterval)?
+        /// Se tocó aquí para corregir y el cursor todavía no llega.
+        fileprivate var awaitedCaret: CGPoint?
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if let point = touches.first?.location(in: self) { touched(at: point) }
+            super.touchesBegan(touches, with: event)
+        }
+
+        func touched(at point: CGPoint) { touch = (point, CACurrentMediaTime()) }
+
+        /// En un iPhone lento, iOS abre el teclado al tocar el texto y a veces no lleva el cursor
+        /// a ese lugar: quedaba al final de lo dictado. Se le da un momento y, si no, se pone aquí.
+        fileprivate func expectCaret() {
+            guard let touch, CACurrentMediaTime() - touch.at < 4, selectedRange == writtenSelection else { return }
+            self.touch = nil
+            awaitedCaret = touch.point
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.placeAwaitedCaret() }
+        }
+
+        private func placeAwaitedCaret() {
+            guard let point = awaitedCaret else { return }
+            awaitedCaret = nil
+            guard isFirstResponder, markedTextRange == nil, selectedRange == writtenSelection,
+                  let place = closestPosition(to: point) else { return }
+            selectedRange = NSRange(location: offset(from: beginningOfDocument, to: place), length: 0)
+        }
+
         // MARK: Dictado
 
         var dictationPhase = FieldDictation.Phase.off { didSet { pen?.phase = dictationPhase } }
@@ -295,6 +334,8 @@ struct HilanteTextInput: UIViewRepresentable {
             if markedTextRange != nil { unmarkText() }
             finishDrying()
             isReading = false
+            touch = nil
+            awaitedCaret = nil
             dictatesWithKeyboard = isFirstResponder
             // Deshacer volvería a rangos que el dictado ya movió.
             undoManager?.removeAllActions()
@@ -314,6 +355,7 @@ struct HilanteTextInput: UIViewRepresentable {
             // Una letra a medio componer, o las herramientas de escritura del iPhone: el
             // siguiente texto trae también lo que ahora no se escribe.
             guard last || (markedTextRange == nil && !isRewriting) else { return }
+            if selectedRange != writtenSelection { awaitedCaret = nil }
             isWriting = true
             defer { isWriting = false }
             if markedTextRange != nil { unmarkText() }
