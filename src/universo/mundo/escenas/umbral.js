@@ -6,8 +6,8 @@ import { encuadre, entra, entraSale, mez, rebote, sale, seguir, suave, textura, 
 
 const Y = 0.98
 export default class Umbral {
-  constructor({ env, movil }) {
-    this.env = env; this.movil = movil
+  constructor({ env, movil, renderer }) {
+    this.env = env; this.r = renderer; this.movil = movil
     this.escena = new THREE.Scene(); this.camara = new THREE.PerspectiveCamera(35, 1, 0.01, 90)
     this.mira = { brillo: 0.17, raya: 0.5, vineta: 0.4 }
     this.t0 = null; this.giro = 0; this.punt = new THREE.Vector3(0, Y, 3); this.rayo = new THREE.Raycaster(); this.plano = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.9); this.piso = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
@@ -15,15 +15,16 @@ export default class Umbral {
   async cargar() {
     const mapa = await textura(this.movil ? 'notas-m.webp' : 'notas.webp'), s = this.escena
     this.cupula = new Cupula({ luz: [0.0085, 0.0145, 0.038], iris: [0.0035, 0.0018, 0.011], nubes: 0.6 }); s.add(this.cupula.malla)
-    this.agua = new Agua({ res: this.movil ? 384 : 640, calma: 0.014, borron: 1.5 }); s.add(this.agua.malla)
+    this.agua = new Agua(this.r, { res: this.movil ? 512 : 960, calma: 0.075, borron: 0.7 }); s.add(this.agua.malla)
     this.marca = new Marca(this.env, this.movil ? { N: 200, M: 8 } : {}); this.marca.ventana(); this.marca.grupo.position.y = Y; s.add(this.marca.grupo)
-    this.notas = new Notas(mapa, this.movil ? 170 : 380, { centro: [0, Y, 0] }); s.add(this.notas.malla)
-    this.polvo = new Polvo(this.movil ? 260 : 700, { centro: [0, 1.7, 0] }); s.add(this.polvo.malla)
-    this.chispas = new Chispas(this.movil ? 160 : 420, { vel: 2.6, tam: 0.005 }); this.chispas.malla.position.y = Y; s.add(this.chispas.malla)
+    this.notas = new Notas(mapa, this.movil ? 90 : 170, { centro: [0, Y, 0], tam: 0.37 }); s.add(this.notas.malla)
+    this.polvo = new Polvo(this.movil ? 30 : 70, { centro: [0, 1.7, 0] }); s.add(this.polvo.malla)
+    this.chispas = new Chispas(this.movil ? 60 : 110, { vel: 2.6, tam: 0.007 }); this.chispas.malla.position.y = Y; s.add(this.chispas.malla)
     const l = new THREE.DirectionalLight(0xbfd0ff, 0.6); l.position.set(-2, 4, 3); s.add(l)
   }
   /** Empieza la entrada: la luz dibuja la marca. */
   empezar(t) { this.t0 = t }
+  reposa() { this.t0 = null; this.nacio = false; this.otra = this.estela = 0; this.giro = 0 }
   tick({ p, t, dt, px, py, pv, vertical, asp }) {
     if (this.t0 === null) this.t0 = t
     const v = t - this.t0, dib = entraSale(tramo(0.15, 2.3, v)), nace = v - 2.2
@@ -59,6 +60,6 @@ export default class Umbral {
     encuadre(c, vertical ? 0 : 0.36 * lado, vertical ? 0.36 * lado : 0.02 * lado)
     // El tráiler se centra en el hueco y se queda en su sitio al cruzar.
     this.video = { x: vertical ? 0 : 0.36 * lado, y: vertical ? 0.36 * lado : 0.02 * lado, s: mez(vertical ? 1.4 : 0.6, 1, suave(0.5, 0.8, p)) }
-    this.mira.brillo = 0.15 + 0.1 * junta; this.mira.ca = 0.0007 + 0.003 * Math.sin(cruza * Math.PI); this.lleno = cruza > 0.985
+    this.mira.brillo = 0.15 + 0.1 * junta; this.lleno = cruza > 0.985
   }
 }

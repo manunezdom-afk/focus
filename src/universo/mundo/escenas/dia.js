@@ -25,13 +25,13 @@ const CAJA = 'float baja(float a,float b,float x){ return 1.-smoothstep(a,b,x); 
 // (smoothstep con los bordes al revés no está definido en GLSL; para eso está baja.)
 // El video va acostado: su izquierda es la parte de arriba del teléfono.
 const DEL_VIDEO = `uniform sampler2D v; uniform float hayV; vec3 video(vec2 u){ vec2 q=.5+vec2(.5-u.y,(u.x-.5)*${(16 / 9 / LARGO).toFixed(4)})*.904; vec2 o=u-vec2(.5,.5); return mix(mix(vec3(.05,.10,.34),vec3(.16,.09,.38),u.x)*exp(-dot(o,o)*9.),pow(texture2D(v,q).rgb,vec3(2.2)),hayV); }
-  vec3 lejano(vec2 u){ vec2 q=vec2(1.-u.y,u.x); return mix(vec3(.06,.10,.34),pow(textureLod(v,q,7.6).rgb,vec3(2.2)),hayV); }`
+  vec3 lejano(vec2 u){ vec2 q=vec2(1.-u.y,u.x); return mix(vec3(.06,.10,.34),pow(textureLod(v,q,5.).rgb,vec3(2.2)),hayV); }`
 
 export default class Dia {
-  constructor({ env, movil }) {
-    this.env = env; this.movil = movil
+  constructor({ env, movil, renderer }) {
+    this.env = env; this.r = renderer; this.movil = movil
     this.escena = new THREE.Scene(); this.camara = new THREE.PerspectiveCamera(35, 1, 0.01, 90)
-    this.mira = { brillo: 0.16, raya: 0.4, vineta: 0.4, ca: 0.0008 }
+    this.mira = { brillo: 0.16, raya: 0.4, vineta: 0.4 }
     this.w = null; this.tn = -9; this.otra = 0; this.pulso = 0; this.estela = 0
     this.rayo = new THREE.Raycaster(); this.piso = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0); this.pt = new THREE.Vector2()
     this.a3 = new THREE.Vector3(); this.b3 = new THREE.Vector3(); this.c3 = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.q2 = new THREE.Quaternion(); this.eu = new THREE.Euler()
@@ -39,19 +39,20 @@ export default class Dia {
   }
   async cargar() {
     const s = this.escena, m = this.movil
-    this.tex = await Promise.all(['hoy.webp', 'pendientes.webp', 'agenda.webp'].map((n) => textura(n)))
+    this.tex = await Promise.all(['hoy-2.webp', 'pendientes-2.webp', 'agenda-2.webp'].map((n) => textura(n)))
     this.cupula = new Cupula({ luz: [0.0105, 0.021, 0.064], iris: [0.0022, 0.0012, 0.008] }); s.add(this.cupula.malla)
-    this.agua = new Agua({ res: m ? 384 : 640, calma: 0.009, borron: 1.2, fuerza: 0.9 }); s.add(this.agua.malla)
+    this.agua = new Agua(this.r, { res: m ? 512 : 960, calma: 0.045, borron: 0.6, fuerza: 0.9 }); s.add(this.agua.malla)
     this.tel = new Telefono(this.env, this.tex[0]); s.add(this.tel.grupo)
     this.metal = domar(this.tel.grupo.children[0].material, 0.42)
     this.armarPantalla()
     // Resplandor detrás del teléfono: del color del video mientras se ve, y azul e iris después.
     const h = this.halo = new THREE.Mesh(new THREE.PlaneGeometry(5, 6), new THREE.ShaderMaterial({ ...SUMA, uniforms: { v: this.uP.v, hayV: this.uP.hayV, deV: { value: 0 }, f: { value: 0 } },
-      vertexShader: 'varying vec2 p; void main(){ p=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `${CAJA}${DEL_VIDEO} varying vec2 p; uniform float deV,f;
+      vertexShader: 'varying vec2 p; varying float vY; void main(){ p=position.xy; vY=(modelMatrix*vec4(position,1.)).y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: `${CAJA}${DEL_VIDEO} varying vec2 p; varying float vY; uniform float deV,f;
         void main(){ float d=max(caja(p,vec2(.44,.96),.14),0.); vec3 c=mix(vec3(.05,.13,.55),vec3(.26,.08,.62),smoothstep(-1.2,1.2,p.x-p.y*.25));
           if(deV>.001){ vec2 u=clamp(p/vec2(${PANT_W},${PANT_H}),-.36,.36)+.5; vec3 k=vec3(0.); for(int i=0;i<4;i++){ vec2 o=vec2(float(i%2)-.5,float(i/2)-.5)*vec2(.24,.26); k+=lejano(u+o); } c=mix(c,k*.42,deV); }
-          float borde=baja(1.2,2.4,abs(p.x))*baja(1.7,2.9,abs(p.y)); gl_FragColor=vec4(c*(exp(-d*3.4)*.42+exp(-d*11.)*.58)*f*borde,0.); }` }))
+          float borde=baja(1.2,2.4,abs(p.x))*baja(1.7,2.9,abs(p.y))*smoothstep(-.02,.55,vY);      // se apaga antes de tocar el agua: si no, ahí queda un corte recto
+          gl_FragColor=vec4(c*(exp(-d*3.4)*.42+exp(-d*11.)*.58)*f*borde,0.); }` }))
     h.position.z = -0.12; this.tel.grupo.add(h)
     this.fichas = FICHAS.map(({ v, px: [x, y, w, a], r, h: hora }) => {
       const f = new Tarjeta(this.env, this.tex[v], [x / 792, y / 1721, w / 792, a / 1721], w * PX, a * PX, r, { grueso: 0.026, luz: 1.18 })
@@ -68,8 +69,8 @@ export default class Dia {
       fragmentShader: CAJA + 'float c2(float x){return x*x;} varying vec2 p; uniform float f; void main(){ float y=max(p.y,0.), x=exp(-p.x*p.x/60.); vec3 c=vec3(.30,.48,1.)*exp(-y*7.)*x*.55+vec3(.10,.16,.60)*exp(-y*1.5)*x*x*.22+vec3(.24,.10,.62)*exp(-y*1.1)*exp(-c2((p.x-7.)/5.))*.12; gl_FragColor=vec4(c*f*baja(2.,4.5,y)*step(0.,p.y),0.); }' }))
     this.franja.position.set(0, 0, -24); s.add(this.franja)
     this.armarRiel()
-    this.polvo = new Polvo(m ? 140 : 380, { caja: [9, 3.4, 7], centro: [0, 1.7, -0.6], tam: 0.9 }); s.add(this.polvo.malla); this.polvo.malla.layers.set(1); this.camara.layers.enable(1)   // el polvo no se refleja: en el agua parecía suciedad
-    this.gotas = new Chispas(m ? 110 : 320, { vel: 1.7, tam: 0.0022, gravedad: 3.4, ancho: [0.9, 0, 0.16], arriba: 0.9, color: [0.55, 0.7, 1] }); this.gotas.u.fuerza.value = 9; this.gotas.malla.position.y = 0.02; s.add(this.gotas.malla)
+    this.polvo = new Polvo(m ? 20 : 46, { caja: [9, 3.4, 7], centro: [0, 1.7, -0.6], tam: 0.9 }); s.add(this.polvo.malla); this.polvo.malla.layers.set(1); this.camara.layers.enable(1)   // el polvo no se refleja: en el agua parecía suciedad
+    this.gotas = new Chispas(m ? 50 : 90, { vel: 1.7, tam: 0.004, gravedad: 3.4, ancho: [0.9, 0, 0.16], arriba: 0.9, color: [0.55, 0.7, 1] }); this.gotas.u.fuerza.value = 4; this.gotas.malla.position.y = 0.02; s.add(this.gotas.malla)
     // Donde el video no llena la pantalla (vertical), el mundo entra encima de las franjas negras.
     this.velo = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { k: { value: 1 } }, vertexShader: 'void main(){ gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: 'uniform float k; void main(){ gl_FragColor=vec4(0.,0.,0.,k); }', transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.SrcAlphaFactor }))
     this.velo.renderOrder = 99; this.velo.frustumCulled = false; s.add(this.velo)
@@ -78,7 +79,11 @@ export default class Dia {
   armarPantalla() {
     const u = this.tel.u, vacio = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); vacio.needsUpdate = true; this.vacio = vacio
     const el = document.querySelector('#trailer')
-    if (el && !this.movil) { this.video3 = new THREE.VideoTexture(el); this.video3.colorSpace = THREE.NoColorSpace; this.video3.generateMipmaps = true; this.video3.minFilter = THREE.LinearMipmapLinearFilter }
+    if (el && !this.movil) {                                            // solo tiñe el resplandor y el reflejo borroso: basta una copia chica
+      const c = document.createElement('canvas'); c.width = 320; c.height = 180; const g = c.getContext('2d', { alpha: false }), v = this.video3 = new THREE.CanvasTexture(c)
+      v.colorSpace = THREE.NoColorSpace; v.generateMipmaps = true; v.minFilter = THREE.LinearMipmapLinearFilter; let n = 0
+      this.copiar = () => { if (n++ % 2 === 0 && el.readyState >= 2) { g.drawImage(el, 0, 0, 320, 180); v.needsUpdate = true } }
+    }
     const uP = this.uP = { a: u.a, b: u.b, mz: u.mix, on: u.on, hueco: u.hueco, v: { value: vacio }, hayV: { value: 0 }, espejo: { value: 0 }, rec: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, rad: { value: new THREE.Vector3(0.04, 0.04, 0.04) }, alza: { value: new THREE.Vector3() }, somb: { value: new THREE.Vector3() }, late: { value: 0 } }
     const mat = new THREE.ShaderMaterial({ uniforms: uP, blending: THREE.NoBlending,
       vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
@@ -115,6 +120,7 @@ export default class Dia {
   }
   /** Punto del mundo que cae en (nx, ny) de la pantalla, a la profundidad z. */
   en(nx, ny, z, asp, out) { const c = this.camara.position, d = (c.z - z) * T; return out.set(c.x + (nx - this.sx) * d * asp, this.cy + (ny - this.sy) * d, z) }
+  reposa() { this.w = null; this.tn = -9; this.otra = this.estela = 0 }
   tick({ p, e, s, t, px, py, pv, asp, vertical }) {
     const w = e + p * 6, tel = this.tel, c = this.camara, ancho = asp >= 16 / 9, bajo = asp < 14 / 9
     const alej = suave(0, 0.56, e), gira = entraSale(tramo(0.5, 1.2, w)), libre = suave(1.05, 1.9, w), hueco = 1 - suave(0.66, PRENDE, w)
@@ -142,20 +148,20 @@ export default class Dia {
     const u = tel.u, segunda = p > 0.55; u.hueco.value = hueco
     u.a.value = this.tex[segunda ? 1 : 0]; u.b.value = this.tex[segunda ? 2 : 1]; u.mix.value = segunda ? tramo(0.655, 0.745, p) : tramo(0.36, 0.45, p)
     u.on.value = 1.15 * (1 - (vertical ? 0.45 : 0.3) * kA) + pul * 1.1; this.uP.late.value = pul * 0.09
-    const conV = hueco > 0.001 && this.video3; this.uP.v.value = conV ? this.video3 : this.vacio; this.uP.hayV.value = conV ? 1 : 0
+    const conV = hueco > 0.001 && this.video3; if (conV) this.copiar(); this.uP.v.value = conV ? this.video3 : this.vacio; this.uP.hayV.value = conV ? 1 : 0
     tel.vidrio.visible = w > 0.1; tel.vidrio.material.envMapIntensity = 0.2 * suave(0.12, 0.5, w)
     this.metal.envMapRotation.set(0.12 * Math.sin(t * 0.31), 0.35 * Math.sin(t * 0.23) + gira * 0.6, 0)
     this.halo.material.uniforms.f.value = (vertical ? 0.2 : 0.28) * (1 + 0.16 * Math.sin(t * 0.8) + (this.video3 ? 1.7 : 0.5) * hueco) * suave(0.1, 0.45, w) * (1 - 0.35 * kA) + pul * 1.2; this.halo.material.uniforms.deV.value = hueco
     /* ── fichas ── */
     this.moverFichas(p, t, px, py, asp, vertical)
     /* ── agua, aire y luz ── */
-    const a = this.agua.u; a.t.value = t; a.luzAnillo.value = 2.3
+    const a = this.agua.u; a.t.value = t; a.luzAnillo.value = 1
     this.gotas.a(edad < 2.6 && w > PRENDE ? edad : -1)
     this.polvo.u.t.value = t; this.polvo.u.h.value = innerHeight; this.polvo.u.op.value = 0.8 * suave(0.35, 1.2, w)
     this.cupula.u.t.value = t; this.cupula.u.foco.value = suave(0.15, 1, w) * (0.9 + 0.1 * Math.sin(t * 0.6)) + pul * 1.2
     this.franja.material.uniforms.f.value = suave(0.12, 0.9, w) * (0.8 + 0.12 * Math.sin(t * 0.47)) + pul * 1.5
     this.velo.material.uniforms.k.value = bajo ? suave(0, 0.13, e) : 1; this.velo.visible = bajo && e < 0.13
-    this.mira.raya = 0.4 + pul * 0.5; this.mira.brillo = 0.16 + pul * 0.08; this.mira.ca = 0.0004 + 0.002 * s
+    this.mira.raya = 0.4 + pul * 0.5; this.mira.brillo = 0.16 + pul * 0.08
     /* ── el video sigue a la pantalla, al píxel ── */
     this.video = hueco > 0.001 ? this.seguirVideo(asp, w, ancho, q0) : null
   }

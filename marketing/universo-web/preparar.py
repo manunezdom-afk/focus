@@ -5,7 +5,7 @@ Requiere numpy, pillow, OpenEXR, fonttools y brotli. Escribe en public/universo/
 """
 import sys, pathlib, subprocess
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 MK = pathlib.Path(sys.argv[1]).resolve()
 OUT = pathlib.Path(__file__).resolve().parents[2] / 'public' / 'universo'
@@ -21,10 +21,24 @@ n = Image.open(T3 / 'notas.png').convert('RGB')
 webp(n.resize((2048, 2048), Image.LANCZOS), 'notas.webp', 80)
 webp(n.resize((1024, 1024), Image.LANCZOS), 'notas-m.webp', 78)
 
+def tareas(im):
+    """La pestaña se llama «Tareas»; las capturas son de cuando decía «Pendientes». Repinta solo esa palabra."""
+    x0, x1, y0, y1 = 256, 364, 1642, 1664                               # caja del rótulo, a 792×1721
+    a = np.asarray(im).astype(np.float32).copy()
+    tinta = a[1602:1605, 313:329].mean((0, 1))                          # el color del ícono de arriba
+    izq, der = a[y0:y1, x0 - 3:x0].mean(1), a[y0:y1, x1:x1 + 3].mean(1); k = np.linspace(0, 1, x1 - x0)[None, :, None]
+    a[y0:y1, x0:x1] = izq[:, None] * (1 - k) + der[:, None] * k
+    f = ImageFont.truetype('/System/Library/Fonts/SFNS.ttf', 143); f.set_variation_by_axes([100, 17, 400, 560])
+    m = Image.new('L', ((x1 - x0) * 8, (y1 - y0) * 8)); ImageDraw.Draw(m).text((436, 138), 'Tareas', 255, f, anchor='ms')
+    m = np.asarray(m.resize((x1 - x0, y1 - y0), Image.LANCZOS)).astype(np.float32)[..., None] / 255
+    a[y0:y1, x0:x1] = a[y0:y1, x0:x1] * (1 - m) + tinta * m
+    return Image.fromarray(np.clip(a + .5, 0, 255).astype(np.uint8))
+
 # Pantallas reales de la app (y las dos pantallas bloqueadas dibujadas para el tráiler).
-for src, dst in [(T2/'screens/d-hoy.jpg', 'hoy'), (T2/'screens/d-pend.jpg', 'pendientes'), (T2/'screens/d-agenda.jpg', 'agenda'),
+for src, dst in [(T2/'screens/d-hoy.jpg', 'hoy-2'), (T2/'screens/d-pend.jpg', 'pendientes-2'), (T2/'screens/d-agenda.jpg', 'agenda-2'),
                  (T2/'screens/d-chat.jpg', 'charla'), (T2/'screens/d-propuesta.jpg', 'propuesta'), (T2/'screens/d-ok.jpg', 'listo'), (T3/'lock1.jpg', 'bloqueo-1'), (T3/'lock2.jpg', 'bloqueo-2')]:
-    webp(Image.open(src).convert('RGB').resize((792, 1721), Image.LANCZOS), f'{dst}.webp', 84)
+    im = Image.open(src).convert('RGB').resize((792, 1721), Image.LANCZOS)
+    webp(tareas(im) if dst.endswith('-2') else im, f'{dst}.webp', 84)
 for i in (1, 2): webp(Image.open(T3 / f'aviso{i}.png').convert('RGBA').resize((900, 258), Image.LANCZOS), f'aviso-{i}.webp', 88)
 
 # Cielos: rango alto guardado en 8 bits. t = sqrt(c/(1+c)); al leer, q=t², c=q/(1-q).

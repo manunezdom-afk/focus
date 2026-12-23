@@ -5,7 +5,7 @@
 // de los charcos con lo estirado de la piedra. Son ~25 dibujos chicos más.
 import * as THREE from 'three'
 import { Cupula, Tarjeta, Telefono, marco } from '../piezas.js'
-import { TAU, RUIDO, azar, encuadre, entraSale, lienzo, lim, mez, seguir, suave, textura, tramo, ventana } from '../util.js'
+import { TAU, RUIDO, TECHO, azar, encuadre, entraSale, lienzo, lim, mez, seguir, suave, textura, tramo, ventana } from '../util.js'
 
 const SUMA = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }
 const GIRO = -0.13, ALTO = 0.0535, AW = 0.8115, AH = AW * 258 / 900
@@ -68,43 +68,43 @@ class Luces {
 
 /* ───────── mesa de piedra pulida y mojada ───────── */
 const MESA_V = 'varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }'
-const MESA_F = `float c2(float x){return x*x;} ${RUIDO} varying vec3 vW; uniform sampler2D tE,tV,tL,tN; uniform vec2 res; uniform float t,calma,vib,lluvia,fuerza; uniform vec4 fono,zona; uniform vec3 A0,A1,Ac,B0,B1,Bc,cP,cC,cie;
+const MESA_F = `float c2(float x){return x*x;} ${RUIDO} ${TECHO} varying vec3 vW; uniform sampler2D tE,tV,tL,tN; uniform vec2 res; uniform float t,calma,vib,lluvia,fuerza; uniform vec4 fono,zona; uniform vec3 A0,A1,Ac,B0,B1,Bc,cP,cC,cie;
   float ggx(float nh,float a){ float a2=a*a, d=nh*nh*(a2-1.)+1.; return a2/(3.1416*d*d); }
   // Lámpara alargada: el punto del tubo más cercano al rayo reflejado.
   float tubo(vec3 N,vec3 V,vec3 a,vec3 b,float ru){ vec3 r=reflect(-V,N), L=a-vW, D=b-a; float q=dot(r,D), k=clamp((dot(r,L)*q-dot(L,D))/(dot(D,D)-q*q),0.,1.); L+=D*k; float d=length(L); L/=d; return ggx(max(dot(N,normalize(V+L)),0.),ru)*max(dot(N,L),0.)/(d*d); }
-  vec2 aros(vec2 p,float s,float vel){ p/=s; vec2 i=floor(p), f=fract(p)-.5; float q=azar1(i+s*7.), T=t*vel+q*9., k=fract(T); vec2 c=(vec2(azar1(i+floor(T)*1.7),azar1(i+9.+floor(T)*2.3))-.5)*.5; vec2 d=f-c; float r=length(d)+1e-4, R=k*.24; float w=exp(-c2((r-R)/.022))*cos((r-R)*95.)*(1.-k)*(1.-k); return d/r*w*step(.45,azar1(i+floor(T)+3.)); }
+  vec2 aros(vec2 p,float s,float vel){ p/=s; vec2 i=floor(p), f=fract(p)-.5; float q=azar1(i+s*7.), T=t*vel+q*9., k=fract(T); vec2 c=(vec2(azar1(i+floor(T)*1.7),azar1(i+9.+floor(T)*2.3))-.5)*.5; vec2 d=f-c; float r=length(d)+1e-4, R=k*.24; float w=exp(-c2((r-R)/.036))*cos((r-R)*58.)*(1.-k)*(1.-k); return d/r*w*step(.45,azar1(i+floor(T)+3.)); }
   void main(){
     vec2 p=vW.xz; vec3 V=cameraPosition-vW; float dist=length(V); V/=dist;
-    vec4 m1=texture2D(tN,p*.62), mb=texture2D(tN,p*.62,3.), m2=texture2D(tN,p*.173+vec2(.31,.17)), m3=texture2D(tN,p*1.9+vec2(.7,.2));
-    float seco=1.-smoothstep(.36,.60,m2.a*.72+m1.a*.28); seco*=1.-calma;                 // manchas donde el agua no llega a cubrir la piedra
-    vec2 fino=(m1.xy-.5)*1.5+(m3.xy-.5)*1.0, ola=(m2.xy-.5)*.5;
-    vec2 g=(fino*mix(.10,.62,seco)+ola*.35)*(1.-calma*.93);
+    vec4 mb=texture2D(tN,p*.62,5.), m2=texture2D(tN,p*.173+vec2(.31,.17),3.6);
+    float seco=.55*(1.-smoothstep(.34,.62,m2.a*.72+mb.a*.28)); seco*=1.-calma;             // zonas donde la película de agua es más fina
+    vec2 ola=(m2.xy-.5)*.5;
+    vec2 g=((mb.xy-.5)*.10+ola*.26)*(1.-calma*.93);
     // Huella del teléfono: contacto, sombra y anillos de la vibración.
     vec2 q=p-fono.xy; q=vec2(q.x*fono.z-q.y*fono.w,q.x*fono.w+q.y*fono.z); vec2 b=abs(q)-vec2(.4775,1.)+.17; float sd=length(max(b,0.))+min(max(b.x,b.y),0.)-.17;
     vec2 gd=max(b,vec2(0.))+1e-4; gd=normalize(gd)*sign(q); gd=vec2(gd.x*fono.z+gd.y*fono.w,-gd.x*fono.w+gd.y*fono.z);
     float s0=max(sd,0.), an=cos(s0*78.-t*26.)*exp(-s0*3.4)*vib; g+=gd*an*.06;
-    if(dist<7.){ vec2 ar=aros(p,.42,.55)+aros(p+3.7,.27,.8); g+=ar*lluvia*.55*(1.-smoothstep(3.,7.,dist))*(1.-seco*.6); }
+    if(dist<7.){ vec2 ar=aros(p,.42,.55)+aros(p+3.7,.27,.8); g+=ar*lluvia*.42*(1.-smoothstep(3.,7.,dist))*(1.-seco*.6); }
     vec3 N=normalize(vec3(-g.x*.34,1.,-g.y*.34));
     float nv=max(dot(N,V),.02), F=.035+.965*pow(1.-nv,5.); F=mix(F,min(1.,F*1.6+.05),.6);
     // Reflejo: nítido en el charco, estirado en la piedra.
     vec2 uv=gl_FragCoord.xy/res; uv.x=1.-uv.x; vec2 gs=((mb.xy-.5)*.75+ola*.8)*(1.-calma*.95)+gd*an*.1, de=vec2(-gs.x*.035,gs.y*.16)/(1.+dist*.10);
     #define L(m,o) texture2D(m,clamp(uv+o,.002,.998)).rgb
     vec3 nit=L(tE,de), cor=L(tV,de*1.2), lar=L(tL,de*1.4)*4.2;
-    float ch=(1.-seco)*smoothstep(.44,.66,m2.a*.6+mb.a*.4); ch=mix(ch,.95,calma); float gr=.72+.9*(m1.b-.42)+.5*(m3.b-.42);
-    vec3 R=mix(mix(lar,cor,.18)*gr,mix(cor*1.3,nit,.46)+lar*.35,ch*.82)*mix(1.,.68,seco);
+    float ch=(1.-seco)*smoothstep(.44,.66,m2.a*.6+mb.a*.4); ch=mix(ch,.95,calma); float gr=.74;
+    vec3 R=mix(mix(lar,cor,.18)*gr,mix(cor*1.3,nit,.46*mix(smoothstep(1.6,3.4,dist),1.,calma))+lar*.35,ch*.82)*mix(1.,.68,seco);
     vec3 cR=reflect(-V,N); float fz=max(-cR.z,0.); vec3 c=R*F*fuerza+cie*(exp(-max(cR.y,0.)*18.)*(.25+.9*pow(fz,6.))+exp(-max(cR.y,0.)*5.)*.28*pow(fz,3.))*F*.9;
     // Lámparas: una fría a la izquierda y la violeta rasante a la derecha.
-    float ru=mix(.085,.34,seco); vec3 Nr=normalize(vec3(-g.x*.9,1.,-g.y*.9));
+    float ru=mix(.085,.34,seco); vec3 Nr=normalize(vec3(-g.x*.6,1.,-g.y*.6));
     float sa=tubo(Nr,V,A0,A1,ru)+.22*tubo(Nr,V,A0,A1,.40), sb=tubo(Nr,V,B0,B1,ru)+.10*tubo(Nr,V,B0,B1,.40);
     sa=sa/(1.+sa*.05); sb=sb/(1.+sb*.05);
     c+=(Ac*sa+Bc*sb)*F;
     // Piedra: casi negra, con la luz que derraman las lámparas y el aviso.
-    float al=.010+.020*m1.b+.012*seco; vec3 La=A0-vW, Lb=B0-vW, Lc=cP-vW; float da=dot(La,La), db=dot(Lb,Lb), dc=dot(Lc,Lc);
+    float al=.019+.012*seco; vec3 La=A0-vW, Lb=B0-vW, Lc=cP-vW; float da=dot(La,La), db=dot(Lb,Lb), dc=dot(Lc,Lc);
     vec3 dif=Ac*.10*max(dot(Nr,La/sqrt(da)),0.)/(1.+da*.35)+Bc*.10*max(dot(Nr,Lb/sqrt(db)),0.)/(1.+db*.35)+cC*max(dot(Nr,Lc/sqrt(dc)),0.)/(.25+dc*1.6)+vec3(.006,.009,.02);
     float sombra=(1.-.92*exp(-s0*9.))*(1.-.45*exp(-s0*2.2)); c+=al*dif*sombra; c*=1.-.55*exp(-s0*26.);
     c+=vec3(.40,.52,1.)*vib*exp(-s0*3.2)*pow(max(an/max(vib,.001),0.),3.)*.010;
     vec2 nd=gl_FragCoord.xy/res*2.-1.; float zo=1.-smoothstep(.55,1.3,length((nd-zona.xy)/zona.zw)); c*=1.-.62*zo;
-    gl_FragColor=vec4(c,1.); }`
+    gl_FragColor=vec4(techo(c),1.); }`
 
 /** Relieve de la piedra horneado una vez: normal en xy, altura en b, agua en a. Se repite sin costura. */
 function relieve(r, n) {
@@ -156,9 +156,9 @@ export default class Amigo {
     f.vidrio.visible = false; f.grupo.children[0].material.color.set(0x454c66); f.pose(0, ALTO, 0, -Math.PI / 2, GIRO, 0)
   }
   mesa() {
-    const ms = this.movil ? 2 : 4, rt = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, ...o })
+    const ms = this.movil ? 0 : 2, rt = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, ...o })
     this.rG = rt({ depthBuffer: true, samples: ms }); this.rE = rt({ depthBuffer: true, samples: ms }); this.rV = rt(); this.rL = rt()
-    this.um = val({ tE: this.rE.texture, tV: this.rV.texture, tL: this.rL.texture, tN: relieve(this.r, this.movil ? 512 : 1024), res: this.tam, t: 0, calma: 0, vib: 0, lluvia: 1, fuerza: 1.25, fono: new THREE.Vector4(0, 0, Math.cos(GIRO), Math.sin(GIRO)), zona: this.luces.u.zona.value, A0: new THREE.Vector3(), A1: new THREE.Vector3(), Ac: new THREE.Vector3(), B0: new THREE.Vector3(), B1: new THREE.Vector3(), Bc: new THREE.Vector3(), cP: new THREE.Vector3(), cC: new THREE.Vector3(), cie: this.cupula.u.luz.value })
+    this.um = val({ tE: this.rE.texture, tV: this.rV.texture, tL: this.rL.texture, tN: relieve(this.r, this.movil ? 256 : 512), res: this.tam, t: 0, calma: 0, vib: 0, lluvia: 1, fuerza: 1.25, fono: new THREE.Vector4(0, 0, Math.cos(GIRO), Math.sin(GIRO)), zona: this.luces.u.zona.value, A0: new THREE.Vector3(), A1: new THREE.Vector3(), Ac: new THREE.Vector3(), B0: new THREE.Vector3(), B1: new THREE.Vector3(), Bc: new THREE.Vector3(), cP: new THREE.Vector3(), cC: new THREE.Vector3(), cie: this.cupula.u.luz.value })
     this.up.tE.value = this.rG.texture
     const m = this.piso = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.ShaderMaterial({ uniforms: this.um, vertexShader: MESA_V, fragmentShader: MESA_F })); m.rotation.x = -Math.PI / 2; m.position.z = -20; m.layers.set(1); m.frustumCulled = false; this.escena.add(m)
     // Estirado vertical del reflejo: primero corto y luego largo, más hacia abajo que hacia arriba.
@@ -167,20 +167,19 @@ export default class Amigo {
     this.sb = new THREE.Scene(); const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.borra); q.frustumCulled = false; this.sb.add(q); this.cb = new THREE.Camera()
   }
   agua() {
-    // Gotas posadas alrededor del teléfono y lluvia finísima a contraluz.
-    const mv = this.movil, r = azar(5), N = mv ? 90 : 190, g = new THREE.SphereGeometry(1, 9, 5, 0, TAU, 0, Math.PI / 2), M = this.m4, go = new THREE.InstancedMesh(g, new THREE.MeshPhysicalMaterial({ color: 0x03050b, roughness: 0.03, envMap: this.env, envMapIntensity: 1.5 }), N)
-    for (let i = 0; i < N;) { const x = (r() * 2 - 1) * 1.5, z = (r() * 2 - 1) * 1.5 + 0.15; if (Math.abs(x) < 0.53 && Math.abs(z) < 1.06) continue; const q = 0.003 + 0.0125 * r() ** 3; M.makeScale(q * (0.85 + 0.35 * r()), q * 0.55, q); M.setPosition(x, 0, z); go.setMatrixAt(i++, M) }
-    this.gotas = go; go.layers.set(1); go.frustumCulled = false; this.escena.add(go)
-    const n = mv ? 70 : 170, b = new THREE.PlaneGeometry(1, 1), h = new THREE.InstancedBufferGeometry(), A = new Float32Array(n * 4); h.index = b.index; h.attributes.position = b.attributes.position; h.instanceCount = n
+    // Lluvia a contraluz: pocos trazos y suaves.
+    const mv = this.movil, r = azar(5)
+    const n = mv ? 26 : 60, b = new THREE.PlaneGeometry(1, 1), h = new THREE.InstancedBufferGeometry(), A = new Float32Array(n * 4); h.index = b.index; h.attributes.position = b.attributes.position; h.instanceCount = n
     for (let i = 0; i < n; i++) A.set([(r() * 2 - 1) * 3, r(), 1.2 - r() * 5, r()], i * 4)
     h.setAttribute('a', new THREE.InstancedBufferAttribute(A, 4)); this.ul = val({ t: 0, op: 1, hora: 0, zona: this.luces.u.zona.value })
     const l = new THREE.Mesh(h, new THREE.ShaderMaterial({ uniforms: this.ul, ...SUMA, side: THREE.DoubleSide,
-      vertexShader: 'attribute vec4 a; uniform float t,hora; uniform vec4 zona; varying float vY; varying vec3 vC; void main(){ float y=fract(a.y-t*(1.5+a.w*.5)*.85)*3.2; vec4 m=viewMatrix*vec4(a.x+y*.05,y,a.z,1.); vec4 k=viewMatrix*vec4(a.x+(y+.13)*.05,y+.13+a.w*.08,a.z,1.); m.xyz=mix(m.xyz,k.xyz,position.y+.5); m.x+=position.x*.0034; vY=position.y*2.; vC=mix(vec3(.45,.6,1.),mix(vec3(.75,.55,1.),vec3(1.,.72,.5),fract(a.w*7.)),.35+.5*hora)*smoothstep(.5,1.6,-m.z)*smoothstep(0.,.25,y); gl_Position=projectionMatrix*m; vC*=smoothstep(.7,1.4,length((gl_Position.xy/gl_Position.w-zona.xy)/zona.zw)); }',
-      fragmentShader: 'uniform float op; varying float vY; varying vec3 vC; void main(){ gl_FragColor=vec4(vC*(1.-vY*vY)*op,0.); }' })); l.layers.set(1); l.frustumCulled = false; this.escena.add(l)
+      vertexShader: 'attribute vec4 a; uniform float t,hora; uniform vec4 zona; varying float vX,vY; varying vec3 vC; void main(){ float y=fract(a.y-t*(1.5+a.w*.5)*.85)*3.2; vec4 m=viewMatrix*vec4(a.x+y*.05,y,a.z,1.); vec4 k=viewMatrix*vec4(a.x+(y+.13)*.05,y+.13+a.w*.08,a.z,1.); m.xyz=mix(m.xyz,k.xyz,position.y+.5); m.x+=position.x*max(.006,-m.z*.0022); vX=position.x*2.; vY=position.y*2.; vC=mix(vec3(.45,.6,1.),mix(vec3(.75,.55,1.),vec3(1.,.72,.5),fract(a.w*7.)),.35+.5*hora)*smoothstep(.5,1.6,-m.z)*smoothstep(0.,.25,y); gl_Position=projectionMatrix*m; vC*=smoothstep(.7,1.4,length((gl_Position.xy/gl_Position.w-zona.xy)/zona.zw)); }',
+      fragmentShader: 'uniform float op; varying float vX,vY; varying vec3 vC; void main(){ gl_FragColor=vec4(vC*max(1.-vX*vX,0.)*max(1.-vY*vY,0.)*op,0.); }' })); l.layers.set(1); l.frustumCulled = false; this.escena.add(l)
   }
 
   /** Dibuja el mundo boca abajo en chico y lo estira. Se llama con la cámara ya puesta. */
   reflejar() {
+    if (this.porPartes) return                                                            // ensayo: primero cada material por separado
     const r = this.r, c = this.camara, k = this.reves, W = this.tam.x, H = this.tam.y, d = this.movil ? 3 : 2, e = this.borra.uniforms
     if (this.rE.width !== Math.ceil(W / d)) { this.rE.setSize(Math.ceil(W / d), Math.ceil(H / d)); this.rG.setSize(Math.ceil(W / d), Math.ceil(H / d)); this.rV.setSize(Math.ceil(W / 4), Math.ceil(H / 4)); this.rL.setSize(Math.ceil(W / 8), Math.ceil(H / 6)) }
     c.updateMatrixWorld(); const m = k.matrixWorld.copy(c.matrixWorld).elements
@@ -189,7 +188,10 @@ export default class Amigo {
     this.luces.u.espejo.value = 1; this.cupula.malla.visible = false                       // el cielo lo pone la mesa sola: estirado se vería como niebla
     // Dos espejos: el del vidrio del teléfono (sin él) y el de la mesa (con él).
     const y = m[13], ve = (a, h, tel) => { m[13] = y + 2 * h; k.matrixWorldInverse.copy(k.matrixWorld).invert(); this.fono.grupo.visible = tel; r.setRenderTarget(a); r.clear(); r.render(this.escena, k) }
-    ve(this.rG, 2 * ALTO, false); ve(this.rE, 0, true)
+    ve(this.rG, 2 * ALTO, false)
+    const av = c.aspect < 0.85 ? this.avisos.map((x) => [x.grupo, x.grupo.visible]) : []    // en vertical el aviso caería reflejado justo al pie, cortado
+    for (const [g] of av) g.visible = false
+    ve(this.rE, 0, true); for (const [g, v] of av) g.visible = v
     this.luces.u.espejo.value = 0; this.cupula.malla.visible = true
     const pasa = (de, a, lar, hor, ses) => { e.m.value = de.texture; e.lar.value = lar; e.hor.value = hor; e.sesgo.value = ses; r.setRenderTarget(a); r.render(this.sb, this.cb) }
     pasa(this.rE, this.rV, 0.035, 0.0015, 0.1); pasa(this.rV, this.rL, 0.2, 0.004, 0.45); r.setRenderTarget(null)
@@ -206,6 +208,7 @@ export default class Amigo {
     c.grupo.quaternion.slerpQuaternions(this.q1, this.q2, lim(k)); c.grupo.scale.setScalar(mez(mez(0.9, 1, ap), escala, k))
   }
 
+  reposa() { this.empuja = 0 }
   tick({ p, e, s, t, dt, px, py, pv, vertical, asp }) {
     this.r.getDrawingBufferSize(this.tam)
     const u = this.um, L = this.luces.u, c = this.camara, f = this.fono
@@ -238,14 +241,14 @@ export default class Amigo {
     u.Ac.value.set(mez(0.36, 1, hora), mez(0.52, 0.54, hora), mez(1, 0.27, hora)).multiplyScalar(mez(4.2, 1.35, hora) * (1 - 0.55 * pasa) * (1 - fin)); u.Bc.value.set(mez(0.50, 0.82, hora), mez(0.26, 0.34, hora), mez(1, 0.86, hora)).multiplyScalar(mez(9, 13, hora) * (1 - fin))
     u.cP.value.copy(ta.grupo.position); u.cC.value.set(mez(0.34, 0.6, hora), 0.4, 1).multiplyScalar(aa * lim(ka) * 1.5 * (1 - fin))
     this.fria.intensity = mez(1.7, 1.3, hora) * (1 - 0.8 * fin); this.fria.color.setRGB(mez(0.35, 1, hora), mez(0.5, 0.6, hora), mez(1, 0.42, hora)); this.violeta.intensity = mez(3, 4, hora) * (1 - 0.8 * fin); this.violeta.color.setRGB(mez(0.40, 0.75, hora), mez(0.19, 0.24, hora), mez(1, 0.75, hora))
-    u.t.value = t; u.vib.value = this.empuja; u.calma.value = suave(0, 0.7, s); u.lluvia.value = 1 - suave(0, 0.4, s); u.fuerza.value = 1.25 - 0.45 * pasa; this.gotas.visible = s < 0.3;
+    u.t.value = t; u.vib.value = this.empuja; u.calma.value = suave(0, 0.7, s); u.lluvia.value = 1 - suave(0, 0.4, s); u.fuerza.value = 1.25 - 0.45 * pasa;
     // Ciudad
     L.t.value = t; L.asp.value = asp; L.hora.value = hora; L.corre.value = entraSale(tramo(0.495, 0.605, p)); L.estira.value = pasa * 3 + llega * 3 + Math.min(pv, 1) * 0.25; L.luz.value = 0.95 * (1 - 0.86 * fin); L.radio.value = vertical ? 0.042 : 0.062
     vertical ? L.zona.value.set(0, 0.62 + s, 2.2, 0.32) : L.zona.value.set(-0.60, 0.02 + s, 0.60, 0.62)     // la sombra del texto sube con él
     const h = this.cupula.u; h.t.value = t; h.luz.value.set(mez(0.010, 0.020, hora), mez(0.013, 0.011, hora), mez(0.034, 0.029, hora)).lerp(this.v[7].set(0.012, 0.022, 0.05), fin); h.foco.value = 1
     this.ul.t.value = t; this.ul.op.value = 0.055 * (1 - fin); this.ul.hora.value = hora
     this.up.foco.value = c.position.distanceTo(ta.grupo.position) + 0.12; this.up.des.value = vertical ? 0.6 : 1
-    this.mira.brillo = 0.16 + 0.05 * pulso; this.mira.ca = 0.0004 + 0.002 * llega
+    this.mira.brillo = 0.16 + 0.05 * pulso
     this.reflejar()
   }
 }

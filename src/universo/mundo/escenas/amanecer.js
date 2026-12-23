@@ -3,11 +3,11 @@
 // Unidades del tráiler (metros): la cámara avanza hacia −Z, donde está el sol.
 import * as THREE from 'three'
 import { Marca } from '../piezas.js'
-import { azar, entra, entraSale, lim, mez, rebote, RUIDO, sale, seguir, suave, TAU, textura, tramo, ventana } from '../util.js'
+import { azar, entra, entraSale, lim, mez, rebote, RUIDO, TECHO, sale, seguir, suave, TAU, textura, tramo, ventana } from '../util.js'
 
 const V3 = THREE.Vector3, V4 = THREE.Vector4, RAD = Math.PI / 180
 const ZM = -262, FIN = 110, ESC = 18, ELS = 8.1        // marca: dónde está, a qué distancia se la mira, tamaño; altura del sol en grados
-const NOL = 22, NG = 5
+const NOL = 14, NG = 5
 
 /** Curva suave por claves [x, valor]. */
 const curva = (K, x) => {
@@ -54,14 +54,14 @@ function mosaico() {
 const OLAS = /* glsl */ `
 uniform vec4 O[${NOL}]; uniform float mar,tO,desp;
 vec3 olas(vec2 p,float pie,out float per){ vec3 o=vec3(0.); per=0.; if(mar<=0.) return o; p.y-=desp; float gr=.62+.76*ruido(p*.021+3.);
-  for(int i=0;i<${NOL};i++){ vec4 q=O[i]; float L=6.28318/q.z, v=smoothstep(1.3,4.,L/pie), s=q.w*q.z*.36; per+=s*s*(1.-v*v); if(v<=0.) continue;
+  for(int i=0;i<${NOL};i++){ vec4 q=O[i]; float L=6.28318/q.z, v=smoothstep(3.,9.,L/pie), s=q.w*q.z*.36; per+=s*s*(1.-v*v); if(v<=0.) continue;
     float x=dot(q.xy,p)*q.z+sqrt(9.8*q.z)*tO+float(i)*1.7, w=exp(sin(x)-1.), c=w*cos(x);
     o.x+=(w-.46)*q.w*v; o.yz+=q.xy*c*q.w*q.z*v; p+=q.xy*c*q.w*1.1*v; }
   per*=mar*mar*gr*gr; return o*mar*gr; }
 `
 const trenes = () => {
   const r = azar(21), o = []; let L = 26
-  for (let i = 0; i < NOL; i++) { const an = 0.35 + (r() - 0.5) * (1.5 + i * 0.16), k = TAU / L; o.push(new V4(Math.sin(an), Math.cos(an), k, ((i < 8 ? 0.19 : 0.155) * (0.65 + 0.7 * r())) / k)); L *= 0.79 }
+  for (let i = 0; i < NOL; i++) { const an = 0.35 + (r() - 0.5) * (1.5 + i * 0.16), k = TAU / L; o.push(new V4(Math.sin(an), Math.cos(an), k, ((i < 8 ? 0.19 : 0.155) * (0.65 + 0.7 * r())) / k)); L *= 0.76 }
   return o
 }
 /** La misma ola en la CPU, solo con los trenes grandes: para que la cámara suba con el mar. */
@@ -75,7 +75,7 @@ export default class Amanecer {
   constructor({ env, movil, renderer }) {
     this.env = env; this.movil = movil; this.r = renderer
     this.escena = new THREE.Scene(); this.camara = new THREE.PerspectiveCamera(36, 1, 0.06, 2600); this.camara.rotation.order = 'YXZ'
-    this.mira = { brillo: 0.16, raya: 0.14, vineta: 0.36, expo: 1, ca: 0.0008, grano: 1 }
+    this.mira = { brillo: 0.16, raya: 0.14, vineta: 0.36, expo: 1 }
     this.desp = 0; this.giro = 0; this.sub = 0; this.tam = new THREE.Vector2(); this.toco = false; this.otra = 0; this.ig = 0
     this.M = new V3(0, 20, ZM); this.dir = new V3(); this.pun = new THREE.Vector2()
   }
@@ -134,7 +134,7 @@ export default class Amanecer {
           c+=vec3(1.,.72,.42)*16.*solF*(1.-smoothstep(.6,.95,g));
           // Filtro degradado también arriba: ahí van la barra y el violeta de la hora.
           c*=mix(vec3(1.),vec3(.09,.08,.17),smoothstep(.42,1.05,vC.y/vC.w)*(.45+.55*alba));
-          gl_FragColor=vec4(min(c,vec3(30.)),1.); }`,
+          gl_FragColor=vec4(min(c,vec3(9.)),1.); }`,
     }))
     this.domo.renderOrder = 10; this.domo.frustumCulled = false; this.escena.add(this.domo)
   }
@@ -152,7 +152,7 @@ export default class Amanecer {
         void main(){ vec4 w=modelMatrix*vec4(position.x,0.,position.z,1.); float z; vH=olas(w.xz,position.y*${paso.toFixed(4)}*1.6,z).x; w.y=vH; vW=w.xyz; gl_Position=vC=projectionMatrix*viewMatrix*w;
           // Color del horizonte en este rumbo: por ahí se funde el mar.
           vec3 hn=normalize(vec3(w.x-cameraPosition.x,0.,w.z-cameraPosition.z)+vec3(0.,.004*length(w.xz-cameraPosition.xz),0.)); float hg=degrees(acos(clamp(dot(hn,sol),-1.,1.))); vZ=mix(fondo(hn,vec2(0.)),velo(),.5*bruma+.10)*mix(vec3(1.),mix(vec3(.62,.70,.95),vec3(.74,.61,.84),alba),smoothstep(12.,46.,hg))+aureola(hn,hg); }`,
-      fragmentShader: `${RUIDO}${CIELO}${this.fino}${OLAS} varying vec3 vW,vZ; varying float vH; varying vec4 vC;
+      fragmentShader: `${RUIDO}${TECHO}${CIELO}${this.fino}${OLAS} varying vec3 vW,vZ; varying float vH; varying vec4 vC;
         uniform float pxa,esc,luzM,nS; uniform vec4 gotas[${NG}],pie; uniform vec3 M,nP,nX,nY,nN,nL; uniform sampler2D mapa;
         // Ruido con su pendiente exacta: rizos finos sin diferencias finitas.
         vec2 riza(vec2 p){ vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f),du=6.*f*(1.-f); float a=azar1(i),b=azar1(i+vec2(1.,0.)),c=azar1(i+vec2(0.,1.)),d=azar1(i+vec2(1.,1.)); return du*(vec2(b-a,c-a)+(a-b-c+d)*u.yx); }
@@ -162,8 +162,8 @@ export default class Amanecer {
           vec3 o=olas(vW.xz,px,per); vec2 g=o.yz, p=vW.xz-vec2(0.,desp);
           float ce=exp(-dist*.055), fi=mix(.0035,.085,mar);
           // Cada capa va girada y torcida por la anterior: sin eso se le ve la cuadrícula al ruido.
-          const mat2 g1=mat2(.80,.60,-.60,.80), g2=mat2(.36,.93,-.93,.36), g3=mat2(-.55,.835,-.835,-.55); vec2 tw=p+g*.9+.35*vec2(sin(p.y*.9+tO*.3),sin(p.x*1.1-tO*.4));
-          g+=(riza(g1*tw*1.7+vec2(tO*.5,tO*.3))*g1*(1.-.6*mar)+riza(g2*tw*4.1+vec2(-tO*.7,tO*.9))*g2*.8*ce+riza(g3*(tw+g*.3)*9.7+vec2(tO*1.3,-tO))*g3*.75*ce*ce)*fi*(1.-smoothstep(20.,90.,dist)); per+=fi*fi*.35*(1.-ce);
+          const mat2 g1=mat2(.80,.60,-.60,.80), g2=mat2(.36,.93,-.93,.36); vec2 tw=p+g*.9+.35*vec2(sin(p.y*.9+tO*.3),sin(p.x*1.1-tO*.4));
+          g+=(riza(g1*tw*1.7+vec2(tO*.5,tO*.3))*g1*(1.-.6*mar)+riza(g2*tw*4.1+vec2(-tO*.7,tO*.9))*g2*.8*ce)*fi*.85*(1.-smoothstep(10.,55.,dist)); per+=fi*fi*(.10+.35*(1.-ce));
           float an=0.; for(int i=0;i<${NG};i++){ vec4 q=gotas[i]; float s=tO-q.z; if(s<0.||s>9.) continue; vec2 d=vW.xz-q.xy; float r=length(d)+1e-4,Q=1.15*pow(s,.80),w=.22+.34*s,e=exp(-c2((r-Q)/w))*exp(-s/2.6)*q.w; g+=d/r*cos((r-Q)*17./(1.+s*.22))*e*.20; an+=e; }
           vec3 N=normalize(vec3(-g.x,1.,-g.y)); float sg=sqrt(per), NV=max(dot(N,V),.015);
           float F=.02+.98*pow(1.-NV,5.*exp(-2.69*sg))/(1.+22.7*pow(sg,1.5));
@@ -182,7 +182,7 @@ export default class Amanecer {
           vec2 y=vC.xy/vC.w; float pi=1.-smoothstep(pie.y,pie.x,y.y);
           c+=vec3(1.,.56,.24)*solF*min(chis,7.)*(1.+1.2*smoothstep(.5,1.,luzM))*mix(1.,pie.w,pi);
           // Espuma leve en las crestas más empinadas.
-          float es=smoothstep(.62,1.25,vH*.55+length(g)*1.15)*smoothstep(.40,.62,nubeH(p*1.7+g)*.45+(1.-abs(nubeH(p*6.3+g*2.)-.47)*7.)*.35*smoothstep(.35,.6,nubeH(p*21.)))*mar*exp(-dist*.02); c=mix(c,mix(vec3(.05,.06,.09),vec3(.46,.33,.30),alba)*(.7+.5*contra),es*.30);
+          float es=smoothstep(.62,1.25,vH*.55+length(g)*1.15)*smoothstep(.42,.70,nubeH(p*1.7+g))*mar*exp(-dist*.02); c=mix(c,mix(vec3(.05,.06,.09),vec3(.46,.33,.30),alba)*(.7+.5*contra),es*.30);
           // La marca se refleja: el rayo reflejado cruza su plano y se difumina con la aspereza.
           if(luzM>.002&&R.z<-.02){ vec3 q=(vW+R*((M.z-vW.z)/R.z)-M)/esc; float r=length(q.xy)+1e-3, k4=2.*abs(q.x*q.y)/(r*r), b=.03+sg*4.2+.10*mar; float a=smoothstep(.44-b,.44+b,r)*(1.-smoothstep(mix(.70,.50,k4)-b,mix(.70,.50,k4)+b,r)); c+=tinta(clamp(q.xy,-1.,1.))*a*luzM*(F*2.1+.03)*mix(1.,.22,pi);
             vec2 z=(vW.xz-M.xz)/esc; c+=vec3(.16,.13,.62)*luzM*.85*exp(-z.x*z.x*.8-abs(z.y)*.42)*(F+.05); }
@@ -192,7 +192,7 @@ export default class Amanecer {
           // Bruma hasta el horizonte, y filtro degradado: el pie de la foto queda en sombra para el texto.
           c=mix(vZ*mix(.94,.78,mar),c,exp(-dist*mix(.012,.0036,mar)));
           c*=mix(1.,pie.z,pi);
-          gl_FragColor=vec4(min(max(c,0.),vec3(20.)),1.); }`,
+          gl_FragColor=vec4(techo(c),1.); }`,
     }))
     this.agua.frustumCulled = false; this.escena.add(this.agua)
   }
@@ -276,6 +276,7 @@ export default class Amanecer {
     this.banda.frustumCulled = false; this.escena.add(this.banda)
   }
 
+  reposa() { this.desp = this.giro = this.sub = this.otra = 0; this.toco = false; for (const g of this.gotas) g.z = -99 }
   gota(x, z, f, t) { this.gotas[this.ig++ % NG].set(x, z, t, f) }
 
   tick({ p, e, t, dt, px, py, pv, asp, vertical, movil }) {
@@ -324,6 +325,6 @@ export default class Amanecer {
     this.r.getDrawingBufferSize(this.tam); u.pxa.value = (2 * tg) / Math.max(this.tam.y, 400)
     // Filtro degradado del pie: [empieza, termina, luz al pie, brillo del sol al pie].
     u.pie.value.set(hz - mez(mez(0.06, 0.10, mar), 0.15, letra), mez(mez(-0.75, -0.42, mar), hz - 0.31, letra), mez(mez(0.72, 0.42, mar), 0.27, letra), mez(0.2, 0.03, letra))
-    const v = this.mira; v.expo = suave(0, 1, e) * (1 + 0.35 * golpe); v.brillo = mez(0.13, 0.085, alba) + 0.06 * golpe; v.raya = mez(0.05, 0.10, alba) + 0.12 * golpe; v.vineta = mez(0.42, 0.34, mar) - 0.07 * fin; v.ca = 0.0005 + 0.0003 * vuela
+    const v = this.mira; v.expo = suave(0, 1, e) * (1 + 0.35 * golpe); v.brillo = mez(0.13, 0.085, alba) + 0.06 * golpe; v.raya = mez(0.05, 0.10, alba) + 0.12 * golpe; v.vineta = mez(0.42, 0.34, mar) - 0.07 * fin
   }
 }

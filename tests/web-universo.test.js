@@ -140,7 +140,7 @@ test('la app instalada arranca en /app y conserva su identidad', async () => {
 
 test('Vercel no reescribe los archivos del universo y permite el video propio', async () => {
   const c = JSON.parse(await leer('vercel.json')), regla = new RegExp('^' + c.rewrites.at(-1).source + '$')
-  for (const u of ['/universo/video/trailer-3-av1.mp4', '/universo/tex/hoy.webp', '/assets/index-x.js', '/api/push']) assert.equal(regla.test(u), false, u)
+  for (const u of ['/universo/video/trailer-3-hevc.mp4', '/universo/tex/hoy.webp', '/assets/index-x.js', '/api/push']) assert.equal(regla.test(u), false, u)
   assert.match(JSON.stringify(c.headers), /media-src 'self'/)
   assert.deepEqual(c.rewrites.find((r) => new RegExp('^' + r.source + '$').test('/focus/inbox')).destination, '/app')
 })

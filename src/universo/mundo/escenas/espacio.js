@@ -3,8 +3,8 @@
 import * as THREE from 'three'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { Chispas, Cupula, Polvo, rotulo } from '../piezas.js'
-import { LETRA, RUIDO, TAU, encuadre, entra, lienzo, lim, mez, sale, seguir, suave, tramo } from '../util.js'
+import { Chispas, Cupula, Polvo, conNiveles, rotulo } from '../piezas.js'
+import { LETRA, RUIDO, TAU, TECHO, encuadre, entra, lienzo, lim, mez, sale, seguir, suave, tramo } from '../util.js'
 
 const W = 1.5, F = 0.72, PASO = 1.62                      // ancho, fondo y distancia entre bloques
 const FLOTA = 0.5                                         // altura a la que espera la propuesta
@@ -105,7 +105,7 @@ class Piso {
       name: 'PisoEspejo',
       uniforms: { tDiffuse: { value: null }, textureMatrix: { value: null }, color: { value: null } },
       vertexShader: 'uniform mat4 textureMatrix; varying vec4 vR,vCl; varying vec3 vW; void main(){ vR=textureMatrix*vec4(position,1.); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; vCl=gl_Position; }',
-      fragmentShader: `float c2(float x){return x*x;} ${RUIDO} ${ZONA} ${CIELO} uniform sampler2D tDiffuse; uniform vec3 color,irisCol; uniform float t,golpe; uniform vec4 iris,marco,onda; varying vec4 vR,vCl; varying vec3 vW;
+      fragmentShader: `float c2(float x){return x*x;} ${RUIDO} ${TECHO} ${ZONA} ${CIELO} uniform sampler2D tDiffuse; uniform vec3 color,irisCol; uniform float t,golpe; uniform vec4 iris,marco,onda; varying vec4 vR,vCl; varying vec3 vW;
         float caja(vec2 p,vec2 b,float r){ vec2 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
         void main(){
           vec2 p=vW.xz; vec3 V=cameraPosition-vW; float dist=length(V); V/=dist; vec2 g=vec2(0.); vec3 luz=vec3(0.);
@@ -113,8 +113,8 @@ class Piso {
           // Onda del golpe: dos anillos que corren y doblan el reflejo.
           float s=onda.x; if(s>=0.&&s<4.){ float r=length(p*vec2(.86,1.))+1e-4; for(int i=0;i<2;i++){ float si=s-float(i)*.13; if(si<0.) continue; float R=.55+3.6*pow(si,.72)*(1.-.35*float(i)), an=.10+.42*si, k=(r-R)/an, env=exp(-k*k)*exp(-si*1.35); g+=p/r*cos(k*4.6)*env*.05; luz+=vec3(.42,.60,1.)*env*env*(1.1+3.*exp(-si*7.))*(.6+.4*sin(k*9.)); } }
           // Reflejo que se difumina con la distancia al objeto, como un piso pulido de verdad.
-          float L=max(p.y-${(F / 2).toFixed(2)},0.)/max(abs(V.z),.05), ro=.0014+.030*L/(L+dist); vec2 uv=vR.xy/vR.w+g; vec3 c=vec3(0.); float w=0., gi=azar1(gl_FragCoord.xy)*6.283;
-          for(int i=0;i<${esc.movil ? 10 : 18};i++){ float k=(float(i)+.5)/${esc.movil ? 10 : 18}., an=float(i)*2.39996+gi*.2, m=exp(-k*1.6); vec2 o=vec2(cos(an)*.42,sin(an))*sqrt(k)*ro; c+=min(texture2D(tDiffuse,clamp(uv+o,.002,.998)).rgb,vec3(3.5))*m; w+=m; }
+          float L=max(p.y-${(F / 2).toFixed(2)},0.)/max(abs(V.z),.05), ro=.0014+.030*L/(L+dist); vec2 uv=vR.xy/vR.w+g; vec3 c=vec3(0.); float w=0., ni=max(log2(ro*${res}.*.62),0.);
+          for(int i=0;i<7;i++){ float k=(float(i)-3.)/3., m=exp(-k*k*1.7); c+=textureLod(tDiffuse,clamp(uv+vec2(0.,k*ro),.002,.998),ni).rgb*m; w+=m; }
           float f=.055+.945*pow(1.-clamp(V.y,0.,1.),5.); c=c/w*(.10+.92*f)*(1.-.16*smoothstep(.3,.8,nube(p*3.1)));
           // Luz que cada bloque derrama al pie.
           ${luces.map(([x, z, col, k]) => `luz+=${v3(col)}*${(0.055 * k).toFixed(3)}*exp(-max(caja(p-vec2(${x.toFixed(2)},${z.toFixed(2)}),vec2(${(W / 2).toFixed(2)},${(F / 2).toFixed(2)}),.05),0.)*3.2);`).join('\n')}
@@ -128,9 +128,9 @@ class Piso {
           luz+=vec3(.55,.72,1.)*exp(-c2((xx-marco.y)*26.))*smoothstep(.03,-.02,d)*marco.x*2.2*step(marco.y,1.05);
           luz+=vec3(.62,.78,1.)*golpe*(exp(-max(d,0.)*2.)*.55+exp(-max(d,0.)*9.)*1.5)*step(-.04,d);
           c+=luz*(.75+.5*a0); c+=vec3(.0010,.0016,.0040);
-          float pe=penumbra(vCl); c=c*pe+cielo(-V)*exp(-V.y*13.)*(1.-pe)*.9; gl_FragColor=vec4(mix(cielo(-V),c,exp(-max(dist-niebla.x,0.)*niebla.y)),1.); }`,
+          float pe=penumbra(vCl); c=c*pe+cielo(-V)*exp(-V.y*13.)*(1.-pe)*.9; gl_FragColor=vec4(techo(mix(cielo(-V),c,exp(-max(dist-niebla.x,0.)*niebla.y))),1.); }`,
     }
-    const m = this.malla = new Reflector(new THREE.PlaneGeometry(70, 70), { textureWidth: res, textureHeight: res, multisample: 0, shader, clipBias: 0.001 })
+    const m = this.malla = new Reflector(new THREE.PlaneGeometry(70, 70), { textureWidth: res, textureHeight: res, multisample: 0, shader, clipBias: 0.001 }); conNiveles(m)
     // Reflector clona los uniformes: se enlazan después para compartirlos con los bloques.
     this.u = Object.assign(m.material.uniforms, esc.comun, { marco: { value: new THREE.Vector4(0, -1.2, 0, 0) }, onda: { value: new THREE.Vector4(-1, 0, 0, 0) } })
     m.rotation.x = -Math.PI / 2; m.frustumCulled = false
@@ -144,7 +144,7 @@ export default class Espacio {
   constructor({ env, movil }) {
     this.env = env; this.movil = movil
     this.escena = new THREE.Scene(); this.camara = new THREE.PerspectiveCamera(35, 1, 0.01, 90)
-    this.mira = { brillo: 0.15, raya: 0.2, vineta: 0.4, ca: 0.0004 }
+    this.mira = { brillo: 0.15, raya: 0.2, vineta: 0.4 }
     this.A = innerWidth / innerHeight < 0.85 ? 2.25 : 1.86       // en vertical los monolitos son más altos: llenan mejor
     this.comun = { t: { value: 0 }, zona: { value: new THREE.Vector4(-0.62, 0.1, 0.9, 0) }, niebla: { value: new THREE.Vector2(9, 0.12) }, iris: { value: new THREE.Vector4(0, 9, 0, 0) }, irisCol: { value: new THREE.Vector3(0.26, 0.30, 1) }, golpe: { value: 0 }, destello: { value: new THREE.Vector2(0.1, -0.2) } }
     this.pos = new THREE.Vector3(0, 9, 0); this.vel = new THREE.Vector3(); this.estado = null; this.op = 1; this.tg = -99; this.p = 0; this.k = []; this.aux = new THREE.Vector3()
@@ -180,9 +180,8 @@ export default class Espacio {
     this.fogon = new THREE.Mesh(new THREE.PlaneGeometry(6, 2.4), luzPlano(this.uFogon, 'void main(){ vec2 q=(v-vec2(.5,.36))*vec2(6.,2.4); float c=exp(-q.x*q.x*1.3-abs(q.y)*7.)*5.+exp(-length(q*vec2(.7,1.5))*3.2)*1.6+exp(-q.x*q.x*.35-q.y*q.y*900.)*4.; gl_FragColor=vec4(vec3(.66,.80,1.)*c*f*smoothstep(0.,.2,v.x)*smoothstep(1.,.8,v.x)*smoothstep(1.,.7,v.y),0.); }', 'uniform float f;')); this.fogon.position.set(0, 0.36, F / 2 + 0.06); s.add(this.fogon)
     this.uPuerta = { k: { value: 0 }, zona: { value: new THREE.Vector4(-9, -8, 0, 0) } }
     this.puerta = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.2, A * 1.3), luzPlano(this.uPuerta, 'void main(){ vec2 q=(v-.5)*vec2(2.,2.); float a=mix(.004,1.1,k*k); float x=abs(q.x)/a; gl_FragColor=vec4(mix(vec3(.24,.36,1.),vec3(.85,.92,1.),k)*(exp(-x*x*2.)*(2.+9.*k)+exp(-abs(q.x)*4.)*.6)*smoothstep(1.,.55,abs(q.y))*min(k*6.,1.),0.); }', 'uniform float k;')); this.puerta.position.set(0, A * 0.55, -F / 2 - 0.3); s.add(this.puerta)
-    this.chispas = new Chispas(m ? 260 : 720, { vel: 6.6, gravedad: 3.6, tam: 0.0062, arriba: 0.5, ancho: [W * 1.02, 0.03, 0.12], color: [0.68, 0.8, 1] }); this.chispas.u.fuerza.value = 5; const cm = this.chispas.malla.material; cm.fragmentShader = cm.fragmentShader.replace('(1.-vQ.y*vQ.y)', 'max(0.,1.-vQ.y*vQ.y)')   // con MSAA el borde se pasa de 1 y restaba luz
-     this.chispas.malla.position.set(0, 0.04, F / 2 + 0.05); this.chispas.a(-1); s.add(this.chispas.malla)
-    this.polvo = new Polvo(m ? 90 : 240, { caja: [12, 3.6, 8], centro: [0, 1.7, 1], tam: 0.8 }); s.add(this.polvo.malla)
+    this.chispas = new Chispas(m ? 90 : 200, { vel: 6.6, gravedad: 3.6, tam: 0.009, arriba: 0.5, ancho: [W * 1.02, 0.03, 0.12], color: [0.68, 0.8, 1] }); this.chispas.malla.position.set(0, 0.04, F / 2 + 0.05); this.chispas.a(-1); s.add(this.chispas.malla)
+    this.polvo = new Polvo(m ? 14 : 34, { caja: [12, 3.6, 8], centro: [0, 1.7, 1], tam: 0.8 }); s.add(this.polvo.malla)
     // Lo que solo suma luz va después del bloque iris (que es transparente y si no lo taparía).
     for (const o of [this.libre, this.velo, filo, aro, this.fogon, this.puerta, this.chispas.malla, this.polvo.malla]) o.renderOrder = 2
   }
@@ -194,6 +193,7 @@ export default class Espacio {
     this.estado = valor; this.cayo = false
     if (valor === 'si') this.vel.y = Math.max(this.vel.y, 2.6)         // toma impulso antes de caer
   }
+  reposa() { this.pos.set(0, 9, 0); this.vel.set(0, 0, 0); this.estado = null; this.op = 1; this.tg = -99 }
   golpear(t) { this.cayo = true; this.tg = t }
   /** Integra el bloque desde donde esté: resorte mientras espera o se aparta, gravedad al caer. */
   mover(p, t, dt, vertical) {
@@ -256,7 +256,7 @@ export default class Espacio {
     c.rotation.z += -0.1 * ent + tm * 0.25 * Math.sin(t * 57) + 0.12 * Math.sin(sal * Math.PI)
     const lado = 1 - lim(sal * 1.5); const corre = vertical ? 0 : lim((1.6 - asp) * 0.43, 0, 0.13); encuadre(c, (k[6] + corre) * lado, k[7] * lado)
     vertical ? C.zona.value.set(k[8], k[8] + 0.34, 0.93 * lado, 1) : C.zona.value.set(-0.46 + corre, -0.06 + corre, 0.95 * lado, 0)
-    this.mira.brillo = 0.15 + 0.05 * (g < 1 ? pega : 0) + 0.14 * sal; this.mira.ca = 0.0004 + 0.0009 * (g < 1 ? pega : 0) + 0.002 * sal
+    this.mira.brillo = 0.15 + 0.05 * (g < 1 ? pega : 0) + 0.14 * sal
   }
 }
 // p, cámara xyz, mira xy, fov, encuadre xy (y borde de la penumbra en vertical).

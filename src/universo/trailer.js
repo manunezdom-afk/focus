@@ -1,5 +1,14 @@
 // El tráiler: un solo <video>, detrás del mundo 3D. Se asoma sin sonido por la
 // marca y, en su capítulo, ocupa la pantalla con sus controles.
+const FINA = '/universo/video/trailer-3-hevc.mp4', COMUN = '/universo/video/trailer-3.mp4'
+/** La copia de 1080p solo va donde un chip la descomprime: por procesador traba la página o ni siquiera avanza. */
+async function puedeFina() {
+  try {
+    const i = await navigator.mediaCapabilities.decodingInfo({ type: 'file', video: { contentType: 'video/mp4; codecs="hvc1.1.6.L120.90"', width: 1920, height: 1080, bitrate: 1900000, framerate: 24 } })
+    return i.supported && i.powerEfficient
+  } catch { return false }
+}
+
 export class Trailer {
   constructor(raiz) {
     this.video = raiz.querySelector('#trailer'); this.marco = raiz.querySelector('#cine'); this.sec = raiz.querySelector('[data-cap="cine"]')
@@ -8,6 +17,7 @@ export class Trailer {
     this.activo = false; this.quieto = false; this.volumen = 1
     const v = this.video
     v.muted = true
+    this.elegida = puedeFina().then((si) => { if (si && v.paused && !v.currentTime) { v.src = FINA; this.vigilar() } })
     this.invita.addEventListener('click', () => this.conSonido())
     this.bPlay.addEventListener('click', () => this.alternar()); this.toque.addEventListener('click', () => this.alternar())
     this.bSonido.addEventListener('click', () => { v.muted = !v.muted; if (!v.muted) { v.volume = 1; this.sec.classList.add('con-sonido') } this.pintar() })
@@ -20,8 +30,15 @@ export class Trailer {
     v.addEventListener('ended', () => { if (v.muted) { v.currentTime = 0; v.play().catch(() => {}) } else this.sec.classList.remove('con-sonido') })
     this.pintar()
   }
+  /** Si la copia fina llegó pero no muestra ni un cuadro, sigue con la común. */
+  vigilar() {
+    const v = this.video
+    const comun = () => { if (!v.src.endsWith(FINA)) return; const t = v.currentTime, iba = !v.paused; v.src = COMUN; if (t) v.currentTime = t; if (iba) v.play().catch(() => {}) }
+    v.addEventListener('error', comun)
+    v.addEventListener('loadedmetadata', () => { const mira = () => { if (v.readyState >= 2 || !v.src.endsWith(FINA)) return; if (!v.paused && v.buffered.length && v.buffered.end(0) > 1) comun(); else setTimeout(mira, 2500) }; setTimeout(mira, 2500) }, { once: true })
+  }
   /** Reproduce sin sonido si el navegador lo permite. */
-  asomar() { if (!this.quieto && this.video.paused) this.video.play().catch(() => {}) }
+  async asomar() { await this.elegida; if (!this.quieto && this.video.paused) this.video.play().catch(() => {}) }
   conSonido() { const v = this.video; this.quieto = false; v.muted = false; v.volume = 1; v.currentTime = 0; this.sec.classList.add('con-sonido'); v.play().catch((e) => { if (e.name !== 'NotAllowedError') return; v.muted = true; v.play().catch(() => {}) }) }
   alternar() { const v = this.video; if (v.paused) { this.quieto = false; v.play().catch(() => {}) } else { this.quieto = true; v.pause() } }
   grande() {

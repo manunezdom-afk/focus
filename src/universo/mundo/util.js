@@ -27,7 +27,8 @@ const guardadas = new Map()
 /** Textura de /universo/tex/. La misma ruta se descarga una sola vez. */
 export function textura(nombre, { srgb = true, repetir = false, mip = true, aniso = 8 } = {}) {
   if (guardadas.has(nombre)) return guardadas.get(nombre)
-  const p = cargador.loadAsync(`/universo/tex/${nombre}`).then((t) => {
+  const p = cargador.loadAsync(`/universo/tex/${nombre}`).then(async (t) => {
+    await t.image.decode?.().catch(() => {})                               // se descomprime fuera del hilo principal
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace
     t.anisotropy = aniso
     if (repetir) t.wrapS = t.wrapT = THREE.RepeatWrapping
@@ -55,6 +56,10 @@ export function encuadre(cam, nx = 0, ny = 0) {
   cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
 }
 
+/** Hombro para las luces: hasta 1 no toca nada y lo más intenso se queda en 2.4. Va al final de cada material. */
+export const TECHO = /* glsl */ `
+vec3 techo(vec3 c){ float y=max(c.r,max(c.g,c.b)); return y>1.?c*((1.+1.4*(1.-exp((1.-y)*.55)))/y):max(c,0.); }
+`
 export const RUIDO = /* glsl */ `
 float azar1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float ruido(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);

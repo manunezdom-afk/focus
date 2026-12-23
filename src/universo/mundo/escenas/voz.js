@@ -3,7 +3,7 @@
 // se levantan sobre columnas de teclas y vuelan a la respuesta de la conversación.
 import * as THREE from 'three'
 import { Cupula, PANT_H, PANT_W, Polvo, Tarjeta, Telefono } from '../piezas.js'
-import { azar, encuadre, entraSale, lim, mez, rebote, seguir, suave, textura, tramo, ventana } from '../util.js'
+import { TECHO, azar, encuadre, entraSale, lim, mez, rebote, seguir, suave, textura, tramo, ventana } from '../util.js'
 
 /* ───────── el ritmo del dictado (index.html: data-dictado="0.08 0.56") ───────── */
 // Fuerza de cada palabra: mañana fútbol a las 9 de la noche y el miércoles cena con mi mamá a las 8 y media.
@@ -69,7 +69,7 @@ class Teclas {
       t: { value: 0 }, p: { value: 0 }, habla: { value: 0 }, crece: { value: 5 }, calma: { value: 0 }, golpe: { value: -1 }, paso: { value: G }, empuje: { value: 0 }, cierre: { value: 0 }, giro: { value: new THREE.Vector2(1, 0) }, punt: { value: new THREE.Vector2(0, 3) },
       peso: { value: PESO }, gotas: { value: Array.from({ length: 5 }, () => V4(0, 0, -99, 0)) }, col: { value: [V4(0, 0, 0, 0), V4(0, 0, 0, 0)] }, colB: { value: [V3(0.5, 0.2, 0), V3(0.5, 0.2, 0)] },
       telInv: { value: new THREE.Matrix4() }, telPos: { value: V3(0, 1.3, 0) }, pa: tel.u.a, pb: tel.u.b, pm: tel.u.mix, pon: { value: 1 }, luces: { value: 1 },
-      zona: { value: V4(-0.5, 0, 0.6, 0.6) }, velo: { value: 0 }, luzH: { value: V3(0.01, 0.015, 0.04) }, fondo: { value: V3(0.0011, 0.0016, 0.004) }, alcance: { value: 12.6 }, abanico: { value: 10.5 },
+      zona: { value: V4(-0.5, 0, 0.6, 0.6) }, velo: { value: 0 }, luzH: { value: V3(0.01, 0.015, 0.04) }, fondo: { value: V3(0.0011, 0.0016, 0.004) }, alcance: { value: 11 }, abanico: { value: 10.5 },
     }
     this.malla = new THREE.Mesh(g, new THREE.ShaderMaterial({
       uniforms: this.u,
@@ -79,21 +79,21 @@ class Teclas {
           float s=1.-.03*a.w; vec4 W=vec4(a.x+o.x*s,k.x+position.y+(a.z-.5)*.03,a.y+o.y*s,1.); vW=W.xyz; vL=vec3(position.x,-position.y,position.z);
           // La vecina de enfrente tapa el costado: hasta ahí llega la sombra.
           vV=normal.y>.5?k.x:campo(a.xy+vN.xz*paso,.5).x; vE=vec4(k.y,k.z,a.zw); vec4 c=projectionMatrix*viewMatrix*W; vC=c; gl_Position=c; }`,
-      fragmentShader: `varying vec3 vW,vN,vL; varying vec4 vC,vE; varying float vV; uniform sampler2D pa,pb; uniform float pm,pon,luces,velo,alcance,paso,abanico; uniform mat4 telInv; uniform vec3 telPos,luzH,fondo; uniform vec4 zona;
+      fragmentShader: `${TECHO} varying vec3 vW,vN,vL; varying vec4 vC,vE; varying float vV; uniform sampler2D pa,pb; uniform float pm,pon,luces,velo,alcance,paso,abanico; uniform mat4 telInv; uniform vec3 telPos,luzH,fondo; uniform vec4 zona;
         // Panel de luz rectangular reflejado en metal pulido: borde más blando cuanto más lejos.
         // x: panel ancho · y: tubos encendidos dentro de él, que saltan de tecla en tecla como destellos.
         vec2 panel(vec3 P,vec3 R,vec3 C,vec3 U,vec3 V,vec2 m,float rug){ vec3 N=cross(U,V); float dn=dot(R,N); float k=dot(C-P,N)/dn; if(k<=0.) return vec2(0.); vec3 H=P+R*k-C; float s=rug*k*.4+.08; vec2 q=abs(vec2(dot(H,U),dot(H,V)));
           vec2 b=(1.-smoothstep(max(m-s,0.),m+s,q))*m/(m+s*.5); float g=.12+s*.26, y=mod(q.y+1.1,2.2)-1.1; return vec2(b.x*b.y*(.3+.7*exp(-q.y*q.y*.35)),b.x*b.y*exp(-y*y/(g*g))*.2/g); }
         void main(){
           vec3 V=cameraPosition-vW; float dist=length(V); V/=dist; vec3 N=normalize(vec3(vN.xz/(length(vN.xz)+1e-5)*(1.-clamp(vN.y,0.,1.)),clamp(vN.y,0.,1.)).xzy); float arriba=smoothstep(.55,.95,N.y);
-          N=normalize(N+vec3(vE.z-.5,0.,vE.w-.5)*.05*arriba); vec3 R=reflect(-V,N); float NV=max(dot(N,V),0.), rug=.15+.012*dist+min(length(fwidth(vN))*1.1,.9);   // un canto más fino que un píxel se vuelve mate, no parpadea
+          N=normalize(N+vec3(vE.z-.5,0.,vE.w-.5)*.018*arriba); vec3 R=reflect(-V,N); float NV=max(dot(N,V),0.), rug=.15+.012*dist+min(length(fwidth(vN))*1.1,.9);   // un canto más fino que un píxel se vuelve mate, no parpadea
          
           float k=clamp(.5+vW.x/abanico,0.,1.);
           vec3 tono=mix(vec3(.05,.33,1.),vec3(.15,.17,1.),smoothstep(.0,.5,k)); tono=mix(tono,vec3(.42,.06,1.),smoothstep(.5,.84,k)); tono=mix(tono,vec3(.95,.06,.62),smoothstep(.8,1.,k)*.8);
           float hondo=max(vL.y,0.), vis=vW.y-vV, ao=mix(smoothstep(-.10,.34,vis)*.93+.07,1.,arriba);
           vec3 F0=vec3(.075,.095,.15), F=F0+(1.-F0)*pow(1.-NV,5.);
           vec2 l1=panel(vW,R,vec3(-9.,4.6,-5.),vec3(.5,0.,-.866),vec3(0.,1.,0.),vec2(5.5,3.6),rug), l2=panel(vW,R,vec3(9.,4.2,-5.),vec3(.5,0.,.866),vec3(0.,1.,0.),vec2(5.5,3.4),rug), l3=panel(vW,R,vec3(0.,5.,-11.),vec3(1.,0.,0.),vec3(0.,1.,0.),vec2(9.,3.4),rug);
-          vec3 L=vec3(.34,.60,1.)*4.6*l1.x+vec3(.40,.66,1.)*10.*l1.y+vec3(.60,.22,1.)*5.6*l2.x+vec3(.92,.66,1.)*17.*l2.y+vec3(.26,.30,1.)*1.7*l3.x+vec3(.62,.70,1.)*6.*l3.y;
+          vec3 L=vec3(.34,.60,1.)*4.6*l1.x+vec3(.40,.66,1.)*3.*l1.y+vec3(.60,.22,1.)*5.6*l2.x+vec3(.92,.66,1.)*4.*l2.y+vec3(.26,.30,1.)*1.7*l3.x+vec3(.62,.70,1.)*2.*l3.y;
           L*=luces; L+=(luzH*1.6+vec3(.006,.009,.022))*exp(-abs(R.y)*3.)*step(-.02,R.y);
           // La pantalla del teléfono se refleja en las teclas de delante.
           vec3 pl=(telInv*vec4(vW,1.)).xyz, rl=(telInv*vec4(R,0.)).xyz;
@@ -111,7 +111,7 @@ class Teclas {
           c*=smoothstep(.25,1.6,dist)*.6+.4;
           vec2 z=(vC.xy/vC.w-zona.xy)/zona.zw; c*=1.-velo*(1.-smoothstep(.45,1.2,length(z)));
           vec3 n=-V; float f=max(0.,-n.z); vec3 cielo=fondo+luzH*(.25+.9*pow(f,6.)+.28*pow(f,3.)); float lejos=length(vW.xz-vec2(0.,-1.));
-          gl_FragColor=vec4(mix(cielo,min(c,vec3(9.)),exp(-pow(dist/alcance,2.5))*(1.-smoothstep(7.5,alcance*.88,lejos))),1.); }`,
+          gl_FragColor=vec4(mix(cielo,techo(c),exp(-pow(dist/alcance,2.5))*(1.-smoothstep(7.5,alcance*.88,lejos))),1.); }`,
     }))
     this.malla.frustumCulled = false
   }
@@ -171,12 +171,12 @@ export default class Voz {
     this.pa = new THREE.Vector3(); this.pb = new THREE.Vector3(); this.qa = new THREE.Quaternion(); this.qb = new THREE.Quaternion(); this.eu = new THREE.Euler(0, 0, 0, 'YXZ'); this.sb = new THREE.Vector3()
   }
   async cargar() {
-    const [hoy, charla] = await Promise.all([textura('hoy.webp'), textura('charla.webp')]), s = this.escena, mv = this.movil
+    const [hoy, charla] = await Promise.all([textura('hoy-2.webp'), textura('charla.webp')]), s = this.escena, mv = this.movil
     this.cupula = new Cupula({ luz: [0.0042, 0.0068, 0.0195], iris: [0.0022, 0.0008, 0.0062] }); s.add(this.cupula.malla)
     const tel = this.tel = new Telefono(this.env, hoy); tel.u.b.value = charla; this.metal = tel.grupo.children[0].material; s.add(tel.grupo)
-    const te = this.teclas = new Teclas(mv ? { G: 0.22, rx: 8, rz: 9.2, cz: -1.8, tel } : { G: 0.168, rx: 11.4, rz: 9.7, cz: -2.7, tel }); s.add(te.malla)
+    const te = this.teclas = new Teclas(mv ? { G: 0.31, rx: 8, rz: 9.2, cz: -1.8, tel } : { G: 0.27, rx: 11.4, rz: 9.7, cz: -2.7, tel }); s.add(te.malla)
     te.u.luzH.value = this.cupula.u.luz.value; te.u.fondo.value = this.cupula.u.fondo.value
-    this.polvo = new Polvo(mv ? 160 : 420, { caja: [13, 3.4, 9], centro: [0, 1.7, 0], tam: 0.8, b: [0.7, 0.36, 1] }); s.add(this.polvo.malla)
+    this.polvo = new Polvo(mv ? 20 : 46, { caja: [13, 3.4, 9], centro: [0, 1.7, 0], tam: 0.8, b: [0.7, 0.36, 1] }); s.add(this.polvo.malla)
     this.halo = this.neblina(te.u); s.add(this.halo)
     // Hueco de la respuesta: rellena la pantalla con su propio fondo hasta que llegan las citas.
     this.up = { m: { value: charla }, mix: tel.u.mix, on: tel.u.on, listo: { value: 0 }, sombra: { value: 0 }, tapa: { value: 1 } }
@@ -211,6 +211,7 @@ export default class Voz {
   /** Suelta un anillo en el campo. */
   gota(x, z, f, t) { this.teclas.u.gotas.value[this.sig].set(x, z, t, f); this.sig = (this.sig + 1) % 5 }
 
+  reposa() { this.act = 0; this.otra = this.sola = 0; this.punt.set(1.5, 0, 2.5); for (const g of this.teclas.u.gotas.value) g.z = -99 }
   tick({ p, e, s, t, dt, px, py, pv, vertical, asp }) {
     const u = p + (e - 1) * CORTE + s * CORTE, f = this.teclas.u, niv = nivel(p), dicho = tramo(INI, DB, p)
     const calma = suave(0.562, 0.59, p), golpe = (p - GOLPE) * 118, choque = p > GOLPE ? Math.exp(-(p - GOLPE) * 46) : 0
@@ -262,6 +263,6 @@ export default class Voz {
     const ancho = Math.max(1, (vertical ? 0.46 : 1.55) / asp)   // en pantallas angostas abre el lente para que todo quepa
     c.fov = 2 * THREE.MathUtils.RAD2DEG * Math.atan(Math.tan((K[7] / 2) * THREE.MathUtils.DEG2RAD) * ancho); c.position.set(K[1] + (px * 0.22 + 0.05 * Math.sin(t * 0.43)) * quieta, Math.max(0.45, K[2] + (py * 0.12 + 0.025 * Math.sin(t * 0.61)) * quieta), K[3])
     c.lookAt(K[4], K[5], K[6]); c.rotateZ(K[8] + 0.012 * choque * Math.sin(p * 900)); encuadre(c, K[9], K[10])
-    this.mira.brillo = 0.16 + 0.05 * niv + 0.12 * choque; this.mira.ca = 0.0004 + 0.0012 * choque; this.mira.raya = 0.35 + 0.4 * choque
+    this.mira.brillo = 0.16 + 0.05 * niv + 0.12 * choque; this.mira.raya = 0.35 + 0.4 * choque
   }
 }

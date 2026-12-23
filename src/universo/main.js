@@ -128,11 +128,13 @@ async function arrancar() {
   requestAnimationFrame(cuadro)
   try {
     const { crearMundo } = await import('./mundo/index.js')
-    mundo = await crearMundo(lienzo, { movil, alFallar: aplanar })
-    window.__mundo = mundo
-    mundo.empezar((performance.now() - t0) / 1000); raiz.classList.add('listo')
+    const m = await crearMundo(lienzo, { movil, alFallar: aplanar })
+    window.__mundo = m
+    if (m.motor.costo > 40 && forzar !== '3d') return aplanar()               // sin una gráfica capaz iría a saltos (un M2 da 3)
+    await m.cargarResto(navigator.connection?.saveData ? 0 : 2600)           // el titular ya se lee; a cambio, nada se traba al bajar
+    if (plano) return
+    mundo = m; mundo.empezar((performance.now() - t0) / 1000); raiz.classList.add('listo')
     if (!navigator.connection?.saveData) setTimeout(() => trailer.asomar(), 1200)
-    mundo.cargarResto()
   } catch (e) { console.warn('[universo]', e); aplanar() }
 }
 arrancar()

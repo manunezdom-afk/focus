@@ -2,7 +2,7 @@
 // Al bajar se vuela por la avenida del «Entrenar 18:00», Focus nota que se repite y la fila entera se enciende.
 import * as THREE from 'three'
 import { Polvo, rotulo } from '../piezas.js'
-import { RUIDO, azar, encuadre, entra, entraSale, mez, sale, seguir, suave, tramo } from '../util.js'
+import { RUIDO, TECHO, azar, encuadre, entra, entraSale, mez, sale, seguir, suave, tramo } from '../util.js'
 
 const G = 1.16, N = 21, NF = 64, OFF = 3                        // paso entre días, días encendidos, filas en la textura de luz
 const HW = 0.92, HH = 0.34, HD = 0.64                           // bloque de la costumbre
@@ -49,8 +49,8 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*w; }`
 
 const FRAG = /* glsl */ `
-${COMUN}
-varying vec3 vW,vN,vL; varying vec4 vV; varying vec3 vH; varying vec4 vK; varying vec3 vCol; varying float vT; uniform sampler2D rot; uniform vec2 rotT; uniform vec3 ojo;
+${COMUN}${TECHO}
+varying vec3 vW,vN,vL; varying vec4 vV; varying vec3 vH; varying vec4 vK; varying vec3 vCol; varying float vT; uniform sampler2D rot; uniform vec2 rotT; uniform vec3 ojo; uniform float pxa;
 // Estudio: franja clara al fondo, panel azul a la izquierda y violeta a la derecha. s: qué tan difuso se ve.
 vec3 luces(vec3 R,float s,float lejos){
   float fr=smoothstep(.045+s,.0,abs(R.y-.235))*smoothstep(-.35,-.6,R.z)*(1.-.5*smoothstep(.2,.8,abs(R.x)));
@@ -63,12 +63,12 @@ void main(){
   // Reflejo: el vecino tapa el cielo si está delante.
   vec3 R=reflect(-V,n); float q=hueco/max(lx?abs(R.x):abs(R.z),.02), yh=vW.y+R.y*q, libre=mix(smoothstep(-.10,.12,yh-H),1.,arr);
   float F=.045+.62*pow(1.-nv,5.);
-  float canto=smoothstep(.015,.2,1.-max(an.x,max(an.y,an.z))), lejos=exp(-dist*.055), roce=mix(1.,smoothstep(.05,.4,nv),canto);
+  float cabe=smoothstep(.5,2.6,.027/(dist*pxa)); float canto=smoothstep(.015,.2,1.-max(an.x,max(an.y,an.z)))*mix(.25,1.,cabe), lejos=exp(-dist*.055), roce=mix(1.,smoothstep(.05,.4,nv),canto);
   vec3 capa=luces(R,.02,lejos)*F+luces(R,.28,lejos)*(.04+.4*F); capa*=libre*roce; capa+=cielo(R)*F*libre*1.4;
   float propio=step(0.,vK.x); vec4 fz=fila(vW.z);
   // Cuerpo de vidrio satinado: la luz se junta en los bordes de arriba y de abajo, y se adivina la arista de atrás.
   float u=vL.y/vH.y, borde=pow(min(abs(u),1.),5.); vec3 T=refract(-V,n,.68); vec3 sT=vec3(T.x<0.?-1.:1.,T.y<0.?-1.:1.,T.z<0.?-1.:1.), te=(sT*vH-vL)/(T+sT*1e-3); float tm=max(min(te.x,min(te.y,te.z)),0.);
-  vec3 dq=vH-abs(vL+T*tm); float a1=min(dq.x,min(dq.y,dq.z)), a3=max(dq.x,max(dq.y,dq.z)), a2=dq.x+dq.y+dq.z-a1-a3, dentro=exp(-a2*a2*160.)*exp(-tm*.8);
+  vec3 dq=vH-abs(vL+T*tm); float a1=min(dq.x,min(dq.y,dq.z)), a3=max(dq.x,max(dq.y,dq.z)), a2=dq.x+dq.y+dq.z-a1-a3, dentro=exp(-a2*a2*160.)*exp(-tm*.8)*mix(.3,1.,smoothstep(2.,8.,.08/(dist*pxa)));
   float e=vK.z*(1.-.1*alto)+vK.w*2.6;
   vec3 c=vCol*e*(.13+.75*borde*(1.-arr)+.24*arr+.95*dentro)*mix(.35,1.,ao);
   c+=(vCol*.10+vec3(.012,.016,.03))*(vec3(.05,.08,.20)*(.4+.6*max(n.y,0.))+vec3(.16,.28,.8)*max(-n.x*.8+n.y*.45,0.)*.5+vec3(.34,.18,.8)*max(n.x*.8+n.y*.35,0.)*.5)*ao*1.5;
@@ -83,14 +83,14 @@ void main(){
   // Bloques de la costumbre.
   if(propio>.5){ float L=fila(-vK.x*${G.toFixed(2)}).r, fren=smoothstep(.6,.9,n.z), tapa=1.-(1.-pow(abs(vL.x)/vH.x,4.))*(1.-pow(abs(vL.z)/vH.z,3.));
     vec3 luz=mix(vec3(.60,.42,.98),vec3(.92,.80,1.),arr)*(arr*(.74+.40*tapa)+(1.-arr)*(.36+.30*u*u+.22*u)+canto*.55+dentro*.22);
-    luz*=1.+.9*alto; c=mix(c+vec3(.05,.03,.07)*(.04+.12*arr+.9*canto),c*.4+luz*1.12,min(L,1.)); c+=luz*max(L-1.,0.)*.9;
+    luz*=1.+.9*alto; c=mix(c+vec3(.05,.03,.07)*(.04+.12*arr+.9*canto),c*.4+luz*.86,min(L,1.)); c+=luz*max(L-1.,0.)*.42;
     vec2 g=vec2(vL.x,vL.y+.004)/rotT+.5; float tx2=texture2D(rot,g).a*step(abs(g.x-.5),.5)*step(abs(g.y-.5),.5)*fren; c=mix(c,vec3(1.45,1.42,1.5)*(.05+min(L,1.4)*1.15),tx2*(.25+.75*min(L,1.)));
   }
   c*=1.-.94*vT*smoothstep(.72,.97,n.y); c*=1.-.8*smoothstep(-.6,-.95,n.y);
-  c=clamp(c,0.,6.);                                                // de perfil, los bordes extrapolan: sin tope saltan puntos blancos
+  c=max(c,0.);
   float ni=exp(-dist*dens*(1.+.7*exp(-vW.y*1.3))); vec3 vd=-V; c=mix(cielo(normalize(vec3(vd.x,vd.y*.35,vd.z))),c,ni);
   c+=LAV*fz.g*exp(-abs(vW.x)*1.1)*(1.-ni)*.10*(1.-propio);
-  gl_FragColor=vec4(c*mix(1.,sombra(),.6+.4*ni),1.); }`
+  gl_FragColor=vec4(techo(c*mix(1.,sombra(),.6+.4*ni)),1.); }`
 
 export default class Ciudad {
   constructor({ movil, renderer }) {
@@ -106,7 +106,7 @@ export default class Ciudad {
     this.datos = new Uint16Array(NF * 4); this.filas = new THREE.DataTexture(this.datos, NF, 1, THREE.RGBAFormat, THREE.HalfFloatType); this.filas.minFilter = this.filas.magFilter = THREE.LinearFilter
     const U = this.u = {
       filas: { value: this.filas }, res: { value: new THREE.Vector2(1, 1) }, zona: { value: new THREE.Vector4(-0.6, 0, 0.8, 0.8) }, velo: { value: 0.6 }, dens: { value: 0.055 }, avance: { value: 0 }, alto: { value: 0 }, golpes: { value: this.golpes },
-      t: { value: 0 }, rot: { value: rot.tex }, rotT: { value: new THREE.Vector2(rot.w * alto, rot.h * alto) }, ro: { value: new THREE.Vector3() }, rd: { value: new THREE.Vector3(0, 0, -1) }, toca: { value: 0 }, prop: { value: 0 }, ojo: { value: new THREE.Vector3() },
+      t: { value: 0 }, rot: { value: rot.tex }, rotT: { value: new THREE.Vector2(rot.w * alto, rot.h * alto) }, ro: { value: new THREE.Vector3() }, rd: { value: new THREE.Vector3(0, 0, -1) }, toca: { value: 0 }, prop: { value: 0 }, ojo: { value: new THREE.Vector3() }, pxa: { value: 0.0008 },
     }
     this.ojoE = { value: new THREE.Vector3() }
     this.armar(U)
@@ -142,13 +142,13 @@ export default class Ciudad {
         vec2 g=vL.xy/rotT+.5; c+=vec3(1.)*texture2D(rot,g).a*step(abs(g.x-.5),.5)*step(abs(g.y-.5),.5)*step(.8,n.z)*.9; gl_FragColor=vec4(c*nace,0.); }` }))
     this.nuevo.renderOrder = 9; s.add(this.nuevo)
     // Tráfico: luces que corren por las calles; de cerca dan velocidad y desde lo alto, vida.
-    const NT = mo ? 44 : 170, rt = azar(5), tg = new THREE.InstancedBufferGeometry(), tp = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); tg.index = tp.index; tg.setAttribute('position', tp.attributes.position); tg.instanceCount = NT
+    const NT = mo ? 26 : 70, rt = azar(5), tg = new THREE.InstancedBufferGeometry(), tp = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); tg.index = tp.index; tg.setAttribute('position', tp.attributes.position); tg.instanceCount = NT
     tg.setAttribute('a', new THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: NT }, () => { const c = (rt() < 0.5 ? -1 : 1) * (2 + Math.floor(rt() * (mo ? 4 : 11))), id = rt() < 0.5 ? 1 : -1; return [(colX(c) + colX(c - Math.sign(c))) / 2 + id * 0.05, rt() * 60, id * (1.2 + 2.6 * rt()), rt()] }).flat()), 4))
     const tra = new THREE.Mesh(tg, new THREE.ShaderMaterial({ uniforms: U, ...SUMA, side: THREE.DoubleSide,
-      vertexShader: `attribute vec4 a; uniform float t,alto; varying vec2 q; varying float vD,vS; void main(){ q=position.xz*2.; vS=sign(a.z); float z=mod(a.y+a.z*t,60.)-${mo ? '36' : '50'}.; vec4 m=viewMatrix*vec4(a.x+position.x*(.05+.03*alto),.04,z+position.z*(.8+.5*abs(a.z)),1.); vD=-m.z; gl_Position=projectionMatrix*m; }`,
+      vertexShader: `attribute vec4 a; uniform float t,alto; varying vec2 q; varying float vD,vS; void main(){ q=position.xz*2.; vS=sign(a.z); float z=mod(a.y+a.z*t,60.)-${mo ? '36' : '50'}.; vec4 m=viewMatrix*vec4(a.x+position.x*(.09+.05*alto),.04,z+position.z*(.8+.5*abs(a.z)),1.); vD=-m.z; gl_Position=projectionMatrix*m; }`,
       fragmentShader: `${COMUN} varying vec2 q; varying float vD,vS; void main(){ float k=clamp(.5+.5*q.y*vS,0.,1.); gl_FragColor=vec4((vS>0.?vec3(.34,.52,1.):vec3(.85,.24,.62))*k*k*k*max(1.-q.x*q.x,0.)*(2.+1.2*alto)*exp(-vD*.035)*sombra(),0.); }` }))
     tra.renderOrder = 7; tra.frustumCulled = false; s.add(tra)
-    this.polvo = new Polvo(mo ? 160 : 420, { caja: [12, 5, 14], centro: [0, 2.2, 0], b: [0.7, 0.5, 1] }); this.polvo.malla.renderOrder = 10; s.add(this.polvo.malla)
+    this.polvo = new Polvo(mo ? 14 : 34, { caja: [12, 5, 14], centro: [0, 2.2, 0], b: [0.7, 0.5, 1] }); this.polvo.malla.renderOrder = 10; s.add(this.polvo.malla)
   }
 
   /** Reparte los bloques. Los cercanos a la avenida van primero: son los únicos que se reflejan en el piso. */
@@ -208,7 +208,7 @@ export default class Ciudad {
     c.fov = vertical ? mez(64, 52, sube) : mez(mez(58, 47, lle), 42, sube)
     encuadre(c, vertical ? 0 : mez(0.36, 0.3, sube), vertical ? -0.3 : -0.04); c.updateMatrixWorld()
     vertical ? U.zona.value.set(0, 0.72, 1.6, 0.62) : U.zona.value.set(-0.64, -0.12, 0.9, 1.15); U.velo.value = (vertical ? 0.9 : 0.87) * (1 - ss)
-    U.ojo.value.copy(a); this.ojoE.value.set(a.x, -a.y, a.z); this.r.getDrawingBufferSize(this.v2); U.res.value.copy(this.v2)
+    U.ojo.value.copy(a); this.ojoE.value.set(a.x, -a.y, a.z); this.r.getDrawingBufferSize(this.v2); U.res.value.copy(this.v2); U.pxa.value = (2 * Math.tan((c.fov * Math.PI) / 360)) / Math.max(this.v2.y, 400)
     this.cie.position.set(a.x, 0, a.z); this.piso.position.set(a.x, 0, a.z - 30)
     this.toca = seguir(this.toca, this.movil ? 0 : 0.25 + Math.min(pv, 1) * 0.6, 0.35, dt); U.toca.value = this.toca
     this.pant.x = px; this.pant.y = py; this.rayo.setFromCamera(this.pant, c); U.ro.value.copy(this.rayo.ray.origin); U.rd.value.copy(this.rayo.ray.direction)
@@ -217,6 +217,6 @@ export default class Ciudad {
     const vu = (t * 0.55) % 1; this.golpes[6].set(0, -(N + 1) * G, 0.3 + 4.2 * vu, na * 0.8 * (1 - vu) ** 2 * suave(0, 0.08, vu))
     this.nuevo.position.set(0, HH / 2 + 0.02 + 0.5 * (1 - sale(na)) + 0.05 * la, -(N + 1) * G); this.nuevo.scale.setScalar(mez(0.6, 1.25, sale(na)) * (1 + 0.04 * la))
     this.polvo.malla.position.set(a.x * 0.6, 2.2, z - 6); this.polvo.u.t.value = t; this.polvo.u.h.value = innerHeight; this.polvo.u.op.value = 0.55
-    this.mira.brillo = 0.125 + 0.04 * U.avance.value; this.mira.ca = 0.0008 + 0.0016 * (1 - lle) + 0.001 * ss
+    this.mira.brillo = 0.125 + 0.04 * U.avance.value
   }
 }
