@@ -386,7 +386,7 @@ final class FocusCoreFlowTests: XCTestCase {
     func testHomeSwipeDeleteUndoAndRestart() {
         tab("Agenda")
         element("event.new").tap()
-        let title = app.textFields["event.title"]
+        let title = element("event.title")
         XCTAssertTrue(app.navigationBars["Nuevo evento"].waitForExistence(timeout: 5))
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         title.tap()
@@ -539,7 +539,7 @@ final class FocusCoreFlowTests: XCTestCase {
         tab("Agenda")
         for (name, category) in examples {
             element("event.new").tap()
-            let title = app.textFields["event.title"]
+            let title = element("event.title")
             XCTAssertTrue(title.waitForExistence(timeout: 5))
             title.tap()
             if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { title.tap() }
