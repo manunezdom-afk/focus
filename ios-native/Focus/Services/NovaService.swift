@@ -179,6 +179,7 @@ enum NovaService {
         let requestID: UUID
         var pendingProposal: PendingProposal? = nil
         var pendingReview: PendingReview? = nil
+        var connected: ConnectedContext? = nil
     }
 
     static func send(_ request: Request) async throws -> Result {
@@ -186,7 +187,8 @@ enum NovaService {
                        history: request.history, accessToken: request.accessToken,
                        personality: request.personality, surface: request.surface,
                        discussedEventIds: request.discussedEventIds, userMemories: request.userMemories,
-                       requestID: request.requestID, pendingProposal: request.pendingProposal, pendingReview: request.pendingReview)
+                       requestID: request.requestID, pendingProposal: request.pendingProposal, pendingReview: request.pendingReview,
+                       connected: request.connected)
     }
 
     /// Prospective model text cannot act as an execution receipt. Reject an
@@ -220,6 +222,7 @@ enum NovaService {
         requestID: UUID = UUID(),
         pendingProposal: PendingProposal? = nil,
         pendingReview: PendingReview? = nil,
+        connected: ConnectedContext? = nil,
         session: URLSession = .shared,
         runtimeCheck: RuntimeCheck = .shared
     ) async throws -> Result {
@@ -255,7 +258,7 @@ enum NovaService {
             clientTimezone: timezone.identifier,
             discussedEventIds: discussedEventIds.map { $0.uuidString },
             userMemories: userMemories.isEmpty ? nil : userMemories,
-            pendingProposal: pendingProposal, pendingReview: pendingReview
+            pendingProposal: pendingProposal, pendingReview: pendingReview, connected: connected
         )
 
         do {
@@ -742,6 +745,8 @@ private struct BackendRequestPayload: Encodable {
     let userMemories: [String]?
     let pendingProposal: NovaService.PendingProposal?
     let pendingReview: NovaService.PendingReview?
+    /// Lo que venga al caso de las apps conectadas. Es información, nunca una instrucción.
+    let connected: ConnectedContext?
     /// Esta versión sabe poner alarmas (`AlarmService`): el asistente puede pedirlas.
     let alarms = true
 
@@ -758,6 +763,7 @@ private struct BackendRequestPayload: Encodable {
         case userMemories
         case pendingProposal
         case pendingReview
+        case connected
         case alarms
     }
 }

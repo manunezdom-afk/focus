@@ -24,6 +24,9 @@ Ajustes → Conexiones. Focus **solo lee**: nunca crea, cambia ni borra nada en 
 
 - Una sola renovación de llave a la vez: cada una invalida la anterior.
 - Sin internet no se pierde la conexión ni lo último que se leyó. Solo un rechazo del servicio pide conectar de nuevo.
+- Notion recibe solo preguntas sobre Notion. Un mensaje corto hereda la app anterior si se refiere a ella («¿y la segunda?»), nunca si pide otra cosa (`ConnectedQuestion.refersBack`).
+- Focus propone sumar algo con lo recién leído, y deja de proponerlo si allá se hizo, cambió de hora o se desconectó.
+- La dirección de vuelta (`/conectar`) no se cambia: Todoist guarda la ficha y rechaza por un tiempo la que no conoce (comprobado el 23-12-2026).
 - Con cada mensaje viajan como máximo 12 elementos. Lo que no se pudo leer se dice; nunca «no tienes nada».
 - Los correos con códigos o cambios de contraseña no se envían al asistente.
 - Lo que se crea a partir de otra app es una propuesta que la persona confirma.

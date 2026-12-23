@@ -239,7 +239,10 @@ final class FocusCoreFlowTests: FocusUITestCase {
         let input = element("capture.input"), example = element("today.firstSteps.example.0")
         XCTAssertTrue(example.waitForExistence(timeout: 20))
         input.tap(); write("Comprar pan", in: input)
-        dragForm()
+        // El teclado se cierra arrastrando la lista hacia abajo, hasta él.
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.95)))
         bringAboveTheBar(example)
         example.tap()
         waitForValue("Mañana tengo fútbol a las 8 de la noche", in: input)
@@ -1010,6 +1013,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
     func testFreeTimeShowsWhatFitsAndSchedulesIt() {
         tab("Tareas")
         element("task.new").tap()
+        element("task.title").tap()
         write("Ordenar las fotos", in: element("task.title"))
         save("task")
         tab("Agenda")
@@ -1028,6 +1032,73 @@ final class FocusCoreFlowTests: FocusUITestCase {
         gap.tap()
         XCTAssertTrue(element("event.title").waitForExistence(timeout: 20))
         element("event.cancel").tap()
+    }
+
+    /// Las novedades llegan como mensajes, llevan a la conexión elegida y no vuelven a salir.
+    func testTheNewsLeadToConnectingAnApp() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--whats-new", "--connections-preview"]
+        app.launch()
+        XCTAssertTrue(element("news.choose").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("news.later").isHittable, "Se puede cerrar desde el primer momento")
+        let todoist = element("news.todoist")
+        XCTAssertTrue(todoist.waitForExistence(timeout: 20), "Los mensajes llegan solos")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tú eliges cuáles'")).firstMatch.waitForExistence(timeout: 20))
+        screenshot("Novedades")
+        XCTAssertFalse(element("news.gmail").exists, "Gmail no se anuncia hasta que funcione")
+        XCTAssertTrue(todoist.isHittable)
+        todoist.tap()
+        let connect = element("connector.connect")
+        XCTAssertTrue(connect.waitForExistence(timeout: 20))
+        screenshot("Todoist, antes de conectar")
+        for _ in 1...4 where !connect.isHittable { dragForm() }
+        connect.tap()
+        XCTAssertTrue(element("connector.connected").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("connector.count").label.contains("2 tareas"), app.debugDescription)
+        screenshot("Todoist conectado")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Listo"].waitForExistence(timeout: 20))
+        element("news.later").tap()
+        XCTAssertTrue(waitUntilGone(element("news.choose")))
+        XCTAssertTrue(element("capture.input").isHittable)
+        tab("Agenda"); tab("Hoy")
+        XCTAssertFalse(element("news.choose").waitForExistence(timeout: 3), "Se cuentan una sola vez")
+    }
+
+    /// Ajustes → Conexiones: conectar, ver qué leyó y desconectar.
+    func testConnectionsInSettings() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--connections-preview"]
+        app.launch()
+        XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))
+        element("today.settings").tap()
+        let entry = element("settings.connections")
+        XCTAssertTrue(entry.waitForExistence(timeout: 20))
+        // En un iPhone SE la fila queda cortada por el borde de abajo, y ahí manda el gesto del sistema.
+        for _ in 1...4 where !entry.isHittable || entry.frame.maxY > app.frame.maxY - 60 { dragForm() }
+        screenshot("Ajustes con Conexiones")
+        entry.tap()
+        for id in ["calendar", "reminders", "todoist", "notion"] { XCTAssertTrue(element("connections.\(id)").waitForExistence(timeout: 20), id) }
+        XCTAssertFalse(element("connections.gmail").exists)
+        screenshot("Conexiones")
+        element("connections.calendar").tap()
+        XCTAssertTrue(element("connector.connect").waitForExistence(timeout: 20))
+        screenshot("Conexión del calendario")
+        app.navigationBars.buttons.firstMatch.tap()
+        element("connections.reminders").tap()
+        let connect = element("connector.connect")
+        XCTAssertTrue(connect.waitForExistence(timeout: 20))
+        for _ in 1...4 where !connect.isHittable { dragForm() }
+        connect.tap()
+        XCTAssertTrue(element("connector.connected").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("connector.count").label.contains("3 recordatorios"), app.debugDescription)
+        let disconnect = element("connector.disconnect")
+        for _ in 1...6 where !(disconnect.exists && disconnect.isHittable) { dragForm() }
+        disconnect.tap()
+        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Desconectar' AND identifier != 'connector.disconnect'")).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
+        confirm.tap()
+        XCTAssertTrue(element("connector.connect").waitForExistence(timeout: 20))
     }
 
     /// Tras pasar de mes, tocar un día hacía saltar la cuadrícula a otro mes.

@@ -1244,6 +1244,8 @@ final class FocusTabUITests: FocusUITestCase {
         open("Focus")
         let know = app.buttons["nova.starter.know"]
         XCTAssertTrue(know.waitForExistence(timeout: 20))
+        // En un iPhone SE queda detrás del campo de escribir: hay que bajar.
+        for _ in 0..<4 where !know.isHittable { app.swipeUp() }
         know.tap()
         XCTAssertTrue(app.staticTexts["¿A qué te dedicas?"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts["know.progress"].label, "Pregunta 1 de 9")
@@ -1293,7 +1295,8 @@ final class FocusTabUITests: FocusUITestCase {
         app.buttons["know.done"].tap()
         app.buttons["nova.memory"].tap()
         XCTAssertTrue(app.staticTexts["Te conoce en 4 de 9 temas."].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["Aprender a nadar"].exists)
+        // Cada dato es un botón: tocarlo lo corrige.
+        XCTAssertTrue(app.buttons["Aprender a nadar"].waitForExistence(timeout: 20))
         shot("Lo que Focus sabe de ti")
     }
 }

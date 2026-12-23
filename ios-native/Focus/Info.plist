@@ -37,6 +37,8 @@
 	<string>Focus transcribe tu voz para convertirla en tareas, eventos y recordatorios.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Focus muestra los eventos de tu calendario del iPhone junto a los tuyos, para que veas todo tu día en un solo lugar. Si tú lo permites, el asistente también los usa para ayudarte. No modifica tu calendario.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Focus lee tus recordatorios para que el asistente los tenga en cuenta y te ayude a organizarlos. No crea, cambia ni borra ninguno.</string>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Focus pone una alarma cuando se la pides, para despertarte o avisarte aunque el iPhone esté en silencio.</string>
 

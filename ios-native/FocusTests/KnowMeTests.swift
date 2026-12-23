@@ -262,13 +262,14 @@ final class KnowMeTests: XCTestCase {
     }
 
     func testWhatIsDelicateIsRecognized() {
-        for text in ["Soy diabético", "Tengo asma", "Tengo epilepsia", "Tomo pastillas para dormir", "Gano 900 mil pesos al mes", "Debo 3 millones al banco"] {
+        for text in ["Soy diabético", "Tengo asma", "Tengo epilepsia", "Tomo pastillas para dormir", "Gano 900 mil pesos al mes", "Debo 3 millones al banco", "Me pagan 1.200.000",
+                     "Gano 900k al mes", "Gano 900mil", "Ganas 2.5M", "Te pagan 1500usd", "Debo 3M"] {
             XCTAssertTrue(NovaMemoryPrivacy.isSensitive(key: "otro_x", value: text), text)
         }
         for text in ["Mi clave del banco es 4821", "Mi tarjeta es 4111 1111 1111 1111"] {
             XCTAssertThrowsError(try memory.addFact(text), text)
         }
-        for text in ["Estudias psicología", "Trabajas en salud", "Eres profesora de religión"] {
+        for text in ["Estudias psicología", "Trabajas en salud", "Eres profesora de religión", "Debo estudiar 2 horas"] {
             XCTAssertFalse(NovaMemoryPrivacy.isSensitive(key: "ocupacion_x", value: text), text)
         }
         XCTAssertTrue(NovaMemoryPrivacy.isSensitive(key: "ocupacion_x", value: "Eres enfermera y ganas 900 mil"))

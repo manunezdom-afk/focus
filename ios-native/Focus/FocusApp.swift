@@ -44,6 +44,7 @@ struct FocusApp: App {
 
     init() {
         _ = LocalNotificationService.shared
+        WhatsNew.prepare()
         #if DEBUG
         if CommandLine.arguments.contains("--ui-testing") {
             UserDefaults.standard.set(!CommandLine.arguments.contains("--onboarding"), forKey: "focus.v1.hasSeenOnboarding")
@@ -172,6 +173,8 @@ struct FocusApp: App {
                     authStore.refreshIfNeeded()
                     Task { await dataStore.fetchRemoteAndMerge() }
                     dataStore.refreshSystemEvents()
+                    // Con algo propuesto desde otra app se lee siempre: quizás viene de hacerlo allá.
+                    ConnectionsStore.shared.refresh(force: dataStore.pendingHilanteInitiative?.kind == .connected)
                     dataStore.bootstrapLocalNotifications()
                     // Push remotas: si el permiso de notificaciones ya está
                     // concedido, pedir/renovar el device token de APNs.
@@ -186,6 +189,7 @@ struct FocusApp: App {
             // Solo dispara una vez por sesión.
             .task {
                 dataStore.bootstrapLocalNotifications()
+                ConnectionsStore.shared.refresh()
                 #if DEBUG
                 if AccountLab.requested { await AccountLab.shared.run(dataStore) } else { await AccountLab.shared.tidy(dataStore) }
                 // QA: `--alert-preview` deja ver los avisos reales en unos segundos.

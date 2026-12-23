@@ -32,6 +32,7 @@ struct AjustesView: View {
     @State private var recoveryTargetID = ""
     @State private var recoveryMessage: String?
     @State private var showTour = false
+    @AppStorage("focus.v1.openedConnections") private var openedConnections = false
     @State private var nameDraft = ""
     @FocusState private var nameFocused: Bool
 
@@ -57,6 +58,7 @@ struct AjustesView: View {
             accountSection
             recoverySection
             aboutYouSection
+            connectionsSection
             novaSection
             notificationsSection
             dayNotesSection
@@ -126,11 +128,13 @@ struct AjustesView: View {
             .confirmationDialog("Cerrar sesión", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
                 Button("Cerrar sesión", role: .destructive) {
                     nav.showSettings = false
+                    ConnectionsStore.shared.disconnectAll()
                     auth.signOut()
                 }
                 Button("Cancelar", role: .cancel) {}
             } message: {
-                Text("Tus datos seguirán en tu cuenta. En este iPhone, tus avisos y alarmas dejarán de sonar hasta que entres otra vez.")
+                Text("Tus datos seguirán en tu cuenta. En este iPhone, tus avisos y alarmas dejarán de sonar hasta que entres otra vez."
+                     + (ConnectionsStore.shared.records.isEmpty ? "" : " También se cerrarán tus conexiones con otras apps."))
             }
             .alert("Acceso al calendario", isPresented: $showCalendarDeniedAlert) {
                 Button("Abrir Ajustes del iPhone", action: openSystemSettings)
@@ -280,6 +284,25 @@ struct AjustesView: View {
         guard cleaned != (store.personName ?? "") else { return }
         store.updateSettings { $0.preferredName = cleaned }
         nameDraft = cleaned
+    }
+
+    private var connectionsSection: some View {
+        Section {
+            NavigationLink { ConnectionsView().onAppear { openedConnections = true } } label: {
+                HStack(spacing: 8) {
+                    Text("Conexiones")
+                    Spacer(minLength: 0)
+                    if !openedConnections {
+                        Text("Nuevo").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Theme.Colors.focusAccentSoft, in: Capsule())
+                    }
+                }
+            }
+            .accessibilityIdentifier("settings.connections")
+        } footer: {
+            Text("Conecta tu calendario, tus recordatorios y otras apps para que \(AssistantBrand.displayName) te ayude con todo junto.")
+        }
     }
 
     private var novaSection: some View {
@@ -766,6 +789,7 @@ struct AjustesView: View {
         defer { isDeletingAccount = false }
         do {
             try await auth.deleteAccount()
+            ConnectionsStore.shared.disconnectAll()
             guard store.accountGeneration == generation else { return }
             store.clearAllLocalData()
             nav.showSettings = false

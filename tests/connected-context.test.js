@@ -269,6 +269,13 @@ test('un permiso vencido pide conectar de nuevo; no se confunde con una falla pa
   assert.equal('expired' in sanitizeConnected({ sources: ['todoist'] }), false)
 })
 
+test('reconoce Recordatorios como lo escribe el ejemplo de la app', () => {
+  const none = { available: ['reminders'], sources: [], unavailable: [], counts: {}, items: [] }
+  assert.match(connectedNote('¿Qué tengo pendiente en Recordatorios?', none), /No tiene conectado Recordatorios/)
+  assert.match(connectedNote('Dime qué hay en Recordatorios', { ...none, sources: ['reminders'], expired: ['reminders'] }), /venció o lo quitaron/)
+  assert.equal(connectedNote('Ponme dos recordatorios mañana', none), '')
+})
+
 test('si hay cosas que no se enviaron, no dice que no hay nada más', () => {
   const link = { available: ['reminders'], sources: ['reminders'], unavailable: [], counts: { reminders: 3 }, items: [] }
   assert.match(connectedNote('¿qué tengo en enero?', link), /En Recordatorios hay más cosas que no ves/)

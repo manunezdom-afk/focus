@@ -7,7 +7,8 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
     /// `morningBrief` es el saludo del día, a la hora en que se abra Focus.
     /// `habit` propone algo que la persona suele hacer ese día de la semana.
     /// `series` ofrece seguir con algo de todos los días que está por acabarse.
-    enum Kind: String, Codable { case morningBrief, scheduleTask, eveningWrap, moveOverdue, tightAgenda, eventReminder, habit, series }
+    /// `connected` trae algo que vence hoy en otra app conectada y no está en Focus.
+    enum Kind: String, Codable { case morningBrief, scheduleTask, eveningWrap, moveOverdue, tightAgenda, eventReminder, habit, series, connected }
 
     /// `delivered` es un mensaje sin decisión pendiente. Los demás estados
     /// describen el ciclo de una propuesta.
@@ -21,6 +22,8 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
         case addHabit(title: String, start: Date, end: Date?, section: EventSection, isReminder: Bool, reminderOffsets: [Int])
         /// Dos semanas más de una serie; `lastID` es su última fecha.
         case extendSeries(lastID: UUID)
+        /// Sumar a las tareas algo que la persona tiene en otra app. Allá no cambia nada.
+        case addConnected(title: String, day: Date, time: Date?)
     }
 
     /// Estable para el mismo motivo y el mismo día: evita repetir un mensaje
@@ -41,6 +44,7 @@ enum HilanteInitiativePlanner {
     static let windowLength: TimeInterval = 30 * 60
     static let proposalSpacing: TimeInterval = 30 * 60
     static let dailyProposalLimit = 4
+    static let connectedPrefix = "connected-"
     static let retention: TimeInterval = 14 * 24 * 60 * 60
     private static let openingMinute = 8 * 60
     private static let closingMinute = 21 * 60
@@ -58,7 +62,7 @@ enum HilanteInitiativePlanner {
     static func candidates(
         tasks: [FocusTask], events: [FocusEvent], now: Date, calendar: Calendar = .current, canRemind: Bool = false,
         name: String? = nil, habits: [PersonalHabits.Weekly] = [], lead: Int = reminderLead,
-        endingSeries: [DailySeries] = [], about: AboutMe = AboutMe([])
+        endingSeries: [DailySeries] = [], about: AboutMe = AboutMe([]), connected: [ConnectedItem] = []
     ) -> [HilanteInitiative] {
         let today = calendar.startOfDay(for: now), hours = about.hours(from: openingMinute, to: closingMinute)
         guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
@@ -130,6 +134,18 @@ enum HilanteInitiativePlanner {
                 ))
                 proposedHabits += 1
             }
+        }
+
+        // Lo que vence hoy en otra app y no está aquí. Se propone una vez: el identificador es el de esa cosa.
+        for item in connected where item.isTask {
+            guard let due = item.date, calendar.isDate(due, inSameDayAs: now), !item.hasTime || due > now,
+                  !isInFocus(item.title, tasks: tasks, events: events) else { continue }
+            let place = item.source == .reminders ? "En tus Recordatorios" : "En \(item.source.name)"
+            result.append(make(
+                connectedPrefix + item.id, .connected,
+                "\(place) tienes «\(item.title)» para hoy\(item.hasTime ? " a las \(clock(due, calendar))" : "") y no está en Focus. ¿Lo sumo a tus tareas?",
+                proposal: .addConnected(title: item.title, day: today, time: item.hasTime ? due : nil), action: "Sumar a mis tareas"
+            ))
         }
 
         // Un candidato por pendiente: si se descarta uno, el siguiente puede proponerse más tarde.
@@ -230,7 +246,14 @@ enum HilanteInitiativePlanner {
             }
         case .extendSeries(let lastID):
             return endingSeries.contains { $0.last.id == lastID }
+        case .addConnected(let title, _, let time):
+            return time.map { $0 > now } ?? true && !isInFocus(title, tasks: tasks, events: events)
         }
+    }
+
+    private static func isInFocus(_ title: String, tasks: [FocusTask], events: [FocusEvent]) -> Bool {
+        let key = PersonalHabits.normalized(title)
+        return tasks.contains { PersonalHabits.normalized($0.title) == key } || events.contains { PersonalHabits.normalized($0.title) == key }
     }
 
     private static let weekdays = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]

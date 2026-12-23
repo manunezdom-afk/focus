@@ -54,8 +54,21 @@ final class NavigationCoordinator: ObservableObject {
     @Published var pendingAdviceTaskID: UUID?
     @Published var pendingCalendarDate: Date?
     @Published var showSettings = false
+    /// Las novedades de una actualización.
+    @Published var showNews = false
+    /// Entró por un aviso, un widget o un enlace, o ya está escribiendo: no se le interrumpe.
+    private(set) var cameForSomething = false
     /// Sube cada vez que se abre la conversación, aunque ya estuviera a la vista.
     @Published private(set) var novaOpenings = 0
+
+    func startedSomething() { cameForSomething = true }
+
+    /// Lo que la persona tocó fuera de la app manda sobre lo que estuviera abierto encima.
+    func clearTheWay() {
+        cameForSomething = true
+        showSettings = false
+        showNews = false
+    }
 
     func openNova(prompt: String? = nil, segment: NovaSegment? = nil) {
         if let prompt, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -71,7 +84,7 @@ final class NavigationCoordinator: ObservableObject {
     }
 
     func openAdvice(_ tap: LocalNotificationService.AdviceTap, tasks: [FocusTask], now: Date = Date()) {
-        showSettings = false
+        clearTheWay()
         pendingAdviceTaskID = nil
         if tap.expiresAt > now, tap.destination == .tasks, let id = tap.taskID,
            tasks.contains(where: { $0.id == id && !$0.done }) {
@@ -85,7 +98,7 @@ final class NavigationCoordinator: ObservableObject {
     /// Toque en el aviso de un pendiente por vencer: lo deja a la vista en
     /// Pendientes, o abre la lista si ya se hizo o se borró.
     func openTask(_ id: UUID, tasks: [FocusTask]) {
-        showSettings = false
+        clearTheWay()
         pendingAdviceTaskID = tasks.contains(where: { $0.id == id && !$0.done }) ? id : nil
         selectedTab = .tareas
     }
@@ -93,7 +106,7 @@ final class NavigationCoordinator: ObservableObject {
     /// Toque en el aviso de una actividad: la de otro día se ve en Agenda. La de hoy, la que ya
     /// no existe y un recordatorio que quedó sin marcar se ven en Hoy.
     func openEvent(_ id: UUID?, events: [FocusEvent], now: Date = Date()) {
-        showSettings = false
+        clearTheWay()
         guard let event = events.first(where: { $0.id == id }), !Calendar.current.isDate(event.startTime, inSameDayAs: now),
               event.isReminder != true || event.startTime > now else { return selectedTab = .miDia }
         openCalendar(on: event.startTime)
@@ -102,7 +115,7 @@ final class NavigationCoordinator: ObservableObject {
     func openSettings() { showSettings = true }
 
     func open(_ link: WidgetBridge.Link) {
-        showSettings = false
+        clearTheWay()
         switch link {
         case .today: selectedTab = .miDia
         case .tasks: selectedTab = .tareas
@@ -142,6 +155,15 @@ struct MainTabView: View {
     @StateObject private var toast = ToastManager()
     @ObservedObject private var notificationService = LocalNotificationService.shared
     @ObservedObject private var deepLinks = DeepLinkInbox.shared
+
+    /// Lo nuevo de la actualización, una sola vez y sin interrumpir a quien venía a otra cosa.
+    private func offerNews() async {
+        guard WhatsNew.isPending() else { return }
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        guard !Task.isCancelled, !nav.cameForSomething, !nav.showSettings, nav.selectedTab == .miDia else { return }
+        WhatsNew.markSeen()
+        nav.showNews = true
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -190,6 +212,12 @@ struct MainTabView: View {
                 .environmentObject(toast)
 
         }
+        .sheet(isPresented: $nav.showNews) { 
+            // El calendario ya se podía conectar antes: a quien lo tiene no se le anuncia.
+            WhatsNewView(name: store.personName, connectors: Connector.available.filter { $0 != .calendar || !store.showsPhoneCalendar })
+                .environmentObject(nav)
+        }
+        .task { await offerNews() }
         .onChange(of: nav.selectedTab) { oldValue, newValue in
             if newValue == .ajustes {
                 nav.selectedTab = oldValue == .ajustes ? .miDia : oldValue
@@ -214,7 +242,7 @@ struct MainTabView: View {
             notificationService.pendingNoteTap = nil
             guard tap.owner == FocusLocalStore.scopedStorageKey(for: "advice") else { return }
             store.openDayNote(tap.noteID)
-            nav.showSettings = false
+            nav.clearTheWay()
             nav.openNova()
         }
         .onChange(of: nav.selectedTab) { _, tab in

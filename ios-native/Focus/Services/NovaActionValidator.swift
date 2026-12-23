@@ -498,8 +498,23 @@ enum NovaMemoryPrivacy {
 
     /// Igual que en el servidor. Una alergia no está: lo que se puede comer sirve para proponer.
     static func isSensitive(_ text: String) -> Bool {
-        has(#"\b(?:salud|diagnostic\w*|enfermedad\w*|cancer|diabet\w*|asma|asmatic\w*|epilep\w*|hipertens\w*|tdah|autis\w*|vih|embaraz\w*|medicaci\w*|medicament\w*|pastillas?|remedios?|insulina|antidepresiv\w*|psicolog\w*|psiquiatr\w*|terapeutas?|terapia|depresi\w*|ansiedad|sexual\w*|orientacion|religio\w*|catolic\w*|musulman\w*|judi[ao]s?|politic\w*|sueldo|salario|deudas?|credito|prestamo|hipoteca|cuenta bancaria|rut|pasaporte|documento de identidad)\b|\b(?:gan[oa]s?|deb[oe]s?|me pagan|te pagan)\b[^.\n]{0,20}\d[\d.]{2,}|\b(?:gan[oa]s?|deb[oe]s?|me pagan|te pagan)\b[^.\n]{0,20}\bmil(?:lon(?:es)?)?\b"#, text)
-            || isSecret(text)
+        has(#"\b(?:salud|diagnostic\w*|enfermedad\w*|cancer|diabet\w*|asma|asmatic\w*|epilep\w*|hipertens\w*|tdah|autis\w*|vih|embaraz\w*|medicaci\w*|medicament\w*|pastillas?|remedios?|insulina|antidepresiv\w*|psicolog\w*|psiquiatr\w*|terapeutas?|terapia|depresi\w*|ansiedad|sexual\w*|orientacion|religio\w*|catolic\w*|musulman\w*|judi[ao]s?|politic\w*|sueldo|salario|deudas?|credito|prestamo|hipoteca|cuenta bancaria|rut|pasaporte|documento de identidad)\b"#, text)
+            || tellsAnAmount(text) || isSecret(text)
+    }
+
+    /// «Gano 900 mil», «debo 3 millones», «te pagan 2.5M». Las cantidades en palabras se miran una por
+    /// una: en iOS 17 la expresión dejaba pasar los millones (visto el 23-12-2026).
+    private static func tellsAnAmount(_ text: String) -> Bool {
+        if has(#"\b(?:gan[oa]s?|deb[oe]s?|me pagan|te pagan)\b[^.\n]{0,20}\d[\d.]{2,}"#, text) { return true }
+        let words = AboutMe.fold(text).split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        return words.indices.contains { index in
+            guard ["gano", "gana", "ganas", "debo", "debe", "debes", "pagan"].contains(words[index]) else { return false }
+            // «900mil» y «3m» van pegados al número.
+            return words[(index + 1)...].prefix(6).contains { word in
+                let unit = String(word.drop { $0.isNumber })
+                return ["mil", "millon", "millones", "lucas", "palos"].contains(unit) || (unit != word && ["k", "m", "mm"].contains(unit))
+            }
+        }
     }
 
     /// Una clave o el número de una tarjeta: no se guardan nunca.

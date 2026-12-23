@@ -321,6 +321,8 @@ struct MiDiaView: View {
                 if !Calendar.current.isDate(before, inSameDayAs: now) { lastCompletedTask = nil }
             }
             .task { store.refreshHilanteInitiativesIfAutomatic() }
+            .modifier(ConnectedProposals())
+            .onChange(of: isCovered) { _, covered in if covered { nav.startedSomething() } }
             .onChange(of: nav.pendingCaptureFocus, initial: true) { _, wanted in
                 guard wanted else { return }
                 nav.pendingCaptureFocus = false
@@ -370,7 +372,8 @@ struct MiDiaView: View {
                     }
                     NovaCaptureField(text: $draft, identifier: "capture", placeholder: "Anota o dicta algo",
                                      restoresCarriedDraft: true, focusRequests: captureFocusRequests,
-                                     onFocusChange: { captureFocused = $0 }, isCovered: isCovered) {
+                                     onFocusChange: { captureFocused = $0; if $0 { nav.startedSomething() } },
+                                     onDictationChange: { if $0 { nav.startedSomething() } }, isCovered: isCovered) {
                         // La respuesta aparece arriba: con la lista desplazada, enviar parecía no hacer nada.
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) { proxy.scrollTo(Self.top, anchor: .top) }
                     }
@@ -406,7 +409,7 @@ struct MiDiaView: View {
     }
 
     private var isCovered: Bool {
-        nav.showSettings || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil
+        nav.showSettings || nav.showNews || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil
     }
 
     private func saveTask(_ task: FocusTask, editing: Bool = false) -> Bool {
@@ -937,5 +940,18 @@ struct MiDiaView: View {
 private struct HomeBarBackground: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) { content.toolbarBackground(.hidden, for: .navigationBar) } else { content }
+    }
+}
+
+/// Terminó de leerse otra app, o se conectó o desconectó: puede haber algo para hoy que proponer, o
+/// algo propuesto que ya se hizo allá.
+private struct ConnectedProposals: ViewModifier {
+    @EnvironmentObject private var store: FocusDataStore
+    @ObservedObject private var connections = ConnectionsStore.shared
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: connections.records) { _, _ in store.refreshHilanteInitiativesIfAutomatic() }
+            .onChange(of: connections.problems) { _, _ in store.refreshHilanteInitiativesIfAutomatic() }
     }
 }

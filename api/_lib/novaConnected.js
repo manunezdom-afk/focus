@@ -62,7 +62,7 @@ const sendsMail = /\b(?:mand|envi|escrib|respond|contest|redact)\w*\b[^.?]{0,24}
 const mentions = {
   gmail: text => /\b(?:gmail|bandeja|inbox)\b|\b(?:mis?|el|los|del|al|algun|un) (?:\w+ )?(?:correos?|mails?|e-?mails?)\b/.test(text) && !sendsMail.test(text),
   todoist: text => /\btodoist\b/.test(text), notion: text => /\bnotion\b/.test(text),
-  reminders: text => /\b(?:mis|los|app(?:licacion)? (?:de )?) ?recordatorios\b/.test(text),
+  reminders: text => /\b(?:mis|los|en|(?:app|aplicacion)(?: de)?) recordatorios\b/.test(text),
   calendar: text => /\bgoogle calendar\b|\bcalendario (?:del? )?(?:iphone|telefono|google|apple|celular)\b/.test(text),
 }
 // «¿Qué me llegó?» no nombra el correo: solo habla de él si hay algo conectado.

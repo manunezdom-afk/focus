@@ -27,7 +27,7 @@ test('la ficha de Focus cumple lo que piden Todoist y Notion', async () => {
   const texto = await leer(FICHA), ficha = JSON.parse(texto)
   // El identificador tiene que ser, letra por letra, la dirección donde está publicada, sin redirección de por medio.
   assert.equal(ficha.client_id, 'https://www.usefocus.me/' + FICHA.replace('public/', ''))
-  assert.deepEqual(ficha.redirect_uris, ['https://www.usefocus.me/api/conectar', 'https://www.usefocus.me/conectar'])
+  assert.deepEqual(ficha.redirect_uris, ['https://www.usefocus.me/conectar'])
   assert.equal(ficha.token_endpoint_auth_method, 'none')
   assert.deepEqual(ficha.grant_types, ['authorization_code', 'refresh_token'])
   assert.ok((await stat(new URL(`../${FICHA}`, import.meta.url))).size < 5 * 1024)

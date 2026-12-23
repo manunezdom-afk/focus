@@ -5097,6 +5097,8 @@ final class FocusDataStore: ObservableObject {
     @Published var suggestions: [NovaSuggestion]
     /// Lo que Hilante escribió por iniciativa propia, con su estado.
     @Published private(set) var hilanteInitiatives: [HilanteInitiative] = []
+    /// Las otras apps que la persona conectó. Las pruebas ponen las suyas.
+    var connections = ConnectionsStore.shared
     /// Lo que Focus le escribe durante el día: ver «Mensajes del día».
     @Published private(set) var dayNotes = DayNoteBook()
     private var dayNotesTask: Task<Void, Never>?
@@ -5335,6 +5337,7 @@ final class FocusDataStore: ObservableObject {
             self?.refreshSystemEvents()
         }
         NovaMemoryStore.shared.reloadForCurrentAccount()
+        connections.reloadForCurrentAccount()
         refreshGuestOffer()
         // Hasta que el iPhone conteste vale lo último que se supo.
         if self.schedulesNotifications { notificationsDenied = UserDefaults.standard.bool(forKey: Self.notificationsDeniedKey) }
@@ -5394,6 +5397,9 @@ final class FocusDataStore: ObservableObject {
                 && !(event.externalEventId.map(changed.contains) ?? false)
         }
     }
+
+    /// El calendario del iPhone se ve en Focus.
+    var showsPhoneCalendar: Bool { settings.systemCalendarOn && SystemCalendarService.shared.isAuthorized }
 
     /// Pide el permiso si falta y trae los eventos. Devuelve si quedó conectado.
     func connectSystemCalendar() async -> Bool {
@@ -5865,6 +5871,7 @@ final class FocusDataStore: ObservableObject {
             loadCurrentAccount(guestChoices: choices)
             for (field, text) in drafts where unsentDraft(in: field) == nil { keepDraft(text, in: field) }
             NovaMemoryStore.shared.reloadForCurrentAccount()
+            connections.reloadForCurrentAccount()
             NovaMemoryStore.shared.receive(answers)
             resyncAllLocalNotifications()
         }
@@ -7427,9 +7434,12 @@ final class FocusDataStore: ObservableObject {
             $0.status != .cancelled && $0.startTime >= today.addingTimeInterval(-86_400) && $0.startTime < today.addingTimeInterval(8 * 86_400)
         }.sorted { $0.startTime < $1.startTime }
         let open = tasks.filter { !$0.done }.sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
+        let offered = Set(hilanteInitiatives.filter { $0.kind == .connected }.compactMap(\.messageID))
         let request = NovaService.DayNotesRequest(
             events: Array(around.prefix(40)), tasks: Array(open.prefix(20)),
-            history: novaMessages.suffix(20).map { .init(role: $0.role == .user ? .user : .assistant, content: $0.content, at: $0.timestamp) },
+            // Lo que Focus propuso desde otra app acompaña a la conversación cuando la persona escribe, no a esto.
+            history: novaMessages.filter { !offered.contains($0.id) }.suffix(20)
+                .map { .init(role: $0.role == .user ? .user : .assistant, content: $0.content, at: $0.timestamp) },
             userMemories: settings.novaMemoryEnabled ? NovaMemoryStore.shared.contextForRequest("") : [],
             recent: dayNotes.notes.filter { $0.status != .scheduled }.sorted { $0.at < $1.at }.suffix(14).map(\.text),
             moments: moments, perDay: perDay, name: personName,
@@ -7555,6 +7565,13 @@ final class FocusDataStore: ObservableObject {
     /// Lo que sabe de la persona. Con la memoria apagada, nada.
     var aboutMe: AboutMe { AboutMe(settings.novaMemoryEnabled ? NovaMemoryStore.shared.activeMemories : []) }
 
+    /// Lo que se propuso sumar desde otra app: si allá ya se hizo, se movió o se desconectó, no se insiste.
+    private func isStillPendingElsewhere(_ initiative: HilanteInitiative, calendar: Calendar) -> Bool {
+        guard case .addConnected(_, let day, let time) = initiative.proposal else { return true }
+        let id = String(initiative.id.dropFirst(HilanteInitiativePlanner.connectedPrefix.count))
+        return connections.isStillPending(id, on: day, at: time, calendar: calendar)
+    }
+
     func refreshHilanteInitiatives(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) {
         guard hilanteInitiativeEnabled, !isNovaTyping, novaPendingProposal == nil else { return }
         let agenda = eventsFor(date: now)
@@ -7568,6 +7585,7 @@ final class FocusDataStore: ObservableObject {
         for index in hilanteInitiatives.indices where hilanteInitiatives[index].status == .pending {
             var possible = true
             if case .remind = hilanteInitiatives[index].proposal { possible = canRemind }
+            if !isStillPendingElsewhere(hilanteInitiatives[index], calendar: calendar) { possible = false }
             guard !possible || !HilanteInitiativePlanner.isStillValid(
                 hilanteInitiatives[index], tasks: tasks, events: twoDays, now: now, calendar: calendar, endingSeries: endingSeries
             ) else { continue }
@@ -7583,15 +7601,17 @@ final class FocusDataStore: ObservableObject {
 
         var fresh: [HilanteInitiative] = []
         let lastWritten = hilanteInitiatives.map(\.createdAt).max()
+        // Al abrir la app, lo de las otras apps llega un segundo después: escribir antes le quitaba el turno.
         if lastWritten.map({ now.timeIntervalSince($0) >= HilanteInitiativePlanner.proposalSpacing }) ?? true,
-           !chatAwaitsAnAnswer(now: now) {
+           !chatAwaitsAnAnswer(now: now), !connections.isCatchingUp() {
             let known = Set(hilanteInitiatives.map(\.id))
                 .union(HilanteInitiativePlanner.declinedTheNightBefore(hilanteInitiatives))
             let candidates = HilanteInitiativePlanner.candidates(
                 tasks: tasks, events: twoDays, now: now, calendar: calendar, canRemind: canRemind, name: personName,
                 habits: settings.habitProposalsOn ? learnedHabits(now: now, calendar: calendar) : [],
                 lead: HilanteInitiativePlanner.lead(usual: usualReminderLead(now: now, calendar: calendar)),
-                endingSeries: endingSeries, about: about
+                endingSeries: endingSeries, about: about,
+                connected: connections.justRead(now: now)
             ).filter { !known.contains($0.id) }
             if let note = candidates.first(where: { $0.proposal == nil }) { fresh.append(note) }
             let proposalsToday = hilanteInitiatives.filter {
@@ -7664,7 +7684,7 @@ final class FocusDataStore: ObservableObject {
             appendNovaReply(reply, actionLabels: labels)
         }
         let nextDay = calendar.date(byAdding: .day, value: 1, to: now).map { eventsFor(date: $0) } ?? []
-        guard HilanteInitiativePlanner.isStillValid(
+        guard isStillPendingElsewhere(hilanteInitiatives[index], calendar: calendar), HilanteInitiativePlanner.isStillValid(
             hilanteInitiatives[index], tasks: tasks, events: eventsFor(date: now) + nextDay, now: now, calendar: calendar,
             endingSeries: DailySeries.ending(in: events, now: now, calendar: calendar)
         ) else {
@@ -7710,6 +7730,10 @@ final class FocusDataStore: ObservableObject {
             let day = calendar.isDate(start, inSameDayAs: now) ? "hoy" : "mañana"
             let at = HilanteInitiativePlanner.clock(start, calendar)
             finish(.accepted, reply: "Listo. «\(title)» quedó \(day) a las \(at).", labels: ["\(title) · \(day) \(at)"])
+        case .addConnected(let title, let day, let time):
+            guard addTask(FocusTask(title: title, dueDate: calendar.startOfDay(for: day), dueTime: time)) else { return false }
+            let when = time.map { "hoy a las \(HilanteInitiativePlanner.clock($0, calendar))" } ?? "hoy"
+            finish(.accepted, reply: "Listo. «\(title)» quedó en tus tareas para \(when).", labels: ["\(title) · \(when)"])
         case .extendSeries(let lastID):
             guard let series = DailySeries.ending(in: events, now: now, calendar: calendar).first(where: { $0.last.id == lastID }),
                   let last = commitPreparedNovaEvents(series.next(after: now, calendar: calendar))?.last else { return false }
@@ -9243,6 +9267,11 @@ final class FocusDataStore: ObservableObject {
                     self.novaRequestID = nil
                 }
             }
+            // Lo que venga al caso de las otras apps que la persona conectó.
+            let connected = await connections.context(
+                for: trimmed, previous: history.last { $0.role == .user }?.content,
+                calendarShared: self.settings.systemCalendarOn && self.settings.assistantUsesCalendar == true)
+            guard !Task.isCancelled, self.accountGeneration == generation, self.novaRequestID == requestID else { return }
             do {
                 var request = NovaService.Request(
                     message: trimmed, events: sentEvents,
@@ -9252,7 +9281,7 @@ final class FocusDataStore: ObservableObject {
                     surface: .novaChat, discussedEventIds: discussedIds,
                     userMemories: self.settings.novaMemoryEnabled
                         ? NovaMemoryStore.shared.contextForRequest(trimmed) : [], requestID: requestID,
-                    pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext
+                    pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext, connected: connected
                 )
                 let result: NovaService.Result
                 do {
@@ -10772,6 +10801,7 @@ final class FocusDataStore: ObservableObject {
         retryTask?.cancel()
         retryTask = nil
         cancelNovaRequest()
+        connections.disconnectAll()
         FocusLocalStore.clearAll()
         NovaMemoryStore.shared.clearAll()
         events = []

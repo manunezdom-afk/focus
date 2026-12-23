@@ -1516,7 +1516,7 @@ struct NovaAIConsentSheet: View {
                 }
                 .padding(.top, Theme.Spacing.xl)
 
-                Text("Para responder, tu mensaje, parte de la conversación reciente y el contexto necesario de Focus (eventos, tareas y memorias cuyo uso esté activado) se envían a **OpenAI**, nuestro proveedor de inteligencia artificial. Los eventos del calendario del iPhone van solo si lo permites. No usamos tus datos para publicidad ni los vendemos.")
+                Text("Para responder, tu mensaje, parte de la conversación reciente y el contexto necesario de Focus (eventos, tareas y memorias cuyo uso esté activado) se envían a **OpenAI**, nuestro proveedor de inteligencia artificial. Los eventos del calendario del iPhone y lo de otras apps van solo si las conectas y lo permites. No usamos tus datos para publicidad ni los vendemos.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
