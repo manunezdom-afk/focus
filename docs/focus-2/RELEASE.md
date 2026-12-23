@@ -59,7 +59,7 @@ Descripción para quienes la prueban:
 Qué probar:
 
 > 1. Escribe o dicta varios planes en un solo mensaje, con las horas como te salgan: «mañana dentista a las 4, el viernes cumpleaños de mi mamá y en una hora más tengo que salir».
-> 2. Sigue la conversación: cambia una hora, pide un consejo o contesta «dale».
+> 2. En la pestaña Focus toca «Planear mi día» o «Planear mi semana», ajusta el plan hablando («el sábado no puedo») y pulsa Aplicar.
 > 3. Dile «tengo que salir en 5 minutos» y revisa que llegue el aviso, con Focus abierto y cerrado.
 > 4. Si tu iPhone tiene iOS 26, pídele «despiértame mañana a las 8»: suena como alarma, también en silencio.
 > 5. Trae el calendario de tu iPhone y entra a una videollamada con el botón «Unirse».
@@ -93,7 +93,8 @@ Gratis, sin compras dentro de la app. Primero solo en Latinoamérica: 17 países
 - Idioma principal español (México), con nombre, subtítulo, textos y cinco capturas. Apple pide ahora las de 6,3″ (1206×2622); salen de las de `app-store/screenshots-6.9/` reducidas con `sips`.
 - Inglés (EE. UU.) venía de mayo con el nombre «UseFocus». Lleva una descripción breve que avisa que la app está solo en español.
 - Categoría Productividad, edad 13+ y salida **manual**: aunque Apple la apruebe, no se publica sola.
-- **Al subir el build 55:** cambiar en App Store Connect los textos de «Qué probar» y las notas de revisión por los de arriba (avisos, alarmas y calendario). Lo cargado hoy es del build 54.
+- **Build 57:** subido a App Store Connect el 22-12-2026 a las 20:41 y repartido esa noche por el enlace público (el 55 y el 56 no se distribuyeron). Hay **dos** grupos llamados «focus piloto»: el del enlace es el externo. «Qué probar» de ese build está en español; la descripción y las notas de revisión de «Información para las pruebas» siguen siendo las del build 54: cambiarlas por las de arriba (avisos, alarmas y calendario) antes de la revisión.
+- **En iOS 17 los builds hasta el 57 no pueden bajar la agenda del servidor** («No se pudo actualizar tu día»). Lo corrige el 58; lo que la persona anotó sigue en su iPhone. Antes de repartir un build, correr `gh workflow run ios-anteriores.yml` (iOS 17.5 y 18.6).
 - Build 54 subido. TestFlight: textos para quienes prueban y notas de revisión. Se reutiliza el grupo externo «focus piloto», que ya tiene enlace público con 10 cupos.
 
 ### Preparar la cuenta sin afectar a usuarios existentes
