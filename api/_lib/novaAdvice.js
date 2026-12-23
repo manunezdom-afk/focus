@@ -43,7 +43,7 @@ export function settleOldDays(history = [], { todayISO, tz } = {}) {
   const name = date => ({ [addCivilDays(todayISO, -1)]: 'ayer', [todayISO]: 'hoy', [addCivilDays(todayISO, 1)]: 'mañana', [addCivilDays(todayISO, 2)]: 'pasado mañana' })[date]
     || `el ${weekday(date)} ${Number(date.slice(8))} de ${months[Number(date.slice(5, 7)) - 1]}`
   return history.map(item => {
-    const day = Number.isFinite(item?.at) ? buildDateContext(item.at, tz).todayISO : todayISO
+    const day = item?.day || (Number.isFinite(item?.at) ? buildDateContext(item.at, tz).todayISO : todayISO)
     if (day >= todayISO || typeof item.content !== 'string') return item
     const moved = { 'pasado mañana': 2, 'mañana': 1, hoy: 0, ayer: -1 }
     return { ...item, content: item.content.replace(/(?<![\wáéíóúñ])(?<!(?:la|una|cada)\s)(?:esta (mañana|tarde|noche)|(anoche)|(pasado mañana|mañana|hoy|ayer))(?![\wáéíóúñ])/gi,

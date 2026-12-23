@@ -3,6 +3,7 @@ import { sanitizePendingReview, proposalFromReview } from './novaPendingReview.j
 import { randomUUID } from 'node:crypto'
 import { validTimezone } from './dateContext.js'
 import { sanitizePendingProposal } from './novaPendingProposal.js'
+import { sanitizeConnected } from './novaConnected.js'
 
 // One request budget shared by every provider. Only bounded, expected fields
 // reach a prompt; diagnostics never contain the user's input or provider body.
@@ -30,7 +31,9 @@ export function sanitizeNovaRequest(raw) {
   if (raw.message.length > 4000) return { error: 'message_too_long' }
   if (raw.clientNow != null && (typeof raw.clientNow !== 'number' || !Number.isFinite(raw.clientNow) || Math.abs(raw.clientNow) >= 8.64e15)) return { error: 'invalid_client_time' }
   if (raw.clientTimezone && !validTimezone(raw.clientTimezone)) return { error: 'invalid_timezone' }
-  if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > 80_000) return { error: 'request_too_large' }
+  // Lo de otras apps tiene sus propios topes y se recorta: nunca es motivo para botar el mensaje.
+  const { connected: links, ...own } = raw
+  if (Buffer.byteLength(JSON.stringify(own), 'utf8') > 80_000) return { error: 'request_too_large' }
   const result = {
     message: raw.message.trim(),
     clientNow: typeof raw.clientNow === 'number' && Number.isFinite(raw.clientNow) ? raw.clientNow : undefined,
@@ -58,6 +61,8 @@ export function sanitizeNovaRequest(raw) {
     // Calendar capture does not need the address book or behavioral profile.
     contacts: [], profile: null, behavior: null, location: null,
   }
+  const connected = sanitizeConnected(links)
+  if (connected) result.connected = connected
   result.pendingReview = sanitizePendingReview(raw.pendingReview)
   result.pendingProposal = sanitizePendingProposal(raw.pendingProposal, result.events) || sanitizePendingProposal(proposalFromReview(result.pendingReview), result.events)
   return { body: result }

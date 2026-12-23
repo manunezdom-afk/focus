@@ -69,6 +69,14 @@ function clientUpdates(updates, from) {
 }
 // Lo mismo que NovaMemoryPrivacy en la app: si aquí pasara algo que ella no guarda, diría que falló.
 const secret = /\b(?:contrasenas?|password|pin|cvv|token|tarjeta de credito)\b|\bclaves? (?:privada|secreta)\b|\bclaves?\b[^.\n]{0,30}\d{3,}|(?:\d[ -]?){13,19}/
+// Un correo con esto no llega a la IA. «Tu tarjeta de crédito vence el 5» sirve; el número o el código, no.
+const code = String.raw`(?:[a-z]-?)?(?:\d{4,8}|\d{3}[ -]\d{3})\b`, otherCode = String.raw`(?!s? (?:postal|de (?:reserva|descuento|pedido|compra|seguimiento|promocion|barras|producto|cliente|area|pais|vuelo|vestimenta|curso|sala)))`
+const mailSecret = new RegExp([String.raw`\b(?:contrasenas?|password|passcode|cvv|cvc|token|otp|2fa)\b`, String.raw`\bclaves? (?:privada|secreta|temporal|dinamica|unica|de (?:acceso|internet|un solo uso))\b`, String.raw`\b(?:claves?|pin)\b[^.\n]{0,30}\d{3,}`,
+  String.raw`\b(?:codigo|code)s? (?:de )?(?:verificacion|seguridad|autenticacion|autorizacion|acceso|activacion|un solo uso|inicio de sesion)\b`, String.raw`\b(?:verification|security|login|sign-?in|access|one[- ]time) (?:code|pass\w*)\b`,
+  String.raw`\b(?:codigo|code)${otherCode}[^.\n\d]{0,30}\b${code}`, String.raw`\b${code}[^.\n]{0,12}\b(?:es|is) (?:tu|su|el|your|the)\b[^.\n]{0,24}\b(?:codigo|code|clave|pin)\b`].join('|'))
+// Un número de tarjeta cumple la suma de control; el de seguimiento de un envío, casi nunca.
+const isCard = digits => /^[2-6]/.test(digits) && [...digits].reverse().reduce((sum, digit, index) => sum + (index % 2 ? (digit * 2 > 9 ? digit * 2 - 9 : digit * 2) : Number(digit)), 0) % 10 === 0
+export const carriesSecret = text => mailSecret.test(fold(text)) || (String(text || '').match(/\b\d{4}([ -]?)\d{4}\1\d{4}\1\d{1,7}\b|\b3\d{3}([ -]?)\d{6}\2\d{5}\b/g) || []).some(number => isCard(number.replace(/\D/g, '')))
 // Una alergia no está: lo que se puede comer sirve para proponer, y la persona lo cuenta para eso.
 const money = String.raw`\b(?:gan[oa]s?|deb[oe]s?|me pagan|te pagan)\b[^.\n]{0,20}`
 const sensitive = new RegExp(String.raw`\b(?:salud|diagnostic\w*|enfermedad\w*|cancer|diabet\w*|asma|asmatic\w*|epilep\w*|hipertens\w*|tdah|autis\w*|vih|embaraz\w*|medicaci\w*|medicament\w*|pastillas?|remedios?|insulina|antidepresiv\w*|psicolog\w*|psiquiatr\w*|terapeutas?|terapia|depresi\w*|ansiedad|sexual\w*|orientacion|religio\w*|catolic\w*|musulman\w*|judi[ao]s?|politic\w*|sueldo|salario|deudas?|credito|prestamo|hipoteca|cuenta bancaria|rut|pasaporte|documento de identidad)\b|${money}\d[\d.]{2,}|${money}\bmil(?:lon(?:es)?)?\b`)

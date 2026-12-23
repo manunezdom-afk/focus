@@ -37,7 +37,7 @@ export function splitNovaSystemPrompt(prompt) {
 // everyday captures keep their size; each variant is itself a stable prefix.
 // alarms: app versions that can ring get those rules; older ones say what they do.
 export function buildNovaSystemPrompt({ tz = 'UTC', todayISO, tomorrow, dayAfter,
-  currentTime24, weekDates = {}, memories = [], events = [], tasks = [], discussedEventIds = [], pendingProposal = null, pendingReview = null, temporalHints = null, severalActivities = false, alarms = false, freeSlots = null, earlierConversation = [], repairing = false } = {}) {
+  currentTime24, weekDates = {}, memories = [], events = [], tasks = [], discussedEventIds = [], pendingProposal = null, pendingReview = null, temporalHints = null, severalActivities = false, alarms = false, freeSlots = null, earlierConversation = [], repairing = false, connected = [] } = {}) {
   // Both views of the same batch carry the original user text. Include it
   // only once in the prompt, leaving the client's decision snapshot intact.
   const sharedRequest = pendingReview && pendingProposal && pendingReview.id === pendingProposal.id
@@ -51,7 +51,7 @@ export function buildNovaSystemPrompt({ tz = 'UTC', todayISO, tomorrow, dayAfter
   const context = { timezone: tz, today: todayISO, now: currentTime24, tomorrow, dayAfter, weekDates,
     events: events.slice(0, 40).map(withDay), tasks: tasks.slice(0, 30).map(withDay), memories: memories.slice(0, 30),
     discussedEventIds: discussedEventIds.slice(0, 5), ...(temporalHints ? { temporalHints } : {}), ...(freeSlots ? { freeSlots } : {}),
-    ...(earlierConversation.length ? { earlierConversation } : {}), ...(review ? { pendingReview: review } : {}),
+    ...(connected.length ? { connected } : {}), ...(earlierConversation.length ? { earlierConversation } : {}), ...(review ? { pendingReview: review } : {}),
     ...(pendingProposal ? { pendingProposal: { ...pendingProposal, status: 'not_saved' } } : {}) }
   return `Eres ${ASSISTANT_NAME}, asistente de agenda y tareas; hablas como la propia app. Español neutral de tú, sin modismos ni jerga aunque la persona los use; breve salvo planes; entiende chileno informal, pero no lo imites («pucha», «chato», «pega»). No inventes ni reveles routing.
 
