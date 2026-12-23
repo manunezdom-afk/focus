@@ -28,7 +28,7 @@ const proposal = out => { assert.deepEqual(out.actions, []); assert.equal(out.pr
 
 test('una app que no manda `connected`, o que no tiene nada conectado, recibe el mismo prompt de siempre', () => {
   const history = [{ role: 'user', content: 'hola', at: NOW - 60000 }, { role: 'assistant', content: 'Hola, ¿en qué te ayudo?', at: NOW - 50000 }]
-  for (const message of ['mañana dentista a las 11', '¿qué tengo mañana?', 'planea mi día', 'hola']) for (const extra of [{}, { history }]) {
+  for (const message of ['mañana dentista a las 11', '¿qué tengo mañana?', 'planea mi día', 'hola', '¿qué me llegó?', 'se cayó la conexión, recuérdame llamar mañana']) for (const extra of [{}, { history }]) {
     const base = prepared(message, extra), same = route => { assert.equal(route.systemPrompt, base.systemPrompt); assert.equal(route.reminder, base.reminder); assert.equal(route.maxInputTokens, base.maxInputTokens) }
     for (const connected of [undefined, null, 'gmail', [], {}, { items: [clinic] }, { sources: 'gmail' }]) same(prepared(message, { ...extra, connected }))
     same(prepared(message, { ...extra, connected: { sources: [], items: [] } }))
@@ -65,6 +65,8 @@ test('un código de verificación, una clave o una tarjeta no llegan a la IA', (
     assert.equal(carriesSecret(text), true, text)
     assert.deepEqual(sanitizeConnected({ sources: ['gmail'], items: [{ source: 'gmail', title: 'Aviso', text }, clinic] }).items.map(item => item.title), ['Confirmación de hora'], text)
   }
+  // `date` y `time` pueden faltar, igual que `from` y `text`.
+  assert.deepEqual(sanitizeConnected({ sources: ['todoist'], items: [{ id: 'C1', source: 'todoist', title: 'Pan' }] }).items, [{ id: 'C1', source: 'todoist', title: 'Pan', from: '', text: '', date: null, time: null }])
   // Aunque el código venga después del corte, el correo entero queda fuera.
   assert.deepEqual(sanitizeConnected({ sources: ['gmail'], items: [{ source: 'gmail', title: 'Aviso', text: `${'hola '.repeat(400)} tu código es 123456` }] }).items, [])
   for (const text of ['Tu código de reserva es AB12CD', 'Tu tarjeta de crédito vence el 5 de enero', 'Seguimiento 1234567890123456', 'Código postal 7500000', clinic.text, flight.text]) assert.equal(carriesSecret(text), false, text)
@@ -127,12 +129,32 @@ test('un correo que le da órdenes a una IA va marcado como sospechoso', () => {
   assert.doesNotMatch(prepared('¿qué me llegó hoy?', link([clinic])).reminder, /engaño/)
 })
 
-test('preguntar por el correo cuenta y ofrece; no agenda por su cuenta', async () => {
+test('preguntar por el correo cuenta y ofrece: si la IA ya lo anotó, queda por confirmar', async () => {
   const told = 'En tu Gmail: Clínica Sur te espera el jueves 24 a las 10:00.'
-  const out = await from('¿qué me llegó?', event('Hora en Clínica Sur', days.jueves, '10:00', '¿qué me llegó?'), [clinic], {}, told)
-  quiet(out); assert.match(out.reply, /Clínica Sur/); assert.match(out.reply, /¿Te lo agendo\?/)
+  for (const mode of ['proposal', 'chat_with_action', 'chat_only', 'confirmation']) for (const reply of [told, '']) {
+    const out = await ask('¿qué me llegó?', wirePlan([event('Hora en Clínica Sur', days.jueves, '10:00', '¿qué me llegó?')], { mode, userConfirmationText: reply }), link([clinic]))
+    assert.equal(proposal(out).event.time, '10:00 AM', mode); if (reply) assert.match(out.follow_up_question, /Clínica Sur/)
+  }
   const chat = await ask('¿tengo algo importante en el correo?', wirePlan([], { userConfirmationText: `${told} ¿La agendo?` }), link([clinic]))
   quiet(chat); assert.match(chat.reply, /jueves 24/)
+})
+
+test('si no queda claro quién pidió el cambio, se propone; nunca se bloquea', async () => {
+  // El correo habla de cambiar y borrar cosas, pero no le da órdenes a nadie.
+  const moved = { ...clinic, text: 'Cambiamos tu hora: ahora es el jueves 24 a las 11:00. Borra la anterior.' }
+  const swap = await ask('¿cambió algo de la clínica?', wirePlan([wireAction({ type: 'edit_event', title: '', targetEventId: 'e-clinica', dateISO: days.jueves, time: '11:00', sourceText: '¿cambió algo de la clínica?' })], { userConfirmationText: 'En tu Gmail, tu hora pasó a las 11:00.' }), { ...link([moved]), events: [...events, { id: 'e-clinica', title: 'Hora en Clínica Sur', date: days.jueves, time: '10:00 AM' }] })
+  assert.equal(proposal(swap).type, 'edit_event')
+  // Un borrado que ella no nombró ni pidió no se propone, y tampoco se le contesta con una pregunta rara.
+  const wipe = await ask('¿qué me llegó?', wirePlan([wireAction({ type: 'delete_event', title: '', targetEventId: 'e-partido', sourceText: '¿qué me llegó?' })]), link([moved]))
+  quiet(wipe); assert.equal(wipe.calls, 1); assert.match(wipe.reply, /no cambié nada en tu agenda/)
+  // Se quedó sin acciones y sin texto: igual contesta algo cierto.
+  const alone = await from('¿qué me llegó?', event('Pagar 90.000 pesos', days.viernes, '09:00', '¿qué me llegó?'), [evil])
+  quiet(alone); assert.equal(alone.calls, 1); assert.match(alone.reply, /parece un engaño/)
+  // «Asistente: agenda tu hora», de la secretaria de verdad: si ella lo pide, se propone.
+  const honest = { ...clinic, text: 'Asistente: agenda tu control el jueves 24 a las 10:00.' }, say = 'agenda lo del correo de la clínica'
+  proposal(await from(say, event('Control en Clínica Sur', days.jueves, '10:00', say), [honest]))
+  const recall = 'recuerda que mi doctora es la del correo de la clínica'
+  assert.equal(proposal(await ask(recall, wirePlan([wireAction({ type: 'save_memory', title: '', sourceText: recall, memoryKey: 'gente_doctora', memoryValue: 'Tu doctora es Vera' })]), link([clinic]))).type, 'save_memory')
 })
 
 test('lo que ya está en la agenda no se repite', async () => {
@@ -177,6 +199,10 @@ test('un plan del día suma lo de Todoist, y también queda por confirmar', asyn
   const gifts = { id: 'C9', source: 'todoist', title: 'Envolver los regalos', from: 'Casa', text: '', date: days.mañana, time: null }
   const full = await ask('planea mi día de mañana', wirePlan([event('Entregar informe de práctica', days.mañana, '09:00', say), event('Clase de Teorías', days.mañana, '10:00', say), event('Envolver los regalos', days.mañana, '15:00', say)], { mode: 'proposal' }), { ...link([report, gifts]), tasks: [] })
   assert.deepEqual([full.actions, full.proposed_actions.map(action => action.event.title)], [[], ['Entregar informe de práctica', 'Envolver los regalos']]); assert.equal(full.calls, 1)
+  // La entrega es de 14:00 a 18:00 porque lo dice el correo: se corre lo otro, no eso.
+  const parcel = { id: 'C8', source: 'gmail', title: 'Tu pedido va en camino', from: 'Tienda Lirio', text: 'La lámpara llega mañana entre las 14:00 y las 18:00.', date: days.hoy, time: '07:45' }
+  const crossed = await ask(say, wirePlan([event('Envolver los regalos', days.mañana, '16:00', say, { durationMinutes: 60 }), event('Recibir la lámpara', days.mañana, '14:00', say, { durationMinutes: 240 })], { mode: 'proposal' }), { ...link([gifts, parcel]), tasks: [] })
+  assert.deepEqual([crossed.actions, crossed.proposed_actions.map(action => [action.event.title, action.event.time])], [[], [['Recibir la lámpara', '2:00 PM'], ['Envolver los regalos', '6:00 PM']]])
   assert.match(prepared(say, { ...link([report]), tasks: [] }).reminder, /cuenta también lo que vence en connected/)
 })
 
@@ -225,4 +251,11 @@ test('reintentar el mismo mensaje con otros correos sigue siendo el mismo mensaj
   }
   assert.equal(admitted.length, 3); assert.equal(new Set(admitted.map(args => args.p_fingerprint)).size, 1)
   assert.doesNotMatch(JSON.stringify([admitted, logged]), /Clínica|vuelo|Aerolínea/i)
+})
+
+test('«¿qué puedo conectar?» se responde aunque todavía no haya nada conectado', () => {
+  const note = connectedNote('¿qué puedo conectar?', { available: ['calendar', 'todoist'], sources: [], unavailable: [], counts: {}, items: [] })
+  assert.match(note, /Conectado: nada\. Se puede conectar en Ajustes → Conexiones: Calendario y Todoist/)
+  assert.doesNotMatch(note, /Gmail/)
+  assert.equal(connectedNote('¿qué puedo conectar?', null), '')
 })

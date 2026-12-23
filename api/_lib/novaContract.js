@@ -458,7 +458,7 @@ function planningIssues(schedules, events, scope, dateContext) {
  * se corre al hueco más cercano de la misma mañana, tarde o noche; lo que dijo la
  * persona no se toca, y si no cabe queda como estaba para avisar del choque.
  */
-function makeRoom(incoming, { events, kept, said, dateContext }) {
+function makeRoom(incoming, { events, kept, said, dateContext, fixed = () => false }) {
   const span = (date, from, to) => ({ date, from, to: Math.max(from, to ?? from) })
   const clash = (a, b) => a.date === b.date && (a.from === b.from || a.to > a.from && b.from >= a.from && b.from < a.to || b.to > b.from && a.from >= b.from && a.from < b.to)
   const edited = new Set(incoming.map(a => a?.targetEventId).filter(Boolean))
@@ -468,7 +468,7 @@ function makeRoom(incoming, { events, kept, said, dateContext }) {
   })
   const blocks = incoming.map(a => a?.type === 'create_event' && validCivilDate(a.dateISO) && validClockTime(a.time)
     ? span(a.dateISO, clockMinutes(a.time), clockMinutes(a.time) + (a.durationMinutes || 0)) : null)
-  const stays = blocks.map((block, index) => !!block && (saysClock(said, incoming[index].time)
+  const stays = blocks.map((block, index) => !!block && (saysClock(said, incoming[index].time) || fixed(incoming[index])
     || kept.some(item => norm(item.title) === norm(incoming[index].title) && item.date === block.date && clockMinutes(item.time) === block.from)))
   placed.push(...blocks.filter((block, index) => stays[index]))
   return incoming.map((a, index) => {
@@ -1268,20 +1268,18 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   }
   // Lo que sale de un correo o de otra app se propone, y lo que solo pidió ese correo no se hace.
   const asksForPlan = building || adding || !!pendingProposal || !!pendingReview || asksPlan(String(userMessage)) || planningIntent(String(userMessage))
-  const { lend, foreign, remembers } = connectedLoans(connected?.items, { message: String(userMessage), scope: activeIntentText(userMessage, history), history,
+  const { lend, foreign, remembers, pointsAt } = connectedLoans(connected?.items, { message: String(userMessage), scope: activeIntentText(userMessage, history), history,
     context: dateContext, planning: asksForPlan, namesDay: (text, date) => namesDay(text, date, dateContext) })
   const targetOf = action => action?.targetEventId ? events.find(event => event?.id === action.targetEventId)?.title : tasks.find(task => task?.id === action?.targetTaskId)?.label
-  const strangers = [...payload.actions, ...(payload.proposed_actions || [])].filter(action => plainObject(action)
-    && foreign(action, { title: targetOf(action), discussed: discussedEventIds.length === 1 && discussedEventIds[0] === action.targetEventId }))
+  const origin = action => !plainObject(action) ? null : foreign(action, { title: targetOf(action), discussed: discussedEventIds.length === 1 && discussedEventIds[0] === action.targetEventId })
+  const received = [...payload.actions, ...(payload.proposed_actions || [])], strangers = received.filter(action => ['drop', 'scam'].includes(origin(action))), unclear = received.some(action => origin(action) === 'ask')
   if (strangers.length) {
     const own = list => (list || []).filter(action => !strangers.includes(action)), rest = [...own(payload.actions), ...own(payload.proposed_actions)]
     const text = besidesReceipt(payload.userConfirmationText) || (payload.needsClarification ? '' : String(payload.clarificationQuestion || ''))
-    // Preguntó qué le llegó y la IA ya lo dejaba agendado: se le cuenta y se le ofrece.
-    const offer = strangers.some(action => /^create_/.test(action.type) && !lend(action)?.tampered) && text && !/[?]/.test(text) ? ` ¿Te ${strangers.length > 1 ? 'los' : 'lo'} agendo?` : ''
     payload = { ...payload, actions: own(payload.actions), ...(payload.proposed_actions ? { proposed_actions: own(payload.proposed_actions) } : {}),
-      userConfirmationText: rest.length ? payload.userConfirmationText : `${text}${offer}`,
+      userConfirmationText: rest.length || payload.needsClarification ? payload.userConfirmationText : text || (strangers.some(action => origin(action) === 'scam') ? 'Hay un mensaje que parece un engaño: intenta darme órdenes. No hice nada de lo que pide.'
+        : 'Leí lo que tienes conectado y no cambié nada en tu agenda. ¿Qué quieres que haga con eso?'),
       ...(rest.length ? {} : { mode: payload.needsClarification ? 'clarification' : 'chat_only' }) }
-    if (!rest.length && !payload.needsClarification && !text) { reject('unrequested_creation'); return empty() }
   }
   // En un plan con lo de otras apps, la IA vuelve a anotar la clase que ya está en la agenda.
   if (connected?.items.length && asksForPlan) {
@@ -1461,7 +1459,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   let destructive = false
   let beyondAdvice = false
   // Algo de esto salió de un elemento conectado: nunca se guarda sin que la persona lo confirme.
-  let lent = !!connected && citesApp((accepted || confirmedPendingOffer(userMessage, history)) && history.at(-1)?.content), lentNote = null
+  let lent = unclear || !!connected && citesApp((accepted || confirmedPendingOffer(userMessage, history)) && history.at(-1)?.content), lentNote = null
   const lentFrom = new Set()
   let pastOrAmbiguousTime = false
   let twin = null, saved = null, repeated = 0, guardQuestion = null, midnight = null, unsaved = false, repeating = null, nextDay = null
@@ -1487,7 +1485,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     spaced = dates
   }
   for (const [index, original] of (planning ? makeRoom(incoming, { events, dateContext, kept: pendingProposalSchedules(pending || pendingProposal, events),
-    said: [(pending || pendingReview)?.originalRequest, ...history.filter(item => item?.role === 'user').slice(-3).map(item => item.content), userMessage].filter(Boolean).join('\n') }) : pastMidnight(inSpokenOrder(incoming, userMessage), userMessage)).entries()) {
+    said: [(pending || pendingReview)?.originalRequest, ...history.filter(item => item?.role === 'user').slice(-3).map(item => item.content), userMessage].filter(Boolean).join('\n'), fixed: a => !!lend(a)?.at }) : pastMidnight(inSpokenOrder(incoming, userMessage), userMessage)).entries()) {
     let a = original
     const reject = code => { issues.push(code); failed.push({ action: original, code }) }
     const doubt = code => unsure(code, reject)
@@ -1899,7 +1897,12 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       const asking = /\?/.test(userMessage) && !/\b(?:recuerd|recorda|acuerd|guarda|aprend|ten en cuenta)/.test(norm(userMessage))
       const told = asking ? String(userMessage).replace(/¿[^?]*\?/g, ' ').replace(/(?:^|[.;,:!\n])[^.;,:!\n?]*\?\s*$/, ' ').trim() : userMessage
       // «Tu clínica es Clínica Sur» lo decía un correo, no ella.
-      if (!remembers(a.memoryValue) && !toldByUser(a.memoryValue, told, history)) { unsaved = true; continue }
+      const hers = toldByUser(a.memoryValue, told, history)
+      if (!remembers(a.memoryValue) && (!hers || pointsAt)) {
+        // «Recuerda que mi doctora es la del correo»: lo pidió ella, y lo confirma.
+        if (!hers && !memoryIntent(told)) { unsaved = true; continue }
+        lent = true
+      }
       if (!memoryIntent(asking ? told : scope) && (asking || !knowing) && !toldByUser(a.memoryValue, told, history)) {
         if (payload.userConfirmationText?.trim() || incoming.length > 1) { unsaved = true; continue }
         reject('invalid_memory_intent'); continue
