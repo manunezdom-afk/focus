@@ -531,7 +531,8 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         app.buttons["capture.voice"].tap()
         waitForWords("a las 9", in: app.textViews["capture.input"])
         XCUIDevice.shared.press(.home)
-        Thread.sleep(forTimeInterval: 6)
+        // Las últimas palabras llegan 4 s después de salir, y un Mac lento tarda en salir.
+        Thread.sleep(forTimeInterval: 14)
         app.terminate()
         launch(reset: false)
         waitForWords("Mañana tengo fútbol a las 9 de la noche", in: app.textViews["capture.input"])
@@ -1244,8 +1245,9 @@ final class FocusTabUITests: FocusUITestCase {
         open("Focus")
         let know = app.buttons["nova.starter.know"]
         XCTAssertTrue(know.waitForExistence(timeout: 20))
-        // En un iPhone SE queda detrás del campo de escribir: hay que bajar.
-        for _ in 0..<4 where !know.isHittable { app.swipeUp() }
+        // En un iPhone SE queda detrás del campo de escribir: hay que bajar. (iOS 17 dice que
+        // se puede tocar aunque el campo lo tape.)
+        for _ in 0..<4 where !know.isHittable || know.frame.maxY > app.textViews["nova.input"].frame.minY { app.swipeUp() }
         know.tap()
         XCTAssertTrue(app.staticTexts["¿A qué te dedicas?"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts["know.progress"].label, "Pregunta 1 de 9")

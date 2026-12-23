@@ -110,3 +110,64 @@ final class ActivityTypeTests: XCTestCase {
         XCTAssertEqual(try row("Fútbol", section: "estudio").section, .estudio, "Un tipo válido se respeta")
     }
 }
+
+/// El dibujo que acompaña a cada actividad sale de su nombre.
+final class ActivityArtTests: XCTestCase {
+    func testTheTitleDecidesTheDrawing() {
+        let expected: [(String, ActivityArt?)] = [
+            ("Reunión de equipo", .meeting), ("REUNION con clientes", .meeting), ("Reuniones 1:1", .meeting), ("Preparar la reunión", .meeting),
+            ("Junta con amigos", .friends), ("Junta de vecinos", .meeting), ("Ver la final con amigos", .friends), ("Llamar a Pedro", .call), ("Videollamada con Ana", .video),
+            ("Tengo fútbol a las 8", .football), ("futbol", .football), ("Partido", .football), ("Partido de tenis", .tennis),
+            ("Partido de básquet", .basketball), ("Pádel", .tennis), ("Gym", .gym), ("Entrenamiento de fútbol", .football), ("Correr 5k", .run),
+            ("Clase de yoga", .yoga), ("Clase de inglés", .language), ("Clase", .lesson), ("Examen de cálculo", .exam), ("Examen de sangre", .doctor),
+            ("Ir a buscar a mi hermano", .pickup), ("Buscar a mi hermano al fútbol", .pickup), ("Cumpleaños de la abuela", .birthday),
+            ("Hora al dentista", .dentist), ("Control médico", .doctor), ("Tomar la pastilla", .medicine), ("Llevar al perro al veterinario", .pet),
+            ("Pagar la cuenta de la luz", .pay), ("Comprar pan", .shopping), ("Comprar regalo para mamá", .gift), ("Vuelo a Madrid", .flight),
+            ("Almuerzo en la casa de mi tía", .meal), ("Café con Ana", .coffee), ("Sacar la basura", .trash), ("Taller mecánico", .repair),
+            ("Funeral", .farewell), ("Despertarme", .wake), ("Siesta", .sleep),
+            // Palabras que se parecen y no son: mejor sin dibujo que con uno equivocado.
+            ("Cambio de hora", nil), ("Algo súper importante", nil), ("Salir con la Sofi", nil), ("Barrio Italia", nil), ("Mensaje a todos", nil), ("Ordenar ideas", nil), ("", nil),
+        ]
+        for (title, art) in expected { XCTAssertEqual(ActivityArt.recognize(title), art, title) }
+    }
+
+    func testWithoutAKnownWordTheKindDecides() {
+        XCTAssertEqual(FocusEvent(title: "Algo raro", startTime: Date(), section: .reunion).art, .meeting)
+        XCTAssertEqual(FocusEvent(title: "Algo raro", startTime: Date(), section: .personal).art, .personal)
+        XCTAssertEqual(FocusEvent(title: "Algo raro", startTime: Date(), section: .personal, isReminder: true).art, .reminder)
+        XCTAssertEqual(FocusEvent(title: "Tomar la pastilla", startTime: Date(), section: .reminder, isReminder: true).art, .medicine)
+        XCTAssertEqual(FocusEvent(title: "Algo raro", startTime: Date(), section: .reunion, source: .apple).art, .calendar)
+        XCTAssertEqual(FocusEvent(title: "Clase", startTime: Date(), section: .estudio, subtitle: "Yoga").art, .yoga)
+        for section in EventSection.allCases { XCTAssertNotEqual(ActivityArt.of("Algo raro", kind: section.rawValue), .calendar, section.rawValue) }
+    }
+
+    /// La pantalla se redibuja muchas veces por minuto: el dibujo no puede partir de cero cada vez.
+    @MainActor func testRedrawingTheScreenDoesNotRestartTheDrawing() throws {
+        let view = ActivityArtUIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60)), stage = try XCTUnwrap(view.subviews.first)
+        func show(_ art: ActivityArt) {
+            view.show(art, tint: UIColor(art.color(or: .blue)), motion: .loop)
+            view.layoutIfNeeded()
+        }
+        show(.meeting)
+        let before = stage.subviews
+        XCTAssertFalse(before.isEmpty)
+        show(.meeting)
+        XCTAssertEqual(stage.subviews, before)
+        show(.football)
+        XCTAssertNotEqual(stage.subviews, before)
+    }
+
+    /// Un símbolo que el sistema no conoce deja un hueco, sin ningún error.
+    @MainActor func testEveryDrawingShowsAllItsPieces() {
+        for art in ActivityArt.allCases {
+            XCTAssertNotNil(UIImage(systemName: art.symbol), art.symbol)
+            let view = ActivityArtUIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
+            view.show(art, tint: .systemBlue, motion: .loop)
+            view.layoutIfNeeded()
+            func images(_ view: UIView) -> [UIImageView] { view.subviews.flatMap { images($0) + ($0 is UIImageView ? [$0 as! UIImageView] : []) } }
+            func pieces(_ view: UIView) -> Int { view.subviews.reduce(0) { $0 + ($1.subviews.isEmpty ? 1 : pieces($1)) } }
+            XCTAssertGreaterThan(pieces(view), 0, art.rawValue)
+            for image in images(view) { XCTAssertNotNil(image.image, "\(art.rawValue): falta un símbolo") }
+        }
+    }
+}

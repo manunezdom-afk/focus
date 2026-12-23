@@ -13,6 +13,11 @@ class FocusUITestCase: XCTestCase {
 }
 
 final class FocusCoreFlowTests: FocusUITestCase {
+    /// Un evento de Hoy: su nombre es el botón que lo abre.
+    private func inHome(_ title: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+    }
+
     private var app: XCUIApplication!
 
     override func setUpWithError() throws {
@@ -180,7 +185,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         tab("Tareas")
         XCTAssertTrue(app.staticTexts["Todo en orden"].waitForExistence(timeout: 20))
         tab("Agenda")
-        XCTAssertFalse(app.staticTexts["Fútbol"].exists, "Los ejemplos de la bienvenida no se guardan")
+        XCTAssertFalse(inHome("Fútbol").exists, "Los ejemplos de la bienvenida no se guardan")
     }
 
     func testFirstStepsGuideManualCreationWithoutAccountAndCanBeHidden() {
@@ -576,7 +581,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=activities", "--session-ended"]
         app.launch()
         XCTAssertTrue(element("today.sessionEnded.signIn").waitForExistence(timeout: 30))
-        XCTAssertTrue(app.staticTexts["Reunión de equipo"].exists, "Su día sigue ahí")
+        XCTAssertTrue(inHome("Reunión de equipo").exists, "Su día sigue ahí")
         screenshot("Sesión cerrada, en Hoy")
         app.staticTexts["Entra otra vez a tu cuenta"].tap()
         XCTAssertTrue(element("today.sessionEnded.signIn").exists, "Tocar el texto no abre nada")
@@ -589,7 +594,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         screenshot("Entrar otra vez")
         element("login.notNow").tap()
         XCTAssertTrue(element("today.sessionEnded.signIn").waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["Reunión de equipo"].exists)
+        XCTAssertTrue(inHome("Reunión de equipo").exists)
 
         element("capture.input").tap(); element("capture.input").typeText("Mañana tengo fútbol a las 8")
         element("capture.send").tap()
@@ -629,7 +634,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         connect.tap()
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let deny = system.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["No permitir", "Don’t Allow", "Don't Allow"])).firstMatch
-        let asked = deny.waitForExistence(timeout: 10)
+        let asked = deny.waitForExistence(timeout: 40)
         XCTAssertFalse(app.buttons["voice.cancel"].exists, "El toque abrió el dictado, no el calendario")
         if asked { deny.tap() }
         XCTAssertTrue(app.alerts["Permite el acceso al calendario"].waitForExistence(timeout: 20))
@@ -730,7 +735,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         tab("Hoy")
         // The row identifier is inherited by its hour label and button.
         // Swipe the containing native cell, not the first 49-point text child.
-        let row = app.cells.containing(.staticText, identifier: "Fútbol gesto QA").firstMatch
+        let row = app.cells.containing(NSPredicate(format: "label == %@", "Fútbol gesto QA")).firstMatch
         for _ in 0..<4 where !row.isHittable { app.swipeUp() }
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         // Resolve the row once. Following its moving frame throughout a drag
@@ -760,10 +765,10 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(undo.waitForExistence(timeout: 20))
         app.terminate(); app.launchArguments = ["--ui-testing"]; app.launch()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))
-        XCTAssertFalse(app.staticTexts["Fútbol gesto QA"].exists)
+        XCTAssertFalse(inHome("Fútbol gesto QA").exists)
         tab("Agenda")
         XCTAssertTrue(app.staticTexts["Día libre"].waitForExistence(timeout: 20))
-        XCTAssertFalse(app.staticTexts["Fútbol gesto QA"].exists)
+        XCTAssertFalse(inHome("Fútbol gesto QA").exists)
     }
 
     // MARK: - Avisos y alarmas de verdad
@@ -1222,19 +1227,19 @@ final class FocusCoreFlowTests: FocusUITestCase {
             XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 20))
         }
         tab("Hoy")
-        for (name, _) in examples { XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 20)) }
+        for (name, _) in examples { XCTAssertTrue(inHome(name).waitForExistence(timeout: 20)) }
         screenshot("Hoy con Estudio, Entrenamiento y Reunión")
         tab("Agenda")
         screenshot("Agenda con tres tipos explícitos")
         app.terminate(); app.launchArguments = ["--ui-testing"]; app.launch()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 15))
         tab("Hoy")
-        for (name, _) in examples { XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 20)) }
+        for (name, _) in examples { XCTAssertTrue(inHome(name).waitForExistence(timeout: 20)) }
         screenshot("Tres tipos conservados al reiniciar")
         for (name, category) in examples {
             // En un iPhone chico las últimas quedan bajo la barra para escribir.
-            bringAboveTheBar(app.staticTexts[name])
-            app.staticTexts[name].tap()
+            bringAboveTheBar(inHome(name))
+            inHome(name).tap()
             XCTAssertTrue(app.navigationBars["Editar evento"].waitForExistence(timeout: 20))
             for _ in 0..<5 where !element("event.section").isHittable { app.swipeUp() }
             let type = element("event.section")

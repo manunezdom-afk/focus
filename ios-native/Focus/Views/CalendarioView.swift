@@ -374,30 +374,27 @@ private struct CalendarEventCard: View {
     @EnvironmentObject private var store: FocusDataStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// Con letra grande la hora va arriba, igual que en Hoy: al lado partía las palabras.
+    /// Con letra muy grande el dibujo va arriba: al lado partía las palabras.
     private var layout: AnyLayout {
-        dynamicTypeSize >= .xLarge
+        dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
     }
+
+    private var isDone: Bool { event.status == .done }
 
     var body: some View {
         layout {
-            HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(event.accentColor)
-                    .frame(width: 3, height: 34)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 5) {
+            ActivityArtView(art: event.art, tint: event.artColor, size: 36, motion: isDone ? .still : .loop)
+                .opacity(isDone ? 0.5 : 1)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(event.timeRangeLabel)
                         .font(.subheadline.weight(.semibold).monospacedDigit())
                     if let duration = event.durationLabel {
                         Text(duration).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                     }
                 }
-            }
-            .frame(minWidth: 72, alignment: .leading)
-            VStack(alignment: .leading, spacing: 6) {
                 Text(event.title)
                     .font(.body.weight(.medium))
                     .strikethrough(event.status == .done)
@@ -504,10 +501,15 @@ struct NuevoEventoSheet: View {
                     }
                 }
                 Section("Qué tienes planeado") {
-                    TextField("Título del evento", text: $title, axis: .vertical)
-                        .lineLimit(1...5)
-                        .titleField($title, focused: $titleFocused)
-                        .accessibilityIdentifier("event.title")
+                    HStack(spacing: 12) {
+                        TextField("Título del evento", text: $title, axis: .vertical)
+                            .lineLimit(1...5)
+                            .titleField($title, focused: $titleFocused)
+                            .accessibilityIdentifier("event.title")
+                        // Cambia mientras se escribe.
+                        let art = ActivityArt.of(title, kind: section.rawValue)
+                        ActivityArtView(art: art, tint: art.color(or: section.color), size: 32)
+                    }
                     // Completado por error no había cómo volver atrás, y ya no avisaba.
                     if original?.status == .done {
                         Toggle("Completado", isOn: $completed)

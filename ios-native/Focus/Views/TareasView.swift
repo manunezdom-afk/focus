@@ -174,6 +174,8 @@ struct TareasView: View {
                             .accessibilityHint("Editar tarea")
                             .accessibilityIdentifier("task.edit.\(task.id.uuidString)")
 
+                            TaskArtView(task: task)
+
                             if task.hasSubtasks {
                                 Button {
                                     if expandedTaskIds.contains(task.id) { expandedTaskIds.remove(task.id) }
@@ -296,10 +298,15 @@ struct NuevaTareaSheet: View {
                     }
                 }
                 Section("Qué necesitas hacer") {
-                    TextField("Título de la tarea", text: $title, axis: .vertical)
-                        .lineLimit(1...5)
-                        .titleField($title, focused: $titleFocused)
-                        .accessibilityIdentifier("task.title")
+                    HStack(spacing: 12) {
+                        TextField("Título de la tarea", text: $title, axis: .vertical)
+                            .lineLimit(1...5)
+                            .titleField($title, focused: $titleFocused)
+                            .accessibilityIdentifier("task.title")
+                        if let art = ActivityArt.recognize(title) {
+                            ActivityArtView(art: art, tint: art.color(or: Theme.Colors.focusAccent), size: 32)
+                        }
+                    }
                 }
                 Section {
                     Toggle("Fecha límite", isOn: $hasDueDate)

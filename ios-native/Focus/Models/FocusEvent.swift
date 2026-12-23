@@ -201,6 +201,14 @@ struct FocusEvent: Identifiable, Codable, Hashable {
         })
     }
 
+    /// El dibujo que la acompaña: «Reunión», tres personas; «Fútbol», una pelota.
+    var art: ActivityArt {
+        let words = [title, subtitle ?? ""].joined(separator: " ")
+        // Lo que viene del calendario del iPhone no tiene un tipo elegido por nadie.
+        let kind = isReminder == true ? EventSection.reminder.rawValue : effectiveSource == .local ? section.rawValue : ""
+        return ActivityArt.of(words, kind: kind)
+    }
+
     /// True si la card debe mostrar solo la hora de inicio (sin "15:00–16:00").
     /// Es punto en el tiempo cuando es recordatorio O cuando la duración fue
     /// inferida (no explícita).

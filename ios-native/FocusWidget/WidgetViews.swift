@@ -241,6 +241,12 @@ struct WidgetPalette {
         }
     }
 
+    /// El mismo color que lleva su dibujo en la app.
+    func color(of event: WidgetSnapshot.Event) -> Color {
+        guard fullColor, event.tint == nil, let hue = ActivityArt.of(event.title, kind: event.kind).hue else { return kind(event.kind, tint: event.tint) }
+        return Self.adaptive(hue.light, hue.dark)
+    }
+
     static func symbol(_ raw: String) -> String {
         switch raw {
         case "foco": return "scope"
@@ -390,7 +396,7 @@ private struct WidgetEventRow: View {
     var timeColumn: [String] = []
 
     var body: some View {
-        let color = palette.kind(event.kind, tint: event.tint)
+        let color = palette.color(of: event)
         let label = entry.trailingLabel(event)
         let spoken = [WidgetFormat.range(event), event.title, label].compactMap { $0 }.joined(separator: ", ")
         HStack(spacing: 8) {
@@ -425,7 +431,7 @@ private struct WidgetEventRow: View {
                     .fixedSize()
                     .widgetAccentable()
             } else {
-                Image(systemName: WidgetPalette.symbol(event.kind))
+                Image(systemName: ActivityArt.of(event.title, kind: event.kind).symbol)
                     .font(.caption)
                     .foregroundStyle(color)
                     .widgetAccentable()
@@ -536,7 +542,7 @@ private struct TodaySmall: View {
             if let event = entry.agenda.first {
                 Text(entry.headline(event))
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.kind(event.kind, tint: event.tint))
+                    .foregroundStyle(palette.color(of: event))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .widgetAccentable()
@@ -772,7 +778,7 @@ private struct TodayInline: View {
             Label {
                 Text(entry.isNow(event) ? "Ahora: \(event.title)" : "\(WidgetFormat.time(event.start)) \(event.title)")
             } icon: {
-                Image(systemName: WidgetPalette.symbol(event.kind))
+                Image(systemName: ActivityArt.of(event.title, kind: event.kind).symbol)
             }
             .privacySensitive()
         } else if entry.openTaskCount > 0 {

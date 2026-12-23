@@ -739,6 +739,20 @@ enum HilantePresentationFixture {
                     }
                     store.refreshHilanteInitiatives()
                 }
+                // Un día variado: cada cosa con su dibujo.
+                if mode == "drawings" {
+                    let plans: [(String, Double, EventSection)] = [
+                        ("Reunión de equipo", 10.5, .reunion), ("Almuerzo con la Fran", 13, .personal), ("Dentista", 15.5, .personal),
+                        ("Buscar a mi hermano", 17, .personal), ("Fútbol", 20, .entrenamiento), ("Cumpleaños de Tomás", 21.5, .personal),
+                    ]
+                    for (title, hour, section) in plans {
+                        let start = day.addingTimeInterval(hour * 3600)
+                        _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(3600), section: section))
+                    }
+                    for title in ["Pagar la cuenta de la luz", "Comprar pan", "Ordenar ideas sueltas"] {
+                        _ = store.addTask(FocusTask(title: title, priority: .media, dueDate: day))
+                    }
+                }
                 if ["agenda", "activities"].contains(mode) {
                     _ = store.addEvent(FocusEvent(title: "Reunión de equipo", startTime: day.addingTimeInterval(10.5 * 3600),
                         endTime: day.addingTimeInterval(11 * 3600), section: .reunion))

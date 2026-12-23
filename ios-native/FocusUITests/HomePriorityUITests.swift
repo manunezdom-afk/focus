@@ -71,6 +71,61 @@ final class HomePriorityUITests: FocusUITestCase {
         attachScreenshot("Hoy después de cambiar de pestaña")
     }
 
+    /// Cada actividad lleva su dibujo, se mueve en Hoy y en Agenda, y no detiene a la app.
+    func testEachActivityHasItsOwnMovingDrawing() throws {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=drawings", "--activity-motion"]
+        app.launch()
+        let meeting = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Reunión de equipo"))
+        for tab in ["Hoy", "Agenda"] {
+            openTab(tab)
+            let first = meeting.firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 30))
+            attachScreenshot("Dibujos en \(tab)")
+            // Descansa entre un movimiento y otro: se mira durante un ciclo completo.
+            var seen = Set<Data>()
+            for _ in 0..<18 where seen.count < 2 {
+                let image = try XCTUnwrap(app.screenshot().image.cgImage), scale = CGFloat(image.width) / app.frame.width
+                let row = first.frame.insetBy(dx: 0, dy: -30)
+                let strip = CGRect(x: 0, y: row.minY * scale, width: CGFloat(image.width), height: row.height * scale)
+                seen.insert(try XCTUnwrap(image.cropping(to: strip)?.dataProvider?.data) as Data)
+                Thread.sleep(forTimeInterval: 0.35)
+            }
+            XCTAssertGreaterThan(seen.count, 1, "Los dibujos están quietos en \(tab)")
+            app.swipeUp()
+            attachScreenshot("Más dibujos en \(tab)")
+            app.swipeDown()
+        }
+        openTab("Tareas")
+        attachScreenshot("Dibujos en Tareas")
+        openTab("Hoy")
+        meeting.firstMatch.tap()
+        XCTAssertTrue(element("event.title").waitForExistence(timeout: 20))
+        attachScreenshot("Dibujo al editar")
+    }
+
+    /// Con letra grande el dibujo no le quita el espacio al nombre ni se sale de la pantalla.
+    func testTheDrawingsMakeRoomForLargeText() {
+        for size in ["XL", "AccessibilityXL"] {
+            app.terminate()
+            app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=drawings",
+                                   "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
+            app.launch()
+            for tab in ["Hoy", "Agenda"] {
+                openTab(tab)
+                let meeting = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Reunión de equipo")).firstMatch
+                XCTAssertTrue(meeting.waitForExistence(timeout: 30))
+                attachScreenshot("\(tab) con letra \(size)")
+                for _ in 0..<2 { app.swipeUp() }
+                attachScreenshot("\(tab) más abajo con letra \(size)")
+                for row in app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Dentista")).allElementsBoundByIndex where row.isHittable {
+                    XCTAssertGreaterThanOrEqual(row.frame.minX, 0)
+                    XCTAssertLessThanOrEqual(row.frame.maxX, app.frame.width)
+                }
+            }
+        }
+    }
+
     /// Antes de iOS 26 el sistema no difumina lo que pasa bajo la barra: al deslizar, el
     /// saludo se leía encima de los botones.
     func testTheGreetingNeverShowsThroughTheTopBar() throws {

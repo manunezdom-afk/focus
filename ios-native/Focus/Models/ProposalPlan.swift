@@ -14,6 +14,12 @@ struct ProposalLine: Identifiable, Equatable {
     var detail: String?
     var section: EventSection?
 
+    /// Una tarea sin nada reconocible o algo para recordar no llevan dibujo.
+    var art: ActivityArt? {
+        guard kind != .other else { return nil }
+        return section.map { ActivityArt.of(title, kind: $0.rawValue) } ?? ActivityArt.recognize(title)
+    }
+
     /// «16:00» o «16:00–17:30».
     var hours: String? {
         guard let start else { return nil }

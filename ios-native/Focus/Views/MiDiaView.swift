@@ -575,6 +575,7 @@ struct MiDiaView: View {
             }.accessibilityLabel("Ver agenda")
         }
         eventRow(next, featured: agendaLeads)
+            .background(Theme.Colors.surface.opacity(agendaLeads ? 0 : 0.55), in: Self.cardSlice(first: true, last: true))
         }
     }
 
@@ -584,9 +585,21 @@ struct MiDiaView: View {
         // corta y los títulos empiezan a la misma altura.
         let widest = later.map(\.startTime).max { Self.hour($0).count < Self.hour($1).count }
         sectionTitle("Después", count: later.count)
-        ForEach(later) { event in
+        // Una sola tarjeta con una línea entre un evento y otro. Cada uno sigue siendo una fila
+        // de la lista: así se borra deslizando.
+        ForEach(Array(later.enumerated()), id: \.element.id) { index, event in
+            let isLast = index == later.count - 1
             eventRow(event, widestHour: widest)
+                .padding(.vertical, 3)
+                .background(Theme.Colors.surface.opacity(0.55), in: Self.cardSlice(first: index == 0, last: isLast))
+                .overlay(alignment: .bottom) { if !isLast { Divider().padding(.horizontal, 14) } }
+                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
         }
+    }
+
+    private static func cardSlice(first: Bool, last: Bool) -> UnevenRoundedRectangle {
+        let top: CGFloat = first ? 22 : 0, bottom: CGFloat = last ? 22 : 0
+        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
     }
 
     @ViewBuilder private var syncNotice: some View {
@@ -728,6 +741,7 @@ struct MiDiaView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("today.priority.task.open.\(task.id.uuidString)")
+            TaskArtView(task: task).padding(.trailing, 4)
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
     }
@@ -817,58 +831,19 @@ struct MiDiaView: View {
     private static func hour(_ date: Date) -> String { date.formatted(.dateTime.hour().minute()) }
 
     private func eventRow(_ event: FocusEvent, widestHour: Date? = nil, overdue: Bool = false, featured: Bool = false) -> some View {
-        // Con letra grande, la hora al lado le quitaba el espacio al título y en un
-        // iPhone chico partía las palabras: va arriba.
-        let stacked = dynamicTypeSize >= .xLarge
-        let inList = !stacked && !featured
-        let layout = (stacked || featured)
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        // En la tarjeta grande y con letra grande, el dibujo acompaña a todo lo demás; en la
+        // lista va entre la hora y el nombre.
+        let huge = dynamicTypeSize.isAccessibilitySize, inList = !featured && dynamicTypeSize < .xLarge
+        let layout = huge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: featured ? .center : .top, spacing: 14))
         return layout {
-            VStack(alignment: .leading, spacing: 4) {
-                ZStack(alignment: .leading) {
-                    if inList, let widestHour { Text(Self.hour(widestHour)).hidden() }
-                    Text(Self.hour(event.startTime)).minimumScaleFactor(0.8)
-                }
-                .font(featured ? .largeTitle.weight(.semibold).monospacedDigit() : .subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(featured ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
-                .lineLimit(1)
-                .fixedSize(horizontal: inList, vertical: false)
-                if overdue { Text(event.startTime, format: .dateTime.day().month(.abbreviated)).font(.caption).foregroundStyle(Theme.Colors.danger) }
-            }.frame(minWidth: inList ? 62 : nil, alignment: .leading)
-            if !stacked && !featured {
-                RoundedRectangle(cornerRadius: 2).fill(event.accentColor).frame(width: 3)
-                    .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                Button { editingEvent = event } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 6) {
-                            Image(systemName: event.effectiveSource == .local ? event.section.symbol : "calendar")
-                                .font(.caption).foregroundStyle(event.accentColor).accessibilityHidden(true)
-                            Text(event.title).font(featured ? .title2.weight(.semibold) : .body.weight(.medium)).foregroundStyle(.primary)
-                        }
-                        if let subtitle = event.subtitle, !subtitle.isEmpty {
-                            Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        if let place = event.placeLabel {
-                            Label(place, systemImage: "mappin").font(.caption).foregroundStyle(.secondary)
-                        }
-                        if event.alertLabel != nil { reminderDetails(event, offsets: event.reminderOffsets ?? []) }
-                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }.buttonStyle(.plain)
-                if let link = event.link { EventLinkButton(link: link) }
-            }
-            if event.isReminder == true && event.effectiveSource == .local {
-                Button {
-                    if store.completeReminder(event) { toast.success("Recordatorio completado") }
-                } label: { Image(systemName: "checkmark.circle").font(.title2).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                .accessibilityLabel("Completar recordatorio \(event.title)")
-            }
+            if !inList && (!featured || huge) { ActivityArtView(art: event.art, tint: event.artColor, size: 40) }
+            eventDetails(event, widestHour: widestHour, overdue: overdue, featured: featured, inList: inList)
+            if featured && !huge { ActivityArtView(art: event.art, tint: event.artColor, size: 62) }
         }.fixedSize(horizontal: false, vertical: true)
         .padding(featured ? 22 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // La hora, la barra de color y los bordes abren la actividad, igual que el título.
+        // La hora, el dibujo y los bordes abren la actividad, igual que el título.
         .contentShape(Rectangle())
         .onTapGesture { editingEvent = event }
         .background {
@@ -887,6 +862,47 @@ struct MiDiaView: View {
                     toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo."))
                 }
             } label: { Label("Eliminar", systemImage: "trash") }.buttonStyle(.automatic).tint(.red)
+        }
+    }
+
+    private func eventDetails(_ event: FocusEvent, widestHour: Date?, overdue: Bool, featured: Bool, inList: Bool) -> some View {
+        // Con letra grande, la hora al lado le quitaba el espacio al título y en un
+        // iPhone chico partía las palabras: va arriba.
+        let layout = inList ? AnyLayout(HStackLayout(alignment: .top, spacing: 14)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+        return layout {
+            VStack(alignment: .leading, spacing: 4) {
+                ZStack(alignment: .leading) {
+                    if inList, let widestHour { Text(Self.hour(widestHour)).hidden() }
+                    Text(Self.hour(event.startTime)).minimumScaleFactor(0.8)
+                }
+                .font(featured ? .largeTitle.weight(.semibold).monospacedDigit() : .subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(featured ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: inList, vertical: false)
+                if overdue { Text(event.startTime, format: .dateTime.day().month(.abbreviated)).font(.caption).foregroundStyle(Theme.Colors.danger) }
+            }.frame(minWidth: inList ? 62 : nil, minHeight: inList ? 44 : nil, alignment: .leading)
+            if inList { ActivityArtView(art: event.art, tint: event.artColor).frame(height: 44) }
+            VStack(alignment: .leading, spacing: 10) {
+                Button { editingEvent = event } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(event.title).font(featured ? .title2.weight(.semibold) : .body.weight(.medium)).foregroundStyle(.primary)
+                        if let subtitle = event.subtitle, !subtitle.isEmpty {
+                            Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        if let place = event.placeLabel {
+                            Label(place, systemImage: "mappin").font(.caption).foregroundStyle(.secondary)
+                        }
+                        if event.alertLabel != nil { reminderDetails(event, offsets: event.reminderOffsets ?? []) }
+                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }.buttonStyle(.plain)
+                if let link = event.link { EventLinkButton(link: link) }
+            }
+            if event.isReminder == true && event.effectiveSource == .local {
+                Button {
+                    if store.completeReminder(event) { toast.success("Recordatorio completado") }
+                } label: { Image(systemName: "checkmark.circle").font(.title2).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                .accessibilityLabel("Completar recordatorio \(event.title)")
+            }
         }
     }
 

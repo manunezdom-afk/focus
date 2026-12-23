@@ -204,5 +204,5 @@ En los builds 62 y 63, varias pruebas de iOS 18.6 dejaban a Focus sin responder 
 - **Causa:** en desarrollo, Hoy se ponía la hora en el `.onAppear` de su lista (`#if DEBUG`). Desde el 62 la lista está dentro de `ScrollViewReader`: en iOS 18, cambiar la hora la redibujaba, la lista aparecía otra vez y volvía a cambiarla. Quitar cualquiera de las dos cosas lo resolvía.
 - **A quién afectaba:** ese paso no se compila en la versión que se reparte, así que lo más probable es que a nadie le pasara. No se comprobó en un iPhone con iOS 18.
 - **Por qué no se veía con todas las pruebas:** las que usan `--home-preview=` fijan la hora, y ponerse la misma hora no redibuja nada.
-- **Comprobado con el 64 en iOS 18.6:** las 7 pruebas que se congelaban, dos vueltas (14 de 14), y `testFocusKeepsRespondingWithTheRealClockAndAdvice`, con la hora real y los consejos encendidos, tres vueltas. En iOS 26.4, 534 pasan y ninguna falla.
+- **Comprobado con el 64 en iOS 18.6:** las 7 pruebas que se congelaban, dos vueltas (14 de 14), y `testFocusKeepsRespondingWithTheRealClockAndAdvice`, con la hora real y los consejos encendidos, tres vueltas. En iOS 26.4, 534 pasan y ninguna falla. El resto de las pruebas en iOS 18.6: el grupo grande, 512 de 512.
 - **Si vuelve a pasar:** `ios-anteriores.yml` imprime `PEGADA` con las funciones donde está detenida la app.

@@ -452,7 +452,8 @@ private struct ProposalLineRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .subheadline) private var hourWidth: CGFloat = 46
 
-    private var tint: Color { line.kind == .removal ? Theme.Colors.danger : line.section?.color ?? Theme.Colors.focusAccent }
+    private var tint: Color { line.kind == .removal ? Theme.Colors.danger : line.art?.color(or: typeColor) ?? typeColor }
+    private var typeColor: Color { line.section?.color ?? Theme.Colors.focusAccent }
     private var symbol: String {
         switch line.kind {
         case .task: return "circle"
@@ -467,10 +468,13 @@ private struct ProposalLineRow: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
         layout {
             if dynamicTypeSize.isAccessibilitySize {
-                if let hours = line.hours { Text(hours).foregroundStyle(tint) }
+                HStack(spacing: 12) {
+                    drawing
+                    if let hours = line.hours { Text(hours).foregroundStyle(tint) }
+                }
             } else {
                 leading.frame(width: hourWidth, alignment: .leading)
-                Capsule().fill(tint).frame(width: 3)
+                if line.art == nil { Capsule().fill(tint).frame(width: 3) } else { drawing }
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(line.title).fontWeight(.medium).foregroundStyle(Theme.Colors.textPrimary)
@@ -485,6 +489,12 @@ private struct ProposalLineRow: View {
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([line.hours?.replacingOccurrences(of: "–", with: " a "), line.title, line.detail].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    @ViewBuilder private var drawing: some View {
+        if let art = line.art {
+            ActivityArtView(art: art, tint: tint, size: 28, motion: line.kind == .removal ? .still : .loop)
+        }
     }
 
     @ViewBuilder private var leading: some View {
@@ -507,12 +517,19 @@ private struct NovaSavedActionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(labels.count == 1 ? "Guardado en Focus" : "Guardados en Focus")
-                .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Theme.Colors.success).accessibilityHidden(true)
+                Text(labels.count == 1 ? "Guardado en Focus" : "Guardados en Focus")
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .font(.caption)
             ForEach(Array(labels.enumerated()), id: \.offset) { _, label in
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(Theme.Colors.success).accessibilityHidden(true)
+                HStack(spacing: 10) {
+                    // Solo el nombre: el día y la hora que siguen no dicen de qué es.
+                    if !label.hasPrefix("Recordaré"), let art = ActivityArt.recognize(label.components(separatedBy: " · ")[0]) {
+                        ActivityArtView(art: art, tint: art.color(or: Theme.Colors.focusAccent), size: 28)
+                    }
                     Text(label).fontWeight(.medium).foregroundStyle(Theme.Colors.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }.font(.subheadline)

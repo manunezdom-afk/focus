@@ -90,7 +90,7 @@ enum Theme {
                     blue: CGFloat(value & 0xFF) / 255, alpha: 1)
         }
 
-        private static func adaptive(light: UInt, dark: UInt) -> Color {
+        static func adaptive(light: UInt, dark: UInt) -> Color {
             Color(uiColor: UIColor { traits in
                 rgb(traits.userInterfaceStyle == .dark ? dark : light)
             })
