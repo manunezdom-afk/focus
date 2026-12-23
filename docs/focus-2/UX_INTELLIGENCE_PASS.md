@@ -53,17 +53,28 @@ La [evaluación remota final V8](qa/ai-experience-remote-final.json) ejecutó lo
 
 ## Dictado implementado
 
-`VoiceDictationSheet` es una hoja compacta de 390 puntos, ampliable al editar y con presentación grande para tamaños de accesibilidad. Integra transcripción progresiva, terminar, corregir, dictar más, volver al texto y enviar por el mismo compositor/consentimiento. El usuario puede cancelar sin enviar.
+**Desde el build 60 se dicta dentro del campo, como en Claude Code** (pedido del dueño, 23-12-2026). Ya no hay una hoja aparte: `VoiceDictationSheet` y la marca orbital que escuchaba se quitaron.
 
-Build 35 elimina el `minHeight: 44` duplicado dentro de las etiquetas Terminar/Enviar; `FocusPrimaryButtonStyle` mantiene su mínimo de 54 puntos. La [captura revisada](qa/native-ux-build35/voice-compact-denied-dark.png) muestra «Volver al texto» completo con margen inferior en el detent original de 390, incluso con permiso denegado y borrador. No se amplió la hoja a 440 ni a pantalla grande para corregirlo.
+| Qué hace la persona | Qué pasa |
+|---|---|
+| Toca el micrófono | Se abre sin cambiar de pantalla. Las palabras aparecen donde está el cursor a medida que habla. Lo que ya estaba escrito no se toca. |
+| Habla | Lo que el iPhone todavía puede corregir se ve en gris; cuando queda firme pasa al color normal. El cursor es una barra que sube y baja con el volumen real de la voz. |
+| Toca el botón otra vez | Deja de escuchar y espera las últimas palabras. El texto queda en el campo, sin enviar. |
+| Mantiene apretado el botón | Dicta mientras lo aprieta y termina al soltar. Si suelta antes de que el micrófono se abra, se lo dice: no queda escuchando solo. |
+| Toca «Enviar» mientras habla | Espera las últimas palabras y envía todo. |
+| Escribe o toca el texto | Manda la persona: se deja de escuchar y vale lo que tiene a la vista. |
+| Toca «Cancelar» | Vuelve lo que había antes de dictar. Si ya dictó 12 palabras o más, pregunta primero. |
+| Se queda callada | Se cierra solo a los 10 s si no dijo nada y a los 15 s si ya habló. El máximo es de 5 minutos. Lo dictado queda y Focus dice por qué dejó de escuchar. |
 
-`NovaLiveService` calcula RMS del buffer del micrófono y publica un historial de 24 muestras a unos 14 Hz; SwiftUI interpola las barras entre medidas, sin oscilador decorativo. Reduce Motion usa un indicador estático. La transcripción exige reconocimiento en el dispositivo; no se sustituye silenciosamente por envío de audio a un servicio remoto.
+Diferencia con Claude Code, a propósito: nunca envía solo. Ahí un segundo toque puede enviar; aquí un mensaje crea o cambia cosas en la agenda, así que siempre se toca «Enviar».
 
-**Presencia de voz (15 de diciembre de 2026, pendiente de compilar y de QA en el iPhone).** La marca de trazos de la hoja se sustituye por `HilanteVoicePresence`: la marca orbital del ícono, dibujada en un `Canvas`. Respira en reposo, gira mientras se abre el micrófono, crece con el nivel medido al hablar y se entrelaza mientras se prepara el texto. `HilanteVoiceClock` suaviza el nivel publicado (subida rápida, bajada lenta) y avanza el movimiento con el tiempo real entre cuadros. La altura, la luz y los anillos salen solo del nivel medido: en silencio no hay energía ni anillos. Con Reduce Motion la marca queda quieta con un distintivo de estado. La hoja usa el mismo fondo ambiental que el resto de la app.
+Dónde está cada cosa: `FieldDictation.swift` (empezar, terminar, cancelar, el texto y la barra del cursor), `HilanteTextInput` en `HilantePresentation.swift` (el campo) y `NovaLiveService.swift` (micrófono, reconocedor, silencios y permisos). La voz se transcribe siempre en el iPhone (`requiresOnDeviceRecognition`): el audio no sale del teléfono. Al ocultar la app, entrar una llamada, cambiar de pestaña o abrir otra pantalla encima, el micrófono se cierra en el acto. Las últimas palabras llegan un instante después: quedan en el campo o, si ya se había tocado «Enviar», salen completas en el mensaje. Se dicta en un campo a la vez.
 
-Se manejan permisos, silencio, finalización, cancelación, background, interrupción de audio, cambios de ruta y reinicio del servicio de audio. La generación de sesión descarta callbacks antiguos. Los haptics se limitan a transiciones puntuales. Los estados de interpretación/resultado posteriores siguen el flujo existente del compositor, no una segunda ejecución dentro de la hoja.
+Con «Reducir movimiento» la barra no se mueve y las palabras no se desvanecen. VoiceOver no lee las palabras mientras se dicta, para que el micrófono no lo oiga: lee lo dictado, o el problema, al terminar.
 
-Esto describe implementación y cobertura automática. No certifica todavía rendimiento sostenido a 60/120 Hz, calidad acústica real, una llamada entrante real ni todos los cambios de ruta en hardware.
+Aprendido al hacerlo: dentro de `updateUIView` no se abre ni se cierra el teclado (congela iOS 26); un `Canvas` o un `.symbolEffect` que aparece al tocar el micrófono detenía la pantalla medio segundo; una hoja encima no hace desaparecer la vista de abajo, así que cada pantalla con un campo le dice cuándo está tapado (`NovaCaptureField(isCovered:)`); y el campo no puede quedar dentro de un `ScrollView` de SwiftUI (falla de iOS 26.2 a 26.4, FB22832280), lo que cuida `testTheFieldsLiveOutsideTheScrollingContent`.
+
+Historia: hasta el build 59 el dictado abría una hoja de 390 puntos con una marca animada y había que tocar «Terminar» para ver el texto en el campo. Las [capturas de esa hoja](qa/native-ux-build35/voice-compact-denied-dark.png) son del build 35.
 
 ## Colores y borrado implementados
 

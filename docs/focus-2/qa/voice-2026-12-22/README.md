@@ -1,4 +1,4 @@
-# Dictados largos, avisos, planes y pruebas en la cuenta real — 22 de diciembre de 2026 (builds 55 a 58)
+# Dictados largos, avisos, planes y pruebas en la cuenta real — 22 de diciembre de 2026 (builds 55 a 61)
 
 El dueño reportó: «cuando le hablo con muchas cosas, no lo manda, se queda quieto, se borra». Pidió además al menos 25 pruebas reales en su propia cuenta.
 
@@ -81,6 +81,105 @@ Alarmas (nuevo): «despiértame a las 9» pone una alarma con AlarmKit, que suen
 | Pruebas de la app, build 58 | 337 pasan |
 | Un consejo entregado por iOS con Focus abierto, build 58 | Llegó, arriba y en el centro de notificaciones |
 
+Todo lo anterior es en iOS 26, el único que tienen los simuladores del Mac.
+
+### En iOS 17 y 18
+
+Focus funciona desde iOS 17, pero hasta el build 57 nunca se había probado ahí, y a una persona con un iPhone SE no le cargaba su día. Desde el 58, antes de repartir un build se corre [`ios-anteriores.yml`](../../../../.github/workflows/ios-anteriores.yml) en los Mac de GitHub: iOS 17.5 en un iPhone SE, iOS 18.6 en un iPhone 16 y iOS 26.2 en un iPhone 17.
+
+| Build | iOS 17.5 (iPhone SE) | iOS 18.6 (iPhone 16) | iOS 26.2 (iPhone 17) |
+|---|---|---|---|
+| 59 | 432 pasan, 8 fallan | 439 pasan, 2 fallan | 437 pasan, 3 fallan |
+| 60 | 462 pasan, ninguna falla | 459 pasan, 1 falla | 445 pasan, 2 fallan (parcial) |
+| 61 | 454 pasan, ninguna falla (faltó el tercer grupo) | 484 pasan, 5 fallan | 462 pasan, 8 fallan |
+
+Los fallos del 61 son casi todos pruebas de dictado que esperan las palabras un tiempo fijo y no alcanzan en los Mac de GitHub, más lentos; en el Mac del dueño pasan. Es la explicación más probable, no está confirmada. `testDictatingKeepsTheNewestMessageInView` falla en iOS 26.2 por la misma lentitud: entre un paso y otro pasan unos 25 segundos, y el dictado se cierra solo por silencio, con su aviso y sin perder el texto (visto en la captura).
+
+Las pantallas de cada corrida quedan dentro de su registro. Se ven sin bajar nada: `python3 scripts/ver-ios-anteriores.py <job> <carpeta>`.
+
+### Build 59: lo que encontró la revisión para iOS 17 y 18
+
+Después del build 58 se revisó toda la app buscando lo que falla en iOS 17 y 18, en un iPhone chico (SE), al actualizar o al pasar de no tener cuenta a tenerla. Cada falla se reprodujo con una prueba antes de corregirla, y después otra revisión buscó errores en los propios arreglos.
+
+| Qué pasaba | Dónde |
+|---|---|
+| **Hoy y Agenda** | |
+| Tocar la hora, la barra de color o el borde de un recordatorio en Hoy lo marcaba como hecho y le quitaba el aviso | Todas las versiones |
+| Tocar el texto de una propuesta en Hoy la descartaba; en otras tarjetas, tocar el texto pulsaba su botón | Todas |
+| En Agenda, vista Mes, tocar un día después de cambiar de mes saltaba a otro mes | Todas |
+| Al mover el inicio de un evento, el término se quedaba donde estaba | Todas |
+| La hora se cortaba en «Después» («10:30 p. …») y en el botón de una propuesta («Agendar mañana a las…»); con letra grande se partían palabras | iOS 17 y letra grande |
+| Los widgets mediano y grande se cortaban | iPhone SE y mini |
+| **Cuenta** | |
+| Lo guardado antes de crear la cuenta desaparecía de Hoy: quedaba en Ajustes, donde nadie lo buscaba. Ahora Hoy lo ofrece | Todas |
+| Cerrar sesión en la web cerraba también la del iPhone, y el iPhone culpaba a la conexión para siempre. La web ahora cierra solo la suya (ya publicado). Si de verdad no hay sesión, el día, los avisos y las alarmas siguen en el iPhone y una tarjeta en Hoy pide entrar otra vez | Todas |
+| En la bienvenida, el teclado tapaba el campo del nombre, y el nombre se perdía al pasar de página deslizando | iPhone SE; todas |
+| Al pedir otro código, el anterior seguía escrito en el campo | Todas |
+| **Avisos y alarmas** | |
+| Tocar un consejo no abría nada si la persona nunca había movido «Recibir consejos», y con unas 30 actividades por delante no llegaba ninguno | Todas |
+| «Despiértame…» con los avisos apagados no avisaba, y Focus prometía una alarma que suena en silencio | iOS 17 y 18, donde ninguna app puede ponerla |
+| Una alarma pospuesta y después cambiada de hora no sonaba a la hora nueva | iOS 26 |
+| Con las notificaciones negadas en iOS, Focus prometía avisar. Ahora dice que no va a sonar y cómo activarlas | Todas |
+| Con el permiso de notificaciones negado, lo que Focus ya había prometido en la conversación seguía escrito. Ahora se corrige, y Hoy, Agenda y Ajustes lo dicen | Todas |
+| **Conversación y dictado** | |
+| **Después de enviar un mensaje, la app podía quedar congelada.** El teclado se cerraba en medio del dibujo de la pantalla | iOS 26, en todos los builds hasta el 58 |
+| «Reintentar» dejaba el texto en el campo, y volver a enviarlo repetía el mensaje en la conversación. Si la app se cerraba, el mensaje que no salió se perdía del campo | Todas |
+| El dictado decía que el iPhone no puede dictar cuando solo faltaba descargar el español, no volvía a comprobarlo hasta cerrar la app y culpaba al audio cuando fallaba el servicio del iPhone | Todas; se nota más en iOS 17 |
+| Un mensaje que no salió desaparecía al volver a abrir Focus. Vuelve por 12 horas con «Reintentar» o «Descartar», y reintentarlo no repite nada | Todas |
+| Una actividad que termina pasada la medianoche fallaba o cambiaba de hora (servidor, ya publicado) | Todas |
+| Un texto terminaba en «a. m..» y el título de una tarea guardaba un renglón vacío | iOS 17 |
+
+La lista de iOS (`List`) tiene una trampa que causó las dos primeras: un botón sin `buttonStyle` propio responde al tocar cualquier parte de su fila, y si hay varios se disparan todos. Y otra al corregirla: un `.buttonStyle(.borderless)` puesto en el grupo lo heredan los botones de `swipeActions`, que en iOS 26 dejan de verse; esos llevan `.buttonStyle(.automatic)`.
+
+### Build 60: dictado en vivo y lo que encontraron las corridas del 59
+
+El dueño pidió que dictar fuera «igual que el de Claude Code, que vaya fluido a medida que se vaya hablando». Ya no se abre una hoja: las palabras aparecen en el campo mientras se habla. Cómo funciona y en qué se diferencia: [Dictado implementado](../../UX_INTELLIGENCE_PASS.md#dictado-implementado).
+
+Las corridas del build 59 en GitHub encontraron además:
+
+| Qué pasaba | Dónde |
+|---|---|
+| Un solo gesto en la bienvenida pasaba dos páginas: el teclado o los botones cambiaban el alto a mitad del movimiento | Todas |
+| «Listo» dejaba un renglón de más en el título y, al corregir el final, se guardaba el título anterior | iOS 17 |
+| Agenda y Ajustes no decían que una alarma sin permiso solo notifica, y «suena como alarma» quedaba escrito después de tocar «No permitir» | iOS 26 |
+| Dos toques seguidos en «Guardar» podían guardar dos veces | Todas |
+| El aviso para despertar decía «Recuerda que tienes que despertarte». Ahora dice «Es hora de despertarte. Son las 7:10» | Todas |
+
+Los avisos se ponen ahora antes que las alarmas y con tiempo de sobra si se bloquea el iPhone apenas se envía. Era una precaución: al medirlo, el aviso ya quedaba puesto las seis veces (tres saliendo de la app y tres cerrándola).
+
+### Build 61: revisión del dictado en vivo
+
+Cuatro revisiones independientes del build 60, cada hallazgo discutido por otra que intentaba refutarlo, y las mismas pruebas en un iPhone chico (SE) y en uno de 393 puntos como el del dueño (iPhone 16). Cada arreglo tiene una prueba que falla al quitarlo, menos el último de la tabla: ningún gesto automático logra tocar «Continuar» a mitad de una deslizada.
+
+| Qué pasaba | Dónde |
+|---|---|
+| La frase de ayuda al empezar a dictar («Di lo que necesitas organizar») salía cortada | iPhone de 390 y 393 puntos |
+| Tocar «Enviar» y cambiar de pestaña, bloquear el iPhone o salir de Focus enseguida mandaba el mensaje sin las últimas palabras | Todos |
+| Al abrir Ajustes, «+», una tarea o «Lo que Focus recuerda» mientras se dictaba, el micrófono seguía escuchando detrás | Todos |
+| Tocar un ejemplo de «Primeros pasos» mientras se dictaba no hacía nada, y después borraba lo dictado | Todos |
+| No se podía subir a releer un dictado largo: el texto volvía solo al final | Todos |
+| «Cancelar» mientras decía «Enviando…» preguntaba qué hacer, y el mensaje salía igual | Dictados de 12 palabras o más |
+| Con «Reducir movimiento», o pasadas las 900 letras, lo dictado seguía en gris hasta terminar | Todos |
+| Un dictado de varios minutos se ponía más lento con cada palabra, y a los 5 minutos se cerraba sin decir por qué | Todos |
+| Una palabra que empieza igual que la frase anterior («sal», «salmón») la borraba | Todos |
+| «Dos millones de pesos» o un teléfono dictado al empezar podían quedar escritos dos veces, en letras y en cifras | Todos |
+| El dictado podía terminar sin decir por qué: si el iPhone dejaba de transcribir solo, o si el mensaje se llenaba y después se acortaba | Todos |
+| Soltar el botón antes de que el micrófono se abriera lo dejaba escuchando solo | Al mantenerlo apretado |
+| Conectar o quitar audífonos justo al abrir o al terminar cortaba el dictado | Todos |
+| Con la letra más grande, el aviso de un error no cabía y su X quedaba fuera de la pantalla | iPhone chico |
+| Lo que ya se había enviado con «Reintentar», o guardado como pendiente, seguía en el campo si se estaba dictando encima | Todos |
+| En la conversación, el campo crecía con cada renglón dictado o escrito y tapaba lo último que dijo Focus. Ahora la lista sube con él, salvo que la persona haya subido a leer | Todos |
+| Cambiar de pestaña justo al terminar de dictar podía dejar el cursor invisible y sin las últimas palabras | Todos |
+| Escribir una letra mientras se dictaba cerraba el teclado si antes había fallado un mensaje | Todos |
+| Si el cursor cambiaba de lugar mientras se dictaba, iOS no siempre lo avisaba: Focus seguía escuchando y lo devolvía al final | iOS 18 y 26 |
+| Un aviso que ya había sonado se reescribía como «Esa hora ya pasó: no te avisaré» al negar después las alarmas, y no se explicaba qué pasaba con la alarma | iOS 26 |
+| «Ir a cortarme el pelo» llegaba como «Recuerda que tienes que ir a cortarme el pelo» | Todos |
+| En la bienvenida, tocar «Continuar» a mitad de una deslizada se saltaba una pantalla | Todos |
+
+Además, la barra del cursor ya no hace medir el texto completo en cada cuadro, y el título de la bienvenida no cambia de tamaño al cerrarse el teclado.
+
+**El cierre en iOS 17.5 no era de Focus.** Dos corridas de GitHub mostraron a Focus cerrándose justo después de tocar «Permitir» en la pregunta de los avisos. El informe de la caída (`scripts/ver-caidas.py`) la ubica en `XCTAutomationSupport`, la pieza que Xcode mete en la app para manejarla durante las pruebas: al volver de la pregunta, iOS anota un aviso interno del teclado (`UITextInputSessionActionAnalytics`) y esa pieza se cae al leerlo. En un iPhone no existe, así que a una persona no le pasa. `ios-anteriores.yml` ahora lo reconoce y repite solo lo que tumbó; una caída de Focus sigue dejando la corrida en rojo.
+
 La app de los amigos (build 54) no trae los avisos nuevos, así que el servidor se los pone: «tengo que… en 5 minutos» les avisa a la hora sin actualizar.
 
 ### Límites que se conocen
@@ -97,3 +196,13 @@ La app de los amigos (build 54) no trae los avisos nuevos, así que el servidor 
 - `tests/nova-perfect-plans.test.js`, `tests/nova-perfect-changes.test.js` y `tests/nova-perfect-routines.test.js`: 297 pruebas con el plan de la IA ya bien hecho. El servidor no puede rechazarlas, cambiarlas ni pensarlas dos veces. Es gratis y encuentra los falsos rechazos.
 
 Los dos primeros existen solo en builds Debug.
+
+### Build 64: Hoy se congelaba en iOS 18
+
+En los builds 62 y 63, varias pruebas de iOS 18.6 dejaban a Focus sin responder al cambiar de pestaña o guardar una tarea. No pasaba en iOS 17.5 ni 26.
+
+- **Causa:** en desarrollo, Hoy se ponía la hora en el `.onAppear` de su lista (`#if DEBUG`). Desde el 62 la lista está dentro de `ScrollViewReader`: en iOS 18, cambiar la hora la redibujaba, la lista aparecía otra vez y volvía a cambiarla. Quitar cualquiera de las dos cosas lo resolvía.
+- **A quién afectaba:** ese paso no se compila en la versión que se reparte, así que lo más probable es que a nadie le pasara. No se comprobó en un iPhone con iOS 18.
+- **Por qué no se veía con todas las pruebas:** las que usan `--home-preview=` fijan la hora, y ponerse la misma hora no redibuja nada.
+- **Comprobado con el 64 en iOS 18.6:** las 7 pruebas que se congelaban, dos vueltas (14 de 14), y `testFocusKeepsRespondingWithTheRealClockAndAdvice`, con la hora real y los consejos encendidos, tres vueltas. En iOS 26.4, 534 pasan y ninguna falla.
+- **Si vuelve a pasar:** `ios-anteriores.yml` imprime `PEGADA` con las funciones donde está detenida la app.
