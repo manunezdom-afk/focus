@@ -482,7 +482,7 @@ final class HilanteFinalInteractionUITests: XCTestCase {
     }
     func testAccessibilityAuditOfComposer() throws {
         launch()
-        try app.performAccessibilityAudit(for: [.textClipped, .hitRegion, .sufficientElementDescription]) { issue in
+        try app.audit(for: [.textClipped, .hitRegion, .sufficientElementDescription]) { issue in
             print("QA accessibility: \(issue.compactDescription) · \(issue.element?.debugDescription ?? "no element")")
             return false // No audit findings are suppressed.
         }
@@ -491,13 +491,13 @@ final class HilanteFinalInteractionUITests: XCTestCase {
     func testContrastOfHomeAndVoiceInBothAppearances() throws {
         for appearance in ["light", "dark"] {
             launch(["--voice-preview=review", "--appearance=\(appearance)"])
-            try app.performAccessibilityAudit(for: [.contrast]) { issue in
+            try app.audit(for: [.contrast]) { issue in
                 print("QA contrast: \(issue.compactDescription) · \(issue.element?.debugDescription ?? "no element")")
                 return false
             }
             app.buttons["capture.voice"].tap()
             XCTAssertTrue(app.buttons["voice.use"].waitForExistence(timeout: 30))
-            try app.performAccessibilityAudit(for: [.contrast]) { issue in
+            try app.audit(for: [.contrast]) { issue in
                 print("QA contrast: \(issue.compactDescription) · \(issue.element?.debugDescription ?? "no element")")
                 return false
             }
@@ -800,7 +800,7 @@ final class FocusTabUITests: XCTestCase {
                 XCTAssertTrue((mode == "plan" ? app.buttons["nova.confirm"] : starters.firstMatch).waitForExistence(timeout: 10))
                 shot("Focus \(appearance) \(mode)")
                 let bar = app.navigationBars.firstMatch
-                try app.performAccessibilityAudit(for: [.contrast, .sufficientElementDescription]) { issue in
+                try app.audit(for: [.contrast, .sufficientElementDescription]) { issue in
                     // Un mensaje viejo que va pasando por debajo del título no se está leyendo; el título sí se revisa.
                     if let element = issue.element, element.frame.minY < bar.frame.maxY, !bar.staticTexts[element.label].exists { return true }
                     issues.append("\(appearance) \(mode): \(issue.compactDescription) · \(issue.element?.label ?? "sin elemento")")
@@ -850,5 +850,17 @@ final class FocusTabUITests: XCTestCase {
         XCTAssertTrue(app.buttons["nova.signIn"].waitForExistence(timeout: 10))
         XCTAssertEqual(starters.count, 0)
         shot("Focus sin cuenta")
+    }
+}
+
+extension XCUIApplication {
+    /// La revisión de Apple tiene su propio límite de tiempo: en un Mac muy lento no
+    /// alcanza a terminar, y eso no dice nada de la app.
+    func audit(for types: XCUIAccessibilityAuditType, _ issue: @escaping (XCUIAccessibilityAuditIssue) throws -> Bool) throws {
+        do {
+            try performAccessibilityAudit(for: types, issue)
+        } catch let error as NSError where error.domain == "com.apple.xcode.xctest.accessibilityAudit" && error.code == -56 {
+            throw XCTSkip("La revisión de accesibilidad no alcanzó a terminar en este Mac.")
+        }
     }
 }

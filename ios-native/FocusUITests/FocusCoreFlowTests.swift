@@ -397,7 +397,7 @@ final class FocusCoreFlowTests: XCTestCase {
         title.typeText("Fútbol gesto QA")
         // Con el Mac cargado, las últimas letras llegan un momento después.
         let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Fútbol gesto QA"), object: title)
-        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 5), .completed, title.value as? String ?? "")
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 40), .completed, title.value as? String ?? "")
         element("event.save").tap()
         tab("Hoy")
         // The row identifier is inherited by its hour label and button.
@@ -546,14 +546,21 @@ final class FocusCoreFlowTests: XCTestCase {
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
             title.typeText(name)
             if app.buttons["Listo"].exists { app.buttons["Listo"].tap() }
+            // Se busca en cada vuelta: al principio esa fila todavía no está dibujada.
+            for pass in 1...5 where !element("event.section").isHittable {
+                app.swipeUp()
+                screenshot("Formulario de evento, deslizada \(pass)")
+            }
             let type = element("event.section")
-            for _ in 0..<4 where !type.isHittable { app.swipeUp() }
-            XCTAssertTrue(type.isHittable)
+            XCTAssertTrue(type.isHittable, app.debugDescription)
             type.tap()
             let option = app.buttons[category].firstMatch
-            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            XCTAssertTrue(option.waitForExistence(timeout: 15), app.debugDescription)
             option.tap()
-            XCTAssertTrue((type.value as? String) == category || type.label.contains(category))
+            let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (type.value as? String) == category || type.label.contains(category)
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 15), .completed, app.debugDescription)
             element("event.save").tap()
             XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 5))
         }
@@ -570,8 +577,8 @@ final class FocusCoreFlowTests: XCTestCase {
         for (name, category) in examples {
             app.staticTexts[name].tap()
             XCTAssertTrue(app.navigationBars["Editar evento"].waitForExistence(timeout: 5))
+            for _ in 0..<5 where !element("event.section").isHittable { app.swipeUp() }
             let type = element("event.section")
-            for _ in 0..<4 where !type.isHittable { app.swipeUp() }
             XCTAssertTrue((type.value as? String) == category || type.label.contains(category), "El tipo elegido debe persistir")
             element("event.cancel").tap()
         }

@@ -75,6 +75,8 @@ jobs:
           [ -d resultado.xcresult ] || exit 0
           xcrun xcresulttool get test-results summary --path resultado.xcresult || true
           xcrun xcresulttool export attachments --path resultado.xcresult --output-path capturas || true
+          # Cada pantalla, chica y dentro del registro: se ven sin bajar nada (scripts/ver-ios-anteriores.py).
+          python3 scripts/ver-ios-anteriores.py --imprimir capturas || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

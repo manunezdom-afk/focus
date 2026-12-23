@@ -81,7 +81,9 @@ final class AdviceSettingsUITests: XCTestCase {
     }
 
     private func reveal(_ element: XCUIElement) {
-        for _ in 0..<6 where !element.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(element.isHittable)
+        for _ in 0..<8 where !element.isHittable { app.swipeUp(velocity: .slow) }
+        // Si una deslizada se pasó de largo, vuelve, como lo haría una persona.
+        for _ in 0..<8 where !element.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(element.isHittable, app.debugDescription)
     }
 }
