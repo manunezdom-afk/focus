@@ -6732,8 +6732,8 @@ final class FocusDataStore: ObservableObject {
             }
             if self.askedForAlarms, AlarmService.shared.access != .notDetermined {
                 self.askedForAlarms = false
-                // Si lo que prometió sigue siendo lo último que se lee, basta con corregirlo ahí.
-                if self.alarmPermissionDenied, !self.correctAlertPromise() {
+                // Si había prometido una alarma y es lo último que se lee, basta con corregirlo ahí.
+                if self.alarmPermissionDenied, !self.correctAlertPromise(onlyAlarms: true) {
                     self.appendNovaReply(self.notificationsDenied ? Self.cannotAlert
                         : "Sin ese permiso no puede sonar como alarma: te llegará una notificación. Puedes permitir las alarmas de Focus en Ajustes del iPhone.")
                 }
@@ -6749,17 +6749,21 @@ final class FocusDataStore: ObservableObject {
     /// frase deja de ser cierta y se corrige en el mismo mensaje.
     private var alertPromise: (message: UUID, text: String, events: Set<UUID>)?
 
-    /// `true` si lo corregido es el último mensaje.
+    /// `true` si el último mensaje ya cuenta qué va a pasar. `onlyAlarms`: solo si prometía una alarma.
     @discardableResult
-    private func correctAlertPromise() -> Bool {
-        guard let promise = alertPromise, let index = novaMessages.lastIndex(where: { $0.id == promise.message }),
-              let now = alertSentence(for: events.filter { promise.events.contains($0.id) }), now != promise.text else { return false }
-        novaMessages[index].content = novaMessages[index].content.replacingOccurrences(of: promise.text, with: now)
-        if notificationsDenied {
-            novaMessages[index].actionLabels = novaMessages[index].actionLabels.map { $0.components(separatedBy: " · aviso ")[0] }
+    private func correctAlertPromise(onlyAlarms: Bool = false) -> Bool {
+        guard let promise = alertPromise, let index = novaMessages.lastIndex(where: { $0.id == promise.message }) else { return false }
+        // Lo que ya sonó era cierto: no se corrige.
+        let ahead = events.filter { promise.events.contains($0.id) && $0.startTime > Date() }
+        guard !onlyAlarms || ahead.contains(where: { $0.alarm == true }), let now = alertSentence(for: ahead) else { return false }
+        if now != promise.text {
+            novaMessages[index].content = novaMessages[index].content.replacingOccurrences(of: promise.text, with: now)
+            if notificationsDenied {
+                novaMessages[index].actionLabels = novaMessages[index].actionLabels.map { $0.components(separatedBy: " · aviso ")[0] }
+            }
+            alertPromise = (promise.message, now, promise.events)
+            persistNovaMessages()
         }
-        alertPromise = (promise.message, now, promise.events)
-        persistNovaMessages()
         return index == novaMessages.count - 1
     }
 

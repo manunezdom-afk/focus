@@ -81,9 +81,11 @@ final class AdviceSettingsUITests: FocusUITestCase {
     }
 
     private func reveal(_ element: XCUIElement) {
-        for _ in 0..<8 where !element.isHittable { app.swipeUp(velocity: .slow) }
+        // Con que asome un borde ya es «tocable», pero el toque va al centro de la fila.
+        func ready() -> Bool { element.isHittable && element.frame.maxY <= app.frame.maxY }
+        for _ in 0..<8 where !ready() { app.swipeUp(velocity: .slow) }
         // Si una deslizada se pasó de largo, vuelve, como lo haría una persona.
-        for _ in 0..<8 where !element.isHittable { app.swipeDown(velocity: .slow) }
-        XCTAssertTrue(element.isHittable, app.debugDescription)
+        for _ in 0..<8 where !ready() { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(ready(), app.debugDescription)
     }
 }

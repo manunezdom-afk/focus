@@ -33,11 +33,17 @@ final class FieldDictation: ObservableObject {
     private var limit = Int.max
     /// `false` cuando la persona puso el cursor en otra parte: ahí se queda.
     private var movesCaret = true
+    /// Se dejó de escuchar porque el mensaje no admite más, aunque al final quede más corto.
+    private var filled = false
     private var report: (Event) -> Void = { _ in }
     private var opening: Task<Void, Never>?
+    /// Con Focus oculta, iOS la dejaría quieta antes de que lleguen las últimas palabras.
+    private var extraTime: BackgroundTime?
 
+    static let hint = "Di lo que necesitas"
     static let full = "Este mensaje ya está completo. Envíalo y dicta el resto en otro."
     static let denied = "Activa Micrófono y Reconocimiento de voz para dictar. También puedes escribir aquí."
+    static let missed = "El micrófono todavía se estaba abriendo. Inténtalo otra vez."
 
     init(service: NovaLiveService? = nil) {
         #if DEBUG
@@ -54,13 +60,15 @@ final class FieldDictation: ObservableObject {
     /// `limit`: con ese largo deja de escuchar, para que el mensaje siempre se pueda enviar.
     func start(in text: String, limit: Int = .max, report: @escaping (Event) -> Void) {
         guard phase == .off else { return }
-        input?.closeSystemDictation()
+        // Al cerrarse, el dictado del teclado puede dejar un último cambio: vale el texto que queda.
         let typing = input?.isFirstResponder == true
+        input?.closeSystemDictation()
         place = DictationPlace(in: typing ? input?.text ?? text : text, at: typing ? input?.selectedRange : nil)
         shown = place.filled(with: "", settled: 0)
         self.limit = limit
         self.report = report
         movesCaret = true
+        filled = false
         dismissMessage()
         guard shown.text.utf16.count < limit else { message = Self.full; return }
         // Con el micrófono abierto iOS calla las vibraciones: esta es la señal de que empezó.
@@ -81,21 +89,35 @@ final class FieldDictation: ObservableObject {
         service.stop()
     }
 
+    /// Se arrepintió de enviarlo: lo dictado queda en el campo.
+    func holdSend() { isSending = false }
+
     /// Como si nunca se hubiera dictado: vuelve lo que había antes.
     func cancel() {
         guard isActive else { return }
         shown = place.filled(with: "", settled: 0)
-        input?.show(shown, movingCaret: true, last: true)
+        input?.show(shown, movingCaret: movesCaret, last: true)
         end()
         service.cancel()
         report(.wrote(shown.text))
         report(.ended)
     }
 
-    /// Al salir de la pantalla o de la app el micrófono se cierra; lo dicho queda.
+    /// Lo que estaba escrito ya salió o se descartó: ni queda ni vuelve al arrepentirse.
+    func forgetOriginal(_ text: String) {
+        guard isActive, place.original.trimmingCharacters(in: .whitespacesAndNewlines) == text else { return }
+        place = DictationPlace(in: "")
+        write()
+    }
+
+    /// Al salir de la pantalla o de la app el micrófono se cierra. Lo dicho queda, y si se
+    /// había tocado «Enviar» sale entero: las últimas palabras llegan un instante después.
     func leave(_ reason: NovaLiveService.Interruption) {
         hold?.cancel()
+        // Todavía no escuchaba: que no empiece cuando ya no se ve.
+        guard phase != .opening else { return cancel() }
         service.pauseForInterruption(reason)
+        if reason == .background, isActive, extraTime == nil { extraTime = BackgroundTime("Terminar el dictado") }
     }
 
     func dismissMessage() {
@@ -115,7 +137,7 @@ final class FieldDictation: ObservableObject {
 
     /// Tocó el texto para corregirlo: se deja de escuchar y el cursor se queda donde lo puso.
     func touched() {
-        guard isActive else { return }
+        guard isActive, movesCaret else { return }
         movesCaret = false
         input?.releaseCaret()
         if phase != .finishing { stop() }
@@ -145,8 +167,13 @@ final class FieldDictation: ObservableObject {
             }
         } else if let since = heldSince {
             heldSince = nil
-            // Un toque lento no es hablar apretando: sigue escuchando.
-            if ProcessInfo.processInfo.systemUptime - since >= Self.shortestHold, phase == .listening { stop() }
+            // Un toque lento no es hablar apretando: sigue escuchando. Con la pregunta de los
+            // permisos en pantalla, soltar tampoco es terminar.
+            guard ProcessInfo.processInfo.systemUptime - since >= Self.shortestHold, !service.isAskingPermission else { return }
+            // Si todavía no escuchaba, lo que dijo no alcanzó a entrar: hay que decírselo.
+            let missed = phase == .opening
+            stop()
+            if missed { message = Self.missed }
         }
     }
 
@@ -182,10 +209,11 @@ final class FieldDictation: ObservableObject {
         let next = place.filled(with: service.transcript, settled: service.settled)
         guard last || next != shown else { return }
         let isNew = next.text != shown.text
+        input?.noticeCaret()
         shown = next
         input?.show(next, movingCaret: movesCaret, last: last)
         if isNew { report(.wrote(next.text)) }
-        if isFull { service.stop() }
+        if isFull { filled = true; service.stop() }
     }
 
     private var isFull: Bool { shown.text.utf16.count >= limit }
@@ -195,7 +223,7 @@ final class FieldDictation: ObservableObject {
         let text = shown.text, sends = isSending && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         end()
         if !sends {
-            message = reason ?? (isFull ? Self.full : nil)
+            message = reason ?? (filled ? Self.full : nil)
             needsSettings = settings
             if reason != nil, service.transcript.isEmpty { HapticManager.shared.warning() } else { HapticManager.shared.tick() }
             // Con el micrófono ya cerrado: el aviso o, si todo salió bien, lo que se escribió.
@@ -211,6 +239,9 @@ final class FieldDictation: ObservableObject {
         opening?.cancel()
         opening = nil
         input?.endDictation()
+        // Al final de todo: guardar o enviar lo dictado todavía necesita ese tiempo.
+        if let extraTime { Task { extraTime.end() } }
+        extraTime = nil
     }
 }
 
@@ -308,6 +339,9 @@ final class DictationPen {
     private weak var view: HilanteTextInput.ComposerTextView?
     private let meter: VoiceMeter
     private let bar = UIView()
+    /// Se mueve y no cambia de tamaño: la barra se estira adentro. Si cambiara, iOS mediría
+    /// el texto entero en cada cuadro.
+    private let holder = UIView()
     private var ink = DictationInk()
     private var clock: Ticker?
     private var shown = DictatedText()
@@ -335,9 +369,10 @@ final class DictationPen {
         self.meter = meter
         bar.backgroundColor = UIColor(Theme.Colors.focusAccent)
         bar.layer.cornerRadius = 1.5
-        bar.isUserInteractionEnabled = false
         bar.alpha = 0
-        view.addSubview(bar)
+        holder.isUserInteractionEnabled = false
+        holder.addSubview(bar)
+        view.addSubview(holder)
         clock = Ticker { [weak self] now in
             guard let self else { return false }
             return self.step(at: now)
@@ -352,7 +387,8 @@ final class DictationPen {
         shown = next
         let now = CACurrentMediaTime()
         ink.follow(next, at: now, calm: isCalm)
-        paint(at: now, from: location)
+        // Sin transiciones, lo que se afirma se pinta aquí: ningún cuadro lo hará después.
+        paint(at: now, from: isCalm ? next.range.location : location)
         aim()
     }
 
@@ -361,13 +397,12 @@ final class DictationPen {
         isDrying = true
         ink.follow(DictatedText(text: shown.text, range: shown.range, settled: shown.range.length),
                    at: CACurrentMediaTime(), calm: isCalm)
-        if isCalm { paint(at: CACurrentMediaTime(), from: shown.range.location) }
     }
 
     func remove() {
         clock?.stop()
         clock = nil
-        bar.removeFromSuperview()
+        holder.removeFromSuperview()
     }
 
     /// Dónde va el cursor. Dentro de la misma línea se desliza; a otra línea, salta.
@@ -381,7 +416,13 @@ final class DictationPen {
     }
 
     private func step(at now: TimeInterval) -> Bool {
-        guard let view, view.window != nil else { view?.finishDrying(); return false }
+        guard let view else { return false }
+        // Fuera de la pantalla no se dibuja, pero las últimas palabras todavía pueden llegar.
+        guard view.window != nil else {
+            if isDrying { view.finishDrying() }
+            return !isDrying
+        }
+        view.noticeCaret()
         paint(at: now, from: nil)
         let still = UIAccessibility.isReduceMotionEnabled
         x += (target.minX - x) * 0.45
@@ -390,9 +431,11 @@ final class DictationPen {
         let breath = still ? 1 : 0.6 + 0.4 * sin(now * 2 * .pi / 1.4)
         let light: CGFloat = isDrying || isYielding ? 0 : phase == .listening ? 1 : phase == .opening ? breath : 0.45
         bar.alpha += (light - bar.alpha) * (still ? 1 : 0.25)
+        if holder.bounds.size != target.size { holder.bounds.size = target.size }
+        holder.center = CGPoint(x: x + target.width / 2, y: target.midY)
         // En silencio es un cursor corto; hablando llega al alto de la línea y un poco más.
         let height = still ? target.height : target.height * min(0.55 + 0.75 * level, 1.15)
-        bar.frame = CGRect(x: x, y: target.midY - height / 2, width: 3, height: height)
+        bar.frame = CGRect(x: 0, y: (target.height - height) / 2, width: target.width, height: height)
         guard isDrying, bar.alpha < 0.02, ink.words.allSatisfy({ isDone($0, at: now) }) else { return true }
         view.finishDrying()
         return false
@@ -474,6 +517,10 @@ struct DictationRow: View {
         }
         .padding(.leading, 8)
         .padding(.bottom, 4)
+        // Este campo no se desliza: con letra más grande, el aviso y su X quedaban fuera de la pantalla.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        // La pregunta es de este dictado: si termina solo, no queda pendiente para el próximo.
+        .onChange(of: dictation.isActive) { _, active in if !active { asksFirst = false } }
     }
 
     private var live: some View {
@@ -485,18 +532,30 @@ struct DictationRow: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("voice.status")
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            Button { if dictation.isLong { asksFirst = true } else { dictation.cancel() } } label: {
-                Text("Cancelar").font(.subheadline.weight(.medium)).padding(.horizontal, 10).focusTapTarget()
-            }
-            .buttonStyle(.plain).foregroundStyle(Theme.Colors.focusAccent)
-            .accessibilityLabel("Cancelar dictado").accessibilityIdentifier("voice.cancel")
-            .confirmationDialog("¿Qué hago con lo que dictaste?", isPresented: $asksFirst, titleVisibility: .visible) {
-                Button("Guardarlo para después") { dictation.stop() }
-                Button("Descartarlo", role: .destructive) { dictation.cancel() }
-                Button("Seguir dictando", role: .cancel) {}
-            }
+            // Un dictado largo que ya está terminando queda en el campo: no hay tiempo de preguntar.
+            if dictation.phase != .finishing || dictation.isSending || !dictation.isLong { cancel }
         }
         .frame(minHeight: 44)
+    }
+
+    private var cancel: some View {
+        Button {
+            if !dictation.isLong { dictation.cancel() }
+            // Ya no escucha: preguntar daba tiempo a que saliera igual.
+            else if dictation.isSending { dictation.holdSend() }
+            else { asksFirst = true }
+        } label: {
+            // Debajo de «Te escucho» empieza en la misma línea.
+            Text("Cancelar").font(.subheadline.weight(.medium))
+                .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? 0 : 10).focusTapTarget()
+        }
+        .buttonStyle(.plain).foregroundStyle(Theme.Colors.focusAccent)
+        .accessibilityLabel("Cancelar dictado").accessibilityIdentifier("voice.cancel")
+        .confirmationDialog("¿Qué hago con lo que dictaste?", isPresented: $asksFirst, titleVisibility: .visible) {
+            Button("Guardarlo para después") { dictation.stop() }
+            Button("Descartarlo", role: .destructive) { dictation.cancel() }
+            Button("Seguir dictando", role: .cancel) {}
+        }
     }
 
     private func notice(_ message: String) -> some View {
@@ -604,10 +663,13 @@ enum VoicePreview {
                 case "long": return Script(list, pace: 0.03)
                 case "slow": return Script(list, pace: 0.24)
                 case "processing": return Script([phrase], pace: 0.05, finishes: false)
+                case "late": return Script(["Mañana tengo fútbol a las 9"], pace: 0.1, last: "Mañana tengo fútbol a las 9 de la noche")
                 default: return Script([phrase], pace: 0.12)
                 }
             }))
-        if mode == "processing" { service.quietBeforeFinishing = 30 }
+        if mode == "processing" || mode == "late" { service.quietBeforeFinishing = 30 }
+        // En silencio se cierra solo a los 10 s: una prueba lenta creía que lo había cerrado ella.
+        if mode == "silence" { service.silenceWithoutWords = 120 }
         return service
     }
 
@@ -631,19 +693,21 @@ enum VoicePreview {
     /// Entrega cada frase palabra por palabra, como el reconocedor de verdad.
     private final class Script: VoiceListener, @unchecked Sendable {
         private let phrases: [String], pace: Double, finishes: Bool
+        /// Lo que se alcanzó a decir y llega cuando ya se tocó terminar.
+        private let last: String?
         private var saying: Task<Void, Never>?
         private var update: (@MainActor (NovaLiveService.RecognitionUpdate) -> Void)?
 
-        init(_ phrases: [String], pace: Double, finishes: Bool = true) {
-            self.phrases = phrases; self.pace = pace; self.finishes = finishes
+        init(_ phrases: [String], pace: Double, finishes: Bool = true, last: String? = nil) {
+            self.phrases = phrases; self.pace = pace; self.finishes = finishes; self.last = last
         }
         func append(_ buffer: AVAudioPCMBuffer) {}
         func cancel() { saying?.cancel() }
         func end() {
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(200))
+                try? await Task.sleep(for: .milliseconds(last == nil ? 200 : 4_000))
                 saying?.cancel()
-                if finishes { update?(.init(text: "", isFinal: true)) }
+                if finishes { update?(.init(text: last ?? "", isFinal: true)) }
             }
         }
         @MainActor func start(_ update: @escaping @MainActor (NovaLiveService.RecognitionUpdate) -> Void) {

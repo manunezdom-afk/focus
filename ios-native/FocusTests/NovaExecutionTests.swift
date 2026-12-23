@@ -852,6 +852,93 @@ final class NovaDictationLifecycleTests: XCTestCase {
         }
     }
 
+    /// Los audífonos solo importan mientras graba: al terminar, el micrófono ya se cerró a propósito.
+    func testHeadphonesOnlyMatterWhileRecording() async {
+        let unplugged = AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+        let voice = ReplayedVoice()
+        voice.service.lastSyllable = 0
+        await voice.service.beginDictation()
+        voice.say("Llamar a mi")
+        voice.service.stop()
+        voice.service.handleRouteChange(reason: unplugged)
+        voice.say("Llamar a mi hermano a las 9", final: true)
+        XCTAssertEqual(voice.service.transcript, "Llamar a mi hermano a las 9")
+        XCTAssertNil(voice.service.notice)
+        // El motor de esta prueba nunca graba: igual que uno que se detuvo.
+        await voice.service.beginDictation()
+        voice.say("Comprar")
+        voice.service.handleRouteChange(reason: unplugged)
+        XCTAssertEqual(voice.service.state, .processing)
+        voice.say("Comprar pan", final: true)
+        XCTAssertEqual(voice.service.transcript, "Comprar pan")
+        XCTAssertEqual(voice.service.notice, "El iPhone cambió de micrófono. Tu texto sigue aquí; toca el micrófono para seguir.")
+        // Mientras se abre todavía no hay nada que cortar.
+        let manual = ManualMicrophone(expectation(description: "microphone opening"))
+        let service = opening(manual)
+        let task = Task { await service.openMicrophone(for: service.sessionGeneration, listener: ManualListener()) }
+        await fulfillment(of: [manual.requested], timeout: 1)
+        service.handleRouteChange(reason: unplugged)
+        XCTAssertEqual(service.state, .requestingPermissions, "Sigue abriendo")
+        manual.opening?.resume(returning: .success(AVAudioEngine()))
+        await task.value
+        XCTAssertNotEqual(service.state, .listening, "Si quedó sin grabar, no hace como que escucha")
+        service.cancel()
+    }
+
+    /// El iPhone transcribe uno a la vez: empezar en el otro campo no deja al primero esperando.
+    func testStartingInTheOtherFieldFinishesTheFirst() async {
+        let first = ReplayedVoice(), second = ReplayedVoice()
+        await first.service.beginDictation()
+        first.say("Comprar pan")
+        first.service.stop()
+        XCTAssertEqual(first.service.state, .processing)
+        await second.service.beginDictation()
+        XCTAssertEqual(first.service.state, .idle)
+        XCTAssertEqual(first.service.transcript, "Comprar pan")
+        XCTAssertEqual(second.service.state, .listening)
+        second.service.cancel()
+    }
+
+    /// Cada vez que deja de escuchar sin que la persona lo pida, dice por qué.
+    func testStoppingOnItsOwnAlwaysSaysWhy() {
+        func stopped(saying words: String?, by stop: (NovaLiveService) -> Void) -> String? {
+            let service = NovaLiveService()
+            service.beginListening(at: 100)
+            let generation = service.sessionGeneration
+            if let words { service.receiveRecognitionUpdate(text: words, isFinal: false, error: nil, generation: generation) }
+            stop(service)
+            XCTAssertEqual(service.state, .processing)
+            service.receiveRecognitionUpdate(text: words ?? "", isFinal: true, error: nil, generation: generation)
+            XCTAssertEqual(service.state, .idle)
+            XCTAssertEqual(service.transcript, words ?? "")
+            return service.notice
+        }
+        // Hablando sin parar: a los 5 minutos se cierra, y antes lo hacía en silencio.
+        func fiveMinutes(_ service: NovaLiveService) {
+            service.receiveAudioLevel(0.6, generation: service.sessionGeneration, uptime: 400.9)
+            service.checkSilence(at: 401)
+        }
+        XCTAssertEqual(stopped(saying: "Comprar pan", by: fiveMinutes),
+                       "Dejé de escuchar a los 5 minutos. Tu texto sigue aquí; toca el micrófono para seguir.")
+        XCTAssertNil(stopped(saying: "Comprar pan") { $0.stop() }, "Si la persona terminó, no hay nada que explicar")
+        XCTAssertNotNil(stopped(saying: nil) { $0.stop() })
+        XCTAssertNil(stopped(saying: nil) { $0.pauseForInterruption(.leftScreen) })
+        for reason in [NovaLiveService.Interruption.audioSession, .routeChanged, .mediaServicesReset] {
+            let heard = stopped(saying: "Comprar pan") { $0.pauseForInterruption(reason) }
+            let empty = stopped(saying: nil) { $0.pauseForInterruption(reason) }
+            XCTAssertEqual(heard?.hasSuffix("Tu texto sigue aquí; toca el micrófono para seguir."), true, heard ?? "nada")
+            XCTAssertEqual(empty?.hasSuffix("Toca el micrófono para volver a dictar."), true, empty ?? "nada")
+        }
+        // El reconocedor terminó solo, con error o sin él.
+        for error in [nil, NSError(domain: "kAFAssistantErrorDomain", code: 1101)] {
+            let service = NovaLiveService()
+            service.beginListening(at: 100)
+            service.receiveRecognitionUpdate(text: "Comprar pan", isFinal: error == nil, error: error, generation: service.sessionGeneration)
+            XCTAssertEqual(service.state, .idle)
+            XCTAssertEqual(service.notice, "El dictado se detuvo. Tu texto sigue aquí; toca el micrófono para seguir.")
+        }
+    }
+
     func testPausesNeverEraseWhatWasSaid() async {
         let voice = ReplayedVoice()
         await voice.service.beginDictation()
@@ -990,6 +1077,63 @@ final class NovaDictationLifecycleTests: XCTestCase {
             ("Reunión", "Con Pedro", "Reunión, con Pedro"), ("Cena", "El Loco Andrés", "Cena, el Loco Andrés")] {
             XCTAssertEqual(VoiceTranscript.join(left, right), expected)
         }
+    }
+
+    /// Mientras se dice «salmón», el iPhone alcanza a entender «sal».
+    func testAWordThatGrowsDoesNotEraseThePreviousPhrase() {
+        var text = VoiceTranscript()
+        text.receive("Comprar sal", closes: true)
+        text.receive("Comprar sal", closes: false)
+        XCTAssertEqual(text.text, "Comprar sal")
+        text.receive("Comprar salmón", closes: false)
+        XCTAssertEqual(text.text, "Comprar sal, comprar salmón")
+        text.receive("Comprar salmón", closes: true)
+        XCTAssertEqual(text.text, "Comprar sal, comprar salmón")
+        XCTAssertEqual(text.closedText, text.text)
+        var again = VoiceTranscript()
+        again.receive("A las 3", closes: true)
+        again.receive("A las 3 dentista", closes: false)
+        XCTAssertEqual(again.closedText, "")
+        again.receive("A las 3 dentista", closes: true)
+        XCTAssertEqual(again.text, "A las 3 dentista", "Lo que llega ampliado queda una vez")
+    }
+
+    /// Un teléfono o un precio se escribe primero con letras y después en cifras: queda una vez.
+    func testNumbersRewrittenInFiguresAreWrittenOnce() {
+        for (spoken, figures) in [("Nueve ocho siete seis cinco", "98765"), ("9 8 7 6 5", "98765"),
+                                  ("Treinta y cinco mil pesos", "$35.000"), ("Ciento veinte mil pesos", "$120.000"),
+                                  ("Dos millones de pesos", "$2.000.000"), ("Un millón de pesos", "$1.000.000"),
+                                  ("Veintiún mil pesos justos", "$21.000 justos"),
+                                  ("Doscientas cincuenta mil personas", "250.000 personas"),
+                                  ("Más cinco seis nueve ocho", "+56 98"),
+                                  ("El número es nueve ocho siete seis cinco", "El número es 98765")] {
+            var text = VoiceTranscript()
+            text.receive("Anota esto", closes: true)
+            text.receive(spoken, closes: false)
+            text.receive(figures, closes: true)
+            XCTAssertEqual(text.phrases, ["Anota esto", figures], spoken)
+        }
+        // Una frase nueva que empieza con un número no borra la anterior, aunque falte el aviso de cierre.
+        for (before, next) in [("Una reunión con Pedro mañana", "9 de la noche"), ("Llamar a mi hermano hoy", "3 cosas más"),
+                               ("Más tarde llamar al banco", "15 minutos antes")] {
+            var text = VoiceTranscript()
+            text.receive(before, closes: false)
+            text.receive(String(next.prefix(1)), closes: false)
+            text.receive(next, closes: true)
+            XCTAssertEqual(text.phrases, [before, next])
+        }
+    }
+
+    /// Cuatro minutos hablando: cada palabra nueva cuesta lo mismo que la primera.
+    func testAVeryLongDictationStaysFast() {
+        var text = VoiceTranscript()
+        for count in 1...75 { text.receive("cosa número \(count) que tengo que hacer mañana", closes: true) }
+        let started = ProcessInfo.processInfo.systemUptime
+        for count in 1...40 {
+            text.receive("comprar pan y leche \(count)", closes: false)
+            XCTAssertTrue(text.text.hasPrefix(text.closedText))
+        }
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 2)
     }
 
     func testAVeryLongDictationKeepsEveryPhraseOnce() {
@@ -2730,9 +2874,13 @@ final class FocusExperienceRefinementTests: XCTestCase {
         for _ in 0..<9 { service.receiveAudioLevel(0.8, generation: generation, uptime: uptime + 0.1) }
         XCTAssertGreaterThan(service.audioLevel, 0.5)
         service.pauseForInterruption(.audioSession)
-        XCTAssertEqual(service.transcript, "En veinte minutos"); XCTAssertEqual(service.state, .idle)
+        XCTAssertEqual(service.transcript, "En veinte minutos"); XCTAssertEqual(service.state, .processing)
+        service.receiveAudioLevel(0.8, generation: generation, uptime: uptime + 0.2)
+        XCTAssertEqual(service.audioLevel, 0, "Ya no escucha")
+        service.receiveRecognitionUpdate(text: "En veinte minutos salgo", isFinal: true, error: nil, generation: generation)
+        XCTAssertEqual(service.transcript, "En veinte minutos salgo"); XCTAssertEqual(service.state, .idle)
         service.receiveRecognitionUpdate(text: "Tardío", isFinal: true, error: nil, generation: generation)
-        XCTAssertEqual(service.transcript, "En veinte minutos")
+        XCTAssertEqual(service.transcript, "En veinte minutos salgo")
         service.cancel(); XCTAssertTrue(service.transcript.isEmpty)
         XCTAssertEqual(service.audioLevel, 0); XCTAssertEqual(service.meter.now, 0)
     }
@@ -2745,13 +2893,19 @@ final class FocusExperienceRefinementTests: XCTestCase {
         XCTAssertEqual(service.state, .listening, "Pensar un momento antes de hablar no cierra el micrófono")
         service.checkSilence(at: 111)
         XCTAssertEqual(service.state, .processing)
+        service.cancel()
+        service.beginListening(at: 200)
         service.pauseForInterruption(.background)
+        XCTAssertEqual(service.state, .processing, "Deja de escuchar en el acto")
+        service.receiveRecognitionUpdate(text: "", isFinal: true, error: nil, generation: service.sessionGeneration)
         XCTAssertEqual(service.state, .idle)
         XCTAssertNil(service.notice, "Sin una palabra dicha no hay nada que contar")
-        service.beginListening(at: 200)
+        service.beginListening(at: 300)
         service.receiveRecognitionUpdate(text: "Comprar pan", isFinal: false, error: nil, generation: service.sessionGeneration)
         service.pauseForInterruption(.background)
-        XCTAssertNotNil(service.notice)
+        service.receiveRecognitionUpdate(text: "Comprar pan y leche", isFinal: true, error: nil, generation: service.sessionGeneration)
+        XCTAssertEqual(service.transcript, "Comprar pan y leche")
+        XCTAssertEqual(service.notice, "El dictado se detuvo al salir. Tu texto sigue aquí.")
         service.cancel()
     }
 }
@@ -3102,6 +3256,39 @@ extension NovaExecutionTests {
         store.events = []
         store.bootstrapLocalNotifications()
         try await settle()
+    }
+
+    /// Lo que ya sonó, o lo que dijo de otra actividad, sigue siendo cierto: negar las alarmas
+    /// no lo reescribe, y siempre se explica qué va a pasar con la alarma.
+    func testDenyingAlarmsLeavesOtherPromisesAlone() async throws {
+        LocalNotificationService.testStatus = .authorized
+        defer {
+            AlarmService.testAccess = nil; LocalNotificationService.testStatus = nil
+            UserDefaults.standard.removeObject(forKey: "focus.v2.notificationsDenied")
+        }
+        func settle() async throws { try await Task.sleep(for: .milliseconds(400)) }
+        for (action, said, left) in [(soon("Sacar la ropa", in: 5, icon: "alarm"), "Te aviso a esa hora.", -60.0),
+                                     (soon("Tomar la pastilla", in: 5, icon: "alarm", offsets: [0], alarm: true), "Suena como alarma, aunque el iPhone esté en silencio.", -60.0),
+                                     (soon("Buscar a mi hermano", in: 60), "Te aviso 10 minutos antes y a la hora.", 300.0)] {
+            AlarmService.testAccess = .notDetermined
+            let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false)
+            store.events = []; store.novaMessages = []
+            store.updateSettings { $0.notificationsEnabled = true; $0.remindersEnabled = true }
+            store.receiveNovaResult(response([action], requestID: UUID().uuidString), userText: "tengo que ir a buscar a mi hermano")
+            XCTAssertEqual(store.novaMessages.last?.receiptNotes, said)
+            // Pasa el rato, y después pone una alarma a mano.
+            store.events[0].startTime = Date().addingTimeInterval(left)
+            XCTAssertTrue(store.addEvent(FocusEvent(title: "Despertar", startTime: Date().addingTimeInterval(36_000), reminderOffsets: [0], alarm: true)))
+            try await settle()
+            AlarmService.testAccess = .denied
+            store.bootstrapLocalNotifications()
+            try await settle()
+            XCTAssertEqual(store.novaMessages.first?.receiptNotes, said, "Lo que dijo de otra actividad no se toca")
+            XCTAssertEqual(store.novaMessages.last?.content.hasPrefix("Sin ese permiso no puede sonar como alarma"), true)
+            store.events = []
+            store.bootstrapLocalNotifications()
+            try await settle()
+        }
     }
 
     func testDenyingNotificationsCorrectsWhatWasPromised() async throws {

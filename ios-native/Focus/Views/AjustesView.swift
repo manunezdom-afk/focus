@@ -397,7 +397,9 @@ struct AjustesView: View {
             Text("Notificaciones")
         } footer: {
             let denied = notificationStatus == .denied
-            Text("\(Self.alertsHint(for: store.settings, denied: denied)) \(alarmHint)\(denied ? "" : "El resumen de la mañana te cuenta tu día, sin sonido, a la hora que elijas. ")El tono de los avisos sigue el estilo de respuesta que eliges arriba, en Asistente.")
+            // De lo que está en el Calendario del iPhone ya avisa el Calendario.
+            let calendarAlerts = denied || store.systemEvents.isEmpty ? "" : "De los eventos de tu calendario del iPhone te avisa el Calendario. "
+            Text("\(Self.alertsHint(for: store.settings, denied: denied)) \(calendarAlerts)\(alarmHint)\(denied ? "" : "El resumen de la mañana te cuenta tu día, sin sonido, a la hora que elijas. ")El tono de los avisos sigue el estilo de respuesta que eliges arriba, en Asistente.")
         }
     }
 

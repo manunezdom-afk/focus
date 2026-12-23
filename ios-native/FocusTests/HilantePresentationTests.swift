@@ -22,6 +22,8 @@ final class HilantePresentationTests: XCTestCase {
         @Published var focused = false
         @Published var height: CGFloat = 44
         @Published var placeholder = "Escribe"
+        /// Lo que mide en un iPhone concreto; si no, todo el ancho.
+        @Published var width: CGFloat?
         var dictation: FieldDictation?
     }
     private struct FieldHost: View {
@@ -31,7 +33,7 @@ final class HilantePresentationTests: XCTestCase {
                              onTextChange: { field.text = $0 }, onFocusChange: { field.focused = $0 },
                              height: $field.height, placeholder: field.placeholder, identifier: "field.test",
                              dictation: field.dictation)
-                .frame(height: field.height)
+                .frame(width: field.width, height: field.height)
         }
     }
     /// El teclado de iOS corrige la última palabra justo cuando se cierra.
@@ -105,12 +107,21 @@ final class HilantePresentationTests: XCTestCase {
             @MainActor func start(_ update: @escaping @MainActor (NovaLiveService.RecognitionUpdate) -> Void) { self.update = update }
         }
         private var listener: Listener?
+        private(set) var opened = 0
         private(set) var closed = 0
+        /// Lo que tarda el micrófono en abrirse.
+        var opensIn = 0.0
+        private func open() async {
+            if opensIn > 0 { try? await Task.sleep(for: .seconds(opensIn)) }
+            opened += 1
+        }
         lazy var service: NovaLiveService = {
             let service = NovaLiveService(
                 permissions: .init(currentStatus: { .authorized }, requestSpeech: { true }, requestMicrophone: { true }),
-                microphone: .init(open: { _, _ in .success(AVAudioEngine()) },
-                                  close: { [weak self] _, _ in DispatchQueue.main.async { self?.closed += 1 } }),
+                microphone: .init(open: { [weak self] _, _ in
+                    await self?.open()
+                    return .success(AVAudioEngine())
+                }, close: { [weak self] _, _ in DispatchQueue.main.async { self?.closed += 1 } }),
                 recognition: .init(unavailable: { nil }, listener: { [weak self] in
                     let next = Listener()
                     self?.listener = next
@@ -177,6 +188,20 @@ final class HilantePresentationTests: XCTestCase {
             }
             return words
         }
+        /// El color con que se ve una palabra.
+        func color(of word: String) -> UIColor? {
+            let range = (input.text as NSString).range(of: word)
+            return range.location == NSNotFound ? nil
+                : input.textStorage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? UIColor
+        }
+        /// Todo el texto tiene ya su color definitivo, no uno a medio camino.
+        var isFirm: Bool {
+            var firm = true
+            input.textStorage.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: input.textStorage.length)) { color, _, _ in
+                if color as? UIColor != .label { firm = false }
+            }
+            return firm
+        }
     }
 
     @MainActor func testSpokenWordsAppearInTheFieldAsTheyAreSaid() async throws {
@@ -192,14 +217,17 @@ final class HilantePresentationTests: XCTestCase {
             screen.speaker.say("Mañana a las 3 dentista", closes: true)
             screen.speaker.say("Comprar pan")
             screen.expect("Mañana a las 3 dentista, comprar pan")
-            await screen.wait("Lo terminado se afirma") { !screen.doubtful.contains("dentista") && screen.doubtful.contains("comprar") }
+            await screen.wait("Lo terminado se afirma") {
+                screen.color(of: "Mañana") == .label && screen.color(of: "dentista") == .label
+                    && screen.color(of: "comprar") == DictationPen.provisional
+            }
             XCTAssertEqual(screen.input.isFirstResponder, keyboard, "Dictar no abre ni cierra el teclado")
             screen.dictation.stop()
             screen.speaker.say("Comprar pan y leche", final: true)
             screen.expect("Mañana a las 3 dentista, comprar pan y leche")
             XCTAssertEqual(screen.dictation.phase, .off)
             XCTAssertTrue(screen.sent.isEmpty, "Terminar no envía")
-            await screen.wait("Al final todo queda firme") { !screen.input.isDictating && screen.doubtful.isEmpty }
+            await screen.wait("Al final todo queda firme") { !screen.input.isDictating && screen.isFirm }
             // Después se sigue escribiendo como siempre.
             screen.field.focused = true
             await screen.wait("Se puede escribir") { screen.input.isFirstResponder }
@@ -324,15 +352,129 @@ final class HilantePresentationTests: XCTestCase {
     }
 
     @MainActor func testLeavingClosesTheMicrophoneAndKeepsTheText() async throws {
+        for reason in [NovaLiveService.Interruption.background, .leftScreen, .audioSession, .routeChanged] {
+            let screen = try await Screen()
+            await screen.dictate()
+            XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled, "Mientras escucha, la pantalla no se apaga")
+            screen.speaker.say("Llamar a mi")
+            screen.dictation.leave(reason)
+            await screen.wait("El micrófono se cierra en el acto") { screen.speaker.closed == 1 }
+            XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
+            XCTAssertEqual(screen.dictation.phase, .finishing)
+            screen.speaker.say("Llamar a mi hermano", final: true)
+            screen.expect("Llamar a mi hermano", "Lo que se alcanzó a decir llega igual")
+            XCTAssertEqual(screen.dictation.phase, .off)
+            XCTAssertEqual(screen.dictation.message?.contains("Tu texto sigue aquí"), true)
+            XCTAssertTrue(screen.sent.isEmpty, "Salir no envía")
+            screen.close()
+        }
+    }
+
+    /// Tocar «Enviar» y cambiar de pestaña o bloquear el iPhone en ese instante: sale completo.
+    @MainActor func testLeavingAfterSendingWaitsForTheLastWords() async throws {
+        for reason in [NovaLiveService.Interruption.background, .leftScreen, .audioSession] {
+            let screen = try await Screen("Hoy")
+            await screen.dictate()
+            screen.speaker.say("fútbol a las 9")
+            screen.dictation.send()
+            screen.dictation.leave(reason)
+            XCTAssertTrue(screen.sent.isEmpty)
+            screen.speaker.say("fútbol a las 9 de la noche", final: true)
+            XCTAssertEqual(screen.sent, ["Hoy, fútbol a las 9 de la noche"])
+            await screen.wait("Se cierra una sola vez") { screen.speaker.closed == 1 }
+            screen.close()
+        }
+    }
+
+    /// Cambiar de pestaña saca el campo de la pantalla antes de que lleguen las últimas palabras:
+    /// al volver están ahí, y el cursor se ve.
+    @MainActor func testTheLastWordsArriveWithTheFieldOffScreen() async throws {
         let screen = try await Screen()
         await screen.dictate()
-        screen.speaker.say("Llamar a mi hermano")
-        screen.dictation.leave(.background)
-        screen.expect("Llamar a mi hermano")
+        screen.speaker.say("Comprar pan")
+        let host = screen.window.rootViewController
+        screen.window.rootViewController = UIViewController()
+        await screen.wait("El campo salió de la pantalla") { screen.input.window == nil }
+        screen.dictation.leave(.leftScreen)
+        try await Task.sleep(for: .milliseconds(300))
+        screen.speaker.say("Comprar pan y leche", final: true)
+        screen.expect("Comprar pan y leche")
+        XCTAssertEqual(screen.input.tintColor.cgColor.alpha, 1, "El cursor vuelve a verse")
+        screen.window.rootViewController = host
+        await screen.wait("Vuelve") { screen.input.window != nil }
+        await screen.wait("Con su color definitivo") { screen.isFirm }
+        screen.expect("Comprar pan y leche")
+        screen.close()
+    }
+
+    /// Escribir mientras se dicta avisa primero lo escrito: con el campo todavía vacío, un mensaje
+    /// que había fallado se ponía encima y cerraba el teclado.
+    @MainActor func testTypingWhileDictatingTellsTheTextBeforeTheEnd() async throws {
+        let screen = try await Screen(keyboard: true)
+        var atEnd: String?
+        screen.dictation.start(in: "") { event in if case .ended = event { atEnd = screen.field.text } }
+        await screen.wait("Está escuchando") { screen.dictation.phase == .listening }
+        screen.input.insertText("h")
+        await screen.wait("Se deja de escuchar") { screen.dictation.phase == .off }
+        XCTAssertEqual(atEnd, "h")
+        XCTAssertTrue(screen.input.isFirstResponder)
+        screen.close()
+    }
+
+    /// La barra que sigue la voz no hace medir el texto en cada cuadro.
+    @MainActor func testTheVoiceBarDoesNotLayOutTheTextOnEveryFrame() async throws {
+        let screen = try await Screen()
+        await screen.dictate()
+        screen.speaker.say("Comprar pan")
+        try await Task.sleep(for: .milliseconds(1_200))
+        // Cada vez que se mide, el texto de ejemplo se vuelve a esconder.
+        var measured = 0
+        for turn in 0..<10 {
+            screen.input.placeholderLabel.isHidden = false
+            // La voz sube y baja, y la barra con ella.
+            screen.speaker.service.meter.hear(turn.isMultiple(of: 2) ? 1 : 0, publishing: false)
+            try await Task.sleep(for: .milliseconds(80))
+            if screen.input.placeholderLabel.isHidden { measured += 1 }
+        }
+        XCTAssertLessThan(measured, 4)
+        screen.close()
+    }
+
+    /// Salir antes de que el micrófono abra: no empieza a escuchar cuando ya nadie lo ve.
+    @MainActor func testLeavingWhileOpeningNeverListens() async throws {
+        for wait in [0, 0.3] {
+            let screen = try await Screen("Comprar pan")
+            screen.speaker.opensIn = wait
+            screen.dictation.start(in: screen.field.text) { _ in }
+            // Primero en el mismo instante, y después con el micrófono ya abriéndose.
+            if wait > 0 { try await Task.sleep(for: .milliseconds(100)) }
+            screen.dictation.leave(.leftScreen)
+            XCTAssertEqual(screen.dictation.phase, .off)
+            try await Task.sleep(for: .milliseconds(700))
+            XCTAssertEqual(screen.speaker.opened, wait > 0 ? 1 : 0)
+            XCTAssertEqual(screen.speaker.opened, screen.speaker.closed)
+            XCTAssertEqual(screen.dictation.phase, .off)
+            screen.expect("Comprar pan")
+            XCTAssertNil(screen.dictation.message)
+            screen.close()
+        }
+    }
+
+    /// Mantener apretado y soltar antes de que abra: no queda escuchando solo, y se explica.
+    @MainActor func testReleasingBeforeTheMicrophoneOpensDoesNotLeaveItListening() async throws {
+        let screen = try await Screen()
+        screen.speaker.opensIn = 2
+        func start() { screen.dictation.start(in: screen.field.text) { _ in } }
+        screen.dictation.pressed(true, start: start)
+        await screen.wait("Mantenerlo apretado empieza") { screen.dictation.phase == .opening }
+        try await Task.sleep(for: .seconds(FieldDictation.shortestHold + 0.1))
+        XCTAssertEqual(screen.dictation.phase, .opening)
+        screen.dictation.pressed(false, start: start)
+        screen.dictation.tapped(start: start)
         XCTAssertEqual(screen.dictation.phase, .off)
-        await screen.wait("El micrófono queda cerrado") { screen.speaker.closed == 1 }
-        XCTAssertNotNil(screen.dictation.message)
-        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
+        XCTAssertEqual(screen.dictation.message, FieldDictation.missed)
+        await screen.wait("El que llega tarde se cierra") { screen.speaker.opened == 1 && screen.speaker.closed == 1 }
+        XCTAssertEqual(screen.dictation.phase, .off)
         screen.close()
     }
 
@@ -348,6 +490,137 @@ final class HilantePresentationTests: XCTestCase {
         screen.dictation.start(in: screen.field.text, limit: 20) { _ in XCTFail("No hay lugar para más") }
         XCTAssertEqual(screen.dictation.phase, .off)
         XCTAssertEqual(screen.dictation.message, FieldDictation.full)
+        screen.close()
+        // «A las nueve de la noche» puede terminar en «a las 9»: igual se dice por qué dejó de escuchar.
+        let other = try await Screen("Hoy")
+        await other.dictate(limit: 20)
+        other.speaker.say("fútbol a las nueve de la noche")
+        other.speaker.say("fútbol a las 9", final: true)
+        other.expect("Hoy, fútbol a las 9")
+        XCTAssertEqual(other.dictation.message, FieldDictation.full)
+        other.close()
+    }
+
+    /// El texto de ejemplo se ve entero en todos los iPhone (desde el SE hasta el más ancho), y
+    /// la primera palabra no cambia el alto del campo.
+    @MainActor func testTheHintFitsWhileListeningAtEveryWidth() async throws {
+        for width in [207, 215, 222, 225, 230, 234, 272] as [CGFloat] {
+            let screen = try await Screen()
+            screen.field.width = width
+            screen.field.placeholder = FieldDictation.hint
+            await screen.dictate()
+            try await Task.sleep(for: .milliseconds(200))
+            let height = screen.field.height
+            XCTAssertLessThanOrEqual(screen.input.placeholderLabel.frame.maxY, screen.input.bounds.height + 0.5, "Se corta con \(width)")
+            screen.speaker.say("Hoy")
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual(screen.field.height, height, "El campo salta con \(width)")
+            screen.close()
+        }
+    }
+
+    /// Un texto muy largo se pinta sin transiciones, igual que con «Reducir movimiento»: lo que
+    /// el iPhone ya no va a cambiar se afirma en el momento, no al terminar.
+    @MainActor func testALongDictationBecomesFirmWhileStillListening() async throws {
+        let screen = try await Screen()
+        await screen.dictate()
+        let words = String(repeating: "comprar pan y leche ", count: 60).trimmingCharacters(in: .whitespaces)
+        screen.speaker.say(words)
+        await screen.wait("Se ve en gris") { !screen.doubtful.isEmpty }
+        screen.speaker.say(words, closes: true)
+        await screen.wait("Se afirma sin dejar de escuchar") { screen.isFirm }
+        XCTAssertEqual(screen.dictation.phase, .listening)
+        screen.close()
+    }
+
+    /// Subir a releer lo dictado no pelea con el campo, que vuelve abajo solo con algo nuevo.
+    @MainActor func testScrollingUpToReadStaysUntilSomethingNewArrives() async throws {
+        let screen = try await Screen()
+        await screen.dictate()
+        let words = String(repeating: "comprar pan y leche ", count: 30).trimmingCharacters(in: .whitespaces)
+        func redraw() { screen.input.setNeedsLayout(); screen.input.layoutIfNeeded() }
+        screen.speaker.say(words)
+        await screen.wait("Sigue a lo último") { screen.input.isScrollEnabled && screen.input.contentOffset.y > 20 }
+        try await Task.sleep(for: .milliseconds(400))
+        screen.input.delegate?.scrollViewWillBeginDragging?(screen.input)
+        screen.input.contentOffset = .zero
+        for _ in 0..<5 { redraw(); try await Task.sleep(for: .milliseconds(60)) }
+        XCTAssertEqual(screen.input.contentOffset.y, 0, accuracy: 1, "Se queda donde está leyendo")
+        screen.speaker.say(words + " y huevos")
+        await screen.wait("Lo nuevo se ve") { screen.input.contentOffset.y > 20 }
+        screen.close()
+
+        // Tocar una palabra de arriba para corregirla: el campo tampoco se va de ahí.
+        let editing = try await Screen(keyboard: true)
+        await editing.dictate()
+        editing.speaker.say(words)
+        await editing.wait("Sigue a lo último") { editing.input.isScrollEnabled && editing.input.contentOffset.y > 20 }
+        try await Task.sleep(for: .milliseconds(400))
+        editing.input.delegate?.scrollViewWillBeginDragging?(editing.input)
+        editing.input.contentOffset = .zero
+        editing.input.selectedRange = NSRange(location: 6, length: 0)
+        await editing.wait("Deja de escuchar") { editing.dictation.phase == .finishing }
+        editing.speaker.say(words + " y huevos", final: true)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(editing.input.contentOffset.y, 0, accuracy: 8, "Se ve la palabra que tocó")
+        editing.close()
+    }
+
+    /// Tocar el texto cuando el micrófono todavía se está abriendo: no se dicta, y el cursor queda ahí.
+    @MainActor func testTouchingTheTextWhileOpeningKeepsTheCursorThere() async throws {
+        let screen = try await Screen("Comprar pan mañana", keyboard: true)
+        screen.dictation.start(in: screen.field.text) { _ in }
+        XCTAssertEqual(screen.dictation.phase, .opening)
+        screen.input.selectedRange = NSRange(location: 8, length: 0)
+        XCTAssertEqual(screen.dictation.phase, .off)
+        XCTAssertEqual(screen.input.selectedRange, NSRange(location: 8, length: 0))
+        screen.expect("Comprar pan mañana")
+        screen.close()
+    }
+
+    /// Una tilde a medio componer (teclado físico) no deja en gris lo dictado.
+    @MainActor func testAHalfComposedLetterDoesNotLeaveTheInkGrey() async throws {
+        let screen = try await Screen(keyboard: true)
+        await screen.dictate()
+        screen.speaker.say("Comprar pan")
+        await screen.wait("Se ve en gris") { !screen.doubtful.isEmpty }
+        screen.input.setMarkedText("´", selectedRange: NSRange(location: 1, length: 0))
+        await screen.wait("Escribir termina el dictado") { screen.dictation.phase == .off }
+        // Terminar la letra toma un momento: la tinta ya se habría secado.
+        try await Task.sleep(for: .milliseconds(600))
+        screen.input.insertText("á")
+        await screen.wait("Llega lo escrito") { screen.field.text == "Comprar paná" }
+        await screen.wait("Todo queda firme") { screen.isFirm }
+        screen.close()
+    }
+
+    /// Arrepentirse mientras dice «Enviando…»: no sale, y lo dictado queda escrito.
+    @MainActor func testChangingYourMindWhileSendingKeepsTheText() async throws {
+        let screen = try await Screen()
+        await screen.dictate()
+        screen.speaker.say("Mañana dentista")
+        screen.dictation.send()
+        screen.dictation.holdSend()
+        screen.speaker.say("Mañana dentista a las 10", final: true)
+        XCTAssertTrue(screen.sent.isEmpty)
+        XCTAssertEqual(screen.dictation.phase, .off)
+        screen.expect("Mañana dentista a las 10")
+        screen.close()
+    }
+
+    /// Lo que había fallado salió mientras se dictaba encima: en el campo queda solo lo nuevo.
+    @MainActor func testWhatWasSentMeanwhileLeavesTheField() async throws {
+        let screen = try await Screen("Hoy tengo fútbol")
+        await screen.dictate()
+        screen.speaker.say("Comprar pan")
+        screen.dictation.forgetOriginal("Otro mensaje")
+        screen.expect("Hoy tengo fútbol, comprar pan", "Uno distinto no lo toca")
+        screen.dictation.forgetOriginal("Hoy tengo fútbol")
+        screen.expect("Comprar pan")
+        screen.speaker.say("Comprar pan y leche")
+        screen.expect("Comprar pan y leche")
+        screen.dictation.cancel()
+        screen.expect("", "Cancelar tampoco trae de vuelta lo que ya se envió")
         screen.close()
     }
 

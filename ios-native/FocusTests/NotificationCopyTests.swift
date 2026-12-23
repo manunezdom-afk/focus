@@ -106,6 +106,14 @@ final class NotificationCopyTests: XCTestCase {
             ("Reír", "tienes que reír"),
             ("Ver película con Sofi", "tienes que ver película con Sofi"),
             ("Ir", "tienes que ir"),
+            // El verbo de la persona no siempre va primero.
+            ("Ir a cortarme el pelo", "tienes que ir a cortarte el pelo"),
+            ("Levantarme y ducharme", "tienes que levantarte y ducharte"),
+            ("Ir a ducharme, vestirme y salir", "tienes que ir a ducharte, vestirte y salir"),
+            ("Comprar lo que me falta", "tienes que comprar lo que te falta"),
+            ("Cita para cortarme el pelo", "tienes cita para cortarte el pelo"),
+            ("Esperar a que confirme Jaime", "tienes que esperar a que confirme Jaime"),
+            ("Terminar el informe y perfume de Jaime", "tienes que terminar el informe y perfume de Jaime"),
             // Un pronombre pegado al verbo, una orden en «tú» o una vuelta antes de decirlo.
             ("Llamarla mañana", "tienes que llamarla mañana"),
             ("Comprarle regalo a mi mamá", "tienes que comprarle regalo a tu mamá"),

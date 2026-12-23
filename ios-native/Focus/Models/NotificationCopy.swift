@@ -370,7 +370,7 @@ enum SpokenTitle: Equatable {
         guard !title.isEmpty else { return .quoted("") }
         let words = title.split(separator: " ").map(String.init)
         let first = words[0]
-        let rest = words.dropFirst().map(secondPerson)
+        let rest = zip(words, words.dropFirst()).map { spoken($1, after: $0) }
         func joined(_ head: String) -> String { ([head] + rest).joined(separator: " ") }
         guard first.allSatisfy(\.isLetter) else { return .quoted(title) }
         let lower = first.lowercased()
@@ -464,6 +464,15 @@ enum SpokenTitle: Equatable {
         return nil
     }
 
+    /// El verbo de la persona también puede venir después: «Ir a cortarme el
+    /// pelo», «Levantarme y ducharme». «Informe» o «confirme» quedan igual.
+    private static func spoken(_ word: String, after previous: String) -> String {
+        let bare = word.hasSuffix(",") ? String(word.dropLast()) : word
+        if bare.hasSuffix("me"), previous.hasSuffix(",") || ["a", "y", "e", "o", "de", "para", "sin"].contains(previous.lowercased()),
+           let verb = infinitive(bare, plain: bare) { return verb + word.dropFirst(bare.count) }
+        return secondPerson(word)
+    }
+
     /// En la frase habla Focus: lo que la persona escribió sobre sí misma
     /// («mi hermano») pasa a segunda persona («tu hermano»).
     private static func secondPerson(_ word: String) -> String {
@@ -471,6 +480,7 @@ enum SpokenTitle: Equatable {
         case "mi": return "tu"
         case "mis": return "tus"
         case "mí": return "ti"
+        case "me": return "te"
         case "conmigo": return "contigo"
         default: return word
         }

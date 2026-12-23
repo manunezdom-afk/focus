@@ -370,6 +370,51 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
         waitForText("Hoy tengo fútbol a las 21:00", in: app.textViews["capture.input"])
         shot("RC voz tras cambiar de pantalla")
     }
+    /// Otra pantalla encima del campo también cierra el micrófono: no escucha sin que se vea.
+    func testOpeningAnotherScreenOverTheFieldStopsListening() {
+        launch(["--voice-preview=review"])
+        let said = "Hoy tengo fútbol a las 21:00"
+        app.buttons["capture.voice"].tap()
+        waitForText(said, in: app.textViews["capture.input"])
+        app.buttons["today.settings"].tap()
+        XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 30))
+        app.buttons["settings.close"].tap()
+        XCTAssertTrue(app.buttons["capture.voice"].waitForExistence(timeout: 30), "Ajustes cerró el micrófono")
+        XCTAssertFalse(app.buttons["voice.stop"].exists)
+        waitForText(said, in: app.textViews["capture.input"])
+        shot("RC voz tras abrir Ajustes")
+        tab("Focus")
+        XCTAssertTrue(app.buttons["nova.voice"].waitForExistence(timeout: 30))
+        app.buttons["nova.voice"].tap()
+        waitForText(said, in: app.textViews["nova.input"])
+        app.buttons["nova.memory"].tap()
+        XCTAssertTrue(app.buttons["Listo"].waitForExistence(timeout: 30))
+        app.buttons["Listo"].tap()
+        XCTAssertTrue(app.buttons["nova.voice"].waitForExistence(timeout: 30), "«Lo que Focus recuerda» también")
+        XCTAssertFalse(app.buttons["voice.stop"].exists)
+        waitForText(said, in: app.textViews["nova.input"])
+    }
+    /// El campo no se desliza: con la letra más grande el aviso tiene que caber, con su X.
+    func testTheNoticeFitsWithTheLargestText() {
+        for mode in ["error", "denied"] {
+            launch(["--voice-preview=\(mode)", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+            app.buttons["capture.voice"].tap()
+            let close = app.buttons["voice.dismiss"]
+            XCTAssertTrue(close.waitForExistence(timeout: 30))
+            Thread.sleep(forTimeInterval: 1)
+            shot("RC voz \(mode) con la letra más grande")
+            let top = app.navigationBars.firstMatch.frame.maxY
+            XCTAssertGreaterThan(app.staticTexts["voice.error"].frame.minY, top, "El aviso empieza a la vista")
+            for id in ["voice.dismiss", "capture.voice", "capture.send"] + (mode == "denied" ? ["voice.settings"] : []) {
+                XCTAssertGreaterThanOrEqual(app.buttons[id].frame.minY, top, id)
+                XCTAssertTrue(app.buttons[id].isHittable, id)
+            }
+            close.tap()
+            let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+            XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed)
+            app.terminate()
+        }
+    }
     /// En la conversación se dicta igual, y lo último queda a la vista.
     func testDictatingInTheConversation() {
         for appearance in ["light", "dark"] {
@@ -412,6 +457,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         app.buttons["voice.stop"].tap()
         XCTAssertTrue(app.buttons["capture.voice"].waitForExistence(timeout: 30))
         tapEnd(of: input); input.typeText(" · QA")
+        waitForWords("21:00 · QA", in: input)
         XCTAssertEqual(input.value as? String, "Hoy tengo fútbol a las 21:00 · QA")
         shot("revisión editada con teclado")
         app.buttons["capture.send"].tap()
@@ -452,6 +498,67 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         app.tabBars.buttons["Focus"].tap()
         XCTAssertTrue(sent("dentista", "cumpleaños de la Vale").waitForExistence(timeout: 30))
         shot("dictado largo completo en la conversación")
+    }
+
+    /// Las últimas palabras llegan un instante después de tocar «Enviar». Cambiar de pestaña
+    /// o salir de la app justo ahí no las corta.
+    func testLeavingRightAfterSendingADictationKeepsTheLastWords() {
+        for leaves in ["otra pestaña", "la pantalla de inicio"] {
+            launch(["--voice-preview=late", "--nova-preview-delay=60"])
+            let input = app.textViews["capture.input"]
+            app.buttons["capture.voice"].tap()
+            waitForWords("a las 9", in: input)
+            app.buttons["capture.send"].tap()
+            if leaves == "la pantalla de inicio" {
+                XCUIDevice.shared.press(.home)
+                Thread.sleep(forTimeInterval: 6)
+                app.activate()
+                // Focus vuelve creciendo desde su ícono: un toque en ese instante cae en otra pestaña.
+                Thread.sleep(forTimeInterval: 2)
+            }
+            app.tabBars.buttons["Focus"].tap()
+            XCTAssertTrue(sent("fútbol a las 9 de la noche").waitForExistence(timeout: 60), leaves)
+            shot("enviado completo desde \(leaves)")
+            app.tabBars.buttons["Hoy"].tap()
+            XCTAssertTrue(input.waitForExistence(timeout: 30))
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertEqual(input.value as? String, "", "Lo enviado no vuelve al campo")
+            app.terminate()
+        }
+        // Sin enviar: lo último que se dijo también queda, aunque iOS cierre la app.
+        launch(["--voice-preview=late"])
+        app.buttons["capture.voice"].tap()
+        waitForWords("a las 9", in: app.textViews["capture.input"])
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 6)
+        app.terminate()
+        launch(reset: false)
+        waitForWords("Mañana tengo fútbol a las 9 de la noche", in: app.textViews["capture.input"])
+        shot("dictado completo tras salir sin enviar")
+    }
+
+    /// Tocar lo dictado para corregirlo, con el teclado cerrado y abierto: se deja de escuchar, se
+    /// escribe donde se tocó, y lo último que se dijo igual llega.
+    func testTouchingTheTextWhileListeningLetsYouCorrectIt() {
+        for keyboard in [false, true] {
+            launch(["--voice-preview=late"])
+            let input = app.textViews["capture.input"]
+            if keyboard {
+                input.tap()
+                XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 30))
+            }
+            app.buttons["capture.voice"].tap()
+            waitForWords("a las 9", in: input)
+            // En el primer renglón: en un iPhone chico ya son dos.
+            input.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.2)).tap()
+            XCTAssertTrue(app.buttons["capture.voice"].waitForExistence(timeout: 30), "Deja de escuchar")
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 30))
+            waitForWords("Mañana tengo fútbol a las 9 de la noche", in: input)
+            input.typeText("No ")
+            waitForWords("No Mañana tengo fútbol a las 9 de la noche", in: input)
+            shot("corregir lo dictado, teclado \(keyboard ? "abierto" : "cerrado")")
+            app.terminate()
+        }
     }
 
     /// Cerrar por error después de hablar un rato no borra nada sin preguntar.
@@ -582,6 +689,8 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         for (name, hour) in [("Llamar al banco QA", CGVector(dx: 30, dy: -28)), ("Comprar medicamentos QA", CGVector(dx: -60, dy: 12))] {
             let title = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label BEGINSWITH 'Completar'", name)).firstMatch
             XCTAssertTrue(title.waitForExistence(timeout: 30))
+            // En un iPhone chico la segunda queda detrás de la barra de escribir.
+            for _ in 1...3 where title.frame.maxY > app.textViews["capture.input"].frame.minY - 30 { app.swipeUp(velocity: .slow) }
             shot("antes de tocar la hora de \(name)")
             title.coordinate(withNormalizedOffset: .zero).withOffset(hour).tap()
             XCTAssertTrue(app.navigationBars["Editar evento"].waitForExistence(timeout: 10), "Tocar la hora abre «\(name)»")
@@ -977,6 +1086,49 @@ final class FocusTabUITests: FocusUITestCase {
         earlier.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Mensaje 42 ")).firstMatch.waitForExistence(timeout: 20))
         shot("Focus mensajes anteriores")
+    }
+
+    /// Dictar varias líneas hace crecer el campo: lo último que se dijo sigue a la vista.
+    func testDictatingKeepsTheNewestMessageInView() {
+        launch("history", extra: Self.withTasks + ["--voice-preview=long"])
+        open("Focus")
+        assertNewestIsVisible("al abrir")
+        app.buttons["nova.voice"].tap()
+        let input = app.textViews["nova.input"]
+        let whole = NSPredicate(format: "value CONTAINS 'dentista' AND value CONTAINS 'cumpleaños de la Vale'")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: whole, object: input)], timeout: 60), .completed)
+        Thread.sleep(forTimeInterval: 1)
+        shot("Focus dictando con historia")
+        XCTAssertTrue(newest.exists && newest.isHittable, "Se ve lo último")
+        XCTAssertLessThanOrEqual(newest.frame.maxY, fieldTop, "El campo no lo tapa")
+        XCTAssertLessThan(fieldTop - newest.frame.maxY, 120, "Ni queda lejos")
+        app.buttons["voice.stop"].tap()
+        XCTAssertTrue(app.buttons["nova.voice"].waitForExistence(timeout: 30))
+        assertNewestIsVisible("al terminar")
+    }
+
+    /// El fondo del campo empieza 18 puntos sobre la línea de «Te escucho»: 10 de margen y 8 de la tarjeta.
+    private var fieldTop: CGFloat { app.buttons["voice.cancel"].frame.minY - 18 }
+
+    /// Contestar por voz mirando lo que Focus escribió más arriba: el campo crece y la lista no salta.
+    func testScrollingUpWhileDictatingStaysThere() {
+        launch("history", extra: Self.withTasks + ["--voice-preview=slow"])
+        open("Focus")
+        assertNewestIsVisible("al abrir")
+        app.buttons["nova.voice"].tap()
+        let input = app.textViews["nova.input"]
+        XCTAssertTrue(app.buttons["voice.cancel"].waitForExistence(timeout: 30))
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)),
+                   withVelocity: .default, thenHoldForDuration: 0.3)
+        let place = newest.frame.minY
+        let whole = NSPredicate(format: "value CONTAINS 'cumpleaños de la Vale'")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: whole, object: input)], timeout: 90), .completed)
+        Thread.sleep(forTimeInterval: 1)
+        shot("Focus dictando y leyendo más arriba")
+        XCTAssertEqual(newest.frame.minY, place, accuracy: 30, "La lista no salta")
+        XCTAssertGreaterThan(newest.frame.maxY, fieldTop, "Lo último sigue más abajo")
     }
 
     func testOneTapAsksAndTheAnswerStaysInView() {

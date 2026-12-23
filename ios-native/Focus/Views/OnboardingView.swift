@@ -69,8 +69,9 @@ struct OnboardingView: View {
     private var isLastPage: Bool { settled == pages.last }
 
     var body: some View {
-        GeometryReader { geometry in
-            let compact = geometry.size.height < 700
+        GeometryReader { _ in
+            // Sin contar el teclado: al cerrarse, la pantalla recién llegada cambiaba de tamaños.
+            let compact = UIScreen.main.bounds.height < 700
             VStack(spacing: 0) {
                 topBar
                 TabView(selection: $page) {
@@ -353,7 +354,8 @@ struct OnboardingView: View {
     }
 
     private func advance() {
-        guard let index = pages.firstIndex(of: page), index + 1 < pages.count else { return }
+        // Desde la página que muestra el botón: a mitad de una deslizada se saltaba una.
+        guard let index = pages.firstIndex(of: settled), index + 1 < pages.count else { return }
         go(to: pages[index + 1])
     }
 

@@ -167,7 +167,8 @@ struct HilanteTextInput: UIViewRepresentable {
         let font = UIFont.preferredFont(forTextStyle: .body)
         if view.font != font { view.font = font }
         view.accessibilityLabel = accessibilityLabel
-        view.placeholderLabel.text = sizeCategory.isAccessibilityCategory ? "Escribe aquí…" : placeholder
+        view.placeholderLabel.text = !sizeCategory.isAccessibilityCategory ? placeholder
+            : dictation?.isActive == true ? "Habla…" : "Escribe aquí…"
         context.coordinator.showText(in: view)
         view.refreshLayout()
         context.coordinator.settleFocus(of: view)
@@ -208,9 +209,9 @@ struct HilanteTextInput: UIViewRepresentable {
             guard !view.isFirstResponder, !view.isDictating, view.text != parent.text else { return }
             view.isWriting = true
             defer { view.isWriting = false }
-            view.finishDrying()
             if parent.text.isEmpty { view.unmarkText() }
             guard view.markedTextRange == nil else { return }
+            view.finishDrying()
             view.text = parent.text
             view.undoManager?.removeAllActions()
             // Al final, donde se sigue escribiendo: al principio, lo nuevo quedaba delante.
@@ -220,10 +221,11 @@ struct HilanteTextInput: UIViewRepresentable {
 
         func textViewDidChange(_ textView: UITextView) {
             guard let view = textView as? ComposerTextView, !view.isWriting else { return }
+            // Primero lo escrito: si no, un mensaje que falló mientras se dictaba cree que el campo está libre.
+            parent.onTextChange(textView.text)
             if view.isDictating { parent.dictation?.typed() }
             view.finishDrying()
             view.refreshLayout()
-            parent.onTextChange(textView.text)
         }
         func textViewDidChangeSelection(_ textView: UITextView) {
             guard let view = textView as? ComposerTextView, view.isDictating, !view.isWriting,
@@ -235,6 +237,7 @@ struct HilanteTextInput: UIViewRepresentable {
             parent.onFocusChange(true)
         }
         func textViewDidEndEditing(_ textView: UITextView) { parent.onFocusChange(false) }
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { (scrollView as? ComposerTextView)?.isReading = true }
     }
 
     final class ComposerTextView: UITextView {
@@ -245,6 +248,8 @@ struct HilanteTextInput: UIViewRepresentable {
         private var pen: DictationPen?
         /// El cursor que dejó el dictado: si aparece en otra parte, lo movió la persona.
         private(set) var writtenSelection = NSRange()
+        /// La persona subió a leer lo dictado: el campo se queda ahí hasta que llegue algo nuevo.
+        var isReading = false
         var isDictating: Bool { pen?.isDrying == false }
         private var measuredHeight: CGFloat = 0
         private var updatingLayout = false
@@ -269,8 +274,9 @@ struct HilanteTextInput: UIViewRepresentable {
         var dictationPhase = FieldDictation.Phase.off { didSet { pen?.phase = dictationPhase } }
 
         func beginDictation(_ dictated: DictatedText, meter: VoiceMeter) {
-            finishDrying()
             if markedTextRange != nil { unmarkText() }
+            finishDrying()
+            isReading = false
             // Deshacer volvería a rangos que el dictado ya movió.
             undoManager?.removeAllActions()
             // El cursor del sistema se guarda mientras se ve el que sigue la voz.
@@ -297,6 +303,7 @@ struct HilanteTextInput: UIViewRepresentable {
             let changes = cut.length > 0 || piece.length > 0
             var selection = selectedRange
             if changes {
+                if !isTracking, !isDecelerating { isReading = false }
                 inputDelegate?.textWillChange(self)
                 let replace = { [textStorage] in
                     textStorage.replaceCharacters(in: cut, with: NSAttributedString(string: new.substring(with: piece), attributes: self.ink))
@@ -336,6 +343,9 @@ struct HilanteTextInput: UIViewRepresentable {
             resignFirstResponder()
         }
 
+        /// iOS no siempre avisa que el cursor cambió de lugar: se mira en cada cuadro y antes de escribir.
+        func noticeCaret() { delegate?.textViewDidChangeSelection?(self) }
+
         /// La persona puso el cursor en otra parte: vuelve a verse el suyo.
         func releaseCaret() {
             guard let pen, isDictating else { return }
@@ -352,10 +362,10 @@ struct HilanteTextInput: UIViewRepresentable {
 
         /// La tinta queda del color del texto, también para lo que se escriba después.
         func finishDrying() {
-            guard let pen else { return }
+            // Una letra a medio componer no se toca: se termina cuando se confirma.
+            guard let pen, markedTextRange == nil else { return }
             pen.remove()
             self.pen = nil
-            guard markedTextRange == nil else { return }
             textStorage.addAttribute(.foregroundColor, value: UIColor.label, range: NSRange(location: 0, length: textStorage.length))
             typingAttributes = ink
         }
@@ -378,7 +388,7 @@ struct HilanteTextInput: UIViewRepresentable {
 
         /// El cursor del dictado siempre a la vista, también en un texto de muchas líneas.
         private func keepCaretVisible(in textHeight: CGFloat) {
-            guard isDictating, isScrollEnabled, !isTracking, !isDecelerating, let pen,
+            guard isDictating, isScrollEnabled, !isTracking, !isDecelerating, !isReading, let pen, !pen.isYielding,
                   let end = position(from: beginningOfDocument, offset: min(pen.end, textStorage.length)) else { return }
             let caret = caretRect(for: end)
             guard caret.minY.isFinite, caret.maxY.isFinite else { return }
@@ -402,19 +412,17 @@ struct HilanteTextInput: UIViewRepresentable {
             placeholderLabel.font = font
             guard bounds.width > 0 else { return }
             let line = font?.lineHeight ?? 22
-            let placeholderHeight = text.isEmpty
-                ? placeholderLabel.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height + 14 : 0
-            let natural = max(placeholderHeight, sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
+            // El cursor del dictado es más ancho: el texto de ejemplo le hace lugar.
+            let indent: CGFloat = isDictating ? 9 : 0
+            let hint = placeholderLabel.sizeThatFits(CGSize(width: bounds.width - indent, height: .greatestFiniteMagnitude)).height
+            let natural = max(text.isEmpty ? hint + 14 : 0, sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
             let viewportHeight = window?.bounds.height ?? 700
             let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
             let cap = min(accessible ? 220 : 160, viewportHeight * (accessible ? 0.32 : 0.24))
             let target = min(min(cap, line * 5 + 14), max(line + 14, natural))
             let needsScroll = natural > target + 1
             if isScrollEnabled != needsScroll { isScrollEnabled = needsScroll }
-            // El cursor del dictado es más ancho: el texto de ejemplo le hace lugar.
-            let indent: CGFloat = isDictating ? 9 : 0
-            placeholderLabel.frame = CGRect(x: indent, y: 7, width: bounds.width - indent,
-                height: placeholderLabel.sizeThatFits(CGSize(width: bounds.width - indent, height: .greatestFiniteMagnitude)).height)
+            placeholderLabel.frame = CGRect(x: indent, y: 7, width: bounds.width - indent, height: hint)
             if abs(measuredHeight - ceil(target)) > 0.5 {
                 measuredHeight = ceil(target)
                 heightChanged?(measuredHeight)
@@ -576,6 +584,10 @@ enum HilantePresentationFixture {
         let extraTime = BackgroundTime("Respuesta de Focus")
         Task { @MainActor [weak store] in
             defer { extraTime.end() }
+            // `--nova-preview-away`: el servidor contesta cuando la persona ya se fue.
+            while args.contains("--nova-preview-away"), UIApplication.shared.applicationState != .background, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let store, store.isNovaTyping,
                   store.novaMessages.last(where: { $0.role == .user })?.id == message.id else { return }

@@ -132,8 +132,12 @@ final class NovaLiveService: ObservableObject {
     private var spoken = VoiceTranscript()
     private var words = SettledWords()
     private var finishTask: Task<Void, Never>?
-    /// Nadie tocó nada: el micrófono se cerró porque hubo silencio.
-    private var stoppedOnItsOwn = false
+    /// Por qué se dejó de escuchar, si la persona no tocó terminar.
+    private var interruption: Interruption?
+    /// Cambió la salida de audio mientras el micrófono se abría.
+    private var routeChangedWhileOpening = false
+    /// El iPhone transcribe un dictado a la vez, y cada campo tiene el suyo.
+    private static weak var current: NovaLiveService?
     private var audioObservers: [NSObjectProtocol] = []
     private var captureStartedAt: TimeInterval?
 
@@ -142,7 +146,7 @@ final class NovaLiveService: ObservableObject {
     /// micrófono ya cerrado se perdería, así que la espera es larga. Además el
     /// audio tiene que estar bajo un momento (`lowEnergyHoldSeconds`), porque el
     /// texto a veces llega después que la voz.
-    static let silenceWithoutWords: Double = 10
+    var silenceWithoutWords: Double = 10
     static let silenceAfterWords: Double = 15
     /// Con el micrófono ya cerrado: sin texto nuevo en este rato no falta nada más.
     var quietBeforeFinishing: Double = 2
@@ -261,6 +265,8 @@ final class NovaLiveService: ObservableObject {
     func beginDictation() async {
         guard !Task.isCancelled else { return }
         tearDown()
+        // Lo de la vez anterior ya está escrito en el campo: si algo corta aquí, no se repite.
+        forgetWords()
         let generation = sessionGeneration
         state = .requestingPermissions
         let status = await currentAuthorizationStatus()
@@ -320,6 +326,11 @@ final class NovaLiveService: ObservableObject {
 
     private func startCapture(for generation: UUID) async {
         guard continueSession(generation) else { return }
+        // Si el otro campo esperaba sus últimas palabras, se queda con las que llegaron.
+        if let other = Self.current, other !== self, other.state == .listening || other.state == .processing {
+            other.finalizeListening()
+        }
+        Self.current = self
         forgetWords()
         fruitlessRuns = 0
         notice = nil
@@ -374,6 +385,7 @@ final class NovaLiveService: ObservableObject {
     func openMicrophone(for generation: UUID, listener next: VoiceListener) async {
         guard continueSession(generation) else { return }
         state = .requestingPermissions
+        routeChangedWhileOpening = false
         // Each recording owns its feed: a queued buffer from an old engine
         // must never reach a newer recording's recognition.
         let feed = VoiceAudioFeed(next)
@@ -406,6 +418,7 @@ final class NovaLiveService: ObservableObject {
             listen(with: next, for: generation)
             beginListening(at: ProcessInfo.processInfo.systemUptime)
             startSilenceWatchdog(generation: generation)
+            if routeChangedWhileOpening { pauseIfMicrophoneStopped() }
         }
     }
 
@@ -458,24 +471,47 @@ final class NovaLiveService: ObservableObject {
     }
 
     enum Interruption {
+        case silence, limit
+        /// El reconocedor terminó solo.
+        case ended
         case background, audioSession, routeChanged, mediaServicesReset
         /// La persona pasó a otra pantalla de Focus.
         case leftScreen
     }
 
-    /// Keep recognized words but never reactivate the microphone automatically.
+    /// El micrófono se cierra en el acto y no se vuelve a abrir solo. Lo que ya se dijo no se
+    /// pierde: las últimas palabras llegan un instante después, igual que al tocar terminar.
     func pauseForInterruption(_ reason: Interruption) {
-        guard state == .listening || state == .processing || state == .requestingPermissions else { return }
-        tearDown()
-        settleEverything()
-        switch reason {
-        case .background, .leftScreen:
-            notice = transcript.isEmpty ? nil : "El dictado se detuvo al salir. Tu texto sigue aquí."
-        case .audioSession: notice = "El dictado se interrumpió. Puedes revisar el texto o volver a dictar."
-        case .routeChanged: notice = "Cambió el micrófono. Tu texto sigue aquí; toca Dictar para continuar."
-        case .mediaServicesReset: notice = "El audio se reinició. Tu texto sigue aquí; toca Dictar para continuar."
+        switch state {
+        case .listening:
+            interruption = reason
+            stop()
+            closeMicrophone()
+        case .processing:
+            // Terminar ya se había tocado. En otra pantalla de Focus se cierra solo en un instante.
+            if reason != .leftScreen { closeMicrophone() }
+        case .requestingPermissions:
+            tearDown()
+            notice = Self.notice(for: reason, heard: false)
+            state = .idle
+        case .idle, .denied, .error: break
         }
-        state = .idle
+    }
+
+    /// Lo que se le dice a la persona al terminar. `nil`: no hay nada que explicar.
+    private static func notice(for reason: Interruption?, heard: Bool) -> String? {
+        let next = heard ? "Tu texto sigue aquí; toca el micrófono para seguir." : "Toca el micrófono para volver a dictar."
+        switch reason {
+        case .background, .leftScreen: return heard ? "El dictado se detuvo al salir. Tu texto sigue aquí." : nil
+        case .audioSession: return "El dictado se interrumpió. \(next)"
+        case .routeChanged: return "El iPhone cambió de micrófono. \(next)"
+        case .mediaServicesReset: return "El audio se reinició. \(next)"
+        case .limit: return "Dejé de escuchar a los 5 minutos. \(next)"
+        case .silence where heard: return "Dejé de escuchar porque hubo silencio. Tu texto sigue aquí."
+        case .ended where heard: return "El dictado se detuvo. \(next)"
+        case nil where heard: return nil
+        case .silence, .ended, nil: return "No escuché ninguna palabra. Puedes volver a dictar o escribir."
+        }
     }
 
     func handleRouteChange(reason: UInt) {
@@ -487,10 +523,11 @@ final class NovaLiveService: ObservableObject {
     }
 
     /// Unos audífonos que se conectan no cambian el micrófono en uso. El
-    /// dictado solo se detiene si el motor de audio dejó de grabar.
+    /// dictado solo se detiene si el motor de audio dejó de grabar. Mientras se
+    /// abre todavía no hay motor, y al terminar ya no hace falta.
     private func pauseIfMicrophoneStopped() {
-        guard audioEngine?.isRunning != true else { return }
-        pauseForInterruption(.routeChanged)
+        guard let audioEngine else { routeChangedWhileOpening = true; return }
+        if !audioEngine.isRunning { pauseForInterruption(.routeChanged) }
     }
 
     private func observeAudioSession() {
@@ -537,11 +574,7 @@ final class NovaLiveService: ObservableObject {
     private func finalizeListening() {
         tearDown()
         settleEverything()
-        if transcript.isEmpty {
-            notice = "No escuché ninguna palabra. Puedes volver a dictar o escribir."
-        } else if stoppedOnItsOwn {
-            notice = "Dejé de escuchar porque hubo silencio. Tu texto sigue aquí."
-        }
+        notice = Self.notice(for: interruption, heard: !transcript.isEmpty)
         state = .idle
     }
 
@@ -619,14 +652,12 @@ final class NovaLiveService: ObservableObject {
         // Nobody asked to finish: keep listening. Un ajuste del iPhone no se
         // arregla volviendo a intentar.
         if error.map(Self.needsSettings) != true, resumeRecognition(for: generation) { return }
-        guard let error else { finalizeListening(); return }
-        let heard = !transcript.isEmpty
-        tearDown()
-        if heard {
-            notice = "El dictado se detuvo. Tu texto sigue aquí; puedes dictar más."
-            state = .idle
-        } else {
+        if let error, transcript.isEmpty {
+            tearDown()
             state = .error(Self.explanation(for: error))
+        } else {
+            interruption = .ended
+            finalizeListening()
         }
     }
 
@@ -661,7 +692,7 @@ final class NovaLiveService: ObservableObject {
         lastSpeechAt = uptime
         lastHighEnergyAt = nil
         notice = nil
-        stoppedOnItsOwn = false
+        interruption = nil
         if isPausedForSilence { isPausedForSilence = false }
         state = .listening
     }
@@ -673,10 +704,10 @@ final class NovaLiveService: ObservableObject {
         let energyIdle = uptime - (lastHighEnergyAt ?? started)
         let paused = energyIdle >= 0.8 && speechIdle >= 0.8
         if paused != isPausedForSilence { isPausedForSilence = paused }
-        let quiet = speechIdle >= (transcript.isEmpty ? Self.silenceWithoutWords : Self.silenceAfterWords)
+        let quiet = speechIdle >= (transcript.isEmpty ? silenceWithoutWords : Self.silenceAfterWords)
             && energyIdle >= Self.lowEnergyHoldSeconds
         if quiet || uptime - started >= Self.longestDictation {
-            stoppedOnItsOwn = quiet
+            interruption = quiet ? .silence : .limit
             stop()
         }
     }
@@ -797,10 +828,13 @@ final class PhoneListener: VoiceListener {
 struct VoiceTranscript: Equatable {
     private(set) var phrases: [String] = []
     private(set) var live = ""
+    /// Las últimas frases que la que se oye ya contiene. Se quitan al cerrarla:
+    /// «sal» puede ser todavía el comienzo de «salmón».
+    private var repeated = 0
 
-    var text: String { (phrases + [live]).reduce("", Self.join) }
+    var text: String { (phrases.dropLast(repeated) + [live]).reduce("", Self.join) }
     /// Las frases que ya terminaron: el texto siempre empieza con ellas.
-    var closedText: String { phrases.reduce("", Self.join) }
+    var closedText: String { phrases.dropLast(repeated).reduce("", Self.join) }
 
     /// `closes`: el reconocedor terminó esta frase; lo siguiente será otra.
     mutating func receive(_ text: String, closes: Bool) {
@@ -808,19 +842,21 @@ struct VoiceTranscript: Equatable {
         if !phrase.isEmpty {
             if Self.startsOver(from: live, to: phrase) { close() }
             live = phrase
-            dropRepeated()
+            repeated = repeatedPhrases()
         }
         if closes { close() }
     }
 
     mutating func close() {
         guard !live.isEmpty else { return }
+        phrases.removeLast(repeated)
+        repeated = 0
         phrases.append(live)
         live = ""
     }
 
     /// El mismo tramo puede llegar otra vez, igual o ampliado.
-    private mutating func dropRepeated() {
+    private func repeatedPhrases() -> Int {
         let words = Self.words(live)
         var earlier: [String] = []
         var repeated = 0
@@ -829,7 +865,7 @@ struct VoiceTranscript: Equatable {
             if earlier.count > words.count { break }
             if words.starts(with: earlier) { repeated = phrases.count - index }
         }
-        phrases.removeLast(repeated)
+        return repeated
     }
 
     /// Una corrección conserva casi toda la frase; una frase nueva parte con
@@ -837,11 +873,28 @@ struct VoiceTranscript: Equatable {
     private static func startsOver(from old: String, to new: String) -> Bool {
         let before = words(old), after = words(new)
         guard before.count >= 4, after.count * 2 <= before.count else { return false }
-        // «El número es nueve ocho siete…» pasa a «El número es 987…».
-        let inDigits = after.first == before.first
-            && after.contains { $0.contains(where: \.isNumber) && !before.contains($0) }
-        return !inDigits
+        // «El número es nueve ocho siete…» pasa a «El número es 987…», «nueve ocho
+        // siete seis» a «9876» y «treinta y cinco mil pesos» a «$35.000».
+        let figures = after.filter { $0.contains(where: \.isNumber) && !before.contains($0) }
+        // Un teléfono puede empezar con «más»: «más cinco seis nueve…» pasa a «+56 9…».
+        let spoken = Array(before.first == "mas" ? before.dropFirst() : before[...])
+        let sameStart = after.first == before.first
+            || figures.first == after.first && isNumber(spoken[0]) && (spoken[1] == "y" || isNumber(spoken[1]))
+        return figures.isEmpty || !sameStart
     }
+
+    private static func isNumber(_ word: String) -> Bool {
+        // Lo que el formateador no lee solo: «ciento», «veintiún», «un millón», «doscientas».
+        word.contains(where: \.isNumber) || ["ciento", "veintiun", "millon", "millones"].contains(word)
+            || spelled.number(from: word.replacingOccurrences(of: "ientas", with: "ientos")) != nil
+    }
+
+    private static let spelled: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "es")
+        formatter.numberStyle = .spellOut
+        return formatter
+    }()
 
     /// Una pausa se escribe como una coma, nunca como un punto: quien dicta se
     /// detiene a mitad de una idea («…al dentista | mañana a las 9») y un punto
@@ -852,7 +905,8 @@ struct VoiceTranscript: Equatable {
     }
 
     static func glue(after left: String) -> String {
-        let open = words(left).last.map(connectors.contains) ?? false
+        // Basta con el final: mirar todo lo dictado hacía más lenta cada palabra nueva.
+        let open = words(String(left.suffix(40))).last.map(connectors.contains) ?? false
         let marked = left.last.map(".!?…,;:".contains) ?? false
         return open || marked ? " " : ", "
     }

@@ -336,7 +336,7 @@ struct MiDiaView: View {
                     }
                     NovaCaptureField(text: $draft, identifier: "capture", placeholder: "Anota o dicta algo",
                                      restoresCarriedDraft: true, focusRequests: captureFocusRequests,
-                                     onFocusChange: { captureFocused = $0 }) {}
+                                     onFocusChange: { captureFocused = $0 }, isCovered: isCovered) {}
                         .id("today.capture")
                 }
                 .padding(.horizontal, 20)
@@ -364,6 +364,10 @@ struct MiDiaView: View {
             }
             }
         }
+    }
+
+    private var isCovered: Bool {
+        nav.showSettings || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil
     }
 
     private func saveTask(_ task: FocusTask, editing: Bool = false) -> Bool {

@@ -134,7 +134,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(element("onboarding.name.field").waitForExistence(timeout: 20))
         XCTAssertFalse(element("onboarding.name.save").isEnabled)
         element("onboarding.name.field").tap()
-        element("onboarding.name.field").typeText("Valentina")
+        write("Valentina", in: element("onboarding.name.field"))
         Thread.sleep(forTimeInterval: 1.2)
         screenshot("Bienvenida 0: cómo te llamas")
         // En un iPhone SE el teclado cortaba el campo por abajo.
@@ -178,7 +178,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertFalse(app.buttons["today.advice.enable"].exists)
         screenshot("Hoy con primeros pasos")
         tab("Pendientes")
-        XCTAssertTrue(app.staticTexts["Todo en orden"].exists)
+        XCTAssertTrue(app.staticTexts["Todo en orden"].waitForExistence(timeout: 20))
         tab("Agenda")
         XCTAssertFalse(app.staticTexts["Fútbol"].exists, "Los ejemplos de la bienvenida no se guardan")
     }
@@ -196,8 +196,8 @@ final class FocusCoreFlowTests: FocusUITestCase {
         element("today.empty.newTask").tap()
         let field = element("task.title")
         XCTAssertTrue(field.waitForExistence(timeout: 20))
-        field.tap(); field.typeText("Primera tarea QA")
-        element("task.save").tap()
+        field.tap(); write("Primera tarea QA", in: field)
+        save("task")
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Hecho"),
                                              object: element("today.firstSteps.capture"))
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 20), .completed, "El paso se tacha solo al guardar algo")
@@ -231,6 +231,27 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertFalse(element("capture.result").exists)
     }
 
+    /// Tocar un ejemplo mientras se dicta: vale el ejemplo y se deja de escuchar.
+    func testFirstStepsExampleReplacesWhatWasBeingDictated() {
+        for voice in ["silence", "review"] {
+            app.terminate()
+            app.launchArguments = ["--ui-testing", "--reset-fixture", "--first-steps=account", "--voice-preview=\(voice)"]
+            app.launch()
+            let input = element("capture.input"), example = element("today.firstSteps.example.0")
+            XCTAssertTrue(example.waitForExistence(timeout: 20))
+            element("capture.voice").tap()
+            XCTAssertTrue(element("voice.stop").waitForExistence(timeout: 20))
+            if voice == "review" { waitForValue("Hoy tengo fútbol a las 21:00", in: input) }
+            bringAboveTheBar(example)
+            example.tap()
+            waitForValue("Mañana tengo fútbol a las 8 de la noche", in: input, "El ejemplo queda escrito.")
+            XCTAssertTrue(element("capture.voice").waitForExistence(timeout: 20), "Deja de escuchar")
+            waitForValue("Mañana tengo fútbol a las 8 de la noche", in: input, "Y sigue ahí.")
+            XCTAssertTrue(element("capture.send").isEnabled)
+            screenshot("Ejemplo tocado mientras se dictaba (\(voice))")
+        }
+    }
+
     /// La bienvenida también se pasa deslizando: el nombre ya escrito no se pierde.
     func testTheNameWrittenInTheWelcomeSurvivesASwipe() {
         app.terminate()
@@ -238,17 +259,24 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.launch()
         let field = element("onboarding.name.field")
         XCTAssertTrue(field.waitForExistence(timeout: 20))
-        field.tap(); field.typeText("Valentina")
+        field.tap(); write("Valentina", in: field)
+        // Lo mide todo igual con el teclado abierto que cerrado: antes cambiaba de tamaños al cerrarse.
+        let heading = app.staticTexts["Hola. ¿Cómo te llamas?"]
+        let gap = field.frame.minY - heading.frame.minY
         let window = app.windows.firstMatch
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.2))
             .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.2)))
         XCTAssertTrue(waitUntilHittable(app.staticTexts["Di lo que tienes en mente."]), "Un gesto pasa una sola página")
+        XCTAssertTrue(waitUntilGone(app.keyboards.firstMatch))
         // Volver, cambiarlo y seguir deslizando también vale: antes quedaba el primero.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.2))
             .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.2)))
         XCTAssertTrue(waitUntilHittable(field))
+        waitForValue("Valentina", in: field, "Al volver sigue escrito.")
+        XCTAssertEqual(field.frame.minY - heading.frame.minY, gap, accuracy: 2)
         field.tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "Ana")
+        waitForValue("Ana", in: field)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.2))
             .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.2)))
         XCTAssertTrue(waitUntilHittable(app.staticTexts["Di lo que tienes en mente."]), "Un gesto pasa una sola página")
@@ -341,7 +369,10 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "event.edit.", "Dentista")).firstMatch.tap()
         let title = element("event.title")
         XCTAssertTrue(title.waitForExistence(timeout: 20), "Se abre en Focus")
-        XCTAssertTrue(element("event.fromIPhone").exists)
+        // En un iPhone chico la ficha abre a media altura y esta nota queda más abajo.
+        let origin = element("event.fromIPhone")
+        for _ in 1...3 where !origin.exists { app.swipeUp() }
+        XCTAssertTrue(origin.waitForExistence(timeout: 10))
         screenshot("Un evento del iPhone abierto en Focus")
         // Focus no avisa lo que solo muestra del Calendario: la ficha decía «10 minutos antes».
         let reminder = element("event.reminder"), note = element("event.alertNote")
@@ -400,11 +431,11 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(taskRow("Preparar exposición QA").waitForExistence(timeout: 20))
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "task.complete.")).firstMatch.tap()
         app.segmentedControls.buttons["Completadas"].tap()
-        XCTAssertTrue(taskRow("Preparar exposición QA").exists)
+        XCTAssertTrue(taskRow("Preparar exposición QA").waitForExistence(timeout: 20))
         screenshot("Tarea completada")
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "task.complete.")).firstMatch.tap()
         app.segmentedControls.buttons["Pendientes"].tap()
-        XCTAssertTrue(taskRow("Preparar exposición QA").exists)
+        XCTAssertTrue(taskRow("Preparar exposición QA").waitForExistence(timeout: 20))
     }
 
     /// En iOS 17 el renglón que agrega «Listo» quedaba en el campo: al corregir el final se veía
@@ -568,9 +599,10 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts["Revisión QA"].waitForExistence(timeout: 20))
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "event.options.")).firstMatch.tap()
         app.buttons["Eliminar"].firstMatch.tap()
-        XCTAssertFalse(app.staticTexts["Revisión QA"].exists)
+        XCTAssertTrue(waitUntilGone(app.staticTexts["Revisión QA"]))
         app.terminate(); app.launchArguments = ["--ui-testing"]; app.launch()
         tab("Agenda")
+        XCTAssertTrue(app.staticTexts["Día libre"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.staticTexts["Revisión QA"].exists)
     }
 
@@ -667,8 +699,10 @@ final class FocusCoreFlowTests: FocusUITestCase {
         swipe(row, from: 0.98, to: 0.02)
         XCTAssertTrue(undo.waitForExistence(timeout: 20))
         app.terminate(); app.launchArguments = ["--ui-testing"]; app.launch()
+        XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))
         XCTAssertFalse(app.staticTexts["Fútbol gesto QA"].exists)
         tab("Agenda")
+        XCTAssertTrue(app.staticTexts["Día libre"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.staticTexts["Fútbol gesto QA"].exists)
     }
 
@@ -775,7 +809,8 @@ final class FocusCoreFlowTests: FocusUITestCase {
         // Primero el permiso, con una actividad que queda lejos.
         var system = try openForRealAlerts(minutes: 30)
         ask("Tengo que ir a buscar a mi hermano en 30 minutos", allowingIn: system)
-        system = try openForRealAlerts(answersIn: 8)
+        // La respuesta espera a que Focus ya no esté a la vista, por lento que sea el Mac.
+        system = try openForRealAlerts(["--nova-preview-away"], answersIn: 8)
         ask("Tengo que ir a buscar a mi hermano en \(minutesToAlert) minutos", allowingIn: system, firstTime: false)
         XCUIDevice.shared.press(.home)
         guard let notice = waitForBanner("hermano QA", in: system, "Al salir sin esperar la respuesta") else { return }
@@ -827,6 +862,13 @@ final class FocusCoreFlowTests: FocusUITestCase {
             XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Despertar QA", "te llegará una notificación")).firstMatch
                 .waitForExistence(timeout: 20), app.debugDescription)
             screenshot("Agenda con una alarma sin permiso")
+            tab("Hoy")
+            element("today.settings").tap()
+            XCTAssertTrue(element("settings.close").waitForExistence(timeout: 20))
+            let hint = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "permite las alarmas de Focus en Ajustes del iPhone")).firstMatch
+            for _ in 1...8 where !hint.exists { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(hint.waitForExistence(timeout: 20), app.debugDescription)
+            screenshot("Ajustes con las alarmas sin permiso")
         } else {
             let note = alarmNote()
             XCTAssertTrue(note.contains("no suena con el iPhone en silencio"), note)
