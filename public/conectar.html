@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0f">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Volver a Focus</title>
+<link rel="icon" href="/icons/icon-192.png?v=5">
+<style>
+  :root { color-scheme: dark; --bg: #0a0a0f; --fg: #f4f4f8; --muted: #9aa0aa; --accent: #7c6bff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    text-align: center;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 340px; }
+  img { width: 64px; height: 64px; border-radius: 15px; }
+  h1 { font-size: 22px; margin: 20px 0 6px; letter-spacing: -0.02em; }
+  p { color: var(--muted); font-size: 15px; margin: 0 0 22px; }
+  a {
+    display: inline-block;
+    padding: 13px 26px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+    text-decoration: none;
+  }
+</style>
+</head>
+<body>
+<main>
+  <img src="/icons/icon-192.png?v=5" alt="">
+  <h1 id="titulo">Volviendo a Focus…</h1>
+  <p id="detalle">Tu conexión se termina en la app.</p>
+  <a id="volver" href="/" hidden>Abrir Focus</a>
+</main>
+<script>
+  // Todoist, Notion y otros servicios solo devuelven a una dirección https. Esta página le pasa
+  // la respuesta a la app, que la estaba esperando. No la guarda ni la envía a ningún lado, y
+  // sin la clave que quedó en el iPhone no le sirve a nadie.
+  (function () {
+    var recibido = new URLSearchParams(location.search)
+    var respuesta = new URLSearchParams()
+    ;['code', 'state', 'iss', 'error'].forEach(function (nombre) {
+      var valor = recibido.get(nombre)
+      if (valor) respuesta.set(nombre, valor)
+    })
+    history.replaceState(null, '', '/conectar')
+    if (!respuesta.get('state')) {
+      document.getElementById('titulo').textContent = 'Esta página es de Focus'
+      document.getElementById('detalle').textContent = 'Se usa al conectar otra app. Ábrela desde Focus, en Ajustes → Conexiones.'
+      return
+    }
+    var app = 'me.usefocus.app://conectar?' + respuesta.toString()
+    var volver = document.getElementById('volver')
+    volver.href = app
+    volver.hidden = false
+    location.replace(app)
+  })()
+</script>
+</body>
+</html>

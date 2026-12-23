@@ -1,0 +1,12 @@
+{
+  "client_id": "https://www.usefocus.me/conexiones/focus-ios.json",
+  "client_name": "Focus",
+  "client_uri": "https://www.usefocus.me",
+  "logo_uri": "https://www.usefocus.me/icons/icon-512.png",
+  "policy_uri": "https://www.usefocus.me/privacidad",
+  "tos_uri": "https://www.usefocus.me/terminos",
+  "redirect_uris": ["https://www.usefocus.me/conectar"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}

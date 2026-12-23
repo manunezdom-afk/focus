@@ -212,6 +212,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
   if (url.pathname.startsWith('/api/')) return
+  // La vuelta de una conexión de la app de iPhone trae un código de un solo uso: siempre a la red y sin copia.
+  if (url.pathname === '/conectar') return
 
   // 1. Navegación a la app → stale-while-revalidate (shell cacheado al
   //    instante + refresh en background). En primer install sin cache, cae a
