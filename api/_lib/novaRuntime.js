@@ -12,6 +12,7 @@ import { followUpNote, followUpSubject } from './novaFollowUp.js'
 import { DEFAULT_NOVA_PERSONALITY, buildPersonalityBlock, normalizeNovaPersonality } from './personality.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
 import { connectedContext, connectedNote } from './novaConnected.js'
+import { pastContext, pastNote } from './novaPast.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
@@ -117,12 +118,14 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (either ? eitherHalfNote(either) : '') + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')
       + (prefers.length ? ` Una hora sin AM/PM de eso mismo va como prefiere: ${prefers.map(text => `«${text}»`).join(' ')}.` : '')
       + (following ? followUpNote(following, dateContext) : '')
+  // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.
+  const past = body.past && !body.pendingProposal && !body.pendingReview ? { ...body.past, groups: [...body.past.groups] } : null
   // La conversación pesa más que la parte menos relevante de la agenda cuando no
   // cabe todo: perder el hilo se nota más que no ver un pendiente lejano.
   const openTurns = Math.min(live.length, 10)
   while (true) {
-    const reminder = base + (linked && !(linked.items.length && !links.length) ? connectedNote(body.message, linked, { items: links, planning: planningNow, ahead }) : '')
-    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, connected: connectedContext(links, dateContext), temporalHints, severalActivities, alarms: body.alarms, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
+    const reminder = base + (linked && !(linked.items.length && !links.length) ? connectedNote(body.message, linked, { items: links, planning: planningNow, ahead }) : '') + pastNote(past)
+    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, connected: connectedContext(links, dateContext), past: pastContext(past, dateContext), temporalHints, severalActivities, alarms: body.alarms, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
       pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true,
       // El tono por defecto ya es el del prompt: solo se agrega el que la persona cambió en Ajustes.
       personality: normalizeNovaPersonality(body.novaPersonality) === DEFAULT_NOVA_PERSONALITY ? '' : buildPersonalityBlock(body.novaPersonality) })
@@ -140,6 +143,7 @@ export function prepareNovaRoute(body, dateContext, route) {
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
       if (links.length) links.pop()
+      else if (past?.groups.length > 4) past.groups.pop()
       else if (earlierConversation.length) earlierConversation.splice(0, 2)
       else if (slots) slots = null
       else if (context.memories.length) context.memories.pop()

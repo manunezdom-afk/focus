@@ -84,6 +84,20 @@ final class SystemCalendarService {
             .filter { seen.insert($0.calendarDuplicateKey).inserted }
     }
 
+    /// Lo que ya pasó, para «¿cuándo fue la última vez que…?». Incluye lo que dura todo el día. Se lee
+    /// aparte: varios años de calendario toman un momento y la app no se puede detener.
+    func pastEvents(from start: Date, to end: Date) async -> [PastEvent] {
+        guard isAuthorized else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            let store = EKEventStore()
+            return store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil)).compactMap { event in
+                let title = (event.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !title.isEmpty, let begins = event.startDate, begins < end, event.calendar?.type != .birthday else { return nil }
+                return PastEvent(title: title, detail: event.location, start: begins, hasTime: !event.isAllDay, source: .calendar)
+            }
+        }.value
+    }
+
     // MARK: - Mapeo
 
     private static func mapToFocusEvent(_ ek: EKEvent, owner: UUID?) -> FocusEvent? {
@@ -125,7 +139,7 @@ final class SystemCalendarService {
     }
 
     /// SHA256 del seed → primeros 16 bytes como UUID estable.
-    private static func stableUUID(_ seed: String) -> UUID {
+    nonisolated static func stableUUID(_ seed: String) -> UUID {
         let digest = SHA256.hash(data: Data(seed.utf8))
         let b = Array(digest.prefix(16))
         return UUID(uuid: (

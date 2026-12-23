@@ -5,6 +5,7 @@ import { clockMentions } from './novaCaptureEvidence.js'
 import { novaInputTokenLimit, novaOutputTokenLimit } from './novaSafety.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 import { connectedRoom } from './novaConnected.js'
+import { pastRoom } from './novaPast.js'
 
 // These legacy labels describe request complexity in analytics. They never
 // select a more expensive provider model, including during recovery.
@@ -93,7 +94,7 @@ export function novaTierRoute(complexity, repairing = false, room = 0) {
 export function selectNovaRoutes(body = {}) {
   const decision = analyzeNovaRequest(body)
   const captures = !decision.signals.planning && decision.tier !== 'sol'
-  const room = listRoom(body), extra = messageRoom(body) + connectedRoom(body.connected)
+  const room = listRoom(body), extra = messageRoom(body) + connectedRoom(body.connected) + pastRoom(body.past)
   // Una lista de actividades usa menos agenda de contexto, para que el segundo
   // intento siempre quepa en el tope de costo por petición.
   const fit = route => ({ ...route, maxInputTokens: Math.min(NOVA_CHAT_LIMITS.input,

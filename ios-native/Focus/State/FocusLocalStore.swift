@@ -27,6 +27,7 @@ enum FocusLocalStore {
         case dayNotes = "focus.v2.dayNotes"
         case unsentDrafts = "focus.v2.unsentDrafts"
         case connections = "focus.v2.connections"
+        case googleEvents = "focus.v2.googleEvents"
     }
 
     #if DEBUG

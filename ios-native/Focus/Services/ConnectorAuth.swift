@@ -13,6 +13,8 @@ enum ConnectorError: Error, Equatable {
     case expired
     case unavailable
     case notSaved
+    /// Google deja desmarcar permisos: sin el de los eventos no hay nada que leer.
+    case incomplete
 
     func message(for connector: Connector) -> String? {
         switch self {
@@ -24,6 +26,7 @@ enum ConnectorError: Error, Equatable {
         case .offline: return "No hay conexión a internet. Inténtalo de nuevo cuando vuelva."
         case .expired: return "\(connector.name) pidió conectar de nuevo."
         case .unavailable: return "\(connector.name) no respondió bien. Espera un momento e inténtalo de nuevo."
+        case .incomplete: return "Faltó un permiso. Inténtalo de nuevo y, en la ventana de Google, deja marcadas las casillas del calendario."
         case .notSaved: return "No se pudo guardar la conexión en este iPhone. Revisa el espacio disponible e inténtalo de nuevo."
         }
     }
@@ -43,6 +46,8 @@ struct ConnectorAuth: Equatable {
     var scope: String?
     var resource: String?
     var issuer: String?
+    /// Google entra directo con la última cuenta usada: así deja elegir.
+    var prompt: String?
 
     /// La ficha pública de Focus (`public/conexiones/focus-ios.json`): su dirección es el identificador.
     private static let document = "https://www.usefocus.me/conexiones/focus-ios.json"
@@ -64,23 +69,40 @@ struct ConnectorAuth: Equatable {
         clientID: document, redirect: bridge, callbackScheme: scheme, scope: "default",
         resource: "https://mcp.notion.com/mcp", issuer: "https://mcp.notion.com"
     )
-    static func gmail(clientID: String) -> ConnectorAuth {
+    static func gmail(clientID: String) -> ConnectorAuth { google(clientID, scope: "https://www.googleapis.com/auth/gmail.readonly") }
+    static func googleCalendar(clientID: String) -> ConnectorAuth {
+        google(clientID, scope: GoogleCalendarReader.eventsScope + " " + GoogleCalendarReader.listScope)
+    }
+
+    private static func google(_ clientID: String, scope: String) -> ConnectorAuth {
         let scheme = clientID.split(separator: ".").reversed().joined(separator: ".")
         return ConnectorAuth(
             authorize: URL(string: "https://accounts.google.com/o/oauth2/v2/auth")!,
             token: URL(string: "https://oauth2.googleapis.com/token")!,
             revoke: URL(string: "https://oauth2.googleapis.com/revoke")!,
             clientID: clientID, redirect: scheme + ":/oauth2redirect", callbackScheme: scheme,
-            scope: "https://www.googleapis.com/auth/gmail.readonly"
+            scope: scope, prompt: "select_account"
         )
     }
+
+    /// Cuál es Focus para Google. `nil` mientras el dueño no lo haya creado.
+    static var googleID: String? {
+        #if DEBUG
+        if let testGoogleID { return testGoogleID }
+        #endif
+        return FocusConfig.googleClientID
+    }
+    #if DEBUG
+    static var testGoogleID: String?
+    #endif
 
     static func of(_ connector: Connector) -> ConnectorAuth? {
         switch connector {
         case .calendar, .reminders: return nil
         case .todoist: return todoist
         case .notion: return notion
-        case .gmail: return FocusConfig.googleClientID.map(gmail)
+        case .google: return googleID.map(googleCalendar)
+        case .gmail: return googleID.map(gmail)
         }
     }
 }
@@ -124,7 +146,7 @@ struct ConnectorAttempt {
             URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "code_challenge", value: challenge),
             URLQueryItem(name: "code_challenge_method", value: "S256")
-        ] + [("scope", auth.scope), ("resource", auth.resource)].compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
+        ] + [("scope", auth.scope), ("resource", auth.resource), ("prompt", auth.prompt)].compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
         return parts.url!
     }
 
@@ -144,6 +166,8 @@ enum ConnectorOAuth {
         let tokens: ConnectorTokens
         /// Notion dice aquí cómo se llama el espacio conectado.
         let account: String?
+        /// Lo que de verdad permitió. `nil` si el servicio no lo dice.
+        let scopes: Set<String>?
     }
 
     static func exchange(_ code: String, attempt: ConnectorAttempt, now: Date = Date(), transport: ConnectorTransport) async throws -> Grant {
@@ -174,6 +198,7 @@ enum ConnectorOAuth {
         let refresh_token: String?
         let expires_in: Double?
         let workspace_name: String?
+        let scope: String?
         let error: String?
     }
 
@@ -186,7 +211,7 @@ enum ConnectorOAuth {
         }
         return Grant(tokens: ConnectorTokens(access: access, refresh: answer?.refresh_token ?? previous,
                                              expiresAt: answer?.expires_in.map { now.addingTimeInterval($0) }),
-                     account: answer?.workspace_name)
+                     account: answer?.workspace_name, scopes: answer?.scope.map { Set($0.split(separator: " ").map(String.init)) })
     }
 
     /// Un corte de internet no es un permiso vencido.

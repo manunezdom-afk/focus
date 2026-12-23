@@ -149,12 +149,18 @@ struct ConnectorView: View {
                 .padding(.vertical, 6)
                 .accessibilityIdentifier("connector.connect")
         } footer: {
-            if lacksAccount { Text("El asistente es quien usa esta conexión, y funciona con tu cuenta de Focus.") }
+            if lacksAccount { Text(connector == .google ? "La conexión queda en tu cuenta de Focus." : "El asistente es quien usa esta conexión, y funciona con tu cuenta de Focus.") }
         }
     }
 
     /// Apple pide que el botón previo a su alerta no diga «Permitir».
-    private var connectLabel: String { connector == .calendar || connector == .reminders ? "Conectar" : "Entrar en \(connector.name)" }
+    private var connectLabel: String {
+        switch connector {
+        case .calendar, .reminders: return "Conectar"
+        case .google: return "Entrar con Google"
+        default: return "Entrar en \(connector.name)"
+        }
+    }
 
     @ViewBuilder
     private var state: some View {
@@ -173,7 +179,7 @@ struct ConnectorView: View {
                     .accessibilityIdentifier("connector.connected")
                 if let account = connections.records[connector]?.account { LabeledContent("Cuenta", value: account) }
                 if let found = connections.items[connector], connector != .notion {
-                    LabeledContent("Leyó", value: count(found.count))
+                    LabeledContent("Leyó", value: count(connector == .google ? connections.googleEvents.count : found.count))
                         .accessibilityIdentifier("connector.count")
                 }
                 if connector != .calendar, connector != .notion {
@@ -262,6 +268,7 @@ struct ConnectorView: View {
     private var disconnectNote: String {
         switch connector {
         case .calendar: return "Tus eventos del iPhone dejan de verse en Focus. El Calendario no cambia."
+        case .google: return "Tus eventos de Google dejan de verse en Focus. Allá no se borra nada."
         case .reminders: return "Focus deja de leer tus recordatorios. No se borra ninguno."
         default: return "Focus borra su llave de este iPhone y deja de leer \(connector.name). Ahí no se borra nada."
         }
@@ -271,6 +278,7 @@ struct ConnectorView: View {
         switch connector {
         case .gmail: return value == 1 ? "1 correo reciente" : "\(value) correos recientes"
         case .reminders: return value == 1 ? "1 recordatorio" : "\(value) recordatorios"
+        case .google: return value == 1 ? "1 evento próximo" : "\(value) eventos próximos"
         default: return value == 1 ? "1 tarea" : "\(value) tareas"
         }
     }

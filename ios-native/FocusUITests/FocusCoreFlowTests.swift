@@ -1106,6 +1106,49 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(element("connector.connect").waitForExistence(timeout: 20))
     }
 
+    /// Al conectar Google Calendar, sus eventos se ven en Hoy y en Agenda, y la ficha dice de dónde vienen.
+    func testGoogleCalendarShowsItsEvents() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--connections-preview", "--google-preview"]
+        app.launch()
+        XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))
+        element("today.settings").tap()
+        let entry = element("settings.connections")
+        XCTAssertTrue(entry.waitForExistence(timeout: 20))
+        for _ in 1...4 where !entry.isHittable || entry.frame.maxY > app.frame.maxY - 60 { dragForm() }
+        entry.tap()
+        XCTAssertTrue(element("connections.google").waitForExistence(timeout: 20))
+        screenshot("Conexiones con Google Calendar")
+        element("connections.google").tap()
+        let connect = element("connector.connect")
+        XCTAssertTrue(connect.waitForExistence(timeout: 20))
+        screenshot("Google Calendar, antes de conectar")
+        for _ in 1...4 where !connect.isHittable { dragForm() }
+        screenshot("Google Calendar, el botón")
+        connect.tap()
+        XCTAssertTrue(element("connector.connected").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("connector.count").label.contains("4 eventos próximos"), app.debugDescription)
+        screenshot("Google Calendar conectado")
+        app.terminate()
+        // Al abrir otra vez ya están, sin esperar a que Google conteste.
+        app.launchArguments = ["--ui-testing", "--connections-preview", "--google-preview"]
+        app.launch()
+        XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))
+        let event = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Llamada con Bruno'")).firstMatch
+        XCTAssertTrue(event.waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("Hoy con Google Calendar")
+        tab("Agenda")
+        let inAgenda = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Llamada con Bruno'")).firstMatch
+        XCTAssertTrue(inAgenda.waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("Agenda con Google Calendar")
+        inAgenda.tap()
+        XCTAssertTrue(element("event.title").waitForExistence(timeout: 20))
+        let origin = element("event.fromIPhone")
+        for _ in 1...4 where !origin.exists { app.swipeUp() }
+        XCTAssertTrue(origin.label.contains("Viene de Google Calendar"), origin.label)
+        screenshot("Evento de Google Calendar")
+    }
+
     /// Tras pasar de mes, tocar un día hacía saltar la cuadrícula a otro mes.
     func testTappingADayOfAnotherMonthKeepsThatMonth() {
         tab("Agenda")

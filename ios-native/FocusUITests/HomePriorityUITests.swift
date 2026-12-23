@@ -71,10 +71,10 @@ final class HomePriorityUITests: FocusUITestCase {
         attachScreenshot("Hoy después de cambiar de pestaña")
     }
 
-    /// Cada actividad lleva su dibujo, se mueve en Hoy y en Agenda, y no detiene a la app.
-    func testEachActivityHasItsOwnMovingDrawing() throws {
+    /// Cada actividad lleva su dibujo en Hoy, en Agenda, en Tareas y al editar.
+    func testEachActivityHasItsOwnDrawing() throws {
         app.terminate()
-        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=drawings", "--activity-motion"]
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=drawings"]
         app.launch()
         let meeting = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Reunión de equipo"))
         for tab in ["Hoy", "Agenda"] {
@@ -82,16 +82,6 @@ final class HomePriorityUITests: FocusUITestCase {
             let first = meeting.firstMatch
             XCTAssertTrue(first.waitForExistence(timeout: 30))
             attachScreenshot("Dibujos en \(tab)")
-            // Descansa entre un movimiento y otro: se mira durante un ciclo completo.
-            var seen = Set<Data>()
-            for _ in 0..<28 where seen.count < 2 {
-                let image = try XCTUnwrap(app.screenshot().image.cgImage), scale = CGFloat(image.width) / app.frame.width
-                let row = first.frame.insetBy(dx: 0, dy: -30)
-                let strip = CGRect(x: 0, y: row.minY * scale, width: CGFloat(image.width), height: row.height * scale)
-                seen.insert(try XCTUnwrap(image.cropping(to: strip)?.dataProvider?.data) as Data)
-                Thread.sleep(forTimeInterval: 0.35)
-            }
-            XCTAssertGreaterThan(seen.count, 1, "Los dibujos están quietos en \(tab)")
             app.swipeUp()
             attachScreenshot("Más dibujos en \(tab)")
             app.swipeDown()

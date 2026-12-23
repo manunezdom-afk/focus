@@ -1,10 +1,11 @@
-# Conexiones con otras apps (build 63)
+# Conexiones con otras apps (builds 63 y 68)
 
 Ajustes → Conexiones. Focus **solo lee**: nunca crea, cambia ni borra nada en la otra app.
 
 | Conexión | Cómo entra | Qué lee | Estado |
 |---|---|---|---|
 | Calendario (iPhone, Google, Outlook, iCloud) | Permiso del iPhone; las cuentas se agregan en Ajustes del iPhone | Eventos cercanos | Activa |
+| Google Calendar, directo | Página de Google, permisos `calendar.events.readonly` y `calendar.calendarlist.readonly` | Eventos de ayer a 45 días más; hasta 4 años atrás si preguntan por algo que ya pasó | Escrita y **oculta** hasta tener el cliente de Google |
 | Recordatorios | Permiso del iPhone | Lo que está sin completar | Activa |
 | Todoist | Página de Todoist, permiso `data:read` | Tareas sin completar | Activa |
 | Notion | Página de Notion (servidor MCP oficial) | Busca cuando la persona pregunta | Activa |
@@ -15,7 +16,9 @@ Ajustes → Conexiones. Focus **solo lee**: nunca crea, cambia ni borra nada en 
 - `Models/Connections.swift`: qué conexiones hay, sus textos, y qué se elige para cada mensaje (`ConnectedContext`, `ConnectedQuestion`).
 - `Services/ConnectorAuth.swift`: entrar con OAuth 2.1 + PKCE, sin claves secretas. Las llaves van al Llavero (`ThisDeviceOnly`).
 - `Services/ConnectorReaders.swift`: leer de cada servicio.
-- `State/ConnectionsStore.swift`: conexiones por cuenta de Focus, renovación de llaves y lectura. Lo leído vive en memoria.
+- `Services/GoogleCalendarReader.swift`: Google Calendar. Sus eventos se ven en la agenda igual que los del iPhone (`source: .google`), sin repetirse si están en los dos lados.
+- `Models/PastSearch.swift`: «¿cuándo fue la última vez que…?».
+- `State/ConnectionsStore.swift`: conexiones por cuenta de Focus, renovación de llaves y lectura. Lo leído vive en memoria, salvo lo próximo de Google Calendar, que se guarda en el iPhone para que la agenda no quede vacía al abrir o sin internet. Se borra al desconectar y nunca se sincroniza.
 - `Views/ConnectionsView.swift` y `Views/WhatsNewView.swift`: la pantalla y los mensajes que anuncian la novedad.
 - Servidor: `api/_lib/novaConnected.js` limpia lo que llega y lo pone en el prompt como información, nunca como instrucción.
 - Web: `public/conexiones/focus-ios.json` es la ficha pública de Focus (Todoist y Notion la leen: su dirección es el `client_id`) y `public/conectar.html` devuelve a la persona a la app. **No moverlos ni renombrarlos**: se romperían las conexiones. `tests/connections-web.test.js` lo cuida.
@@ -32,14 +35,35 @@ Ajustes → Conexiones. Focus **solo lee**: nunca crea, cambia ni borra nada en 
 - Lo que se crea a partir de otra app es una propuesta que la persona confirma.
 - No mostrar filas de «Próximamente»: App Review las rechaza (2.1).
 
+## Preguntas por lo que ya pasó (build 68)
+
+Pedido del dueño (23-12-2026), por un amigo suyo que tiene todo en Google Calendar: «¿cuándo fue mi última vez de…?». Antes el asistente solo recibía los eventos de hoy en adelante.
+
+1. `PastQuestion` decide en el iPhone si el mensaje mira hacia atrás («última vez», «hace cuánto», «cuántas veces», «¿qué hice ayer?») y saca las palabras y el período. No interpreta la pregunta: eso es de la IA. Si se equivoca, solo falta o sobra contexto; nunca rechaza un mensaje.
+2. Se busca en Focus, en las tareas hechas, en el calendario del iPhone (si el asistente puede usarlo) y en Google Calendar (si está conectado), hasta cuatro años atrás, que es el máximo de EventKit.
+3. `PastContext` junta lo que se repite y manda título, fechas y cuántas veces. Si nada calza, van los nombres de otras actividades (30 como máximo) por si ahí se llama distinto: «peluquería» y «Corte con Nico». El lugar y las notas sirven para buscar, pero no se envían.
+4. `api/_lib/novaPast.js` lo limpia, le agrega «hace 3 semanas» y las reglas para contestar. No dice «fuiste»: que esté en la agenda no prueba que haya ido.
+
+## Encender Google Calendar
+
+Lo hace el dueño, con su cuenta de Google:
+
+1. En Google Cloud, crear un proyecto y activar **Google Calendar API**.
+2. Pantalla de consentimiento: público **Externo**, los dos permisos de la tabla, y publicar la app. En modo de prueba la conexión se cae cada 7 días.
+3. Crear un cliente OAuth de tipo **iOS** con el identificador `me.usefocus.app`.
+4. Pasar solo el **ID de cliente** (no es secreto). Va en `FocusConfig.googleClientID`; con eso aparece en Conexiones. Falta entonces probarlo con una cuenta real, subir `WhatsNew.current` y repartir un build.
+
+Sin verificar, Google muestra una pantalla de advertencia y admite 100 personas en total. La verificación de estos permisos (son «sensibles», no «restringidos») pide el dominio en Search Console, la política de privacidad, un video de la app y el motivo de cada permiso; Google dice que puede tomar hasta 10 días y no pide auditoría.
+
+**Mientras tanto ya se puede:** en el iPhone, Ajustes → Apps → Calendario → Cuentas → Añadir cuenta → Google. Sus eventos llegan a Focus por el calendario del iPhone.
+
 ## Encender Gmail
 
 Lo hace el dueño, con su cuenta de Google:
 
-1. En Google Cloud, crear un proyecto y activar **Gmail API**.
-2. Pantalla de consentimiento: público **Externo**, permiso `gmail.readonly`, y publicar la app.
-3. Crear un cliente OAuth de tipo **iOS** con el identificador `me.usefocus.app`.
-4. Pasar solo el **ID de cliente** (no es secreto). Va en `FocusConfig.googleClientID`; con eso Gmail aparece en Conexiones y en las novedades.
+1. En el mismo proyecto de Google Cloud, activar **Gmail API**.
+2. Sumar el permiso `gmail.readonly` a la pantalla de consentimiento.
+3. Poner `FocusConfig.gmailEnabled` en `true`; usa el mismo cliente. Con eso Gmail aparece en Conexiones y en las novedades.
 
 Límites de Google: sin verificar, muestra una pantalla de advertencia y admite 100 personas en total. Para el público general hay que pasar su verificación y una auditoría de seguridad que se renueva cada año y suele costar dinero. Google además pide que, desde el 1 de febrero de 2027, los asistentes de IA externos lean Gmail con su servidor MCP.
 

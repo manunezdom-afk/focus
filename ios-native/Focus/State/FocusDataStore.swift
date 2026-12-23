@@ -5068,6 +5068,7 @@ final class BackgroundTime {
 final class FocusDataStore: ObservableObject {
     @Published var events: [FocusEvent] { didSet { refreshHomeReply() } }
     /// Eventos del calendario del iPhone (EventKit, `source: .apple`).
+    /// También los de Google Calendar, si la persona lo conectó (`source: .google`).
     /// Array SEPARADO de `events` a propósito: `SupabaseSyncService` lee
     /// `events` y jamás debe subir a la nube un evento que no es de Focus.
     /// Solo se mergean en la capa de lectura (`eventsFor(date:)`). No se
@@ -5098,7 +5099,7 @@ final class FocusDataStore: ObservableObject {
     /// Lo que Hilante escribió por iniciativa propia, con su estado.
     @Published private(set) var hilanteInitiatives: [HilanteInitiative] = []
     /// Las otras apps que la persona conectó. Las pruebas ponen las suyas.
-    var connections = ConnectionsStore.shared
+    var connections = ConnectionsStore.shared { didSet { followGoogle() } }
     /// Lo que Focus le escribe durante el día: ver «Mensajes del día».
     @Published private(set) var dayNotes = DayNoteBook()
     private var dayNotesTask: Task<Void, Never>?
@@ -5338,6 +5339,7 @@ final class FocusDataStore: ObservableObject {
         }
         NovaMemoryStore.shared.reloadForCurrentAccount()
         connections.reloadForCurrentAccount()
+        followGoogle()
         refreshGuestOffer()
         // Hasta que el iPhone conteste vale lo último que se supo.
         if self.schedulesNotifications { notificationsDenied = UserDefaults.standard.bool(forKey: Self.notificationsDeniedKey) }
@@ -5355,11 +5357,12 @@ final class FocusDataStore: ObservableObject {
     func refreshSystemEvents() {
         #if DEBUG
         if let systemEventsFixture {
-            systemEvents = visibleSystemEvents(systemEventsFixture)
+            systemEvents = visibleSystemEvents(joined(connections.googleEvents, systemEventsFixture))
             return
         }
         #endif
-        guard settings.systemCalendarOn, SystemCalendarService.shared.isAuthorized else {
+        let google = connections.googleEvents, usesPhone = showsPhoneCalendar
+        guard usesPhone || !google.isEmpty else {
             if !systemEvents.isEmpty {
                 systemEvents = []
                 if notificationsFollowAgenda { resyncAllLocalNotifications() }
@@ -5378,8 +5381,8 @@ final class FocusDataStore: ObservableObject {
             hiddenSystemEvents = remembered
             FocusLocalStore.save(remembered, forKey: .hiddenSystemEvents)
         }
-        let refreshed = visibleSystemEvents(
-            SystemCalendarService.shared.events(from: windowStart, to: windowEnd, owner: activeAccountID))
+        let phone = usesPhone ? SystemCalendarService.shared.events(from: windowStart, to: windowEnd, owner: activeAccountID) : []
+        let refreshed = visibleSystemEvents(joined(google.filter { $0.startTime >= windowStart && $0.startTime < windowEnd }, phone))
         if refreshed != systemEvents {
             systemEvents = refreshed
             if notificationsFollowAgenda { resyncAllLocalNotifications() }
@@ -5387,7 +5390,18 @@ final class FocusDataStore: ObservableObject {
         syncWidgetSnapshot()
     }
 
-    /// Lo que Focus muestra del calendario del iPhone: todo menos lo que la
+    private func followGoogle() {
+        connections.onGoogleEvents = { [weak self] in self?.refreshSystemEvents() }
+    }
+
+    /// La misma cuenta de Google puede estar conectada y también en el iPhone: cada evento sale una vez.
+    private func joined(_ google: [FocusEvent], _ phone: [FocusEvent]) -> [FocusEvent] {
+        guard !google.isEmpty else { return phone }
+        let known = Set(google.map(\.calendarDuplicateKey))
+        return google + phone.filter { !known.contains($0.calendarDuplicateKey) }
+    }
+
+    /// Lo que Focus muestra del calendario del iPhone y de Google: todo menos lo que la
     /// persona eliminó aquí y lo que cambió, que ya es un evento de Focus.
     private func visibleSystemEvents(_ fetched: [FocusEvent]) -> [FocusEvent] {
         let ids = Set(hiddenSystemEvents.map(\.id)), keys = Set(hiddenSystemEvents.map(\.key))
@@ -5419,7 +5433,7 @@ final class FocusDataStore: ObservableObject {
 
     /// El calendario se ve en Focus y falta saber si el asistente también lo usa.
     var asksAboutCalendarUse: Bool {
-        settings.assistantUsesCalendar == nil && !systemEvents.isEmpty && (syncCredentials != nil || systemCalendarIsPreview)
+        settings.assistantUsesCalendar == nil && systemEvents.contains { $0.effectiveSource == .apple } && (syncCredentials != nil || systemCalendarIsPreview)
     }
 
     #if DEBUG
@@ -5868,10 +5882,10 @@ final class FocusDataStore: ObservableObject {
             let answers = signedInNow ? NovaMemoryStore.shared.takeAnswers() : []
             activeAccountID = nextAccount
             FocusLocalStore.activateAccount(nextAccount)
+            connections.reloadForCurrentAccount()
             loadCurrentAccount(guestChoices: choices)
             for (field, text) in drafts where unsentDraft(in: field) == nil { keepDraft(text, in: field) }
             NovaMemoryStore.shared.reloadForCurrentAccount()
-            connections.reloadForCurrentAccount()
             NovaMemoryStore.shared.receive(answers)
             resyncAllLocalNotifications()
         }
@@ -6667,7 +6681,7 @@ final class FocusDataStore: ObservableObject {
             return false
         }
         switch receipt.event.effectiveSource {
-        case .apple:
+        case .apple, .google:
             // Un evento externo nunca debe convertirse en un evento de Focus.
             guard restoreSystemEvent(receipt.event) else { return false }
         case .local:
@@ -6893,9 +6907,35 @@ final class FocusDataStore: ObservableObject {
     }
 
     /// Lo que el asistente conoce y puede cambiar: lo de Focus y, solo si la
-    /// persona lo permitió, su calendario del iPhone.
+    /// persona lo permitió, su calendario del iPhone. Google Calendar se conecta para eso: su pantalla lo
+    /// explica antes del botón.
     private var assistantEvents: [FocusEvent] {
-        settings.assistantUsesCalendar == true ? agendaWithSystemEvents : events
+        agendaWithSystemEvents.filter { $0.effectiveSource != .apple || settings.assistantUsesCalendar == true }
+    }
+
+    /// «¿Cuándo fue la última vez que…?»: busca hacia atrás en Focus y en los calendarios que el asistente
+    /// puede usar. `nil` si el mensaje no pregunta por algo que ya pasó.
+    private func pastContext(for message: String, before: [String], now: Date = Date()) async -> PastContext? {
+        let calendar = Calendar.current
+        guard let question = PastQuestion(message, before: before, now: now, calendar: calendar),
+              // EventKit entrega cuatro años como máximo.
+              let since = calendar.date(byAdding: DateComponents(year: -4, day: 1), to: calendar.startOfDay(for: now)) else { return nil }
+        var found = events.filter { $0.status != .cancelled }.map {
+            PastEvent(title: $0.title, detail: [$0.subtitle, $0.location].compactMap { $0 }.joined(separator: " "), start: $0.startTime, source: .focus)
+        }
+        found += tasks.filter(\.done).compactMap { task in task.doneAt.map { PastEvent(title: task.title, start: $0, source: .focus) } }
+        var apps: [PastEvent.Source] = [.focus], unavailable: [PastEvent.Source] = []
+        let usesPhone = showsPhoneCalendar && settings.assistantUsesCalendar == true
+        async let phone = usesPhone ? SystemCalendarService.shared.pastEvents(from: since, to: now) : nil
+        async let google = connections.googlePast(since: since)
+        if let phone = await phone { apps.append(.calendar); found += phone }
+        if let google = await google { apps.append(.google); found += google } else if connections.isConnected(.google) { unavailable.append(.google) }
+        // Lo que la persona eliminó en Focus tampoco cuenta aquí.
+        let hidden = Set(hiddenSystemEvents.map { $0.key.split(separator: "|").dropLast().joined(separator: "|") })
+        if !hidden.isEmpty {
+            found.removeAll { $0.source != .focus && hidden.contains("\($0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())|\(Int($0.start.timeIntervalSince1970 / 60))") }
+        }
+        return PastContext(question, in: found, since: since, apps: apps, unavailable: unavailable, now: now, calendar: calendar)
     }
 
     private func assistantEvent(_ id: UUID?) -> FocusEvent? { assistantEvents.first { $0.id == id } }
@@ -8021,7 +8061,7 @@ final class FocusDataStore: ObservableObject {
                     outcome.leftOut.append("Un cambio quedó fuera: ese evento ya no está en tu agenda.")
                     continue
                 }
-                let previousStart = event.startTime, fromIPhone = event.effectiveSource != .local
+                let previousStart = event.startTime, outside = event.outsideName
                 guard applyUpdates(updates, to: &event) else {
                     outcome.ignored.append("edit_event(invalid_time)")
                     break actionLoop
@@ -8036,8 +8076,8 @@ final class FocusDataStore: ObservableObject {
                 outcome.changes.append(.other(event.startTime == previousStart ? "Actualicé «\(event.title)»."
                     : "Actualicé «\(event.title)»: \(momentLabel(event.startTime)) (antes, \(momentLabel(previousStart)))."))
                 if event.startTime != previousStart || updates.reminderOffsets != nil || updates.alarm != nil { outcome.alerting.append(event) }
-                let note = "El cambio queda en Focus: en el Calendario del iPhone sigue como estaba."
-                if fromIPhone, !outcome.leftOut.contains(note) { outcome.leftOut.append(note) }
+                let note = outside.map { "El cambio queda en Focus: en \($0) sigue como estaba." }
+                if let note, !outcome.leftOut.contains(note) { outcome.leftOut.append(note) }
                 outcome.primaryEventId = event.id
                 updateNovaContext(
                     from: userText,
@@ -8062,8 +8102,8 @@ final class FocusDataStore: ObservableObject {
                 }
                 outcome.didMutate = true
                 outcome.changes.append(.other("Eliminé «\(title)»."))
-                let note = "Lo quité de Focus: en el Calendario del iPhone sigue."
-                if event.effectiveSource != .local, !outcome.leftOut.contains(note) { outcome.leftOut.append(note) }
+                let note = event.outsideName.map { "Lo quité de Focus: en \($0) sigue." }
+                if let note, !outcome.leftOut.contains(note) { outcome.leftOut.append(note) }
                 clearNovaContext()
 
             case .addTask(let payload):
@@ -9267,10 +9307,13 @@ final class FocusDataStore: ObservableObject {
                     self.novaRequestID = nil
                 }
             }
-            // Lo que venga al caso de las otras apps que la persona conectó.
+            // Lo que venga al caso de las otras apps que la persona conectó, y de lo que ya pasó.
+            let said = Array(history.filter { $0.role == .user }.map(\.content).reversed())
+            async let earlier = pendingProposalContext == nil && pendingReviewContext == nil ? self.pastContext(for: trimmed, before: said) : nil
             let connected = await connections.context(
-                for: trimmed, previous: history.last { $0.role == .user }?.content,
+                for: trimmed, previous: said.first,
                 calendarShared: self.settings.systemCalendarOn && self.settings.assistantUsesCalendar == true)
+            let past = await earlier
             guard !Task.isCancelled, self.accountGeneration == generation, self.novaRequestID == requestID else { return }
             do {
                 var request = NovaService.Request(
@@ -9281,7 +9324,7 @@ final class FocusDataStore: ObservableObject {
                     surface: .novaChat, discussedEventIds: discussedIds,
                     userMemories: self.settings.novaMemoryEnabled
                         ? NovaMemoryStore.shared.contextForRequest(trimmed) : [], requestID: requestID,
-                    pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext, connected: connected
+                    pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext, connected: connected, past: past
                 )
                 let result: NovaService.Result
                 do {

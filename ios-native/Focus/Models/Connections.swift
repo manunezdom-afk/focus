@@ -5,6 +5,8 @@ import Foundation
 enum Connector: String, Codable, CaseIterable, Identifiable, Hashable {
     /// Los calendarios que ya están en el iPhone, con sus cuentas de Google, Outlook o iCloud.
     case calendar
+    /// Google Calendar, directo con la cuenta de Google. Sus eventos se ven en la agenda.
+    case google
     /// La app Recordatorios del iPhone.
     case reminders
     case todoist
@@ -14,12 +16,30 @@ enum Connector: String, Codable, CaseIterable, Identifiable, Hashable {
     var id: Self { self }
 
     /// Las que funcionan en esta versión. Lo que todavía no se puede conectar no se muestra ni se
-    /// anuncia: Gmail aparece cuando Focus tiene su identificador de Google.
-    static var available: [Connector] { allCases.filter { $0 != .gmail || FocusConfig.googleClientID != nil } }
+    /// anuncia: Google Calendar aparece cuando Focus tiene su identificador de Google, y Gmail, además,
+    /// cuando Google lo autorice.
+    static var available: [Connector] {
+        allCases.filter { connector in
+            switch connector {
+            case .google: return ConnectorAuth.googleID != nil || previewsGoogle
+            case .gmail: return ConnectorAuth.googleID != nil && FocusConfig.gmailEnabled
+            default: return true
+            }
+        }
+    }
+
+    private static var previewsGoogle: Bool {
+        #if DEBUG
+        return CommandLine.arguments.contains("--google-preview")
+        #else
+        return false
+        #endif
+    }
 
     var name: String {
         switch self {
-        case .calendar: return "Tu calendario"
+        case .calendar: return Self.available.contains(.google) ? "Calendario del iPhone" : "Tu calendario"
+        case .google: return "Google Calendar"
         case .reminders: return "Recordatorios"
         case .todoist: return "Todoist"
         case .notion: return "Notion"
@@ -30,6 +50,7 @@ enum Connector: String, Codable, CaseIterable, Identifiable, Hashable {
     var symbol: String {
         switch self {
         case .calendar: return "calendar"
+        case .google: return "calendar.badge.clock"
         case .reminders: return "list.bullet"
         case .todoist: return "checkmark.circle"
         case .notion: return "doc.text"
@@ -40,7 +61,8 @@ enum Connector: String, Codable, CaseIterable, Identifiable, Hashable {
     /// Una línea, para la lista.
     var summary: String {
         switch self {
-        case .calendar: return "Google, Outlook y iCloud, junto a tu día"
+        case .calendar: return Self.available.contains(.google) ? "Lo que ves en la app Calendario" : "Google, Outlook y iCloud, junto a tu día"
+        case .google: return "Con tu cuenta de Google"
         case .reminders: return "Las listas de la app Recordatorios"
         case .todoist: return "Tus tareas y sus fechas"
         case .notion: return "Tus páginas y apuntes"
@@ -52,6 +74,7 @@ enum Connector: String, Codable, CaseIterable, Identifiable, Hashable {
     var promise: String {
         switch self {
         case .calendar: return "Tus reuniones y clases aparecen junto a lo que tienes en Focus, y el asistente las tiene en cuenta."
+        case .google: return "Lo que tienes en Google aparece en tu agenda, y puedes preguntarle a Focus por lo que viene y por lo que ya pasó."
         case .reminders: return "Focus ve lo que ya anotaste en Recordatorios. No tienes que escribirlo dos veces."
         case .todoist: return "Focus ve tus tareas de Todoist y te ayuda a hacerles un espacio en tu semana."
         case .notion: return "Pregúntale a Focus por algo que escribiste en Notion y lo busca por ti."
@@ -62,6 +85,7 @@ enum Connector: String, Codable, CaseIterable, Identifiable, Hashable {
     var reads: String {
         switch self {
         case .calendar: return "Tus eventos: el título, el día, la hora, el lugar, las notas y el enlace."
+        case .google: return "Los eventos de tu calendario y de los que tienes a la vista en Google: el título, el día, la hora, el lugar, las notas y el enlace."
         case .reminders: return "Tus recordatorios sin hacer: el título, la lista, la fecha y la nota."
         case .todoist: return "Tus tareas sin hacer: el título, la fecha y la descripción."
         case .notion: return "Las páginas que puedes ver en el espacio que conectes, y solo cuando preguntas por algo de Notion."
@@ -72,7 +96,7 @@ enum Connector: String, Codable, CaseIterable, Identifiable, Hashable {
     /// Qué sale del iPhone, a quién y cuándo. Es la explicación que acompaña al permiso.
     var sharing: String {
         switch self {
-        case .calendar: return "Cuando le escribes al asistente, o cuando Focus prepara tus mensajes del día, se envían a OpenAI el título, el día y la hora de tus próximos eventos. Nada más."
+        case .calendar, .google: return "Cuando le escribes al asistente, o cuando Focus prepara tus mensajes del día, se envían a OpenAI el título, el día y la hora de tus próximos eventos. Si preguntas por algo que ya pasó, también los de eventos anteriores que puedan responderte. Nada más."
         case .reminders, .todoist: return "Cuando le escribes al asistente, lo que vence pronto y lo que tenga que ver con tu mensaje se envía a OpenAI para responderte. Lo demás se queda en tu iPhone."
         case .notion: return "Cuando preguntas por algo de Notion, tu pregunta va a Notion para buscarlo y lo que encuentra se envía a OpenAI para responderte."
         case .gmail: return "Cuando le escribes al asistente, los correos que tengan que ver con tu mensaje se envían a OpenAI para responderte. Los demás se quedan en tu iPhone."
@@ -81,7 +105,8 @@ enum Connector: String, Codable, CaseIterable, Identifiable, Hashable {
 
     var examples: [String] {
         switch self {
-        case .calendar: return ["¿A qué hora me desocupo mañana?", "Mueve la reunión de las 11 a las 12"]
+        case .calendar: return ["¿A qué hora me desocupo mañana?", "¿Cuándo fue la última vez que fui al dentista?", "Mueve la reunión de las 11 a las 12"]
+        case .google: return ["¿Cuándo fue la última vez que fui al dentista?", "¿Cuántas veces fui al gimnasio este mes?", "¿A qué hora me desocupo mañana?"]
         case .reminders: return ["¿Qué tengo pendiente en Recordatorios?", "Organiza mi semana con mis recordatorios"]
         case .todoist: return ["¿Qué vence esta semana en Todoist?", "Hazle un espacio mañana a lo más urgente de Todoist"]
         case .notion: return ["¿Qué anoté en Notion sobre el viaje?", "Resume mis apuntes de Notion de historia"]
@@ -89,7 +114,7 @@ enum Connector: String, Codable, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// Todo menos el calendario lo usa solo el asistente, que necesita una cuenta.
+    /// Todo menos el calendario del iPhone queda en la cuenta de Focus de la persona.
     var needsAccount: Bool { self != .calendar }
 }
 
@@ -244,7 +269,7 @@ struct ConnectedQuestion {
         return score
     }
 
-    private static let months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+    static let months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
     private func namesMonth(of date: Date, _ calendar: Calendar) -> Bool {
         words.contains(Self.months[calendar.component(.month, from: date) - 1])
     }
@@ -270,7 +295,7 @@ struct ConnectedQuestion {
     func couldUse(_ connector: Connector) -> Bool {
         if mentions.contains(connector) { return true }
         guard mentions.isEmpty else { return false }
-        return connector == .gmail ? false : asksForPlans
+        return connector == .gmail || connector == .google ? false : asksForPlans
     }
 
     // MARK: - Palabras
@@ -279,7 +304,7 @@ struct ConnectedQuestion {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_CL")).lowercased()
     }
 
-    private static let common: Set<String> = [
+    static let common: Set<String> = [
         "para", "como", "pero", "porque", "cuando", "donde", "desde", "hasta", "sobre", "entre", "tengo", "tienes", "tiene",
         "quiero", "puedes", "puedo", "hacer", "algo", "todo", "toda", "todos", "todas", "este", "esta", "estos", "estas", "esto",
         "hola", "gracias", "favor", "manana", "semana", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo",
@@ -294,7 +319,7 @@ struct ConnectedQuestion {
     }
 
     /// «informe» e «informes», «compra» y «comprar».
-    private static func alike(_ a: String, _ b: String) -> Bool {
+    static func alike(_ a: String, _ b: String) -> Bool {
         if a == b { return true }
         let root = min(a.count, b.count)
         guard root >= 5 else { return root == 4 && abs(a.count - b.count) <= 2 && (a.hasPrefix(b) || b.hasPrefix(a)) }

@@ -14,6 +14,8 @@ final class ConnectionsStore: ObservableObject {
         var lastRead: Date?
         /// El permiso venció o lo quitaron desde la otra app.
         var needsReconnect: Bool?
+        /// En Google dejó ver sus eventos, pero no la lista de calendarios: se lee solo el principal.
+        var onlyMain: Bool?
     }
 
     @Published private(set) var records: [Connector: Record] = [:]
@@ -22,6 +24,10 @@ final class ConnectionsStore: ObservableObject {
     @Published private(set) var reading: Set<Connector> = []
     /// Por qué no se pudo leer la última vez. Se borra al leer bien.
     @Published private(set) var problems: [Connector: ConnectorError] = [:]
+    /// Lo que viene en Google Calendar. Se guarda en este iPhone, y nunca en la nube: sin eso, al abrir
+    /// la app o sin internet la agenda, los widgets y los avisos perderían esos eventos.
+    @Published private(set) var googleEvents: [FocusEvent] = []
+    var onGoogleEvents: (() -> Void)?
 
     private let vault: ConnectorVault
     private let transport: ConnectorTransport
@@ -34,6 +40,9 @@ final class ConnectionsStore: ObservableObject {
     private var owner = ""
     private var readings: [Connector: Task<Void, Never>] = [:]
     private var renewals: [Connector: Task<String, Error>] = [:]
+    /// Los años anteriores de Google Calendar: solo en memoria y por un rato.
+    private var googlePast: (since: Date, readAt: Date, events: [PastEvent])?
+    private var googlePastReading: Task<[PastEvent], Error>?
 
     init(vault: ConnectorVault = .keychain, transport: @escaping ConnectorTransport = ConnectorOAuth.live,
          readReminders: (() async throws -> [ConnectedItem])? = nil, askReminders: (() async -> Bool)? = nil,
@@ -65,9 +74,12 @@ final class ConnectionsStore: ObservableObject {
         items = [:]
         problems = [:]
         connecting = nil
+        forgetGooglePast()
         let saved = FocusLocalStore.load([String: Record].self, forKey: .connections) ?? [:]
         records = Dictionary(uniqueKeysWithValues: saved.compactMap { name, record in Connector(rawValue: name).map { ($0, record) } })
             .filter { Connector.available.contains($0.key) }
+        // Sin avisar: quien cambia de cuenta arma la agenda al terminar, y antes tendría cosas de la anterior.
+        googleEvents = isConnected(.google) ? FocusLocalStore.load([FocusEvent].self, forKey: .googleEvents) ?? [] : []
         // El Llavero sobrevive a borrar la app: una llave sin conexión ya no sirve a nadie.
         for connector in Connector.allCases where records[connector] == nil && UIApplication.shared.isProtectedDataAvailable { vault.delete(key(connector)) }
     }
@@ -108,6 +120,13 @@ final class ConnectionsStore: ObservableObject {
             let code = try attempt.code(from: try await openWindow(attempt.url, auth.callbackScheme))
             let grant = try await ConnectorOAuth.exchange(code, attempt: attempt, now: clock(), transport: transport)
             guard owner == started else { return await ConnectorOAuth.revoke(grant.tokens, auth: auth, transport: transport) }
+            if connector == .google, let scopes = grant.scopes {
+                guard scopes.contains(GoogleCalendarReader.eventsScope) else {
+                    await ConnectorOAuth.revoke(grant.tokens, auth: auth, transport: transport)
+                    throw ConnectorError.incomplete
+                }
+                if !scopes.contains(GoogleCalendarReader.listScope) { record.onlyMain = true }
+            }
             guard keep(grant.tokens, for: connector) else {
                 await ConnectorOAuth.revoke(grant.tokens, auth: auth, transport: transport)
                 throw ConnectorError.notSaved
@@ -123,6 +142,8 @@ final class ConnectionsStore: ObservableObject {
         }
         // Ya está conectada: lo que falta no puede impedir conectar otra.
         connecting = nil
+        // Puede ser otra cuenta de Google: lo de la anterior no se mezcla.
+        if connector == .google { forgetGoogle() }
         await nameAccount(connector)
         // Mientras tanto pudo desconectarla, o conectar otra cuenta.
         guard owner == started, records[connector]?.connectedAt == record.connectedAt else { return }
@@ -152,6 +173,7 @@ final class ConnectionsStore: ObservableObject {
         reading.remove(connector)
         items[connector] = nil
         problems[connector] = nil
+        if connector == .google { forgetGoogle() }
         var next = records
         next[connector] = nil
         // Aunque no se pueda escribir el archivo, sin la llave ya no hay conexión.
@@ -216,14 +238,21 @@ final class ConnectionsStore: ObservableObject {
         reading.insert(connector)
         let task = Task { [weak self] in
             guard let self else { return }
-            var found: [ConnectedItem]?, problem: ConnectorError?
-            do { found = try await self.fetch(connector) } catch { problem = error as? ConnectorError ?? .unavailable }
+            var found: [ConnectedItem]?, agenda: GoogleCalendarReader.Agenda?, problem: ConnectorError?
+            do {
+                if connector == .google { (agenda, found) = (try await self.fetchGoogle(), []) } else { found = try await self.fetch(connector) }
+            } catch { problem = error as? ConnectorError ?? .unavailable }
             // Quien canceló esta lectura ya limpió su estado, y puede haber otra en curso.
             guard !Task.isCancelled, self.owner == started else { return }
             self.readings[connector] = nil
             self.reading.remove(connector)
             guard var record = self.records[connector] else { return }
             self.problems[connector] = problem
+            if let agenda {
+                let kept = self.googleEvents.filter { agenda.missing.contains($0.externalCalendarId ?? "") }
+                self.showGoogle((agenda.events + kept).sorted { ($0.startTime, $0.title) < ($1.startTime, $1.title) }, keeping: true)
+                record.account = agenda.account ?? record.account
+            }
             if let found {
                 self.items[connector] = found
                 record.lastRead = self.clock()
@@ -249,13 +278,81 @@ final class ConnectionsStore: ObservableObject {
         #endif
         let transport = transport
         switch connector {
-        case .calendar: return []
+        case .calendar, .google: return []
         case .reminders: return try await readReminders()
         case .todoist: return try await withToken(connector) { try await ConnectorReaders.todoist(token: $0, transport: transport) }
         case .gmail: return try await withToken(connector) { try await ConnectorReaders.gmail(token: $0, transport: transport) }
         // Comprobar la llave basta: las páginas se buscan cuando hay una pregunta.
         case .notion: return try await withToken(connector) { _ in [] }
         }
+    }
+
+    // MARK: - Google Calendar
+
+    /// De ayer a 45 días más, igual que el calendario del iPhone.
+    private func fetchGoogle() async throws -> GoogleCalendarReader.Agenda {
+        #if DEBUG
+        if Self.isPreview { return Self.previewGoogle(now: clock()) }
+        #endif
+        let calendar = Calendar.current, today = calendar.startOfDay(for: clock())
+        let from = calendar.date(byAdding: .day, value: -1, to: today) ?? today, to = calendar.date(byAdding: .day, value: 45, to: today) ?? today
+        let transport = transport, owner = owner, onlyMain = records[.google]?.onlyMain == true
+        return try await withToken(.google) {
+            try await GoogleCalendarReader.agenda(from: from, to: to, owner: owner, token: $0, onlyMain: onlyMain, transport: transport)
+        }
+    }
+
+    private func showGoogle(_ events: [FocusEvent], keeping: Bool = false) {
+        guard events != googleEvents else { return }
+        googleEvents = events
+        if keeping { FocusLocalStore.save(events, forKey: .googleEvents) }
+        onGoogleEvents?()
+    }
+
+    private func forgetGooglePast() {
+        googlePastReading?.cancel()
+        googlePastReading = nil
+        googlePast = nil
+    }
+
+    private func forgetGoogle() {
+        forgetGooglePast()
+        FocusLocalStore.clear(.googleEvents)
+        showGoogle([])
+    }
+
+    /// Lo que ya pasó, desde `since`. `nil` si no se alcanzó a leer: la pregunta siguiente aprovecha lo que
+    /// siga en curso.
+    func googlePast(since: Date, patience: TimeInterval = 6) async -> [PastEvent]? {
+        guard isReady(.google) else { return nil }
+        let now = clock(), started = owner
+        #if DEBUG
+        if Self.isPreview { return Self.previewPast(now: now) }
+        #endif
+        if let kept = googlePast, kept.since <= since, now.timeIntervalSince(kept.readAt) < 600 { return kept.events }
+        let transport = transport, onlyMain = records[.google]?.onlyMain == true
+        let reading = googlePastReading ?? Task { [weak self] in
+            guard let self else { throw ConnectorError.canceled }
+            return try await self.withToken(.google) {
+                try await GoogleCalendarReader.past(since: since, until: now, token: $0, onlyMain: onlyMain, transport: transport)
+            }
+        }
+        googlePastReading = reading
+        let done = Task { [weak self] in
+            do {
+                let events = try await reading.value
+                guard let self, self.owner == started, self.isConnected(.google), !reading.isCancelled else { return }
+                self.googlePast = (since, now, events)
+            } catch ConnectorError.expired {
+                guard let self, self.owner == started, !reading.isCancelled else { return }
+                self.markExpired(.google)
+            } catch {}
+            guard let self, self.owner == started, self.googlePastReading == reading else { return }
+            self.googlePastReading = nil
+        }
+        await Self.wait(for: done, until: Date().addingTimeInterval(patience))
+        guard owner == started, let kept = googlePast, kept.readAt == now || now.timeIntervalSince(kept.readAt) < 600 else { return nil }
+        return kept.events
     }
 
     /// Usa la llave y, si el servicio la rechaza, la renueva una vez.
@@ -315,6 +412,9 @@ final class ConnectionsStore: ObservableObject {
         for connector in connected where isConnected(connector) {
             if connector == .notion {
                 if !needsReconnect(.notion), question.mentions.contains(.notion), pages == nil { context.unavailable.append(connector.rawValue) }
+            } else if connector == .google {
+                // Sus eventos ya van con los de la agenda.
+                if items[connector] == nil, googleEvents.isEmpty, !needsReconnect(connector) { context.unavailable.append(connector.rawValue) }
             } else if let found = items[connector] {
                 context.counts[connector.rawValue] = found.count
                 pool += found
@@ -378,6 +478,7 @@ final class ConnectionsStore: ObservableObject {
     // MARK: - QA
 
     /// `--ui-testing --connections-preview`: las pantallas con datos inventados, sin permisos ni internet.
+    /// Con `--google-preview`, además, Google Calendar, aunque esta versión todavía no lo ofrezca.
     static let isPreview = CommandLine.arguments.contains("--ui-testing") && CommandLine.arguments.contains("--connections-preview")
 
     private func connectPreview(_ connector: Connector) async throws {
@@ -395,11 +496,37 @@ final class ConnectionsStore: ObservableObject {
             return ConnectedItem(id: "\(connector.rawValue)-\(title)", source: connector, title: title, from: from, date: date, hasTime: hour != nil)
         }
         switch connector {
-        case .calendar: return []
+        case .calendar, .google: return []
         case .reminders: return [item("Pagar la luz", 0, from: "Casa"), item("Renovar el pasaporte", 3, 12, from: "Trámites"), item("Comprar pilas", 5, from: "Casa")]
         case .todoist: return [item("Entregar el informe", 1, 18), item("Preparar la reunión", 2)]
         case .notion: return [item("Ideas para el viaje", -3)]
         case .gmail: return [item("Tu reserva está confirmada", 0, 9, from: "Aerolínea")]
+        }
+    }
+
+    static func previewGoogle(now: Date) -> GoogleCalendarReader.Agenda {
+        let today = Calendar.current.startOfDay(for: now)
+        func event(_ title: String, _ day: Int, _ from: Double, _ hours: Double, color: String, url: String? = nil) -> FocusEvent {
+            let start = Calendar.current.date(byAdding: .day, value: day, to: today)!.addingTimeInterval(from * 3_600)
+            var event = FocusEvent(id: SystemCalendarService.stableUUID("google-preview|" + title), title: title, startTime: start,
+                                   endTime: start.addingTimeInterval(hours * 3_600), section: .personal, source: .google,
+                                   externalCalendarId: "persona@ejemplo.com", externalEventId: "google|" + title, url: url)
+            event.externalCalendarColorHex = color
+            return event
+        }
+        var soon = event("Llamada con Bruno", 0, 0, 0.5, color: "42D692")
+        soon.startTime = Date(timeIntervalSince1970: ((now.timeIntervalSince1970 + 1_500) / 900).rounded(.up) * 900)
+        soon.endTime = soon.startTime.addingTimeInterval(1_800)
+        return .init(account: "persona@ejemplo.com", events: [
+            soon,
+            event("Clase de Teorías", 1, 10, 1.5, color: "9A9CFF"), event("Almuerzo con Bruno", 1, 13.5, 1, color: "42D692"),
+            event("Reunión del curso", 2, 16, 1, color: "9A9CFF", url: "https://meet.google.com/abc-defg-hij")
+        ])
+    }
+
+    static func previewPast(now: Date) -> [PastEvent] {
+        [("Dentista", -48, 10), ("Dentista", -310, 9), ("Gimnasio", -3, 19), ("Gimnasio", -5, 19), ("Gimnasio", -10, 19), ("Almuerzo con Bruno", -1, 13), ("Cine con Pilar", -21, 21)].map { title, day, hour in
+            PastEvent(title: title, start: Calendar.current.date(byAdding: .day, value: day, to: Calendar.current.startOfDay(for: now))!.addingTimeInterval(Double(hour) * 3_600), source: .google)
         }
     }
     #endif

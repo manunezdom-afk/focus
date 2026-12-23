@@ -1370,7 +1370,7 @@ struct CalendarUseQuestion: View {
 
     static let title = "¿El asistente también usa tu calendario?"
     static let detail = "Ya ves los eventos de tu iPhone en Focus. Si lo permites, puedes pedirle «mueve la reunión de las 11» o preguntarle a qué hora te desocupas."
-    static let footnote = "Cuando le escribes, el título, el día y la hora de tus próximos eventos se envían a OpenAI. Tu Calendario del iPhone no se modifica."
+    static let footnote = "Cuando le escribes, el título, el día y la hora de tus próximos eventos se envían a OpenAI; si preguntas por algo que ya pasó, también los de eventos anteriores que sirvan para responderte. Tu Calendario del iPhone no se modifica."
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {

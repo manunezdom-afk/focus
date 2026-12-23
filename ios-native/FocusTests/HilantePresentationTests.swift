@@ -180,11 +180,12 @@ final class HilantePresentationTests: XCTestCase {
             XCTAssertEqual(input.text, text, message, file: file, line: line)
             XCTAssertEqual(field.text, text, message, file: file, line: line)
         }
-        /// Las palabras que se ven en gris porque todavía pueden cambiar.
+        /// Las palabras que se ven en gris porque todavía pueden cambiar, también mientras aparecen: el
+        /// gris completo dura un instante, y un Mac ocupado no alcanza a verlo.
         var doubtful: String {
             var words = ""
             input.textStorage.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: input.textStorage.length)) { color, range, _ in
-                if color as? UIColor == DictationPen.provisional { words += (input.text as NSString).substring(with: range) }
+                if let color = color as? UIColor, color == DictationPen.provisional || color.cgColor.alpha < 1 { words += (input.text as NSString).substring(with: range) }
             }
             return words
         }

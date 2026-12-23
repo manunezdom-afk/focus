@@ -174,6 +174,15 @@ struct FocusEvent: Identifiable, Codable, Hashable {
     /// tratamos como `.local`.
     var effectiveSource: EventSource { source ?? .local }
 
+    /// De dónde viene, si no es de Focus. Allá sigue igual aunque aquí se cambie o se elimine.
+    var outsideName: String? {
+        switch effectiveSource {
+        case .local, .ics: return nil
+        case .google: return "Google Calendar"
+        case .apple: return "el Calendario del iPhone"
+        }
+    }
+
     var accentColor: Color {
         guard effectiveSource != .local, let hex = externalCalendarColorHex,
               hex.count == 6, let value = UInt32(hex, radix: 16) else { return section.color }

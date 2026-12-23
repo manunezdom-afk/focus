@@ -256,7 +256,7 @@ struct CalendarioView: View {
 
                             Menu {
                                 Button("Editar", systemImage: "pencil") { editingEvent = event }
-                                Button(event.effectiveSource == .apple ? "Eliminar de Focus" : "Eliminar",
+                                Button(event.outsideName != nil ? "Eliminar de Focus" : "Eliminar",
                                        systemImage: "trash", role: .destructive) {
                                     if store.deleteEventWithUndo(event.id) == nil {
                                         toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo."))
@@ -385,7 +385,7 @@ private struct CalendarEventCard: View {
 
     var body: some View {
         layout {
-            ActivityArtView(art: event.art, tint: event.artColor, size: 24, motion: isDone ? .still : .loop)
+            ActivityArtView(art: event.art, tint: event.artColor, size: 24)
                 .opacity(isDone ? 0.5 : 1)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -540,8 +540,8 @@ struct NuevoEventoSheet: View {
                 } header: {
                     Text("Cuándo")
                 } footer: {
-                    if comesFromIPhone {
-                        Text("Viene del calendario de tu iPhone. Lo que cambies queda en Focus; el Calendario no se modifica.")
+                    if let name = original?.outsideName {
+                        Text("Viene de \(name). Lo que cambies queda en Focus; allá no se modifica.".replacingOccurrences(of: "de el ", with: "del "))
                             .accessibilityIdentifier("event.fromIPhone")
                     }
                 }
@@ -618,8 +618,6 @@ struct NuevoEventoSheet: View {
         end > before ? end.addingTimeInterval(now.timeIntervalSince(before)) : end
     }
 
-    private var comesFromIPhone: Bool { original?.effectiveSource == .apple }
-
     private var canSave: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (!hasEndTime || endTime > startTime)
     }
@@ -645,10 +643,10 @@ struct NuevoEventoSheet: View {
 
     private var reminderSelection: Int { reminder ?? savedReminder }
 
-    /// Mientras no se cambie nada más, el evento sigue siendo del iPhone y Focus no lo
+    /// Mientras no se cambie nada más, el evento sigue siendo del otro calendario y Focus no lo
     /// avisa. Decir «10 minutos antes» era prometer un aviso que no llegaba.
     private var staysInIPhoneCalendar: Bool {
-        comesFromIPhone && !alarm && draft == original
+        original?.outsideName != nil && !alarm && draft == original
     }
 
     private var reminderBinding: Binding<Int> {
@@ -666,7 +664,8 @@ struct NuevoEventoSheet: View {
         }
         guard alarm || reminderSelection != Self.noAlert else { return nil }
         if reminderSelection == Self.calendarAlert {
-            return "Focus no avisa este evento: lo hace el Calendario de tu iPhone, si le pusiste una alerta. Si eliges otro aviso, te avisa Focus."
+            let app = original?.effectiveSource == .google ? "la app Google Calendar, si la tienes" : "el Calendario de tu iPhone, si le pusiste una alerta"
+            return "Focus no avisa este evento: lo hace \(app). Si eliges otro aviso, te avisa Focus."
         }
         if !alarm, !store.settings.remindersEnabled { return "No te avisará: los avisos están apagados en Ajustes de Focus." }
         if store.notificationsDenied { return "Focus no tiene permiso de notificaciones en este iPhone." }

@@ -60,8 +60,10 @@ enum FocusConfig {
     static let apiOrigin = URL(string: "https://www.usefocus.me")!
 
     /// Identificador público de Focus en Google (cliente de tipo iOS, sin clave secreta), para conectar
-    /// Gmail. Mientras sea nil, Gmail no se muestra ni se anuncia. Cómo se crea: docs/focus-2/CONEXIONES.md.
+    /// Google Calendar. Mientras sea nil no se muestra ni se anuncia. Cómo se crea: docs/focus-2/CONEXIONES.md.
     static let googleClientID: String? = nil
+    /// Leer correos pide otro permiso de Google, más estricto y con una auditoría cada año: va aparte.
+    static let gmailEnabled = false
 
     /// Una intención sin hora puede guardarse como tarea.
     static let tasksEnabled = true

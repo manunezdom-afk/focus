@@ -141,20 +141,37 @@ final class ActivityArtTests: XCTestCase {
         for section in EventSection.allCases { XCTAssertNotEqual(ActivityArt.of("Algo raro", kind: section.rawValue), .calendar, section.rawValue) }
     }
 
-    /// La pantalla se redibuja muchas veces por minuto: el dibujo no puede partir de cero cada vez.
-    @MainActor func testRedrawingTheScreenDoesNotRestartTheDrawing() throws {
-        let view = ActivityArtUIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60)), stage = try XCTUnwrap(view.subviews.first)
+    /// La pantalla se redibuja muchas veces por minuto: el dibujo no se arma de nuevo cada vez.
+    @MainActor func testRedrawingTheScreenKeepsTheDrawing() {
+        let view = ActivityArtUIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
         func show(_ art: ActivityArt) {
-            view.show(art, tint: UIColor(art.color(or: .blue)), motion: .loop)
+            view.show(art, tint: UIColor(art.color(or: .blue)))
             view.layoutIfNeeded()
         }
         show(.meeting)
-        let before = stage.subviews
-        XCTAssertFalse(before.isEmpty)
+        let before = view.subviews
+        XCTAssertEqual(before.count, 3)
         show(.meeting)
-        XCTAssertEqual(stage.subviews, before)
+        XCTAssertEqual(view.subviews, before)
         show(.football)
-        XCTAssertNotEqual(stage.subviews, before)
+        XCTAssertEqual(view.subviews.count, 1)
+        XCTAssertNotEqual(view.subviews, before)
+    }
+
+    /// El dueño los pidió quietos.
+    @MainActor func testTheDrawingsStayStill() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for art in ActivityArt.allCases {
+            let view = ActivityArtUIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
+            window.addSubview(view)
+            view.show(art, tint: .systemBlue)
+            view.layoutIfNeeded()
+            func moving(_ layer: CALayer) -> Bool { layer.animationKeys()?.isEmpty == false || (layer.sublayers ?? []).contains(where: moving) }
+            XCTAssertFalse(moving(view.layer), art.rawValue)
+            view.removeFromSuperview()
+        }
     }
 
     /// Un símbolo que el sistema no conoce deja un hueco, sin ningún error.
@@ -162,7 +179,7 @@ final class ActivityArtTests: XCTestCase {
         for art in ActivityArt.allCases {
             XCTAssertNotNil(UIImage(systemName: art.symbol), art.symbol)
             let view = ActivityArtUIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
-            view.show(art, tint: .systemBlue, motion: .loop)
+            view.show(art, tint: .systemBlue)
             view.layoutIfNeeded()
             func images(_ view: UIView) -> [UIImageView] { view.subviews.flatMap { images($0) + ($0 is UIImageView ? [$0 as! UIImageView] : []) } }
             func pieces(_ view: UIView) -> Int { view.subviews.reduce(0) { $0 + ($1.subviews.isEmpty ? 1 : pieces($1)) } }

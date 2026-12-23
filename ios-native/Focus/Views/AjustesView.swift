@@ -421,7 +421,7 @@ struct AjustesView: View {
         } footer: {
             let denied = notificationStatus == .denied
             // De lo que está en el Calendario del iPhone ya avisa el Calendario.
-            let calendarAlerts = denied || store.systemEvents.isEmpty ? "" : "De los eventos de tu calendario del iPhone te avisa el Calendario. "
+            let calendarAlerts = denied || store.systemEvents.isEmpty ? "" : "De los eventos de tus otros calendarios te avisa cada app. "
             Text("\(Self.alertsHint(for: store.settings, denied: denied)) \(calendarAlerts)\(alarmHint)\(denied ? "" : "El resumen de la mañana te cuenta tu día, sin sonido, a la hora que elijas. ")El tono de los avisos sigue el estilo de respuesta que eliges arriba, en Asistente.")
         }
     }
@@ -631,7 +631,7 @@ struct AjustesView: View {
             Text("Calendario del iPhone")
         } footer: {
             Text("Trae los eventos de tus calendarios a Focus. Lo que cambies o elimines aquí queda en Focus: el Calendario no se modifica."
-                 + (store.settings.systemCalendarOn ? " Si el asistente los usa, cuando le escribes se envían a OpenAI el título, el día y la hora." : ""))
+                 + (store.settings.systemCalendarOn ? " Si el asistente los usa, cuando le escribes se envían a OpenAI el título, el día y la hora de los próximos y, si preguntas por algo que ya pasó, de los anteriores que sirvan para responderte." : ""))
         }
     }
 

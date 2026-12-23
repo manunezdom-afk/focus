@@ -189,7 +189,7 @@ enum ConnectorReaders {
 
     // MARK: - Común
 
-    private static func get<T: Decodable>(_ url: URL, token: String, transport: ConnectorTransport) async throws -> T {
+    static func get<T: Decodable>(_ url: URL, token: String, transport: ConnectorTransport) async throws -> T {
         var request = URLRequest(url: url)
         request.timeoutInterval = 12
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
@@ -210,11 +210,15 @@ enum ConnectorReaders {
 
     /// Texto corrido, sin saltos ni los códigos de HTML que traen los correos.
     static func plain(_ text: String?) -> String {
-        var value = text ?? ""
+        decoded(text ?? "").split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+    }
+
+    static func decoded(_ text: String) -> String {
+        var value = text
         for (code, sign) in [("&#39;", "'"), ("&quot;", "\""), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&amp;", "&")] {
             value = value.replacingOccurrences(of: code, with: sign)
         }
-        return value.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+        return value
     }
 }
 

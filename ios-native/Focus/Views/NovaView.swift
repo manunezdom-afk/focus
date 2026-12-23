@@ -493,7 +493,7 @@ private struct ProposalLineRow: View {
 
     @ViewBuilder private var drawing: some View {
         if let art = line.art {
-            ActivityArtView(art: art, tint: tint, size: 20, motion: line.kind == .removal ? .still : .loop)
+            ActivityArtView(art: art, tint: tint, size: 20)
         }
     }
 

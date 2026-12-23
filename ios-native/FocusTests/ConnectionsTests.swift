@@ -343,9 +343,9 @@ final class ConnectionsTests: XCTestCase {
     }
 
     func testGmailIsNotOfferedUntilItWorks() {
-        XCTAssertEqual(Connector.available.contains(.gmail), FocusConfig.googleClientID != nil)
-        let messages = WhatsNewView.messages(name: "Ana")
-        XCTAssertEqual(messages.contains(.connector(.gmail)), FocusConfig.googleClientID != nil)
+        let works = FocusConfig.gmailEnabled && FocusConfig.googleClientID != nil
+        XCTAssertEqual(Connector.available.contains(.gmail), works)
+        XCTAssertEqual(WhatsNewView.messages(name: "Ana").contains(.connector(.gmail)), works)
         let auth = ConnectorAuth.gmail(clientID: "123-abc.apps.googleusercontent.com")
         XCTAssertEqual(auth.redirect, "com.googleusercontent.apps.123-abc:/oauth2redirect")
         XCTAssertEqual(auth.callbackScheme, "com.googleusercontent.apps.123-abc")

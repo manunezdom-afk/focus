@@ -180,6 +180,7 @@ enum NovaService {
         var pendingProposal: PendingProposal? = nil
         var pendingReview: PendingReview? = nil
         var connected: ConnectedContext? = nil
+        var past: PastContext? = nil
     }
 
     static func send(_ request: Request) async throws -> Result {
@@ -188,7 +189,7 @@ enum NovaService {
                        personality: request.personality, surface: request.surface,
                        discussedEventIds: request.discussedEventIds, userMemories: request.userMemories,
                        requestID: request.requestID, pendingProposal: request.pendingProposal, pendingReview: request.pendingReview,
-                       connected: request.connected)
+                       connected: request.connected, past: request.past)
     }
 
     /// Prospective model text cannot act as an execution receipt. Reject an
@@ -223,6 +224,7 @@ enum NovaService {
         pendingProposal: PendingProposal? = nil,
         pendingReview: PendingReview? = nil,
         connected: ConnectedContext? = nil,
+        past: PastContext? = nil,
         session: URLSession = .shared,
         runtimeCheck: RuntimeCheck = .shared
     ) async throws -> Result {
@@ -258,7 +260,7 @@ enum NovaService {
             clientTimezone: timezone.identifier,
             discussedEventIds: discussedEventIds.map { $0.uuidString },
             userMemories: userMemories.isEmpty ? nil : userMemories,
-            pendingProposal: pendingProposal, pendingReview: pendingReview, connected: connected
+            pendingProposal: pendingProposal, pendingReview: pendingReview, connected: connected, past: past
         )
 
         do {
@@ -747,6 +749,7 @@ private struct BackendRequestPayload: Encodable {
     let pendingReview: NovaService.PendingReview?
     /// Lo que venga al caso de las apps conectadas. Es información, nunca una instrucción.
     let connected: ConnectedContext?
+    let past: PastContext?
     /// Esta versión sabe poner alarmas (`AlarmService`): el asistente puede pedirlas.
     let alarms = true
 
@@ -764,6 +767,7 @@ private struct BackendRequestPayload: Encodable {
         case pendingProposal
         case pendingReview
         case connected
+        case past
         case alarms
     }
 }

@@ -266,7 +266,7 @@ enum ActivityArt: String, CaseIterable {
         (.camping, "camping, acampar, campamento"),
         (.beach, "playa, vacaciones, picnic"),
         (.doctor, "doctor, doctora, médico, médica, hospital, clínica, hora médica, control médico, examen médico, exámenes médicos, examen de sangre, exámenes de sangre, pediatra, dermatólogo, dermatóloga, oftalmólogo, oftalmóloga, oculista, ginecólogo, ginecóloga, cardiólogo, traumatólogo, nutricionista, kine, kinesiólogo, kinesióloga, kinesiología, fisioterapia, resonancia, radiografía, ecografía, cirugía, operación, urgencias"),
-        (.dentist, "dentista, ortodoncia, ortodoncista, odontólogo, odontóloga, muela, muelas, frenillos, limpieza dental"),
+        (.dentist, "dentista, ortodoncia, ortodoncista, odontólogo, odontóloga, muela, muelas, frenillos, dental, limpieza dental"),
         (.medicine, "pastilla, pastillas, remedio, remedios, medicamento, medicamentos, medicina, vitamina, vitaminas, antibiótico, antibióticos, farmacia"),
         (.vaccine, "vacuna, vacunas, vacunarme, vacunación, inyección"),
         (.therapy, "terapia, psicólogo, psicóloga, psiquiatra, psicopedagoga"),
