@@ -42,6 +42,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
+| Claude | **Presentación web: que vaya fluida y sin ruido visual (reportado por el dueño).** | `src/universo/`, `public/universo/`, `index.html`, `tests/web-universo.test.js`, `tests/e2e/universo.spec.js`, `marketing/universo-web/` | 12-23 |
 | Claude | **Build 63: conexiones (pedido del dueño).** Ajustes → «Conexiones» para que Focus use lo que la persona ya tiene (calendario, Recordatorios, Todoist, Notion y Gmail) y una presentación animada de la novedad al actualizar. | `ios-native/Focus/` (nuevos `Connect*`, `WhatsNew*`; toca `AjustesView`, `MainTabView`, `FocusDataStore`), `api/_lib/nova*`, `public/conectar.html`, `public/privacidad.html` | 12-23 |
 | Claude | **25 pruebas reales en la cuenta y el iPhone del dueño (pedido suyo).** Están escritas y pasan con el teléfono simulado. Falta que deje el iPhone conectado, desbloqueado y sin usar Focus unos 15 minutos: `scripts/account-lab.sh`. | `scripts/account-lab/`, `docs/focus-2/qa/voice-2026-12-22/` | 12-22 |
 | Claude | Tráiler 3: render realista en Blender, más transiciones y música más intensa (pedido del dueño). No toca la app ni el sitio. | `marketing/trailer-3/` | 12-22 |
