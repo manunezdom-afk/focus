@@ -7,7 +7,7 @@ on:
     inputs:
       pruebas:
         description: Pruebas, separadas por espacios
-        default: FocusTests FocusUITests/FocusCoreFlowTests FocusUITests/HomePriorityUITests FocusUITests/AdviceSettingsUITests FocusUITests/HilantePresentationUITests FocusUITests/FocusTabUITests
+        default: FocusTests FocusUITests/FocusCoreFlowTests FocusUITests/HomePriorityUITests FocusUITests/AdviceSettingsUITests FocusUITests/HilantePresentationUITests FocusUITests/FocusTabUITests FocusUITests/HilanteFinalInteractionUITests/testLoadingAndSyncErrorDoNotClaimAnEmptyDay
 permissions:
   contents: read
 concurrency:
@@ -68,7 +68,7 @@ jobs:
           xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios -resultBundlePath resultado.xcresult \
             -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" test-without-building 2>&1 \
-            | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE"
+            | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE|identifier: '"
       - name: Resumen
         if: always()
         run: |

@@ -525,7 +525,9 @@ final class HilanteFinalInteractionUITests: XCTestCase {
     }
     func testLoadingAndSyncErrorDoNotClaimAnEmptyDay() {
         launch(["--home-preview=loading"])
-        XCTAssertTrue(app.otherElements["today.loading"].exists || app.activityIndicators["today.loading"].exists)
+        // El tipo de elemento cambia entre versiones de iOS: importa que se vea, no cuál es.
+        let loading = app.descendants(matching: .any)["today.loading"].firstMatch
+        XCTAssertTrue(loading.waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertFalse(app.staticTexts["Sin actividades para hoy"].exists)
         shot("actualización en curso")
         app.terminate()
