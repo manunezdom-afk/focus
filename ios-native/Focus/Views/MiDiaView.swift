@@ -68,14 +68,23 @@ struct MiDiaView: View {
             || (store.homeReply != nil && store.homeReplyPhase == .fresh)
     }
 
+    /// La tarjeta de lo que iba a pedir ya ofrece entrar.
+    private var asksToSignInAgain: Bool {
+        store.sessionEnded && !captureFocused && store.novaAccountGateText == nil && store.localSaveError == nil
+    }
+
+    private var offersGuestData: Bool {
+        store.guestOffer > 0 && !captureFocused && !feedbackNeedsAttention && !store.sessionEnded
+    }
+
     /// Una sola pregunta a la vez, y nunca encima de una respuesta por revisar.
     private var asksAboutCalendarUse: Bool {
-        store.asksAboutCalendarUse && !captureFocused && !feedbackNeedsAttention
+        store.asksAboutCalendarUse && !captureFocused && !feedbackNeedsAttention && !store.sessionEnded
     }
 
     /// Primero lo pendiente y los primeros pasos.
     private var offersDayNotes: Bool {
-        store.offersDayNotes && !captureFocused && !feedbackNeedsAttention && !showsFirstSteps
+        store.offersDayNotes && !captureFocused && !feedbackNeedsAttention && !showsFirstSteps && !store.sessionEnded
     }
 
     private var quietDay: Bool {
@@ -186,9 +195,12 @@ struct MiDiaView: View {
                     }
                     .padding(.top, 4)
 
-                    if !quietDay || hasFeedback || captureFocused { syncNotice }
+                    if asksToSignInAgain { SessionEndedCard() }
+                    else if !quietDay || hasFeedback || captureFocused { syncNotice }
                     if feedbackNeedsAttention { NovaFeedbackView(showLatestReply: true) }
-                    if asksAboutCalendarUse { CalendarUseQuestion() } else if offersDayNotes { dayNotesInvitation }
+                    if offersGuestData { GuestDataOffer(count: store.guestOffer) }
+                    else if asksAboutCalendarUse { CalendarUseQuestion() }
+                    else if offersDayNotes { dayNotesInvitation }
 
                     if showsFirstSteps && !captureFocused {
                         FirstStepsCard(steps: firstSteps, notificationStatus: $notificationStatus,
@@ -208,9 +220,10 @@ struct MiDiaView: View {
                             Label("Completaste \(task.title)", systemImage: "checkmark.circle.fill")
                                 .font(.subheadline).foregroundStyle(Theme.Colors.success)
                             Spacer()
-                            Button("Deshacer") {
+                            Button {
                                 if store.toggleTask(id) { lastCompletedTask = nil }
-                            }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                            } label: { Text("Deshacer").focusTapTarget() }
+                            .font(.subheadline.weight(.semibold))
                         }.accessibilityIdentifier("today.completed")
                     }
 
@@ -256,6 +269,10 @@ struct MiDiaView: View {
                             .padding(.bottom, 20)
                         }
                 }
+                // En una lista de iOS, un botón sin estilo propio responde al tocar cualquier
+                // parte de su fila (y si hay varios, todos a la vez): tocar la hora de un
+                // recordatorio lo completaba y tocar una propuesta la descartaba.
+                .buttonStyle(.borderless)
                 .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -392,20 +409,20 @@ struct MiDiaView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if dayCouldNotLoad {
-                Button("Reintentar actualización", systemImage: "arrow.clockwise") {
-                    Task { await store.fetchRemoteAndMerge() }
+                Button { Task { await store.fetchRemoteAndMerge() } } label: {
+                    Label("Reintentar actualización", systemImage: "arrow.clockwise").focusTapTarget()
                 }
                 .font(.subheadline.weight(.medium))
-                .frame(minHeight: 44)
                 .accessibilityIdentifier("today.syncError.retry")
             } else if isUpdatingDay {
                 ProgressView().accessibilityLabel("Actualizando actividades")
                     .accessibilityIdentifier("today.loading")
             } else if calendarNeedsPermission {
-                Button("Revisar acceso", systemImage: "calendar.badge.exclamationmark") { nav.openSettings() }
-                    .font(.subheadline.weight(.medium))
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("today.calendarPermission")
+                Button { nav.openSettings() } label: {
+                    Label("Revisar acceso", systemImage: "calendar.badge.exclamationmark").focusTapTarget()
+                }
+                .font(.subheadline.weight(.medium))
+                .accessibilityIdentifier("today.calendarPermission")
             } else {
                 let layout = dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
@@ -464,10 +481,10 @@ struct MiDiaView: View {
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
             layout {
-                Button { respondToDayNotesInvitation(true) } label: { Text("Sí, escríbeme").frame(minHeight: 44) }
+                Button { respondToDayNotesInvitation(true) } label: { Text("Sí, escríbeme").focusTapTarget() }
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("today.daynotes.enable")
-                Button { respondToDayNotesInvitation(false) } label: { Text("Ahora no").frame(minHeight: 44) }
+                Button { respondToDayNotesInvitation(false) } label: { Text("Ahora no").focusTapTarget() }
                     .font(.subheadline)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .accessibilityIdentifier("today.daynotes.dismiss")
@@ -503,7 +520,7 @@ struct MiDiaView: View {
                     Image(systemName: "arrow.up.right").font(.caption.weight(.semibold))
                 }
                 .font(.subheadline.weight(.medium))
-                .frame(minHeight: 44)
+                .focusTapTarget()
             }.accessibilityLabel("Ver agenda")
         }
         eventRow(next, featured: agendaLeads)
@@ -511,9 +528,13 @@ struct MiDiaView: View {
     }
 
     @ViewBuilder private var laterActivitiesSection: some View {
-        sectionTitle("Después", count: dayEvents.count - 1)
-        ForEach(dayEvents.dropFirst()) { event in
-            eventRow(event)
+        let later = Array(dayEvents.dropFirst())
+        // La hora más larga («10:30 p. m.») reserva el ancho de todas: ninguna se
+        // corta y los títulos empiezan a la misma altura.
+        let widest = later.map(\.startTime).max { Self.hour($0).count < Self.hour($1).count }
+        sectionTitle("Después", count: later.count)
+        ForEach(later) { event in
+            eventRow(event, widestHour: widest)
         }
     }
 
@@ -542,9 +563,8 @@ struct MiDiaView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHint(message)
                 Spacer(minLength: 0)
-                Button("Reintentar") { Task { await store.fetchRemoteAndMerge() } }
+                Button { Task { await store.fetchRemoteAndMerge() } } label: { Text("Reintentar").focusTapTarget() }
                     .font(.footnote.weight(.semibold))
-                    .frame(minHeight: 44)
             }
             .padding(.horizontal, 14)
             .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -560,8 +580,8 @@ struct MiDiaView: View {
                     .font(.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
                 Spacer(minLength: 0)
-                Button("Revisar") { nav.openSettings() }
-                    .font(.caption.weight(.semibold)).frame(minHeight: 44)
+                Button { nav.openSettings() } label: { Text("Revisar").focusTapTarget(minWidth: 44) }
+                    .font(.caption.weight(.semibold))
             }.accessibilityIdentifier("today.calendarPermission")
         }
     }
@@ -607,18 +627,16 @@ struct MiDiaView: View {
             if plan.hiddenTaskCount > 0 || plan.hiddenReminderCount > 0 {
                 HStack(spacing: 16) {
                     if plan.hiddenTaskCount > 0 {
-                        Button("Ver demás pendientes") { nav.selectedTab = .tareas }
+                        Button { nav.selectedTab = .tareas } label: { Text("Ver demás pendientes").focusTapTarget() }
                     }
                     if plan.hiddenReminderCount > 0 {
-                        Button("Revisar avisos") { nav.openCalendar(on: Date()) }
+                        Button { nav.openCalendar(on: Date()) } label: { Text("Revisar avisos").focusTapTarget() }
                     }
                 }
                 .font(.subheadline.weight(.medium))
-                .frame(minHeight: 44)
             } else if plan.items.isEmpty && !pendingTasks.isEmpty {
-                Button("Ver pendientes") { nav.selectedTab = .tareas }
+                Button { nav.selectedTab = .tareas } label: { Text("Ver pendientes").focusTapTarget() }
                     .font(.subheadline.weight(.medium))
-                    .frame(minHeight: 44)
             }
         }
     }
@@ -645,6 +663,7 @@ struct MiDiaView: View {
             } label: {
                 Image(systemName: "circle").font(.title2).foregroundStyle(Theme.Colors.focusAccent)
                     .frame(width: 44, height: 52)
+                    .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Completar \(task.title)")
                 .accessibilityIdentifier("today.complete.\(task.id.uuidString)")
             Button { editingTask = task } label: {
@@ -654,6 +673,7 @@ struct MiDiaView: View {
                         .font(.caption)
                         .foregroundStyle(priorityToneColor(tone))
                 }.frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("today.priority.task.open.\(task.id.uuidString)")
@@ -674,6 +694,7 @@ struct MiDiaView: View {
                     Text(reason).font(.caption).foregroundStyle(Theme.Colors.danger)
                 }
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if event.effectiveSource == .local {
@@ -685,6 +706,7 @@ struct MiDiaView: View {
                     Image(systemName: "checkmark.circle")
                         .font(.title2)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Completar recordatorio \(event.title)")
@@ -711,11 +733,10 @@ struct MiDiaView: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Revisar con Focus") {
+                Button {
                     nav.openNova(prompt: "Ayúdame con esta recomendación: \(suggestion.title). \(suggestion.detail)")
-                }
+                } label: { Text("Revisar con Focus").focusTapTarget() }
                 .font(.subheadline.weight(.medium))
-                .frame(minHeight: 44)
                 .accessibilityIdentifier("today.priority.recommendation.open")
             }
             Spacer(minLength: 0)
@@ -725,6 +746,7 @@ struct MiDiaView: View {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.semibold))
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(Theme.Colors.textSecondary)
@@ -743,20 +765,29 @@ struct MiDiaView: View {
         }
     }
 
-    private func eventRow(_ event: FocusEvent, overdue: Bool = false, featured: Bool = false) -> some View {
-        let accessible = dynamicTypeSize.isAccessibilitySize
-        let layout = (accessible || featured)
+    private static func hour(_ date: Date) -> String { date.formatted(.dateTime.hour().minute()) }
+
+    private func eventRow(_ event: FocusEvent, widestHour: Date? = nil, overdue: Bool = false, featured: Bool = false) -> some View {
+        // Con letra grande, la hora al lado le quitaba el espacio al título y en un
+        // iPhone chico partía las palabras: va arriba.
+        let stacked = dynamicTypeSize >= .xLarge
+        let inList = !stacked && !featured
+        let layout = (stacked || featured)
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
         return layout {
             VStack(alignment: .leading, spacing: 4) {
-                Text(event.startTime, format: .dateTime.hour().minute())
-                    .font(featured ? .largeTitle.weight(.semibold).monospacedDigit() : .subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(featured ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
-                    .lineLimit(1).minimumScaleFactor(0.8)
+                ZStack(alignment: .leading) {
+                    if inList, let widestHour { Text(Self.hour(widestHour)).hidden() }
+                    Text(Self.hour(event.startTime)).minimumScaleFactor(0.8)
+                }
+                .font(featured ? .largeTitle.weight(.semibold).monospacedDigit() : .subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(featured ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: inList, vertical: false)
                 if overdue { Text(event.startTime, format: .dateTime.day().month(.abbreviated)).font(.caption).foregroundStyle(Theme.Colors.danger) }
-            }.frame(width: (accessible || featured) ? nil : 62, alignment: .leading)
-            if !accessible && !featured {
+            }.frame(minWidth: inList ? 62 : nil, alignment: .leading)
+            if !stacked && !featured {
                 RoundedRectangle(cornerRadius: 2).fill(event.accentColor).frame(width: 3)
                     .accessibilityHidden(true)
             }
@@ -783,12 +814,15 @@ struct MiDiaView: View {
                 Button {
                     var done = event; done.status = .done
                     if store.updateEvent(done) { toast.success("Recordatorio completado") }
-                } label: { Image(systemName: "checkmark.circle").font(.title2).frame(width: 44, height: 44) }
+                } label: { Image(systemName: "checkmark.circle").font(.title2).frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .accessibilityLabel("Completar recordatorio \(event.title)")
             }
         }.fixedSize(horizontal: false, vertical: true)
         .padding(featured ? 22 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // La hora, la barra de color y los bordes abren la actividad, igual que el título.
+        .contentShape(Rectangle())
+        .onTapGesture { editingEvent = event }
         .background {
             if featured {
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
@@ -804,8 +838,16 @@ struct MiDiaView: View {
                 if store.deleteEventWithUndo(event.id) == nil {
                     toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo."))
                 }
-            } label: { Label("Eliminar", systemImage: "trash") }.tint(.red)
+            } label: { Label("Eliminar", systemImage: "trash") }.buttonStyle(.automatic).tint(.red)
         }
+    }
+
+    /// Lo que falta para que una alarma pedida suene de verdad en este iPhone.
+    private var alarmNote: String? {
+        guard store.alarmPermissionDenied || !AlarmService.exists else { return nil }
+        if store.notificationsDenied { return "Sin permiso para avisarte" }
+        return AlarmService.exists ? "Sin permiso de alarmas: te llegará una notificación"
+            : "Llega como notificación: no suena en silencio"
     }
 
     @ViewBuilder private func reminderDetails(_ event: FocusEvent, offsets: [Int]) -> some View {
@@ -843,15 +885,15 @@ struct MiDiaView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         if event.alarm == true {
-            if store.alarmPermissionDenied {
-                Text("Sin permiso de alarmas: te llegará una notificación")
+            if let note = alarmNote {
+                Text(note)
                     .font(.caption)
                     .foregroundStyle(Theme.Colors.warning)
             }
         } else if event.reminderOffsets?.isEmpty == true {
             EmptyView()
-        } else if !store.settings.remindersEnabled || store.notificationPermissionDenied {
-            Text(store.notificationPermissionDenied ? "Sin permiso para avisarte" : "Avisos desactivados")
+        } else if !store.settings.remindersEnabled || store.notificationsDenied {
+            Text(store.notificationsDenied ? "Sin permiso para avisarte" : "Avisos desactivados")
                 .font(.caption)
                 .foregroundStyle(Theme.Colors.warning)
         }

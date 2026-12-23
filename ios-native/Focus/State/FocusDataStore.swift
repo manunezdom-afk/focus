@@ -5159,6 +5159,8 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var novaWaitingText: String?
     /// El último que ya salió, para que su campo se vacíe.
     private(set) var novaWaitingTextSent: String?
+    /// Lo que se reintentó y ya salió: deja de ser un borrador y su campo se vacía.
+    @Published private(set) var novaRetriedText: String?
 
     // MARK: - Sync state (Bloque 3 — Supabase events/tasks)
 
@@ -5178,6 +5180,8 @@ final class FocusDataStore: ObservableObject {
     private(set) var accountGeneration = UUID() {
         didSet {
             pendingEventDeletion = nil
+            askedForAlarms = false
+            alertPromise = nil
             #if DEBUG
             systemEventsFixture = nil
             #endif
@@ -5202,6 +5206,13 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var pendingSyncCount = 0
     @Published private(set) var localSaveError: String?
     @Published private(set) var notificationPermissionDenied = false
+    /// El iPhone tiene negadas las notificaciones de Focus, haya o no algo que avisar.
+    /// De esto depende lo que la app promete; de lo anterior, la franja de arriba.
+    @Published private(set) var notificationsDenied = false
+    #if DEBUG
+    /// Para las pruebas que no programan avisos: ahí nadie le pregunta al iPhone.
+    var testNotificationsDenied = false { didSet { notificationsDenied = testNotificationsDenied } }
+    #endif
     /// Pidió una alarma y el iPhone no la deja sonar: avisa con una notificación.
     @Published private(set) var alarmPermissionDenied = false
     var localPersistenceError: String? { localSaveError }
@@ -5322,6 +5333,9 @@ final class FocusDataStore: ObservableObject {
             self?.refreshSystemEvents()
         }
         NovaMemoryStore.shared.reloadForCurrentAccount()
+        refreshGuestOffer()
+        // Hasta que el iPhone conteste vale lo último que se supo.
+        if self.schedulesNotifications { notificationsDenied = UserDefaults.standard.bool(forKey: Self.notificationsDeniedKey) }
         hiddenSystemEvents = FocusLocalStore.load([HiddenSystemEvent].self, forKey: .hiddenSystemEvents) ?? []
         refreshSystemEvents()
         restoreHomeReply()
@@ -5488,7 +5502,6 @@ final class FocusDataStore: ObservableObject {
     // MARK: - Explicit recovery
 
     private var legacyImportKey: String { FocusLocalStore.scopedStorageKey(for: "legacyImported") }
-    private var guestImportKey: String { FocusLocalStore.scopedStorageKey(for: "guestImported") }
 
     var legacyRecoveryCount: Int {
         guard !UserDefaults.standard.bool(forKey: legacyImportKey) else { return 0 }
@@ -5497,46 +5510,151 @@ final class FocusDataStore: ObservableObject {
     }
 
     var guestRecoveryCount: Int {
-        guard activeAccountID != nil, !UserDefaults.standard.bool(forKey: guestImportKey),
-              let source = FocusLocalStore.guestRecoverySnapshot() else { return 0 }
+        guard let source = guestSource else { return 0 }
         return recoverableEvents(source.events).count + recoverableTasks(source.tasks).count
     }
+
+    /// Lo guardado en este iPhone sin cuenta, menos lo que esta ya tiene. No vuelve
+    /// aunque la persona lo haya borrado después.
+    private var guestSource: FocusSyncSnapshot? {
+        guard activeAccountID != nil, var source = FocusLocalStore.guestRecoverySnapshot() else { return nil }
+        source.events.removeAll { recoveryEventIDs[$0.id] != nil }
+        source.tasks.removeAll { recoveryTaskIDs[$0.id] != nil }
+        return source
+    }
+
+    /// Cuántas cosas guardadas sin cuenta se ofrecen en Hoy. Sin esa pregunta, crear la
+    /// cuenta parecía borrarlo todo: quedaba en Ajustes, donde nadie lo busca.
+    @Published private(set) var guestOffer = 0
+    /// Lo que la persona dejó para después con «Ahora no».
+    private var guestDeclinedKey: String { FocusLocalStore.scopedStorageKey(for: "guestDeclined") }
+    /// Lo que alguna cuenta de este iPhone ya se llevó: a otra persona no se le ofrece
+    /// como suyo. En Ajustes sigue estando.
+    static let guestTakenKey = "focus.v2.guestTaken"
+
+    /// Lo que se ofrece en Hoy.
+    private var offeredGuestData: FocusSyncSnapshot? {
+        guard var source = guestSource else { return nil }
+        let taken = Set(UserDefaults.standard.stringArray(forKey: Self.guestTakenKey) ?? [])
+        source.events = recoverableEvents(source.events).filter { !taken.contains($0.id.uuidString) }
+        source.tasks = recoverableTasks(source.tasks).filter { !taken.contains($0.id.uuidString) }
+        return source
+    }
+
+    private func refreshGuestOffer() {
+        // Primero hay que saber qué tiene la cuenta.
+        guard activeAccountID != nil, UserDefaults.standard.bool(forKey: hasSyncedKey) else { return guestOffer = 0 }
+        pairGuestCopies()
+        guard let source = offeredGuestData else { return guestOffer = 0 }
+        let declined = Set(UserDefaults.standard.stringArray(forKey: guestDeclinedKey) ?? [])
+        // Si todo ya pasó no se molesta a nadie: añadirlo no cambiaría nada a la vista.
+        let today = Calendar.current.startOfDay(for: Date())
+        let current = source.tasks.contains { !$0.done } || source.events.contains {
+            $0.status != .done && $0.status != .cancelled && ($0.startTime >= today || $0.isReminder == true)
+        }
+        let ids = Self.ids(of: source)
+        guestOffer = current && ids.contains { !declined.contains($0) } ? ids.count : 0
+    }
+
+    private static func ids(of source: FocusSyncSnapshot) -> [String] {
+        (source.events.map(\.id) + source.tasks.map(\.id)).map(\.uuidString)
+    }
+
+    /// «Ahora no»: siguen en Ajustes, y Hoy solo vuelve a preguntar si después hay algo más.
+    func declineGuestOffer() {
+        UserDefaults.standard.set(offeredGuestData.map(Self.ids) ?? [], forKey: guestDeclinedKey)
+        guestOffer = 0
+    }
+
+    /// Lo que la persona volvió a escribir con su cuenta queda unido a su copia: aunque
+    /// después lo mueva, lo complete o lo borre, no se le vuelve a ofrecer.
+    private func pairGuestCopies() {
+        guard let guest = FocusLocalStore.guestRecoverySnapshot() else { return }
+        let sameEvent = ownEvents(), sameTask = ownTasks()
+        var paired = false
+        for event in guest.events where recoveryEventIDs[event.id] == nil {
+            guard let own = sameEvent(event) else { continue }
+            recoveryEventIDs[event.id] = own
+            paired = true
+        }
+        for task in guest.tasks where recoveryTaskIDs[task.id] == nil {
+            guard let own = sameTask(task) else { continue }
+            recoveryTaskIDs[task.id] = own
+            paired = true
+        }
+        if paired { persistSyncSnapshot() }
+        let mine = guest.events.map(\.id).filter { recoveryEventIDs[$0] != nil } + guest.tasks.map(\.id).filter { recoveryTaskIDs[$0] != nil }
+        let known = Set(UserDefaults.standard.stringArray(forKey: Self.guestTakenKey) ?? [])
+        let taken = known.union(mine.map(\.uuidString))
+        if taken.count > known.count { UserDefaults.standard.set(Array(taken), forKey: Self.guestTakenKey) }
+    }
+
+    #if DEBUG
+    /// Solo pruebas de interfaz: la pregunta sin abrir una cuenta.
+    func previewGuestOffer(_ count: Int) { guestOffer = count }
+    #endif
 
     @discardableResult
     func importLegacyDataIntoCurrentAccount() -> Bool {
         guard !UserDefaults.standard.bool(forKey: legacyImportKey) else { return true }
-        return importRecoveredData(FocusLocalStore.legacyRecoverySnapshot(), marker: legacyImportKey)
+        guard importRecoveredData(FocusLocalStore.legacyRecoverySnapshot()) else { return false }
+        UserDefaults.standard.set(true, forKey: legacyImportKey)
+        objectWillChange.send()
+        return true
     }
 
+    /// Ajustes lleva todo lo guardado sin cuenta; Hoy, solo lo que ofreció.
     @discardableResult
-    func importGuestDataIntoCurrentAccount() -> Bool {
-        guard activeAccountID != nil else { return false }
-        guard !UserDefaults.standard.bool(forKey: guestImportKey) else { return true }
-        guard let source = FocusLocalStore.guestRecoverySnapshot() else { return false }
-        return importRecoveredData(source, marker: guestImportKey)
+    func importGuestDataIntoCurrentAccount(onlyOffered: Bool = false) -> Bool {
+        guard let source = onlyOffered ? offeredGuestData : guestSource, importRecoveredData(source) else { return false }
+        UserDefaults.standard.removeObject(forKey: guestDeclinedKey)
+        refreshGuestOffer()
+        return true
     }
 
+    /// La misma actividad, escrita otra vez: igual título y a lo más 10 minutos de diferencia.
+    private func ownEvents() -> (FocusEvent) -> UUID? {
+        let byTitle = Dictionary(grouping: events) { PersonalHabits.normalized($0.title) }
+        return { event in
+            byTitle[PersonalHabits.normalized(event.title)]?.first { abs($0.startTime.timeIntervalSince(event.startTime)) <= 600 }?.id
+        }
+    }
+
+    /// Un pendiente por hacer con el mismo título y el mismo día es el mismo pendiente.
+    private func ownTasks() -> (FocusTask) -> UUID? {
+        func key(_ task: FocusTask) -> String? {
+            guard !task.done else { return nil }
+            let day = task.dueDate.map { Int(Calendar.current.startOfDay(for: $0).timeIntervalSince1970) }
+            return PersonalHabits.normalized(task.title) + "|" + (day.map(String.init) ?? "")
+        }
+        let byKey = Dictionary(tasks.compactMap { task in key(task).map { ($0, task.id) } }, uniquingKeysWith: { first, _ in first })
+        return { task in key(task).flatMap { byKey[$0] } }
+    }
+
+    /// Lo que la persona volvió a escribir con su cuenta ya está: no se cuenta ni se repite.
     private func recoverableEvents(_ source: [FocusEvent]) -> [FocusEvent] {
         var seen = Set(events.map(\.id))
+        let same = ownEvents()
         return source.filter { event in
             let destination = recoveryEventIDs[event.id] ?? event.id
             guard !event.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  !seen.contains(event.id) else { return false }
+                  !seen.contains(event.id), same(event) == nil else { return false }
             return seen.insert(destination).inserted
         }
     }
 
     private func recoverableTasks(_ source: [FocusTask]) -> [FocusTask] {
         var seen = Set(tasks.map(\.id))
+        let same = ownTasks()
         return source.filter { task in
             let destination = recoveryTaskIDs[task.id] ?? task.id
             guard !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  !seen.contains(task.id) else { return false }
+                  !seen.contains(task.id), same(task) == nil else { return false }
             return seen.insert(destination).inserted
         }
     }
 
-    private func importRecoveredData(_ source: FocusSyncSnapshot, marker: String) -> Bool {
+    private func importRecoveredData(_ source: FocusSyncSnapshot) -> Bool {
         let incomingEvents = recoverableEvents(source.events)
         let incomingTasks = recoverableTasks(source.tasks)
         guard commitLocalMutation({
@@ -5545,11 +5663,16 @@ final class FocusDataStore: ObservableObject {
             // Repeating an import or recovering another source reuses the mapping.
             let currentEvents = Set(events.map(\.id))
             let currentTasks = Set(tasks.map(\.id))
+            // Lo que ya estaba en la cuenta ocupa el lugar de su copia: los enlaces entre
+            // tareas y eventos apuntan a él y no se vuelve a ofrecer.
+            let sameEvent = ownEvents(), sameTask = ownTasks()
             for event in source.events where recoveryEventIDs[event.id] == nil {
-                recoveryEventIDs[event.id] = currentEvents.contains(event.id) || activeAccountID == nil ? event.id : UUID()
+                recoveryEventIDs[event.id] = sameEvent(event)
+                    ?? (currentEvents.contains(event.id) || activeAccountID == nil ? event.id : UUID())
             }
             for task in source.tasks where recoveryTaskIDs[task.id] == nil {
-                recoveryTaskIDs[task.id] = currentTasks.contains(task.id) || activeAccountID == nil ? task.id : UUID()
+                recoveryTaskIDs[task.id] = sameTask(task)
+                    ?? (currentTasks.contains(task.id) || activeAccountID == nil ? task.id : UUID())
             }
             for original in incomingEvents {
                 let copy = FocusEvent(
@@ -5562,7 +5685,7 @@ final class FocusDataStore: ObservableObject {
                     externalEventId: original.externalEventId, url: original.url,
                     lastSyncedAt: original.lastSyncedAt, isReminder: original.isReminder,
                     inferredDuration: original.inferredDuration, reminderOffsets: original.reminderOffsets,
-                    reminderNotes: original.reminderNotes, subtitle: original.subtitle
+                    reminderNotes: original.reminderNotes, subtitle: original.subtitle, alarm: original.alarm
                 )
                 events.append(copy)
                 enqueueSync(.event, id: copy.id, operation: .upsert)
@@ -5581,8 +5704,6 @@ final class FocusDataStore: ObservableObject {
             }
             events.sort { $0.startTime < $1.startTime }
         }) else { return false }
-        UserDefaults.standard.set(true, forKey: marker)
-        objectWillChange.send()
         requestSync()
         resyncAllLocalNotifications()
         return true
@@ -5707,6 +5828,17 @@ final class FocusDataStore: ObservableObject {
 
     // MARK: - Sync coordination (called by FocusApp on auth changes)
 
+    /// La sesión se cerró en otra parte: el día de la cuenta sigue aquí, sin subir ni
+    /// bajar nada, hasta que la persona entre otra vez.
+    @Published private(set) var sessionEnded = false
+
+    func sessionChanged(ended: Bool) {
+        guard sessionEnded != ended else { return }
+        sessionEnded = ended
+        // Ya entró: lo que iba a escribir vuelve al campo, y la tarjeta que se lo pedía se retira.
+        if !ended { novaAccountGateText = nil }
+    }
+
     /// An account switch loads a separate local partition. Guest/legacy data is
     /// never uploaded implicitly to whichever account signs in next.
     func applyAuthChange(accessToken: String?, userId: UUID?) {
@@ -5722,9 +5854,10 @@ final class FocusDataStore: ObservableObject {
             novaAccountGateText = nil
             carriedDraftAccountChanges += 1
             if carriedDraftAccountChanges > 1 { carriedDraft = nil }
+            let choices = activeAccountID == nil ? settings : nil
             activeAccountID = nextAccount
             FocusLocalStore.activateAccount(nextAccount)
-            loadCurrentAccount()
+            loadCurrentAccount(guestChoices: choices)
             NovaMemoryStore.shared.reloadForCurrentAccount()
             resyncAllLocalNotifications()
         }
@@ -5766,7 +5899,30 @@ final class FocusDataStore: ObservableObject {
         UserDefaults.standard.removeObject(forKey: Self.welcomeKey)
     }
 
-    private func loadCurrentAccount() {
+    /// Una cuenta que se abre por primera vez en este iPhone sigue como la persona lo dejó
+    /// sin ella: con su tema, y con los avisos que apagó todavía apagados. Su nombre y lo
+    /// que puede leer la IA no: el iPhone puede ser de otra persona, y se le pregunta.
+    private func carryChoices(from guest: AppSettings) {
+        var carried = settings
+        carried.appearance = guest.appearance
+        carried.novaPersonality = guest.novaPersonality
+        carried.novaMemoryEnabled = guest.novaMemoryEnabled
+        carried.showSystemCalendar = guest.showSystemCalendar
+        carried.notificationsEnabled = guest.notificationsEnabled
+        carried.remindersEnabled = guest.remindersEnabled
+        carried.eventAlertStyle = guest.eventAlertStyle
+        carried.morningSummaryEnabled = guest.morningSummaryEnabled
+        carried.morningSummaryMinutes = guest.morningSummaryMinutes
+        carried.proactiveAdviceEnabled = guest.proactiveAdviceEnabled
+        carried.adviceTopic = guest.adviceTopic
+        carried.adviceInterest = guest.adviceInterest
+        carried.hilanteInitiativeEnabled = guest.hilanteInitiativeEnabled
+        carried.habitProposalsEnabled = guest.habitProposalsEnabled
+        guard carried != settings, FocusLocalStore.saveSync(carried, forKey: .settings) else { return }
+        settings = carried
+    }
+
+    private func loadCurrentAccount(guestChoices: AppSettings? = nil) {
         let previous = settings
         restoringHomeReply = true
         homeReplyDeadlineTask?.cancel()
@@ -5787,7 +5943,9 @@ final class FocusDataStore: ObservableObject {
         dayNotesTask?.cancel()
         dayNotesTask = nil
         dayNotes = FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()
-        settings = FocusLocalStore.load(AppSettings.self, forKey: .settings) ?? .defaults
+        let saved = FocusLocalStore.load(AppSettings.self, forKey: .settings)
+        settings = saved ?? .defaults
+        if saved == nil, let guestChoices { carryChoices(from: guestChoices) }
         carryWelcome(from: previous)
         dismissedDemoEventTitles = Set(FocusLocalStore.load([String].self, forKey: .dismissedDemoEvents) ?? [])
         dismissedDemoTaskTitles = Set(FocusLocalStore.load([String].self, forKey: .dismissedDemoTasks) ?? [])
@@ -5800,6 +5958,7 @@ final class FocusDataStore: ObservableObject {
         refreshSystemEvents()
         restoreHomeReply()
         restoreInterruptedMessage()
+        refreshGuestOffer()
         syncWidgetSnapshot()
     }
 
@@ -5807,12 +5966,29 @@ final class FocusDataStore: ObservableObject {
     /// pierde, queda listo para reintentar. Va con la misma identidad, así que el
     /// servidor devuelve lo que alcanzó a hacer en vez de repetirlo.
     private func restoreInterruptedMessage(now: Date = Date()) {
+        // Falló con la app en segundo plano, o mientras el campo tenía otra cosa: nadie
+        // alcanzó a ver la tarjeta. Si el texto ya volvió a su campo, basta con eso.
+        if let sent = unansweredIndex, sent + 1 < novaMessages.count, now.timeIntervalSince(novaMessages[sent + 1].timestamp) < 12 * 3600 {
+            let text = novaMessages[sent].content
+            guard !Self.messageFields.contains(where: { unsentDraft(in: $0) == text }) else { return }
+            novaErrorMessage = novaMessages[sent + 1].content
+            novaLastFailedInput = text
+            return
+        }
         guard let last = novaMessages.last, last.role == .user, now.timeIntervalSince(last.timestamp) < 12 * 3600,
               let pending = FocusLocalStore.load(PendingNovaRequest.self, forKey: .novaPendingRequest),
               pending.textDigest == Self.digest(of: last.content) else { return }
         novaErrorMessage = "La app se cerró antes de que pudiera responderte. Tu mensaje no se perdió."
         novaLastFailedInput = last.content
     }
+
+    /// Lo último que dijo la persona, si no tuvo respuesta: falló o lo canceló. Lo que
+    /// Focus escribe después por su cuenta (su saludo, una propuesta) no la contesta.
+    private var unansweredIndex: Int? {
+        guard let sent = novaMessages.lastIndex(where: { $0.role == .user }) else { return nil }
+        return sent + 1 == novaMessages.count || novaMessages[sent + 1].failed == true ? sent : nil
+    }
+    private var unansweredMessage: String? { unansweredIndex.map { novaMessages[$0].content } }
 
     private var homeReplyContext: String {
         HomeReplyState.context(tasks: tasks, events: events + systemEvents)
@@ -5911,7 +6087,8 @@ final class FocusDataStore: ObservableObject {
     /// A single worker uploads queued changes in order before reading remote
     /// rows. New edits during a request keep their revision and are drained next.
     func fetchRemoteAndMerge() async {
-        guard syncCredentials != nil else { return }
+        // Con la sesión cerrada no se insiste: al entrar otra vez sube todo.
+        guard syncCredentials != nil, !sessionEnded else { return }
         if let current = syncTask {
             await current.value
             return
@@ -5979,6 +6156,7 @@ final class FocusDataStore: ObservableObject {
             guard accountGeneration == generation else { return }
             lastSyncAt = Date()
             UserDefaults.standard.set(true, forKey: hasSyncedKey)
+            refreshGuestOffer()
             retryAttempt = 0
             syncState = .idle
             // Un evento del iPhone cambiado en otro dispositivo ya llegó como de Focus.
@@ -6478,6 +6656,10 @@ final class FocusDataStore: ObservableObject {
     private func resyncAllLocalNotifications() {
         guard schedulesNotifications else {
             notificationPermissionDenied = false
+            notificationsDenied = false
+            #if DEBUG
+            notificationsDenied = testNotificationsDenied
+            #endif
             return
         }
         let generation = accountGeneration
@@ -6485,20 +6667,29 @@ final class FocusDataStore: ObservableObject {
         notificationRevision = revision
         Task { [weak self] in
             guard let self, self.accountGeneration == generation, self.notificationRevision == revision else { return }
-            let events = self.settings.remindersEnabled ? self.events : []
+            let events = self.alertingEvents
             let standard = self.settings.eventAlerts.offsets
             let wantsAdvice = self.settings.proactiveAdviceOn
             let wantsSummary = self.settings.morningSummaryOn
             let wantsNotes = self.settings.dayNotesEnabled == true
             let notes = wantsNotes ? self.dayNotes.notes.filter { $0.status == .scheduled && $0.at > Date() && $0.stillApplies(to: self.events) } : []
             // El permiso se pide cuando hay algo que avisar: una actividad con hora o un
-            // mensaje de Focus. Los pendientes y consejos esperan a que ya exista.
-            let hasReminders = !LocalNotificationService.plannedWindow(events: events, now: Date(), capacity: 1, standard: standard).isEmpty
+            // mensaje de Focus. Los pendientes y consejos esperan a que ya exista. Con
+            // los avisos apagados, una alarma que el iPhone puede poner no lo necesita.
+            let ringsAlone = !self.settings.remindersEnabled && [.authorized, .notDetermined].contains(AlarmService.shared.access)
+            let hasReminders = !ringsAlone
+                && !LocalNotificationService.plannedWindow(events: events, now: Date(), capacity: 1, standard: standard).isEmpty
             let service = LocalNotificationService.shared
             let status = await service.currentStatus()
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
             let resolved = status == .notDetermined && (hasReminders || !notes.isEmpty) ? await service.requestAuthorization() : status
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
+            if self.notificationsDenied != (resolved == .denied) {
+                self.notificationsDenied = resolved == .denied
+                UserDefaults.standard.set(resolved == .denied, forKey: Self.notificationsDeniedKey)
+                self.correctAlertPromise()
+                self.refreshHilanteInitiativesIfAutomatic()
+            }
             self.notificationPermissionDenied = resolved == .denied
                 && (hasReminders || self.settings.proactiveAdviceEnabled == true || self.settings.morningSummaryEnabled == true || wantsNotes)
             let allowed = [.authorized, .provisional, .ephemeral].contains(resolved)
@@ -6520,10 +6711,10 @@ final class FocusDataStore: ObservableObject {
                 notes: allowed ? notes : [],
                 style: style, name: name
             )
-            // Una alarma es un pedido aparte: suena aunque los avisos estén apagados.
             let hasAlarms = !AlarmService.planned(self.events, now: Date()).isEmpty
             let asksFirst = hasAlarms && AlarmService.shared.access == .notDetermined
             if asksFirst {
+                self.askedForAlarms = true
                 // Mientras el iPhone pregunta si Focus puede poner alarmas, ya
                 // queda la notificación: la persona puede irse sin responder.
                 await service.synchronize(plan)
@@ -6532,11 +6723,48 @@ final class FocusDataStore: ObservableObject {
             plan.alarms = await AlarmService.shared.synchronize(self.events)
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
             self.alarmPermissionDenied = hasAlarms && AlarmService.shared.access == .denied
-            if asksFirst, self.alarmPermissionDenied {
-                self.appendNovaReply("Sin ese permiso no puede sonar como alarma: te llegará una notificación. Puedes permitir las alarmas de Focus en Ajustes del iPhone.")
+            if self.alarmPermissionDenied, ringsAlone {
+                // Queda la notificación, y para eso todavía falta pedir su permiso.
+                return self.resyncAllLocalNotifications()
+            }
+            if self.askedForAlarms, AlarmService.shared.access != .notDetermined {
+                self.askedForAlarms = false
+                if self.alarmPermissionDenied {
+                    self.appendNovaReply(self.notificationsDenied ? Self.cannotAlert
+                        : "Sin ese permiso no puede sonar como alarma: te llegará una notificación. Puedes permitir las alarmas de Focus en Ajustes del iPhone.")
+                }
             }
             await service.synchronize(plan)
         }
+    }
+
+    private static let notificationsDeniedKey = "focus.v2.notificationsDenied"
+
+    /// Lo que Focus acaba de decir al guardar («Te aviso 10 minutos antes…»). El iPhone
+    /// pregunta después si puede mandar notificaciones: si la persona dice que no, esa
+    /// frase deja de ser cierta y se corrige en el mismo mensaje.
+    private var alertPromise: (message: UUID, text: String, events: Set<UUID>)?
+
+    private func correctAlertPromise() {
+        guard let promise = alertPromise, let index = novaMessages.lastIndex(where: { $0.id == promise.message }),
+              let now = alertSentence(for: events.filter { promise.events.contains($0.id) }), now != promise.text else { return }
+        novaMessages[index].content = novaMessages[index].content.replacingOccurrences(of: promise.text, with: now)
+        if notificationsDenied {
+            novaMessages[index].actionLabels = novaMessages[index].actionLabels.map { $0.components(separatedBy: " · aviso ")[0] }
+        }
+        alertPromise = (promise.message, now, promise.events)
+        persistNovaMessages()
+    }
+
+    /// El iPhone preguntó si Focus puede poner alarmas. Si la persona dice que no, la
+    /// conversación cuenta qué va a pasar, aunque la respuesta llegue por otro camino.
+    private var askedForAlarms = false
+
+    /// Las actividades que avisan. Una alarma es un pedido aparte: avisa aunque
+    /// los demás avisos estén apagados, y si el iPhone no puede ponerla queda la
+    /// notificación.
+    var alertingEvents: [FocusEvent] {
+        settings.remindersEnabled ? events : events.filter { $0.alarm == true }
     }
 
     /// Las actividades de Focus y las del calendario del iPhone que la app
@@ -6553,6 +6781,12 @@ final class FocusDataStore: ObservableObject {
     }
 
     private func assistantEvent(_ id: UUID?) -> FocusEvent? { assistantEvents.first { $0.id == id } }
+
+    /// Un consejo tocado abre lo que anuncia. Vienen encendidos: vale también
+    /// para quien nunca movió su interruptor.
+    func accepts(_ tap: LocalNotificationService.AdviceTap) -> Bool {
+        tap.owner == FocusLocalStore.scopedStorageKey(for: "advice") && settings.proactiveAdviceOn
+    }
 
     /// Hay avisos cuyo contenido depende de la agenda completa.
     private var notificationsFollowAgenda: Bool {
@@ -7155,7 +7389,9 @@ final class FocusDataStore: ObservableObject {
         let twoDays = agenda + nextDay.filter { day in !agenda.contains { $0.id == day.id } }
         var changed = false
         for index in hilanteInitiatives.indices where hilanteInitiatives[index].status == .pending {
-            guard !HilanteInitiativePlanner.isStillValid(
+            var possible = true
+            if case .remind = hilanteInitiatives[index].proposal { possible = canRemind }
+            guard !possible || !HilanteInitiativePlanner.isStillValid(
                 hilanteInitiatives[index], tasks: tasks, events: twoDays, now: now, calendar: calendar
             ) else { continue }
             hilanteInitiatives[index].status = .expired
@@ -7174,7 +7410,6 @@ final class FocusDataStore: ObservableObject {
            !chatAwaitsAnAnswer(now: now) {
             let known = Set(hilanteInitiatives.map(\.id))
                 .union(HilanteInitiativePlanner.declinedTheNightBefore(hilanteInitiatives))
-            let canRemind = settings.notificationsEnabled && settings.remindersEnabled && !notificationPermissionDenied
             let candidates = HilanteInitiativePlanner.candidates(
                 tasks: tasks, events: twoDays, now: now, calendar: calendar, canRemind: canRemind, name: personName,
                 habits: settings.habitProposalsOn ? learnedHabits(now: now, calendar: calendar) : [],
@@ -7236,6 +7471,9 @@ final class FocusDataStore: ObservableObject {
         PersonalHabits.usualReminderLead(events: events, now: now, calendar: calendar)
     }
 
+    /// Si un aviso puesto ahora va a llegar.
+    private var canRemind: Bool { settings.notificationsEnabled && settings.remindersEnabled && !notificationsDenied }
+
     /// Aplica la propuesta con las mismas operaciones que usa la app a mano.
     @discardableResult
     func acceptHilanteInitiative(_ id: String, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> Bool {
@@ -7282,8 +7520,10 @@ final class FocusDataStore: ObservableObject {
             guard updateEvent(event) else { return false }
             let at = HilanteInitiativePlanner.clock(event.startTime.addingTimeInterval(TimeInterval(-minutes * 60)), calendar)
             finish(.accepted,
-                   reply: "Listo. Te aviso a las \(at), \(HilanteInitiativePlanner.span(minutes)) antes de «\(event.title)».",
-                   labels: ["\(event.title) · aviso \(at)"])
+                   reply: canRemind ? "Listo. Te aviso a las \(at), \(HilanteInitiativePlanner.span(minutes)) antes de «\(event.title)»."
+                       : alertSentence(for: [event], now: now) ?? Self.cannotAlert,
+                   labels: canRemind ? ["\(event.title) · aviso \(at)"] : [])
+            if canRemind { alertPromise = novaMessages.last.map { ($0.id, $0.content, [event.id]) } }
         case .addHabit(let title, let start, let end, let section, let isReminder, let offsets):
             // Sin duración conocida queda como algo puntual, guardado igual que
             // cuando lo crea la conversación: con cinco minutos de relleno.
@@ -7862,17 +8102,31 @@ final class FocusDataStore: ObservableObject {
         return start + "–" + DateFormatters.hourMinute.string(from: end)
     }
 
+    /// Antes de iOS 26 lo que llega es una notificación; sin ese permiso, nada.
+    private var alarmWord: String {
+        if [.authorized, .notDetermined].contains(AlarmService.shared.access) { return "Con alarma" }
+        return notificationsDenied ? "Sin permiso para avisarte" : "Con aviso"
+    }
+
+    private static let cannotAlert = "No podré avisarte: Focus no tiene permiso de notificaciones en este iPhone."
+
     /// «Te aviso 10 minutos antes y a la hora.» Dice lo que de verdad va a
     /// sonar, también cuando falta un permiso. `nil` si cada uno avisa distinto.
     private func alertSentence(for saved: [FocusEvent], now: Date = Date()) -> String? {
         let ahead = saved.filter { $0.startTime > now }
-        guard !ahead.isEmpty else { return nil }
+        guard !ahead.isEmpty else {
+            // Un recordatorio o una alarma existen para sonar: si ya no pueden, se dice.
+            return saved.contains { $0.isReminder == true || $0.alarm == true } ? "Esa hora ya pasó: no te avisaré." : nil
+        }
         if ahead.contains(where: { $0.alarm == true }) {
-            switch AlarmService.shared.access {
+            let access = AlarmService.shared.access
+            // Sin alarma queda la notificación; sin su permiso no queda nada.
+            if notificationsDenied, access == .denied || access == .unavailable { return Self.cannotAlert }
+            switch access {
             case .authorized, .notDetermined:
                 return ahead.allSatisfy { $0.alarm == true } ? "Suena como alarma, aunque el iPhone esté en silencio." : nil
             case .denied: return "Te llegará una notificación. Para que suene como alarma, permite las alarmas de Focus en Ajustes del iPhone."
-            case .unavailable: return "Te llegará una notificación: para que suene como alarma, tu iPhone necesita iOS 26."
+            case .unavailable: return AlarmService.onlyNotifies + " Pon también la alarma en el Reloj; desde iOS 26 la pone Focus."
             }
         }
         guard settings.remindersEnabled else {
@@ -7880,7 +8134,7 @@ final class FocusDataStore: ObservableObject {
             return ahead.contains { $0.isReminder == true || $0.reminderOffsets?.isEmpty == false }
                 ? "No te avisaré: los avisos están apagados en Ajustes de Focus." : nil
         }
-        guard !notificationPermissionDenied else { return "No podré avisarte: Focus no tiene permiso de notificaciones en este iPhone." }
+        guard !notificationsDenied else { return Self.cannotAlert }
         let leads = ahead.map { event in
             LocalNotificationService.plannedFireDates(for: event, now: now, standard: settings.eventAlerts.offsets)
                 .map { Int((event.startTime.timeIntervalSince($0) / 60).rounded()) }
@@ -8398,11 +8652,14 @@ final class FocusDataStore: ObservableObject {
 
     /// Retry identity contains no extra copy of a prompt and is scoped by the
     /// same local partition as the user's conversation and data.
-    func prepareNovaRequestID(for text: String) -> UUID? {
+    /// Dura unos minutos: la respuesta que guarda el servidor trae las horas de entonces, y
+    /// un «recuérdame en 10 minutos» reintentado más tarde quedaba en una hora que ya pasó.
+    /// Si una parte alcanzó a guardarse, sigue siendo el mismo envío para no repetirla.
+    func prepareNovaRequestID(for text: String, now: Date = Date()) -> UUID? {
         let digest = Self.digest(of: text)
-        if let pending = FocusLocalStore.load(PendingNovaRequest.self, forKey: .novaPendingRequest),
-           pending.textDigest == digest, Date().timeIntervalSince(pending.createdAt) < 24 * 60 * 60 {
-            return pending.id
+        if let pending = FocusLocalStore.load(PendingNovaRequest.self, forKey: .novaPendingRequest), pending.textDigest == digest {
+            let age = now.timeIntervalSince(pending.createdAt), id = pending.id.uuidString.lowercased()
+            if age < 3 * 60 || age < 24 * 3600 && novaAppliedActionIDs.contains(where: { $0.hasPrefix(id) }) { return pending.id }
         }
         let pending = PendingNovaRequest(id: UUID(), textDigest: digest, createdAt: Date())
         guard FocusLocalStore.saveSync(pending, forKey: .novaPendingRequest) else { return nil }
@@ -8465,6 +8722,7 @@ final class FocusDataStore: ObservableObject {
         if !preservingProposal { novaPendingProposal = nil }
         novaErrorMessage = nil
         novaLastFailedInput = cancelledInput
+        novaRetriedText = nil
         novaConsentPendingText = nil
         lastNovaSubmission = nil
         currentNovaActionID = nil
@@ -8472,9 +8730,24 @@ final class FocusDataStore: ObservableObject {
         isNovaTyping = false
     }
 
+    /// «Descartar»: la tarjeta se va, y el texto también de su campo.
+    func discardFailedMessage() {
+        guard !isNovaTyping, let text = novaLastFailedInput else { return }
+        if let sent = unansweredIndex, novaMessages[sent].content == text, sent + 1 < novaMessages.count {
+            novaMessages[sent + 1].failed = nil
+            persistNovaMessages()
+        }
+        forgetDraft(text)
+        FocusLocalStore.clear(.novaPendingRequest)
+        novaErrorMessage = nil
+        novaLastFailedInput = nil
+        novaRetriedText = text
+    }
+
     func retryNovaMessage() {
         guard let text = novaLastFailedInput else { return }
         sendNovaMessage(text, retrying: true)
+        novaRetriedText = isNovaTyping ? text : nil
     }
 
     /// Acción manual: guarda el texto pendiente tal cual, sin interpretarlo.
@@ -8510,6 +8783,8 @@ final class FocusDataStore: ObservableObject {
     /// Lo escrito o dictado que aún no se envía, por campo. Si iOS cierra la app,
     /// vuelve a su lugar: hablar un minuto y perderlo no puede pasar.
     private var unsentDrafts: [String: String]?
+    /// El campo de Hoy y el de la conversación.
+    static let messageFields = ["capture", "nova"]
 
     func keepDraft(_ text: String, in field: String) {
         var drafts = unsentDrafts ?? FocusLocalStore.load([String: String].self, forKey: .unsentDrafts) ?? [:]
@@ -8520,10 +8795,16 @@ final class FocusDataStore: ObservableObject {
         if drafts.isEmpty { FocusLocalStore.clear(.unsentDrafts) } else { FocusLocalStore.save(drafts, forKey: .unsentDrafts) }
     }
 
+    private func forgetDraft(_ text: String) {
+        let drafts = unsentDrafts ?? FocusLocalStore.load([String: String].self, forKey: .unsentDrafts) ?? [:]
+        for (field, draft) in drafts where draft == text { keepDraft("", in: field) }
+    }
+
     func unsentDraft(in field: String) -> String? {
         if unsentDrafts == nil { unsentDrafts = FocusLocalStore.load([String: String].self, forKey: .unsentDrafts) ?? [:] }
         guard let draft = unsentDrafts?[field] else { return nil }
-        // Lo que ya salió no vuelve al campo.
+        // Lo que ya salió no vuelve al campo; lo que falló o se canceló, sí.
+        if !isNovaTyping, draft == unansweredMessage { return draft }
         return novaMessages.suffix(10).contains { $0.role == .user && $0.content == draft } ? nil : draft
     }
 
@@ -8568,21 +8849,43 @@ final class FocusDataStore: ObservableObject {
         if novaErrorMessage == nil { FocusLocalStore.clear(.novaPendingRequest) }
     }
 
-    private func appendNovaReply(_ reply: String, actionLabels: [String] = []) {
-        novaMessages.append(NovaMessage(role: .nova, content: reply, actionLabels: actionLabels))
+    private func appendNovaReply(_ reply: String, actionLabels: [String] = [], failed: Bool? = nil) {
+        novaMessages.append(NovaMessage(role: .nova, content: reply, actionLabels: actionLabels, failed: failed))
         persistNovaMessages()
     }
 
-    private func failNova(_ message: String, input: String) {
+    /// `savedSome`: una parte sí se guardó. Ese texto es el único que lo cuenta,
+    /// así que se queda en la conversación aunque se reintente.
+    private func failNova(_ message: String, input: String, savedSome: Bool = false) {
         FocusTelemetry.record(.novaActionFailure)
         novaErrorMessage = message
         novaLastFailedInput = input
-        appendNovaReply(message)
+        novaRetriedText = nil
+        appendNovaReply(message, failed: savedSome ? nil : true)
+    }
+
+    /// Sin cuenta, o con la sesión cerrada, no hay nada que reintentar ni que dejar en
+    /// el historial: se conserva lo escrito y se ofrecen dos salidas.
+    private func askToSignIn(keeping text: String) {
+        if novaMessages.last?.role == .user, novaMessages.last?.content == text {
+            novaMessages.removeLast()
+            persistNovaMessages()
+        }
+        novaAccountGateText = text
+        novaLastFailedInput = text
+        novaRetriedText = nil
     }
 
     /// Both capture surfaces use this single execution boundary. A reply is
     /// a plan until its mode, arguments and account snapshot have been checked.
-    func sendNovaMessage(_ text: String) { sendNovaMessage(text, retrying: false) }
+    func sendNovaMessage(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Mandar otra vez lo que quedó sin respuesta, con la flecha del campo, es
+        // reintentarlo: no se repite en la conversación.
+        guard !trimmed.isEmpty, !isNovaTyping, trimmed == unansweredMessage else { return sendNovaMessage(text, retrying: false) }
+        sendNovaMessage(trimmed, retrying: true)
+        novaRetriedText = isNovaTyping ? trimmed : nil
+    }
 
     private func sendNovaMessage(_ text: String, retrying: Bool, recordTelemetry: Bool = true) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -8615,7 +8918,23 @@ final class FocusDataStore: ObservableObject {
            Date().timeIntervalSince(last.timestamp) < 0.8 { return }
         lastNovaSubmission = (trimmed, Date())
         if let pending = FocusLocalStore.load(PendingNovaRequest.self, forKey: .novaPendingRequest) {
-            if pending.textDigest != Self.digest(of: trimmed) { FocusLocalStore.clear(.novaPendingRequest) }
+            // Con una propuesta abierta, decir lo mismo otra vez («ponlo más tarde») es un
+            // pedido nuevo: con la misma identidad volvía la respuesta anterior, que falla.
+            if pending.textDigest != Self.digest(of: trimmed) || (!retrying && novaPendingProposal != nil) {
+                FocusLocalStore.clear(.novaPendingRequest)
+            }
+        }
+        // Reintentar tampoco deja el mensaje dos veces con el error en medio: ese
+        // aviso se retira y la respuesta llega debajo de lo que la persona escribió,
+        // que pasa a ser de ahora.
+        if retrying, let sent = unansweredIndex, novaMessages[sent].content == trimmed {
+            var conversation = novaMessages
+            if sent + 1 < conversation.count { conversation.remove(at: sent + 1) }
+            var message = conversation.remove(at: sent)
+            message.timestamp = Date()
+            conversation.append(message)
+            novaMessages = conversation
+            persistNovaMessages()
         }
         novaErrorMessage = nil
         novaLastFailedInput = nil
@@ -8636,17 +8955,7 @@ final class FocusDataStore: ObservableObject {
         // All conversational interpretation, including memory and short follow-ups,
         // belongs to OpenAI. Local code validates the returned plan and persistence.
         NovaRouteTrace.selected(.init(route: .remoteAI, reason: "openai_required"))
-        guard syncCredentials != nil else {
-            // Sin cuenta no hay nada que reintentar ni que dejar en el
-            // historial: se conserva el borrador y se ofrecen dos salidas.
-            if novaMessages.last?.role == .user, novaMessages.last?.content == trimmed {
-                novaMessages.removeLast()
-                persistNovaMessages()
-            }
-            novaAccountGateText = trimmed
-            novaLastFailedInput = trimmed
-            return
-        }
+        guard syncCredentials != nil, !sessionEnded else { return askToSignIn(keeping: trimmed) }
         guard NovaAIConsent.granted else {
             if novaMessages.last?.role == .user, novaMessages.last?.content == trimmed {
                 novaMessages.removeLast()
@@ -8679,6 +8988,8 @@ final class FocusDataStore: ObservableObject {
             failNova("No pude guardar la solicitud en este iPhone. Libera espacio e inténtalo de nuevo.", input: trimmed)
             return
         }
+        // Ya salió: su borrador no puede reaparecer más tarde en ninguno de los dos campos.
+        forgetDraft(trimmed)
         // Si no caben todos, los del calendario nunca dejan fuera a los de Focus.
         let own = contextEvents.filter { $0.effectiveSource == .local }.prefix(80)
         let sentEvents = (own + contextEvents.filter { $0.effectiveSource != .local }.prefix(80 - own.count))
@@ -8728,7 +9039,7 @@ final class FocusDataStore: ObservableObject {
                     // El permiso dura una hora. Si venció, se renueva y el mismo
                     // mensaje sale igual: la persona no tiene que hacer nada.
                     guard let fresh = await self.renewAccessToken?(request.accessToken) else {
-                        throw self.syncCredentials == nil ? NovaServiceError.unauthorized
+                        throw self.syncCredentials == nil || self.sessionEnded ? NovaServiceError.unauthorized
                             : NovaServiceError.network(URLError(.userAuthenticationRequired))
                     }
                     request.accessToken = fresh
@@ -8767,6 +9078,7 @@ final class FocusDataStore: ObservableObject {
                     // A fresh paid attempt still requires the user's retry tap.
                     FocusLocalStore.clear(.novaPendingRequest)
                 }
+                if case NovaServiceError.unauthorized = error, self.sessionEnded { return self.askToSignIn(keeping: trimmed) }
                 let message = (error as? NovaServiceError)?.errorDescription
                     ?? "No pude terminar la solicitud. Vuelve a intentarlo."
                 self.failNova(message, input: trimmed)
@@ -8815,7 +9127,10 @@ final class FocusDataStore: ObservableObject {
 
     func receiveNovaResult(_ result: NovaService.Result, userText: String) {
         defer {
-            if novaErrorMessage == nil && novaPendingProposal == nil { FocusLocalStore.clear(.novaPendingRequest) }
+            // El servidor guarda lo que contestó: si no se pudo aplicar nada, reintentar con la
+            // misma identidad trae otra vez la misma respuesta. Con una parte guardada, se conserva.
+            let applied = result.requestId.map { id in novaAppliedActionIDs.contains { $0.hasPrefix(id.lowercased()) } } ?? false
+            if novaErrorMessage == nil ? novaPendingProposal == nil : !applied { FocusLocalStore.clear(.novaPendingRequest) }
         }
         let replacedProposal: NovaPendingProposal?
         if let replacedID = result.replacesProposalId {
@@ -8975,7 +9290,7 @@ final class FocusDataStore: ObservableObject {
             let isPending = !isReminder && recurrence == nil && tasks.contains { !$0.done && NovaResponder.normalizeForFuzzy($0.title) == title }
             return ProposalLine(id: index, kind: .event, day: start ?? moment(day, "00:00"), start: start, end: end, title: payload.title,
                 detail: detail(payload.subtitle, payload.location, recurrence.map(ProposalLine.rhythm),
-                               payload.alarm == true ? "Con alarma" : nil, isPending ? "De tus pendientes" : nil), section: section)
+                               payload.alarm == true ? alarmWord : nil, isPending ? "De tus pendientes" : nil), section: section)
         }
         return actions.enumerated().map { index, action in
             switch action {
@@ -8992,7 +9307,7 @@ final class FocusDataStore: ObservableObject {
                 return ProposalLine(id: index, kind: .change, day: start, start: start, end: end, title: updates.title ?? event.title,
                     detail: detail(updates.title.map { _ in "Antes: «\(event.title)»" },
                                    start != event.startTime ? ProposalLine.before(event.startTime, now: now) : nil,
-                                   updates.subtitle, updates.location, updates.alarm.map { $0 ? "Con alarma" : "Sin alarma" },
+                                   updates.subtitle, updates.location, updates.alarm.map { $0 ? alarmWord : "Sin alarma" },
                                    updates.alarm == nil && updates.reminderOffsets != nil ? "Cambia su aviso" : nil) ?? "Cambia", section: event.section)
             case .deleteEvent(let id):
                 guard let event = assistantEvent(UUID(uuidString: id)) else { break }
@@ -9040,15 +9355,17 @@ final class FocusDataStore: ObservableObject {
         let receipt = [outcome.summary, outcome.details].compactMap { $0 }.joined(separator: "\n")
         // Lo repetido y lo que quedó fuera se cuentan siempre: nadie debería
         // descubrir días después que algo no se guardó.
-        let notes = [alertSentence(for: outcome.alerting)].compactMap { $0 } + outcome.repeated + [leftOut].compactMap { $0 } + outcome.leftOut
+        let promise = alertSentence(for: outcome.alerting)
+        let notes = [promise].compactMap { $0 } + outcome.repeated + [leftOut].compactMap { $0 } + outcome.leftOut
         if outcome.ignored.contains(where: { $0.contains("persistence_failed") }) {
             failNova(outcome.didMutate
                 ? receipt + "\nNo pude guardar el resto. Al reintentar, conservaré los cambios ya guardados."
-                : "No pude guardar los cambios en este iPhone. Inténtalo de nuevo.", input: userText)
+                : "No pude guardar los cambios en este iPhone. Inténtalo de nuevo.", input: userText, savedSome: outcome.didMutate)
         } else if outcome.didMutate {
             FocusTelemetry.record(.novaActionSuccess)
             appendNovaReply(([receipt] + notes).joined(separator: notes.isEmpty ? "" : "\n\n"),
                             actionLabels: outcome.changes.map(Self.receiptLabel))
+            alertPromise = promise.flatMap { text in novaMessages.last.map { ($0.id, text, Set(outcome.alerting.map(\.id))) } }
         } else if !outcome.ignored.contains("invalid_batch"), !(receipt.isEmpty && notes.isEmpty) {
             appendNovaReply(([receipt].filter { !$0.isEmpty } + notes).joined(separator: "\n\n"))
         } else {
@@ -10193,7 +10510,6 @@ final class FocusDataStore: ObservableObject {
         }
         localSaveError = nil
         settings = copy
-        if !settings.remindersEnabled { notificationPermissionDenied = false }
         HapticManager.shared.tick()
         if before.preferredName != settings.preferredName { syncWidgetSnapshot() }
         if before.remindersEnabled != settings.remindersEnabled ||

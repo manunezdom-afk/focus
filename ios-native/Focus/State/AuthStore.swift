@@ -17,6 +17,10 @@ final class AuthStore: ObservableObject {
     @Published var state: AuthState = .loading
     @Published var lastError: String? = nil
     @Published var isWorking: Bool = false
+    /// La sesión que el servidor ya no reconoce: se cerró desde la web o en otro aparato.
+    /// La cuenta sigue abierta en este iPhone, con su día, sus avisos y sus alarmas, y
+    /// Focus pide entrar otra vez. Volver a la bienvenida parecía haberlo borrado todo.
+    @Published private(set) var endedSession: SupabaseSession?
 
     private let expiresAtKey = "focus.v1.auth.expiresAt"
     private let localModeKey = "focus.v2.auth.localMode"
@@ -34,7 +38,18 @@ final class AuthStore: ObservableObject {
         #if DEBUG
         if CommandLine.arguments.contains("--ui-testing") {
             state = CommandLine.arguments.contains("--onboarding") ? .loggedOut : .demo
+            if CommandLine.arguments.contains("--session-ended") {
+                let session = SupabaseSession(accessToken: "", refreshToken: "", expiresAt: .distantPast,
+                                              userId: "qa", email: "qa@example.com", fullName: "")
+                endedSession = session
+                state = .loggedIn(session)
+            }
             return
+        }
+        // Camino completo contra el servidor: una sesión que de verdad ya no existe.
+        if CommandLine.arguments.contains("--dead-session") {
+            persistSession(SupabaseSession(accessToken: "qa", refreshToken: "qa-no-existe", expiresAt: .distantPast,
+                                           userId: "00000000-0000-4000-8000-0000000000AA", email: "qa@example.com", fullName: ""))
         }
         #endif
         if let session = loadPersistedSession() {
@@ -51,9 +66,9 @@ final class AuthStore: ObservableObject {
                     await self?.attemptRefresh(using: session)
                 }
             } else {
-                // Hay datos pero sin refresh — limpio y a Login.
-                KeychainStore.clearAllAuth()
-                state = .loggedOut
+                // Hay cuenta, pero nada con qué renovarla.
+                endedSession = session
+                state = .loggedIn(session)
             }
         } else {
             state = UserDefaults.standard.bool(forKey: localModeKey) ? .demo : .loggedOut
@@ -72,14 +87,11 @@ final class AuthStore: ObservableObject {
     private func startRefreshTimer() {
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshIfNeeded() }
+            // Cerrada, solo se vuelve a probar al abrir la app o al escribirle a Focus.
+            Task { @MainActor in if self?.endedSession == nil { self?.refreshIfNeeded() } }
         }
     }
 
-    /// Intenta renovar la sesión con el refresh token persistido. Solo se
-    /// llama desde `init()` cuando la sesión está expirada. Si falla, limpia
-    /// los tokens locales y manda al usuario a Login con un mensaje claro.
-    /// **No toca datos locales** (eventos/tareas/etc) — solo limpia auth.
     /// Refresca proactivamente si el access token ya expiró o está por
     /// expirar (buffer 120s). Seguro de llamar seguido. Se invoca al volver
     /// la app a primer plano (scenePhase `.active`).
@@ -96,8 +108,8 @@ final class AuthStore: ObservableObject {
         let secondsToExpiry = session.expiresAt.timeIntervalSinceNow
         guard secondsToExpiry < 120 else { return }   // todavía fresco
         guard !isRefreshing else { return }
-        // Network failures keep the persisted refresh token and local account
-        // accessible. Only a definitive token rejection returns to login.
+        // El día de la cuenta sigue a la vista pase lo que pase: sin red se vuelve a
+        // intentar, y si el servidor la rechaza se pide entrar otra vez.
         Task { [weak self] in
             await self?.attemptRefresh(using: session)
         }
@@ -132,21 +144,21 @@ final class AuthStore: ObservableObject {
             )
             persistSession(merged)
             lastError = nil
+            endedSession = nil
             state = .loggedIn(merged)
         } catch {
             guard authGeneration == generation else { return }
-            // A network/server failure says nothing about whether the refresh
-            // token is valid. Keep it for the next retry, including an offline boot.
-            if Self.requiresLogin(after: error) {
-                invalidatePendingAuthentication()
-                KeychainStore.clearAllAuth()
-                KeychainStore.delete(.fullName)
-                UserDefaults.standard.removeObject(forKey: expiresAtKey)
-                lastError = "Tu sesión expiró. Vuelve a iniciar sesión."
-                state = .loggedOut
-            } else {
-                lastError = "No pudimos renovar la conexión. Tus datos siguen disponibles en este iPhone."
-            }
+            refreshFailed(error, for: expired)
+        }
+    }
+
+    /// Un corte de red no dice nada de la sesión: se conserva para el siguiente intento.
+    func refreshFailed(_ error: Error, for session: SupabaseSession) {
+        if Self.requiresLogin(after: error) {
+            lastError = nil
+            endedSession = session
+        } else {
+            lastError = "No pudimos renovar la conexión. Tus datos siguen disponibles en este iPhone."
         }
     }
 
@@ -162,6 +174,31 @@ final class AuthStore: ObservableObject {
         authGeneration = UUID()
         isRefreshing = false
         isWorking = false
+    }
+
+    // MARK: - Entrar otra vez
+
+    /// La cuenta de los datos que muestra la app. No cambia mientras se entra otra vez:
+    /// soltarla quitaría los avisos y las alarmas de la persona a mitad de camino.
+    var openSession: SupabaseSession? {
+        if case .loggedIn(let session) = state { return session }
+        return isDemo ? nil : endedSession
+    }
+
+    /// Abre el inicio de sesión sin soltar la cuenta que está a la vista.
+    func signInAgain() {
+        guard endedSession != nil, isLoggedIn else { return }
+        invalidatePendingAuthentication()
+        lastError = nil
+        state = .loggedOut
+    }
+
+    /// «Ahora no»: de vuelta a lo que estaba viendo.
+    func returnToEndedSession() {
+        guard let session = endedSession, !isLoggedIn else { return }
+        invalidatePendingAuthentication()
+        lastError = nil
+        state = .loggedIn(session)
     }
 
     // MARK: - Computed
@@ -254,6 +291,7 @@ final class AuthStore: ObservableObject {
             let session = try await AuthService.verifyOTP(email: email, token: token)
             guard authGeneration == generation else { return }
             persistSession(session)
+            endedSession = nil
             state = .loggedIn(session)
             HapticManager.shared.success()
         } catch let err as AuthError {
@@ -278,6 +316,7 @@ final class AuthStore: ObservableObject {
             let session = try await AuthService.signInWithPassword(email: email, password: password)
             guard authGeneration == generation else { return }
             persistSession(session)
+            endedSession = nil
             state = .loggedIn(session)
             HapticManager.shared.success()
         } catch let err as AuthError {
@@ -310,6 +349,7 @@ final class AuthStore: ObservableObject {
         invalidatePendingAuthentication()
         UserDefaults.standard.set(true, forKey: localModeKey)
         lastError = nil
+        endedSession = nil
         state = .demo
         HapticManager.shared.tap()
     }
@@ -323,6 +363,7 @@ final class AuthStore: ObservableObject {
         AuthService.signOut()
         UserDefaults.standard.removeObject(forKey: expiresAtKey)
         lastError = nil
+        endedSession = nil
         state = .loggedOut
         HapticManager.shared.tick()
     }
@@ -332,6 +373,7 @@ final class AuthStore: ObservableObject {
         invalidatePendingAuthentication()
         UserDefaults.standard.removeObject(forKey: localModeKey)
         lastError = nil
+        endedSession = nil
         state = .loggedOut
         HapticManager.shared.tick()
     }
@@ -354,6 +396,7 @@ final class AuthStore: ObservableObject {
         AuthService.signOut()
         UserDefaults.standard.removeObject(forKey: expiresAtKey)
         lastError = nil
+        endedSession = nil
         state = .loggedOut
         HapticManager.shared.tick()
     }

@@ -23,18 +23,18 @@ struct NovaView: View {
     }
 
     /// Lo que se agrega al final de la conversación sin ser un mensaje.
-    private var extras: [Bool] { [isBusy, store.pendingHilanteInitiative != nil, store.asksAboutCalendarUse] }
+    private var extras: [Bool] { [isBusy, store.pendingHilanteInitiative != nil, store.asksAboutCalendarUse, store.sessionEnded] }
 
     private var talkedToday: Bool {
         store.novaMessages.last.map { Calendar.current.isDate($0.timestamp, inSameDayAs: NovaResponder.referenceNow) } ?? false
     }
 
-    /// Sin cuenta no se puede pedir nada: se invita a crearla.
+    /// Sin cuenta, o con la sesión cerrada, no se puede pedir nada: se invita a entrar.
     private var canAsk: Bool {
         #if DEBUG
         if CommandLine.arguments.contains("--nova-preview-flow") { return true }
         #endif
-        return store.syncCredentials != nil
+        return store.syncCredentials != nil && !store.sessionEnded
     }
 
     var body: some View {
@@ -54,7 +54,8 @@ struct NovaView: View {
                         }
                         if store.novaMessages.isEmpty { introduction }
                         NovaFeedbackView(showLatestReply: false)
-                        if store.asksAboutCalendarUse && !store.isNovaTyping { CalendarUseQuestion() }
+                        if store.sessionEnded && !store.novaMessages.isEmpty && store.novaAccountGateText == nil { accountInvitation }
+                        else if store.asksAboutCalendarUse && !store.isNovaTyping { CalendarUseQuestion() }
                         // Sin conversación de hoy, el día parte con algo que pedir.
                         if !talkedToday && !isBusy && canAsk {
                             if !store.novaMessages.isEmpty { newDay }
@@ -151,6 +152,7 @@ struct NovaView: View {
         } label: {
             Text("Ver mensajes anteriores")
                 .font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .foregroundStyle(Theme.Colors.focusAccent)
         .accessibilityIdentifier("nova.earlier")
@@ -182,7 +184,7 @@ struct NovaView: View {
             }
             // Sin cuenta no se puede pedir nada todavía: el lugar de las
             // sugerencias lo ocupa la invitación a crearla.
-            if !canAsk { accountInvitation }
+            if !canAsk && store.novaAccountGateText == nil { accountInvitation }
         }.padding(.top, 4)
     }
 
@@ -190,12 +192,14 @@ struct NovaView: View {
     /// resolverlo: no se entera por un mensaje de error.
     private var accountInvitation: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("La conversación necesita tu cuenta", systemImage: "person.crop.circle.badge.plus")
+            Label(store.sessionEnded ? "Entra otra vez a tu cuenta" : "La conversación necesita tu cuenta",
+                  systemImage: store.sessionEnded ? "person.crop.circle.badge.exclamationmark" : "person.crop.circle.badge.plus")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-            Text("Es gratis y entras con un código que llega a tu correo. Mientras tanto puedes crear tareas y eventos a mano en Hoy, Pendientes y Agenda.")
+            Text(store.sessionEnded ? "Tu sesión se cerró. Tus cosas siguen aquí, con sus avisos. Entras con un código que llega a tu correo."
+                 : "Es gratis y entras con un código que llega a tu correo. Mientras tanto puedes crear tareas y eventos a mano en Hoy, Pendientes y Agenda.")
                 .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Crear cuenta o iniciar sesión") { focusSignIn() }
+            Button(store.sessionEnded ? SessionEndedCard.action : "Crear cuenta o iniciar sesión") { focusSignIn() }
                 .buttonStyle(FocusPrimaryButtonStyle())
                 .accessibilityIdentifier("nova.signIn")
         }
@@ -525,10 +529,15 @@ struct NovaCaptureField: View {
     var body: some View {
         fieldWithVoice
             .onChange(of: store.novaLastFailedInput) { _, failed in
-                if text.isEmpty, let failed { text = failed }
+                // Con el teclado abierto el texto volvía sin que se viera.
+                if let failed, text.isEmpty { focused = false; text = failed }
+            }
+            // Lo que había fallado ya salió, desde la tarjeta o desde el otro campo.
+            .onChange(of: store.novaRetriedText) { _, sent in
+                if let sent, trimmed == sent { empty() }
             }
             .onChange(of: store.novaWaitingText) { waited, current in
-                if current == nil, let waited, waited == trimmed, waited == store.novaWaitingTextSent { text = "" }
+                if current == nil, let waited, waited == trimmed, waited == store.novaWaitingTextSent { empty() }
             }
             .sheet(isPresented: $showConsent, onDismiss: {
                 guard consentGeneration == store.accountGeneration else { return }
@@ -544,7 +553,7 @@ struct NovaCaptureField: View {
                         return
                     }
                     store.grantAIConsent()
-                    if trimmed == pendingText { text = "" }
+                    if trimmed == pendingText { empty() }
                     pendingText = nil
                     showConsent = false
                     store.resumeNovaMessageAfterConsent()
@@ -626,7 +635,7 @@ struct NovaCaptureField: View {
             }
             .onChange(of: store.novaAccountGateText) { previous, current in
                 // Al guardarlo como pendiente el texto ya tiene su lugar.
-                if current == nil, store.novaLastFailedInput == nil, let previous, text == previous { text = "" }
+                if current == nil, store.novaLastFailedInput == nil, let previous, text == previous { empty() }
             }
             .task {
                 // Ready speech recognition while the screen is idle, so the first
@@ -705,17 +714,23 @@ struct NovaCaptureField: View {
         else if let kept = store.unsentDraft(in: identifier) { text = kept }
     }
 
+    /// Con el teclado abierto manda lo que se ve en el campo: para vaciarlo hay que cerrarlo.
+    private func empty() {
+        focused = false
+        text = ""
+    }
+
     /// Sin cuenta o sin permiso para la IA hay otra pantalla que mostrar antes.
     private var sendsAtOnce: Bool {
         #if DEBUG
         if CommandLine.arguments.contains("--nova-preview-flow") { return true }
         #endif
-        return store.syncCredentials != nil && NovaAIConsent.granted
+        return store.syncCredentials != nil && !store.sessionEnded && NovaAIConsent.granted
     }
 
     /// Deja lista la conexión mientras se escribe, para que responder tarde menos.
     private func prepareAssistant() {
-        guard store.syncCredentials != nil, NovaAIConsent.granted else { return }
+        guard store.syncCredentials != nil, !store.sessionEnded, NovaAIConsent.granted else { return }
         Task { await NovaService.RuntimeCheck.shared.prepare() }
     }
 
@@ -840,6 +855,7 @@ struct NovaFeedbackView: View {
             if showLatestReply, !store.isNovaTyping, store.novaPendingProposal == nil,
                store.novaErrorMessage == nil, let reply = store.homeReply {
                 Button { dismissReply(reply.id) } label: { Label("Ocultar", systemImage: "eye.slash") }
+                    .buttonStyle(.automatic)
                     .tint(Theme.Colors.focusAccent)
                     .accessibilityIdentifier("capture.hide")
             }
@@ -890,7 +906,7 @@ struct NovaFeedbackView: View {
                     HStack(spacing: 5) {
                         Text("Ver la conversación")
                         Image(systemName: "arrow.up.right").font(.caption2.weight(.semibold))
-                    }.font(.caption.weight(.medium)).frame(minHeight: 44)
+                    }.font(.caption.weight(.medium)).focusTapTarget()
                 }
                 .foregroundStyle(Theme.Colors.focusAccent)
                 .accessibilityIdentifier("capture.history")
@@ -922,9 +938,10 @@ struct NovaFeedbackView: View {
             } else {
                 progressText(prolonged: false)
             }
-            Button("Cancelar") { store.cancelNovaRequest(preservingProposal: true, preservingInput: true) }
-                .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                .frame(minWidth: 60, minHeight: 44)
+            Button { store.cancelNovaRequest(preservingProposal: true, preservingInput: true) } label: {
+                Text("Cancelar").focusTapTarget(minWidth: 60)
+            }
+            .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -972,14 +989,14 @@ struct NovaFeedbackView: View {
             layout {
                 Button(initiative.actionLabel ?? "Aceptar") { store.acceptHilanteInitiative(initiative.id) }
                     .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("hilante.initiative.accept")
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
+                    // En una línea, «Agendar mañana a las 20:00» se cortaba justo en la hora.
+                    .lineLimit(dynamicTypeSize >= .xxLarge ? nil : 3).minimumScaleFactor(0.8)
                 // La acción ocupa el ancho; descartar queda compacto a su lado.
-                Button("Ahora no") { store.dismissHilanteInitiative(initiative.id) }
-                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                    .padding(.horizontal, 18)
-                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 54)
-                    .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .accessibilityIdentifier("hilante.initiative.dismiss")
+                Button { store.dismissHilanteInitiative(initiative.id) } label: {
+                    Text("Ahora no").focusQuietPill(wide: dynamicTypeSize.isAccessibilitySize)
+                }
+                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                .accessibilityIdentifier("hilante.initiative.dismiss")
             }
         }
         .padding(16)
@@ -1011,12 +1028,11 @@ struct NovaFeedbackView: View {
             layout {
                 Button("Responder") { nav.openNova() }
                     .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("daynote.reply")
-                Button("Ocultar") { store.markDayNotesRead() }
-                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                    .padding(.horizontal, 18)
-                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 54)
-                    .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .accessibilityIdentifier("daynote.hide")
+                Button { store.markDayNotesRead() } label: {
+                    Text("Ocultar").focusQuietPill(wide: dynamicTypeSize.isAccessibilitySize)
+                }
+                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                .accessibilityIdentifier("daynote.hide")
             }
         }
         .padding(16)
@@ -1039,11 +1055,11 @@ struct NovaFeedbackView: View {
             Button("Aplicar") { store.confirmNovaProposal() }
                 .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("nova.confirm")
                 .disabled(store.isNovaTyping)
-            Button("Descartar") { store.cancelNovaProposal() }
-                .font(.subheadline.weight(.medium)).foregroundStyle(ProposalPlanView.quiet)
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .accessibilityIdentifier("nova.discard")
+            Button { store.cancelNovaProposal() } label: {
+                Text("Descartar").focusQuietPill(fill: Theme.Colors.surface, wide: true)
+            }
+            .font(.subheadline.weight(.medium)).foregroundStyle(ProposalPlanView.quiet)
+            .accessibilityIdentifier("nova.discard")
         }
     }
 
@@ -1054,7 +1070,7 @@ struct NovaFeedbackView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 8) {
                 HilanteLivingMark(phase: .resting, size: 26).accessibilityHidden(true)
-                Text("Para que Focus lo organice, entra con tu cuenta")
+                Text(store.sessionEnded ? "Para que Focus lo organice, entra otra vez" : "Para que Focus lo organice, entra con tu cuenta")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1074,24 +1090,25 @@ struct NovaFeedbackView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .accessibilityIdentifier("capture.gate.text")
-            Text("Con una cuenta gratis, Focus entiende lo que escribes o dictas y lo convierte en actividades y pendientes. Entras con un código que llega a tu correo.")
+            Text(store.sessionEnded ? "Tu sesión se cerró. Tus cosas siguen aquí, con sus avisos. Entras con un código que llega a tu correo."
+                 : "Con una cuenta gratis, Focus entiende lo que escribes o dictas y lo convierte en actividades y pendientes. Entras con un código que llega a tu correo.")
                 .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 10) {
-                Button("Crear cuenta o iniciar sesión") {
+                Button(store.sessionEnded ? SessionEndedCard.action : "Crear cuenta o iniciar sesión") {
                     store.holdAccountGateDraftForSignIn()
                     focusSignIn()
                 }
                 .buttonStyle(FocusPrimaryButtonStyle())
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
                 .accessibilityIdentifier("capture.gate.signIn")
-                Button("Guardar tal cual como pendiente") {
+                Button {
                     if store.saveAccountGateTextAsTask() { toast.success("Guardado en Pendientes") }
                     else { toast.show(.warning("No pude guardarlo. Inténtalo de nuevo.")) }
+                } label: {
+                    Text("Guardar tal cual como pendiente").focusQuietPill(wide: true, minHeight: 50)
                 }
                 .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .accessibilityIdentifier("capture.gate.saveTask")
             }
         }
@@ -1111,12 +1128,22 @@ struct NovaFeedbackView: View {
                 HilanteText(content: error, compact: true)
             }.font(.subheadline)
             if store.novaLastFailedInput != nil {
-                Button { store.retryNovaMessage() } label: {
-                    Label("Reintentar", systemImage: "arrow.clockwise")
-                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 24))
+                layout {
+                    Button { store.retryNovaMessage() } label: {
+                        Label("Reintentar", systemImage: "arrow.clockwise")
+                            .font(.subheadline.weight(.semibold)).focusTapTarget()
+                    }
+                    .foregroundStyle(Theme.Colors.focusAccent)
+                    .accessibilityIdentifier("nova.retry")
+                    Button { store.discardFailedMessage() } label: {
+                        Text("Descartar").font(.subheadline.weight(.medium)).focusTapTarget()
+                    }
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .accessibilityLabel("Descartar el mensaje que falló")
+                    .accessibilityIdentifier("nova.error.discard")
                 }
-                .foregroundStyle(Theme.Colors.focusAccent)
-                .accessibilityIdentifier("nova.retry")
             }
         }
         .padding(16)

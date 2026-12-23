@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 import UIKit
 import CryptoKit
 
@@ -161,34 +162,64 @@ struct HilanteTextInput: UIViewRepresentable {
         // Resetting font/text during marked-text composition can invalidate glyph layout.
         let font = UIFont.preferredFont(forTextStyle: textStyle)
         if view.font != font { view.font = font }
-        view.isEditable = isEditable
         view.accessibilityLabel = accessibilityLabel
         view.maximumHeight = maximumHeight
         view.followsEnd = followsEnd
-        // End editing before applying an external clear (send/dictation).
-        if !focused && view.isFirstResponder { view.resignFirstResponder() }
-        // While editing, UIKit is authoritative. A queued SwiftUI height update
-        // can carry an older binding value; replaying it here duplicates glyphs
-        // or restores characters that the user just deleted.
-        if !view.isFirstResponder && view.text != text {
-            if text.isEmpty { view.unmarkText() }
-            if view.markedTextRange == nil {
-                let selection = view.selectedRange
-                view.text = text
-                let length = (text as NSString).length
-                view.selectedRange = NSRange(location: min(selection.location, length), length: 0)
-            }
-        }
         view.placeholderLabel.text = sizeCategory.isAccessibilityCategory ? "Escribe aquí…" : placeholder
+        context.coordinator.showText(in: view)
         view.refreshLayout()
-        if focused && isEditable && !view.isFirstResponder { view.becomeFirstResponder() }
+        context.coordinator.settleFocus(of: view)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: HilanteTextInput
+        private var settling = false
+        private var replacing = false
         init(_ parent: HilanteTextInput) { self.parent = parent }
+
+        /// El teclado se abre y se cierra después de dibujar, nunca a la mitad. Al cerrarlo,
+        /// iOS 26 vuelve a pedirle la pantalla a SwiftUI; pedírsela mientras la está armando
+        /// podía dejar la app congelada justo después de enviar.
+        func settleFocus(of view: ComposerTextView) {
+            guard !settling, (parent.focused && parent.isEditable) != view.isFirstResponder else { return }
+            settling = true
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self else { return }
+                self.settling = false
+                guard let view else { return }
+                if !self.parent.focused || !self.parent.isEditable {
+                    // Al cerrarse, el teclado corrige la última palabra. Si el texto ya cambió
+                    // por otro lado (se envió), esa corrección llega tarde y lo devolvería.
+                    self.replacing = view.text != self.parent.text
+                    if view.isFirstResponder { view.resignFirstResponder() }
+                    self.replacing = false
+                }
+                self.showText(in: view)
+                if self.parent.focused, self.parent.isEditable, !view.isFirstResponder { view.becomeFirstResponder() }
+            }
+        }
+
+        /// While editing, UIKit is authoritative. A queued SwiftUI height update can carry an
+        /// older binding value; replaying it here duplicates glyphs or restores characters
+        /// that the user just deleted.
+        func showText(in view: ComposerTextView) {
+            guard !view.isFirstResponder else { return }
+            if view.isEditable != parent.isEditable { view.isEditable = parent.isEditable }
+            guard view.text != parent.text else { return }
+            replacing = true
+            defer { replacing = false }
+            if parent.text.isEmpty { view.unmarkText() }
+            guard view.markedTextRange == nil else { return }
+            let selection = view.selectedRange
+            view.text = parent.text
+            let length = (parent.text as NSString).length
+            view.selectedRange = NSRange(location: min(selection.location, length), length: 0)
+            view.refreshLayout()
+        }
+
         func textViewDidChange(_ textView: UITextView) {
+            guard !replacing else { return }
             (textView as? ComposerTextView)?.refreshLayout()
             parent.onTextChange(textView.text)
         }
@@ -459,12 +490,41 @@ enum HilantePresentationFixture {
         }
     }
 
+    private static var tipRequested = false
+
+    /// `--tip-soon=0` hace como si la persona tocara un consejo recién abierta la
+    /// app. Con más segundos (y `--real-alerts`), lo entrega el iPhone.
+    private static func deliverTip(in store: FocusDataStore, after seconds: Double) async {
+        let task = FocusTask(title: "Preparar la reunión QA", dueDate: Calendar.current.startOfDay(for: Date()))
+        _ = store.addTask(task)
+        let owner = FocusLocalStore.scopedStorageKey(for: "advice"), service = LocalNotificationService.shared
+        guard seconds > 0 else {
+            try? await Task.sleep(for: .seconds(1))
+            service.pendingAdviceTap = .init(destination: .tasks, taskID: task.id, expiresAt: Date().addingTimeInterval(600), owner: owner)
+            return
+        }
+        while await service.currentStatus() != .authorized { try? await Task.sleep(for: .seconds(1)) }
+        // Después de que la app termine de ordenar su cola: lo que ella no puso, lo quita.
+        try? await Task.sleep(for: .seconds(8))
+        let fire = Date().addingTimeInterval(seconds)
+        let tip = ProactiveAdvice(id: ProactiveAdvice.identifierPrefix + "qa", fireDate: fire, expiresAt: fire.addingTimeInterval(1_500),
+                                  title: "Tienes un rato libre", body: "Buen momento para preparar la reunión QA. Es para hoy.",
+                                  destination: .tasks, kind: .taskWindow, taskID: task.id)
+        try? await UNUserNotificationCenter.current().add(LocalNotificationService.adviceRequest(tip, owner: owner))
+    }
+
     static func install(in store: FocusDataStore) {
         let args = CommandLine.arguments
         if args.contains("--ui-testing") {
             if args.contains("--appearance=dark") { store.settings.appearance = .dark }
             if args.contains("--appearance=light") { store.settings.appearance = .light }
             if args.contains("--day-note-preview") { store.previewDayNote() }
+            if args.contains("--reminders-off") { store.settings.remindersEnabled = false }
+            if let flag = args.first(where: { $0.hasPrefix("--tip-soon=") }), !tipRequested {
+                tipRequested = true
+                let seconds = Double(flag.dropFirst("--tip-soon=".count)) ?? 0
+                Task { await deliverTip(in: store, after: seconds) }
+            }
             // Con la bienvenida, el calendario llega cuando la persona lo pide.
             if args.contains("--calendar-preview"), !args.contains("--onboarding"), store.systemEvents.isEmpty { store.previewSystemCalendar() }
         }
@@ -478,10 +538,26 @@ enum HilantePresentationFixture {
                 // request, grant or reset the device's actual calendar permission.
                 store.settings.showSystemCalendar = true
             }
+            if mode == "guest" { store.previewGuestOffer(3) }
             if store.tasks.isEmpty && store.events.isEmpty && store.novaMessages.isEmpty {
                 let count = ["three", "activities"].contains(mode) ? 3 : mode == "one" ? 1 : 0
                 for title in ["Cerrar la propuesta", "Revisar el presupuesto", "Preparar la reunión"].prefix(count) {
                     _ = store.addTask(FocusTask(title: title, priority: .alta, dueDate: day))
+                }
+                if mode == "reminders" {
+                    for (title, hour) in [("Llamar al banco QA", 11.0), ("Comprar medicamentos QA", 12.5)] {
+                        _ = store.addEvent(FocusEvent(title: title, startTime: day.addingTimeInterval(hour * 3600), section: .personal, isReminder: true))
+                    }
+                }
+                // Una costumbre de mañana en la noche: el botón más largo que Focus propone.
+                if mode == "habit" {
+                    NovaResponder.testReferenceDate = day.addingTimeInterval(19.5 * 3600)
+                    for week in 1...3 {
+                        let start = Calendar.current.date(byAdding: .day, value: 1 - 7 * week, to: day)?.addingTimeInterval(20 * 3600) ?? day
+                        _ = store.addEvent(FocusEvent(title: "Entrenar", startTime: start, endTime: start.addingTimeInterval(3600),
+                                                      section: .entrenamiento, status: .done, reminderOffsets: [0]))
+                    }
+                    store.refreshHilanteInitiatives()
                 }
                 if ["agenda", "activities"].contains(mode) {
                     _ = store.addEvent(FocusEvent(title: "Reunión de equipo", startTime: day.addingTimeInterval(10.5 * 3600),

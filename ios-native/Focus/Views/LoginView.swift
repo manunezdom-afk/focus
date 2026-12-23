@@ -20,6 +20,8 @@ struct LoginView: View {
         return false
     }
     private var keyboardIsFocused: Bool { focusedField != nil }
+    /// La cuenta sigue abierta en este iPhone; solo falta volver a entrar.
+    private var isReturning: Bool { auth.endedSession != nil }
 
     var body: some View {
         NavigationStack {
@@ -46,15 +48,17 @@ struct LoginView: View {
                     if isCodeStep { codeActions }
 
                     VStack(spacing: 8) {
-                        Button("Continuar en este iPhone") {
+                        Button {
+                            if isReturning { return goBack() }
                             focusedField = nil
                             auth.enterDemo()
-                        }
+                        } label: { Text(isReturning ? "Ahora no" : "Continuar en este iPhone").focusTapTarget() }
                         .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .accessibilityIdentifier("login.local")
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier(isReturning ? "login.notNow" : "login.local")
                         if !keyboardIsFocused {
-                            Text("Sin una cuenta, tus datos se guardan en este iPhone.")
+                            Text(isReturning ? "Tus cosas siguen en este iPhone, con sus avisos."
+                                 : "Sin una cuenta, tus datos se guardan en este iPhone.")
                                 .font(.footnote)
                                 .foregroundStyle(Theme.Colors.textSecondary)
                                 .multilineTextAlignment(.center)
@@ -87,6 +91,7 @@ struct LoginView: View {
                 }
             }
             .onAppear {
+                if email.isEmpty, let ended = auth.endedSession { email = ended.email }
                 if case .codeSent(let sentEmail) = auth.state {
                     email = sentEmail
                     focusedField = .code
@@ -115,14 +120,15 @@ struct LoginView: View {
                 FocusMark(size: 44)
                     .padding(.bottom, 4)
             }
-            Text(isCodeStep ? "Revisa tu correo." : "Tu día, contigo.")
+            Text(isCodeStep ? "Revisa tu correo." : (isReturning ? "Entra otra vez." : "Tu día, contigo."))
                 .font(keyboardIsFocused ? .title3.weight(.medium) : .largeTitle.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if !keyboardIsFocused {
                 Text(isCodeStep
                      ? "Introduce el código para continuar."
-                     : "Con tu cuenta, Focus entiende lo que escribes o dictas y tu agenda te sigue a otros dispositivos.")
+                     : (isReturning ? "Tu sesión se cerró. Al entrar, lo que anotaste mientras tanto se guarda en tu cuenta."
+                        : "Con tu cuenta, Focus entiende lo que escribes o dictas y tu agenda te sigue a otros dispositivos."))
                     .font(.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -213,24 +219,30 @@ struct LoginView: View {
 
     private var codeActions: some View {
         VStack(spacing: 4) {
-            Button(resendCooldownSeconds > 0 ? "Reenviar en \(resendCooldownSeconds) s" : "Reenviar código") {
+            Button {
                 Task {
                     await auth.resendCode()
-                    if isCodeStep && auth.lastError == nil { startResendCooldown() }
+                    guard isCodeStep, auth.lastError == nil else { return }
+                    // El campo corta en seis: con el código anterior puesto, el nuevo no entraba.
+                    code = ""
+                    focusedField = .code
+                    startResendCooldown()
                 }
+            } label: {
+                Text(resendCooldownSeconds > 0 ? "Reenviar en \(resendCooldownSeconds) s" : "Reenviar código").focusTapTarget()
             }
             .disabled(auth.isWorking || resendCooldownSeconds > 0)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity)
             .accessibilityIdentifier("login.resend")
-            Button("Cambiar correo") {
+            Button {
                 resendTimer?.cancel()
                 auth.changeEmail()
                 code = ""
                 localError = nil
                 focusedField = .email
-            }
+            } label: { Text("Cambiar correo").focusTapTarget() }
             .disabled(auth.isWorking)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity)
             .accessibilityIdentifier("login.changeEmail")
             Text("Si no llega, revisa la carpeta de correo no deseado.")
                 .font(.footnote)

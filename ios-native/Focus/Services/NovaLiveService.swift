@@ -103,23 +103,22 @@ final class NovaLiveService: ObservableObject {
     /// The system recognizer. Injectable because the simulator has no speech model.
     struct Recognition {
         /// Why dictation cannot start, in the words the person reads. `nil` when it can.
-        var unavailable: () -> String?
+        var unavailable: @MainActor () async -> String?
         /// Starts one run over `request`. Updates arrive on the main thread, in order.
         var start: (_ request: SFSpeechAudioBufferRecognitionRequest,
                     _ update: @escaping (RecognitionUpdate) -> Void) -> SFSpeechRecognitionTask?
 
         @MainActor static var system: Recognition {
-            let recognizer = NovaLiveService.makeRecognizer()
-            return Recognition(unavailable: {
-                guard let recognizer, recognizer.isAvailable else {
-                    return "Reconocimiento de voz no disponible en este momento."
-                }
+            Recognition(unavailable: {
+                // Se busca en cada intento: el español pudo terminar de
+                // descargarse con Focus abierta.
+                let recognizer = await NovaLiveService.makeRecognizer()
                 // El consentimiento promete dictado local. No habilitar una subida
                 // automática de audio cuando falta el modelo de reconocimiento.
-                return recognizer.supportsOnDeviceRecognition ? nil
-                    : "El dictado sin conexión no está disponible en este iPhone. Puedes escribir tu petición."
+                guard let recognizer, recognizer.supportsOnDeviceRecognition else { return NovaLiveService.missingSpanish }
+                return recognizer.isAvailable ? nil : "El dictado no está disponible en este momento. Intenta de nuevo en un rato."
             }, start: { request, update in
-                recognizer?.recognitionTask(with: request) { result, error in
+                NovaLiveService.sharedRecognizer?.recognitionTask(with: request) { result, error in
                     let result = RecognitionUpdate(
                         text: result?.bestTranscription.formattedString,
                         // These details only come with a phrase that has just ended.
@@ -191,18 +190,33 @@ final class NovaLiveService: ObservableObject {
     /// animates in.
     private static var sharedRecognizer: SFSpeechRecognizer?
 
-    private static func makeRecognizer() -> SFSpeechRecognizer? {
-        if sharedRecognizer == nil { sharedRecognizer = spanishRecognizer() }
+    /// Quien ya puede dictar usa el mismo de siempre. Si falta el modelo se busca otra
+    /// vez, fuera del hilo de la pantalla: preguntar por cada español puede tardar.
+    private static func makeRecognizer() async -> SFSpeechRecognizer? {
+        if let ready = sharedRecognizer, ready.supportsOnDeviceRecognition { return ready }
+        let current = sharedRecognizer
+        sharedRecognizer = await Task.detached(priority: .userInitiated) { spanishRecognizer(keeping: current) }.value
         return sharedRecognizer
     }
 
     /// El español de Chile y, si este iPhone no tiene su modelo, el primero
     /// que pueda transcribir sin salir del teléfono.
-    private nonisolated static func spanishRecognizer() -> SFSpeechRecognizer? {
-        let spanish = ["es_CL", "es_MX", "es_US", "es_ES"].lazy
-            .compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }
-        return spanish.first(where: \.supportsOnDeviceRecognition) ?? spanish.first ?? SFSpeechRecognizer()
+    private nonisolated static func spanishRecognizer(keeping current: SFSpeechRecognizer? = nil) -> SFSpeechRecognizer? {
+        choose(keeping: current, hasModel: \.supportsOnDeviceRecognition,
+               from: ["es_CL", "es_MX", "es_US", "es_ES", "es_419", "es_CO"].lazy.compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) })
+            ?? SFSpeechRecognizer()
     }
+
+    /// El que ya se usa sigue mientras tenga su modelo. Si no lo tiene se vuelve
+    /// a buscar: antes quedaba elegido hasta cerrar la app, y quien activaba el
+    /// dictado en Ajustes volvía a leer que no podía dictar.
+    nonisolated static func choose<R>(keeping current: R?, hasModel: (R) -> Bool, from spanish: some Sequence<R>) -> R? {
+        if let current, hasModel(current) { return current }
+        return spanish.first(where: hasModel) ?? current ?? spanish.first(where: { _ in true })
+    }
+
+    /// Falta una descarga, no un iPhone mejor.
+    static let missingSpanish = "Para dictar, activa Dictado en Ajustes > General > Teclado y espera a que se descargue el español. Mientras tanto puedes escribir aquí."
 
     /// Readies speech recognition before the first tap on the microphone. It
     /// asks for no permission and opens no audio. Preguntarle al servicio de voz
@@ -331,7 +345,9 @@ final class NovaLiveService: ObservableObject {
         lastHighEnergyAt = nil
         bufferTickCounter = 0
 
-        if let reason = recognition.unavailable() {
+        let reason = await recognition.unavailable()
+        guard continueSession(generation) else { return }
+        if let reason {
             state = .error(reason)
             return
         }
@@ -609,8 +625,9 @@ final class NovaLiveService: ObservableObject {
         guard isFinal || error != nil else { return }
         spoken.close()
         guard state == .listening else { finalizeListening(); return }
-        // Nobody asked to finish: keep listening.
-        if resumeRecognition(for: generation) { return }
+        // Nobody asked to finish: keep listening. Un ajuste del iPhone no se
+        // arregla volviendo a intentar.
+        if error.map(Self.needsSettings) != true, resumeRecognition(for: generation) { return }
         guard let error else { finalizeListening(); return }
         let heard = !transcript.isEmpty
         tearDown()
@@ -622,11 +639,21 @@ final class NovaLiveService: ObservableObject {
         }
     }
 
+    /// 201: the iPhone's own Dictation switch is off, so no app can transcribe.
+    /// 102: its Spanish model is missing or does not open.
+    private static func needsSettings(_ error: NSError) -> Bool {
+        error.domain == "kLSRErrorDomain" && [102, 201].contains(error.code)
+    }
+
     private static func explanation(for error: NSError) -> String {
-        // The iPhone's own Dictation switch is off, so no app can transcribe.
-        error.domain == "kLSRErrorDomain" && error.code == 201
-            ? "Activa Dictado en Ajustes > General > Teclado y vuelve a intentarlo. También puedes escribir."
-            : "No pude entender el audio. Intenta otra vez."
+        if needsSettings(error), error.code == 201 {
+            return "Activa Dictado en Ajustes > General > Teclado y vuelve a intentarlo. También puedes escribir."
+        }
+        // 1101: el servicio de dictado del iPhone no respondió. Hablar más claro no cambia nada.
+        if needsSettings(error) || (error.domain == "kAFAssistantErrorDomain" && error.code == 1101) {
+            return "El dictado de este iPhone no respondió. Revisa en Ajustes > General > Teclado que Dictado esté activado y el español descargado. También puedes escribir."
+        }
+        return "No pude entender el audio. Intenta otra vez."
     }
 
     /// Monotonic lifecycle clocks are testable without recording audio.

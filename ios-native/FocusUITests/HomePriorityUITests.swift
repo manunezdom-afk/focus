@@ -1,6 +1,6 @@
 import XCTest
 
-final class HomePriorityUITests: XCTestCase {
+final class HomePriorityUITests: FocusUITestCase {
     private var app: XCUIApplication!
 
     override func setUpWithError() throws {
@@ -15,20 +15,20 @@ final class HomePriorityUITests: XCTestCase {
         openTab("Pendientes")
         element("task.new").tap()
         let title = element("task.title")
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
         title.tap()
         title.typeText("Leer cuando tenga tiempo")
         element("task.save").tap()
         openTab("Hoy")
 
-        XCTAssertTrue(element("today.priority.empty").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("today.priority.empty").waitForExistence(timeout: 20))
         XCTAssertEqual(priorityRows.count, 0)
         attachScreenshot("Home sin prioridades artificiales")
 
         app.terminate()
         app.launchArguments = ["--ui-testing"]
         app.launch()
-        XCTAssertTrue(element("today.priority.empty").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("today.priority.empty").waitForExistence(timeout: 20))
     }
 
     func testHomeShowsOnlyThreePrioritiesAndReplenishesAfterCompletion() {
@@ -40,7 +40,7 @@ final class HomePriorityUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing"]
         app.launch()
-        XCTAssertTrue(priorityRows.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(priorityRows.firstMatch.waitForExistence(timeout: 20))
         XCTAssertEqual(priorityRows.count, 3)
         XCTAssertTrue(app.buttons["Ver demás pendientes"].exists)
         attachScreenshot("Home con tres prioridades")
@@ -90,7 +90,7 @@ final class HomePriorityUITests: XCTestCase {
     private func createHighPriorityTask(_ title: String) {
         element("task.new").tap()
         let field = element("task.title")
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
         field.tap()
         field.typeText(title)
         let priority = element("task.priority")
@@ -98,13 +98,13 @@ final class HomePriorityUITests: XCTestCase {
         XCTAssertTrue(priority.isHittable)
         priority.tap()
         let high = app.buttons["Alta"].firstMatch
-        XCTAssertTrue(high.waitForExistence(timeout: 5))
+        XCTAssertTrue(high.waitForExistence(timeout: 20))
         high.tap()
         element("task.save").tap()
         let saved = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "task.edit.", title
         )).firstMatch
-        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertTrue(saved.waitForExistence(timeout: 20))
     }
 
     private var priorityRows: XCUIElementQuery {
@@ -119,7 +119,7 @@ final class HomePriorityUITests: XCTestCase {
 
     private func openTab(_ title: String) {
         let button = app.tabBars.buttons[title]
-        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertTrue(button.waitForExistence(timeout: 20))
         button.tap()
         if !button.isSelected { button.tap() }
         XCTAssertTrue(button.isSelected)

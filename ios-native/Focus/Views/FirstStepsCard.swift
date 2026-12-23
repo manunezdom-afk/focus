@@ -92,9 +92,8 @@ struct FirstStepsCard<ManualActions: View>: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Listo", action: onHide)
+            Button(action: onHide) { Text("Listo").focusTapTarget(minWidth: 44) }
                 .font(.subheadline.weight(.semibold))
-                .frame(minHeight: 44)
                 .accessibilityIdentifier("today.firstSteps.finish")
         }
     }
@@ -222,13 +221,14 @@ struct FirstStepsCard<ManualActions: View>: View {
                 .opacity(PersonalGreeting.preferred(nameDraft) == nil ? 0.5 : 1)
                 .accessibilityIdentifier("today.firstSteps.name.action")
             }
-            Button("Prefiero que no use mi nombre") {
+            Button {
                 nameFocused = false
                 store.updateSettings { $0.preferredName = "" }
+            } label: {
+                Text("Prefiero que no use mi nombre").focusTapTarget()
             }
             .font(.footnote)
             .foregroundStyle(Theme.Colors.textSecondary)
-            .frame(minHeight: 44)
             .accessibilityIdentifier("today.firstSteps.name.skip")
         }
     }

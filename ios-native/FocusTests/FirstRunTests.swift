@@ -176,6 +176,49 @@ final class FirstRunTests: XCTestCase {
         XCTAssertEqual(store.tasks.first?.title, "Comprar pan Llamar a Sofía")
     }
 
+    /// «Listo» en el título de una tarea o un evento cierra el teclado sin dejar un
+    /// renglón invisible, también si iOS corrige la última palabra al tocarlo.
+    func testDoneInATitleClosesTheKeyboardWithoutAddingALine() {
+        XCTAssertNil(TitleText.settle("Comprar pan", previous: "Comprar pa"))
+        for (value, previous, text, done) in [
+            ("Comprar pan\n", "Comprar pan", "Comprar pan", true),
+            ("Comprar\n pan", "Comprar pan", "Comprar pan", true),
+            ("Comprar pan\n", "Comprar oan", "Comprar pan", true),
+            ("\n", "", "", true),
+            // iOS también corrige quitando una letra de más.
+            ("Dentista\n", "Dentistaa", "Dentista", true),
+            ("Comprar pan\n y leche", "Comprar pann y leche", "Comprar pan y leche", true),
+            ("Comprar pan\n", "Comprar pan integral", "Comprar pan integral", true),
+            // Con «Ana», «con » o todo seleccionado, el salto se llevaba lo seleccionado.
+            ("Reunión con \n", "Reunión con Ana", "Reunión con Ana", true),
+            ("Reunión \nAna", "Reunión con Ana", "Reunión con Ana", true),
+            ("\n", "Reunión con Ana", "Reunión con Ana", true),
+            ("Comprar pan\ny leche", "", "Comprar pan y leche", false),
+            ("Comprar pan\r\n\r\ny leche\n", "", "Comprar pan y leche", false)
+        ] {
+            let title = TitleText.settle(value, previous: previous)
+            XCTAssertEqual(title?.text, text, value)
+            XCTAssertEqual(title?.done, done, value)
+        }
+    }
+
+    /// Poner primero el término y después el inicio corría el término y apagaba «Guardar».
+    func testMovingTheStartKeepsTheLengthOnlyWhenThereWasOne() {
+        let day = Calendar.current.startOfDay(for: Date())
+        func at(_ hour: Double) -> Date { day.addingTimeInterval(hour * 3_600) }
+        XCTAssertEqual(NuevoEventoSheet.end(at(10), whenStartMovesFrom: at(9), to: at(18)), at(19))
+        XCTAssertEqual(NuevoEventoSheet.end(at(8), whenStartMovesFrom: at(9), to: at(7)), at(8), "Eligió de 7 a 8")
+        XCTAssertEqual(NuevoEventoSheet.end(at(9), whenStartMovesFrom: at(9), to: at(8)), at(9))
+    }
+
+    func testTheHintInSettingsSaysWhatReallyAlerts() {
+        var settings = AppSettings.defaults
+        XCTAssertTrue(AjustesView.alertsHint(for: settings, denied: false).hasPrefix("Toda actividad con hora te avisa;"))
+        XCTAssertTrue(AjustesView.alertsHint(for: settings, denied: true).hasPrefix("Cuando permitas las notificaciones,"))
+        settings.remindersEnabled = false
+        XCTAssertTrue(AjustesView.alertsHint(for: settings, denied: false).contains("solo te avisa lo que pidas como alarma"))
+    }
+
     func testClosingTheGateKeepsTheDraft() {
         let store = makeStore()
         store.sendNovaMessage("Estudiar economía")

@@ -93,7 +93,14 @@ struct OnboardingView: View {
             name = PersonalGreeting.preferred(store.settings.preferredName) ?? ""
             if !store.systemEvents.isEmpty { calendarStep = .connected }
         }
-        .onChange(of: page) { _, current in if current != .name { nameFocused = false } }
+        .onChange(of: page) { previous, current in
+            // También se avanza deslizando: lo escrito vale igual, y lo que borró deja de valer.
+            if previous == .name {
+                let given = PersonalGreeting.preferred(name)
+                if given != PersonalGreeting.preferred(store.settings.preferredName) { store.answerWelcome { $0.preferredName = given } }
+            }
+            if current != .name { nameFocused = false }
+        }
     }
 
     // MARK: - Barra superior e inferior
@@ -106,15 +113,13 @@ struct OnboardingView: View {
                 .foregroundStyle(Theme.Colors.textPrimary)
             Spacer(minLength: 12)
             if mode == .replay {
-                Button("Cerrar", action: onClose)
+                Button(action: onClose) { Text("Cerrar").focusTapTarget() }
                     .font(.subheadline.weight(.medium))
-                    .frame(minHeight: 44)
                     .accessibilityIdentifier("onboarding.close")
             } else if ![.name, .calendar, .start].contains(page) {
-                Button("Saltar") { go(to: asks ? .calendar : .start) }
+                Button { go(to: asks ? .calendar : .start) } label: { Text("Saltar").focusTapTarget() }
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.Colors.textSecondary)
-                    .frame(minHeight: 44)
                     .accessibilityHint("Pasa por alto la explicación")
                     .accessibilityIdentifier("onboarding.skip")
             }
@@ -213,14 +218,13 @@ struct OnboardingView: View {
                 .buttonStyle(FocusPrimaryButtonStyle())
                 .disabled(PersonalGreeting.preferred(name) == nil)
                 .accessibilityIdentifier("onboarding.name.save")
-            Button("Prefiero no decirlo") {
+            Button {
                 name = ""
                 store.answerWelcome { $0.preferredName = "" }
                 advance()
-            }
+            } label: { Text("Prefiero no decirlo").focusTapTarget() }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Theme.Colors.textSecondary)
-            .frame(minHeight: 44)
             .accessibilityIdentifier("onboarding.name.skip")
         }
     }
@@ -361,7 +365,7 @@ struct OnboardingView: View {
             switch item {
             case .name:
                 heading("Hola. ¿Cómo te llamas?",
-                        "Así te saludará Focus en la app, en los widgets y en los avisos.")
+                        "Así te saludará Focus en la app, en los widgets y en los avisos.", singleLine: true)
                 nameField
             case .calendar:
                 calendarContent
@@ -390,7 +394,8 @@ struct OnboardingView: View {
     }
 
     /// `singleLine`: el título se ajusta a una línea (salvo con letra muy
-    /// grande), para dejar sitio a las dos opciones sin desplazarse.
+    /// grande), para dejar sitio a las dos opciones sin desplazarse o, en un
+    /// iPhone SE, para que el teclado no corte el campo del nombre.
     private func heading(_ title: String, _ subtitle: String, singleLine: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
@@ -398,7 +403,7 @@ struct OnboardingView: View {
                 .tracking(-0.6)
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .lineLimit(singleLine && !dynamicTypeSize.isAccessibilitySize ? 1 : nil)
-                .minimumScaleFactor(singleLine ? 0.8 : 1)
+                .minimumScaleFactor(singleLine ? 0.6 : 1)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Text(subtitle)
@@ -505,9 +510,8 @@ struct OnboardingView: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
             if hasSeenOnboarding {
-                Button("Ver cómo funciona Focus") { go(to: .capture) }
+                Button { go(to: .capture) } label: { Text("Ver cómo funciona Focus").focusTapTarget() }
                     .font(.subheadline.weight(.medium))
-                    .frame(minHeight: 44)
                     .accessibilityIdentifier("onboarding.tour")
             }
         }
@@ -862,15 +866,12 @@ private struct OnboardingProposalDemo: View {
         return layout {
             Button("Avisarme 30 min antes") { set(.accepted) }
                 .buttonStyle(FocusPrimaryButtonStyle())
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
                 .minimumScaleFactor(0.8)
                 .accessibilityIdentifier("onboarding.proposal.accept")
-            Button("Ahora no") { set(.dismissed) }
+            Button { set(.dismissed) } label: { Text("Ahora no").focusQuietPill(wide: dynamicTypeSize.isAccessibilitySize) }
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.Colors.textSecondary)
-                .padding(.horizontal, 18)
-                .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 54)
-                .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .accessibilityIdentifier("onboarding.proposal.dismiss")
         }
     }
@@ -885,9 +886,8 @@ private struct OnboardingProposalDemo: View {
                 .foregroundStyle(answer == .accepted ? Theme.Colors.success : Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("onboarding.proposal.result")
-            Button("Repetir el ejemplo") { set(nil) }
+            Button { set(nil) } label: { Text("Repetir el ejemplo").focusTapTarget() }
                 .font(.footnote.weight(.medium))
-                .frame(minHeight: 44)
                 .accessibilityIdentifier("onboarding.proposal.reset")
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -288,6 +288,23 @@ struct FocusOrbits: View {
     }
 }
 
+extension View {
+    /// Un botón de solo texto responde en todo su alto, no solo sobre las letras.
+    func focusTapTarget(minWidth: CGFloat? = nil) -> some View {
+        frame(minWidth: minWidth, minHeight: 44).contentShape(Rectangle())
+    }
+
+    /// La opción tranquila junto a la principal («Ahora no», «Descartar»). La forma va
+    /// dentro del botón: así se puede tocar entera.
+    func focusQuietPill(fill: Color = Theme.Colors.surfaceHigh, wide: Bool, minHeight: CGFloat = 54) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return padding(.horizontal, 18)
+            .frame(maxWidth: wide ? .infinity : nil, minHeight: minHeight)
+            .background(fill, in: shape)
+            .contentShape(shape)
+    }
+}
+
 struct FocusPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -295,6 +312,7 @@ struct FocusPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
+            .multilineTextAlignment(.center)
             .foregroundStyle(Color.white)
             .padding(.horizontal, 22)
             .padding(.vertical, 15)

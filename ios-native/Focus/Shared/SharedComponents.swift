@@ -60,6 +60,45 @@ enum DateFormatters {
     }
 }
 
+// MARK: - Título de una tarea o un evento
+
+/// Un título puede ocupar varias líneas en pantalla, pero es un solo renglón de texto.
+enum TitleText {
+    /// Qué hacer cuando aparece un salto de línea; `nil` si no hay ninguno.
+    static func settle(_ value: String, previous: String) -> (text: String, done: Bool)? {
+        guard value.contains(where: \.isNewline) else { return nil }
+        let typed = value.filter { !$0.isNewline }
+        // Con una palabra seleccionada, el salto la reemplaza: el título vuelve a como estaba.
+        // Si solo falta el final de una palabra, iOS le corrigió una letra de más.
+        let sides = value.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        if sides.count == 2, !previous.contains(where: \.isNewline), sides[0].count + sides[1].count <= previous.count,
+           previous.hasPrefix(sides[0]), previous.hasSuffix(sides[1]) {
+            let gone = previous.dropFirst(sides[0].count).dropLast(sides[1].count)
+            let corrected = sides[0].last?.isLetter == true && gone.first?.isLetter == true
+            return (corrected ? typed : previous, true)
+        }
+        let lines = value.split(whereSeparator: \.isNewline)
+        // «Listo» lo pone donde está el cursor. A veces iOS corrige antes la última palabra.
+        if typed == previous || (lines.count < 2 && value.last?.isNewline == true) { return (typed, true) }
+        // Un texto pegado en varias líneas sigue siendo un título.
+        return (lines.joined(separator: " "), false)
+    }
+}
+
+extension View {
+    /// «Listo» cierra el teclado en vez de agregar un renglón que no se ve. En un
+    /// iPhone chico el teclado tapa casi todo el formulario.
+    func titleField(_ text: Binding<String>, focused: FocusState<Bool>.Binding) -> some View {
+        self.focused(focused)
+            .submitLabel(.done)
+            .onChange(of: text.wrappedValue) { previous, value in
+                guard let title = TitleText.settle(value, previous: previous) else { return }
+                text.wrappedValue = title.text
+                if title.done { focused.wrappedValue = false }
+            }
+    }
+}
+
 // MARK: - App version helper
 
 enum AppVersion {
@@ -1419,10 +1458,10 @@ struct CalendarUseQuestion: View {
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
             layout {
-                Button { store.updateSettings { $0.assistantUsesCalendar = true } } label: { Text("Sí, que lo use").frame(minHeight: 44) }
+                Button { store.updateSettings { $0.assistantUsesCalendar = true } } label: { Text("Sí, que lo use").focusTapTarget() }
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("calendarUse.allow")
-                Button { store.updateSettings { $0.assistantUsesCalendar = false } } label: { Text("Solo mostrarlo").frame(minHeight: 44) }
+                Button { store.updateSettings { $0.assistantUsesCalendar = false } } label: { Text("Solo mostrarlo").focusTapTarget() }
                     .font(.subheadline)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .accessibilityIdentifier("calendarUse.deny")
@@ -1434,6 +1473,92 @@ struct CalendarUseQuestion: View {
         .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 18))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("calendarUse")
+    }
+}
+
+// MARK: - Lo guardado antes de entrar
+
+/// Al entrar a su cuenta, la persona deja de ver lo que anotó sin ella: es otra agenda.
+/// Se le ofrece llevarlo, y no se hace solo porque el iPhone puede ser de otra persona.
+struct GuestDataOffer: View {
+    let count: Int
+    @EnvironmentObject private var store: FocusDataStore
+    @EnvironmentObject private var toast: ToastManager
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    static func title(_ count: Int) -> String {
+        count == 1 ? "Hay 1 cosa guardada en este iPhone" : "Hay \(count) cosas guardadas en este iPhone"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(Self.title(count), systemImage: "tray.and.arrow.down")
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(count == 1 ? "Se anotó sin entrar a ninguna cuenta. ¿La añades a la tuya?"
+                 : "Se anotaron sin entrar a ninguna cuenta. ¿Las añades a la tuya?")
+                .font(.subheadline)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
+            layout {
+                Button {
+                    let one = count == 1
+                    if store.importGuestDataIntoCurrentAccount(onlyOffered: true) {
+                        toast.show(.success(one ? "Ya está en tu cuenta. Mírala en Pendientes o en Agenda."
+                                            : "Ya están en tu cuenta. Míralas en Pendientes y en Agenda."))
+                    } else {
+                        toast.show(.warning(store.localSaveError ?? "No pude añadirlas. Inténtalo de nuevo."))
+                    }
+                } label: { Text("Añadir a mi cuenta").focusTapTarget() }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("today.guest.add")
+                Button {
+                    store.declineGuestOffer()
+                    toast.show(.info("Quedan en Ajustes, en «Datos anteriores»"))
+                } label: { Text("Ahora no").focusTapTarget() }
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .accessibilityIdentifier("today.guest.dismiss")
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("today.guest")
+    }
+}
+
+/// La sesión se cerró desde la web o en otro aparato. El día sigue a la vista y avisando:
+/// lo que falta es volver a entrar para que se guarde en la cuenta.
+struct SessionEndedCard: View {
+    static let detail = "Tu sesión se cerró. Tus cosas siguen aquí, con sus avisos. Entra otra vez para que se guarden en tu cuenta."
+    static let action = "Entrar otra vez"
+
+    @Environment(\.focusSignIn) private var focusSignIn
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Entra otra vez a tu cuenta", systemImage: "person.crop.circle.badge.exclamationmark")
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(Self.detail)
+                .font(.subheadline)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { focusSignIn() } label: { Text(Self.action).focusTapTarget() }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("today.sessionEnded.signIn")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("today.sessionEnded")
     }
 }
 
@@ -1504,6 +1629,7 @@ struct NovaAIConsentSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }

@@ -36,6 +36,13 @@ final class AlarmService {
     static var testAccess: Access?
     #endif
 
+    /// Desde iOS 26 una app puede poner alarmas.
+    nonisolated static var exists: Bool {
+        if #available(iOS 26.0, *) { return true } else { return false }
+    }
+    /// Antes, esto es lo que pasa.
+    static let onlyNotifies = "Te llegará una notificación, pero no suena con el iPhone en silencio."
+
     var access: Access {
         #if DEBUG
         if let access = Self.testAccess { return access }
@@ -66,6 +73,13 @@ final class AlarmService {
         }
         #else
         return []
+        #endif
+    }
+
+    /// El botón «Posponer» de una alarma que está sonando.
+    func labSnooze(_ id: UUID) {
+        #if canImport(AlarmKit)
+        if #available(iOS 26.0, *) { try? AlarmManager.shared.countdown(id: id) }
         #endif
     }
     #endif
@@ -99,6 +113,13 @@ final class AlarmService {
         return UUID(uuid: bytes)
     }
 
+    /// Si una alarma ya puesta se deja como está. Las que esperan su hora, mientras no
+    /// cambien. Una que suena o está pospuesta sigue hasta que la persona la detenga,
+    /// salvo que ya le haya puesto otra hora: esa es la que tiene que sonar.
+    static func stays(waiting: Bool, wanted: String?, placed: String?, current: Bool) -> Bool {
+        wanted != nil && wanted == placed || !waiting && current && wanted == nil
+    }
+
     // MARK: - Ponerlas en el iPhone
 
     /// Deja puestas las alarmas de `events` y ninguna otra. Devuelve las
@@ -118,7 +139,9 @@ final class AlarmService {
         #if canImport(AlarmKit)
         guard #available(iOS 26.0, *) else { return [] }
         let manager = AlarmManager.shared
-        let planned = Self.planned(events, now: now)
+        // Las del último minuto cuentan como puestas: una que empieza a sonar justo ahora
+        // parecía cambiada de hora, y ponerla de nuevo la callaba.
+        let planned = Self.planned(events, now: now.addingTimeInterval(-60))
         var records = UserDefaults.standard.dictionary(forKey: Self.recordsKey) as? [String: String] ?? [:]
         let set = (try? manager.alarms) ?? []
         guard !planned.isEmpty || !set.isEmpty else { return [] }
@@ -128,18 +151,15 @@ final class AlarmService {
         let current = Set(Self.all(events).map(\.id))
         var active = Set<UUID>()
         for alarm in set {
-            // Una que suena o está pospuesta sigue hasta que la persona la
-            // detenga; las demás, mientras no cambien.
-            let stays = alarm.state == .scheduled
-                ? wanted[alarm.id].map { $0 == records[alarm.id.uuidString] } ?? false
-                : current.contains(alarm.id)
+            let stays = Self.stays(waiting: alarm.state == .scheduled, wanted: wanted[alarm.id],
+                                   placed: records[alarm.id.uuidString], current: current.contains(alarm.id))
             if stays { active.insert(alarm.id) } else { try? manager.cancel(id: alarm.id) }
         }
 
         var ready = Set<UUID>(), failed = Set<UUID>()
         if !planned.isEmpty, manager.authorizationState == .notDetermined { _ = try? await manager.requestAuthorization() }
         if manager.authorizationState == .authorized {
-            for alarm in planned {
+            for alarm in planned where alarm.date > now || active.contains(alarm.id) {
                 if !active.contains(alarm.id) {
                     do { _ = try await manager.schedule(id: alarm.id, configuration: Self.configuration(for: alarm)) }
                     catch {

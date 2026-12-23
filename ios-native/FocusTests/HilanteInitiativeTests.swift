@@ -310,6 +310,28 @@ final class HilanteInitiativeTests: XCTestCase {
         XCTAssertNil(quiet.pendingHilanteInitiative, "Sin avisos activos no se proponen")
     }
 
+    /// Con las notificaciones bloqueadas proponía avisar y contestaba «Listo. Te aviso…».
+    func testWithoutPermissionAReminderIsNeitherPromisedNorProposed() throws {
+        for accepts in [true, false] {
+            FocusLocalStore.clearAll()
+            let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+            store.updateSettings { $0.notificationsEnabled = true; $0.remindersEnabled = true }
+            XCTAssertTrue(store.addEvent(FocusEvent(title: "Jugar fútbol", startTime: local(20), endTime: local(21), section: .entrenamiento)))
+            store.refreshHilanteInitiatives(now: local(15))
+            let pending = try XCTUnwrap(store.pendingHilanteInitiative)
+            XCTAssertEqual(pending.kind, .eventReminder)
+            store.testNotificationsDenied = true
+            if accepts {
+                XCTAssertTrue(store.acceptHilanteInitiative(pending.id, now: local(15, 1)))
+                XCTAssertEqual(store.novaMessages.last?.content, "No podré avisarte: Focus no tiene permiso de notificaciones en este iPhone.")
+                XCTAssertEqual(store.novaMessages.last?.actionLabels, [])
+            } else {
+                store.refreshHilanteInitiatives(now: local(15, 5))
+                XCTAssertNil(store.pendingHilanteInitiative, "Ya no se puede cumplir")
+            }
+        }
+    }
+
     func testPendingProposalExpiresWhenItsWindowPasses() throws {
         let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
         XCTAssertTrue(store.addTask(FocusTask(title: "Llamar al banco", dueDate: local(0))))

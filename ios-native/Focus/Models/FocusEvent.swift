@@ -157,12 +157,18 @@ struct FocusEvent: Identifiable, Codable, Hashable {
     var alertLabel: String? {
         let own = Set((reminderOffsets ?? []).filter { $0 >= 0 }).sorted(by: >)
         let text = own.map { $0 == 0 ? "a la hora" : Self.leadLabel($0) + " antes" }.joined(separator: " y ")
-        if alarm == true { return own.isEmpty || own == [0] ? "Alarma" : "Alarma " + text }
+        if alarm == true {
+            // Un iPhone que no puede poner alarmas no muestra una que no va a sonar.
+            if AlarmService.exists { return own.isEmpty || own == [0] ? "Alarma" : "Alarma " + text }
+            if own.isEmpty { return "A la hora" }
+        }
         if own.isEmpty { return reminderOffsets != nil && isReminder != true && effectiveSource == .local ? "Sin aviso" : nil }
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 
-    var alertSymbol: String { alarm == true ? "alarm" : reminderOffsets?.isEmpty == true ? "bell.slash" : "bell" }
+    var alertSymbol: String {
+        alarm == true ? (AlarmService.exists ? "alarm" : "bell") : reminderOffsets?.isEmpty == true ? "bell.slash" : "bell"
+    }
 
     /// Origen efectivo del evento. Si `source` es nil (data legacy) lo
     /// tratamos como `.local`.

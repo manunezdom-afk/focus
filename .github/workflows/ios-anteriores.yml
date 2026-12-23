@@ -1,17 +1,23 @@
-name: Focus en iOS 17 y 18
+name: Focus en iOS 17, 18 y 26
 # Focus funciona desde iOS 17, y el Mac del dueño solo tiene simuladores de iOS 26: así
 # llegó a la gente un build que no podía sincronizar en iOS 17 (22-12-2026).
 # Se corre a mano antes de repartir un build: gh workflow run ios-anteriores.yml
+# Con «avisos» suenan de verdad las notificaciones y, en iOS 26, las alarmas: aquí no
+# despiertan a nadie.
 on:
   workflow_dispatch:
     inputs:
       pruebas:
         description: Pruebas, separadas por espacios
-        default: FocusTests FocusUITests/FocusCoreFlowTests FocusUITests/HomePriorityUITests FocusUITests/AdviceSettingsUITests FocusUITests/HilantePresentationUITests FocusUITests/FocusTabUITests FocusUITests/HilanteFinalInteractionUITests/testLoadingAndSyncErrorDoNotClaimAnEmptyDay
+        default: FocusTests FocusUITests/FocusCoreFlowTests FocusUITests/HomePriorityUITests FocusUITests/AdviceSettingsUITests FocusUITests/HilantePresentationUITests FocusUITests/HomeCommitmentUITests FocusUITests/HomeReleaseCandidateUITests FocusUITests/FocusTabUITests FocusUITests/HilanteFinalInteractionUITests
+      avisos:
+        description: Esperar avisos de verdad (tarda más)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: ios-anteriores-${{ github.ref }}-${{ inputs.pruebas }}
+  group: ios-anteriores-${{ github.ref }}-${{ inputs.pruebas }}-${{ inputs.avisos }}
   cancel-in-progress: true
 jobs:
   iphone:
@@ -27,10 +33,14 @@ jobs:
             iphone: iPhone SE (3rd generation)
           - ios: '18.6'
             iphone: iPhone 16
+          - ios: '26.2'
+            iphone: iPhone 17
     env:
       IOS: ${{ matrix.ios }}
       IPHONE: ${{ matrix.iphone }}
       PRUEBAS: ${{ inputs.pruebas }}
+      # xcodebuild se la pasa a las pruebas sin el prefijo.
+      TEST_RUNNER_FOCUS_REAL_ALERTS: ${{ inputs.avisos && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,6 +79,16 @@ jobs:
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios -resultBundlePath resultado.xcresult \
             -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" test-without-building 2>&1 \
             | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE|identifier: '"
+      # Necesita el permiso de alarmas que acaba de dar testAnAlarmReallyRings.
+      - name: Alarma pospuesta y cambiada de hora
+        if: always() && inputs.avisos && startsWith(matrix.ios, '26')
+        run: |
+          set -o pipefail
+          xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios -resultBundlePath alarma.xcresult \
+            -parallel-testing-enabled NO -testLanguage es -testRegion CL \
+            -only-testing:FocusTests/FocusDataStoreTests/testMovingARingingAlarmPlacesItAtTheNewHour test-without-building 2>&1 \
+            | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|Executed|TEST EXECUTE"
       - name: Resumen
         if: always()
         run: |

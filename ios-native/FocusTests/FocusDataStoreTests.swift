@@ -205,6 +205,191 @@ final class FocusDataStoreTests: XCTestCase {
         XCTAssertEqual(store.events.map(\.id), [event.id])
     }
 
+    /// Al crear la cuenta, Hoy quedaba vacío y lo anotado antes parecía borrado.
+    func testWhatWasSavedWithoutAnAccountIsOfferedAndComesBackOnlyIfThereIsMore() async {
+        let store = makeStore(SyncFake())
+        let account = UUID()
+        func enter() async { store.applyAuthChange(accessToken: "test-only", userId: account); await store.fetchRemoteAndMerge() }
+        func leave() { store.applyAuthChange(accessToken: nil, userId: nil) }
+        XCTAssertTrue(store.addEvent(FocusEvent(title: "Despertar", startTime: Date().addingTimeInterval(3_600), reminderOffsets: [0], alarm: true)))
+        XCTAssertEqual(store.guestOffer, 0, "Sin cuenta no hay nada que llevar")
+        store.applyAuthChange(accessToken: "test-only", userId: account)
+        XCTAssertEqual(store.guestOffer, 0, "Primero hay que saber qué tiene la cuenta")
+        await store.fetchRemoteAndMerge()
+        XCTAssertTrue(store.events.isEmpty)
+        XCTAssertEqual(store.guestOffer, 1)
+        store.declineGuestOffer()
+        XCTAssertEqual(store.guestOffer, 0)
+        XCTAssertEqual(store.guestRecoveryCount, 1, "Sigue en Ajustes")
+
+        leave(); await enter()
+        XCTAssertEqual(store.guestOffer, 0, "Ya contestó")
+        leave()
+        XCTAssertTrue(store.addTask(FocusTask(title: "Comprar pan")))
+        await enter()
+        XCTAssertEqual(store.guestOffer, 2, "Hay algo más que antes")
+        XCTAssertTrue(store.importGuestDataIntoCurrentAccount())
+        XCTAssertEqual(store.guestOffer, 0)
+        XCTAssertEqual(store.events.map(\.alarm), [true], "La alarma también se lleva")
+        XCTAssertEqual(store.tasks.map(\.title), ["Comprar pan"])
+
+        // Lo que ya se llevó no vuelve aunque lo borre; lo que anote después, sí.
+        store.deleteEvent(store.events[0].id)
+        leave()
+        XCTAssertTrue(store.addTask(FocusTask(title: "Llamar al banco")))
+        await enter()
+        XCTAssertEqual(store.guestOffer, 1)
+        XCTAssertTrue(store.importGuestDataIntoCurrentAccount())
+        XCTAssertEqual(Set(store.tasks.map(\.title)), ["Comprar pan", "Llamar al banco"])
+        XCTAssertTrue(store.events.isEmpty)
+        XCTAssertTrue(store.importGuestDataIntoCurrentAccount())
+        XCTAssertEqual(store.tasks.count, 2)
+    }
+
+    /// Quien creyó que se había borrado lo volvió a escribir: añadirlo no puede repetirlo.
+    func testWhatWasWrittenAgainWithTheAccountIsNotDuplicated() async throws {
+        let store = makeStore(SyncFake())
+        let account = UUID(), at = Date().addingTimeInterval(7_200), old = Date().addingTimeInterval(-5 * 86_400)
+        XCTAssertTrue(store.addEvent(FocusEvent(title: "Dentista", startTime: at)))
+        let dentist = try XCTUnwrap(store.events.first?.id)
+        XCTAssertTrue(store.addTask(FocusTask(title: "Comprar pan")))
+        let bread = try XCTUnwrap(store.tasks.first?.id)
+        XCTAssertTrue(store.addTask(FocusTask(title: "Llevar la receta", linkedEventId: dentist, parentTaskId: bread)))
+        store.applyAuthChange(accessToken: "test-only", userId: account)
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(store.guestOffer, 3)
+        XCTAssertTrue(store.addEvent(FocusEvent(title: " dentista ", startTime: at)))
+        XCTAssertTrue(store.addTask(FocusTask(title: "comprar pan")))
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(store.guestOffer, 1, "Lo que ya está en la cuenta no se cuenta")
+        XCTAssertTrue(store.importGuestDataIntoCurrentAccount())
+        XCTAssertEqual(store.events.count, 1)
+        XCTAssertEqual(store.tasks.count, 2)
+        let recipe = try XCTUnwrap(store.tasks.first { $0.title == "Llevar la receta" })
+        XCTAssertEqual(recipe.linkedEventId, store.events.first?.id, "Sigue unida al evento de la cuenta")
+        XCTAssertEqual(recipe.parentTaskId, store.tasks.first { $0.title == "comprar pan" }?.id)
+        // Borrarlo después no lo trae de vuelta.
+        store.deleteEvent(store.events[0].id)
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(store.guestRecoveryCount, 0)
+
+        // Si todo ya pasó, no se pregunta nada: queda en Ajustes.
+        let other = makeStore(SyncFake())
+        other.applyAuthChange(accessToken: nil, userId: nil)
+        other.clearAllLocalData()
+        XCTAssertTrue(other.addEvent(FocusEvent(title: "Ya pasó", startTime: old)))
+        other.applyAuthChange(accessToken: "test-only", userId: UUID())
+        await other.fetchRemoteAndMerge()
+        XCTAssertEqual(other.guestOffer, 0)
+        XCTAssertEqual(other.guestRecoveryCount, 1)
+    }
+
+    /// Lo reescrito con la cuenta queda unido a su copia: moverlo o completarlo después
+    /// no puede hacer que Focus lo ofrezca otra vez y lo duplique.
+    func testWhatWasWrittenAgainIsNotOfferedAfterItChanges() async throws {
+        let store = makeStore(SyncFake())
+        let at = Date().addingTimeInterval(7_200)
+        XCTAssertTrue(store.addEvent(FocusEvent(title: "Dentista", startTime: at)))
+        XCTAssertTrue(store.addTask(FocusTask(title: "Comprar pan")))
+        store.applyAuthChange(accessToken: "test-only", userId: UUID())
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(store.guestOffer, 2)
+        store.declineGuestOffer()
+        XCTAssertTrue(store.addEvent(FocusEvent(title: "dentista", startTime: at.addingTimeInterval(300))))
+        XCTAssertTrue(store.addTask(FocusTask(title: "Comprar pan")))
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(store.guestRecoveryCount, 0)
+
+        var moved = try XCTUnwrap(store.events.first); moved.startTime = at.addingTimeInterval(86_400)
+        XCTAssertTrue(store.updateEvent(moved))
+        var bought = try XCTUnwrap(store.tasks.first); bought.done = true
+        XCTAssertTrue(store.updateTask(bought))
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(store.guestRecoveryCount, 0, "Ajustes tampoco las cuenta")
+        XCTAssertTrue(store.importGuestDataIntoCurrentAccount())
+        XCTAssertEqual([store.events.count, store.tasks.count], [1, 1])
+    }
+
+    /// «Ahora no» vale para lo que se ofreció, no para una cantidad.
+    func testDecliningRemembersWhatWasOfferedAndNotHowMany() async throws {
+        let store = makeStore(SyncFake())
+        let account = UUID()
+        func enter() async { store.applyAuthChange(accessToken: "test-only", userId: account); await store.fetchRemoteAndMerge() }
+        func leave() { store.applyAuthChange(accessToken: nil, userId: nil) }
+        for title in ["Pan", "Leche", "Queso"] { XCTAssertTrue(store.addTask(FocusTask(title: title))) }
+        await enter()
+        XCTAssertEqual(store.guestOffer, 3)
+        store.declineGuestOffer()
+        leave()
+        for task in store.tasks { store.deleteTask(task.id) }
+        for title in ["Llamar al banco", "Pagar la luz"] { XCTAssertTrue(store.addTask(FocusTask(title: title))) }
+        await enter()
+        XCTAssertEqual(store.guestOffer, 2, "Son otras cosas, aunque sean menos")
+    }
+
+    /// Lo que una cuenta ya se llevó no se le ofrece a otra persona en el mismo iPhone.
+    func testWhatAnAccountTookIsNotOfferedToTheNextOne() async throws {
+        let store = makeStore(SyncFake())
+        func enter(_ account: UUID) async { store.applyAuthChange(accessToken: "test-only", userId: account); await store.fetchRemoteAndMerge() }
+        XCTAssertTrue(store.addEvent(FocusEvent(title: "Dentista", startTime: Date().addingTimeInterval(7_200))))
+        await enter(UUID())
+        XCTAssertEqual(store.guestOffer, 1)
+        XCTAssertTrue(store.importGuestDataIntoCurrentAccount(onlyOffered: true))
+
+        let other = UUID()
+        await enter(other)
+        XCTAssertEqual(store.guestOffer, 0)
+        XCTAssertEqual(store.guestRecoveryCount, 1, "En Ajustes sigue estando")
+        store.applyAuthChange(accessToken: nil, userId: nil)
+        XCTAssertTrue(store.addTask(FocusTask(title: "Comprar pan")))
+        await enter(other)
+        XCTAssertEqual(store.guestOffer, 1)
+        XCTAssertTrue(store.importGuestDataIntoCurrentAccount(onlyOffered: true))
+        XCTAssertEqual(store.tasks.map(\.title), ["Comprar pan"])
+        XCTAssertTrue(store.events.isEmpty, "Hoy añade solo lo que ofreció")
+    }
+
+    /// Un recordatorio que nadie marcó sigue vigente aunque su hora haya pasado.
+    func testAnOverdueReminderIsStillWorthOffering() async {
+        let store = makeStore(SyncFake())
+        XCTAssertTrue(store.addEvent(FocusEvent(title: "Pagar la luz", startTime: Date().addingTimeInterval(-2 * 86_400), isReminder: true)))
+        store.applyAuthChange(accessToken: "test-only", userId: UUID())
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(store.guestOffer, 1)
+    }
+
+    /// Crear la cuenta volvía a encender los avisos que la persona había apagado.
+    func testWhatWasChosenWithoutAnAccountIsKeptWhenCreatingIt() {
+        UserDefaults.standard.removeObject(forKey: "focus.v2.welcomeAnswers")
+        let store = makeStore(SyncFake()), account = UUID()
+        store.updateSettings {
+            $0.appearance = .dark; $0.remindersEnabled = false; $0.eventAlertStyle = .start; $0.morningSummaryMinutes = 420
+            $0.showSystemCalendar = true; $0.proactiveAdviceEnabled = false
+            $0.preferredName = "Vale"; $0.assistantUsesCalendar = true; $0.dayNotesEnabled = true
+        }
+        store.applyAuthChange(accessToken: "uno", userId: account)
+        XCTAssertEqual(store.settings.appearance, .dark)
+        XCTAssertFalse(store.settings.remindersEnabled)
+        XCTAssertEqual(store.settings.eventAlertStyle, .start)
+        XCTAssertEqual(store.settings.morningSummaryMinutes, 420)
+        XCTAssertEqual(store.settings.showSystemCalendar, true)
+        XCTAssertEqual(store.settings.proactiveAdviceEnabled, false)
+        XCTAssertNil(store.settings.preferredName, "El nombre tiene su propia pregunta")
+        XCTAssertNil(store.settings.assistantUsesCalendar, "Lo que lee la IA se pregunta otra vez")
+        XCTAssertNil(store.settings.dayNotesEnabled)
+
+        // De vuelta en la cuenta manda lo suyo, y otra cuenta parte de cero.
+        store.updateSettings { $0.remindersEnabled = true }
+        store.applyAuthChange(accessToken: nil, userId: nil)
+        store.updateSettings { $0.appearance = .light }
+        store.applyAuthChange(accessToken: "uno", userId: account)
+        XCTAssertEqual(store.settings.appearance, .dark)
+        XCTAssertTrue(store.settings.remindersEnabled)
+        store.applyAuthChange(accessToken: "dos", userId: UUID())
+        XCTAssertEqual(store.settings.appearance, .system)
+        store.applyAuthChange(accessToken: nil, userId: nil)
+    }
+
     func testReminderPlanFiltersPastNegativeAndDuplicateOffsets() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let start = now.addingTimeInterval(600)
@@ -251,6 +436,46 @@ final class FocusDataStoreTests: XCTestCase {
                        "Número \(AlarmService.capacity)")
         // Una alarma no avisa además con una notificación, salvo que no haya podido ponerse.
         XCTAssertEqual(LocalNotificationService.plannedFireDates(for: wake, now: now), [wake.startTime])
+    }
+
+    /// Pospuesta y después cambiada de hora: seguía contando los minutos de la
+    /// posposición y a la hora nueva no sonaba.
+    func testASnoozedAlarmMovedToAnotherHourIsPlacedAgain() {
+        func stays(waiting: Bool, wanted: String?, placed: String? = "9:00", current: Bool = true) -> Bool {
+            AlarmService.stays(waiting: waiting, wanted: wanted, placed: placed, current: current)
+        }
+        XCTAssertTrue(stays(waiting: true, wanted: "9:00"))
+        XCTAssertFalse(stays(waiting: true, wanted: "10:00"), "Cambió de hora")
+        XCTAssertFalse(stays(waiting: true, wanted: nil), "Ya no la quiere")
+        XCTAssertFalse(stays(waiting: true, wanted: "9:00", placed: nil), "No se sabe con qué hora se puso")
+        XCTAssertTrue(stays(waiting: false, wanted: nil), "Suena o está pospuesta: la para la persona")
+        XCTAssertTrue(stays(waiting: false, wanted: "9:00"), "Empezó a sonar justo mientras se revisaba")
+        XCTAssertFalse(stays(waiting: false, wanted: "10:00"), "Pospuesta y cambiada: vale la hora nueva")
+        XCTAssertFalse(stays(waiting: false, wanted: nil, current: false), "La actividad ya no existe")
+    }
+
+    /// Lo mismo con las alarmas de verdad del iPhone. Suena un instante: solo con
+    /// `FOCUS_REAL_ALERTS=1` y el permiso dado.
+    func testMovingARingingAlarmPlacesItAtTheNewHour() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["FOCUS_REAL_ALERTS"] == "1", "Solo con las alarmas de verdad")
+        try XCTSkipUnless(AlarmService.shared.access == .authorized, "Falta el permiso de alarmas")
+        var event = FocusEvent(title: "Despertar QA", startTime: Date().addingTimeInterval(4), reminderOffsets: [0], alarm: true)
+        let placed = await AlarmService.shared.synchronize([event])
+        XCTAssertEqual(placed, [event.id])
+        func state() -> [String: String]? { AlarmService.shared.labAlarms.first { $0["id"] == event.id.uuidString } }
+        for _ in 0..<60 where state()?["estado"] != "alerting" { try await Task.sleep(for: .milliseconds(250)) }
+        XCTAssertEqual(state()?["estado"], "alerting")
+        AlarmService.shared.labSnooze(event.id)
+        for _ in 0..<20 where state()?["estado"] != "countdown" { try await Task.sleep(for: .milliseconds(250)) }
+        XCTAssertEqual(state()?["estado"], "countdown", "Pospuesta")
+        event.startTime = Date().addingTimeInterval(3_600)
+        _ = await AlarmService.shared.synchronize([event])
+        XCTAssertEqual(state()?["estado"], "scheduled")
+        let clock = ISO8601DateFormatter()
+        let hour = try XCTUnwrap(state()?["hora"].flatMap(clock.date(from:)))
+        XCTAssertEqual(hour.timeIntervalSince(event.startTime), 0, accuracy: 1)
+        _ = await AlarmService.shared.synchronize([])
+        XCTAssertNil(state())
     }
 
     func testSettingsWriteFailurePreservesPreviousPreference() throws {
@@ -324,6 +549,74 @@ final class FocusDataStoreTests: XCTestCase {
         XCTAssertFalse(AuthStore.requiresLogin(after: AuthError.network("offline")))
         XCTAssertFalse(AuthStore.requiresLogin(after: AuthError.unknown("HTTP 503")))
         XCTAssertTrue(AuthStore.requiresLogin(after: AuthError.otpExpired))
+        // Lo que contesta Supabase cuando la sesión se cerró desde la web: antes se
+        // tomaba por un corte y la app le echaba la culpa a la conexión para siempre.
+        func verdict(_ status: Int, _ body: String) -> Bool {
+            AuthStore.requiresLogin(after: AuthService.refreshError(status: status, data: Data(body.utf8)))
+        }
+        for (status, body) in [
+            (400, #"{"code":400,"error_code":"refresh_token_not_found","msg":"Invalid Refresh Token: Refresh Token Not Found"}"#),
+            (400, #"{"code":400,"error_code":"validation_failed","msg":"Refresh token is not valid"}"#),
+            (400, #"{"error":"invalid_grant","error_description":"Invalid Refresh Token: Already Used"}"#),
+            (403, #"{"code":403,"error_code":"user_banned","msg":"User is banned"}"#),
+            (401, #"{"code":"session_not_found","msg":"Session not found"}"#)
+        ] { XCTAssertTrue(verdict(status, body), body) }
+        for (status, body) in [
+            (400, ""), (400, "<html>Bad Request</html>"), (401, #"{"message":"Invalid API key"}"#), (403, "<html>Inicia sesión en el wifi</html>"),
+            (429, #"{"code":429,"error_code":"over_request_rate_limit","msg":"Request rate limit reached"}"#),
+            (500, #"{"code":500,"error_code":"unexpected_failure","msg":"invalid connection"}"#), (408, ""), (502, "Bad gateway"), (503, "")
+        ] { XCTAssertFalse(verdict(status, body), "\(status) \(body)") }
+    }
+
+    /// La sesión se cerró desde la web: la cuenta sigue abierta en el iPhone, con su día y
+    /// sus avisos, también mientras se pide el código. Antes aparecía la bienvenida.
+    func testAnEndedSessionKeepsTheAccountOpenUntilSigningInAgain() {
+        let auth = AuthStore()
+        let session = SupabaseSession(accessToken: "A", refreshToken: "r", expiresAt: .distantPast,
+                                      userId: UUID().uuidString, email: "qa@example.com", fullName: "")
+        auth.state = .loggedIn(session)
+        auth.refreshFailed(AuthError.network("offline"), for: session)
+        XCTAssertNil(auth.endedSession, "Un corte no cierra nada")
+        auth.refreshFailed(AuthError.otpExpired, for: session)
+        XCTAssertEqual(auth.endedSession, session)
+        XCTAssertEqual(auth.state, .loggedIn(session), "Su día sigue a la vista")
+
+        auth.signInAgain()
+        XCTAssertEqual(auth.state, .loggedOut, "Abre el inicio de sesión")
+        XCTAssertEqual(auth.openSession, session, "Sin soltar la cuenta")
+        auth.state = .codeSent(email: session.email)
+        XCTAssertEqual(auth.openSession, session)
+        auth.changeEmail()
+        XCTAssertEqual(auth.openSession, session)
+        auth.returnToEndedSession()
+        XCTAssertEqual(auth.state, .loggedIn(session), "«Ahora no» vuelve a su día")
+        XCTAssertNotNil(auth.endedSession, "Y lo sigue pidiendo")
+
+        auth.signOut()
+        XCTAssertNil(auth.openSession)
+        XCTAssertNil(auth.endedSession)
+    }
+
+    func testWhatWasSavedWithTheSessionEndedUploadsAfterSigningInAgain() async throws {
+        let fake = SyncFake(), account = UUID()
+        let store = makeStore(fake)
+        store.applyAuthChange(accessToken: "viejo", userId: account)
+        await store.fetchRemoteAndMerge()
+        let generation = store.accountGeneration
+        fake.offline = true
+        store.sessionChanged(ended: true)
+        store.addEvent(FocusEvent(title: "Dentista QA", startTime: Date().addingTimeInterval(7_200)))
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(store.pendingSyncCount, 1)
+
+        fake.offline = false
+        store.sessionChanged(ended: false)
+        store.applyAuthChange(accessToken: "nuevo", userId: account)
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(store.pendingSyncCount, 0)
+        XCTAssertEqual(fake.uploadedTitles, ["Dentista QA"])
+        XCTAssertEqual(store.accountGeneration, generation, "Nunca se soltó la cuenta")
+        store.applyAuthChange(accessToken: nil, userId: nil)
     }
 
     func testIPhoneCalendarEventIsRemovedFromFocusWithoutTouchingFocusEvents() {

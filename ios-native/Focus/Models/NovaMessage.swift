@@ -11,19 +11,23 @@ struct NovaMessage: Identifiable, Codable, Hashable {
     var content: String
     var timestamp: Date
     var actionLabels: [String]
+    /// Un aviso de que el mensaje de arriba no se pudo procesar. `nil` en lo demás.
+    var failed: Bool?
 
     init(
         id: UUID = UUID(),
         role: NovaRole,
         content: String,
         timestamp: Date = Date(),
-        actionLabels: [String] = []
+        actionLabels: [String] = [],
+        failed: Bool? = nil
     ) {
         self.id = id
         self.role = role
         self.content = content
         self.timestamp = timestamp
         self.actionLabels = actionLabels
+        self.failed = failed
     }
 }
 

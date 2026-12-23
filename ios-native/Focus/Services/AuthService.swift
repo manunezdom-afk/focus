@@ -202,6 +202,7 @@ enum AuthService {
             }
 
             // Errores de Supabase
+            if http.statusCode == 429 { throw AuthError.rateLimited }
             let body = try? decoder.decode(ErrorBody.self, from: data)
             let raw = body?.error_description ?? body?.msg ?? body?.error ?? ""
             let msg = raw.lowercased()
@@ -375,13 +376,7 @@ enum AuthService {
             }
 
             // Errores: refresh token vencido/revocado → forzar re-login.
-            let body = try? decoder.decode(ErrorBody.self, from: data)
-            let raw = body?.error_description ?? body?.msg ?? body?.error ?? ""
-            let msg = raw.lowercased()
-            if msg.contains("expired") || msg.contains("invalid") || http.statusCode == 401 {
-                throw AuthError.otpExpired
-            }
-            throw AuthError.unknown(raw.isEmpty ? "HTTP \(http.statusCode)" : raw)
+            throw refreshError(status: http.statusCode, data: data)
         } catch let err as AuthError {
             throw err
         } catch let err as URLError {
@@ -389,6 +384,24 @@ enum AuthService {
         } catch {
             throw AuthError.network(error.localizedDescription)
         }
+    }
+
+    /// `code` viene como número en unas respuestas y como texto en otras: leerlo botaba la
+    /// respuesta entera y la app nunca sabía por qué no podía renovar.
+    private struct RefreshErrorBody: Decodable {
+        let error_description: String?
+        let error_code: String?
+        let msg: String?
+    }
+
+    /// Supabase dijo que esa sesión ya no existe (se cerró desde la web o en otro aparato):
+    /// hay que entrar otra vez. Un corte, un límite de intentos o la página de otro (el
+    /// portal de un hotel, un filtro) son pasajeros, y la sesión se conserva.
+    static func refreshError(status: Int, data: Data) -> AuthError {
+        let body = try? decoder.decode(RefreshErrorBody.self, from: data)
+        let reason = body?.error_description ?? body?.msg ?? body?.error_code ?? ""
+        if [400, 401, 403].contains(status), !reason.isEmpty { return .otpExpired }
+        return .unknown(reason.isEmpty ? "HTTP \(status)" : reason)
     }
 
     // MARK: - Sign out

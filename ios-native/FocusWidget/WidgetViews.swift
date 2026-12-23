@@ -585,11 +585,20 @@ private struct TodayMedium: View {
     let entry: FocusWidgetEntry
     let palette: WidgetPalette
 
+    /// En un iPhone SE o mini hay menos alto: las mismas filas, más juntas.
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            list(row: 26, spacing: 6)
+            list(row: 24, spacing: 3)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func list(row height: CGFloat, spacing: CGFloat) -> some View {
         let split = WidgetLayout.split(events: entry.agenda.count, tasks: entry.tasks.count, slots: 3, preferredTasks: 1)
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             WidgetHeader(title: entry.greeting, trailing: WidgetFormat.dayShort(entry.reference), palette: palette)
-            Spacer(minLength: 6)
+            Spacer(minLength: spacing)
             if split.events + split.tasks == 0 {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -608,12 +617,12 @@ private struct TodayMedium: View {
                 Spacer(minLength: 0)
             } else {
                 let times = entry.agenda.prefix(split.events).map { WidgetFormat.time($0.start) }
-                VStack(spacing: 6) {
+                VStack(spacing: spacing) {
                     ForEach(entry.agenda.prefix(split.events)) { event in
-                        WidgetEventRow(event: event, entry: entry, palette: palette, timeColumn: times).frame(height: 26)
+                        WidgetEventRow(event: event, entry: entry, palette: palette, timeColumn: times).frame(height: height)
                     }
                     ForEach(entry.tasks.prefix(split.tasks)) { row in
-                        WidgetTaskRow(row: row, entry: entry, palette: palette).frame(height: 26)
+                        WidgetTaskRow(row: row, entry: entry, palette: palette).frame(height: height)
                     }
                 }
                 Spacer(minLength: 0)
@@ -622,7 +631,7 @@ private struct TodayMedium: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 
@@ -630,9 +639,23 @@ private struct TodayLarge: View {
     let entry: FocusWidgetEntry
     let palette: WidgetPalette
 
+    /// Las filas que caben dependen del iPhone: siete en un Pro Max, menos en
+    /// los demás. Con siete fijas, en un SE se cortaban el saludo y el final. El
+    /// pie cuenta lo que queda fuera.
     var body: some View {
-        let split = WidgetLayout.split(events: entry.agenda.count, tasks: entry.tasks.count, slots: 7, preferredTasks: 3)
-        VStack(alignment: .leading, spacing: 0) {
+        ViewThatFits(in: .vertical) {
+            list(slots: 7, tasks: 3)
+            list(slots: 6, tasks: 3)
+            list(slots: 5, tasks: 2)
+            list(slots: 4, tasks: 2)
+            list(slots: 3, tasks: 1)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func list(slots: Int, tasks: Int) -> some View {
+        let split = WidgetLayout.split(events: entry.agenda.count, tasks: entry.tasks.count, slots: slots, preferredTasks: tasks)
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 8) {
                 WidgetOrbits(size: 24, palette: palette)
                 VStack(alignment: .leading, spacing: 1) {
@@ -679,7 +702,7 @@ private struct TodayLarge: View {
                 WidgetFootnote(text: text, palette: palette)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private func section(_ title: String) -> some View {
@@ -957,7 +980,8 @@ private struct TasksCircular: View {
 /// `--widget-preview=empty`, sin nada; `--widget-preview=now`, con una
 /// actividad en curso y un pendiente recién marcado; `--widget-preview=real`,
 /// con lo que la app dejó para los widgets. Son las mismas vistas que usa la
-/// extensión, en las medidas de un iPhone de 393 puntos de ancho.
+/// extensión, en las medidas del iPhone más ancho; «Hoy» va también en las de un
+/// iPhone SE, donde entra menos.
 struct WidgetGalleryView: View {
     private let entry: FocusWidgetEntry
 
@@ -987,6 +1011,8 @@ struct WidgetGalleryView: View {
                 tile(width: 364, height: 170) { FocusTodayWidgetView(entry: entry, family: .systemMedium) }
                 tile(width: 364, height: 170) { FocusTasksWidgetView(entry: entry, family: .systemMedium) }
                 tile(width: 364, height: 382) { FocusTodayWidgetView(entry: entry, family: .systemLarge) }
+                tile(width: 321, height: 148) { FocusTodayWidgetView(entry: entry, family: .systemMedium) }
+                tile(width: 321, height: 324) { FocusTodayWidgetView(entry: entry, family: .systemLarge) }
                 lockScreen
             }
             .padding(.vertical, 14)

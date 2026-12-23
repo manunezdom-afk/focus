@@ -299,6 +299,9 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     /// `.denied` y el caller mostrará un mensaje.
     @discardableResult
     func requestAuthorization() async -> UNAuthorizationStatus {
+        #if DEBUG
+        if let status = Self.testStatus { return status }
+        #endif
         let center = UNUserNotificationCenter.current()
         let current = await center.notificationSettings().authorizationStatus
         // Si ya hay decisión, respetamos. iOS no muestra prompt dos veces.
@@ -322,8 +325,15 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
 
     /// Estado actual del permiso. No bloquea ni dispara prompt.
     func currentStatus() async -> UNAuthorizationStatus {
-        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        #if DEBUG
+        if let status = Self.testStatus { return status }
+        #endif
+        return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
+
+    #if DEBUG
+    static var testStatus: UNAuthorizationStatus?
+    #endif
 
     // MARK: - Scheduling
 
@@ -398,14 +408,11 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let scheduled = ours.filter { !$0.identifier.hasPrefix(FocusAlerts.snoozePrefix) }
 
         let available = max(0, 64 - (pending.count - ours.count) - (snoozed.count - staleSnoozes.count))
-        let summaries = Array(plan.summaries.filter { $0.fireDate > now }.prefix(min(MorningSummary.daysAhead, available)))
-        let notes = Array(plan.notes.filter { $0.at > now }.sorted { $0.at < $1.at }.prefix(max(0, min(6, available - summaries.count))))
-        let alerts = FocusAlerts.plannedAlerts(
-            reminders: Self.plannedWindow(events: events, now: now, capacity: 64, standard: plan.standardAlerts),
-            tasks: TaskAlert.plan(tasks: tasks, events: events, now: now),
-            capacity: available - summaries.count - notes.count
-        )
-        var desired: [UNNotificationRequest] = alerts.compactMap { alert in
+        // Persist scheduled times per account. Clearing a delivered notification
+        // while Focus is closed must not release that day's allowance again.
+        let bookings = FocusLocalStore.load([String: Date].self, forKey: .adviceBookings) ?? [:]
+        let share = Self.share(plan, events: events, tasks: tasks, bookings: bookings, available: available, now: now)
+        var desired: [UNNotificationRequest] = share.alerts.compactMap { alert in
             switch alert {
             case .event(let id, let fireDate):
                 return byID[id].map {
@@ -417,16 +424,12 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
                 }
             }
         }
-        desired.append(contentsOf: summaries.map { FocusAlerts.summaryRequest($0, owner: snapshot.owner) })
-        desired.append(contentsOf: notes.map { FocusAlerts.noteRequest($0, owner: snapshot.owner) })
-        // Persist scheduled times per account. Clearing a delivered notification
-        // while Focus is closed must not release that day's allowance again.
-        let bookings = FocusLocalStore.load([String: Date].self, forKey: .adviceBookings) ?? [:]
-        let tips = Self.availableAdvice(plan.advice, bookings: bookings, now: now, capacity: available - desired.count)
+        desired.append(contentsOf: share.summaries.map { FocusAlerts.summaryRequest($0, owner: snapshot.owner) })
+        desired.append(contentsOf: share.notes.map { FocusAlerts.noteRequest($0, owner: snapshot.owner) })
         var reserved = bookings.filter { $0.value <= now && now.timeIntervalSince($0.value) < 2 * 86_400 }
-        for tip in tips { reserved[tip.id] = tip.fireDate }
+        for tip in share.tips { reserved[tip.id] = tip.fireDate }
         if bookings == reserved || FocusLocalStore.saveSync(reserved, forKey: .adviceBookings) {
-            desired.append(contentsOf: tips.map { Self.adviceRequest($0, owner: snapshot.owner) })
+            desired.append(contentsOf: share.tips.map { Self.adviceRequest($0, owner: snapshot.owner) })
         }
 
         let changes = Self.queueChanges(pending: scheduled, desired: desired)
@@ -453,6 +456,32 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         guard current(snapshot) else { return }
         let old = Self.stale(delivered.map { ($0.request.identifier, $0.date) }, now: Date())
         if !old.isEmpty { center.removeDeliveredNotifications(withIdentifiers: old) }
+    }
+
+    /// Lo que entra en los lugares libres del iPhone.
+    struct Share {
+        var summaries: [MorningSummary]
+        var notes: [DayNote]
+        var tips: [ProactiveAdvice]
+        var alerts: [FocusAlerts.Planned]
+    }
+
+    /// Reparte los lugares libres. El resumen, los mensajes y los consejos son
+    /// pocos y para hoy o mañana, así que toman el suyo primero; los avisos de
+    /// actividades usan el resto, por orden de llegada. Al revés, quien tenía unas
+    /// 30 actividades por delante no recibía ningún consejo: el aviso más lejano,
+    /// de aquí a un mes, ocupaba su lugar. Ese entra cuando se libera uno.
+    static func share(_ plan: QueuePlan, events: [FocusEvent], tasks: [FocusTask], bookings: [String: Date],
+                      available: Int, now: Date) -> Share {
+        let summaries = Array(plan.summaries.filter { $0.fireDate > now }.prefix(min(MorningSummary.daysAhead, available)))
+        let notes = Array(plan.notes.filter { $0.at > now }.sorted { $0.at < $1.at }.prefix(max(0, min(6, available - summaries.count))))
+        let tips = availableAdvice(plan.advice, bookings: bookings, now: now, capacity: available - summaries.count - notes.count)
+        let alerts = FocusAlerts.plannedAlerts(
+            reminders: plannedWindow(events: events, now: now, capacity: 64, standard: plan.standardAlerts),
+            tasks: TaskAlert.plan(tasks: tasks, events: events, now: now),
+            capacity: available - summaries.count - notes.count - tips.count
+        )
+        return Share(summaries: summaries, notes: notes, tips: tips, alerts: alerts)
     }
 
     /// Con Focus abierto ya se ve lo de ahora: se retiran los consejos, mensajes y

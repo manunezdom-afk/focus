@@ -132,6 +132,7 @@ struct TareasView: View {
                                     .font(.title2)
                                     .foregroundStyle(task.done ? Theme.Colors.success : Theme.Colors.focusAccent)
                                     .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
                             .accessibilityLabel(task.done ? "Marcar como pendiente: \(task.title)" : "Completar: \(task.title)")
@@ -169,6 +170,7 @@ struct TareasView: View {
                                 } label: {
                                     Image(systemName: expandedTaskIds.contains(task.id) ? "chevron.up" : "chevron.down")
                                         .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel("Subtareas: \(task.completedSubtaskCount) de \(task.subtasks.count) completadas")
@@ -184,6 +186,7 @@ struct TareasView: View {
                                         .foregroundStyle(Theme.Colors.textSecondary)
                                         .strikethrough(subtask.isCompleted)
                                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
                                 .padding(.leading, 52)
@@ -248,6 +251,7 @@ struct NuevaTareaSheet: View {
     @State private var dueDate: Date
     @State private var dueTime: Date
     @State private var saveError: String?
+    @FocusState private var titleFocused: Bool
 
     init(onSave: @escaping (FocusTask) -> Bool) {
         self.init(original: nil, onSave: onSave)
@@ -282,6 +286,7 @@ struct NuevaTareaSheet: View {
                 Section("Qué necesitas hacer") {
                     TextField("Título de la tarea", text: $title, axis: .vertical)
                         .lineLimit(1...5)
+                        .titleField($title, focused: $titleFocused)
                         .accessibilityIdentifier("task.title")
                 }
                 Section {
@@ -311,6 +316,7 @@ struct NuevaTareaSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.immediately)
             .background(Theme.Colors.background)
             .tint(Theme.Colors.focusAccent)
             .navigationTitle(original == nil ? "Nueva tarea" : "Editar tarea")

@@ -16,6 +16,80 @@ final class HilantePresentationTests: XCTestCase {
         XCTAssertLessThan(long.absoluteString.count, 3_000)
     }
 
+    @MainActor private final class Field: ObservableObject {
+        @Published var text = ""
+        @Published var focused = false
+        @Published var height: CGFloat = 44
+        @Published var placeholder = "Escribe"
+    }
+    private struct FieldHost: View {
+        @ObservedObject var field: Field
+        var body: some View {
+            HilanteTextInput(text: field.text, focused: field.focused,
+                             onTextChange: { field.text = $0 }, onFocusChange: { field.focused = $0 },
+                             height: $field.height, placeholder: field.placeholder, identifier: "field.test")
+                .frame(height: field.height)
+        }
+    }
+    /// El teclado de iOS corrige la última palabra justo cuando se cierra.
+    @MainActor private final class CorrectsWhenClosing: NSObject, UITextViewDelegate {
+        let coordinator: HilanteTextInput.Coordinator
+        init(_ coordinator: HilanteTextInput.Coordinator) { self.coordinator = coordinator }
+        func textViewDidBeginEditing(_ textView: UITextView) { coordinator.textViewDidBeginEditing(textView) }
+        func textViewDidChange(_ textView: UITextView) { coordinator.textViewDidChange(textView) }
+        func textViewDidEndEditing(_ textView: UITextView) {
+            textView.text = "mañana fútbol"
+            coordinator.textViewDidChange(textView)
+            coordinator.textViewDidEndEditing(textView)
+        }
+    }
+
+    /// Enviar vacía el campo y esconde el teclado en el mismo paso. Esconderlo mientras
+    /// SwiftUI dibujaba la pantalla dejaba la app congelada en iOS 26.
+    @MainActor func testDrawingNeverMovesTheKeyboardAndASentTextDoesNotComeBack() async throws {
+        let field = Field()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: FieldHost(field: field))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func find(_ view: UIView) -> HilanteTextInput.ComposerTextView? {
+            view as? HilanteTextInput.ComposerTextView ?? view.subviews.lazy.compactMap(find).first
+        }
+        func wait(_ what: String, _ ready: () -> Bool) async {
+            for _ in 0..<100 where !ready() { try? await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertTrue(ready(), what)
+        }
+        await wait("Aparece el campo") { find(host.view) != nil }
+        let input = try XCTUnwrap(find(host.view))
+        let keyboard = CorrectsWhenClosing(try XCTUnwrap(input.delegate as? HilanteTextInput.Coordinator))
+        input.delegate = keyboard
+
+        field.focused = true
+        await wait("Se puede escribir") { input.isFirstResponder }
+        input.insertText("mañana futbol")
+        await wait("Llega lo escrito") { field.text == "mañana futbol" }
+
+        field.text = ""; field.focused = false; field.placeholder = "Enviado"
+        host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+        XCTAssertEqual(input.placeholderLabel.text, "Enviado", "Ya se dibujó")
+        XCTAssertTrue(input.isFirstResponder, "Dibujar no toca el teclado")
+        await wait("Después se esconde") { !input.isFirstResponder }
+        await wait("Y el campo queda vacío") { input.text.isEmpty }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(field.text, "", "La corrección tardía no devuelve lo enviado")
+        XCTAssertEqual(input.text, "")
+
+        // Sin enviar, esa corrección sí es lo que la persona quería escribir.
+        field.focused = true
+        await wait("Se puede volver a escribir") { input.isFirstResponder }
+        input.insertText("mañana futbol")
+        await wait("Llega lo escrito otra vez") { field.text == "mañana futbol" }
+        field.focused = false
+        await wait("Queda corregido") { field.text == "mañana fútbol" && input.text == "mañana fútbol" }
+    }
+
     func testReplyLifetimeAndConfirmedReceipt() {
         let now = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
         var reply = NovaMessage(role: .nova, content: "**Paso siguiente**", timestamp: now)

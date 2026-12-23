@@ -366,8 +366,9 @@ private struct CalendarEventCard: View {
     let event: FocusEvent
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    /// Con letra grande la hora va arriba, igual que en Hoy: al lado partía las palabras.
     private var layout: AnyLayout {
-        dynamicTypeSize.isAccessibilitySize
+        dynamicTypeSize >= .xLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
     }
@@ -439,6 +440,7 @@ struct NuevoEventoSheet: View {
     @State private var reminder: Int?
     @State private var alarm: Bool
     @State private var saveError: String?
+    @FocusState private var titleFocused: Bool
 
     init(initialDate: Date, onSave: @escaping (FocusEvent) -> Bool) {
         self.init(original: nil, initialDate: initialDate, onSave: onSave)
@@ -490,12 +492,18 @@ struct NuevoEventoSheet: View {
                 Section("Qué tienes planeado") {
                     TextField("Título del evento", text: $title, axis: .vertical)
                         .lineLimit(1...5)
+                        .titleField($title, focused: $titleFocused)
                         .accessibilityIdentifier("event.title")
                 }
 
                 Section {
                     DatePicker("Inicio", selection: $startTime, displayedComponents: [.date, .hourAndMinute])
                         .accessibilityIdentifier("event.start")
+                        // La duración se conserva: pasar una cena a las 18:00 no puede
+                        // dejar el término a las 10:00 y «Guardar» apagado.
+                        .onChange(of: startTime) { before, now in
+                            endTime = Self.end(endTime, whenStartMovesFrom: before, to: now)
+                        }
                     Toggle("Hora de término", isOn: $hasEndTime)
                         .accessibilityIdentifier("event.hasEndTime")
                     if hasEndTime {
@@ -519,6 +527,7 @@ struct NuevoEventoSheet: View {
 
                 Section {
                     Picker("Aviso", selection: reminderBinding) {
+                        if staysInIPhoneCalendar { Text("El de tu calendario").tag(Self.calendarAlert) }
                         Text("Sin aviso").tag(Self.noAlert)
                         Text("A la hora").tag(0)
                         ForEach(Self.leads, id: \.self) { lead in
@@ -534,11 +543,7 @@ struct NuevoEventoSheet: View {
                             .accessibilityIdentifier("event.alarm")
                     }
                 } footer: {
-                    if alarm {
-                        Text("Suena aunque el iPhone esté en silencio, como la alarma del reloj.")
-                    } else if store.notificationPermissionDenied {
-                        Text("Focus no tiene permiso de notificaciones en este iPhone.")
-                    }
+                    if let alertFootnote { Text(alertFootnote).accessibilityIdentifier("event.alertNote") }
                 }
 
                 Section("Detalles") {
@@ -558,6 +563,7 @@ struct NuevoEventoSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.immediately)
             .background(Theme.Colors.background)
             .tint(Theme.Colors.focusAccent)
             .navigationTitle(original == nil ? "Nuevo evento" : "Editar evento")
@@ -576,6 +582,12 @@ struct NuevoEventoSheet: View {
         }
     }
 
+    /// Si el término estaba antes del inicio, la persona lo puso primero: ya dijo a qué
+    /// hora acaba y no hay una duración que conservar.
+    static func end(_ end: Date, whenStartMovesFrom before: Date, to now: Date) -> Date {
+        end > before ? end.addingTimeInterval(now.timeIntervalSince(before)) : end
+    }
+
     private var comesFromIPhone: Bool { original?.effectiveSource == .apple }
 
     private var canSave: Bool {
@@ -587,11 +599,14 @@ struct NuevoEventoSheet: View {
     private static let noAlert = -1
     /// Avisos que no están en la lista («20 minutos antes»): se conservan.
     private static let ownAlerts = -2
+    /// Un evento del iPhone que Focus solo muestra: el aviso lo da el Calendario.
+    private static let calendarAlert = -3
     private static let leads = [5, 10, 15, 30, 60, 1440]
 
     /// Lo que muestra la lista sin que la persona haya tocado nada: lo guardado
     /// o, si nadie eligió, el aviso de siempre.
     private var savedReminder: Int {
+        if staysInIPhoneCalendar { return Self.calendarAlert }
         let offsets = original?.alertOffsets(standard: store.settings.eventAlerts.offsets) ?? store.settings.eventAlerts.offsets
         if offsets.isEmpty { return Self.noAlert }
         if offsets == [0] { return 0 }
@@ -600,11 +615,35 @@ struct NuevoEventoSheet: View {
 
     private var reminderSelection: Int { reminder ?? savedReminder }
 
+    /// Mientras no se cambie nada más, el evento sigue siendo del iPhone y Focus no lo
+    /// avisa. Decir «10 minutos antes» era prometer un aviso que no llegaba.
+    private var staysInIPhoneCalendar: Bool {
+        comesFromIPhone && !alarm && draft == original
+    }
+
     private var reminderBinding: Binding<Int> {
         Binding(get: { reminderSelection }, set: { value in
-            reminder = value
+            reminder = value == Self.calendarAlert ? nil : value
             if value == Self.noAlert { alarm = false }
         })
+    }
+
+    /// Lo que va a pasar de verdad en este iPhone.
+    private var alertFootnote: String? {
+        let access = AlarmService.shared.access
+        if alarm, access == .authorized || access == .notDetermined {
+            return "Suena aunque el iPhone esté en silencio, como la alarma del reloj."
+        }
+        guard alarm || reminderSelection != Self.noAlert else { return nil }
+        if reminderSelection == Self.calendarAlert {
+            return "Focus no avisa este evento: lo hace el Calendario de tu iPhone, si le pusiste una alerta. Si eliges otro aviso, te avisa Focus."
+        }
+        if !alarm, !store.settings.remindersEnabled { return "No te avisará: los avisos están apagados en Ajustes de Focus." }
+        if store.notificationsDenied { return "Focus no tiene permiso de notificaciones en este iPhone." }
+        guard alarm else { return nil }
+        return access == .denied
+            ? "Te llegará una notificación. Para que suene como alarma, permite las alarmas de Focus en Ajustes del iPhone."
+            : AlarmService.onlyNotifies + " Desde iOS 26, Focus puede poner una alarma de verdad."
     }
 
     /// Una alarma suena a la hora, no también 10 minutos antes, salvo que la
@@ -616,15 +655,17 @@ struct NuevoEventoSheet: View {
         })
     }
 
-    private func save() {
-        guard canSave else { return }
-        let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        var event = original ?? FocusEvent(title: cleaned, startTime: startTime, section: .personal)
-        event.title = cleaned
-        let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanLocation = location.trimmingCharacters(in: .whitespacesAndNewlines)
-        event.notes = cleanNotes.isEmpty ? nil : cleanNotes
-        event.location = cleanLocation.isEmpty ? nil : cleanLocation
+    /// El evento con lo escrito en la ficha, salvo el aviso y la alarma. Lo que nadie
+    /// cambió queda idéntico, también con los espacios que traiga del Calendario.
+    private var draft: FocusEvent {
+        func clean(_ text: String?) -> String? {
+            let value = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : value
+        }
+        var event = original ?? FocusEvent(title: clean(title) ?? "", startTime: startTime, section: .personal)
+        if clean(title) != clean(original?.title) { event.title = clean(title) ?? "" }
+        if clean(notes) != clean(original?.notes) { event.notes = clean(notes) }
+        if clean(location) != clean(original?.location) { event.location = clean(location) }
         event.startTime = startTime
         event.section = section
         let originalHasEnd = original.map { $0.endTime != nil && !$0.displayAsPointInTime } ?? true
@@ -632,7 +673,12 @@ struct NuevoEventoSheet: View {
             event.endTime = hasEndTime ? endTime : nil
             event.inferredDuration = hasEndTime ? false : true
         }
+        return event
+    }
 
+    private func save() {
+        guard canSave else { return }
+        var event = draft
         // Preserve every untouched field, including completion, links,
         // custom reminder notes, subtitle and external calendar metadata.
         if let reminder, reminder != savedReminder {
@@ -762,6 +808,8 @@ private struct MonthGridView: View {
                 )
                 .focusCardShadow()
         )
+        // El día también cambia desde fuera: al guardar un evento de otro mes.
+        .onChange(of: anchorDate) { monthOffset = 0 }
     }
 
     @ViewBuilder
@@ -771,6 +819,8 @@ private struct MonthGridView: View {
             let selected = isSelected(day)
             let isToday = calendar.isDateInToday(day)
             Button {
+                // El mes que se ve pasa a ser el del día tocado: sin esto se sumaba dos veces.
+                monthOffset = 0
                 onTapDay(day)
             } label: {
                 VStack(spacing: 2) {
@@ -787,6 +837,7 @@ private struct MonthGridView: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(selected ? Theme.Colors.focusAccent : Color.clear)
                 )
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
@@ -812,13 +863,12 @@ struct EventDeletionUndoBanner: View {
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("Deshacer") {
+            Button {
                 if !store.undoEventDeletion(receipt) {
                     toast.show(.warning(store.localSaveError ?? "Ya no se puede deshacer este cambio."))
                 }
-            }
+            } label: { Text("Deshacer").focusTapTarget() }
             .font(.subheadline.weight(.semibold))
-            .frame(minHeight: 44)
             .accessibilityIdentifier(identifier)
         }
         .padding(.horizontal, 16)

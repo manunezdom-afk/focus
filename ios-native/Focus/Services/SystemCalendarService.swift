@@ -93,6 +93,7 @@ final class SystemCalendarService {
 
         let occurrence = "\(ek.eventIdentifier ?? title)|\(start.timeIntervalSince1970)"
         let notes = ek.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let place = ek.location?.trimmingCharacters(in: .whitespacesAndNewlines)
 
         var mapped = FocusEvent(
             // UUID determinístico: mismo evento (misma ocurrencia) → mismo id
@@ -101,14 +102,14 @@ final class SystemCalendarService {
             // recurrente comparten eventIdentifier → incluimos el start.
             id: stableUUID((owner.map { "\($0)|" } ?? "") + occurrence),
             title: title,
-            notes: notes?.isEmpty == false ? String(notes!.prefix(4_000)) : nil,
+            notes: notes?.isEmpty == false ? String(notes!.prefix(4_000)).trimmingCharacters(in: .whitespacesAndNewlines) : nil,
             startTime: start,
             endTime: ek.endDate,
             // Heurística mínima: con invitados se lee como reunión; el resto
             // neutro. No adivinamos más — el evento no es de Focus.
             section: ek.hasAttendees ? .reunion : .personal,
             status: .scheduled,
-            location: ek.location?.trimmingCharacters(in: .whitespacesAndNewlines),
+            location: place?.isEmpty == false ? place : nil,
             source: .apple,
             externalCalendarId: ek.calendar?.calendarIdentifier,
             externalEventId: occurrence,

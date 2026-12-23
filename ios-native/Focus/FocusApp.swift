@@ -213,24 +213,23 @@ struct FocusApp: App {
     /// Identidad que cambia cada vez que el `AuthState` produce credenciales
     /// distintas. Sirve como key del `.task(id:)` para re-evaluar.
     private var authChangeId: String {
-        switch authStore.state {
-        case .loggedIn(let session):
-            // Incluir expiresAt → cuando un refresh renueva el token, el id
-            // cambia y `.task(id:)` re-empuja las nuevas credenciales al
-            // dataStore (si solo usáramos userId, el token renovado no
-            // llegaría a syncCredentials y Nova seguiría con el viejo).
-            return "loggedIn:\(session.userId):\(session.expiresAt.timeIntervalSince1970)"
-        case .demo:
-            return "demo"
-        case .loggedOut, .codeSent, .loading:
-            return "loggedOut"
-        }
+        guard let session = authStore.openSession else { return authStore.isDemo ? "demo" : "loggedOut" }
+        // Incluir expiresAt → cuando un refresh renueva el token, el id
+        // cambia y `.task(id:)` re-empuja las nuevas credenciales al
+        // dataStore (si solo usáramos userId, el token renovado no
+        // llegaría a syncCredentials y Nova seguiría con el viejo).
+        return "loggedIn:\(session.userId):\(session.expiresAt.timeIntervalSince1970):\(authStore.endedSession == nil)"
     }
 
     private func syncAuthIntoDataStore() {
-        dataStore.renewAccessToken = { [weak authStore] rejected in await authStore?.accessToken(replacing: rejected) }
-        if case .loggedIn(let session) = authStore.state,
-           let userId = UUID(uuidString: session.userId) {
+        dataStore.renewAccessToken = { [weak authStore, weak dataStore] rejected in
+            let fresh = await authStore?.accessToken(replacing: rejected)
+            // Quien espera ese permiso tiene que saber ya si falló la red o si la sesión se cerró.
+            dataStore?.sessionChanged(ended: authStore?.endedSession != nil)
+            return fresh
+        }
+        dataStore.sessionChanged(ended: authStore.endedSession != nil)
+        if let session = authStore.openSession, let userId = UUID(uuidString: session.userId) {
             dataStore.applyAuthChange(
                 accessToken: session.accessToken,
                 userId: userId

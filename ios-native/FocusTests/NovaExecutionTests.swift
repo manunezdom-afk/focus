@@ -1,6 +1,7 @@
 import XCTest
 import AVFoundation
 import Speech
+import SwiftUI
 @testable import Focus
 
 @MainActor
@@ -865,6 +866,57 @@ final class NovaDictationLifecycleTests: XCTestCase {
         XCTAssertEqual(voice.closed, 1)
     }
 
+    /// Lo que se arregla en los ajustes del iPhone se dice así, sin culpar al audio
+    /// ni hacer repetir a la persona.
+    func testAProblemWithTheIPhoneDictationSaysWhereToFixIt() async {
+        for code in [102, 201] {
+            let voice = ReplayedVoice()
+            await voice.service.beginDictation()
+            voice.updates.last?(.init(text: nil, error: NSError(domain: "kLSRErrorDomain", code: code)))
+            guard case .error(let text) = voice.service.state else { return XCTFail("\(voice.service.state)") }
+            XCTAssertTrue(text.contains("Ajustes > General > Teclado"), text)
+            XCTAssertEqual(voice.updates.count, 1, "Volver a intentar no lo arregla")
+        }
+        // Este a veces es pasajero: se reintenta antes de decirlo.
+        let voice = ReplayedVoice()
+        await voice.service.beginDictation()
+        for run in 1...4 {
+            await voice.waitForRun(run)
+            voice.updates.last?(.init(text: nil, error: NSError(domain: "kAFAssistantErrorDomain", code: 1101)))
+        }
+        guard case .error(let text) = voice.service.state else { return XCTFail("\(voice.service.state)") }
+        XCTAssertEqual(voice.updates.count, 4)
+        XCTAssertTrue(text.contains("Ajustes > General > Teclado"), text)
+    }
+
+    /// Quien descarga el español en Ajustes y vuelve no tiene que cerrar Focus.
+    func testSpanishDownloadedMeanwhileIsFoundOnTheNextTry() {
+        var downloaded: Set<String> = []
+        let spanish = ["es_CL", "es_MX", "es_US", "es_ES"]
+        func choose(_ current: String?) -> String? {
+            NovaLiveService.choose(keeping: current, hasModel: { downloaded.contains($0) }, from: spanish)
+        }
+        let first = choose(nil)
+        XCTAssertEqual(first, "es_CL", "Sin ninguno descargado queda el de Chile")
+        downloaded = ["es_ES"]
+        XCTAssertEqual(choose(first), "es_ES")
+        downloaded = ["es_MX", "es_ES"]
+        XCTAssertEqual(choose("es_ES"), "es_ES", "El que ya sirve no se cambia")
+        XCTAssertNil(NovaLiveService.choose(keeping: String?.none, hasModel: { _ in true }, from: [String]()))
+    }
+
+    /// El simulador no tiene modelos de voz: es el caso de quien nunca activó Dictado.
+    func testWithoutTheSpanishModelItExplainsTheDownload() async throws {
+        let service = NovaLiveService(
+            permissions: .init(currentStatus: { .authorized }, requestSpeech: { true }, requestMicrophone: { true }),
+            microphone: .init(open: { _, _ in .success(AVAudioEngine()) }, close: { _, _ in }))
+        await service.beginDictation()
+        defer { service.cancel() }
+        guard case .error(let text) = service.state else { throw XCTSkip("Este equipo sí tiene el español para dictar") }
+        XCTAssertEqual(text, NovaLiveService.missingSpanish)
+        XCTAssertFalse(text.contains("no está disponible en este iPhone"))
+    }
+
     func testPhrasesJoinAsOneTextForTheAssistant() {
         for (left, right, expected) in [
             ("Tengo que ir al dentista", "Mañana a las 9", "Tengo que ir al dentista, mañana a las 9"),
@@ -1096,6 +1148,50 @@ extension NovaExecutionTests {
         XCTAssertEqual(FocusLocalStore.load(FocusSyncSnapshot.self, forKey: .syncSnapshot)?.tasks, store.tasks)
     }
 
+    @MainActor private final class Draft: ObservableObject { @Published var text = ""; var shown = false }
+    private struct Composer: View {
+        @ObservedObject var draft: Draft
+        var body: some View {
+            NovaCaptureField(text: $draft.text, identifier: "retry.test", placeholder: "", onSend: {}).onAppear { draft.shown = true }
+        }
+    }
+
+    /// Si falla, el texto vuelve al campo. «Reintentar» lo manda desde la tarjeta: el
+    /// campo se vacía, o la flecha lo enviaría otra vez y quedaría repetido.
+    func testRetryingEmptiesTheFieldThatKeptTheText() async throws {
+        var attempts = 0
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+            attempts += 1
+            if attempts < 3 { throw NovaServiceError.timeout }
+            return NovaService.Result(reply: "Listo", actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1,
+                                      shouldAskUser: false, mode: .chatOnly, proposedActions: [], requestId: request.requestID.uuidString)
+        })
+        store.settings.novaMemoryEnabled = false
+        store.syncCredentials = .init(accessToken: "test-only", userId: UUID())
+        NovaAIConsent.grant()
+        defer { store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
+        let draft = Draft()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Composer(draft: draft).environmentObject(store))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func wait(_ what: String, _ ready: () -> Bool) async {
+            for _ in 0..<100 where !ready() { try? await Task.sleep(nanoseconds: 50_000_000) }
+            XCTAssertTrue(ready(), what)
+        }
+        // Nadie escribe en un campo que todavía no se ve.
+        await wait("Aparece el campo") { draft.shown }
+        store.sendNovaMessage("dentista mañana a las 4")
+        await wait("Al fallar vuelve al campo") { !store.isNovaTyping && draft.text == "dentista mañana a las 4" }
+        store.retryNovaMessage()
+        await wait("Si falla otra vez, sigue ahí") { !store.isNovaTyping && attempts == 2 && draft.text == "dentista mañana a las 4" }
+        store.retryNovaMessage()
+        await wait("Al salir bien, se vacía") { !store.isNovaTyping && attempts == 3 && draft.text.isEmpty }
+        XCTAssertNil(store.novaLastFailedInput)
+        XCTAssertEqual(store.novaMessages.filter { $0.role == .user }.count, 1, "Un solo mensaje en la conversación")
+    }
+
     /// Abrir la app después de una hora y enviar: el permiso venció, el mensaje sale igual.
     func testAnExpiredPermissionIsRenewedAndTheMessageGoesThrough() async throws {
         for renewed in ["nuevo", nil] {
@@ -1126,6 +1222,41 @@ extension NovaExecutionTests {
                 XCTAssertFalse(store.novaErrorMessage?.contains("sesión") == true)
             }
         }
+    }
+
+    /// La sesión se cerró en la web: se ofrece entrar otra vez, con lo escrito a salvo. No
+    /// se culpa a la conexión ni queda un mensaje sin respuesta en la conversación.
+    func testAMessageWithTheSessionEndedAsksToSignInAgainAndKeepsTheText() async throws {
+        var sent = 0
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { _ in
+            sent += 1
+            throw NovaServiceError.unauthorized
+        })
+        store.settings.novaMemoryEnabled = false
+        store.syncCredentials = .init(accessToken: "vencido", userId: UUID())
+        store.renewAccessToken = { [weak store] _ in store?.sessionChanged(ended: true); return nil }
+        NovaAIConsent.grant()
+        defer { store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
+        let before = store.novaMessages.count
+        store.sendNovaMessage("añade comprar pan")
+        for _ in 0..<200 where store.isNovaTyping { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.novaAccountGateText, "añade comprar pan")
+        XCTAssertNil(store.novaErrorMessage)
+        XCTAssertEqual(store.novaMessages.count, before)
+
+        // Desde ahí ni siquiera se intenta: ya se sabe qué falta. (Lo mismo dos veces en
+        // menos de 0,8 s es un doble toque y se ignora.)
+        store.dismissAccountGate()
+        try await Task.sleep(for: .milliseconds(900))
+        store.sendNovaMessage("añade comprar pan")
+        XCTAssertFalse(store.isNovaTyping)
+        XCTAssertEqual(store.novaAccountGateText, "añade comprar pan")
+        XCTAssertEqual(sent, 1)
+
+        store.holdAccountGateDraftForSignIn()
+        store.sessionChanged(ended: false)
+        XCTAssertNil(store.novaAccountGateText, "Ya entró")
+        XCTAssertEqual(store.carriedDraft, "añade comprar pan", "Y lo escrito lo espera en el campo")
     }
 
     /// Algo dictado mientras Focus responde espera su turno y sale solo. Si lo
@@ -1230,6 +1361,270 @@ extension NovaExecutionTests {
         XCTAssertNil(calm.novaLastFailedInput)
     }
 
+    /// Falló y la persona cerró la app: el texto sigue en su campo, y mandarlo con la
+    /// flecha es reintentarlo. Antes se perdía, o quedaba dos veces en la conversación.
+    func testAFailedMessageComesBackToItsFieldAndSendingItAgainIsARetry() async throws {
+        enum Network { case fails, hangs, works }
+        var network = Network.fails, requests: [NovaService.Request] = []
+        func open() -> FocusDataStore {
+            let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+                requests.append(request)
+                if network == .hangs { try await Task.sleep(for: .seconds(60)) }
+                if network != .works { throw NovaServiceError.timeout }
+                return NovaService.Result(reply: "Listo.", actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1,
+                    shouldAskUser: false, mode: .chatOnly, proposedActions: [], requestId: request.requestID.uuidString)
+            })
+            store.settings.novaMemoryEnabled = false
+            store.syncCredentials = .init(accessToken: "test-only", userId: UUID())
+            return store
+        }
+        func settle(_ store: FocusDataStore) async throws {
+            for _ in 0..<300 where store.isNovaTyping { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        func said(_ store: FocusDataStore) -> [String] { store.novaMessages.filter { $0.role == .user }.map(\.content) }
+        NovaAIConsent.grant()
+        defer { NovaAIConsent.revoke() }
+        let text = "dentista mañana a las 4"
+
+        let first = open()
+        first.sendNovaMessage(text)
+        try await settle(first)
+        XCTAssertEqual(first.novaLastFailedInput, text)
+        first.keepDraft(text, in: "capture") // Lo que hace el campo al recibirlo de vuelta.
+        first.syncCredentials = nil
+
+        let second = open()
+        XCTAssertEqual(second.unsentDraft(in: "capture"), text, "Vuelve a su campo")
+        XCTAssertNil(second.novaErrorMessage, "Sin repetir el aviso")
+        second.sendNovaMessage(text)
+        try await settle(second)
+        XCTAssertEqual(said(second), [text])
+        XCTAssertEqual(second.novaMessages.count, 2, "El mensaje y un solo aviso")
+
+        // Cerrar la app en medio del reintento tampoco lo pierde.
+        network = .hangs
+        second.sendNovaMessage(text)
+        XCTAssertEqual(second.novaRetriedText, text, "El otro campo también se vacía")
+        for _ in 0..<300 where requests.count < 3 { try await Task.sleep(for: .milliseconds(10)) }
+        let third = open()
+        XCTAssertEqual(third.novaLastFailedInput, text)
+        XCTAssertNotNil(third.novaErrorMessage)
+
+        network = .works
+        third.sendNovaMessage(text)
+        try await settle(third)
+        XCTAssertEqual(third.novaMessages.map(\.content), [text, "Listo."])
+        XCTAssertNil(third.unsentDraft(in: "capture"), "Ya tuvo respuesta")
+        XCTAssertEqual(Set(requests.map(\.requestID)).count, 1, "Siempre fue el mismo envío")
+        // Contestado, decir lo mismo otra vez es un mensaje nuevo.
+        try await Task.sleep(for: .milliseconds(900)) // Antes de eso es un doble toque.
+        third.sendNovaMessage(text)
+        try await settle(third)
+        XCTAssertEqual(said(third), [text, text])
+        for store in [first, second, third] { store.syncCredentials = nil; store.cancelNovaRequest() }
+    }
+
+    /// Cancelar devuelve el texto al campo; mandarlo de nuevo no lo repite.
+    func testACancelledMessageSentAgainAppearsOnce() async throws {
+        var calls = 0
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+            calls += 1
+            if calls == 1 { try await Task.sleep(for: .seconds(60)) }
+            return NovaService.Result(reply: "Listo.", actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1,
+                shouldAskUser: false, mode: .chatOnly, proposedActions: [], requestId: request.requestID.uuidString)
+        })
+        store.settings.novaMemoryEnabled = false
+        store.syncCredentials = .init(accessToken: "test-only", userId: UUID())
+        NovaAIConsent.grant()
+        defer { store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
+        store.sendNovaMessage("comprar pan")
+        for _ in 0..<300 where calls == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        store.cancelNovaRequest(preservingProposal: true, preservingInput: true)
+        XCTAssertEqual(store.novaLastFailedInput, "comprar pan")
+        store.sendNovaMessage("comprar pan")
+        for _ in 0..<300 where store.isNovaTyping { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.novaMessages.map(\.content), ["comprar pan", "Listo."])
+    }
+
+    /// Lo que Focus escribe por su cuenta después de un fallo no contesta el mensaje: antes
+    /// quedaba dos veces en la conversación y al cerrar la app se perdía.
+    func testWhatFocusWritesAfterAFailureIsNotItsAnswer() async throws {
+        enum Network { case fails, hangs, works }
+        var network = Network.fails
+        func open() -> FocusDataStore {
+            let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+                if network == .hangs { try await Task.sleep(for: .seconds(60)) }
+                if network != .works { throw NovaServiceError.timeout }
+                return NovaService.Result(reply: "Listo.", actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1,
+                    shouldAskUser: false, mode: .chatOnly, proposedActions: [], requestId: request.requestID.uuidString)
+            })
+            store.settings.novaMemoryEnabled = false
+            store.syncCredentials = .init(accessToken: "test-only", userId: UUID())
+            return store
+        }
+        func settle(_ store: FocusDataStore) async throws {
+            for _ in 0..<300 where store.isNovaTyping { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        NovaAIConsent.grant()
+        defer { NovaAIConsent.revoke() }
+        let text = "recuérdame pagar la luz a las 8", greeting = "Buenas tardes. Hoy te queda 1 compromiso."
+
+        let first = open()
+        first.sendNovaMessage(text)
+        try await settle(first)
+        first.novaMessages.append(NovaMessage(role: .nova, content: greeting))
+        XCTAssertTrue(FocusLocalStore.saveSync(first.novaMessages, forKey: .novaMessages))
+        first.syncCredentials = nil
+
+        // Falló con el iPhone bloqueado: nadie lo vio y no quedó en ningún campo.
+        let second = open()
+        XCTAssertEqual(second.novaLastFailedInput, text)
+        XCTAssertEqual(second.novaErrorMessage, first.novaMessages[1].content)
+        network = .works
+        second.retryNovaMessage()
+        try await settle(second)
+        XCTAssertEqual(second.novaMessages.map(\.content), [greeting, text, "Listo."])
+
+        // Descartado: ni la tarjeta ni el texto vuelven, tampoco al abrir otra vez.
+        network = .fails
+        second.sendNovaMessage("comprar pan")
+        try await settle(second)
+        for field in FocusDataStore.messageFields { second.keepDraft("comprar pan", in: field) }
+        second.discardFailedMessage()
+        XCTAssertNil(second.novaErrorMessage)
+        XCTAssertEqual(second.novaRetriedText, "comprar pan", "Su campo se vacía")
+        FocusLocalStore.flush()
+        second.syncCredentials = nil
+        let third = open()
+        XCTAssertNil(third.novaErrorMessage)
+        for field in FocusDataStore.messageFields { XCTAssertNil(third.unsentDraft(in: field), field) }
+
+        // Cancelado: la pantalla prometió conservarlo, y vale también después de cerrar.
+        network = .hangs
+        third.sendNovaMessage("llamar al banco")
+        third.cancelNovaRequest(preservingProposal: true, preservingInput: true)
+        for field in FocusDataStore.messageFields { third.keepDraft("llamar al banco", in: field) }
+        FocusLocalStore.flush()
+        third.syncCredentials = nil
+        let fourth = open()
+        XCTAssertEqual(fourth.unsentDraft(in: "capture"), "llamar al banco")
+        // Enviado desde Hoy, no puede reaparecer más tarde en el campo de la conversación.
+        network = .works
+        fourth.sendNovaMessage("llamar al banco")
+        try await settle(fourth)
+        fourth.novaMessages += (0..<12).map { NovaMessage(role: .user, content: "Mensaje \($0)") }
+        for field in FocusDataStore.messageFields { XCTAssertNil(fourth.unsentDraft(in: field), field) }
+        for store in [first, second, third, fourth] { store.syncCredentials = nil; store.cancelNovaRequest() }
+    }
+
+    /// Un cambio que la app no puede aplicar llegaba igual en cada «Reintentar»: el servidor
+    /// devolvía la respuesta que ya había guardado para ese envío.
+    func testRetryingWhatCouldNotBeAppliedAsksAgain() async throws {
+        var ids: [UUID] = []
+        var works = false
+        let meeting = FocusEvent(title: "Reunión", startTime: Date().addingTimeInterval(86_400), endTime: Date().addingTimeInterval(90_000))
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { [self] request in
+            ids.append(request.requestID)
+            var result = response([.editEvent(id: works ? meeting.id.uuidString : UUID().uuidString, updates: BackendEventUpdates(
+                title: "Reunión de equipo", timeString: nil, endTimeString: nil, dateString: nil, location: nil,
+                reminderOffsets: nil, reminderNotes: nil, alarm: nil))], requestID: request.requestID.uuidString)
+            result.replacesProposalId = nil
+            return result
+        })
+        store.settings.novaMemoryEnabled = false
+        store.syncCredentials = .init(accessToken: "test-only", userId: UUID())
+        NovaAIConsent.grant()
+        defer { store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
+        store.events = [meeting]
+        store.sendNovaMessage("la reunión se llama reunión de equipo")
+        for _ in 0..<300 where store.isNovaTyping { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(store.novaErrorMessage)
+        works = true
+        store.retryNovaMessage()
+        for _ in 0..<300 where store.isNovaTyping { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(store.novaErrorMessage)
+        XCTAssertEqual(store.events.first?.title, "Reunión de equipo")
+        XCTAssertEqual(Set(ids).count, 2)
+    }
+
+    /// Una hora que ya pasó no va a sonar, y el recibo no puede callarlo.
+    func testAReminderInThePastSaysItWillNotAlert() {
+        let store = store()
+        store.settings.notificationsEnabled = true
+        store.receiveNovaResult(response([soon("Apagar el horno", in: -5, offsets: [0])], requestID: UUID().uuidString), userText: "recuérdame apagar el horno")
+        guard store.events.first?.isReminder == true || store.events.first?.alarm == true else { return }
+        XCTAssertEqual(store.novaMessages.last?.receiptNotes, "Esa hora ya pasó: no te avisaré.")
+    }
+
+    /// El servidor guarda la respuesta con las horas de entonces: «en 10 minutos», reintentado
+    /// un cuarto de hora después, quedaba en una hora que ya había pasado.
+    func testARetryMuchLaterAsksAgain() throws {
+        let store = store(), text = "recuérdame en 10 minutos apagar el horno"
+        let id = try XCTUnwrap(store.prepareNovaRequestID(for: text))
+        XCTAssertEqual(store.prepareNovaRequestID(for: text, now: Date().addingTimeInterval(120)), id, "Un corte breve es el mismo envío")
+        XCTAssertNotEqual(store.prepareNovaRequestID(for: text, now: Date().addingTimeInterval(900)), id)
+    }
+
+    /// «Ponlo más tarde», y otra vez «ponlo más tarde»: son dos cambios, no el mismo envío.
+    func testRepeatingAChangeOverAProposalIsANewRequest() async throws {
+        var ids: [UUID] = []
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { [self] request in
+            ids.append(request.requestID)
+            var result = response([], mode: .proposal, proposed: [event("Estudiar")], requestID: request.requestID.uuidString)
+            result.replacesProposalId = request.pendingProposal?.id
+            return result
+        })
+        store.settings.novaMemoryEnabled = false
+        store.syncCredentials = .init(accessToken: "test-only", userId: UUID())
+        NovaAIConsent.grant()
+        defer { store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
+        store.receiveNovaResult(response([], mode: .proposal, proposed: [event("Estudiar")]), userText: "Organízame la tarde")
+        for _ in 0..<2 {
+            store.sendNovaMessage("ponlo más tarde")
+            for _ in 0..<300 where store.isNovaTyping { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertNil(store.novaErrorMessage)
+            XCTAssertNotNil(store.novaPendingProposal)
+            try await Task.sleep(for: .milliseconds(900)) // Antes de eso es un doble toque.
+        }
+        XCTAssertEqual(Set(ids).count, 2)
+    }
+
+    /// Una parte se guardó y el resto no: lo guardado queda escrito aunque se reintente.
+    func testWhatWasSavedStaysWrittenWhenTheRestIsRetried() async throws {
+        let actions: [BackendAction] = ["Pan", "Leche"].map {
+            .addTask(BackendTaskCreate(label: $0, priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil))
+        }
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+            NovaService.Result(reply: "Lo anoto.", actions: actions, smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1,
+                shouldAskUser: false, mode: .chatWithAction, proposedActions: [], requestId: request.requestID.uuidString)
+        })
+        store.settings.novaMemoryEnabled = false
+        store.syncCredentials = .init(accessToken: "test-only", userId: UUID())
+        NovaAIConsent.grant()
+        var writes = 0
+        FocusLocalStore.testRejectSynchronousWrite = { key in
+            guard key == .syncSnapshot else { return false }
+            writes += 1
+            return writes > 1
+        }
+        defer { FocusLocalStore.testRejectSynchronousWrite = nil; store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
+        store.sendNovaMessage("compra pan y leche")
+        for _ in 0..<300 where store.isNovaTyping { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.tasks.map(\.title), ["Pan"])
+        let half = try XCTUnwrap(store.novaMessages.last?.content)
+        XCTAssertTrue(half.contains("Pan"), half)
+        XCTAssertNotNil(store.novaErrorMessage)
+        let sent = store.prepareNovaRequestID(for: "compra pan y leche")
+        XCTAssertEqual(store.prepareNovaRequestID(for: "compra pan y leche", now: Date().addingTimeInterval(3_600)), sent,
+                       "Con una parte guardada sigue siendo el mismo envío, para no repetirla")
+
+        FocusLocalStore.testRejectSynchronousWrite = nil
+        store.retryNovaMessage()
+        for _ in 0..<300 where store.isNovaTyping { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(Set(store.tasks.map(\.title)), ["Pan", "Leche"])
+        XCTAssertTrue(store.novaMessages.contains { $0.content == half }, "Lo que contó sigue ahí")
+    }
+
     /// Lo dictado sin enviar vuelve a su campo si iOS cierra la app; lo que ya
     /// salió, lo descartado y lo de otra cuenta, no.
     func testAnUnsentDraftSurvivesClosingTheAppAndNeverReturnsOnceSent() {
@@ -1239,8 +1634,10 @@ extension NovaExecutionTests {
         let back = reopen()
         XCTAssertEqual(back.unsentDraft(in: "capture"), text)
         XCTAssertNil(back.unsentDraft(in: "nova"), "Cada campo tiene lo suyo")
-        back.novaMessages = [NovaMessage(role: .user, content: text)]
+        back.novaMessages = [NovaMessage(role: .user, content: text), NovaMessage(role: .nova, content: "Listo.")]
         XCTAssertNil(back.unsentDraft(in: "capture"), "Ya se envió")
+        back.novaMessages = [NovaMessage(role: .user, content: text)]
+        XCTAssertEqual(back.unsentDraft(in: "capture"), text, "Lo canceló: no tuvo respuesta")
         back.novaMessages = []
         back.applyAuthChange(accessToken: "test-only", userId: UUID())
         XCTAssertNil(back.unsentDraft(in: "capture"), "Es de otra cuenta")
@@ -2512,7 +2909,7 @@ extension NovaExecutionTests {
         let expected: [(AlarmService.Access, String)] = [
             (.authorized, "Suena como alarma, aunque el iPhone esté en silencio."),
             (.denied, "Te llegará una notificación. Para que suene como alarma, permite las alarmas de Focus en Ajustes del iPhone."),
-            (.unavailable, "Te llegará una notificación: para que suene como alarma, tu iPhone necesita iOS 26."),
+            (.unavailable, "Te llegará una notificación, pero no suena con el iPhone en silencio. Pon también la alarma en el Reloj; desde iOS 26 la pone Focus."),
         ]
         for (access, sentence) in expected {
             AlarmService.testAccess = access
@@ -2528,6 +2925,127 @@ extension NovaExecutionTests {
             XCTAssertEqual(AlarmService.planned(store.events, now: Date()).map(\.eventID), [saved.id])
             // Si la alarma no puede sonar, la notificación sí llega.
             XCTAssertEqual(LocalNotificationService.plannedFireDates(for: saved, now: Date()), [saved.startTime])
+        }
+    }
+
+    /// Con los avisos apagados, «despiértame» igual avisa: es un pedido aparte. En un
+    /// iPhone sin alarmas decía que llegaría una notificación que nadie programaba.
+    func testAnAlarmAlertsEvenWithTheOtherAlertsOff() throws {
+        AlarmService.testAccess = .unavailable
+        defer { AlarmService.testAccess = nil }
+        let store = store()
+        store.settings.remindersEnabled = false
+        store.receiveNovaResult(response([soon("Dentista", in: 300)], requestID: UUID().uuidString), userText: "dentista en 5 horas")
+        XCTAssertTrue(store.alertingEvents.isEmpty, "Los demás siguen apagados")
+        store.receiveNovaResult(response([soon("Despertar", in: 600, icon: "alarm", offsets: [0], alarm: true)], requestID: UUID().uuidString),
+                                userText: "despiértame a las 9")
+        XCTAssertEqual(store.alertingEvents.map(\.title), ["Despertar"])
+        XCTAssertEqual(LocalNotificationService.plannedWindow(events: store.alertingEvents, now: Date()).count, 1)
+        XCTAssertTrue(try XCTUnwrap(store.novaMessages.last?.receiptNotes).hasPrefix(AlarmService.onlyNotifies))
+        store.settings.remindersEnabled = true
+        XCTAssertEqual(store.alertingEvents.count, 2)
+    }
+
+    /// Sin permiso de notificaciones no llega nada, y Focus no puede prometerlo.
+    func testWithoutPermissionToNotifyFocusDoesNotPromiseAnAlert() {
+        defer { AlarmService.testAccess = nil }
+        let cannot = "No podré avisarte: Focus no tiene permiso de notificaciones en este iPhone."
+        for (access, sentence) in [(AlarmService.Access.unavailable, cannot), (.denied, cannot),
+                                   (.authorized, "Suena como alarma, aunque el iPhone esté en silencio.")] {
+            AlarmService.testAccess = access
+            let store = store()
+            store.testNotificationsDenied = true
+            store.receiveNovaResult(response([soon("Despertar", in: 600, icon: "alarm", offsets: [0], alarm: true)], requestID: UUID().uuidString),
+                                    userText: "despiértame a las 9")
+            XCTAssertEqual(store.novaMessages.last?.receiptNotes, sentence)
+            store.receiveNovaResult(response([soon("Dentista", in: 300)], requestID: UUID().uuidString), userText: "dentista en 5 horas")
+            XCTAssertEqual(store.novaMessages.last?.receiptNotes, cannot)
+        }
+    }
+
+    /// Con los avisos apagados y sin permiso, cambiar cualquier ajuste borraba la
+    /// advertencia, y la alarma volvía a prometer una notificación que no llega.
+    func testTheWarningAboutPermissionStaysWhenAnotherSettingChanges() async throws {
+        AlarmService.testAccess = .unavailable
+        LocalNotificationService.testStatus = .denied
+        defer { AlarmService.testAccess = nil; LocalNotificationService.testStatus = nil }
+        let store = FocusDataStore(restoreAccount: false)
+        func settle() async throws { try await Task.sleep(for: .milliseconds(400)) }
+        store.updateSettings { $0.remindersEnabled = false; $0.dayNotesEnabled = false; $0.proactiveAdviceEnabled = nil; $0.morningSummaryEnabled = nil }
+        store.events = []
+        store.bootstrapLocalNotifications()
+        try await settle()
+        XCTAssertFalse(store.notificationPermissionDenied, "Nada que avisar: no se molesta a nadie")
+        XCTAssertTrue(store.notificationsDenied)
+        store.addEvent(FocusEvent(title: "Despertar", startTime: Date().addingTimeInterval(36_000), reminderOffsets: [0], alarm: true))
+        try await settle()
+        XCTAssertTrue(store.notificationPermissionDenied)
+        store.updateSettings { $0.appearance = $0.appearance == .dark ? .light : .dark }
+        try await settle()
+        XCTAssertTrue(store.notificationPermissionDenied)
+        XCTAssertTrue(store.notificationsDenied)
+        LocalNotificationService.testStatus = .authorized
+        store.bootstrapLocalNotifications()
+        try await settle()
+        XCTAssertFalse(store.notificationPermissionDenied)
+        XCTAssertFalse(store.notificationsDenied)
+        store.events = []
+        store.bootstrapLocalNotifications()
+        try await settle()
+    }
+
+    /// La pregunta del iPhone llega después de que Focus dijo «Te aviso…». Con «No permitir»,
+    /// esa frase deja de ser cierta y se corrige donde está.
+    func testDenyingNotificationsCorrectsWhatWasPromised() async throws {
+        AlarmService.testAccess = .unavailable
+        LocalNotificationService.testStatus = .authorized
+        defer {
+            AlarmService.testAccess = nil; LocalNotificationService.testStatus = nil
+            UserDefaults.standard.removeObject(forKey: "focus.v2.notificationsDenied")
+        }
+        func settle() async throws { try await Task.sleep(for: .milliseconds(400)) }
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false)
+        store.events = []; store.novaMessages = []
+        store.updateSettings { $0.notificationsEnabled = true; $0.remindersEnabled = true }
+        store.receiveNovaResult(response([soon("Dentista", in: 300, offsets: [30, 0])], requestID: UUID().uuidString), userText: "dentista en 5 horas")
+        try await settle()
+        XCTAssertEqual(store.novaMessages.last?.receiptNotes, "Te aviso 30 minutos antes y a la hora.")
+        XCTAssertEqual(store.novaMessages.last?.actionLabels.first?.contains("aviso"), true)
+        LocalNotificationService.testStatus = .denied
+        store.bootstrapLocalNotifications()
+        try await settle()
+        XCTAssertEqual(store.novaMessages.last?.receiptNotes, "No podré avisarte: Focus no tiene permiso de notificaciones en este iPhone.")
+        XCTAssertEqual(store.novaMessages.last?.actionLabels.first?.contains("aviso"), false)
+        XCTAssertEqual(store.novaMessages.count, 1, "No escribe otro mensaje")
+        // Al abrir la app otra vez ya lo sabe, sin esperar a que el iPhone conteste.
+        let reopened = FocusDataStore(syncTransport: noNetwork, restoreAccount: false)
+        XCTAssertTrue(reopened.notificationsDenied)
+        LocalNotificationService.testStatus = .authorized
+        store.bootstrapLocalNotifications()
+        try await settle()
+        XCTAssertEqual(store.novaMessages.last?.receiptNotes, "Te aviso 30 minutos antes y a la hora.", "Lo permitió: vuelve a ser cierto")
+        store.events = []
+        store.bootstrapLocalNotifications()
+        try await settle()
+    }
+
+    /// Un plan por revisar no puede decir «Con alarma» si el iPhone no la va a poner.
+    func testAProposalOnlySaysAlarmWhenItWillRing() throws {
+        defer { AlarmService.testAccess = nil }
+        let store = store()
+        XCTAssertTrue(store.addEvent(FocusEvent(title: "Despertar", startTime: Date().addingTimeInterval(36_000))))
+        let id = try XCTUnwrap(store.events.first?.id).uuidString
+        for (access, denied, word) in [(AlarmService.Access.unavailable, false, "Con aviso"), (.denied, false, "Con aviso"),
+                                       (.unavailable, true, "Sin permiso para avisarte"), (.denied, true, "Sin permiso para avisarte"),
+                                       (.notDetermined, true, "Con alarma"), (.authorized, true, "Con alarma")] {
+            AlarmService.testAccess = access
+            store.testNotificationsDenied = denied
+            let updates = BackendEventUpdates(title: nil, timeString: nil, endTimeString: nil, dateString: nil, location: nil,
+                                              reminderOffsets: nil, reminderNotes: nil, alarm: true)
+            let lines = store.proposalLines(for: [soon("Despertar", in: 600, icon: "alarm", offsets: [0], alarm: true),
+                                                  .editEvent(id: id, updates: updates)])
+            XCTAssertEqual(lines.count, 2)
+            for line in lines { XCTAssertTrue(line.detail?.contains(word) == true, "\(access): \(line.detail ?? "nada")") }
         }
     }
 

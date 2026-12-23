@@ -1,3 +1,5 @@
+import SwiftUI
+import WidgetKit
 import XCTest
 @testable import Focus
 
@@ -357,6 +359,27 @@ final class WidgetBridgeTests: XCTestCase {
     }
 
     // MARK: - Enlaces y saludo
+
+    /// Los tamaños que publica Apple, sin el margen de 16 puntos: del iPhone SE al
+    /// Pro Max. Si el contenido no cabe, iOS lo corta arriba y abajo.
+    func testEveryWidgetFitsOnEveryIPhone() {
+        let sizes: [(phone: String, small: CGFloat, wide: CGFloat, tall: CGFloat)] = [
+            ("SE", 148, 321, 324), ("mini", 155, 329, 345), ("393", 158, 338, 354), ("Plus", 169, 360, 379), ("Pro Max", 170, 364, 382),
+        ]
+        let entry = FocusWidgetEntry.sample()
+        func height(_ view: some View, _ size: CGSize) -> CGFloat {
+            UIHostingController(rootView: view.frame(width: size.width - 32)).sizeThatFits(in: CGSize(width: size.width - 32, height: size.height - 32)).height
+        }
+        for size in sizes {
+            let small = CGSize(width: size.small, height: size.small), medium = CGSize(width: size.wide, height: size.small)
+            let large = CGSize(width: size.wide, height: size.tall)
+            XCTAssertLessThanOrEqual(height(FocusTodayWidgetView(entry: entry, family: .systemSmall), small), small.height - 32 + 0.5, "Hoy pequeño, \(size.phone)")
+            XCTAssertLessThanOrEqual(height(FocusTasksWidgetView(entry: entry, family: .systemSmall), small), small.height - 32 + 0.5, "Pendientes pequeño, \(size.phone)")
+            XCTAssertLessThanOrEqual(height(FocusTodayWidgetView(entry: entry, family: .systemMedium), medium), medium.height - 32 + 0.5, "Hoy mediano, \(size.phone)")
+            XCTAssertLessThanOrEqual(height(FocusTasksWidgetView(entry: entry, family: .systemMedium), medium), medium.height - 32 + 0.5, "Pendientes mediano, \(size.phone)")
+            XCTAssertLessThanOrEqual(height(FocusTodayWidgetView(entry: entry, family: .systemLarge), large), large.height - 32 + 0.5, "Hoy grande, \(size.phone)")
+        }
+    }
 
     func testWidgetLinksRoundTripAndRejectAnythingElse() {
         for link in WidgetBridge.Link.allCases {

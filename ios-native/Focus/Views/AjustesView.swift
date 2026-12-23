@@ -211,17 +211,25 @@ struct AjustesView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("settings.syncStatus")
-                Button {
-                    Task { await store.fetchRemoteAndMerge() }
-                } label: {
-                    HStack {
-                        Text("Sincronizar ahora")
-                        Spacer()
-                        if store.syncState == .syncing { ProgressView() }
+                if auth.endedSession != nil {
+                    Button(SessionEndedCard.action) {
+                        nav.showSettings = false
+                        focusSignIn()
                     }
+                    .accessibilityIdentifier("settings.signInAgain")
+                } else {
+                    Button {
+                        Task { await store.fetchRemoteAndMerge() }
+                    } label: {
+                        HStack {
+                            Text("Sincronizar ahora")
+                            Spacer()
+                            if store.syncState == .syncing { ProgressView() }
+                        }
+                    }
+                    .disabled(store.syncState == .syncing)
+                    .accessibilityIdentifier("settings.sync")
                 }
-                .disabled(store.syncState == .syncing)
-                .accessibilityIdentifier("settings.sync")
                 Button("Cerrar sesión", role: .destructive) { showSignOutConfirm = true }
                     .accessibilityIdentifier("settings.signOut")
             } else {
@@ -388,8 +396,27 @@ struct AjustesView: View {
         } header: {
             Text("Notificaciones")
         } footer: {
-            Text("Toda actividad con hora te avisa; en cada una puedes elegir otro aviso. Si quieres que suene aunque el iPhone esté en silencio, pídele a Focus una alarma. Un pendiente con hora te avisa 30 minutos antes de vencer. El resumen de la mañana te cuenta tu día, sin sonido, a la hora que elijas. El tono de los avisos sigue el estilo de respuesta que eliges arriba, en Asistente.")
+            let denied = notificationStatus == .denied
+            Text("\(Self.alertsHint(for: store.settings, denied: denied)) \(alarmHint)\(denied ? "" : "El resumen de la mañana te cuenta tu día, sin sonido, a la hora que elijas. ")El tono de los avisos sigue el estilo de respuesta que eliges arriba, en Asistente.")
         }
+    }
+
+    /// Lo que de verdad va a avisar con lo elegido arriba.
+    static func alertsHint(for settings: AppSettings, denied: Bool) -> String {
+        if denied { return "Cuando permitas las notificaciones, Focus te avisará según lo que elijas aquí." }
+        guard settings.remindersEnabled else {
+            return "Con los avisos apagados, de tus actividades y pendientes solo te avisa lo que pidas como alarma."
+        }
+        return (settings.eventAlerts == .onRequest
+                ? "Solo te avisan las actividades en las que pidas un aviso."
+                : "Toda actividad con hora te avisa; en cada una puedes elegir otro aviso.")
+            + " Un pendiente con hora te avisa 30 minutos antes de vencer."
+    }
+
+    /// Antes de iOS 26 ninguna app puede poner una alarma: ahí no se ofrece.
+    private var alarmHint: String {
+        AlarmService.shared.access == .unavailable ? ""
+            : "Si quieres que suene aunque el iPhone esté en silencio, pídele a Focus una alarma. "
     }
 
     /// Una hora del día (en minutos desde la medianoche) como fecha de hoy:
@@ -613,7 +640,7 @@ struct AjustesView: View {
                 Button(isDeletingAccount ? "Eliminando cuenta…" : "Eliminar cuenta", role: .destructive) {
                     showDeleteAccountAlert = true
                 }
-                .disabled(isDeletingAccount)
+                .disabled(isDeletingAccount || auth.endedSession != nil)
                 .accessibilityIdentifier("settings.deleteAccount")
             }
         } header: {
@@ -624,6 +651,7 @@ struct AjustesView: View {
     }
 
     private var syncTitle: String {
+        if auth.endedSession != nil { return "Tu sesión se cerró" }
         switch store.syncState {
         case .demo, .loggedOut: return "En este iPhone"
         case .idle: return store.lastSyncAt == nil ? "Sincronización disponible" : "Sincronizado"
@@ -633,6 +661,7 @@ struct AjustesView: View {
     }
 
     private var syncDetail: String {
+        if auth.endedSession != nil { return "Tus cosas siguen aquí, con sus avisos. Entra otra vez para que se guarden en tu cuenta." }
         switch store.syncState {
         case .demo, .loggedOut: return "Inicia sesión para sincronizar tus datos."
         case .idle:
@@ -644,6 +673,7 @@ struct AjustesView: View {
     }
 
     private var syncSymbol: String {
+        if auth.endedSession != nil { return "person.crop.circle.badge.exclamationmark" }
         switch store.syncState {
         case .demo, .loggedOut: return "iphone"
         case .idle: return "checkmark.icloud"
@@ -814,7 +844,7 @@ struct NovaMemoryListView: View {
             return "Cuando le cuentas cosas a \(AssistantBrand.displayName) («Juan Pablo es mi coordinador», «teorías es Teorías de la Comunicación»), las guarda aquí para entenderte mejor después."
         }
         let n = entries.count
-        return "\(AssistantBrand.displayName) recuerda \(n) cosa\(n == 1 ? "" : "s") sobre ti. Desliza una para borrarla o dile en el chat «olvida X»."
+        return "\(AssistantBrand.displayName) recuerda \(n) cosa\(n == 1 ? "" : "s") sobre ti. Toca la X para que olvide \(n == 1 ? "eso" : "una"), o pídeselo en el chat."
     }
 
     private var emptyState: some View {
@@ -866,6 +896,7 @@ struct NovaMemoryListView: View {
                                 .font(.title3)
                                 .foregroundStyle(Theme.Colors.textSecondary)
                                 .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Borrar memoria: \(entry.text)")

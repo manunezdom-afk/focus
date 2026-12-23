@@ -118,10 +118,10 @@ struct MainTabView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "bell.slash").foregroundStyle(Theme.Colors.warning)
                         .accessibilityHidden(true)
-                    Text("No recibirás avisos en este iPhone.").font(.subheadline)
+                    Text("Focus no puede enviarte notificaciones.").font(.subheadline)
                     Spacer(minLength: 0)
-                    Button("Revisar") { nav.openSettings() }
-                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    Button { nav.openSettings() } label: { Text("Revisar").focusTapTarget(minWidth: 44) }
+                        .font(.subheadline.weight(.semibold))
                 }
                 .padding(.horizontal, 20).padding(.vertical, 4)
                 .background(Theme.Colors.surface)
@@ -168,7 +168,7 @@ struct MainTabView: View {
         .onChange(of: notificationService.pendingAdviceTap, initial: true) { _, tap in
             guard let tap else { return }
             notificationService.pendingAdviceTap = nil
-            guard tap.owner == FocusLocalStore.scopedStorageKey(for: "advice"), store.settings.proactiveAdviceEnabled == true else { return }
+            guard store.accepts(tap) else { return }
             nav.openAdvice(tap, tasks: store.tasks)
             FocusTelemetry.record(.adviceOpened)
         }

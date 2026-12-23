@@ -1,6 +1,6 @@
 import XCTest
 
-final class AdviceSettingsUITests: XCTestCase {
+final class AdviceSettingsUITests: FocusUITestCase {
     private let app = XCUIApplication()
 
     override func setUpWithError() throws {
@@ -9,7 +9,7 @@ final class AdviceSettingsUITests: XCTestCase {
 
     func testAdviceComesOnAndTheTopicPersists() {
         launch("empty")
-        XCTAssertTrue(app.descendants(matching: .any)["today.priority.empty"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["today.priority.empty"].waitForExistence(timeout: 20))
         openAdviceSettings()
         let toggle = app.switches["settings.advice"].firstMatch
         XCTAssertEqual(toggle.value as? String, "1")
@@ -41,7 +41,7 @@ final class AdviceSettingsUITests: XCTestCase {
     func testTheyTurnOffInSettingsOnTheirOwnAndStayOff() {
         launch("one")
         let pending = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.priority.task.open.")).firstMatch
-        XCTAssertTrue(pending.waitForExistence(timeout: 8))
+        XCTAssertTrue(pending.waitForExistence(timeout: 20))
         app.swipeUp()
         XCTAssertFalse(app.buttons["today.advice.enable"].exists)
         app.buttons["today.settings"].tap()
@@ -57,7 +57,7 @@ final class AdviceSettingsUITests: XCTestCase {
         // control, which is where a person would turn off the setting.
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
         let off = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in toggle.value as? String == "0" }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 20), .completed)
         app.terminate()
         launch("one", reset: false)
         openAdviceSettings()

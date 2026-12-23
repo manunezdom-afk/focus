@@ -224,6 +224,48 @@ final class AdviceQueuePolicyTests: XCTestCase {
         XCTAssertNil(nav.pendingAdviceTaskID)
     }
 
+    /// Vienen encendidos: el toque abre lo anunciado también si nadie movió el interruptor.
+    func testATappedTipIsAcceptedUnlessAdviceIsOff() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Tip-" + UUID().uuidString)
+        FocusLocalStore.useTestingDirectory(directory)
+        defer { FocusLocalStore.flush(); try? FileManager.default.removeItem(at: directory) }
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        let tap = LocalNotificationService.AdviceTap(destination: .tasks, taskID: UUID(), expiresAt: Date().addingTimeInterval(600),
+                                                     owner: FocusLocalStore.scopedStorageKey(for: "advice"))
+        XCTAssertNil(store.settings.proactiveAdviceEnabled)
+        XCTAssertTrue(store.accepts(tap))
+        store.settings.proactiveAdviceEnabled = true
+        XCTAssertTrue(store.accepts(tap))
+        store.settings.proactiveAdviceEnabled = false
+        XCTAssertFalse(store.accepts(tap))
+        store.settings.proactiveAdviceEnabled = nil
+        XCTAssertFalse(store.accepts(.init(destination: .tasks, taskID: tap.taskID, expiresAt: tap.expiresAt, owner: "otra cuenta")))
+    }
+
+    /// Tres clases por semana durante doce semanas llenan los 64 lugares del iPhone:
+    /// el consejo de hoy no puede quedar fuera por el aviso de una clase de marzo.
+    func testAFullAgendaStillLeavesRoomForTheTip() {
+        let now = Date()
+        let classes = (1...40).map { day in
+            FocusEvent(title: "Clase \(day)", startTime: now.addingTimeInterval(Double(day) * 86_400), section: .estudio)
+        }
+        let tip = ProactiveAdvice(id: ProactiveAdvice.identifierPrefix + "2026-01-01", fireDate: now.addingTimeInterval(3_600),
+                                  expiresAt: now.addingTimeInterval(5_100), title: "Tienes un rato libre", body: "Buen momento para estudiar.",
+                                  destination: .tasks, kind: .taskWindow)
+        let plan = LocalNotificationService.QueuePlan(events: classes, advice: [tip])
+        func share(_ available: Int) -> LocalNotificationService.Share {
+            LocalNotificationService.share(plan, events: classes, tasks: [], bookings: [:], available: available, now: now)
+        }
+        let full = share(64)
+        XCTAssertEqual(full.tips, [tip])
+        XCTAssertEqual(full.alerts.count, 63, "Los avisos usan todo lo demás")
+        XCTAssertEqual(full.alerts.map(\.fireDate), full.alerts.map(\.fireDate).sorted())
+        XCTAssertLessThan(full.alerts.last!.fireDate, now.addingTimeInterval(33 * 86_400), "Queda fuera el más lejano, no uno de esta semana")
+        XCTAssertTrue(share(0).tips.isEmpty)
+        XCTAssertTrue(share(0).alerts.isEmpty)
+        XCTAssertEqual(share(1).tips.count + share(1).alerts.count, 1)
+    }
+
     func testAConsumedDayAndExplicitCapacityTakePrecedence() {
         let now = Date()
         let candidate = ProactiveAdvice(id: "one-day", fireDate: now.addingTimeInterval(60), expiresAt: now.addingTimeInterval(600),
@@ -385,6 +427,8 @@ final class AdviceNotificationCenterTests: XCTestCase {
             try await Task.sleep(nanoseconds: 1_000_000_000)
         }
         XCTAssertEqual(try XCTUnwrap(observed).request.content.interruptionLevel, .active)
+        // Al mostrarlo con la app abierta, Focus vuelve a ordenar los suyos: eso va primero.
+        try await Task.sleep(nanoseconds: 2_500_000_000)
         let later = ProactiveAdvice(id: id, fireDate: fire.addingTimeInterval(1800), expiresAt: fire.addingTimeInterval(2400),
                                     title: tip.title, body: tip.body, destination: .today, kind: .tightAgenda)
         await service.synchronizeReminders(for: [event], advice: [later])

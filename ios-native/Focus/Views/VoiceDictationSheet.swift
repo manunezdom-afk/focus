@@ -77,7 +77,7 @@ struct VoiceDictationSheet: View {
                         .background(Theme.Colors.surface, in: Capsule())
                     Spacer(minLength: 8)
                     Button { if isLongTake { confirmingDiscard = true } else { close(discarding: true) } } label: {
-                        Image(systemName: "xmark").font(.body.weight(.medium)).frame(width: 44, height: 44)
+                        Image(systemName: "xmark").font(.body.weight(.medium)).frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).foregroundStyle(Theme.Colors.textSecondary)
                     .accessibilityLabel("Cancelar dictado").accessibilityIdentifier("voice.cancel")
@@ -264,8 +264,8 @@ struct VoiceDictationSheet: View {
         .accessibilityHidden(connecting)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: connecting)
         if canUseText && onSend != nil {
-            Button("Volver al texto") { close(discarding: false) }
-                .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
+            Button { close(discarding: false) } label: { Text("Volver al texto").focusTapTarget() }
+                .font(.subheadline).frame(maxWidth: .infinity)
                 .accessibilityIdentifier("voice.review")
         }
     }
@@ -372,8 +372,9 @@ struct VoiceDictationSheet: View {
         // "Activa tu voz" belongs to the system permission dialogs. With
         // permission already granted the microphone is simply opening.
         case .requestingPermissions: return service.isAskingPermission ? "Activa tu voz" : "Tu voz, en palabras"
-        case .denied: return "Puedes seguir escribiendo"
-        case .error: return "El dictado se interrumpió"
+        // Un error solo llega aquí si no se oyó nada: el dictado no alcanzó a
+        // empezar, y decir que se interrumpió confundía.
+        case .denied, .error: return "Puedes seguir escribiendo"
         case .idle: return canUseText && !connecting ? "Revisa y envía" : "Tu voz, en palabras"
         }
     }
@@ -386,7 +387,7 @@ struct VoiceDictationSheet: View {
         case .processing: return "Micrófono cerrado. Un momento…"
         case .requestingPermissions: return "El audio se transcribe en este iPhone."
         case .idle: return canUseText ? "Corrige una palabra o continúa dictando." : "El audio se transcribe en este iPhone."
-        case .denied, .error: return "Tu texto sigue disponible."
+        case .denied, .error: return hasText ? "Tu texto sigue disponible." : "Anótalo aquí y envíalo a Focus."
         }
     }
 

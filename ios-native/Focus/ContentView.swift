@@ -35,7 +35,7 @@ struct ContentView: View {
         }
         .environment(\.focusSignIn) {
             showSignIn = true
-            auth.exitDemo()
+            if auth.endedSession == nil { auth.exitDemo() } else { auth.signInAgain() }
         }
         .background(Theme.Colors.background.ignoresSafeArea())
     }
@@ -51,7 +51,10 @@ struct ContentView: View {
                         showSignIn = false
                     }
             } else if showSignIn || hasPendingCode {
-                LoginView(onBack: { showSignIn = false })
+                LoginView(onBack: {
+                    showSignIn = false
+                    auth.returnToEndedSession()
+                })
             } else {
                 OnboardingView(onSignIn: { showSignIn = true })
             }
