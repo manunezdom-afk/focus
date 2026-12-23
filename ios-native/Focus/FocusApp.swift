@@ -149,6 +149,9 @@ struct FocusApp: App {
             // fetch remoto + habilita upserts en mutaciones.
             .task(id: authChangeId) {
                 syncAuthIntoDataStore()
+                #if DEBUG
+                HilantePresentationFixture.previewSync(in: dataStore)
+                #endif
                 dataStore.accountFullName = authStore.currentFullName
                 dataStore.applyWidgetCompletions()
                 dataStore.refreshHilanteInitiativesIfAutomatic()

@@ -448,6 +448,17 @@ enum HilantePresentationFixture {
             followUpQuestion: "Repartí tus pendientes entre mañana y pasado, y moví la reunión para que no se cruce. ¿Te parece?")
     }
 
+    /// Se llama al aparecer Hoy y otra vez al revisar la cuenta: en iOS 17 y 18 eso pasa
+    /// después, y dejaba la prueba mirando un día vacío en vez del que pidió.
+    static func previewSync(in store: FocusDataStore) {
+        let args = CommandLine.arguments
+        guard args.contains("--ui-testing") else { return }
+        if args.contains("--home-preview=loading") { store.syncState = .syncing }
+        if args.contains("--home-preview=sync-error") {
+            store.previewSyncError("QA · No hay conexión. Tus cambios locales siguen en este iPhone.")
+        }
+    }
+
     static func install(in store: FocusDataStore) {
         let args = CommandLine.arguments
         if args.contains("--ui-testing") {
@@ -461,10 +472,7 @@ enum HilantePresentationFixture {
             let day = Calendar.current.startOfDay(for: Date())
             NovaResponder.testReferenceDate = day.addingTimeInterval(10 * 3600)
             let mode = String(preview.split(separator: "=").last ?? "")
-            if mode == "loading" { store.syncState = .syncing }
-            if mode == "sync-error" {
-                store.previewSyncError("QA · No hay conexión. Tus cambios locales siguen en este iPhone.")
-            }
+            previewSync(in: store)
             if mode == "calendar-permission" {
                 // Presentation preference in the isolated QA store only. Never
                 // request, grant or reset the device's actual calendar permission.
