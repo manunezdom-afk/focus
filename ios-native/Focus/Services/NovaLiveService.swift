@@ -147,7 +147,7 @@ final class NovaLiveService: ObservableObject {
     /// audio tiene que estar bajo un momento (`lowEnergyHoldSeconds`), porque el
     /// texto a veces llega después que la voz.
     var silenceWithoutWords: Double = 10
-    static let silenceAfterWords: Double = 15
+    var silenceAfterWords: Double = 15
     /// Con el micrófono ya cerrado: sin texto nuevo en este rato no falta nada más.
     var quietBeforeFinishing: Double = 2
     /// El dedo suele llegar antes de que termine la última sílaba: el micrófono
@@ -720,7 +720,7 @@ final class NovaLiveService: ObservableObject {
         let energyIdle = uptime - (lastHighEnergyAt ?? started)
         let paused = energyIdle >= 0.8 && speechIdle >= 0.8
         if paused != isPausedForSilence { isPausedForSilence = paused }
-        let quiet = speechIdle >= (transcript.isEmpty ? silenceWithoutWords : Self.silenceAfterWords)
+        let quiet = speechIdle >= (transcript.isEmpty ? silenceWithoutWords : silenceAfterWords)
             && energyIdle >= Self.lowEnergyHoldSeconds
         if quiet || uptime - started >= Self.longestDictation {
             interruption = quiet ? .silence : .limit

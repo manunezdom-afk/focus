@@ -759,6 +759,7 @@ enum VoicePreview {
         if mode == "processing" || mode == "late" { service.quietBeforeFinishing = 30 }
         // En silencio se cierra solo a los 10 s: una prueba lenta creía que lo había cerrado ella.
         if mode == "silence" { service.silenceWithoutWords = 120 }
+        if mode == "long" || mode == "slow" { service.silenceAfterWords = 120 }
         return service
     }
 
