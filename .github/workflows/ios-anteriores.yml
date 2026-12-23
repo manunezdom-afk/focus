@@ -11,12 +11,13 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-anteriores-${{ github.ref }}
+  group: ios-anteriores-${{ github.ref }}-${{ inputs.pruebas }}
   cancel-in-progress: true
 jobs:
   iphone:
     name: iOS ${{ matrix.ios }}
-    runs-on: macos-15
+    # Los Mac ARM de GitHub pueden pasar horas en cola; los Intel parten al instante.
+    runs-on: macos-15-intel
     timeout-minutes: 150
     strategy:
       fail-fast: false
