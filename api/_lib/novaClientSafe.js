@@ -52,13 +52,20 @@ function missingAlerts(event, message, alone) {
   if (alone && /\b(?:min\w*|h|hs|hrs?|horas?)\s+antes\b/.test(text)) return null
   return event.icon === 'alarm' || alone && /\b(?:recuerd|recorda|acuerd|acorda|avis|alarma|despiert|despert|olvid)/.test(text) ? [0] : [10, 0]
 }
+// La app no guarda un término al día siguiente: llega hasta las 23:59.
+const pastMidnight = (from, to) => from !== null && to !== null && to <= from
+const sameDayEnd = (from, endTime) => !pastMidnight(from, minutes(endTime)) ? endTime : from < 1439 ? '11:59 PM' : null
 function clientEvent(event, alertsFor) {
-  const from = minutes(event.time), to = minutes(event.endTime)
+  const from = minutes(event.time)
   const alerts = alertsFor && from !== null && event.reminderOffsets == null ? alertsFor(event) : null
-  // Esta versión no guarda un término al día siguiente: llega hasta las 23:59.
-  const endTime = to === null || from === null || to > from ? event.endTime : from < 1439 ? '11:59 PM' : null
-  return { ...event, title: clientEventTitle(event.title), ...('endTime' in event ? { endTime } : {}),
+  return { ...event, title: clientEventTitle(event.title), ...('endTime' in event ? { endTime: sameDayEnd(from, event.endTime) } : {}),
     ...(alerts ? { reminderOffsets: alerts } : {}) }
+}
+/** Un cambio con un término de la madrugada: la app lo rechazaba entero. */
+function clientUpdates(updates, from) {
+  if (!updates?.endTime) return updates
+  const { endTime, ...rest } = updates, end = sameDayEnd(from, endTime)
+  return end ? { ...rest, endTime: end } : rest
 }
 const secret = /\b(?:contrasena|password|pin|cvv|token|clave privada|tarjeta de credito)\b/
 const sensitive = /\b(?:salud|diagnostic\w*|enfermedad\w*|cancer|diabetes|vih|embaraz\w*|medicacion|antidepresiv\w*|psicolog\w*|psiquiatr\w*|terapeuta|terapia|depresion|ansiedad|sexual\w*|orientacion|religion|catolic\w*|musulman\w*|judi\w*|politic\w*|sueldo|salario|deuda\w*|cuenta bancaria|rut|pasaporte|documento de identidad)\b/
@@ -87,14 +94,18 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
   const received = [...body.actions || [], ...body.proposed_actions || []]
   const alone = received.filter(action => action.event).length === 1
   const alertsFor = quietApp ? event => missingAlerts(event, message, alone) : null
+  const startOf = action => minutes(action.event?.time ?? action.updates?.time ?? String(events.find(event => event?.id === action.id)?.time || '').split(/\s+-\s+/)[0])
   const actions = received.filter(action => action.type !== 'save_memory' || canRemember(action.memory, message)).map(action =>
     ['add_event', 'add_recurring_event'].includes(action.type) ? { ...action, event: clientEvent(action.event, alertsFor) }
+      : action.type === 'edit_event' ? { ...action, updates: clientUpdates(action.updates, startOf(action)) }
       : action.type === 'add_task' ? { ...action, task: { ...action.task, label: shorten(action.task.label, 80) } } : action)
   if (!received.length) {
     const reply = clientText(body.reply, message, recap)
     return reply === body.reply ? body : { ...body, reply: reply || 'Esto todavía no está en tu agenda. ¿Qué quieres que agende o anote?' }
   }
-  const followUp = clientText(body.follow_up_question, message) || null
+  // Verla cortada a las 23:59 sin explicación parece un error.
+  const cut = received.some(action => { const to = minutes(action.event?.endTime ?? action.updates?.endTime); return to > 30 && pastMidnight(startOf(action), to) })
+  const followUp = clientText(body.follow_up_question, message) || (cut ? 'Por ahora una actividad llega hasta las 23:59 de su día.' : null)
   if (!actions.length) return { ...body, actions: [], proposed_actions: [], execution_pending: false, mode: 'chat_only', shouldAskUser: false,
     reply: followUp || 'Es un dato delicado, así que solo lo recuerdo si me lo pides. Escribe «recuerda que…» y lo tendré presente.', follow_up_question: null }
   const proposed = body.mode === 'proposal'

@@ -128,6 +128,24 @@ test('something new while a proposal is open joins it, as the installed app requ
   const onlyReview = await ask(message, [wirePlan([added])], { pendingReview: { ...pendingReview, actionLabels: ['Eliminar: Dentista'] } })
   assert.equal(onlyReview.mode, 'clarification'); assert.match(onlyReview.reply, /propuesta sin responder/)
 })
+test('changing an event so it ends after midnight never moves it nor gets refused by the app', async () => {
+  const party = [{ id: 'e-fiesta', title: 'Fiesta de Ana', date: '2026-12-26', time: '10:00 PM', endTime: '11:00 PM' }]
+  const change = async (message, more) => {
+    const out = await ask(message, [wirePlan([wireAction({ type: 'edit_event', targetEventId: 'e-fiesta', sourceText: message, dateISO: null, time: null, ...more })])], { events: party })
+    assert.equal(out.actions.length, 1, message)
+    return [out.actions[0].updates, out.follow_up_question]
+  }
+  const note = 'Por ahora una actividad llega hasta las 23:59 de su día.'
+  assert.deepEqual(await change('la fiesta de Ana es a las 9 de la noche y dura 4 horas', { time: '21:00', durationMinutes: 240 }), [{ time: '9:00 PM', endTime: '11:59 PM' }, note])
+  assert.deepEqual(await change('haz que la fiesta de Ana dure 3 horas', { durationMinutes: 180 }), [{ endTime: '11:59 PM' }, note])
+  assert.deepEqual(await change('alarga la fiesta de Ana 2 horas', { durationMinutes: 120 }), [{ endTime: '11:59 PM' }, note])
+  // Decía a qué hora termina: antes la fiesta entera pasaba a las 2 de la mañana.
+  assert.deepEqual(await change('la fiesta de Ana termina a las 2 de la mañana', { time: '02:00' }), [{ endTime: '11:59 PM' }, note])
+  assert.deepEqual(await change('la fiesta de Ana termina a las 12', { time: '00:00' }), [{ endTime: '11:59 PM' }, null])
+  // Lo que cabe en su día no cambia ni lleva explicación.
+  assert.deepEqual(await change('la fiesta de Ana es a las 8 de la noche y dura 2 horas', { time: '20:00', durationMinutes: 120 }), [{ time: '8:00 PM', endTime: '10:00 PM' }, null])
+  assert.deepEqual(await change('la fiesta de Ana es a las 2 de la mañana', { time: '02:00' }), [{ time: '2:00 AM' }, null])
+})
 test('titles, endings and texts leave in the shape build 54 accepts', () => {
   assert.equal(clientEventTitle('No olvidar pagar la luz'), 'Pagar la luz')
   assert.equal(clientEventTitle('Cena con Ana a las 9'), 'Cena con Ana')
@@ -137,6 +155,7 @@ test('titles, endings and texts leave in the shape build 54 accepts', () => {
   assert.ok(clientEventTitle('Preparar la presentación final de Teorías de la Comunicación con todo el grupo del martes').length <= 60)
   const night = clientSafeAnswer({ mode: 'chat_with_action', reply: '', actions: [{ type: 'add_event', event: { title: 'Turno', date: TODAY, time: '11:00 PM', endTime: '7:00 AM' } }], proposed_actions: [] })
   assert.equal(night.actions[0].event.endTime, '11:59 PM')
+  assert.equal(night.follow_up_question, 'Por ahora una actividad llega hasta las 23:59 de su día.')
   assert.equal(clientText('Te dejé el jueves libre. ¿Seguimos?', 'gracias'), '¿Seguimos?')
   assert.equal(clientText('Te dejé el jueves libre.', '¿qué me agendaste?', true), 'Te dejé el jueves libre.')
   const health = clientSafeAnswer({ mode: 'chat_with_action', reply: '', follow_up_question: null, proposed_actions: [], actions: [{ type: 'save_memory', memory: { key: 'salud', value: 'Tienes diabetes' } }] }, { message: 'tengo diabetes' })

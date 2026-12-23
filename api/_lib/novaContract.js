@@ -1658,8 +1658,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
           if (recent && a.reminderOffsetMinutes != null && !requestedReminder && !/\b(?:antes|alarma|notific\w*)\b/.test(norm(own))) a = { ...a, reminderOffsetMinutes: null }
         }
         // «Vuelvo como a las 7», «termina a las 5»: cuándo termina, no cuándo empieza.
-        const starts = startMinutes(original), ending = !planning && !undoing && !!a.time && starts !== null && clockMinutes(a.time) > starts && saysClock(own, a.time)
-          && (/\b(?:vuelv\w*|volvemos|volver|regres\w*|termin\w*|acab\w*|hasta)\b/.test(norm(own)) || /\b(?:salgo|sale|salimos)\b/.test(norm(own)) && /\b(?:trabaj\w*|clases?|turno|colegio|universidad|oficina|escuela|prueba)\b/.test(norm(original.title)))
+        // De algo que empieza de noche, «termina a las 2» es la madrugada siguiente.
+        const starts = startMinutes(original), late = !!a.time && starts >= 1080 && clockMinutes(a.time) <= 360
+        const ending = !planning && !undoing && !!a.time && starts !== null && (late || clockMinutes(a.time) > starts) && saysClock(own, a.time)
+          && (/\b(?:vuelv\w*|volvemos|volver|regres\w*|termin\w*|acab\w*|hasta)\b/.test(norm(own)) || !late && /\b(?:salgo|sale|salimos)\b/.test(norm(own)) && /\b(?:trabaj\w*|clases?|turno|colegio|universidad|oficina|escuela|prueba)\b/.test(norm(original.title)))
           && !/\b(?:empi\w*|part\w*|desde)\b/.test(norm(own)) ? to12h(a.time) : null
         if (ending) a = { ...a, time: null, durationMinutes: 0, dateISO: a.dateISO === original.date ? null : a.dateISO }
         // «Alárgala media hora» le suma a lo que ya dura; la IA a veces mandaba solo la media hora.
@@ -1697,7 +1699,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
           reminderOffsets: updates.reminderOffsets || (original.reminderOffsets?.length ? original.reminderOffsets : [0]) })
         if (a.time && a.durationMinutes > 0 && durationAllowed) updates.endTime = endAt(a.time, a.durationMinutes)
         const savedStart = clockMinutes(String(original.time || '').split(/\s+-\s+/)[0])
-        if (!a.time && newLength && savedStart !== null && savedStart + a.durationMinutes < 1440) {
+        if (!a.time && newLength && savedStart !== null) {
           updates.endTime = endAt(`${Math.floor(savedStart / 60)}:${String(savedStart % 60).padStart(2, '0')}`, a.durationMinutes)
         }
         if (!Object.keys(updates).length) { reject('empty_update'); continue }
