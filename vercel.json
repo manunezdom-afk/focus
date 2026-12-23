@@ -8,6 +8,7 @@
   "rewrites": [
     { "source": "/api/ai-capabilities", "destination": "/api/focus-assistant?capabilities=1" },
     { "source": "/api/health", "destination": "/api/focus-assistant?health=1" },
+    { "source": "/api/conectar", "destination": "/conectar" },
     { "source": "/(focus|app)/(.*)", "destination": "/app" },
     {
       "source": "/((?!api/|icons/|assets/|universo/|sw\\.js|manifest\\.json|.*\\.(?:js|css|png|jpg|jpeg|svg|ico|webp|mp4|woff2?|ttf|map)).*)",

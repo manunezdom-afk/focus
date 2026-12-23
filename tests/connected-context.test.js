@@ -259,3 +259,22 @@ test('«¿qué puedo conectar?» se responde aunque todavía no haya nada conect
   assert.doesNotMatch(note, /Gmail/)
   assert.equal(connectedNote('¿qué puedo conectar?', null), '')
 })
+
+test('un permiso vencido pide conectar de nuevo; no se confunde con una falla pasajera', () => {
+  const clean = sanitizeConnected({ available: ['todoist', 'reminders'], sources: ['reminders'], unavailable: ['todoist', 'reminders'], expired: ['todoist'], counts: {}, items: [] })
+  assert.deepEqual([clean.sources, clean.unavailable, clean.expired], [['reminders', 'todoist'], ['reminders'], ['todoist']])
+  const note = connectedNote('¿qué tengo en Todoist?', clean)
+  assert.match(note, /El permiso de Todoist venció.*conecte de nuevo en Ajustes → Conexiones/)
+  assert.doesNotMatch(note, /no se pudo leer Todoist|De Todoist no llegó/)
+  assert.equal('expired' in sanitizeConnected({ sources: ['todoist'] }), false)
+})
+
+test('si hay cosas que no se enviaron, no dice que no hay nada más', () => {
+  const link = { available: ['reminders'], sources: ['reminders'], unavailable: [], counts: { reminders: 3 }, items: [] }
+  assert.match(connectedNote('¿qué tengo en enero?', link), /En Recordatorios hay más cosas que no ves/)
+  assert.equal(connectedNote('mañana dentista a las 11', link), '')
+})
+
+test('con el calendario sin compartir, explica dónde conectarlo o encenderlo', () => {
+  assert.match(connectedNote('¿qué tengo en mi calendario de google?', { available: ['calendar'], sources: [], unavailable: [], counts: {}, items: [] }), /conectarlo o, si ya lo está, encender/)
+})
