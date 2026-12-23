@@ -227,9 +227,12 @@ struct FocusEvent: Identifiable, Codable, Hashable {
 
     /// Hasta cuándo sigue siendo lo de ahora. Sin término conocido se cuenta una hora: los
     /// cinco minutos que se guardan son relleno para ordenar.
-    var lastsUntil: Date {
-        let end = inferredDuration == true ? nil : endTime
-        return end.flatMap { $0 > startTime ? $0 : nil } ?? startTime.addingTimeInterval(3600)
+    var lastsUntil: Date { knownEnd ?? startTime.addingTimeInterval(3600) }
+
+    /// La hora de término que alguien eligió.
+    var knownEnd: Date? {
+        guard inferredDuration != true, let endTime, endTime > startTime else { return nil }
+        return endTime
     }
 
     init(

@@ -50,6 +50,19 @@ final class HomePriorityUITests: FocusUITestCase {
         XCTAssertFalse(app.buttons["Ver las demás tareas"].exists)
     }
 
+    /// Lo que empezó hace rato y no tiene hora de término no tapa lo que viene en tres minutos.
+    func testWhatComesNextTakesThePlaceOfWhatAlreadyStarted() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=handoff"]
+        app.launch()
+        let next = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Jugar fútbol QA'")).firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 30))
+        attachScreenshot("Lo que sigue, arriba")
+        XCTAssertTrue(app.staticTexts["Lo próximo"].exists)
+        XCTAssertFalse(app.staticTexts["Ahora"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Estudiar matemáticas QA'")).firstMatch.exists)
+    }
+
     /// Como en la app de verdad: con la hora real y los consejos encendidos. En iOS 18.6, Hoy se
     /// redibujaba sin fin al guardar algo o cambiar de pestaña, y Focus no respondía más.
     func testFocusKeepsRespondingWithTheRealClockAndAdvice() {

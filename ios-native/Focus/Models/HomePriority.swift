@@ -90,6 +90,22 @@ enum HomePriorityPlanner {
         return "\(normalized(event.title))-\(time.hour ?? 0):\(time.minute ?? 0)"
     }
 
+    /// Lo del día que todavía va en Hoy. Sin hora de término se cuenta una hora, salvo que otra
+    /// actividad empiece antes: entonces deja su lugar a los 15 minutos, igual que en el widget.
+    /// «Estudiar» de las 7:10 seguía arriba a las 7:27, tapando el fútbol de las 7:30.
+    static func agenda(_ dayEvents: [FocusEvent], now: Date) -> [FocusEvent] {
+        let active = dayEvents.filter { $0.status != .cancelled && $0.status != .done }
+        let starts = active.filter { $0.isReminder != true }.map(\.startTime)
+        return active.filter { event in
+            if event.isReminder == true { return event.startTime >= now }
+            guard event.knownEnd == nil,
+                  let next = starts.filter({ $0 > event.startTime && $0 < event.lastsUntil }).min() else {
+                return event.lastsUntil >= now
+            }
+            return min(next, event.startTime.addingTimeInterval(WidgetBridge.pointInTimeGrace)) > now
+        }
+    }
+
     static func makePlan(
         tasks: [FocusTask],
         events: [FocusEvent],
@@ -105,12 +121,10 @@ enum HomePriorityPlanner {
         let startOfToday = calendar.startOfDay(for: now)
         let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now
         let activeEvents = events.filter { $0.status != .done && $0.status != .cancelled }
-        let representedEventIDs = Set(activeEvents.filter { event in
-            // Un aviso vencido sigue en Lo importante. Un bloque terminado ya salió de Hoy.
-            if event.isReminder == true { return event.startTime < startOfTomorrow }
-            return calendar.isDate(event.startTime, inSameDayAs: now)
-                && event.lastsUntil >= now
-        }.map(\.id))
+        // Un aviso vencido sigue en Lo importante. Un bloque terminado ya salió de Hoy.
+        let blocks = activeEvents.filter { $0.isReminder != true && calendar.isDate($0.startTime, inSameDayAs: now) }
+        let representedEventIDs = Set(activeEvents.filter { $0.isReminder == true && $0.startTime < startOfTomorrow }.map(\.id))
+            .union(agenda(blocks, now: now).map(\.id))
 
         // De uno que se repite todos los días basta el último que sonó.
         let rung = Dictionary(grouping: activeEvents.filter { $0.isReminder == true && $0.startTime < now }) {

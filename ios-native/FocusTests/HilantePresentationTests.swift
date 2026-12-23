@@ -333,12 +333,14 @@ final class HilantePresentationTests: XCTestCase {
 
     /// En un iPhone lento, iOS abre el teclado y no lleva el cursor adonde se tocó.
     @MainActor func testTheCaretGoesWhereTheTextWasTouched() async throws {
-        for iOSMovesIt in [false, true] {
+        for (iOSMovesIt, opensAfter) in [(false, 0), (true, 0), (false, 4.5)] {
             let screen = try await Screen()
             await screen.dictate()
             screen.speaker.say("Mañana tengo fútbol")
             screen.expect("Mañana tengo fútbol")
             screen.input.touched(at: CGPoint(x: 3, y: screen.input.bounds.height / 2))
+            // Un iPhone muy cargado puede tardar varios segundos en abrir el teclado.
+            try await Task.sleep(for: .seconds(opensAfter))
             screen.input.becomeFirstResponder()
             await screen.wait("Deja de escuchar") { screen.dictation.phase != .listening }
             if iOSMovesIt { screen.input.selectedRange = NSRange(location: 6, length: 0) }
@@ -348,6 +350,31 @@ final class HilantePresentationTests: XCTestCase {
             XCTAssertEqual(screen.input.selectedRange, NSRange(location: iOSMovesIt ? 6 : 0, length: 0), iOSMovesIt ? "Manda iOS" : "Donde se tocó")
             screen.close()
         }
+        // Con el teclado ya abierto, iOS a veces solo muestra «Seleccionar» y no mueve el cursor.
+        for start in [true, false] {
+            let screen = try await Screen(keyboard: true)
+            await screen.dictate()
+            screen.speaker.say("Mañana tengo fútbol")
+            screen.expect("Mañana tengo fútbol")
+            screen.input.touched(at: CGPoint(x: start ? 3 : screen.input.bounds.width - 3, y: screen.input.bounds.height / 2))
+            try await Task.sleep(for: .milliseconds(700))
+            if start {
+                XCTAssertNotEqual(screen.dictation.phase, .listening, "Deja de escuchar")
+                XCTAssertEqual(screen.input.selectedRange, NSRange(location: 0, length: 0), "Donde se tocó")
+            } else {
+                XCTAssertEqual(screen.dictation.phase, .listening, "Al final, donde ya está el cursor, se sigue escuchando")
+            }
+            screen.close()
+        }
+        // Moverse por el texto con el dedo no es tocarlo.
+        let reading = try await Screen(keyboard: true)
+        await reading.dictate()
+        reading.speaker.say("Mañana tengo fútbol")
+        reading.input.touched(at: CGPoint(x: 3, y: reading.input.bounds.height / 2))
+        reading.input.delegate?.scrollViewWillBeginDragging?(reading.input)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(reading.dictation.phase, .listening)
+        reading.close()
         // Abrir el teclado sin haber tocado el texto deja el cursor al final.
         let screen = try await Screen()
         await screen.dictate()

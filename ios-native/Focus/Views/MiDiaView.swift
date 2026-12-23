@@ -52,12 +52,7 @@ struct MiDiaView: View {
     }
 
     private var dayEvents: [FocusEvent] {
-        let now = homeNow
-        return store.eventsFor(date: now).filter {
-            guard $0.status != .cancelled && $0.status != .done else { return false }
-            if $0.isReminder == true { return $0.startTime >= now }
-            return $0.lastsUntil >= now
-        }
+        HomePriorityPlanner.agenda(store.eventsFor(date: homeNow), now: homeNow)
     }
 
     private static let top = "today.top"

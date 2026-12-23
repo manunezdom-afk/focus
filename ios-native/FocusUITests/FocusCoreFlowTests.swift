@@ -395,7 +395,10 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertFalse(app.staticTexts["Calendario del iPhone"].exists)
         screenshot("Agenda con videollamadas")
 
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "event.edit.", "Dentista")).firstMatch.tap()
+        // La tercera tarjeta asoma detrás de la barra de abajo.
+        let dentist = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "event.edit.", "Dentista")).firstMatch
+        for _ in 1...3 where dentist.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp() }
+        dentist.tap()
         let title = element("event.title")
         XCTAssertTrue(title.waitForExistence(timeout: 20), "Se abre en Focus")
         // En un iPhone chico la ficha abre a media altura y esta nota queda más abajo.

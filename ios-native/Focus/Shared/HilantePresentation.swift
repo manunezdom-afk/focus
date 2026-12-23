@@ -253,6 +253,7 @@ struct HilanteTextInput: UIViewRepresentable {
             guard let view = scrollView as? ComposerTextView else { return }
             view.isReading = true
             view.touch = nil
+            view.awaitedCaret = nil
         }
     }
 
@@ -297,8 +298,8 @@ struct HilanteTextInput: UIViewRepresentable {
 
         // MARK: Tocar el texto mientras se dicta
 
-        /// Dónde y cuándo se tocó por última vez.
-        fileprivate(set) var touch: (point: CGPoint, at: TimeInterval)?
+        /// Dónde se tocó, hasta que el cursor llega.
+        fileprivate(set) var touch: CGPoint?
         /// Se tocó aquí para corregir y el cursor todavía no llega.
         fileprivate var awaitedCaret: CGPoint?
 
@@ -307,14 +308,20 @@ struct HilanteTextInput: UIViewRepresentable {
             super.touchesBegan(touches, with: event)
         }
 
-        func touched(at point: CGPoint) { touch = (point, CACurrentMediaTime()) }
+        func touched(at point: CGPoint) {
+            touch = point
+            // Con el teclado ya abierto nadie más avisa del toque: iOS a veces solo muestra
+            // «Seleccionar», y Focus seguía escuchando.
+            if isDictating, isFirstResponder { expectCaret() }
+        }
 
         /// En un iPhone lento, iOS abre el teclado al tocar el texto y a veces no lleva el cursor
         /// a ese lugar: quedaba al final de lo dictado. Se le da un momento y, si no, se pone aquí.
         fileprivate func expectCaret() {
-            guard let touch, CACurrentMediaTime() - touch.at < 4, selectedRange == writtenSelection else { return }
+            guard let touch else { return }
             self.touch = nil
-            awaitedCaret = touch.point
+            guard selectedRange == writtenSelection else { return }
+            awaitedCaret = touch
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.placeAwaitedCaret() }
         }
 
@@ -769,6 +776,13 @@ enum HilantePresentationFixture {
                 if mode == "reminders" {
                     for (title, hour) in [("Llamar al banco QA", 11.0), ("Comprar medicamentos QA", 12.5)] {
                         _ = store.addEvent(FocusEvent(title: title, startTime: day.addingTimeInterval(hour * 3600), section: .personal, isReminder: true))
+                    }
+                }
+                // Algo sin hora de término que empezó hace 17 minutos, y lo que sigue en 3.
+                if mode == "handoff" {
+                    for (title, minutes) in [("Estudiar matemáticas QA", 583.0), ("Jugar fútbol QA", 603)] {
+                        let start = day.addingTimeInterval(minutes * 60)
+                        _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(300), inferredDuration: true))
                     }
                 }
                 // Una costumbre de mañana en la noche: el botón más largo que Focus propone.

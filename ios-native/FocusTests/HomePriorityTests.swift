@@ -134,6 +134,34 @@ final class HomePriorityTests: XCTestCase {
         XCTAssertEqual(plan.hiddenReminderDay, old.startTime, "«Revisar avisos» lleva al día del que no se ve")
     }
 
+    /// A las 7:27, «Estudiar» de las 7:10 seguía arriba y tapaba el fútbol de las 7:30.
+    func testAnActivityWithoutAnEndMakesRoomForTheNextOne() throws {
+        let start = try date(day: 9, hour: 19)
+        func at(_ minutes: Double) -> Date { start.addingTimeInterval(minutes * 60) }
+        func event(_ title: String, _ minutes: Double, ends: Double? = nil, reminder: Bool = false) -> FocusEvent {
+            FocusEvent(title: title, startTime: at(minutes), endTime: at(ends ?? minutes + 5), isReminder: reminder, inferredDuration: ends == nil)
+        }
+        func shown(_ events: [FocusEvent], at minutes: Double) -> [String] {
+            HomePriorityPlanner.agenda(events, now: at(minutes)).map(\.title)
+        }
+        let study = event("Estudiar", 10), football = event("Fútbol", 30)
+        XCTAssertEqual(shown([study, football], at: 5), ["Estudiar", "Fútbol"])
+        XCTAssertEqual(shown([study, football], at: 20), ["Estudiar", "Fútbol"], "Acaba de empezar")
+        XCTAssertEqual(shown([study, football], at: 27), ["Fútbol"])
+        XCTAssertEqual(shown([study, event("Cena", 18)], at: 18), ["Cena"], "Al empezar lo siguiente, lo anterior terminó")
+        XCTAssertEqual(shown([study], at: 60), ["Estudiar"], "Sola, cuenta una hora")
+        XCTAssertEqual(shown([study, event("Cine", 120)], at: 60), ["Estudiar", "Cine"], "Lo siguiente está lejos")
+        XCTAssertEqual(shown([event("Clase", 10, ends: 90), football], at: 27), ["Clase", "Fútbol"], "Con término, manda el término")
+        XCTAssertEqual(shown([study, event("Tomar agua", 30, reminder: true)], at: 27), ["Estudiar", "Tomar agua"], "Un recordatorio no ocupa un rato")
+        XCTAssertEqual(shown([study, event("Llamar", 10)], at: 27), ["Estudiar", "Llamar"], "Las dos a la vez")
+        // Su tarea no se pierde: vuelve a Lo importante cuando el evento sale de Hoy.
+        let task = FocusTask(title: "Estudiar", priority: .alta, linkedEventId: study.id)
+        func tasks(at minutes: Double) -> Int {
+            HomePriorityPlanner.makePlan(tasks: [task], events: [study, football], now: at(minutes), calendar: calendar).items.count
+        }
+        XCTAssertEqual([tasks(at: 20), tasks(at: 27)], [0, 1])
+    }
+
     /// Sin hora de término se guardan cinco minutos de relleno: a los cinco minutos desaparecía de Hoy.
     func testAnActivityWithoutAnEndLastsAnHour() throws {
         let start = try date(day: 9, hour: 13)
