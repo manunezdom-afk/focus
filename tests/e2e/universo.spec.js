@@ -25,15 +25,25 @@ test('los enlaces viejos de la app siguen llegando a la app', async ({ page }) =
 
 test('el mundo 3D arranca y el tráiler responde a sus controles', async ({ page, browserName }, info) => {
   test.skip(browserName !== 'chromium' || info.project.use.reducedMotion === 'reduce', 'La versión 3D se prueba en Chrome de escritorio')
-  test.setTimeout(90_000)
+  // GitHub dibuja el 3D sin tarjeta gráfica: cada cuadro tarda y los clics necesitan más margen.
+  test.setTimeout(180_000); const calma = { timeout: 45_000 }
   const e = errores(page)
   await page.goto('/?modo=3d'); await expect(page.locator('html')).toHaveClass(/listo/, { timeout: 60_000 })
   await expect(page.locator('#mundo')).toBeVisible()
-  await page.getByRole('button', { name: 'Ver el tráiler', exact: true }).click()
-  await expect(page.locator('html')).toHaveClass(/en-cine/, { timeout: 20_000 })
+  await page.getByRole('button', { name: 'Ver el tráiler', exact: true }).click(calma)
+  await expect(page.locator('html')).toHaveClass(/en-cine/, calma)
   await expect(page.locator('#trailer')).toHaveJSProperty('muted', false)
-  await expect.poll(() => page.evaluate(() => document.getElementById('trailer').currentTime), { timeout: 20_000 }).toBeGreaterThan(0.2)
-  await page.getByRole('button', { name: 'Pausar el tráiler' }).click()
-  await expect(page.locator('#trailer')).toHaveJSProperty('paused', true)
+  await expect.poll(() => page.evaluate(() => document.getElementById('trailer').currentTime), calma).toBeGreaterThan(0.2)
+  await page.getByRole('button', { name: 'Pausar el tráiler' }).click(calma)
+  await expect(page.locator('#trailer')).toHaveJSProperty('paused', true, calma)
   expect(e).toEqual([])
+})
+
+test('sin aceleración gráfica se lee la versión fija, no un 3D a saltos', async ({ page }) => {
+  await page.addInitScript(() => {
+    const pedir = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (tipo, o) { return tipo === 'webgl2' && o?.failIfMajorPerformanceCaveat ? null : pedir.call(this, tipo, o) }
+  })
+  await page.goto('/'); await expect(page.locator('html')).toHaveClass(/plano/)
+  await expect(page.getByRole('heading', { name: 'Más en la vida.' })).toBeVisible()
 })
