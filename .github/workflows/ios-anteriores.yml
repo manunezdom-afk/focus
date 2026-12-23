@@ -20,6 +20,9 @@ on:
       veces:
         description: Repetir hasta que falle, cada vez con Focus recién instalada
         default: '1'
+      mac:
+        description: Otro tipo de Mac, si los de siempre están en cola (macos-15, macos-26)
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -27,7 +30,7 @@ jobs:
     name: iOS ${{ matrix.ios }}
     # Los Mac ARM de GitHub pueden pasar horas en cola; los Intel parten al instante.
     # iOS 27 solo está en el Mac que trae Xcode 27 (github.com/actions/runner-images).
-    runs-on: ${{ startsWith(matrix.ios, '27') && 'xcode-27' || 'macos-15-intel' }}
+    runs-on: ${{ inputs.mac || (startsWith(matrix.ios, '27') && 'xcode-27' || 'macos-15-intel') }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
