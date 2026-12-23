@@ -902,6 +902,8 @@ struct MiDiaView: View {
                     if store.completeReminder(event) { toast.success("Recordatorio completado") }
                 } label: { Image(systemName: "checkmark.circle").font(.title2).frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .accessibilityLabel("Completar recordatorio \(event.title)")
+                // El círculo mide la mitad de lo que se toca: ese aire, en un iPhone chico, le sirve al título.
+                .padding(.horizontal, inList ? -9 : 0)
             }
         }
     }

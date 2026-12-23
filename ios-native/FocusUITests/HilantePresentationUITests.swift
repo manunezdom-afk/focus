@@ -815,8 +815,9 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
     /// En un iPhone chico, la hora completa no puede dejar al título sin espacio.
     func testLargeTextKeepsTheHourAndTheTitleReadable() {
         // El marco del título es lo que ocupan sus letras, no el lugar que tiene: en un iPhone SE
-        // va en tres renglones y el más ancho es «medicamentos».
-        for (size, room, word) in [("UICTContentSizeCategoryL", 145.0, 130.0), ("UICTContentSizeCategoryXL", 200.0, 200.0), ("UICTContentSizeCategoryXXXL", 200.0, 200.0)] {
+        // va en tres renglones y el más ancho es «medicamentos», de unos 115 puntos. Con iOS 17 la
+        // hora lleva un espacio más («12:30 p. m.»).
+        for (size, room, word) in [("UICTContentSizeCategoryL", 132.0, 112.0), ("UICTContentSizeCategoryXL", 200.0, 200.0), ("UICTContentSizeCategoryXXXL", 200.0, 200.0)] {
             launch(["--home-preview=reminders", "--appearance=light", "-UIPreferredContentSizeCategoryName", size])
             let title = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Comprar medicamentos QA' AND NOT label BEGINSWITH 'Completar'")).firstMatch
             XCTAssertTrue(app.staticTexts["Lo próximo"].waitForExistence(timeout: 30))
