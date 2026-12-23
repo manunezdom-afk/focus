@@ -41,7 +41,7 @@ function restoredClient() {
       storage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) } },
     global: { fetch: async (url, init) => {
       assert.equal(new URL(url).origin, 'https://synthetic.invalid')
-      requests.push({ method: init.method, pathname: new URL(url).pathname })
+      requests.push({ method: init.method, pathname: new URL(url).pathname, search: new URL(url).search })
       return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })
     } },
   })
@@ -94,4 +94,15 @@ test('sign-out cancels deferred sync and stops an in-flight account from startin
     assert.equal(state.user, null)
     assert.deepEqual(state.behavior, [])
   } finally { cleanup() }
+})
+
+test('closing the web session leaves the iPhone session open', async () => {
+  const { client, requests } = restoredClient()
+  const from = source.indexOf('  const signOut = useCallback(async () => {')
+  const body = source.slice(source.indexOf('{', from) + 1, source.indexOf('  }, [])', from))
+  const bindings = { supabase: client, setUser() {}, setSignalsUserId() {}, clearPrivateUserDataLocal() {} }
+  await new Function(...Object.keys(bindings), `return (async () => {${body}})()`)(...Object.values(bindings))
+  assert.deepEqual(requests.map(({ pathname, search }) => pathname + search), ['/auth/v1/logout?scope=local'])
+  assert.equal((await client.auth.getSession()).data.session, null)
+  await client.auth.stopAutoRefresh()
 })

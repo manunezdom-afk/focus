@@ -308,7 +308,9 @@ export function AuthProvider({ children }) {
   }, [])
 
   const signOut = useCallback(async () => {
-    if (supabase) await supabase.auth.signOut()
+    // Solo esta sesión. Sin el alcance, Supabase cierra también la del iPhone,
+    // que deja de sincronizar sin que la persona sepa por qué.
+    if (supabase) await supabase.auth.signOut({ scope: 'local' })
     setUser(null)
     setSignalsUserId(null)
     // Limpieza canónica de datos privados (localStorage + sessionStorage).
