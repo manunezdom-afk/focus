@@ -7,6 +7,7 @@ import { postOpenAIResponse, extractResponsesText } from './openaiNova.js'
 import { NOVA_CONTEXT_MARKER, splitNovaSystemPrompt } from './novaPrompt.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled, sanitizeNovaRequest } from './novaSafety.js'
 import { claimsDone, validCivilDate } from './novaContract.js'
+import { missingTopics } from './knowMe.js'
 import { leaksInstructions } from './novaPlanGuards.js'
 import { neutralizeSpanish } from './neutralize.js'
 import { novaTierRoute } from './novaRouter.js'
@@ -49,14 +50,15 @@ export function sanitizeDayNotes(raw) {
     recent: (Array.isArray(raw.recent) ? raw.recent : []).slice(-14).map(item => line(item, 240)).filter(Boolean) } }
 }
 
-export function buildDayNotesPrompt(body, context, { events = body.events, tasks = body.tasks, history = body.history, memories = body.userMemories, slots = freeSlots(body.events, context) } = {}) {
+export function buildDayNotesPrompt(body, context, { events = body.events, tasks = body.tasks, history = body.history, memories = body.userMemories, slots = freeSlots(body.events, context, '', body.userMemories) } = {}) {
   const day = date => !date ? null : date === addCivilDays(context.todayISO, -1) ? 'ayer' : date < context.todayISO ? `el ${dayLabel(date, {})} pasado` : dayLabel(date, context)
   const title = id => body.events.find(event => event.id === id)?.title
+  const unknown = missingTopics(memories).slice(0, 4).map(topic => topic.about)
   const data = { ahora: `${dayLabel(context.todayISO, context)} ${context.todayISO} ${context.currentTime24}`, ...(body.name ? { nombre: body.name } : {}),
-    loQueSabes: memories,
+    loQueSabes: memories, ...(unknown.length ? { loQueNoSabes: unknown } : {}),
     conversacion: history.map(item => `${item.role === 'user' ? 'Persona' : 'Focus'}${item.at ? ` (${day(buildDateContext(item.at, context.tz).todayISO)})` : ''}: ${item.content.slice(0, 400)}`),
     agenda: events.map(event => ({ id: event.id, titulo: event.title, dia: day(event.date), hora: event.time, ...(event.endTime ? { termina: event.endTime } : {}) })),
-    pendientes: tasks.filter(task => !task.done).map(task => `${task.label}${task.date ? ` (${day(task.date)})` : ''}`),
+    tareas: tasks.filter(task => !task.done).map(task => `${task.label}${task.date ? ` (${day(task.date)})` : ''}`),
     ...(slots ? { huecosLibres: slots } : {}), yaLeEscribiste: body.recent,
     momentos: body.moments.map(item => ({ id: item.id, cuando: `${dayLabel(item.date, {})} ${item.date} ${item.time}`, ...(item.afterEventId ? { reciénTermina: title(item.afterEventId), eventId: item.afterEventId } : {}), ...(item.first ? { primerMensaje: true } : {}) })) }
   return `Eres Focus, el asistente personal de esta persona. Hoy le escribes TÚ primero, sin que te lo pida: como alguien cercano que se acuerda de lo que ella cuenta. Redacta mensajes cortos para algunos de los MOMENTOS que recibes. Llegan como aviso al teléfono y quedan en el chat, donde puede responderte.
@@ -65,13 +67,13 @@ QUÉ ESCRIBIR (kind)
 - seguimiento: pregunta por algo que contó o que acaba de pasar. «¿Cómo salió la mudanza? Dijiste que te preocupaba el sofá.» El detalle solo si ella lo contó: si no, basta con la pregunta.
 - idea: algo pequeño y útil para HOY que la acerca a lo que quiere lograr. Si propones hacerlo a una hora, usa huecosLibres, di el día y la hora en formato 24 horas (18:30), siempre posterior al momento en que llega el mensaje, y termina con «¿Te lo agendo?».
 - dato: algo interesante y poco obvio de un tema que le gusta, estudia o en el que trabaja, contado en simple. SOLO conocimiento general asentado que sabes con certeza. Nada de noticias, estadísticas, citas textuales, precios, horarios de lugares ni «estudios demuestran». Si dudas, elige otro tipo.
-- conocer: una pregunta concreta y fácil de contestar para conocerla mejor. Úsala cuando sabes poco de ella.
+- conocer: una pregunta concreta y fácil de contestar para conocerla mejor, sobre UNO de loQueNoSabes o sobre alguien que aparece en su agenda y no sabes quién es («¿Quién es Ana, con la que almuerzas el jueves?»). Nunca sobre algo que ya está en loQueSabes. Con tres o más temas en loQueNoSabes, incluye una al día.
 - animo: antes de algo importante para ella, un consejo breve y práctico para ESO («llega con una pregunta preparada para ellos»). Nunca frases hechas, ni elogios sobre cosas que no sabes.
 
 CÓMO
 - Una o dos frases, máximo 200 caracteres. Español neutral con «tú», sin voseo ni modismos. Cálido y directo; sin saludos repetidos, sin emojis, sin signos de más.
-- Cada mensaje nace de algo específico de loQueSabes, conversacion, agenda o pendientes (salvo «conocer»). Si serviría igual para cualquier persona, descártalo.
-- No recuerdes compromisos ni resumas la agenda o los pendientes: de eso ya se encargan otros avisos.
+- Cada mensaje nace de algo específico de loQueSabes, conversacion, agenda o tareas (salvo «conocer»). Si serviría igual para cualquier persona, descártalo.
+- No recuerdes compromisos ni resumas la agenda o las tareas: de eso ya se encargan otros avisos.
 - Hasta ${body.perDay} por día, de tipos DISTINTOS y sobre temas distintos, y siempre alguno que no sea de productividad. Si conoces un gusto o lo que estudia, incluye un «dato» al día. Si no hay nada bueno que decir en un momento, déjalo sin usar: nada de relleno.
 - Pregunta «¿cómo te fue?» solo por algo que YA terminó en ese momento («reciénTermina» o anterior) y que importa preguntar (una entrevista, un examen, un partido), no una rutina.
 - El mensaje se lee en la fecha y hora del momento: para ella ESE día es «hoy». No escribas «mañana» en los momentos del ${context.tomorrow}: lo de ese día es «hoy». No des por hecho lo que todavía no pasa.
@@ -132,7 +134,7 @@ export function validDayNotes(payload, body, context) {
 }
 
 function prepare(body, context, route) {
-  const parts = { events: [...body.events].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 30), tasks: body.tasks.slice(0, 15), history: [...body.history], memories: [...body.userMemories], slots: freeSlots(body.events, context) }
+  const parts = { events: [...body.events].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 30), tasks: body.tasks.slice(0, 15), history: [...body.history], memories: [...body.userMemories], slots: freeSlots(body.events, context, '', body.userMemories) }
   while (true) {
     const systemPrompt = buildDayNotesPrompt(body, context, parts)
     try {

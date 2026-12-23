@@ -4,7 +4,7 @@ import * as haptics from '../lib/haptics'
 export default function BottomNavBar({ activeView, onNavigate }) {
   const navItems = [
     { id: 'planner',  icon: 'wb_sunny',       label: 'Hoy'        },
-    { id: 'tasks',    icon: 'checklist',      label: 'Pendientes' },
+    { id: 'tasks',    icon: 'checklist',      label: 'Tareas' },
     { id: 'calendar', icon: 'calendar_month', label: 'Agenda'     },
     { id: 'settings', icon: 'settings',       label: 'Ajustes'    },
   ]

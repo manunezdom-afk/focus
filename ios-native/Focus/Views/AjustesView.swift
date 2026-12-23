@@ -130,7 +130,7 @@ struct AjustesView: View {
                 }
                 Button("Cancelar", role: .cancel) {}
             } message: {
-                Text("Tus datos seguirán asociados a tu cuenta.")
+                Text("Tus datos seguirán en tu cuenta. En este iPhone, tus avisos y alarmas dejarán de sonar hasta que entres otra vez.")
             }
             .alert("Acceso al calendario", isPresented: $showCalendarDeniedAlert) {
                 Button("Abrir Ajustes del iPhone", action: openSystemSettings)
@@ -142,7 +142,7 @@ struct AjustesView: View {
                 Button("Recuperar datos", action: performRecovery)
                 Button("Cancelar", role: .cancel) {}
             } message: {
-                Text("Se añadirán \(recoveryCount) pendientes y eventos a \(recoveryTarget). Tus datos actuales se conservarán.")
+                Text("Se añadirán \(recoveryCount) tareas y eventos a \(recoveryTarget). Tus datos actuales se conservarán.")
             }
             .alert("Recuperar datos", isPresented: Binding(
                 get: { recoveryMessage != nil },
@@ -234,7 +234,7 @@ struct AjustesView: View {
                     .accessibilityIdentifier("settings.signOut")
             } else {
                 Label("En este iPhone", systemImage: "iphone")
-                Text("Tus pendientes y eventos se guardan aquí. Inicia sesión para sincronizarlos.")
+                Text("Tus tareas y eventos se guardan aquí. Inicia sesión para sincronizarlos.")
                     .font(.footnote)
                     .foregroundStyle(Theme.Colors.textSecondary)
                 Button("Iniciar sesión") {
@@ -298,7 +298,7 @@ struct AjustesView: View {
                 set: { value in store.updateSettings { $0.novaMemoryEnabled = value } }
             ))
             .accessibilityIdentifier("settings.memory")
-            NavigationLink("Lo que \(AssistantBrand.displayName) recuerda") { NovaMemoryListView() }
+            NavigationLink("Lo que \(AssistantBrand.displayName) sabe de ti") { AboutMeView() }
                 .accessibilityIdentifier("settings.memories")
         } header: {
             Text("Asistente")
@@ -322,14 +322,14 @@ struct AjustesView: View {
             } header: {
                 Text("Datos anteriores")
             } footer: {
-                Text("Encontramos pendientes y eventos guardados antes. Elige recuperarlos y revisa dónde se añadirán.")
+                Text("Encontramos tareas y eventos guardados antes. Elige recuperarlos y revisa dónde se añadirán.")
             }
         }
     }
 
     private var notificationsSection: some View {
         Section {
-            Toggle("Avisos de eventos y pendientes", isOn: Binding(
+            Toggle("Avisos de eventos y tareas", isOn: Binding(
                 get: { store.settings.remindersEnabled },
                 set: { value in setRemindersEnabled(value) }
             ))
@@ -407,12 +407,12 @@ struct AjustesView: View {
     static func alertsHint(for settings: AppSettings, denied: Bool) -> String {
         if denied { return "Cuando permitas las notificaciones, Focus te avisará según lo que elijas aquí." }
         guard settings.remindersEnabled else {
-            return "Con los avisos apagados, de tus actividades y pendientes solo te avisa lo que pidas como alarma."
+            return "Con los avisos apagados, de tus actividades y tareas solo te avisa lo que pidas como alarma."
         }
         return (settings.eventAlerts == .onRequest
                 ? "Solo te avisan las actividades en las que pidas un aviso."
                 : "Toda actividad con hora te avisa; en cada una puedes elegir otro aviso.")
-            + " Un pendiente con hora te avisa 30 minutos antes de vencer."
+            + " Una tarea con hora te avisa 30 minutos antes de vencer."
     }
 
     /// Antes de iOS 26 ninguna app puede poner una alarma: ahí no se ofrece.
@@ -476,7 +476,7 @@ struct AjustesView: View {
         } header: {
             Text("Consejos de Focus")
         } footer: {
-            Text("Hasta un consejo al día entre las 9:00 y las 20:00, según tus pendientes, tu agenda y el interés que elijas.")
+            Text("Hasta un consejo al día entre las 9:00 y las 20:00, según tus tareas, tu agenda y el interés que elijas.")
         }
     }
 
@@ -515,7 +515,7 @@ struct AjustesView: View {
             Text("Mensajes del día")
         } footer: {
             Text(auth.isLoggedIn
-                 ? "Mensajes cortos pensados para ti, entre las 10:00 y las 21:00: cómo te fue en algo, una idea para un rato libre o un dato de lo que te gusta. Para prepararlos, una o dos veces al día, al abrir Focus, se envían a OpenAI tu agenda, tus pendientes, parte de la conversación y lo que Focus recuerda de ti. No cuentan como mensajes tuyos."
+                 ? "Mensajes cortos pensados para ti, entre las 10:00 y las 21:00: cómo te fue en algo, una idea para un rato libre o un dato de lo que te gusta. Para prepararlos, una o dos veces al día, al abrir Focus, se envían a OpenAI tu agenda, tus tareas, parte de la conversación y lo que Focus recuerda de ti. No cuentan como mensajes tuyos."
                  : "Inicia sesión para que Focus te escriba durante el día.")
         }
     }
@@ -537,7 +537,7 @@ struct AjustesView: View {
             ))
             .accessibilityIdentifier("settings.hilanteInitiative")
         } footer: {
-            Text("Te escribe al abrir Focus con un resumen o una propuesta, por ejemplo agendar un pendiente en un espacio libre. Se calcula en este iPhone y no envía tus datos.")
+            Text("Te escribe al abrir Focus con un resumen o una propuesta, por ejemplo agendar una tarea en un espacio libre. Se calcula en este iPhone y no envía tus datos.")
         }
     }
 
@@ -672,7 +672,7 @@ struct AjustesView: View {
         case .idle:
             if let date = store.lastSyncAt { return "Última actualización: \(DateFormatters.hourMinute.string(from: date))." }
             return "Tus datos se sincronizan con tu cuenta."
-        case .syncing: return "Actualizando tus pendientes y eventos."
+        case .syncing: return "Actualizando tus tareas y eventos."
         case .error(let message): return message
         }
     }
@@ -772,184 +772,6 @@ struct AjustesView: View {
         } catch {
             deleteAccountError = "No pudimos eliminar tu cuenta. Revisa tu conexión e inténtalo de nuevo."
             HapticManager.shared.warning()
-        }
-    }
-}
-
-// Memories remain on the device and can always be reviewed or deleted.
-struct NovaMemoryListView: View {
-    /// State local — recargamos al hacer un delete porque NovaMemoryStore
-    /// no es @Published. Si en el futuro lo convertimos a ObservableObject,
-    /// quitamos esta capa.
-    @State private var entries: [(category: NovaMemoryCategory, text: String, id: UUID)] = []
-    @State private var showClearAll = false
-
-    var body: some View {
-        ZStack {
-            Theme.Colors.surface.ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                    Text(headerText)
-                        .font(Theme.Typography.body)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .padding(.horizontal, Theme.Spacing.lg)
-                        .padding(.top, Theme.Spacing.md)
-
-                    if entries.isEmpty {
-                        emptyState
-                    } else {
-                        ForEach(NovaMemoryCategory.allCases, id: \.self) { cat in
-                            let group = entries.filter { $0.category == cat }
-                            if !group.isEmpty {
-                                section(for: cat, entries: group)
-                            }
-                        }
-                    }
-
-                    if !entries.isEmpty {
-                        Button(role: .destructive) {
-                            showClearAll = true
-                        } label: {
-                            Text("Borrar todas las memorias")
-                                .font(Theme.Typography.bodyEmphasized)
-                                .foregroundStyle(Theme.Colors.danger)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 14)
-                                        .fill(Theme.Colors.danger.opacity(0.08))
-                                )
-                        }
-                        .padding(.horizontal, Theme.Spacing.lg)
-                        .padding(.top, Theme.Spacing.md)
-                    }
-                }
-                .padding(.bottom, Theme.Spacing.xxl)
-            }
-        }
-        .navigationTitle("Lo que \(AssistantBrand.displayName) recuerda")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { reload() }
-        .alert("¿Borrar todas las memorias?", isPresented: $showClearAll) {
-            Button("Cancelar", role: .cancel) { }
-            Button("Borrar todo", role: .destructive) {
-                NovaMemoryStore.shared.clearAll()
-                reload()
-                HapticManager.shared.warning()
-            }
-        } message: {
-            Text("Esto borra todos los nombres, preferencias y reglas que \(AssistantBrand.displayName) aprendió de ti. Esta acción no se puede deshacer.")
-        }
-    }
-
-    // MARK: - Subvistas
-
-    private var headerText: String {
-        if entries.isEmpty {
-            return "Cuando le cuentas cosas a \(AssistantBrand.displayName) («Juan Pablo es mi coordinador», «teorías es Teorías de la Comunicación»), las guarda aquí para entenderte mejor después."
-        }
-        let n = entries.count
-        return "\(AssistantBrand.displayName) recuerda \(n) cosa\(n == 1 ? "" : "s") sobre ti. Toca la X para que olvide \(n == 1 ? "eso" : "una"), o pídeselo en el chat."
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "brain.head.profile")
-                .font(.system(size: 40, weight: .light))
-                .foregroundStyle(Theme.Colors.textTertiary)
-            Text("Sin memorias guardadas")
-                .font(Theme.Typography.bodyEmphasized)
-                .foregroundStyle(Theme.Colors.textPrimary)
-            Text("Ejemplo: dile a \(AssistantBrand.displayName) «mi mamá se llama Susana» y se acordará la próxima vez.")
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, Theme.Spacing.lg)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.Spacing.xxl)
-    }
-
-    private func section(
-        for cat: NovaMemoryCategory,
-        entries group: [(category: NovaMemoryCategory, text: String, id: UUID)]
-    ) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(label(for: cat))
-                .font(Theme.Typography.captionEmphasized)
-                .foregroundStyle(Theme.Colors.textTertiary)
-                .padding(.horizontal, Theme.Spacing.lg)
-
-            VStack(spacing: 0) {
-                ForEach(Array(group.enumerated()), id: \.element.id) { idx, entry in
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: icon(for: cat))
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Theme.Colors.novaAccent)
-                            .frame(width: 22, alignment: .center)
-                        Text(entry.text)
-                            .font(Theme.Typography.body)
-                            .foregroundStyle(Theme.Colors.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Button {
-                            NovaMemoryStore.shared.deactivate(id: entry.id)
-                            reload()
-                            HapticManager.shared.tick()
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.title3)
-                                .foregroundStyle(Theme.Colors.textSecondary)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Borrar memoria: \(entry.text)")
-                        .accessibilityIdentifier("memory.delete.\(entry.id.uuidString)")
-                    }
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .padding(.vertical, 12)
-                    if idx < group.count - 1 {
-                        Divider().overlay(Theme.Colors.border)
-                            .padding(.leading, Theme.Spacing.md + 22 + 12)
-                    }
-                }
-            }
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(Theme.Colors.surfaceElevated)
-            )
-            .padding(.horizontal, Theme.Spacing.lg)
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func reload() {
-        entries = NovaMemoryStore.shared.allActiveMemoriesHuman(maxEntries: 100)
-    }
-
-    private func label(for cat: NovaMemoryCategory) -> String {
-        switch cat {
-        case .personAlias:     return "PERSONAS"
-        case .courseAlias:     return "RAMOS / CURSOS"
-        case .preference:      return "PREFERENCIAS"
-        case .schedulingRule:  return "REGLAS DE HORARIO"
-        case .appBehaviorRule: return "REGLAS DE LA APP"
-        case .projectContext:  return "PROYECTOS"
-        case .academicContext: return "CONTEXTO ACADÉMICO"
-        }
-    }
-
-    private func icon(for cat: NovaMemoryCategory) -> String {
-        switch cat {
-        case .personAlias:     return "person.fill"
-        case .courseAlias:     return "book.fill"
-        case .preference:      return "heart.fill"
-        case .schedulingRule:  return "calendar"
-        case .appBehaviorRule: return "gearshape.fill"
-        case .projectContext:  return "folder.fill"
-        case .academicContext: return "graduationcap.fill"
         }
     }
 }

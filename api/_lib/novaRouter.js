@@ -9,9 +9,9 @@ import { activePendingProposal } from './novaPendingProposal.js'
 // select a more expensive provider model, including during recovery.
 export const NOVA_CHAT_MODEL = 'gpt-5.6-luna'
 const profiles = Object.freeze({
-  luna: { input: 12000, output: 1024, reasoningEffort: 'none', timeoutMs: 12000, events: 20, tasks: 15, memories: 8 },
-  terra: { input: 18000, output: 1600, reasoningEffort: 'none', timeoutMs: 18000, events: 24, tasks: 20, memories: 8 },
-  sol: { input: 24000, output: 3000, reasoningEffort: 'low', timeoutMs: 26000, events: 40, tasks: 30, memories: 8 },
+  luna: { input: 12000, output: 1024, reasoningEffort: 'none', timeoutMs: 12000, events: 20, tasks: 15, memories: 30 },
+  terra: { input: 18000, output: 1600, reasoningEffort: 'none', timeoutMs: 18000, events: 24, tasks: 20, memories: 30 },
+  sol: { input: 24000, output: 3000, reasoningEffort: 'low', timeoutMs: 26000, events: 40, tasks: 30, memories: 30 },
 })
 export const NOVA_CHAT_LIMITS = Object.freeze({ ...profiles.sol, output: 4000, timeoutMs: 30000 })
 /**

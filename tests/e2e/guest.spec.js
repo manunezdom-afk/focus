@@ -119,14 +119,14 @@ test('las colecciones antiguas sin propietario no se muestran a invitados', asyn
   })
   await page.clock.setFixedTime(new Date('2026-12-19T16:00:00Z'))
   await page.goto('/app?view=tasks')
-  await expect(page.getByRole('heading', { name: 'Pendientes', exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Tareas', exact: true }).first()).toBeVisible()
   await expect(title(page, 'Tarea privada')).toHaveCount(0)
   await page.goto('/app?view=calendar')
   await expect(page.getByRole('heading', { name: 'Agenda', exact: true }).first()).toBeVisible()
   await expect(title(page, 'Evento privado')).toHaveCount(0)
 })
 
-test('El asistente se abre desde la cabecera de Pendientes y no tapa controles al desplazarse', async ({ page }) => {
+test('El asistente se abre desde la cabecera de Tareas y no tapa controles al desplazarse', async ({ page }) => {
   await page.goto('/app?view=tasks')
   const launcher = page.locator('main header').getByRole('button', { name: 'Abrir asistente' })
   await launcher.click()

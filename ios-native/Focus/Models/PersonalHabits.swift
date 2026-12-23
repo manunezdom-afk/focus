@@ -1,5 +1,64 @@
 import Foundation
 
+/// Algo de todos los días, o de lunes a viernes, visto en su última fecha. Se guarda como
+/// actividades sueltas y nada las renueva: un «todos los días» se acababa solo a las dos semanas.
+struct DailySeries: Equatable {
+    /// La última fecha: de aquí salen las que siguen.
+    let last: FocusEvent
+    let weekdaysOnly: Bool
+
+    /// Con cuántos días de anticipación se ofrece seguir.
+    static let notice = 3
+
+    static func key(_ event: FocusEvent, calendar: Calendar = .current) -> String {
+        let time = calendar.dateComponents([.hour, .minute], from: event.startTime)
+        return "\(PersonalHabits.normalized(event.title))-\(time.hour ?? 0):\(time.minute ?? 0)"
+    }
+
+    static func all(in events: [FocusEvent], calendar: Calendar = .current) -> [DailySeries] {
+        Dictionary(grouping: events.filter { $0.effectiveSource == .local && $0.status != .cancelled }) { key($0, calendar: calendar) }.values.compactMap { group in
+            guard let last = group.max(by: { $0.startTime < $1.startTime }),
+                  let from = calendar.date(byAdding: .day, value: -13, to: calendar.startOfDay(for: last.startTime)) else { return nil }
+            // En sus últimas dos semanas, casi todos los días: alguno se pudo borrar o mover.
+            let days = Set(group.map { calendar.startOfDay(for: $0.startTime) }).filter { $0 >= from }
+            let weekdaysOnly = !days.contains { isWeekend($0, calendar) }
+            return days.count >= (weekdaysOnly ? 9 : 12) ? DailySeries(last: last, weekdaysOnly: weekdaysOnly) : nil
+        }.sorted { ($0.last.startTime, $0.last.id.uuidString) < ($1.last.startTime, $1.last.id.uuidString) }
+    }
+
+    /// Las que terminan en estos días, o terminaron ayer.
+    static func ending(in events: [FocusEvent], now: Date, calendar: Calendar = .current) -> [DailySeries] {
+        let today = calendar.startOfDay(for: now)
+        guard let from = calendar.date(byAdding: .day, value: -1, to: today),
+              let until = calendar.date(byAdding: .day, value: notice + 1, to: today) else { return [] }
+        return all(in: events, calendar: calendar).filter { $0.last.startTime >= from && $0.last.startTime < until }
+    }
+
+    /// Dos semanas más, con la misma hora, los mismos avisos y la misma alarma.
+    func next(after now: Date, calendar: Calendar = .current) -> [FocusEvent] {
+        let length = last.endTime.map { $0.timeIntervalSince(last.startTime) }
+        let time = calendar.dateComponents([.hour, .minute], from: last.startTime)
+        var result: [FocusEvent] = []
+        for offset in 1...30 where result.count < (weekdaysOnly ? 10 : 14) {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: last.startTime)),
+                  !(weekdaysOnly && Self.isWeekend(day, calendar)),
+                  let start = calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: day),
+                  start > now else { continue }
+            result.append(FocusEvent(
+                title: last.title, notes: last.notes, startTime: start, endTime: length.map(start.addingTimeInterval),
+                section: last.section, location: last.location, isReminder: last.isReminder,
+                inferredDuration: last.inferredDuration, reminderOffsets: last.reminderOffsets,
+                reminderNotes: last.reminderNotes, subtitle: last.subtitle, alarm: last.alarm
+            ))
+        }
+        return result
+    }
+
+    private static func isWeekend(_ day: Date, _ calendar: Calendar) -> Bool {
+        [1, 7].contains(calendar.component(.weekday, from: day))
+    }
+}
+
 /// Lo que Focus aprende de cómo usa la persona su agenda: qué repite cada
 /// semana, con cuánta anticipación le gusta que le avisen y a qué hora suele
 /// empezar su día. Se calcula en el iPhone con las actividades guardadas: no

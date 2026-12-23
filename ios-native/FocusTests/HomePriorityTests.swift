@@ -118,6 +118,33 @@ final class HomePriorityTests: XCTestCase {
         XCTAssertEqual(plan.items.count, 1)
     }
 
+    /// Quien no marca sus avisos veía siempre los más viejos, y los de hoy no aparecían.
+    func testTodaysRemindersComeBeforeTheOnesLeftFromOtherDays() throws {
+        func reminder(_ title: String, _ day: Int, _ hour: Int) throws -> FocusEvent {
+            FocusEvent(title: title, startTime: try date(day: day, hour: hour), isReminder: true)
+        }
+        let old = try reminder("Pagar la luz", 2, 10), recent = try reminder("Llamar al banco", 8, 10)
+        let today = try reminder("Sacar la ropa", 9, 13)
+        let pills = try (3...9).map { try reminder("Pastilla", $0, 8) }
+        let plan = HomePriorityPlanner.makePlan(tasks: [], events: pills + [old, recent, today], now: now, calendar: calendar)
+        let shown = plan.items.compactMap { item -> UUID? in if case .reminder(let event) = item.content { event.id } else { nil } }
+        XCTAssertEqual(shown, [pills[6].id, today.id, recent.id])
+        XCTAssertEqual(plan.totalReminderCount, 4, "De la pastilla cuenta solo la última")
+        XCTAssertEqual(plan.hiddenReminderCount, 1)
+        XCTAssertEqual(plan.hiddenReminderDay, old.startTime, "«Revisar avisos» lleva al día del que no se ve")
+    }
+
+    /// Sin hora de término se guardan cinco minutos de relleno: a los cinco minutos desaparecía de Hoy.
+    func testAnActivityWithoutAnEndLastsAnHour() throws {
+        let start = try date(day: 9, hour: 13)
+        let filler = FocusEvent(title: "Dentista", startTime: start, endTime: start.addingTimeInterval(300), inferredDuration: true)
+        let open = FocusEvent(title: "Dentista", startTime: start)
+        let real = FocusEvent(title: "Dentista", startTime: start, endTime: start.addingTimeInterval(300))
+        XCTAssertEqual([filler, open, real].map { $0.lastsUntil.timeIntervalSince(start) }, [3600, 3600, 300])
+        let task = FocusTask(title: "Ir al dentista", priority: .alta, linkedEventId: filler.id)
+        XCTAssertTrue(HomePriorityPlanner.makePlan(tasks: [task], events: [filler], now: start.addingTimeInterval(1800), calendar: calendar).items.isEmpty)
+    }
+
     func testRecommendationAppearsOnlyWhenCurrentUsefulAndNotDuplicated() throws {
         let currentHigh = NovaSuggestion(
             title: "Deja aire antes de la reunión", detail: "Dos bloques están pegados.",

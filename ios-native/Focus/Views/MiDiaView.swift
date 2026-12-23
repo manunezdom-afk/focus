@@ -15,10 +15,13 @@ struct MiDiaView: View {
     @State private var captureFocused = false
     @State private var captureFocusRequests = 0
     @State private var showNewTask = false
+    @State private var showQuestions = false
     @State private var showNewEvent = false
     @State private var editingTask: FocusTask?
     @State private var editingEvent: FocusEvent?
     @State private var lastCompletedTask: UUID?
+    /// Lo escrito antes de tocar un ejemplo: el ejemplo lo reemplaza, pero se puede recuperar.
+    @State private var replacedDraft: (text: String, example: String)?
     @State private var answeringDayNotes = false
     @AppStorage(FirstStepsStorage.activeKey) private var firstStepsActive = false
     @AppStorage(FirstStepsStorage.hiddenKey) private var firstStepsHidden = false
@@ -53,8 +56,25 @@ struct MiDiaView: View {
         return store.eventsFor(date: now).filter {
             guard $0.status != .cancelled && $0.status != .done else { return false }
             if $0.isReminder == true { return $0.startTime >= now }
-            return ($0.endTime ?? $0.startTime) >= now
+            return $0.lastsUntil >= now
         }
+    }
+
+    private static let top = "today.top"
+
+    private func use(example: String) {
+        let written = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if written.isEmpty { replacedDraft = nil }
+        else if !FocusExamples.prompts.contains(written) { replacedDraft = (draft, example) }
+        else { replacedDraft?.example = example }
+        closeKeyboard()
+        draft = example
+    }
+
+    /// Con el teclado abierto, el campo no muestra un texto que la persona no escribió: se
+    /// enviaba uno distinto del que se veía.
+    private func closeKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private var agendaLeads: Bool {
@@ -104,7 +124,8 @@ struct MiDiaView: View {
                 && [.authorized, .provisional, .ephemeral].contains(notificationStatus ?? .notDetermined),
             hasAccount: store.syncCredentials != nil || Self.previewsAccountSteps,
             asksName: PersonalGreeting.firstName(store.accountFullName) == nil,
-            nameAnswered: store.settings.preferredName != nil
+            nameAnswered: store.settings.preferredName != nil,
+            topicsAnswered: store.settings.novaMemoryEnabled ? store.aboutMe.answered : nil
         )
     }
 
@@ -167,12 +188,13 @@ struct MiDiaView: View {
         if dayCouldNotLoad, case .error(let message) = store.syncState { return message }
         if isUpdatingDay { return "Tus actividades aparecerán aquí al terminar." }
         if calendarNeedsPermission { return "Revisa el acceso al calendario del iPhone en Ajustes." }
-        return "Guarda una idea, un pendiente o un plan con Focus."
+        return "Guarda una idea, una tarea o un plan con Focus."
     }
 
     var body: some View {
         NavigationStack {
             GeometryReader { viewport in
+            ScrollViewReader { proxy in
             List {
                 Group {
                     VStack(alignment: .leading, spacing: 6) {
@@ -194,6 +216,7 @@ struct MiDiaView: View {
                         #endif
                     }
                     .padding(.top, 4)
+                    .id(Self.top)
 
                     if asksToSignInAgain { SessionEndedCard() }
                     else if !quietDay || hasFeedback || captureFocused { syncNotice }
@@ -204,7 +227,7 @@ struct MiDiaView: View {
 
                     if showsFirstSteps && !captureFocused {
                         FirstStepsCard(steps: firstSteps, notificationStatus: $notificationStatus,
-                                       onExample: { draft = $0 }, onHide: { firstStepsHidden = true }) {
+                                       onExample: use, onKnow: { showQuestions = true }, onHide: { firstStepsHidden = true }) {
                             emptyDayActions(fill: Theme.Colors.surfaceHigh)
                         }
                     }
@@ -293,6 +316,10 @@ struct MiDiaView: View {
                 homeNow = NovaResponder.referenceNow
                 if scenePhase == .active { store.refreshHilanteInitiativesIfAutomatic() }
             }
+            // «Completaste…» es de hoy: seguía ahí a la mañana siguiente.
+            .onChange(of: homeNow) { before, now in
+                if !Calendar.current.isDate(before, inSameDayAs: now) { lastCompletedTask = nil }
+            }
             .task { store.refreshHilanteInitiativesIfAutomatic() }
             .onChange(of: nav.pendingCaptureFocus, initial: true) { _, wanted in
                 guard wanted else { return }
@@ -334,9 +361,19 @@ struct MiDiaView: View {
                     if let receipt = store.pendingEventDeletion {
                         EventDeletionUndoBanner(receipt: receipt, identifier: "today.undoDelete")
                     }
+                    if let replaced = replacedDraft, draft == replaced.example {
+                        UndoBanner(text: "Cambié tu texto por el ejemplo.", action: "Recuperar", identifier: "today.recoverDraft") {
+                            closeKeyboard()
+                            draft = replaced.text
+                            replacedDraft = nil
+                        }
+                    }
                     NovaCaptureField(text: $draft, identifier: "capture", placeholder: "Anota o dicta algo",
                                      restoresCarriedDraft: true, focusRequests: captureFocusRequests,
-                                     onFocusChange: { captureFocused = $0 }, isCovered: isCovered) {}
+                                     onFocusChange: { captureFocused = $0 }, isCovered: isCovered) {
+                        // La respuesta aparece arriba: con la lista desplazada, enviar parecía no hacer nada.
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) { proxy.scrollTo(Self.top, anchor: .top) }
+                    }
                         .id("today.capture")
                 }
                 .padding(.horizontal, 20)
@@ -348,6 +385,7 @@ struct MiDiaView: View {
                 }
             }
             .refreshable { await store.fetchRemoteAndMerge(); store.refreshSystemEvents() }
+            .sheet(isPresented: $showQuestions) { KnowMeView() }
             .sheet(isPresented: $showNewTask) {
                 NuevaTareaSheet { saveTask($0) }
             }
@@ -363,11 +401,12 @@ struct MiDiaView: View {
                 }
             }
             }
+            }
         }
     }
 
     private var isCovered: Bool {
-        nav.showSettings || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil
+        nav.showSettings || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil
     }
 
     private func saveTask(_ task: FocusTask, editing: Bool = false) -> Bool {
@@ -478,7 +517,7 @@ struct MiDiaView: View {
                 .font(.subheadline)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Para prepararlos, al abrir Focus se envían a OpenAI tu agenda, tus pendientes, parte de la conversación y lo que Focus recuerda de ti.")
+            Text("Para prepararlos, al abrir Focus se envían a OpenAI tu agenda, tus tareas, parte de la conversación y lo que Focus recuerda de ti.")
                 .font(.footnote)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -631,15 +670,15 @@ struct MiDiaView: View {
             if plan.hiddenTaskCount > 0 || plan.hiddenReminderCount > 0 {
                 HStack(spacing: 16) {
                     if plan.hiddenTaskCount > 0 {
-                        Button { nav.selectedTab = .tareas } label: { Text("Ver demás pendientes").focusTapTarget() }
+                        Button { nav.selectedTab = .tareas } label: { Text("Ver las demás tareas").focusTapTarget() }
                     }
                     if plan.hiddenReminderCount > 0 {
-                        Button { nav.openCalendar(on: Date()) } label: { Text("Revisar avisos").focusTapTarget() }
+                        Button { nav.openCalendar(on: plan.hiddenReminderDay ?? Date()) } label: { Text("Revisar avisos").focusTapTarget() }
                     }
                 }
                 .font(.subheadline.weight(.medium))
             } else if plan.items.isEmpty && !pendingTasks.isEmpty {
-                Button { nav.selectedTab = .tareas } label: { Text("Ver pendientes").focusTapTarget() }
+                Button { nav.selectedTab = .tareas } label: { Text("Ver tareas").focusTapTarget() }
                     .font(.subheadline.weight(.medium))
             }
         }
@@ -703,9 +742,7 @@ struct MiDiaView: View {
             .buttonStyle(.plain)
             if event.effectiveSource == .local {
                 Button {
-                    var done = event
-                    done.status = .done
-                    if store.updateEvent(done) { toast.success("Recordatorio completado") }
+                    if store.completeReminder(event) { toast.success("Recordatorio completado") }
                 } label: {
                     Image(systemName: "checkmark.circle")
                         .font(.title2)
@@ -816,8 +853,7 @@ struct MiDiaView: View {
             }
             if event.isReminder == true && event.effectiveSource == .local {
                 Button {
-                    var done = event; done.status = .done
-                    if store.updateEvent(done) { toast.success("Recordatorio completado") }
+                    if store.completeReminder(event) { toast.success("Recordatorio completado") }
                 } label: { Image(systemName: "checkmark.circle").font(.title2).frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .accessibilityLabel("Completar recordatorio \(event.title)")
             }

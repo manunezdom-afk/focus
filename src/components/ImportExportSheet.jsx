@@ -710,7 +710,7 @@ function TextTab({ onImport }) {
     setPreview(pending)
     if (pending.length) {
       setText(pending.map((event) => event.originalText).join('\n'))
-      setError('No se pudieron guardar todos los eventos. Revisa los pendientes y vuelve a intentarlo.')
+      setError('No se pudieron guardar todos los eventos. Revisa los que faltan y vuelve a intentarlo.')
       return
     }
     setError('')

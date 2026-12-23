@@ -483,9 +483,9 @@ test('se sabe cuándo está armando un plan y cuándo ya es otra cosa', () => {
   assert.ok(buildingPlan('comprar pan', [...thread, ...chat('mañana gimnasio a las 7 am', 'Listo, Ir al gimnasio mañana a las 07:00.'), { role: 'assistant', content: '¿Qué más tienes que hacer?' }]))
 })
 test('sin pendientes, el pedido de un plan pregunta en vez de hablar de ellos', () => {
-  assert.match(route(guided).reminder, /no tiene pendientes anotados/)
+  assert.match(route(guided).reminder, /no tiene tareas anotadas/)
   assert.match(route(guided, { tasks: [{ id: 't-1', label: 'Comprar pan', done: false }] }).reminder, /mode=proposal con la acción de cada uno/)
-  assert.doesNotMatch(route('tengo que comprar pan').reminder, /no tiene pendientes/)
+  assert.doesNotMatch(route('tengo que comprar pan').reminder, /no tiene tareas/)
   const building = route('comprar pan y estudiar a las 5', { history: chat(guided, whatToDo) })
   assert.match(building.reminder, /un create_event por cosa/); assert.match(building.systemPrompt, /"freeSlots"/)
   // Son las 12:00: lo que ya terminó no se cuenta como parte de la semana.
@@ -658,4 +658,12 @@ test('en un dictado con muchas horas, la que no quedó en nada se vuelve a mirar
   // Completo a la primera, o con la hora ya en la agenda: una sola vez.
   assert.equal((await ask(said, wirePlan(whole), { events: [] })).calls, 1)
   assert.equal((await ask(said, wirePlan(most), { events: [event('e-calculo', 'Prueba de cálculo', days.lunes, '8:30 AM')] })).calls, 1)
+})
+test('«mis tareas» y «mis pendientes» piden el mismo plan', () => {
+  for (const text of ['Ayúdame a planear mi semana: reparte mis pendientes entre los días, según lo que ya tengo agendado.', 'Ayúdame a planear mi día: qué hago primero y a qué hora hago mis pendientes.',
+    'Ayúdame a preparar mañana: qué tengo, qué dejo listo hoy y cuándo hago mis pendientes.', 'Ordena mis pendientes: dime cuál va primero y propón un día para cada uno.']) {
+    const now = text.replace('mis pendientes', 'mis tareas').replace('cada uno', 'cada una')
+    assert.equal(route(now).reminder, route(text).reminder, now)
+    assert.ok(route(now).reminder, now)
+  }
 })

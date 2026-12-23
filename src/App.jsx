@@ -79,7 +79,7 @@ const VIEW_LABELS = {
   planner: 'Hoy',
   calendar: 'Agenda',
   day: 'Día',
-  tasks: 'Pendientes',
+  tasks: 'Tareas',
   settings: 'Ajustes',
   'task-detail': 'Detalle',
   memory: 'Memoria',
@@ -980,7 +980,7 @@ export default function App() {
                       <span className="material-symbols-outlined text-[18px]">arrow_back</span>
                       {previousView === 'planner' ? 'Hoy'
                         : previousView === 'calendar' ? 'Agenda'
-                        : previousView === 'tasks' ? 'Pendientes'
+                        : previousView === 'tasks' ? 'Tareas'
                         : 'Ajustes'}
                     </button>
                   </div>

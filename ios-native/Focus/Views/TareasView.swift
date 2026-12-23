@@ -3,7 +3,7 @@ import SwiftUI
 private enum TaskFilter: String, CaseIterable, Identifiable {
     case pending, done
     var id: String { rawValue }
-    var label: String { self == .pending ? "Pendientes" : "Completadas" }
+    var label: String { self == .pending ? "Por hacer" : "Completadas" }
 }
 
 struct TareasView: View {
@@ -31,7 +31,7 @@ struct TareasView: View {
             List {
                 Section {
                     FocusPageIntro(
-                        title: "Pendientes",
+                        title: "Tareas",
                         subtitle: "Una cosa a la vez.",
                         symbol: "checklist"
                     )
@@ -91,6 +91,17 @@ struct TareasView: View {
                     }
                     .accessibilityLabel("Nueva tarea")
                     .accessibilityIdentifier("task.new")
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if let receipt = store.pendingTaskDeletion {
+                    UndoBanner(text: "Tarea eliminada", identifier: "tasks.undoDelete") {
+                        if !store.undoTaskDeletion(receipt) {
+                            toast.show(.warning(store.localSaveError ?? "Ya no se puede deshacer este cambio."))
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 8)
                 }
             }
             .task(id: nav.pendingAdviceTaskID) {
@@ -196,7 +207,7 @@ struct TareasView: View {
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) {
-                            if store.deleteTask(task.id) { toast.success("Tarea eliminada") }
+                            store.deleteTaskWithUndo(task.id)
                         } label: { Label("Eliminar", systemImage: "trash") }
                         Button { editingTask = task } label: { Label("Editar", systemImage: "pencil") }
                     }
@@ -334,6 +345,14 @@ struct NuevaTareaSheet: View {
                 }
             }
         }
+        // Un gesto hacia abajo cerraba la hoja y borraba lo escrito. «Cancelar» sigue cerrando.
+        .interactiveDismissDisabled(hasChanges)
+    }
+
+    private var hasChanges: Bool {
+        title != (original?.title ?? "") || notes != (original?.notes ?? "") || priority != (original?.priority ?? .media)
+            || hasDueDate != (original?.dueDate != nil) || hasDueTime != (original?.dueTime != nil)
+            || original?.dueDate.map { $0 != dueDate } == true || original?.dueTime.map { $0 != dueTime } == true
     }
 
     private func save() {

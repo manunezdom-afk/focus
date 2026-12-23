@@ -67,12 +67,18 @@ function clientUpdates(updates, from) {
   const { endTime, ...rest } = updates, end = sameDayEnd(from, endTime)
   return end ? { ...rest, endTime: end } : rest
 }
-const secret = /\b(?:contrasena|password|pin|cvv|token|clave privada|tarjeta de credito)\b/
-const sensitive = /\b(?:salud|diagnostic\w*|enfermedad\w*|cancer|diabetes|vih|embaraz\w*|medicacion|antidepresiv\w*|psicolog\w*|psiquiatr\w*|terapeuta|terapia|depresion|ansiedad|sexual\w*|orientacion|religion|catolic\w*|musulman\w*|judi\w*|politic\w*|sueldo|salario|deuda\w*|cuenta bancaria|rut|pasaporte|documento de identidad)\b/
+// Lo mismo que NovaMemoryPrivacy en la app: si aquí pasara algo que ella no guarda, diría que falló.
+const secret = /\b(?:contrasenas?|password|pin|cvv|token|tarjeta de credito)\b|\bclaves? (?:privada|secreta)\b|\bclaves?\b[^.\n]{0,30}\d{3,}|(?:\d[ -]?){13,19}/
+// Una alergia no está: lo que se puede comer sirve para proponer, y la persona lo cuenta para eso.
+const money = String.raw`\b(?:gan[oa]s?|deb[oe]s?|me pagan|te pagan)\b[^.\n]{0,20}`
+const sensitive = new RegExp(String.raw`\b(?:salud|diagnostic\w*|enfermedad\w*|cancer|diabet\w*|asma|asmatic\w*|epilep\w*|hipertens\w*|tdah|autis\w*|vih|embaraz\w*|medicaci\w*|medicament\w*|pastillas?|remedios?|insulina|antidepresiv\w*|psicolog\w*|psiquiatr\w*|terapeutas?|terapia|depresi\w*|ansiedad|sexual\w*|orientacion|religio\w*|catolic\w*|musulman\w*|judi[ao]s?|politic\w*|sueldo|salario|deudas?|credito|prestamo|hipoteca|cuenta bancaria|rut|pasaporte|documento de identidad)\b|${money}\d[\d.]{2,}|${money}\bmil(?:lon(?:es)?)?\b`)
+// Lo que estudia o en qué trabaja no es delicado: Focus lo pregunta, y no podía recordar «Estudias psicología».
+const trade = /\b(?:salud|psicolog\w*|psiquiatr\w*|terapeutas?|terapia|politic\w*|religio\w*|medicament\w*|credito)\b/g
+const isSensitive = memory => /^ocupacion/.test(fold(memory?.key)) && /^(?:estudias|trabajas|eres)\b/.test(fold(memory?.value))
+  ? sensitive.test(fold(memory.value).replace(trade, '')) : sensitive.test(fold(`${memory?.key} ${memory?.value}`))
 const asksToRemember = /^\s*(?:quiero que (?:recuerdes|guardes)|recuerda que|guarda (?:en tu memoria|que)|memoriza)\b/
 const canRemember = (memory, message) => {
-  const text = fold(`${memory?.key} ${memory?.value}`)
-  return !secret.test(text) && (!sensitive.test(text) || asksToRemember.test(fold(message)))
+  return !secret.test(fold(`${memory?.key} ${memory?.value}`)) && (!isSensitive(memory) || asksToRemember.test(fold(message)))
 }
 // Las dos expresiones de NovaService: anunciar un cambio y preguntar por uno hecho.
 const announces = /^(?:(?:listo[,.!]?|ya|hecho[,.!]?|te|lo|la)\s*)*(?:he\s+)?(?:cre[eé]|guard[eé]|agend[eé]|program[eé]|borr[eé]|elimin[eé]|actualic[eé]|complet[eé]|marqu[eé]|mov[ií]|a[nñ]ad[ií]|anot[eé]|dej[eé]|creado|guardado|agendado|eliminado|actualizado)(?![\p{L}\p{N}_])/iu

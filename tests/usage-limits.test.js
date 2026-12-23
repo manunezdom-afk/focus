@@ -312,7 +312,7 @@ test('las acciones nunca se agotan antes que los mensajes', () => {
 test('el aviso del tope dice la hora local en que vuelven los mensajes', () => {
   const at = (timezone, now) => messageLimitDetails({ plan: 'free', period: 'daily', used: 30, limit: 30, timezone, now: new Date(now) })
   const chile = at('America/Santiago', '2026-12-21T22:00:00Z')
-  assert.equal(chile.message, 'Usaste tus 30 mensajes de hoy con el asistente. Vuelves a tener mensajes hoy a las 21:00. Mientras tanto puedes crear pendientes y eventos a mano.')
+  assert.equal(chile.message, 'Usaste tus 30 mensajes de hoy con el asistente. Vuelves a tener mensajes hoy a las 21:00. Mientras tanto puedes crear tareas y eventos a mano.')
   assert.equal(chile.reset_at, '2026-12-22T00:00:00.000Z')
   assert.match(at('America/Santiago', '2026-12-22T01:00:00Z').message, /mañana a las 21:00/)
   assert.match(at('Europe/Madrid', '2026-12-21T22:00:00Z').message, /mañana a las 01:00/)

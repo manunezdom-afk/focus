@@ -16,8 +16,8 @@ struct FocusStarter: Identifiable, Equatable {
 enum FocusStarterPlanner {
     static let limit = 4
 
-    /// `memories`: cuántas cosas recuerda Focus; `nil` si la memoria está apagada.
-    static func starters(tasks: [FocusTask], events: [FocusEvent], memories: Int?, now: Date,
+    /// `unknown`: cuántos temas de la persona le faltan a Focus; `nil` si la memoria está apagada.
+    static func starters(tasks: [FocusTask], events: [FocusEvent], unknown: Int?, now: Date,
                          calendar: Calendar = .current, limit: Int = Self.limit) -> [FocusStarter] {
         let today = calendar.startOfDay(for: now)
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today) ?? today }
@@ -31,8 +31,8 @@ enum FocusStarterPlanner {
 
         guard !agenda.isEmpty || !pending.isEmpty else {
             return Array([
-                tellWeek, know(memories),
-                FocusStarter(id: "help", title: "¿En qué me ayudas?", reason: "Planes, avisos, pendientes y consejos.",
+                tellWeek, know(unknown),
+                FocusStarter(id: "help", title: "¿En qué me ayudas?", reason: "Planes, avisos, tareas y consejos.",
                              symbol: "questionmark.circle", request: "¿En qué me puedes ayudar?")
             ].compactMap { $0 }.prefix(limit))
         }
@@ -51,7 +51,7 @@ enum FocusStarterPlanner {
         let bare = pending.isEmpty, findTimes = "pregúntame qué tengo que hacer y busca a qué hora me conviene cada cosa."
         let week = bare ? tellWeek : FocusStarter(
             id: "week", title: "Planear mi semana", reason: amounts(agenda.filter { $0.startTime < day(7) }.count, pending.count),
-            symbol: "calendar", request: "Ayúdame a planear mi semana: reparte mis pendientes entre los días, según lo que ya tengo agendado.")
+            symbol: "calendar", request: "Ayúdame a planear mi semana: reparte mis tareas entre los días, según lo que ya tengo agendado.")
         // Domingo por la tarde o lunes por la mañana: la semana va antes que el día.
         let weekFirst = (weekday == 1 && hour >= 12) || (weekday == 2 && hour < 12)
         if weekFirst { found.append(week) }
@@ -62,7 +62,7 @@ enum FocusStarterPlanner {
             found.append(FocusStarter(
                 id: "day", title: "Planear mi día",
                 reason: next.map { "Lo próximo: \(short($0.title)), a las \(clock($0.startTime, calendar))." } ?? "No tienes nada más agendado hoy.",
-                symbol: "sun.max", request: "Ayúdame a planear mi día: \(bare ? findTimes : "qué hago primero y a qué hora hago mis pendientes.")"))
+                symbol: "sun.max", request: "Ayúdame a planear mi día: \(bare ? findTimes : "qué hago primero y a qué hora hago mis tareas.")"))
         case 12..<18:
             let current = agenda.first { $0.startTime <= now && ($0.endTime ?? $0.startTime) > now }
             let next = agenda.first { calendar.isDate($0.startTime, inSameDayAs: now) && $0.startTime > now }
@@ -75,15 +75,15 @@ enum FocusStarterPlanner {
             found.append(FocusStarter(
                 id: "tomorrow", title: "Preparar mañana",
                 reason: first.map { "Empiezas a las \(clock($0.startTime, calendar)) con \(short($0.title))." } ?? "Aún no tienes nada agendado.",
-                symbol: "sunrise", request: "Ayúdame a preparar mañana: \(bare ? findTimes : "qué tengo, qué dejo listo hoy y cuándo hago mis pendientes.")"))
+                symbol: "sunrise", request: "Ayúdame a preparar mañana: \(bare ? findTimes : "qué tengo, qué dejo listo hoy y cuándo hago mis tareas.")"))
         }
 
         let late = pending.filter { ($0.dueDate ?? .distantFuture) < today }.count, undated = pending.filter { $0.dueDate == nil }.count
         if late + undated >= 2 {
-            let parts = [late > 0 ? "\(late) \(late == 1 ? "atrasado" : "atrasados")" : nil, undated > 0 ? "\(undated) sin fecha" : nil]
+            let parts = [late > 0 ? "\(late) \(late == 1 ? "atrasada" : "atrasadas")" : nil, undated > 0 ? "\(undated) sin fecha" : nil]
             found.append(FocusStarter(
-                id: "tidy", title: "Ordenar mis pendientes", reason: "Tienes \(parts.compactMap { $0 }.joined(separator: " y ")).",
-                symbol: "checklist", request: "Ordena mis pendientes: dime cuál va primero y propón un día para cada uno."))
+                id: "tidy", title: "Ordenar mis tareas", reason: "Tienes \(parts.compactMap { $0 }.joined(separator: " y ")).",
+                symbol: "checklist", request: "Ordena mis tareas: dime cuál va primero y propón un día para cada una."))
         }
 
         // El pendiente con fecha más cercana que aún no tiene un rato en la agenda.
@@ -91,11 +91,12 @@ enum FocusStarterPlanner {
             let when = dayName(task.dueDate!, now: now, calendar: calendar)
             found.append(FocusStarter(
                 id: "slot", title: "Buscar un rato para \(short(task.title, starting: true))", reason: "Es para \(when).",
-                symbol: "clock", request: "¿Cuándo me conviene hacer «\(task.title)»? Propónme un horario libre antes \(of(when))."))
+                symbol: "clock", request: "¿Cuándo me conviene hacer «\(task.title)»? Proponme un horario libre antes \(of(when))."))
         }
 
         if !weekFirst { found.append(week) }
-        if let know = know(memories) { found.append(know) }
+        // Sabiendo poco, conocerla va entre lo primero: todo lo demás mejora con eso.
+        if let know = know(unknown) { found.insert(know, at: unknown! > AboutMe.topicCount / 2 ? min(1, found.count) : found.count) }
         return Array(found.prefix(limit))
     }
 
@@ -104,11 +105,15 @@ enum FocusStarterPlanner {
         id: "week", title: "Planear mi semana", reason: "Dile qué tienes que hacer y te lo reparte.",
         symbol: "calendar", request: "Ayúdame a planear mi semana: pregúntame qué tengo que hacer y repártelo entre los días.")
 
-    private static func know(_ memories: Int?) -> FocusStarter? {
-        guard let memories, memories < 5 else { return nil }
+    static let knowID = "know"
+
+    /// No envía nada: abre las preguntas (`KnowMeView`). `request` es para quien prefiere conversarlo.
+    static func know(_ unknown: Int?) -> FocusStarter? {
+        guard let unknown, unknown >= 3 else { return nil }
+        let total = AboutMe.topicCount
         return FocusStarter(
-            id: "know", title: "Que me conozcas mejor",
-            reason: memories == 0 ? "Así te responde pensando en ti." : "Focus recuerda \(memories) \(memories == 1 ? "cosa" : "cosas") de ti.",
+            id: knowID, title: "Que me conozcas mejor",
+            reason: unknown == total ? "Preguntas cortas, y lo que te propone calza contigo." : "Ya sabe \(total - unknown) de \(total) cosas de ti. Sigue con el resto.",
             symbol: "person.crop.circle", request: "Quiero que me conozcas mejor. Hazme una pregunta corta a la vez.")
     }
 
@@ -135,7 +140,7 @@ enum FocusStarterPlanner {
 
     private static func amounts(_ activities: Int, _ tasks: Int) -> String {
         let parts = [activities > 0 ? "\(activities) \(activities == 1 ? "actividad" : "actividades")" : nil,
-                     tasks > 0 ? "\(tasks) \(tasks == 1 ? "pendiente" : "pendientes")" : nil].compactMap { $0 }
+                     tasks > 0 ? "\(tasks) \(tasks == 1 ? "tarea" : "tareas")" : nil].compactMap { $0 }
         return parts.isEmpty ? "Reparte lo que tienes que hacer." : "Tienes \(parts.joined(separator: " y "))."
     }
 

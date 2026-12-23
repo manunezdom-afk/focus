@@ -114,6 +114,17 @@ final class NotificationCopyTests: XCTestCase {
             ("Cita para cortarme el pelo", "tienes cita para cortarte el pelo"),
             ("Esperar a que confirme Jaime", "tienes que esperar a que confirme Jaime"),
             ("Terminar el informe y perfume de Jaime", "tienes que terminar el informe y perfume de Jaime"),
+            ("Tomar la pastilla al acostarme", "tienes que tomar la pastilla al acostarte"),
+            ("Lavarme los dientes al levantarme", "tienes que lavarte los dientes al levantarte"),
+            ("Salir a correr y luego ducharme", "tienes que salir a correr y luego ducharte"),
+            ("Intentar dormirme temprano", "tienes que intentar dormirte temprano"),
+            ("Pedir que me lo mande", "tienes que pedir que te lo mande"),
+            ("Llamar a Guilherme", "tienes que llamar a Guilherme"),
+            ("Charla de Desarme", "tienes charla de Desarme"),
+            // Con el verbo en primera persona, cambiar solo el «me» diría «avisar que te atraso».
+            ("Avisar que me atraso", "tienes «Avisar que me atraso»"),
+            ("Confirmar a qué hora me voy", "tienes «Confirmar a qué hora me voy»"),
+            ("Preguntar si me lo llevo", "tienes «Preguntar si me lo llevo»"),
             // Un pronombre pegado al verbo, una orden en «tú» o una vuelta antes de decirlo.
             ("Llamarla mañana", "tienes que llamarla mañana"),
             ("Comprarle regalo a mi mamá", "tienes que comprarle regalo a tu mamá"),
@@ -180,7 +191,7 @@ final class NotificationCopyTests: XCTestCase {
         }
         XCTAssertEqual(SpokenTitle("Informe trimestral").named, "«Informe trimestral»")
         XCTAssertEqual(SpokenTitle("Reunión con mi jefa").named, "«Reunión con tu jefa»")
-        XCTAssertEqual(SpokenTitle("").named, "un pendiente")
+        XCTAssertEqual(SpokenTitle("").named, "una tarea")
     }
 
     // MARK: - Texto de una actividad
@@ -330,7 +341,7 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(text(30, .focus, title: "Informe trimestral").body, "Recuerda que «Informe trimestral» vence a las 17:00.")
         XCTAssertEqual(text(0, .focus, title: "Informe trimestral").body, "Recuerda que «Informe trimestral» vence ahora.")
         XCTAssertEqual(text(-10, .focus, title: "Informe trimestral").body, "Recuerda que «Informe trimestral» venció a las 17:00.")
-        XCTAssertEqual(text(30, .focus, title: " ").body, "Recuerda que un pendiente vence a las 17:00.")
+        XCTAssertEqual(text(30, .focus, title: " ").body, "Recuerda que una tarea vence a las 17:00.")
         XCTAssertEqual(NotificationCopy.task(title: "Pagar la luz", fireDate: at(23, 40), dueAt: at(0, 10, dayOffset: 1),
                                              style: .focus, calendar: calendar, locale: spain).body,
                        "Recuerda que tienes que pagar la luz antes de mañana a las 0:10.")
@@ -625,6 +636,47 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(store.applyWidgetCompletions(queue: defaults), 0)
     }
 
+    /// «Listo» en el aviso de hoy cierra también el de ayer: aparecía en rojo, como si no se hubiera marcado.
+    func testDoneOnARepeatedReminderClosesTheOnesBefore() {
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        let pills = [-2, -1, 0].map { FocusEvent(title: "Pastilla", startTime: Date().addingTimeInterval(Double($0) * 86_400 - 60), isReminder: true) }
+        for pill in pills { store.addEvent(pill) }
+        WidgetBridge.mark(id: pills[2].id, owner: store.widgetOwner, isEvent: true, now: Date(), in: defaults)
+        XCTAssertEqual(store.applyWidgetCompletions(queue: defaults), 1)
+        XCTAssertTrue(store.events.allSatisfy { $0.status == .done })
+    }
+
+    /// El toque lleva a esa actividad: la de mañana está en Agenda, no en Hoy.
+    func testATapOnAnActivityAlertGoesToItsDay() {
+        let now = Date(), nav = NavigationCoordinator()
+        let today = FocusEvent(title: "Clase", startTime: now), tomorrow = FocusEvent(title: "Dentista", startTime: now.addingTimeInterval(86_400))
+        let unmarked = FocusEvent(title: "Pastilla", startTime: now.addingTimeInterval(-86_400), isReminder: true)
+        for (id, tab, day) in [(tomorrow.id, MainTab.calendario, Calendar.current.startOfDay(for: tomorrow.startTime)),
+                               (today.id, .miDia, nil), (unmarked.id, .miDia, nil), (UUID(), .miDia, nil)] as [(UUID, MainTab, Date?)] {
+            nav.showSettings = true
+            nav.pendingCalendarDate = nil
+            nav.selectedTab = .nova
+            nav.openEvent(id, events: [today, tomorrow, unmarked], now: now)
+            XCTAssertEqual(nav.selectedTab, tab)
+            XCTAssertEqual(nav.pendingCalendarDate, day)
+            XCTAssertFalse(nav.showSettings)
+        }
+    }
+
+    /// Quien solo mira los avisos se entera de que los de todos los días se acaban.
+    func testTheLastAlertOfASeriesSaysSo() {
+        let event = FocusEvent(title: "Tomar la pastilla", startTime: at(8, dayOffset: 1), isReminder: true, reminderOffsets: [10, 0])
+        func body(_ minutes: Double, ends: Bool) -> String {
+            FocusAlerts.eventRequest(for: event, at: event.startTime.addingTimeInterval(-minutes * 60), owner: "yo", style: .focus, name: nil,
+                                     endsSeries: ends).content.body
+        }
+        XCTAssertEqual(body(0, ends: true), body(0, ends: false) + "\nEs el último de esta serie: abre Focus si quieres seguir.")
+        XCTAssertEqual(body(10, ends: true), body(10, ends: false), "Lo dice el que suena a la hora")
+        // A quien ya dijo que no, Focus no le ofrece nada al abrir.
+        let refused = FocusAlerts.eventRequest(for: event, at: event.startTime, owner: "yo", style: .focus, name: nil, endsSeries: true, offersMore: false)
+        XCTAssertEqual(refused.content.body, body(0, ends: false) + "\nEs el último de esta serie.")
+    }
+
     func testATapOnATaskAlertOpensThatTask() {
         let nav = NavigationCoordinator()
         var task = FocusTask(title: "Enviar informe")
@@ -673,8 +725,8 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(text.title, "Buenos días, Martín")
         XCTAssertTrue(text.subtitle.hasPrefix("Lunes"), text.subtitle)
         XCTAssertTrue(text.subtitle.contains("21") && text.subtitle.contains("diciembre"), text.subtitle)
-        XCTAssertEqual(text.body, "Hoy tienes 2 compromisos, 1 recordatorio y 1 pendiente. Lo primero es «Clase» a las 9:00. "
-                       + "Tienes 1 pendiente atrasado.")
+        XCTAssertEqual(text.body, "Hoy tienes 2 compromisos, 1 recordatorio y 1 tarea. Lo primero es «Clase» a las 9:00. "
+                       + "Tienes 1 tarea atrasada.")
         XCTAssertEqual(NotificationCopy.summary(overview, at: at(8), name: nil, style: .focus, calendar: calendar,
                                                 locale: spain).title, "Buenos días")
     }
@@ -698,10 +750,10 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(body(free, .estrategica),
                        "Hoy no tienes nada en la agenda. Buen día para adelantar lo que venías postergando.")
         free.overdue = 2
-        XCTAssertEqual(body(free, .focus), "Hoy no tienes nada en la agenda. Tienes 2 pendientes atrasados.")
+        XCTAssertEqual(body(free, .focus), "Hoy no tienes nada en la agenda. Tienes 2 tareas atrasadas.")
         var tasksOnly = NotificationCopy.DayOverview()
         tasksOnly.tasks = 3
-        XCTAssertEqual(body(tasksOnly, .focus), "Hoy tienes 3 pendientes.")
+        XCTAssertEqual(body(tasksOnly, .focus), "Hoy tienes 3 tareas.")
     }
 
     func testSummariesAreQueuedForTheNextMorningsOnly() {
@@ -713,10 +765,10 @@ final class NotificationCopyTests: XCTestCase {
         let early = plan(now: at(7))
         XCTAssertEqual(early.map(\.id), ["focus-summary-2026-12-21", "focus-summary-2026-12-22", "focus-summary-2026-12-23"])
         XCTAssertEqual(early.map(\.fireDate), [at(8), at(8, dayOffset: 1), at(8, dayOffset: 2)])
-        XCTAssertTrue(early[0].text.body.hasPrefix("Hoy tienes 2 compromisos, 1 recordatorio y 1 pendiente."), early[0].text.body)
+        XCTAssertTrue(early[0].text.body.hasPrefix("Hoy tienes 2 compromisos, 1 recordatorio y 1 tarea."), early[0].text.body)
         // Mañana: solo el dentista, y lo de hoy que siga sin hacer ya cuenta como atrasado.
         XCTAssertEqual(early[1].text.body, "Hoy tienes 1 compromiso. Lo primero es «Dentista» a las 10:00. "
-                       + "Tienes 3 pendientes atrasados.")
+                       + "Tienes 3 tareas atrasadas.")
         XCTAssertTrue(early[1].text.subtitle.hasPrefix("Martes"), early[1].text.subtitle)
         XCTAssertTrue(early[2].text.body.hasPrefix("Hoy no tienes nada en la agenda."), early[2].text.body)
         // A quien no lo pidió no se le avisa de un día vacío.

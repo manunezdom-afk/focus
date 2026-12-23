@@ -24,6 +24,7 @@ final class AuthStore: ObservableObject {
 
     private let expiresAtKey = "focus.v1.auth.expiresAt"
     private let localModeKey = "focus.v2.auth.localMode"
+    private static let codeKey = "focus.v2.auth.codeSent"
     /// Guard de reentrancia para que múltiples gatillos de refresh (init +
     /// scenePhase) no disparen llamadas concurrentes al endpoint de token.
     private var isRefreshing = false
@@ -71,7 +72,8 @@ final class AuthStore: ObservableObject {
                 state = .loggedIn(session)
             }
         } else {
-            state = UserDefaults.standard.bool(forKey: localModeKey) ? .demo : .loggedOut
+            state = Self.emailAwaitingCode().map { .codeSent(email: $0) }
+                ?? (UserDefaults.standard.bool(forKey: localModeKey) ? .demo : .loggedOut)
         }
         startRefreshTimer()
     }
@@ -170,7 +172,21 @@ final class AuthStore: ObservableObject {
         }
     }
 
+    /// El correo al que se envió un código hace poco. Al buscarlo en Correo, iOS puede cerrar
+    /// Focus: al volver no había dónde escribirlo.
+    static func emailAwaitingCode(now: Date = Date()) -> String? {
+        guard let saved = UserDefaults.standard.dictionary(forKey: codeKey), let email = saved["email"] as? String,
+              let at = saved["at"] as? Date, (0..<30 * 60).contains(now.timeIntervalSince(at)) else { return nil }
+        return email
+    }
+
+    static func rememberCode(sentTo email: String?, at now: Date = Date()) {
+        guard let email else { return UserDefaults.standard.removeObject(forKey: codeKey) }
+        UserDefaults.standard.set(["email": email, "at": now], forKey: codeKey)
+    }
+
     private func invalidatePendingAuthentication() {
+        Self.rememberCode(sentTo: nil)
         authGeneration = UUID()
         isRefreshing = false
         isWorking = false
@@ -184,6 +200,9 @@ final class AuthStore: ObservableObject {
         if case .loggedIn(let session) = state { return session }
         return isDemo ? nil : endedSession
     }
+
+    /// Lo que hay que guardar antes de que el inicio de sesión reemplace las pantallas.
+    var willSignIn: () -> Void = {}
 
     /// Abre el inicio de sesión sin soltar la cuenta que está a la vista.
     func signInAgain() {
@@ -267,6 +286,8 @@ final class AuthStore: ObservableObject {
             guard authGeneration == generation else { return }
             let clean = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             state = .codeSent(email: clean)
+            // Con una cuenta abierta se arranca en su día: ahí se pide entrar otra vez.
+            if endedSession == nil { Self.rememberCode(sentTo: clean) }
             HapticManager.shared.success()
         } catch let err as AuthError {
             guard authGeneration == generation else { return }
@@ -290,6 +311,7 @@ final class AuthStore: ObservableObject {
         do {
             let session = try await AuthService.verifyOTP(email: email, token: token)
             guard authGeneration == generation else { return }
+            Self.rememberCode(sentTo: nil)
             persistSession(session)
             endedSession = nil
             state = .loggedIn(session)

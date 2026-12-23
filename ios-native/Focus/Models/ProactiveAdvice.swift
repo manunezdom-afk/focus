@@ -20,7 +20,7 @@ struct ProactiveAdvice: Identifiable, Equatable {
     static func plan(
         events: [FocusEvent], tasks: [FocusTask], now: Date = Date(), calendar: Calendar = .current,
         kinds: Set<Kind> = [.taskWindow, .tightAgenda, .interest], interest: EventSection? = nil, standard: [Int] = [],
-        others: [Date] = []
+        others: [Date] = [], about: AboutMe = AboutMe([])
     ) -> [Self] {
         guard !kinds.isEmpty else { return [] }
         let active = events.filter { $0.status != .done && $0.status != .cancelled }
@@ -28,12 +28,13 @@ struct ProactiveAdvice: Identifiable, Equatable {
         let reminders = active.flatMap {
             LocalNotificationService.plannedFireDates(for: $0, now: now.addingTimeInterval(-quietMargin), standard: standard)
         }.sorted()
-        let today = calendar.startOfDay(for: now)
+        let today = calendar.startOfDay(for: now), hours = about.hours(from: 9 * 60, to: 20 * 60)
+        let first = max(9 * 60, hours.open), last = min(20 * 60, hours.close)
         return (0...1).compactMap { offset in
             guard let day = calendar.date(byAdding: .day, value: offset, to: today),
                   let nextDay = calendar.date(byAdding: .day, value: 1, to: day),
-                  let opening = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day),
-                  let closing = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: day)
+                  let opening = calendar.date(bySettingHour: first / 60, minute: first % 60, second: 0, of: day),
+                  let closing = calendar.date(bySettingHour: last / 60, minute: last % 60, second: 0, of: day)
             else { return nil }
 
             let agenda = active.filter {
@@ -90,7 +91,8 @@ struct ProactiveAdvice: Identifiable, Equatable {
                 }
                 return nil
             }
-            guard kinds.contains(.taskWindow) else { return agendaAdvice() }
+            guard kinds.contains(.taskWindow), !about.keepsFree(day, calendar: calendar) else { return agendaAdvice() }
+            let taken = agenda + about.busy(from: day, to: nextDay, calendar: calendar)
 
             let agendaIDs = Set(commitments.map(\.id))
             let scheduledTasks = Set(commitments.flatMap(\.linkedTaskIds))
@@ -119,7 +121,7 @@ struct ProactiveAdvice: Identifiable, Equatable {
             guard let fire = Set(anchors + ends).sorted().first(where: { start in
                 let finish = start.addingTimeInterval(windowLength)
                 return canNotify(at: start) && finish <= cutoff
-                    && !agenda.contains { occupies($0, from: start, to: finish) }
+                    && !taken.contains { occupies($0, from: start, to: finish) }
             }) else { return agendaAdvice() }
             if let tightAgenda, tightAgenda.fireDate <= fire { return tightAgenda }
             let finish = fire.addingTimeInterval(windowLength)

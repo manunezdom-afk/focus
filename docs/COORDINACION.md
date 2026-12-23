@@ -2,12 +2,12 @@
 
 Este archivo es el **tablero compartido**. Los dos asistentes (Claude Code y Codex) lo leen antes de empezar y lo actualizan al empezar y al terminar. Así trabajan sobre el mismo trabajo y no se pisan. El dueño decide las prioridades; los asistentes no las cambian por su cuenta.
 
-Última actualización: 2026-12-22 · por Claude
+Última actualización: 2026-12-23 · por Claude
 
 ## 1. La regla de oro
 
 1. **Una sola rama: `main`.** Todo se pushea a `main` (`git push origin HEAD:main`). `main` se publica sola en producción (usefocus.me), y el dueño la baja con `git pull` para probar en Xcode.
-2. **Una sola base: Focus 2.0** (Hilante, pestañas Hoy · Pendientes · Agenda, build ≥ 40). Si tu copia local no la tiene, para y avisa.
+2. **Una sola base: Focus 2.0** (Hilante, pestañas Hoy · Tareas · Agenda · Focus, build ≥ 40). Si tu copia local no la tiene, para y avisa.
 3. **Una sola carpeta de trabajo** en el Mac del dueño (`/Users/martinnunezdominguez/Developer/focus`). Claude trabaja en la nube sobre su propia copia del mismo repositorio; no comparten disco, solo `main`.
 4. **Nadie trabaja en ramas aparte.** `focus-os-dev` y `codex/*` están obsoletas. Si una herramienta obliga a usar otra rama, se pushea cada cambio también a `main`.
 5. **Antes de darle a ▶ en Xcode, el Mac baja `main`:** `npm run native:ios:update` (o `npm run native:ios:check`, que además avisa si no compila). Xcode compila el disco del Mac, no GitHub. El número que debe verse está en la app, en Ajustes → Acerca de Focus («build N»).
@@ -52,6 +52,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Cuándo | Quién | Qué | Commit |
 |---|---|---|---|
+| 12-23 | Claude | **Build 62: Focus conoce mejor a la persona, «Tareas» y «Libre» (pedido del dueño).** Nueve preguntas cortas en Focus → «Conóceme», o conversando, y «Lo que Focus sabe de ti» para ver, corregir y borrar cada cosa; con eso respeta las horas de sueño, las horas ocupadas y los días libres al proponer y al avisar. «Pendientes» se llama «Tareas» en la app, los widgets, los avisos, el asistente y la web. En Agenda, «Día» pasó a ser «Libre»: los ratos de la semana y qué tarea cabe. También corrige lo que falló en el 61: palabras finales del dictado en iOS 18, borradores que se perdían al iniciar sesión, propuestas perdidas al cerrarse la app, recordatorios de días anteriores y series que se acaban. Los builds anteriores siguen funcionando con este servidor. | este commit |
 | 12-22 | Claude | **Build 58 en el enlace de TestFlight: Focus sincroniza en iOS 17 y los consejos llegan solos (reportado y pedido por el dueño).** Ningún build anterior podía bajar la agenda en iOS 17: el servidor manda las fechas con microsegundos y ese iOS no las lee (`serverDate` en `SupabaseSyncService.swift`). Consejos, mensajes del día y resumen de la mañana vienen encendidos y se ven también con Focus abierto. **Antes de repartir un build se corre `ios-anteriores.yml`** (iOS 17.5 y 18.6): el Mac del dueño solo tiene iOS 26. Ojo al escribir pruebas de pantalla: el tipo de cada elemento cambia entre versiones, se busca por identificador. | `a9c20a0`, `d6da303`, `6c8cfb0` |
 | 12-22 | Claude | **`/` es ahora la presentación 3D del universo Focus, con el tráiler 3 como video principal; la app web vive en `/app` (pedido del dueño).** Lo que apuntaba a la raíz sigue llegando a la app: `/?view=`, correos, inicio de sesión, avisos, `/focus/inbox`, la app instalada y la pestaña que estaba abierta. **Los enlaces nuevos a la app se escriben con `/app`.** El tráiler del sitio lleva los destellos suavizados (`marketing/universo-web/suavizar.vf`); si cambia el montaje, hay que volver a medir. Guía: `marketing/universo-web/README.md`. Sin probar: iPhone real, Safari y Firefox. | `3a1356a` |
 | 12-22 | Claude | **Una hora sin día es la próxima que viene y un compromiso sin hora se pregunta por su nombre (reportado por el dueño). Solo servidor: sirve para cualquier build.** «Definir las vacaciones a las 10:30», dicho de noche, no quedaba en la agenda. Nada se guarda en una hora que ya pasó. En un dictado largo, si una hora dicha no quedó en nada, la IA lo mira otra vez (`skippedClocks` en `novaRouter.js`). «También tengo que…» se suma al plan en pantalla. `tests/nova-missing-hours.test.js`. | `927aaa9`, `3550cfb`, `a03930f`, `013c014` |

@@ -13,11 +13,11 @@ import AppIntents
 /// El círculo de un pendiente. Se ejecuta en la extensión: solo deja la marca
 /// en la cola compartida; Focus la aplica (y la sincroniza) al abrirse.
 struct ToggleTaskIntent: AppIntent {
-    static let title: LocalizedStringResource = "Marcar pendiente"
-    static let description: IntentDescription? = IntentDescription("Marca como hecho un pendiente de Focus desde el widget.")
+    static let title: LocalizedStringResource = "Marcar tarea"
+    static let description: IntentDescription? = IntentDescription("Marca como hecha una tarea de Focus desde el widget.")
     static let isDiscoverable: Bool = false
 
-    @Parameter(title: "Pendiente") var taskID: String
+    @Parameter(title: "Tarea") var taskID: String
     @Parameter(title: "Cuenta") var owner: String
 
     init() {}
@@ -93,8 +93,8 @@ struct FocusWidgetEntry: TimelineEntry {
         if events > 0 { parts.append(shownEvents == 0 ? WidgetFormat.count(events, "actividad", "actividades") : "+\(events) más") }
         let pending = tasks.count - shownTasks
         if pending > 0 {
-            parts.append(shownTasks == 0 ? WidgetFormat.count(pending, "pendiente", "pendientes")
-                         : "+\(pending) \(pending == 1 ? "pendiente" : "pendientes")")
+            parts.append(shownTasks == 0 ? WidgetFormat.count(pending, "tarea", "tareas")
+                         : "+\(pending) \(pending == 1 ? "tarea" : "tareas")")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -189,7 +189,7 @@ enum WidgetFormat {
 
     static func status(_ row: WidgetPlanner.TaskRow) -> String? {
         switch row.status {
-        case .overdue: return "Atrasado"
+        case .overdue: return "Atrasada"
         case .overdueSince(let date): return "Venció \(time(date))"
         case .today(let date): return date.map(time)
         case .important, .chosen: return nil
@@ -466,7 +466,7 @@ private struct WidgetTaskRow: View {
                     .widgetAccentable(row.done)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(row.done ? "Desmarcar \(row.task.title)" : "Marcar \(row.task.title) como hecho")
+            .accessibilityLabel(row.done ? "Desmarcar \(row.task.title)" : "Marcar \(row.task.title) como hecha")
             Text(row.task.title)
                 .font(compact ? .footnote.weight(.medium) : .subheadline.weight(.medium))
                 .strikethrough(row.done)
@@ -687,7 +687,7 @@ private struct TodayLarge: View {
             }
             section("Lo importante")
             if split.tasks == 0 {
-                Text("Sin pendientes para hoy.")
+                Text("Sin tareas para hoy.")
                     .font(.footnote)
                     .foregroundStyle(palette.secondary)
             } else {
@@ -745,7 +745,7 @@ private struct TodayRectangular: View {
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Agenda libre").font(.headline).widgetAccentable()
-                    Text(entry.openTaskCount > 0 ? WidgetFormat.count(entry.openTaskCount, "pendiente", "pendientes") + " para hoy"
+                    Text(entry.openTaskCount > 0 ? WidgetFormat.count(entry.openTaskCount, "tarea", "tareas") + " para hoy"
                          : entry.freeDayDetail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -759,7 +759,7 @@ private struct TodayRectangular: View {
 
     private func following(_ event: WidgetSnapshot.Event) -> String? {
         if let next = entry.agenda.dropFirst().first { return "\(WidgetFormat.clock(next.start)) · \(next.title)" }
-        if entry.openTaskCount > 0 { return WidgetFormat.count(entry.openTaskCount, "pendiente", "pendientes") }
+        if entry.openTaskCount > 0 { return WidgetFormat.count(entry.openTaskCount, "tarea", "tareas") }
         return nil
     }
 }
@@ -776,7 +776,7 @@ private struct TodayInline: View {
             }
             .privacySensitive()
         } else if entry.openTaskCount > 0 {
-            Label(WidgetFormat.count(entry.openTaskCount, "pendiente", "pendientes") + " para hoy", systemImage: "checklist")
+            Label(WidgetFormat.count(entry.openTaskCount, "tarea", "tareas") + " para hoy", systemImage: "checklist")
         } else {
             Label("Agenda libre", systemImage: "sun.max")
         }
@@ -851,7 +851,7 @@ private struct TasksList: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 WidgetOrbits(size: 16, palette: palette)
-                Text(compact ? "Pendientes" : "Pendientes de hoy")
+                Text(compact ? "Tareas" : "Tareas de hoy")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(palette.primary)
                     .lineLimit(1)
@@ -861,7 +861,7 @@ private struct TasksList: View {
                         .font(.caption.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(palette.secondary)
-                        .accessibilityLabel(WidgetFormat.count(entry.openTaskCount, "pendiente", "pendientes"))
+                        .accessibilityLabel(WidgetFormat.count(entry.openTaskCount, "tarea", "tareas"))
                 }
                 if !compact { WidgetCaptureLink(palette: palette, size: 24).padding(.leading, 4) }
             }
@@ -923,7 +923,7 @@ private struct TasksRectangular: View {
         let open = entry.tasks.filter { !$0.done }
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(open.isEmpty ? "Todo al día" : WidgetFormat.count(open.count, "pendiente", "pendientes") + " para hoy")
+                Text(open.isEmpty ? "Todo al día" : WidgetFormat.count(open.count, "tarea", "tareas") + " para hoy")
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                     .widgetAccentable()
@@ -966,7 +966,7 @@ private struct TasksCircular: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(count == 0 ? "Todo al día" : WidgetFormat.count(count, "pendiente", "pendientes") + " para hoy")
+        .accessibilityLabel(count == 0 ? "Todo al día" : WidgetFormat.count(count, "tarea", "tareas") + " para hoy")
     }
 }
 

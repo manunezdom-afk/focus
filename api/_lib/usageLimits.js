@@ -132,7 +132,7 @@ const LIMITS = Object.freeze({
 export const MESSAGES = Object.freeze({
   [PLANS.FREE]: {
     [ACTION_TYPES.NOVA_MESSAGE]:
-      `Usaste todos tus mensajes de hoy con el asistente. Puedes seguir creando pendientes y eventos a mano.`,
+      `Usaste todos tus mensajes de hoy con el asistente. Puedes seguir creando tareas y eventos a mano.`,
     [ACTION_TYPES.NOVA_SMART_ACTION]:
       `Llegaste al límite diario de acciones inteligentes del asistente. Puedes seguir conversando, pero las acciones automáticas se reanudan mañana.`,
     [ACTION_TYPES.ORGANIZE_DAY]:
@@ -192,7 +192,7 @@ export function messageLimitDetails({ plan, period, used, limit, timezone, now =
     if (timezone) when = ` Vuelves a tener mensajes ${day(reset) === day(new Date(now)) ? 'hoy' : 'mañana'} a las ${time}.`
   } catch { /* Zona horaria desconocida: se omite la hora, no se inventa. */ }
   return { ...base, reset_at: reset.toISOString(),
-    message: `Usaste tus ${limit} mensajes de hoy con el asistente.${when} Mientras tanto puedes crear pendientes y eventos a mano.` }
+    message: `Usaste tus ${limit} mensajes de hoy con el asistente.${when} Mientras tanto puedes crear tareas y eventos a mano.` }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -572,7 +572,7 @@ function budgetLimitsFromEnv() {
  */
 const unavailableBudget = () => ({
   ok: false, unavailable: true, reason: 'budget_unavailable', period: 'unavailable',
-  message: 'El asistente no está disponible por un momento. Puedes crear tus pendientes manualmente y volver a intentarlo.',
+  message: 'El asistente no está disponible por un momento. Puedes crear tus tareas manualmente y volver a intentarlo.',
 })
 
 export async function checkGlobalBudget(admin) {
@@ -628,10 +628,10 @@ export async function checkGlobalBudget(admin) {
     if (![dailySpent, monthlySpent].every(n => Number.isFinite(n) && n >= 0)) return unavailableBudget()
     const result = daily != null && dailySpent >= daily
       ? { ok: false, period: 'daily', spent: round6(dailySpent), budget: daily,
-          message: `Llegaste al límite del asistente por hoy. Puedes seguir creando tus pendientes manualmente.` }
+          message: `Llegaste al límite del asistente por hoy. Puedes seguir creando tus tareas manualmente.` }
       : monthly != null && monthlySpent >= monthly
         ? { ok: false, period: 'monthly', spent: round6(monthlySpent), budget: monthly,
-            message: `Llegaste al límite del asistente de este periodo. Puedes seguir creando tus pendientes manualmente.` }
+            message: `Llegaste al límite del asistente de este periodo. Puedes seguir creando tus tareas manualmente.` }
         : { ok: true, dailySpent: round6(dailySpent), monthlySpent: round6(monthlySpent) }
     _budgetCache = { at: now, key: cacheKey, result }
     return result

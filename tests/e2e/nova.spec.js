@@ -468,7 +468,7 @@ test.describe('Asistente — consentimiento y resultado verificable', () => {
       }
     })
     await send(page, 'Crea Lectura E2E hoy a las 10')
-    await expect(page.getByText('No pude guardar todos los cambios en este dispositivo. Revisa tus pendientes antes de repetirlos.', { exact: true })).toBeVisible()
+    await expect(page.getByText('No pude guardar todos los cambios en este dispositivo. Revisa tus tareas antes de repetirlos.', { exact: true })).toBeVisible()
     await expect(page.getByText('Guardé Lectura E2E.', { exact: true })).toHaveCount(0)
     expect((await savedEvents(page)).filter(event => event.title === 'Lectura E2E')).toHaveLength(0)
     await send(page, 'mejor a las 11 AM')

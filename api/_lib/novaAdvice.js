@@ -3,6 +3,7 @@
 // la persona. Son datos y comprobaciones; la recomendación la escribe el modelo.
 import { addCivilDays, buildDateContext } from './dateContext.js'
 import { clockMentions } from './novaCaptureEvidence.js'
+import { dayHours } from './knowMe.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const weekdays = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
@@ -97,12 +98,12 @@ export function relevantDiscussed({ message, history = [], events = [], discusse
 }
 
 const DAY_START = 8 * 60, DAY_END = 22 * 60
-/** Huecos de al menos 30 minutos entre las 8:00 y las 22:00 en los próximos 7 días. */
+/** Huecos de al menos 30 minutos entre las 8:00 y las 22:00, o las horas de la persona, en los próximos 7 días. */
 /** «Organízame la tarde», «¿qué puedo hacer en la noche?»: solo se ofrece ese tramo. */
-function dayWindow(message) {
+function dayWindow(message, memories) {
   const text = norm(message), part = text.match(/\b(?:organi\w+|orden\w+|planific\w+|arm\w+|distribu\w+)\s+(?:bien\s+)?(?:la|mi|esta|toda la)\s+(tarde|noche|manana)\b/)?.[1]
     || (/[?¿]/.test(message) && !/\bno\b/.test(text) && text.match(/\b(?:en|por|durante|toda) la (tarde|noche|manana)\b/g)?.length === 1 ? text.match(/\b(?:en|por|durante|toda) la (tarde|noche|manana)\b/)[1] : null)
-  return { tarde: [13 * 60, 20 * 60], noche: [19 * 60, 23 * 60], manana: [DAY_START, 13 * 60] }[part] || [DAY_START, DAY_END]
+  return { tarde: [13 * 60, 20 * 60], noche: [19 * 60, 23 * 60], manana: [DAY_START, 13 * 60] }[part] || dayHours(memories, [DAY_START, DAY_END])
 }
 /** De qué minuto a qué minuto va. Sin término guardado se reserva una hora: mejor quedarse corto que ofrecer encima. */
 function spanOf(event) {
@@ -119,9 +120,9 @@ export const stillAhead = (events, { todayISO, currentTime24 } = {}) => events.f
   const { from, to } = spanOf(event)
   return event.date === todayISO && (from === null || to > minutesOf(currentTime24))
 })
-export function freeSlots(events = [], context = {}, message = '') {
+export function freeSlots(events = [], context = {}, message = '', memories = []) {
   if (!context.todayISO || !context.currentTime24) return null
-  const slots = {}, [dayStart, dayEnd] = dayWindow(message)
+  const slots = {}, [dayStart, dayEnd] = dayWindow(message, memories)
   for (let offset = 0; offset < 7; offset++) {
     const date = addCivilDays(context.todayISO, offset)
     const now = offset ? dayStart : Math.max(dayStart, Math.ceil(minutesOf(context.currentTime24) / 15) * 15)

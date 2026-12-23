@@ -6,9 +6,9 @@ Actualizado el 22 de diciembre de 2026. Reemplaza la ficha antigua de App Store 
 
 Focus convierte lo que tienes en mente en un siguiente paso: **capturar → organizar → actuar → completar**.
 
-- **Hoy:** captura, pendientes que necesitan atención y agenda del día.
-- **Pendientes:** tareas con prioridad y fecha/hora límite opcionales; completar, editar y eliminar.
-- **Agenda:** día, semana y mes; eventos con inicio, término opcional y avisos.
+- **Hoy:** captura, tareas que necesitan atención y agenda del día.
+- **Tareas:** lo que hay que hacer, con prioridad y fecha/hora límite opcionales; completar, editar y eliminar.
+- **Agenda:** semana, mes y tiempo libre; eventos con inicio, término opcional y avisos.
 - **Focus (el asistente):** entrada natural y seguimiento, con el mismo ejecutor que Hoy.
 - **Ajustes:** cuenta, sincronización, memoria, consentimiento de IA, permisos y apariencia.
 
@@ -36,9 +36,9 @@ La versión comercial del proyecto es 1.0. Focus 2.0 identifica la etapa interna
 
 ### Descripción
 
-> Cuando se te ocurra algo, anótalo en Focus. Puedes empezar sin cuenta y guardar tus pendientes y eventos en el iPhone.
+> Cuando se te ocurra algo, anótalo en Focus. Puedes empezar sin cuenta y guardar tus tareas y eventos en el iPhone.
 >
-> Abre Hoy para ver qué toca ahora y qué viene después. En Pendientes puedes dar prioridad a una tarea, añadirle una fecha y marcarla cuando termines. En Agenda puedes ver el día, la semana o el mes y elegir cuándo quieres recibir un aviso.
+> Abre Hoy para ver qué toca ahora y qué viene después. En Tareas puedes dar prioridad a una tarea, añadirle una fecha y marcarla cuando termines. En Agenda puedes ver la semana, el mes o tu tiempo libre y elegir cuándo quieres recibir un aviso.
 >
 > Para organizar varios planes, escribe o dicta una petición a Focus. Por ejemplo, pídele que te ayude a encontrar una hora para estudiar esta tarde. Puedes revisar su propuesta y pedirle que ajuste el horario antes de aceptarla.
 >
@@ -54,7 +54,7 @@ La versión comercial del proyecto es 1.0. Focus 2.0 identifica la etapa interna
 
 Descripción para quienes la prueban:
 
-> Focus reúne tus pendientes, tu agenda y un asistente que te ayuda a organizar el día. Esta es una versión de prueba: puede tener errores.
+> Focus reúne tus tareas, tu agenda y un asistente que te ayuda a organizar el día. Esta es una versión de prueba: puede tener errores.
 
 Qué probar:
 
@@ -72,7 +72,7 @@ Qué probar:
 
 Introducir los datos de acceso solo en los campos privados de App Review tras comprobarlos en el archivo de distribución. Texto sugerido para el equipo de revisión en inglés.
 
-> You can create tasks and events without signing in. Use Pendientes to add a task, then Agenda to add an event. For cloud sync and the assistant, enter the supplied review email on the sign-in screen. A password field will appear for that account. Other accounts use an email code.
+> You can create tasks and events without signing in. Use Tareas (Tasks) to add a task, then Agenda to add an event. For cloud sync and the assistant, enter the supplied review email on the sign-in screen. A password field will appear for that account. Other accounts use an email code.
 >
 > To test the assistant, accept the AI disclosure and enter “Organiza mi tarde con una hora de estudio”. You can review the proposed time and ask for a change. Long-press a reply and choose “Reportar respuesta” to open an email draft. Daily messages are off by default. To see them, tap “Sí, escríbeme” in Hoy or open Ajustes → Mensajes del día; the first one arrives as a local notification a few minutes later during daytime. Calendar, microphone, notification and alarm permissions are optional.
 >
@@ -106,7 +106,7 @@ Gratis, sin compras dentro de la app. Primero solo en Latinoamérica: 17 países
 
 ### Capturas y decisiones previas al envío
 
-Usar la compilación firmada y una cuenta de prueba. Capturar Hoy con un compromiso próximo, Pendientes con la tarea completada, Agenda semanal, una propuesta de Focus pendiente y Hoy en modo oscuro. Evitar información personal y credenciales. Las capturas de la web no corresponden a la ficha de iPhone.
+Usar la compilación firmada y una cuenta de prueba. Capturar Hoy con un compromiso próximo, Tareas con la tarea completada, Agenda semanal, una propuesta de Focus pendiente y Hoy en modo oscuro. Evitar información personal y credenciales. Las capturas de la web no corresponden a la ficha de iPhone.
 
 Contrastar correo, identificador de usuario, contenido del usuario, identificador del dispositivo e interacción con el producto con el manifiesto y los servicios activos. Revisar el cuestionario de edad, el copyright, los países y el precio con el titular. Verificar permisos, dictado, sincronización, avisos, eliminación de cuenta y acceso de revisión en un iPhone antes de distribuir.
 
@@ -149,7 +149,7 @@ Pendiente de validación de distribución y recorridos externos:
 4. Sincronización entre dispositivos, offline/reconexión y separación de cuentas. Eliminar una cuenta de prueba autorizada y confirmar el borrado.
 5. Avisos locales y APNs en dispositivo: segundo plano, permisos denegados y desactivación en Ajustes. Verificar entorno APNs de distribución.
 6. Política, términos y soporte disponibles; declaraciones de datos coherentes con build y proveedores.
-7. Capturas reales con datos sintéticos de Hoy, Pendientes, Agenda, resultado del asistente y modo oscuro. Retirar capturas antiguas.
+7. Capturas reales con datos sintéticos de Hoy, Tareas, Agenda, resultado del asistente y modo oscuro. Retirar capturas antiguas.
 
 No se certifican requisitos de Apple con estas comprobaciones locales; deben contrastarse con su documentación oficial vigente. Subir builds o publicar requiere autorización del titular.
 

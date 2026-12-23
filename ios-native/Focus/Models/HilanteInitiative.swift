@@ -6,7 +6,8 @@ import Foundation
 struct HilanteInitiative: Identifiable, Codable, Hashable {
     /// `morningBrief` es el saludo del día, a la hora en que se abra Focus.
     /// `habit` propone algo que la persona suele hacer ese día de la semana.
-    enum Kind: String, Codable { case morningBrief, scheduleTask, eveningWrap, moveOverdue, tightAgenda, eventReminder, habit }
+    /// `series` ofrece seguir con algo de todos los días que está por acabarse.
+    enum Kind: String, Codable { case morningBrief, scheduleTask, eveningWrap, moveOverdue, tightAgenda, eventReminder, habit, series }
 
     /// `delivered` es un mensaje sin decisión pendiente. Los demás estados
     /// describen el ciclo de una propuesta.
@@ -18,6 +19,8 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
         case remind(eventID: UUID, minutes: Int)
         /// Poner en la agenda algo que la persona repite cada semana.
         case addHabit(title: String, start: Date, end: Date?, section: EventSection, isReminder: Bool, reminderOffsets: [Int])
+        /// Dos semanas más de una serie; `lastID` es su última fecha.
+        case extendSeries(lastID: UUID)
     }
 
     /// Estable para el mismo motivo y el mismo día: evita repetir un mensaje
@@ -39,8 +42,8 @@ enum HilanteInitiativePlanner {
     static let proposalSpacing: TimeInterval = 30 * 60
     static let dailyProposalLimit = 4
     static let retention: TimeInterval = 14 * 24 * 60 * 60
-    private static let openingHour = 8
-    private static let closingHour = 21
+    private static let openingMinute = 8 * 60
+    private static let closingMinute = 21 * 60
     private static let eveningHour = 19
     /// Minutos de anticipación del aviso que se propone para una actividad.
     static let reminderLead = 30
@@ -54,12 +57,13 @@ enum HilanteInitiativePlanner {
     /// de anticipación con que suele pedir sus avisos.
     static func candidates(
         tasks: [FocusTask], events: [FocusEvent], now: Date, calendar: Calendar = .current, canRemind: Bool = false,
-        name: String? = nil, habits: [PersonalHabits.Weekly] = [], lead: Int = reminderLead
+        name: String? = nil, habits: [PersonalHabits.Weekly] = [], lead: Int = reminderLead,
+        endingSeries: [DailySeries] = [], about: AboutMe = AboutMe([])
     ) -> [HilanteInitiative] {
-        let today = calendar.startOfDay(for: now)
+        let today = calendar.startOfDay(for: now), hours = about.hours(from: openingMinute, to: closingMinute)
         guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
               let dayAfter = calendar.date(byAdding: .day, value: 2, to: today),
-              let closing = calendar.date(bySettingHour: closingHour, minute: 0, second: 0, of: today)
+              let closing = calendar.date(bySettingHour: hours.close / 60, minute: hours.close % 60, second: 0, of: today)
         else { return [] }
         let day = dayKey(today, calendar)
         let hour = calendar.component(.hour, from: now)
@@ -82,6 +86,20 @@ enum HilanteInitiativePlanner {
                             commitments: commitments, ahead: ahead, tomorrow: nextDay,
                             dueToday: dueToday.count, overdue: overdue.count, calendar: calendar) {
             result.append(make("brief-\(day)", .morningBrief, text))
+        }
+
+        // Va primero: si nadie la responde, los avisos de todos los días se acaban sin que se note.
+        for series in endingSeries {
+            let subject = series.last.isReminder == true ? "Tus avisos de" : "Tu serie de"
+            let days = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: series.last.startTime)).day ?? 0
+            let verb = series.last.isReminder == true ? ("terminaron", "terminan") : ("terminó", "termina")
+            let when = days < 0 ? "\(verb.0) ayer" : days == 0 ? "\(verb.1) hoy" : days == 1 ? "\(verb.1) mañana"
+                : "\(verb.1) el \(weekdays[calendar.component(.weekday, from: series.last.startTime) - 1])"
+            result.append(make(
+                "series-\(series.last.id.uuidString)-\(day)", .series,
+                "\(subject) «\(series.last.title)» de las \(clock(series.last.startTime, calendar)) \(when). ¿Agrego dos semanas más?",
+                proposal: .extendSeries(lastID: series.last.id), action: "Agregar 2 semanas"
+            ))
         }
 
         // Lo que la persona suele hacer ese día de la semana y no está en su
@@ -115,7 +133,9 @@ enum HilanteInitiativePlanner {
         }
 
         // Un candidato por pendiente: si se descarta uno, el siguiente puede proponerse más tarde.
-        for slot in scheduleSlots(dueToday: dueToday, agenda: agenda, now: now, closing: closing, calendar: calendar) {
+        for slot in scheduleSlots(dueToday: about.keepsFree(today, calendar: calendar) ? [] : dueToday,
+                                  agenda: agenda + about.busy(from: today, to: tomorrow, calendar: calendar), now: now,
+                                  opening: hours.open, closing: closing, calendar: calendar) {
             let from = clock(slot.start, calendar), to = clock(slot.end, calendar)
             let deadline = slot.task.dueTime.flatMap { time -> String? in
                 guard let due = moment(of: time, on: today, calendar), due > now else { return nil }
@@ -129,19 +149,20 @@ enum HilanteInitiativePlanner {
             ))
         }
 
-        if hour >= eveningHour, !dueToday.isEmpty {
+        // Si mañana lo quiere dejar libre, no se le llena con lo de hoy; y al revés con lo atrasado.
+        if hour >= eveningHour, !dueToday.isEmpty, !about.keepsFree(tomorrow, calendar: calendar) {
             let ordered = dueToday.sorted { $0.id.uuidString < $1.id.uuidString }
-            let lead = ordered.count == 1 ? "Quedó 1 pendiente de hoy" : "Quedaron \(ordered.count) pendientes de hoy"
-            let ask = ordered.count == 1 ? "¿Lo paso a mañana?" : "¿Los paso a mañana?"
+            let lead = ordered.count == 1 ? "Quedó 1 tarea de hoy" : "Quedaron \(ordered.count) tareas de hoy"
+            let ask = ordered.count == 1 ? "¿La paso a mañana?" : "¿Las paso a mañana?"
             result.append(make(
                 "wrap-\(day)", .eveningWrap, "\(lead): \(titles(ordered)). \(ask)",
                 proposal: .moveTasks(taskIDs: ordered.map(\.id), to: tomorrow), action: "Pasar a mañana"
             ))
         }
 
-        if hour < eveningHour, !overdue.isEmpty {
-            let lead = overdue.count == 1 ? "Tienes 1 pendiente atrasado" : "Tienes \(overdue.count) pendientes atrasados"
-            let ask = overdue.count == 1 ? "¿Lo paso a hoy?" : "¿Los paso a hoy?"
+        if hour < eveningHour, !overdue.isEmpty, !about.keepsFree(today, calendar: calendar) {
+            let lead = overdue.count == 1 ? "Tienes 1 tarea atrasada" : "Tienes \(overdue.count) tareas atrasadas"
+            let ask = overdue.count == 1 ? "¿La paso a hoy?" : "¿Las paso a hoy?"
             result.append(make(
                 "overdue-\(day)", .moveOverdue, "\(lead): \(titles(overdue)). \(ask)",
                 proposal: .moveTasks(taskIDs: overdue.map(\.id), to: today), action: "Pasar a hoy"
@@ -179,7 +200,8 @@ enum HilanteInitiativePlanner {
 
     /// Una propuesta pendiente deja de mostrarse cuando lo que la motivó cambió.
     static func isStillValid(
-        _ initiative: HilanteInitiative, tasks: [FocusTask], events: [FocusEvent], now: Date, calendar: Calendar = .current
+        _ initiative: HilanteInitiative, tasks: [FocusTask], events: [FocusEvent], now: Date, calendar: Calendar = .current,
+        endingSeries: [DailySeries] = []
     ) -> Bool {
         guard initiative.status == .pending, let proposal = initiative.proposal,
               calendar.isDate(initiative.createdAt, inSameDayAs: now) else { return false }
@@ -206,7 +228,19 @@ enum HilanteInitiativePlanner {
             return start > now && !events.contains {
                 calendar.isDate($0.startTime, inSameDayAs: start) && PersonalHabits.normalized($0.title) == key
             }
+        case .extendSeries(let lastID):
+            return endingSeries.contains { $0.last.id == lastID }
         }
+    }
+
+    private static let weekdays = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
+
+    /// Series que la persona ya dijo que no quiere seguir: no se insiste al otro día.
+    static func declinedSeries(_ initiatives: [HilanteInitiative]) -> Set<UUID> {
+        Set(initiatives.compactMap {
+            guard $0.status == .dismissed, case .extendSeries(let id) = $0.proposal else { return nil }
+            return id
+        })
     }
 
     /// Marca de la propuesta de una costumbre hecha la noche anterior.
@@ -257,7 +291,7 @@ enum HilanteInitiativePlanner {
     private static func brief(hour: Int, greeting: String, commitments: [FocusEvent], ahead: [FocusEvent],
                               tomorrow: [FocusEvent], dueToday: Int, overdue: Int, calendar: Calendar) -> String? {
         func named(_ event: FocusEvent) -> String { "«\(event.title)» a las \(clock(event.startTime, calendar))" }
-        let tasksText = dueToday == 0 ? nil : count(dueToday, "pendiente", "pendientes")
+        let tasksText = dueToday == 0 ? nil : count(dueToday, "tarea", "tareas")
         var lines: [String]
         switch hour {
         case 5..<12:
@@ -296,15 +330,15 @@ enum HilanteInitiativePlanner {
         default:
             return nil
         }
-        if overdue > 0 { lines.append(overdue == 1 ? "Hay 1 pendiente atrasado." : "Hay \(overdue) pendientes atrasados.") }
+        if overdue > 0 { lines.append(overdue == 1 ? "Hay 1 tarea atrasada." : "Hay \(overdue) tareas atrasadas.") }
         return lines.joined(separator: " ")
     }
 
     private static func scheduleSlots(
-        dueToday: [FocusTask], agenda: [FocusEvent], now: Date, closing: Date, calendar: Calendar
+        dueToday: [FocusTask], agenda: [FocusEvent], now: Date, opening openingMinute: Int, closing: Date, calendar: Calendar
     ) -> [(task: FocusTask, start: Date, end: Date)] {
         let today = calendar.startOfDay(for: now)
-        guard let opening = calendar.date(bySettingHour: openingHour, minute: 0, second: 0, of: today) else { return [] }
+        guard let opening = calendar.date(bySettingHour: openingMinute / 60, minute: openingMinute % 60, second: 0, of: today) else { return [] }
         let agendaIDs = Set(agenda.map(\.id))
         let scheduled = Set(agenda.flatMap(\.linkedTaskIds))
         let pending = dueToday.filter { $0.linkedEventId.map(agendaIDs.contains) != true && !scheduled.contains($0.id) }

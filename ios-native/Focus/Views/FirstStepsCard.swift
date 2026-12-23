@@ -18,6 +18,8 @@ struct FirstStepsCard<ManualActions: View>: View {
     @Binding var notificationStatus: UNAuthorizationStatus?
     /// Un ejemplo completa el borrador de la captura; enviarlo es de la persona.
     var onExample: (String) -> Void
+    /// Abre las preguntas para conocerla.
+    var onKnow: () -> Void
     var onHide: () -> Void
     /// «Crear tarea» y «Crear evento» de Hoy: mientras el primer paso está
     /// pendiente viven dentro de la lista y no repetidos debajo.
@@ -243,6 +245,8 @@ struct FirstStepsCard<ManualActions: View>: View {
         switch step {
         case .capture, .name:
             EmptyView()
+        case .know:
+            actionButton("Contestar", step: step, action: onKnow)
         case .calendar:
             actionButton("Traer", step: step) { connectCalendar() }
         case .reminders:
@@ -281,6 +285,7 @@ struct FirstStepsCard<ManualActions: View>: View {
         switch step {
         case .capture: return "Guarda lo primero que tengas en mente"
         case .name: return "Dile a Focus cómo llamarte"
+        case .know: return "Cuéntale un poco de ti"
         case .calendar: return "Trae tu calendario del iPhone"
         case .reminders: return "Activa los avisos"
         case .account: return "Crea tu cuenta"
@@ -295,6 +300,8 @@ struct FirstStepsCard<ManualActions: View>: View {
                 : "Crea una tarea o un evento a mano. Con tu cuenta también podrás escribirlo o dictarlo."
         case .name:
             return "Te saludará por tu nombre en la app, en los widgets y en los avisos. Puedes cambiarlo en Ajustes."
+        case .know:
+            return "Preguntas cortas, de tocar y listo: a qué te dedicas, qué quieres lograr, cuándo rindes mejor. Así te propone cosas que calzan contigo."
         case .calendar:
             return "Verás tus eventos de siempre junto a los de Focus. No se modifican."
         case .reminders:

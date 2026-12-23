@@ -308,6 +308,91 @@ final class HilantePresentationTests: XCTestCase {
         screen.close()
     }
 
+    /// Escribir, borrar o reemplazar mientras el micrófono todavía se abre: vale lo que se escribe.
+    @MainActor func testWritingWhileTheMicrophoneOpensKeepsEveryLetter() async throws {
+        for (edit, expected) in [("escribir", "Comprar pan hoy"), ("borrar", "Comprar pa"), ("reemplazar", "Comprar leche")] {
+            let screen = try await Screen("Comprar pan", keyboard: true)
+            screen.speaker.opensIn = 0.6
+            screen.dictation.start(in: screen.field.text) { if case .wrote(let text) = $0 { screen.field.text = text } }
+            await screen.wait("Se está abriendo") { screen.dictation.phase == .opening }
+            switch edit {
+            case "escribir": screen.input.insertText(" hoy")
+            case "borrar": screen.input.deleteBackward()
+            default:
+                screen.input.selectedRange = (screen.input.text as NSString).range(of: "pan")
+                screen.input.insertText("leche")
+            }
+            await screen.wait("Escribir manda: \(edit)") { screen.dictation.phase == .off && screen.field.text == expected }
+            try await Task.sleep(for: .milliseconds(900))
+            XCTAssertEqual(screen.dictation.phase, .off, "Y no empieza a escuchar después")
+            screen.expect(expected, edit)
+            screen.close()
+        }
+    }
+
+    /// iOS a veces avisa de un cambio que no cambió nada, y con eso se dejaba de escuchar.
+    @MainActor func testANoticeWithoutChangesKeepsListening() async throws {
+        for keyboard in [false, true] {
+            let screen = try await Screen("Comprar", keyboard: keyboard)
+            await screen.dictate()
+            screen.speaker.say("pan")
+            screen.input.delegate?.textViewDidChange?(screen.input)
+            XCTAssertEqual(screen.dictation.phase, .listening)
+            screen.speaker.say("pan y leche", final: true)
+            screen.expect("Comprar, pan y leche")
+            screen.close()
+        }
+    }
+
+    /// Al cerrarse, el teclado corrige la última palabra escrita: se sigue escuchando con la corrección.
+    @MainActor func testACorrectionFromTheKeyboardKeepsListening() async throws {
+        let screen = try await Screen("Comprar oan")
+        await screen.dictate()
+        screen.speaker.say("y leche")
+        screen.input.textStorage.replaceCharacters(in: (screen.input.text as NSString).range(of: "oan"), with: "pan")
+        screen.input.delegate?.textViewDidChange?(screen.input)
+        XCTAssertEqual(screen.dictation.phase, .listening)
+        screen.expect("Comprar pan, y leche")
+        screen.speaker.say("y leche descremada")
+        screen.expect("Comprar pan, y leche descremada")
+        screen.dictation.cancel()
+        await screen.wait("Cancelar deja lo escrito, ya corregido") { screen.field.text == "Comprar pan" }
+        screen.close()
+    }
+
+    /// Una pregunta encima cierra el teclado y iOS lo vuelve a abrir solo: nadie tocó el texto.
+    @MainActor func testTheKeyboardComingBackOnItsOwnKeepsListening() async throws {
+        let screen = try await Screen(keyboard: true)
+        await screen.dictate()
+        screen.speaker.say("Comprar pan")
+        screen.input.resignFirstResponder()
+        await screen.wait("Se cierra") { !screen.input.isFirstResponder }
+        XCTAssertEqual(screen.dictation.phase, .listening)
+        screen.input.becomeFirstResponder()
+        await screen.wait("Vuelve") { screen.input.isFirstResponder }
+        XCTAssertEqual(screen.dictation.phase, .listening)
+        screen.speaker.say("Comprar pan y leche", final: true)
+        screen.expect("Comprar pan y leche")
+        screen.close()
+    }
+
+    /// Habló, no se le entendió y tocó «Enviar»: mandar solo lo que ya estaba escrito es mandar la mitad.
+    @MainActor func testSendingWithoutUnderstandingTheVoiceAsksInsteadOfSendingHalf() async throws {
+        for spoke in [true, false] {
+            let screen = try await Screen("Comprar pan")
+            await screen.dictate()
+            let service = screen.speaker.service
+            for _ in 0..<12 { service.receiveAudioLevel(spoke ? 0.5 : 0.1, generation: service.sessionGeneration) }
+            screen.dictation.send()
+            screen.speaker.say("", final: true)
+            await screen.wait("Termina") { screen.dictation.phase == .off }
+            XCTAssertEqual(screen.sent, spoke ? [] : ["Comprar pan"])
+            XCTAssertEqual(screen.dictation.message, spoke ? FieldDictation.unheard : nil)
+            screen.expect("Comprar pan")
+            screen.close()
+        }
+    }
+
     @MainActor func testMovingTheCursorStopsListeningAndRespectsThePlace() async throws {
         let screen = try await Screen(keyboard: true)
         await screen.dictate()
@@ -1026,6 +1111,6 @@ final class HomeReplyPersistenceTests: XCTestCase {
         XCTAssertEqual(subject.tasks.filter { $0.title == existing.title }.count, 1)
         let reply = try XCTUnwrap(subject.homeReply)
         XCTAssertEqual(reply.actionLabels, ["Completé «QA lectura»."])
-        XCTAssertEqual(reply.receiptNotes, "Ya tenías «QA pan» en tus pendientes.")
+        XCTAssertEqual(reply.receiptNotes, "Ya tenías «QA pan» en tus tareas.")
     }
 }

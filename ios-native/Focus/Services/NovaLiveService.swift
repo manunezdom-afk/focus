@@ -154,6 +154,8 @@ final class NovaLiveService: ObservableObject {
     /// sigue abierto este instante, o la última palabra queda cortada.
     var lastSyllable: Double = 0.3
     static let longestFinish: Double = 15
+    /// Lo que un campo espera a que termine el dictado del otro.
+    static let longestWaitForOther: Double = 3
     private static let lowEnergyHoldSeconds: Double = 0.6
     /// Tope para no dejar un micrófono abierto por olvido.
     static let longestDictation: Double = 300
@@ -161,6 +163,8 @@ final class NovaLiveService: ObservableObject {
     /// el rango 0…1 (-46dB aprox post-normalize). Más bajo = más
     /// estricto, más alto = corta antes con ruido ambiente.
     private static let speechEnergyThreshold: Float = 0.05
+    /// Hablar normal mueve el nivel entre 0,4 y 0,7.
+    private static let voiceLevel: Float = 0.35
 
     /// Timer monotónico para detectar silencio. Lo reseteamos cada vez que
     /// llega texto nuevo del reconocedor o el audio level pasa el umbral.
@@ -168,6 +172,10 @@ final class NovaLiveService: ObservableObject {
     /// Última vez que el audio level estuvo por encima del threshold.
     /// Usado por el VAD para evitar corte mientras hay energía.
     private var lastHighEnergyAt: TimeInterval?
+    /// Trozos de audio con volumen de voz. El ruido de una pieza queda por debajo.
+    private var loudBuffers = 0
+    /// Alguien habló en este dictado, se le haya entendido o no.
+    var heardVoice: Bool { loudBuffers >= 8 }
     private var silenceCheckTask: Task<Void, Never>?
     /// Contador para throttle del publish — el tap se llama ~43 veces/seg
     /// (buffer 1024 @ 44.1kHz). Publicar cada vez es exagerado, cada 3°
@@ -326,9 +334,16 @@ final class NovaLiveService: ObservableObject {
 
     private func startCapture(for generation: UUID) async {
         guard continueSession(generation) else { return }
-        // Si el otro campo esperaba sus últimas palabras, se queda con las que llegaron.
-        if let other = Self.current, other !== self, other.state == .listening || other.state == .processing {
-            other.finalizeListening()
+        // El otro campo todavía espera sus últimas palabras, quizás para enviarlas: el iPhone
+        // transcribe un dictado a la vez, así que primero termina ese.
+        if let other = Self.current, other !== self {
+            other.stop()
+            let asked = ProcessInfo.processInfo.systemUptime
+            while other.state == .processing, ProcessInfo.processInfo.systemUptime - asked < Self.longestWaitForOther {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                guard continueSession(generation) else { return }
+            }
+            if other.state == .processing { other.finalizeListening() }
         }
         Self.current = self
         forgetWords()
@@ -336,6 +351,7 @@ final class NovaLiveService: ObservableObject {
         notice = nil
         meter.rest()
         lastHighEnergyAt = nil
+        loudBuffers = 0
         bufferTickCounter = 0
 
         let reason = await recognition.unavailable()
@@ -637,7 +653,7 @@ final class NovaLiveService: ObservableObject {
               state == .listening || state == .processing else { return }
         if let text {
             let now = ProcessInfo.processInfo.systemUptime
-            spoken.receive(text, closes: closesPhrase || isFinal)
+            spoken.receive(text, closes: closesPhrase || isFinal, isFinal: isFinal, at: now)
             let isNew = spoken.text != transcript
             if isNew {
                 transcript = spoken.text
@@ -753,6 +769,7 @@ final class NovaLiveService: ObservableObject {
         let level = rawLevel.isFinite ? min(max(rawLevel, 0), 1) : 0
         bufferTickCounter += 1
         meter.hear(level, publishing: bufferTickCounter % 3 == 0)
+        if level >= Self.voiceLevel { loudBuffers += 1 }
         guard level >= Self.speechEnergyThreshold else { return }
         lastHighEnergyAt = uptime
         if isPausedForSilence { isPausedForSilence = false }
@@ -831,28 +848,43 @@ struct VoiceTranscript: Equatable {
     /// Las últimas frases que la que se oye ya contiene. Se quitan al cerrarla:
     /// «sal» puede ser todavía el comienzo de «salmón».
     private var repeated = 0
+    /// Después de una pausa, este reconocedor ya empezó una frase desde cero: no acumula lo anterior.
+    private var startsEmpty = false
+    /// La frase que se oye repite cifras a propósito: «veintidós… veintidós».
+    private var isSaidAgain = false
+    private var closedAt = -TimeInterval.infinity
 
     var text: String { (phrases.dropLast(repeated) + [live]).reduce("", Self.join) }
     /// Las frases que ya terminaron: el texto siempre empieza con ellas.
     var closedText: String { phrases.dropLast(repeated).reduce("", Self.join) }
 
-    /// `closes`: el reconocedor terminó esta frase; lo siguiente será otra.
-    mutating func receive(_ text: String, closes: Bool) {
+    /// `closes`: el reconocedor terminó esta frase; lo siguiente será otra. `isFinal`: no viene otra.
+    mutating func receive(_ text: String, closes: Bool, isFinal: Bool = false, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         let phrase = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !phrase.isEmpty {
-            if Self.startsOver(from: live, to: phrase) { close() }
+            if Self.startsOver(from: live, to: phrase) { close(at: now) }
+            let isFirst = live.isEmpty
             live = phrase
             repeated = repeatedPhrases()
+            if isFirst {
+                if repeated == 0, !phrases.isEmpty { startsEmpty = true }
+                // Lo que el reconocedor entrega otra vez llega apenas cierra o al final. Una cifra que
+                // vuelve después de una pausa la dijo la persona: es parte de un teléfono.
+                isSaidAgain = repeated > 0 && startsEmpty && !isFinal && now - closedAt >= 0.5
+                    && phrases.suffix(repeated).flatMap(Self.words).allSatisfy(Self.isNumber)
+            }
+            if isSaidAgain { repeated = 0 }
         }
-        if closes { close() }
+        if closes { close(at: now) }
     }
 
-    mutating func close() {
+    mutating func close(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard !live.isEmpty else { return }
         phrases.removeLast(repeated)
         repeated = 0
         phrases.append(live)
         live = ""
+        closedAt = now
     }
 
     /// El mismo tramo puede llegar otra vez, igual o ampliado.
@@ -872,15 +904,25 @@ struct VoiceTranscript: Equatable {
     /// una o dos palabras. Resguardo por si no llega el aviso de cierre.
     private static func startsOver(from old: String, to new: String) -> Bool {
         let before = words(old), after = words(new)
-        guard before.count >= 4, after.count * 2 <= before.count else { return false }
+        // Un tramo que parte con un signo («@», «,») todavía no trae palabras.
+        guard before.count >= 4, after.count * 2 <= before.count, let first = after.first else { return false }
         // «El número es nueve ocho siete…» pasa a «El número es 987…», «nueve ocho
-        // siete seis» a «9876» y «treinta y cinco mil pesos» a «$35.000».
-        let figures = after.filter { $0.contains(where: \.isNumber) && !before.contains($0) }
+        // siete seis» a «9876» y «treinta y cinco mil pesos» a «$35.000». Un correo, igual:
+        // «ana arroba gmail punto com» pasa a «ana@gmail.com».
+        let figures = after.filter { ($0.contains(where: \.isNumber) || $0.contains("@")) && !before.contains($0) }
         // Un teléfono puede empezar con «más»: «más cinco seis nueve…» pasa a «+56 9…».
         let spoken = Array(before.first == "mas" ? before.dropFirst() : before[...])
-        let sameStart = after.first == before.first
-            || figures.first == after.first && isNumber(spoken[0]) && (spoken[1] == "y" || isNumber(spoken[1]))
+        let sameStart = first == before[0]
+            || first.contains("@") && first.hasPrefix(before[0])
+            || figures.first == first && startsWithNumber(spoken)
         return figures.isEmpty || !sameStart
+    }
+
+    /// «treinta y cinco», «nueve ocho», «cien por ciento», «tres coma cinco». «Una por una» no.
+    private static func startsWithNumber(_ spoken: [String]) -> Bool {
+        guard spoken.count > 2, isNumber(spoken[0]) else { return false }
+        return spoken[1] == "y" || isNumber(spoken[1]) || spoken[1] == "por" && spoken[2] == "ciento"
+            || ["coma", "punto"].contains(spoken[1]) && isNumber(spoken[2])
     }
 
     private static func isNumber(_ word: String) -> Bool {

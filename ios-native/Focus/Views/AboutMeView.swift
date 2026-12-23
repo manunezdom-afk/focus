@@ -1,0 +1,155 @@
+import SwiftUI
+
+/// Lo que Focus sabe de la persona, por tema. Todo se puede corregir, agregar o borrar.
+struct AboutMeView: View {
+    @EnvironmentObject private var store: FocusDataStore
+    @ObservedObject private var memory = NovaMemoryStore.shared
+    var onAsk: ((String) -> Void)?
+
+    @State private var asking: Asking?
+    @State private var editing: NovaMemory?
+    @State private var adding = false
+    @State private var draft = ""
+    @State private var problem: String?
+    @State private var showClearAll = false
+
+    private struct Asking: Identifiable {
+        let id = UUID()
+        var only: KnowMeView.Page?
+    }
+
+    private var about: AboutMe { AboutMe(memory.activeMemories) }
+
+    var body: some View {
+        let about = about
+        List {
+            summary(about)
+            ForEach(AboutTopic.allCases.filter { about.known[$0] != nil }) { topic in
+                Section {
+                    ForEach(about.known[topic] ?? []) { row($0) }
+                    Group {
+                        Button { asking = Asking(only: .topic(topic)) } label: {
+                            Label(topic == .gente ? "Agregar a alguien" : "Cambiar mi respuesta", systemImage: topic == .gente ? "plus" : "pencil")
+                        }
+                        .accessibilityIdentifier("about.change.\(topic.rawValue)")
+                    }
+                } header: { Label(topic.title, systemImage: topic.symbol) }
+            }
+            if !about.strangers.isEmpty {
+                Section {
+                    ForEach(about.strangers.suffix(6)) { person in
+                        Button { asking = Asking(only: .person(person.value)) } label: { opens("¿Quién es \(person.value)?") }
+                            .accessibilityIdentifier("about.person.\(person.value)")
+                    }
+                } header: { Text("Aparecen en tu agenda") }
+            }
+            if !about.others.isEmpty {
+                Section("Otras cosas") { ForEach(about.others) { row($0) } }
+            }
+            if !about.missing.isEmpty, !about.isEmpty {
+                Section("Lo que todavía no sabe") {
+                    ForEach(about.missing) { topic in
+                        Button { asking = Asking(only: .topic(topic)) } label: { opens(topic.question) }
+                            .accessibilityIdentifier("about.missing.\(topic.rawValue)")
+                    }
+                }
+            }
+            Section {
+                Button { draft = ""; adding = true } label: { Label("Contarle otra cosa", systemImage: "plus") }
+                    .accessibilityIdentifier("about.add")
+            } footer: {
+                Text("Esto se guarda en este iPhone: no se copia a tu cuenta, y se pierde si borras la app. La IA lo usa para responderte, menos lo que diga «Solo en este iPhone».")
+            }
+            if !about.isEmpty {
+                Section { Button("Borrar todo lo que sabe", role: .destructive) { showClearAll = true }.accessibilityIdentifier("about.clear") }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Theme.Colors.background)
+        .navigationTitle("Lo que \(AssistantBrand.displayName) sabe de ti")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $asking) { KnowMeView(only: $0.only, onAsk: onAsk) }
+        .alert("Corregir", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { memory in
+            TextField("Lo que recuerda", text: $draft)
+            Button("Guardar") { save { try self.memory.correct(memory.id, to: draft) } }
+            Button("Borrar", role: .destructive) { self.memory.delete(id: memory.id) }
+            Button("Cancelar", role: .cancel) {}
+        }
+        .alert("Contarle algo", isPresented: $adding) {
+            TextField("Por ejemplo: tengo un perro que se llama Max", text: $draft)
+            Button("Guardar") { save { try memory.addFact(draft) } }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Dilo con tus palabras. Focus lo tendrá en cuenta.") }
+        .alert("¿Borrar todo lo que Focus sabe de ti?", isPresented: $showClearAll) {
+            Button("Cancelar", role: .cancel) {}
+            Button("Borrar todo", role: .destructive) { memory.clearAll(); HapticManager.shared.warning() }
+        } message: { Text("Tus tareas y tu agenda no cambian. Esta acción no se puede deshacer.") }
+        .alert("No se guardó", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("Entendido", role: .cancel) {}
+        } message: { Text(problem ?? "") }
+    }
+
+    private func summary(_ about: AboutMe) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(about.missing.isEmpty ? "Te conoce bien." : about.isEmpty ? "Todavía no te conoce." : "Te conoce en \(about.answered) de \(AboutMe.topicCount) temas.")
+                    .font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityIdentifier("about.summary")
+                ProgressView(value: Double(about.answered), total: Double(AboutMe.topicCount))
+                    .tint(Theme.Colors.focusAccent).accessibilityHidden(true)
+                Text(store.settings.novaMemoryEnabled
+                     ? "Mientras más sabe de ti, más calza lo que te propone. Contesta aquí o cuéntaselo conversando."
+                     : "La memoria está apagada: Focus no usa nada de esto.")
+                    .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                Button(!store.settings.novaMemoryEnabled ? "Encender la memoria" : about.missing.isEmpty ? "Repasar mis respuestas" : about.isEmpty ? "Empezar" : "Contestar lo que falta") {
+                    if store.settings.novaMemoryEnabled { asking = Asking() } else { store.updateSettings { $0.novaMemoryEnabled = true } }
+                }
+                .buttonStyle(FocusPrimaryButtonStyle())
+                .accessibilityIdentifier("about.start")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 6)
+        }
+    }
+
+    private func row(_ memory: NovaMemory) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Button { draft = memory.value; editing = memory } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(memory.category == .courseAlias ? "\(memory.key) → \(memory.value)" : memory.value)
+                        .foregroundStyle(Theme.Colors.textPrimary).multilineTextAlignment(.leading)
+                    if NovaMemoryPrivacy.isSensitive(key: memory.key, value: memory.value) {
+                        Text("Solo en este iPhone").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityHint("Toca para corregirlo")
+            Button { self.memory.delete(id: memory.id); HapticManager.shared.tick() } label: {
+                Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(Theme.Colors.textSecondary)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Borrar: \(memory.value)")
+            .accessibilityIdentifier("memory.delete.\(memory.id.uuidString)")
+        }
+        // En una lista, un botón sin estilo propio responde al tocar cualquier parte de la fila.
+        .buttonStyle(.borderless)
+        .swipeActions { Button("Borrar", role: .destructive) { self.memory.delete(id: memory.id) } }
+    }
+
+    private func opens(_ text: String) -> some View {
+        HStack {
+            Text(text).foregroundStyle(Theme.Colors.textPrimary).multilineTextAlignment(.leading)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary).accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func save(_ action: () throws -> Void) {
+        do { try action(); HapticManager.shared.success() }
+        catch { problem = NovaMemoryStore.AnswerProblem.message(error) }
+    }
+}

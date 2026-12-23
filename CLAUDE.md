@@ -29,7 +29,7 @@ Como `main` se publica solo en producción (usefocus.me), antes de pushear algo 
 
 ## Base correcta: Focus 2.0 (lección del 2026-12-14)
 
-La app vigente es **Focus 2.0**: asistente integrado (en el código, `Hilante*` y `nova*`), pestañas Hoy · Pendientes · Agenda · Focus, build ≥ 40. Antes de trabajar, comprobar que la rama base la contiene (`grep CURRENT_PROJECT_VERSION ios-native/Focus.xcodeproj/project.pbxproj` debe dar 40 o más y el código de `ios-native` debe mencionar Hilante, por ejemplo `HilanteInitiative.swift`). Si no, detenerse y avisar: el 13-14 de diciembre se trabajó sobre el `main` de agosto y, al pushear, Vercel publicó esa versión vieja en usefocus.me.
+La app vigente es **Focus 2.0**: asistente integrado (en el código, `Hilante*` y `nova*`), pestañas Hoy · Tareas · Agenda · Focus, build ≥ 40. Antes de trabajar, comprobar que la rama base la contiene (`grep CURRENT_PROJECT_VERSION ios-native/Focus.xcodeproj/project.pbxproj` debe dar 40 o más y el código de `ios-native` debe mencionar Hilante, por ejemplo `HilanteInitiative.swift`). Si no, detenerse y avisar: el 13-14 de diciembre se trabajó sobre el `main` de agosto y, al pushear, Vercel publicó esa versión vieja en usefocus.me.
 
 ## Reglas firmes
 

@@ -871,7 +871,7 @@ export default function PlannerView({ owner = 'guest', onAddEvent, onEditEvent, 
     {
       icon: 'notifications_active',
       title: 'Crear recordatorio',
-      body: 'Para salidas, llamadas o pendientes urgentes.',
+      body: 'Para salidas, llamadas o tareas urgentes.',
       prompt: 'Recuérdame en 20 min revisar lo más importante.',
     },
     {
@@ -986,7 +986,7 @@ export default function PlannerView({ owner = 'guest', onAddEvent, onEditEvent, 
                         <span
                           className="material-symbols-outlined text-outline/50 text-[18px]"
                           style={{ fontVariationSettings: "'FILL' 0" }}
-                          title="Sin hora · pendiente del día"
+                          title="Sin hora · tarea del día"
                         >
                           check_box_outline_blank
                         </span>
@@ -1011,7 +1011,7 @@ export default function PlannerView({ owner = 'guest', onAddEvent, onEditEvent, 
                                   style={{ letterSpacing: '0.08em', marginBottom: '4px' }}
                                 >
                                   <span className="material-symbols-outlined text-[11px]" style={{ fontVariationSettings: "'FILL' 1" }}>task_alt</span>
-                                  Pendiente de hoy
+                                  Tarea de hoy
                                 </span>
                                 <h3
                                   className="font-semibold text-on-surface text-[14px] leading-snug"

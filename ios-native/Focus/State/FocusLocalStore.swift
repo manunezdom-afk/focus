@@ -19,6 +19,8 @@ enum FocusLocalStore {
         case pendingDeleteTasks = "focus.v1.pendingDeleteTasks"
         case syncSnapshot = "focus.v2.syncSnapshot"
         case novaPendingRequest = "focus.v2.novaPendingRequest"
+        case novaOffer = "focus.v2.novaOffer"
+        case endedSeries = "focus.v2.endedSeries"
         case novaMemories = "focus.v2.novaMemories"
         case hiddenSystemEvents = "focus.v2.hiddenSystemEvents"
         case hilanteInitiatives = "focus.v2.hilanteInitiatives"

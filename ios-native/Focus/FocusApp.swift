@@ -228,6 +228,7 @@ struct FocusApp: App {
             dataStore?.sessionChanged(ended: authStore?.endedSession != nil)
             return fresh
         }
+        authStore.willSignIn = { [weak dataStore] in dataStore?.holdDraftsForSignIn() }
         dataStore.sessionChanged(ended: authStore.endedSession != nil)
         if let session = authStore.openSession, let userId = UUID(uuidString: session.userId) {
             dataStore.applyAuthChange(

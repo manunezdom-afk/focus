@@ -145,3 +145,13 @@ for (const [message, ...items] of phrases) test(message, async () => {
   assert.equal(out.calls, 1, `se pensó dos veces: ${JSON.stringify(out._dropped)}`)
   items.forEach((item, i) => item.offset != null && assert.deepEqual(got[i].event.reminderOffsets, [item.offset]))
 })
+
+test('un dictado completo rotulado como duda, sin pregunta, se guarda igual', async () => {
+  const text = 'mañana dentista a las 10 y después banco a las 12, también tengo que comprar pan'
+  const actions = [E('Dentista', 'mañana', '10:00'), E('Banco', 'mañana', '12:00'), T('Comprar pan')].map(item => wire(item, text))
+  const out = await ask(text, { mode: 'clarification', actions, needsClarification: false, clarificationQuestion: null, userConfirmationText: '' })
+  assert.deepEqual(out.actions.map(action => action.event?.title || action.task?.label), ['Dentista', 'Banco', 'Comprar pan'])
+  // Con una pregunta de verdad sobre lo mismo, no se guarda.
+  const doubt = await ask(text, { mode: 'clarification', actions, needsClarification: true, clarificationQuestion: '¿El dentista es a las 10 de la mañana?', userConfirmationText: '' })
+  assert.equal(doubt.actions.length, 0)
+})

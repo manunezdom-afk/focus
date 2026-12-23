@@ -97,7 +97,7 @@ export default function CommandPalette({ isOpen, onClose, events = [], tasks = [
     { id: 'act-planner',  kind: 'action', label: 'Ir a Hoy',         icon: 'wb_sunny',       hint: 'Navegación', run: () => onNavigate?.('planner') },
     { id: 'act-calendar', kind: 'action', label: 'Ir a Agenda',      icon: 'calendar_month', hint: 'Navegación', run: () => onNavigate?.('calendar') },
     { id: 'act-day',      kind: 'action', label: 'Vista Día (hoy)',  icon: 'today',          hint: 'Navegación', run: () => onNavigate?.('day') },
-    { id: 'act-tasks',    kind: 'action', label: 'Ir a Pendientes',  icon: 'checklist',       hint: 'Navegación', run: () => onNavigate?.('tasks') },
+    { id: 'act-tasks',    kind: 'action', label: 'Ir a Tareas',  icon: 'checklist',       hint: 'Navegación', run: () => onNavigate?.('tasks') },
     { id: 'act-settings', kind: 'action', label: 'Ir a Ajustes',     icon: 'settings',       hint: 'Navegación', run: () => onNavigate?.('settings') },
     { id: 'act-add',      kind: 'action', label: 'Crear evento…',    icon: 'add',            hint: 'Acción',     run: () => onQuickAdd?.() },
   ]), [onNavigate, onQuickAdd])

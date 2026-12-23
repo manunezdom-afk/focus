@@ -1,0 +1,151 @@
+import SwiftUI
+
+/// «Libre» en Agenda: cuándo hay tiempo en los próximos siete días y qué tarea cabe.
+struct FreeTimeView: View {
+    @EnvironmentObject private var store: FocusDataStore
+    @EnvironmentObject private var toast: ToastManager
+    @ObservedObject private var memory = NovaMemoryStore.shared
+    /// Agendar algo propio en un rato libre.
+    let onPick: (DateInterval) -> Void
+
+    @State private var asking: AboutTopic?
+
+    var body: some View {
+        TimelineView(.everyMinute) { _ in
+            let about = store.aboutMe
+            let days = store.freeDays(about: about)
+            VStack(alignment: .leading, spacing: 24) {
+                summary(days)
+                ForEach(days) { section($0) }
+                if store.settings.novaMemoryEnabled, let topic = [AboutTopic.ritmo, .horario].first(where: about.missing.contains) { question(topic) }
+                Text("Cuenta tu agenda y lo que Focus sabe de ti: a qué hora te levantas, tus horas ocupadas y lo que quieres dejar libre.")
+                    .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .sheet(item: $asking) { KnowMeView(only: .topic($0)) }
+    }
+
+    private func summary(_ days: [FreeTime.Day]) -> some View {
+        let total = days.reduce(0) { $0 + $1.minutes }
+        let longest = days.filter { !$0.isKeptFree }.flatMap(\.gaps).max { $0.minutes < $1.minutes }
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(total == 0 ? "Sin ratos libres esta semana" : "Tienes \(FreeTime.length(total / 60 * 60 == 0 ? total : total / 60 * 60)) libres")
+                .font(Theme.Typography.title1).tracking(Theme.Tracking.title1)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("agenda.free.summary")
+            Text(longest.map { "En los próximos 7 días. Tu rato más largo: \(Self.dayName($0.start, inSentence: true)), \(FreeTime.length($0.minutes))." }
+                 ?? "En los próximos 7 días no queda un espacio de media hora.")
+                .font(Theme.Typography.subhead).foregroundStyle(Theme.Colors.textSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func section(_ day: FreeTime.Day) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(Self.dayName(day.date)).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                Spacer(minLength: 8)
+                if day.minutes > 0 {
+                    Text(FreeTime.length(day.minutes)).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            if day.isKeptFree {
+                Label("Quieres dejarlo libre: aquí no te propongo nada.", systemImage: "leaf")
+                    .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if day.gaps.isEmpty {
+                Text(Calendar.current.isDate(day.date, inSameDayAs: NovaResponder.referenceNow) ? "Ya no queda un rato libre hoy." : "Sin ratos libres.")
+                    .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+            } else {
+                ForEach(day.gaps) { card($0, isWide: day.isWide) }
+            }
+        }
+    }
+
+    private func card(_ gap: FreeTime.Gap, isWide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { onPick(DateInterval(start: gap.start, end: min(gap.end, gap.start.addingTimeInterval(3600)))) } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(clock(gap.start)) a \(clock(gap.end))")
+                            .font(.body.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.Colors.textPrimary)
+                        Text(isWide ? "Nada agendado" : FreeTime.length(gap.minutes))
+                            .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "plus").font(.body.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                        .accessibilityHidden(true)
+                }
+                .padding(16).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Crea un evento en este rato")
+            .accessibilityIdentifier("agenda.free.gap")
+            if let task = gap.task, let slot = gap.slot {
+                Divider().padding(.leading, 16)
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Aquí cabe").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                        Text(task.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 8)
+                    Button { schedule(task, slot) } label: {
+                        Text("Agendar \(clock(slot.start))")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                            .padding(.horizontal, 14).frame(minHeight: 44)
+                            .background(Theme.Colors.focusAccentSoft, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Agendar \(task.title) a las \(clock(slot.start))")
+                    .accessibilityIdentifier("agenda.free.schedule")
+                }
+                .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 10)
+            }
+        }
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.Colors.borderSoft, lineWidth: 0.5))
+    }
+
+    private func question(_ topic: AboutTopic) -> some View {
+        Button { asking = topic } label: {
+            HStack(spacing: 12) {
+                Image(systemName: topic.symbol).font(.title3).foregroundStyle(Theme.Colors.focusAccent).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(topic.question).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    Text("Con eso, estos ratos calzan contigo.").font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                }
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(16).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 20))
+        .accessibilityIdentifier("agenda.free.question")
+    }
+
+    private func schedule(_ task: FocusTask, _ slot: DateInterval) {
+        guard store.schedule(task.id, from: slot.start, to: slot.end) != nil else {
+            return toast.show(.warning(store.localSaveError ?? "No pude agendarlo. Inténtalo de nuevo."))
+        }
+        HapticManager.shared.success()
+        toast.success("Agendada \(Self.dayName(slot.start, inSentence: true)) a las \(clock(slot.start))")
+    }
+
+    private func clock(_ date: Date) -> String { HilanteInitiativePlanner.clock(date, .current) }
+
+    /// «Hoy», «Mañana», «Jueves 25»; en una frase, «hoy», «mañana», «el jueves 25».
+    static func dayName(_ date: Date, inSentence: Bool = false) -> String {
+        let calendar = Calendar.current, now = NovaResponder.referenceNow
+        if calendar.isDate(date, inSameDayAs: now) { return inSentence ? "hoy" : "Hoy" }
+        if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: next) { return inSentence ? "mañana" : "Mañana" }
+        let name = DateFormatters.weekdayDay.string(from: date)
+        return inSentence ? "el " + name.lowercased() : DateFormatters.capitalizeFirst(name)
+    }
+}

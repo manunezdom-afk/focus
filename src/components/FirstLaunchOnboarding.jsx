@@ -283,7 +283,7 @@ const SLIDES = [
     eyebrow: 'Bienvenido',
     // Mismo mensaje que la bienvenida de la app iOS (OnboardingView.swift).
     title: 'Encuentra un hueco hoy.',
-    body: 'Guarda tus pendientes. Focus puede avisarte cuando tengas tiempo para avanzar.',
+    body: 'Guarda tus tareas. Focus puede avisarte cuando tengas tiempo para avanzar.',
   },
   {
     id: 'planner',

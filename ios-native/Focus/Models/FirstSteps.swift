@@ -9,6 +9,8 @@ struct FirstSteps: Equatable {
         case capture
         /// Decirle a Focus cómo llamarla (o que prefiere que no use nombre).
         case name
+        /// Contestar un par de preguntas para que Focus la conozca.
+        case know
         /// Ver el calendario del iPhone junto a lo de Focus.
         case calendar
         /// Dejar que el iPhone avise antes de cada actividad.
@@ -19,6 +21,9 @@ struct FirstSteps: Equatable {
         var id: String { rawValue }
     }
 
+    /// Con esto Focus ya propone distinto. El resto se contesta cuando quiera.
+    static let enoughTopics = 3
+
     /// Pasos que aplican a esta persona, en el orden en que se muestran.
     let steps: [Step]
     private let done: Set<Step>
@@ -27,16 +32,19 @@ struct FirstSteps: Equatable {
     /// `nameAnswered`: la persona ya dijo cómo llamarla o que prefiere que no
     /// se use nombre.
     init(hasSavedSomething: Bool, calendarConnected: Bool, remindersReady: Bool, hasAccount: Bool,
-         asksName: Bool = false, nameAnswered: Bool = false) {
+         asksName: Bool = false, nameAnswered: Bool = false, topicsAnswered: Int? = nil) {
         var steps: [Step] = [.capture, .calendar, .reminders]
         // Va después de guardar lo primero: antes de pedir nada, que pruebe la app.
         if asksName { steps.insert(.name, at: 1) }
+        // Con la memoria apagada no se ofrece.
+        if topicsAnswered != nil { steps.insert(.know, at: asksName ? 2 : 1) }
         // La cuenta solo es un paso para quien empezó sin ella, y va al final:
         // acaba de elegir no crearla y lo primero es que pruebe la app.
         if !hasAccount { steps.append(.account) }
         self.steps = steps
         var done: Set<Step> = []
         if nameAnswered { done.insert(.name) }
+        if let topicsAnswered, topicsAnswered >= Self.enoughTopics { done.insert(.know) }
         if hasSavedSomething { done.insert(.capture) }
         if calendarConnected { done.insert(.calendar) }
         if remindersReady { done.insert(.reminders) }

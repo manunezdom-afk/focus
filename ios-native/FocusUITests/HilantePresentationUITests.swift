@@ -220,7 +220,7 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
         XCTAssertTrue(target.isSelected)
     }
     private func lifecycle() {
-        for name in ["Focus", "Hoy", "Pendientes", "Hoy", "Agenda", "Hoy"] { tab(name) }
+        for name in ["Focus", "Hoy", "Tareas", "Hoy", "Agenda", "Hoy"] { tab(name) }
         XCUIDevice.shared.press(.home)
         app.activate()
     }
@@ -390,7 +390,7 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
         app.buttons["nova.memory"].tap()
         XCTAssertTrue(app.buttons["Listo"].waitForExistence(timeout: 30))
         app.buttons["Listo"].tap()
-        XCTAssertTrue(app.buttons["nova.voice"].waitForExistence(timeout: 30), "«Lo que Focus recuerda» también")
+        XCTAssertTrue(app.buttons["nova.voice"].waitForExistence(timeout: 30), "«Lo que Focus sabe de ti» también")
         XCTAssertFalse(app.buttons["voice.stop"].exists)
         waitForText(said, in: app.textViews["nova.input"])
     }
@@ -450,7 +450,8 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         attachment.name = "QA · " + name; attachment.lifetime = .keepAlways; add(attachment)
     }
     func testReviewedVoiceSendsThroughProcessingToReceipt() {
-        launch(["--voice-preview=review"])
+        // Con la espera normal, un Mac lento encontraba ya la respuesta al mirar «procesando».
+        launch(["--voice-preview=review", "--nova-preview-delay=15"])
         app.buttons["capture.voice"].tap()
         let input = app.textViews["capture.input"]
         waitForWords("21:00", in: input)
@@ -726,7 +727,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         edge(first("today.complete."), 0.9, 0.08)
         XCTAssertTrue(app.buttons["Deshacer"].waitForExistence(timeout: 10), "La esquina del círculo completa la tarea en Hoy")
 
-        app.tabBars.buttons["Pendientes"].tap()
+        app.tabBars.buttons["Tareas"].tap()
         let pending = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'task.complete.' AND value == 'Pendiente'"))
         XCTAssertTrue(pending.firstMatch.waitForExistence(timeout: 30))
         let before = pending.count
@@ -1038,7 +1039,7 @@ final class FocusTabUITests: FocusUITestCase {
         XCTAssertTrue(app.descendants(matching: .any)["nova.proposal"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Mañana"].exists)
         XCTAssertTrue(app.staticTexts["Sin fecha"].exists)
-        XCTAssertTrue(element("10:00 a 11:30, Cerrar la propuesta, De tus pendientes").exists)
+        XCTAssertTrue(element("10:00 a 11:30, Cerrar la propuesta, De tus tareas").exists)
         XCTAssertTrue(element("16:30 a 17:00, Reunión de equipo, Antes: hoy a las 10:30").exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Crear:")).firstMatch.exists)
         shot("Focus plan")
@@ -1221,7 +1222,7 @@ final class FocusTabUITests: FocusUITestCase {
         XCTAssertGreaterThanOrEqual(starters.count, 2)
         shot("Focus primera visita")
         app.buttons["nova.memory"].tap()
-        XCTAssertTrue(app.navigationBars["Lo que Focus recuerda"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.navigationBars["Lo que Focus sabe de ti"].waitForExistence(timeout: 20))
         shot("Focus memoria")
         app.buttons["Listo"].tap()
         // Sin nada guardado, no se habla de pendientes que no hay: Focus pregunta qué hay que hacer.
@@ -1231,8 +1232,69 @@ final class FocusTabUITests: FocusUITestCase {
         launch(extra: [])
         open("Focus")
         XCTAssertTrue(app.buttons["nova.signIn"].waitForExistence(timeout: 20))
-        XCTAssertEqual(starters.count, 0)
+        // Sin cuenta solo se ofrece lo que no la necesita: contestar para que te conozca.
+        XCTAssertEqual(starters.count, 1)
+        XCTAssertTrue(app.buttons["nova.starter.know"].exists)
         shot("Focus sin cuenta")
+    }
+
+    /// Contestar de punta a punta, tocando y escribiendo, y verlo en «Lo que Focus sabe de ti».
+    func testAnsweringTheQuestionsTeachesFocus() {
+        launch(extra: [])
+        open("Focus")
+        let know = app.buttons["nova.starter.know"]
+        XCTAssertTrue(know.waitForExistence(timeout: 20))
+        know.tap()
+        XCTAssertTrue(app.staticTexts["¿A qué te dedicas?"].waitForExistence(timeout: 20))
+        XCTAssertEqual(app.staticTexts["know.progress"].label, "Pregunta 1 de 9")
+        XCTAssertFalse(app.buttons["know.next"].isEnabled, "Sin contestar no se avanza: para eso está Saltar")
+        shot("Conocerte 1")
+        app.buttons["know.option.estudio"].tap()
+        app.buttons["know.option.trabajo"].tap()
+        XCTAssertFalse(app.buttons["know.option.estudio"].isSelected, "Aquí calza una sola")
+        app.buttons["know.next"].tap()
+        XCTAssertTrue(app.staticTexts["¿Qué te gustaría lograr en los próximos meses?"].waitForExistence(timeout: 20))
+        app.buttons["know.option.ejercicio"].tap()
+        app.textFields["know.text"].tap()
+        app.textFields["know.text"].typeText("Aprender a nadar")
+        shot("Conocerte escribiendo")
+        app.buttons["know.next"].tap()
+        XCTAssertTrue(app.staticTexts["¿En qué momento del día rindes mejor?"].waitForExistence(timeout: 20))
+        // Volver atrás muestra lo que ya contestó.
+        app.buttons["know.back"].tap()
+        XCTAssertTrue(app.buttons["know.option.ejercicio"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["know.option.ejercicio"].isSelected)
+        XCTAssertEqual(app.textFields["know.text"].value as? String, "Aprender a nadar")
+        app.buttons["know.next"].tap()
+        for question in ["¿En qué momento del día rindes mejor?", "¿Qué horas tienes siempre ocupadas?"] {
+            XCTAssertTrue(app.staticTexts[question].waitForExistence(timeout: 20))
+            app.buttons["know.skip"].tap()
+        }
+        XCTAssertTrue(app.staticTexts["¿Quiénes son las personas más importantes para ti?"].waitForExistence(timeout: 20))
+        app.buttons["know.relation.hermana"].tap()
+        app.textFields["know.text"].tap()
+        app.textFields["know.text"].typeText("Fran")
+        app.buttons["know.addPerson"].tap()
+        XCTAssertTrue(app.staticTexts["Fran es tu hermana"].waitForExistence(timeout: 20))
+        shot("Conocerte tu gente")
+        app.buttons["know.next"].tap()
+        XCTAssertTrue(app.staticTexts["¿Qué te gusta hacer en tu tiempo libre?"].waitForExistence(timeout: 20))
+        app.buttons["know.skip"].tap()
+        XCTAssertTrue(app.staticTexts["¿A qué hora te levantas y a qué hora te duermes?"].waitForExistence(timeout: 20))
+        shot("Conocerte tu día")
+        app.buttons["know.next"].tap()
+        for question in ["¿Qué es lo que más te cuesta en el día a día?", "¿Qué prefieres dejar siempre libre?"] {
+            XCTAssertTrue(app.staticTexts[question].waitForExistence(timeout: 20))
+            app.buttons["know.skip"].tap()
+        }
+        XCTAssertTrue(app.staticTexts["know.end"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Sabe quién es Fran."].exists)
+        shot("Conocerte final")
+        app.buttons["know.done"].tap()
+        app.buttons["nova.memory"].tap()
+        XCTAssertTrue(app.staticTexts["Te conoce en 4 de 9 temas."].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Aprender a nadar"].exists)
+        shot("Lo que Focus sabe de ti")
     }
 }
 

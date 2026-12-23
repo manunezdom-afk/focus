@@ -4,12 +4,8 @@ import Combine
 import WidgetKit
 
 extension Notification.Name {
-    /// Disparado cuando el usuario toca una notificación local de Focus
-    /// (recordatorio puntual o aviso de evento). `userInfo["eventId"]`
-    /// contiene el UUID del evento como String. La UI escucha esto para
-    /// saltar a la tab Mi Día.
+    /// Llegó un aviso con Focus abierto.
     static let focusNotificationDelivered = Notification.Name("focus.notification.delivered")
-    static let focusReminderTapped = Notification.Name("focus.reminder.tapped")
     /// Alguien tocó «Listo» o «Hecho» en un aviso: hay marcas por aplicar.
     static let focusOutsideMarks = Notification.Name("focus.outside.marks")
 }
@@ -89,7 +85,7 @@ enum FocusAlerts {
     }
 
     static func eventRequest(for event: FocusEvent, at fireDate: Date, owner: String, style: NovaPersonality,
-                             name: String?) -> UNNotificationRequest {
+                             name: String?, endsSeries: Bool = false, offersMore: Bool = true) -> UNNotificationRequest {
         let offset = NotificationCopy.minutes(from: fireDate, to: event.startTime)
         let note = event.reminderOffsets?.firstIndex(of: offset).flatMap { event.reminderNote(at: $0) }
         let place = event.placeLabel
@@ -100,8 +96,13 @@ enum FocusAlerts {
             location: place?.isEmpty == false ? place : nil
         )
         let id = eventReminderPrefix + event.id.uuidString + "-" + String(Int(fireDate.timeIntervalSince1970))
-        return UNNotificationRequest(identifier: id, content: content(for: payload, firingAt: fireDate),
-                                     trigger: trigger(at: fireDate))
+        let content = content(for: payload, firingAt: fireDate)
+        // Quien solo ve los avisos no se entera de que los de todos los días se acaban.
+        if endsSeries, fireDate >= event.startTime {
+            content.body = [content.body, "Es el último de esta serie" + (offersMore ? ": abre Focus si quieres seguir." : ".")]
+                .filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+        return UNNotificationRequest(identifier: id, content: content, trigger: trigger(at: fireDate))
     }
 
     static func taskRequest(for task: FocusTask, alert: TaskAlert, owner: String, style: NovaPersonality,
@@ -232,6 +233,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         /// Estilo elegido para el asistente: da el tono de los avisos.
         var style: NovaPersonality = .focus
         var name: String? = nil
+        /// Las series que Focus de verdad va a ofrecer seguir.
+        var offeredSeries: Set<UUID> = []
     }
 
     private struct QueueSnapshot {
@@ -259,6 +262,14 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let owner: String
     }
     @Published var pendingTaskTap: TaskTap?
+
+    /// Toque en el aviso de una actividad: lleva a esa actividad.
+    struct EventTap: Equatable {
+        /// Sin actividad en el resumen de la mañana.
+        let eventID: UUID?
+        let owner: String?
+    }
+    @Published var pendingEventTap: EventTap?
 
     /// Toque en un mensaje de Focus: abre la conversación en ese mensaje.
     struct NoteTap: Equatable {
@@ -412,11 +423,13 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         // while Focus is closed must not release that day's allowance again.
         let bookings = FocusLocalStore.load([String: Date].self, forKey: .adviceBookings) ?? [:]
         let share = Self.share(plan, events: events, tasks: tasks, bookings: bookings, available: available, now: now)
+        let endings = Set(DailySeries.all(in: events).map(\.last.id))
         var desired: [UNNotificationRequest] = share.alerts.compactMap { alert in
             switch alert {
             case .event(let id, let fireDate):
                 return byID[id].map {
-                    FocusAlerts.eventRequest(for: $0, at: fireDate, owner: snapshot.markOwner, style: plan.style, name: plan.name)
+                    FocusAlerts.eventRequest(for: $0, at: fireDate, owner: snapshot.markOwner, style: plan.style, name: plan.name,
+                                             endsSeries: endings.contains(id), offersMore: plan.offeredSeries.contains(id))
                 }
             case .task(let due):
                 return tasksByID[due.taskID].map {
@@ -586,12 +599,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     }
 
     /// Llamado por iOS cuando el usuario interactúa con la notificación
-    /// (tap o swipe-to-open). Posteamos un `Notification.Name` interno
-    /// para que `MainTabView` salte a Mi Día — ahí están los eventos del
-    /// día y es la pantalla natural para confirmar que vio el aviso.
-    ///
-    /// Privacy: solo pasamos el `eventId` por userInfo, sin contenido
-    /// del recordatorio. El listener decide qué hacer.
+    /// (tap o swipe-to-open). Solo se pasa el identificador, sin contenido del
+    /// recordatorio; `MainTabView` decide a qué pantalla lleva.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
@@ -640,18 +649,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             completionHandler()
             return
         }
-        let eventIdString = response.notification.request.content.userInfo["eventId"] as? String
-        // Transfer only a Sendable identifier; construct the Foundation payload
-        // on the main queue where the UI consumes it.
-        DispatchQueue.main.async {
-            var payload: [AnyHashable: Any] = [:]
-            if let eventIdString { payload["eventId"] = eventIdString }
-            NotificationCenter.default.post(
-                name: .focusReminderTapped,
-                object: nil,
-                userInfo: payload
-            )
-        }
+        let tap = EventTap(eventID: (info["eventId"] as? String).flatMap(UUID.init(uuidString:)), owner: info["owner"] as? String)
+        Task { @MainActor in self.pendingEventTap = tap }
         completionHandler()
     }
 }

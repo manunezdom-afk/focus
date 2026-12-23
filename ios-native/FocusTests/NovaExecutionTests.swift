@@ -306,8 +306,8 @@ final class NovaExecutionTests: XCTestCase {
         XCTAssertNil(days.last.flatMap { $0.heading(among: [$0], now: now) }, "Si nada tiene fecha, no hace falta decirlo")
         XCTAssertEqual(days.map { $0.lines.map(\.title) }, [["Reunión de equipo"], ["Fútbol", "Comprar un regalo", "Comprar pan"], ["Informe de química"], ["Clases de guitarra"], ["Llamar al banco"]])
         XCTAssertEqual(days.map { $0.lines.map(\.hours) }, [["16:30"], ["09:00", "16:00–17:30", nil], [nil], ["18:00"], [nil]])
-        XCTAssertEqual(days.map { $0.lines.map(\.detail) }, [["Antes: hoy a las 15:00"], [nil, "De tus pendientes", "Pendiente nuevo"],
-            ["Antes: viernes 17 de septiembre"], ["Cada martes · 26 veces"], ["Se elimina de tus pendientes"]])
+        XCTAssertEqual(days.map { $0.lines.map(\.detail) }, [["Antes: hoy a las 15:00"], [nil, "De tus tareas", "Tarea nueva"],
+            ["Antes: viernes 17 de septiembre"], ["Cada martes · 26 veces"], ["Se elimina de tus tareas"]])
         XCTAssertEqual(days[1].lines[0].section, .entrenamiento)
     }
 
@@ -1124,6 +1124,60 @@ final class NovaDictationLifecycleTests: XCTestCase {
         }
     }
 
+    /// «Veintidós… veintidós»: una cifra que vuelve después de una pausa es parte del número.
+    func testAPhoneNumberKeepsTheFiguresThatRepeat() {
+        var text = VoiceTranscript(), now = 0.0
+        func say(_ phrase: String) {
+            now += 1
+            text.receive(phrase, closes: false, at: now)
+            text.receive(phrase, closes: true, at: now + 0.2)
+        }
+        for phrase in ["Su número es", "22", "22", "45", "67"] { say(phrase) }
+        XCTAssertEqual(text.phrases, ["Su número es", "22", "22", "45", "67"])
+        // Lo que el iPhone entrega otra vez apenas cierra, o al final, sigue quedando una vez.
+        text.receive("67", closes: false, at: now + 0.3)
+        text.receive("67", closes: true, at: now + 0.4)
+        text.receive("67", closes: true, isFinal: true, at: now + 3)
+        XCTAssertEqual(text.phrases, ["Su número es", "22", "22", "45", "67"])
+
+        // Corregirse no es repetir, y un reconocedor que acumula tampoco.
+        var fixed = VoiceTranscript()
+        for (index, phrase) in ["Comprar", "leche", "leche condensada"].enumerated() {
+            fixed.receive(phrase, closes: false, at: Double(index) * 2)
+            fixed.receive(phrase, closes: true, at: Double(index) * 2 + 0.2)
+        }
+        XCTAssertEqual(fixed.phrases, ["Comprar", "leche condensada"])
+        var grows = VoiceTranscript()
+        grows.receive("22", closes: true, at: 1)
+        grows.receive("22", closes: false, at: 3)
+        grows.receive("22 45", closes: true, at: 4)
+        XCTAssertEqual(grows.text, "22 45")
+    }
+
+    /// Porcentajes, decimales y correos también se dicen con palabras y llegan en cifras.
+    func testPercentagesDecimalsAndEmailsAreWrittenOnce() {
+        for (spoken, written) in [("Cien por ciento seguro", "100% seguro"), ("Tres coma cinco por ciento", "3,5%"),
+                                  ("Dos punto uno millones", "2,1 millones"), ("Ana arroba correo punto com", "ana@correo.com")] {
+            var text = VoiceTranscript()
+            text.receive("Anota esto", closes: true)
+            text.receive(spoken, closes: false)
+            text.receive(written, closes: true)
+            XCTAssertEqual(text.phrases, ["Anota esto", written], spoken)
+        }
+        // El tramo que sigue puede partir solo con un signo: la app se cerraba.
+        for sign in ["@", ".", ","] {
+            var text = VoiceTranscript()
+            text.receive("Mi correo es Ana Pérez", closes: false)
+            text.receive(sign, closes: false)
+            text.receive("ana@correo.com", closes: true)
+            XCTAssertTrue(text.text.contains("ana@correo.com"), sign)
+        }
+        var text = VoiceTranscript()
+        text.receive("Una por una revisar las cajas de la bodega", closes: false)
+        text.receive("9 de la noche", closes: true)
+        XCTAssertEqual(text.phrases, ["Una por una revisar las cajas de la bodega", "9 de la noche"])
+    }
+
     /// Cuatro minutos hablando: cada palabra nueva cuesta lo mismo que la primera.
     func testAVeryLongDictationStaysFast() {
         var text = VoiceTranscript()
@@ -1568,6 +1622,99 @@ extension NovaExecutionTests {
         // Contestado: abrir otra vez no vuelve a ofrecerlo.
         let calm = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false)
         XCTAssertNil(calm.novaLastFailedInput)
+    }
+
+    /// iOS cerró la app con una propuesta sin aplicar: la conversación decía que se podía aplicar y no había botón.
+    func testAProposalLostByClosingTheAppIsOfferedAgain() async throws {
+        let add = BackendAction.addTask(BackendTaskCreate(label: "Comprar pan", priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil))
+        var requests: [NovaService.Request] = []
+        func open() -> FocusDataStore {
+            let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+                requests.append(request)
+                return NovaService.Result(reply: "Te propongo esto.", actions: [], smartActionsBlocked: false, smartActionsMessage: nil,
+                    confidence: 1, shouldAskUser: false, mode: .proposal, proposedActions: [add], requestId: request.requestID.uuidString)
+            })
+            store.settings.novaMemoryEnabled = false
+            store.syncCredentials = .init(accessToken: "test-only", userId: UUID())
+            return store
+        }
+        func settle(_ store: FocusDataStore) async throws {
+            for _ in 0..<300 where store.isNovaTyping { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        NovaAIConsent.grant()
+        defer { NovaAIConsent.revoke() }
+        let text = "quizás comprar pan"
+        let first = open()
+        first.sendNovaMessage(text)
+        try await settle(first)
+        XCTAssertNotNil(first.novaPendingProposal)
+
+        let second = open()
+        XCTAssertNil(second.novaPendingProposal)
+        XCTAssertEqual(second.novaLastFailedInput, text)
+        XCTAssertTrue(second.novaErrorMessage?.hasPrefix("Lo que te propuse") == true)
+        second.retryNovaMessage()
+        try await settle(second)
+        XCTAssertNotNil(second.novaPendingProposal, "Reintentar la trae otra vez")
+        XCTAssertEqual(Set(requests.map(\.requestID)).count, 1)
+        XCTAssertEqual(second.novaMessages.filter { $0.role == .user }.count, 1)
+        second.cancelNovaProposal()
+
+        let third = open()
+        XCTAssertNil(third.novaErrorMessage, "Descartada, no vuelve")
+        XCTAssertNil(third.novaLastFailedInput)
+        for store in [first, second, third] { store.syncCredentials = nil; store.cancelNovaRequest() }
+    }
+
+    /// Con la propuesta abierta preguntó algo, o la ajustó: al volver, la respuesta sigue ahí y se
+    /// rehace el pedido completo.
+    func testALostProposalDoesNotReplaceOtherAnswers() async throws {
+        var results: [(NovaService.Request) -> NovaService.Result] = []
+        func open() -> FocusDataStore {
+            let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { results.removeFirst()($0) })
+            store.settings.novaMemoryEnabled = false
+            store.syncCredentials = .init(accessToken: "test-only", userId: UUID())
+            return store
+        }
+        func say(_ text: String, _ store: FocusDataStore) async throws {
+            store.sendNovaMessage(text)
+            for _ in 0..<300 where store.isNovaTyping { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        func proposes(_ title: String) -> (NovaService.Request) -> NovaService.Result {
+            { [self] request in
+                var result = response([], mode: .proposal, proposed: [event(title)], requestID: request.requestID.uuidString)
+                result.replacesProposalId = request.pendingProposal?.id
+                return result
+            }
+        }
+        NovaAIConsent.grant()
+        defer { NovaAIConsent.revoke() }
+        results = [proposes("Gimnasio"), { [self] in response([], mode: .chatOnly, reply: "Porque a esa hora estás libre.", requestID: $0.requestID.uuidString) }]
+        let asked = open()
+        try await say("organiza mi día", asked)
+        try await say("¿por qué pusiste el gimnasio a las 7?", asked)
+        XCTAssertNotNil(asked.novaPendingProposal)
+        let again = open()
+        XCTAssertEqual(again.novaMessages.last?.content, "Porque a esa hora estás libre.")
+        XCTAssertTrue(again.novaMessages.contains { $0.content == "Lo que te propuse no se alcanzó a aplicar y ya no está." })
+        XCTAssertNil(again.novaErrorMessage)
+        again.cancelNovaRequest()
+
+        results = [proposes("Estudiar"), proposes("Estudiar")]
+        let adjusted = open()
+        try await say("organiza mi tarde con estudio", adjusted)
+        try await say("ponlo más tarde", adjusted)
+        XCTAssertNotNil(adjusted.novaPendingProposal)
+        let back = open()
+        XCTAssertEqual(back.novaLastFailedInput, "organiza mi tarde con estudio\nponlo más tarde")
+        // Si se vuelve a cerrar sin tocar nada, sigue completa. Descartada, no vuelve.
+        let twice = open()
+        XCTAssertEqual(twice.novaLastFailedInput, "organiza mi tarde con estudio\nponlo más tarde")
+        twice.discardFailedMessage()
+        let calm = open()
+        XCTAssertNil(calm.novaLastFailedInput)
+        XCTAssertNil(calm.novaErrorMessage)
+        for store in [asked, again, adjusted, back, twice, calm] { store.syncCredentials = nil; store.cancelNovaRequest() }
     }
 
     /// Falló y la persona cerró la app: el texto sigue en su campo, y mandarlo con la

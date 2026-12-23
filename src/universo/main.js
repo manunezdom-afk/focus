@@ -64,7 +64,7 @@ for (const b of $$('[data-trailer]')) b.addEventListener('click', () => { traile
 const eco = document.querySelector('[data-eco]')
 for (const b of $$('[data-espacio]')) b.addEventListener('click', () => {
   const si = b.dataset.espacio === 'si'
-  eco.textContent = si ? 'Listo. Quedó a las 12:30.' : 'Sin problema. Sigue en tus pendientes.'
+  eco.textContent = si ? 'Listo. Quedó a las 12:30.' : 'Sin problema. Sigue en tus tareas.'
   for (const o of $$('[data-espacio]')) o.setAttribute('aria-pressed', String(o === b))
   mundo?.senal('espacio', si ? 'si' : 'no')
 })

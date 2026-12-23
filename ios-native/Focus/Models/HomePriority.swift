@@ -37,6 +37,8 @@ struct HomePriorityPlan {
     let totalTaskCount: Int
     let totalReminderCount: Int
     let recommendation: NovaSuggestion?
+    /// Día del aviso más reciente que no se alcanza a ver: ahí lleva «Revisar avisos».
+    var hiddenReminderDay: Date?
 
     var hiddenTaskCount: Int {
         max(0, totalTaskCount - items.compactMap(\.taskID).count)
@@ -74,6 +76,18 @@ enum HomePriorityPlanner {
         let date: Date
         let priority: Int
         let title: String
+        /// Un aviso de días anteriores va después de lo de hoy.
+        var isOldReminder = false
+    }
+
+    /// El mismo recordatorio en otro día: igual título e igual hora.
+    static func sameSeries(_ one: FocusEvent, _ other: FocusEvent, calendar: Calendar = .current) -> Bool {
+        seriesKey(one, calendar) == seriesKey(other, calendar)
+    }
+
+    private static func seriesKey(_ event: FocusEvent, _ calendar: Calendar) -> String {
+        let time = calendar.dateComponents([.hour, .minute], from: event.startTime)
+        return "\(normalized(event.title))-\(time.hour ?? 0):\(time.minute ?? 0)"
     }
 
     static func makePlan(
@@ -95,11 +109,14 @@ enum HomePriorityPlanner {
             // Un aviso vencido sigue en Lo importante. Un bloque terminado ya salió de Hoy.
             if event.isReminder == true { return event.startTime < startOfTomorrow }
             return calendar.isDate(event.startTime, inSameDayAs: now)
-                && (event.endTime ?? event.startTime) >= now
+                && event.lastsUntil >= now
         }.map(\.id))
 
-        var ranked: [RankedItem] = activeEvents.compactMap { event in
-            guard event.isReminder == true, event.startTime < now else { return nil }
+        // De uno que se repite todos los días basta el último que sonó.
+        let rung = Dictionary(grouping: activeEvents.filter { $0.isReminder == true && $0.startTime < now }) {
+            seriesKey($0, calendar)
+        }.values.compactMap { $0.max { $0.startTime < $1.startTime } }
+        var ranked: [RankedItem] = rung.map { event in
             let reason: String
             if calendar.isDate(event.startTime, inSameDayAs: now) {
                 reason = "Aviso vencido · \(hourMinute(event.startTime))"
@@ -111,7 +128,8 @@ enum HomePriorityPlanner {
                 tier: 0,
                 date: event.startTime,
                 priority: 0,
-                title: event.title
+                title: event.title,
+                isOldReminder: event.startTime < startOfToday
             )
         }
 
@@ -180,6 +198,8 @@ enum HomePriorityPlanner {
 
         ranked.sort {
             if $0.tier != $1.tier { return $0.tier < $1.tier }
+            if $0.isOldReminder != $1.isOldReminder { return $1.isOldReminder }
+            if $0.isOldReminder, $0.date != $1.date { return $0.date > $1.date }
             if $0.date != $1.date { return $0.date < $1.date }
             if $0.priority != $1.priority { return $0.priority < $1.priority }
             return $0.title.localizedStandardCompare($1.title) == .orderedAscending
@@ -194,12 +214,14 @@ enum HomePriorityPlanner {
             now: now,
             calendar: calendar
         )
+        let hidden = ranked.dropFirst(max(0, limit)).filter { if case .reminder = $0.item.content { true } else { false } }
         return HomePriorityPlan(
             items: Array(allItems.prefix(max(0, limit))),
             totalItemCount: allItems.count,
             totalTaskCount: rankedTasks.count,
             totalReminderCount: ranked.count - rankedTasks.count,
-            recommendation: recommendation
+            recommendation: recommendation,
+            hiddenReminderDay: hidden.map(\.date).max()
         )
     }
 

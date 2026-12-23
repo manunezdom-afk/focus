@@ -35,6 +35,8 @@ final class FieldDictation: ObservableObject {
     private var movesCaret = true
     /// Se dejó de escuchar porque el mensaje no admite más, aunque al final quede más corto.
     private var filled = false
+    /// La pantalla del campo se fue antes de terminar: lo dictado puede no tener dónde verse.
+    private(set) var hasLeft = false
     private var report: (Event) -> Void = { _ in }
     private var opening: Task<Void, Never>?
     /// Con Focus oculta, iOS la dejaría quieta antes de que lleguen las últimas palabras.
@@ -44,6 +46,7 @@ final class FieldDictation: ObservableObject {
     static let full = "Este mensaje ya está completo. Envíalo y dicta el resto en otro."
     static let denied = "Activa Micrófono y Reconocimiento de voz para dictar. También puedes escribir aquí."
     static let missed = "El micrófono todavía se estaba abriendo. Inténtalo otra vez."
+    static let unheard = "No entendí lo que dijiste, así que no lo envié. Díctalo otra vez o envíalo así."
 
     init(service: NovaLiveService? = nil) {
         #if DEBUG
@@ -69,6 +72,7 @@ final class FieldDictation: ObservableObject {
         self.report = report
         movesCaret = true
         filled = false
+        hasLeft = false
         dismissMessage()
         guard shown.text.utf16.count < limit else { message = Self.full; return }
         // Con el micrófono abierto iOS calla las vibraciones: esta es la señal de que empezó.
@@ -114,6 +118,7 @@ final class FieldDictation: ObservableObject {
     /// había tocado «Enviar» sale entero: las últimas palabras llegan un instante después.
     func leave(_ reason: NovaLiveService.Interruption) {
         hold?.cancel()
+        hasLeft = true
         // Todavía no escuchaba: que no empiece cuando ya no se ve.
         guard phase != .opening else { return cancel() }
         service.pauseForInterruption(reason)
@@ -140,7 +145,27 @@ final class FieldDictation: ObservableObject {
         guard isActive, movesCaret else { return }
         movesCaret = false
         input?.releaseCaret()
-        if phase != .finishing { stop() }
+        switch phase {
+        case .opening:
+            // Todavía no hay nada dictado: vale lo que se ve, también la letra que se acaba de escribir.
+            if let now = input?.text, now != shown.text { report(.wrote(now)) }
+            typed()
+        case .listening: stop()
+        case .finishing, .off: break
+        }
+    }
+
+    /// Al cerrarse, el teclado corrige la última palabra escrita. Eso no es escribir: se sigue
+    /// escuchando. `false` si el cambio tocó lo dictado.
+    func corrected(_ text: String) -> Bool {
+        guard isActive, let moved = place.corrected(shown, to: text) else { return false }
+        let next = moved.filled(with: service.transcript, settled: service.settled)
+        guard next.text == text else { return false }
+        place = moved
+        shown = next
+        input?.show(next, movingCaret: movesCaret, last: true)
+        report(.wrote(text))
+        return true
     }
 
     // MARK: El botón del micrófono
@@ -220,10 +245,13 @@ final class FieldDictation: ObservableObject {
 
     private func finish(_ reason: String?, settings: Bool = false) {
         write(last: true)
-        let text = shown.text, sends = isSending && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let text = shown.text, isEmpty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // Habló y no se entendió nada: enviar solo lo que ya estaba escrito sería mandar la mitad.
+        let isUnheard = isSending && !isEmpty && service.transcript.isEmpty && service.heardVoice
+        let sends = isSending && !isEmpty && !isUnheard
         end()
         if !sends {
-            message = reason ?? (filled ? Self.full : nil)
+            message = isUnheard ? Self.unheard : reason ?? (filled ? Self.full : nil)
             needsSettings = settings
             if reason != nil, service.transcript.isEmpty { HapticManager.shared.warning() } else { HapticManager.shared.tick() }
             // Con el micrófono ya cerrado: el aviso o, si todo salió bien, lo que se escribió.
@@ -269,6 +297,28 @@ struct DictationPlace: Equatable {
         let start = min(selection?.location ?? all.length, all.length)
         before = all.substring(to: start)
         after = all.substring(from: min(start + (selection?.length ?? 0), all.length))
+    }
+
+    private init(original: String, before: String, after: String) {
+        self.original = original
+        self.before = before
+        self.after = after
+    }
+
+    /// El mismo lugar, después de un cambio que quedó entero antes o después de lo dictado.
+    func corrected(_ shown: DictatedText, to text: String) -> DictationPlace? {
+        let old = shown.text as NSString, new = text as NSString, whole = original as NSString
+        let cut = HilanteTextInput.ComposerTextView.difference(old, new).old
+        let head = before.utf16.count, tail = after.utf16.count, grown = new.length - old.length
+        if NSMaxRange(cut) <= head {
+            let fixed = new.substring(to: head + grown)
+            return DictationPlace(original: fixed + whole.substring(from: head), before: fixed, after: after)
+        }
+        if cut.location >= old.length - tail {
+            let fixed = new.substring(from: old.length - tail)
+            return DictationPlace(original: whole.substring(to: whole.length - tail) + fixed, before: before, after: fixed)
+        }
+        return nil
     }
 
     func filled(with words: String, settled: Int) -> DictatedText {

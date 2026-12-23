@@ -279,13 +279,13 @@ enum NotificationCopy {
         var lines: [String] = []
         let parts = [count(day.commitments, "compromiso", "compromisos"),
                      count(day.reminders, "recordatorio", "recordatorios"),
-                     count(day.tasks, "pendiente", "pendientes")].compactMap { $0 }
+                     count(day.tasks, "tarea", "tareas")].compactMap { $0 }
         lines.append(parts.isEmpty ? "Hoy no tienes nada en la agenda." : "Hoy tienes \(list(parts)).")
         if let title = clean(day.firstTitle), let start = day.firstStart {
             lines.append(closed("Lo primero es «\(title)» \(atClock(start, locale: locale, timeZone: calendar.timeZone))"))
         }
         if day.overdue > 0 {
-            lines.append(day.overdue == 1 ? "Tienes 1 pendiente atrasado." : "Tienes \(day.overdue) pendientes atrasados.")
+            lines.append(day.overdue == 1 ? "Tienes 1 tarea atrasada." : "Tienes \(day.overdue) tareas atrasadas.")
         }
         switch (style, day.isEmpty) {
         case (.focus, _): break
@@ -370,9 +370,9 @@ enum SpokenTitle: Equatable {
         guard !title.isEmpty else { return .quoted("") }
         let words = title.split(separator: " ").map(String.init)
         let first = words[0]
-        let rest = zip(words, words.dropFirst()).map { spoken($1, after: $0) }
+        let rest = words.dropFirst().map(spoken)
         func joined(_ head: String) -> String { ([head] + rest).joined(separator: " ") }
-        guard first.allSatisfy(\.isLetter) else { return .quoted(title) }
+        guard first.allSatisfy(\.isLetter), !speaksOfOneself(words) else { return .quoted(title) }
         let lower = first.lowercased()
         let plain = lower.folding(options: .diacriticInsensitive, locale: Locale(identifier: "es"))
         if let verb = infinitive(lower, plain: plain) { return .action(joined(verb)) }
@@ -402,13 +402,13 @@ enum SpokenTitle: Equatable {
         }
     }
 
-    /// El título como nombre de algo: «Enviar informe» → «tu pendiente de
+    /// El título como nombre de algo: «Enviar informe» → «tu tarea de
     /// enviar informe»; lo demás, citado.
     var named: String {
         switch self {
-        case .action(let text): return "tu pendiente de \(text)"
+        case .action(let text): return "tu tarea de \(text)"
         case .thing(let text): return "«\(text.prefix(1).uppercased() + text.dropFirst())»"
-        case .quoted(let text): return text.isEmpty ? "un pendiente" : "«\(text)»"
+        case .quoted(let text): return text.isEmpty ? "una tarea" : "«\(text)»"
         }
     }
 
@@ -429,7 +429,7 @@ enum SpokenTitle: Equatable {
     /// Lo que se puede hacer con un pendiente: «terminar el informe», «avanzar con «Informe»».
     var pursuit: String {
         if case .action(let text) = self { return text }
-        return "avanzar con \(self == .quoted("") ? "un pendiente" : cited)"
+        return "avanzar con \(self == .quoted("") ? "una tarea" : cited)"
     }
 
     /// El infinitivo en minúsculas y hablándole a la persona («ducharme» →
@@ -466,11 +466,21 @@ enum SpokenTitle: Equatable {
 
     /// El verbo de la persona también puede venir después: «Ir a cortarme el
     /// pelo», «Levantarme y ducharme». «Informe» o «confirme» quedan igual.
-    private static func spoken(_ word: String, after previous: String) -> String {
+    private static func spoken(_ word: String) -> String {
         let bare = word.hasSuffix(",") ? String(word.dropLast()) : word
-        if bare.hasSuffix("me"), previous.hasSuffix(",") || ["a", "y", "e", "o", "de", "para", "sin"].contains(previous.lowercased()),
+        // Con mayúscula es un nombre: «Llamar a Guilherme».
+        if bare.hasSuffix("me"), bare.first?.isLowercase == true,
            let verb = infinitive(bare, plain: bare) { return verb + word.dropFirst(bare.count) }
         return secondPerson(word)
+    }
+
+    /// «Avisar que me atraso»: cambiar solo el «me» diría «avisar que te atraso».
+    private static func speaksOfOneself(_ words: [String]) -> Bool {
+        for (index, word) in words.enumerated() where word.lowercased() == "me" {
+            let next = words[(index + 1)...].first { !["lo", "la", "los", "las"].contains($0.lowercased()) }?.lowercased() ?? ""
+            if ["o", "oy", "é", "í"].contains(where: next.hasSuffix) { return true }
+        }
+        return false
     }
 
     /// En la frase habla Focus: lo que la persona escribió sobre sí misma
@@ -581,7 +591,8 @@ enum SpokenTitle: Equatable {
         "elixir", "emir", "tapir", "souvenir", "porvenir", "devenir", "samir", "vladimir", "amir", "jair", "yair",
         "nair", "zahir", "yahir", "nahir", "casimir",
         // terminan en -me, -te o -se sin ser un verbo con pronombre
-        "duerme", "firme", "confirme", "afirme", "enferme", "gendarme", "desarme", "alarme", "arme", "parte",
+        "duerme", "firme", "confirme", "reconfirme", "afirme", "reafirme", "rearme", "epiderme",
+        "guilherme", "enferme", "gendarme", "desarme", "alarme", "arme", "parte",
         "aparte", "arte", "marte", "suerte", "muerte", "fuerte", "comparte", "reparte", "convierte", "divierte",
         "advierte", "invierte", "vierte", "despierte", "acierte", "alerte", "descarte", "encarte", "estandarte",
         "baluarte", "contraparte", "duarte", "ugarte", "iriarte", "olarte", "charles", "inerte", "inerme",

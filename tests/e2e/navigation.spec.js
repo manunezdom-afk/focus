@@ -32,9 +32,9 @@ test.describe('Navegación entre vistas', () => {
     await nav.getByRole('button', { name: 'Agenda' }).click()
     await expect(page.getByRole('heading', { name: /^agenda$/i }).first()).toBeVisible({ timeout: 4000 })
 
-    // Tap Pendientes → header "Pendientes"
-    await nav.getByRole('button', { name: 'Pendientes' }).click()
-    await expect(page.getByRole('heading', { name: /^pendientes$/i }).first()).toBeVisible({ timeout: 4000 })
+    // Tap Tareas → título «Tareas»
+    await nav.getByRole('button', { name: 'Tareas' }).click()
+    await expect(page.getByRole('heading', { name: /^tareas$/i }).first()).toBeVisible({ timeout: 4000 })
 
     // Tap Ajustes → header "Ajustes"
     await nav.getByRole('button', { name: 'Ajustes' }).click()
@@ -54,9 +54,9 @@ test.describe('Navegación entre vistas', () => {
     const miDiaTab = page.locator('nav[aria-label="Navegación principal"] button[aria-label="Hoy"]')
     await expect(miDiaTab).toHaveAttribute('aria-current', 'page')
 
-    // Cambiar a Pendientes → ese botón debe tener aria-current="page".
-    await page.locator('nav[aria-label="Navegación principal"]').getByRole('button', { name: 'Pendientes' }).click()
-    const tareasTab = page.locator('nav[aria-label="Navegación principal"] button[aria-label="Pendientes"]')
+    // Cambiar a Tareas → ese botón debe tener aria-current="page".
+    await page.locator('nav[aria-label="Navegación principal"]').getByRole('button', { name: 'Tareas' }).click()
+    const tareasTab = page.locator('nav[aria-label="Navegación principal"] button[aria-label="Tareas"]')
     await expect(tareasTab).toHaveAttribute('aria-current', 'page')
     // Y Hoy ya no.
     await expect(miDiaTab).not.toHaveAttribute('aria-current', 'page')
@@ -67,10 +67,10 @@ test.describe('Navegación entre vistas', () => {
     // Llegar a una vista vía query y recargar — la app respeta el ?view=
     await page.goto('/app?view=tasks')
     await page.waitForLoadState('networkidle')
-    await expect(page.getByRole('heading', { name: /^pendientes$/i }).first()).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^tareas$/i }).first()).toBeVisible()
 
     await page.reload()
     await page.waitForLoadState('networkidle')
-    await expect(page.getByRole('heading', { name: /^pendientes$/i }).first()).toBeVisible({ timeout: 4000 })
+    await expect(page.getByRole('heading', { name: /^tareas$/i }).first()).toBeVisible({ timeout: 4000 })
   })
 })

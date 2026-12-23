@@ -18,14 +18,14 @@ test('Nova request rejects malformed input and bounds every model context collec
   const request = sanitizeNovaRequest({ message: 'hola',
     history: Array.from({ length: 24 }, () => ({ role: 'user', content: 'x'.repeat(1200) })),
     events: Array.from({ length: 90 }, () => ({ title: 'x'.repeat(130) })),
-    userMemories: Array(22).fill('x'.repeat(210)),
+    userMemories: Array(32).fill('x'.repeat(210)),
     contacts: [{ name: 'private', email: 'private@example.invalid' }],
   }).body
   assert.equal(request.history.length, 20)
   assert.equal(request.history[0].content.length, 1000)
   assert.equal(request.events.length, 80)
   assert.equal(request.events[0].title.length, 120)
-  assert.equal(request.userMemories.length, 20)
+  assert.equal(request.userMemories.length, 30)
   assert.equal(request.userMemories[0].length, 200)
   assert.ok(JSON.stringify(request).length < 48000)
 })

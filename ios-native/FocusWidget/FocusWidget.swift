@@ -59,8 +59,8 @@ struct FocusTasksWidget: Widget {
         StaticConfiguration(kind: WidgetBridge.tasksKind, provider: FocusWidgetProvider()) { entry in
             TasksWidgetHost(entry: entry)
         }
-        .configurationDisplayName("Pendientes")
-        .description("Tus pendientes de hoy. Márcalos como hechos sin abrir Focus.")
+        .configurationDisplayName("Tareas")
+        .description("Tus tareas de hoy. Márcalas como hechas sin abrir Focus.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular])
     }
 }

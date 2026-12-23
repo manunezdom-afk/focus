@@ -120,7 +120,7 @@ export default function TasksView({ assistantSlotRef, tasks = [], events = [], a
         {/* ── Header + Progress + Weekly Stats (grid en desktop) ─────────── */}
         <header className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-[1fr_1fr_1fr] lg:gap-5 lg:items-stretch">
           <div className="lg:col-span-3 lg:mb-2 flex items-center gap-3 flex-wrap">
-            <h1 className="text-3xl lg:text-5xl font-extrabold text-on-surface dark:text-slate-100">Pendientes</h1>
+            <h1 className="text-3xl lg:text-5xl font-extrabold text-on-surface dark:text-slate-100">Tareas</h1>
             {assistantSlotRef && <div ref={assistantSlotRef} className="ml-auto min-h-10" />}
           </div>
 

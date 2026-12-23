@@ -386,7 +386,7 @@ struct OnboardingView: View {
                 calendarContent
             case .capture:
                 heading("Di lo que tienes en mente.",
-                        "Escríbelo o díctalo como te salga. Focus lo convierte en actividades y pendientes.", singleLine: compact)
+                        "Escríbelo o díctalo como te salga. Focus lo convierte en actividades y tareas.", singleLine: compact)
                 OnboardingCaptureDemo(compact: compact)
             case .places:
                 heading("Cada cosa en su lugar.",
@@ -448,7 +448,7 @@ struct OnboardingView: View {
                 Image(systemName: "sun.max")
             }
             Divider().padding(.leading, 56)
-            place("Pendientes", "Lo que tienes que hacer, con fecha o sin ella.") {
+            place("Tareas", "Lo que tienes que hacer, con fecha o sin ella.") {
                 Image(systemName: "checklist")
             }
             Divider().padding(.leading, 56)
@@ -777,7 +777,7 @@ private struct OnboardingCaptureDemo: View {
                         .foregroundStyle(Theme.Colors.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(outcome.time == nil ? "Pendiente · \(outcome.detail)" : outcome.detail)
+                Text(outcome.time == nil ? "Tarea · \(outcome.detail)" : outcome.detail)
                     .font(.footnote)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

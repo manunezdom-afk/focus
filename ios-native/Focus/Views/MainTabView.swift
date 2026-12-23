@@ -6,7 +6,7 @@ enum MainTab: Hashable, CaseIterable {
     var title: String {
         switch self {
         case .miDia: return "Hoy"
-        case .tareas: return "Pendientes"
+        case .tareas: return "Tareas"
         case .calendario: return "Agenda"
         case .nova: return AssistantBrand.displayName
         case .ajustes: return "Ajustes"
@@ -90,6 +90,15 @@ final class NavigationCoordinator: ObservableObject {
         selectedTab = .tareas
     }
 
+    /// Toque en el aviso de una actividad: la de otro día se ve en Agenda. La de hoy, la que ya
+    /// no existe y un recordatorio que quedó sin marcar se ven en Hoy.
+    func openEvent(_ id: UUID?, events: [FocusEvent], now: Date = Date()) {
+        showSettings = false
+        guard let event = events.first(where: { $0.id == id }), !Calendar.current.isDate(event.startTime, inSameDayAs: now),
+              event.isReminder != true || event.startTime > now else { return selectedTab = .miDia }
+        openCalendar(on: event.startTime)
+    }
+
     func openSettings() { showSettings = true }
 
     func open(_ link: WidgetBridge.Link) {
@@ -102,6 +111,28 @@ final class NavigationCoordinator: ObservableObject {
             selectedTab = .miDia
             pendingCaptureFocus = true
         }
+    }
+}
+
+/// Con VoiceOver, enviar algo quedaba en silencio: la tarjeta cambia, pero nadie la lee.
+private struct AssistantAnnouncements: ViewModifier {
+    @EnvironmentObject private var store: FocusDataStore
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: store.isNovaTyping) { _, typing in
+                guard !typing else { return announce("Preparando tu respuesta") }
+                if let error = store.novaErrorMessage { return announce(error) }
+                if store.novaPendingProposal != nil { return announce("Hay una propuesta por revisar") }
+                if let last = store.novaMessages.last, last.role == .nova { announce(last.content) }
+            }
+            .onChange(of: store.novaAccountGateText) { _, text in
+                if text != nil { announce("Para que Focus lo organice, entra con tu cuenta") }
+            }
+    }
+
+    private func announce(_ text: String) {
+        UIAccessibility.post(notification: .announcement, argument: text)
     }
 }
 
@@ -133,9 +164,9 @@ struct MainTabView: View {
                     .tag(MainTab.miDia)
                     .accessibilityIdentifier("tab.hoy")
                 TareasView()
-                    .tabItem { Label("Pendientes", systemImage: "checklist") }
+                    .tabItem { Label("Tareas", systemImage: "checklist") }
                     .tag(MainTab.tareas)
-                    .accessibilityIdentifier("tab.pendientes")
+                    .accessibilityIdentifier("tab.tareas")
                 CalendarioView()
                     .tabItem { Label("Agenda", systemImage: "calendar") }
                     .tag(MainTab.calendario)
@@ -192,9 +223,12 @@ struct MainTabView: View {
         .onChange(of: store.unreadDayNote?.id) { _, id in
             if id != nil, nav.selectedTab == .nova { store.markDayNotesRead() }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .focusReminderTapped)) { _ in
-            nav.selectedTab = .miDia
+        .onChange(of: notificationService.pendingEventTap, initial: true) { _, tap in
+            guard let tap else { return }
+            notificationService.pendingEventTap = nil
+            nav.openEvent(tap.eventID, events: tap.owner == store.widgetOwner ? store.events + store.systemEvents : [])
         }
+        .modifier(AssistantAnnouncements())
         .onChange(of: deepLinks.pending, initial: true) { _, link in
             guard let link else { return }
             deepLinks.pending = nil

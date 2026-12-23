@@ -69,6 +69,11 @@
 		000A752FBC2C43639FD39E03 /* ProactiveAdvice.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9C254C063EF4DCB845E2F9F /* ProactiveAdvice.swift */; };
 		D0A7000154000000000000A1 /* DayNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7000154000000000000A2 /* DayNotes.swift */; };
 		D0A7000156000000000000A1 /* FocusStarters.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7000156000000000000A2 /* FocusStarters.swift */; };
+		D0A762B200000000000000A1 /* AboutMeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B200000000000000A2 /* AboutMeView.swift */; };
+		D0A762B100000000000000A1 /* KnowMeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B100000000000000A2 /* KnowMeView.swift */; };
+		D0A762B500000000000000A1 /* FreeTimeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B500000000000000A2 /* FreeTimeView.swift */; };
+		D0A762B000000000000000A1 /* KnowMe.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B000000000000000A2 /* KnowMe.swift */; };
+		D0A762B400000000000000A1 /* FreeTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B400000000000000A2 /* FreeTime.swift */; };
 		D0A7000156000000000000C1 /* ProposalPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7000156000000000000C2 /* ProposalPlan.swift */; };
 		7C1E5A2D9B3F4E60A1D2C3B4 /* HilanteInitiative.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C3B5 /* HilanteInitiative.swift */; };
 		7C1E5A2D9B3F4E60A1D2C3B6 /* HilanteInitiativeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C3B7 /* HilanteInitiativeTests.swift */; };
@@ -90,6 +95,8 @@
 		85CE857CFE4E4182AD1F391B /* ProactiveAdviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1655FC5A977C4AC581E2494A /* ProactiveAdviceTests.swift */; };
 		D0A7000154000000000000B1 /* DayNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7000154000000000000B2 /* DayNotesTests.swift */; };
 		D0A7000156000000000000B1 /* FocusStartersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7000156000000000000B2 /* FocusStartersTests.swift */; };
+		D0A762B300000000000000A1 /* KnowMeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B300000000000000A2 /* KnowMeTests.swift */; };
+		D0A762B600000000000000A1 /* FreeTimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B600000000000000A2 /* FreeTimeTests.swift */; };
 		F10000000000000000000003 /* HomePriorityUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013 /* HomePriorityUITests.swift */; };
 /* End PBXBuildFile section */
 
@@ -198,6 +205,11 @@
 		A9C254C063EF4DCB845E2F9F /* ProactiveAdvice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProactiveAdvice.swift; sourceTree = "<group>"; };
 		D0A7000154000000000000A2 /* DayNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayNotes.swift; sourceTree = "<group>"; };
 		D0A7000156000000000000A2 /* FocusStarters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusStarters.swift; sourceTree = "<group>"; };
+		D0A762B200000000000000A2 /* AboutMeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutMeView.swift; sourceTree = "<group>"; };
+		D0A762B100000000000000A2 /* KnowMeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnowMeView.swift; sourceTree = "<group>"; };
+		D0A762B500000000000000A2 /* FreeTimeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreeTimeView.swift; sourceTree = "<group>"; };
+		D0A762B000000000000000A2 /* KnowMe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnowMe.swift; sourceTree = "<group>"; };
+		D0A762B400000000000000A2 /* FreeTime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreeTime.swift; sourceTree = "<group>"; };
 		D0A7000156000000000000C2 /* ProposalPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProposalPlan.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C3B5 /* HilanteInitiative.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HilanteInitiative.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C3B7 /* HilanteInitiativeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HilanteInitiativeTests.swift; sourceTree = "<group>"; };
@@ -217,6 +229,8 @@
 		1655FC5A977C4AC581E2494A /* ProactiveAdviceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProactiveAdviceTests.swift; sourceTree = "<group>"; };
 		D0A7000154000000000000B2 /* DayNotesTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DayNotesTests.swift; sourceTree = "<group>"; };
 		D0A7000156000000000000B2 /* FocusStartersTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FocusStartersTests.swift; sourceTree = "<group>"; };
+		D0A762B300000000000000A2 /* KnowMeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KnowMeTests.swift; sourceTree = "<group>"; };
+		D0A762B600000000000000A2 /* FreeTimeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FreeTimeTests.swift; sourceTree = "<group>"; };
 		F10000000000000000000013 /* HomePriorityUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomePriorityUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -283,6 +297,8 @@
 				1655FC5A977C4AC581E2494A /* ProactiveAdviceTests.swift */,
 				D0A7000154000000000000B2 /* DayNotesTests.swift */,
 				D0A7000156000000000000B2 /* FocusStartersTests.swift */,
+				D0A762B300000000000000A2 /* KnowMeTests.swift */,
+				D0A762B600000000000000A2 /* FreeTimeTests.swift */,
 				7C1E5A2D9B3F4E60A1D2C3B7 /* HilanteInitiativeTests.swift */,
 				7C1E5A2D9B3F4E60A1D2C4A5 /* FirstRunTests.swift */,
 				7C1E5A2D9B3F4E60A1D2C4B9 /* WidgetBridgeTests.swift */,
@@ -349,6 +365,9 @@
 				FA0000000000000000000013 /* BootView.swift */,
 				FA000000000000000000007A /* OnboardingView.swift */,
 				7C1E5A2D9B3F4E60A1D2C4A3 /* FirstStepsCard.swift */,
+				D0A762B200000000000000A2 /* AboutMeView.swift */,
+				D0A762B100000000000000A2 /* KnowMeView.swift */,
+				D0A762B500000000000000A2 /* FreeTimeView.swift */,
 				FA0000000000000000000079 /* LoginView.swift */,
 				FA0000000000000000000056 /* MainTabView.swift */,
 				FA0000000000000000000057 /* MiDiaView.swift */,
@@ -382,6 +401,8 @@
 				A9C254C063EF4DCB845E2F9F /* ProactiveAdvice.swift */,
 				D0A7000154000000000000A2 /* DayNotes.swift */,
 				D0A7000156000000000000A2 /* FocusStarters.swift */,
+				D0A762B000000000000000A2 /* KnowMe.swift */,
+				D0A762B400000000000000A2 /* FreeTime.swift */,
 				D0A7000156000000000000C2 /* ProposalPlan.swift */,
 				7C1E5A2D9B3F4E60A1D2C3B5 /* HilanteInitiative.swift */,
 				7C1E5A2D9B3F4E60A1D2C4A1 /* FirstSteps.swift */,
@@ -612,6 +633,8 @@
 				85CE857CFE4E4182AD1F391B /* ProactiveAdviceTests.swift in Sources */,
 				D0A7000154000000000000B1 /* DayNotesTests.swift in Sources */,
 				D0A7000156000000000000B1 /* FocusStartersTests.swift in Sources */,
+				D0A762B300000000000000A1 /* KnowMeTests.swift in Sources */,
+				D0A762B600000000000000A1 /* FreeTimeTests.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C3B6 /* HilanteInitiativeTests.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4A4 /* FirstRunTests.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4B8 /* WidgetBridgeTests.swift in Sources */,
@@ -638,6 +661,11 @@
 				000A752FBC2C43639FD39E03 /* ProactiveAdvice.swift in Sources */,
 				D0A7000154000000000000A1 /* DayNotes.swift in Sources */,
 				D0A7000156000000000000A1 /* FocusStarters.swift in Sources */,
+				D0A762B200000000000000A1 /* AboutMeView.swift in Sources */,
+				D0A762B100000000000000A1 /* KnowMeView.swift in Sources */,
+				D0A762B500000000000000A1 /* FreeTimeView.swift in Sources */,
+				D0A762B000000000000000A1 /* KnowMe.swift in Sources */,
+				D0A762B400000000000000A1 /* FreeTime.swift in Sources */,
 				D0A7000156000000000000C1 /* ProposalPlan.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C3B4 /* HilanteInitiative.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4A0 /* FirstSteps.swift in Sources */,
@@ -921,7 +949,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 61;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -947,7 +975,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 61;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -971,7 +999,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 61;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -997,7 +1025,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 61;
+				CURRENT_PROJECT_VERSION = 62;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

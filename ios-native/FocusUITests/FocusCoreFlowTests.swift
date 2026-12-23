@@ -46,7 +46,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
     }
 
     private func createTask(_ title: String) {
-        tab("Pendientes")
+        tab("Tareas")
         element("task.new").tap()
         let field = element("task.title")
         XCTAssertTrue(field.waitForExistence(timeout: 20))
@@ -177,7 +177,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(element("today.empty.newEvent").exists)
         XCTAssertFalse(app.buttons["today.advice.enable"].exists)
         screenshot("Hoy con primeros pasos")
-        tab("Pendientes")
+        tab("Tareas")
         XCTAssertTrue(app.staticTexts["Todo en orden"].waitForExistence(timeout: 20))
         tab("Agenda")
         XCTAssertFalse(app.staticTexts["Fútbol"].exists, "Los ejemplos de la bienvenida no se guardan")
@@ -229,6 +229,27 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(element("capture.send").isEnabled)
         XCTAssertFalse(element("capture.gate").exists, "Enviar es decisión de la persona")
         XCTAssertFalse(element("capture.result").exists)
+    }
+
+    /// Tocar un ejemplo con algo escrito lo reemplaza, y se puede volver a lo propio.
+    func testWhatWasWrittenComesBackAfterAnExample() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--first-steps=account"]
+        app.launch()
+        let input = element("capture.input"), example = element("today.firstSteps.example.0")
+        XCTAssertTrue(example.waitForExistence(timeout: 20))
+        input.tap(); write("Comprar pan", in: input)
+        dragForm()
+        bringAboveTheBar(example)
+        example.tap()
+        waitForValue("Mañana tengo fútbol a las 8 de la noche", in: input)
+        XCTAssertTrue(element("today.recoverDraft").waitForExistence(timeout: 20))
+        // También con el teclado abierto: el campo seguía mostrando el ejemplo.
+        input.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20))
+        element("today.recoverDraft").tap()
+        waitForValue("Comprar pan", in: input, "Vuelve lo que había escrito.")
+        XCTAssertTrue(waitUntilGone(element("today.recoverDraft")))
     }
 
     /// Tocar un ejemplo mientras se dicta: vale el ejemplo y se deja de escuchar.
@@ -427,14 +448,14 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing"]
         app.launch()
-        tab("Pendientes")
+        tab("Tareas")
         XCTAssertTrue(taskRow("Preparar exposición QA").waitForExistence(timeout: 20))
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "task.complete.")).firstMatch.tap()
         app.segmentedControls.buttons["Completadas"].tap()
         XCTAssertTrue(taskRow("Preparar exposición QA").waitForExistence(timeout: 20))
         screenshot("Tarea completada")
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "task.complete.")).firstMatch.tap()
-        app.segmentedControls.buttons["Pendientes"].tap()
+        app.segmentedControls.buttons["Por hacer"].tap()
         XCTAssertTrue(taskRow("Preparar exposición QA").waitForExistence(timeout: 20))
     }
 
@@ -462,13 +483,49 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertFalse(saved("Cena 21").exists, "Se guardó el título anterior")
     }
 
+    /// Deslizar y soltar de más borraba la tarea sin vuelta atrás.
+    func testADeletedTaskCanBeBroughtBack() {
+        createTask("Recuperable QA")
+        taskRow("Recuperable QA").swipeLeft()
+        app.buttons["Eliminar"].firstMatch.tap()
+        XCTAssertTrue(waitUntilGone(taskRow("Recuperable QA")))
+        XCTAssertTrue(element("tasks.undoDelete").waitForExistence(timeout: 20))
+        screenshot("Tarea eliminada con Deshacer")
+        element("tasks.undoDelete").tap()
+        XCTAssertTrue(taskRow("Recuperable QA").waitForExistence(timeout: 20))
+        XCTAssertTrue(waitUntilGone(element("tasks.undoDelete")))
+    }
+
+    /// Bajar la hoja con algo escrito lo perdía. Vacía, se cierra igual que siempre.
+    func testSwipingDownDoesNotLoseAWrittenTask() {
+        tab("Tareas")
+        element("task.new").tap()
+        let field = element("task.title")
+        func pullDown() {
+            let top = app.navigationBars.element(boundBy: app.navigationBars.count - 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 600)))
+        }
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        field.tap(); write("Llamar al dentista QA", in: field)
+        pullDown()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(field.exists, "Se cerró con texto escrito")
+        waitForValue("Llamar al dentista QA", in: field)
+        element("task.cancel").tap()
+        XCTAssertTrue(waitUntilGone(field))
+        element("task.new").tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        pullDown()
+        XCTAssertTrue(waitUntilGone(field), "Sin nada escrito, se cierra deslizando")
+    }
+
     func testTaskDeleteDoesNotReappearAfterRelaunch() {
         createTask("Descartable QA")
         taskRow("Descartable QA").swipeLeft()
         app.buttons["Eliminar"].firstMatch.tap()
         XCTAssertTrue(waitUntilGone(taskRow("Descartable QA")), "La tarea sigue en la lista")
         app.terminate(); app.launchArguments = ["--ui-testing"]; app.launch()
-        tab("Pendientes")
+        tab("Tareas")
         // Primero, que la pantalla ya se dibujó: mirar antes no prueba nada.
         XCTAssertTrue(app.staticTexts["Todo en orden"].waitForExistence(timeout: 20), "La tarea volvió al abrir la app")
         XCTAssertFalse(taskRow("Descartable QA").exists)
@@ -489,7 +546,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         element("capture.gate.saveTask").tap()
         XCTAssertTrue(waitUntilGone(element("capture.gate")))
         XCTAssertNotEqual(input.value as? String, "Tengo que estudiar economía mañana", "Al guardarlo, el campo queda libre")
-        tab("Pendientes")
+        tab("Tareas")
         XCTAssertTrue(taskRow("Tengo que estudiar economía mañana").waitForExistence(timeout: 20))
         tab("Focus")
         XCTAssertFalse(app.staticTexts["Tengo que estudiar economía mañana"].exists, "Lo que no se envió no queda en la conversación")
@@ -825,7 +882,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         ask("Tengo que ir a buscar a mi hermano en 30 minutos", allowingIn: system)
         guard let tip = waitForBanner("Tienes un rato libre", in: system, "Con Focus abierto") else { return }
         tip.tap()
-        waitForTab("Pendientes")
+        waitForTab("Tareas")
         XCTAssertTrue(app.staticTexts["Preparar la reunión QA"].firstMatch.waitForExistence(timeout: 20))
         screenshotOfThePhone("Consejo tocado")
     }
@@ -835,7 +892,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--tip-soon=0"]
         app.launch()
-        waitForTab("Pendientes")
+        waitForTab("Tareas")
         XCTAssertTrue(app.staticTexts["Preparar la reunión QA"].firstMatch.waitForExistence(timeout: 20))
         screenshot("Consejo tocado")
     }
@@ -947,6 +1004,30 @@ final class FocusCoreFlowTests: FocusUITestCase {
         closes.tap()
         XCTAssertTrue(input.waitForExistence(timeout: 20))
         XCTAssertEqual(input.value as? String, "Borrador para conservar")
+    }
+
+    /// «Libre»: los ratos de la semana y qué tarea cabe. De un toque queda agendada.
+    func testFreeTimeShowsWhatFitsAndSchedulesIt() {
+        tab("Tareas")
+        element("task.new").tap()
+        write("Ordenar las fotos", in: element("task.title"))
+        save("task")
+        tab("Agenda")
+        app.segmentedControls["agenda.mode"].buttons["Libre"].tap()
+        XCTAssertTrue(element("agenda.free.summary").waitForExistence(timeout: 20))
+        XCTAssertFalse(app.segmentedControls["agenda.mode"].buttons["Día"].exists)
+        screenshot("Agenda, ratos libres")
+        let schedule = app.buttons.matching(NSPredicate(format: "identifier == 'agenda.free.schedule' AND label BEGINSWITH 'Agendar Ordenar las fotos'")).firstMatch
+        for _ in 1...6 where !schedule.isHittable { dragForm() }
+        XCTAssertTrue(schedule.waitForExistence(timeout: 20))
+        schedule.tap()
+        XCTAssertTrue(waitUntilGone(schedule))
+        // Un rato vacío abre un evento nuevo a esa hora.
+        let gap = app.buttons.matching(identifier: "agenda.free.gap").firstMatch
+        for _ in 1...6 where !gap.isHittable { dragForm() }
+        gap.tap()
+        XCTAssertTrue(element("event.title").waitForExistence(timeout: 20))
+        element("event.cancel").tap()
     }
 
     /// Tras pasar de mes, tocar un día hacía saltar la cuadrícula a otro mes.

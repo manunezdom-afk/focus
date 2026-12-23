@@ -23,7 +23,7 @@ test.describe('Persistencia en localStorage', () => {
     await page.goto('/app?view=tasks')
     await page.waitForLoadState('networkidle')
 
-    await expect(page.getByRole('heading', { name: /^pendientes$/i }).first()).toBeVisible({ timeout: 4000 })
+    await expect(page.getByRole('heading', { name: /^tareas$/i }).first()).toBeVisible({ timeout: 4000 })
   })
 
   test('estado in-memory se mantiene al cambiar de vista (sin reload)', async ({ page }) => {
@@ -51,7 +51,7 @@ test.describe('Persistencia en localStorage', () => {
     await nav.getByRole('button', { name: 'Agenda' }).click()
     await expect(page.getByRole('heading', { name: /^agenda$/i }).first()).toBeVisible()
 
-    await nav.getByRole('button', { name: 'Pendientes' }).click()
+    await nav.getByRole('button', { name: 'Tareas' }).click()
     await expect(page.locator('text=/memoria viva/i').first()).toBeVisible({ timeout: 3000 })
   })
 })

@@ -12,7 +12,7 @@ final class HomePriorityUITests: FocusUITestCase {
     }
 
     func testHomeDoesNotPromoteAnUnscheduledSomedayTaskAndPersistsTheDecision() {
-        openTab("Pendientes")
+        openTab("Tareas")
         element("task.new").tap()
         let title = element("task.title")
         XCTAssertTrue(title.waitForExistence(timeout: 20))
@@ -32,7 +32,7 @@ final class HomePriorityUITests: FocusUITestCase {
     }
 
     func testHomeShowsOnlyThreePrioritiesAndReplenishesAfterCompletion() {
-        openTab("Pendientes")
+        openTab("Tareas")
         for title in ["Cerrar presupuesto", "Enviar propuesta", "Llamar al proveedor", "Revisar contrato"] {
             createHighPriorityTask(title)
         }
@@ -42,12 +42,12 @@ final class HomePriorityUITests: FocusUITestCase {
         app.launch()
         XCTAssertTrue(priorityRows.firstMatch.waitForExistence(timeout: 20))
         XCTAssertEqual(priorityRows.count, 3)
-        XCTAssertTrue(app.buttons["Ver demás pendientes"].exists)
+        XCTAssertTrue(app.buttons["Ver las demás tareas"].exists)
         attachScreenshot("Home con tres prioridades")
 
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.complete.")).firstMatch.tap()
         XCTAssertEqual(priorityRows.count, 3)
-        XCTAssertFalse(app.buttons["Ver demás pendientes"].exists)
+        XCTAssertFalse(app.buttons["Ver las demás tareas"].exists)
     }
 
     /// Antes de iOS 26 el sistema no difumina lo que pasa bajo la barra: al deslizar, el

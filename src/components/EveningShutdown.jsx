@@ -10,7 +10,7 @@ import { resolveEventDate } from '../utils/resolveEventDate'
 import { pushModal, popModal } from '../utils/modalStack'
 
 const PHASES = ['review', 'move', 'tomorrow']
-const PHASE_LABELS = { review: 'Revisión', move: 'Pendientes', tomorrow: 'Mañana' }
+const PHASE_LABELS = { review: 'Revisión', move: 'Por hacer', tomorrow: 'Mañana' }
 const MAX_SECONDS = 90
 
 function getTodayISO() {
@@ -52,7 +52,7 @@ function PhaseReview({ tasks, todayEvents, onNext }) {
         </div>
         <div className="bg-amber-50 rounded-2xl p-4 text-center">
           <p className="text-3xl font-bold text-amber-500 tabular-nums">{pendingTasks.length}</p>
-          <p className="text-[10px] font-semibold text-amber-400 mt-1">Pendientes</p>
+          <p className="text-[10px] font-semibold text-amber-400 mt-1">Por hacer</p>
         </div>
         <div className="bg-blue-50 rounded-2xl p-4 text-center">
           <p className="text-3xl font-bold text-blue-600 tabular-nums">{todayEvents.length}</p>
@@ -104,7 +104,7 @@ function PhaseReview({ tasks, todayEvents, onNext }) {
         onClick={onNext}
         className="w-full py-3.5 rounded-2xl font-bold text-[14px] text-white bg-slate-800 hover:bg-slate-700 active:scale-[0.98] transition-all"
       >
-        {pendingTasks.length > 0 ? `Ver pendientes (${pendingTasks.length})` : 'Ver mañana →'}
+        {pendingTasks.length > 0 ? `Ver tareas por hacer (${pendingTasks.length})` : 'Ver mañana →'}
       </button>
     </motion.div>
   )

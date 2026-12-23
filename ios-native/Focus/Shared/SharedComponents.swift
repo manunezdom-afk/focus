@@ -153,6 +153,8 @@ final class ToastManager: ObservableObject {
     /// Muestra un toast por `duration` segundos. Si ya hay uno, lo reemplaza.
     func show(_ toast: Toast, duration: TimeInterval = 2.4) {
         current = toast
+        // Dura un par de segundos: con VoiceOver no se alcanzaba a encontrar.
+        UIAccessibility.post(notification: .announcement, argument: toast.message)
         HapticManager.shared.tick()
         let id = toast.id
         Task { [weak self] in
@@ -165,6 +167,28 @@ final class ToastManager: ObservableObject {
 
     func success(_ message: String, symbol: String = "checkmark.circle.fill") {
         show(.success(message, symbol: symbol))
+    }
+}
+
+/// Algo que se puede deshacer, en una franja encima de la barra.
+struct UndoBanner: View {
+    let text: String
+    var action = "Deshacer"
+    let identifier: String
+    let perform: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(text)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button(action: perform) { Text(action).focusTapTarget() }
+                .font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier(identifier)
+        }
+        .padding(.horizontal, 16)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -1412,8 +1436,8 @@ struct GuestDataOffer: View {
                 Button {
                     let one = count == 1
                     if store.importGuestDataIntoCurrentAccount(onlyOffered: true) {
-                        toast.show(.success(one ? "Ya está en tu cuenta. Mírala en Pendientes o en Agenda."
-                                            : "Ya están en tu cuenta. Míralas en Pendientes y en Agenda."))
+                        toast.show(.success(one ? "Ya está en tu cuenta. Mírala en Tareas o en Agenda."
+                                            : "Ya están en tu cuenta. Míralas en Tareas y en Agenda."))
                     } else {
                         toast.show(.warning(store.localSaveError ?? "No pude añadirlas. Inténtalo de nuevo."))
                     }
@@ -1502,7 +1526,7 @@ struct NovaAIConsentSheet: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text("El audio del dictado se transcribe en tu iPhone. Puedes revisar el texto antes de enviarlo. Puedes retirar este permiso en Ajustes y seguir creando pendientes y eventos manualmente.")
+                Text("El audio del dictado se transcribe en tu iPhone. Puedes revisar el texto antes de enviarlo. Puedes retirar este permiso en Ajustes y seguir creando tareas y eventos manualmente.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

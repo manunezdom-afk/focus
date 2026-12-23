@@ -208,6 +208,13 @@ struct FocusEvent: Identifiable, Codable, Hashable {
         isReminder == true || inferredDuration == true
     }
 
+    /// Hasta cuándo sigue siendo lo de ahora. Sin término conocido se cuenta una hora: los
+    /// cinco minutos que se guardan son relleno para ordenar.
+    var lastsUntil: Date {
+        let end = inferredDuration == true ? nil : endTime
+        return end.flatMap { $0 > startTime ? $0 : nil } ?? startTime.addingTimeInterval(3600)
+    }
+
     init(
         id: UUID = UUID(),
         title: String,

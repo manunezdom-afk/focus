@@ -1,15 +1,16 @@
 import SwiftUI
 
 struct CalendarioView: View {
-    /// Modos de visualización del Calendario. Día/Semana/Mes son los típicos.
+    /// Semana y Mes muestran lo ocupado; Libre, cuándo hay tiempo y qué cabe. No hay un modo
+    /// «Día»: repetía lo de Hoy y lo del día elegido en Semana (pedido del dueño, 23-12-2026).
     enum ViewMode: String, CaseIterable, Identifiable {
-        case day, week, month
+        case week, month, free
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .day: return "Día"
             case .week: return "Semana"
             case .month: return "Mes"
+            case .free: return "Libre"
             }
         }
     }
@@ -19,8 +20,15 @@ struct CalendarioView: View {
     @EnvironmentObject private var nav: NavigationCoordinator
     @State private var selectedDate: Date = Calendar.current.startOfDay(for: Date())
     @State private var viewMode: ViewMode = .week
-    @State private var showCreateEvent = false
+    @State private var creating: NewEvent?
     @State private var editingEvent: FocusEvent? = nil
+
+    private struct NewEvent: Identifiable {
+        let id = UUID()
+        let date: Date
+        /// El rato libre que tocó.
+        var slot: DateInterval?
+    }
 
     private var displayEvents: [FocusEvent] {
         store.eventsFor(date: selectedDate).filter { $0.status != .cancelled }
@@ -43,7 +51,7 @@ struct CalendarioView: View {
                                 .padding(.horizontal, Theme.Spacing.xl)
                                 .accessibilityIdentifier("agenda.saveError")
                         }
-                        FocusPageIntro(title: "Agenda", subtitle: monthYearLabel, symbol: "calendar")
+                        FocusPageIntro(title: "Agenda", subtitle: viewMode == .free ? "Tu tiempo libre" : monthYearLabel, symbol: "calendar")
                             .padding(.horizontal, Theme.Spacing.xl)
 
                         modePicker
@@ -51,12 +59,13 @@ struct CalendarioView: View {
 
                         Group {
                             switch viewMode {
-                            case .day:
-                                dayMode
                             case .week:
                                 weekMode
                             case .month:
                                 monthMode
+                            case .free:
+                                FreeTimeView { creating = NewEvent(date: $0.start, slot: $0) }
+                                    .padding(.horizontal, Theme.Spacing.xl)
                             }
                         }
 
@@ -75,15 +84,15 @@ struct CalendarioView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showCreateEvent = true } label: {
+                    Button { creating = NewEvent(date: viewMode == .free ? Date() : selectedDate) } label: {
                         Image(systemName: "plus").frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityLabel("Nuevo evento")
                     .accessibilityIdentifier("event.new")
                 }
             }
-            .sheet(isPresented: $showCreateEvent) {
-                NuevoEventoSheet(initialDate: selectedDate) { newEvent in
+            .sheet(item: $creating) { new in
+                NuevoEventoSheet(initialDate: new.date, slot: new.slot) { newEvent in
                     let saved = store.addEvent(newEvent)
                     if saved {
                         toast.success("Evento creado")
@@ -106,20 +115,17 @@ struct CalendarioView: View {
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Theme.Colors.background)
             }
-            .task(id: nav.selectedTab) {
-                if nav.selectedTab == .calendario {
-                    // Consumir una fecha pendiente (ej. usuario tocó el
-                    // preview "Mañana" de Mi Día). Salto inmediato al día
-                    // pedido + modo `.day` para que el usuario aterrice en
-                    // la agenda concreta y no en el selector de semana.
-                    if let pending = nav.pendingCalendarDate {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            selectedDate = Calendar.current.startOfDay(for: pending)
-                            viewMode = .day
-                        }
-                        nav.pendingCalendarDate = nil
-                    }
+            // El día que pidió desde Hoy o al tocar un aviso, también si ya estaba en Agenda:
+            // en Semana si está en la tira; si no, en Mes.
+            .onChange(of: nav.pendingCalendarDate, initial: true) { _, pending in
+                guard let pending else { return }
+                let day = Calendar.current.startOfDay(for: pending)
+                let away = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: day).day ?? 0
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    selectedDate = day
+                    viewMode = dayOffsets.contains(away) ? .week : .month
                 }
+                nav.pendingCalendarDate = nil
             }
         }
     }
@@ -137,16 +143,6 @@ struct CalendarioView: View {
     }
 
     // MARK: - Modes
-
-    /// Modo "Día": fecha grande arriba + lista de eventos del día.
-    private var dayMode: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            dateDetailHeader
-                .padding(.horizontal, Theme.Spacing.xl)
-            dayContent
-                .padding(.horizontal, Theme.Spacing.xl)
-        }
-    }
 
     /// Modo "Semana": selector de 14 días + detalle del día seleccionado.
     private var weekMode: some View {
@@ -244,7 +240,7 @@ struct CalendarioView: View {
                 title: "Día libre",
                 message: "No tienes eventos en este día. Buen momento para foco o descanso.",
                 actionLabel: "Nuevo evento",
-                action: { showCreateEvent = true }
+                action: { creating = NewEvent(date: selectedDate) }
             )
             .frame(minHeight: 280)
         } else {
@@ -311,9 +307,20 @@ struct CalendarioView: View {
                 .padding(.vertical, 2)
             }
             .onAppear {
-                proxy.scrollTo(0, anchor: .leading)
+                proxy.scrollTo(selectedOffset ?? 0, anchor: selectedOffset == nil ? .leading : .center)
+            }
+            .onChange(of: selectedDate) { _, _ in
+                guard let selectedOffset else { return }
+                withAnimation(.easeInOut(duration: 0.22)) { proxy.scrollTo(selectedOffset) }
             }
         }
+    }
+
+    /// Cuántos días hay hasta el elegido, si no es hoy y está en la tira.
+    private var selectedOffset: Int? {
+        let calendar = Calendar.current
+        let away = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: selectedDate).day ?? 0
+        return away != 0 && dayOffsets.contains(away) ? away : nil
     }
 
     private var dayOffsets: [Int] {
@@ -443,19 +450,20 @@ struct NuevoEventoSheet: View {
     /// nil: la persona no ha tocado el aviso.
     @State private var reminder: Int?
     @State private var alarm: Bool
+    @State private var completed: Bool
     @State private var saveError: String?
     @State private var saved = false
     @FocusState private var titleFocused: Bool
 
-    init(initialDate: Date, onSave: @escaping (FocusEvent) -> Bool) {
-        self.init(original: nil, initialDate: initialDate, onSave: onSave)
+    init(initialDate: Date, slot: DateInterval? = nil, onSave: @escaping (FocusEvent) -> Bool) {
+        self.init(original: nil, initialDate: initialDate, slot: slot, onSave: onSave)
     }
 
     init(editing event: FocusEvent, onSave: @escaping (FocusEvent) -> Bool) {
         self.init(original: event, initialDate: event.startTime, onSave: onSave)
     }
 
-    private init(original: FocusEvent?, initialDate: Date, onSave: @escaping (FocusEvent) -> Bool) {
+    private init(original: FocusEvent?, initialDate: Date, slot: DateInterval? = nil, onSave: @escaping (FocusEvent) -> Bool) {
         self.original = original
         self.onSave = onSave
         let calendar = Calendar.current
@@ -466,15 +474,16 @@ struct NuevoEventoSheet: View {
         } else {
             defaultStart = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: initialDate) ?? initialDate
         }
-        let start = original?.startTime ?? defaultStart
+        let start = original?.startTime ?? slot?.start ?? defaultStart
         _title = State(initialValue: original?.title ?? "")
         _location = State(initialValue: original?.location ?? "")
         _notes = State(initialValue: original?.notes ?? "")
         _startTime = State(initialValue: start)
-        _endTime = State(initialValue: original?.endTime ?? start.addingTimeInterval(3600))
+        _endTime = State(initialValue: original?.endTime ?? slot?.end ?? start.addingTimeInterval(3600))
         _hasEndTime = State(initialValue: original.map { $0.endTime != nil && !$0.displayAsPointInTime } ?? true)
         _section = State(initialValue: original?.section ?? .personal)
         _alarm = State(initialValue: original?.alarm == true)
+        _completed = State(initialValue: original?.status == .done)
     }
 
     var body: some View {
@@ -499,6 +508,11 @@ struct NuevoEventoSheet: View {
                         .lineLimit(1...5)
                         .titleField($title, focused: $titleFocused)
                         .accessibilityIdentifier("event.title")
+                    // Completado por error no había cómo volver atrás, y ya no avisaba.
+                    if original?.status == .done {
+                        Toggle("Completado", isOn: $completed)
+                            .accessibilityIdentifier("event.completed")
+                    }
                 }
 
                 Section {
@@ -585,6 +599,15 @@ struct NuevoEventoSheet: View {
                 }
             }
         }
+        // Un gesto hacia abajo cerraba la hoja y borraba lo escrito. «Cancelar» sigue cerrando.
+        .interactiveDismissDisabled(hasChanges)
+    }
+
+    private var hasChanges: Bool {
+        guard let original else {
+            return [title, notes, location].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
+        return draft != original || reminder != nil || alarm != (original.alarm == true)
     }
 
     /// Si el término estaba antes del inicio, la persona lo puso primero: ya dijo a qué
@@ -673,6 +696,7 @@ struct NuevoEventoSheet: View {
         if clean(location) != clean(original?.location) { event.location = clean(location) }
         event.startTime = startTime
         event.section = section
+        if original?.status == .done, !completed { event.status = .scheduled }
         let originalHasEnd = original.map { $0.endTime != nil && !$0.displayAsPointInTime } ?? true
         if original == nil || hasEndTime != originalHasEnd || startTime != original?.startTime || (hasEndTime && endTime != original?.endTime) {
             event.endTime = hasEndTime ? endTime : nil
@@ -866,20 +890,10 @@ struct EventDeletionUndoBanner: View {
     let identifier: String
 
     var body: some View {
-        HStack {
-            Text(receipt.event.effectiveSource == .local ? "Evento eliminado" : "Eliminado de Focus")
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Button {
-                if !store.undoEventDeletion(receipt) {
-                    toast.show(.warning(store.localSaveError ?? "Ya no se puede deshacer este cambio."))
-                }
-            } label: { Text("Deshacer").focusTapTarget() }
-            .font(.subheadline.weight(.semibold))
-            .accessibilityIdentifier(identifier)
+        UndoBanner(text: receipt.event.effectiveSource == .local ? "Evento eliminado" : "Eliminado de Focus", identifier: identifier) {
+            if !store.undoEventDeletion(receipt) {
+                toast.show(.warning(store.localSaveError ?? "Ya no se puede deshacer este cambio."))
+            }
         }
-        .padding(.horizontal, 16)
-        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 }

@@ -6,7 +6,7 @@ const nonempty = value => typeof value === 'string' && value.trim().length > 0
 const copy = value => JSON.parse(JSON.stringify(value))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const failure = message => ({ ok: false, message, receipts: [] })
-export const SAVE_FAILED = 'No pude guardar todos los cambios en este dispositivo. Revisa tus pendientes antes de repetirlos.'
+export const SAVE_FAILED = 'No pude guardar todos los cambios en este dispositivo. Revisa tus tareas antes de repetirlos.'
 
 // Deterministic UUID-shaped entity IDs keep replayed creations idempotent.
 // These identifiers are not credentials or authorization tokens.
@@ -137,7 +137,7 @@ const asksWhatWasDone = text => /\b(?:guard|agend|anot|cre|borr|elimin|cambi|mov
   .test(String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())
 export function prepareAssistantResponse(data, context = {}, { requestId, message, forceReview = false } = {}) {
   if (!object(data) || (data.requestId && String(data.requestId).toLowerCase() !== String(requestId).toLowerCase())) return failure('No pude verificar la respuesta. Inténtalo de nuevo.')
-  if (data.smartActionsBlocked || data.smart_actions_blocked) return failure('Las acciones de IA no están disponibles con tu límite actual. Puedes crear el pendiente manualmente.')
+  if (data.smartActionsBlocked || data.smart_actions_blocked) return failure('Las acciones de IA no están disponibles con tu límite actual. Puedes crear la tarea manualmente.')
   if (data.proposalDecision) {
     const decision = data.proposalDecision
     if (!context.pendingReview || decision.id !== context.pendingReview.id || !['confirm', 'discard'].includes(decision.decision) ||

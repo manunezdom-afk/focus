@@ -94,6 +94,19 @@ final class FirstRunTests: XCTestCase {
         XCTAssertEqual(guest.next, .capture)
     }
 
+    /// Conocerla va después del nombre, se cumple con tres temas y no se ofrece con la memoria apagada.
+    func testAnsweringAFewQuestionsIsAStep() {
+        func steps(_ topics: Int?) -> FirstSteps {
+            FirstSteps(hasSavedSomething: true, calendarConnected: true, remindersReady: true, hasAccount: true,
+                       asksName: true, nameAnswered: true, topicsAnswered: topics)
+        }
+        XCTAssertEqual(steps(0).steps.prefix(3), [.capture, .name, .know])
+        XCTAssertFalse(steps(2).isComplete)
+        XCTAssertTrue(steps(3).isComplete)
+        XCTAssertFalse(steps(nil).steps.contains(.know))
+        XCTAssertTrue(steps(nil).isComplete)
+    }
+
     func testActivatingShowsTheListAgainEvenIfItWasHidden() throws {
         let suite = "FirstRunTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -71,7 +71,8 @@ enum DayNotePlanner {
     }
 
     /// Hoy y mañana, para que mañana llegue algo aunque la persona no abra Focus.
-    static func moments(events: [FocusEvent], notes: [DayNote], now: Date, perDay: Int, calendar: Calendar) -> [Moment] {
+    static func moments(events: [FocusEvent], notes: [DayNote], now: Date, perDay: Int, calendar: Calendar,
+                        hours: (open: Int, close: Int) = (0, 24 * 60)) -> [Moment] {
         let active = events.filter { $0.status != .cancelled }
         var found: [(at: Date, after: UUID?)] = [], first: Date?
         for offset in 0...1 {
@@ -80,6 +81,7 @@ enum DayNotePlanner {
             guard already.count < perDay else { continue }
             func open(_ at: Date) -> Bool {
                 at.timeIntervalSince(now) >= 10 * 60 && isFree(at, events: active)
+                    && (hours.open...hours.close).contains(minutes(at, calendar))
                     && already.allSatisfy { abs($0.at.timeIntervalSince(at)) >= spacing }
             }
             // El primer mensaje llega al rato de activarlos, para saber cómo son.
@@ -97,7 +99,7 @@ enum DayNotePlanner {
             // Lo que se repite cada semana no es noticia; lo de una sola vez, sí.
             let ended = active.compactMap { event -> (at: Date, after: UUID?)? in
                 guard event.isReminder != true, event.effectiveSource == .local, !isRoutine(event, in: active) else { return nil }
-                let end = finish(of: event)
+                let end = event.lastsUntil
                 guard calendar.isDate(end, inSameDayAs: day), (9 * 60 + 30...20 * 60 + 45).contains(minutes(end, calendar)) else { return nil }
                 let at = end.addingTimeInterval(afterEvent)
                 return open(at) ? (at, event.id) : nil
@@ -134,12 +136,6 @@ enum DayNotePlanner {
         return accepted.sorted { $0.at < $1.at }
     }
 
-    private static func finish(of event: FocusEvent) -> Date {
-        // Sin duración conocida se cuenta una hora.
-        let end = event.inferredDuration == true ? nil : event.endTime
-        return end.flatMap { $0 > event.startTime ? $0 : nil } ?? event.startTime.addingTimeInterval(3600)
-    }
-
     private static func minutes(_ date: Date, _ calendar: Calendar) -> Int {
         calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
     }
@@ -150,7 +146,7 @@ enum DayNotePlanner {
             if event.isReminder == true { return abs(event.startTime.timeIntervalSince(at)) >= 15 * 60 }
             let alerts = event.alertOffsets(standard: EventAlertStyle.beforeAndStart.offsets)
                 .map { event.startTime.addingTimeInterval(-Double($0) * 60) }
-            return !(at > event.startTime.addingTimeInterval(-20 * 60) && at < finish(of: event).addingTimeInterval(10 * 60))
+            return !(at > event.startTime.addingTimeInterval(-20 * 60) && at < event.lastsUntil.addingTimeInterval(10 * 60))
                 && alerts.allSatisfy { abs($0.timeIntervalSince(at)) >= 15 * 60 }
         }
     }

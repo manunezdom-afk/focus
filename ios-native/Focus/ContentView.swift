@@ -34,6 +34,7 @@ struct ContentView: View {
             #endif
         }
         .environment(\.focusSignIn) {
+            auth.willSignIn()
             showSignIn = true
             if auth.endedSession == nil { auth.exitDemo() } else { auth.signInAgain() }
         }
@@ -55,6 +56,8 @@ struct ContentView: View {
                     showSignIn = false
                     auth.returnToEndedSession()
                 })
+                // «Cambiar correo» en un código recuperado al abrir vuelve al campo, no a la bienvenida.
+                .onAppear { showSignIn = true }
             } else {
                 OnboardingView(onSignIn: { showSignIn = true })
             }

@@ -68,6 +68,177 @@ final class FocusDataStoreTests: XCTestCase {
         restarted.applyAuthChange(accessToken: nil, userId: nil)
     }
 
+    // MARK: - Lo escrito sin enviar
+
+    /// Escribir sin cuenta, tocar crearla y que iOS cierre la app al buscar el código: el texto espera
+    /// en la cuenta que se abre, y en ninguna otra.
+    func testWhatWasWrittenWithoutAnAccountWaitsInTheNewOneOnly() {
+        let fake = SyncFake(), store = makeStore(fake), mine = UUID()
+        defer { UserDefaults.standard.removeObject(forKey: FocusDataStore.signInDraftsKey) }
+        store.noteText("Comprar pan y leche", in: "capture")
+        store.holdDraftsForSignIn()
+
+        let reopened = makeStore(fake)
+        XCTAssertEqual(reopened.unsentDraft(in: "capture"), "Comprar pan y leche")
+        reopened.applyAuthChange(accessToken: "test-only", userId: mine)
+        XCTAssertEqual(reopened.unsentDraft(in: "capture"), "Comprar pan y leche")
+        reopened.applyAuthChange(accessToken: nil, userId: nil)
+        XCTAssertNil(reopened.unsentDraft(in: "capture"), "Ya no es de quien usa el iPhone sin cuenta")
+        reopened.applyAuthChange(accessToken: "test-only", userId: UUID())
+        XCTAssertNil(reopened.unsentDraft(in: "capture"), "Ni de otra cuenta")
+
+        // Pedirlo hace dos horas no cuenta: puede ser otra persona.
+        reopened.applyAuthChange(accessToken: nil, userId: nil)
+        reopened.noteText("Llamar a Ana", in: "capture")
+        reopened.holdDraftsForSignIn(now: Date().addingTimeInterval(-7_200))
+        reopened.applyAuthChange(accessToken: "test-only", userId: UUID())
+        XCTAssertNil(reopened.unsentDraft(in: "capture"))
+        reopened.applyAuthChange(accessToken: nil, userId: nil)
+    }
+
+    /// Contestó «Que me conozcas mejor» sin cuenta y la acaba de abrir: lo que Focus sabe sigue con ella.
+    func testAnswersGoWithTheAccountThePersonJustOpened() throws {
+        let store = makeStore(SyncFake()), memory = NovaMemoryStore.shared
+        defer { UserDefaults.standard.removeObject(forKey: FocusDataStore.signInDraftsKey); memory.clearAll() }
+        memory.reloadForCurrentAccount()
+        memory.clearAll()
+        try memory.answer(.gustos, options: ["leer"], own: "")
+        store.holdDraftsForSignIn()
+        store.applyAuthChange(accessToken: "test-only", userId: UUID())
+        XCTAssertEqual(memory.activeMemories.map(\.value), ["Te gusta leer"])
+        XCTAssertEqual(store.aboutMe.answered, 1)
+        memory.clearAll()
+        store.applyAuthChange(accessToken: nil, userId: nil)
+        XCTAssertTrue(memory.activeMemories.isEmpty, "No quedan para quien use el iPhone sin cuenta")
+
+        // Quien contestó hace dos horas puede ser otra persona.
+        try memory.answer(.gustos, options: ["cocinar"], own: "")
+        store.holdDraftsForSignIn(now: Date().addingTimeInterval(-7_200))
+        store.applyAuthChange(accessToken: "test-only", userId: UUID())
+        XCTAssertTrue(memory.activeMemories.isEmpty)
+        store.applyAuthChange(accessToken: nil, userId: nil)
+    }
+
+    /// La sesión se cerró en otro aparato: «Entra otra vez» reemplaza las pantallas y no puede borrar lo escrito.
+    func testWhatWasWrittenSurvivesSigningInAgain() {
+        let store = makeStore(SyncFake()), mine = UUID()
+        store.applyAuthChange(accessToken: "test-only", userId: mine)
+        store.noteText("Llamar al banco", in: "nova")
+        store.holdDraftsForSignIn()
+        store.applyAuthChange(accessToken: "test-again", userId: mine)
+        XCTAssertEqual(store.unsentDraft(in: "nova"), "Llamar al banco")
+        XCTAssertNil(store.unsentDraft(in: "capture"))
+        store.applyAuthChange(accessToken: nil, userId: nil)
+    }
+
+    /// El código llega por correo: si iOS cierra Focus mientras se busca, al volver hay dónde escribirlo.
+    func testTheCodeScreenComesBackForHalfAnHour() {
+        let now = Date()
+        defer { AuthStore.rememberCode(sentTo: nil) }
+        AuthStore.rememberCode(sentTo: "ana@example.com", at: now)
+        XCTAssertEqual(AuthStore.emailAwaitingCode(now: now.addingTimeInterval(300)), "ana@example.com")
+        XCTAssertNil(AuthStore.emailAwaitingCode(now: now.addingTimeInterval(31 * 60)))
+        AuthStore.rememberCode(sentTo: nil)
+        XCTAssertNil(AuthStore.emailAwaitingCode(now: now))
+    }
+
+    // MARK: - Completar, recuperar y borrar
+
+    /// «Sin aviso» elegido en el build 54 volvía a avisar desde el 55.
+    func testNoAlertChosenInAnOlderBuildStaysOff() {
+        let store = makeStore(SyncFake()), start = Date().addingTimeInterval(7_200)
+        store.addEvent(FocusEvent(title: "Clase", startTime: start, isReminder: false))
+        store.addEvent(FocusEvent(title: "Dentista", startTime: start.addingTimeInterval(60)))
+        FocusLocalStore.flush()
+        let reopened = makeStore(SyncFake())
+        XCTAssertEqual(reopened.events.map(\.reminderOffsets), [[], nil])
+        XCTAssertEqual(reopened.events.first?.alertLabel, "Sin aviso")
+    }
+
+    func testANewHourBringsBackSomethingCompleted() throws {
+        let store = makeStore(SyncFake())
+        var call = FocusEvent(title: "Llamar a mamá", startTime: Date().addingTimeInterval(-3_600), status: .done, isReminder: true)
+        store.addEvent(call)
+        call.notes = "Preguntar por el viaje"
+        XCTAssertTrue(store.updateEvent(call))
+        XCTAssertEqual(store.events.first?.status, .done, "Cambiar una nota no lo revive")
+        call.startTime = Date().addingTimeInterval(86_400)
+        XCTAssertTrue(store.updateEvent(call))
+        XCTAssertEqual(store.events.first?.status, .scheduled, "Ponerle otra hora es querer que avise")
+    }
+
+    func testCompletingARepeatedReminderAlsoClosesTheOnesBefore() throws {
+        let store = makeStore(SyncFake()), calendar = Calendar.current
+        let noon = try XCTUnwrap(calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
+        let pills = [-3, -2, -1, 1].map {
+            FocusEvent(title: "Pastilla", startTime: calendar.date(byAdding: .day, value: $0, to: noon)!, isReminder: true)
+        }
+        let other = FocusEvent(title: "Regar las plantas", startTime: pills[0].startTime, isReminder: true)
+        for event in pills + [other] { store.addEvent(event) }
+        XCTAssertTrue(store.completeReminder(pills[2]))
+        XCTAssertEqual(Set(store.events.filter { $0.status == .done }.map(\.id)), Set(pills.prefix(3).map(\.id)))
+    }
+
+    /// Terminó el tratamiento y borró lo que quedaba: no se le ofrece agregarlo otra vez.
+    func testASeriesThePersonEndedIsNotOfferedAgain() throws {
+        let store = makeStore(SyncFake()), calendar = Calendar.current
+        let noon = try XCTUnwrap(calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
+        let pills = (-16...3).map { FocusEvent(title: "Antibiótico", startTime: calendar.date(byAdding: .day, value: $0, to: noon)!, isReminder: true) }
+        for pill in pills { store.addEvent(pill) }
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: noon)!
+        for pill in pills where pill.startTime >= tomorrow { XCTAssertTrue(store.deleteEvent(pill.id)) }
+        store.refreshHilanteInitiatives()
+        XCTAssertFalse(store.hilanteInitiatives.contains { $0.kind == .series }, store.hilanteInitiatives.map(\.message).joined(separator: "\n"))
+    }
+
+    /// Recién instalada, la app no sabe qué se completó: lo de días anteriores no vuelve en rojo, y lo que viene avisa.
+    func testAFreshInstallDoesNotBringBackOldReminders() async throws {
+        let fake = SyncFake(), account = UUID(), now = Date()
+        let old = FocusEvent(title: "Pagar la luz", startTime: now.addingTimeInterval(-3 * 86_400), isReminder: true)
+        let next = FocusEvent(title: "Dentista", startTime: now.addingTimeInterval(86_400), isReminder: true)
+        let meeting = FocusEvent(title: "Reunión", startTime: now.addingTimeInterval(-3 * 86_400), endTime: now.addingTimeInterval(-3 * 86_400 + 60))
+        fake.events = [old, next, meeting].map { RemoteFocusEvent(local: $0, userId: account) }
+        let store = makeStore(fake)
+        store.applyAuthChange(accessToken: "test-only", userId: account)
+        await store.fetchRemoteAndMerge()
+        func status(_ event: FocusEvent) -> EventStatus? { store.events.first { $0.id == event.id }?.status }
+        XCTAssertEqual(status(old), .done)
+        XCTAssertEqual(status(next), .scheduled)
+        XCTAssertEqual(status(meeting), .scheduled)
+        // Uno que este iPhone ya tenía sin marcar sigue sin marcar.
+        let mine = FocusEvent(title: "Llamar", startTime: now.addingTimeInterval(-2 * 86_400), isReminder: true)
+        store.addEvent(mine)
+        await store.fetchRemoteAndMerge()
+        // Después de esa primera vez, uno que no conocía se creó en otro aparato: sigue sin hacer.
+        let elsewhere = FocusEvent(title: "Pagar el arriendo", startTime: now.addingTimeInterval(-86_400), isReminder: true)
+        fake.events.append(RemoteFocusEvent(local: elsewhere, userId: account))
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(status(mine), .scheduled)
+        XCTAssertEqual(status(elsewhere), .scheduled)
+        store.applyAuthChange(accessToken: nil, userId: nil)
+    }
+
+    func testADeletedTaskComesBackToItsPlace() async throws {
+        let fake = SyncFake(), account = UUID(), store = makeStore(fake)
+        store.applyAuthChange(accessToken: "test-only", userId: account)
+        let tasks = ["Uno", "Dos", "Tres"].map { FocusTask(title: $0) }
+        tasks.reversed().forEach { XCTAssertTrue(store.addTask($0)) }
+        let receipt = try XCTUnwrap(store.deleteTaskWithUndo(tasks[1].id))
+        XCTAssertEqual(store.tasks.map(\.title), ["Uno", "Tres"])
+        XCTAssertTrue(store.undoTaskDeletion(receipt))
+        XCTAssertEqual(store.tasks, tasks)
+        XCTAssertNil(store.pendingTaskDeletion)
+        XCTAssertFalse(store.undoTaskDeletion(receipt), "Una sola vez")
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(Set(store.tasks.map(\.id)), Set(tasks.map(\.id)))
+        XCTAssertEqual(store.pendingSyncCount, 0)
+
+        let last = try XCTUnwrap(store.deleteTaskWithUndo(tasks[0].id))
+        store.applyAuthChange(accessToken: nil, userId: nil)
+        XCTAssertFalse(store.undoTaskDeletion(last), "Al cambiar de cuenta ya no se puede")
+        XCTAssertTrue(store.tasks.isEmpty)
+    }
+
     func testEditDuringUploadIsSentAfterEarlierRevision() async throws {
         let fake = SyncFake()
         let store = makeStore(fake)
@@ -459,11 +630,11 @@ final class FocusDataStoreTests: XCTestCase {
     func testMovingARingingAlarmPlacesItAtTheNewHour() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["FOCUS_REAL_ALERTS"] == "1", "Solo con las alarmas de verdad")
         try XCTSkipUnless(AlarmService.shared.access == .authorized, "Falta el permiso de alarmas")
-        var event = FocusEvent(title: "Despertar QA", startTime: Date().addingTimeInterval(4), reminderOffsets: [0], alarm: true)
+        var event = FocusEvent(title: "Despertar QA", startTime: Date().addingTimeInterval(20), reminderOffsets: [0], alarm: true)
         let placed = await AlarmService.shared.synchronize([event])
         XCTAssertEqual(placed, [event.id])
         func state() -> [String: String]? { AlarmService.shared.labAlarms.first { $0["id"] == event.id.uuidString } }
-        for _ in 0..<60 where state()?["estado"] != "alerting" { try await Task.sleep(for: .milliseconds(250)) }
+        for _ in 0..<160 where state()?["estado"] != "alerting" { try await Task.sleep(for: .milliseconds(250)) }
         XCTAssertEqual(state()?["estado"], "alerting")
         AlarmService.shared.labSnooze(event.id)
         for _ in 0..<20 where state()?["estado"] != "countdown" { try await Task.sleep(for: .milliseconds(250)) }

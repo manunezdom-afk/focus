@@ -221,6 +221,11 @@ struct HilanteTextInput: UIViewRepresentable {
 
         func textViewDidChange(_ textView: UITextView) {
             guard let view = textView as? ComposerTextView, !view.isWriting else { return }
+            if view.isDictating, let dictation = parent.dictation {
+                // iOS a veces avisa de un cambio que no cambió nada: eso no es escribir.
+                guard view.text != dictation.shown.text else { return }
+                if view.isClosing || !view.isFirstResponder, dictation.corrected(view.text) { return }
+            }
             // Primero lo escrito: si no, un mensaje que falló mientras se dictaba cree que el campo está libre.
             parent.onTextChange(textView.text)
             if view.isDictating { parent.dictation?.typed() }
@@ -228,12 +233,15 @@ struct HilanteTextInput: UIViewRepresentable {
             view.refreshLayout()
         }
         func textViewDidChangeSelection(_ textView: UITextView) {
-            guard let view = textView as? ComposerTextView, view.isDictating, !view.isWriting,
+            guard let view = textView as? ComposerTextView, view.isDictating, !view.isWriting, !view.isClosing,
                   view.selectedRange != view.writtenSelection else { return }
             parent.dictation?.touched()
         }
         func textViewDidBeginEditing(_ textView: UITextView) {
-            if (textView as? ComposerTextView)?.isDictating == true { parent.dictation?.touched() }
+            // Al cerrar una pregunta («¿Qué hago con lo que dictaste?») iOS abre otra vez el teclado que
+            // estaba abierto: nadie tocó el texto, y se sigue escuchando.
+            if let view = textView as? ComposerTextView, view.isDictating,
+               !view.dictatesWithKeyboard || view.selectedRange != view.writtenSelection { parent.dictation?.touched() }
             parent.onFocusChange(true)
         }
         func textViewDidEndEditing(_ textView: UITextView) { parent.onFocusChange(false) }
@@ -248,6 +256,10 @@ struct HilanteTextInput: UIViewRepresentable {
         private var pen: DictationPen?
         /// El cursor que dejó el dictado: si aparece en otra parte, lo movió la persona.
         private(set) var writtenSelection = NSRange()
+        /// El teclado se está cerrando: lo que cambie ahora lo cambia él, no la persona.
+        private(set) var isClosing = false
+        /// El teclado ya estaba abierto al empezar a dictar.
+        private(set) var dictatesWithKeyboard = false
         /// La persona subió a leer lo dictado: el campo se queda ahí hasta que llegue algo nuevo.
         var isReading = false
         var isDictating: Bool { pen?.isDrying == false }
@@ -269,6 +281,12 @@ struct HilanteTextInput: UIViewRepresentable {
             pen?.aim()
         }
 
+        @discardableResult override func resignFirstResponder() -> Bool {
+            isClosing = true
+            defer { isClosing = false }
+            return super.resignFirstResponder()
+        }
+
         // MARK: Dictado
 
         var dictationPhase = FieldDictation.Phase.off { didSet { pen?.phase = dictationPhase } }
@@ -277,6 +295,7 @@ struct HilanteTextInput: UIViewRepresentable {
             if markedTextRange != nil { unmarkText() }
             finishDrying()
             isReading = false
+            dictatesWithKeyboard = isFirstResponder
             // Deshacer volvería a rangos que el dictado ya movió.
             undoManager?.removeAllActions()
             // El cursor del sistema se guarda mientras se ve el que sigue la voz.
@@ -635,7 +654,7 @@ enum HilantePresentationFixture {
         }
         return NovaService.Result(reply: "", actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1, shouldAskUser: false,
             mode: .proposal, proposedActions: actions, requestId: UUID().uuidString,
-            followUpQuestion: "Repartí tus pendientes entre mañana y pasado, y moví la reunión para que no se cruce. ¿Te parece?")
+            followUpQuestion: "Repartí tus tareas entre mañana y pasado, y moví la reunión para que no se cruce. ¿Te parece?")
     }
 
     /// Se llama al aparecer Hoy y otra vez al revisar la cuenta: en iOS 17 y 18 eso pasa

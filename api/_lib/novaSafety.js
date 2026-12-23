@@ -51,7 +51,7 @@ export function sanitizeNovaRequest(raw) {
       id: text(t.id, 64), label: text(t.label, 120), done: t.done === true,
       date: text(t.date, 10), time: text(t.time, 20), priority: text(t.priority, 12), category: text(t.category, 20),
     })),
-    userMemories: list(raw.userMemories, 20).map(m => text(m, 200)).filter(Boolean),
+    userMemories: list(raw.userMemories, 30).map(m => text(m, 200)).filter(Boolean),
     memories: list(raw.memories, 20).filter(m => m && typeof m.content === 'string')
       .map(m => ({ key: text(m.key, 80), content: text(m.content, 200) })),
     discussedEventIds: list(raw.discussedEventIds, 5).map(id => text(id, 64)).filter(Boolean),

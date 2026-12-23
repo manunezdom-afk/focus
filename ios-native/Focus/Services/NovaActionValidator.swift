@@ -48,7 +48,7 @@ enum NovaActionValidator {
                         parentTaskId: task.parentTaskId, dateString: task.dateString))) : .rejected(unclearDay)
                 } else { outcome = .rejected(unnamed) }
             case .saveMemory(let key, let value, _):
-                outcome = NovaMemoryPrivacy.canRemember(key + " " + value, userText: userText) ? .safe(action)
+                outcome = NovaMemoryPrivacy.canRemember(key: key, value: value, userText: userText) ? .safe(action)
                     : .rejected("es información sensible y solo la recuerdo si me lo pides directamente")
             case .unsupported:
                 outcome = .rejected("todavía no puedo hacerlo")
@@ -492,15 +492,34 @@ enum NovaActionValidatorTests {
 /// This policy applies to proposed memories, not to the user's messages or
 /// tasks. Casual disclosures must not create a durable sensitive profile.
 enum NovaMemoryPrivacy {
-    static func isSensitive(_ text: String) -> Bool {
-        text.range(of: #"(?i)\b(?:salud|diagn[oó]stic\w*|enfermedad\w*|c[aá]ncer|diabetes|vih|embaraz\w*|medicaci[oó]n|antidepresiv\w*|psic[oó]log\w*|psiquiatr\w*|terapeuta|terapia|depresi[oó]n|ansiedad|sexual\w*|orientaci[oó]n|religi[oó]n|cat[oó]lic\w*|musulm[aá]n\w*|jud[ií]\w*|pol[ií]tic\w*|partido pol[ií]tico|sueldo|salario|deuda\w*|cuenta bancaria|rut|pasaporte|documento de identidad|contrase[nñ]a|password|tarjeta de cr[eé]dito|pin|cvv|token|clave privada)\b"#,
-                   options: .regularExpression) != nil
+    private static func has(_ pattern: String, _ text: String) -> Bool {
+        AboutMe.fold(text).range(of: pattern, options: .regularExpression) != nil
     }
 
-    static func canRemember(_ text: String, userText: String) -> Bool {
+    /// Igual que en el servidor. Una alergia no está: lo que se puede comer sirve para proponer.
+    static func isSensitive(_ text: String) -> Bool {
+        has(#"\b(?:salud|diagnostic\w*|enfermedad\w*|cancer|diabet\w*|asma|asmatic\w*|epilep\w*|hipertens\w*|tdah|autis\w*|vih|embaraz\w*|medicaci\w*|medicament\w*|pastillas?|remedios?|insulina|antidepresiv\w*|psicolog\w*|psiquiatr\w*|terapeutas?|terapia|depresi\w*|ansiedad|sexual\w*|orientacion|religio\w*|catolic\w*|musulman\w*|judi[ao]s?|politic\w*|sueldo|salario|deudas?|credito|prestamo|hipoteca|cuenta bancaria|rut|pasaporte|documento de identidad)\b|\b(?:gan[oa]s?|deb[oe]s?|me pagan|te pagan)\b[^.\n]{0,20}\d[\d.]{2,}|\b(?:gan[oa]s?|deb[oe]s?|me pagan|te pagan)\b[^.\n]{0,20}\bmil(?:lon(?:es)?)?\b"#, text)
+            || isSecret(text)
+    }
+
+    /// Una clave o el número de una tarjeta: no se guardan nunca.
+    private static func isSecret(_ text: String) -> Bool {
+        has(#"\b(?:contrasenas?|password|pin|cvv|token|tarjeta de credito)\b|\bclaves? (?:privada|secreta)\b|\bclaves?\b[^.\n]{0,30}\d{3,}|(?:\d[ -]?){13,19}"#, text)
+    }
+
+    /// Lo que estudia o en qué trabaja no es delicado: «Estudias psicología», «trabajas en salud».
+    /// Sin esto, Focus preguntaba a qué se dedica y no podía recordar la respuesta.
+    static func isSensitive(key: String, value: String) -> Bool {
+        guard AboutTopic.named(in: key) == .ocupacion, has(#"^(?:estudias|trabajas|eres)\b"#, value) else { return isSensitive(key + " " + value) }
+        return isSensitive(AboutMe.fold(value).replacingOccurrences(of: #"\b(?:salud|psicolog\w*|psiquiatr\w*|terapeutas?|terapia|politic\w*|religio\w*|medicament\w*|credito)\b"#, with: "", options: .regularExpression))
+    }
+
+    static func canRemember(_ text: String, userText: String) -> Bool { canRemember(key: "", value: text, userText: userText) }
+
+    static func canRemember(key: String, value: String, userText: String) -> Bool {
         // Authentication/payment secrets never belong in conversational memory.
-        if text.range(of: #"(?i)\b(?:contrase[nñ]a|password|pin|cvv|token|clave privada|tarjeta de cr[eé]dito|pin|cvv|token|clave privada)\b"#, options: .regularExpression) != nil { return false }
-        guard isSensitive(text) else { return true }
+        if isSecret(key + " " + value) { return false }
+        guard isSensitive(key: key, value: value) else { return true }
         return userText.range(of: #"(?i)^\s*(?:quiero que (?:recuerdes|guardes)|recuerda que|guarda (?:en tu memoria|que)|memoriza)\b"#,
                               options: .regularExpression) != nil
     }

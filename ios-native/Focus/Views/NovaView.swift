@@ -13,6 +13,7 @@ struct NovaView: View {
     @State private var quickSend: String?
     @State private var shown = Self.page
     @State private var showMemory = false
+    @State private var showQuestions = false
 
     /// Los mensajes que se dibujan de una vez: así el final siempre está en su lugar.
     private static let page = 30
@@ -61,7 +62,7 @@ struct NovaView: View {
                         // Sin conversación de hoy, el día parte con algo que pedir.
                         if !talkedToday && !isBusy && canAsk {
                             if !store.novaMessages.isEmpty { newDay }
-                            FocusStartersView(style: .cards) { quickSend = $0.request }
+                            FocusStartersView(style: .cards, onPick: pick)
                         }
                         Color.clear.frame(height: 1).id(Self.end)
                             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { edges.end = $0 }
@@ -75,7 +76,8 @@ struct NovaView: View {
                 // Cada toque en la pestaña lleva a lo último, también si ya estaba abierta.
                 .onChange(of: nav.novaOpenings, initial: true) { _, _ in
                     shown = Self.page
-                    showNewest(proxy)
+                    // Sin nada conversado se empieza por la presentación: en un iPhone chico quedaba cortada.
+                    if !store.novaMessages.isEmpty || isBusy { showNewest(proxy) }
                 }
                 .onChange(of: store.novaMessages.last?.id) { _, _ in showNewest(proxy) }
                 .onChange(of: store.isNovaTyping) { _, _ in showNewest(proxy) }
@@ -85,11 +87,11 @@ struct NovaView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(spacing: 10) {
                         if talkedToday && !isBusy && !writing && !dictating && draft.isEmpty && canAsk {
-                            FocusStartersView(style: .chips) { quickSend = $0.request }
+                            FocusStartersView(style: .chips, onPick: pick)
                         }
                         NovaCaptureField(text: $draft, identifier: "nova", placeholder: "Pregunta o pide un plan",
                                          onFocusChange: { writing = $0 }, onDictationChange: { dictating = $0 },
-                                         isCovered: nav.showSettings || showMemory, quickSend: $quickSend) {}
+                                         isCovered: nav.showSettings || showMemory || showQuestions, quickSend: $quickSend) {}
                             .padding(.horizontal, 16)
                     }
                     .padding(.top, 10)
@@ -113,7 +115,7 @@ struct NovaView: View {
                     Button { showMemory = true } label: {
                         Image(systemName: "brain.head.profile").foregroundStyle(Theme.Colors.textSecondary)
                     }
-                    .accessibilityLabel("Lo que \(AssistantBrand.displayName) recuerda de ti")
+                    .accessibilityLabel("Lo que \(AssistantBrand.displayName) sabe de ti")
                     .accessibilityIdentifier("nova.memory")
                 }
                 ToolbarItem(placement: .principal) {
@@ -133,12 +135,25 @@ struct NovaView: View {
             }
             .sheet(isPresented: $showMemory) {
                 NavigationStack {
-                    NovaMemoryListView()
+                    AboutMeView(onAsk: canAsk ? { showMemory = false; ask($0) } : nil)
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo") { showMemory = false } } }
                 }
             }
+            .sheet(isPresented: $showQuestions) { KnowMeView(onAsk: canAsk ? { ask($0) } : nil) }
             .onAppear(perform: consumePrompt)
             .onChange(of: nav.pendingNovaPrompt) { _, _ in consumePrompt() }
+        }
+    }
+
+    private func pick(_ starter: FocusStarter) {
+        if starter.id == FocusStarterPlanner.knowID { showQuestions = true } else { quickSend = starter.request }
+    }
+
+    /// Las preguntas se cierran y la conversación sigue: el campo no envía nada mientras está tapado.
+    private func ask(_ request: String) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            quickSend = request
         }
     }
 
@@ -194,13 +209,17 @@ struct NovaView: View {
                     .font(.title.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                Text("En Hoy anotas algo rápido. Aquí Focus mira tu agenda y tus pendientes, te arma un plan y tú decides si se guarda.")
+                Text("En Hoy anotas algo rápido. Aquí Focus mira tu agenda y tus tareas, te arma un plan y tú decides si se guarda.")
                     .font(.body).foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             // Sin cuenta no se puede pedir nada todavía: el lugar de las
             // sugerencias lo ocupa la invitación a crearla.
-            if !canAsk && store.novaAccountGateText == nil { accountInvitation }
+            if !canAsk && store.novaAccountGateText == nil {
+                accountInvitation
+                // Conocerla no necesita cuenta: lo que conteste sigue con ella cuando entre.
+                if !store.sessionEnded { FocusStartersView(style: .cards, onlyKnow: true, onPick: pick) }
+            }
         }.padding(.top, 4)
     }
 
@@ -212,7 +231,7 @@ struct NovaView: View {
                   systemImage: store.sessionEnded ? "person.crop.circle.badge.exclamationmark" : "person.crop.circle.badge.plus")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
             Text(store.sessionEnded ? "Tu sesión se cerró. Tus cosas siguen aquí, con sus avisos. Entras con un código que llega a tu correo."
-                 : "Es gratis y entras con un código que llega a tu correo. Mientras tanto puedes crear tareas y eventos a mano en Hoy, Pendientes y Agenda.")
+                 : "Es gratis y entras con un código que llega a tu correo. Mientras tanto puedes crear tareas y eventos a mano en Hoy, Tareas y Agenda.")
                 .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button(store.sessionEnded ? SessionEndedCard.action : "Crear cuenta o iniciar sesión") { focusSignIn() }
@@ -276,13 +295,17 @@ private struct DaySeparator: View {
 struct FocusStartersView: View {
     enum Style { case cards, chips }
     @EnvironmentObject private var store: FocusDataStore
+    @ObservedObject private var memory = NovaMemoryStore.shared
     let style: Style
+    var onlyKnow = false
     let onPick: (FocusStarter) -> Void
 
     private var starters: [FocusStarter] {
-        FocusStarterPlanner.starters(
+        let unknown = store.settings.novaMemoryEnabled ? AboutMe(memory.activeMemories).missing.count : nil
+        if onlyKnow { return [FocusStarterPlanner.know(unknown)].compactMap { $0 } }
+        return FocusStarterPlanner.starters(
             tasks: store.tasks, events: store.events + store.systemEvents,
-            memories: store.settings.novaMemoryEnabled ? NovaMemoryStore.shared.activeMemories.count : nil,
+            unknown: unknown,
             now: NovaResponder.referenceNow, limit: style == .cards ? 3 : FocusStarterPlanner.limit)
     }
 
@@ -528,6 +551,8 @@ struct NovaCaptureField: View {
     @State private var draftKeptAt = Date.distantPast
     /// Un mensaje falló mientras se dictaba: vuelve al campo al terminar, si quedó libre.
     @State private var failedMeanwhile = false
+    /// Lo último que se envió desde este campo.
+    @State private var sentHere: String?
     @State private var showConsent = false
     @State private var consentGeneration: UUID?
     @State private var pendingText: String?
@@ -549,7 +574,10 @@ struct NovaCaptureField: View {
         fieldWithState
             // Una hoja encima no hace desaparecer esta vista: el micrófono seguía escuchando detrás.
             .onChange(of: isCovered) { _, covered in if covered { dictation.leave(.leftScreen) } }
-            .onChange(of: store.novaLastFailedInput) { _, _ in restoreFailedMessage() }
+            .onChange(of: store.novaLastFailedInput) { failed, current in
+                // Se corrigió y se envió desde el otro campo: aquí quedaba la copia sin corregir, lista para enviarse.
+                if current == nil, store.isNovaTyping, trimmed == failed, sentHere != failed { empty() } else { restoreFailedMessage() }
+            }
             // Lo que había fallado ya salió, desde la tarjeta o desde el otro campo.
             .onChange(of: store.novaRetriedText) { _, sent in
                 guard let sent else { return }
@@ -620,6 +648,7 @@ struct NovaCaptureField: View {
                 FocusLocalStore.flush()
             }
             .onChange(of: text) { _, value in
+                store.noteText(value, in: identifier)
                 guard !dictation.isActive else {
                     // Mientras se dicta, la copia se guarda de a poco (`hear`). Lo que puso otra
                     // parte de la pantalla (un ejemplo) manda: se deja de escuchar.
@@ -631,7 +660,7 @@ struct NovaCaptureField: View {
             .onChange(of: store.novaAccountGateText) { previous, current in
                 // Al guardarlo como pendiente el texto ya tiene su lugar.
                 guard current == nil, store.novaLastFailedInput == nil, let previous else { return }
-                if text == previous { empty() } else { dictation.forgetOriginal(previous) }
+                if trimmed == previous { empty() } else { dictation.forgetOriginal(previous) }
             }
             .task {
                 // Ready speech recognition while the screen is idle, so the first
@@ -715,8 +744,8 @@ struct NovaCaptureField: View {
     /// pantalla aparece y limpia el campo, y entonces hay que reponerlo.
     private func restoreCarriedDraft() {
         guard text.isEmpty else { return }
-        if restoresCarriedDraft, let carried = store.carriedDraft { text = carried }
-        else if let kept = store.unsentDraft(in: identifier) { text = kept }
+        if let kept = store.unsentDraft(in: identifier) { text = kept }
+        else if restoresCarriedDraft, let carried = store.carriedDraft { text = carried }
     }
 
     /// Con el teclado abierto manda lo que se ve en el campo: para vaciarlo hay que cerrarlo.
@@ -764,8 +793,9 @@ struct NovaCaptureField: View {
             draftKeptAt = Date()
             store.keepDraft(words, in: identifier)
         case .ended:
-            // Con Focus oculta la copia se queda: iOS puede cerrarla antes de que la persona vuelva.
-            let isHidden = UIApplication.shared.applicationState == .background
+            // Con Focus o su pantalla ocultas la copia se queda: iOS puede cerrar la app, y al entrar
+            // con la cuenta la pantalla es otra.
+            let isHidden = dictation.hasLeft || UIApplication.shared.applicationState == .background
             store.keepDraft(isHidden ? dictation.shown.text : "", in: identifier)
             if isHidden { FocusLocalStore.flush() }
             if failedMeanwhile { restoreFailedMessage() }
@@ -795,6 +825,7 @@ struct NovaCaptureField: View {
 
     private func send(_ value: String, keepsDraft: Bool) {
         focused = false
+        sentHere = value
         dictation.dismissMessage()
         onSend()
         #if DEBUG
@@ -968,14 +999,19 @@ struct NovaFeedbackView: View {
     }
 
     private var progress: some View {
-        HStack(alignment: .center, spacing: 10) {
-            HilanteLivingMark(phase: isSurfaceActive ? .processing : .resting, size: 48)
-            if isSurfaceActive {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    progressText(prolonged: context.date.timeIntervalSince(progressStartedAt) >= 20)
+        // Con letra muy grande, «Cancelar» al lado partía las palabras.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
+        return layout {
+            HStack(alignment: .center, spacing: 10) {
+                HilanteLivingMark(phase: isSurfaceActive ? .processing : .resting, size: 48)
+                if isSurfaceActive {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        progressText(prolonged: context.date.timeIntervalSince(progressStartedAt) >= 20)
+                    }
+                } else {
+                    progressText(prolonged: false)
                 }
-            } else {
-                progressText(prolonged: false)
             }
             Button { store.cancelNovaRequest(preservingProposal: true, preservingInput: true) } label: {
                 Text("Cancelar").focusTapTarget(minWidth: 60)
@@ -1130,7 +1166,7 @@ struct NovaFeedbackView: View {
                 .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .accessibilityIdentifier("capture.gate.text")
             Text(store.sessionEnded ? "Tu sesión se cerró. Tus cosas siguen aquí, con sus avisos. Entras con un código que llega a tu correo."
-                 : "Con una cuenta gratis, Focus entiende lo que escribes o dictas y lo convierte en actividades y pendientes. Entras con un código que llega a tu correo.")
+                 : "Con una cuenta gratis, Focus entiende lo que escribes o dictas y lo convierte en actividades y tareas. Entras con un código que llega a tu correo.")
                 .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 10) {
@@ -1142,10 +1178,10 @@ struct NovaFeedbackView: View {
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
                 .accessibilityIdentifier("capture.gate.signIn")
                 Button {
-                    if store.saveAccountGateTextAsTask() { toast.success("Guardado en Pendientes") }
+                    if store.saveAccountGateTextAsTask() { toast.success("Guardada en Tareas") }
                     else { toast.show(.warning("No pude guardarlo. Inténtalo de nuevo.")) }
                 } label: {
-                    Text("Guardar tal cual como pendiente").focusQuietPill(wide: true, minHeight: 50)
+                    Text("Guardar tal cual como tarea").focusQuietPill(wide: true, minHeight: 50)
                 }
                 .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityIdentifier("capture.gate.saveTask")

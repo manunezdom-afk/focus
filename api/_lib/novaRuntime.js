@@ -7,6 +7,7 @@ import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, addsToPlan, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll } from './novaAdvice.js'
 import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_THAT_IS_ALL, NOVA_TOLD, eitherHalfNote, skippedHoursNote } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
+import { gettingToKnow, knowMeNote } from './knowMe.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
@@ -38,7 +39,7 @@ export function providerEvidence(data) {
     outputTokens: usage.output_tokens, cachedInputTokens: usage.cached_input_tokens, reasoningTokens: usage.reasoning_tokens }
 }
 export const unavailable = requestId => ({ httpStatus: 503, body: { error: 'assistant_unavailable', requestId,
-  message: 'El asistente no está disponible por un momento. Puedes crear tus pendientes manualmente y volver a intentarlo.', actions: [], proposed_actions: [] } })
+  message: 'El asistente no está disponible por un momento. Puedes crear tus tareas manualmente y volver a intentarlo.', actions: [], proposed_actions: [] } })
 export function admissionResponse(admission, requestId, plan, timezone) {
   if (admission.status === 'replay' && admission.response?.body) return admission.response
   if (['conflict', 'in_progress', 'concurrency', 'already_started'].includes(admission.status)) return { httpStatus: 409, body: {
@@ -49,7 +50,7 @@ export function admissionResponse(admission, requestId, plan, timezone) {
     ...messageLimitDetails({ plan, period: admission.period, used: admission.used, limit: admission.limit, timezone }) } }
   if (['rate', 'budget', 'model_budget', 'model_quota', 'economy'].includes(admission.status)) return { httpStatus: 429, body: {
     error: ['budget', 'model_budget', 'economy'].includes(admission.status) ? 'ai_budget_reached' : admission.status === 'rate' ? 'rate_limit' : 'quota_exceeded', requestId,
-    message: 'Llegaste al límite de uso por ahora. Puedes seguir creando tus pendientes manualmente.', actions: [] } }
+    message: 'Llegaste al límite de uso por ahora. Puedes seguir creando tus tareas manualmente.', actions: [] } }
   return unavailable(requestId)
 }
 const normalize = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -80,25 +81,27 @@ export function prepareNovaRoute(body, dateContext, route) {
     || relativeDepartureSchedule(activeIntentText(body.message, body.history), dateContext)
     // Varias actividades: una hora ya calculada por cada «en N horas más».
     || (list => list.length ? list : null)([...relativeSchedules(body.message, dateContext), ...anchoredSchedules(body.message, body.events, dateContext), ...repeatedStart(body.message, dateContext)])
+  const known = [...body.userMemories, ...body.memories.map(memory => memory.content)]
   const intent = activeIntentText(body.message, body.history)
   const times = clockMentions(intent).length + relativeOffsets(intent).length
   // Con los huecos ya calculados el consejo es concreto y no choca con la agenda.
   const { earlier, live } = splitConversation(body.history, body.clientNow)
   const building = !body.pendingProposal && !body.pendingReview && (buildingPlan(body.message, live) || plansWhatItSays(body.message))
-  const ahead = looksAhead(body.message)
+  const knowing = building || body.pendingProposal || body.pendingReview ? null : gettingToKnow(body.message, live, body.clientNow)
+  const ahead = !knowing && looksAhead(body.message)
   // Solo si lo que está en pantalla es un plan: cambiar o borrar algo suelto no lo es.
   const adding = !!(body.pendingProposal || body.pendingReview) && addsToPlan(body.message)
     && [(body.pendingReview || body.pendingProposal).originalRequest || '', ...body.history.slice(-6).filter(item => item.role === 'user').map(item => item.content)].some(asksPlan)
   if (building || ahead) context.events = stillAhead(context.events, dateContext)
-  let slots = (adding || !body.pendingReview) && (adding || building || !times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message) : null
+  let slots = (adding || !body.pendingReview) && (adding || building || knowing && knowing !== 'ends' || !times && (asksAdvice(body.message) || isAdvising(body.history)) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message, known) : null
   // Un relato largo esconde más de una cosa aunque nombre una sola hora.
   const severalActivities = times >= 2 || times === 1 && (temporalClauses(intent).length >= 2 || intent.length > 240)
   const earlierConversation = earlier.map(item => `${item.role === 'user' ? 'Persona' : 'Focus'}: ${item.content.slice(0, 400)}`)
   // Hace falta solo con conversación previa, que es lo que la IA imita. Con una propuesta
   // abierta la hora nueva la ajusta: ahí mandan sus propias reglas.
-  const prefers = clockMentions(body.message).length ? hourPreferences([...body.userMemories, ...body.memories]) : []
+  const prefers = clockMentions(body.message).length ? hourPreferences(known) : []
   const either = building || asksPlan(body.message) ? null : eitherHalf(body.message, live, dateContext)
-  const reminder = body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
+  const reminder = knowing ? knowMeNote(knowing, { memories: known, history: live }) : body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
     : (body.history.length ? NOVA_REMINDER + (ahead ? NOVA_AHEAD : '') : '')
       + (asksPlan(body.message) ? (body.tasks.some(task => !task.done) ? NOVA_PLAN : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : ''))
       + (either ? eitherHalfNote(either) : '') + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')
@@ -117,7 +120,7 @@ export function prepareNovaRoute(body, dateContext, route) {
         if (context.tasks.length > 2) { context.tasks.pop(); continue }
         if (context.events.length > 5) { context.events.pop(); continue }
       }
-      return { ...route, maxInputTokens, systemPrompt, history, reminder, building, adding, memories: evidence,
+      return { ...route, maxInputTokens, systemPrompt, history, reminder, building, adding, knowing: knowing && { stage: knowing, history: live }, memories: evidence,
         inputTokens: novaInputUpperBound({ systemPrompt, message: body.message + reminder, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
@@ -254,7 +257,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding }
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing }
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
       // muestra como propuesta, y nada se guarda sin que la persona la acepte.

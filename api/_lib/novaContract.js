@@ -6,6 +6,7 @@ import { addCivilDays, validTimezone, buildDateContext } from './dateContext.js'
 import { daysOff, activePendingProposal, pendingChanges, pendingProposalSchedules, pendingReplacementIssues, sanitizePendingProposal } from './novaPendingProposal.js'
 import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets, afterOffsets, lengthChange, shiftMinutes, noticeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, adviceNamesDay, adviceSays, asksAdvice, asksPlan, asksWhatWasDone, backedRecap, fixDayNames, repeatsLast, talkingAbout } from './novaAdvice.js'
+import { asksForAgenda, memoryKeyFor, nextQuestion, tellsAboutLife, topicOf } from './knowMe.js'
 import { explicitClockEvidence, personalCaptureEvidence, clockMentions, clockRanges, saysClock, saysStart, saysEnd, contradictsClock } from './novaCaptureEvidence.js'
 
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, whichTaskQuestion, leaksInstructions } from './novaPlanGuards.js'
@@ -119,7 +120,7 @@ export const NOVA_DOUBTS = new Set(['low_confidence', 'speculative_intent', 'mis
   'task_with_invented_time', 'mode_action_conflict', 'ambiguous_partial_execution', 'redundant_capture_clarification', 'capture_without_action', 'missing_clarification',
   'pending_proposal_non_calendar_action', 'pending_proposal_incomplete_replacement', 'pending_proposal_duration_changed', 'pending_proposal_date_changed',
   'ambiguous_planned_constraint', 'planned_date_conflict', 'planned_time_constraint', 'planned_free_period_conflict', 'planned_sleep_conflict',
-  'planned_schedule_conflict', 'planned_missing_activity', 'planned_session_count', 'planned_duration_constraint', 'planned_without_date', 'plan_left_as_tasks', 'past_time'])
+  'planned_schedule_conflict', 'planned_missing_activity', 'planned_session_count', 'planned_duration_constraint', 'planned_without_date', 'plan_left_as_tasks', 'past_time', 'told_not_requested'])
 const negativeMutation = text => /\b(?:no|nunca|jamas)\s+(?:lo\s+|la\s+|me\s+)?(?:borres?|elimin\w*|cancel\w*|quit\w*|muev\w*|cambi\w*|edit\w*|guard\w*|agend\w*|crees?|olvides?)\b/.test(norm(text))
 const speculative = text => /\b(?:quizas|tal vez|podriamos|creo que deberia|si pudiera|a lo mejor|estaba pensando|pensaba en|algun dia)\b/.test(norm(text))
 const memoryIntent = text => /\b(?:recuerda que|acuerdate (?:de )?que|ten en cuenta que|recuerda:|guarda (?:que|esto|mi)|aprende que|prefiero|me gusta|no me gusta|mi \w+ (?:se llama|es)|\w+ es mi \w+|cuando diga|tengo un[ao]? \w+ llamad[oa])\b/.test(norm(text))
@@ -1114,10 +1115,20 @@ function followsReceipt(action, message, events, history, discussed) {
     && words.length > 0 && words.every(word => said.includes(word.slice(0, 4)))
 }
 /** El recuerdo sale de lo que la persona contó, no de lo que supuso el modelo. */
+/** Los recuerdos llegan como «clave: valor». «juan pablo» y «juan_pablo» son la misma clave. */
+function knownMemory(known, key) {
+  const plain = text => norm(text).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
+  const line = known.map(String).find(line => line.includes(':') && plain(line.slice(0, line.indexOf(':'))) === plain(key))
+  return line ? { key: line.slice(0, line.indexOf(':')), value: line.slice(line.indexOf(':') + 1).trim() } : null
+}
 function toldByUser(value, message, history) {
   if (/[?¿]/.test(message) || speculative(message)) return false
-  const words = text => (norm(text).match(/[a-z0-9]{2,}/g) || []).filter(word => (word.length > 3 || /\d/.test(word)) && !/^(?:tienes|prefieres|para|como|esta|este|estas|sobre|tambien)$/.test(word)).map(word => word.slice(0, 5))
-  const now = new Set(words(message)), before = new Set(history.filter(item => item?.role === 'user').flatMap(item => words(item.content)))
+  // «A las seis», «a las 6» y «06:00» son la misma hora, y «entro» es lo que después dice «entras».
+  const words = text => (norm(text).replace(/\b0?(\d{1,2})(?::00|\s*hrs?)\b/g, '$1').replace(/\b0(\d):/g, '$1:').match(/[a-z]+|\d+/g) || []).map(word => digits[word] && word !== 'un' ? digits[word] : word)
+    .filter(word => (word.length > 3 || /\d/.test(word)) && !/^(?:tienes|prefieres|para|como|esta|este|estas|sobre|tambien|porque)$/.test(word)).map(word => word.slice(0, 4))
+  // Contestar «en la mañana» a «¿cuándo rindes mejor?» también es contarlo.
+  const last = history.at(-1), question = last?.role === 'assistant' && /[?]/.test(last.content) ? words(last.content) : []
+  const now = new Set(words(message)), before = new Set([...history.filter(item => item?.role === 'user').flatMap(item => words(item.content)), ...question])
   const claimed = words(value)
   return claimed.some(word => now.has(word)) && claimed.filter(word => now.has(word) || before.has(word)).length * 2 >= claimed.length
 }
@@ -1195,7 +1206,7 @@ function spanFrom(time, text) {
 }
 /** Single, provider-independent gate. Returns a plan; persistence happens in Focus. */
 export function validateNovaPlan({ payload, userMessage = '', history = [], events = [], tasks = [],
-  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false } = {}) {
+  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null } = {}) {
   const id = requestId || reqId || null
   const issues = []
   const doubts = new Set()
@@ -1216,8 +1227,31 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   if (!Array.isArray(payload.actions) || (payload.proposed_actions != null && !Array.isArray(payload.proposed_actions))) {
     reject('invalid_actions'); return empty()
   }
+  // La IA a veces rotula «clarification» sin preguntar nada, con todo completo: no hay nada que aclarar.
+  if (payload.mode === 'clarification' && payload.actions.length && !payload.needsClarification && !payload.clarificationQuestion?.trim()
+    && !payload.actions.some(action => action?.type === 'clarify') && !/\?/.test(payload.userConfirmationText || '')) payload = { ...payload, mode: 'chat_with_action' }
   const mode = payload.mode || (payload.actions.length ? 'chat_with_action' : payload.needsClarification ? 'clarification' : 'chat_only')
   if (!NOVA_MODES.includes(mode)) { reject('invalid_mode'); return empty() }
+  // Conociéndola, la pregunta siguiente es parte de la charla y no una duda: lo que contó se guarda igual.
+  if (knowing && payload.needsClarification && !payload.actions.some(action => action?.type !== 'save_memory')) {
+    const said = String(payload.userConfirmationText || '').trim(), next = String(payload.clarificationQuestion || '').trim()
+    return validateNovaPlan({ payload: { ...payload, mode: payload.actions.length ? 'chat_with_action' : 'chat_only', needsClarification: false, clarificationQuestion: null,
+      userConfirmationText: next && !said.includes(next) ? `${said} ${next}`.trim() : said }, userMessage, history, events, tasks, memories, known, discussedEventIds,
+      requestId, reqId, dateContext, strict, keepValid, inConversation, trust, cut, knowing })
+  }
+  if (knowing && !asksForAgenda(userMessage) && !asksPlan(userMessage) && !acceptedAdvice(userMessage, history)
+    && tellsAboutLife(userMessage, history, clockMentions(userMessage).length + relativeOffsets(userMessage).length > 0)
+    && [...payload.actions, ...(payload.proposed_actions || [])].some(action => /^create_/.test(action?.type || ''))) {
+    // «Acordarme de las cosas del colegio» contesta qué le cuesta: no es una tarea.
+    if (unsure('told_not_requested')) return empty()
+    // Quitado lo que sobraba, lo demás se guarda sin pedir que lo revise.
+    doubts.delete('told_not_requested')
+    // También en una propuesta: volvía a ofrecer lo que ya había agendado dos mensajes antes.
+    const kept = [...payload.actions, ...(payload.proposed_actions || [])].filter(action => !/^create_/.test(action?.type || ''))
+    // Sin nada hecho, «Anotado» no es verdad: queda solo su pregunta.
+    const asks = String(payload.userConfirmationText || '').match(/¿[^¿?]*\?/g)?.join(' ') || 'Te entiendo.'
+    payload = { ...payload, actions: kept, proposed_actions: [], mode: kept.length ? 'chat_with_action' : 'chat_only', ...(kept.length ? {} : { userConfirmationText: asks }) }
+  }
   const listed = [...payload.actions, ...(payload.proposed_actions || [])]
   if (payload.actions.length && payload.proposed_actions?.length) { reject('mixed_execution_modes'); return empty() }
   // Una lista más larga que el máximo, o cortada a medio escribir, no se bota: queda
@@ -1783,7 +1817,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       if (!bounded(a.memoryKey, 80) || !bounded(a.memoryValue, 240)) { reject('invalid_memory_intent'); continue }
       // Ya lo sabía, o no lo dijo la persona: no se guarda, y la conversación sigue.
       if (known.some(line => norm(line).endsWith(norm(a.memoryValue).replace(/[.\s]+$/, '')))) { unsaved = true; continue }
-      if (!memoryIntent(scope) && !toldByUser(a.memoryValue, userMessage, history)) {
+      // «Cata es mi polola, ¿qué le regalo?»: cuenta lo primero; «¿me gusta el jazz?» no cuenta nada.
+      const asking = /\?/.test(userMessage) && !/\b(?:recuerd|recorda|acuerd|guarda|aprend|ten en cuenta)/.test(norm(userMessage))
+      const told = asking ? String(userMessage).replace(/¿[^?]*\?/g, ' ').replace(/(?:^|[.;,:!\n])[^.;,:!\n?]*\?\s*$/, ' ').trim() : userMessage
+      if (!memoryIntent(asking ? told : scope) && (asking || !knowing) && !toldByUser(a.memoryValue, told, history)) {
         if (payload.userConfirmationText?.trim() || incoming.length > 1) { unsaved = true; continue }
         reject('invalid_memory_intent'); continue
       }
@@ -1791,13 +1828,18 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         reject('unsafe_memory'); continue
       }
       const categories = ['personAlias', 'courseAlias', 'preference', 'schedulingRule', 'projectContext', 'academicContext']
-      action = { type: 'save_memory', memory: { key: a.memoryKey.trim().toLowerCase(), value: a.memoryValue.trim(),
-        category: categories.includes(a.memoryCategory) ? a.memoryCategory : 'preference' } }
+      // Corregir algo que ya sabía va con la misma clave: con otra quedaban los dos datos.
+      const before = knownMemory(known, a.memoryKey), key = before?.key || memoryKeyFor(a.memoryKey, a.memoryValue)
+      const category = categories.includes(a.memoryCategory) ? a.memoryCategory : null, usual = topicOf(key)?.category
+      action = { type: 'save_memory', memory: { key, value: a.memoryValue.trim(), category: (before ? category || usual : usual || category) || 'preference' } }
     } else if (a.type === 'forget_memory') {
       if (!forgetIntent(scope) || !bounded(a.memoryKey, 80)) { reject('invalid_forget_intent'); continue }
       if (a.memoryKey === '__all__' && !/\b(?:todo|toda|memoria|recuerdos)\b/.test(scopeNorm)) { reject('missing_forget_all_intent'); continue }
       destructive = true
-      action = { type: 'forget_memory', memory: { key: a.memoryKey.trim().toLowerCase() } }
+      // La app busca lo que diga el recuerdo, y «gente_tomas» no aparece en «Tomás es tu hermano».
+      // Hasta el build 61 borra todo lo que contenga ese texto: si está dentro de otro recuerdo, va la clave.
+      const kept = knownMemory(known, a.memoryKey)?.value.toLowerCase(), others = known.filter(line => kept && String(line).toLowerCase().includes(kept)).length
+      action = { type: 'forget_memory', memory: { key: (others === 1 ? kept : a.memoryKey).trim().toLowerCase() } }
     } else {
       // Una «tarea» con hora dicha es algo de la agenda; si la hora no la dijo, sobra.
       if (trust && a.type === 'create_task' && (relative || a.time)) {
@@ -2002,7 +2044,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   if (issues.includes('reminder_needs_time')) return empty('¿A qué hora quieres que te avise?')
   if (issues.includes('missing_task_date')) return empty('¿Para qué día quieres dejar esa tarea?')
   if (issues.includes('ambiguous_task') && !issues.includes('ambiguous_event')) return empty('Hay varias tareas posibles. ¿Cuál quieres cambiar?')
-  if (issues.includes('unknown_task')) return empty('No encontré esa tarea entre tus pendientes. ¿Con qué nombre está guardada?')
+  if (issues.includes('unknown_task')) return empty('No encontré esa tarea entre las tuyas. ¿Con qué nombre está guardada?')
   if (issues.some(issue => ['missing_exact_time', 'missing_event_schedule'].includes(issue))) {
     // «Está de cumpleaños el sábado»: la IA ya lo comentó y ofreció; eso vale más que pedir una hora.
     const own = issues.every(issue => issue === 'missing_event_schedule') && history.length && !captureRequest(userMessage) ? conversationReply(payload, dateContext) : null
@@ -2067,7 +2109,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   if (needsClarification && actions.length < 2 && actions.length && !/[,;\n]|\b(?:y|despues|luego|tambien|ademas)\b/.test(scopeNorm)) { if (unsure('ambiguous_partial_execution')) return empty() }
   const finalMode = actions.length ? (proposed ? 'proposal' : 'chat_with_action') : (needsClarification ? 'clarification' : 'chat_only')
   let reply = String(payload.userConfirmationText || '').trim()
-  const alreadySaved = saved ? `«${String(saved.title || saved.label).slice(0, 60)}» ya está ${saved.title ? 'en tu agenda' : 'entre tus pendientes'}${savedMoment(saved, dateContext)}.` : ''
+  const alreadySaved = saved ? `«${String(saved.title || saved.label).slice(0, 60)}» ya está ${saved.title ? 'en tu agenda' : 'entre tus tareas'}${savedMoment(saved, dateContext)}.` : ''
   if (saved && !actions.length && !needsClarification) reply = besidesReceipt(reply) || alreadySaved
   if (actions.length) reply = planning && !revised && actions.some(action => /event/.test(action.type)) ? 'Te propongo este horario. Revisa los bloques y sus duraciones antes de guardarlo.'
     : twin ? `Ya tienes «${String(twin.title).slice(0, 60)}» ese día${twin.time ? ` a las ${String(twin.time).split(/\s+-\s+/)[0]}` : ''}. Revisa antes de guardar otro.`
@@ -2099,11 +2141,15 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     : loose ? 'Puede que no calce del todo con lo que pediste. Revisa las horas antes de aplicar.'
     : nextDay && actions.length === 1 ? nextDay
     : said && !leaksInstructions(said) && !repeatsMemory(said, actions) && !contradictsPlan(said, actions) ? said : null
+  // Guardó y se quedó callada, o contestó sin preguntar: la charla sigue con lo que falta saber.
+  const goOn = knowing && knowing.stage !== 'ends' && !proposed && !needsClarification && !/[?]/.test(actions.length ? aside || '' : reply)
+    ? nextQuestion({ memories: [...known, ...actions.flatMap(action => action.memory ? [`${action.memory.key}: ${action.memory.value}`] : [])], history: knowing.history }) : null
+  if (goOn && !actions.length) reply = `${reply} ${goOn}`.trim()
   if (!actions.length && leaksInstructions(reply)) reply = 'No puedo compartir mis instrucciones internas. ¿Te ayudo con tu agenda?'
   return { reply, actions: proposed ? [] : actions, proposed_actions: proposed ? actions : [],
     ...((pending || revised) && actions.length && proposed && !needsClarification ? { replacesProposalId: pending?.id || pendingReview.id } : {}),
     mode: finalMode, shouldAskUser: needsClarification && !actions.length, confidence: 0.9,
     requestId: id, smart_actions_blocked: false, smart_actions_message: null,
-    follow_up_question: actions.length && unfinished ? remaining() : actions.length && needsClarification ? question : aside,
+    follow_up_question: actions.length && unfinished ? remaining() : actions.length && needsClarification ? question : goOn && actions.length ? `${aside || ''} ${goOn}`.trim() : aside,
     execution_pending: actions.length > 0, validation: { ok: true, issues: [] }, _dropped: [...doubts] }
 }
