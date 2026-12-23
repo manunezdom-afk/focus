@@ -117,7 +117,8 @@ const errand = /\b(?:(?:tengo|hay) que|debo|necesito) \w+(?:r|rle|rles|rlo|rla|r
 /** Con muchas horas dichas, las que no quedaron en ninguna acción ni estaban ya en la agenda. */
 export function skippedClocks(body, result) {
   const said = [...new Set(clockMentions(body?.message))]
-  if (said.length < 4) return []
+  // Con pocas horas, solo si contó hartas cosas: «el jueves ya tengo almuerzo a la una y media», en medio de un dictado.
+  if (!said.length || said.length < 4 && !(String(body?.message).length > 240 && (result?.actions?.length || 0) + (result?.proposed_actions?.length || 0) >= 3)) return []
   const minutes = value => { const [, hour, minute] = String(value || '').match(/(\d{1,2}):(\d{2})/) || []; return hour ? (Number(hour) % 12) * 60 + Number(minute) : null }
   const made = [...(result?.actions || []), ...(result?.proposed_actions || [])].map(action => action.event || action.updates || action.task || {})
   // De la agenda cuenta solo lo que nombra: otra cosa a esa misma hora no la resuelve.

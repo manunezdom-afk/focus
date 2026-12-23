@@ -223,6 +223,13 @@ test('si uno de cinco falla dos veces, se guardan cuatro y se pregunta solo por 
   assert.equal(seen.length, 2); assert.equal(out.body.actions.length, 4)
   assert.equal(out.body.follow_up_question, 'Me faltó «Fútbol». ¿Qué día y a qué hora es?')
 })
+test('si faltan dos, pregunta por las dos con su nombre', async () => {
+  const item = cases[9], plan = full(item)
+  for (const index of [2, 3]) plan.actions[index] = { ...plan.actions[index], time: null }
+  const { out } = await invoke(item, [plan, plan]), names = [2, 3].map(index => `«${plan.actions[index].title}»`)
+  assert.equal(out.body.actions.length, 3)
+  assert.equal(out.body.follow_up_question, `Me faltaron ${names.join(' y ')}. ¿Qué día y a qué hora son?`)
+})
 test('si el segundo intento se cae, no se pierde lo que ya estaba claro', async () => {
   const item = cases[1], { out } = await invoke(item, [wirePlan([styles.literal(item[0], item[2][0])]), Object.assign(new Error('x'), { status: 500 })])
   assert.equal(out.httpStatus, 200); assert.equal(out.body.actions.length, 1); assert.match(out.body.follow_up_question, /me faltó una/)
