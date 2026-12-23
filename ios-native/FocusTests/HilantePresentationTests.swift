@@ -1,4 +1,5 @@
 import XCTest
+import AVFoundation
 import SwiftUI
 @testable import Focus
 
@@ -21,13 +22,15 @@ final class HilantePresentationTests: XCTestCase {
         @Published var focused = false
         @Published var height: CGFloat = 44
         @Published var placeholder = "Escribe"
+        var dictation: FieldDictation?
     }
     private struct FieldHost: View {
         @ObservedObject var field: Field
         var body: some View {
             HilanteTextInput(text: field.text, focused: field.focused,
                              onTextChange: { field.text = $0 }, onFocusChange: { field.focused = $0 },
-                             height: $field.height, placeholder: field.placeholder, identifier: "field.test")
+                             height: $field.height, placeholder: field.placeholder, identifier: "field.test",
+                             dictation: field.dictation)
                 .frame(height: field.height)
         }
     }
@@ -90,6 +93,349 @@ final class HilantePresentationTests: XCTestCase {
         await wait("Queda corregido") { field.text == "mañana fútbol" && input.text == "mañana fútbol" }
     }
 
+    // MARK: Dictar dentro del campo
+
+    /// Un micrófono y un reconocedor que dicen exactamente lo que pide la prueba.
+    @MainActor private final class Speaker {
+        private final class Listener: VoiceListener {
+            var update: (@MainActor (NovaLiveService.RecognitionUpdate) -> Void)?
+            func append(_ buffer: AVAudioPCMBuffer) {}
+            func end() {}
+            func cancel() {}
+            @MainActor func start(_ update: @escaping @MainActor (NovaLiveService.RecognitionUpdate) -> Void) { self.update = update }
+        }
+        private var listener: Listener?
+        private(set) var closed = 0
+        lazy var service: NovaLiveService = {
+            let service = NovaLiveService(
+                permissions: .init(currentStatus: { .authorized }, requestSpeech: { true }, requestMicrophone: { true }),
+                microphone: .init(open: { _, _ in .success(AVAudioEngine()) },
+                                  close: { [weak self] _, _ in DispatchQueue.main.async { self?.closed += 1 } }),
+                recognition: .init(unavailable: { nil }, listener: { [weak self] in
+                    let next = Listener()
+                    self?.listener = next
+                    return next
+                }))
+            service.lastSyllable = 0
+            return service
+        }()
+        func say(_ text: String, closes: Bool = false, final: Bool = false) {
+            listener?.update?(.init(text: text, closesPhrase: closes, isFinal: final))
+        }
+    }
+
+    @MainActor private final class Screen {
+        let field = Field(), speaker = Speaker()
+        let dictation: FieldDictation
+        let window: UIWindow
+        private(set) var input: HilanteTextInput.ComposerTextView!
+        private(set) var sent: [String] = []
+
+        init(_ text: String = "", keyboard: Bool = false) async throws {
+            dictation = FieldDictation(service: speaker.service)
+            field.text = text
+            field.dictation = dictation
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: FieldHost(field: field))
+            window.makeKeyAndVisible()
+            func find(_ view: UIView) -> HilanteTextInput.ComposerTextView? {
+                view as? HilanteTextInput.ComposerTextView ?? view.subviews.lazy.compactMap(find).first
+            }
+            await wait("Aparece el campo") { find(self.window.rootViewController!.view) != nil }
+            input = find(window.rootViewController!.view)
+            if keyboard {
+                field.focused = true
+                await wait("Se puede escribir") { self.input.isFirstResponder }
+            }
+        }
+        func wait(_ what: String, _ ready: () -> Bool) async {
+            for _ in 0..<100 where !ready() { try? await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertTrue(ready(), what)
+        }
+        func dictate(limit: Int = .max) async {
+            dictation.start(in: field.text, limit: limit) { [weak self] event in
+                switch event {
+                case .wrote(let text): self?.field.text = text
+                case .ended: break
+                case .send(let text): self?.sent.append(text)
+                }
+            }
+            await wait("Está escuchando") { self.dictation.phase == .listening }
+        }
+        func close() { window.isHidden = true }
+        /// Lo que se ve y lo que se guarda son lo mismo.
+        func expect(_ text: String, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(input.text, text, message, file: file, line: line)
+            XCTAssertEqual(field.text, text, message, file: file, line: line)
+        }
+        /// Las palabras que se ven en gris porque todavía pueden cambiar.
+        var doubtful: String {
+            var words = ""
+            input.textStorage.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: input.textStorage.length)) { color, range, _ in
+                if color as? UIColor == DictationPen.provisional { words += (input.text as NSString).substring(with: range) }
+            }
+            return words
+        }
+    }
+
+    @MainActor func testSpokenWordsAppearInTheFieldAsTheyAreSaid() async throws {
+        for keyboard in [false, true] {
+            let screen = try await Screen(keyboard: keyboard)
+            await screen.dictate()
+            screen.speaker.say("Mañana")
+            screen.expect("Mañana", "La primera palabra ya se ve")
+            screen.speaker.say("Mañana a las 3")
+            screen.expect("Mañana a las 3")
+            XCTAssertEqual(screen.input.selectedRange, NSRange(location: 14, length: 0), "El cursor va al final de lo dicho")
+            await screen.wait("Lo que puede cambiar se ve en gris") { screen.doubtful.contains("Mañana") }
+            screen.speaker.say("Mañana a las 3 dentista", closes: true)
+            screen.speaker.say("Comprar pan")
+            screen.expect("Mañana a las 3 dentista, comprar pan")
+            await screen.wait("Lo terminado se afirma") { !screen.doubtful.contains("dentista") && screen.doubtful.contains("comprar") }
+            XCTAssertEqual(screen.input.isFirstResponder, keyboard, "Dictar no abre ni cierra el teclado")
+            screen.dictation.stop()
+            screen.speaker.say("Comprar pan y leche", final: true)
+            screen.expect("Mañana a las 3 dentista, comprar pan y leche")
+            XCTAssertEqual(screen.dictation.phase, .off)
+            XCTAssertTrue(screen.sent.isEmpty, "Terminar no envía")
+            await screen.wait("Al final todo queda firme") { !screen.input.isDictating && screen.doubtful.isEmpty }
+            // Después se sigue escribiendo como siempre.
+            screen.field.focused = true
+            await screen.wait("Se puede escribir") { screen.input.isFirstResponder }
+            screen.input.insertText(" y huevos")
+            await screen.wait("Llega lo escrito") { screen.field.text.hasSuffix("leche y huevos") }
+            XCTAssertEqual(screen.input.typingAttributes[.foregroundColor] as? UIColor, .label)
+            screen.close()
+        }
+    }
+
+    /// Un mensaje que vuelve al campo, o el que pone un ejemplo, se sigue escribiendo por el final.
+    @MainActor func testWhatFocusPutsInTheFieldIsContinuedAtItsEnd() async throws {
+        for changes in [false, true] {
+            let screen = try await Screen("Hoy tengo fútbol")
+            if changes {
+                screen.field.text = "Mañana tengo fútbol a las 21:00"
+                await screen.wait("Se ve lo nuevo") { screen.input.text == screen.field.text }
+            }
+            let before = screen.field.text
+            screen.field.focused = true
+            await screen.wait("Se puede escribir") { screen.input.isFirstResponder }
+            screen.input.insertText(" con Ana")
+            await screen.wait("Va al final") { screen.field.text == before + " con Ana" }
+            screen.close()
+        }
+    }
+
+    /// iOS 26 puede congelarse si el teclado se abre para un campo que está dentro de una
+    /// lista deslizable de SwiftUI. El de Hoy y el de Focus están fuera.
+    @MainActor func testTheFieldsLiveOutsideTheScrollingContent() async throws {
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        func find(_ view: UIView) -> HilanteTextInput.ComposerTextView? {
+            view as? HilanteTextInput.ComposerTextView ?? view.subviews.lazy.compactMap(find).first
+        }
+        for screen in [AnyView(MiDiaView()), AnyView(NovaView())] {
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: screen
+                .environmentObject(store).environmentObject(NavigationCoordinator()).environmentObject(ToastManager()))
+            window.makeKeyAndVisible()
+            for _ in 0..<60 where find(window) == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            var above = try XCTUnwrap(find(window), "Está el campo").superview
+            while let view = above {
+                XCTAssertFalse(view is UIScrollView, "\(type(of: view))")
+                above = view.superview
+            }
+            window.isHidden = true
+        }
+    }
+
+    @MainActor func testDictationGoesWhereTheCursorIs() async throws {
+        let screen = try await Screen("Comprar pan mañana", keyboard: true)
+        screen.input.selectedRange = NSRange(location: 11, length: 0)
+        await screen.dictate()
+        screen.speaker.say("Y leche")
+        screen.expect("Comprar pan y leche mañana")
+        XCTAssertEqual(screen.input.selectedRange.location, 19, "El cursor sigue a lo dictado")
+        screen.speaker.say("Y leche descremada")
+        screen.expect("Comprar pan y leche descremada mañana")
+        screen.dictation.cancel()
+        screen.expect("Comprar pan mañana", "Cancelar devuelve lo que había")
+        XCTAssertEqual(screen.input.selectedRange.location, 11)
+        XCTAssertEqual(screen.dictation.phase, .off)
+        screen.close()
+    }
+
+    @MainActor func testTypingWhileDictatingKeepsWhatIsOnScreen() async throws {
+        let screen = try await Screen(keyboard: true)
+        await screen.dictate()
+        screen.speaker.say("Llamar a mi hermano")
+        screen.input.insertText(" hoy")
+        XCTAssertEqual(screen.dictation.phase, .off, "Escribir termina el dictado")
+        screen.expect("Llamar a mi hermano hoy")
+        screen.speaker.say("Llamar a mi hermana mayor", final: true)
+        screen.expect("Llamar a mi hermano hoy", "Lo que venía en camino ya no cambia lo escrito")
+        screen.input.deleteBackward()
+        await screen.wait("Borrar también vale") { screen.field.text == "Llamar a mi hermano ho" }
+        screen.close()
+    }
+
+    @MainActor func testMovingTheCursorStopsListeningAndRespectsThePlace() async throws {
+        let screen = try await Screen(keyboard: true)
+        await screen.dictate()
+        screen.speaker.say("Llamar a mi hermano")
+        screen.input.selectedRange = NSRange(location: 6, length: 0)
+        await screen.wait("Deja de escuchar") { screen.dictation.phase == .finishing }
+        screen.speaker.say("Llamar a mi hermano hoy", final: true)
+        screen.expect("Llamar a mi hermano hoy", "Las últimas palabras igual llegan")
+        XCTAssertEqual(screen.input.selectedRange, NSRange(location: 6, length: 0), "El cursor queda donde se puso")
+        XCTAssertEqual(screen.dictation.phase, .off)
+        screen.close()
+    }
+
+    @MainActor func testOpeningTheKeyboardKeepsTheDictatedText() async throws {
+        let screen = try await Screen()
+        await screen.dictate()
+        screen.speaker.say("Llamar a mi hermano")
+        screen.field.focused = true
+        await screen.wait("Se abre el teclado") { screen.input.isFirstResponder }
+        await screen.wait("Deja de escuchar") { screen.dictation.phase == .finishing }
+        screen.speaker.say("Llamar a mi hermano hoy", final: true)
+        screen.expect("Llamar a mi hermano hoy")
+        screen.close()
+    }
+
+    @MainActor func testSendingWhileListeningWaitsForTheLastWords() async throws {
+        let screen = try await Screen("Hoy")
+        await screen.dictate()
+        screen.speaker.say("fútbol a las")
+        screen.dictation.send()
+        XCTAssertTrue(screen.sent.isEmpty)
+        screen.speaker.say("fútbol a las 9", final: true)
+        XCTAssertEqual(screen.sent, ["Hoy, fútbol a las 9"])
+        // Sin una palabra no hay nada que enviar.
+        let quiet = try await Screen()
+        await quiet.dictate()
+        quiet.dictation.send()
+        quiet.speaker.say("", final: true)
+        XCTAssertTrue(quiet.sent.isEmpty)
+        XCTAssertNotNil(quiet.dictation.message)
+        screen.close(); quiet.close()
+    }
+
+    @MainActor func testLeavingClosesTheMicrophoneAndKeepsTheText() async throws {
+        let screen = try await Screen()
+        await screen.dictate()
+        screen.speaker.say("Llamar a mi hermano")
+        screen.dictation.leave(.background)
+        screen.expect("Llamar a mi hermano")
+        XCTAssertEqual(screen.dictation.phase, .off)
+        await screen.wait("El micrófono queda cerrado") { screen.speaker.closed == 1 }
+        XCTAssertNotNil(screen.dictation.message)
+        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
+        screen.close()
+    }
+
+    @MainActor func testAFullMessageStopsListening() async throws {
+        let screen = try await Screen("Hoy")
+        await screen.dictate(limit: 20)
+        screen.speaker.say("fútbol a las nueve de la noche")
+        XCTAssertEqual(screen.dictation.phase, .finishing)
+        screen.speaker.say("fútbol a las nueve de la noche", final: true)
+        screen.expect("Hoy, fútbol a las nueve de la noche", "Lo dicho no se corta")
+        XCTAssertEqual(screen.dictation.message, FieldDictation.full)
+        // Así ya no empieza otro que no se podría enviar.
+        screen.dictation.start(in: screen.field.text, limit: 20) { _ in XCTFail("No hay lugar para más") }
+        XCTAssertEqual(screen.dictation.phase, .off)
+        XCTAssertEqual(screen.dictation.message, FieldDictation.full)
+        screen.close()
+    }
+
+    @MainActor func testTheSameButtonStartsStopsAndTalksWhileHeld() async throws {
+        let screen = try await Screen()
+        let dictation = screen.dictation
+        var starts = 0
+        let start = { starts += 1; dictation.start(in: "") { _ in } }
+        // Un toque empieza y otro termina.
+        dictation.pressed(true, start: start); dictation.pressed(false, start: start); dictation.tapped(start: start)
+        await screen.wait("Escucha") { dictation.phase == .listening }
+        screen.speaker.say("Hola")
+        dictation.pressed(true, start: start); dictation.pressed(false, start: start); dictation.tapped(start: start)
+        XCTAssertEqual(dictation.phase, .finishing)
+        screen.speaker.say("Hola", final: true)
+        XCTAssertEqual(starts, 1)
+        // Mantenerlo apretado es hablar mientras se aprieta: al soltarlo termina.
+        dictation.pressed(true, start: start)
+        await screen.wait("Escucha mientras se aprieta") { dictation.phase == .listening }
+        XCTAssertEqual(starts, 2)
+        screen.speaker.say("Hola de nuevo")
+        try await Task.sleep(for: .milliseconds(800))
+        dictation.pressed(false, start: start); dictation.tapped(start: start)
+        XCTAssertEqual(dictation.phase, .finishing)
+        screen.speaker.say("Hola de nuevo", final: true)
+        XCTAssertEqual(dictation.phase, .off)
+        XCTAssertEqual(starts, 2)
+        screen.close()
+    }
+
+    func testDictatedWordsJoinWhatWasAlreadyWritten() {
+        func place(_ text: String, _ at: NSRange? = nil, _ words: String) -> String {
+            DictationPlace(in: text, at: at).filled(with: words, settled: 0).text
+        }
+        XCTAssertEqual(place("", nil, "Mañana dentista"), "Mañana dentista")
+        XCTAssertEqual(place("Comprar pan", nil, "Mañana dentista"), "Comprar pan, mañana dentista")
+        XCTAssertEqual(place("Comprar pan.", nil, "Mañana dentista"), "Comprar pan. Mañana dentista")
+        XCTAssertEqual(place("Comprar pan ", nil, "Leche"), "Comprar pan leche")
+        XCTAssertEqual(place("Comprar pan\n", nil, "Leche"), "Comprar pan\nLeche")
+        XCTAssertEqual(place("Comprar mañana", NSRange(location: 7, length: 0), "Pan"), "Comprar pan mañana")
+        XCTAssertEqual(place("Comprar (hoy)", NSRange(location: 9, length: 3), "Mañana"), "Comprar (mañana)")
+        // Lo seleccionado se reemplaza, pero solo cuando llegan palabras.
+        XCTAssertEqual(place("Comprar pan hoy", NSRange(location: 8, length: 3), ""), "Comprar pan hoy")
+        XCTAssertEqual(place("Comprar pan hoy", NSRange(location: 8, length: 3), "Leche"), "Comprar leche hoy")
+        // Un lugar que ya no existe no rompe nada.
+        XCTAssertEqual(place("Pan", NSRange(location: 40, length: 9), "Leche"), "Pan, leche")
+        let filled = DictationPlace(in: "Hoy 👨‍👩‍👧", at: nil).filled(with: "Fútbol a las 9", settled: 6)
+        XCTAssertEqual((filled.text as NSString).substring(with: filled.range), "fútbol a las 9")
+        XCTAssertEqual(filled.settled, 6)
+    }
+
+    func testOnlyTheDifferentPartOfTheTextIsReplaced() {
+        for (old, new, cut, piece) in [
+            ("Hoy fútbol", "Hoy fútbol a las 9", "", " a las 9"), ("Hoy a las 9", "Hoy a las 10", "9", "10"),
+            ("", "Hoy", "", "Hoy"), ("Hoy", "", "Hoy", ""), ("Hoy", "Hoy", "", ""), ("aaa", "aa", "a", ""),
+            ("Pan 👨‍👩‍👧", "Pan 👨‍👩‍👦", "👨‍👩‍👧", "👨‍👩‍👦"), ("Pan 👍🏻 hoy", "Pan 👍🏽 hoy", "👍🏻", "👍🏽"), ("cafe", "cafe\u{301}", "e", "e\u{301}")] {
+            let (from, to) = HilanteTextInput.ComposerTextView.difference(old as NSString, new as NSString)
+            XCTAssertEqual((old as NSString).substring(with: from), cut, "\(old) → \(new)")
+            XCTAssertEqual((new as NSString).substring(with: to), piece, "\(old) → \(new)")
+            XCTAssertEqual((old as NSString).replacingCharacters(in: from, with: (new as NSString).substring(with: to)), new)
+        }
+    }
+
+    func testInkAppearsOnceAndOnlyBecomesFirmer() {
+        var ink = DictationInk()
+        func text(_ words: String, settled: Int = 0) -> DictatedText {
+            DictatedText(text: words, range: NSRange(location: 0, length: words.utf16.count), settled: settled)
+        }
+        ink.follow(text("Mañana a"), at: 10)
+        XCTAssertEqual(ink.words.count, 2)
+        XCTAssertEqual(DictationInk.look(of: ink.words[0], at: 10).opacity, 0)
+        XCTAssertGreaterThan(ink.words[1].born, ink.words[0].born, "Dos palabras juntas entran una tras otra")
+        XCTAssertEqual(DictationInk.look(of: ink.words[0], at: 10.2).opacity, 1)
+        XCTAssertEqual(DictationInk.look(of: ink.words[0], at: 10.2).firmness, 0)
+        // Corregir una palabra no la hace parpadear.
+        ink.follow(text("Mañana al dentista"), at: 11)
+        XCTAssertEqual(DictationInk.look(of: ink.words[1], at: 11).opacity, 1)
+        XCTAssertEqual(DictationInk.look(of: ink.words[2], at: 11).opacity, 0)
+        ink.follow(text("Mañana al dentista", settled: 9), at: 12)
+        XCTAssertEqual(DictationInk.look(of: ink.words[0], at: 12.3).firmness, 1)
+        XCTAssertNil(ink.words[2].firm)
+        // Con «Reducir movimiento» cada cosa aparece ya terminada.
+        var calm = DictationInk()
+        calm.follow(text("Mañana", settled: 6), at: 20, calm: true)
+        XCTAssertEqual(DictationInk.look(of: calm.words[0], at: 20).opacity, 1)
+        XCTAssertEqual(DictationInk.look(of: calm.words[0], at: 20).firmness, 1)
+    }
+
     func testReplyLifetimeAndConfirmedReceipt() {
         let now = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
         var reply = NovaMessage(role: .nova, content: "**Paso siguiente**", timestamp: now)
@@ -135,56 +481,6 @@ final class HilantePresentationTests: XCTestCase {
         XCTAssertEqual(stillA.expansion, stillB.expansion)
         XCTAssertEqual(stillA.energy, 0)
         XCTAssertEqual(stillA.weave, 0)
-    }
-
-    func testVoicePresenceFollowsMeasuredLevelAndNeverInventsIt() {
-        let clock = HilanteVoiceClock()
-        var time: TimeInterval = 100
-        func run(_ seconds: Double, mode: HilanteVoicePresence.Mode, level: Double, quiet: Bool = false) -> HilanteVoiceFrame {
-            var frame = HilanteVoiceFrame.still
-            for _ in 0..<Int(seconds * 60) {
-                time += 1.0 / 60
-                frame = clock.advance(to: time, mode: mode, level: level, quiet: quiet)
-            }
-            return frame
-        }
-
-        let silence = run(3, mode: .listening, level: 0)
-        XCTAssertEqual(silence.energy, 0, "El silencio no crea energía")
-        XCTAssertTrue(silence.rippleLevels.allSatisfy { $0 == 0 }, "El silencio no emite anillos")
-        XCTAssertGreaterThan(silence.flow, 0, "En silencio la marca sigue viva")
-
-        let speech = run(3, mode: .listening, level: 0.8)
-        XCTAssertEqual(speech.energy, 0.8, accuracy: 0.02)
-        XCTAssertGreaterThan(speech.trail, 0.5)
-        XCTAssertTrue(speech.rippleLevels.contains { $0 > 0.5 }, "La voz emite anillos con su nivel")
-
-        let processing = run(3, mode: .processing, level: 0.8)
-        XCTAssertEqual(processing.energy, 0, accuracy: 0.001, "Al preparar el texto no se muestra energía de micrófono")
-        XCTAssertGreaterThan(processing.spin, speech.spin)
-        XCTAssertTrue(processing.rippleLevels.allSatisfy { $0 < 0.01 })
-    }
-
-    func testVoicePresenceSurvivesInvalidLevelsAndLongPauses() {
-        let clock = HilanteVoiceClock()
-        _ = clock.advance(to: 10, mode: .listening, level: .nan, quiet: false)
-        let invalid = clock.advance(to: 10.016, mode: .listening, level: .infinity, quiet: false)
-        XCTAssertEqual(invalid.energy, 0)
-        let before = clock.advance(to: 10.032, mode: .listening, level: 0.5, quiet: false)
-        // Volver del fondo tras un minuto no debe saltar la animación.
-        let after = clock.advance(to: 70, mode: .listening, level: 0.5, quiet: false)
-        XCTAssertLessThan(after.flow - before.flow, 0.5)
-        XCTAssertLessThanOrEqual(after.energy, 0.5)
-    }
-
-    func testVoiceContourKeepsTheOrbitalShape() {
-        // Un pétalo es más alto que ancho y simétrico; sin voz no se deforma.
-        let tip = HilanteVoiceRenderer.contourRadius(theta: .pi / 2, halfWidth: 0.44, halfHeight: 0.72, exponent: 1.6)
-        let flank = HilanteVoiceRenderer.contourRadius(theta: 0, halfWidth: 0.44, halfHeight: 0.72, exponent: 1.6)
-        let oppositeTip = HilanteVoiceRenderer.contourRadius(theta: 3 * .pi / 2, halfWidth: 0.44, halfHeight: 0.72, exponent: 1.6)
-        XCTAssertEqual(tip, 0.72, accuracy: 0.0001)
-        XCTAssertEqual(flank, 0.44, accuracy: 0.0001)
-        XCTAssertEqual(tip, oppositeTip, accuracy: 0.0001)
     }
 }
 

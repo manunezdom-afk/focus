@@ -50,9 +50,43 @@ final class FocusCoreFlowTests: FocusUITestCase {
         element("task.new").tap()
         let field = element("task.title")
         XCTAssertTrue(field.waitForExistence(timeout: 20))
-        field.tap(); field.typeText(title)
-        element("task.save").tap()
+        field.tap(); write(title, in: field)
+        save("task")
         XCTAssertTrue(taskRow(title).waitForExistence(timeout: 20), app.debugDescription)
+    }
+
+    /// En los Mac de GitHub el texto ha tardado más de 5 segundos en llegar al campo.
+    private func write(_ text: String, in field: XCUIElement) {
+        field.typeText(text)
+        waitForValue(text, in: field)
+    }
+
+    private func waitForValue(_ text: String, in field: XCUIElement, _ message: String = "") {
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 40), .completed, "\(message) Quedó: «\(field.value as? String ?? "")»")
+    }
+
+    /// Un solo toque: si «Guardar» no responde, la prueba falla y dice qué pasó.
+    private func save(_ sheet: String) {
+        let button = element("\(sheet).save")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"), object: button)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, "«Guardar» no quedó listo para tocar")
+        button.tap()
+        if waitUntilGone(button) { return }
+        let place = button.exists ? "\(button.frame)" : "ya no está"
+        element("\(sheet).cancel").tap()
+        let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "\(sheet).edit.")).firstMatch.waitForExistence(timeout: 5)
+        XCTFail("\(saved ? "Se guardó, pero la ficha no se cerró" : "El toque en «Guardar» no hizo nada"). El botón: \(place)")
+    }
+
+    /// En un iPhone chico lo último de Hoy queda detrás de la barra para escribir. Ahí el
+    /// toque lo recibe la barra, y XCUITest no avisa: se sube hasta verlo entero, como
+    /// haría la persona.
+    private func bringAboveTheBar(_ row: XCUIElement) {
+        XCTAssertTrue(waitUntilGone(app.keyboards.firstMatch))
+        let bar = element("capture.input")
+        for _ in 1...4 where row.frame.maxY > bar.frame.minY - 26 { dragForm() }
+        XCTAssertLessThanOrEqual(row.frame.maxY, bar.frame.minY - 16, "«\(row.label)» se puede ver entera")
     }
 
     private func screenshot(_ name: String) {
@@ -208,7 +242,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         let window = app.windows.firstMatch
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.2))
             .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.2)))
-        XCTAssertTrue(waitUntilHittable(element("onboarding.skip")), "Pasó de página")
+        XCTAssertTrue(waitUntilHittable(app.staticTexts["Di lo que tienes en mente."]), "Un gesto pasa una sola página")
         // Volver, cambiarlo y seguir deslizando también vale: antes quedaba el primero.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.2))
             .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.2)))
@@ -217,7 +251,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "Ana")
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.2))
             .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.2)))
-        XCTAssertTrue(waitUntilHittable(element("onboarding.skip")), "Pasó de página")
+        XCTAssertTrue(waitUntilHittable(app.staticTexts["Di lo que tienes en mente."]), "Un gesto pasa una sola página")
         element("onboarding.skip").tap()
         XCTAssertTrue(waitUntilHittable(element("onboarding.calendar.skip")))
         element("onboarding.calendar.skip").tap()
@@ -225,6 +259,31 @@ final class FocusCoreFlowTests: FocusUITestCase {
         element("onboarding.start").tap()
         XCTAssertTrue(element("today.greeting").waitForExistence(timeout: 20))
         XCTAssertTrue(element("today.greeting").label.hasSuffix(", Ana"), element("today.greeting").label)
+    }
+
+    /// Un gesto, una página, también cuando entre ellas cambian el teclado o los botones.
+    func testEachSwipeInTheWelcomeMovesOnePage() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding"]
+        app.launch()
+        let titles = ["Hola. ¿Cómo te llamas?", "Di lo que tienes en mente.", "Cada cosa en su lugar.",
+                      "Focus también te escribe.", "Trae tu calendario a Focus.", "¿Cómo quieres empezar?"]
+        XCTAssertTrue(waitUntilHittable(app.staticTexts[titles[0]]))
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { element("onboarding.name.field").tap() }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "Con el teclado abierto")
+        let window = app.windows.firstMatch
+        func swipe(from start: CGFloat, to end: CGFloat) {
+            window.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.2))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.2)))
+        }
+        for title in titles.dropFirst() {
+            swipe(from: 0.9, to: 0.05)
+            XCTAssertTrue(waitUntilHittable(app.staticTexts[title]), "Hacia adelante: \(title)")
+        }
+        for title in titles.dropLast().reversed() {
+            swipe(from: 0.05, to: 0.95)
+            XCTAssertTrue(waitUntilHittable(app.staticTexts[title]), "Hacia atrás: \(title)")
+        }
     }
 
     func testLoginRejectsInvalidEmailAndCanReturnToLocalMode() {
@@ -327,9 +386,12 @@ final class FocusCoreFlowTests: FocusUITestCase {
         // Al final del texto: un toque en el medio deja el cursor dentro de una palabra.
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Preparar presentación QA".count))
-        field.typeText("Preparar exposición QA")
-        XCTAssertEqual(field.value as? String, "Preparar exposición QA")
-        element("task.save").tap()
+        write("Preparar exposición QA", in: field)
+        // «Listo» cierra el teclado y no deja un renglón de más.
+        field.typeText("\n")
+        XCTAssertTrue(waitUntilGone(app.keyboards.firstMatch))
+        waitForValue("Preparar exposición QA", in: field, "Sin un renglón de más.")
+        save("task")
         XCTAssertTrue(taskRow("Preparar exposición QA").waitForExistence(timeout: 20))
         app.terminate()
         app.launchArguments = ["--ui-testing"]
@@ -345,13 +407,39 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(taskRow("Preparar exposición QA").exists)
     }
 
+    /// En iOS 17 el renglón que agrega «Listo» quedaba en el campo: al corregir el final se veía
+    /// un título y se guardaba otro.
+    func testCorrectingATitleAfterDoneSavesWhatIsSeen() throws {
+        try skipJustBeforeMidnight()
+        tab("Agenda")
+        element("event.new").tap()
+        let title = element("event.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        title.tap(); write("Cena 21", in: title)
+        title.typeText("\n")
+        XCTAssertTrue(waitUntilGone(app.keyboards.firstMatch))
+        waitForValue("Cena 21", in: title, "Sin un renglón de más.")
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.25)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20))
+        title.typeText(XCUIKeyboardKey.delete.rawValue)
+        waitForValue("Cena 2", in: title, "Se borró una cifra.")
+        save("event")
+        func saved(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "event.edit.", name)).firstMatch
+        }
+        XCTAssertTrue(saved("Cena 2").waitForExistence(timeout: 20))
+        XCTAssertFalse(saved("Cena 21").exists, "Se guardó el título anterior")
+    }
+
     func testTaskDeleteDoesNotReappearAfterRelaunch() {
         createTask("Descartable QA")
         taskRow("Descartable QA").swipeLeft()
         app.buttons["Eliminar"].firstMatch.tap()
-        XCTAssertFalse(taskRow("Descartable QA").exists)
+        XCTAssertTrue(waitUntilGone(taskRow("Descartable QA")), "La tarea sigue en la lista")
         app.terminate(); app.launchArguments = ["--ui-testing"]; app.launch()
         tab("Pendientes")
+        // Primero, que la pantalla ya se dibujó: mirar antes no prueba nada.
+        XCTAssertTrue(app.staticTexts["Todo en orden"].waitForExistence(timeout: 20), "La tarea volvió al abrir la app")
         XCTAssertFalse(taskRow("Descartable QA").exists)
     }
 
@@ -443,13 +531,16 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--first-steps=account"]
         app.launch()
         XCTAssertTrue(element("today.firstSteps").waitForExistence(timeout: 20))
-        element("today.firstSteps.calendar").tap()
         let connect = element("today.firstSteps.calendar.action")
         XCTAssertTrue(connect.waitForExistence(timeout: 20))
+        bringAboveTheBar(connect)
+        element("today.firstSteps.calendar").tap()
         connect.tap()
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let deny = system.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["No permitir", "Don’t Allow", "Don't Allow"])).firstMatch
-        if deny.waitForExistence(timeout: 10) { deny.tap() }
+        let asked = deny.waitForExistence(timeout: 10)
+        XCTAssertFalse(app.buttons["voice.cancel"].exists, "El toque abrió el dictado, no el calendario")
+        if asked { deny.tap() }
         XCTAssertTrue(app.alerts["Permite el acceso al calendario"].waitForExistence(timeout: 20))
         screenshot("Calendario sin permiso")
         XCTAssertTrue(app.alerts.buttons["Abrir Ajustes del iPhone"].isHittable)
@@ -464,8 +555,8 @@ final class FocusCoreFlowTests: FocusUITestCase {
         element("event.new").tap()
         XCTAssertTrue(element("event.title").waitForExistence(timeout: 20))
         XCTAssertFalse(element("event.save").isEnabled)
-        element("event.title").tap(); element("event.title").typeText("Revisión QA")
-        element("event.save").tap()
+        element("event.title").tap(); write("Revisión QA", in: element("event.title"))
+        save("event")
         XCTAssertTrue(app.staticTexts["Revisión QA"].waitForExistence(timeout: 20))
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "event.edit.")).firstMatch.tap()
         XCTAssertTrue(element("event.title").waitForExistence(timeout: 20))
@@ -490,8 +581,8 @@ final class FocusCoreFlowTests: FocusUITestCase {
         let field = element("event.title")
         XCTAssertTrue(field.waitForExistence(timeout: 20))
         field.tap()
-        field.typeText("Clase de dibujo QA")
-        element("event.save").tap()
+        write("Clase de dibujo QA", in: field)
+        save("event")
         let options = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "event.options.")).firstMatch
         XCTAssertTrue(options.waitForExistence(timeout: 20))
         options.tap()
@@ -591,10 +682,10 @@ final class FocusCoreFlowTests: FocusUITestCase {
     private var minutesToAlert: Int { if #available(iOS 26.0, *) { return 1 } else { return 3 } }
     private var patience: TimeInterval { Double(minutesToAlert) * 60 + 90 }
 
-    private func openForRealAlerts(_ extra: [String] = []) throws -> XCUIApplication {
+    private func openForRealAlerts(_ extra: [String] = [], minutes: Int? = nil, answersIn seconds: Int = 1) throws -> XCUIApplication {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["FOCUS_REAL_ALERTS"] == "1", "Tarda unos minutos: TEST_RUNNER_FOCUS_REAL_ALERTS=1")
         app.terminate()
-        app.launchArguments = ["--ui-testing", "--reset-fixture", "--real-alerts", "--nova-preview-flow", "--nova-preview-delay=1", "--nova-preview-soon=\(minutesToAlert)"] + extra
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--real-alerts", "--nova-preview-flow", "--nova-preview-delay=\(seconds)", "--nova-preview-soon=\(minutes ?? minutesToAlert)"] + extra
         app.launch()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 40))
         return XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -625,34 +716,69 @@ final class FocusCoreFlowTests: FocusUITestCase {
         add(attachment)
     }
 
+    /// El cartel de iOS y nada más: el widget también nombra la actividad. Uno nuevo en cada
+    /// espera: con uno ya visto, cada mirada tarda hasta 10 segundos en GitHub y el cartel
+    /// puede irse sin que nadie lo vea.
+    private func banner(_ text: String, in system: XCUIApplication) -> XCUIElement {
+        system.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'NotificationShortLookView' AND label CONTAINS[c] %@", text)).firstMatch
+    }
+
+    /// «No llegó» y «no lo vi» son fallas distintas: si no se ve el cartel, queda la foto del
+    /// centro de notificaciones y lo que dice.
+    private func waitForBanner(_ text: String, in system: XCUIApplication, _ when: String) -> XCUIElement? {
+        let notice = banner(text, in: system)
+        if notice.waitForExistence(timeout: patience) { return notice }
+        system.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0))
+            .press(forDuration: 0.1, thenDragTo: system.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.8)))
+        Thread.sleep(forTimeInterval: 2)
+        let arrived = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", text)).allElementsBoundByIndex.map(\.label)
+        screenshotOfThePhone("Centro de notificaciones. \(when)")
+        XCTFail("\(when): no se vio el cartel. En el centro de notificaciones: \(arrived)")
+        return nil
+    }
+
     /// Sin decir «recuérdame»: «tengo que ir a buscar a mi hermano en 1 minuto».
     func testAnActivityReallyAlertsWithFocusOpenAndClosed() throws {
         let system = try openForRealAlerts()
-        // El cartel de iOS y nada más: el widget también nombra la actividad.
-        let notice = system.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'NotificationShortLookView' AND label CONTAINS %@", "hermano QA")).firstMatch
         ask("Tengo que ir a buscar a mi hermano en \(minutesToAlert) minutos", allowingIn: system)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Te aviso a esa hora")).firstMatch.waitForExistence(timeout: 40))
-        XCTAssertTrue(notice.waitForExistence(timeout: patience), "Con Focus abierto")
+        guard let notice = waitForBanner("hermano QA", in: system, "Con Focus abierto") else { return }
         screenshotOfThePhone("Aviso con Focus abierto", says: notice)
-        XCTAssertTrue(waitUntilGone(notice, timeout: 20))
+        XCTAssertTrue(waitUntilGone(notice, timeout: 40))
 
         app.terminate()
         app.launch()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 40))
         ask("Tengo que ir a buscar a mi hermano en \(minutesToAlert) minutos", allowingIn: system, firstTime: false)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Te aviso a esa hora")).firstMatch.waitForExistence(timeout: 40))
+        // Se cierra apenas lo dice: es lo que haría quien ya anotó lo suyo.
         XCUIDevice.shared.press(.home)
         app.terminate()
-        XCTAssertTrue(notice.waitForExistence(timeout: patience), "Con Focus cerrado")
-        screenshotOfThePhone("Aviso con Focus cerrado", says: notice)
+        guard let late = waitForBanner("hermano QA", in: system, "Con Focus cerrado") else { return }
+        screenshotOfThePhone("Aviso con Focus cerrado", says: late)
+    }
+
+    /// Enviar y bloquear el iPhone sin esperar: la respuesta llega con Focus atrás y el aviso
+    /// queda puesto igual.
+    func testLeavingRightAfterSendingStillAlerts() throws {
+        // Primero el permiso, con una actividad que queda lejos.
+        var system = try openForRealAlerts(minutes: 30)
+        ask("Tengo que ir a buscar a mi hermano en 30 minutos", allowingIn: system)
+        system = try openForRealAlerts(answersIn: 8)
+        ask("Tengo que ir a buscar a mi hermano en \(minutesToAlert) minutos", allowingIn: system, firstTime: false)
+        XCUIDevice.shared.press(.home)
+        guard let notice = waitForBanner("hermano QA", in: system, "Al salir sin esperar la respuesta") else { return }
+        screenshotOfThePhone("Aviso después de salir sin esperar", says: notice)
     }
 
     /// Un consejo llega con Focus abierto y, al tocarlo, abre la tarea que anuncia.
     func testATipReallyArrivesAndOpensItsTask() throws {
-        let system = try openForRealAlerts(["--tip-soon=12"])
-        ask("Tengo que ir a buscar a mi hermano en \(minutesToAlert) minutos", allowingIn: system)
-        let tip = system.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'NotificationShortLookView' AND label CONTAINS %@", "Tienes un rato libre")).firstMatch
-        XCTAssertTrue(tip.waitForExistence(timeout: patience), "Con Focus abierto")
+        // El consejo sale después de los 30 segundos que `ask` espera el permiso. La actividad
+        // va lejos: su propio aviso taparía el consejo.
+        let system = try openForRealAlerts(["--tip-soon=45"], minutes: 30)
+        ask("Tengo que ir a buscar a mi hermano en 30 minutos", allowingIn: system)
+        guard let tip = waitForBanner("Tienes un rato libre", in: system, "Con Focus abierto") else { return }
         tip.tap()
         waitForTab("Pendientes")
         XCTAssertTrue(app.staticTexts["Preparar la reunión QA"].firstMatch.waitForExistence(timeout: 20))
@@ -674,12 +800,35 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 40), .completed, title)
     }
 
-    /// Antes de iOS 26 ninguna app puede poner alarmas: la actividad no promete que
-    /// va a sonar con el iPhone en silencio.
+    /// Antes de iOS 26 ninguna app puede poner alarmas: la actividad no promete que va a
+    /// sonar con el iPhone en silencio. Desde iOS 26 depende del permiso: se prueban los dos
+    /// casos, sin depender del que tenga este simulador.
     func testAnAlarmOnlyPromisesWhatThisIPhoneCanDo() throws {
         try skipJustBeforeMidnight()
+        if #available(iOS 26.0, *) {
+            // Una persona nueva: el iPhone todavía no le pregunta por las alarmas.
+            let fresh = alarmNote(access: "notDetermined")
+            XCTAssertTrue(fresh.contains("Suena aunque el iPhone esté en silencio"), fresh)
+            let denied = alarmNote(access: "denied")
+            XCTAssertTrue(denied.contains("Te llegará una notificación") && denied.contains("permite las alarmas de Focus en Ajustes"), denied)
+            element("event.cancel").tap()
+            // Agenda y Ajustes dicen lo mismo que la ficha.
+            tab("Agenda")
+            XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Despertar QA", "te llegará una notificación")).firstMatch
+                .waitForExistence(timeout: 20), app.debugDescription)
+            screenshot("Agenda con una alarma sin permiso")
+        } else {
+            let note = alarmNote()
+            XCTAssertTrue(note.contains("no suena con el iPhone en silencio"), note)
+            XCTAssertFalse(app.switches["event.alarm"].exists)
+        }
+    }
+
+    /// Pide una alarma, la abre desde Hoy y devuelve lo que promete su ficha.
+    private func alarmNote(access: String? = nil) -> String {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--nova-preview-flow", "--nova-preview-delay=1", "--nova-preview-soon=10", "--nova-preview-alarm"]
+            + (access.map { ["--alarm-access=\($0)"] } ?? [])
         app.launch()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 30))
         element("capture.input").tap()
@@ -687,18 +836,15 @@ final class FocusCoreFlowTests: FocusUITestCase {
         element("capture.send").tap()
         let saved = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Despertar QA")).firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 40))
-        screenshot("Hoy con una alarma")
+        screenshot("Hoy con una alarma \(access ?? "")")
+        bringAboveTheBar(saved)
         saved.tap()
+        XCTAssertTrue(app.navigationBars["Editar evento"].waitForExistence(timeout: 20), "Tocar la tarjeta abre la actividad\n" + app.debugDescription)
         let note = element("event.alertNote")
         for _ in 1...4 where !note.exists { app.swipeUp() }
         XCTAssertTrue(note.waitForExistence(timeout: 20), app.debugDescription)
-        screenshot("Ficha de una alarma")
-        if #available(iOS 26.0, *) {
-            XCTAssertTrue(note.label.contains("Suena aunque el iPhone esté en silencio"), note.label)
-        } else {
-            XCTAssertTrue(note.label.contains("no suena con el iPhone en silencio"), note.label)
-            XCTAssertFalse(app.switches["event.alarm"].exists)
-        }
+        screenshot("Ficha de una alarma \(access ?? "")")
+        return note.label
     }
 
     /// «Despiértame» suena como alarma, con «Posponer» y «Detener», también con los
@@ -708,8 +854,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         guard #available(iOS 26.0, *) else {
             ask("Despiértame en \(minutesToAlert) minutos", allowingIn: system)
             XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "no suena con el iPhone en silencio")).firstMatch.waitForExistence(timeout: 40))
-            let notice = system.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'NotificationShortLookView' AND label CONTAINS %@", "Despertar QA")).firstMatch
-            XCTAssertTrue(notice.waitForExistence(timeout: patience), "Debe llegar la notificación")
+            guard let notice = waitForBanner("despertar", in: system, "Despiértame, antes de iOS 26") else { return }
             screenshotOfThePhone("Alarma como notificación", says: notice)
             return
         }
@@ -743,9 +888,11 @@ final class FocusCoreFlowTests: FocusUITestCase {
             let deny = system.alerts.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'permitir' OR label CONTAINS[c] 'allow'")).firstMatch
             if deny.exists { deny.tap() }
         }
-        XCTAssertTrue(element("voice.cancel").waitForExistence(timeout: 20))
+        // Sin permiso, o sin el español descargado, lo dice ahí mismo y se puede cerrar.
+        let closes = app.buttons.matching(NSPredicate(format: "identifier IN {'voice.cancel', 'voice.dismiss'}")).firstMatch
+        XCTAssertTrue(closes.waitForExistence(timeout: 20))
         screenshot("Dictado compacto")
-        element("voice.cancel").tap()
+        closes.tap()
         XCTAssertTrue(input.waitForExistence(timeout: 20))
         XCTAssertEqual(input.value as? String, "Borrador para conservar")
     }
@@ -803,6 +950,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 20))
         title.tap(); title.typeText("Cena QA\n")
         XCTAssertTrue(waitUntilGone(app.keyboards.firstMatch))
+        waitForValue("Cena QA", in: title, "Sin un renglón de más.")
         let start = app.datePickers["event.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 20))
         start.buttons.element(boundBy: start.buttons.count - 1).tap()
@@ -848,7 +996,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
             if category == "Estudio" {
                 title.typeText("\n")
                 XCTAssertTrue(waitUntilGone(app.keyboards.firstMatch), "«Listo» cierra el teclado")
-                XCTAssertEqual(title.value as? String, name, "Sin un renglón de más")
+                waitForValue(name, in: title, "Sin un renglón de más.")
             } else {
                 dragForm()
                 XCTAssertTrue(waitUntilGone(app.keyboards.firstMatch), "Mover el formulario cierra el teclado")
@@ -881,7 +1029,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         screenshot("Tres tipos conservados al reiniciar")
         for (name, category) in examples {
             // En un iPhone chico las últimas quedan bajo la barra para escribir.
-            for _ in 0..<4 where !app.staticTexts[name].isHittable { app.swipeUp() }
+            bringAboveTheBar(app.staticTexts[name])
             app.staticTexts[name].tap()
             XCTAssertTrue(app.navigationBars["Editar evento"].waitForExistence(timeout: 20))
             for _ in 0..<5 where !element("event.section").isHittable { app.swipeUp() }
@@ -909,7 +1057,7 @@ final class FocusPhysicalSmokeTests: XCTestCase {
             throw XCTSkip("Hoy no está disponible en la sesión actual; no se inicia sesión ni se cambia el modo de uso.")
         }
         today.tap()
-        let input = app.textFields["capture.input"]
+        let input = app.textViews["capture.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 20))
         let originalDraft = input.value as? String
         let home = XCTAttachment(screenshot: app.screenshot())
@@ -927,9 +1075,9 @@ final class FocusPhysicalSmokeTests: XCTestCase {
         }
         let cancel = app.buttons["voice.cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 20))
-        let sheet = XCTAttachment(screenshot: app.screenshot())
-        sheet.name = "iPhone dictado compacto — evidencia privada"; sheet.lifetime = .keepAlways
-        add(sheet)
+        let dictating = XCTAttachment(screenshot: app.screenshot())
+        dictating.name = "iPhone dictado — evidencia privada"; dictating.lifetime = .keepAlways
+        add(dictating)
         cancel.tap()
         XCTAssertTrue(input.waitForExistence(timeout: 20))
         // A failed assertion must not print the user's draft into test logs.

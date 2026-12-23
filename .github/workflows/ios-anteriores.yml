@@ -77,8 +77,20 @@ jobs:
           for prueba in $PRUEBAS; do elegidas+=("-only-testing:$prueba"); done
           xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios -resultBundlePath resultado.xcresult \
-            -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" test-without-building 2>&1 \
+            -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" test-without-building 2>&1 | tee pasos.txt \
             | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE|identifier: '"
+      # Con el permiso que acaban de dar las pruebas de pantalla: los consejos y su orden en
+      # la cola de verdad del iPhone. Una prueba omitida no cuenta como buena.
+      - name: Consejos con Focus abierto
+        if: always() && inputs.avisos
+        run: |
+          set -o pipefail
+          xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios -resultBundlePath consejos.xcresult \
+            -parallel-testing-enabled NO -testLanguage es -testRegion CL \
+            -only-testing:FocusTests/AdviceNotificationCenterTests test-without-building 2>&1 | tee consejos.txt \
+            | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|Executed|TEST EXECUTE"
+          test "$(grep -cE "^Test Case .* passed \(" consejos.txt)" -eq 2
       # Necesita el permiso de alarmas que acaba de dar testAnAlarmReallyRings.
       - name: Alarma pospuesta y cambiada de hora
         if: always() && inputs.avisos && startsWith(matrix.ios, '26')
@@ -95,7 +107,9 @@ jobs:
           [ -d resultado.xcresult ] || exit 0
           xcrun xcresulttool get test-results summary --path resultado.xcresult || true
           xcrun xcresulttool export attachments --path resultado.xcresult --output-path capturas || true
+          cp pasos.txt capturas/ || true
           # Cada pantalla, chica y dentro del registro: se ven sin bajar nada (scripts/ver-ios-anteriores.py).
+          # De lo que falló, también cada paso con su hora y el punto exacto de cada toque.
           python3 scripts/ver-ios-anteriores.py --imprimir capturas || true
       - uses: actions/upload-artifact@v4
         if: always()

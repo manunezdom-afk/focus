@@ -192,6 +192,12 @@ final class HomeCommitmentUITests: FocusUITestCase {
     }
 }
 
+/// Donde toca quien quiere seguir escribiendo. `tap()` cae en la primera letra: el cursor
+/// queda al principio, y no es lo que hace un dedo.
+private func tapEnd(of field: XCUIElement) {
+    field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.85)).tap()
+}
+
 final class HomeReleaseCandidateUITests: FocusUITestCase {
     private let app = XCUIApplication()
     override func setUpWithError() throws { continueAfterFailure = false }
@@ -281,23 +287,32 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
             }
         }
     }
-    func testVoiceReviewEditingCancelAndSend() {
+    /// Dictar, corregir a mano, arrepentirse y enviar: todo en el mismo campo.
+    func testDictationIsEditedCancelledAndSentFromTheField() {
         launch(["--voice-preview=review"])
+        let input = app.textViews["capture.input"], said = "Hoy tengo fútbol a las 21:00"
         app.buttons["capture.voice"].tap()
-        let transcript = app.descendants(matching: .any).matching(identifier: "voice.transcript").firstMatch
-        XCTAssertTrue(transcript.waitForExistence(timeout: 30))
-        shot("RC voz revisar")
-        transcript.tap(); transcript.typeText(" hoy")
-        XCTAssertTrue((transcript.value as? String)?.contains("hoy") == true)
+        waitForText(said, in: input)
+        shot("RC voz en el campo")
+        app.buttons["voice.stop"].tap()
+        XCTAssertTrue(app.buttons["capture.voice"].waitForExistence(timeout: 30))
+        tapEnd(of: input); input.typeText(" QA")
+        waitForText(said + " QA", in: input)
         shot("RC voz editar con teclado")
-        app.buttons["voice.cancel"].tap()
-        XCTAssertEqual(app.textViews["capture.input"].value as? String, "")
+        // Lo nuevo se suma a lo escrito, con el teclado abierto; cancelar deja lo que había.
         app.buttons["capture.voice"].tap()
-        XCTAssertTrue(app.buttons["voice.use"].waitForExistence(timeout: 30))
-        app.buttons["voice.use"].tap()
-        // Sin cuenta no hay asistente: el texto dictado sigue en su campo.
+        waitForText(said + " QA, hoy tengo fútbol a las 21:00", in: input)
+        shot("RC voz con el teclado abierto")
+        app.buttons["voice.cancel"].tap()
+        waitForText(said + " QA", in: input)
+        app.buttons["capture.send"].tap()
+        // Sin cuenta no hay asistente: el texto sigue en su campo.
         XCTAssertTrue(app.buttons["capture.gate.saveTask"].waitForExistence(timeout: 30))
-        XCTAssertEqual(app.textViews["capture.input"].value as? String, "Hoy tengo fútbol a las 21:00")
+        waitForText(said + " QA", in: input)
+    }
+    private func waitForText(_ text: String, in field: XCUIElement, line: UInt = #line) {
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 30), .completed, "Dice «\(field.value as? String ?? "")»", line: line)
     }
     func testAccessibilityText() {
         launch(["--voice-preview=review", "--appearance=dark",
@@ -307,26 +322,69 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
         shot("RC Home accesibilidad texto máximo")
         app.buttons["capture.voice"].tap()
         XCTAssertTrue(app.buttons["voice.cancel"].waitForExistence(timeout: 30))
+        waitForText("Hoy tengo fútbol a las 21:00", in: app.textViews["capture.input"])
         shot("RC voz accesibilidad texto máximo")
-        for _ in 0..<3 where !app.buttons["voice.use"].isHittable { app.swipeUp() }
-        XCTAssertTrue(app.buttons["voice.use"].isHittable)
         XCTAssertEqual(app.buttons["voice.cancel"].label, "Cancelar dictado")
+        for id in ["voice.cancel", "voice.stop", "capture.send"] { XCTAssertTrue(app.buttons[id].isHittable, id) }
         shot("RC voz controles accesibles")
     }
 
     func testVoiceVisualStatesAndDenial() {
         for appearance in ["light", "dark"] {
-            for mode in ["listening", "processing", "denied", "review"] {
+            for mode in ["listening", "silence", "processing", "denied", "error"] {
                 launch(["--voice-preview=\(mode)", "--appearance=\(appearance)"])
                 app.buttons["capture.voice"].tap()
-                XCTAssertTrue(app.buttons["voice.cancel"].waitForExistence(timeout: 30))
-                if mode == "listening" { XCTAssertTrue(app.buttons["voice.stop"].isHittable) }
+                let failed = ["denied", "error"].contains(mode)
+                XCTAssertTrue(app.buttons[failed ? "voice.dismiss" : "voice.cancel"].waitForExistence(timeout: 30))
+                if mode == "listening" { waitForText("Hoy tengo fútbol a las 21:00", in: app.textViews["capture.input"]) }
+                if mode == "processing" { app.buttons["voice.stop"].tap() }
+                if failed { XCTAssertFalse(app.buttons["voice.stop"].exists) } else { XCTAssertTrue(app.buttons["voice.stop"].isHittable) }
                 if mode == "denied" { XCTAssertTrue(app.buttons["voice.settings"].isHittable) }
-                XCTAssertFalse(app.staticTexts["Tu voz en Focus"].exists)
+                Thread.sleep(forTimeInterval: 1)
                 shot("RC voz \(mode) \(appearance)")
-                app.buttons["voice.cancel"].tap()
+                app.buttons[failed ? "voice.dismiss" : "voice.cancel"].tap()
+                XCTAssertTrue(app.buttons["capture.voice"].waitForExistence(timeout: 30))
+                XCTAssertEqual(app.textViews["capture.input"].value as? String, "")
                 app.terminate()
             }
+        }
+    }
+    /// Mantener apretado el micrófono es hablar mientras se aprieta: al soltar queda escrito.
+    func testHoldingTheMicrophoneTalksWhileItIsPressed() {
+        launch(["--voice-preview=review"])
+        let voice = app.buttons["capture.voice"]
+        voice.press(forDuration: 3)
+        XCTAssertTrue(voice.waitForExistence(timeout: 30), "Al soltar deja de escuchar")
+        waitForText("Hoy tengo fútbol a las 21:00", in: app.textViews["capture.input"])
+        XCTAssertFalse(app.buttons["voice.cancel"].exists)
+        shot("RC voz al soltar")
+    }
+    /// Pasar a otra pantalla cierra el micrófono y lo dicho queda en su campo.
+    func testChangingTabStopsListeningAndKeepsTheText() {
+        launch(["--voice-preview=review"])
+        app.buttons["capture.voice"].tap()
+        waitForText("Hoy tengo fútbol a las 21:00", in: app.textViews["capture.input"])
+        app.tabBars.buttons["Agenda"].tap()
+        app.tabBars.buttons["Hoy"].tap()
+        XCTAssertTrue(app.buttons["capture.voice"].waitForExistence(timeout: 30))
+        waitForText("Hoy tengo fútbol a las 21:00", in: app.textViews["capture.input"])
+        shot("RC voz tras cambiar de pantalla")
+    }
+    /// En la conversación se dicta igual, y lo último queda a la vista.
+    func testDictatingInTheConversation() {
+        for appearance in ["light", "dark"] {
+            launch(["--voice-preview=long", "--appearance=\(appearance)"])
+            app.tabBars.buttons["Focus"].tap()
+            let input = app.textViews["nova.input"]
+            XCTAssertTrue(input.waitForExistence(timeout: 30))
+            app.buttons["nova.voice"].tap()
+            let whole = NSPredicate(format: "value CONTAINS 'dentista' AND value CONTAINS 'cumpleaños de la Vale'")
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: whole, object: input)], timeout: 60), .completed)
+            for id in ["voice.cancel", "voice.stop", "nova.send"] { XCTAssertTrue(app.buttons[id].isHittable, id) }
+            shot("RC voz en la conversación \(appearance)")
+            app.buttons["voice.stop"].tap()
+            XCTAssertTrue(app.buttons["nova.voice"].waitForExistence(timeout: 30))
+            app.terminate()
         }
     }
 }
@@ -349,12 +407,14 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
     func testReviewedVoiceSendsThroughProcessingToReceipt() {
         launch(["--voice-preview=review"])
         app.buttons["capture.voice"].tap()
-        let transcript = app.textViews["voice.transcript"]
-        XCTAssertTrue(transcript.waitForExistence(timeout: 30))
-        transcript.tap(); transcript.typeText(" · QA")
-        XCTAssertTrue((transcript.value as? String)?.contains("QA") == true)
+        let input = app.textViews["capture.input"]
+        waitForWords("21:00", in: input)
+        app.buttons["voice.stop"].tap()
+        XCTAssertTrue(app.buttons["capture.voice"].waitForExistence(timeout: 30))
+        tapEnd(of: input); input.typeText(" · QA")
+        XCTAssertEqual(input.value as? String, "Hoy tengo fútbol a las 21:00 · QA")
         shot("revisión editada con teclado")
-        app.buttons["voice.use"].tap()
+        app.buttons["capture.send"].tap()
         XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["capture.result"].exists)
         shot("procesando sin éxito anticipado")
@@ -386,7 +446,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         waitForWholeDictation()
         XCTAssertTrue(app.buttons["voice.stop"].exists)
         shot("dictado largo escuchando")
-        app.buttons["voice.use"].tap()
+        app.buttons["capture.send"].tap()
         XCTAssertTrue(app.staticTexts["Recibí todo. Estoy ordenando cada cosa…"].waitForExistence(timeout: 30))
         shot("dictado largo enviado")
         app.tabBars.buttons["Focus"].tap()
@@ -404,10 +464,8 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         XCTAssertTrue(keep.waitForExistence(timeout: 30))
         shot("cerrar un dictado largo pregunta")
         keep.tap()
-        let whole = NSPredicate(format: "value CONTAINS 'dentista' AND value CONTAINS 'cumpleaños de la Vale'")
-        let kept = XCTNSPredicateExpectation(predicate: whole, object: app.textViews["capture.input"])
-        XCTAssertEqual(XCTWaiter.wait(for: [kept], timeout: 30), .completed)
-        // Cuando termina de subir el teclado, el campo se ve entero.
+        XCTAssertTrue(app.buttons["capture.voice"].waitForExistence(timeout: 30), "Deja de escuchar")
+        waitForWholeDictation()
         let send = app.buttons["capture.send"]
         let usable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: send)
         XCTAssertEqual(XCTWaiter.wait(for: [usable], timeout: 30), .completed)
@@ -439,8 +497,8 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         app.buttons["capture.send"].tap()
         XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 30))
         app.buttons["capture.voice"].tap()
-        XCTAssertTrue(app.buttons["voice.use"].waitForExistence(timeout: 30))
-        app.buttons["voice.use"].tap()
+        waitForWords("21:00", in: input)
+        app.buttons["capture.send"].tap()
         XCTAssertTrue(app.staticTexts["Lo envío apenas termine de responderte."].waitForExistence(timeout: 30))
         shot("espera su turno")
         app.tabBars.buttons["Focus"].tap()
@@ -450,10 +508,14 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
     }
 
     private func waitForWholeDictation() {
-        XCTAssertTrue(app.textViews["voice.transcript"].waitForExistence(timeout: 30))
         let whole = NSPredicate(format: "value CONTAINS 'dentista' AND value CONTAINS 'cumpleaños de la Vale'")
-        let heard = XCTNSPredicateExpectation(predicate: whole, object: app.textViews["voice.transcript"])
+        let heard = XCTNSPredicateExpectation(predicate: whole, object: app.textViews["capture.input"])
         XCTAssertEqual(XCTWaiter.wait(for: [heard], timeout: 60), .completed)
+    }
+
+    private func waitForWords(_ words: String, in field: XCUIElement) {
+        let heard = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", words), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [heard], timeout: 30), .completed)
     }
 
     /// Un mensaje de la persona en la conversación que contiene todo eso.
@@ -480,11 +542,10 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         XCTAssertTrue(app.buttons["voice.stop"].waitForExistence(timeout: 30))
         shot("silencio con micrófono abierto")
         XCUIDevice.shared.press(.home); app.activate()
-        XCTAssertTrue(app.buttons["voice.retry"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["capture.voice"].waitForExistence(timeout: 30), "Al salir se cierra el micrófono")
         XCTAssertFalse(app.buttons["voice.stop"].exists)
         XCTAssertFalse(app.staticTexts["capture.result"].exists)
         shot("interrupción cierra captura")
-        app.buttons["voice.cancel"].tap()
         XCTAssertTrue(app.buttons["capture.voice"].isHittable)
     }
     func testAccessibilityAuditOfComposer() throws {
@@ -503,7 +564,9 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
                 return false
             }
             app.buttons["capture.voice"].tap()
-            XCTAssertTrue(app.buttons["voice.use"].waitForExistence(timeout: 30))
+            waitForWords("21:00", in: app.textViews["capture.input"])
+            // Un momento después, todas las palabras ya son definitivas.
+            Thread.sleep(forTimeInterval: 2)
             try app.audit(for: [.contrast]) { issue in
                 print("QA contrast: \(issue.compactDescription) · \(issue.element?.debugDescription ?? "no element")")
                 return false
@@ -548,7 +611,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         app.buttons["capture.voice"].tap()
         edge(app.buttons["voice.cancel"], 0.08, 0.92)
         let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["voice.cancel"])
-        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 10), .completed, "La esquina de la X cierra el dictado")
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 10), .completed, "La esquina de «Cancelar» cierra el dictado")
         if app.buttons["voice.cancel"].exists { app.buttons["voice.cancel"].tap() }
 
         edge(first("today.complete."), 0.9, 0.08)
@@ -613,14 +676,19 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
     }
     /// En un iPhone chico, la hora completa no puede dejar al título sin espacio.
     func testLargeTextKeepsTheHourAndTheTitleReadable() {
-        for (size, room) in [("UICTContentSizeCategoryL", 150.0), ("UICTContentSizeCategoryXL", 200.0), ("UICTContentSizeCategoryXXXL", 200.0)] {
+        // El marco del título es lo que ocupan sus letras, no el lugar que tiene: en un iPhone SE
+        // va en tres renglones y el más ancho es «medicamentos».
+        for (size, room, word) in [("UICTContentSizeCategoryL", 145.0, 130.0), ("UICTContentSizeCategoryXL", 200.0, 200.0), ("UICTContentSizeCategoryXXXL", 200.0, 200.0)] {
             launch(["--home-preview=reminders", "--appearance=light", "-UIPreferredContentSizeCategoryName", size])
             let title = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Comprar medicamentos QA' AND NOT label BEGINSWITH 'Completar'")).firstMatch
             XCTAssertTrue(app.staticTexts["Lo próximo"].waitForExistence(timeout: 30))
-            for _ in 0..<4 where !(title.exists && title.isHittable) { app.swipeUp() }
+            let done = app.buttons["Completar recordatorio Comprar medicamentos QA"], bar = app.buttons["capture.voice"]
+            for _ in 0..<4 where !(title.exists && title.isHittable && title.frame.maxY < bar.frame.minY - 20) { app.swipeUp() }
             XCTAssertTrue(title.waitForExistence(timeout: 20))
             shot("hora y título · \(size)")
-            XCTAssertGreaterThan(title.frame.width, room)
+            let right = done.exists && done.frame.minX > title.frame.minX + 40 ? done.frame.minX - 10 : app.frame.width - 32
+            XCTAssertGreaterThan(right - title.frame.minX, room, "Lugar para el título")
+            XCTAssertGreaterThan(title.frame.width, word, "Ninguna palabra se parte")
             app.terminate()
         }
     }
@@ -663,16 +731,31 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         launch(["--hilante-preview=error"])
         let discard = app.buttons["nova.error.discard"], input = app.textViews["capture.input"]
         XCTAssertTrue(discard.waitForExistence(timeout: 30))
-        let text = "Hoy tengo fútbol a las 21:00"
-        input.tap(); input.typeText(text)
-        XCTAssertEqual(input.value as? String, text)
+        // El mensaje que falló ya volvió solo a su campo: no hay que escribirlo.
+        waitForText("Hoy tengo fútbol a las 21:00", in: input, "Lo que falló vuelve a su campo")
+        input.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         shot("fallo con el teclado abierto")
+        // En un iPhone SE el campo tapa los botones de la tarjeta: hay que subirla. `isHittable`
+        // dice que sí aunque estén detrás, así que se mira dónde quedaron.
+        let window = app.windows.firstMatch
+        for _ in 0..<3 where discard.frame.midY > input.frame.minY - 26 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
+                       withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "El teclado sigue abierto")
         discard.tap()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: discard)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed)
-        Thread.sleep(forTimeInterval: 1)
+        waitForText("", in: input, "Descartado, el campo queda vacío")
         shot("campo vacío")
-        XCTAssertNotEqual(input.value as? String, text)
+        input.tap(); input.typeText("Comprar pan")
+        waitForText("Comprar pan", in: input, "Lo siguiente no se pega a lo anterior")
+    }
+    private func waitForText(_ text: String, in input: XCUIElement, _ message: String) {
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: input)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 30), .completed, "\(message): «\(input.value as? String ?? "")»")
     }
     func testLoadingAndSyncErrorDoNotClaimAnEmptyDay() {
         launch(["--home-preview=loading"])
@@ -688,7 +771,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         shot("sincronización fallida")
     }
 
-    func testSystemReduceMotionKeepsListeningSymbolStill() throws {
+    func testSystemReduceMotionKeepsTheVoiceCursorStill() throws {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.activate()
         let toggle = settings.switches["Reducir movimiento"]
@@ -705,22 +788,21 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 30), .completed)
         launch(["--voice-preview=listening", "--appearance=dark"])
         app.buttons["capture.voice"].tap()
-        let transcript = app.textViews["voice.transcript"]
-        let completed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "21:00"), object: transcript)
-        XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 30), .completed)
-        let status = app.staticTexts["voice.status"]
+        let input = app.textViews["capture.input"], status = app.staticTexts["voice.status"]
+        waitForWords("21:00", in: input)
+        Thread.sleep(forTimeInterval: 2)
         XCTAssertEqual(status.label, "Te escucho")
         func pixels() throws -> Data {
             let screenshot = app.screenshot().image
             let source = try XCTUnwrap(screenshot.cgImage)
             let scale = CGFloat(source.width) / app.frame.width
-            let rect = CGRect(x: (app.frame.midX - 70) * scale, y: (status.frame.minY - 150) * scale,
-                              width: 140 * scale, height: 140 * scale)
+            let rect = CGRect(x: input.frame.minX * scale, y: status.frame.minY * scale,
+                              width: input.frame.width * scale, height: (input.frame.maxY - status.frame.minY) * scale)
             return try XCTUnwrap(source.cropping(to: rect)).dataProvider!.data! as Data
         }
         let first = try pixels()
         Thread.sleep(forTimeInterval: 0.6)
-        XCTAssertEqual(first, try pixels(), "Reduce Motion debe detener transformaciones incluso con energía de audio QA")
+        XCTAssertEqual(first, try pixels(), "Con «Reducir movimiento» el cursor no se mueve con la voz")
         shot("Reduce Motion del sistema con señal estática")
         app.buttons["voice.cancel"].tap()
     }
@@ -751,25 +833,23 @@ final class HomeRCMicrophoneTests: XCTestCase {
         }
         shot("RC iPhone micrófono real")
         guard app.buttons["voice.stop"].waitForExistence(timeout: 3) else {
-            app.buttons["voice.cancel"].tap()
             throw XCTSkip("Micrófono o reconocimiento local no disponible en la configuración del iPhone.")
         }
         XCUIDevice.shared.press(.home)
         app.activate()
-        XCTAssertTrue(app.buttons["voice.retry"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["capture.voice"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["voice.stop"].exists)
         shot("RC iPhone dictado tras background")
-        app.buttons["voice.cancel"].tap()
         XCTAssertEqual(input.value as? String, "Borrador de prueba")
         app.buttons["capture.voice"].tap()
         XCTAssertTrue(app.buttons["voice.stop"].waitForExistence(timeout: 30))
         // Actual microphone silence; there is no injected transcript or audio.
-        guard app.buttons["voice.retry"].waitForExistence(timeout: 12) else {
+        guard app.buttons["voice.dismiss"].waitForExistence(timeout: 15) else {
             app.buttons["voice.cancel"].tap()
             throw XCTSkip("El micrófono detecta sonido ambiente; silencio real pendiente.")
         }
         shot("RC iPhone silencio")
-        app.buttons["voice.cancel"].tap()
+        app.buttons["voice.dismiss"].tap()
         XCTAssertEqual(input.value as? String, "Borrador de prueba")
         #endif
     }

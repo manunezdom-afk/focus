@@ -93,8 +93,20 @@ extension View {
             .submitLabel(.done)
             .onChange(of: text.wrappedValue) { previous, value in
                 guard let title = TitleText.settle(value, previous: previous) else { return }
-                text.wrappedValue = title.text
-                if title.done { focused.wrappedValue = false }
+                if #available(iOS 18.0, *) {
+                    text.wrappedValue = title.text
+                    if title.done { focused.wrappedValue = false }
+                    return
+                }
+                // iOS 17 no vuelve a dibujar el campo si el texto regresa, en el mismo cambio, a lo
+                // que ya mostraba: el renglón de más quedaba a la vista. Primero el texto, cuando el
+                // salto ya se dibujó; el teclado, en el paso siguiente.
+                DispatchQueue.main.async {
+                    guard text.wrappedValue == value else { return }
+                    text.wrappedValue = title.text
+                    guard title.done else { return }
+                    DispatchQueue.main.async { focused.wrappedValue = false }
+                }
             }
     }
 }
@@ -951,112 +963,6 @@ struct FocusAmbientCanvas: View {
                 )
             )
             .frame(width: diameter, height: diameter)
-    }
-}
-
-// MARK: - FocusAudioVisualizer (barras reactivas con identidad Focus)
-
-/// Visualizador de audio unificado para TODOS los micrófonos de la app
-/// (FocusBar inline, VoiceDictationSheet). 14 barras finas verticales
-/// con gradient vertical cobalto→violet. Cada barra tiene un phase
-/// offset propio para que el conjunto se vea como "onda viva", no
-/// como ecualizador robótico.
-///
-/// Reemplaza `AudioLevelBars` (5 barras planas violet) anterior. La
-/// nueva versión tiene 3 estados: idle (calm breath), listening
-/// (subtle reactive), speaking (full envelope).
-///
-/// Performance: HStack de 14 Capsules con animación spring + un
-/// timer suave para el breath. Sin TimelineView por frame.
-
-enum FocusAudioVisualizerState: Equatable {
-    case idle        // No escuchando — barras casi planas con leve respiración.
-    case listening   // Escuchando pero sin habla — barras con respiración suave.
-    case speaking    // Detectando voz — barras saltando con audio level.
-    case processing  // Cierre/procesando — respiración más amplia, no reactiva.
-}
-
-struct FocusAudioVisualizer: View {
-    /// Audio level normalizado (0...1) que viene de NovaLiveService.audioLevel.
-    var level: Float = 0
-    var state: FocusAudioVisualizerState = .idle
-    /// Altura máxima de la barra central cuando hay habla (speaking).
-    /// Ajustable según el contexto: FocusBar inline usa 28pt, sheet usa 56pt.
-    var maxBarHeight: CGFloat = 36
-
-    private let barCount: Int = 14
-
-    @State private var breath: Double = 0
-
-    /// Multiplicadores que crean forma de "onda" — barras centrales más
-    /// altas, extremos más bajos. Coreografía estándar para visualizers
-    /// de voz premium.
-    private var multipliers: [CGFloat] {
-        (0..<barCount).map { i in
-            let normalized = abs(CGFloat(i) - CGFloat(barCount - 1) / 2.0) / (CGFloat(barCount - 1) / 2.0)
-            return 1.0 - normalized * 0.55
-        }
-    }
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 3) {
-            ForEach(0..<barCount, id: \.self) { i in
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Theme.Colors.focusAccent,
-                                Theme.Colors.novaAccent
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: 2.5, height: barHeight(at: i))
-            }
-        }
-        .frame(height: maxBarHeight, alignment: .center)
-        .opacity(stateOpacity)
-        .animation(Theme.Spring.interactive, value: level)
-        .animation(Theme.Motion.easeInOutStandard, value: state)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) {
-                breath = 1.0
-            }
-        }
-    }
-
-    /// Altura por barra: piso + dinámica del audio + respiración base.
-    private func barHeight(at index: Int) -> CGFloat {
-        let floor: CGFloat = 4
-        let ceiling: CGFloat = stateCeiling
-
-        // Wave phase shift — cada barra respira con un offset distinto
-        // para que el conjunto se vea orgánico, no sincronizado robótico.
-        let phase = sin(breath * .pi * 2 + Double(index) * 0.38) * 0.5 + 0.5
-        let breathAmplitude: CGFloat = (state == .idle ? 4 : (state == .listening ? 6 : 3))
-        let breathBoost = CGFloat(phase) * breathAmplitude
-
-        let dynamic = CGFloat(level) * multipliers[index] * (ceiling - floor)
-        return max(floor, floor + dynamic + breathBoost)
-    }
-
-    private var stateCeiling: CGFloat {
-        switch state {
-        case .idle:       return min(10, maxBarHeight * 0.30)
-        case .listening:  return min(16, maxBarHeight * 0.50)
-        case .speaking:   return maxBarHeight
-        case .processing: return min(12, maxBarHeight * 0.40)
-        }
-    }
-
-    private var stateOpacity: Double {
-        switch state {
-        case .idle:       return 0.55
-        case .listening:  return 0.85
-        case .speaking:   return 1.0
-        case .processing: return 0.70
-        }
     }
 }
 

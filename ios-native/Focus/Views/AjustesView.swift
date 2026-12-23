@@ -415,8 +415,11 @@ struct AjustesView: View {
 
     /// Antes de iOS 26 ninguna app puede poner una alarma: ahí no se ofrece.
     private var alarmHint: String {
-        AlarmService.shared.access == .unavailable ? ""
-            : "Si quieres que suene aunque el iPhone esté en silencio, pídele a Focus una alarma. "
+        switch AlarmService.shared.access {
+        case .unavailable: return ""
+        case .denied: return "Para que una alarma suene aunque el iPhone esté en silencio, permite las alarmas de Focus en Ajustes del iPhone. "
+        case .authorized, .notDetermined: return "Si quieres que suene aunque el iPhone esté en silencio, pídele a Focus una alarma. "
+        }
     }
 
     /// Una hora del día (en minutos desde la medianoche) como fecha de hoy:

@@ -26,6 +26,9 @@ struct OnboardingView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 34
     @State private var page: Page
+    /// La página en la que ya se detuvo. El teclado y los botones cambian el alto de la
+    /// pantalla: si eso pasaba con el dedo todavía puesto, un mismo gesto saltaba dos páginas.
+    @State private var settled: Page
     @State private var name = ""
     @FocusState private var nameFocused: Bool
     @State private var calendarStep = CalendarStep.ask
@@ -45,6 +48,7 @@ struct OnboardingView: View {
         onClose = {}
         asks = !UserDefaults.standard.bool(forKey: "focus.v1.hasSeenOnboarding")
         _page = State(initialValue: asks ? .name : .start)
+        _settled = State(initialValue: asks ? .name : .start)
     }
 
     /// «Cómo funciona Focus», desde Ajustes: las mismas pantallas sin la
@@ -55,13 +59,14 @@ struct OnboardingView: View {
         onSignIn = {}
         self.onClose = onClose
         _page = State(initialValue: .capture)
+        _settled = State(initialValue: .capture)
     }
 
     private var pages: [Page] {
         asks ? Page.allCases : [.capture, .places, .initiative] + (mode == .replay ? [] : [.start])
     }
 
-    private var isLastPage: Bool { page == pages.last }
+    private var isLastPage: Bool { settled == pages.last }
 
     var body: some View {
         GeometryReader { geometry in
@@ -93,7 +98,15 @@ struct OnboardingView: View {
             name = PersonalGreeting.preferred(store.settings.preferredName) ?? ""
             if !store.systemEvents.isEmpty { calendarStep = .connected }
         }
-        .onChange(of: page) { previous, current in
+        .onChange(of: page) { _, _ in
+            // Con el dedo puesto, iOS deja en espera el modo normal hasta que la página se detiene.
+            RunLoop.main.perform(inModes: [.default]) {
+                MainActor.assumeIsolated {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { settled = page }
+                }
+            }
+        }
+        .onChange(of: settled) { previous, current in
             // También se avanza deslizando: lo escrito vale igual, y lo que borró deja de valer.
             if previous == .name {
                 let given = PersonalGreeting.preferred(name)
@@ -116,7 +129,7 @@ struct OnboardingView: View {
                 Button(action: onClose) { Text("Cerrar").focusTapTarget() }
                     .font(.subheadline.weight(.medium))
                     .accessibilityIdentifier("onboarding.close")
-            } else if ![.name, .calendar, .start].contains(page) {
+            } else if ![.name, .calendar, .start].contains(settled) {
                 Button { go(to: asks ? .calendar : .start) } label: { Text("Saltar").focusTapTarget() }
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.Colors.textSecondary)
@@ -134,7 +147,7 @@ struct OnboardingView: View {
     private var bottomBar: some View {
         VStack(spacing: 14) {
             if pages.count > 1 { pageDots }
-            switch page {
+            switch settled {
             case .name: nameActions
             case .calendar: calendarActions
             case .start: startActions
@@ -336,7 +349,7 @@ struct OnboardingView: View {
     // MARK: - Navegación
 
     private func go(to target: Page) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { page = target }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { page = target; settled = target }
     }
 
     private func advance() {
@@ -371,8 +384,8 @@ struct OnboardingView: View {
                 calendarContent
             case .capture:
                 heading("Di lo que tienes en mente.",
-                        "Escríbelo o díctalo como te salga. Focus lo convierte en actividades y pendientes.")
-                OnboardingCaptureDemo()
+                        "Escríbelo o díctalo como te salga. Focus lo convierte en actividades y pendientes.", singleLine: compact)
+                OnboardingCaptureDemo(compact: compact)
             case .places:
                 heading("Cada cosa en su lugar.",
                         "Lo que guardas se ordena solo. Siempre sabes dónde mirar.")
@@ -597,6 +610,8 @@ private struct OnboardingCaptureDemo: View {
 
     private enum Stage { case typing, sorting, done }
 
+    /// En un iPhone chico, que también se alcancen a ver los otros ejemplos.
+    let compact: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selected = 0
@@ -628,8 +643,8 @@ private struct OnboardingCaptureDemo: View {
     private var example: Example { examples[selected] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: compact ? 10 : 14) {
+            VStack(alignment: .leading, spacing: compact ? 10 : 14) {
                 Text("EJEMPLO")
                     .font(.caption.weight(.semibold))
                     .tracking(1.2)
@@ -643,7 +658,7 @@ private struct OnboardingCaptureDemo: View {
                     demo(example, typed: typed, stage: stage, revealed: revealed)
                 }
             }
-            .focusSurface(radius: 24, padding: 18)
+            .focusSurface(radius: 24, padding: compact ? 14 : 18)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spokenExample)
 

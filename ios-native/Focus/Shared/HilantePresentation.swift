@@ -124,12 +124,9 @@ struct HilanteTextInput: UIViewRepresentable {
     @Binding var height: CGFloat
     var placeholder: String
     var identifier: String
-    var isEditable = true
     var accessibilityLabel = "Escribe a Focus"
-    var textStyle: UIFont.TextStyle = .body
-    var maximumHeight: CGFloat = 160
-    /// Keeps the newest line in view while text arrives by itself (dictation).
-    var followsEnd = false
+    /// Quien dicta en este campo escribe directamente en él, palabra por palabra.
+    var dictation: FieldDictation? = nil
     @Environment(\.sizeCategory) private var sizeCategory
 
     func makeUIView(context: Context) -> ComposerTextView {
@@ -144,27 +141,32 @@ struct HilanteTextInput: UIViewRepresentable {
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.keyboardDismissMode = .interactive
         view.returnKeyType = .default
+        // La sugerencia gris que iOS escribe delante del cursor cuenta como texto del campo:
+        // se podía enviar algo que nadie escribió. El corrector y la barra siguen igual.
+        view.inlinePredictionType = .no
         view.accessibilityLabel = accessibilityLabel
         view.accessibilityIdentifier = identifier
         view.text = text
+        view.selectedRange = NSRange(location: (text as NSString).length, length: 0)
         view.isScrollEnabled = false
-        view.heightChanged = { [weak coordinator = context.coordinator] value in
+        view.heightChanged = { [weak coordinator = context.coordinator, weak view] value in
+            // Al dictar nadie está mirando el teclado: el campo crece suave con cada línea.
+            let glides = view?.isDictating == true && !UIAccessibility.isReduceMotionEnabled
             DispatchQueue.main.async {
                 guard let coordinator, abs(coordinator.parent.height - value) > 0.5 else { return }
-                coordinator.parent.height = value
+                withAnimation(glides ? .snappy(duration: 0.22) : nil) { coordinator.parent.height = value }
             }
         }
+        dictation?.input = view
         return view
     }
 
     func updateUIView(_ view: ComposerTextView, context: Context) {
         context.coordinator.parent = self
         // Resetting font/text during marked-text composition can invalidate glyph layout.
-        let font = UIFont.preferredFont(forTextStyle: textStyle)
+        let font = UIFont.preferredFont(forTextStyle: .body)
         if view.font != font { view.font = font }
         view.accessibilityLabel = accessibilityLabel
-        view.maximumHeight = maximumHeight
-        view.followsEnd = followsEnd
         view.placeholderLabel.text = sizeCategory.isAccessibilityCategory ? "Escribe aquí…" : placeholder
         context.coordinator.showText(in: view)
         view.refreshLayout()
@@ -175,63 +177,75 @@ struct HilanteTextInput: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: HilanteTextInput
         private var settling = false
-        private var replacing = false
         init(_ parent: HilanteTextInput) { self.parent = parent }
 
         /// El teclado se abre y se cierra después de dibujar, nunca a la mitad. Al cerrarlo,
         /// iOS 26 vuelve a pedirle la pantalla a SwiftUI; pedírsela mientras la está armando
         /// podía dejar la app congelada justo después de enviar.
         func settleFocus(of view: ComposerTextView) {
-            guard !settling, (parent.focused && parent.isEditable) != view.isFirstResponder else { return }
+            guard !settling, parent.focused != view.isFirstResponder else { return }
             settling = true
             DispatchQueue.main.async { [weak self, weak view] in
                 guard let self else { return }
                 self.settling = false
                 guard let view else { return }
-                if !self.parent.focused || !self.parent.isEditable {
+                if !self.parent.focused {
                     // Al cerrarse, el teclado corrige la última palabra. Si el texto ya cambió
                     // por otro lado (se envió), esa corrección llega tarde y lo devolvería.
-                    self.replacing = view.text != self.parent.text
+                    view.isWriting = view.text != self.parent.text
                     if view.isFirstResponder { view.resignFirstResponder() }
-                    self.replacing = false
+                    view.isWriting = false
                 }
                 self.showText(in: view)
-                if self.parent.focused, self.parent.isEditable, !view.isFirstResponder { view.becomeFirstResponder() }
+                if self.parent.focused, !view.isFirstResponder { view.becomeFirstResponder() }
             }
         }
 
-        /// While editing, UIKit is authoritative. A queued SwiftUI height update can carry an
-        /// older binding value; replaying it here duplicates glyphs or restores characters
-        /// that the user just deleted.
+        /// While editing or dictating, UIKit is authoritative. A queued SwiftUI height update
+        /// can carry an older binding value; replaying it here duplicates glyphs or restores
+        /// characters that the user just deleted.
         func showText(in view: ComposerTextView) {
-            guard !view.isFirstResponder else { return }
-            if view.isEditable != parent.isEditable { view.isEditable = parent.isEditable }
-            guard view.text != parent.text else { return }
-            replacing = true
-            defer { replacing = false }
+            guard !view.isFirstResponder, !view.isDictating, view.text != parent.text else { return }
+            view.isWriting = true
+            defer { view.isWriting = false }
+            view.finishDrying()
             if parent.text.isEmpty { view.unmarkText() }
             guard view.markedTextRange == nil else { return }
-            let selection = view.selectedRange
             view.text = parent.text
-            let length = (parent.text as NSString).length
-            view.selectedRange = NSRange(location: min(selection.location, length), length: 0)
+            view.undoManager?.removeAllActions()
+            // Al final, donde se sigue escribiendo: al principio, lo nuevo quedaba delante.
+            view.selectedRange = NSRange(location: (parent.text as NSString).length, length: 0)
             view.refreshLayout()
         }
 
         func textViewDidChange(_ textView: UITextView) {
-            guard !replacing else { return }
-            (textView as? ComposerTextView)?.refreshLayout()
+            guard let view = textView as? ComposerTextView, !view.isWriting else { return }
+            if view.isDictating { parent.dictation?.typed() }
+            view.finishDrying()
+            view.refreshLayout()
             parent.onTextChange(textView.text)
         }
-        func textViewDidBeginEditing(_ textView: UITextView) { parent.onFocusChange(true) }
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            guard let view = textView as? ComposerTextView, view.isDictating, !view.isWriting,
+                  view.selectedRange != view.writtenSelection else { return }
+            parent.dictation?.touched()
+        }
+        func textViewDidBeginEditing(_ textView: UITextView) {
+            if (textView as? ComposerTextView)?.isDictating == true { parent.dictation?.touched() }
+            parent.onFocusChange(true)
+        }
         func textViewDidEndEditing(_ textView: UITextView) { parent.onFocusChange(false) }
     }
 
     final class ComposerTextView: UITextView {
         let placeholderLabel = UILabel()
         var heightChanged: ((CGFloat) -> Void)?
-        var maximumHeight: CGFloat = 160
-        var followsEnd = false
+        /// Cambia el texto la app y no la persona.
+        var isWriting = false
+        private var pen: DictationPen?
+        /// El cursor que dejó el dictado: si aparece en otra parte, lo movió la persona.
+        private(set) var writtenSelection = NSRange()
+        var isDictating: Bool { pen?.isDrying == false }
         private var measuredHeight: CGFloat = 0
         private var updatingLayout = false
         override init(frame: CGRect, textContainer: NSTextContainer?) {
@@ -247,7 +261,138 @@ struct HilanteTextInput: UIViewRepresentable {
         override func layoutSubviews() {
             super.layoutSubviews()
             refreshLayout()
+            pen?.aim()
         }
+
+        // MARK: Dictado
+
+        var dictationPhase = FieldDictation.Phase.off { didSet { pen?.phase = dictationPhase } }
+
+        func beginDictation(_ dictated: DictatedText, meter: VoiceMeter) {
+            finishDrying()
+            if markedTextRange != nil { unmarkText() }
+            // Deshacer volvería a rangos que el dictado ya movió.
+            undoManager?.removeAllActions()
+            // El cursor del sistema se guarda mientras se ve el que sigue la voz.
+            tintColor = .clear
+            pen = DictationPen(in: self, meter: meter)
+            dictationPhase = .opening
+            writtenSelection = selectedRange
+            refreshLayout()
+            pen?.follow(dictated, changedFrom: nil)
+        }
+
+        /// Solo cambia el tramo distinto: ni el cursor ni el teclado se enteran del resto.
+        /// `last`: no viene otro después, así que se escribe pase lo que pase.
+        func show(_ dictated: DictatedText, movingCaret: Bool, last: Bool = false) {
+            guard let pen else { return }
+            // Una letra a medio componer, o las herramientas de escritura del iPhone: el
+            // siguiente texto trae también lo que ahora no se escribe.
+            guard last || (markedTextRange == nil && !isRewriting) else { return }
+            isWriting = true
+            defer { isWriting = false }
+            if markedTextRange != nil { unmarkText() }
+            let old = textStorage.string as NSString, new = dictated.text as NSString
+            let (cut, piece) = Self.difference(old, new)
+            let changes = cut.length > 0 || piece.length > 0
+            var selection = selectedRange
+            if changes {
+                inputDelegate?.textWillChange(self)
+                let replace = { [textStorage] in
+                    textStorage.replaceCharacters(in: cut, with: NSAttributedString(string: new.substring(with: piece), attributes: self.ink))
+                }
+                if let content = textLayoutManager?.textContentManager { content.performEditingTransaction(replace) } else { replace() }
+                // Quien puso el cursor en otra parte lo encuentra en el mismo lugar del texto.
+                if selection.location >= NSMaxRange(cut) { selection.location += piece.length - cut.length }
+                else if NSMaxRange(selection) > cut.location { selection = NSRange(location: min(selection.location, new.length), length: 0) }
+            }
+            if movingCaret { selection = NSRange(location: NSMaxRange(dictated.range), length: 0) }
+            if selectedRange != selection { selectedRange = selection }
+            if changes {
+                typingAttributes = ink
+                inputDelegate?.textDidChange(self)
+                // Deshacer (o agitar el iPhone) volvería a tramos que ya no existen.
+                undoManager?.removeAllActions()
+            }
+            writtenSelection = selectedRange
+            pen.follow(dictated, changedFrom: changes ? cut.location : nil)
+            refreshLayout()
+        }
+
+        /// Cómo se ve lo que se escribe aquí.
+        private var ink: [NSAttributedString.Key: Any] {
+            [.font: font ?? .preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label]
+        }
+
+        private var isRewriting: Bool {
+            if #available(iOS 18.0, *) { return isWritingToolsActive }
+            return false
+        }
+
+        /// El dictado del teclado usa el mismo micrófono y escribe en el mismo texto: antes
+        /// de empezar el de Focus, ese termina.
+        func closeSystemDictation() {
+            guard isFirstResponder, isRewriting || textInputMode?.primaryLanguage == "dictation" else { return }
+            resignFirstResponder()
+        }
+
+        /// La persona puso el cursor en otra parte: vuelve a verse el suyo.
+        func releaseCaret() {
+            guard let pen, isDictating else { return }
+            pen.isYielding = true
+            tintColor = UIColor(Theme.Colors.focusAccent)
+        }
+
+        func endDictation() {
+            guard let pen, isDictating else { return }
+            pen.dry()
+            tintColor = UIColor(Theme.Colors.focusAccent)
+            refreshLayout()
+        }
+
+        /// La tinta queda del color del texto, también para lo que se escriba después.
+        func finishDrying() {
+            guard let pen else { return }
+            pen.remove()
+            self.pen = nil
+            guard markedTextRange == nil else { return }
+            textStorage.addAttribute(.foregroundColor, value: UIColor.label, range: NSRange(location: 0, length: textStorage.length))
+            typingAttributes = ink
+        }
+
+        /// El tramo que cambia entre dos textos, sin partir una letra compuesta.
+        static func difference(_ old: NSString, _ new: NSString) -> (old: NSRange, new: NSRange) {
+            let shortest = min(old.length, new.length)
+            var head = 0
+            while head < shortest, old.character(at: head) == new.character(at: head) { head += 1 }
+            for text in [old, new] where head < text.length { head = min(head, text.rangeOfComposedCharacterSequence(at: head).location) }
+            var tail = 0
+            while tail < shortest - head, old.character(at: old.length - 1 - tail) == new.character(at: new.length - 1 - tail) { tail += 1 }
+            for text in [old, new] where tail > 0 && tail < text.length {
+                let start = text.length - tail
+                let whole = text.rangeOfComposedCharacterSequence(at: start)
+                if whole.location < start { tail = min(tail, text.length - NSMaxRange(whole)) }
+            }
+            return (NSRange(location: head, length: old.length - tail - head), NSRange(location: head, length: new.length - tail - head))
+        }
+
+        /// El cursor del dictado siempre a la vista, también en un texto de muchas líneas.
+        private func keepCaretVisible(in textHeight: CGFloat) {
+            guard isDictating, isScrollEnabled, !isTracking, !isDecelerating, let pen,
+                  let end = position(from: beginningOfDocument, offset: min(pen.end, textStorage.length)) else { return }
+            let caret = caretRect(for: end)
+            guard caret.minY.isFinite, caret.maxY.isFinite else { return }
+            let lowest = max(0, textHeight - bounds.height)
+            var y = contentOffset.y
+            if caret.maxY + 7 > y + bounds.height { y = caret.maxY + 7 - bounds.height }
+            if caret.minY - 7 < y { y = caret.minY - 7 }
+            y = min(max(0, y), lowest)
+            guard abs(y - contentOffset.y) > 0.5 else { return }
+            let glide = { self.contentOffset = CGPoint(x: 0, y: y) }
+            if UIAccessibility.isReduceMotionEnabled { glide() }
+            else { UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction], animations: glide) }
+        }
+
         func refreshLayout() {
             guard !updatingLayout else { return }
             updatingLayout = true
@@ -262,20 +407,19 @@ struct HilanteTextInput: UIViewRepresentable {
             let natural = max(placeholderHeight, sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
             let viewportHeight = window?.bounds.height ?? 700
             let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
-            let cap = min(accessible ? max(maximumHeight, 220) : maximumHeight,
-                          viewportHeight * (accessible ? 0.32 : 0.24))
+            let cap = min(accessible ? 220 : 160, viewportHeight * (accessible ? 0.32 : 0.24))
             let target = min(min(cap, line * 5 + 14), max(line + 14, natural))
             let needsScroll = natural > target + 1
             if isScrollEnabled != needsScroll { isScrollEnabled = needsScroll }
-            placeholderLabel.frame = CGRect(x: 0, y: 7, width: bounds.width,
-                height: placeholderLabel.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
+            // El cursor del dictado es más ancho: el texto de ejemplo le hace lugar.
+            let indent: CGFloat = isDictating ? 9 : 0
+            placeholderLabel.frame = CGRect(x: indent, y: 7, width: bounds.width - indent,
+                height: placeholderLabel.sizeThatFits(CGSize(width: bounds.width - indent, height: .greatestFiniteMagnitude)).height)
             if abs(measuredHeight - ceil(target)) > 0.5 {
                 measuredHeight = ceil(target)
                 heightChanged?(measuredHeight)
             }
-            if followsEnd, needsScroll, !isTracking, !isDecelerating {
-                contentOffset = CGPoint(x: 0, y: max(0, natural - bounds.height))
-            }
+            keepCaretVisible(in: natural)
         }
     }
 }
@@ -428,7 +572,10 @@ enum HilantePresentationFixture {
         store.novaMessages.append(message)
         store.isNovaTyping = true
         let delay = args.first { $0.hasPrefix("--nova-preview-delay=") }.flatMap { Double($0.dropFirst("--nova-preview-delay=".count)) } ?? 4
+        // El mismo tiempo extra que pide un envío real, ni más ni menos.
+        let extraTime = BackgroundTime("Respuesta de Focus")
         Task { @MainActor [weak store] in
+            defer { extraTime.end() }
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let store, store.isNovaTyping,
                   store.novaMessages.last(where: { $0.role == .user })?.id == message.id else { return }
@@ -503,8 +650,10 @@ enum HilantePresentationFixture {
             service.pendingAdviceTap = .init(destination: .tasks, taskID: task.id, expiresAt: Date().addingTimeInterval(600), owner: owner)
             return
         }
+        // Se cuenta desde que la actividad quedó guardada y la app terminó de ordenar su cola:
+        // lo que ella no puso, lo quita.
+        while store.events.isEmpty { try? await Task.sleep(for: .seconds(1)) }
         while await service.currentStatus() != .authorized { try? await Task.sleep(for: .seconds(1)) }
-        // Después de que la app termine de ordenar su cola: lo que ella no puso, lo quita.
         try? await Task.sleep(for: .seconds(8))
         let fire = Date().addingTimeInterval(seconds)
         let tip = ProactiveAdvice(id: ProactiveAdvice.identifierPrefix + "qa", fireDate: fire, expiresAt: fire.addingTimeInterval(1_500),

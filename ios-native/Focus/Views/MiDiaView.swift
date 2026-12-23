@@ -842,14 +842,6 @@ struct MiDiaView: View {
         }
     }
 
-    /// Lo que falta para que una alarma pedida suene de verdad en este iPhone.
-    private var alarmNote: String? {
-        guard store.alarmPermissionDenied || !AlarmService.exists else { return nil }
-        if store.notificationsDenied { return "Sin permiso para avisarte" }
-        return AlarmService.exists ? "Sin permiso de alarmas: te llegará una notificación"
-            : "Llega como notificación: no suena en silencio"
-    }
-
     @ViewBuilder private func reminderDetails(_ event: FocusEvent, offsets: [Int]) -> some View {
         let hasCustomNotes = offsets.indices.contains { event.reminderNote(at: $0) != nil }
         if hasCustomNotes {
@@ -885,7 +877,7 @@ struct MiDiaView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         if event.alarm == true {
-            if let note = alarmNote {
+            if let note = store.alarmNote(for: event) {
                 Text(note)
                     .font(.caption)
                     .foregroundStyle(Theme.Colors.warning)

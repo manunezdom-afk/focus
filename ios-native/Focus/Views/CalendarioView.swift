@@ -364,6 +364,7 @@ private struct DayPill: View {
 
 private struct CalendarEventCard: View {
     let event: FocusEvent
+    @EnvironmentObject private var store: FocusDataStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Con letra grande la hora va arriba, igual que en Hoy: al lado partía las palabras.
@@ -407,6 +408,9 @@ private struct CalendarEventCard: View {
                     Label(alert, systemImage: event.alertSymbol)
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                if let note = store.alarmNote(for: event) {
+                    Text(note).font(.caption).foregroundStyle(Theme.Colors.warning)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -440,6 +444,7 @@ struct NuevoEventoSheet: View {
     @State private var reminder: Int?
     @State private var alarm: Bool
     @State private var saveError: String?
+    @State private var saved = false
     @FocusState private var titleFocused: Bool
 
     init(initialDate: Date, onSave: @escaping (FocusEvent) -> Bool) {
@@ -677,6 +682,8 @@ struct NuevoEventoSheet: View {
     }
 
     private func save() {
+        // Un segundo toque no guarda otra vez: solo cierra.
+        guard !saved else { return dismiss() }
         guard canSave else { return }
         var event = draft
         // Preserve every untouched field, including completion, links,
@@ -688,6 +695,7 @@ struct NuevoEventoSheet: View {
         }
         if alarm != (original?.alarm == true) { event.alarm = alarm ? true : nil }
         if onSave(event) {
+            saved = true
             dismiss()
         } else {
             saveError = "No pudimos guardar el evento. Revisa el espacio disponible e inténtalo de nuevo."

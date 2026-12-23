@@ -77,6 +77,22 @@ final class NotificationCopyTests: XCTestCase {
                        "Recuerda que tienes que ir a buscar a tu hermano. Hazlo ahora y sácalo de tu lista.")
     }
 
+    /// A quien duerme no se le recuerda que tiene que despertar: se le dice la hora.
+    func testWakingUpIsSaidAsItWouldBeSaidToSomeoneAsleep() {
+        let now = alert(.personal, reminder: true, minutes: 0, start: at(7, 10), title: "Despertarme")
+        XCTAssertEqual(now.title, "Es hora de despertarte")
+        XCTAssertEqual(now.body, "Son las 7:10.")
+        let one = alert(.descanso, minutes: 0, start: at(13), title: "Levantarme de la siesta", style: .cercana, name: "Martín", locale: chile)
+        XCTAssertEqual(one.title, "Es hora de levantarte de la siesta")
+        XCTAssertTrue(one.body.hasPrefix("Martín, es la 1:00"), one.body)
+        XCTAssertFalse(one.body.contains(".."), one.body)
+        // Pospuesta, dice la hora que es y no la que era.
+        XCTAssertEqual(alert(.personal, reminder: true, minutes: -9, start: at(7), title: "Despertar", style: .estrategica).body, "Son las 7:09.")
+        // Antes de la hora se dice como todo lo demás, y levantar pesas no es despertar.
+        XCTAssertEqual(alert(.personal, reminder: true, minutes: 10, start: at(7), title: "Despertarme").body, "Recuerda que a las 7:00 tienes que despertarte.")
+        XCTAssertEqual(alert(.entrenamiento, minutes: 0, title: "Levantar pesas").title, "Empieza ahora")
+    }
+
     func testTitlesBecomeSomethingThatCanBeSaid() {
         let expected: [(String, String)] = [
             ("Ir a buscar a tu hermano", "tienes que ir a buscar a tu hermano"),

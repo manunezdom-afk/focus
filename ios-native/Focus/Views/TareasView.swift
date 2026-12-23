@@ -251,6 +251,7 @@ struct NuevaTareaSheet: View {
     @State private var dueDate: Date
     @State private var dueTime: Date
     @State private var saveError: String?
+    @State private var saved = false
     @FocusState private var titleFocused: Bool
 
     init(onSave: @escaping (FocusTask) -> Bool) {
@@ -336,6 +337,8 @@ struct NuevaTareaSheet: View {
     }
 
     private func save() {
+        // Un segundo toque no guarda otra vez: solo cierra.
+        guard !saved else { return dismiss() }
         let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
         var task = original ?? FocusTask(title: cleaned, category: .algunDia)
@@ -353,6 +356,7 @@ struct NuevaTareaSheet: View {
         if hasDueDate { task.category = Calendar.current.isDateInToday(dueDate) ? .hoy : .semana }
         else if original == nil || original?.dueDate != nil { task.category = .algunDia }
         if onSave(task) {
+            saved = true
             dismiss()
         } else {
             saveError = "No pudimos guardar la tarea. Revisa el espacio disponible e inténtalo de nuevo."

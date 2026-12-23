@@ -53,7 +53,7 @@
 		FA0000000000000000000094 /* NovaLiveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA000000000000000000007E /* NovaLiveService.swift */; };
 		FA00000000000000000A0002 /* VoiceLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA00000000000000000A0001 /* VoiceLab.swift */; };
 		FA00000000000000000A0004 /* AccountLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA00000000000000000A0003 /* AccountLab.swift */; };
-		FA0000000000000000000096 /* VoiceDictationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000098 /* VoiceDictationSheet.swift */; };
+		FA0000000000000000000096 /* FieldDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000098 /* FieldDictation.swift */; };
 		FA0000000000000000000097 /* NovaActionNormalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000099 /* NovaActionNormalizer.swift */; };
 		FA000000000000000000009A /* NovaActionNormalizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA000000000000000000009B /* NovaActionNormalizerTests.swift */; };
 		FA00000000000000000000B2 /* NovaActionValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA00000000000000000000B3 /* NovaActionValidator.swift */; };
@@ -179,7 +179,7 @@
 		FA000000000000000000007E /* NovaLiveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaLiveService.swift; sourceTree = "<group>"; };
 		FA00000000000000000A0001 /* VoiceLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceLab.swift; sourceTree = "<group>"; };
 		FA00000000000000000A0003 /* AccountLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountLab.swift; sourceTree = "<group>"; };
-		FA0000000000000000000098 /* VoiceDictationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceDictationSheet.swift; sourceTree = "<group>"; };
+		FA0000000000000000000098 /* FieldDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldDictation.swift; sourceTree = "<group>"; };
 		FA0000000000000000000099 /* NovaActionNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaActionNormalizer.swift; sourceTree = "<group>"; };
 		FA000000000000000000009B /* NovaActionNormalizerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaActionNormalizerTests.swift; sourceTree = "<group>"; };
 		FA00000000000000000000B3 /* NovaActionValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaActionValidator.swift; sourceTree = "<group>"; };
@@ -354,7 +354,7 @@
 				FA0000000000000000000057 /* MiDiaView.swift */,
 				FA0000000000000000000058 /* CalendarioView.swift */,
 				FA0000000000000000000059 /* NovaView.swift */,
-				FA0000000000000000000098 /* VoiceDictationSheet.swift */,
+				FA0000000000000000000098 /* FieldDictation.swift */,
 				FA000000000000000000005A /* TareasView.swift */,
 				FA000000000000000000005B /* AjustesView.swift */,
 			);
@@ -663,7 +663,7 @@
 				FA0000000000000000000094 /* NovaLiveService.swift in Sources */,
 				FA00000000000000000A0002 /* VoiceLab.swift in Sources */,
 				FA00000000000000000A0004 /* AccountLab.swift in Sources */,
-				FA0000000000000000000096 /* VoiceDictationSheet.swift in Sources */,
+				FA0000000000000000000096 /* FieldDictation.swift in Sources */,
 				FA0000000000000000000097 /* NovaActionNormalizer.swift in Sources */,
 				FA00000000000000000000B2 /* NovaActionValidator.swift in Sources */,
 				FA00000000000000000000C0 /* NovaDevLog.swift in Sources */,
@@ -921,7 +921,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -947,7 +947,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -971,7 +971,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -997,7 +997,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

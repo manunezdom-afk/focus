@@ -63,6 +63,12 @@ enum NotificationCopy {
         case .far, .near, .imminent:
             headline = lead(minutesBefore)
             sentence = remember("\(at) \(spoken.obligation)", name: person)
+        case .start where spoken.wakesUp, .late where spoken.wakesUp:
+            // A quien duerme no se le recuerda que tiene que despertar: «Es hora de despertarte».
+            headline = "Es hora de \(spoken.pursuit)"
+            let clock = atClock(fireDate, locale: locale, timeZone: calendar.timeZone).dropFirst(2)
+            let time = (clock.hasPrefix("las") ? "son " : "es ") + clock
+            sentence = closed(person.map { "\($0), \(time)" } ?? time.prefix(1).uppercased() + time.dropFirst())
         case .start:
             // Nunca «Ahora» a secas: el sistema ya lo pone como hora del aviso.
             headline = isReminder ? "Ya es hora" : "Empieza ahora"
@@ -76,7 +82,7 @@ enum NotificationCopy {
         if let note = clean(note) {
             lines = [sentence, "Tu nota: \(note)"]
         } else {
-            if let tip = eventTip(isReminder ? .reminder : section, go: go, style: style) { sentence += " " + tip }
+            if !(go && spoken.wakesUp), let tip = eventTip(isReminder ? .reminder : section, go: go, style: style) { sentence += " " + tip }
             lines = [sentence]
         }
         if let place = clean(location) { lines.append("Lugar: \(place)") }
@@ -412,6 +418,12 @@ enum SpokenTitle: Equatable {
         case .action(let text), .thing(let text): return "«\(text.prefix(1).uppercased() + text.dropFirst())»"
         case .quoted(let text): return text.isEmpty ? "algo" : "«\(text)»"
         }
+    }
+
+    /// «Despertarme», «Levantarme temprano».
+    var wakesUp: Bool {
+        guard case .action(let text) = self else { return false }
+        return ["despertar", "levantarte"].contains(where: text.hasPrefix)
     }
 
     /// Lo que se puede hacer con un pendiente: «terminar el informe», «avanzar con «Informe»».

@@ -8,6 +8,7 @@ struct NovaView: View {
     @Environment(\.focusSignIn) private var focusSignIn
     @State private var draft = ""
     @State private var writing = false
+    @State private var dictating = false
     @State private var quickSend: String?
     @State private var shown = Self.page
     @State private var showMemory = false
@@ -78,13 +79,15 @@ struct NovaView: View {
                 .onChange(of: store.isNovaTyping) { _, _ in showNewest(proxy) }
                 .onChange(of: extras) { _, _ in showNewest(proxy) }
                 .onChange(of: writing) { _, writing in if writing { showNewest(proxy) } }
+                .onChange(of: dictating) { _, dictating in if dictating { showNewest(proxy) } }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(spacing: 10) {
-                        if talkedToday && !isBusy && !writing && draft.isEmpty && canAsk {
+                        if talkedToday && !isBusy && !writing && !dictating && draft.isEmpty && canAsk {
                             FocusStartersView(style: .chips) { quickSend = $0.request }
                         }
                         NovaCaptureField(text: $draft, identifier: "nova", placeholder: "Pregunta o pide un plan",
-                                         onFocusChange: { writing = $0 }, quickSend: $quickSend) {}
+                                         onFocusChange: { writing = $0 }, onDictationChange: { dictating = $0 },
+                                         quickSend: $quickSend) {}
                             .padding(.horizontal, 16)
                     }
                     .padding(.top, 10)
@@ -497,6 +500,7 @@ struct NovaCaptureField: View {
     /// «+» de un widget).
     var focusRequests = 0
     var onFocusChange: (Bool) -> Void = { _ in }
+    var onDictationChange: (Bool) -> Void = { _ in }
     /// Un pedido de un toque: sale por la misma puerta y no toca el borrador.
     var quickSend: Binding<String?> = .constant(nil)
     var onSend: () -> Void
@@ -505,10 +509,10 @@ struct NovaCaptureField: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
-    @State private var showVoice = false
-    @State private var voiceGeneration: UUID?
-    @State private var sendAfterDictation = false
-    @State private var reviewAfterDictation = false
+    @StateObject private var dictation = FieldDictation()
+    @State private var draftKeptAt = Date.distantPast
+    /// Un mensaje falló mientras se dictaba: vuelve al campo al terminar, si quedó libre.
+    @State private var failedMeanwhile = false
     @State private var showConsent = false
     @State private var consentGeneration: UUID?
     @State private var pendingText: String?
@@ -527,11 +531,8 @@ struct NovaCaptureField: View {
 
     // En partes: junta, esta vista no compila en los Mac más lentos.
     var body: some View {
-        fieldWithVoice
-            .onChange(of: store.novaLastFailedInput) { _, failed in
-                // Con el teclado abierto el texto volvía sin que se viera.
-                if let failed, text.isEmpty { focused = false; text = failed }
-            }
+        fieldWithState
+            .onChange(of: store.novaLastFailedInput) { _, _ in restoreFailedMessage() }
             // Lo que había fallado ya salió, desde la tarjeta o desde el otro campo.
             .onChange(of: store.novaRetriedText) { _, sent in
                 if let sent, trimmed == sent { empty() }
@@ -566,39 +567,6 @@ struct NovaCaptureField: View {
             }
     }
 
-    private var fieldWithVoice: some View {
-        fieldWithState
-            .sheet(isPresented: $showVoice, onDismiss: {
-                guard voiceGeneration == store.accountGeneration else { return }
-                voiceGeneration = nil
-                store.keepDraft("", in: identifier)
-                if sendAfterDictation {
-                    sendAfterDictation = false
-                    submit()
-                } else if reviewAfterDictation {
-                    reviewAfterDictation = false
-                    focused = true
-                }
-            }) {
-                let generation = voiceGeneration
-                VoiceDictationSheet(initialText: text, onTranscript: { transcript in
-                    guard let generation, generation == store.accountGeneration else { return }
-                    text = transcript; reviewAfterDictation = true
-                }, onSend: { transcript in
-                    guard let generation, generation == store.accountGeneration else { return }
-                    text = transcript
-                    // Sale ya, sin esperar a que la hoja baje: así da lo mismo si la
-                    // persona deja la app en ese instante.
-                    if sendsAtOnce { submit(transcript) } else { sendAfterDictation = true }
-                }, onProgress: { transcript in
-                    guard let generation, generation == store.accountGeneration else { return }
-                    store.keepDraft(transcript, in: identifier)
-                })
-                .onAppear(perform: prepareAssistant)
-                .onDisappear(perform: prepareAssistant)
-            }
-    }
-
     private var fieldWithState: some View {
         field
             .onChange(of: focused) { _, value in
@@ -609,28 +577,33 @@ struct NovaCaptureField: View {
             .onChange(of: quickSend.wrappedValue) { _, value in
                 guard let value else { return }
                 quickSend.wrappedValue = nil
+                dictation.stop()
                 submit(value, keepsDraft: true)
             }
+            .onChange(of: dictation.isActive) { _, active in onDictationChange(active) }
             .onChange(of: store.accountGeneration) { _, _ in
-                // Invalidate sheet callbacks before dismissing: voice preserves its
-                // draft on a system dismissal, but that draft belongs to this account.
+                // Lo que se estaba dictando era de la otra cuenta.
+                dictation.cancel()
+                dictation.dismissMessage()
                 focused = false
                 text = ""
                 pendingText = nil
-                sendAfterDictation = false
-                reviewAfterDictation = false
-                voiceGeneration = nil
                 consentGeneration = nil
-                showVoice = false
                 showConsent = false
                 restoreCarriedDraft()
             }
             .onAppear(perform: restoreCarriedDraft)
+            .onDisappear { dictation.leave(.leftScreen) }
             .onChange(of: scenePhase) { _, phase in
-                // Con el dictado abierto, su hoja guarda lo que va.
-                if phase == .background, !showVoice { store.keepDraft(text, in: identifier); FocusLocalStore.flush() }
+                guard phase == .background else { return }
+                // Primero termina el dictado: si se había tocado «Enviar», sale antes de irse.
+                dictation.leave(.background)
+                store.keepDraft(text, in: identifier)
+                FocusLocalStore.flush()
             }
             .onChange(of: text) { _, value in
+                // Mientras se dicta, la copia se guarda de a poco (`hear`).
+                guard !dictation.isActive else { return }
                 if let kept = store.unsentDraft(in: identifier), kept != value { store.keepDraft("", in: identifier) }
             }
             .onChange(of: store.novaAccountGateText) { previous, current in
@@ -639,7 +612,7 @@ struct NovaCaptureField: View {
             }
             .task {
                 // Ready speech recognition while the screen is idle, so the first
-                // tap on the microphone opens the voice sheet without a pause.
+                // tap on the microphone starts to listen without a pause.
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled else { return }
                 NovaLiveService.prepare()
@@ -648,25 +621,21 @@ struct NovaCaptureField: View {
 
     private var field: some View {
         VStack(alignment: .leading, spacing: 8) {
-            composerLayout {
-                HilanteTextInput(text: text, focused: focused,
-                                 onTextChange: {
-                                     if waiting { store.holdWaitingMessage() }
-                                     text = $0; store.forgetCarriedDraft(); prepareAssistant()
-                                 },
-                                 onFocusChange: { focused = $0 },
-                                 height: $inputHeight, placeholder: placeholder, identifier: "\(identifier).input")
-                    .transaction { $0.animation = nil }
-                    .frame(height: inputHeight)
-                    .padding(.horizontal, 8)
-                    .frame(maxWidth: .infinity)
-                controls
+            VStack(alignment: .leading, spacing: 0) {
+                if DictationRow.isNeeded(dictation) { DictationRow(dictation).transition(.opacity) }
+                composerLayout {
+                    input
+                    controls
+                }
             }
+            // La línea de arriba aparece dentro de la tarjeta, nunca por fuera mientras crece.
+            .clipped()
             .focusSurface(radius: 26, padding: 8)
             .overlay {
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .strokeBorder(focused ? Theme.Colors.focusAccent.opacity(0.7) : .clear, lineWidth: 1)
+                    .strokeBorder(focused || dictation.isActive ? Theme.Colors.focusAccent.opacity(0.7) : .clear, lineWidth: 1)
             }
+            .animation(reduceMotion ? nil : .snappy(duration: 0.26), value: DictationRow.isNeeded(dictation))
             if waiting {
                 Text("Lo envío apenas termine de responderte.")
                     .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
@@ -681,18 +650,31 @@ struct NovaCaptureField: View {
         }
     }
 
+    private var input: some View {
+        HilanteTextInput(text: text, focused: focused,
+                         onTextChange: {
+                             if waiting { store.holdWaitingMessage() }
+                             dictation.dismissMessage()
+                             text = $0; store.forgetCarriedDraft(); prepareAssistant()
+                         },
+                         onFocusChange: { focused = $0 },
+                         height: $inputHeight,
+                         placeholder: dictation.isActive ? "Di lo que necesitas organizar" : placeholder,
+                         identifier: "\(identifier).input",
+                         accessibilityLabel: dictation.isActive ? "Lo que vas dictando" : "Escribe a Focus",
+                         dictation: dictation)
+            .transaction { $0.animation = nil }
+            .frame(height: inputHeight, alignment: .top)
+            // Al crecer la tarjeta, el texto se queda en su lugar de la pantalla.
+            .geometryGroup()
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+    }
+
     private var controls: some View {
         HStack(spacing: 4) {
-            Button(action: openVoice) {
-                Image(systemName: "mic")
-                    .font(.system(size: 20, weight: .medium))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).foregroundStyle(Theme.Colors.textSecondary)
-            .accessibilityLabel("Dictar").accessibilityIdentifier("\(identifier).voice")
-            .accessibilityHint("Abre el micrófono; podrás revisar el texto antes de enviarlo")
-            .disabled(waiting)
+            DictationButton(dictation: dictation, identifier: "\(identifier).voice", start: dictate)
+                .disabled(waiting || dictation.phase == .finishing)
             if dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
             Button(action: submit) {
                 Image(systemName: "arrow.up").font(.system(size: 20, weight: .semibold))
@@ -700,7 +682,7 @@ struct NovaCaptureField: View {
                     .frame(width: 44, height: 44)
                     .background(canSend ? Theme.Colors.actionFill : Theme.Colors.surfaceHigh, in: Circle())
             }
-            .buttonStyle(.plain).disabled(!canSend)
+            .buttonStyle(.plain).disabled(!canSend || dictation.isSending)
             .accessibilityLabel("Enviar a \(AssistantBrand.displayName)").accessibilityIdentifier("\(identifier).send")
         }
     }
@@ -716,16 +698,20 @@ struct NovaCaptureField: View {
 
     /// Con el teclado abierto manda lo que se ve en el campo: para vaciarlo hay que cerrarlo.
     private func empty() {
+        // Solo se vacía si nada nuevo se alcanzó a dictar: seguir escuchando lo traería de vuelta.
+        dictation.cancel()
         focused = false
         text = ""
     }
 
-    /// Sin cuenta o sin permiso para la IA hay otra pantalla que mostrar antes.
-    private var sendsAtOnce: Bool {
-        #if DEBUG
-        if CommandLine.arguments.contains("--nova-preview-flow") { return true }
-        #endif
-        return store.syncCredentials != nil && !store.sessionEnded && NovaAIConsent.granted
+    /// Lo que no se pudo enviar vuelve al campo, si está libre.
+    private func restoreFailedMessage() {
+        guard let failed = store.novaLastFailedInput else { return }
+        failedMeanwhile = dictation.isActive
+        guard text.isEmpty, !dictation.isActive else { return }
+        // Con el teclado abierto el texto volvía sin que se viera.
+        focused = false
+        text = failed
     }
 
     /// Deja lista la conexión mientras se escribe, para que responder tarde menos.
@@ -734,15 +720,39 @@ struct NovaCaptureField: View {
         Task { await NovaService.RuntimeCheck.shared.prepare() }
     }
 
-    private func openVoice() {
-        focused = false
-        sendAfterDictation = false
-        reviewAfterDictation = false
-        voiceGeneration = store.accountGeneration
-        showVoice = true
+    private func dictate() {
+        prepareAssistant()
+        store.forgetCarriedDraft()
+        let account = store.accountGeneration
+        // Un poco antes del máximo: así las últimas palabras caben y se puede enviar.
+        dictation.start(in: text, limit: maxLength - 150) { event in
+            guard account == store.accountGeneration else { return }
+            hear(event)
+        }
     }
 
-    private func submit() { submit(text) }
+    private func hear(_ event: FieldDictation.Event) {
+        switch event {
+        case .wrote(let words):
+            text = words
+            // Por si iOS cierra la app antes de terminar.
+            guard Date().timeIntervalSince(draftKeptAt) > 5 else { return }
+            draftKeptAt = Date()
+            store.keepDraft(words, in: identifier)
+        case .ended:
+            store.keepDraft("", in: identifier)
+            if failedMeanwhile { restoreFailedMessage() }
+        case .send(let words):
+            text = words
+            submit(words)
+        }
+    }
+
+    private func submit() {
+        // Aún no alcanza a escuchar: se envía lo que ya estaba escrito.
+        if dictation.phase == .opening { dictation.cancel() }
+        if dictation.isActive { dictation.send() } else { submit(text) }
+    }
 
     private func submit(_ text: String, keepsDraft: Bool = false) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -757,6 +767,7 @@ struct NovaCaptureField: View {
 
     private func send(_ value: String, keepsDraft: Bool) {
         focused = false
+        dictation.dismissMessage()
         onSend()
         #if DEBUG
         if HilantePresentationFixture.submitIfNeeded(in: store, text: value) {

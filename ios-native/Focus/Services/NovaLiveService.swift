@@ -2,12 +2,10 @@ import Foundation
 import Speech
 import AVFoundation
 
-/// Dictado local con `SFSpeechRecognizer` + `AVAudioEngine`
-/// para capturar audio del micrófono y transcribirlo en tiempo real.
+/// Dictado local: escucha el micrófono y entrega el texto palabra por palabra.
+/// `FieldDictation` lo escribe dentro del campo.
 ///
-/// Scope V1:
-/// - Solo voz → texto. NO hay respuesta hablada (TTS).
-/// - NO hay streaming full-duplex tipo Live API.
+/// - Solo voz → texto. No hay respuesta hablada.
 /// - Español de Chile y, si el iPhone no lo tiene descargado, otro español.
 /// - Quien dicta decide cuándo terminar. El reconocedor cierra una frase en
 ///   cada pausa y puede detenerse solo: el dictado sigue y lo dicho se
@@ -22,7 +20,6 @@ import AVFoundation
 @MainActor
 final class NovaLiveService: ObservableObject {
 
-    /// Estados visibles para Nova Live View.
     enum State: Equatable {
         case idle
         case requestingPermissions
@@ -32,25 +29,23 @@ final class NovaLiveService: ObservableObject {
         case denied
     }
 
-    @Published var state: State = .idle
-    @Published var transcript: String = ""
-    /// Nivel de audio en vivo (0.0…1.0). Calculado en cada audio buffer
-    /// del tap, normalizado a partir del RMS en dB. La UI usa este valor
-    /// para waveform/barras animadas que dan feedback "estoy oyéndote".
-    @Published private(set) var audioLevel: Float = 0
-    @Published private(set) var audioSamples: [Float] = Array(repeating: 0, count: 24)
+    @Published var state: State = .idle { didSet { if state != oldValue { onState?(oldValue, state) } } }
+    @Published private(set) var transcript: String = ""
+    /// Hasta dónde ese texto ya no va a cambiar, en UTF-16. Lo que sigue son las
+    /// últimas palabras, que el iPhone todavía puede corregir.
+    @Published private(set) var settled = 0
+    /// Avisan en el mismo instante, sin esperar a que se dibuje la pantalla.
+    var onState: ((State, State) -> Void)?
+    var onHeard: (() -> Void)?
+    /// El nivel de la voz va aparte: cambia decenas de veces por segundo, y la
+    /// pantalla que escribe el texto no tiene por qué volver a armarse con él.
+    let meter = VoiceMeter()
+    var audioLevel: Float { meter.level }
     @Published private(set) var isPausedForSilence = false
     @Published private(set) var notice: String?
     /// True only while the system permission dialogs are on screen. Opening the
     /// microphone with permission already granted is not a request.
     @Published private(set) var isAskingPermission = false
-    /// `true` cuando hay habla actualmente (energía por encima del piso de
-    /// ruido). Calculado en el mismo loop del tap. Sirve para distinguir
-    /// "pausa para pensar" vs "terminé de hablar":
-    /// - habla → reset del timer
-    /// - silencio breve + última habla reciente → pausa para pensar
-    /// - silencio sostenido + sin energía sostenida → fin
-    @Published private(set) var isSpeaking: Bool = false
 
     // MARK: - Internals
 
@@ -104,9 +99,8 @@ final class NovaLiveService: ObservableObject {
     struct Recognition {
         /// Why dictation cannot start, in the words the person reads. `nil` when it can.
         var unavailable: @MainActor () async -> String?
-        /// Starts one run over `request`. Updates arrive on the main thread, in order.
-        var start: (_ request: SFSpeechAudioBufferRecognitionRequest,
-                    _ update: @escaping (RecognitionUpdate) -> Void) -> SFSpeechRecognitionTask?
+        /// A new listener for each run.
+        var listener: @MainActor () -> VoiceListener
 
         @MainActor static var system: Recognition {
             Recognition(unavailable: {
@@ -117,17 +111,7 @@ final class NovaLiveService: ObservableObject {
                 // automática de audio cuando falta el modelo de reconocimiento.
                 guard let recognizer, recognizer.supportsOnDeviceRecognition else { return NovaLiveService.missingSpanish }
                 return recognizer.isAvailable ? nil : "El dictado no está disponible en este momento. Intenta de nuevo en un rato."
-            }, start: { request, update in
-                NovaLiveService.sharedRecognizer?.recognitionTask(with: request) { result, error in
-                    let result = RecognitionUpdate(
-                        text: result?.bestTranscription.formattedString,
-                        // These details only come with a phrase that has just ended.
-                        closesPhrase: result?.speechRecognitionMetadata != nil,
-                        isFinal: result?.isFinal ?? false, error: error as NSError?)
-                    // Each result builds on the previous one, so order matters.
-                    DispatchQueue.main.async { update(result) }
-                }
-            })
+            }, listener: { PhoneListener(NovaLiveService.sharedRecognizer) })
         }
     }
 
@@ -139,14 +123,17 @@ final class NovaLiveService: ObservableObject {
     /// An engine that is recording. Holding it means the microphone is open.
     private var audioEngine: AVAudioEngine?
     private var audioFeed: VoiceAudioFeed?
-    private var recognitionTask: SFSpeechRecognitionTask?
+    private var listener: VoiceListener?
     /// Identifies the current run: a late result of an earlier one is ignored.
     private var recognitionRun = 0
     /// Runs started in a row without hearing a single new word.
     private var fruitlessRuns = 0
     private var resumeTask: Task<Void, Never>?
     private var spoken = VoiceTranscript()
+    private var words = SettledWords()
     private var finishTask: Task<Void, Never>?
+    /// Nadie tocó nada: el micrófono se cerró porque hubo silencio.
+    private var stoppedOnItsOwn = false
     private var audioObservers: [NSObjectProtocol] = []
     private var captureStartedAt: TimeInterval?
 
@@ -159,6 +146,9 @@ final class NovaLiveService: ObservableObject {
     static let silenceAfterWords: Double = 15
     /// Con el micrófono ya cerrado: sin texto nuevo en este rato no falta nada más.
     var quietBeforeFinishing: Double = 2
+    /// El dedo suele llegar antes de que termine la última sílaba: el micrófono
+    /// sigue abierto este instante, o la última palabra queda cortada.
+    var lastSyllable: Double = 0.3
     static let longestFinish: Double = 15
     private static let lowEnergyHoldSeconds: Double = 0.6
     /// Tope para no dejar un micrófono abierto por olvido.
@@ -175,19 +165,13 @@ final class NovaLiveService: ObservableObject {
     /// Usado por el VAD para evitar corte mientras hay energía.
     private var lastHighEnergyAt: TimeInterval?
     private var silenceCheckTask: Task<Void, Never>?
-    /// Smoothing factor (low-pass) para el audioLevel publicado — sin
-    /// esto la UI parpadea demasiado. 0.0 = solo histórico, 1.0 = solo
-    /// nuevo. 0.35 da movimiento responsive pero estable.
-    private static let audioLevelSmoothing: Float = 0.35
     /// Contador para throttle del publish — el tap se llama ~43 veces/seg
     /// (buffer 1024 @ 44.1kHz). Publicar cada vez es exagerado, cada 3°
     /// callback da ~14fps que es suficiente para animación fluida.
     private var bufferTickCounter: Int = 0
-    private var smoothedAudioLevel: Float = 0
 
     /// A recognizer is reusable, and creating one talks to the system speech
-    /// service. One is kept so the voice sheet does not pay for it while it
-    /// animates in.
+    /// service. One is kept so that the first tap does not pay for it.
     private static var sharedRecognizer: SFSpeechRecognizer?
 
     /// Quien ya puede dictar usa el mismo de siempre. Si falta el modelo se busca otra
@@ -245,7 +229,9 @@ final class NovaLiveService: ObservableObject {
     func requestAuthorization() async -> Bool {
         guard !Task.isCancelled else { return false }
         tearDown()
-        return await requestAuthorization(for: sessionGeneration)
+        let granted = await requestAuthorization(for: sessionGeneration)
+        if granted { state = .idle }
+        return granted
     }
 
     private func requestAuthorization(for generation: UUID) async -> Bool {
@@ -263,7 +249,6 @@ final class NovaLiveService: ObservableObject {
             state = .denied
             return false
         }
-        state = .idle
         return true
     }
 
@@ -271,8 +256,8 @@ final class NovaLiveService: ObservableObject {
         await permissions.currentStatus()
     }
 
-    /// One lifecycle spans permission lookup, permission dialogs and recording.
-    /// The sheet must not restart a fresh session after a suspended lookup is cancelled.
+    /// One lifecycle spans permission lookup, permission dialogs and recording:
+    /// a lookup that was cancelled meanwhile must not start a fresh session.
     func beginDictation() async {
         guard !Task.isCancelled else { return }
         tearDown()
@@ -335,13 +320,10 @@ final class NovaLiveService: ObservableObject {
 
     private func startCapture(for generation: UUID) async {
         guard continueSession(generation) else { return }
-        transcript = ""
-        spoken = VoiceTranscript()
+        forgetWords()
         fruitlessRuns = 0
         notice = nil
-        audioLevel = 0
-        smoothedAudioLevel = 0
-        isSpeaking = false
+        meter.rest()
         lastHighEnergyAt = nil
         bufferTickCounter = 0
 
@@ -352,27 +334,17 @@ final class NovaLiveService: ObservableObject {
             return
         }
 
-        let request = Self.makeRequest()
-        await openMicrophone(for: generation, request: request) { recognize(request, for: generation) }
+        await openMicrophone(for: generation, listener: recognition.listener())
     }
 
-    private static func makeRequest() -> SFSpeechAudioBufferRecognitionRequest {
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        request.requiresOnDeviceRecognition = true
-        return request
-    }
-
-    private func recognize(_ request: SFSpeechAudioBufferRecognitionRequest,
-                           for generation: UUID) -> SFSpeechRecognitionTask? {
+    private func listen(with next: VoiceListener, for generation: UUID) {
         recognitionRun += 1
         let run = recognitionRun
-        return recognition.start(request) { [weak self] update in
-            MainActor.assumeIsolated {
-                guard let self, self.recognitionRun == run else { return }
-                self.receiveRecognitionUpdate(text: update.text, closesPhrase: update.closesPhrase,
-                    isFinal: update.isFinal, error: update.error, generation: generation)
-            }
+        listener = next
+        next.start { [weak self] update in
+            guard let self, self.recognitionRun == run else { return }
+            self.receiveRecognitionUpdate(text: update.text, closesPhrase: update.closesPhrase,
+                isFinal: update.isFinal, error: update.error, generation: generation)
         }
     }
 
@@ -383,30 +355,28 @@ final class NovaLiveService: ObservableObject {
         guard audioEngine != nil, let audioFeed, fruitlessRuns < 3 else { return false }
         fruitlessRuns += 1
         recognitionRun += 1
-        let request = Self.makeRequest()
-        audioFeed.use(request)
+        let next = recognition.listener()
+        audioFeed.use(next)
         let wait = UInt64(fruitlessRuns - 1) * 400_000_000
         resumeTask?.cancel()
         resumeTask = Task { @MainActor [weak self] in
             if wait > 0 { try? await Task.sleep(nanoseconds: wait) }
             guard !Task.isCancelled, let self, self.sessionGeneration == generation,
                   self.state == .listening || self.state == .processing else { return }
-            self.recognitionTask = self.recognize(request, for: generation)
+            self.listen(with: next, for: generation)
         }
         return true
     }
 
-    /// Opens the microphone away from the main thread. Activating the audio
-    /// session and starting the engine block for a noticeable moment, and the
-    /// voice sheet is still animating in when this runs. Kept separate from
-    /// `startCapture` so the order can be tested without audio hardware.
-    func openMicrophone(for generation: UUID, request: SFSpeechAudioBufferRecognitionRequest,
-                        recognize: () -> SFSpeechRecognitionTask?) async {
+    /// Opens the microphone away from the main thread: activating the audio
+    /// session and starting the engine block for a noticeable moment. Kept separate
+    /// from `startCapture` so the order can be tested without audio hardware.
+    func openMicrophone(for generation: UUID, listener next: VoiceListener) async {
         guard continueSession(generation) else { return }
         state = .requestingPermissions
         // Each recording owns its feed: a queued buffer from an old engine
         // must never reach a newer recording's recognition.
-        let feed = VoiceAudioFeed(request)
+        let feed = VoiceAudioFeed(next)
         let opened = await microphone.open(feed) { [weak self] level in
             // Esta closure NO viene en MainActor: el nivel ya llega calculado
             // y saltamos al main solo para publicar y revisar el silencio.
@@ -416,8 +386,8 @@ final class NovaLiveService: ObservableObject {
                 self.receiveAudioLevel(level, generation: generation)
             }
         }
-        // The sheet may have been closed, or the session replaced, while the
-        // hardware was starting. That microphone must not stay open.
+        // The person may have cancelled, or started over, while the hardware
+        // was starting. That microphone must not stay open.
         guard continueSession(generation) else {
             if case .success(let engine) = opened { microphone.close(engine, feed) }
             return
@@ -433,7 +403,7 @@ final class NovaLiveService: ObservableObject {
         case .success(let engine):
             audioEngine = engine
             audioFeed = feed
-            recognitionTask = recognize()
+            listen(with: next, for: generation)
             beginListening(at: ProcessInfo.processInfo.systemUptime)
             startSilenceWatchdog(generation: generation)
         }
@@ -446,21 +416,21 @@ final class NovaLiveService: ObservableObject {
     func stop() {
         guard state == .listening else { return }
         state = .processing
-        // Close capture now and ask the request to finish with the audio it
-        // already has. The recording session is released right away, rather
-        // than retaining the microphone indicator through the recognition
-        // finishing timeout.
-        closeMicrophone()
-        audioLevel = 0
-        smoothedAudioLevel = 0
-        isSpeaking = false
-        isPausedForSilence = false
+        meter.rest()
+        if isPausedForSilence { isPausedForSilence = false }
+        // El micrófono se cierra enseguida, no cuando termine la transcripción.
+        if lastSyllable <= 0 { closeMicrophone() }
         // Las últimas palabras vienen en camino: se cierra con el resultado final.
         // Si no llega, cuando deja de llegar texto. Un plazo fijo cortaba la
         // última frase cuando el iPhone transcribía con atraso.
-        let generation = sessionGeneration, stopped = ProcessInfo.processInfo.systemUptime
+        let generation = sessionGeneration, stopped = ProcessInfo.processInfo.systemUptime, tail = max(0, lastSyllable)
         finishTask?.cancel()
         finishTask = Task { @MainActor [weak self] in
+            if tail > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(tail * 1_000_000_000))
+                guard !Task.isCancelled, self?.sessionGeneration == generation, self?.state == .processing else { return }
+                self?.closeMicrophone()
+            }
             while let self, !Task.isCancelled, self.sessionGeneration == generation, self.state == .processing {
                 let now = ProcessInfo.processInfo.systemUptime
                 let quiet = now - max(stopped, self.lastSpeechAt ?? stopped)
@@ -475,22 +445,32 @@ final class NovaLiveService: ObservableObject {
     /// requiere parar todo (cambio de tab, app va a background, logout).
     func cancel() {
         tearDown()
-        transcript = ""
-        spoken = VoiceTranscript()
+        forgetWords()
         notice = nil
         state = .idle
     }
 
+    private func forgetWords() {
+        spoken = VoiceTranscript()
+        words = SettledWords()
+        transcript = ""
+        settled = 0
+    }
+
     enum Interruption {
         case background, audioSession, routeChanged, mediaServicesReset
+        /// La persona pasó a otra pantalla de Focus.
+        case leftScreen
     }
 
     /// Keep recognized words but never reactivate the microphone automatically.
     func pauseForInterruption(_ reason: Interruption) {
         guard state == .listening || state == .processing || state == .requestingPermissions else { return }
         tearDown()
+        settleEverything()
         switch reason {
-        case .background: notice = "Dictado en pausa. Tu texto sigue aquí."
+        case .background, .leftScreen:
+            notice = transcript.isEmpty ? nil : "El dictado se detuvo al salir. Tu texto sigue aquí."
         case .audioSession: notice = "El dictado se interrumpió. Puedes revisar el texto o volver a dictar."
         case .routeChanged: notice = "Cambió el micrófono. Tu texto sigue aquí; toca Dictar para continuar."
         case .mediaServicesReset: notice = "El audio se reinició. Tu texto sigue aquí; toca Dictar para continuar."
@@ -548,7 +528,7 @@ final class NovaLiveService: ObservableObject {
         silenceCheckTask?.cancel()
         audioObservers.forEach { NotificationCenter.default.removeObserver($0) }
         resumeTask?.cancel()
-        recognitionTask?.cancel()
+        listener?.cancel()
         if let audioEngine { microphone.close(audioEngine, audioFeed) }
     }
 
@@ -556,15 +536,26 @@ final class NovaLiveService: ObservableObject {
 
     private func finalizeListening() {
         tearDown()
-        if transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        settleEverything()
+        if transcript.isEmpty {
             notice = "No escuché ninguna palabra. Puedes volver a dictar o escribir."
+        } else if stoppedOnItsOwn {
+            notice = "Dejé de escuchar porque hubo silencio. Tu texto sigue aquí."
         }
         state = .idle
     }
 
-    /// Stops capture and ends the request's audio. With an engine open the
-    /// hardware calls run in order off the main thread, so neither "Listo" nor
-    /// closing the sheet waits for the microphone to shut down.
+    /// Ya no llegará nada más: lo que se ve es lo definitivo.
+    private func settleEverything() {
+        let length = transcript.utf16.count
+        guard settled != length else { return }
+        settled = length
+        onHeard?()
+    }
+
+    /// Stops capture and ends the listener's audio. With an engine open the
+    /// hardware calls run in order off the main thread, so nobody waits for the
+    /// microphone to shut down.
     private func closeMicrophone() {
         if let engine = audioEngine {
             microphone.close(engine, audioFeed)
@@ -586,16 +577,13 @@ final class NovaLiveService: ObservableObject {
         resumeTask?.cancel()
         resumeTask = nil
         recognitionRun += 1
-        recognitionTask?.cancel()
-        recognitionTask = nil
+        listener?.cancel()
+        listener = nil
         lastSpeechAt = nil
         lastHighEnergyAt = nil
         captureStartedAt = nil
-        audioLevel = 0
-        smoothedAudioLevel = 0
-        audioSamples = Array(repeating: 0, count: 24)
-        isPausedForSilence = false
-        isSpeaking = false
+        meter.rest()
+        if isPausedForSilence { isPausedForSilence = false }
         bufferTickCounter = 0
     }
 
@@ -615,12 +603,15 @@ final class NovaLiveService: ObservableObject {
         guard sessionGeneration == generation,
               state == .listening || state == .processing else { return }
         if let text {
+            let now = ProcessInfo.processInfo.systemUptime
             spoken.receive(text, closes: closesPhrase || isFinal)
-            if spoken.text != transcript {
+            let isNew = spoken.text != transcript
+            if isNew {
                 transcript = spoken.text
-                lastSpeechAt = ProcessInfo.processInfo.systemUptime
+                lastSpeechAt = now
                 fruitlessRuns = 0
             }
+            if settleWords(at: now) || isNew { onHeard?() }
         }
         guard isFinal || error != nil else { return }
         spoken.close()
@@ -637,6 +628,14 @@ final class NovaLiveService: ObservableObject {
         } else {
             state = .error(Self.explanation(for: error))
         }
+    }
+
+    /// `true` si alguna palabra dejó de estar en duda.
+    private func settleWords(at uptime: TimeInterval) -> Bool {
+        let length = words.length(in: transcript, closed: spoken.closedText.utf16.count, at: uptime)
+        guard length != settled else { return false }
+        settled = length
+        return true
     }
 
     /// 201: the iPhone's own Dictation switch is off, so no app can transcribe.
@@ -662,19 +661,22 @@ final class NovaLiveService: ObservableObject {
         lastSpeechAt = uptime
         lastHighEnergyAt = nil
         notice = nil
-        isPausedForSilence = false
+        stoppedOnItsOwn = false
+        if isPausedForSilence { isPausedForSilence = false }
         state = .listening
     }
 
     func checkSilence(at uptime: TimeInterval) {
         guard state == .listening, let started = captureStartedAt else { return }
+        if settleWords(at: uptime) { onHeard?() }
         let speechIdle = uptime - (lastSpeechAt ?? started)
         let energyIdle = uptime - (lastHighEnergyAt ?? started)
-        isPausedForSilence = energyIdle >= 0.8 && speechIdle >= 0.8
-        let timeout = transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? Self.silenceWithoutWords : Self.silenceAfterWords
-        if uptime - started >= Self.longestDictation
-            || (speechIdle >= timeout && energyIdle >= Self.lowEnergyHoldSeconds) {
+        let paused = energyIdle >= 0.8 && speechIdle >= 0.8
+        if paused != isPausedForSilence { isPausedForSilence = paused }
+        let quiet = speechIdle >= (transcript.isEmpty ? Self.silenceWithoutWords : Self.silenceAfterWords)
+            && energyIdle >= Self.lowEnergyHoldSeconds
+        if quiet || uptime - started >= Self.longestDictation {
+            stoppedOnItsOwn = quiet
             stop()
         }
     }
@@ -715,23 +717,73 @@ final class NovaLiveService: ObservableObject {
         return min(max(normalized, 0), 1)
     }
 
-    /// Publish a small amplitude history at ~14 Hz; SwiftUI interpolates its
-    /// geometry on the display clock. No synthetic oscillator or display timer.
     func receiveAudioLevel(_ rawLevel: Float, generation: UUID, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard sessionGeneration == generation, state == .listening else { return }
         let level = rawLevel.isFinite ? min(max(rawLevel, 0), 1) : 0
-        // Filter every measured buffer, not just the throttled display samples.
-        // A slower release keeps natural speech gaps from trembling in the mark.
-        let smoothing: Float = level > smoothedAudioLevel ? Self.audioLevelSmoothing : 0.14
-        smoothedAudioLevel = smoothing * level + (1 - smoothing) * smoothedAudioLevel
         bufferTickCounter += 1
-        if bufferTickCounter % 3 == 0 {
-            audioLevel = smoothedAudioLevel
-            audioSamples = Array(audioSamples.dropFirst()) + [smoothedAudioLevel]
+        meter.hear(level, publishing: bufferTickCounter % 3 == 0)
+        guard level >= Self.speechEnergyThreshold else { return }
+        lastHighEnergyAt = uptime
+        if isPausedForSilence { isPausedForSilence = false }
+    }
+}
+
+/// El nivel de la voz, de 0 a 1. Sube rápido y baja lento: las pausas naturales
+/// entre palabras no hacen temblar el dibujo.
+@MainActor
+final class VoiceMeter: ObservableObject {
+    /// Para las vistas de SwiftUI: unas 14 veces por segundo.
+    @Published private(set) var level: Float = 0
+    /// Para quien dibuja cuadro a cuadro: cambia con cada trozo de audio.
+    private(set) var now: Float = 0
+
+    func hear(_ value: Float, publishing: Bool) {
+        now += (value - now) * (value > now ? 0.35 : 0.14)
+        if publishing { level = now }
+    }
+    func rest() {
+        now = 0
+        if level != 0 { level = 0 }
+    }
+}
+
+/// Quien escucha: recibe el audio del micrófono y entrega texto.
+protocol VoiceListener: AnyObject {
+    /// Llega desde el hilo del audio, también antes de `start`: nada se pierde.
+    func append(_ buffer: AVAudioPCMBuffer)
+    /// No habrá más audio. Las últimas palabras vienen en camino.
+    func end()
+    /// Los resultados llegan en orden y en el hilo de la pantalla.
+    @MainActor func start(_ update: @escaping @MainActor (NovaLiveService.RecognitionUpdate) -> Void)
+    func cancel()
+}
+
+/// El reconocedor de iOS 17 en adelante, siempre dentro del iPhone.
+final class PhoneListener: VoiceListener {
+    private let recognizer: SFSpeechRecognizer?
+    private let request = SFSpeechAudioBufferRecognitionRequest()
+    private var task: SFSpeechRecognitionTask?
+
+    init(_ recognizer: SFSpeechRecognizer?) {
+        self.recognizer = recognizer
+        request.shouldReportPartialResults = true
+        request.requiresOnDeviceRecognition = true
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) { request.append(buffer) }
+    func end() { request.endAudio() }
+    func cancel() { task?.cancel() }
+
+    @MainActor func start(_ update: @escaping @MainActor (NovaLiveService.RecognitionUpdate) -> Void) {
+        task = recognizer?.recognitionTask(with: request) { result, error in
+            let result = NovaLiveService.RecognitionUpdate(
+                text: result?.bestTranscription.formattedString,
+                // These details only come with a phrase that has just ended.
+                closesPhrase: result?.speechRecognitionMetadata != nil,
+                isFinal: result?.isFinal ?? false, error: error as NSError?)
+            // Each result builds on the previous one, so order matters.
+            DispatchQueue.main.async { MainActor.assumeIsolated { update(result) } }
         }
-        if level >= Self.speechEnergyThreshold { lastHighEnergyAt = uptime }
-        isSpeaking = lastHighEnergyAt.map { uptime - $0 < 0.2 } ?? false
-        if isSpeaking { isPausedForSilence = false }
     }
 }
 
@@ -747,6 +799,8 @@ struct VoiceTranscript: Equatable {
     private(set) var live = ""
 
     var text: String { (phrases + [live]).reduce("", Self.join) }
+    /// Las frases que ya terminaron: el texto siempre empieza con ellas.
+    var closedText: String { phrases.reduce("", Self.join) }
 
     /// `closes`: el reconocedor terminó esta frase; lo siguiente será otra.
     mutating func receive(_ text: String, closes: Bool) {
@@ -794,17 +848,24 @@ struct VoiceTranscript: Equatable {
     /// le diría al asistente que son dos cosas distintas.
     static func join(_ left: String, _ right: String) -> String {
         guard !left.isEmpty, !right.isEmpty else { return left + right }
+        return left + glue(after: left) + continuing(left, with: right)
+    }
+
+    static func glue(after left: String) -> String {
         let open = words(left).last.map(connectors.contains) ?? false
-        let ended = left.last.map(".!?…".contains) ?? false, paused = left.last.map(",;:".contains) ?? false
-        return left + (open || ended || paused ? " " : ", ") + (ended ? right : continued(right))
+        let marked = left.last.map(".!?…,;:".contains) ?? false
+        return open || marked ? " " : ", "
     }
 
     /// El reconocedor escribe con mayúscula cada comienzo. A mitad de una frase
     /// sobra, salvo en siglas y nombres propios evidentes («IVA», «Juan Pérez»).
-    private static func continued(_ phrase: String) -> String {
+    static func continuing(_ left: String, with phrase: String) -> String {
+        let last = left.last { $0 == "\n" || !$0.isWhitespace }
         let parts = phrase.split(separator: " ", maxSplits: 2)
-        guard let first = parts.first, first.dropFirst().allSatisfy({ !$0.isUppercase }),
-              !(parts.count > 1 && parts[1].first?.isUppercase == true) else { return phrase }
+        // «Con Pedro» no es un nombre: empieza con una palabra que solo une.
+        let isName = parts.count > 1 && parts[1].first?.isUppercase == true && !connectors.contains(parts[0].lowercased())
+        guard let last, !".!?…¿¡\n".contains(last), !isName,
+              let first = parts.first, first.dropFirst().allSatisfy({ !$0.isUppercase }) else { return phrase }
         return phrase.prefix(1).lowercased() + phrase.dropFirst()
     }
 
@@ -821,26 +882,45 @@ struct VoiceTranscript: Equatable {
     }
 }
 
-/// Delivers the microphone's audio to whichever recognition is current, so
-/// recognition can start over in the middle of a dictation without closing the
-/// microphone. The engine appends from its own thread.
+/// Hasta dónde se puede dar por escrito lo que se oye. El iPhone corrige las
+/// últimas palabras mientras escucha: una palabra queda firme cuando terminó su
+/// frase o cuando lleva un momento igual, y ya no vuelve a estar en duda.
+struct SettledWords {
+    static let quiet: TimeInterval = 1
+    private var seen: [(word: Substring, since: TimeInterval)] = []
+    private var firm = 0
+
+    /// Largo de lo firme en UTF-16. `closed` es el largo de las frases terminadas.
+    mutating func length(in text: String, closed: Int, at now: TimeInterval) -> Int {
+        let words = text.split(whereSeparator: \.isWhitespace)
+        seen = words.enumerated().map { index, word in
+            index < seen.count && seen[index].word == word ? (word, seen[index].since) : (word, now)
+        }
+        var count = 0, length = 0, end = 0, from = text.startIndex
+        for (index, word) in words.enumerated() {
+            end += text.utf16.distance(from: from, to: word.endIndex)
+            from = word.endIndex
+            guard index < firm || end <= closed || now - seen[index].since >= Self.quiet else { break }
+            count = index + 1
+            length = end
+        }
+        firm = count
+        return length
+    }
+}
+
+/// Delivers the microphone's audio to whoever is listening, so recognition can
+/// start over in the middle of a dictation without closing the microphone. The
+/// engine appends from its own thread.
 final class VoiceAudioFeed: @unchecked Sendable {
     private let lock = NSLock()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var listener: VoiceListener
 
-    init(_ request: SFSpeechAudioBufferRecognitionRequest) { self.request = request }
+    init(_ listener: VoiceListener) { self.listener = listener }
 
-    func use(_ next: SFSpeechAudioBufferRecognitionRequest) {
-        lock.withLock { request = next }
-    }
-
-    func append(_ buffer: AVAudioPCMBuffer) {
-        lock.withLock { request }?.append(buffer)
-    }
-
-    func end() {
-        lock.withLock { request }?.endAudio()
-    }
+    func use(_ next: VoiceListener) { lock.withLock { listener = next } }
+    func append(_ buffer: AVAudioPCMBuffer) { lock.withLock { listener }.append(buffer) }
+    func end() { lock.withLock { listener }.end() }
 }
 
 /// The audio session and engine calls block their thread for tens to hundreds

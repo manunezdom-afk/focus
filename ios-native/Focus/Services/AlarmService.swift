@@ -33,7 +33,15 @@ final class AlarmService {
     private var last: Task<Set<UUID>, Never>?
 
     #if DEBUG
-    static var testAccess: Access?
+    /// `--alarm-access=authorized|denied|notDetermined`: las pruebas de pantalla no dependen del permiso
+    /// que tenga cada simulador.
+    static var testAccess: Access? = {
+        let arguments = CommandLine.arguments
+        guard arguments.contains("--ui-testing") else { return nil }
+        if arguments.contains("--alarm-access=authorized") { return .authorized }
+        if arguments.contains("--alarm-access=notDetermined") { return .notDetermined }
+        return arguments.contains("--alarm-access=denied") ? .denied : nil
+    }()
     #endif
 
     /// Desde iOS 26 una app puede poner alarmas.
@@ -138,6 +146,11 @@ final class AlarmService {
     private func apply(_ events: [FocusEvent], now: Date) async -> Set<UUID> {
         #if canImport(AlarmKit)
         guard #available(iOS 26.0, *) else { return [] }
+        #if DEBUG
+        // Una prueba que finge el permiso no le pregunta al iPhone de verdad: esa pregunta quedaba
+        // sin responder y dejaba las alarmas negadas para lo que viniera después.
+        if Self.testAccess != nil { return [] }
+        #endif
         let manager = AlarmManager.shared
         // Las del último minuto cuentan como puestas: una que empieza a sonar justo ahora
         // parecía cambiada de hora, y ponerla de nuevo la callaba.

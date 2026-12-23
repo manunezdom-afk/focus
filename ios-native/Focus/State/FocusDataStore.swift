@@ -6665,7 +6665,10 @@ final class FocusDataStore: ObservableObject {
         let generation = accountGeneration
         let revision = UUID()
         notificationRevision = revision
+        // Pedir algo y bloquear el iPhone enseguida no deja el aviso a medio poner.
+        let extraTime = BackgroundTime("Avisos de Focus")
         Task { [weak self] in
+            defer { extraTime.end() }
             guard let self, self.accountGeneration == generation, self.notificationRevision == revision else { return }
             let events = self.alertingEvents
             let standard = self.settings.eventAlerts.offsets
@@ -6713,10 +6716,10 @@ final class FocusDataStore: ObservableObject {
             )
             let hasAlarms = !AlarmService.planned(self.events, now: Date()).isEmpty
             let asksFirst = hasAlarms && AlarmService.shared.access == .notDetermined
-            if asksFirst {
-                self.askedForAlarms = true
-                // Mientras el iPhone pregunta si Focus puede poner alarmas, ya
-                // queda la notificación: la persona puede irse sin responder.
+            if asksFirst { self.askedForAlarms = true }
+            if asksFirst || !hasAlarms {
+                // La notificación no espera a las alarmas. Mientras el iPhone pregunta si
+                // Focus puede ponerlas, la persona puede irse sin responder.
                 await service.synchronize(plan)
                 guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
             }
@@ -6729,12 +6732,13 @@ final class FocusDataStore: ObservableObject {
             }
             if self.askedForAlarms, AlarmService.shared.access != .notDetermined {
                 self.askedForAlarms = false
-                if self.alarmPermissionDenied {
+                // Si lo que prometió sigue siendo lo último que se lee, basta con corregirlo ahí.
+                if self.alarmPermissionDenied, !self.correctAlertPromise() {
                     self.appendNovaReply(self.notificationsDenied ? Self.cannotAlert
                         : "Sin ese permiso no puede sonar como alarma: te llegará una notificación. Puedes permitir las alarmas de Focus en Ajustes del iPhone.")
                 }
             }
-            await service.synchronize(plan)
+            if hasAlarms || !plan.alarms.isEmpty { await service.synchronize(plan) }
         }
     }
 
@@ -6745,15 +6749,18 @@ final class FocusDataStore: ObservableObject {
     /// frase deja de ser cierta y se corrige en el mismo mensaje.
     private var alertPromise: (message: UUID, text: String, events: Set<UUID>)?
 
-    private func correctAlertPromise() {
+    /// `true` si lo corregido es el último mensaje.
+    @discardableResult
+    private func correctAlertPromise() -> Bool {
         guard let promise = alertPromise, let index = novaMessages.lastIndex(where: { $0.id == promise.message }),
-              let now = alertSentence(for: events.filter { promise.events.contains($0.id) }), now != promise.text else { return }
+              let now = alertSentence(for: events.filter { promise.events.contains($0.id) }), now != promise.text else { return false }
         novaMessages[index].content = novaMessages[index].content.replacingOccurrences(of: promise.text, with: now)
         if notificationsDenied {
             novaMessages[index].actionLabels = novaMessages[index].actionLabels.map { $0.components(separatedBy: " · aviso ")[0] }
         }
         alertPromise = (promise.message, now, promise.events)
         persistNovaMessages()
+        return index == novaMessages.count - 1
     }
 
     /// El iPhone preguntó si Focus puede poner alarmas. Si la persona dice que no, la
@@ -6765,6 +6772,17 @@ final class FocusDataStore: ObservableObject {
     /// notificación.
     var alertingEvents: [FocusEvent] {
         settings.remindersEnabled ? events : events.filter { $0.alarm == true }
+    }
+
+    /// Lo que falta para que la alarma de esta actividad suene de verdad en este iPhone.
+    /// `nil` si ya pasó o está hecha: ahí no hay nada que prometer.
+    func alarmNote(for event: FocusEvent, now: Date = Date()) -> String? {
+        guard !AlarmService.planned([event], now: now).isEmpty else { return nil }
+        let access = AlarmService.shared.access
+        guard access == .denied || access == .unavailable else { return nil }
+        if notificationsDenied { return "Sin permiso para avisarte" }
+        return access == .denied ? "Sin permiso de alarmas: te llegará una notificación"
+            : "Llega como notificación: no suena en silencio"
     }
 
     /// Las actividades de Focus y las del calendario del iPhone que la app

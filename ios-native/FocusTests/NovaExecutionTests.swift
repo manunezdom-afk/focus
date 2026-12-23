@@ -611,13 +611,26 @@ final class NovaDictationLifecycleTests: XCTestCase {
                                           requestMicrophone: { true }), microphone: manual.microphone)
     }
 
+    private final class ManualListener: VoiceListener {
+        var update: (@MainActor (NovaLiveService.RecognitionUpdate) -> Void)?
+        var started: () -> Void = {}
+        func append(_ buffer: AVAudioPCMBuffer) {}
+        func end() {}
+        func cancel() {}
+        @MainActor func start(_ update: @escaping @MainActor (NovaLiveService.RecognitionUpdate) -> Void) {
+            self.update = update
+            started()
+        }
+    }
+
     func testMicrophoneOpensOffTheMainThreadAndThenListens() async {
         let manual = ManualMicrophone(expectation(description: "microphone opening"))
         let service = opening(manual)
+        service.lastSyllable = 0
         let generation = service.sessionGeneration
-        let task = Task { await service.openMicrophone(for: generation, request: SFSpeechAudioBufferRecognitionRequest()) { nil } }
+        let task = Task { await service.openMicrophone(for: generation, listener: ManualListener()) }
         await fulfillment(of: [manual.requested], timeout: 1)
-        // The main actor is free here: the sheet keeps animating while the hardware starts.
+        // The main actor is free here: the screen keeps moving while the hardware starts.
         XCTAssertEqual(service.state, .requestingPermissions)
         XCTAssertFalse(service.isAskingPermission, "Opening the microphone is not a permission request")
         manual.opening?.resume(returning: .success(AVAudioEngine()))
@@ -631,15 +644,41 @@ final class NovaDictationLifecycleTests: XCTestCase {
         XCTAssertEqual(manual.closed, 1, "A microphone is closed exactly once")
     }
 
-    func testSheetClosedWhileMicrophoneOpensNeverLeavesItOpen() async {
+    /// El dedo llega antes de que termine la última sílaba: cerrar en ese instante la corta.
+    func testTheLastSyllableIsStillHeardAfterStopping() async {
+        let voice = ReplayedVoice()
+        voice.service.lastSyllable = 0.3
+        await voice.service.beginDictation()
+        voice.say("Llamar a mi herma")
+        voice.service.stop()
+        XCTAssertEqual(voice.service.state, .processing)
+        XCTAssertEqual(voice.closed, 0)
+        voice.say("Llamar a mi hermano")
+        for _ in 0..<30 where voice.closed == 0 { try? await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(voice.closed, 1)
+        voice.say("Llamar a mi hermano", final: true)
+        XCTAssertEqual(voice.service.state, .idle)
+        XCTAssertEqual(voice.service.transcript, "Llamar a mi hermano")
+        XCTAssertEqual(voice.closed, 1, "Se cierra una sola vez")
+    }
+
+    func testCancellingInThatInstantClosesTheMicrophoneOnce() async {
+        let voice = ReplayedVoice()
+        await voice.service.beginDictation()
+        voice.service.stop()
+        voice.service.cancel()
+        XCTAssertEqual(voice.closed, 1)
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(voice.closed, 1)
+        XCTAssertEqual(voice.service.state, .idle)
+    }
+
+    func testCancellingWhileMicrophoneOpensNeverLeavesItOpen() async {
         let manual = ManualMicrophone(expectation(description: "microphone opening"))
         let service = opening(manual)
-        let generation = service.sessionGeneration
-        let task = Task {
-            await service.openMicrophone(for: generation, request: SFSpeechAudioBufferRecognitionRequest()) {
-                XCTFail("A closed sheet must not start recognition"); return nil
-            }
-        }
+        let generation = service.sessionGeneration, listener = ManualListener()
+        listener.started = { XCTFail("A cancelled dictation must not start recognition") }
+        let task = Task { await service.openMicrophone(for: generation, listener: listener) }
         await fulfillment(of: [manual.requested], timeout: 1)
         service.cancel()
         manual.opening?.resume(returning: .success(AVAudioEngine()))
@@ -648,11 +687,11 @@ final class NovaDictationLifecycleTests: XCTestCase {
         XCTAssertEqual(service.state, .idle)
     }
 
-    func testCancelledSheetTaskClosesALateMicrophone() async {
+    func testACancelledTaskClosesALateMicrophone() async {
         let manual = ManualMicrophone(expectation(description: "microphone opening"))
         let service = opening(manual)
         let generation = service.sessionGeneration
-        let task = Task { await service.openMicrophone(for: generation, request: SFSpeechAudioBufferRecognitionRequest()) { nil } }
+        let task = Task { await service.openMicrophone(for: generation, listener: ManualListener()) }
         await fulfillment(of: [manual.requested], timeout: 1)
         task.cancel()
         manual.opening?.resume(returning: .success(AVAudioEngine()))
@@ -665,7 +704,7 @@ final class NovaDictationLifecycleTests: XCTestCase {
         let manual = ManualMicrophone(expectation(description: "microphone opening"))
         let service = opening(manual)
         let generation = service.sessionGeneration
-        let task = Task { await service.openMicrophone(for: generation, request: SFSpeechAudioBufferRecognitionRequest()) { nil } }
+        let task = Task { await service.openMicrophone(for: generation, listener: ManualListener()) }
         await fulfillment(of: [manual.requested], timeout: 1)
         manual.opening?.resume(returning: .failure(.session))
         await task.value
@@ -737,7 +776,7 @@ final class NovaDictationLifecycleTests: XCTestCase {
         XCTAssertTrue(service.transcript.isEmpty)
     }
 
-    func testDismissedSheetCannotAskPermissionsAfterAuthorizationLookup() async {
+    func testACancelledDictationCannotAskPermissionsAfterAuthorizationLookup() async {
         let requested = expectation(description: "authorization lookup suspended")
         var continuation: CheckedContinuation<NovaLiveService.AuthorizationCombined, Never>?
         var speechRequests = 0
@@ -793,12 +832,17 @@ final class NovaDictationLifecycleTests: XCTestCase {
 
     /// Entrega a mano los resultados del reconocedor, con el micrófono siempre abierto.
     @MainActor private final class ReplayedVoice {
-        var updates: [(NovaLiveService.RecognitionUpdate) -> Void] = []
+        private var listeners: [ManualListener] = []
+        var updates: [(NovaLiveService.RecognitionUpdate) -> Void] { listeners.compactMap(\.update) }
         private(set) var closed = 0
         lazy var service = NovaLiveService(
             permissions: .init(currentStatus: { .authorized }, requestSpeech: { true }, requestMicrophone: { true }),
             microphone: .init(open: { _, _ in .success(AVAudioEngine()) }, close: { [weak self] _, _ in self?.closed += 1 }),
-            recognition: .init(unavailable: { nil }, start: { [weak self] _, update in self?.updates.append(update); return nil }))
+            recognition: .init(unavailable: { nil }, listener: { [weak self] in
+                let next = ManualListener()
+                self?.listeners.append(next)
+                return next
+            }))
 
         func say(_ text: String?, closes: Bool = false, final: Bool = false, error: Int? = nil) {
             updates.last?(.init(text: text, closesPhrase: closes, isFinal: final, error: error.map { NSError(domain: "voice-test", code: $0) }))
@@ -823,6 +867,26 @@ final class NovaDictationLifecycleTests: XCTestCase {
         XCTAssertEqual(voice.service.state, .idle)
         XCTAssertEqual(voice.service.transcript, "Mañana tengo clases a las 8, a las 3 dentista, y tengo que ir al banco")
         XCTAssertEqual(voice.closed, 1)
+    }
+
+    /// Lo que el iPhone todavía puede corregir se ve en gris; lo que ya no cambia, firme.
+    func testWordsSettleWhenTheirPhraseEndsOrTheyStopChanging() async {
+        let voice = ReplayedVoice()
+        await voice.service.beginDictation()
+        func settled() -> String { (voice.service.transcript as NSString).substring(to: voice.service.settled) }
+        voice.say("Mañana a las 3")
+        XCTAssertEqual(settled(), "")
+        voice.say("Mañana a las 3 dentista", closes: true)
+        XCTAssertEqual(settled(), "Mañana a las 3 dentista", "Una frase terminada ya no cambia")
+        voice.say("Comprar pan")
+        XCTAssertEqual(settled(), "Mañana a las 3 dentista,", "Lo que se está diciendo sigue en duda")
+        voice.service.checkSilence(at: ProcessInfo.processInfo.systemUptime + 1.1)
+        XCTAssertEqual(settled(), "Mañana a las 3 dentista, comprar pan", "Un segundo igual también la afirma")
+        voice.say("Comprar pan y")
+        XCTAssertEqual(settled(), "Mañana a las 3 dentista, comprar pan", "Lo firme no vuelve a estar en duda")
+        voice.service.stop()
+        voice.say("Comprar pan y leche", final: true)
+        XCTAssertEqual(settled(), "Mañana a las 3 dentista, comprar pan y leche")
     }
 
     /// El iPhone transcribe con atraso: con el micrófono cerrado, la última frase
@@ -922,7 +986,8 @@ final class NovaDictationLifecycleTests: XCTestCase {
             ("Tengo que ir al dentista", "Mañana a las 9", "Tengo que ir al dentista, mañana a las 9"),
             ("Tengo que ir al", "Dentista", "Tengo que ir al dentista"), ("Pagar el", "IVA", "Pagar el IVA"),
             ("Cena con", "Juan Pérez", "Cena con Juan Pérez"), ("Listo.", "Mañana voy", "Listo. Mañana voy"),
-            ("Comprar pan,", "Leche", "Comprar pan, leche"), ("", "Hola", "Hola"), ("Hola", "", "Hola")] {
+            ("Comprar pan,", "Leche", "Comprar pan, leche"), ("", "Hola", "Hola"), ("Hola", "", "Hola"),
+            ("Reunión", "Con Pedro", "Reunión, con Pedro"), ("Cena", "El Loco Andrés", "Cena, el Loco Andrés")] {
             XCTAssertEqual(VoiceTranscript.join(left, right), expected)
         }
     }
@@ -2663,13 +2728,13 @@ final class FocusExperienceRefinementTests: XCTestCase {
         let generation = service.sessionGeneration
         service.receiveRecognitionUpdate(text: "En veinte minutos", isFinal: false, error: nil, generation: generation)
         for _ in 0..<9 { service.receiveAudioLevel(0.8, generation: generation, uptime: uptime + 0.1) }
-        XCTAssertTrue(service.audioSamples.contains { $0 > 0 })
+        XCTAssertGreaterThan(service.audioLevel, 0.5)
         service.pauseForInterruption(.audioSession)
         XCTAssertEqual(service.transcript, "En veinte minutos"); XCTAssertEqual(service.state, .idle)
         service.receiveRecognitionUpdate(text: "Tardío", isFinal: true, error: nil, generation: generation)
         XCTAssertEqual(service.transcript, "En veinte minutos")
         service.cancel(); XCTAssertTrue(service.transcript.isEmpty)
-        XCTAssertTrue(service.audioSamples.allSatisfy { $0 == 0 })
+        XCTAssertEqual(service.audioLevel, 0); XCTAssertEqual(service.meter.now, 0)
     }
     func testSilenceAndBackgroundCannotLeaveRecordingActive() {
         let service = NovaLiveService()
@@ -2682,6 +2747,10 @@ final class FocusExperienceRefinementTests: XCTestCase {
         XCTAssertEqual(service.state, .processing)
         service.pauseForInterruption(.background)
         XCTAssertEqual(service.state, .idle)
+        XCTAssertNil(service.notice, "Sin una palabra dicha no hay nada que contar")
+        service.beginListening(at: 200)
+        service.receiveRecognitionUpdate(text: "Comprar pan", isFinal: false, error: nil, generation: service.sessionGeneration)
+        service.pauseForInterruption(.background)
         XCTAssertNotNil(service.notice)
         service.cancel()
     }
@@ -2996,6 +3065,45 @@ extension NovaExecutionTests {
 
     /// La pregunta del iPhone llega después de que Focus dijo «Te aviso…». Con «No permitir»,
     /// esa frase deja de ser cierta y se corrige donde está.
+    func testTheAlarmNoteOnlyTalksAboutWhatIsStillAhead() {
+        AlarmService.testAccess = .denied
+        defer { AlarmService.testAccess = nil }
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false)
+        let now = Date()
+        func alarm(_ seconds: TimeInterval) -> FocusEvent {
+            FocusEvent(title: "Despertar", startTime: now.addingTimeInterval(seconds), reminderOffsets: [0], alarm: true)
+        }
+        XCTAssertEqual(store.alarmNote(for: alarm(600), now: now), "Sin permiso de alarmas: te llegará una notificación")
+        XCTAssertNil(store.alarmNote(for: alarm(-600), now: now), "Esa hora ya pasó")
+        XCTAssertNil(store.alarmNote(for: FocusEvent(title: "Dentista", startTime: now.addingTimeInterval(600)), now: now), "No es una alarma")
+    }
+
+    /// «No permitir» en la pregunta de las alarmas: lo que ya había prometido se corrige ahí mismo.
+    func testDenyingAlarmsCorrectsWhatWasPromised() async throws {
+        AlarmService.testAccess = .notDetermined
+        LocalNotificationService.testStatus = .authorized
+        defer {
+            AlarmService.testAccess = nil; LocalNotificationService.testStatus = nil
+            UserDefaults.standard.removeObject(forKey: "focus.v2.notificationsDenied")
+        }
+        func settle() async throws { try await Task.sleep(for: .milliseconds(400)) }
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false)
+        store.events = []; store.novaMessages = []
+        store.updateSettings { $0.notificationsEnabled = true; $0.remindersEnabled = true }
+        store.receiveNovaResult(response([soon("Despertar", in: 600, icon: "alarm", offsets: [0], alarm: true)], requestID: UUID().uuidString),
+                                userText: "despiértame a las 9")
+        try await settle()
+        XCTAssertEqual(store.novaMessages.last?.receiptNotes, "Suena como alarma, aunque el iPhone esté en silencio.")
+        AlarmService.testAccess = .denied
+        store.bootstrapLocalNotifications()
+        try await settle()
+        XCTAssertEqual(store.novaMessages.last?.receiptNotes, "Te llegará una notificación. Para que suene como alarma, permite las alarmas de Focus en Ajustes del iPhone.")
+        XCTAssertEqual(store.novaMessages.count, 1, "No escribe otro mensaje para decir lo mismo")
+        store.events = []
+        store.bootstrapLocalNotifications()
+        try await settle()
+    }
+
     func testDenyingNotificationsCorrectsWhatWasPromised() async throws {
         AlarmService.testAccess = .unavailable
         LocalNotificationService.testStatus = .authorized

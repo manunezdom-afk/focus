@@ -60,6 +60,21 @@ enum VoiceLab {
         }
     }
 
+    /// El reconocedor de verdad, anotando sus errores.
+    private final class Overheard: VoiceListener {
+        private let listener: VoiceListener, log: (String) -> Void
+        init(_ listener: VoiceListener, log: @escaping (String) -> Void) { self.listener = listener; self.log = log }
+        func append(_ buffer: AVAudioPCMBuffer) { listener.append(buffer) }
+        func end() { listener.end() }
+        func cancel() { listener.cancel() }
+        @MainActor func start(_ update: @escaping @MainActor (NovaLiveService.RecognitionUpdate) -> Void) {
+            listener.start { [log] result in
+                if let error = result.error { log("ERROR \(error.domain) \(error.code)") }
+                update(result)
+            }
+        }
+    }
+
     private static var keep: [Any] = []
 
     @MainActor static func run() async {
@@ -77,7 +92,7 @@ enum VoiceLab {
         log("\(name) · \(Int(Double(file.length) / file.processingFormat.sampleRate)) s · ×\(speed) · iOS \(UIDevice.current.systemVersion)")
 
         let recording = Recording(), system = NovaLiveService.Recognition.system
-        var running: SFSpeechRecognitionTask?
+        var running: VoiceListener?
         var failed = failAt == 0
         var service: NovaLiveService?
         var reported = 0.0
@@ -99,12 +114,10 @@ enum VoiceLab {
             }, onEnd: { DispatchQueue.main.async { log("--- Listo ---"); service?.stop() } })
             return .success(AVAudioEngine())
         }, close: { _, feed in recording.stop(); feed?.end() }),
-        recognition: .init(unavailable: system.unavailable, start: { request, update in
-            running = system.start(request) { result in
-                if let error = result.error { log("ERROR \(error.domain) \(error.code)") }
-                update(result)
-            }
-            return running
+        recognition: .init(unavailable: system.unavailable, listener: {
+            let next = Overheard(system.listener(), log: log)
+            running = next
+            return next
         }))
         service = lab
         var longest = 0
