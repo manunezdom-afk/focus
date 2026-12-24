@@ -307,15 +307,12 @@ struct AjustesView: View {
 
     private var novaSection: some View {
         Section {
-            Picker("Estilo de respuesta", selection: Binding(
-                get: { store.settings.novaPersonality },
-                set: { value in store.updateSettings { $0.novaPersonality = value } }
-            )) {
-                ForEach(NovaPersonality.allCases) { personality in
-                    Text(personality.displayName).tag(personality)
-                }
+            NavigationLink { AssistantStyleView() } label: {
+                LabeledContent("Cómo te habla", value: store.settings.novaPersonality.displayName)
             }
             .accessibilityIdentifier("settings.personality")
+            NavigationLink("Siri y botón de acción") { ShortcutsHelpView() }
+                .accessibilityIdentifier("settings.shortcuts")
             Toggle("Usar memoria", isOn: Binding(
                 get: { store.settings.novaMemoryEnabled },
                 set: { value in store.updateSettings { $0.novaMemoryEnabled = value } }

@@ -49,6 +49,10 @@ final class NavigationCoordinator: ObservableObject {
     /// Alguien pidió anotar algo desde fuera (el «+» de un widget): Hoy pone
     /// el cursor en el campo de captura y apaga esta marca.
     @Published var pendingCaptureFocus = false
+    /// Alguien pidió hablar desde fuera (Siri, el botón de acción): Hoy empieza a escuchar.
+    @Published var pendingDictation = false
+    /// Un pedido que ya viene completo: la conversación lo envía.
+    @Published var pendingRequest: String?
     @Published var novaSegment: NovaSegment = .chat
     @Published var pendingNovaPrompt: String?
     @Published var pendingAdviceTaskID: UUID?
@@ -114,6 +118,18 @@ final class NavigationCoordinator: ObservableObject {
 
     func openSettings() { showSettings = true }
 
+    func answer(_ ask: FocusAsk) {
+        clearTheWay()
+        switch ask {
+        case .say(let text):
+            pendingRequest = text
+            selectedTab = .nova
+        case .listen:
+            selectedTab = .miDia
+            pendingDictation = true
+        }
+    }
+
     func open(_ link: WidgetBridge.Link) {
         clearTheWay()
         switch link {
@@ -149,18 +165,44 @@ private struct AssistantAnnouncements: ViewModifier {
     }
 }
 
+/// Atiende lo que se pidió con Siri, el botón de acción o el Centro de control. Espera a que
+/// Focus esté a la vista y a que la cuenta esté lista: al abrirse recién, todavía no lo está.
+private struct OutsideAsks: ViewModifier {
+    @EnvironmentObject private var store: FocusDataStore
+    @EnvironmentObject private var auth: AuthStore
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var inbox = FocusAskInbox.shared
+    /// Se pasa a mano: este modificador va por fuera de donde MainTabView lo reparte.
+    let nav: NavigationCoordinator
+
+    private var isReady: Bool { scenePhase == .active && (auth.openSession == nil || store.syncCredentials != nil) }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: inbox.pending, initial: true) { _, _ in deliver() }
+            .onChange(of: isReady) { _, _ in deliver() }
+    }
+
+    private func deliver() {
+        guard inbox.pending != nil, isReady, let ask = inbox.take() else { return }
+        nav.answer(ask)
+    }
+}
+
 struct MainTabView: View {
     @EnvironmentObject private var store: FocusDataStore
     @StateObject private var nav = NavigationCoordinator()
     @StateObject private var toast = ToastManager()
     @ObservedObject private var notificationService = LocalNotificationService.shared
     @ObservedObject private var deepLinks = DeepLinkInbox.shared
+    @State private var newsConnections = false
 
     /// Lo nuevo de la actualización, una sola vez y sin interrumpir a quien venía a otra cosa.
     private func offerNews() async {
         guard WhatsNew.isPending() else { return }
         try? await Task.sleep(nanoseconds: 900_000_000)
         guard !Task.isCancelled, !nav.cameForSomething, !nav.showSettings, nav.selectedTab == .miDia else { return }
+        newsConnections = WhatsNew.includesConnections()
         WhatsNew.markSeen()
         nav.showNews = true
     }
@@ -214,7 +256,7 @@ struct MainTabView: View {
         }
         .sheet(isPresented: $nav.showNews) { 
             // El calendario ya se podía conectar antes: a quien lo tiene no se le anuncia.
-            WhatsNewView(name: store.personName, connectors: Connector.available.filter { $0 != .calendar || !store.showsPhoneCalendar })
+            WhatsNewView(name: store.personName, connectors: newsConnections ? Connector.available.filter { $0 != .calendar || !store.showsPhoneCalendar } : [])
                 .environmentObject(nav)
         }
         .task { await offerNews() }
@@ -257,6 +299,7 @@ struct MainTabView: View {
             nav.openEvent(tap.eventID, events: tap.owner == store.widgetOwner ? store.events + store.systemEvents : [])
         }
         .modifier(AssistantAnnouncements())
+        .modifier(OutsideAsks(nav: nav))
         .onChange(of: deepLinks.pending, initial: true) { _, link in
             guard let link else { return }
             deepLinks.pending = nil

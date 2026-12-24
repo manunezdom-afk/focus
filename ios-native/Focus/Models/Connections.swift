@@ -349,7 +349,9 @@ struct ConnectedQuestion {
 @MainActor
 enum WhatsNew {
     /// La build donde se estrenó lo que cuenta la hoja.
-    static let current = 63
+    static let current = 74
+    /// La que estrenó las conexiones: a quien viene de antes también se le cuentan.
+    private static let connections = 63
     private static let key = "focus.v1.newsSeen"
 
     static func isPending(seen: Int, isNewPerson: Bool) -> Bool { !isNewPerson && seen < current }
@@ -359,6 +361,16 @@ enum WhatsNew {
         guard !defaults.bool(forKey: "focus.v1.hasSeenOnboarding") else { return }
         defaults.set(current, forKey: key)
     }
+
+    /// Se pregunta antes de darlas por vistas.
+    static func includesConnections(defaults: UserDefaults = .standard) -> Bool {
+        #if DEBUG
+        if CommandLine.arguments.contains("--whats-new") { return CommandLine.arguments.contains("--connections-preview") }
+        #endif
+        return includesConnections(seen: defaults.integer(forKey: key))
+    }
+
+    static func includesConnections(seen: Int) -> Bool { seen < connections }
 
     static func isPending(defaults: UserDefaults = .standard) -> Bool {
         #if DEBUG

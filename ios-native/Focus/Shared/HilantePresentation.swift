@@ -62,6 +62,8 @@ enum HomeReplyPhase: Equatable {
 struct HilanteText: View {
     let content: String
     var compact = false
+    /// Cuántas palabras se ven. `nil`: todas.
+    var words: Int?
 
     struct Block: Identifiable {
         let id: Int
@@ -91,15 +93,52 @@ struct HilanteText: View {
             ?? AttributedString(text)
     }
 
+    static func wordCount(_ content: String) -> Int {
+        blocks(content).reduce(0) { $0 + inline($1.text).characters.split(whereSeparator: \.isWhitespace).count }
+    }
+
+    /// Las primeras `count` palabras. Las últimas van apareciendo; con `holdsPlace` lo que falta
+    /// ocupa su lugar sin verse, para que la tarjeta no cambie de tamaño.
+    static func revealed(_ text: AttributedString, words count: Int, holdsPlace: Bool = false) -> AttributedString {
+        var result = text, seen = 0, inWord = false, starts: [AttributedString.Index] = []
+        for index in text.characters.indices {
+            let blank = text.characters[index].isWhitespace
+            if !blank, !inWord { starts.append(index); seen += 1; if seen > count { break } }
+            inWord = !blank
+        }
+        guard seen > count, let cut = starts.last else { return result }
+        let fresh = starts.dropLast().suffix(3)
+        for (step, start) in fresh.enumerated() {
+            let end = step + 1 < fresh.count ? fresh[fresh.startIndex + step + 1] : cut
+            result[start..<end].foregroundColor = Theme.Colors.textPrimary.opacity([0.75, 0.5, 0.25][step + 3 - fresh.count])
+        }
+        if holdsPlace { result[cut...].foregroundColor = .clear; return result }
+        return AttributedString(result[..<cut])
+    }
+
+    /// Los párrafos que ya empezaron, con cuántas palabras se ven de cada uno.
+    private var visible: [(block: Block, words: Int?)] {
+        guard var left = words else { return Self.blocks(content).map { ($0, nil) } }
+        var found: [(Block, Int?)] = []
+        for block in Self.blocks(content) {
+            guard left > 0 else { break }
+            let total = Self.inline(block.text).characters.split(whereSeparator: \.isWhitespace).count
+            found.append((block, left >= total ? nil : left))
+            left -= total
+        }
+        return found
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 10) {
-            ForEach(Self.blocks(content)) { block in
+            ForEach(visible, id: \.block.id) { block, words in
                 HStack(alignment: .firstTextBaseline, spacing: 9) {
                     if let marker = block.marker {
                         Text(marker).foregroundStyle(Theme.Colors.textSecondary)
                             .frame(minWidth: 12, alignment: .leading).accessibilityHidden(true)
                     }
-                    Text(Self.inline(block.text))
+                    Text(words.map { Self.revealed(Self.inline(block.text), words: $0) } ?? Self.inline(block.text))
+                        .accessibilityLabel(Text(Self.inline(block.text)))
                         .fontWeight(block.heading ? .semibold : .regular)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,6 +150,56 @@ struct HilanteText: View {
         .foregroundStyle(Theme.Colors.textPrimary)
         .lineSpacing(2)
         .textSelection(.enabled)
+    }
+}
+
+/// Una respuesta recién llegada se escribe sola, palabra por palabra. Ya viene completa y
+/// revisada: esto es solo cómo aparece, y nunca demora más de un par de segundos.
+struct LiveReply<Content: View>: View {
+    let content: String
+    /// Se escribe de a poco solo si la persona la está viendo llegar.
+    let isArriving: Bool
+    var onGrow: () -> Void = {}
+    @ViewBuilder let draw: (Int?) -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var words: Int?
+
+    init(content: String, isArriving: Bool, onGrow: @escaping () -> Void = {}, @ViewBuilder draw: @escaping (Int?) -> Content) {
+        self.content = content
+        self.isArriving = isArriving
+        self.onGrow = onGrow
+        self.draw = draw
+        _words = State(initialValue: isArriving ? 0 : nil)
+    }
+
+    var body: some View {
+        draw(reduceMotion || voiceOver ? nil : words)
+            .task { await write() }
+            .onChange(of: content) { _, _ in words = nil }
+    }
+
+    private func write() async {
+        guard words != nil, !reduceMotion, !voiceOver else { words = nil; return }
+        let total = HilanteText.wordCount(content), step = LiveReplyPace.step(words: total)
+        while let shown = words, shown < total {
+            words = shown + step
+            onGrow()
+            try? await Task.sleep(for: LiveReplyPace.beat)
+            guard !Task.isCancelled else { break }
+        }
+        words = nil
+        onGrow()
+    }
+}
+
+enum LiveReplyPace {
+    static let beat = Duration.milliseconds(42)
+    /// Una respuesta corta va de a una palabra; una larga avanza más por vez para no hacer esperar.
+    static func step(words: Int) -> Int { max(1, Int((Double(words) / 52).rounded(.up))) }
+    /// Llegó recién: la que ya estaba en la conversación aparece completa.
+    static func isArriving(_ message: NovaMessage, now: Date = Date()) -> Bool {
+        message.role == .nova && message.failed != true && abs(now.timeIntervalSince(message.timestamp)) < 3
     }
 }
 
@@ -660,10 +749,19 @@ enum HilantePresentationFixture {
             guard !Task.isCancelled, let store, store.isNovaTyping,
                   store.novaMessages.last(where: { $0.role == .user })?.id == message.id else { return }
             store.isNovaTyping = false
+            if PhotoNote.parse(text) != nil { return store.receiveNovaResult(invitation, userText: text) }
             if args.contains("--nova-preview-city") { return store.receiveNovaResult(place(in: store), userText: text) }
             store.receiveNovaResult(result(mode: .chatWithAction, soon: soon), userText: soon == nil ? "Hoy tengo fútbol a las 21:00" : text)
         }
         return true
+    }
+
+    /// Lo que contesta el servidor a la invitación de `--photo-preview`.
+    private static var invitation: NovaService.Result {
+        NovaService.Result(reply: "", actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1, shouldAskUser: false,
+            mode: .proposal, proposedActions: [.addEvent(BackendEventCreate(title: "Cumpleaños de Sofía", timeString: "16:00", endTimeString: "19:00",
+                dateString: "2027-01-09", section: nil, icon: "event", reminderOffsets: nil, reminderNotes: nil, location: "Parque Central", notes: nil, subtitle: nil))],
+            requestId: UUID().uuidString, followUpQuestion: "Encontré un cumpleaños en la foto; revísalo antes de guardarlo.")
     }
 
     /// `--nova-preview-city`: «quiero ir a la playa» sin saber dónde vive, y sabiéndolo.

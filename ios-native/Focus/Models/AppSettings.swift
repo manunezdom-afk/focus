@@ -19,23 +19,56 @@ enum AppearancePreference: String, Codable, CaseIterable, Identifiable {
 enum NovaPersonality: String, Codable, CaseIterable, Identifiable {
     case focus
     case cercana
+    case exigente
     case estrategica
 
     var id: String { rawValue }
 
+    /// Un tono que esta versión no conoce no puede borrar el resto de los ajustes.
+    init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .focus
+    }
+
     var displayName: String {
         switch self {
-        case .focus: return "Focus"
-        case .cercana: return "Cercana"
-        case .estrategica: return "Estratégica"
+        case .focus: return "Directo"
+        case .cercana: return "Cercano"
+        case .exigente: return "Exigente"
+        case .estrategica: return "Estratégico"
         }
     }
 
     var description: String {
         switch self {
-        case .focus: return "Directa y breve. Sin rodeos."
-        case .cercana: return "Cálida y amable. Te acompaña."
-        case .estrategica: return "Analítica. Te muestra el panorama."
+        case .focus: return "Breve y al grano."
+        case .cercana: return "Cálido, como alguien que te conoce."
+        case .exigente: return "Firme. No te deja postergar."
+        case .estrategica: return "Te dice por qué y qué va primero."
+        }
+    }
+
+    /// Lo mismo, dicho en cada tono: así se elige oyendo y no por el nombre.
+    var example: String {
+        switch self {
+        case .focus: return "Quedó pendiente estudiar. Hoy tienes libre a las 18:00."
+        case .cercana: return "Uf, fue un día largo. ¿Y si estudias un ratito hoy a las 18:00?"
+        case .exigente: return "Van dos días sin estudiar. Hoy a las 18:00, sin excusas. ¿Lo agendo?"
+        case .estrategica: return "Estudia hoy a las 18:00: mañana tienes la tarde llena."
+        }
+    }
+}
+
+/// Cuánto escribe Focus sin que se lo pidan. Los recordatorios y las alarmas van aparte.
+enum AssistantPace: Int, CaseIterable, Identifiable {
+    case quiet, one, two, three
+
+    var id: Int { rawValue }
+    var label: String {
+        switch self {
+        case .quiet: return "Solo cuando le hablo"
+        case .one: return "Hasta un mensaje al día"
+        case .two: return "Hasta dos al día"
+        case .three: return "Hasta tres al día"
         }
     }
 }

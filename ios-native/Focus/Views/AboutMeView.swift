@@ -24,6 +24,12 @@ struct AboutMeView: View {
         let about = about
         List {
             summary(about)
+            Section {
+                NavigationLink { AssistantStyleView() } label: {
+                    LabeledContent("Cómo te habla", value: store.settings.novaPersonality.displayName)
+                }
+                .accessibilityIdentifier("about.style")
+            }
             ForEach(AboutTopic.allCases.filter { about.known[$0] != nil }) { topic in
                 Section {
                     ForEach(about.known[topic] ?? []) { row($0) }

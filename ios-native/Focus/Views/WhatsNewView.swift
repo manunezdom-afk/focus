@@ -17,23 +17,59 @@ struct WhatsNewView: View {
     @State private var follows = true
     @State private var path: [Step] = []
 
-    init(name: String?, connectors: [Connector] = Connector.available) {
+    init(name: String?, connectors: [Connector] = []) {
         self.name = name
         _connectors = State(initialValue: connectors)
     }
 
-    enum Step: Hashable { case all, one(Connector) }
+    enum Step: Hashable { case all, one(Connector), feature(Feature) }
 
     enum Message: Hashable {
         case text(String)
+        case feature(Feature)
         case connector(Connector)
     }
 
-    static func messages(name: String?, connectors: [Connector] = Connector.available) -> [Message] {
-        [.text("\(name.map { "Hola, \($0)" } ?? "Hola"). Tengo algo nuevo para ti."),
-         .text("Ahora puedes conectarme con las apps que ya usas. Así conozco mejor tus días y te ayudo con todo junto.")]
-            + connectors.map(Message.connector)
-            + [.text("Tú eliges cuáles. Solo leo, nunca cambio nada ahí, y puedes desconectarlas cuando quieras.")]
+    enum Feature: String, CaseIterable, Hashable {
+        case photo, style, shortcuts
+
+        var title: String {
+            switch self {
+            case .photo: return "Mándame una foto"
+            case .style: return "Elige cómo te hablo"
+            case .shortcuts: return "Háblame sin buscar la app"
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .photo: return "Una invitación, un horario o un calendario de pruebas: te propongo lo que tenga fecha. Es la cámara al lado del micrófono."
+            case .style: return "Directo, cercano, exigente o estratégico. Y cuánto te escribo."
+            case .shortcuts: return "Con Siri, con el botón de acción o desde el Centro de control."
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .photo: return "camera"
+            case .style: return "text.bubble"
+            case .shortcuts: return "mic"
+            }
+        }
+
+        /// La cámara está en la pantalla de atrás: ahí no hay nada que abrir.
+        var opensPage: Bool { self != .photo }
+    }
+
+    static func messages(name: String?, connectors: [Connector] = []) -> [Message] {
+        var all: [Message] = [.text("\(name.map { "Hola, \($0)" } ?? "Hola"). Tengo cosas nuevas para ti.")]
+        all += Feature.allCases.map(Message.feature)
+        all.append(.text("También miro el pronóstico antes de recomendarte un día: si va a llover, no te mando a la playa."))
+        guard !connectors.isEmpty else { return all }
+        all.append(.text("Y puedes conectarme con las apps que ya usas. Así conozco mejor tus días y te ayudo con todo junto."))
+        all += connectors.map(Message.connector)
+        all.append(.text("Tú eliges cuáles. Solo leo, nunca cambio nada ahí, y puedes desconectarlas cuando quieras."))
+        return all
     }
 
     private var messages: [Message] { Self.messages(name: name, connectors: connectors) }
@@ -73,6 +109,8 @@ struct WhatsNewView: View {
                 switch step {
                 case .all: ConnectionsView()
                 case .one(let connector): ConnectorView(connector: connector)
+                case .feature(.shortcuts): ShortcutsHelpView()
+                case .feature: AssistantStyleView()
                 }
             }
         }
@@ -98,25 +136,39 @@ struct WhatsNewView: View {
                 .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         case .connector(let connector):
             Button { path = [.one(connector)] } label: {
-                HStack(spacing: 14) {
-                    IconBadge(symbol: connector.symbol, tint: Theme.Colors.focusAccent, size: 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(Self.announcement(connector)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                        Text(connector.summary).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
-                }
-                .padding(14)
-                .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.Colors.focusAccent.opacity(0.35), lineWidth: 1))
-                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                card(connector.symbol, Self.announcement(connector), connector.summary, opens: true)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("news.\(connector.rawValue)")
+        case .feature(let feature) where feature.opensPage:
+            Button { path = [.feature(feature)] } label: {
+                card(feature.symbol, feature.title, feature.detail, opens: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("news.\(feature.rawValue)")
+        case .feature(let feature):
+            card(feature.symbol, feature.title, feature.detail, opens: false)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("news.\(feature.rawValue)")
         }
+    }
+
+    private func card(_ symbol: String, _ title: String, _ detail: String, opens: Bool) -> some View {
+        HStack(spacing: 14) {
+            IconBadge(symbol: symbol, tint: Theme.Colors.focusAccent, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                Text(detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if opens { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary) }
+        }
+        .padding(14)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.Colors.focusAccent.opacity(opens ? 0.35 : 0.15), lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     static func announcement(_ connector: Connector) -> String {
@@ -129,11 +181,11 @@ struct WhatsNewView: View {
 
     private var actions: some View {
         VStack(spacing: 6) {
-            Button("Elegir qué conectar") { path = [.all] }
+            Button(connectors.isEmpty ? "Elegir cómo me habla" : "Elegir qué conectar") { path = [connectors.isEmpty ? .feature(.style) : .all] }
                 .buttonStyle(FocusPrimaryButtonStyle())
                 .accessibilityIdentifier("news.choose")
             Button { dismiss() } label: {
-                Text(connections.records.isEmpty && !store.showsPhoneCalendar ? "Ahora no" : "Listo").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                Text(!connectors.isEmpty && connections.records.isEmpty && !store.showsPhoneCalendar ? "Ahora no" : "Listo").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
                     .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)

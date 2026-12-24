@@ -148,6 +148,8 @@ enum NotificationCopy {
         case (.foco, .cercana, true): return "Este rato es para ti."
         case (.foco, .estrategica, false): return "Define qué quieres tener terminado al salir."
         case (.foco, .estrategica, true): return "Una sola meta para este bloque: empieza por lo más difícil."
+        case (.foco, .exigente, false): return "Decide ahora qué vas a terminar."
+        case (.foco, .exigente, true): return "Empieza ya. Lo demás espera."
 
         case (.reunion, .focus, false): return "Repasa lo clave antes de entrar."
         case (.reunion, .focus, true): return "Entra con lo clave en mente."
@@ -155,6 +157,8 @@ enum NotificationCopy {
         case (.reunion, .cercana, true): return "Te va a ir bien."
         case (.reunion, .estrategica, false): return "Entra con el punto decisivo ya pensado."
         case (.reunion, .estrategica, true): return "Abre con lo que necesitas resolver."
+        case (.reunion, .exigente, false): return "No entres sin saber qué quieres lograr."
+        case (.reunion, .exigente, true): return "Entra con todo listo."
 
         case (.personal, .focus, false): return "Calcula el tiempo para llegar."
         case (.personal, .focus, true): return nil
@@ -162,6 +166,8 @@ enum NotificationCopy {
         case (.personal, .cercana, true): return "Ve con calma."
         case (.personal, .estrategica, false): return "Cierra lo que tengas a medias y sal con margen."
         case (.personal, .estrategica, true): return "Llegar a tiempo también es parte del plan."
+        case (.personal, .exigente, false): return "Sal a tiempo. No lo dejes para el último minuto."
+        case (.personal, .exigente, true): return "Es ahora."
 
         case (.estudio, .focus, false): return "Ten a mano tus apuntes."
         case (.estudio, .focus, true): return "Sin distracciones."
@@ -169,6 +175,8 @@ enum NotificationCopy {
         case (.estudio, .cercana, true): return "Paso a paso."
         case (.estudio, .estrategica, false): return "Elige el tema que más te rinde hoy."
         case (.estudio, .estrategica, true): return "Empieza por lo que más pesa."
+        case (.estudio, .exigente, false): return "Apuntes listos y teléfono lejos."
+        case (.estudio, .exigente, true): return "Nada de cinco minutos más. A estudiar."
 
         case (.descanso, .focus, false): return "Ve cerrando lo que estás haciendo."
         case (.descanso, .focus, true): return "Te toca parar."
@@ -176,6 +184,8 @@ enum NotificationCopy {
         case (.descanso, .cercana, true): return "Suelta todo un rato y respira."
         case (.descanso, .estrategica, false): return "Cierra el punto en que estás para descansar de verdad."
         case (.descanso, .estrategica, true): return "Descansar ahora te rinde después."
+        case (.descanso, .exigente, false): return "Descansar también se cumple."
+        case (.descanso, .exigente, true): return "Suelta el trabajo. Va en serio."
 
         case (.entrenamiento, .focus, false): return "Ropa y agua a mano."
         case (.entrenamiento, .focus, true): return "A moverte."
@@ -183,12 +193,16 @@ enum NotificationCopy {
         case (.entrenamiento, .cercana, true): return "Hoy también cuenta."
         case (.entrenamiento, .estrategica, false): return "Hidrátate y deja el equipo a mano."
         case (.entrenamiento, .estrategica, true): return "La constancia suma más que la intensidad."
+        case (.entrenamiento, .exigente, false): return "Ropa lista. Hoy no se falta."
+        case (.entrenamiento, .exigente, true): return "Sin excusas. A entrenar."
 
         case (.reminder, .focus, _): return nil
         case (.reminder, .cercana, false): return "Te aviso con tiempo."
         case (.reminder, .cercana, true): return "Que no se te pase."
         case (.reminder, .estrategica, false): return "Prepara lo necesario para resolverlo de una vez."
         case (.reminder, .estrategica, true): return "Hazlo ahora y sácalo de tu lista."
+        case (.reminder, .exigente, false): return "No lo dejes pasar."
+        case (.reminder, .exigente, true): return "Hazlo ahora, no después."
         }
     }
 
@@ -242,6 +256,8 @@ enum NotificationCopy {
         case (.cercana, true): tip = "Si no alcanzaste, dale otra fecha sin culpa."
         case (.estrategica, false): tip = "Si no alcanzas, muévelo ahora y no después."
         case (.estrategica, true): tip = "Decide: terminarlo ya o darle una nueva fecha."
+        case (.exigente, false): tip = "Empieza ya: todavía llegas."
+        case (.exigente, true): tip = "Termínalo hoy o ponle fecha ahora mismo."
         }
         if let tip { sentence += " " + tip }
         return Text(title: headline, subtitle: "", body: sentence)
@@ -293,6 +309,8 @@ enum NotificationCopy {
         case (.cercana, true): lines.append("Un día para ir a tu ritmo.")
         case (.estrategica, false): lines.append("Elige lo que no puede quedar para mañana.")
         case (.estrategica, true): lines.append("Buen día para adelantar lo que venías postergando.")
+        case (.exigente, false): lines.append("Parte por lo que menos ganas te da.")
+        case (.exigente, true): lines.append("Día libre no es día perdido: elige una cosa y termínala.")
         }
         return Text(title: PersonalGreeting.text(name: name, at: date, calendar: calendar),
                     subtitle: dateLine.prefix(1).uppercased() + dateLine.dropFirst(),

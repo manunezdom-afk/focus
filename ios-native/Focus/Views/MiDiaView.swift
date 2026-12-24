@@ -14,6 +14,7 @@ struct MiDiaView: View {
     @State private var homeNow = NovaResponder.referenceNow
     @State private var captureFocused = false
     @State private var captureFocusRequests = 0
+    @State private var dictationRequests = 0
     @State private var showNewTask = false
     @State private var showQuestions = false
     @State private var showNewEvent = false
@@ -305,7 +306,8 @@ struct MiDiaView: View {
             }
             .task { store.refreshHilanteInitiativesIfAutomatic() }
             .modifier(ConnectedProposals())
-            .onChange(of: isCovered) { _, covered in if covered { nav.startedSomething() } }
+            .onChange(of: isCovered) { _, covered in if covered { nav.startedSomething() } else { startDictation() } }
+            .onChange(of: nav.pendingDictation, initial: true) { _, _ in startDictation() }
             .onChange(of: nav.pendingCaptureFocus, initial: true) { _, wanted in
                 guard wanted else { return }
                 nav.pendingCaptureFocus = false
@@ -352,7 +354,7 @@ struct MiDiaView: View {
                         }
                     }
                     NovaCaptureField(text: $draft, identifier: "capture", placeholder: "Anota o dicta algo",
-                                     restoresCarriedDraft: true, focusRequests: captureFocusRequests,
+                                     restoresCarriedDraft: true, focusRequests: captureFocusRequests, dictationRequests: dictationRequests,
                                      onFocusChange: { captureFocused = $0; if $0 { nav.startedSomething() } },
                                      onDictationChange: { if $0 { nav.startedSomething() } }, isCovered: isCovered) {
                         // La respuesta aparece arriba: con la lista desplazada, enviar parecía no hacer nada.
@@ -387,6 +389,13 @@ struct MiDiaView: View {
             }
             }
         }
+    }
+
+    /// Lo pidieron desde fuera. Con algo abierto encima no se escucha: espera a que se cierre.
+    private func startDictation() {
+        guard nav.pendingDictation, !isCovered else { return }
+        nav.pendingDictation = false
+        dictationRequests += 1
     }
 
     private var isCovered: Bool {

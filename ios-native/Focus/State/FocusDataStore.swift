@@ -6832,7 +6832,7 @@ final class FocusDataStore: ObservableObject {
                 events: self.events + self.systemEvents, tasks: self.tasks,
                 kinds: self.settings.adviceKinds, interest: self.settings.adviceInterest, standard: standard,
                 others: summaries.map(\.fireDate) + notes.map(\.at), about: self.aboutMe
-            ) : []
+            ).filter { wantsNotes ? ProactiveAdvice.fits($0.fireDate, beside: self.dayNotes.notes.map(\.at), limit: self.settings.dayNotesLimit) : true } : []
             var plan = LocalNotificationService.QueuePlan(
                 events: allowed ? events : [], standardAlerts: standard,
                 tasks: allowed && self.settings.remindersEnabled ? self.tasks : [],
@@ -7520,6 +7520,23 @@ final class FocusDataStore: ObservableObject {
         guard owner == accountGeneration, updateSettings({ $0.dayNotesEnabled = true }) else { return false }
         if Self.hilanteInitiativeRunsAutomatically { refreshDayNotes() }
         return true
+    }
+
+    /// Cuánto escribe Focus sin que se lo pidan. Sin mensajes del día queda, a lo más, un consejo diario.
+    var assistantPace: AssistantPace {
+        if dayNotesOn { return AssistantPace(rawValue: settings.dayNotesLimit) ?? .three }
+        return settings.proactiveAdviceOn || hilanteInitiativeEnabled ? .one : .quiet
+    }
+
+    func setAssistantPace(_ pace: AssistantPace) async {
+        guard pace != .quiet else {
+            guard updateSettings({ $0.dayNotesEnabled = false; $0.hilanteInitiativeEnabled = false }) else { return }
+            _ = await setProactiveAdviceEnabled(false)
+            return
+        }
+        guard updateSettings({ $0.dayNotesPerDay = pace.rawValue; $0.hilanteInitiativeEnabled = true }) else { return }
+        if !settings.proactiveAdviceOn { _ = await setProactiveAdviceEnabled(true) }
+        if !dayNotesOn, syncCredentials != nil, NovaAIConsent.granted { _ = await setDayNotesEnabled(true) }
     }
 
     func refreshDayNotes(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) {

@@ -6,6 +6,7 @@ struct NovaView: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var nav: NavigationCoordinator
     @Environment(\.focusSignIn) private var focusSignIn
+    @Environment(\.scenePhase) private var scenePhase
     @State private var draft = ""
     @State private var writing = false
     @State private var dictating = false
@@ -52,7 +53,11 @@ struct NovaView: View {
                         ForEach(days) { day in
                             DaySeparator(day: day.id)
                             ForEach(day.messages) { message in
-                                NovaConversationEntry(message: message).id(message.id)
+                                NovaConversationEntry(message: message, isOnScreen: nav.selectedTab == .nova && scenePhase == .active) {
+                                    // Sigue a lo que se va escribiendo, salvo que haya subido a leer.
+                                    if edges.end <= edges.field + 80 { proxy.scrollTo(Self.end, anchor: .bottom) }
+                                }
+                                .id(message.id)
                             }
                         }
                         if store.novaMessages.isEmpty { introduction }
@@ -144,6 +149,13 @@ struct NovaView: View {
             .sheet(isPresented: $showQuestions) { KnowMeView(onAsk: canAsk ? { ask($0) } : nil) }
             .onAppear(perform: consumePrompt)
             .onChange(of: nav.pendingNovaPrompt) { _, _ in consumePrompt() }
+            .onChange(of: nav.pendingRequest, initial: true) { _, request in
+                guard let request else { return }
+                nav.pendingRequest = nil
+                showMemory = false
+                showQuestions = false
+                ask(request)
+            }
         }
     }
 
@@ -377,17 +389,25 @@ struct FocusStartersView: View {
 
 private struct NovaConversationEntry: View {
     let message: NovaMessage
+    var isOnScreen = false
+    var onGrow: () -> Void = {}
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         if message.role == .user {
             HStack {
                 Spacer(minLength: 28)
-                Text(message.content).font(.body).foregroundStyle(Theme.Colors.textPrimary)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20))
-                    .accessibilityLabel("Tú: \(message.content)")
+                Group {
+                    if let photo = PhotoNote.parse(message.content) {
+                        PhotoBubble(note: photo.note, text: photo.text)
+                    } else {
+                        Text(message.content).font(.body).foregroundStyle(Theme.Colors.textPrimary)
+                            .textSelection(.enabled)
+                            .accessibilityLabel("Tú: \(message.content)")
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20))
             }
         } else {
             HStack(alignment: .top, spacing: 10) {
@@ -397,7 +417,12 @@ private struct NovaConversationEntry: View {
                         NovaSavedActionsView(labels: message.actionLabels)
                     }
                     // Lo que ya dice el recibo no se repite debajo.
-                    if message.actionLabels != [message.content] { HilanteText(content: message.textBesideReceipt) }
+                    if message.actionLabels != [message.content] {
+                        let text = message.textBesideReceipt
+                        LiveReply(content: text, isArriving: isOnScreen && LiveReplyPace.isArriving(message), onGrow: onGrow) {
+                            HilanteText(content: text, words: $0)
+                        }
+                    }
                 }
             }
             .accessibilityElement(children: .contain)
@@ -554,6 +579,8 @@ struct NovaCaptureField: View {
     /// Cada vez que este número cambia, el campo toma el cursor (lo pide el
     /// «+» de un widget).
     var focusRequests = 0
+    /// Igual, pero empieza a escuchar.
+    var dictationRequests = 0
     var onFocusChange: (Bool) -> Void = { _ in }
     var onDictationChange: (Bool) -> Void = { _ in }
     /// Otra pantalla de Focus tapa el campo: ahí no se dicta.
@@ -639,6 +666,7 @@ struct NovaCaptureField: View {
                 if value { prepareAssistant() }
             }
             .onChange(of: focusRequests) { _, _ in focused = true }
+            .onChange(of: dictationRequests) { _, _ in if !dictation.isActive, !waiting { dictate() } }
             .onChange(of: quickSend.wrappedValue) { _, value in
                 guard let value else { return }
                 quickSend.wrappedValue = nil
@@ -744,6 +772,10 @@ struct NovaCaptureField: View {
 
     private var controls: some View {
         HStack(spacing: 4) {
+            // Con algo escrito deja su lugar al texto.
+            if text.isEmpty, !dictation.isActive {
+                PhotoButton(identifier: "\(identifier).photo") { submit($0, keepsDraft: true) }
+            }
             DictationButton(dictation: dictation, identifier: "\(identifier).voice", start: dictate)
                 .disabled(waiting || dictation.phase == .finishing)
             if dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
@@ -780,7 +812,8 @@ struct NovaCaptureField: View {
     private func restoreFailedMessage() {
         guard let failed = store.novaLastFailedInput else { return }
         failedMeanwhile = dictation.isActive
-        guard text.isEmpty, !dictation.isActive else { return }
+        // Lo leído en una foto se reintenta desde su tarjeta: en el campo sería un montón de texto ajeno.
+        guard text.isEmpty, !dictation.isActive, PhotoNote.parse(failed) == nil else { return }
         // Con el teclado abierto el texto volvía sin que se viera.
         focused = false
         text = failed
@@ -973,7 +1006,10 @@ struct NovaFeedbackView: View {
                         .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
                     let excerpt = HilanteText.blocks(reply.content).prefix(2)
                         .map { ($0.marker.map { "\($0) " } ?? "") + $0.text }.joined(separator: "\n")
-                    Text(HilanteText.inline(excerpt))
+                    LiveReply(content: excerpt, isArriving: isSurfaceActive && LiveReplyPace.isArriving(reply)) { words in
+                        Text(words.map { HilanteText.revealed(HilanteText.inline(excerpt), words: $0, holdsPlace: true) } ?? HilanteText.inline(excerpt))
+                            .accessibilityLabel(Text(HilanteText.inline(excerpt)))
+                    }
                         .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
                         .lineSpacing(2).lineLimit(store.homeReplyPhase == .compact ? 3 : 4)
                         .accessibilityIdentifier("capture.result")

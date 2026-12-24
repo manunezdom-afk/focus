@@ -593,8 +593,8 @@ final class ConnectionsTests: XCTestCase {
         XCTAssertTrue(WhatsNew.isPending(seen: defaults.integer(forKey: "focus.v1.newsSeen"), isNewPerson: false))
         XCTAssertFalse(WhatsNew.isPending(seen: WhatsNew.current, isNewPerson: false))
         let messages = WhatsNewView.messages(name: nil, connectors: [.calendar, .todoist])
-        XCTAssertEqual(messages.count, 5)
-        XCTAssertEqual(messages.first, .text("Hola. Tengo algo nuevo para ti."))
+        XCTAssertEqual(messages.count, 9)
+        XCTAssertEqual(messages.first, .text("Hola. Tengo cosas nuevas para ti."))
         XCTAssertEqual(WhatsNewView.announcement(.todoist), "Ahora puedes conectar Todoist")
     }
 }

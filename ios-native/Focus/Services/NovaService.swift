@@ -35,6 +35,7 @@ enum NovaService {
     enum Personality: String {
         case focus
         case cercana
+        case exigente
         case estrategica
     }
 

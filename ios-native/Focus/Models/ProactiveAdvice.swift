@@ -16,6 +16,11 @@ struct ProactiveAdvice: Identifiable, Equatable {
     let kind: Kind
     var taskID: UUID? = nil
 
+    /// Un consejo cuenta como uno de los mensajes que la persona aceptó recibir ese día.
+    static func fits(_ date: Date, beside notes: [Date], limit: Int, calendar: Calendar = .current) -> Bool {
+        notes.filter { calendar.isDate($0, inSameDayAs: date) }.count < limit
+    }
+
     @MainActor
     static func plan(
         events: [FocusEvent], tasks: [FocusTask], now: Date = Date(), calendar: Calendar = .current,
