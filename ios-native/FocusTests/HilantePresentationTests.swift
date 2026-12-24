@@ -437,7 +437,9 @@ final class HilantePresentationTests: XCTestCase {
             let screen = try await Screen("Comprar pan")
             await screen.dictate()
             let service = screen.speaker.service
-            for _ in 0..<12 { service.receiveAudioLevel(spoke ? 0.5 : 0.1, generation: service.sessionGeneration) }
+            for _ in 0..<8 {
+                service.receiveSound(.init(decibels: spoke ? [-72, -45, -42, -44, -46] : [-72, -70, -73, -71, -69]), generation: service.sessionGeneration)
+            }
             screen.dictation.send()
             screen.speaker.say("", final: true)
             await screen.wait("Termina") { screen.dictation.phase == .off }
@@ -572,7 +574,7 @@ final class HilantePresentationTests: XCTestCase {
         for turn in 0..<10 {
             screen.input.placeholderLabel.isHidden = false
             // La voz sube y baja, y la barra con ella.
-            screen.speaker.service.meter.hear(turn.isMultiple(of: 2) ? 1 : 0, publishing: false)
+            screen.speaker.service.meter.hear(.init(decibels: [turn.isMultiple(of: 2) ? -30 : -75]), at: ProcessInfo.processInfo.systemUptime)
             try await Task.sleep(for: .milliseconds(80))
             if screen.input.placeholderLabel.isHidden { measured += 1 }
         }
@@ -866,20 +868,20 @@ final class HilantePresentationTests: XCTestCase {
             for level in voice { for _ in 0..<60 { wave.advance(by: 1.0 / 60, voice: level) } }
             return wave
         }
-        let silence = wave([0.1, 0.15]).lines(in: size)
+        let silence = wave([0, 0]).lines(in: size)
         XCTAssertTrue(silence.allSatisfy { $0.height < VoiceWave.line + 0.5 }, "En silencio son puntos")
         XCTAssertGreaterThan(silence.count, 35, "Los puntos llenan la línea desde el principio")
-        let speaking = wave([0.65]), quietly = wave([0.4])
+        let speaking = wave([0.8]), quietly = wave([0.4])
         XCTAssertGreaterThan(speaking.heights[2], 0.6)
         XCTAssertLessThan(quietly.heights[2], speaking.heights[2] - 0.2, "Hablar más bajo se ve más bajo")
-        XCTAssertLessThan(try XCTUnwrap(wave([0.65, 0.1]).heights.first), 0.05, "Al callar, baja")
-        XCTAssertTrue(wave([0.65, nil]).heights.allSatisfy { $0 < 0.05 }, "Al terminar se apaga")
+        XCTAssertLessThan(try XCTUnwrap(wave([0.8, 0]).heights.first), 0.05, "Al callar, baja")
+        XCTAssertTrue(wave([0.8, nil]).heights.allSatisfy { $0 < 0.05 }, "Al terminar se apaga")
         XCTAssertTrue(speaking.lines(in: size).allSatisfy { $0.height <= size.height && $0.x <= size.width }, "No se sale de su lugar")
         // Avanzan sin saltos: entre un cuadro y otro, cada línea se mueve apenas.
         var moving = speaking
         for _ in 0..<30 {
             let before = moving.lines(in: size)
-            moving.advance(by: 1.0 / 60, voice: 0.65)
+            moving.advance(by: 1.0 / 60, voice: 0.8)
             let after = moving.lines(in: size)
             for line in before.dropFirst(2).dropLast(3) {
                 XCTAssertLessThan(after.map { abs($0.x - line.x) }.min() ?? 99, 1.3)
@@ -890,6 +892,65 @@ final class HilantePresentationTests: XCTestCase {
         odd.advance(by: 40, voice: .nan)
         odd.advance(by: 40, voice: 7)
         XCTAssertTrue(odd.lines(in: size).allSatisfy { $0.height.isFinite && $0.height <= size.height })
+    }
+
+    /// En un iPhone la voz llega muy baja: el texto se escribía y las ondas quedaban quietas.
+    /// Del audio a las líneas, con el volumen de cada micrófono y como lo entrega iOS, de a 0,1 s.
+    @MainActor func testTheWaveMovesWithAnyVoiceAndMicrophone() throws {
+        let rate = 48_000.0, chunk = 4_800
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
+        /// Tres segundos de lugar y cuatro de voz: sílabas, y una pausa entre palabras.
+        /// Al ruido se acostumbra en los primeros dos segundos.
+        func heights(voice: Float?, room: Float) throws -> (quiet: [CGFloat], talking: [CGFloat]) {
+            let meter = VoiceMeter()
+            var wave = VoiceWave(capacity: 40), quiet: [CGFloat] = [], talking: [CGFloat] = [], noise = SystemRandomNumberGenerator()
+            for part in 0..<70 {
+                let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(chunk)))
+                buffer.frameLength = AVAudioFrameCount(chunk)
+                let samples = try XCTUnwrap(buffer.floatChannelData?.pointee)
+                for index in 0..<chunk {
+                    let time = Double(part * chunk + index) / rate
+                    // Corrido, como puede entregarlo un micrófono: eso no suena.
+                    var sample = 0.01 + Float.random(in: -1...1, using: &noise) * 1.73 * pow(10, room / 20)
+                    if let voice, time >= 3, time.truncatingRemainder(dividingBy: 0.9) < 0.75 {
+                        let syllable = Float(abs(sin(time * 4 * .pi)))
+                        sample += syllable * Float(sin(time * 2 * .pi * 160)) * 2 * pow(10, voice / 20)
+                    }
+                    samples[index] = sample
+                }
+                let start = Double(part) * 0.1
+                meter.hear(VoiceSound(buffer), at: start)
+                for frame in 0..<6 {
+                    wave.advance(by: 1.0 / 60, voice: CGFloat(meter.level(at: start + Double(frame) / 60)))
+                    guard let newest = wave.heights.first else { continue }
+                    if start < 3 { if start > 2.2 { quiet.append(newest) } } else if start > 3.3 { talking.append(newest) }
+                }
+            }
+            return (quiet, talking)
+        }
+        for voice in [Float(-22), -35, -45, -52] {
+            let drawn = try heights(voice: voice, room: -75)
+            XCTAssertLessThan(drawn.quiet.max() ?? 1, 0.05, "En silencio son puntos")
+            XCTAssertGreaterThan(drawn.talking.max() ?? 0, 0.7, "Voz a \(voice) dB")
+            XCTAssertGreaterThan((drawn.talking.max() ?? 0) - (drawn.talking.min() ?? 1), 0.4, "Sube y baja con las palabras, a \(voice) dB")
+        }
+        XCTAssertGreaterThan(try heights(voice: -60, room: -78).talking.max() ?? 0, 0.3, "Hablar muy bajo también se nota")
+        for room in [Float(-75), -55, -38] {
+            let drawn = try heights(voice: nil, room: room)
+            XCTAssertLessThan((drawn.quiet + drawn.talking).max() ?? 1, 0.05, "El ruido parejo de un lugar no es voz, a \(room) dB")
+        }
+        // Quien habla apenas toca el micrófono se ve desde la primera palabra.
+        let early = VoiceMeter()
+        early.hear(VoiceSound(decibels: [-46, -44, -45, -47, -45]), at: 5)
+        XCTAssertGreaterThan(early.level(at: 5.05), 0.5)
+        // Un trozo sin audio o con un valor imposible no lo rompe, y sin audio nuevo no queda arriba.
+        let meter = VoiceMeter()
+        meter.hear(VoiceSound(decibels: []), at: 10)
+        XCTAssertEqual(meter.level(at: 10), 0)
+        meter.hear(VoiceSound(decibels: [.nan, -.infinity, -160, 20]), at: 10)
+        XCTAssertTrue((0..<50).allSatisfy { (0...1).contains(meter.level(at: 9.9 + Double($0) / 50)) })
+        XCTAssertGreaterThan(meter.level(at: 10.07), 0.5)
+        XCTAssertEqual(meter.level(at: 11), 0)
     }
 
     func testReplyLifetimeAndConfirmedReceipt() {

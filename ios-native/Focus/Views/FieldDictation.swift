@@ -488,7 +488,7 @@ final class DictationPen {
         if !ink.words.isEmpty, visibleEnd != aimedAt { aim() }
         let still = UIAccessibility.isReduceMotionEnabled
         x += (target.minX - x) * 0.2
-        let voice = phase == .listening && !still ? CGFloat(min(max(meter.now, 0), 1)) : 0
+        let voice = phase == .listening && !still ? CGFloat(meter.level(at: now)) : 0
         level += (voice - level) * 0.2
         let breath = still ? 1 : 0.6 + 0.4 * sin(now * 2 * .pi / 1.4)
         let light: CGFloat = isDrying || isYielding ? 0 : phase == .listening ? 1 : phase == .opening ? breath : 0.45
@@ -743,7 +743,7 @@ enum VoicePreview {
         let microphone = Microphone(isQuiet: mode == "silence")
         let service = NovaLiveService(
             permissions: .init(currentStatus: { mode == "denied" ? .denied : .authorized }, requestSpeech: { true }, requestMicrophone: { true }),
-            microphone: .init(open: { _, onLevel in microphone.open(onLevel); return .success(AVAudioEngine()) },
+            microphone: .init(open: { _, onSound in microphone.open(onSound); return .success(AVAudioEngine()) },
                               close: { _, feed in microphone.close(); feed?.end() }),
             recognition: .init(unavailable: { mode == "error" ? "QA · Se interrumpió el audio. Revisa tu texto o vuelve a dictar." : nil },
                                listener: {
@@ -767,13 +767,17 @@ enum VoicePreview {
         private let isQuiet: Bool
         private var timer: Timer?
         init(isQuiet: Bool) { self.isQuiet = isQuiet }
-        func open(_ onLevel: @escaping (Float) -> Void) {
+        func open(_ onSound: @escaping (VoiceSound) -> Void) {
             DispatchQueue.main.async { [self] in
                 var tick = 0.0
                 timer?.invalidate()
-                timer = Timer.scheduledTimer(withTimeInterval: 0.023, repeats: true) { [isQuiet] _ in
-                    tick += 1
-                    onLevel(isQuiet ? 0 : Float(0.35 + 0.3 * sin(tick * 0.21) + 0.15 * sin(tick * 0.73)))
+                // De a 0,1 s y al volumen de un iPhone de verdad: una pieza tranquila cerca de -72 y la voz, hasta -44.
+                timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [isQuiet] _ in
+                    onSound(VoiceSound(decibels: (0..<5).map { _ in
+                        tick += 1
+                        let room = -72 + 2 * sin(tick * 1.7)
+                        return Float(isQuiet ? room : max(room, -58 + 10 * sin(tick * 0.21) + 4 * sin(tick * 0.73)))
+                    }))
                 }
             }
         }

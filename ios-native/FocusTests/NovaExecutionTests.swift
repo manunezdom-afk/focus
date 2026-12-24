@@ -915,7 +915,7 @@ final class NovaDictationLifecycleTests: XCTestCase {
         }
         // Hablando sin parar: a los 5 minutos se cierra, y antes lo hacía en silencio.
         func fiveMinutes(_ service: NovaLiveService) {
-            service.receiveAudioLevel(0.6, generation: service.sessionGeneration, uptime: 400.9)
+            service.receiveSound(.init(decibels: [-25]), generation: service.sessionGeneration, uptime: 400.9)
             service.checkSilence(at: 401)
         }
         XCTAssertEqual(stopped(saying: "Comprar pan", by: fiveMinutes),
@@ -3018,18 +3018,18 @@ final class FocusExperienceRefinementTests: XCTestCase {
         service.beginListening(at: uptime)
         let generation = service.sessionGeneration
         service.receiveRecognitionUpdate(text: "En veinte minutos", isFinal: false, error: nil, generation: generation)
-        for _ in 0..<9 { service.receiveAudioLevel(0.8, generation: generation, uptime: uptime + 0.1) }
-        XCTAssertGreaterThan(service.audioLevel, 0.5)
+        service.receiveSound(.init(decibels: [-70, -40, -40, -40, -40]), generation: generation, uptime: uptime + 0.1)
+        XCTAssertGreaterThan(service.meter.level(at: uptime + 0.15), 0.5)
         service.pauseForInterruption(.audioSession)
         XCTAssertEqual(service.transcript, "En veinte minutos"); XCTAssertEqual(service.state, .processing)
-        service.receiveAudioLevel(0.8, generation: generation, uptime: uptime + 0.2)
-        XCTAssertEqual(service.audioLevel, 0, "Ya no escucha")
+        service.receiveSound(.init(decibels: [-40]), generation: generation, uptime: uptime + 0.2)
+        XCTAssertEqual(service.meter.level(at: uptime + 0.2), 0, "Ya no escucha")
         service.receiveRecognitionUpdate(text: "En veinte minutos salgo", isFinal: true, error: nil, generation: generation)
         XCTAssertEqual(service.transcript, "En veinte minutos salgo"); XCTAssertEqual(service.state, .idle)
         service.receiveRecognitionUpdate(text: "Tardío", isFinal: true, error: nil, generation: generation)
         XCTAssertEqual(service.transcript, "En veinte minutos salgo")
         service.cancel(); XCTAssertTrue(service.transcript.isEmpty)
-        XCTAssertEqual(service.audioLevel, 0); XCTAssertEqual(service.meter.now, 0)
+        XCTAssertEqual(service.meter.level(at: uptime + 0.2), 0)
     }
     func testSilenceAndBackgroundCannotLeaveRecordingActive() {
         let service = NovaLiveService()

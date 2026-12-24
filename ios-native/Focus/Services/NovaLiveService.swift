@@ -40,7 +40,6 @@ final class NovaLiveService: ObservableObject {
     /// El nivel de la voz va aparte: cambia decenas de veces por segundo, y la
     /// pantalla que escribe el texto no tiene por qué volver a armarse con él.
     let meter = VoiceMeter()
-    var audioLevel: Float { meter.level }
     @Published private(set) var isPausedForSilence = false
     @Published private(set) var notice: String?
     /// True only while the system permission dialogs are on screen. Opening the
@@ -76,12 +75,12 @@ final class NovaLiveService: ObservableObject {
         enum Failure: Error { case session, noInput, engine }
         /// Activates recording and starts an engine that delivers to `feed`.
         var open: (_ feed: VoiceAudioFeed,
-                   _ onLevel: @escaping (Float) -> Void) async -> Result<AVAudioEngine, Failure>
+                   _ onSound: @escaping (VoiceSound) -> Void) async -> Result<AVAudioEngine, Failure>
         /// Stops that engine, ends the feed's audio and releases recording.
         var close: (_ engine: AVAudioEngine, _ feed: VoiceAudioFeed?) -> Void
 
         static var system: Microphone {
-            Microphone(open: { await VoiceAudioHardware.open(feed: $0, onLevel: $1) },
+            Microphone(open: { await VoiceAudioHardware.open(feed: $0, onSound: $1) },
                        close: { VoiceAudioHardware.close($0, feed: $1) })
         }
     }
@@ -159,28 +158,21 @@ final class NovaLiveService: ObservableObject {
     private static let lowEnergyHoldSeconds: Double = 0.6
     /// Tope para no dejar un micrófono abierto por olvido.
     static let longestDictation: Double = 300
-    /// Umbral de energía debajo del cual consideramos "silencio". 0.05 en
-    /// el rango 0…1 (-46dB aprox post-normalize). Más bajo = más
-    /// estricto, más alto = corta antes con ruido ambiente.
-    private static let speechEnergyThreshold: Float = 0.05
-    /// Hablar normal mueve el nivel entre 0,4 y 0,7.
-    private static let voiceLevel: Float = 0.35
+    /// Con un sonido más fuerte que este, en decibeles, el micrófono no se cierra por
+    /// silencio. Es fijo a propósito: el ruido de un café no debe dejarlo abierto.
+    private static let speechEnergyThreshold: Float = -52.5
 
     /// Timer monotónico para detectar silencio. Lo reseteamos cada vez que
-    /// llega texto nuevo del reconocedor o el audio level pasa el umbral.
+    /// llega texto nuevo del reconocedor o el sonido pasa el umbral.
     private var lastSpeechAt: TimeInterval?
-    /// Última vez que el audio level estuvo por encima del threshold.
+    /// Última vez que el sonido estuvo por encima del umbral.
     /// Usado por el VAD para evitar corte mientras hay energía.
     private var lastHighEnergyAt: TimeInterval?
-    /// Trozos de audio con volumen de voz. El ruido de una pieza queda por debajo.
-    private var loudBuffers = 0
+    /// Segundos que sonaron claramente por sobre el ruido del lugar.
+    private var voiceSeconds: TimeInterval = 0
     /// Alguien habló en este dictado, se le haya entendido o no.
-    var heardVoice: Bool { loudBuffers >= 8 }
+    var heardVoice: Bool { voiceSeconds >= 0.4 }
     private var silenceCheckTask: Task<Void, Never>?
-    /// Contador para throttle del publish — el tap se llama ~43 veces/seg
-    /// (buffer 1024 @ 44.1kHz). Publicar cada vez es exagerado, cada 3°
-    /// callback da ~14fps que es suficiente para animación fluida.
-    private var bufferTickCounter: Int = 0
 
     /// A recognizer is reusable, and creating one talks to the system speech
     /// service. One is kept so that the first tap does not pay for it.
@@ -349,10 +341,9 @@ final class NovaLiveService: ObservableObject {
         forgetWords()
         fruitlessRuns = 0
         notice = nil
-        meter.rest()
+        meter.restart()
         lastHighEnergyAt = nil
-        loudBuffers = 0
-        bufferTickCounter = 0
+        voiceSeconds = 0
 
         let reason = await recognition.unavailable()
         guard continueSession(generation) else { return }
@@ -405,13 +396,13 @@ final class NovaLiveService: ObservableObject {
         // Each recording owns its feed: a queued buffer from an old engine
         // must never reach a newer recording's recognition.
         let feed = VoiceAudioFeed(next)
-        let opened = await microphone.open(feed) { [weak self] level in
+        let opened = await microphone.open(feed) { [weak self] sound in
             // Esta closure NO viene en MainActor: el nivel ya llega calculado
             // y saltamos al main solo para publicar y revisar el silencio.
             Task { @MainActor [weak self] in
                 guard let self, self.sessionGeneration == generation,
                       self.state == .listening else { return }
-                self.receiveAudioLevel(level, generation: generation)
+                self.receiveSound(sound, generation: generation)
             }
         }
         // The person may have cancelled, or started over, while the hardware
@@ -633,7 +624,6 @@ final class NovaLiveService: ObservableObject {
         captureStartedAt = nil
         meter.rest()
         if isPausedForSilence { isPausedForSilence = false }
-        bufferTickCounter = 0
     }
 
     private func continueSession(_ generation: UUID) -> Bool {
@@ -740,59 +730,111 @@ final class NovaLiveService: ObservableObject {
         }
     }
 
-    // MARK: - Audio level (RMS → dB → 0…1)
+    // MARK: - Audio level
 
-    /// Calcula el RMS del buffer (sample values son float -1..1 ya), lo
-    /// convierte a dB y normaliza a un rango 0..1 con piso en -55dB
-    /// (silencio) y techo en -5dB (habla fuerte). Resultado: el usuario
-    /// hablando normal mueve la barra en ~0.4-0.7, silencio queda en ~0.
-    nonisolated static func bufferLevel(_ buffer: AVAudioPCMBuffer) -> Float {
-        guard let channelData = buffer.floatChannelData else { return 0 }
-        let channel = channelData.pointee
-        let length = Int(buffer.frameLength)
-        guard length > 0 else { return 0 }
-        var sumSquares: Float = 0
-        for i in 0..<length {
-            let s = channel[i]
-            sumSquares += s * s
-        }
-        let rms = sqrt(sumSquares / Float(length))
-        // Evitar log(0). 1e-7 corresponde a ~-140dB, sub-silencio absoluto.
-        let dB = 20 * log10(max(rms, 1e-7))
-        // Mapear -55dB (silencio ambiente) → 0, -5dB (habla alta) → 1.
-        let normalized = (dB + 55) / 50
-        return min(max(normalized, 0), 1)
-    }
-
-    func receiveAudioLevel(_ rawLevel: Float, generation: UUID, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    func receiveSound(_ sound: VoiceSound, generation: UUID, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard sessionGeneration == generation, state == .listening else { return }
-        let level = rawLevel.isFinite ? min(max(rawLevel, 0), 1) : 0
-        bufferTickCounter += 1
-        meter.hear(level, publishing: bufferTickCounter % 3 == 0)
-        if level >= Self.voiceLevel { loudBuffers += 1 }
-        guard level >= Self.speechEnergyThreshold else { return }
+        voiceSeconds += meter.hear(sound, at: uptime)
+        guard sound.average >= Self.speechEnergyThreshold else { return }
         lastHighEnergyAt = uptime
         if isPausedForSilence { isPausedForSilence = false }
     }
 }
 
-/// El nivel de la voz, de 0 a 1. Sube rápido y baja lento: las pausas naturales
-/// entre palabras no hacen temblar el dibujo.
-@MainActor
-final class VoiceMeter: ObservableObject {
-    /// Para las vistas de SwiftUI: unas 14 veces por segundo.
-    @Published private(set) var level: Float = 0
-    /// Para quien dibuja cuadro a cuadro: cambia con cada trozo de audio.
-    private(set) var now: Float = 0
+/// Cuán fuerte sonó un trozo de audio, en decibeles, por tramos cortos.
+struct VoiceSound {
+    static let step: TimeInterval = 0.02
+    var decibels: [Float]
+    var step = Self.step
 
-    func hear(_ value: Float, publishing: Bool) {
-        now += (value - now) * (value > now ? 0.35 : 0.14)
-        if publishing { level = now }
+    /// El promedio del trozo entero.
+    var average: Float {
+        let power = decibels.reduce(0) { $0 + pow(10, $1 / 10) } / Float(max(decibels.count, 1))
+        return 10 * log10(max(power, 1e-16))
     }
-    func rest() {
-        now = 0
-        if level != 0 { level = 0 }
+}
+
+extension VoiceSound {
+    /// iOS entrega el audio de a 0,1 s: medido entero, las sílabas y sus pausas se promedian.
+    init(_ buffer: AVAudioPCMBuffer) {
+        let length = Int(buffer.frameLength), rate = buffer.format.sampleRate
+        guard let samples = buffer.floatChannelData?.pointee, length > 0, rate > 0 else { self.init(decibels: []); return }
+        let count = max(Int((Double(length) / rate / Self.step).rounded()), 1)
+        let decibels = (0..<count).map { part -> Float in
+            let from = length * part / count, to = length * (part + 1) / count
+            guard to > from else { return -160 }
+            var sum: Float = 0, squares: Float = 0
+            for index in from..<to { sum += samples[index]; squares += samples[index] * samples[index] }
+            // Sin el promedio: un micrófono puede entregar todo corrido, y eso no suena.
+            let mean = sum / Float(to - from)
+            return 10 * log10(max(squares / Float(to - from) - mean * mean, 1e-16))
+        }
+        self.init(decibels: decibels, step: Double(length) / rate / Double(count))
     }
+}
+
+/// Cuánto se nota la voz sobre el ruido del lugar, de 0 a 1.
+///
+/// Cada micrófono entrega la voz a su volumen, y el del iPhone, sin realce automático,
+/// muy bajo: con un volumen fijo como referencia no se movía nada. Aquí se compara con lo
+/// que se oye cuando nadie habla y con lo más fuerte que se ha dicho.
+struct VoiceGain {
+    /// Hasta aquí sobre el ruido del lugar es el mismo ruido, que nunca es parejo.
+    private static let gate: Float = 8
+    /// Una voz a esta distancia del ruido ya se ve entera.
+    private static let span: Float = 26
+    /// Entre lo más fuerte y un punto: con más, todas las sílabas se verían iguales.
+    private static let range: Float = 22
+    /// Cada cuánto se vuelve a buscar el ruido, en segundos: siempre hay una pausa entre palabras.
+    private static let memory: Float = 4
+    private static let quietest: Float = -80
+    /// Lo más bajo que se oyó en este tramo y en el anterior. Se parte creyendo que el lugar
+    /// es tranquilo, para que se vea a quien habla apenas toca; en 1,5 s ya se sabe.
+    private var low: Float = .infinity, lowBefore: Float = -65
+    private var age = memory - 1.5
+    private var top: Float = -160
+
+    mutating func level(of decibels: Float, lasting time: Float) -> Float {
+        let sound = decibels.isFinite ? max(decibels, Self.quietest) : Self.quietest
+        age += time
+        if age > Self.memory { (lowBefore, low, age) = (low, sound, 0) }
+        low = min(low, sound)
+        let noise = min(low, lowBefore)
+        // Un golpe no cuenta como voz, y si se habla más bajo se acostumbra de a poco.
+        top = max(top - 3 * time, noise + Self.span)
+        if sound > top { top += (sound - top) * (1 - pow(0.001, time)) }
+        let bottom = max(noise + Self.gate, top - Self.range)
+        return min(max((sound - bottom) / (top - bottom), 0), 1)
+    }
+}
+
+/// Lo que se oye en cada instante, para quien dibuja cuadro a cuadro.
+@MainActor
+final class VoiceMeter {
+    private var gain = VoiceGain()
+    private var levels: [Float] = []
+    private var step = VoiceSound.step
+    private var since: TimeInterval = 0
+
+    /// Devuelve cuántos segundos de este trozo sonaron claramente a voz.
+    @discardableResult
+    func hear(_ sound: VoiceSound, at time: TimeInterval) -> TimeInterval {
+        guard !sound.decibels.isEmpty else { return 0 }
+        levels = sound.decibels.map { gain.level(of: $0, lasting: Float(sound.step)) }
+        step = sound.step
+        since = time
+        return Double(levels.filter { $0 >= 0.35 }.count) * step
+    }
+
+    /// El trozo llega entero y se muestra a su ritmo. Si deja de llegar audio, baja.
+    func level(at time: TimeInterval) -> Float {
+        guard let last = levels.last else { return 0 }
+        let index = max(time - since, 0) / step
+        return index < Double(levels.count) ? levels[Int(index)] : (index - Double(levels.count)) * step < 0.3 ? last : 0
+    }
+
+    func rest() { levels = [] }
+    func restart() { rest(); gain = VoiceGain() }
 }
 
 /// Quien escucha: recibe el audio del micrófono y entrega texto.
@@ -1028,9 +1070,9 @@ private enum VoiceAudioHardware {
     private static var recording = 0
 
     static func open(feed: VoiceAudioFeed,
-                     onLevel: @escaping (Float) -> Void) async -> Result<AVAudioEngine, NovaLiveService.Microphone.Failure> {
+                     onSound: @escaping (VoiceSound) -> Void) async -> Result<AVAudioEngine, NovaLiveService.Microphone.Failure> {
         await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: start(feed: feed, onLevel: onLevel)) }
+            queue.async { continuation.resume(returning: start(feed: feed, onSound: onSound)) }
         }
     }
 
@@ -1046,7 +1088,7 @@ private enum VoiceAudioHardware {
     }
 
     private static func start(feed: VoiceAudioFeed,
-                              onLevel: @escaping (Float) -> Void) -> Result<AVAudioEngine, NovaLiveService.Microphone.Failure> {
+                              onSound: @escaping (VoiceSound) -> Void) -> Result<AVAudioEngine, NovaLiveService.Microphone.Failure> {
         // `.measurement` y `.duckOthers` dan buena calidad sin matar otro
         // audio (la música baja, no se corta).
         let session = AVAudioSession.sharedInstance()
@@ -1066,7 +1108,7 @@ private enum VoiceAudioHardware {
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             feed.append(buffer)
-            onLevel(NovaLiveService.bufferLevel(buffer))
+            onSound(VoiceSound(buffer))
         }
         engine.prepare()
         do {

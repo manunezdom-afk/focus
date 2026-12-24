@@ -96,9 +96,9 @@ enum VoiceLab {
         var failed = failAt == 0
         var service: NovaLiveService?
         var reported = 0.0
-        let lab = NovaLiveService(microphone: .init(open: { feed, onLevel in
+        let lab = NovaLiveService(microphone: .init(open: { feed, onSound in
             recording.play(file, speed: speed, tail: tail, onBuffer: {
-                feed.append($0); onLevel(NovaLiveService.bufferLevel($0))
+                feed.append($0); onSound(VoiceSound($0))
             }, onSecond: { second in
                 if second - reported >= 15 {
                     reported = second

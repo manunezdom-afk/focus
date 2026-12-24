@@ -40,9 +40,8 @@ struct VoiceWave {
             level *= fall
             return
         }
-        // Hablar normal da entre 0,4 y 0,7, y el ruido de una pieza, hasta 0,2: ese tramo se
-        // abre para que se note, y lo demás queda en puntos.
-        let heard = min(max((voice - 0.2) / 0.55, 0), 1)
+        // El ruido del lugar ya viene en cero: ver `VoiceGain`.
+        let heard = min(max(voice, 0), 1)
         level += (heard - level) * (1 - pow(heard > level ? 0.000_01 : 0.002, time))
         loudest = max(loudest, level)
         growth += CGFloat(time / Self.pace)
@@ -132,7 +131,7 @@ final class VoiceWaveCanvas: UIView {
 
     @objc private func step(_ link: CADisplayLink) {
         let now = link.targetTimestamp
-        wave.advance(by: now - (last ?? now), voice: isListening ? CGFloat(meter.now) : nil)
+        wave.advance(by: now - (last ?? now), voice: isListening ? CGFloat(meter.level(at: now)) : nil)
         last = now
         draw()
     }
