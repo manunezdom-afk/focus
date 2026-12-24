@@ -217,7 +217,8 @@ struct AboutMe {
     let missing: [AboutTopic]
 
     init(_ memories: [NovaMemory]) {
-        let sorted = memories.sorted { $0.createdAt < $1.createdAt }
+        // Los temas que sigue tienen su propia página: no son algo que Focus sepa de ella.
+        let sorted = memories.filter { !FollowedTopics.isTopic(key: $0.key) }.sorted { $0.createdAt < $1.createdAt }
         let told = sorted.filter { !$0.isOnlyAName }
         var known: [AboutTopic: [NovaMemory]] = [:], others: [NovaMemory] = []
         for memory in told {

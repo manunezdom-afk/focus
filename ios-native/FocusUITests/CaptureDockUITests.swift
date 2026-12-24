@@ -121,6 +121,7 @@ final class CaptureDockUITests: FocusUITestCase {
     func testTheNewsTellOnlyWhatIsNew() {
         launch(["--home-preview=one", "--whats-new=77"])
         XCTAssertTrue(element("news.bar").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(element("news.topics").exists)
         XCTAssertTrue(element("news.opinions").exists)
         XCTAssertTrue(element("news.research").exists)
         XCTAssertFalse(element("news.leave").exists)

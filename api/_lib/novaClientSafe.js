@@ -4,6 +4,7 @@
 // NovaService de iOS), para que lo que la IA entendió siempre llegue a la agenda.
 import { draftsFromLabels } from './novaPendingReview.js'
 import { NOVA_MAX_ACTIONS } from './novaPendingReview.js'
+import { isTopicKey } from './topics.js'
 const fold = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const orphan = new Set(['jugar', 'comer', 'cenar', 'almorzar', 'dormir', 'salir', 'volver', 'estudiar', 'trabajar', 'leer', 'escribir',
   'llamar', 'comprar', 'pagar', 'responder', 'preparar', 'revisar', 'limpiar'])
@@ -82,7 +83,9 @@ const money = String.raw`\b(?:gan[oa]s?|deb[oe]s?|me pagan|te pagan)\b[^.\n]{0,2
 const sensitive = new RegExp(String.raw`\b(?:salud|diagnostic\w*|enfermedad\w*|cancer|diabet\w*|asma|asmatic\w*|epilep\w*|hipertens\w*|tdah|autis\w*|vih|embaraz\w*|medicaci\w*|medicament\w*|pastillas?|remedios?|insulina|antidepresiv\w*|psicolog\w*|psiquiatr\w*|terapeutas?|terapia|depresi\w*|ansiedad|sexual\w*|orientacion|religio\w*|catolic\w*|musulman\w*|judi[ao]s?|politic\w*|sueldo|salario|deudas?|credito|prestamo|hipoteca|cuenta bancaria|rut|pasaporte|documento de identidad)\b|${money}\d[\d.]{2,}|${money}\bmil(?:lon(?:es)?)?\b`)
 // Lo que estudia o en qué trabaja no es delicado: Focus lo pregunta, y no podía recordar «Estudias psicología».
 const trade = /\b(?:salud|psicolog\w*|psiquiatr\w*|terapeutas?|terapia|politic\w*|religio\w*|medicament\w*|credito)\b/g
-const isSensitive = memory => /^ocupacion/.test(fold(memory?.key)) && /^(?:estudias|trabajas|eres)\b/.test(fold(memory?.value))
+// «Universidad Católica (equipo)» es fútbol: pidió seguirlo, no cuenta nada delicado de ella.
+const isPublicTopic = memory => isTopicKey(memory?.key) && /\((?:equipo|artista|serie|juego|torneo)\)\s*$/.test(fold(memory?.value))
+const isSensitive = memory => isPublicTopic(memory) ? false : /^ocupacion/.test(fold(memory?.key)) && /^(?:estudias|trabajas|eres)\b/.test(fold(memory?.value))
   ? sensitive.test(fold(memory.value).replace(trade, '')) : sensitive.test(fold(`${memory?.key} ${memory?.value}`))
 const asksToRemember = /^\s*(?:quiero que (?:recuerdes|guardes)|recuerda que|guarda (?:en tu memoria|que)|memoriza)\b/
 const canRemember = (memory, message) => {

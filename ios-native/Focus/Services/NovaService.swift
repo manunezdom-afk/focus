@@ -766,6 +766,8 @@ private struct BackendRequestPayload: Encodable {
     let canLocate: Bool
     /// Esta versión sabe poner alarmas (`AlarmService`): el asistente puede pedirlas.
     let alarms = true
+    /// Y sabe seguir temas por la persona (`FollowedTopics`).
+    let topics = true
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -784,6 +786,7 @@ private struct BackendRequestPayload: Encodable {
         case past
         case canLocate
         case alarms
+        case topics
     }
 }
 

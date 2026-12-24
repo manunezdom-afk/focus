@@ -12,6 +12,7 @@ import { explicitClockEvidence, personalCaptureEvidence, clockMentions, clockRan
 
 import { connectedLoans, citesApp, sameThing, takenFrom } from './novaConnected.js'
 import { namedPlace } from './place.js'
+import { forgetsFirst, isTopicKey, topicIntent, topicValue, whichTopicChanges } from './topics.js'
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, whichTaskQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
@@ -1280,6 +1281,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   // La IA a veces rotula «clarification» sin preguntar nada, con todo completo: no hay nada que aclarar.
   if (payload.mode === 'clarification' && payload.actions.length && !payload.needsClarification && !payload.clarificationQuestion?.trim()
     && !payload.actions.some(action => action?.type === 'clarify') && !/\?/.test(payload.userConfirmationText || '')) payload = { ...payload, mode: 'chat_with_action' }
+  // «Ya no quiero…» sin ninguna propuesta abierta no descarta nada: lo que trae son cambios.
+  if (payload.mode === 'proposal_discard' && payload.actions.length && !pendingReview && !pendingProposal) payload = { ...payload, mode: 'chat_with_action', userConfirmationText: '' }
   // Lo leído en una foto se revisa siempre antes de guardar.
   if (isPhoto(userMessage) && payload.mode === 'chat_with_action' && payload.actions.every(action => /^create_/.test(action?.type))) payload = { ...payload, mode: 'proposal' }
   if (isPhoto(userMessage) && !pendingReview && !pendingProposal) payload = { ...payload, actions: photoActions(payload.actions) }
@@ -1383,7 +1386,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     payload = { ...payload, needsClarification: false, clarificationQuestion: null }
   }
   const series = pendingProposal ? null : wholeSeries(wanted, { message: String(userMessage), scope: activeIntentText(userMessage, history), history, events, context: dateContext })
-  const incoming = series ? [series.action] : wanted
+  const incoming = series ? [series.action] : forgetsFirst(wanted)
   const remaining = () => {
     const last = actions.at(-1), name = last?.event?.title || last?.task?.label
     return `Eran muchas cosas juntas y llegué ${name ? `hasta «${String(name).slice(0, 60)}»` : 'solo hasta aquí'}. Dime lo que venía después y lo agrego.`
@@ -1411,6 +1414,11 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       shouldAskUser: false, requestId: id, smart_actions_blocked: false, smart_actions_message: null,
       follow_up_question: null, execution_pending: decision === 'confirm',
       proposalDecision: { id: reviewed.id, decision }, validation: { ok: true, issues: [] }, _dropped: [] }
+  }
+  // La app sigue hasta cinco temas: antes de guardar otro se le pregunta cuál cambia.
+  if (incoming.some(a => a?.type === 'save_memory' && isTopicKey(a.memoryKey) && !knownMemory(known, a.memoryKey)) && !incoming.some(a => a?.type === 'forget_memory')) {
+    const which = whichTopicChanges(known)
+    if (which) return empty(which)
   }
   const several = incoming.length > 1
   // La IA leyó la conversación y devolvió la propuesta de la pantalla, completa y ajustada:
@@ -1937,6 +1945,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         if (Object.entries(updates).every(([key, value]) => value === original[key])) { if (doubt('unchanged')) continue; saved ||= original; repeated++; continue }
         action = { type: 'edit_task', id: targetTask, updates }
       }
+    } else if (a.type === 'save_memory' && isTopicKey(a.memoryKey) && topicIntent(userMessage, history).follows && bounded(a.memoryKey, 80) && bounded(a.memoryValue, 100)) {
+      // «Avísame cuando juegue Colo-Colo»: es un encargo, no un dato suyo que haya que haberle oído.
+      action = { type: 'save_memory', memory: { key: norm(a.memoryKey).trim().replace(/[\s:-]+/g, '_'), value: topicValue(a.memoryValue), category: 'preference' } }
     } else if (a.type === 'save_memory') {
       if (!bounded(a.memoryKey, 80) || !bounded(a.memoryValue, 240)) { reject('invalid_memory_intent'); continue }
       // Ya lo sabía, o no lo dijo la persona: no se guarda, y la conversación sigue.
@@ -1967,6 +1978,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       const before = knownMemory(known, home ? home.slice(0, home.indexOf(':')) : a.memoryKey), key = before?.key || memoryKeyFor(a.memoryKey, a.memoryValue)
       const category = categories.includes(a.memoryCategory) ? a.memoryCategory : null, usual = topicOf(key)?.category
       action = { type: 'save_memory', memory: { key, value: a.memoryValue.trim(), category: (before ? category || usual : usual || category) || 'preference' } }
+    } else if (a.type === 'forget_memory' && isTopicKey(a.memoryKey) && topicIntent(userMessage, history).stops && knownMemory(known, a.memoryKey)) {
+      // Dejar de seguir un tema no borra nada suyo: se hace de inmediato.
+      action = { type: 'forget_memory', memory: { key: knownMemory(known, a.memoryKey).key } }
     } else if (a.type === 'forget_memory') {
       if (!forgetIntent(scope) || !bounded(a.memoryKey, 80)) { reject('invalid_forget_intent'); continue }
       if (a.memoryKey === '__all__' && !/\b(?:todo|toda|memoria|recuerdos)\b/.test(scopeNorm)) { reject('missing_forget_all_intent'); continue }

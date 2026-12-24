@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildDayNotesPrompt, executeDayNotes, sanitizeDayNotes, validDayNotes } from '../api/_lib/dayNotes.js'
-import { followedTopics, groundedFindings, herTime, namesSomeone, researchDay, topicOfTheDay, RESEARCH_RESERVE_USD, SEARCH_USD } from '../api/_lib/dayResearch.js'
+import { groundedFindings, herTime, namesSomeone, researchDay, RESEARCH_RESERVE_USD, SEARCH_USD } from '../api/_lib/dayResearch.js'
+import { instantIn } from '../api/_lib/pageTime.js'
+import { asksToFollow, followNote, followedTopics, stopsFollowing, topicOfTheDay } from '../api/_lib/topics.js'
 import { acceptedAdvice, settleOldDays } from '../api/_lib/novaAdvice.js'
 import { buildDateContext } from '../api/_lib/dateContext.js'
 import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
@@ -169,12 +171,14 @@ test('what Focus found on the internet travels with the page it was read on, and
 test('only pages the search really opened count, whatever the model says it read', () => {
   const item = (hallazgo, url, sitio = 'Sitio') => ({ hallazgo, sitio, url })
   const data = { status: 'completed', usage: USAGE, output: [
-    { type: 'web_search_call', action: { type: 'search', sources: [{ url: 'https://www.sitio.cl/plan/?utm_source=openai' }] } },
+    { type: 'web_search_call', action: { type: 'search', sources: [{ url: 'https://www.sitio.cl/plan/?utm_source=openai' }, { url: 'https://tollbit.recetas.com/pan' }] } },
     { type: 'message', content: [{ type: 'output_text', annotations: [], text: JSON.stringify({ hallazgos: [
       item('Corre tres veces por semana y descansa un día entre sesiones. ([sitio.cl](https://sitio.cl/plan))', 'https://sitio.cl/plan#semana-1'),
+      item('Hornea el pan la noche anterior y guárdalo envuelto en un paño.', 'https://tollbit.recetas.com/pan'),
       item('Esto no salió de ninguna página que la búsqueda haya abierto.', 'https://otro.cl/plan'),
       item('Una dirección sin candado no se le muestra a nadie en Focus.', 'http://sitio.cl/plan')] }) }] }] }
-  assert.deepEqual(groundedFindings(data), [{ id: 'r1', text: 'Corre tres veces por semana y descansa un día entre sesiones.', site: 'Sitio', url: 'https://sitio.cl/plan' }])
+  assert.deepEqual(groundedFindings(data), [{ id: 'r1', text: 'Corre tres veces por semana y descansa un día entre sesiones.', site: 'Sitio', url: 'https://sitio.cl/plan' },
+    { id: 'r2', text: 'Hornea el pan la noche anterior y guárdalo envuelto en un paño.', site: 'Sitio', url: 'https://www.recetas.com/pan' }])
 })
 
 test('the search never names the person or their people, and says the city only as a place', () => {
@@ -192,7 +196,8 @@ const responses = (question, seen) => async ({ body: sent }) => {
 const seen2 = []
 const investigate = async (question, extra = {}, post) => {
   const seen = [], prompt = buildDayNotesPrompt(body(extra), context)
-  const out = await researchDay({ body: body(extra), context, country: 'CL', systemPrompt: prompt, model: 'gpt-5.6-luna', apiKey: 'offline-test', reqId: 'r', sensitive: /salud/, post: post || responses(question, seen) })
+  const out = await researchDay({ body: body(extra), context, country: 'CL', systemPrompt: prompt, model: 'gpt-5.6-luna', apiKey: 'offline-test', reqId: 'r', sensitive: /salud/, post: post || responses(question, seen),
+    confirm: async ({ zone, date, time }) => instantIn(zone, date, time) })
   return { out, seen }
 }
 
@@ -206,9 +211,9 @@ test('the search only receives the question, the date and the country', async ()
 })
 
 test('an hour read on a page of another country is told in the hour of the person, and the day moves with it', () => {
-  const tz = 'America/Santiago', page = (date, time) => ({ date, time })
-  assert.deepEqual(herTime({ fecha: '2027-01-03', hora: '16:15', zona: 'Europe/Madrid' }, tz), { date: '2027-01-03', time: '12:15', page: page('2027-01-03', '16:15') })
-  assert.deepEqual(herTime({ fecha: '2026-12-29', hora: '19:30', zona: 'America/Los_Angeles' }, tz), { date: '2026-12-30', time: '00:30', page: page('2026-12-29', '19:30') })
+  const tz = 'America/Santiago', page = (date, time, zone) => ({ date, time, zone })
+  assert.deepEqual(herTime({ fecha: '2027-01-03', hora: '16:15', zona: 'Europe/Madrid' }, tz), { date: '2027-01-03', time: '12:15', page: page('2027-01-03', '16:15', 'Europe/Madrid') })
+  assert.deepEqual(herTime({ fecha: '2026-12-29', hora: '19:30', zona: 'America/Los_Angeles' }, tz), { date: '2026-12-30', time: '00:30', page: page('2026-12-29', '19:30', 'America/Los_Angeles') })
   assert.deepEqual(herTime({ fecha: '2027-01-02', hora: '15:00', zona: null }, tz), { date: '2027-01-02' }, 'without a zone the hour is not guessed')
   assert.deepEqual(herTime({ fecha: '2027-01-02', hora: '15:00', zona: 'Marte/Base' }, tz), { date: '2027-01-02' })
   assert.equal(herTime({ fecha: 'pronto', hora: '15:00', zona: tz }, tz), null)

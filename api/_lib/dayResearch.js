@@ -8,6 +8,8 @@ import { splitNovaSystemPrompt } from './novaPrompt.js'
 import { calculateAICost } from './aiPricing.js'
 import { countryName } from './specialDates.js'
 import { neutralizeSpanish } from './neutralize.js'
+import { topicOfTheDay } from './topics.js'
+import { confirmTime, instantIn } from './pageTime.js'
 
 /** OpenAI cobra US$10 por cada mil búsquedas, además de los tokens que lee. */
 export const SEARCH_USD = 0.01
@@ -43,39 +45,47 @@ const SEARCH = `Averigua en internet lo que se pide y devuelve hasta 3 hallazgos
 - Si te piden varias cosas, en pregunta va el número de la que contesta cada hallazgo. Contesta todas las que puedas.
 - Si no encuentras nada sólido, devuelve la lista vacía.`
 
-/** Lo que eligió seguir, tal como lo guarda la app: «tema_colo_colo: Tema que sigues: Colo-Colo». */
-export const followedTopics = (memories = []) => [...new Set(memories.map(line => clean((/^tema[_ ][^:]*:\s*(?:tema que sigues:\s*)?(.+)$/i.exec(String(line).trim()) || [])[1], 80)).filter(text => text.length >= 2))].sort().slice(0, 6)
-/** Uno por día y por turno: con tres temas, cada uno se mira cada tres días. */
-export function topicOfTheDay(memories, todayISO) {
-  const topics = followedTopics(memories)
-  return topics.length ? topics[Math.floor(Date.parse(`${todayISO}T00:00:00Z`) / 86400e3) % topics.length] : null
+/** El día y la hora de ella en ese instante. */
+function inZone(tz, at) {
+  const part = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(at).map(item => [item.type, item.value]))
+  return { date: `${part.year}-${part.month}-${part.day}`, time: `${part.hour}:${part.minute}` }
 }
-/** «15:15» en Europe/Madrid → el día y la hora de ella. La cuenta la hace el código: a la IA le salía corrida.
+
+/** «16:15» en Europe/Madrid → el día y la hora de ella. La cuenta la hace el código: a la IA le salía corrida.
  *  Sin hora o sin zona conocida queda solo el día. */
 export function herTime({ fecha, hora, zona } = {}, tz) {
-  const [, year, month, day] = /^(20\d\d)-(\d\d)-(\d\d)$/.exec(fecha || '') || [], [, hour, minute] = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(hora || '') || []
-  if (!day) return null
+  const [, hour, minute] = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(hora || '') || []
+  if (!/^20\d\d-\d\d-\d\d$/.test(fecha || '')) return null
   if (!minute || !zona) return { date: fecha }
   try {
-    const read = (zone, at) => { const part = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(at).map(item => [item.type, item.value])); return [`${part.year}-${part.month}-${part.day}`, `${part.hour}:${part.minute}`] }
-    const wanted = Date.UTC(+year, month - 1, +day, +hour, +minute)
-    let at = wanted
-    // Dos vueltas: la diferencia puede cambiar justo ese día.
-    for (let turn = 0; turn < 2; turn++) at += wanted - Date.parse(`${read(zona, new Date(at)).join('T')}:00Z`)
-    const [date, time] = read(tz, new Date(at))
-    return { date, time, page: { date: fecha, time: `${hour.padStart(2, '0')}:${minute}` } }
+    const time = `${hour.padStart(2, '0')}:${minute}`
+    return { ...inZone(tz, instantIn(zona, fecha, time)), page: { date: fecha, time, zone: zona } }
   } catch { return { date: fecha } }
 }
-const followed = topic => `Un tema que ella sigue: «${topic}». Busca lo próximo con fecha confirmada en los siguientes 14 días (partido, concierto, estreno, carrera, lanzamiento, plazo): qué, qué día, a qué hora y dónde. El canal o la plataforma, solo si la página dice que es la de su país. De una liga o un campeonato, el partido o la fecha más importante que viene. Si no hay nada por venir, lo más importante que pasó en los últimos 5 días. Un solo hallazgo, y solo hechos: nada de rumores, «posibles» estrenos, análisis ni historia. Una página publicada antes de la fecha no prueba que algo ya pasó. Nunca cuentes que no encontraste algo o que no hay eventos: en ese caso no devuelvas nada de este tema.`
+
+/** La hora se cuenta solo si alguna de las páginas que se leyeron la confirma. */
+async function withSureTimes(findings, data, tz, confirm) {
+  const consulted = [...new Set((data?.output || []).filter(item => item?.type === 'web_search_call')
+    .flatMap(item => [item.action?.url, ...(item.action?.sources || []).map(source => source?.url)]).filter(url => typeof url === 'string'))]
+  return Promise.all(findings.map(async item => {
+    if (!item.when?.time) return item
+    const at = await confirm({ ...item.when.page, text: item.text, url: item.url }, consulted)
+    if (at !== null) return { ...item, when: { ...inZone(tz, at), page: item.when.page } }
+    return { ...item, text: item.text.replace(/,?\s*(?:a|desde) las? \d{1,2}[:.]\d{2}(?:\s?(?:hrs?|horas|h)\b\.?)?/gi, ''), when: { date: item.when.page.date } }
+  }))
+}
+const followed = topic => `Un tema que ella sigue: «${topic}». Si es una persona que no es una figura pública, no busques ni devuelvas nada. Busca lo próximo con fecha confirmada en los siguientes 14 días (partido, concierto, estreno, carrera, lanzamiento, plazo): qué, qué día, a qué hora y dónde. El canal o la plataforma, solo si la página dice que es la de su país. De una liga o un campeonato, el partido o la fecha más importante que viene. Si no hay nada por venir, lo más importante que pasó en los últimos 5 días. Un solo hallazgo, y solo hechos: nada de rumores, «posibles» estrenos, análisis ni historia. Una página publicada antes de la fecha no prueba que algo ya pasó. Nunca cuentes que no encontraste algo o que no hay eventos: en ese caso no devuelvas nada de este tema.`
 
 /** «https://sitio.cl/a/?utm=1#x» y «http://www.sitio.cl/a» son la misma página. */
-const page = url => { try { const at = new URL(url); return at.hostname.replace(/^www\./, '') + at.pathname.replace(/\/+$/, '') } catch { return null } }
+const page = url => { try { const at = new URL(url); return at.hostname.replace(/^(?:www|tollbit)\./, '') + at.pathname.replace(/\/+$/, '') } catch { return null } }
 function link(url) {
   try {
     const at = new URL(url)
     if (at.protocol !== 'https:' || at.username || at.port || !at.hostname.includes('.')) return null
     for (const key of [...at.searchParams.keys()]) if (/^utm_/.test(key)) at.searchParams.delete(key)
     at.hash = ''
+    // La copia para robots de algunos sitios, sin fotos ni diseño: a la persona se le da la de siempre.
+    at.hostname = at.hostname.replace(/^tollbit\./, 'www.')
     return at.href.length <= 500 ? at.href : null
   } catch { return null }
 }
@@ -114,7 +124,7 @@ const cost = (data, model) => {
  * Devuelve `{ findings, costUSD, usage }`. Nunca lanza: sin investigación, los mensajes
  * se escriben igual. Un costo que no se pudo saber se cuenta como lo apartado.
  */
-export async function researchDay({ body, context, country, systemPrompt, model, apiKey, reqId, sensitive, post = postOpenAIResponse }) {
+export async function researchDay({ body, context, country, systemPrompt, model, apiKey, reqId, sensitive, post = postOpenAIResponse, confirm = confirmTime }) {
   const { context: about } = splitNovaSystemPrompt(systemPrompt), today = `${context.todayISO} (${context.currentTime24})`
   const usage = { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_tokens: 0, source: 'openai_usage' }
   let costUSD = 0, searches = 0, outcome = 'nothing'
@@ -150,7 +160,7 @@ export async function researchDay({ body, context, country, systemPrompt, model,
           properties: { pregunta: { type: 'integer', enum: lines.map((_, index) => index + 1) }, hallazgo: { type: 'string' }, ...Object.fromEntries(['fecha', 'hora', 'zona'].map(name => [name, { type: ['string', 'null'] }])), sitio: { type: 'string' }, url: { type: 'string' } } } } }),
         input: [{ role: 'developer', content: SEARCH }, { role: 'user', content: `Hoy es ${today}${country ? `, en ${countryName(country)}` : ''}. ${lines.length > 1 ? lines.map((text, index) => `${index + 1}. ${text}`).join('\n') : lines[0]}` }] }))
       asked = false
-      findings = groundedFindings(found, asks.map(item => item.topic), context.tz)
+      findings = await withSureTimes(groundedFindings(found, asks.map(item => item.topic), context.tz), found, context.tz, confirm)
       outcome = findings.length ? 'found' : 'empty'
     }
   } catch (error) {

@@ -76,6 +76,7 @@
 		FAA000000000000000000102 /* NovaLocalRoutingPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAA000000000000000000101 /* NovaLocalRoutingPolicy.swift */; };
 		F10000000000000000000001 /* HomePriority.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000011 /* HomePriority.swift */; };
 		000A752FBC2C43639FD39E03 /* ProactiveAdvice.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9C254C063EF4DCB845E2F9F /* ProactiveAdvice.swift */; };
+		D0A763EA00000000000000A1 /* FollowedTopics.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763EA00000000000000A2 /* FollowedTopics.swift */; };
 		D0A7000154000000000000A1 /* DayNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7000154000000000000A2 /* DayNotes.swift */; };
 		D0A7000156000000000000A1 /* FocusStarters.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7000156000000000000A2 /* FocusStarters.swift */; };
 		D0A763D400000000000000A1 /* ShortcutsHelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D400000000000000A2 /* ShortcutsHelpView.swift */; };
@@ -84,6 +85,7 @@
 		D0A763D100000000000000A1 /* AssistantStyleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D100000000000000A2 /* AssistantStyleView.swift */; };
 		D0A763D300000000000000A1 /* PhotoCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D300000000000000A2 /* PhotoCaptureView.swift */; };
 		D0A762B200000000000000A1 /* AboutMeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B200000000000000A2 /* AboutMeView.swift */; };
+		D0A763EB00000000000000A1 /* TopicsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763EB00000000000000A2 /* TopicsView.swift */; };
 		D0A763E900000000000000A1 /* NoteOpinionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763E900000000000000A2 /* NoteOpinionsView.swift */; };
 		D0A762B100000000000000A1 /* KnowMeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B100000000000000A2 /* KnowMeView.swift */; };
 		D0A763C500000000000000A1 /* WhatsNewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763C500000000000000A2 /* WhatsNewView.swift */; };
@@ -254,6 +256,7 @@
 		FAA000000000000000000101 /* NovaLocalRoutingPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaLocalRoutingPolicy.swift; sourceTree = "<group>"; };
 		F10000000000000000000011 /* HomePriority.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePriority.swift; sourceTree = "<group>"; };
 		A9C254C063EF4DCB845E2F9F /* ProactiveAdvice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProactiveAdvice.swift; sourceTree = "<group>"; };
+		D0A763EA00000000000000A2 /* FollowedTopics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowedTopics.swift; sourceTree = "<group>"; };
 		D0A7000154000000000000A2 /* DayNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayNotes.swift; sourceTree = "<group>"; };
 		D0A7000156000000000000A2 /* FocusStarters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusStarters.swift; sourceTree = "<group>"; };
 		D0A763D400000000000000A2 /* ShortcutsHelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsHelpView.swift; sourceTree = "<group>"; };
@@ -262,6 +265,7 @@
 		D0A763D100000000000000A2 /* AssistantStyleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantStyleView.swift; sourceTree = "<group>"; };
 		D0A763D300000000000000A2 /* PhotoCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCaptureView.swift; sourceTree = "<group>"; };
 		D0A762B200000000000000A2 /* AboutMeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutMeView.swift; sourceTree = "<group>"; };
+		D0A763EB00000000000000A2 /* TopicsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopicsView.swift; sourceTree = "<group>"; };
 		D0A763E900000000000000A2 /* NoteOpinionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteOpinionsView.swift; sourceTree = "<group>"; };
 		D0A762B100000000000000A2 /* KnowMeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnowMeView.swift; sourceTree = "<group>"; };
 		D0A763C500000000000000A2 /* WhatsNewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewView.swift; sourceTree = "<group>"; };
@@ -462,6 +466,7 @@
 				D0A763D100000000000000A2 /* AssistantStyleView.swift */,
 				D0A763D300000000000000A2 /* PhotoCaptureView.swift */,
 				D0A762B200000000000000A2 /* AboutMeView.swift */,
+				D0A763EB00000000000000A2 /* TopicsView.swift */,
 				D0A763E900000000000000A2 /* NoteOpinionsView.swift */,
 				D0A762B100000000000000A2 /* KnowMeView.swift */,
 				D0A763C500000000000000A2 /* WhatsNewView.swift */,
@@ -503,6 +508,7 @@
 				FA0000000000000000000052 /* FocusTask.swift */,
 				F10000000000000000000011 /* HomePriority.swift */,
 				A9C254C063EF4DCB845E2F9F /* ProactiveAdvice.swift */,
+				D0A763EA00000000000000A2 /* FollowedTopics.swift */,
 				D0A7000154000000000000A2 /* DayNotes.swift */,
 				D0A7000156000000000000A2 /* FocusStarters.swift */,
 				D0A762B000000000000000A2 /* KnowMe.swift */,
@@ -789,6 +795,7 @@
 				FA0000000000000000000042 /* FocusTask.swift in Sources */,
 				F10000000000000000000001 /* HomePriority.swift in Sources */,
 				000A752FBC2C43639FD39E03 /* ProactiveAdvice.swift in Sources */,
+				D0A763EA00000000000000A1 /* FollowedTopics.swift in Sources */,
 				D0A7000154000000000000A1 /* DayNotes.swift in Sources */,
 				D0A7000156000000000000A1 /* FocusStarters.swift in Sources */,
 				D0A763D400000000000000A1 /* ShortcutsHelpView.swift in Sources */,
@@ -797,6 +804,7 @@
 				D0A763D100000000000000A1 /* AssistantStyleView.swift in Sources */,
 				D0A763D300000000000000A1 /* PhotoCaptureView.swift in Sources */,
 				D0A762B200000000000000A1 /* AboutMeView.swift in Sources */,
+				D0A763EB00000000000000A1 /* TopicsView.swift in Sources */,
 				D0A763E900000000000000A1 /* NoteOpinionsView.swift in Sources */,
 				D0A762B100000000000000A1 /* KnowMeView.swift in Sources */,
 				D0A763C500000000000000A1 /* WhatsNewView.swift in Sources */,
@@ -1111,7 +1119,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 81;
+				CURRENT_PROJECT_VERSION = 82;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1142,7 +1150,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 81;
+				CURRENT_PROJECT_VERSION = 82;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1171,7 +1179,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 81;
+				CURRENT_PROJECT_VERSION = 82;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1197,7 +1205,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 81;
+				CURRENT_PROJECT_VERSION = 82;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

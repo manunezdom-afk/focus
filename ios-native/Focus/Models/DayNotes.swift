@@ -87,6 +87,8 @@ struct DayNoteBook: Codable, Equatable {
     var failedAt: [Date] = []
     /// Opcional: lo guardado por versiones anteriores no lo trae.
     var opinions: [NoteOpinion]?
+    /// Cuándo se miró cada tema que sigue, por su identificador.
+    var topicsSeen: [String: Date]?
 
     func opinion(on id: UUID) -> NoteOpinion? { opinions?.last { $0.id == id } }
 
@@ -97,14 +99,15 @@ struct DayNoteBook: Codable, Equatable {
                                                 reason: liked ? nil : reason)]).suffix(NoteOpinion.limit))
     }
 
-    /// Una vez al día, y una segunda si desde entonces la persona contó algo más u opinó.
-    func mayAsk(now: Date, lastUserMessage: Date?, calendar: Calendar) -> Bool {
+    /// Una vez al día, y una segunda si desde entonces la persona contó algo más u opinó. Un tema recién
+    /// agregado no espera tres horas: quien lo acaba de pedir quiere ver qué viene.
+    func mayAsk(now: Date, lastUserMessage: Date?, newTopic: Bool = false, calendar: Calendar) -> Bool {
         let today = askedAt.filter { calendar.isDate($0, inSameDayAs: now) }
         guard let last = today.max() else {
             let failures = failedAt.filter { calendar.isDate($0, inSameDayAs: now) }
             return failures.count < 4 && (failures.max().map { now.timeIntervalSince($0) >= 30 * 60 } ?? true)
         }
-        return today.count < 2 && now.timeIntervalSince(last) >= 3 * 3600 && (lastUserMessage.map { $0 > last } ?? false)
+        return today.count < 2 && (newTopic || now.timeIntervalSince(last) >= 3 * 3600 && (lastUserMessage.map { $0 > last } ?? false))
             && !failedAt.contains { $0 > last }
     }
 }

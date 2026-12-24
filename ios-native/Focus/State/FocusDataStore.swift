@@ -7713,11 +7713,24 @@ final class FocusDataStore: ObservableObject {
         applyNoteVotes()
     }
 
+    /// Los temas que la persona sigue. Con la memoria apagada no se usa ninguno.
+    var followedTopics: [FollowedTopics.Topic] {
+        settings.novaMemoryEnabled ? FollowedTopics.all(NovaMemoryStore.shared.activeMemories) : []
+    }
+
+    private func hasNewTopic(in book: DayNoteBook) -> Bool { followedTopics.contains { book.topicsSeen?[$0.id.uuidString] == nil } }
+
+    /// Al salir de «Temas que sigues»: lo recién agregado se mira ahora, no mañana.
+    func lookAtNewTopics() {
+        guard Self.hilanteInitiativeRunsAutomatically, hasNewTopic(in: dayNotes) else { return }
+        refreshDayNotes()
+    }
+
     private func prepareDayNotes(now: Date, calendar: Calendar) {
         guard dayNotesTask == nil, !isNovaTyping, NovaAIConsent.granted, let credentials = syncCredentials,
               credentials.accessToken != dayNotesRejectedToken,
               dayNotes.mayAsk(now: now, lastUserMessage: [novaMessages.last { $0.role == .user }?.timestamp, dayNotes.opinions?.last?.saidAt]
-                .compactMap { $0 }.max(), calendar: calendar) else { return }
+                .compactMap { $0 }.max(), newTopic: hasNewTopic(in: dayNotes), calendar: calendar) else { return }
         let perDay = settings.dayNotesLimit
         let moments = DayNotePlanner.moments(events: events + systemEvents, notes: dayNotes.notes, now: now, perDay: perDay, calendar: calendar,
                                              hours: aboutMe.hours(from: 0, to: 24 * 60),
@@ -7729,12 +7742,15 @@ final class FocusDataStore: ObservableObject {
         }.sorted { $0.startTime < $1.startTime }
         let open = tasks.filter { !$0.done }.sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
         let offered = Set(hilanteInitiatives.filter { $0.kind == .connected }.compactMap(\.messageID))
+        // Un tema por vez: el que lleva más tiempo sin mirarse. Los demás no viajan.
+        let topic = FollowedTopics.next(followedTopics, checked: dayNotes.topicsSeen ?? [:])
+        let known = settings.novaMemoryEnabled ? NovaMemoryStore.shared.contextForRequest("").filter { !FollowedTopics.isTopic(key: $0) } : []
         let request = NovaService.DayNotesRequest(
             events: Array(around.prefix(40)), tasks: Array(open.prefix(20)),
             // Lo que Focus propuso desde otra app acompaña a la conversación cuando la persona escribe, no a esto.
             history: novaMessages.filter { !offered.contains($0.id) }.suffix(20)
                 .map { .init(role: $0.role == .user ? .user : .assistant, content: $0.content, at: $0.timestamp) },
-            userMemories: settings.novaMemoryEnabled ? NovaMemoryStore.shared.contextForRequest("") : [],
+            userMemories: (topic.map { [$0.line] } ?? []) + known,
             recent: dayNotes.notes.filter { $0.status != .scheduled }.sorted { $0.at < $1.at }.suffix(14).map(\.text),
             opinions: dayNotes.opinions ?? [],
             moments: moments, perDay: perDay, name: personName,
@@ -7750,7 +7766,7 @@ final class FocusDataStore: ObservableObject {
                 let drafts = try await self.dayNotesTransport(request)
                 guard !Task.isCancelled, self.accountGeneration == generation else { return }
                 self.dayNotesTask = nil
-                self.receiveDayNotes(drafts, moments: moments, now: now, calendar: calendar)
+                self.receiveDayNotes(drafts, moments: moments, topic: topic?.id, now: now, calendar: calendar)
             } catch {
                 guard !Task.isCancelled, self.accountGeneration == generation else { return }
                 self.dayNotesTask = nil
@@ -7766,7 +7782,7 @@ final class FocusDataStore: ObservableObject {
     }
 
     /// Reemplaza lo que estaba programado por lo recién escrito, que ya sabe más.
-    func receiveDayNotes(_ drafts: [DayNoteDraft], moments: [DayNotePlanner.Moment], now: Date = NovaResponder.referenceNow,
+    func receiveDayNotes(_ drafts: [DayNoteDraft], moments: [DayNotePlanner.Moment], topic: UUID? = nil, now: Date = NovaResponder.referenceNow,
                          calendar: Calendar = .current) {
         guard dayNotesOn else { return }
         var book = dayNotes
@@ -7775,6 +7791,11 @@ final class FocusDataStore: ObservableObject {
         if !fresh.isEmpty { book.notes.removeAll { $0.status == .scheduled && $0.at > now } }
         book.notes = (book.notes + fresh).filter { now.timeIntervalSince($0.at) < DayNotePlanner.retention }
         book.askedAt = Array((book.askedAt + [now]).suffix(8))
+        if let topic {
+            // Los que dejó de seguir no se acumulan.
+            let current = Set(followedTopics.map(\.id.uuidString))
+            book.topicsSeen = (book.topicsSeen ?? [:]).filter { current.contains($0.key) }.merging([topic.uuidString: now]) { $1 }
+        }
         saveDayNotes(book)
         resyncAllLocalNotifications()
     }
@@ -8220,6 +8241,7 @@ final class FocusDataStore: ObservableObject {
         let isMultiEventBatch = creationCount > 1
         // Lo que borra o completa, tal como estaba: se puede deshacer igual que hecho a mano.
         var removed: [FocusEvent] = [], changedTasks: [FocusTask] = [], deletedNames: [String] = [], completedNames: [String] = []
+        var followed: [String] = []
 
         actionLoop: for (index, action) in actions.enumerated() {
             let receipt = actionIDs.indices.contains(index) ? actionIDs[index] : nil
@@ -8512,6 +8534,17 @@ final class FocusDataStore: ObservableObject {
                     outcome.leftOut.append("No lo guardé en mi memoria porque la tienes apagada en Ajustes.")
                     continue
                 }
+                // «Sigue a Colo-Colo»: no es algo que recordar, es un encargo, con su tope.
+                if FollowedTopics.isTopic(key: key) {
+                    let (name, kind) = FollowedTopics.read(value)
+                    do {
+                        guard let topic = try NovaMemoryStore.shared.follow(name, kind: kind) else { continue }
+                        followed.append(topic.name)
+                    } catch {
+                        outcome.leftOut.append((error as? FollowedTopics.Problem ?? .notSaved).message)
+                    }
+                    continue
+                }
                 // V2 (2026-05-27): el LLM (OpenAI w/ reasoning) detectó
                 // memoria personal. Persistimos en NovaMemoryStore.
                 let category = NovaMemoryCategory(rawValue: categoryStr) ?? .preference
@@ -8553,7 +8586,10 @@ final class FocusDataStore: ObservableObject {
                     }
                     outcome.didMutate = outcome.didMutate || !matches.isEmpty
                     // La clave («gente_tomas») es de uso interno: se nombra lo que se olvidó.
-                    if matches.isEmpty { outcome.repeated.append("No tenía nada guardado sobre eso.") }
+                    if matches.isEmpty { outcome.repeated.append(FollowedTopics.isTopic(key: key) ? "No seguía ese tema." : "No tenía nada guardado sobre eso.") }
+                    else if matches.allSatisfy({ FollowedTopics.isTopic(key: $0.key) }) {
+                        outcome.changes.append(.other("Dejé de seguir esto: \(matches.map { FollowedTopics.read($0.value).name }.joined(separator: ", "))."))
+                    }
                     else { outcome.changes.append(.other("Olvidé esto: \(matches.prefix(3).map { "«\($0.value)»" }.joined(separator: ", ")).")) }
                 }
 
@@ -8570,6 +8606,12 @@ final class FocusDataStore: ObservableObject {
             }
         }
 
+        if !followed.isEmpty {
+            outcome.didMutate = true
+            outcome.changes.append(.other("Desde ahora sigo \(followed.count == 1 ? "este tema" : "estos temas") por ti: \(followed.joined(separator: ", ")). "
+                + (dayNotesOn ? "Te escribo cuando venga o pase algo." : "Para contarte lo que pase, enciende «Focus te escribe durante el día» en Ajustes.")))
+            HapticManager.shared.success()
+        }
         if !removed.isEmpty || !changedTasks.isEmpty {
             keepUndo(Self.undoText(deleted: deletedNames, completed: completedNames), events: removed, tasks: changedTasks, fromAssistant: true)
         }
@@ -9668,6 +9710,8 @@ final class FocusDataStore: ObservableObject {
                     self.isNovaTyping = false
                     self.novaRequestTask = nil
                     self.novaRequestID = nil
+                    // «Sigue a Colo-Colo»: lo mira ahora, no mañana.
+                    self.lookAtNewTopics()
                 }
             }
             // Lo que venga al caso de las otras apps que la persona conectó, y de lo que ya pasó.
@@ -9928,8 +9972,10 @@ final class FocusDataStore: ObservableObject {
                 updates.done.map { $0 ? "Completada" : "Pendiente" }].compactMap { $0 }.joined(separator: " · ")
             return "Editar \(name): \(changes)"
         case .toggleTask: return "Cambiar el estado de la tarea"
-        case .saveMemory: return "Guardar una preferencia"
-        case .forgetMemory: return "Olvidar información guardada"
+        case .saveMemory(let key, let value, _): return FollowedTopics.isTopic(key: key) ? "Seguir: \(FollowedTopics.read(value).name)" : "Guardar una preferencia"
+        case .forgetMemory(let key):
+            guard let topic = NovaMemoryStore.shared.matching(key).first, FollowedTopics.isTopic(key: topic.key) else { return "Olvidar información guardada" }
+            return "Dejar de seguir: \(FollowedTopics.read(topic.value).name)"
         case .remember, .unsupported: return "Acción no disponible"
         }
     }
@@ -9986,8 +10032,9 @@ final class FocusDataStore: ObservableObject {
                     detail: detail(updates.label == nil ? nil : old.map { "Antes: «\($0.title)»" }, was, updates.priority.map { "Prioridad \($0.lowercased())" },
                                    updates.clearsDate ? "Queda sin fecha" : nil, updates.clearsTime ? "Queda sin hora" : nil,
                                    updates.done.map { $0 ? "Queda hecha" : "Vuelve a tus tareas por hacer" }))
-            case .saveMemory(_, let value, _): return ProposalLine(id: index, kind: .other, title: value, detail: "Focus lo va a recordar")
-            case .toggleTask, .forgetMemory, .remember, .unsupported: break
+            case .saveMemory(let key, let value, _) where !FollowedTopics.isTopic(key: key):
+                return ProposalLine(id: index, kind: .other, title: value, detail: "Focus lo va a recordar")
+            case .toggleTask, .saveMemory, .forgetMemory, .remember, .unsupported: break
             }
             return ProposalLine(id: index, kind: .other, title: novaActionLabel(action))
         }

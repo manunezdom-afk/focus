@@ -174,6 +174,45 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(element("opinions.empty").waitForExistence(timeout: 20))
     }
 
+    func testThePersonChoosesTopicsToFollow() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--day-note-preview"]
+        app.launch()
+        XCTAssertTrue(element("today.settings").waitForExistence(timeout: 20))
+        element("today.settings").tap()
+        let row = element("settings.daynotes.topics")
+        for _ in 1...8 where !(row.exists && row.isHittable) { app.swipeUp() }
+        XCTAssertTrue(waitUntilStill(row))
+        row.tap()
+        let name = app.textFields["topics.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
+        screenshot("Temas 1: sin ninguno")
+        func follow(_ text: String, _ kind: String) {
+            element("topics.kind.\(kind)").tap()
+            name.tap()
+            name.typeText(text)
+            element("topics.add").tap()
+        }
+        follow("Universidad Católica", "equipo")
+        XCTAssertTrue(element("topics.row.Universidad Católica").waitForExistence(timeout: 20))
+        follow("Bad Bunny", "artista")
+        XCTAssertTrue(element("topics.row.Bad Bunny").waitForExistence(timeout: 20))
+        follow("mi diabetes", "otro")
+        XCTAssertTrue(element("topics.problem").waitForExistence(timeout: 20))
+        screenshot("Temas 2: dos temas y uno que no")
+        // Con el teclado abierto, el primero queda más arriba.
+        let remove = element("topics.remove.Universidad Católica")
+        for _ in 1...5 where !(remove.exists && remove.isHittable) { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(waitUntilStill(remove))
+        remove.tap()
+        XCTAssertTrue(element("topics.undo").waitForExistence(timeout: 20))
+        XCTAssertFalse(element("topics.row.Universidad Católica").exists)
+        screenshot("Temas 3: quitado, con Deshacer")
+        element("topics.undo").tap()
+        XCTAssertTrue(element("topics.row.Universidad Católica").waitForExistence(timeout: 20))
+        XCTAssertTrue(waitUntilGone(element("topics.undo")))
+    }
+
     /// Un toque mientras la lista todavía se mueve solo la detiene.
     private func waitUntilStill(_ element: XCUIElement) -> Bool {
         guard waitUntilHittable(element) else { return false }

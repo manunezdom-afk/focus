@@ -31,6 +31,11 @@ struct AboutMeView: View {
                 .accessibilityIdentifier("about.style")
                 if store.settings.novaMemoryEnabled {
                     NavigationLink("Tus metas") { GoalsView() }.accessibilityIdentifier("about.goals")
+                    NavigationLink { TopicsView() } label: {
+                        let topics = FollowedTopics.all(memory.activeMemories)
+                        LabeledContent("Temas que sigues", value: topics.isEmpty ? "" : "\(topics.count)")
+                    }
+                    .accessibilityIdentifier("about.topics")
                 }
             }
             ForEach(AboutTopic.allCases.filter { about.known[$0] != nil }) { topic in

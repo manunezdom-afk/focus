@@ -2173,6 +2173,43 @@ extension NovaExecutionTests {
         XCTAssertNotNil(store.novaErrorMessage)
     }
 
+    func testAskingFocusToFollowATopicAndToStop() {
+        let store = store()
+        store.settings.novaMemoryEnabled = true
+        store.settings.dayNotesEnabled = true
+        NovaMemoryStore.shared.reloadForCurrentAccount()
+        NovaMemoryStore.shared.clearAll()
+        func follow(_ key: String, _ name: String) -> BackendAction { .saveMemory(key: key, value: "Tema que sigues: \(name)", category: "preference") }
+        store.receiveNovaResult(response([follow("tema_colo_colo", "Colo-Colo (equipo)")]), userText: "sigue a colo colo")
+        XCTAssertNil(store.novaErrorMessage)
+        XCTAssertEqual(store.novaMessages.last?.content, "Desde ahora sigo este tema por ti: Colo-Colo. Te escribo cuando venga o pase algo.")
+        store.receiveNovaResult(response([follow("tema_bad_bunny", "Bad Bunny (artista)"), follow("tema_lakers", "Los Angeles Lakers (equipo)")]), userText: "sigue a bad bunny y a los lakers")
+        XCTAssertEqual(store.novaMessages.last?.content, "Desde ahora sigo estos temas por ti: Bad Bunny, Los Angeles Lakers. Te escribo cuando venga o pase algo.")
+        XCTAssertEqual(store.followedTopics.map(\.name), ["Colo-Colo", "Bad Bunny", "Los Angeles Lakers"])
+
+        // Dejar de seguir no pide confirmar nada; olvidar algo de su vida, sí.
+        store.receiveNovaResult(response([.forgetMemory(key: "tema_colo_colo")]), userText: "ya no quiero seguir a colo colo")
+        XCTAssertNil(store.novaPendingProposal)
+        XCTAssertEqual(store.novaMessages.last?.content, "Dejé de seguir esto: Colo-Colo.")
+        XCTAssertEqual(store.followedTopics.count, 2)
+        store.receiveNovaResult(response([.forgetMemory(key: "gente_ana")]), userText: "olvida a Ana")
+        XCTAssertNotNil(store.novaPendingProposal)
+        store.cancelNovaProposal()
+
+        // Con cinco, el sexto no se guarda y se dice.
+        for name in ["Inter", "NBA", "Coldplay"] { store.receiveNovaResult(response([follow("tema_\(name.lowercased())", name)]), userText: "sigue a \(name)") }
+        XCTAssertEqual(store.followedTopics.count, 5)
+        store.receiveNovaResult(response([follow("tema_silo", "Silo (serie)")]), userText: "avísame cuando salga Silo")
+        XCTAssertEqual(store.followedTopics.count, 5)
+        XCTAssertEqual(store.novaMessages.last?.content.contains("Ya sigo 5 temas por ti"), true, store.novaMessages.last?.content ?? "")
+        // Al cambiar uno por otro, primero se deja el viejo.
+        store.receiveNovaResult(response([.forgetMemory(key: "tema_nba"), follow("tema_silo", "Silo (serie)")]), userText: "la NBA")
+        XCTAssertEqual(store.followedTopics.map(\.name), ["Bad Bunny", "Los Angeles Lakers", "Inter", "Coldplay", "Silo"])
+        store.settings.dayNotesEnabled = false
+        store.receiveNovaResult(response([follow("tema_coldplay", "Coldplay (artista)")]), userText: "sigue a coldplay")
+        XCTAssertEqual(store.novaMessages.last?.content.contains("Ajustes"), true)
+    }
+
     func testAMemoryThatMustNotBeSavedDoesNotCutTheConversation() {
         let store = store()
         store.settings.novaMemoryEnabled = true

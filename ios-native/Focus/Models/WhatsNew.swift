@@ -20,6 +20,7 @@ enum WhatsNew {
 
     /// De lo más nuevo a lo más viejo.
     static let releases = [
+        Release(build: 82, features: [.topics]),
         Release(build: 81, features: [.opinions]),
         Release(build: 80, features: [.research]),
         Release(build: 79, note: "Corregí las alarmas: en algunos iPhone, la primera que me pedías no quedaba puesta. Y cuando te escribo durante el día, es con algo que puedas usar, no con datos curiosos."),
@@ -27,28 +28,29 @@ enum WhatsNew {
                 note: "Desde ahora te cuento qué cambió en cada actualización. También queda en Ajustes › Novedades."),
         Release(build: 77, features: [.alarm],
                 note: "Si no tienes nada en la agenda, Hoy te lo dice primero. Debajo queda lo importante."),
-        Release(build: 75, features: [.leave, .goals, .photo, .style],
-                note: "Además, en la pantalla de bloqueo ves lo que estás haciendo y qué sigue, miro el pronóstico antes de recomendarte un día, y puedes hablarme con Siri, con el botón de acción o desde el Centro de control."),
+        Release(build: 75, features: [.leave, .goals, .style],
+                note: "Además, puedes mandarme la foto de una invitación o de un horario y te propongo lo que tenga fecha. En la pantalla de bloqueo ves lo que estás haciendo y qué sigue, miro el pronóstico antes de recomendarte un día, y puedes hablarme con Siri, con el botón de acción o desde el Centro de control."),
     ]
 
     enum Feature: String, Hashable {
-        case opinions, research, bar, alarm, leave, goals, photo, style
+        case topics, opinions, research, bar, alarm, leave, goals, style
 
         var title: String {
             switch self {
+            case .topics: return "Sigo temas por ti"
             case .opinions: return "Dime qué te sirve"
             case .research: return "Investigo antes de escribirte"
             case .bar: return "Escríbeme desde cualquier pestaña"
             case .alarm: return "Las alarmas insisten"
             case .leave: return "Te digo cuándo salir"
             case .goals: return "Te ayudo con tus metas"
-            case .photo: return "Mándame una foto"
             case .style: return "Elige cómo te hablo"
             }
         }
 
         var detail: String {
             switch self {
+            case .topics: return "Tu equipo, un artista, un juego: los miro en internet y te escribo solo cuando viene o pasa algo. Elígelos aquí, o dime «sigue a…»."
             case .opinions: return "Cada vez que te escribo durante el día puedes tocar «Más así» o «Menos así», también desde la notificación. Con eso elijo mejor qué contarte y a qué hora."
             case .research: return "Cuando te escribo durante el día, primero averiguo en internet algo que te sirva para lo que tienes por delante. Te dejo el enlace, y busco sin tu nombre ni tus datos."
             case .bar: return "La barra para escribir o hablar ahora también está en Tareas y Agenda. Te respondo ahí mismo, mientras miras tu día."
@@ -57,26 +59,25 @@ enum WhatsNew {
                 return "Llegan con un sonido largo que se repite unos 4 minutos, hasta que tocas el aviso. Con el iPhone en silencio no suenan."
             case .leave: return "Si una actividad tiene lugar, calculo el viaje con el tráfico y te aviso a qué hora salir. Lo activas en Hoy."
             case .goals: return "Cada semana te propongo ratos concretos para lo que quieres lograr, y el domingo te cuento cómo te fue."
-            case .photo: return "Una invitación, un horario o un calendario de pruebas: te propongo lo que tenga fecha. Es la cámara al lado del micrófono."
             case .style: return "Directo, cercano, exigente o estratégico. Y cuánto te escribo."
             }
         }
 
         var symbol: String {
             switch self {
+            case .topics: return "star"
             case .opinions: return "hand.thumbsup"
             case .research: return "magnifyingglass"
             case .bar: return "square.and.pencil"
             case .alarm: return "alarm"
             case .leave: return "car"
             case .goals: return "flag"
-            case .photo: return "camera"
             case .style: return "text.bubble"
             }
         }
 
         /// Lo demás ya está a la vista en las pestañas: ahí no hay nada que abrir.
-        var opensPage: Bool { [.goals, .style].contains(self) }
+        var opensPage: Bool { [.topics, .goals, .style].contains(self) }
     }
 
     /// La última build que tiene algo que contar.

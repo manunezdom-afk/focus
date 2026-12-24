@@ -532,6 +532,8 @@ struct AjustesView: View {
                 }
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("settings.daynotes.limit")
+                NavigationLink("Temas que sigues") { TopicsView() }
+                    .accessibilityIdentifier("settings.daynotes.topics")
                 if store.dayNotes.opinions?.isEmpty == false {
                     NavigationLink("Lo que te sirve y lo que no") { NoteOpinionsView() }
                         .accessibilityIdentifier("settings.daynotes.opinions")

@@ -331,6 +331,85 @@ final class DayNotesTests: XCTestCase {
         XCTAssertEqual(NoteVote.all(in: defaults).map(\.owner), ["otra-cuenta"])
     }
 
+    // MARK: - Temas que sigue
+
+    private func freshMemory() -> NovaMemoryStore {
+        let memory = NovaMemoryStore.shared
+        memory.reloadForCurrentAccount()
+        memory.clearAll()
+        return memory
+    }
+
+    func testATopicTravelsWithItsKindAndIsReadBack() {
+        XCTAssertEqual(FollowedTopics.value("Inter", .equipo), "Tema que sigues: Inter (equipo)")
+        for (value, name, kind) in [("Tema que sigues: Inter (equipo)", "Inter", FollowedTopics.Kind.equipo), ("Tema que sigues: Bad Bunny (artista).", "Bad Bunny", .artista),
+                                    ("Tema que sigues: astronomía", "astronomía", .otro), ("Tema que sigues: Inter (Miami)", "Inter (Miami)", .otro)] {
+            let read = FollowedTopics.read(value)
+            XCTAssertEqual(read.name, name)
+            XCTAssertEqual(read.kind, kind)
+        }
+    }
+
+    func testTopicsHaveALimitAndAreNotRepeated() throws {
+        let memory = freshMemory()
+        for name in ["Colo-Colo", "Lakers", "Inter", "Boca Juniors"] { XCTAssertEqual(try memory.follow(name, kind: .equipo)?.name, name) }
+        // Una universidad con nombre religioso es un equipo; una enfermedad no se sigue nunca.
+        XCTAssertEqual(try memory.follow("  Universidad Católica. ", kind: .equipo)?.name, "Universidad Católica")
+        XCTAssertEqual(FollowedTopics.all(memory.activeMemories).count, 5)
+        XCTAssertEqual(try memory.follow("colo-colo", kind: .equipo)?.name, "Colo-Colo", "Ya lo seguía")
+        XCTAssertThrowsError(try memory.follow("Fórmula 1", kind: .torneo)) { XCTAssertEqual($0 as? FollowedTopics.Problem, .tooMany) }
+        XCTAssertTrue(memory.contextForRequest("sigue a la católica").contains { $0.contains("Universidad Católica (equipo)") }, "El asistente sabe qué sigue")
+
+        let topic = try XCTUnwrap(FollowedTopics.all(memory.activeMemories).first { $0.name == "Lakers" })
+        let gone = try XCTUnwrap(memory.unfollow(topic))
+        XCTAssertEqual(FollowedTopics.all(memory.activeMemories).count, 4)
+        for (name, kind, problem) in [("mi diabetes", FollowedTopics.Kind.otro, FollowedTopics.Problem.sensitive), ("mi clave es 4821", .equipo, .sensitive),
+                                      (String(repeating: "a", count: 61), .otro, .tooLong)] {
+            XCTAssertThrowsError(try memory.follow(name, kind: kind), name) { XCTAssertEqual($0 as? FollowedTopics.Problem, problem) }
+        }
+        XCTAssertNil(try memory.follow("  ", kind: .equipo))
+        memory.upsert(gone)
+        XCTAssertEqual(FollowedTopics.all(memory.activeMemories).map(\.name), ["Colo-Colo", "Lakers", "Inter", "Boca Juniors", "Universidad Católica"], "Deshacer lo deja en su lugar")
+        XCTAssertTrue(AboutMe(memory.activeMemories).others.isEmpty, "No es algo que Focus sepa de la persona")
+    }
+
+    func testOnlyOneTopicTravelsAndTheyTakeTurns() async throws {
+        let memory = freshMemory()
+        var requests: [NovaService.DayNotesRequest] = []
+        let store = makeStore { requests.append($0); return [] }
+        store.syncCredentials = .init(accessToken: "token", userId: account)
+        store.updateSettings { $0.dayNotesEnabled = true; $0.novaMemoryEnabled = true }
+        try memory.addFact("Te gusta cocinar")
+        _ = try memory.follow("Colo-Colo", kind: .equipo)
+        _ = try memory.follow("Bad Bunny", kind: .artista)
+        func ask(_ now: Date) async throws -> [String] {
+            let before = requests.count
+            store.refreshDayNotes(now: now, calendar: calendar)
+            for _ in 0..<50 where requests.count == before { try await Task.sleep(for: .milliseconds(10)) }
+            for _ in 0..<50 where store.dayNotes.askedAt.last != now { try await Task.sleep(for: .milliseconds(10)) }
+            return requests.count == before ? [] : try XCTUnwrap(requests.last).userMemories
+        }
+        let first = try await ask(date(9, 8))
+        XCTAssertEqual(first.filter { $0.contains("Tema que sigues") }, ["tema_colo_colo: Tema que sigues: Colo-Colo (equipo)"])
+        XCTAssertTrue(first.contains { $0.contains("cocinar") })
+        // El otro nunca se ha mirado: no espera hasta mañana. Después ya no se pide más hoy.
+        let second = try await ask(date(9, 8, 10))
+        XCTAssertEqual(second.filter { $0.contains("Tema que sigues") }, ["tema_bad_bunny: Tema que sigues: Bad Bunny (artista)"])
+        _ = try memory.follow("Lakers", kind: .equipo)
+        let third = try await ask(date(9, 8, 20))
+        XCTAssertEqual(third, [], "Dos veces al día, no más")
+        let tomorrow = try await ask(date(10, 8))
+        XCTAssertEqual(tomorrow.filter { $0.contains("Tema que sigues") }, ["tema_lakers: Tema que sigues: Lakers (equipo)"])
+        let later = try await ask(date(11, 8))
+        XCTAssertEqual(later.filter { $0.contains("Tema que sigues") }, ["tema_colo_colo: Tema que sigues: Colo-Colo (equipo)"], "Vuelve al que lleva más tiempo esperando")
+        // Con la memoria apagada no viaja ninguno.
+        store.updateSettings { $0.novaMemoryEnabled = false }
+        let off = try await ask(date(12, 8))
+        XCTAssertEqual(off, [])
+        FocusLocalStore.flush()
+        XCTAssertEqual(FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes)?.topicsSeen?.count, 3)
+    }
+
     private func draft(_ moment: String, _ kind: String, _ text: String = "Camina 20 minutos antes de estudiar.") -> DayNoteDraft {
         DayNoteDraft(moment: moment, kind: kind, text: text, eventId: nil)
     }

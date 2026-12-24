@@ -200,10 +200,10 @@ final class AssistantUpgradeTests: XCTestCase {
     }
 
     func testEachPersonSeesOnlyWhatTheyMissed() {
-        XCTAssertEqual(WhatsNew.features(since: 77), [.opinions, .research, .bar])
-        XCTAssertEqual(WhatsNew.features(since: 78), [.opinions, .research])
+        XCTAssertEqual(WhatsNew.features(since: 77), [.topics, .opinions, .research, .bar])
+        XCTAssertEqual(WhatsNew.features(since: 78), [.topics, .opinions, .research])
         XCTAssertEqual(WhatsNew.notes(since: 78).count, 1, "Una build que solo corrige algo también lo cuenta")
-        XCTAssertEqual(WhatsNew.features(since: 75), [.opinions, .research, .bar, .alarm], "Quien se saltó una build ve también lo de esa")
+        XCTAssertEqual(WhatsNew.features(since: 75), [.topics, .opinions, .research, .bar, .alarm], "Quien se saltó una build ve también lo de esa")
         XCTAssertEqual(WhatsNew.features(since: 76), WhatsNew.features(since: 75))
         XCTAssertTrue(WhatsNew.features(since: WhatsNew.current).isEmpty)
         XCTAssertFalse(WhatsNew.isPending(seen: WhatsNew.current))
