@@ -349,7 +349,7 @@ struct ConnectedQuestion {
 @MainActor
 enum WhatsNew {
     /// La build donde se estrenó lo que cuenta la hoja.
-    static let current = 74
+    static let current = 75
     /// La que estrenó las conexiones: a quien viene de antes también se le cuentan.
     private static let connections = 63
     private static let key = "focus.v1.newsSeen"

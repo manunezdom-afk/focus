@@ -77,6 +77,7 @@ final class AdviceSettingsUITests: FocusUITestCase {
 
     private func openAdviceSettings() {
         app.buttons["today.settings"].tap()
+        XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 15), "Ajustes no se abrió")
         reveal(app.switches["settings.advice"].firstMatch)
     }
 

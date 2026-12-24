@@ -4,7 +4,7 @@ import Foundation
 /// actividad, como los demás avisos: iOS ya oculta el texto si la persona lo pidió así.
 struct ProactiveAdvice: Identifiable, Equatable {
     enum Destination: String { case today, tasks }
-    enum Kind: String { case tightAgenda, taskWindow, interest }
+    enum Kind: String { case tightAgenda, taskWindow, interest, goals }
 
     static let identifierPrefix = "focus-advice-"
     let id: String

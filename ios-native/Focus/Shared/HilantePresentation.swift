@@ -903,6 +903,12 @@ enum HilantePresentationFixture {
                     }
                     store.refreshHilanteInitiatives()
                 }
+                // Algo con un lugar que está en un mapa: Focus ofrece avisar cuándo salir.
+                if mode == "place" {
+                    let start = day.addingTimeInterval(15.5 * 3600)
+                    _ = store.addEvent(FocusEvent(title: "Dentista", startTime: start, endTime: start.addingTimeInterval(3600), section: .personal,
+                                                  location: "Clínica Santa María"))
+                }
                 // Un día variado: cada cosa con su dibujo.
                 if mode == "drawings" {
                     let plans: [(String, Double, EventSection)] = [

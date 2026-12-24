@@ -874,12 +874,13 @@ struct MiDiaView: View {
                         if let subtitle = event.subtitle, !subtitle.isEmpty {
                             Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
                         }
-                        if let place = event.placeLabel {
-                            Label(place, systemImage: "mappin").font(.caption).foregroundStyle(.secondary)
+                        if let place = event.shownPlace {
+                            HStack(spacing: 4) { Image(systemName: "mappin").accessibilityHidden(true); Text(place) }.font(.caption).foregroundStyle(.secondary)
                         }
                         if event.alertLabel != nil { reminderDetails(event, offsets: event.reminderOffsets ?? []) }
                     }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }.buttonStyle(.plain)
+                LeaveTimeRow(event: event, now: homeNow)
                 if let link = event.link { EventLinkButton(link: link) }
             }
             if event.isReminder == true && event.effectiveSource == .local {

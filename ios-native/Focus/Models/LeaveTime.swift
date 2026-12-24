@@ -1,0 +1,157 @@
+import Foundation
+
+/// Cómo se mueve la persona.
+enum TravelMode: String, Codable, CaseIterable, Identifiable {
+    case driving, transit, walking
+
+    var id: String { rawValue }
+    /// Un modo que esta versión no conoce no puede borrar el resto de los ajustes.
+    init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .driving
+    }
+
+    var label: String {
+        switch self {
+        case .driving: return "En auto"
+        case .transit: return "En transporte público"
+        case .walking: return "Caminando"
+        }
+    }
+    /// «25 min en auto».
+    var phrase: String {
+        switch self {
+        case .driving: return "en auto"
+        case .transit: return "en transporte público"
+        case .walking: return "caminando"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .driving: return "car.fill"
+        case .transit: return "tram.fill"
+        case .walking: return "figure.walk"
+        }
+    }
+}
+
+/// Cuánto se demora en llegar a una actividad y a qué hora conviene salir.
+struct Trip: Codable, Equatable, Identifiable {
+    let eventID: UUID
+    /// Con qué se calculó: si la actividad cambia de hora o de lugar, ya no vale.
+    let start: Date
+    let place: String
+    /// Cómo lo llama Apple Maps: la persona ve a dónde cree Focus que va.
+    let found: String
+    let seconds: TimeInterval
+    /// Con el que se calculó: sin transporte público en la zona, es el auto.
+    let mode: TravelMode
+    let checkedAt: Date
+    /// El lugar de la actividad anterior, cuando se sale desde ahí.
+    var from: String?
+
+    var id: UUID { eventID }
+    var minutes: Int { max(1, Int((seconds / 60).rounded(.up))) }
+
+    var leaveAt: Date { start.addingTimeInterval(-TimeInterval((minutes + LeaveTime.margin) * 60)) }
+
+    func fits(_ event: FocusEvent) -> Bool {
+        event.id == eventID && event.startTime == start && event.placeLabel == place && event.status != .done && event.status != .cancelled
+    }
+}
+
+/// «Sal ahora»: qué actividades lo necesitan y cómo se dice. El tiempo de viaje lo da Apple Maps.
+enum LeaveTime {
+    /// Minutos de aire para llegar, estacionar o esperar el ascensor.
+    static let margin = 10
+    static let window: TimeInterval = 18 * 3600
+    /// Más cerca que esto, el aviso de siempre alcanza.
+    static let shortest = 5
+    /// Un resultado a más horas que estas es casi siempre otro lugar con el mismo nombre.
+    static let longest: TimeInterval = 5 * 3600
+    static let limit = 3
+
+    /// Lo que viene, con un lugar que está en un mapa. Una videollamada no necesita salir de casa.
+    static func upcoming(_ events: [FocusEvent], now: Date) -> [FocusEvent] {
+        Array(events.filter { event in
+            guard event.status != .done, event.status != .cancelled,
+                  event.startTime > now, event.startTime.timeIntervalSince(now) <= window,
+                  event.link?.service == nil, let place = event.placeLabel else { return false }
+            return isOnTheMap(place)
+        }
+        .sorted { ($0.startTime, $0.id.uuidString) < ($1.startTime, $1.id.uuidString) }
+        .prefix(limit))
+    }
+
+    /// Si justo antes está en otra parte, sale desde ahí y no desde donde está ahora.
+    static func previousPlace(to event: FocusEvent, among events: [FocusEvent]) -> String? {
+        events.filter { other in
+            guard other.id != event.id, other.isReminder != true, other.status != .done, other.status != .cancelled,
+                  other.link?.service == nil, let place = other.placeLabel, isOnTheMap(place), place != event.placeLabel else { return false }
+            let end = other.lastsUntil
+            return other.startTime < event.startTime && end <= event.startTime && event.startTime.timeIntervalSince(end) <= 2 * 3600
+        }.max { $0.startTime < $1.startTime }?.placeLabel
+    }
+
+    private static let common: Set<String> = Set("""
+    el la los las un una mi mis tu tus su sus de del en a al y por cerca donde mismo casa hogar departamento depto pieza patio living cocina \
+    trabajo pega oficina colegio escuela liceo universidad u uni facultad campus biblioteca gimnasio gym cancha estadio pileta piscina parque plaza \
+    playa mall tienda supermercado super banco notaria hospital clinica consulta doctor doctora dentista restaurante restaurant cafe bar iglesia \
+    centro sala piso torre edificio local taller calle esquina ciudad pueblo norte sur aca aqui alla ahi afuera online virtual zoom meet teams google \
+    microsoft whatsapp facetime telefono videollamada llamada internet linea lab laboratorio box oficinas
+    """.split(whereSeparator: \.isWhitespace).map(String.init))
+
+    static func words(_ text: String) -> [String] {
+        AboutMe.fold(text).split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+
+    /// «La casa», «sala 4»: quien lo dijo lo entiende, pero buscarlo da cualquier parte.
+    static func isOnTheMap(_ place: String) -> Bool {
+        let text = AboutMe.fold(place).trimmingCharacters(in: .whitespaces)
+        guard text.range(of: #"^(?:(?:el|la|mi|su|tu) )?(?:casa|depto|departamento|oficina|pieza) del? "#, options: .regularExpression) == nil else { return false }
+        if words(place).contains(where: { !common.contains($0) && $0.count > 1 && $0.contains(where: \.isLetter) }) { return true }
+        // «Clínica del Parque» es un nombre; «la cancha del colegio», no.
+        return place.split(whereSeparator: \.isWhitespace).filter { $0.count > 3 && $0.first?.isUppercase == true }.count > 1
+    }
+
+    /// Lo que encontró Apple Maps es lo que se buscaba: comparten alguna palabra propia.
+    static func matches(_ place: String, found: [String?]) -> Bool {
+        let wanted = words(place), own = wanted.filter { !common.contains($0) && $0.count > 2 && $0.contains(where: \.isLetter) }
+        let names = Set(found.compactMap { $0 }.flatMap(words))
+        return (own.isEmpty ? wanted.filter { $0.count > 3 } : own).contains(where: names.contains)
+    }
+
+    // MARK: Cómo se dice
+
+    static func span(_ minutes: Int) -> String { FreeTime.length(minutes) }
+
+    /// Debajo de la actividad, en Hoy.
+    static func line(_ trip: Trip, now: Date, locale: Locale = .current, calendar: Calendar = .current) -> String {
+        let travel = "\(span(trip.minutes)) \(trip.mode.phrase)"
+        if trip.leaveAt <= now { return "Sal ahora · \(travel)" }
+        return "Sal \(NotificationCopy.atClock(trip.leaveAt, locale: locale, timeZone: calendar.timeZone)) · \(travel)"
+    }
+
+    static let title = "Es hora de salir"
+
+    static func body(_ event: FocusEvent, _ trip: Trip, calendar: Calendar = .current) -> String {
+        "\(SpokenTitle(event.title).cited) empieza \(NotificationCopy.atClock(event.startTime, timeZone: calendar.timeZone)). Son \(span(trip.minutes)) \(trip.mode.phrase) hasta \(trip.found)."
+    }
+
+    /// El aviso de cada viaje que todavía sirve. Uno que ya pasó no suena: se ve en Hoy.
+    static func alerts(_ trips: [Trip], events: [FocusEvent], now: Date) -> [LeaveAlert] {
+        let byID = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return trips.compactMap { trip in
+            guard let event = byID[trip.eventID], trip.fits(event), trip.minutes >= shortest, trip.leaveAt > now else { return nil }
+            return LeaveAlert(eventID: event.id, fireDate: trip.leaveAt, title: title, body: body(event, trip))
+        }.sorted { $0.fireDate < $1.fireDate }
+    }
+}
+
+struct LeaveAlert: Equatable, Identifiable {
+    static let identifierPrefix = "focus-leave-"
+    let eventID: UUID
+    let fireDate: Date
+    let title: String
+    let body: String
+    var id: String { Self.identifierPrefix + eventID.uuidString }
+}

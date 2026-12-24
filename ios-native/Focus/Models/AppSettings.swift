@@ -199,6 +199,16 @@ struct AppSettings: Codable, Hashable {
 
     var morningSummaryOn: Bool { morningSummaryEnabled != false }
 
+    /// Avisar a qué hora salir para llegar a tiempo. nil: todavía no se le ofreció; usa la
+    /// ubicación, así que nunca se enciende solo.
+    var leaveAlertsEnabled: Bool?
+    var leaveAlertsOn: Bool { leaveAlertsEnabled == true }
+    /// nil: en auto.
+    var travelMode: TravelMode?
+    /// Lo de ahora en la pantalla de bloqueo y en la Dynamic Island. nil: encendido.
+    var liveActivityEnabled: Bool?
+    var liveActivityOn: Bool { liveActivityEnabled != false }
+
     static let defaults = AppSettings(
         notificationsEnabled: true,
         dailySummaryEnabled: true,

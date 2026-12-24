@@ -399,6 +399,11 @@ extension FocusEvent {
         return shown.isEmpty ? nil : shown.joined(separator: " · ")
     }
 
+    /// El lugar que hace falta leer: «Cena en Casa Piedra» ya lo dice.
+    var shownPlace: String? {
+        placeLabel.flatMap { AboutMe.fold(title).contains(AboutMe.fold($0)) ? nil : $0 }
+    }
+
     private static let callWords: Set<String> = [
         "reunión", "reunion", "meeting", "videollamada", "llamada", "online", "virtual", "en", "línea", "linea", "de", "por", "vía",
         "via", "microsoft", "google", "teams", "zoom", "meet", "webex", "facetime", "whatsapp"

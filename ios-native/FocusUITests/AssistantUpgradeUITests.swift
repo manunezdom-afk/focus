@@ -144,7 +144,7 @@ final class AssistantUpgradeUITests: FocusUITestCase {
         launch(["--whats-new"])
         XCTAssertTrue(element("news.choose").waitForExistence(timeout: 30))
         XCTAssertTrue(element("news.shortcuts").waitForExistence(timeout: 30), "Los mensajes llegan solos")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'También miro el pronóstico'")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Además, en la pantalla de bloqueo'")).firstMatch.waitForExistence(timeout: 20))
         XCTAssertFalse(element("news.todoist").exists, "Las conexiones ya se le contaron")
         screenshot("Novedades de la build 74")
         element("news.choose").tap()

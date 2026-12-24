@@ -29,6 +29,9 @@ struct AboutMeView: View {
                     LabeledContent("Cómo te habla", value: store.settings.novaPersonality.displayName)
                 }
                 .accessibilityIdentifier("about.style")
+                if store.settings.novaMemoryEnabled {
+                    NavigationLink("Tus metas") { GoalsView() }.accessibilityIdentifier("about.goals")
+                }
             }
             ForEach(AboutTopic.allCases.filter { about.known[$0] != nil }) { topic in
                 Section {

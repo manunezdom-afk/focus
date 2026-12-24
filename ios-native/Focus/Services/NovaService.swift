@@ -805,6 +805,7 @@ private struct BackendEventDTO: Encodable {
     let section: String
     let reminderOffsets: [Int]?
     let alarm: Bool?
+    let location: String?
 
     init(local event: FocusEvent) {
         self.id = event.id.uuidString
@@ -814,6 +815,7 @@ private struct BackendEventDTO: Encodable {
         self.endTime = event.displayAsPointInTime ? nil : event.endTime.map(NovaTimeFormatter.formatHourMinute)
         self.reminderOffsets = event.reminderOffsets
         self.alarm = event.alarm == true ? true : nil
+        self.location = event.placeLabel.map { String($0.prefix(160)) }
         self.date = NovaTimeFormatter.formatISODate(from: event.startTime)
         let hour = Calendar.current.component(.hour, from: event.startTime)
         self.section = hour >= 14 ? "evening" : "focus"

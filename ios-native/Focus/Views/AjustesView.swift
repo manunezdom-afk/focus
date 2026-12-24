@@ -61,6 +61,7 @@ struct AjustesView: View {
             connectionsSection
             novaSection
             notificationsSection
+            DayCompanionSettings()
             dayNotesSection
             initiativeSection
             adviceSection
@@ -419,7 +420,7 @@ struct AjustesView: View {
             let denied = notificationStatus == .denied
             // De lo que está en el Calendario del iPhone ya avisa el Calendario.
             let calendarAlerts = denied || store.systemEvents.isEmpty ? "" : "De los eventos de tus otros calendarios te avisa cada app. "
-            Text("\(Self.alertsHint(for: store.settings, denied: denied)) \(calendarAlerts)\(alarmHint)\(denied ? "" : "El resumen de la mañana te cuenta tu día, sin sonido, a la hora que elijas. ")El tono de los avisos sigue el estilo de respuesta que eliges arriba, en Asistente.")
+            Text("\(Self.alertsHint(for: store.settings, denied: denied)) \(calendarAlerts)\(alarmHint)\(denied ? "" : "El resumen de la mañana te cuenta tu día, sin sonido, a la hora que elijas. ")El tono de los avisos es el que eliges arriba, en «Cómo te habla».")
         }
     }
 

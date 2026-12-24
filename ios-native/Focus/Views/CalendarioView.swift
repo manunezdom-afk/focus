@@ -401,7 +401,7 @@ private struct CalendarEventCard: View {
                 if let subtitle = event.subtitle, !subtitle.isEmpty {
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
                 }
-                if let place = event.placeLabel {
+                if let place = event.shownPlace {
                     Label(place, systemImage: "mappin")
                         .font(.caption).foregroundStyle(.secondary)
                 }

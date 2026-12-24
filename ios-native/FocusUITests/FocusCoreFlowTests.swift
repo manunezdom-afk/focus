@@ -1114,7 +1114,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(element("news.later").isHittable, "Se puede cerrar desde el primer momento")
         let todoist = element("news.todoist")
         XCTAssertTrue(todoist.waitForExistence(timeout: 20), "Los mensajes llegan solos")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tú eliges cuáles'")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Tú eliges cuáles'")).firstMatch.waitForExistence(timeout: 20))
         screenshot("Novedades")
         XCTAssertFalse(element("news.gmail").exists, "Gmail no se anuncia hasta que funcione")
         XCTAssertTrue(todoist.isHittable)

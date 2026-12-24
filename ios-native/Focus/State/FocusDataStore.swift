@@ -5103,6 +5103,11 @@ final class FocusDataStore: ObservableObject {
     var connections = ConnectionsStore.shared { didSet { followGoogle() } }
     /// Lo que Focus le escribe durante el día: ver «Mensajes del día».
     @Published private(set) var dayNotes = DayNoteBook()
+    /// Cuánto se demora en llegar a lo que viene. Se calcula con la app abierta.
+    @Published private(set) var trips: [Trip] = []
+    /// Cuántas veces por semana quiere cada meta, y lo que dijo que no hizo.
+    @Published private(set) var goalBook = GoalBook()
+    private var tripsTask: Task<Void, Never>?
     private var dayNotesTask: Task<Void, Never>?
     /// Una sesión vencida se renueva al abrir la app: con ella no se insiste.
     private var dayNotesRejectedToken: String?
@@ -5319,6 +5324,8 @@ final class FocusDataStore: ObservableObject {
         self.novaMessages = FocusLocalStore.load([NovaMessage].self, forKey: .novaMessages) ?? []
         self.hilanteInitiatives = FocusLocalStore.load([HilanteInitiative].self, forKey: .hilanteInitiatives) ?? []
         self.dayNotes = FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()
+        self.trips = FocusLocalStore.load([Trip].self, forKey: .trips) ?? []
+        self.goalBook = FocusLocalStore.load(GoalBook.self, forKey: .goals) ?? GoalBook()
         self.settings = FocusLocalStore.load(AppSettings.self, forKey: .settings)
             ?? .defaults
 
@@ -5988,6 +5995,9 @@ final class FocusDataStore: ObservableObject {
         dayNotesTask?.cancel()
         dayNotesTask = nil
         dayNotes = FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()
+        tripsTask?.cancel()
+        trips = FocusLocalStore.load([Trip].self, forKey: .trips) ?? []
+        goalBook = FocusLocalStore.load(GoalBook.self, forKey: .goals) ?? GoalBook()
         let saved = FocusLocalStore.load(AppSettings.self, forKey: .settings)
         settings = saved ?? .defaults
         if saved == nil, let guestChoices { carryChoices(from: guestChoices) }
@@ -6408,12 +6418,71 @@ final class FocusDataStore: ObservableObject {
     /// refrescarse solo si algo cambió. Se llama cada vez que se guarda un
     /// cambio y al volver a la app; es barato (pocos KB).
     func syncWidgetSnapshot() {
+        followAgenda()
         guard Self.sharesWithWidgets else { return }
         let snapshot = WidgetFeed.snapshot(events: events, systemEvents: systemEvents, tasks: tasks,
                                            owner: widgetOwner, name: personName, now: Date())
         if WidgetBridge.save(snapshot, to: WidgetBridge.defaults) {
             WidgetCenter.shared.reloadAllTimelines()
         }
+    }
+
+    // MARK: - Hora de salir y pantalla de bloqueo
+
+    private static let showsLiveActivities = sharesWithWidgets || CommandLine.arguments.contains("--live-preview")
+
+    /// Las dos siguen a la agenda: cada cambio las pone al día.
+    private func followAgenda() {
+        if Self.showsLiveActivities {
+            DayActivityService.shared.synchronize(settings.liveActivityOn ? WidgetFeed.activity(agendaWithSystemEvents) : [], owner: widgetOwner)
+        }
+        refreshTrips()
+    }
+
+    /// El viaje a una actividad, si todavía vale para esa hora y ese lugar.
+    func trip(to event: FocusEvent) -> Trip? {
+        guard settings.leaveAlertsOn else { return nil }
+        return trips.first { $0.fits(event) }
+    }
+
+    /// Lo primero que viene con un lugar conocido: ahí se ofrece avisar cuándo salir.
+    func offersLeaveAlert(for event: FocusEvent, now: Date = Date()) -> Bool {
+        settings.leaveAlertsEnabled == nil && !HomeCity.shared.isDenied && LeaveTime.upcoming(agendaWithSystemEvents, now: now).first?.id == event.id
+    }
+
+    func declineLeaveAlerts() { updateSettings { $0.leaveAlertsEnabled = false } }
+
+    /// Pide la ubicación y calcula. `false`: no la permitió, así que queda como estaba.
+    func enableLeaveAlerts() async -> Bool {
+        let generation = accountGeneration
+        guard await HomeCity.shared.allow(), accountGeneration == generation, updateSettings({ $0.leaveAlertsEnabled = true }) else { return false }
+        await tripsTask?.value
+        return true
+    }
+
+    /// Pregunta otra vez cuánto se demora en llegar. Espera un momento: guardar un plan son varios cambios seguidos.
+    func refreshTrips() {
+        tripsTask?.cancel()
+        let now = NovaResponder.referenceNow, agenda = agendaWithSystemEvents
+        let next = settings.leaveAlertsOn ? LeaveTime.upcoming(agenda, now: now) : []
+        guard !next.isEmpty else {
+            if !trips.isEmpty { save(trips: []) }
+            return
+        }
+        let generation = accountGeneration, mode = settings.travelMode ?? .driving, known = trips
+        tripsTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            let found = await TravelTimes.shared.trips(for: next, among: agenda, mode: mode, known: known, now: now)
+            guard let self, !Task.isCancelled, self.accountGeneration == generation, self.trips != found else { return }
+            self.save(trips: found)
+        }
+    }
+
+    private func save(trips next: [Trip]) {
+        trips = next
+        FocusLocalStore.save(next, forKey: .trips)
+        resyncAllLocalNotifications()
     }
 
     /// Aplica lo que se marcó fuera de la app mientras Focus estaba cerrado:
@@ -6806,7 +6875,8 @@ final class FocusDataStore: ObservableObject {
             // mensaje de Focus. Los pendientes y consejos esperan a que ya exista. Con
             // los avisos apagados, una alarma que el iPhone puede poner no lo necesita.
             let ringsAlone = !self.settings.remindersEnabled && [.authorized, .notDetermined].contains(AlarmService.shared.access)
-            let hasReminders = !ringsAlone
+            let leaves = self.settings.leaveAlertsOn && !self.trips.isEmpty
+            let hasReminders = leaves || !ringsAlone
                 && !LocalNotificationService.plannedWindow(events: events, now: Date(), capacity: 1, standard: standard).isEmpty
             let service = LocalNotificationService.shared
             let status = await service.currentStatus()
@@ -6828,16 +6898,24 @@ final class FocusDataStore: ObservableObject {
                 events: self.agendaWithSystemEvents, tasks: self.tasks, minutes: self.morningSummaryTime,
                 name: name, style: style, now: Date(), skippingEmptyDays: self.settings.morningSummaryEnabled == nil
             ) : []
+            // Un consejo cuenta como uno de los mensajes que aceptó recibir ese día.
+            let messages = self.dayNotes.notes.map(\.at), limit = wantsNotes ? self.settings.dayNotesLimit : .max
+            func fits(_ date: Date, beside extra: [Date] = []) -> Bool { ProactiveAdvice.fits(date, beside: messages + extra, limit: limit) }
+            // El domingo, cómo le fue con lo que quiere lograr.
+            let sunday = allowed && wantsAdvice ? [Goals.sundayTip(
+                Goals.all(in: self.aboutMe, book: self.goalBook), events: self.agendaWithSystemEvents, book: self.goalBook, now: Date()
+            )].compactMap { $0 }.filter { fits($0.fireDate) } : []
             let tips = allowed && wantsAdvice ? ProactiveAdvice.plan(
                 events: self.events + self.systemEvents, tasks: self.tasks,
                 kinds: self.settings.adviceKinds, interest: self.settings.adviceInterest, standard: standard,
-                others: summaries.map(\.fireDate) + notes.map(\.at), about: self.aboutMe
-            ).filter { wantsNotes ? ProactiveAdvice.fits($0.fireDate, beside: self.dayNotes.notes.map(\.at), limit: self.settings.dayNotesLimit) : true } : []
+                others: summaries.map(\.fireDate) + notes.map(\.at) + sunday.map(\.fireDate), about: self.aboutMe
+            ).filter { fits($0.fireDate, beside: sunday.map(\.fireDate)) } : []
             var plan = LocalNotificationService.QueuePlan(
                 events: allowed ? events : [], standardAlerts: standard,
                 tasks: allowed && self.settings.remindersEnabled ? self.tasks : [],
-                advice: tips, summaries: summaries,
+                advice: tips + sunday, summaries: summaries,
                 notes: allowed ? notes : [],
+                departures: allowed && self.settings.leaveAlertsOn ? LeaveTime.alerts(self.trips, events: self.agendaWithSystemEvents, now: Date()) : [],
                 style: style, name: name,
                 offeredSeries: self.hilanteInitiativeEnabled ? Set(DailySeries.all(in: events).map(\.last.id)).subtracting(self.unwantedSeries) : []
             )
@@ -7718,6 +7796,49 @@ final class FocusDataStore: ObservableObject {
         FreeTime.days(events: events + systemEvents, tasks: tasks, about: about, now: NovaResponder.referenceNow, calendar: .current)
     }
 
+    // MARK: - Metas
+
+    func goalProgress(about: AboutMe? = nil, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> [Goals.Progress] {
+        Goals.progress(Goals.all(in: about ?? aboutMe, book: goalBook), events: agendaWithSystemEvents, book: goalBook, now: now, calendar: calendar)
+    }
+
+    private func nextGoalStep(about: AboutMe, now: Date, calendar: Calendar) -> Goals.Step? {
+        let progress = goalProgress(about: about, now: now, calendar: calendar)
+        guard !progress.isEmpty else { return nil }
+        let days = FreeTime.days(events: agendaWithSystemEvents, tasks: [], about: about, now: now, calendar: calendar)
+        return Goals.step(progress, days: days, best: about.bestPart?.hours, initiatives: hilanteInitiatives, now: now, calendar: calendar)
+    }
+
+    /// El próximo rato de la semana donde cabe esta meta.
+    func freeSlot(for item: Goals.Progress, about: AboutMe, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> DateInterval? {
+        let days = FreeTime.days(events: agendaWithSystemEvents, tasks: [], about: about, now: now, calendar: calendar)
+        return Goals.slot(for: item, in: days, best: about.bestPart?.hours, now: now, calendar: calendar)
+    }
+
+    @discardableResult
+    func schedule(_ goal: Goal, at slot: DateInterval) -> Bool {
+        addEvent(FocusEvent(title: goal.block, startTime: slot.start, endTime: slot.end, section: goal.section))
+    }
+
+    func setGoalTarget(_ goal: Goal, _ times: Int) {
+        updateGoals { $0.targets[goal.id] = min(max(times, Goals.range.lowerBound), Goals.range.upperBound) }
+    }
+
+    func markGoalEvent(_ id: UUID, done: Bool, now: Date = Date()) {
+        updateGoals { $0.skipped[id] = done ? nil : now }
+    }
+
+    private func updateGoals(_ change: (inout GoalBook) -> Void) {
+        var next = goalBook
+        change(&next)
+        next.skipped = next.skipped.filter { Date().timeIntervalSince($0.value) < 30 * 86_400 }
+        guard next != goalBook else { return }
+        goalBook = next
+        FocusLocalStore.save(next, forKey: .goals)
+        HapticManager.shared.tick()
+        resyncAllLocalNotifications()
+    }
+
     /// Las que no quiso seguir: dijo que no, o borró lo que quedaba.
     private var unwantedSeries: Set<UUID> {
         HilanteInitiativePlanner.declinedSeries(hilanteInitiatives).union(FocusLocalStore.load([UUID].self, forKey: .endedSeries) ?? [])
@@ -7772,7 +7893,9 @@ final class FocusDataStore: ObservableObject {
                 habits: settings.habitProposalsOn ? learnedHabits(now: now, calendar: calendar) : [],
                 lead: HilanteInitiativePlanner.lead(usual: usualReminderLead(now: now, calendar: calendar)),
                 endingSeries: endingSeries, about: about,
-                connected: connections.justRead(now: now)
+                connected: connections.justRead(now: now),
+                goal: nextGoalStep(about: about, now: now, calendar: calendar),
+                goalRecap: Goals.recap(goalProgress(about: about, now: now, calendar: calendar), now: now, calendar: calendar)
             ).filter { !known.contains($0.id) }
             if let note = candidates.first(where: { $0.proposal == nil }) { fresh.append(note) }
             let proposalsToday = hilanteInitiatives.filter {
@@ -10992,7 +11115,8 @@ final class FocusDataStore: ObservableObject {
         localSaveError = nil
         settings = copy
         HapticManager.shared.tick()
-        if before.preferredName != settings.preferredName { syncWidgetSnapshot() }
+        if before.preferredName != settings.preferredName || before.liveActivityEnabled != settings.liveActivityEnabled ||
+            before.leaveAlertsEnabled != settings.leaveAlertsEnabled || before.travelMode != settings.travelMode { syncWidgetSnapshot() }
         if before.remindersEnabled != settings.remindersEnabled ||
             before.proactiveAdviceEnabled != settings.proactiveAdviceEnabled || before.adviceTopic != settings.adviceTopic ||
             before.adviceInterest != settings.adviceInterest ||
@@ -11046,6 +11170,9 @@ final class FocusDataStore: ObservableObject {
         dayNotesTask?.cancel()
         dayNotesTask = nil
         dayNotes = DayNoteBook()
+        tripsTask?.cancel()
+        trips = []
+        goalBook = GoalBook()
         homeReplyState = nil
         homeReplyPhase = .hidden
         settings = .defaults

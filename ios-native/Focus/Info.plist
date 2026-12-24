@@ -32,7 +32,7 @@
 
 	<!-- Permission strings (mic + speech + calendario). -->
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Focus mira en qué ciudad estás, solo cuando lo pides, para recomendarte lugares cerca. Guarda la ciudad, no tu ubicación exacta.</string>
+	<string>Con ella Focus te recomienda lugares cerca y, si lo activas, te avisa a qué hora salir para llegar a tiempo. Guarda la ciudad y los minutos de viaje, no tu ubicación exacta.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Focus usa la cámara cuando quieres agendar desde una foto, como una invitación o un horario. La foto se lee en tu iPhone: no se guarda ni se envía.</string>
 	<key>NSMicrophoneUsageDescription</key>

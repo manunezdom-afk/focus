@@ -16,6 +16,7 @@ struct FreeTimeView: View {
             let days = store.freeDays(about: about)
             VStack(alignment: .leading, spacing: 24) {
                 summary(days)
+                if store.settings.novaMemoryEnabled { GoalsCard(about: about) }
                 ForEach(days) { section($0) }
                 if store.settings.novaMemoryEnabled, let topic = [AboutTopic.ritmo, .horario].first(where: about.missing.contains) { question(topic) }
                 Text("Cuenta tu agenda y lo que Focus sabe de ti: a qué hora te levantas, tus horas ocupadas y lo que quieres dejar libre.")

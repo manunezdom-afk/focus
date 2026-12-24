@@ -54,7 +54,7 @@ enum FocusAlerts {
 
     static func isOurs(_ identifier: String) -> Bool {
         [eventReminderPrefix, snoozePrefix, TaskAlert.identifierPrefix, MorningSummary.identifierPrefix,
-         ProactiveAdvice.identifierPrefix, DayNote.identifierPrefix].contains { identifier.hasPrefix($0) }
+         ProactiveAdvice.identifierPrefix, DayNote.identifierPrefix, LeaveAlert.identifierPrefix].contains { identifier.hasPrefix($0) }
     }
 
     static func trigger(at date: Date) -> UNCalendarNotificationTrigger {
@@ -148,6 +148,16 @@ enum FocusAlerts {
         )
     }
 
+    /// Al tocarlo lleva a la actividad, igual que su recordatorio.
+    static func leaveRequest(_ alert: LeaveAlert, owner: String) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = alert.title
+        content.body = alert.body
+        content.sound = .default
+        content.userInfo = ["eventId": alert.eventID.uuidString, "owner": owner]
+        return UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger(at: alert.fireDate))
+    }
+
     /// Un aviso pospuesto sigue en pie mientras aquello exista, siga sin
     /// hacer y no haya cambiado de hora.
     static func snoozeStillValid(_ info: [AnyHashable: Any], owner: String, events: [UUID: FocusEvent],
@@ -230,6 +240,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         var summaries: [MorningSummary] = []
         /// Lo que Focus escribe durante el día, ya redactado.
         var notes: [DayNote] = []
+        /// «Es hora de salir», con el tiempo de viaje ya calculado.
+        var departures: [LeaveAlert] = []
         /// Estilo elegido para el asistente: da el tono de los avisos.
         var style: NovaPersonality = .focus
         var name: String? = nil
@@ -439,6 +451,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         }
         desired.append(contentsOf: share.summaries.map { FocusAlerts.summaryRequest($0, owner: snapshot.owner) })
         desired.append(contentsOf: share.notes.map { FocusAlerts.noteRequest($0, owner: snapshot.owner) })
+        desired.append(contentsOf: share.departures.filter { !markedEvents.contains($0.eventID) }.map { FocusAlerts.leaveRequest($0, owner: snapshot.markOwner) })
         var reserved = bookings.filter { $0.value <= now && now.timeIntervalSince($0.value) < 2 * 86_400 }
         for tip in share.tips { reserved[tip.id] = tip.fireDate }
         if bookings == reserved || FocusLocalStore.saveSync(reserved, forKey: .adviceBookings) {
@@ -476,6 +489,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         var summaries: [MorningSummary]
         var notes: [DayNote]
         var tips: [ProactiveAdvice]
+        var departures: [LeaveAlert] = []
         var alerts: [FocusAlerts.Planned]
     }
 
@@ -489,12 +503,13 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let summaries = Array(plan.summaries.filter { $0.fireDate > now }.prefix(min(MorningSummary.daysAhead, available)))
         let notes = Array(plan.notes.filter { $0.at > now }.sorted { $0.at < $1.at }.prefix(max(0, min(6, available - summaries.count))))
         let tips = availableAdvice(plan.advice, bookings: bookings, now: now, capacity: available - summaries.count - notes.count)
+        let departures = Array(plan.departures.filter { $0.fireDate > now }.prefix(max(0, available - summaries.count - notes.count - tips.count)))
         let alerts = FocusAlerts.plannedAlerts(
             reminders: plannedWindow(events: events, now: now, capacity: 64, standard: plan.standardAlerts),
             tasks: TaskAlert.plan(tasks: tasks, events: events, now: now),
-            capacity: available - summaries.count - notes.count - tips.count
+            capacity: available - summaries.count - notes.count - tips.count - departures.count
         )
-        return Share(summaries: summaries, notes: notes, tips: tips, alerts: alerts)
+        return Share(summaries: summaries, notes: notes, tips: tips, departures: departures, alerts: alerts)
     }
 
     /// Con Focus abierto ya se ve lo de ahora: se retiran los consejos, mensajes y
@@ -503,7 +518,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     static func stale(_ delivered: [(id: String, at: Date)], now: Date) -> [String] {
         delivered.filter { item in
             now.timeIntervalSince(item.at) >= 3600
-                && [ProactiveAdvice.identifierPrefix, MorningSummary.identifierPrefix, DayNote.identifierPrefix].contains { item.id.hasPrefix($0) }
+                && [ProactiveAdvice.identifierPrefix, MorningSummary.identifierPrefix, DayNote.identifierPrefix, LeaveAlert.identifierPrefix].contains { item.id.hasPrefix($0) }
         }.map(\.id)
     }
 

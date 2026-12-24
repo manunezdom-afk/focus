@@ -31,10 +31,12 @@ struct WhatsNewView: View {
     }
 
     enum Feature: String, CaseIterable, Hashable {
-        case photo, style, shortcuts
+        case leave, goals, photo, style, shortcuts
 
         var title: String {
             switch self {
+            case .leave: return "Te digo cuándo salir"
+            case .goals: return "Te ayudo con tus metas"
             case .photo: return "Mándame una foto"
             case .style: return "Elige cómo te hablo"
             case .shortcuts: return "Háblame sin buscar la app"
@@ -43,6 +45,8 @@ struct WhatsNewView: View {
 
         var detail: String {
             switch self {
+            case .leave: return "Si una actividad tiene lugar, calculo el viaje con el tráfico y te aviso a qué hora salir. Lo activas en Hoy."
+            case .goals: return "Cada semana te propongo ratos concretos para lo que quieres lograr, y el domingo te cuento cómo te fue."
             case .photo: return "Una invitación, un horario o un calendario de pruebas: te propongo lo que tenga fecha. Es la cámara al lado del micrófono."
             case .style: return "Directo, cercano, exigente o estratégico. Y cuánto te escribo."
             case .shortcuts: return "Con Siri, con el botón de acción o desde el Centro de control."
@@ -51,25 +55,25 @@ struct WhatsNewView: View {
 
         var symbol: String {
             switch self {
+            case .leave: return "car"
+            case .goals: return "flag"
             case .photo: return "camera"
             case .style: return "text.bubble"
             case .shortcuts: return "mic"
             }
         }
 
-        /// La cámara está en la pantalla de atrás: ahí no hay nada que abrir.
-        var opensPage: Bool { self != .photo }
+        /// La cámara y la hora de salir están en la pantalla de atrás: ahí no hay nada que abrir.
+        var opensPage: Bool { self != .photo && self != .leave }
     }
 
     static func messages(name: String?, connectors: [Connector] = []) -> [Message] {
         var all: [Message] = [.text("\(name.map { "Hola, \($0)" } ?? "Hola"). Tengo cosas nuevas para ti.")]
         all += Feature.allCases.map(Message.feature)
-        all.append(.text("También miro el pronóstico antes de recomendarte un día: si va a llover, no te mando a la playa."))
+        all.append(.text("Además, en la pantalla de bloqueo ves lo que estás haciendo y qué sigue, y miro el pronóstico antes de recomendarte un día."))
         guard !connectors.isEmpty else { return all }
-        all.append(.text("Y puedes conectarme con las apps que ya usas. Así conozco mejor tus días y te ayudo con todo junto."))
-        all += connectors.map(Message.connector)
-        all.append(.text("Tú eliges cuáles. Solo leo, nunca cambio nada ahí, y puedes desconectarlas cuando quieras."))
-        return all
+        all.append(.text("Y puedes conectarme con las apps que ya usas. Tú eliges cuáles: solo leo, nunca cambio nada ahí."))
+        return all + connectors.map(Message.connector)
     }
 
     private var messages: [Message] { Self.messages(name: name, connectors: connectors) }
@@ -110,6 +114,7 @@ struct WhatsNewView: View {
                 case .all: ConnectionsView()
                 case .one(let connector): ConnectorView(connector: connector)
                 case .feature(.shortcuts): ShortcutsHelpView()
+                case .feature(.goals): GoalsView()
                 case .feature: AssistantStyleView()
                 }
             }

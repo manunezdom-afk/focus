@@ -130,7 +130,7 @@ enum WidgetBridge {
 /// Lo que la app deja a la vista de los widgets: actividades de los próximos
 /// días y pendientes sin hacer. Sin notas, lugares ni nada más.
 struct WidgetSnapshot: Codable, Equatable {
-    struct Event: Codable, Equatable, Identifiable {
+    struct Event: Codable, Hashable, Identifiable {
         var id: UUID
         var title: String
         var start: Date

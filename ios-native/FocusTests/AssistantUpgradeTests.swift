@@ -186,6 +186,7 @@ final class AssistantUpgradeTests: XCTestCase {
         XCTAssertTrue(WhatsNew.isPending(seen: 63, isNewPerson: false))
         let short = WhatsNewView.messages(name: "Sofía")
         XCTAssertEqual(short.first, .text("Hola, Sofía. Tengo cosas nuevas para ti."))
+        XCTAssertLessThanOrEqual(short.count, 7, "Más que eso no se lee")
         XCTAssertTrue(short.contains(.feature(.photo)) && short.contains(.feature(.style)) && short.contains(.feature(.shortcuts)))
         XCTAssertFalse(short.contains { if case .connector = $0 { true } else { false } })
         XCTAssertTrue(WhatsNewView.messages(name: nil, connectors: [.todoist]).contains(.connector(.todoist)))

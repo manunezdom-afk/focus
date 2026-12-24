@@ -1,0 +1,259 @@
+import XCTest
+@testable import Focus
+
+/// Lo que estrena la build 75: a qué hora salir, lo de ahora en la pantalla de bloqueo y las metas.
+@MainActor
+final class DayCompanionTests: XCTestCase {
+    private var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = TimeZone(identifier: "America/Santiago")!
+        value.locale = Locale(identifier: "es_ES")
+        return value
+    }
+
+    /// Marzo de 2026: el 9 es lunes y el 15, domingo.
+    private func date(_ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 3, day: day, hour: hour, minute: minute))!
+    }
+
+    private func event(_ title: String, _ start: Date, minutes: Int? = 60, section: EventSection = .personal, place: String? = nil,
+                       reminder: Bool = false, status: EventStatus? = nil) -> FocusEvent {
+        var value = FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(TimeInterval((minutes ?? 5) * 60)), section: section,
+                               location: place, isReminder: reminder ? true : nil, inferredDuration: minutes == nil ? true : nil)
+        if let status { value.status = status }
+        return value
+    }
+
+    private func trip(_ event: FocusEvent, minutes: Int, mode: TravelMode = .driving) -> Trip {
+        Trip(eventID: event.id, start: event.startTime, place: event.placeLabel ?? "", found: event.placeLabel ?? "", seconds: TimeInterval(minutes * 60), mode: mode, checkedAt: event.startTime)
+    }
+
+    // MARK: Hora de salir
+
+    func testOnlyRealPlacesNeedATrip() {
+        for place in ["Costanera Center", "Clínica Santa María", "Clínica del Parque", "Avenida Providencia 1234", "Estadio Nacional"] {
+            XCTAssertTrue(LeaveTime.isOnTheMap(place), place)
+        }
+        for place in ["casa", "la oficina", "Casa de Tomás", "sala 4", "gimnasio", "en mi casa", "la cancha del colegio", "Zoom"] {
+            XCTAssertFalse(LeaveTime.isOnTheMap(place), place)
+        }
+    }
+
+    func testTheTripIsForWhatComesNext() {
+        let now = date(10, 10)
+        let dentist = event("Dentista", date(10, 15, 30), place: "Clínica Santa María")
+        let call = event("Reunión", date(10, 12), place: "https://zoom.us/j/123")
+        let later = event("Cena", date(12, 21), place: "Mestizo Vitacura")
+        let past = event("Desayuno", date(10, 8), place: "Café Literario")
+        let done = event("Médico", date(10, 11), place: "Clínica Alemana", status: .done)
+        XCTAssertEqual(LeaveTime.upcoming([later, call, dentist, past, done], now: now).map(\.title), ["Dentista"])
+        let many = (0..<5).map { event("Vuelta \($0)", date(10, 12 + $0), place: "Parque Araucano") }
+        XCTAssertEqual(LeaveTime.upcoming(many, now: now).count, LeaveTime.limit)
+    }
+
+    func testItLeavesFromThePreviousActivityWhenThatEndsJustBefore() {
+        let dentist = event("Dentista", date(10, 15, 30), place: "Clínica Santa María")
+        let lunch = event("Almuerzo", date(10, 14), place: "Costanera Center")
+        let breakfast = event("Desayuno", date(10, 9), place: "Café Literario")
+        XCTAssertEqual(LeaveTime.previousPlace(to: dentist, among: [breakfast, lunch, dentist]), "Costanera Center")
+        XCTAssertNil(LeaveTime.previousPlace(to: dentist, among: [breakfast, dentist]), "Seis horas antes ya no está ahí")
+        XCTAssertNil(LeaveTime.previousPlace(to: dentist, among: [event("Clase", date(10, 14), place: "Zoom"), dentist]))
+    }
+
+    func testAPlaceThatDoesNotMatchIsNotUsed() {
+        XCTAssertTrue(LeaveTime.matches("Clínica Santa María", found: ["Clínica Santa Maria", "Avenida Santa María"]))
+        XCTAssertTrue(LeaveTime.matches("Avenida Providencia 1234", found: [nil, "Av. Providencia", "Santiago"]))
+        XCTAssertFalse(LeaveTime.matches("Mestizo Vitacura", found: ["Farmacia Cruz Verde", "Apoquindo"]))
+    }
+
+    func testTheHourToLeaveLeavesSomeMargin() {
+        let dentist = event("Dentista", date(10, 15, 30), place: "Clínica Santa María"), ride = trip(dentist, minutes: 25)
+        XCTAssertEqual(ride.leaveAt, date(10, 14, 55))
+        XCTAssertEqual(LeaveTime.line(ride, now: date(10, 10), locale: Locale(identifier: "es_ES"), calendar: calendar), "Sal a las 14:55 · 25 min en auto")
+        XCTAssertEqual(LeaveTime.line(ride, now: date(10, 15), calendar: calendar), "Sal ahora · 25 min en auto")
+        XCTAssertTrue(ride.fits(dentist))
+        var moved = dentist
+        moved.startTime = date(10, 17)
+        XCTAssertFalse(ride.fits(moved), "Con otra hora, el viaje se calcula otra vez")
+        moved = dentist
+        moved.location = "Clínica Alemana"
+        XCTAssertFalse(ride.fits(moved))
+    }
+
+    func testTheAlertSaysWhereAndHowLong() throws {
+        let dentist = event("Dentista", date(10, 15, 30), place: "Clínica Santa María")
+        let alert = try XCTUnwrap(LeaveTime.alerts([trip(dentist, minutes: 25)], events: [dentist], now: date(10, 10)).first)
+        XCTAssertEqual(alert.fireDate, date(10, 14, 55))
+        XCTAssertTrue(alert.body.contains("25 min en auto hasta Clínica Santa María"), alert.body)
+        XCTAssertTrue(FocusAlerts.isOurs(alert.id))
+        XCTAssertTrue(LeaveTime.alerts([trip(dentist, minutes: 25)], events: [dentist], now: date(10, 15)).isEmpty, "La hora ya pasó")
+        XCTAssertTrue(LeaveTime.alerts([trip(dentist, minutes: 3)], events: [dentist], now: date(10, 10)).isEmpty, "Está al lado")
+        XCTAssertTrue(LeaveTime.alerts([trip(dentist, minutes: 25)], events: [], now: date(10, 10)).isEmpty, "La actividad se borró")
+        let request = FocusAlerts.leaveRequest(alert, owner: "qa")
+        XCTAssertEqual(request.content.userInfo["eventId"] as? String, dentist.id.uuidString)
+        XCTAssertEqual(request.content.userInfo["owner"] as? String, "qa")
+    }
+
+    func testTheAlertToLeaveKeepsItsPlaceInTheQueue() {
+        let events = (0..<80).map { event("Cosa \($0)", date(11, 8).addingTimeInterval(TimeInterval($0 * 3600))) }
+        let dentist = event("Dentista", date(10, 15, 30), place: "Clínica Santa María")
+        var plan = LocalNotificationService.QueuePlan(events: events)
+        plan.departures = LeaveTime.alerts([trip(dentist, minutes: 25)], events: [dentist], now: date(10, 10))
+        let share = LocalNotificationService.share(plan, events: events, tasks: [], bookings: [:], available: 64, now: date(10, 10))
+        XCTAssertEqual(share.departures.count, 1)
+        XCTAssertEqual(share.departures.count + share.alerts.count, 64)
+    }
+
+    func testAWayToTravelThisVersionDoesNotKnowKeepsTheOtherSettings() throws {
+        var settings = AppSettings.defaults
+        XCTAssertFalse(settings.leaveAlertsOn, "Usa la ubicación: nunca se enciende solo")
+        XCTAssertTrue(settings.liveActivityOn)
+        settings.travelMode = .walking
+        settings.leaveAlertsEnabled = true
+        let data = String(decoding: try JSONEncoder().encode(settings), as: UTF8.self)
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: Data(data.utf8)).travelMode, .walking)
+        let future = try JSONDecoder().decode(AppSettings.self, from: Data(data.replacingOccurrences(of: "\"walking\"", with: "\"bici\"").utf8))
+        XCTAssertEqual(future.travelMode, .driving)
+        XCTAssertTrue(future.leaveAlertsOn)
+    }
+
+    func testAPlaceAlreadyInTheTitleIsNotRepeated() {
+        XCTAssertNil(event("Cena en Costanera Center", date(10, 20), place: "Costanera Center").shownPlace)
+        XCTAssertEqual(event("Cena", date(10, 20), place: "Costanera Center").shownPlace, "Costanera Center")
+    }
+
+    // MARK: Pantalla de bloqueo
+
+    private func shown(_ events: [FocusEvent], _ now: Date) -> (live: String?, next: String?, later: String?) {
+        let states = DayActivityPlan.states(WidgetFeed.activity(events), now: now)
+        return (states.live?.now.title, states.live?.next?.title, states.later?.now.title)
+    }
+
+    func testTheLockScreenShowsWhatIsHappeningAndWhatFollows() {
+        let day = [event("Clase", date(10, 10), minutes: 90, section: .estudio), event("Almuerzo", date(10, 13)), event("Llamar al banco", date(10, 12), reminder: true),
+                   event("Entrenar", date(10, 19), section: .entrenamiento)]
+        var now = shown(day, date(10, 10, 30))
+        XCTAssertEqual([now.live, now.next, now.later], ["Clase", "Almuerzo", "Almuerzo"])
+        now = shown(day, date(10, 9, 30))
+        XCTAssertEqual([now.live, now.next, now.later], ["Clase", "Almuerzo", "Almuerzo"], "Desde una hora antes")
+        now = shown(day, date(10, 8))
+        XCTAssertEqual([now.live, now.next, now.later], [nil, nil, "Clase"], "Falta mucho: queda programada")
+        now = shown(day, date(10, 21))
+        XCTAssertEqual([now.live, now.next, now.later], [nil, nil, nil])
+    }
+
+    func testWhatIsDoneOrTooLongDoesNotGoToTheLockScreen() {
+        XCTAssertNil(shown([event("Clase", date(10, 10), status: .done)], date(10, 10, 10)).live)
+        XCTAssertNil(shown([event("Viaje", date(10, 8), minutes: 900)], date(10, 10)).live)
+    }
+
+    func testTheLockScreenChangesByItselfWhenItStarts() throws {
+        let state = try XCTUnwrap(DayActivityPlan.states(WidgetFeed.activity([event("Clase", date(10, 10), minutes: 90)]), now: date(10, 9, 30)).live)
+        XCTAssertEqual(DayActivityPlan.staleDate(state, now: date(10, 9, 30)), date(10, 10))
+        XCTAssertEqual(DayActivityPlan.phase(of: state.now, at: date(10, 9, 30)), .upcoming)
+        // iOS la redibuja a esa hora, a veces una fracción de segundo antes.
+        XCTAssertEqual(DayActivityPlan.phase(of: state.now, at: date(10, 10).addingTimeInterval(-0.2), isStale: true), .ongoing)
+        XCTAssertEqual(DayActivityPlan.staleDate(state, now: date(10, 10, 5)), date(10, 11, 30))
+        XCTAssertEqual(DayActivityPlan.phase(of: state.now, at: date(10, 11, 30).addingTimeInterval(-0.2), isStale: true), .finished)
+        let open = try XCTUnwrap(DayActivityPlan.states(WidgetFeed.activity([event("Buscar a mi hermano", date(10, 10), minutes: nil)]), now: date(10, 10, 5)).live)
+        XCTAssertNil(open.now.end, "Sin término conocido no se inventa una cuenta atrás")
+        XCTAssertEqual(DayActivityPlan.phase(of: open.now, at: date(10, 10, 5)), .ongoing)
+    }
+
+    // MARK: Metas
+
+    private func about(_ goals: [String], own: String? = nil) -> AboutMe {
+        let options = AboutTopic.metas.options.filter { goals.contains($0.id) }
+        var memories = options.map { NovaMemory(category: .projectContext, key: "metas_" + $0.id, value: $0.value) }
+        if let own { memories.append(NovaMemory(category: .projectContext, key: "metas_propio", value: own)) }
+        return AboutMe(memories)
+    }
+
+    func testEveryGoalHasAConcreteBlock() {
+        for option in AboutTopic.metas.options {
+            let goals = Goals.all(in: about([option.id]), book: GoalBook())
+            XCTAssertEqual(goals.map(\.id), [option.id])
+            XCTAssertFalse(goals[0].block.isEmpty)
+        }
+        let own = Goals.all(in: about([], own: "titularme en marzo"), book: GoalBook())
+        XCTAssertEqual(own.map(\.block), ["Avanzar: titularme en marzo"])
+        XCTAssertEqual(own.map(\.phrase), ["Tu meta: «titularme en marzo»"])
+        XCTAssertEqual(own.map(\.section), [.estudio])
+        XCTAssertTrue(Goals.all(in: AboutMe([]), book: GoalBook()).isEmpty)
+    }
+
+    func testTheWeekCountsWhatHappenedAndWhatIsPlanned() throws {
+        let goals = Goals.all(in: about(["ejercicio"]), book: GoalBook())
+        let football = event("Fútbol", date(9, 20), section: .entrenamiento), gym = event("Ejercicio", date(10, 19), section: .entrenamiento)
+        let later = event("Ejercicio", date(12, 19), section: .entrenamiento), lastWeek = event("Ejercicio", date(7, 19), section: .entrenamiento)
+        var book = GoalBook()
+        var week = try XCTUnwrap(Goals.progress(goals, events: [football, gym, later, lastWeek], book: book, now: date(11, 10), calendar: calendar).first)
+        XCTAssertEqual([week.done.count, week.planned.count, week.missing], [2, 1, 0])
+        book.skipped[gym.id] = date(11)
+        week = try XCTUnwrap(Goals.progress(goals, events: [football, gym, later, lastWeek], book: book, now: date(11, 10), calendar: calendar).first)
+        XCTAssertEqual([week.done.count, week.skipped.count, week.planned.count, week.missing], [1, 1, 1, 1])
+        book.targets["ejercicio"] = 5
+        XCTAssertEqual(Goals.all(in: about(["ejercicio"]), book: book).first?.perWeek, 5)
+    }
+
+    private func step(_ goals: [String], events: [FocusEvent] = [], initiatives: [HilanteInitiative] = [], now: Date) -> Goals.Step? {
+        let about = about(goals), progress = Goals.progress(Goals.all(in: about, book: GoalBook()), events: events, book: GoalBook(), now: now, calendar: calendar)
+        let days = FreeTime.days(events: events, tasks: [], about: about, now: now, calendar: calendar)
+        return Goals.step(progress, days: days, best: about.bestPart?.hours, initiatives: initiatives, now: now, calendar: calendar)
+    }
+
+    func testItProposesARealGapForTheGoalThatIsBehind() throws {
+        let busy = event("Turno", date(10, 9), minutes: 9 * 60 + 30)
+        let studied = [event("Estudiar", date(9, 18), section: .estudio), event("Estudiar", date(9, 20), section: .estudio)]
+        let found = try XCTUnwrap(step(["ejercicio", "estudios"], events: studied + [busy], now: date(10, 12)))
+        XCTAssertEqual(found.progress.goal.id, "ejercicio")
+        XCTAssertEqual(found.slot, DateInterval(start: date(10, 18, 30), duration: 45 * 60), "Después del turno, no encima")
+        XCTAssertEqual(Goals.message(found, now: date(10, 12), calendar: calendar),
+                       "Quieres hacer ejercicio seguido. Esta semana llevas 0 de 3. Hoy a las 18:30 tienes libre: ¿agendo 45 min de «Ejercicio»?")
+    }
+
+    func testAGoalAlreadyDoneTodayWaitsForTomorrow() throws {
+        let gym = event("Ejercicio", date(10, 8), section: .entrenamiento)
+        let found = try XCTUnwrap(step(["ejercicio"], events: [gym], now: date(10, 12)))
+        XCTAssertTrue(calendar.isDate(found.slot.start, inSameDayAs: date(11)))
+        // En «Tus metas» tampoco se ofrecen dos seguidas: con hoy y mañana puestos, sigue el jueves.
+        let planned = [gym, event("Ejercicio", date(11, 17), section: .entrenamiento)], about = about(["ejercicio"])
+        let item = try XCTUnwrap(Goals.progress(Goals.all(in: about, book: GoalBook()), events: planned, book: GoalBook(), now: date(10, 12), calendar: calendar).first)
+        let days = FreeTime.days(events: planned, tasks: [], about: about, now: date(10, 12), calendar: calendar)
+        let next = try XCTUnwrap(Goals.slot(for: item, in: days, best: nil, now: date(10, 12), calendar: calendar))
+        XCTAssertTrue(calendar.isDate(next.start, inSameDayAs: date(12)))
+    }
+
+    func testItDoesNotInsist() {
+        func proposal(_ day: Int, _ status: HilanteInitiative.Status) -> HilanteInitiative {
+            HilanteInitiative(id: "goal-ejercicio|2026-03-\(day)", kind: .goal, message: "", proposal: nil, actionLabel: nil, createdAt: date(day, 10), status: status)
+        }
+        XCTAssertNil(step(["ejercicio"], initiatives: [proposal(12, .expired)], now: date(12, 12)), "Una al día")
+        XCTAssertNotNil(step(["ejercicio"], initiatives: [proposal(10, .dismissed)], now: date(12, 12)))
+        XCTAssertNil(step(["ejercicio"], initiatives: [proposal(10, .dismissed), proposal(11, .dismissed)], now: date(12, 12)), "Dos «no» en la semana")
+        XCTAssertNotNil(step(["ejercicio"], initiatives: [proposal(10, .dismissed), proposal(11, .dismissed)], now: date(16, 12)), "Otra semana")
+        XCTAssertNil(step([], now: date(12, 12)))
+    }
+
+    func testTheProposalStopsBeingValidWhenTheGapIsTaken() throws {
+        let now = date(10, 12), found = try XCTUnwrap(step(["ejercicio"], now: now))
+        let initiative = try XCTUnwrap(HilanteInitiativePlanner.candidates(tasks: [], events: [], now: now, calendar: calendar, goal: found).first { $0.kind == .goal })
+        XCTAssertTrue(HilanteInitiativePlanner.isStillValid(initiative, tasks: [], events: [], now: now, calendar: calendar))
+        XCTAssertFalse(HilanteInitiativePlanner.isStillValid(initiative, tasks: [], events: [event("Cena", found.slot.start)], now: now, calendar: calendar))
+    }
+
+    func testOnSundayItTellsHowTheWeekWent() throws {
+        let goals = Goals.all(in: about(["ejercicio"]), book: GoalBook())
+        let gym = [9, 11].map { event("Ejercicio", date($0, 19), section: .entrenamiento) }
+        func progress(_ now: Date) -> [Goals.Progress] { Goals.progress(goals, events: gym, book: GoalBook(), now: now, calendar: calendar) }
+        XCTAssertNil(Goals.recap(progress(date(14, 18)), now: date(14, 18), calendar: calendar), "Es sábado")
+        XCTAssertNil(Goals.recap(progress(date(15, 12)), now: date(15, 12), calendar: calendar))
+        let text = try XCTUnwrap(Goals.recap(progress(date(15, 18)), now: date(15, 18), calendar: calendar))
+        XCTAssertTrue(text.contains("Ejercicio, 2 de 3."), text)
+        let tip = try XCTUnwrap(Goals.sundayTip(goals, events: gym, book: GoalBook(), now: date(10, 9), calendar: calendar))
+        XCTAssertEqual(tip.fireDate, date(15, 19))
+        XCTAssertEqual(tip.body, "Ejercicio, 2 de 3.")
+        XCTAssertNil(Goals.sundayTip(goals, events: gym, book: GoalBook(), now: date(15, 20), calendar: calendar))
+        XCTAssertNil(Goals.sundayTip([], events: gym, book: GoalBook(), now: date(10, 9), calendar: calendar))
+    }
+}

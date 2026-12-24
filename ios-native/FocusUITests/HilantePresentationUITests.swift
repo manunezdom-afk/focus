@@ -1341,11 +1341,12 @@ final class FocusTabUITests: FocusUITestCase {
         app.buttons["know.done"].tap()
         app.buttons["nova.memory"].tap()
         XCTAssertTrue(app.staticTexts["Te conoce en 5 de 10 temas."].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["Vives en Valdivia, Chile"].waitForExistence(timeout: 20))
-        // Cada dato es un botón: tocarlo lo corrige. En un iPhone chico este queda más abajo, y
+        // Cada dato es un botón: tocarlo lo corrige. En un iPhone chico quedan más abajo, y
         // una fila que no se ve todavía no existe.
-        for _ in 0..<4 where !app.buttons["Aprender a nadar"].exists { app.swipeUp() }
-        XCTAssertTrue(app.buttons["Aprender a nadar"].waitForExistence(timeout: 20))
+        for fact in ["Vives en Valdivia, Chile", "Aprender a nadar"] {
+            for _ in 0..<6 where !app.buttons[fact].exists { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(app.buttons[fact].exists, fact)
+        }
         shot("Lo que Focus sabe de ti")
     }
 }

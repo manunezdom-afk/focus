@@ -7,8 +7,9 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
     /// `morningBrief` es el saludo del día, a la hora en que se abra Focus.
     /// `habit` propone algo que la persona suele hacer ese día de la semana.
     /// `series` ofrece seguir con algo de todos los días que está por acabarse.
+    /// `goal` propone un rato para algo que la persona quiere lograr y `goalRecap` cuenta el domingo cómo fue.
     /// `connected` trae algo que vence hoy en otra app conectada y no está en Focus.
-    enum Kind: String, Codable { case morningBrief, scheduleTask, eveningWrap, moveOverdue, tightAgenda, eventReminder, habit, series, connected }
+    enum Kind: String, Codable { case morningBrief, scheduleTask, eveningWrap, moveOverdue, tightAgenda, eventReminder, habit, series, connected, goal, goalRecap }
 
     /// `delivered` es un mensaje sin decisión pendiente. Los demás estados
     /// describen el ciclo de una propuesta.
@@ -62,7 +63,8 @@ enum HilanteInitiativePlanner {
     static func candidates(
         tasks: [FocusTask], events: [FocusEvent], now: Date, calendar: Calendar = .current, canRemind: Bool = false,
         name: String? = nil, habits: [PersonalHabits.Weekly] = [], lead: Int = reminderLead,
-        endingSeries: [DailySeries] = [], about: AboutMe = AboutMe([]), connected: [ConnectedItem] = []
+        endingSeries: [DailySeries] = [], about: AboutMe = AboutMe([]), connected: [ConnectedItem] = [],
+        goal: Goals.Step? = nil, goalRecap: String? = nil
     ) -> [HilanteInitiative] {
         let today = calendar.startOfDay(for: now), hours = about.hours(from: openingMinute, to: closingMinute)
         guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
@@ -83,6 +85,8 @@ enum HilanteInitiativePlanner {
                               createdAt: now, status: proposal == nil ? .delivered : .pending)
         }
         var result: [HilanteInitiative] = []
+
+        if let goalRecap { result.append(make(Goals.recapID(now: now, calendar: calendar), .goalRecap, goalRecap)) }
 
         let ahead = commitments.filter { $0.startTime >= now }
         let nextDay = activeAgenda(events, from: tomorrow, to: dayAfter).filter { $0.isReminder != true && $0.startTime >= tomorrow }
@@ -185,6 +189,16 @@ enum HilanteInitiativePlanner {
             ))
         }
 
+        if let goal {
+            let at = clock(goal.slot.start, calendar), isToday = calendar.isDate(goal.slot.start, inSameDayAs: now)
+            result.append(make(
+                Goals.proposalID(goal, now: now, calendar: calendar), .goal, Goals.message(goal, now: now, calendar: calendar),
+                proposal: .addHabit(title: goal.progress.goal.block, start: goal.slot.start, end: goal.slot.end,
+                                    section: goal.progress.goal.section, isReminder: false, reminderOffsets: []),
+                action: isToday ? "Agendar a las \(at)" : "Agendar mañana a las \(at)"
+            ))
+        }
+
         if canRemind {
             // Con margen: proponer un aviso que sonaría en minutos no ayuda.
             let margin = TimeInterval((lead + 15) * 60)
@@ -238,7 +252,9 @@ enum HilanteInitiativePlanner {
                   event.status != .done, event.status != .cancelled else { return false }
             return event.reminderOffsets == nil && event.alarm != true
                 && event.startTime.timeIntervalSince(now) > TimeInterval(minutes * 60)
-        case .addHabit(let title, let start, _, _, _, _):
+        case .addHabit(let title, let start, let end, _, _, _):
+            // Un rato libre deja de servir si algo lo ocupó; una costumbre es a esa hora igual.
+            if initiative.kind == .goal, let end, events.contains(where: { occupies($0, from: start, to: end) }) { return false }
             // `events` trae también el día siguiente: la costumbre puede ser de mañana.
             let key = PersonalHabits.normalized(title)
             return start > now && !events.contains {

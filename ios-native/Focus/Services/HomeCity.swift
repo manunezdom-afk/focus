@@ -52,6 +52,28 @@ final class HomeCity: NSObject, CLLocationManagerDelegate {
         return .found(name)
     }
 
+    /// Para calcular cuánto se demora en llegar. Muestra el permiso de Apple si todavía no se contesta.
+    func allow() async -> Bool {
+        #if DEBUG
+        if TravelTimes.preview != nil || Self.preview != nil { return Self.preview != .denied }
+        #endif
+        if manager.authorizationStatus == .notDetermined, permission == nil {
+            await withCheckedContinuation { permission = $0; manager.requestWhenInUseAuthorization() }
+        }
+        return [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus)
+    }
+
+    /// Dónde está ahora, si ya lo permitió. No muestra ninguna pregunta.
+    func whereabouts() async -> CLLocation? {
+        guard !isSearching, [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) else { return nil }
+        // Una de hace un rato basta: nadie cambia de barrio en dos minutos.
+        if let last = manager.location, last.timestamp.timeIntervalSinceNow > -120, last.horizontalAccuracy >= 0, last.horizontalAccuracy < 500 { return last }
+        isSearching = true
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        defer { isSearching = false; manager.desiredAccuracy = kCLLocationAccuracyKilometer }
+        return await locate()
+    }
+
     /// Quien da solo la ubicación aproximada puede quedar en el mar o en un cerro, donde no hay
     /// ciudad: se mira alrededor y vale la que más se repite.
     private func placemark(around place: CLLocation) async -> CLPlacemark? {
