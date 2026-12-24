@@ -282,6 +282,13 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
                 XCTAssertTrue(app.buttons["capture.voice"].isHittable)
                 if mode == "empty" { XCTAssertTrue(app.otherElements["today.priority.empty"].exists) }
                 if mode == "agenda" { XCTAssertFalse(app.staticTexts["Lo importante"].exists) }
+                // Sin nada en la agenda se dice primero; lo importante va debajo, a la vista.
+                XCTAssertEqual(app.otherElements["today.agenda.empty"].exists, mode == "three", mode)
+                if mode == "three" {
+                    let important = app.staticTexts["Lo importante"], last = app.buttons["Completar Preparar la reunión"]
+                    XCTAssertLessThan(app.staticTexts["No tienes nada en tu agenda hoy"].frame.maxY, important.frame.minY)
+                    XCTAssertTrue(last.isHittable, "Lo importante cabe sin deslizar")
+                }
                 shot("RC Home \(mode) \(appearance)")
                 app.terminate()
             }
@@ -907,12 +914,12 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         // El tipo de elemento cambia entre versiones de iOS: importa que se vea, no cuál es.
         let loading = app.descendants(matching: .any)["today.loading"].firstMatch
         XCTAssertTrue(loading.waitForExistence(timeout: 30), app.debugDescription)
-        XCTAssertFalse(app.staticTexts["Sin actividades para hoy"].exists)
+        XCTAssertFalse(app.staticTexts["No tienes nada en tu agenda hoy"].exists)
         shot("actualización en curso")
         app.terminate()
         launch(["--home-preview=sync-error"])
         XCTAssertTrue(app.buttons["today.syncError.retry"].waitForExistence(timeout: 30))
-        XCTAssertFalse(app.staticTexts["Sin actividades para hoy"].exists)
+        XCTAssertFalse(app.staticTexts["No tienes nada en tu agenda hoy"].exists)
         shot("sincronización fallida")
     }
 

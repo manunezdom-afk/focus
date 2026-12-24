@@ -106,6 +106,18 @@ struct MiDiaView: View {
         priorityPlan.items.isEmpty && priorityPlan.recommendation == nil && dayEvents.isEmpty
     }
 
+    /// Nada en la agenda, pero sí algo importante: se dice primero, y lo importante viene debajo.
+    /// Antes «Lo importante» quedaba solo arriba, sobre una pantalla en blanco.
+    private var freeAgendaLeads: Bool {
+        dayEvents.isEmpty && !quietDay && !captureFocused && !hasFeedback && !showsFirstSteps
+            && store.localSaveError == nil && !dayCouldNotLoad && !isUpdatingDay && !calendarNeedsPermission
+    }
+
+    /// Hoy tuvo algo y ya pasó.
+    private var agendaIsOver: Bool {
+        store.eventsFor(date: homeNow).contains { $0.status != .cancelled }
+    }
+
     private var hasFeedback: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil || store.homeReply != nil
             || store.pendingHilanteInitiative != nil || store.novaAccountGateText != nil || store.unreadDayNote != nil
@@ -176,7 +188,7 @@ struct MiDiaView: View {
         if dayCouldNotLoad { return "No se pudo actualizar tu día" }
         if isUpdatingDay { return "Actualizando tu día" }
         if calendarNeedsPermission { return "Falta acceso a tu calendario" }
-        return "Sin actividades para hoy"
+        return agendaIsOver ? "Ya no te queda nada en tu agenda hoy" : "No tienes nada en tu agenda hoy"
     }
 
     private var dayStatusDetail: String {
@@ -233,6 +245,7 @@ struct MiDiaView: View {
                         quietPresence(height: viewport.size.height, compact: showsFirstSteps)
                     }
 
+                    if freeAgendaLeads { freeAgenda(height: viewport.size.height) }
                     if agendaLeads {
                         nextActivitySection
                     }
@@ -318,6 +331,7 @@ struct MiDiaView: View {
             .scrollContentBackground(.hidden)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: dayEvents.map(\.id))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: quietDay)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: freeAgendaLeads)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: hasFeedback)
             .background { FocusAmbientBackground(intensity: 0.85) }
             .scrollDismissesKeyboard(.interactively)
@@ -471,6 +485,27 @@ struct MiDiaView: View {
         .frame(minHeight: (compact || dynamicTypeSize.isAccessibilitySize) ? nil : min(360, height * 0.52))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.priority.empty")
+    }
+
+    private func freeAgenda(height: CGFloat) -> some View {
+        VStack(spacing: 14) {
+            HilanteLivingMark(phase: .resting, size: dynamicTypeSize.isAccessibilitySize || height < 650 ? 54 : 76)
+            VStack(spacing: 6) {
+                Text(dayStatusTitle)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(priorityPlan.items.isEmpty ? "Abajo te dejo una idea." : "Solo te queda lo importante.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, height < 650 ? 8 : 20)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("today.agenda.empty")
     }
 
     @ViewBuilder private func emptyDayActions(fill: Color) -> some View {

@@ -22,10 +22,22 @@ enum FocusAlerts {
     static let eventCategory = "focus.event"
     static let reminderCategory = "focus.reminder"
     static let taskCategory = "focus.task"
+    static let alarmCategory = "focus.alarm"
+
+    /// Cuántas veces seguidas suena una alarma que llega como notificación: unos 4 minutos.
+    /// El sonido dura 28 segundos, y el iPhone no acepta uno de más de 30.
+    static let rings = 8
+    static let ringEvery: TimeInterval = 30
+    /// Las próximas alarmas que se repiten; las demás suenan una vez hasta que les toque.
+    static let ringingAlarms = 3
+    /// Si la alarma del iPhone no sonó, o nadie la detuvo, un minuto después avisa Focus.
+    static let backupDelay: TimeInterval = 60
+    static let backupRings = 3
 
     static let snoozeAction = "focus.action.snooze10"
     static let snoozeLongAction = "focus.action.snooze60"
     static let doneAction = "focus.action.done"
+    static let stopAction = "focus.action.stop"
 
     static func snoozeMinutes(for action: String) -> Int? {
         switch action {
@@ -45,6 +57,9 @@ enum FocusAlerts {
         let later = action(snoozeLongAction, "Posponer 1 hora", "clock.arrow.circlepath")
         return [
             UNNotificationCategory(identifier: eventCategory, actions: [soon], intentIdentifiers: []),
+            // Quitar el aviso también la detiene: Focus tiene que enterarse.
+            UNNotificationCategory(identifier: alarmCategory, actions: [action(stopAction, "Detener", "stop.circle"), soon],
+                                   intentIdentifiers: [], options: .customDismissAction),
             UNNotificationCategory(identifier: reminderCategory,
                                    actions: [action(doneAction, "Listo", "checkmark.circle"), soon, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: taskCategory,
@@ -63,6 +78,7 @@ enum FocusAlerts {
     }
 
     static func category(for payload: AlertPayload) -> String {
+        if payload.isAlarm { return alarmCategory }
         switch payload.kind {
         case .task: return taskCategory
         case .event: return payload.isReminder ? reminderCategory : eventCategory
@@ -75,8 +91,8 @@ enum FocusAlerts {
         let content = UNMutableNotificationContent()
         content.title = text.title
         content.subtitle = text.subtitle
-        content.body = text.body
-        content.sound = .default
+        content.body = payload.isAlarm ? text.body + "\nToca este aviso para que deje de sonar." : text.body
+        content.sound = payload.isAlarm ? UNNotificationSound(named: UNNotificationSoundName("alarma.caf")) : .default
         content.userInfo = payload.userInfo
         content.categoryIdentifier = category(for: payload)
         // Los avisos de una misma actividad se apilan juntos.
@@ -93,7 +109,7 @@ enum FocusAlerts {
             kind: .event, id: event.id, owner: owner, title: event.title, moment: event.startTime,
             section: event.section, isReminder: event.isReminder == true, style: style,
             name: PersonalGreeting.preferred(name), note: note?.isEmpty == false ? note : nil,
-            location: place?.isEmpty == false ? place : nil
+            location: place?.isEmpty == false ? place : nil, isAlarm: event.alarm == true
         )
         let id = eventReminderPrefix + event.id.uuidString + "-" + String(Int(fireDate.timeIntervalSince1970))
         let content = content(for: payload, firingAt: fireDate)
@@ -103,6 +119,28 @@ enum FocusAlerts {
                 .filter { !$0.isEmpty }.joined(separator: "\n")
         }
         return UNNotificationRequest(identifier: id, content: content, trigger: trigger(at: fireDate))
+    }
+
+    /// Una de las veces que se repite una alarma, con el mismo texto que la primera.
+    static func ringRequest(_ ring: Ring, for event: FocusEvent, owner: String, style: NovaPersonality,
+                            name: String?) -> UNNotificationRequest {
+        let first = eventRequest(for: event, at: ring.alarm, owner: owner, style: style, name: name)
+        return repeated(first.content, of: ring.alarm, as: "\(first.identifier)-\(Int(ring.fireDate.timeIntervalSince(ring.alarm)))",
+                        trigger: trigger(at: ring.fireDate))
+    }
+
+    private static func repeated(_ content: UNNotificationContent, of alarm: Date, as identifier: String,
+                                 trigger: UNNotificationTrigger) -> UNNotificationRequest {
+        let copy = (content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
+        copy.userInfo[AlarmRings.key] = alarm.timeIntervalSince1970
+        return UNNotificationRequest(identifier: identifier, content: copy, trigger: trigger)
+    }
+
+    struct Ring: Equatable {
+        let eventID: UUID
+        /// La hora de la alarma, y cuándo suena esta vez.
+        let alarm: Date
+        let fireDate: Date
     }
 
     static func taskRequest(for task: FocusTask, alert: TaskAlert, owner: String, style: NovaPersonality,
@@ -146,6 +184,17 @@ enum FocusAlerts {
             content: self.content(for: payload, firingAt: now.addingTimeInterval(interval)),
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
         )
+    }
+
+    /// Lo mismo, y si es una alarma, con todas sus repeticiones.
+    static func snoozedRequests(from content: UNNotificationContent, minutes: Int, now: Date) -> [UNNotificationRequest] {
+        guard let first = snoozedRequest(from: content, minutes: minutes, now: now) else { return [] }
+        guard AlertPayload(userInfo: content.userInfo)?.isAlarm == true else { return [first] }
+        let wait = Double(minutes) * 60, alarm = now.addingTimeInterval(wait)
+        return (0..<rings).map { turn in
+            repeated(first.content, of: alarm, as: turn == 0 ? first.identifier : "\(first.identifier)-\(Int(alarm.timeIntervalSince1970))-\(turn)",
+                     trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait + Double(turn) * ringEvery, repeats: false))
+        }
     }
 
     /// Al tocarlo lleva a la actividad, igual que su recordatorio.
@@ -427,6 +476,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let snoozed = ours.filter { $0.identifier.hasPrefix(FocusAlerts.snoozePrefix) }
         let staleSnoozes = snoozed.filter {
             !FocusAlerts.snoozeStillValid($0.content.userInfo, owner: snapshot.markOwner, events: byID, tasks: tasksByID)
+                || AlarmRings.started($0.content.userInfo, by: now)
         }
         let scheduled = ours.filter { !$0.identifier.hasPrefix(FocusAlerts.snoozePrefix) }
 
@@ -449,6 +499,10 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
                 }
             }
         }
+        let ringing = Dictionary(plan.events.filter { !markedEvents.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        desired.append(contentsOf: share.rings.compactMap { ring in
+            ringing[ring.eventID].map { FocusAlerts.ringRequest(ring, for: $0, owner: snapshot.markOwner, style: plan.style, name: plan.name) }
+        })
         desired.append(contentsOf: share.summaries.map { FocusAlerts.summaryRequest($0, owner: snapshot.owner) })
         desired.append(contentsOf: share.notes.map { FocusAlerts.noteRequest($0, owner: snapshot.owner) })
         desired.append(contentsOf: share.departures.filter { !markedEvents.contains($0.eventID) }.map { FocusAlerts.leaveRequest($0, owner: snapshot.markOwner) })
@@ -491,6 +545,19 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         var tips: [ProactiveAdvice]
         var departures: [LeaveAlert] = []
         var alerts: [FocusAlerts.Planned]
+        var rings: [FocusAlerts.Ring] = []
+    }
+
+    /// Las veces que vuelven a sonar las próximas alarmas. Las que pone el iPhone (`plan.alarms`) solo
+    /// llevan un respaldo, que se quita al detenerlas; las demás se repiten desde que llegan.
+    static func rings(_ plan: QueuePlan, events: [FocusEvent], now: Date) -> [FocusAlerts.Ring] {
+        let candidates = events.filter { !plan.alarms.contains($0.id) } + plan.events.filter { plan.alarms.contains($0.id) }
+        return AlarmService.planned(candidates, now: now, capacity: FocusAlerts.ringingAlarms).flatMap { alarm in
+            let waits = plan.alarms.contains(alarm.eventID)
+                ? (0..<FocusAlerts.backupRings).map { FocusAlerts.backupDelay + Double($0) * FocusAlerts.ringEvery }
+                : (1..<FocusAlerts.rings).map { Double($0) * FocusAlerts.ringEvery }
+            return waits.map { FocusAlerts.Ring(eventID: alarm.eventID, alarm: alarm.date, fireDate: alarm.date.addingTimeInterval($0)) }
+        }
     }
 
     /// Reparte los lugares libres. El resumen, los mensajes y los consejos son
@@ -499,7 +566,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     /// 30 actividades por delante no recibía ningún consejo: el aviso más lejano,
     /// de aquí a un mes, ocupaba su lugar. Ese entra cuando se libera uno.
     static func share(_ plan: QueuePlan, events: [FocusEvent], tasks: [FocusTask], bookings: [String: Date],
-                      available: Int, now: Date) -> Share {
+                      available total: Int, now: Date) -> Share {
+        let ringing = Array(rings(plan, events: events, now: now).prefix(max(0, total / 2))), available = total - ringing.count
         let summaries = Array(plan.summaries.filter { $0.fireDate > now }.prefix(min(MorningSummary.daysAhead, available)))
         let notes = Array(plan.notes.filter { $0.at > now }.sorted { $0.at < $1.at }.prefix(max(0, min(6, available - summaries.count))))
         let tips = availableAdvice(plan.advice, bookings: bookings, now: now, capacity: available - summaries.count - notes.count)
@@ -509,7 +577,9 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             tasks: TaskAlert.plan(tasks: tasks, events: events, now: now),
             capacity: available - summaries.count - notes.count - tips.count - departures.count
         )
-        return Share(summaries: summaries, notes: notes, tips: tips, departures: departures, alerts: alerts)
+        // Una repetición sin su primer aviso no se entendería.
+        let kept = ringing.filter { plan.alarms.contains($0.eventID) || alerts.contains(.event(id: $0.eventID, fireDate: $0.alarm)) }
+        return Share(summaries: summaries, notes: notes, tips: tips, departures: departures, alerts: alerts, rings: kept)
     }
 
     /// Con Focus abierto ya se ve lo de ahora: se retiran los consejos, mensajes y
@@ -622,6 +692,21 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let info = response.notification.request.content.userInfo
+        // Tocarla, detenerla, posponerla o quitarla: una alarma deja de repetirse.
+        if let payload = AlertPayload(userInfo: info), payload.isAlarm {
+            let again = FocusAlerts.snoozeMinutes(for: response.actionIdentifier).map {
+                FocusAlerts.snoozedRequests(from: response.notification.request.content, minutes: $0, now: Date())
+            } ?? []
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                let tap = EventTap(eventID: payload.id, owner: payload.owner)
+                Task { @MainActor in self.pendingEventTap = tap }
+            }
+            AlarmRings.silence(payload.id.uuidString) {
+                for request in again { UNUserNotificationCenter.current().add(request, withCompletionHandler: nil) }
+                completionHandler()
+            }
+            return
+        }
         // Los botones del aviso funcionan sin abrir Focus.
         if let minutes = FocusAlerts.snoozeMinutes(for: response.actionIdentifier) {
             if let later = FocusAlerts.snoozedRequest(from: response.notification.request.content, minutes: minutes, now: Date()) {

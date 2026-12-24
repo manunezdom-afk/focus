@@ -21,7 +21,7 @@ enum AboutTopic: String, CaseIterable, Identifiable {
         case .metas: return "Lo que quieres lograr"
         case .energia: return "Cuándo rindes mejor"
         case .horario: return "Tus horas ocupadas"
-        case .gente: return "Tu gente"
+        case .gente: return "Personas importantes"
         case .gustos: return "Lo que te gusta"
         case .ritmo: return "Tu día"
         case .cuesta: return "Lo que te cuesta"
@@ -120,7 +120,7 @@ enum AboutTopic: String, CaseIterable, Identifiable {
             option("orden", "Organizarme mejor", "Quieres organizarte mejor"),
             option("aprender", "Aprender algo nuevo", "Quieres aprender algo nuevo"),
             option("descanso", "Descansar más", "Quieres descansar más"),
-            option("familia", "Tener más tiempo para mi gente", "Quieres tener más tiempo para tu gente")]
+            option("familia", "Pasar más tiempo con mi familia y amigos", "Quieres pasar más tiempo con tu familia y tus amigos")]
         case .energia: return [
             option("manana", "En la mañana", "Rindes mejor en la mañana"),
             option("mediodia", "Al mediodía", "Rindes mejor al mediodía"),

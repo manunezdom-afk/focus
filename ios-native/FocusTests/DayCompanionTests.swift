@@ -209,7 +209,29 @@ final class DayCompanionTests: XCTestCase {
         XCTAssertEqual(found.progress.goal.id, "ejercicio")
         XCTAssertEqual(found.slot, DateInterval(start: date(10, 18, 30), duration: 45 * 60), "Después del turno, no encima")
         XCTAssertEqual(Goals.message(found, now: date(10, 12), calendar: calendar),
-                       "Quieres hacer ejercicio seguido. Esta semana llevas 0 de 3. Hoy a las 18:30 tienes libre: ¿agendo 45 min de «Ejercicio»?")
+                       "Quieres hacer ejercicio seguido. Esta semana todavía no tienes un rato para eso. Hoy a las 18:30 tienes libre: ¿agendo 45 min de «Ejercicio»?")
+    }
+
+    /// «¿Qué es eso de mi gente?» (24-12-2026): se dice familia y amigos, también en lo que ya estaba guardado.
+    func testTimeWithFamilyIsSaidClearlyAndNotAtBreakfast() throws {
+        let old = AboutMe([NovaMemory(category: .projectContext, key: "metas_familia", value: Goals.reworded("Quieres tener más tiempo para tu gente")),
+                           NovaMemory(category: .schedulingRule, key: "energia", value: "Rindes mejor en la mañana")])
+        let goal = try XCTUnwrap(Goals.all(in: old, book: GoalBook()).first)
+        XCTAssertEqual(goal.id, "familia")
+        XCTAssertEqual(goal.block, "Tiempo con mi familia y amigos")
+        let days = FreeTime.days(events: [], tasks: [], about: old, now: date(10, 7), calendar: calendar)
+        let progress = Goals.progress([goal], events: [], book: GoalBook(), now: date(10, 7), calendar: calendar)
+        let found = try XCTUnwrap(Goals.step(progress, days: days, best: (8 * 60)...(12 * 60), initiatives: [], now: date(10, 7), calendar: calendar))
+        XCTAssertEqual(found.slot.start, date(10, 17), "En la tarde, aunque rinda mejor en la mañana")
+        // El rato que agendó con el nombre de antes sigue contando.
+        let before = event("Tiempo con mi gente", date(9, 18), minutes: 90)
+        XCTAssertEqual(Goals.progress([goal], events: [before], book: GoalBook(), now: date(10, 7), calendar: calendar).first?.done.count, 1)
+        let card = HilanteInitiative(id: "goal-familia|2026-12-24", kind: .goal, message: "Quieres tener más tiempo para tu gente. ¿agendo 1 h 30 min de «Tiempo con mi gente»?",
+                                     proposal: .addHabit(title: "Tiempo con mi gente", start: date(11, 8), end: nil, section: .personal, isReminder: false, reminderOffsets: []),
+                                     actionLabel: nil, createdAt: date(10, 7), status: .pending).reworded
+        XCTAssertEqual(card.message, "Quieres pasar más tiempo con tu familia y tus amigos. ¿agendo 1 h 30 min de «Tiempo con mi familia y amigos»?")
+        guard case .addHabit(let title, _, _, _, _, _) = card.proposal else { return XCTFail() }
+        XCTAssertEqual(title, "Tiempo con mi familia y amigos")
     }
 
     func testAGoalAlreadyDoneTodayWaitsForTomorrow() throws {

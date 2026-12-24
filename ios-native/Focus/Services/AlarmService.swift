@@ -49,7 +49,7 @@ final class AlarmService {
         if #available(iOS 26.0, *) { return true } else { return false }
     }
     /// Antes, esto es lo que pasa.
-    static let onlyNotifies = "Te llegará una notificación, pero no suena con el iPhone en silencio."
+    static let onlyNotifies = "Te llegará una notificación que se repite unos 4 minutos, pero no suena con el iPhone en silencio ni en No molestar."
 
     var access: Access {
         #if DEBUG
@@ -159,7 +159,8 @@ final class AlarmService {
         let set = (try? manager.alarms) ?? []
         guard !planned.isEmpty || !set.isEmpty else { return [] }
 
-        func record(_ alarm: Planned) -> String { "\(Int(alarm.date.timeIntervalSince1970))|\(alarm.title)" }
+        // El número final cambia cuando cambia cómo se pone una alarma: las de antes se ponen de nuevo.
+        func record(_ alarm: Planned) -> String { "\(Int(alarm.date.timeIntervalSince1970))|\(alarm.title)|2" }
         let wanted = Dictionary(planned.map { ($0.id, record($0)) }, uniquingKeysWith: { first, _ in first })
         let current = Set(Self.all(events).map(\.id))
         var active = Set<UUID>()
@@ -212,7 +213,10 @@ final class AlarmService {
                 presentation: AlarmPresentation(alert: alert, countdown: AlarmPresentation.Countdown(title: title)),
                 metadata: FocusAlarmMetadata(),
                 // El azul de la marca, en un color fijo que se puede guardar.
-                tintColor: Color(red: 0.62, green: 0.69, blue: 1)))
+                tintColor: Color(red: 0.62, green: 0.69, blue: 1)),
+            // Al detenerla o posponerla se quita el respaldo de Focus.
+            stopIntent: StopFocusAlarmIntent(alarm: alarm.id, event: alarm.eventID),
+            secondaryIntent: SnoozeFocusAlarmIntent(alarm: alarm.id, event: alarm.eventID))
     }
     #endif
 }

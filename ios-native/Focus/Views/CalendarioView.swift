@@ -559,7 +559,7 @@ struct NuevoEventoSheet: View {
                         }
                     }
                     .accessibilityIdentifier("event.reminder")
-                    if AlarmService.shared.access != .unavailable, reminderSelection != Self.noAlert {
+                    if reminderSelection != Self.noAlert {
                         Toggle("Que suene como alarma", isOn: alarmBinding)
                             .accessibilityIdentifier("event.alarm")
                     }

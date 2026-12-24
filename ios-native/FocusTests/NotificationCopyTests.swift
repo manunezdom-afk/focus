@@ -431,6 +431,7 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(categories[FocusAlerts.eventCategory], ["Posponer 10 min"])
         XCTAssertEqual(categories[FocusAlerts.reminderCategory], ["Listo", "Posponer 10 min", "Posponer 1 hora"])
         XCTAssertEqual(categories[FocusAlerts.taskCategory], ["Hecho", "Posponer 10 min", "Posponer 1 hora"])
+        XCTAssertEqual(categories[FocusAlerts.alarmCategory], ["Detener", "Posponer 10 min"])
         XCTAssertEqual(FocusAlerts.snoozeMinutes(for: FocusAlerts.snoozeAction), 10)
         XCTAssertEqual(FocusAlerts.snoozeMinutes(for: FocusAlerts.snoozeLongAction), 60)
         XCTAssertNil(FocusAlerts.snoozeMinutes(for: FocusAlerts.doneAction))
@@ -478,6 +479,67 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertNil(due.content.userInfo["eventId"], "Un toque en este aviso no se confunde con el de una actividad")
         for request in [noted, onTime, reminder, due] { XCTAssertTrue(FocusAlerts.isOurs(request.identifier)) }
         XCTAssertFalse(FocusAlerts.isOurs("otra-app-123"))
+    }
+
+    /// En los iPhone que no dejan poner alarmas llegaba un aviso corto que no despertaba a nadie.
+    @MainActor
+    func testAnAlarmThatIsANotificationKeepsRinging() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func alarm(_ title: String, in minutes: Double, _ offsets: [Int] = [0]) -> FocusEvent {
+            FocusEvent(title: title, startTime: now.addingTimeInterval(minutes * 60), reminderOffsets: offsets, alarm: true)
+        }
+        let wake = alarm("Despertar", in: 5), pill = alarm("Pastilla", in: 60), flight = alarm("Vuelo", in: 300, [60, 0])
+        let class_ = FocusEvent(title: "Clase", startTime: now.addingTimeInterval(1_200))
+        let events = [wake, pill, flight, class_]
+        func share(placed: Set<UUID> = [], available: Int = 64) -> LocalNotificationService.Share {
+            var plan = LocalNotificationService.QueuePlan(events: events)
+            plan.alarms = placed
+            return LocalNotificationService.share(plan, events: events.filter { !placed.contains($0.id) }, tasks: [], bookings: [:],
+                                                  available: available, now: now)
+        }
+        func waits(_ share: LocalNotificationService.Share, _ event: FocusEvent) -> [Double] {
+            share.rings.filter { $0.eventID == event.id }.map { $0.fireDate.timeIntervalSince($0.alarm) }
+        }
+        let alone = share()
+        XCTAssertEqual(waits(alone, wake), [30, 60, 90, 120, 150, 180, 210])
+        XCTAssertEqual(waits(alone, pill).count, 7)
+        XCTAssertEqual(waits(alone, flight).count, 7, "Solo las tres alarmas más próximas")
+        XCTAssertTrue(waits(alone, class_).isEmpty, "Un aviso normal no se repite")
+        XCTAssertEqual(alone.alerts.filter { $0.id == wake.id }.map(\.fireDate), [wake.startTime])
+        // La que pone el iPhone solo lleva un respaldo, un minuto después.
+        XCTAssertEqual(waits(share(placed: [wake.id]), wake), [60, 90, 120])
+        XCTAssertTrue(share(placed: [wake.id]).alerts.allSatisfy { $0.id != wake.id })
+        // Con poco lugar no se come los demás avisos, y nunca se repite algo que no va a sonar primero.
+        let tight = share(available: 6)
+        XCTAssertEqual(tight.rings.count + tight.alerts.count, 6)
+        XCTAssertTrue(share(available: 0).rings.isEmpty)
+
+        let first = FocusAlerts.eventRequest(for: wake, at: wake.startTime, owner: "yo", style: .focus, name: nil)
+        XCTAssertEqual(first.content.categoryIdentifier, FocusAlerts.alarmCategory)
+        XCTAssertNotEqual(first.content.sound, .default)
+        XCTAssertNotNil(Bundle.main.url(forResource: "alarma", withExtension: "caf"), "Sin el archivo suena el aviso corto de siempre")
+        XCTAssertTrue(first.content.body.hasSuffix("Toca este aviso para que deje de sonar."), first.content.body)
+        XCTAssertFalse(AlarmRings.started(first.content.userInfo, by: .distantFuture))
+        let rings = alone.rings.filter { $0.eventID == wake.id }
+            .map { FocusAlerts.ringRequest($0, for: wake, owner: "yo", style: .focus, name: nil) }
+        XCTAssertEqual(Set((rings + [first]).map(\.identifier)).count, 8)
+        for ring in rings {
+            XCTAssertTrue(FocusAlerts.isOurs(ring.identifier))
+            XCTAssertEqual(ring.content.title, first.content.title)
+            XCTAssertEqual(ring.content.body, first.content.body)
+            // Al detenerla se quitan las que faltan, no las de otra alarma que todavía no empieza.
+            XCTAssertTrue(AlarmRings.started(ring.content.userInfo, by: wake.startTime.addingTimeInterval(1)))
+            XCTAssertFalse(AlarmRings.started(ring.content.userInfo, by: now))
+        }
+
+        // Pospuesta, vuelve a sonar igual de largo.
+        let later = FocusAlerts.snoozedRequests(from: first.content, minutes: 10, now: now)
+        XCTAssertEqual(later.compactMap { ($0.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval },
+                       (0..<8).map { 600 + Double($0) * 30 })
+        XCTAssertTrue(later.allSatisfy { $0.content.categoryIdentifier == FocusAlerts.alarmCategory })
+        let normal = FocusAlerts.eventRequest(for: class_, at: class_.startTime, owner: "yo", style: .focus, name: nil)
+        XCTAssertEqual(FocusAlerts.snoozedRequests(from: normal.content, minutes: 10, now: now).count, 1)
+        XCTAssertEqual(normal.content.sound, .default)
     }
 
     func testPostponingRebuildsTheAlertForItsNewTime() throws {

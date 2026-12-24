@@ -56,8 +56,16 @@ enum Goals {
         "orden": ("Ordenar mi semana", 30, 1, .foco, false),
         "aprender": ("Aprender algo nuevo", 45, 2, .estudio, false),
         "descanso": ("Descansar", 45, 2, .descanso, false),
-        "familia": ("Tiempo con mi gente", 90, 1, .personal, false),
+        "familia": ("Tiempo con mi familia y amigos", 90, 1, .personal, false),
     ]
+
+    /// Hasta el build 76 decía «mi gente», y no se entendía de quién hablaba. Lo ya guardado se lee con las palabras de ahora.
+    static func reworded(_ text: String) -> String {
+        guard text.localizedCaseInsensitiveContains("gente") else { return text }
+        return [("Quieres tener más tiempo para tu gente", "Quieres pasar más tiempo con tu familia y tus amigos"),
+                ("Tiempo con mi gente", "Tiempo con mi familia y amigos")]
+            .reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .caseInsensitive) }
+    }
 
     static func all(in about: AboutMe, book: GoalBook) -> [Goal] {
         var seen = Set<String>()
@@ -108,7 +116,7 @@ enum Goals {
         return goals.map { goal in
             let own = PersonalHabits.normalized(goal.block)
             let mine = agenda.filter { event in
-                let title = PersonalHabits.normalized(event.title)
+                let title = PersonalHabits.normalized(reworded(event.title))
                 return title == own || goal.countsSection && event.section == goal.section && !blocks.contains(title)
             }
             let past = mine.filter { $0.status == .done || $0.lastsUntil <= now }
@@ -140,7 +148,9 @@ enum Goals {
     /// Un día en que ya la hace, o que quiere libre, no se le suma otra vez, aunque falten varias.
     static func slot(for item: Progress, in days: [FreeTime.Day], best: ClosedRange<Int>?, now: Date, calendar: Calendar = .current) -> DateInterval? {
         let taken = (item.done + item.planned).map { calendar.startOfDay(for: $0.startTime) }
-        return slot(of: item.goal.minutes, in: days.filter { !$0.isKeptFree && !taken.contains($0.date) }, best: best, now: now, calendar: calendar)
+        // Su mejor momento es para rendir: descansar o ver a los suyos se propone en la tarde.
+        let calm = [.personal, .descanso].contains(item.goal.section)
+        return slot(of: item.goal.minutes, in: days.filter { !$0.isKeptFree && !taken.contains($0.date) }, best: calm ? nil : best, now: now, calendar: calendar)
     }
 
     /// En su mejor momento, o al final de la tarde si no se sabe cuál es; si no cabe ahí, en el primer rato.
@@ -168,7 +178,8 @@ enum Goals {
         let item = step.progress, goal = item.goal
         let ahead = item.planned.isEmpty ? "" : " y \(item.planned.count) en tu agenda"
         let day = calendar.isDate(step.slot.start, inSameDayAs: now) ? "Hoy" : "Mañana"
-        return "\(goal.phrase). Esta semana llevas \(item.done.count) de \(goal.perWeek)\(ahead). \(day) a las \(HilanteInitiativePlanner.clock(step.slot.start, calendar)) tienes libre: ¿agendo \(FreeTime.length(goal.minutes)) de «\(goal.block)»?"
+        let week = item.done.isEmpty && item.planned.isEmpty ? "Esta semana todavía no tienes un rato para eso" : "Esta semana llevas \(item.done.count) de \(goal.perWeek)\(ahead)"
+        return "\(goal.phrase). \(week). \(day) a las \(HilanteInitiativePlanner.clock(step.slot.start, calendar)) tienes libre: ¿agendo \(FreeTime.length(goal.minutes)) de «\(goal.block)»?"
     }
 
     // MARK: El domingo

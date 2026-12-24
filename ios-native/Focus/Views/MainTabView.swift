@@ -221,6 +221,20 @@ struct MainTabView: View {
                 .padding(.horizontal, 20).padding(.vertical, 4)
                 .background(Theme.Colors.surface)
                 .accessibilityIdentifier("notifications.denied")
+            } else if store.alarmPermissionDenied {
+                HStack(spacing: 12) {
+                    Image(systemName: "alarm").foregroundStyle(Theme.Colors.warning)
+                        .accessibilityHidden(true)
+                    Text("Tu alarma puede no sonar: falta el permiso de alarmas.").font(.subheadline)
+                    Spacer(minLength: 0)
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    } label: { Text("Permitir").focusTapTarget(minWidth: 44) }
+                        .font(.subheadline.weight(.semibold))
+                }
+                .padding(.horizontal, 20).padding(.vertical, 4)
+                .background(Theme.Colors.surface)
+                .accessibilityIdentifier("alarms.denied")
             }
             TabView(selection: $nav.selectedTab) {
                 MiDiaView()

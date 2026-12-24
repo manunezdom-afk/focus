@@ -27,11 +27,22 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
         case addConnected(title: String, day: Date, time: Date?)
     }
 
+    /// La propuesta que ya estaba en la pantalla, con las palabras de ahora.
+    var reworded: HilanteInitiative {
+        guard kind == .goal else { return self }
+        var copy = self
+        copy.message = Goals.reworded(message)
+        if case .addHabit(let title, let start, let end, let section, let isReminder, let offsets) = proposal {
+            copy.proposal = .addHabit(title: Goals.reworded(title), start: start, end: end, section: section, isReminder: isReminder, reminderOffsets: offsets)
+        }
+        return copy
+    }
+
     /// Estable para el mismo motivo y el mismo día: evita repetir un mensaje
     /// que ya se escribió, se aceptó o se descartó.
     let id: String
     let kind: Kind
-    let message: String
+    var message: String
     var proposal: Proposal?
     var actionLabel: String?
     let createdAt: Date

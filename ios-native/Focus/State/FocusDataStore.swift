@@ -5322,7 +5322,7 @@ final class FocusDataStore: ObservableObject {
         // ("¿Qué quieres ordenar?" + chips). El mensaje de bienvenida vive
         // solo en la UI cuando no hay historial.
         self.novaMessages = FocusLocalStore.load([NovaMessage].self, forKey: .novaMessages) ?? []
-        self.hilanteInitiatives = FocusLocalStore.load([HilanteInitiative].self, forKey: .hilanteInitiatives) ?? []
+        self.hilanteInitiatives = (FocusLocalStore.load([HilanteInitiative].self, forKey: .hilanteInitiatives) ?? []).map(\.reworded)
         self.dayNotes = FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()
         self.trips = FocusLocalStore.load([Trip].self, forKey: .trips) ?? []
         self.goalBook = FocusLocalStore.load(GoalBook.self, forKey: .goals) ?? GoalBook()
@@ -5991,7 +5991,7 @@ final class FocusDataStore: ObservableObject {
         novaMessages = FocusLocalStore.load([NovaMessage].self, forKey: .novaMessages) ?? []
         unsentDrafts = nil
         fieldTexts = [:]
-        hilanteInitiatives = FocusLocalStore.load([HilanteInitiative].self, forKey: .hilanteInitiatives) ?? []
+        hilanteInitiatives = (FocusLocalStore.load([HilanteInitiative].self, forKey: .hilanteInitiatives) ?? []).map(\.reworded)
         dayNotesTask?.cancel()
         dayNotesTask = nil
         dayNotes = FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()
@@ -11399,10 +11399,16 @@ final class NovaMemoryStore: ObservableObject {
 
     // MARK: - Persistencia
 
+    private static func reworded(_ memory: NovaMemory) -> NovaMemory {
+        var copy = memory
+        copy.value = Goals.reworded(memory.value)
+        return copy
+    }
+
     private func loadFromDisk() {
         if let saved = FocusLocalStore.load([NovaMemory].self, forKey: .novaMemories) {
-            cache = saved
-            committedCache = saved
+            cache = saved.map(Self.reworded)
+            committedCache = cache
             lastPersistenceSucceeded = true
             return
         }
@@ -11414,7 +11420,7 @@ final class NovaMemoryStore: ObservableObject {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         do {
-            cache = try decoder.decode([NovaMemory].self, from: data)
+            cache = try decoder.decode([NovaMemory].self, from: data).map(Self.reworded)
         } catch {
             debugLog("[NovaMemory] load failed: \(error). Reset cache.")
             cache = []

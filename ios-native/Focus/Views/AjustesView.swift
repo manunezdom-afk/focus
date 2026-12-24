@@ -52,7 +52,8 @@ struct AjustesView: View {
                     symbol: "slider.horizontal.3",
                     compact: true
                 )
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                // La esquina redonda de la sección cortaba la primera letra de la última línea.
+                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 14, trailing: 4))
                 .listRowBackground(Color.clear)
             }
             accountSection

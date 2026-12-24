@@ -3301,7 +3301,7 @@ extension NovaExecutionTests {
         let expected: [(AlarmService.Access, String)] = [
             (.authorized, "Suena como alarma, aunque el iPhone esté en silencio."),
             (.denied, "Te llegará una notificación. Para que suene como alarma, permite las alarmas de Focus en Ajustes del iPhone."),
-            (.unavailable, "Te llegará una notificación, pero no suena con el iPhone en silencio. Pon también la alarma en el Reloj; desde iOS 26 la pone Focus."),
+            (.unavailable, "Te llegará una notificación que se repite unos 4 minutos, pero no suena con el iPhone en silencio ni en No molestar. Pon también la alarma en el Reloj; desde iOS 26 la pone Focus."),
         ]
         for (access, sentence) in expected {
             AlarmService.testAccess = access

@@ -1003,7 +1003,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         } else {
             let note = alarmNote()
             XCTAssertTrue(note.contains("no suena con el iPhone en silencio"), note)
-            XCTAssertFalse(app.switches["event.alarm"].exists)
+            XCTAssertTrue(app.switches["event.alarm"].exists, "También suena, aunque como notificación")
         }
     }
 
@@ -1037,8 +1037,17 @@ final class FocusCoreFlowTests: FocusUITestCase {
         guard #available(iOS 26.0, *) else {
             ask("Despiértame en \(minutesToAlert) minutos", allowingIn: system)
             XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "no suena con el iPhone en silencio")).firstMatch.waitForExistence(timeout: 40))
-            guard let notice = waitForBanner("despertar", in: system, "Despiértame, antes de iOS 26") else { return }
+            // Con el iPhone bloqueado o en otra app, se repite hasta que la persona la toca.
+            XCUIDevice.shared.press(.home)
+            guard let notice = waitForBanner("deje de sonar", in: system, "Despiértame, antes de iOS 26") else { return }
             screenshotOfThePhone("Alarma como notificación", says: notice)
+            XCTAssertTrue(waitUntilGone(notice, timeout: 28), "El cartel se esconde solo")
+            guard let again = waitForBanner("deje de sonar", in: system, "Suena otra vez") else { return }
+            screenshotOfThePhone("La alarma se repite", says: again)
+            again.tap()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "Tocarla abre Focus")
+            XCUIDevice.shared.press(.home)
+            XCTAssertFalse(banner("deje de sonar", in: system).waitForExistence(timeout: 70), "Al tocarla deja de sonar")
             return
         }
         ask("Despiértame en 1 minuto", allowingIn: system)
@@ -1059,6 +1068,42 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(ringing.exists)
         stop.tap()
         XCTAssertTrue(waitUntilGone(stop, timeout: 20))
+    }
+
+    /// Pide «despiértame en 1 minuto» con las notificaciones y las alarmas permitidas, y espera a que suene.
+    private func ringTheAlarmOfThePhone() throws -> (system: XCUIApplication, stop: XCUIElement) {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("La alarma del iPhone existe desde iOS 26") }
+        let system = try openForRealAlerts(["--nova-preview-alarm"])
+        ask("Despiértame en 1 minuto", allowingIn: system)
+        let allow = system.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["Permitir", "Allow"])).firstMatch
+        if allow.waitForExistence(timeout: 8) { screenshotOfThePhone("Segundo permiso"); allow.tap() }
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Suena como alarma")).firstMatch.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 2)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Despertar QA")).firstMatch.waitForExistence(timeout: 130), "Debe sonar")
+        return (system, system.buttons.matching(NSPredicate(format: "label IN %@", ["Detener", "Parar", "Cerrar", "Stop", "Close"])).firstMatch)
+    }
+
+    /// Si la alarma del iPhone falla o nadie la detiene, un minuto después avisa Focus.
+    func testFocusAlertsWhenNobodyStopsTheAlarm() throws {
+        let (system, stop) = try ringTheAlarmOfThePhone()
+        let backup = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "deje de sonar")).firstMatch
+        let arrived = backup.waitForExistence(timeout: 130)
+        screenshotOfThePhone("El respaldo de la alarma")
+        XCTAssertTrue(arrived, "Debe llegar el respaldo\n" + system.debugDescription)
+        if stop.exists { stop.tap() }
+    }
+
+    /// Detenida a tiempo, no vuelve a molestar.
+    func testStoppingTheAlarmAlsoRemovesItsBackup() throws {
+        let (system, stop) = try ringTheAlarmOfThePhone()
+        XCTAssertTrue(stop.waitForExistence(timeout: 10))
+        stop.tap()
+        XCTAssertTrue(waitUntilGone(stop, timeout: 20))
+        let backup = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "deje de sonar")).firstMatch
+        let arrived = backup.waitForExistence(timeout: 140)
+        screenshotOfThePhone("Después de detenerla")
+        XCTAssertFalse(arrived, "Ya la detuvo")
     }
 
     func testCompactVoiceCanCancelPermissionsAndReturnToUnchangedDraft() {
