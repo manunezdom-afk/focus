@@ -52,7 +52,7 @@ final class KnowMeTests: XCTestCase {
         XCTAssertEqual(about.known[.energia]?.count, 1)
         XCTAssertEqual(about.others.map(\.value), ["Tu perro se llama Max"])
         // «Trabajas por turnos» ya contesta las horas ocupadas.
-        XCTAssertEqual(about.missing, [.metas, .ritmo, .cuesta, .libre])
+        XCTAssertEqual(about.missing, [.lugar, .metas, .ritmo, .cuesta, .libre])
         XCTAssertEqual(about.answered, 5)
         XCTAssertTrue(AboutMe([]).isEmpty)
         XCTAssertEqual(AboutMe([]).missing, AboutTopic.allCases)
@@ -103,6 +103,24 @@ final class KnowMeTests: XCTestCase {
         // Sigue ahí al volver a abrir la app.
         memory.reloadForCurrentAccount()
         XCTAssertEqual(memory.activeMemories.count, 2)
+    }
+
+    func testItKnowsWhereThePersonLives() throws {
+        // Lo guardó la IA en una conversación, con otra clave.
+        memory.upsert(fact("ubicacion", "Vives en Santiago, Chile"))
+        XCTAssertEqual(memory.chosen(.lugar).own, "Santiago, Chile")
+        XCTAssertEqual(AboutMe(memory.activeMemories).city, "Santiago")
+        // Se muda: queda un solo lugar, y así viaja a la IA.
+        try memory.answer(.lugar, options: [], own: "  vivo en viña  del Mar ")
+        XCTAssertEqual(memory.activeMemories.map(\.value), ["Vives en Viña del Mar"])
+        XCTAssertEqual(memory.contextForRequest("quiero ir a la playa"), ["lugar_ciudad: Vives en Viña del Mar"])
+        XCTAssertEqual(AboutMe(memory.activeMemories).effects, ["Te recomienda lugares cerca de Viña del Mar."])
+        try memory.answer(.lugar, options: [], own: "Entre Lagos")
+        XCTAssertEqual(memory.activeMemories.map(\.value), ["Vives en Entre Lagos"], "«Entre» no es «en»")
+        try memory.answer(.lugar, options: [], own: "")
+        XCTAssertTrue(memory.activeMemories.isEmpty)
+        // Con quién o en qué vive no es dónde.
+        XCTAssertTrue(AboutMe([fact("casa", "Vives en una casa con patio"), fact("papas", "Vives con tus papás")]).missing.contains(.lugar))
     }
 
     func testSecretsAreRefusedAndDelicateThingsStayOnThePhone() throws {

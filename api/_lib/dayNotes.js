@@ -8,6 +8,7 @@ import { NOVA_CONTEXT_MARKER, splitNovaSystemPrompt } from './novaPrompt.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled, sanitizeNovaRequest } from './novaSafety.js'
 import { claimsDone, validCivilDate } from './novaContract.js'
 import { missingTopics } from './knowMe.js'
+import { countryName, countryOf, datesContext, seasonOf, specialDates } from './specialDates.js'
 import { leaksInstructions } from './novaPlanGuards.js'
 import { neutralizeSpanish } from './neutralize.js'
 import { novaTierRoute } from './novaRouter.js'
@@ -54,7 +55,9 @@ export function buildDayNotesPrompt(body, context, { events = body.events, tasks
   const day = date => !date ? null : date === addCivilDays(context.todayISO, -1) ? 'ayer' : date < context.todayISO ? `el ${dayLabel(date, {})} pasado` : dayLabel(date, context)
   const title = id => body.events.find(event => event.id === id)?.title
   const unknown = missingTopics(memories).slice(0, 4).map(topic => topic.about)
+  const country = countryOf(context.tz, memories), dates = datesContext(specialDates(context.todayISO, country, { days: 14 }), date => dayLabel(date, {}))
   const data = { ahora: `${dayLabel(context.todayISO, context)} ${context.todayISO} ${context.currentTime24}`, ...(body.name ? { nombre: body.name } : {}),
+    ...(country ? { pais: countryName(country) } : {}), ...(seasonOf(context.todayISO, country) ? { estacion: seasonOf(context.todayISO, country) } : {}), ...(Object.keys(dates).length ? { fechas: dates } : {}),
     loQueSabes: memories, ...(unknown.length ? { loQueNoSabes: unknown } : {}),
     conversacion: history.map(item => `${item.role === 'user' ? 'Persona' : 'Focus'}${item.at ? ` (${day(buildDateContext(item.at, context.tz).todayISO)})` : ''}: ${item.content.slice(0, 400)}`),
     agenda: events.map(event => ({ id: event.id, titulo: event.title, dia: day(event.date), hora: event.time, ...(event.endTime ? { termina: event.endTime } : {}) })),
@@ -66,6 +69,7 @@ export function buildDayNotesPrompt(body, context, { events = body.events, tasks
 QUÉ ESCRIBIR (kind)
 - seguimiento: pregunta por algo que contó o que acaba de pasar. «¿Cómo salió la mudanza? Dijiste que te preocupaba el sofá.» El detalle solo si ella lo contó: si no, basta con la pregunta.
 - idea: algo pequeño y útil para HOY que la acerca a lo que quiere lograr. Si propones hacerlo a una hora, usa huecosLibres, di el día y la hora en formato 24 horas (18:30), siempre posterior al momento en que llega el mensaje, y termina con «¿Te lo agendo?».
+  Si en fechas viene un feriado, un fin de semana largo o una fecha especial en los próximos días y la tiene libre, la idea puede ser un panorama para ESE día que calce con sus gustos y con la estación, en una ciudad, balneario, barrio o parque muy conocido y de verdad cerca de donde vive (loQueSabes); sin hora, y termina con «¿Te ayudo a organizarlo?». Si no sabes dónde vive, no nombres lugares. No llames feriado a un día que no lo dice ahí.
 - dato: algo interesante y poco obvio de un tema que le gusta, estudia o en el que trabaja, contado en simple. SOLO conocimiento general asentado que sabes con certeza. Nada de noticias, estadísticas, citas textuales, precios, horarios de lugares ni «estudios demuestran». Si dudas, elige otro tipo.
 - conocer: una pregunta concreta y fácil de contestar para conocerla mejor, sobre UNO de loQueNoSabes o sobre alguien que aparece en su agenda y no sabes quién es («¿Quién es Ana, con la que almuerzas el jueves?»). Nunca sobre algo que ya está en loQueSabes. Con tres o más temas en loQueNoSabes, incluye una al día.
 - animo: antes de algo importante para ella, un consejo breve y práctico para ESO («llega con una pregunta preparada para ellos»). Nunca frases hechas, ni elogios sobre cosas que no sabes.

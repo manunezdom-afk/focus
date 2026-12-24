@@ -6,7 +6,7 @@ import { addCivilDays, validTimezone, buildDateContext } from './dateContext.js'
 import { daysOff, activePendingProposal, pendingChanges, pendingProposalSchedules, pendingReplacementIssues, sanitizePendingProposal } from './novaPendingProposal.js'
 import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets, afterOffsets, lengthChange, shiftMinutes, noticeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, adviceNamesDay, adviceSays, asksAdvice, asksPlan, asksWhatWasDone, backedRecap, fixDayNames, repeatsLast, talkingAbout } from './novaAdvice.js'
-import { asksForAgenda, memoryKeyFor, nextQuestion, tellsAboutLife, topicOf } from './knowMe.js'
+import { asksForAgenda, memoryKeyFor, nextQuestion, tellsAboutLife, tellsHome, topicOf } from './knowMe.js'
 import { explicitClockEvidence, personalCaptureEvidence, clockMentions, clockRanges, saysClock, saysStart, saysEnd, contradictsClock } from './novaCaptureEvidence.js'
 
 import { connectedLoans, citesApp, sameThing, takenFrom } from './novaConnected.js'
@@ -1003,7 +1003,7 @@ const beforeDeadline = (text, dateISO, context) => {
   const day = limit && expectedCivilDate(limit, context)
   return !!day && dateISO <= day
 }
-const namesDay = (text, dateISO, context) => new RegExp(`\\b${weekdayName(dateISO)}\\b`).test(norm(text)) || expectedCivilDate(text, context) === dateISO
+export const namesDay = (text, dateISO, context) => new RegExp(`\\b${weekdayName(dateISO)}\\b`).test(norm(text)) || expectedCivilDate(text, context) === dateISO
   // «Prepara mañana y qué dejo listo hoy»: nombró los dos.
   || dateISO === context?.todayISO && /\bhoy\b/.test(norm(text)) || dateISO === context?.tomorrow && /(?<!\b(?:la|esta) )\bmanana\b/.test(norm(text))
 /** «A las 10:30 de la mañana» no dice qué día. */
@@ -1897,13 +1897,15 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       const asking = /\?/.test(userMessage) && !/\b(?:recuerd|recorda|acuerd|guarda|aprend|ten en cuenta)/.test(norm(userMessage))
       const told = asking ? String(userMessage).replace(/¿[^?]*\?/g, ' ').replace(/(?:^|[.;,:!\n])[^.;,:!\n?]*\?\s*$/, ' ').trim() : userMessage
       // «Tu clínica es Clínica Sur» lo decía un correo, no ella.
-      const hers = toldByUser(a.memoryValue, told, history)
+      // «Me mudé a Valdivia» no nombra el país que la IA le agrega: basta con la ciudad.
+      const claimed = tellsHome(a.memoryValue) ? a.memoryValue.split(',')[0] : a.memoryValue
+      const hers = toldByUser(claimed, told, history)
       if (!remembers(a.memoryValue) && (!hers || pointsAt)) {
         // «Recuerda que mi doctora es la del correo»: lo pidió ella, y lo confirma.
         if (!hers && !memoryIntent(told)) { unsaved = true; continue }
         lent = true
       }
-      if (!memoryIntent(asking ? told : scope) && (asking || !knowing) && !toldByUser(a.memoryValue, told, history)) {
+      if (!memoryIntent(asking ? told : scope) && (asking || !knowing) && !toldByUser(claimed, told, history)) {
         if (payload.userConfirmationText?.trim() || incoming.length > 1) { unsaved = true; continue }
         reject('invalid_memory_intent'); continue
       }
@@ -1912,7 +1914,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       }
       const categories = ['personAlias', 'courseAlias', 'preference', 'schedulingRule', 'projectContext', 'academicContext']
       // Corregir algo que ya sabía va con la misma clave: con otra quedaban los dos datos.
-      const before = knownMemory(known, a.memoryKey), key = before?.key || memoryKeyFor(a.memoryKey, a.memoryValue)
+      // Se vive en un solo lugar: el nuevo reemplaza al de antes, se haya guardado como se haya guardado.
+      const home = tellsHome(a.memoryValue) && known.map(String).find(line => line.includes(':') && tellsHome(line.slice(line.indexOf(':') + 1).trim()))
+      const before = knownMemory(known, home ? home.slice(0, home.indexOf(':')) : a.memoryKey), key = before?.key || memoryKeyFor(a.memoryKey, a.memoryValue)
       const category = categories.includes(a.memoryCategory) ? a.memoryCategory : null, usual = topicOf(key)?.category
       action = { type: 'save_memory', memory: { key, value: a.memoryValue.trim(), category: (before ? category || usual : usual || category) || 'preference' } }
     } else if (a.type === 'forget_memory') {

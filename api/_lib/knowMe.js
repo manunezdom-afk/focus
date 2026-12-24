@@ -5,6 +5,7 @@ const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f
 export const TOPICS = Object.freeze([
   { id: 'ocupacion', about: 'a qué se dedica y qué estudia o en qué trabaja', ask: '¿A qué te dedicas: estudias, trabajas o las dos cosas?', category: 'academicContext', asks: /\b(?:dedicas|\best(?:udias|as estudiando)|trabajas)/,
     known: /\b(?:estudias|trabajas (?:en|de|como|para)|te dedicas|eres (?:estudiante|profesor\w*|enfermer\w*|medic\w*|abogad\w*|ingenier\w*|disenador\w*|periodista|vendedor\w*|contador\w*))\b/ },
+  { id: 'lugar', about: 'en qué ciudad vive', ask: '¿En qué ciudad vives?', category: 'preference', asks: /\b(?:ciudad|donde (?:vives|estas viviendo)|en que (?:comuna|parte) vives)/, known: /\bvives en (?!(?:un|una|tu)\b|(?:(?:la|el) )?(?:casa|depto|departamento|edificio|pieza|residencia|campo|pareja|familia)\b)/ },
   { id: 'metas', about: 'qué quiere lograr en los próximos meses', ask: '¿Qué te gustaría lograr en los próximos meses?', category: 'projectContext', asks: /\b(?:lograr|\bmetas?\b|objetivo|proximos meses)/, known: /\b(?:quieres (?!evitar|que)|tu meta|te gustaria (?:lograr|aprender|terminar))/ },
   { id: 'energia', about: 'en qué momento del día rinde mejor', ask: '¿En qué momento del día rindes mejor?', category: 'schedulingRule', asks: /\b(?:rindes|energia|concentr\w+|productiv\w+)/,
     known: /\b(?:rindes|te concentras|prefieres (?:estudiar|trabajar|entrenar|hacer|ir)\b.*\b(?:manana|tarde|noche|temprano))\b/ },
@@ -21,10 +22,14 @@ const byId = new Map(TOPICS.map(topic => [topic.id, topic]))
 export const topicOf = key => { const [name] = norm(key).split(/[_\s:-]/); return byId.get(name) || byId.get(`${name}s`) || null }
 /** «Quieres levantarte a las 6», «te cuesta dormirte»: no es lo que hace. */
 const wish = /\b(?:quieres|quisieras|te cuesta|te gustaria|tu meta|te propusiste|intentas|deberias)\b/
+/** «Vives en Viña del Mar», y no «vives en una casa con patio» ni «quieres vivir en Madrid». */
+export const tellsHome = value => /^(?:ahora |actualmente )?vives en /.test(norm(value)) && byId.get('lugar').known.test(norm(value))
 /** La IA a veces guarda la hora de levantarse como horario: con su tema, la app la muestra donde va. */
 export const memoryKeyFor = (key, value) => {
   const clean = norm(key).trim().replace(/[\s:-]+/g, '_'), rhythm = byId.get('ritmo').known.test(norm(value)) && !wish.test(norm(value))
   // «ritmo: Rindes mejor en la noche» es su energía: si no, la hora de levantarse quedaba sin preguntar.
+  // Un solo lugar: «me mudé a Valdivia» reemplaza al de antes aunque la IA lo llame «ubicacion».
+  if (tellsHome(value)) return 'lugar_ciudad'
   if (topicOf(clean)?.id === 'ritmo' && !rhythm && byId.get('energia').known.test(norm(value))) return clean.replace(/^ritmo/, 'energia')
   return rhythm && ['horario', 'ocupacion', undefined].includes(topicOf(clean)?.id) ? `ritmo_${clean.replace(/^(?:horario|ocupacion|otro)_?/, '') || 'dia'}` : clean
 }

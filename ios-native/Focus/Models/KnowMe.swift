@@ -3,7 +3,7 @@ import Foundation
 /// Lo que a Focus le sirve saber de una persona. El servidor usa los mismos temas y
 /// las mismas claves (`api/_lib/knowMe.js`): «gente_tomas» es del tema gente.
 enum AboutTopic: String, CaseIterable, Identifiable {
-    case ocupacion, metas, energia, horario, gente, gustos, ritmo, cuesta, libre
+    case ocupacion, lugar, metas, energia, horario, gente, gustos, ritmo, cuesta, libre
 
     struct Option: Identifiable, Equatable {
         let id: String
@@ -17,6 +17,7 @@ enum AboutTopic: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .ocupacion: return "A qué te dedicas"
+        case .lugar: return "Dónde vives"
         case .metas: return "Lo que quieres lograr"
         case .energia: return "Cuándo rindes mejor"
         case .horario: return "Tus horas ocupadas"
@@ -31,6 +32,7 @@ enum AboutTopic: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .ocupacion: return "briefcase"
+        case .lugar: return "mappin.and.ellipse"
         case .metas: return "flag"
         case .energia: return "bolt"
         case .horario: return "calendar"
@@ -45,6 +47,7 @@ enum AboutTopic: String, CaseIterable, Identifiable {
     var question: String {
         switch self {
         case .ocupacion: return "¿A qué te dedicas?"
+        case .lugar: return "¿En qué ciudad vives?"
         case .metas: return "¿Qué te gustaría lograr en los próximos meses?"
         case .energia: return "¿En qué momento del día rindes mejor?"
         case .horario: return "¿Qué horas tienes siempre ocupadas?"
@@ -60,6 +63,7 @@ enum AboutTopic: String, CaseIterable, Identifiable {
     var purpose: String {
         switch self {
         case .ocupacion: return "Para entender de qué hablas cuando anotas algo."
+        case .lugar: return "Para recomendarte lugares cerca y tener en cuenta los feriados. Basta con la ciudad, sin tu dirección."
         case .metas: return "Para proponerte pasos concretos, y no solo recordarte cosas."
         case .energia: return "Para poner ahí lo que pide más cabeza."
         case .horario: return "Para no proponerte nada encima."
@@ -74,6 +78,7 @@ enum AboutTopic: String, CaseIterable, Identifiable {
     var placeholder: String {
         switch self {
         case .ocupacion: return "Qué estudias o en qué trabajas"
+        case .lugar: return "Por ejemplo: Viña del Mar"
         case .metas: return "Por ejemplo: titularme en marzo"
         case .energia: return "Algo más, si quieres"
         case .horario: return "Por ejemplo: clases lunes y miércoles de 10 a 13"
@@ -93,7 +98,7 @@ enum AboutTopic: String, CaseIterable, Identifiable {
         case .ocupacion: return .academicContext
         case .metas: return .projectContext
         case .gente: return .personAlias
-        case .gustos, .cuesta: return .preference
+        case .lugar, .gustos, .cuesta: return .preference
         case .energia, .horario, .ritmo, .libre: return .schedulingRule
         }
     }
@@ -149,7 +154,7 @@ enum AboutTopic: String, CaseIterable, Identifiable {
             option("noches", "Las noches", "Prefieres dejar libres las noches"),
             option("almuerzo", "La hora de almuerzo", "Prefieres dejar libre la hora de almuerzo"),
             option("nada", "Nada en especial", "No necesitas dejar libre ningún momento fijo")]
-        case .gente, .ritmo: return []
+        case .lugar, .gente, .ritmo: return []
         }
     }
 
@@ -157,6 +162,7 @@ enum AboutTopic: String, CaseIterable, Identifiable {
     private var evidence: String {
         switch self {
         case .ocupacion: return #"\b(?:estudias|trabajas (?:en|de|como|para)|te dedicas|eres (?:estudiante|profesor\w*|enfermer\w*|medic\w*|abogad\w*|ingenier\w*|disenador\w*|periodista|vendedor\w*|contador\w*))\b"#
+        case .lugar: return #"\bvives en (?!(?:un|una|tu)\b|(?:(?:la|el) )?(?:casa|depto|departamento|edificio|pieza|residencia|campo|pareja|familia)\b)"#
         case .metas: return #"\b(?:quieres (?!evitar|que)|tu meta|te gustaria (?:lograr|aprender|terminar))"#
         case .energia: return #"\b(?:rindes|te concentras|prefieres (?:estudiar|trabajar|entrenar|hacer|ir)\b.*\b(?:manana|tarde|noche|temprano))\b"#
         case .horario: return #"\b(?:turnos?|trabajas de (?=\D{0,12}\d|lunes|noche|dia\b)|tienes (?:clases|ocupad\w+)|entras a|de lunes a)\b"#
@@ -296,6 +302,17 @@ struct AboutMe {
         return (known[.libre] ?? []).contains { Self.keptDays(Self.fold($0.value)).contains(weekday) }
     }
 
+    /// «Vives en Viña del Mar, Chile» → «Viña del Mar, Chile».
+    var home: String? {
+        guard let said = known[.lugar]?.max(by: { $0.updatedAt < $1.updatedAt })?.value else { return nil }
+        return said.range(of: "vives en ", options: .caseInsensitive).map { String(said[$0.upperBound...]) } ?? said
+    }
+    /// Solo la ciudad, para nombrarla en una frase.
+    var city: String? {
+        guard let name = home?.prefix(while: { !",.;(".contains($0) }).trimmingCharacters(in: .whitespaces) else { return nil }
+        return name.isEmpty || name.count > 40 ? nil : name
+    }
+
     /// Lo que Focus hace distinto con lo que ya sabe.
     var effects: [String] {
         var found: [String] = []
@@ -307,6 +324,7 @@ struct AboutMe {
         if known[.metas] != nil { found.append("Te propone pasos para lo que quieres lograr.") }
         // «Manejo mi tiempo» no trae horas que cuidar.
         if !busyBlocks.isEmpty { found.append("Cuida tus horas ocupadas.") }
+        if let city { found.append("Te recomienda lugares cerca de \(city).") }
         if let person = known[.gente]?.compactMap(\.personName).last { found.append("Sabe quién es \(person).") }
         if keepsSomethingFree { found.append("Respeta lo que quieres dejar libre.") }
         if known[.gustos] != nil { found.append("Te da ideas según lo que te gusta.") }
@@ -410,6 +428,7 @@ extension NovaMemoryStore {
 
     /// Las opciones elegidas y lo escrito. Lo que se desmarcó se olvida.
     func answer(_ topic: AboutTopic, options chosen: Set<String>, own: String) throws {
+        if topic == .lugar { return try answerHome(own) }
         let text = Self.tidy(own), before = toldOtherwise(topic)
         if !text.isEmpty { try keep(topic, "propio", text) } else { try drop(topic, "propio") }
         for memory in before { try remove(memory) }
@@ -422,10 +441,20 @@ extension NovaMemoryStore {
     }
 
     func chosen(_ topic: AboutTopic) -> (options: Set<String>, own: String) {
+        if topic == .lugar { return ([], AboutMe(activeMemories).home ?? "") }
         let saved = activeMemories
         let options = topic.options.filter { option in saved.contains { holds(option, topic, $0) } }
         let own = [saved.first { $0.key == Self.answerKey(topic, "propio") }?.value].compactMap { $0 } + toldOtherwise(topic).map(\.value)
         return (Set(options.map(\.id)), own.joined(separator: ". "))
+    }
+
+    /// «viña del mar» o «vivo en Viña del Mar» → «Vives en Viña del Mar», con la misma clave que usa la IA.
+    /// Se vive en un solo lugar: lo que se sabía antes se olvida.
+    private func answerHome(_ text: String) throws {
+        let said = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let place = Self.tidy(said.replacingOccurrences(of: #"^(?:(?:ahora )?viv(?:o|es) )?en (?=\S)"#, with: "", options: [.regularExpression, .caseInsensitive]))
+        if !place.isEmpty { try store(AboutTopic.lugar.category, Self.answerKey(.lugar, "ciudad"), "Vives en \(place)") }
+        for memory in activeMemories where AboutTopic.of(memory) == .lugar && (place.isEmpty || memory.key != Self.answerKey(.lugar, "ciudad")) { try remove(memory) }
     }
 
     func answerRhythm(wake: Int, sleep: Int, own: String) throws {

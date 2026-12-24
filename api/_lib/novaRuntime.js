@@ -1,13 +1,14 @@
 import { sanitizePendingReview } from './novaPendingReview.js'
-import { buildDateContext } from './dateContext.js'
+import { addCivilDays, buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText, salvageNovaPlan } from './openaiNova.js'
-import { NOVA_DOUBTS, activeIntentText, conversationReply, eitherHalf, expandNovaPlan, tellsPast, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
+import { NOVA_DOUBTS, activeIntentText, conversationReply, eitherHalf, expandNovaPlan, namesDay, tellsPast, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
-import { acceptedAdvice, addsToPlan, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll } from './novaAdvice.js'
-import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_THAT_IS_ALL, NOVA_TOLD, eitherHalfNote, skippedHoursNote } from './novaPrompt.js'
+import { acceptedAdvice, addsToPlan, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
+import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_PLACE, NOVA_THAT_IS_ALL, NOVA_TOLD, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
-import { gettingToKnow, knowMeNote } from './knowMe.js'
+import { gettingToKnow, knowMeNote, tellsHome } from './knowMe.js'
+import { countryName, countryOf, datesContext, saturdays, seasonOf, specialDates } from './specialDates.js'
 import { followUpNote, followUpSubject } from './novaFollowUp.js'
 import { DEFAULT_NOVA_PERSONALITY, buildPersonalityBlock, normalizeNovaPersonality } from './personality.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
@@ -95,11 +96,26 @@ export function prepareNovaRoute(body, dateContext, route) {
   const ahead = !knowing && looksAhead(body.message)
   // Contesta a «¿Cómo te fue en…?»: la actividad y cómo seguir la charla (ver novaFollowUp.js).
   const following = !knowing && !building && !body.pendingProposal && !body.pendingReview ? body.followUp || null : null
+  // Dónde vive y qué fechas vienen: con eso recomienda «el 31, que es víspera de Año Nuevo».
+  const country = countryOf(dateContext.tz, known), dates = specialDates(dateContext.todayISO, country), planning = route.decision?.signals.planning
+  const wishing = !times && !planning && !asksPlan(body.message) && wishes(body.message)
+  const names = date => namesDate(body.message, date) || date <= addCivilDays(dateContext.todayISO, 7) && namesDay(body.message, date, dateContext)
   // Solo si lo que está en pantalla es un plan: cambiar o borrar algo suelto no lo es.
   const adding = !!(body.pendingProposal || body.pendingReview) && addsToPlan(body.message)
     && [(body.pendingReview || body.pendingProposal).originalRequest || '', ...body.history.slice(-6).filter(item => item.role === 'user').map(item => item.content)].some(asksPlan)
   if (building || ahead) context.events = stillAhead(context.events, dateContext)
-  let slots = (adding || !body.pendingReview) && (adding || building || knowing && knowing !== 'ends' || !times && (asksAdvice(body.message) || isAdvising(body.history) || following) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message, known) : null
+  let slots = (adding || !body.pendingReview) && (adding || building || knowing && knowing !== 'ends' || !times && (asksAdvice(body.message) || wishes(body.message) || isAdvising(body.history) || following) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message, known, planning ? [] : dates.map(item => item.date).filter(date => date <= addCivilDays(dateContext.todayISO, 28)).slice(0, 4)) : null
+  // Un mensaje cualquiera no las necesita, salvo que hable de un día que es feriado.
+  const onHoliday = dates.filter(item => item.holiday && names(item.date))
+  // Para recomendar una salida no sirven Navidad, que es en familia, ni una fecha en que ya tiene algo grande. Si la nombró, sí.
+  const slotOf = date => `${dayLabel(date, dateContext)} ${date}`
+  const taken = wishing && slots ? dates.filter(item => !names(item.date) && slots[slotOf(item.date)] && (/^(?:Nochebuena|Navidad)$/.test(item.name) || !roomy(slots[slotOf(item.date)]))) : []
+  for (const item of taken) delete slots[slotOf(item.date)]
+  const open = dates.filter(item => !taken.includes(item))
+  // Un plan reparte lo de esta semana: le basta con saber qué días son feriado.
+  const suggests = slots && !planning && !building && !adding
+  const around = { country: suggests ? countryName(country) : null, season: suggests ? seasonOf(dateContext.todayISO, country) : null,
+    dates: datesContext(suggests ? open : slots ? dates.filter(item => item.date <= addCivilDays(dateContext.todayISO, 6)) : onHoliday, date => dayLabel(date, dateContext)) }
   // Un relato largo esconde más de una cosa aunque nombre una sola hora.
   const severalActivities = times >= 2 || times === 1 && (temporalClauses(intent).length >= 2 || intent.length > 240)
   const earlierConversation = earlier.map(item => `${item.role === 'user' ? 'Persona' : 'Focus'}: ${item.content.slice(0, 400)}`)
@@ -118,6 +134,9 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (either ? eitherHalfNote(either) : '') + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')
       + (prefers.length ? ` Una hora sin AM/PM de eso mismo va como prefiere: ${prefers.map(text => `«${text}»`).join(' ')}.` : '')
       + (following ? followUpNote(following, dateContext) : '')
+      + (onHoliday.length && !wishing ? NOVA_HOLIDAY : '')
+      + (wishing ? wishNote({ home: known.map(line => String(line).replace(/^[^:]*:\s*/, '')).find(tellsHome), saturdays: saturdays(dateContext.todayISO), special: open.filter(item => roomy(slots?.[slotOf(item.date)])).map(item => `${slotOf(item.date)} (${item.name})`) }) : '')
+      + (!building && live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE : '')
   // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.
   const past = body.past && !body.pendingProposal && !body.pendingReview ? { ...body.past, groups: [...body.past.groups] } : null
   // La conversación pesa más que la parte menos relevante de la agenda cuando no
@@ -125,7 +144,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   const openTurns = Math.min(live.length, 10)
   while (true) {
     const reminder = base + (linked && !(linked.items.length && !links.length) ? connectedNote(body.message, linked, { items: links, planning: planningNow, ahead }) : '') + pastNote(past)
-    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, connected: connectedContext(links, dateContext), past: pastContext(past, dateContext), temporalHints, severalActivities, alarms: body.alarms, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
+    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, ...around, connected: connectedContext(links, dateContext), past: pastContext(past, dateContext), temporalHints, severalActivities, alarms: body.alarms, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
       pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true,
       // El tono por defecto ya es el del prompt: solo se agrega el que la persona cambió en Ajustes.
       personality: normalizeNovaPersonality(body.novaPersonality) === DEFAULT_NOVA_PERSONALITY ? '' : buildPersonalityBlock(body.novaPersonality) })
@@ -134,15 +153,18 @@ export function prepareNovaRoute(body, dateContext, route) {
         schema: NOVA_OPENAI_SCHEMA.schema, maxInputTokens })
       if (history.length < openTurns && !body.pendingReview && !body.pendingProposal) {
         if (links.length) { links.pop(); continue }
+        if (around.dates && !suggests) { around.dates = null; continue }
         if (earlierConversation.length) { earlierConversation.splice(0, 2); continue }
         if (context.tasks.length > 2) { context.tasks.pop(); continue }
         if (context.events.length > 5) { context.events.pop(); continue }
       }
-      return { ...route, maxInputTokens, systemPrompt, history, reminder, building, adding, knowing: knowing && { stage: knowing, history: live }, memories: evidence,
+      // Elegir día y lugar pide pensar un poco: sin eso mandaba a Santiago a una playa de Tenerife.
+      return { ...route, ...(wishing && route.reasoningEffort === 'none' ? { reasoningEffort: 'low', timeoutMs: Math.max(18000, route.timeoutMs) } : {}), maxInputTokens, systemPrompt, history, reminder, building, adding, knowing: knowing && { stage: knowing, history: live }, memories: evidence,
         inputTokens: novaInputUpperBound({ systemPrompt, message: body.message + reminder, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
       if (links.length) links.pop()
+      else if (around.dates && !suggests) around.dates = null
       else if (past?.groups.length > 4) past.groups.pop()
       else if (earlierConversation.length) earlierConversation.splice(0, 2)
       else if (slots) slots = null

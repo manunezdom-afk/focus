@@ -28,7 +28,9 @@ test('la charla para conocerla empieza, sigue mientras Focus pregunta y termina 
 test('se pregunta lo que falta, en orden y sin insistir', () => {
   assert.equal(missingTopics([]).length, TOPICS.length)
   const known = ['ocupacion_estudios: Estudias publicidad', 'gente_tomas: Tomás es tu hermano', 'Preferencia: Te gusta el jazz', 'despertar: Te levantas a las 07:00']
-  assert.deepEqual(missingTopics(known).map(topic => topic.id), ['metas', 'energia', 'horario', 'cuesta', 'libre'])
+  assert.deepEqual(missingTopics(known).map(topic => topic.id), ['lugar', 'metas', 'energia', 'horario', 'cuesta', 'libre'])
+  assert.equal(nextQuestion({ memories: known }), '¿En qué ciudad vives?')
+  known.push('lugar_ciudad: Vives en Valdivia')
   assert.equal(nextQuestion({ memories: known }), '¿Qué te gustaría lograr en los próximos meses?')
   // Contestó «no sé»: aunque la pregunta tuviera otras palabras, no vuelve.
   assert.equal(nextQuestion({ memories: known, history: chat(start, 'Dale. ¿Cuál es tu meta más importante?') }), '¿En qué momento del día rindes mejor?')
@@ -44,7 +46,7 @@ test('lo que contesta se guarda por separado y la charla sigue con otra pregunta
   const out = await tell('soy enfermera y trabajo por turnos', plan([memory('ocupacion_enfermera', 'Eres enfermera'), memory('horario_turnos', 'Trabajas por turnos')]), { history })
   assert.equal(out.calls, 1); assert.deepEqual(saved(out), ['ocupacion_enfermera = Eres enfermera', 'horario_turnos = Trabajas por turnos'])
   assert.deepEqual(out.actions.map(action => action.memory.category), ['academicContext', 'schedulingRule'])
-  assert.equal(out.follow_up_question, '¿Qué te gustaría lograr en los próximos meses?', 'La IA se quedó callada: sigue lo que falta')
+  assert.equal(out.follow_up_question, '¿En qué ciudad vives?', 'La IA se quedó callada: sigue lo que falta')
   const own = await tell('cocinar', plan([memory('gustos_cocinar', 'Te gusta cocinar')], 'Qué rico. ¿Qué es lo que más cocinas?'), { history: chat(start, '¿Qué te gusta hacer en tu tiempo libre?') })
   assert.deepEqual(saved(own), ['gustos_cocinar = Te gusta cocinar']); assert.equal(own.follow_up_question, 'Qué rico. ¿Qué es lo que más cocinas?')
   // La pregunta que sigue no es una duda sobre lo que contó.
@@ -127,7 +129,7 @@ test('un pedido corto se agenda aunque Focus acabe de preguntar otra cosa', asyn
 })
 
 test('la charla llega al final aunque el chat solo mande los últimos veinte mensajes', () => {
-  const answers = ['estudio publicidad', 'titularme', 'en la mañana', 'lunes y miércoles de 10 a 1', 'mi hermano Tomás', 'la fotografía', 'a las 7 y a las 12', 'dejar todo para el final', 'los domingos']
+  const answers = ['estudio publicidad', 'en Valdivia', 'titularme', 'en la mañana', 'lunes y miércoles de 10 a 1', 'mi hermano Tomás', 'la fotografía', 'a las 7 y a las 12', 'dejar todo para el final', 'los domingos']
   const history = [...chat(start, TOPICS[0].ask)]
   answers.forEach((answer, index) => {
     assert.equal(gettingToKnow(answer, history.slice(-20), NOW), 'goes', `respuesta ${index + 1}`)
@@ -156,7 +158,7 @@ test('contestar no es despedirse', () => {
   // Preguntar por una costumbre no corta la charla ni da por contestado el horario.
   assert.equal(gettingToKnow('martes y jueves', chat(start, 'Buena. ¿Qué días entrenas?')), 'goes')
   assert.ok(missingTopics(['gustos_x: Te gusta entrenar']).some(topic => topic.id === 'horario'))
-  assert.match(knowMeNote('goes', { history: chat(start, '¿Qué días entrenas?') }), /horario/)
+  assert.match(knowMeNote('goes', { memories: ['lugar_ciudad: Vives en Valdivia'], history: chat(start, '¿Qué días entrenas?') }), /horario \(/)
 })
 
 test('hablar de otra cosa «mía» no empieza la charla', () => {

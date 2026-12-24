@@ -272,7 +272,7 @@ struct KnowMeView: View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 TextField(placeholder, text: $own)
-                    .textInputAutocapitalization(page == .topic(.gente) ? .words : .sentences)
+                    .textInputAutocapitalization([.topic(.gente), .topic(.lugar)].contains(page) ? .words : .sentences)
                     .submitLabel(addsPerson ? .done : .next)
                     .focused($writing)
                     .onSubmit { if addsPerson { addPerson() } else if hasAnswer { next() } }

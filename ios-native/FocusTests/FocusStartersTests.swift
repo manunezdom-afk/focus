@@ -46,7 +46,7 @@ final class FocusStartersTests: XCTestCase {
         XCTAssertEqual(starters([], [class9], unknown: 7, at: date(10, 21)).map(\.id).prefix(2), ["tomorrow", "know"], "Sabiendo poco, va entre lo primero")
         XCTAssertNotEqual(starters([], [class9], unknown: 4, at: date(10, 21)).map(\.id)[1], "know")
         XCTAssertFalse(starters(unknown: 2, at: date(10, 21)).contains { $0.id == "know" }, "Ya la conoce")
-        XCTAssertEqual(try XCTUnwrap(FocusStarterPlanner.know(5)).reason, "Ya sabe 4 de 9 cosas de ti. Sigue con el resto.")
+        XCTAssertEqual(try XCTUnwrap(FocusStarterPlanner.know(5)).reason, "Ya sabe 5 de 10 cosas de ti. Sigue con el resto.")
     }
 
     func testTheOfferFollowsTheTimeOfDay() {

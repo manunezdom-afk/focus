@@ -98,7 +98,6 @@ export function relevantDiscussed({ message, history = [], events = [], discusse
 }
 
 const DAY_START = 8 * 60, DAY_END = 22 * 60
-/** Huecos de al menos 30 minutos entre las 8:00 y las 22:00, o las horas de la persona, en los próximos 7 días. */
 /** «Organízame la tarde», «¿qué puedo hacer en la noche?»: solo se ofrece ese tramo. */
 function dayWindow(message, memories) {
   const text = norm(message), part = text.match(/\b(?:organi\w+|orden\w+|planific\w+|arm\w+|distribu\w+)\s+(?:bien\s+)?(?:la|mi|esta|toda la)\s+(tarde|noche|manana)\b/)?.[1]
@@ -120,12 +119,13 @@ export const stillAhead = (events, { todayISO, currentTime24 } = {}) => events.f
   const { from, to } = spanOf(event)
   return event.date === todayISO && (from === null || to > minutesOf(currentTime24))
 })
-export function freeSlots(events = [], context = {}, message = '', memories = []) {
+/** Huecos de al menos 30 minutos entre las 8:00 y las 22:00, o las horas de la persona, en los próximos 7 días y en `later`. */
+export function freeSlots(events = [], context = {}, message = '', memories = [], later = []) {
   if (!context.todayISO || !context.currentTime24) return null
   const slots = {}, [dayStart, dayEnd] = dayWindow(message, memories)
-  for (let offset = 0; offset < 7; offset++) {
-    const date = addCivilDays(context.todayISO, offset)
-    const now = offset ? dayStart : Math.max(dayStart, Math.ceil(minutesOf(context.currentTime24) / 15) * 15)
+  const week = [0, 1, 2, 3, 4, 5, 6].map(offset => addCivilDays(context.todayISO, offset))
+  for (const date of [...week, ...later.filter(date => date > week[6])]) {
+    const now = date > context.todayISO ? dayStart : Math.max(dayStart, Math.ceil(minutesOf(context.currentTime24) / 15) * 15)
     const busy = events.filter(event => event?.date === date && !event.cancelled).map(spanOf).filter(item => item.from !== null).sort((a, b) => a.from - b.from)
     const free = []
     let cursor = now, total = 0
@@ -140,12 +140,18 @@ export function freeSlots(events = [], context = {}, message = '', memories = []
   return slots
 }
 
+/** Un rato largo y seguido, para una salida con su viaje: la mañana antes de una cena no alcanza. */
+export const roomy = (slot, minutes = 360) => [...String(slot || '').matchAll(/(\d\d):(\d\d)-(\d\d):(\d\d)/g)].some(([, h, m, toH, toM]) => toH * 60 + +toM - h * 60 - m >= minutes)
+
 /** Hay conversación si la persona ya habló o si Focus escribió primero y le ofreció algo. */
 const underway = history => history.some(item => item?.role === 'user')
   || /\bagend\w*[^?]*\?\s*$/.test(norm(history.at(-1)?.content))
 
 /** Mensajes que piden opinión, consejo o disponibilidad, no una captura. */
 export const asksAdvice = text => /[?¿]|\b(?:consej\w*|recomiend\w*|recomendacion|conviene|deberia|libres?|hueco|alcanz\w*|que hago|como (?:puedo|me|lo)|ayud\w*|plan|rutina|colaps\w*|agotad\w*|cansad\w*|estres\w*|chato|chata|no doy mas|sin ganas|no tengo ganas|dormi|motiv\w*|flojera|ansied\w*|nunca parto|no he (?:estudiado|avanzado|empezado)|retame|semana|opinas|me acomoda|quiero (?:empezar|volver|aprender|mejorar|dejar))\b/.test(norm(text))
+
+/** «Quiero ir a la playa», «tengo ganas de salir a comer»: ganas de algo, sin plan todavía. Solo suma datos para recomendar. */
+export const wishes = text => /\b(?:(?:quiero|queremos|quisiera|quisieramos) (?!que\b|saber|ver (?:mi|la agenda)|agend|anot|guard|cambi|borr|elimin|cancel|mov|compr|pag|contarte|decirte)|(?:me|nos) (?:gustaria|encantaria|tinca|dieron ganas)|(?:tengo|tenemos|con) (?:muchas )?ganas|se me antoja|antojo|podriamos|(?:vamos|vayamos|salgamos) (?:a|al|de)|que (?:puedo |podemos |se puede )?(?:hacer|hago|hacemos)|panoramas?|adonde|a donde|donde (?:puedo|podemos|voy|vamos))\b/.test(norm(text))
 
 const acceptance = /^(?:(?:si|sip|sipo|ya|dale|ok|okay|vale|claro|bueno|perfecto|perfecta|genial|buena|buenisimo|excelente|me (?:gusta|tinca|sirve|acomoda|parece(?: bien)?))[,.! ]*)*(?:(?:(?:agenda|anota|pon|guarda|crea|programa|deja)(?:me)?l[oa]s?|agenda(?:me)?|anota(?:me)?|hazlo|hagamoslo|agendemos(?:l[oa]s?)?)(?: (?:eso|todo|todos|todas|ambos|ambas|(?:los|las) (?:dos|tres|cuatro))?)?)?(?:[, ]*(?:po|por ?fa|porfis|por favor|gracias|entonces|asi|altiro|tal cual))*[.! ]*$/
 // Un recibo («Listo. Te dejé…», «Agendado: …», «Preparé una propuesta») ya se hizo:
@@ -244,13 +250,15 @@ function adviceClocks(text) {
   }
   return [...found]
 }
+/** «El 31», «el jueves 31 de diciembre»: la fecha misma, sin confundirla con el 31 de otro mes. */
+export const namesDate = (text, dateISO) => new RegExp(`\\bel (?:[a-z]+ )?0?${Number(dateISO.slice(8))}\\b(?! de (?!${months[Number(dateISO.slice(5, 7)) - 1]}\\b)[a-z]| ?(?:am|pm|:))`).test(norm(text))
 /** La recomendación nombraba ese día. */
 export function adviceNamesDay(advice, dateISO, context) {
   const text = norm(advice.text)
-  return new RegExp(`\\b${norm(weekday(dateISO))}s?\\b`).test(text) || dateISO === context.todayISO && /\bhoy\b/.test(text)
+  return namesDate(text, dateISO) || new RegExp(`\\b${norm(weekday(dateISO))}s?\\b`).test(text) || dateISO === context.todayISO && /\bhoy\b/.test(text)
     || dateISO === context.tomorrow && /(?<!\b(?:la|esta) )\bmanana\b/.test(text)
 }
 /** Ese día y esa hora estaban, los dos, en la recomendación aceptada. */
 export function adviceSays(advice, dateISO, time, context) {
-  return adviceNamesDay(advice, dateISO, context) && dateISO >= context.todayISO && dateISO <= addCivilDays(context.todayISO, 13) && advice.clocks.includes(minutesOf(time))
+  return adviceNamesDay(advice, dateISO, context) && dateISO >= context.todayISO && dateISO <= addCivilDays(context.todayISO, namesDate(advice.text, dateISO) ? 28 : 13) && advice.clocks.includes(minutesOf(time))
 }
