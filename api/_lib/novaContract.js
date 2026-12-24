@@ -1,3 +1,4 @@
+import { isPhoto, photoActions, weeklyInPhoto } from './photoNote.js'
 import { NOVA_MAX_ACTIONS, coversReview, inReview, permitsProposalDecision, sanitizePendingReview } from './novaPendingReview.js'
 import { createHash } from 'node:crypto'
 import { hasExplicitEditIntent, hasExplicitDeleteIntent } from './calendarIntent.js'
@@ -1226,6 +1227,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const doubts = new Set()
   let revised = false
   const reject = code => { issues.push(code) }
+  // El texto de una foto no trae «agenda» ni «tengo que», y todo se revisa en pantalla: esas dudas no aplican.
+  if (isPhoto(userMessage)) trust = true
   // Con `trust`, una duda se anota y el cambio sigue; sin él, vuelve a la IA.
   const unsure = (code, refuse = reject) => {
     if ((trust || revised) && NOVA_DOUBTS.has(code)) { doubts.add(code); return false }
@@ -1244,6 +1247,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   // La IA a veces rotula «clarification» sin preguntar nada, con todo completo: no hay nada que aclarar.
   if (payload.mode === 'clarification' && payload.actions.length && !payload.needsClarification && !payload.clarificationQuestion?.trim()
     && !payload.actions.some(action => action?.type === 'clarify') && !/\?/.test(payload.userConfirmationText || '')) payload = { ...payload, mode: 'chat_with_action' }
+  // Lo leído en una foto se revisa siempre antes de guardar.
+  if (isPhoto(userMessage) && payload.mode === 'chat_with_action' && payload.actions.every(action => /^create_/.test(action?.type))) payload = { ...payload, mode: 'proposal' }
+  if (isPhoto(userMessage) && !pendingReview && !pendingProposal) payload = { ...payload, actions: photoActions(payload.actions) }
   const mode = payload.mode || (payload.actions.length ? 'chat_with_action' : payload.needsClarification ? 'clarification' : 'chat_only')
   if (!NOVA_MODES.includes(mode)) { reject('invalid_mode'); return empty() }
   // Conociéndola, la pregunta siguiente es parte de la charla y no una duda: lo que contó se guarda igual.
@@ -1990,7 +1996,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         const near = said ? aroundQuote(incoming, index, scope) : null
         const dayless = !/\b(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(norm(a.sourceText))
         const spoken = planning ? null : near ? [a.sourceText, ...(dayless ? [`${near.before} ${a.sourceText}`, `${a.sourceText} ${near.after}`, repeating] : [])].find(text => text && repeats(text, a.dateISO)) : scope
-        const recurrence = planning ? (pending || !advice ? null : repeats(userMessage, a.dateISO)) : spoken ? repeats(spoken, a.dateISO) : null
+        const recurrence = weeklyInPhoto(userMessage, a.sourceText, a.dateISO, weekdayName(a.dateISO))
+          || (planning ? (pending || !advice ? null : repeats(userMessage, a.dateISO)) : spoken ? repeats(spoken, a.dateISO) : null)
         repeating = recurrence ? spoken : null
         if (recurrence && !planning) recurrence.startDate = event.date = firstOfSeries(event, a.time, recurrence.pattern, spoken, dateContext)
         // «De lunes a viernes» es una sola serie, aunque el modelo la escriba día por día.
@@ -2108,7 +2115,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     }
   }
   // Una lista en la que el modelo se saltó actividades con hora se reintenta.
-  const onlyCreates = !planning && !pending && !unfinished && incoming.length > 0
+  // En una foto hay cosas que no pidió: decide ella, en pantalla.
+  const onlyCreates = !isPhoto(userMessage) && !planning && !pending && !unfinished && incoming.length > 0
     && incoming.every(a => ['create_event', 'create_reminder', 'create_task'].includes(a?.type))
   if (onlyCreates && !issues.length && !payload.needsClarification && !questions.length
     && actions.length + repeated + incoming.filter(a => a.time && a.durationMinutes > 0 && saysEnd(scope, a.time, a.durationMinutes)).length < timedActivities(userMessage)) {

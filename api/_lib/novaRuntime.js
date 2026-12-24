@@ -10,6 +10,7 @@ import { clockMentions } from './novaCaptureEvidence.js'
 import { gettingToKnow, knowMeNote, tellsHome } from './knowMe.js'
 import { countryName, countryOf, datesContext, saturdays, seasonOf, specialDates } from './specialDates.js'
 import { followUpNote, followUpSubject } from './novaFollowUp.js'
+import { isPhoto, PHOTO_NOTE } from './photoNote.js'
 import { asksWeather, placeNamed, weatherContext } from './weather.js'
 import { DEFAULT_NOVA_PERSONALITY, buildPersonalityBlock, normalizeNovaPersonality } from './personality.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
@@ -85,7 +86,7 @@ export const homeAmong = known => known.map(line => String(line).replace(/^[^:]*
 export const cityOf = home => home?.replace(/^.*?vives en\s+/i, '').replace(/[.;!(].*$/, '') || null
 /** De qué ciudad conviene mirar el pronóstico para contestar esto, si es que conviene. */
 export function forecastPlace(body, dateContext) {
-  if (body.pendingProposal || body.pendingReview) return null
+  if (body.pendingProposal || body.pendingReview || isPhoto(body.message)) return null
   const lives = /^(?:ahora |yo )?vivo en (.+)/i.exec(body.message)?.[1]
   if (!lives && !asksWeather(body.message) && !wishes(body.message) && !asksAdvice(body.message)) return null
   const known = [...body.userMemories, ...body.memories.map(memory => memory.content)], home = homeAmong(known)
@@ -104,17 +105,19 @@ export function prepareNovaRoute(body, dateContext, route) {
   const times = clockMentions(intent).length + relativeOffsets(intent).length
   // Con los huecos ya calculados el consejo es concreto y no choca con la agenda.
   const { earlier, live } = splitConversation(body.history, body.clientNow)
-  const building = !body.pendingProposal && !body.pendingReview && (buildingPlan(body.message, live) || plansWhatItSays(body.message))
-  const knowing = building || body.pendingProposal || body.pendingReview ? null : gettingToKnow(body.message, live, body.clientNow)
-  const ahead = !knowing && looksAhead(body.message)
+  // El texto de una foto no es algo que ella dijo: no se lee como un deseo ni como un plan.
+  const photo = isPhoto(body.message) && !body.pendingProposal && !body.pendingReview
+  const building = !photo && !body.pendingProposal && !body.pendingReview && (buildingPlan(body.message, live) || plansWhatItSays(body.message))
+  const knowing = photo || building || body.pendingProposal || body.pendingReview ? null : gettingToKnow(body.message, live, body.clientNow)
+  const ahead = !photo && !knowing && looksAhead(body.message)
   // Contesta a «¿Cómo te fue en…?»: la actividad y cómo seguir la charla (ver novaFollowUp.js).
-  const following = !knowing && !building && !body.pendingProposal && !body.pendingReview ? body.followUp || null : null
+  const following = !photo && !knowing && !building && !body.pendingProposal && !body.pendingReview ? body.followUp || null : null
   // Dónde vive y qué fechas vienen: con eso recomienda «el 31, que es víspera de Año Nuevo».
   const country = countryOf(dateContext.tz, known), dates = specialDates(dateContext.todayISO, country), planning = route.decision?.signals.planning
   // «Vivo en La Serena» contesta a lo que venían hablando: se recomienda de nuevo, ahora cerca.
   const place = /^(?:ahora |yo )?vivo (en .+)/i.exec(body.message)?.[1], lives = !!place && live.at(-1)?.role === 'assistant' && tellsHome(`Vives ${place}`)
   const wish = lives ? live.findLast(item => item.role === 'user')?.content || '' : body.message
-  const wishing = !times && !planning && !asksPlan(wish) && wishes(wish)
+  const wishing = !photo && !times && !planning && !asksPlan(wish) && wishes(wish)
   const knownHome = homeAmong(known)
   const home = lives ? `Vives ${place}` : knownHome, saved = lives && !!knownHome && normalize(knownHome).startsWith(normalize(home).split(/[.,;!]/)[0])
   // Con su ubicación acertaría mejor: la app se la ofrece debajo de la respuesta.
@@ -151,7 +154,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   const pendingElsewhere = !!body.connected?.items.some(item => ['todoist', 'reminders'].includes(item.source))
   // Mientras cuenta de su vida, lo de otras apps sobra, salvo que pregunte por eso.
   const linked = knowing && !connectedNote(body.message, body.connected, { items: [] }) ? null : body.connected, links = [...(linked?.items || [])]
-  const base = knowing ? knowMeNote(knowing, { memories: known, history: live }) : body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
+  const base = photo ? PHOTO_NOTE : knowing ? knowMeNote(knowing, { memories: known, history: live }) : body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
     : (body.history.length ? NOVA_REMINDER + (ahead ? NOVA_AHEAD : '') : '')
       + (asksPlan(body.message) ? (pendingElsewhere || body.tasks.some(task => !task.done) ? NOVA_PLAN : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : ''))
       + (either ? eitherHalfNote(either) : '') + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')

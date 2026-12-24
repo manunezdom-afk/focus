@@ -1,3 +1,4 @@
+import { isPhoto } from './photoNote.js'
 import { NOVA_DOUBTS, activeIntentText, relativeMotionMinutes } from './novaContract.js'
 import { competingEvents } from './novaPlanGuards.js'
 import { beforeOffsets, relativeOffsets } from './novaTemporalEvidence.js'
@@ -118,6 +119,8 @@ const listRepairable = new Set([...repairable, 'missing_exact_time', 'missing_ev
 const errand = /\b(?:(?:tengo|hay) que|debo|necesito) \w+(?:r|rle|rles|rlo|rla|rlos|rlas|rme|rte|rse|rnos)\b|\b(?:anota|anotame|apunta|apuntame|agrega|agregame)\b/
 /** Con muchas horas dichas, las que no quedaron en ninguna acción ni estaban ya en la agenda. */
 export function skippedClocks(body, result) {
+  // En una foto hay horas que no son suyas: se revisa en pantalla antes de guardar.
+  if (isPhoto(body?.message)) return []
   const said = [...new Set(clockMentions(body?.message))]
   // Con pocas horas, solo si contó hartas cosas: «el jueves ya tengo almuerzo a la una y media», en medio de un dictado.
   if (!said.length || said.length < 4 && !(String(body?.message).length > 240 && (result?.actions?.length || 0) + (result?.proposed_actions?.length || 0) >= 3)) return []
