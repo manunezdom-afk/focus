@@ -355,7 +355,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(waitUntilHittable(app.buttons["city.use"]))
         screenshot("Chat: ofrece usar la ubicación")
         app.buttons["city.use"].tap()
-        XCTAssertTrue(app.staticTexts["Vivo en Valdivia"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Tú: Vivo en Valdivia"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "un lugar cerca de Valdivia")).firstMatch.waitForExistence(timeout: 20))
         XCTAssertTrue(waitUntilGone(app.buttons["city.use"]))
         screenshot("Chat: recomienda cerca")
