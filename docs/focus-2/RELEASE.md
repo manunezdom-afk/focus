@@ -42,7 +42,7 @@ La versión comercial del proyecto es 1.0. Focus 2.0 identifica la etapa interna
 >
 > Para organizar varios planes, escribe o dicta una petición a Focus. Por ejemplo, pídele que te ayude a encontrar una hora para estudiar esta tarde. Puedes revisar su propuesta y pedirle que ajuste el horario antes de aceptarla.
 >
-> Si quieres, Focus también te escribe: hasta tres mensajes al día para preguntarte cómo te fue en algo, proponerte una idea para un rato libre o contarte un dato de lo que te gusta. Puedes contestarle en el chat. Viene apagado y lo activas tú.
+> Si quieres, Focus también te escribe: hasta tres mensajes al día para preguntarte cómo te fue en algo, proponerte una idea para un rato libre o darte un truco para algo que haces. Puedes contestarle en el chat. Viene apagado y lo activas tú.
 >
 > El dictado necesita reconocimiento de voz disponible en tu dispositivo. Para conversar con el asistente y recibir sus mensajes necesitas una cuenta, conexión a internet y tu permiso para enviar los datos a OpenAI. Puedes seguir usando las herramientas manuales sin activar la IA.
 
