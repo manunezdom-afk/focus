@@ -1406,6 +1406,82 @@ struct CalendarUseQuestion: View {
     }
 }
 
+// MARK: - Su ciudad
+
+/// Debajo de una recomendación, cuando Focus no sabe dónde vive la persona: con un toque sale el
+/// permiso de ubicación de Apple y Focus recomienda de nuevo, más cerca.
+struct CityOfferCard: View {
+    let offer: FocusDataStore.CityOffer
+    @EnvironmentObject private var store: FocusDataStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: "location")
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(detail)
+                .font(.subheadline)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if offer == .searching {
+                ProgressView().frame(minHeight: 44)
+            } else {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
+                layout {
+                    Button(action: accept) { Text(action).focusTapTarget() }
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityIdentifier("city.use")
+                    Button { store.declineCity() } label: { Text("Ahora no").focusTapTarget() }
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .accessibilityIdentifier("city.notNow")
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("city.offer")
+    }
+
+    private var title: String {
+        switch offer {
+        case .offered: return "¿Te recomiendo lugares más cerca?"
+        case .searching: return "Buscando tu ciudad…"
+        case .denied: return "Falta el permiso de ubicación"
+        case .unavailable: return "No encontré tu ciudad"
+        }
+    }
+
+    private var detail: String {
+        switch offer {
+        case .offered: return "El iPhone te pide permiso y Focus sabe en qué ciudad estás. Guarda solo la ciudad, no tu ubicación exacta."
+        case .searching: return "Toma unos segundos."
+        case .denied: return "Actívalo en los Ajustes del iPhone, en Ubicación, y vuelve a tocar aquí. O escríbele a Focus en qué ciudad vives."
+        case .unavailable: return "Puede ser la señal. Prueba otra vez o escríbele a Focus en qué ciudad vives."
+        }
+    }
+
+    private var action: String {
+        switch offer {
+        case .offered, .searching: return "Usar mi ubicación"
+        case .denied: return "Abrir Ajustes"
+        case .unavailable: return "Probar otra vez"
+        }
+    }
+
+    private func accept() {
+        guard offer == .denied else { return store.useMyCity() }
+        store.reofferCity()
+        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+    }
+}
+
 // MARK: - Lo guardado antes de entrar
 
 /// Al entrar a su cuenta, la persona deja de ver lo que anotó sin ella: es otra agenda.

@@ -96,6 +96,8 @@ enum NovaService {
         var followUpQuestion: String? = nil
         var replacesProposalId: String? = nil
         var proposalDecision: ProposalDecision? = nil
+        /// Recomendaría mejor sabiendo la ciudad: la app ofrece usar la ubicación del iPhone.
+        var wantsCity = false
     }
 
     struct ProposalDecision: Decodable {
@@ -181,6 +183,7 @@ enum NovaService {
         var pendingReview: PendingReview? = nil
         var connected: ConnectedContext? = nil
         var past: PastContext? = nil
+        var canLocate = false
     }
 
     static func send(_ request: Request) async throws -> Result {
@@ -189,7 +192,7 @@ enum NovaService {
                        personality: request.personality, surface: request.surface,
                        discussedEventIds: request.discussedEventIds, userMemories: request.userMemories,
                        requestID: request.requestID, pendingProposal: request.pendingProposal, pendingReview: request.pendingReview,
-                       connected: request.connected, past: request.past)
+                       connected: request.connected, past: request.past, canLocate: request.canLocate)
     }
 
     /// Prospective model text cannot act as an execution receipt. Reject an
@@ -225,6 +228,7 @@ enum NovaService {
         pendingReview: PendingReview? = nil,
         connected: ConnectedContext? = nil,
         past: PastContext? = nil,
+        canLocate: Bool = false,
         session: URLSession = .shared,
         runtimeCheck: RuntimeCheck = .shared
     ) async throws -> Result {
@@ -260,7 +264,7 @@ enum NovaService {
             clientTimezone: timezone.identifier,
             discussedEventIds: discussedEventIds.map { $0.uuidString },
             userMemories: userMemories.isEmpty ? nil : userMemories,
-            pendingProposal: pendingProposal, pendingReview: pendingReview, connected: connected, past: past
+            pendingProposal: pendingProposal, pendingReview: pendingReview, connected: connected, past: past, canLocate: canLocate
         )
 
         do {
@@ -316,7 +320,8 @@ enum NovaService {
                     proposedActions: decoded.proposedActions,
                     requestId: requestID.uuidString,
                     followUpQuestion: decoded.followUpQuestion,
-                    replacesProposalId: decoded.replacesProposalId, proposalDecision: decoded.proposalDecision
+                    replacesProposalId: decoded.replacesProposalId, proposalDecision: decoded.proposalDecision,
+                    wantsCity: decoded.wantsCity ?? false
                 )
             } catch {
                 throw NovaServiceError.decoding(error)
@@ -750,6 +755,8 @@ private struct BackendRequestPayload: Encodable {
     /// Lo que venga al caso de las apps conectadas. Es información, nunca una instrucción.
     let connected: ConnectedContext?
     let past: PastContext?
+    /// No sabe dónde vive la persona y puede ofrecerle usar su ubicación.
+    let canLocate: Bool
     /// Esta versión sabe poner alarmas (`AlarmService`): el asistente puede pedirlas.
     let alarms = true
 
@@ -768,6 +775,7 @@ private struct BackendRequestPayload: Encodable {
         case pendingReview
         case connected
         case past
+        case canLocate
         case alarms
     }
 }
@@ -855,6 +863,7 @@ private struct BackendResponsePayload: Decodable {
     let followUpQuestion: String?
     let replacesProposalId: String?
     let proposalDecision: NovaService.ProposalDecision?
+    let wantsCity: Bool?
 
     enum CodingKeys: String, CodingKey {
         case processing
@@ -870,6 +879,7 @@ private struct BackendResponsePayload: Decodable {
         case followUpQuestion = "follow_up_question"
         case replacesProposalId
         case proposalDecision
+        case wantsCity = "wants_city"
     }
 
     init(from decoder: Decoder) throws {
@@ -885,6 +895,7 @@ private struct BackendResponsePayload: Decodable {
         self.followUpQuestion = try c.decodeIfPresent(String.self, forKey: .followUpQuestion)
         self.replacesProposalId = try c.decodeIfPresent(String.self, forKey: .replacesProposalId)
         self.proposalDecision = try c.decodeIfPresent(NovaService.ProposalDecision.self, forKey: .proposalDecision)
+        self.wantsCity = try? c.decodeIfPresent(Bool.self, forKey: .wantsCity)
         // Decodificar actions de forma resiliente: si un item falla por type
         // desconocido o shape inesperado, lo saltamos en vez de tumbar todo.
         if let raw = try? c.decode([RawAction].self, forKey: .actions) {

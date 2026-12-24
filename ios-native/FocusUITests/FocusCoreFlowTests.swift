@@ -167,10 +167,14 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(waitUntilHittable(element("onboarding.calendar.connect")))
         screenshot("Bienvenida 4: trae tu calendario")
         element("onboarding.calendar.skip").tap()
+        // Su ciudad sale del permiso de ubicación: no hay que escribirla.
+        XCTAssertTrue(waitUntilHittable(element("onboarding.city.use")))
+        screenshot("Bienvenida 5: tu ciudad")
+        element("onboarding.city.skip").tap()
         XCTAssertTrue(waitUntilHittable(element("onboarding.start")))
         XCTAssertTrue(element("onboarding.signIn").exists)
         XCTAssertFalse(element("onboarding.skip").exists)
-        screenshot("Bienvenida 5: cómo quieres empezar")
+        screenshot("Bienvenida 6: cómo quieres empezar")
         element("onboarding.start").tap()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))
         // Hoy recibe con los primeros pasos, sin datos de ejemplo guardados.
@@ -312,10 +316,65 @@ final class FocusCoreFlowTests: FocusUITestCase {
         element("onboarding.skip").tap()
         XCTAssertTrue(waitUntilHittable(element("onboarding.calendar.skip")))
         element("onboarding.calendar.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.city.skip")))
+        element("onboarding.city.skip").tap()
         XCTAssertTrue(waitUntilHittable(element("onboarding.start")))
         element("onboarding.start").tap()
         XCTAssertTrue(element("today.greeting").waitForExistence(timeout: 20))
         XCTAssertTrue(element("today.greeting").label.hasSuffix(", Ana"), element("today.greeting").label)
+    }
+
+    /// Focus sabe dónde vive sin que lo escriba, y con eso recomienda de nuevo.
+    func testTheCityComesFromTheLocationPermission() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding", "--city-preview=Valdivia, Chile"]
+        app.launch()
+        XCTAssertTrue(element("onboarding.name.skip").waitForExistence(timeout: 20))
+        element("onboarding.name.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.skip")))
+        element("onboarding.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.calendar.skip")))
+        element("onboarding.calendar.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.city.use")))
+        element("onboarding.city.use").tap()
+        XCTAssertTrue(app.staticTexts["Vives en Valdivia."].waitForExistence(timeout: 20))
+        screenshot("Bienvenida: la ciudad que encontró")
+        // Estaba de viaje: no se queda con esa.
+        element("onboarding.city.wrong").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.start")))
+        app.terminate()
+
+        app.launchArguments = ["--ui-testing", "--nova-preview-flow", "--nova-preview-delay=0.3", "--nova-preview-city", "--city-preview=Valdivia, Chile"]
+        app.launch()
+        app.tabBars.buttons["Focus"].tap()
+        let input = app.textViews["nova.input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 20))
+        input.tap()
+        input.typeText("quiero ir a la playa")
+        element("nova.send").tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["city.use"]))
+        screenshot("Chat: ofrece usar la ubicación")
+        app.buttons["city.use"].tap()
+        XCTAssertTrue(app.staticTexts["Vivo en Valdivia"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "un lugar cerca de Valdivia")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitUntilGone(app.buttons["city.use"]))
+        screenshot("Chat: recomienda cerca")
+        app.terminate()
+
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding", "--city-preview=denied"]
+        app.launch()
+        XCTAssertTrue(element("onboarding.name.skip").waitForExistence(timeout: 20))
+        element("onboarding.name.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.skip")))
+        element("onboarding.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.calendar.skip")))
+        element("onboarding.calendar.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.city.use")))
+        element("onboarding.city.use").tap()
+        XCTAssertTrue(app.staticTexts["Falta el permiso."].waitForExistence(timeout: 20))
+        screenshot("Bienvenida: sin permiso de ubicación")
+        element("onboarding.city.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.start")))
     }
 
     /// Un gesto, una página, también cuando entre ellas cambian el teclado o los botones.
@@ -324,7 +383,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding"]
         app.launch()
         let titles = ["Hola. ¿Cómo te llamas?", "Di lo que tienes en mente.", "Cada cosa en su lugar.",
-                      "Focus también te escribe.", "Trae tu calendario a Focus.", "¿Cómo quieres empezar?"]
+                      "Focus también te escribe.", "Trae tu calendario a Focus.", "Recomendaciones cerca de ti.", "¿Cómo quieres empezar?"]
         XCTAssertTrue(waitUntilHittable(app.staticTexts[titles[0]]))
         if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { element("onboarding.name.field").tap() }
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "Con el teclado abierto")
@@ -354,6 +413,8 @@ final class FocusCoreFlowTests: FocusUITestCase {
         element("onboarding.skip").tap()
         XCTAssertTrue(waitUntilHittable(element("onboarding.calendar.skip")))
         element("onboarding.calendar.skip").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.city.skip")))
+        element("onboarding.city.skip").tap()
         XCTAssertTrue(waitUntilHittable(element("onboarding.signIn")))
         element("onboarding.signIn").tap()
         XCTAssertTrue(element("login.email").waitForExistence(timeout: 20))
@@ -380,6 +441,8 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts["Listo. Traje 3 eventos."].waitForExistence(timeout: 20))
         screenshot("Bienvenida: calendario conectado")
         element("onboarding.calendar.allow").tap()
+        XCTAssertTrue(waitUntilHittable(element("onboarding.city.skip")))
+        element("onboarding.city.skip").tap()
         XCTAssertTrue(waitUntilHittable(element("onboarding.start")))
         element("onboarding.start").tap()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))

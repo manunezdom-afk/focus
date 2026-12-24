@@ -63,6 +63,31 @@ test('«quiero ir a la playa»: va con dónde vive, la estación, las fechas y e
   assert.doesNotMatch(busy.reminder, /2026-12-31/); assert.equal(context(busy).freeSlots['jueves 2026-12-31'], undefined); assert.equal(context(busy).dates['jueves 2026-12-31'], undefined)
 })
 
+test('una app que puede usar la ubicación del iPhone no le pide que escriba dónde vive', async () => {
+  const beach = route('quiero ir a la playa', { canLocate: true })
+  assert.ok(beach.wantsCity); assert.match(beach.reminder, /no le preguntes ni le pidas dónde vive/); assert.doesNotMatch(beach.reminder, /si te cuenta en qué ciudad vive/)
+  // Las apps anteriores siguen preguntándolo, y quien ya lo contó no ve la oferta.
+  assert.ok(!route('quiero ir a la playa').wantsCity); assert.ok(!route('quiero ir a la playa', { canLocate: true, userMemories: home }).wantsCity)
+  assert.ok(route('¿sabes dónde vivo?', { canLocate: true }).wantsCity); assert.ok(!route('comprar pan', { canLocate: true }).wantsCity)
+  const plan = { mode: 'chat_only', needsClarification: false, clarificationQuestion: null, userConfirmationText: 'Te recomiendo ir el jueves 31 de diciembre a las 10:00 a Viña del Mar. ¿Te lo agendo?', actions: [] }
+  assert.equal((await ask('quiero ir a la playa', plan, { canLocate: true })).wants_city, true)
+  assert.equal((await ask('quiero ir a la playa', plan)).wants_city, undefined)
+})
+
+test('con la ciudad que dio el iPhone recomienda de nuevo, sin guardarla otra vez', () => {
+  const history = [{ role: 'user', content: 'quiero ir a la playa' }, { role: 'assistant', content: 'Te recomiendo ir el jueves 31 de diciembre a las 10:00 a Viña del Mar. ¿Te lo agendo?' }]
+  const ready = route('Vivo en La Serena', { history, canLocate: true, userMemories: ['lugar_ciudad: Vives en La Serena, Chile'] })
+  assert.match(ready.reminder, /LUGAR: Vives en La Serena\./); assert.match(ready.reminder, /no uses save_memory/); assert.ok(!ready.wantsCity)
+  assert.equal(ready.reasoningEffort, 'low'); assert.match(context(ready).freeSlots['jueves 2026-12-31'], /libres/)
+  // Si lo escribió ella, todavía hay que guardarlo.
+  assert.match(route('vivo en La Serena', { history }).reminder, /save_memory lugar_ciudad/)
+  assert.equal(route('vivo en La Serena').reminder, '')
+  // Se mudó: lo de antes no cuenta como guardado. Y «vivo en una casa» no dice la ciudad.
+  const moved = route('Ahora vivo en Valdivia', { history, userMemories: home }).reminder
+  assert.match(moved, /save_memory lugar_ciudad/); assert.match(moved, /LUGAR: Vives en Valdivia\./)
+  assert.doesNotMatch(route('vivo en una casa con patio', { history, userMemories: home }).reminder, /LUGAR: Vives en una casa/)
+})
+
 test('un mensaje cualquiera no carga con esto', () => {
   const plain = route('comprar pan'), data = context(plain)
   assert.equal(data.dates, undefined); assert.equal(data.country, undefined); assert.equal(plain.reminder, ''); assert.equal(plain.reasoningEffort, 'none')

@@ -94,14 +94,10 @@ struct TareasView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if let receipt = store.pendingTaskDeletion {
-                    UndoBanner(text: "Tarea eliminada", identifier: "tasks.undoDelete") {
-                        if !store.undoTaskDeletion(receipt) {
-                            toast.show(.warning(store.localSaveError ?? "Ya no se puede deshacer este cambio."))
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 8)
+                if store.canUndo {
+                    LastChangeBanner(surface: "tasks")
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 8)
                 }
             }
             .task(id: nav.pendingAdviceTaskID) {
@@ -137,7 +133,7 @@ struct TareasView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .center, spacing: Theme.Spacing.sm) {
                             Button {
-                                if store.toggleTask(task.id), !task.done { toast.success("Completada") }
+                                store.toggleTaskWithUndo(task.id)
                             } label: {
                                 Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
                                     .font(.title2)

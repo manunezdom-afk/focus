@@ -60,6 +60,7 @@
 		FA00000000000000000000B2 /* NovaActionValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA00000000000000000000B3 /* NovaActionValidator.swift */; };
 		FA00000000000000000000C0 /* NovaDevLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA00000000000000000000C1 /* NovaDevLog.swift */; };
 		FA00000000000000000000E0 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = FA00000000000000000000E1 /* PrivacyInfo.xcprivacy */; };
+		D0A763D000000000000000A1 /* HomeCity.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D000000000000000A2 /* HomeCity.swift */; };
 		FA00000000000000000000E2 /* SystemCalendarService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA00000000000000000000E3 /* SystemCalendarService.swift */; };
 		D0A763C200000000000000A1 /* ConnectorReaders.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763C200000000000000A2 /* ConnectorReaders.swift */; };
 		D0A7680100000000000000A1 /* GoogleCalendarReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7680100000000000000A2 /* GoogleCalendarReader.swift */; };
@@ -208,6 +209,7 @@
 		FA00000000000000000000B3 /* NovaActionValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaActionValidator.swift; sourceTree = "<group>"; };
 		FA00000000000000000000C1 /* NovaDevLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaDevLog.swift; sourceTree = "<group>"; };
 		FA00000000000000000000E1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		D0A763D000000000000000A2 /* HomeCity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCity.swift; sourceTree = "<group>"; };
 		FA00000000000000000000E3 /* SystemCalendarService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemCalendarService.swift; sourceTree = "<group>"; };
 		D0A763C200000000000000A2 /* ConnectorReaders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectorReaders.swift; sourceTree = "<group>"; };
 		D0A7680100000000000000A2 /* GoogleCalendarReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleCalendarReader.swift; sourceTree = "<group>"; };
@@ -464,6 +466,7 @@
 				FA000000000000000000007B /* SupabaseSyncService.swift */,
 				FAA000000000000000000101 /* NovaLocalRoutingPolicy.swift */,
 				FA000000000000000000007C /* NovaService.swift */,
+				D0A763D000000000000000A2 /* HomeCity.swift */,
 				FA00000000000000000000E3 /* SystemCalendarService.swift */,
 				D0A763C200000000000000A2 /* ConnectorReaders.swift */,
 				D0A7680100000000000000A2 /* GoogleCalendarReader.swift */,
@@ -737,6 +740,7 @@
 				FA0000000000000000000091 /* SupabaseSyncService.swift in Sources */,
 				FAA000000000000000000102 /* NovaLocalRoutingPolicy.swift in Sources */,
 				FA0000000000000000000092 /* NovaService.swift in Sources */,
+				D0A763D000000000000000A1 /* HomeCity.swift in Sources */,
 				FA00000000000000000000E2 /* SystemCalendarService.swift in Sources */,
 				D0A763C200000000000000A1 /* ConnectorReaders.swift in Sources */,
 				D0A7680100000000000000A1 /* GoogleCalendarReader.swift in Sources */,
@@ -1007,7 +1011,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 72;
+				CURRENT_PROJECT_VERSION = 73;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1033,7 +1037,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 72;
+				CURRENT_PROJECT_VERSION = 73;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1057,7 +1061,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 72;
+				CURRENT_PROJECT_VERSION = 73;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1083,7 +1087,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 72;
+				CURRENT_PROJECT_VERSION = 73;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

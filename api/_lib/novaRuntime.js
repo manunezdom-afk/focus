@@ -5,7 +5,7 @@ import { NOVA_DOUBTS, activeIntentText, conversationReply, eitherHalf, expandNov
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, addsToPlan, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
-import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_PLACE, NOVA_THAT_IS_ALL, NOVA_TOLD, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
+import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_LOCATED, NOVA_PLACE, NOVA_WHERE, NOVA_THAT_IS_ALL, NOVA_TOLD, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { gettingToKnow, knowMeNote, tellsHome } from './knowMe.js'
 import { countryName, countryOf, datesContext, saturdays, seasonOf, specialDates } from './specialDates.js'
@@ -98,8 +98,16 @@ export function prepareNovaRoute(body, dateContext, route) {
   const following = !knowing && !building && !body.pendingProposal && !body.pendingReview ? body.followUp || null : null
   // Dónde vive y qué fechas vienen: con eso recomienda «el 31, que es víspera de Año Nuevo».
   const country = countryOf(dateContext.tz, known), dates = specialDates(dateContext.todayISO, country), planning = route.decision?.signals.planning
-  const wishing = !times && !planning && !asksPlan(body.message) && wishes(body.message)
-  const names = date => namesDate(body.message, date) || date <= addCivilDays(dateContext.todayISO, 7) && namesDay(body.message, date, dateContext)
+  // «Vivo en La Serena» contesta a lo que venían hablando: se recomienda de nuevo, ahora cerca.
+  const place = /^(?:ahora |yo )?vivo (en .+)/i.exec(body.message)?.[1], lives = !!place && live.at(-1)?.role === 'assistant' && tellsHome(`Vives ${place}`)
+  const wish = lives ? live.findLast(item => item.role === 'user')?.content || '' : body.message
+  const wishing = !times && !planning && !asksPlan(wish) && wishes(wish)
+  const knownHome = known.map(line => String(line).replace(/^[^:]*:\s*/, '')).find(tellsHome)
+  const home = lives ? `Vives ${place}` : knownHome, saved = lives && !!knownHome && normalize(knownHome).startsWith(normalize(home).split(/[.,;!]/)[0])
+  // Con su ubicación acertaría mejor: la app se la ofrece debajo de la respuesta.
+  const asksWhere = /\b(?:donde|en que ciudad) vivo\b/.test(normalize(body.message))
+  const wantsCity = body.canLocate && !home && !building && !knowing && (wishing || asksWhere)
+  const names = date => namesDate(wish, date) || date <= addCivilDays(dateContext.todayISO, 7) && namesDay(wish, date, dateContext)
   // Solo si lo que está en pantalla es un plan: cambiar o borrar algo suelto no lo es.
   const adding = !!(body.pendingProposal || body.pendingReview) && addsToPlan(body.message)
     && [(body.pendingReview || body.pendingProposal).originalRequest || '', ...body.history.slice(-6).filter(item => item.role === 'user').map(item => item.content)].some(asksPlan)
@@ -135,8 +143,9 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (prefers.length ? ` Una hora sin AM/PM de eso mismo va como prefiere: ${prefers.map(text => `«${text}»`).join(' ')}.` : '')
       + (following ? followUpNote(following, dateContext) : '')
       + (onHoliday.length && !wishing ? NOVA_HOLIDAY : '')
-      + (wishing ? wishNote({ home: known.map(line => String(line).replace(/^[^:]*:\s*/, '')).find(tellsHome), saturdays: saturdays(dateContext.todayISO), special: open.filter(item => roomy(slots?.[slotOf(item.date)])).map(item => `${slotOf(item.date)} (${item.name})`) }) : '')
-      + (!building && live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE : '')
+      + (wishing ? wishNote({ home, canLocate: body.canLocate, saturdays: saturdays(dateContext.todayISO), special: open.filter(item => roomy(slots?.[slotOf(item.date)])).map(item => `${slotOf(item.date)} (${item.name})`) }) : '')
+      + (wantsCity && !wishing ? NOVA_WHERE : '')
+      + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE : '')
   // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.
   const past = body.past && !body.pendingProposal && !body.pendingReview ? { ...body.past, groups: [...body.past.groups] } : null
   // La conversación pesa más que la parte menos relevante de la agenda cuando no
@@ -159,7 +168,7 @@ export function prepareNovaRoute(body, dateContext, route) {
         if (context.events.length > 5) { context.events.pop(); continue }
       }
       // Elegir día y lugar pide pensar un poco: sin eso mandaba a Santiago a una playa de Tenerife.
-      return { ...route, ...(wishing && route.reasoningEffort === 'none' ? { reasoningEffort: 'low', timeoutMs: Math.max(18000, route.timeoutMs) } : {}), maxInputTokens, systemPrompt, history, reminder, building, adding, knowing: knowing && { stage: knowing, history: live }, memories: evidence,
+      return { ...route, ...(wishing && route.reasoningEffort === 'none' ? { reasoningEffort: 'low', timeoutMs: Math.max(18000, route.timeoutMs) } : {}), maxInputTokens, systemPrompt, history, reminder, building, adding, wantsCity, knowing: knowing && { stage: knowing, history: live }, memories: evidence,
         inputTokens: novaInputUpperBound({ systemPrompt, message: body.message + reminder, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
@@ -378,6 +387,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     }
   }
   if (response.httpStatus === 200) response.body = clientSafeAnswer(response.body, body)
+  if (response.httpStatus === 200 && routes[0].wantsCity && ['chat_only', 'clarification'].includes(response.body.mode)) response.body.wants_city = true
   if (trackingOK && response.httpStatus === 200 && (response.body.actions.length || response.body.proposed_actions.length)) {
     const quota = await consumeNovaQuota({ admin, userId, requestId, leaseId, actionType: ACTION_TYPES.NOVA_SMART_ACTION, plan })
     if (quota.status !== 'ok') response = quota.status === 'quota' ? { httpStatus: 200, body: { ...response.body,

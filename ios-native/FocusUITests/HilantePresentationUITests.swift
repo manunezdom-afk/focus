@@ -753,7 +753,8 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         if app.buttons["voice.cancel"].exists { app.buttons["voice.cancel"].tap() }
 
         edge(first("today.complete."), 0.9, 0.08)
-        XCTAssertTrue(app.buttons["Deshacer"].waitForExistence(timeout: 10), "La esquina del círculo completa la tarea en Hoy")
+        XCTAssertTrue(app.buttons["today.undo"].waitForExistence(timeout: 10), "La esquina del círculo completa la tarea en Hoy")
+        shot("Deshacer en Hoy")
 
         app.tabBars.buttons["Tareas"].tap()
         let pending = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'task.complete.' AND value == 'Pendiente'"))
@@ -763,6 +764,11 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         let fewer = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", before - 1), object: pending)
         XCTAssertEqual(XCTWaiter.wait(for: [fewer], timeout: 10), .completed, "La esquina del círculo completa la tarea en Pendientes")
         shot("bordes de los botones")
+        // Deshacer la devuelve a pendientes.
+        XCTAssertTrue(app.buttons["tasks.undo"].waitForExistence(timeout: 10))
+        app.buttons["tasks.undo"].tap()
+        let again = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", before), object: pending)
+        XCTAssertEqual(XCTWaiter.wait(for: [again], timeout: 10), .completed, "Deshacer la devuelve a pendientes")
     }
     /// Crear la cuenta no puede parecer que borró lo anotado antes: Hoy lo ofrece.
     func testWhatWasSavedBeforeSigningInIsOfferedInHoy() {
@@ -1271,7 +1277,7 @@ final class FocusTabUITests: FocusUITestCase {
 
     /// Contestar de punta a punta, tocando y escribiendo, y verlo en «Lo que Focus sabe de ti».
     func testAnsweringTheQuestionsTeachesFocus() {
-        launch(extra: [])
+        launch(extra: ["--city-preview=Valdivia, Chile"])
         open("Focus")
         let know = app.buttons["nova.starter.know"]
         XCTAssertTrue(know.waitForExistence(timeout: 20))
@@ -1288,9 +1294,11 @@ final class FocusTabUITests: FocusUITestCase {
         XCTAssertFalse(app.buttons["know.option.estudio"].isSelected, "Aquí calza una sola")
         app.buttons["know.next"].tap()
         XCTAssertTrue(app.staticTexts["¿En qué ciudad vives?"].waitForExistence(timeout: 20))
-        app.textFields["know.text"].tap()
-        app.textFields["know.text"].typeText("Valdivia")
         shot("Conocerte dónde vives")
+        // Sin escribirla: la llena el permiso de ubicación.
+        app.buttons["know.location"].tap()
+        let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Valdivia, Chile'"), object: app.textFields["know.text"])
+        XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: 20), .completed)
         app.buttons["know.next"].tap()
         XCTAssertTrue(app.staticTexts["¿Qué te gustaría lograr en los próximos meses?"].waitForExistence(timeout: 20))
         app.buttons["know.option.ejercicio"].tap()
@@ -1333,7 +1341,7 @@ final class FocusTabUITests: FocusUITestCase {
         app.buttons["know.done"].tap()
         app.buttons["nova.memory"].tap()
         XCTAssertTrue(app.staticTexts["Te conoce en 5 de 10 temas."].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["Vives en Valdivia"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Vives en Valdivia, Chile"].waitForExistence(timeout: 20))
         // Cada dato es un botón: tocarlo lo corrige. En un iPhone chico este queda más abajo, y
         // una fila que no se ve todavía no existe.
         for _ in 0..<4 where !app.buttons["Aprender a nadar"].exists { app.swipeUp() }

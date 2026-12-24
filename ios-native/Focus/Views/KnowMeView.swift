@@ -32,6 +32,9 @@ struct KnowMeView: View {
     @State private var asksToKeep = false
     @State private var relation: Relation?
     @State private var problem: String?
+    /// Buscando la ciudad con el permiso de ubicación.
+    @State private var locating = false
+    @State private var locationNote: String?
     @FocusState private var writing: Bool
 
     static let chatRequest = "Quiero que me conozcas mejor. Hazme una pregunta corta a la vez."
@@ -169,6 +172,7 @@ struct KnowMeView: View {
         case .topic(.ritmo): rhythm
         case .topic(.gente): people
         case .person: relations
+        case .topic(.lugar): location
         case .topic(let topic):
             ChipFlow {
                 ForEach(topic.options) { option in
@@ -176,6 +180,45 @@ struct KnowMeView: View {
                 }
             }
         case .end: EmptyView()
+        }
+    }
+
+    /// Sin escribirla: el permiso de Apple llena el campo, y ahí se puede corregir.
+    private var location: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button(action: locate) {
+                HStack(spacing: 10) {
+                    if locating { ProgressView() } else { Image(systemName: "location.fill").accessibilityHidden(true) }
+                    Text(locating ? "Buscando tu ciudad…" : "Usar mi ubicación")
+                }
+                .font(.body.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .buttonStyle(.plain).disabled(locating)
+            .accessibilityIdentifier("know.location")
+            Text(locationNote ?? "El iPhone te pide permiso. Se guarda la ciudad, no tu ubicación exacta.")
+                .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("know.location.note")
+        }
+    }
+
+    private func locate() {
+        writing = false
+        locating = true
+        locationNote = nil
+        let written = own
+        Task { @MainActor in
+            let answer = await HomeCity.shared.find()
+            locating = false
+            // Mientras buscaba pudo escribirla o pasar a otra pregunta: vale lo suyo.
+            guard page == .topic(.lugar), own == written else { return }
+            switch answer {
+            case .found(let city): own = city
+            case .denied: locationNote = "Falta el permiso. Actívalo en los Ajustes del iPhone, en Focus › Ubicación, o escríbela abajo."
+            case .unavailable: locationNote = "No encontré tu ciudad. Prueba otra vez o escríbela abajo."
+            }
         }
     }
 

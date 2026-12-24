@@ -26,7 +26,7 @@ struct NovaView: View {
     }
 
     /// Lo que se agrega al final de la conversación sin ser un mensaje.
-    private var extras: [Bool] { [isBusy, store.pendingHilanteInitiative != nil, store.asksAboutCalendarUse, store.sessionEnded] }
+    private var extras: [Bool] { [isBusy, store.pendingHilanteInitiative != nil, store.asksAboutCalendarUse, store.sessionEnded, store.cityOffer != nil] }
 
     private var talkedToday: Bool {
         store.novaMessages.last.map { Calendar.current.isDate($0.timestamp, inSameDayAs: NovaResponder.referenceNow) } ?? false
@@ -86,7 +86,9 @@ struct NovaView: View {
                 .onChange(of: dictating) { _, dictating in if dictating { showNewest(proxy) } }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(spacing: 10) {
-                        if talkedToday && !isBusy && !writing && !dictating && draft.isEmpty && canAsk {
+                        if store.canUndo {
+                            LastChangeBanner(surface: "nova").padding(.horizontal, 16)
+                        } else if talkedToday && !isBusy && !writing && !dictating && draft.isEmpty && canAsk {
                             FocusStartersView(style: .chips, onPick: pick)
                         }
                         NovaCaptureField(text: $draft, identifier: "nova", placeholder: "Pregunta o pide un plan",
@@ -889,6 +891,10 @@ struct NovaFeedbackView: View {
                     .id(reply.id)
                     .transition(.opacity)
             }
+            if let offer = store.cityOffer, !store.isNovaTyping, store.novaPendingProposal == nil, store.novaErrorMessage == nil,
+               !showLatestReply || store.homeReply != nil {
+                CityOfferCard(offer: offer).transition(.opacity)
+            }
             if let proposal = store.novaPendingProposal {
                 VStack(alignment: .leading, spacing: 14) {
                     Label("Propuesta por revisar", systemImage: "square.and.pencil")
@@ -938,6 +944,7 @@ struct NovaFeedbackView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.homeReply?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.pendingHilanteInitiative?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.unreadDayNote?.id)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.cityOffer)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if showLatestReply, !store.isNovaTyping, store.novaPendingProposal == nil,
                store.novaErrorMessage == nil, let reply = store.homeReply {

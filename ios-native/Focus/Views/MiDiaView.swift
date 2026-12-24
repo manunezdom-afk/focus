@@ -19,7 +19,6 @@ struct MiDiaView: View {
     @State private var showNewEvent = false
     @State private var editingTask: FocusTask?
     @State private var editingEvent: FocusEvent?
-    @State private var lastCompletedTask: UUID?
     /// Lo escrito antes de tocar un ejemplo: el ejemplo lo reemplaza, pero se puede recuperar.
     @State private var replacedDraft: (text: String, example: String)?
     @State private var answeringDayNotes = false
@@ -233,18 +232,6 @@ struct MiDiaView: View {
                         quietPresence(height: viewport.size.height, compact: showsFirstSteps)
                     }
 
-                    if let id = lastCompletedTask, let task = store.tasks.first(where: { $0.id == id && $0.done }) {
-                        HStack {
-                            Label("Completaste \(task.title)", systemImage: "checkmark.circle.fill")
-                                .font(.subheadline).foregroundStyle(Theme.Colors.success)
-                            Spacer()
-                            Button {
-                                if store.toggleTask(id) { lastCompletedTask = nil }
-                            } label: { Text("Deshacer").focusTapTarget() }
-                            .font(.subheadline.weight(.semibold))
-                        }.accessibilityIdentifier("today.completed")
-                    }
-
                     if agendaLeads {
                         nextActivitySection
                     }
@@ -316,10 +303,6 @@ struct MiDiaView: View {
                 homeNow = NovaResponder.referenceNow
                 if scenePhase == .active { store.refreshHilanteInitiativesIfAutomatic() }
             }
-            // «Completaste…» es de hoy: seguía ahí a la mañana siguiente.
-            .onChange(of: homeNow) { before, now in
-                if !Calendar.current.isDate(before, inSameDayAs: now) { lastCompletedTask = nil }
-            }
             .task { store.refreshHilanteInitiativesIfAutomatic() }
             .modifier(ConnectedProposals())
             .onChange(of: isCovered) { _, covered in if covered { nav.startedSomething() } }
@@ -360,9 +343,7 @@ struct MiDiaView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
-                    if let receipt = store.pendingEventDeletion {
-                        EventDeletionUndoBanner(receipt: receipt, identifier: "today.undoDelete")
-                    }
+                    if store.canUndo { LastChangeBanner(surface: "today") }
                     if let replaced = replacedDraft, draft == replaced.example {
                         UndoBanner(text: "Cambié tu texto por el ejemplo.", action: "Recuperar", identifier: "today.recoverDraft") {
                             closeKeyboard()
@@ -717,7 +698,7 @@ struct MiDiaView: View {
         HStack(spacing: 8) {
             Button {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                    if store.toggleTask(task.id) { lastCompletedTask = task.id }
+                    _ = store.toggleTaskWithUndo(task.id)
                 }
             } label: {
                 Image(systemName: "circle").font(.title2).foregroundStyle(Theme.Colors.focusAccent)
@@ -759,7 +740,7 @@ struct MiDiaView: View {
             .buttonStyle(.plain)
             if event.effectiveSource == .local {
                 Button {
-                    if store.completeReminder(event) { toast.success("Recordatorio completado") }
+                    store.completeReminder(event)
                 } label: {
                     Image(systemName: "checkmark.circle")
                         .font(.title2)
@@ -894,7 +875,7 @@ struct MiDiaView: View {
             }
             if event.isReminder == true && event.effectiveSource == .local {
                 Button {
-                    if store.completeReminder(event) { toast.success("Recordatorio completado") }
+                    store.completeReminder(event)
                 } label: { Image(systemName: "checkmark.circle").font(.title2).frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .accessibilityLabel("Completar recordatorio \(event.title)")
                 // El círculo mide la mitad de lo que se toca: ese aire, en un iPhone chico, le sirve al título.

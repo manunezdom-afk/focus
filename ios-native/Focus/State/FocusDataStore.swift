@@ -5089,6 +5089,7 @@ final class FocusDataStore: ObservableObject {
     private var hiddenSystemEvents: [HiddenSystemEvent] = []
     @Published private(set) var pendingEventDeletion: EventDeletionReceipt?
     @Published private(set) var pendingTaskDeletion: TaskDeletionReceipt?
+    @Published private(set) var pendingChange: ChangeReceipt?
     #if DEBUG
     private var systemEventsFixture: [FocusEvent]?
     /// Pruebas con la cuenta real: avisa de cada escritura local antes de guardarla.
@@ -5185,6 +5186,8 @@ final class FocusDataStore: ObservableObject {
         didSet {
             pendingEventDeletion = nil
             pendingTaskDeletion = nil
+            pendingChange = nil
+            cityOffer = nil
             askedForAlarms = false
             alertPromise = nil
             #if DEBUG
@@ -5268,7 +5271,10 @@ final class FocusDataStore: ObservableObject {
             let qaRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("Focus/UITests", isDirectory: true)
             FocusLocalStore.useTestingDirectory(qaRoot)
-            if CommandLine.arguments.contains("--reset-fixture") { FocusLocalStore.clearAll() }
+            if CommandLine.arguments.contains("--reset-fixture") {
+                FocusLocalStore.clearAll()
+                UserDefaults.standard.removeObject(forKey: Self.cityDeclinedKey)
+            }
         }
         #endif
         let accountID = shouldRestore ? KeychainStore.get(.userId).flatMap(UUID.init(uuidString:)) : nil
@@ -6430,12 +6436,19 @@ final class FocusDataStore: ObservableObject {
         let plan = WidgetBridge.resolve(queue, owner: widgetOwner,
                                         pendingTaskIDs: Set(tasks.filter { !$0.done }.map(\.id)),
                                         activeEventIDs: Set(reminders.map(\.id)), now: now)
+        // Tal como estaban, por si el toque en el aviso o en el widget fue sin querer.
+        let ids = Set(plan.apply.filter(\.isEvent).flatMap { mark in events.first { $0.id == mark.taskID }.map { rung(by: $0) } ?? [] })
+        let eventsBefore = events.filter { ids.contains($0.id) }, tasksBefore = tasks.filter { task in plan.apply.contains { !$0.isEvent && $0.taskID == task.id } }
         if !plan.apply.isEmpty {
             // Si no se pudo guardar, la cola queda intacta para el próximo intento.
             guard completeOutside(tasks: plan.apply.filter { !$0.isEvent }.map { ($0.taskID, $0.at) },
                                   reminders: plan.apply.filter(\.isEvent).flatMap { mark in
                                       events.first { $0.id == mark.taskID }.map { rung(by: $0) } ?? [mark.taskID]
                                   }) else { return 0 }
+        }
+        if let last = plan.apply.max(by: { $0.at < $1.at }), now.timeIntervalSince(last.at) < 600 {
+            let title = eventsBefore.first { $0.id == last.taskID }?.title ?? tasksBefore.first { $0.id == last.taskID }?.title
+            keepUndo(plan.apply.count == 1 ? "Completaste «\(title ?? "")»" : "Completaste \(plan.apply.count) cosas", events: eventsBefore, tasks: tasksBefore, seconds: 30)
         }
         WidgetBridge.saveCompletions(plan.keep, to: defaults)
         // Con la cola al día el widget deja de ocultar por su cuenta lo marcado.
@@ -6448,7 +6461,9 @@ final class FocusDataStore: ObservableObject {
     @discardableResult
     func completeReminder(_ event: FocusEvent, calendar: Calendar = .current) -> Bool {
         let rung = rung(by: event, calendar: calendar)
+        let before = events.filter { rung.contains($0.id) }
         guard rung.contains(event.id), completeOutside(tasks: [], reminders: rung) else { return false }
+        keepUndo("Completaste «\(event.title)»", events: before)
         HapticManager.shared.tick()
         return true
     }
@@ -6663,6 +6678,8 @@ final class FocusDataStore: ObservableObject {
         // reinicia el plazo ni permite recuperar un borrado anterior.
         let receipt = EventDeletionReceipt(event: removed, generation: accountGeneration,
                                            expiresAt: Date().addingTimeInterval(10))
+        pendingTaskDeletion = nil
+        pendingChange = nil
         pendingEventDeletion = receipt
         let receiptID = receipt.id
         Task { [weak self] in
@@ -7103,6 +7120,91 @@ final class FocusDataStore: ObservableObject {
         return true
     }
 
+    /// El círculo de una tarea en Hoy o en Tareas: completarla deja unos segundos para arrepentirse.
+    @discardableResult
+    func toggleTaskWithUndo(_ id: UUID) -> Bool {
+        guard let before = tasks.first(where: { $0.id == id }), toggleTask(id) else { return false }
+        if before.done { pendingChange = nil } else { keepUndo("Completaste «\(before.title)»", tasks: [before]) }
+        return true
+    }
+
+    var canUndo: Bool { pendingEventDeletion != nil || pendingTaskDeletion != nil || pendingChange != nil }
+
+    /// Algo recién completado o quitado que todavía puede volver a como estaba.
+    struct ChangeReceipt: Identifiable {
+        let id = UUID()
+        let text: String
+        /// Tal como estaban antes del cambio.
+        let events: [FocusEvent]
+        let tasks: [FocusTask]
+        /// Lo hizo el asistente: al deshacerlo, la conversación también lo dice.
+        let fromAssistant: Bool
+        let generation: UUID
+        let expiresAt: Date
+    }
+
+    /// Hay un solo «Deshacer» a la vez, el de lo último, y se ve en todas las pestañas.
+    private func keepUndo(_ text: String, events: [FocusEvent] = [], tasks: [FocusTask] = [], fromAssistant: Bool = false, seconds: TimeInterval = 10) {
+        // En el chat primero se lee el recibo: dura un poco más.
+        let seconds = fromAssistant ? max(seconds, 20) : seconds
+        let receipt = ChangeReceipt(text: text, events: events, tasks: tasks, fromAssistant: fromAssistant,
+                                    generation: accountGeneration, expiresAt: Date().addingTimeInterval(seconds))
+        pendingEventDeletion = nil
+        pendingTaskDeletion = nil
+        pendingChange = receipt
+        UIAccessibility.post(notification: .announcement, argument: "\(text). Puedes deshacerlo.")
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, self.pendingChange?.id == receipt.id else { return }
+            self.pendingChange = nil
+        }
+    }
+
+    @discardableResult
+    func undoChange(_ receipt: ChangeReceipt) -> Bool {
+        guard receipt.generation == accountGeneration, pendingChange?.id == receipt.id else { return false }
+        pendingChange = nil
+        guard Date() <= receipt.expiresAt else { return false }
+        let own = receipt.events.filter { $0.effectiveSource == .local }
+        if !own.isEmpty || !receipt.tasks.isEmpty {
+            guard commitLocalMutation({
+                for event in own {
+                    // Si sigue en la agenda solo se había completado: lo demás queda como esté ahora.
+                    if let index = events.firstIndex(where: { $0.id == event.id }) { events[index].status = event.status }
+                    else { events.append(event) }
+                    enqueueSync(.event, id: event.id, operation: .upsert)
+                }
+                events.sort { $0.startTime < $1.startTime }
+                for task in receipt.tasks {
+                    if let index = tasks.firstIndex(where: { $0.id == task.id }) {
+                        tasks[index].done = task.done
+                        tasks[index].doneAt = task.doneAt
+                    } else { tasks.insert(task, at: 0) }
+                    enqueueSync(.task, id: task.id, operation: .upsert)
+                }
+            }) else {
+                pendingChange = receipt
+                return false
+            }
+            requestSync()
+            resyncAllLocalNotifications()
+        }
+        // Los del calendario del iPhone solo se habían dejado de mostrar.
+        let hidden = receipt.events.filter { $0.effectiveSource != .local }
+        let shown = hidden.filter { restoreSystemEvent($0) }
+        // El recibo de arriba dice que ya no está: sin esto, el asistente seguiría creyéndolo.
+        if receipt.fromAssistant { appendNovaReply("Listo, lo dejé como estaba.") }
+        HapticManager.shared.tick()
+        return shown.count == hidden.count
+    }
+
+    /// «Eliminé «Dentista»», «Completé 3 cosas».
+    static func undoText(deleted: [String], completed: [String]) -> String {
+        let all = deleted + completed
+        let verb = completed.isEmpty ? "Eliminé" : deleted.isEmpty ? "Completé" : "Eliminé y completé"
+        return all.count == 1 ? "\(verb) «\(all[0])»" : "\(verb) \(all.count) cosas"
+    }
+
     @discardableResult
     func toggleSubtask(taskId: UUID, subtaskId: UUID) -> Bool {
         guard let taskIndex = tasks.firstIndex(where: { $0.id == taskId }),
@@ -7156,6 +7258,8 @@ final class FocusDataStore: ObservableObject {
         let task = tasks[index]
         guard deleteTask(id) else { return nil }
         let receipt = TaskDeletionReceipt(task: task, index: index, expiresAt: Date().addingTimeInterval(10))
+        pendingEventDeletion = nil
+        pendingChange = nil
         pendingTaskDeletion = receipt
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(10))
@@ -7913,6 +8017,8 @@ final class FocusDataStore: ObservableObject {
             }
         }
         let isMultiEventBatch = creationCount > 1
+        // Lo que borra o completa, tal como estaba: se puede deshacer igual que hecho a mano.
+        var removed: [FocusEvent] = [], changedTasks: [FocusTask] = [], deletedNames: [String] = [], completedNames: [String] = []
 
         actionLoop: for (index, action) in actions.enumerated() {
             let receipt = actionIDs.indices.contains(index) ? actionIDs[index] : nil
@@ -8102,6 +8208,8 @@ final class FocusDataStore: ObservableObject {
                 }
                 outcome.didMutate = true
                 outcome.changes.append(.other("Eliminé «\(title)»."))
+                removed.append(event)
+                deletedNames.append(title)
                 let note = event.outsideName.map { "Lo quité de Focus: en \($0) sigue." }
                 if let note, !outcome.leftOut.contains(note) { outcome.leftOut.append(note) }
                 clearNovaContext()
@@ -8141,12 +8249,14 @@ final class FocusDataStore: ObservableObject {
                 }
 
             case .completeTask(let idString, let done):
-                guard let id = parseEventId(idString), var task = tasks.first(where: { $0.id == id }) else { continue }
+                guard let id = parseEventId(idString), let before = tasks.first(where: { $0.id == id }) else { continue }
+                var task = before
                 task.done = done
                 task.doneAt = done ? (task.doneAt ?? Date()) : nil
                 guard updateTask(task) else { outcome.ignored.append("persistence_failed"); break actionLoop }
                 outcome.didMutate = true
                 outcome.changes.append(.other(done ? "Completé «\(task.title)»." : "«\(task.title)» vuelve a estar pendiente."))
+                if done, !before.done { changedTasks.append(before); completedNames.append(task.title) }
                 outcome.primaryTaskId = id
 
             case .editTask(let idString, let updates):
@@ -8169,6 +8279,7 @@ final class FocusDataStore: ObservableObject {
                 }
                 outcome.didMutate = true
                 outcome.changes.append(.other(task.done ? "«\(task.title)» vuelve a estar pendiente." : "Completé «\(task.title)»."))
+                if !task.done { changedTasks.append(task); completedNames.append(task.title) }
                 outcome.primaryTaskId = id
 
             case .deleteTask(let idString):
@@ -8185,6 +8296,8 @@ final class FocusDataStore: ObservableObject {
                 }
                 outcome.didMutate = true
                 outcome.changes.append(.other("Eliminé la tarea «\(title)»."))
+                changedTasks.append(task)
+                deletedNames.append(title)
                 clearNovaContext()
 
             case .remember:
@@ -8256,6 +8369,9 @@ final class FocusDataStore: ObservableObject {
             }
         }
 
+        if !removed.isEmpty || !changedTasks.isEmpty {
+            keepUndo(Self.undoText(deleted: deletedNames, completed: completedNames), events: removed, tasks: changedTasks, fromAssistant: true)
+        }
         if outcome.changes.count == 1 { outcome.summary = Self.receiptSentence(outcome.changes[0], moment: momentLabel) }
         else if outcome.changes.count > 1 { (outcome.summary, outcome.details) = Self.receiptList(outcome.changes) }
         return outcome
@@ -8929,6 +9045,52 @@ final class FocusDataStore: ObservableObject {
     private var novaRequestTask: Task<Void, Never>?
     private var novaRequestID: UUID?
 
+    // MARK: - Su ciudad
+
+    /// En qué va la oferta de usar la ubicación del iPhone, debajo de una recomendación.
+    enum CityOffer: Equatable { case offered, searching, denied, unavailable }
+    @Published private(set) var cityOffer: CityOffer?
+    /// Es del iPhone: quien dijo «Ahora no» no vuelve a verla en el chat.
+    static let cityDeclinedKey = "focus.v1.city.declined"
+
+    /// Todavía no sabe dónde vive la persona. El asistente no le pide que lo escriba: para eso está la oferta.
+    private var lacksCity: Bool { settings.novaMemoryEnabled && AboutMe(NovaMemoryStore.shared.activeMemories).known[.lugar] == nil }
+    /// A quien dijo «Ahora no», o que no en el permiso de Apple, no se le insiste.
+    var canLocateCity: Bool {
+        lacksCity && !HomeCity.shared.isDenied && !UserDefaults.standard.bool(forKey: Self.cityDeclinedKey)
+    }
+
+    /// Muestra el permiso de Apple, guarda la ciudad y sigue la conversación con ella.
+    func useMyCity() {
+        guard let cityOffer, cityOffer != .searching else { return }
+        self.cityOffer = .searching
+        let generation = accountGeneration
+        Task { [weak self] in
+            let answer = await HomeCity.shared.find()
+            guard let self, self.accountGeneration == generation else { return }
+            guard case .found(let city) = answer, (try? NovaMemoryStore.shared.answer(.lugar, options: [], own: city)) != nil else {
+                if self.cityOffer == .searching { self.cityOffer = answer == .denied ? .denied : .unavailable }
+                return
+            }
+            // Mientras buscaba pudo escribir otra cosa: entonces solo queda guardada.
+            guard self.cityOffer == .searching, !self.isNovaTyping, self.novaPendingProposal == nil else { return self.cityOffer = nil }
+            self.cityOffer = nil
+            let message = "Vivo en \(AboutMe(NovaMemoryStore.shared.activeMemories).city ?? city)"
+            #if DEBUG
+            if HilantePresentationFixture.submitIfNeeded(in: self, text: message) { return }
+            #endif
+            self.sendNovaMessage(message)
+        }
+    }
+
+    func declineCity() {
+        cityOffer = nil
+        UserDefaults.standard.set(true, forKey: Self.cityDeclinedKey)
+    }
+
+    /// Va a Ajustes a dar el permiso: al volver, la oferta sigue ahí.
+    func reofferCity() { cityOffer = .offered }
+
     /// Envía ahora o, si Focus está respondiendo, apenas termine.
     func sendNovaMessageWhenFree(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -9324,7 +9486,8 @@ final class FocusDataStore: ObservableObject {
                     surface: .novaChat, discussedEventIds: discussedIds,
                     userMemories: self.settings.novaMemoryEnabled
                         ? NovaMemoryStore.shared.contextForRequest(trimmed) : [], requestID: requestID,
-                    pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext, connected: connected, past: past
+                    pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext, connected: connected, past: past,
+                    canLocate: self.lacksCity
                 )
                 let result: NovaService.Result
                 do {
@@ -9420,6 +9583,7 @@ final class FocusDataStore: ObservableObject {
     }
 
     func receiveNovaResult(_ result: NovaService.Result, userText: String) {
+        cityOffer = result.wantsCity && canLocateCity ? .offered : nil
         defer {
             // El servidor guarda lo que contestó: si no se pudo aplicar nada, reintentar con la
             // misma identidad trae otra vez la misma respuesta. Con una parte guardada, se conserva.
@@ -10286,6 +10450,7 @@ final class FocusDataStore: ObservableObject {
                let event = events.first(where: { $0.id == eventId }) {
                 let title = event.title
                 guard deleteEvent(eventId) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
+                keepUndo(Self.undoText(deleted: [title], completed: []), events: [event], fromAssistant: true)
                 clearNovaContext()
                 return "Eliminado. «\(title)» se borró del calendario."
             }
@@ -10293,6 +10458,7 @@ final class FocusDataStore: ObservableObject {
                let task = tasks.first(where: { $0.id == taskId }) {
                 let title = task.title
                 guard deleteTask(taskId) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
+                keepUndo(Self.undoText(deleted: [title], completed: []), tasks: [task], fromAssistant: true)
                 clearNovaContext()
                 return "Eliminada. «\(title)» se borró de tus tareas."
             }
@@ -10304,6 +10470,7 @@ final class FocusDataStore: ObservableObject {
             if let event = NovaResponder.findEventByApproxTitle(activity, in: events) {
                 let title = event.title
                 guard deleteEvent(event.id) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
+                keepUndo(Self.undoText(deleted: [title], completed: []), events: [event], fromAssistant: true)
                 clearNovaContext()
                 return "Eliminado. «\(title)» se borró del calendario."
             }

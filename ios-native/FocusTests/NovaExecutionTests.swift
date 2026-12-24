@@ -2996,6 +2996,28 @@ final class FocusExperienceRefinementTests: XCTestCase {
         let snapshot = try XCTUnwrap(FocusLocalStore.load(FocusSyncSnapshot.self, forKey: .syncSnapshot))
         XCTAssertTrue(snapshot.outbox.mutations.isEmpty, "Guest writes persist locally without a cloud owner")
     }
+    /// Lo que borra o completa el asistente se deshace de una vez, igual que hecho a mano.
+    func testWhatTheAssistantDeletedOrCompletedComesBack() throws {
+        let store = FocusDataStore()
+        let dentist = FocusEvent(title: "Dentista", startTime: Date().addingTimeInterval(7_200)), gym = FocusEvent(title: "Gimnasio", startTime: Date().addingTimeInterval(10_800))
+        let bread = FocusTask(title: "Comprar pan"), rent = FocusTask(title: "Pagar el arriendo")
+        [dentist, gym].forEach { store.addEvent($0) }; [bread, rent].forEach { store.addTask($0) }
+        _ = store.applyBackendActions([.deleteEvent(id: dentist.id.uuidString), .deleteEvent(id: gym.id.uuidString), .deleteTask(id: bread.id.uuidString),
+                                    .completeTask(id: rent.id.uuidString, done: true)], userText: "borra todo eso y completa el arriendo")
+        XCTAssertTrue(store.events.isEmpty); XCTAssertEqual(store.tasks.map(\.done), [true])
+        let receipt = try XCTUnwrap(store.pendingChange)
+        XCTAssertEqual(receipt.text, "Eliminé y completé 4 cosas")
+        XCTAssertTrue(store.undoChange(receipt))
+        XCTAssertEqual(store.events, [dentist, gym])
+        XCTAssertEqual(Set(store.tasks.map(\.title)), ["Comprar pan", "Pagar el arriendo"]); XCTAssertFalse(store.tasks.contains(where: \.done))
+        XCTAssertEqual(store.novaMessages.last?.content, "Listo, lo dejé como estaba.")
+        XCTAssertEqual(FocusDataStore().events.map(\.id), [dentist.id, gym.id], "Queda guardado")
+        XCTAssertEqual(FocusDataStore.undoText(deleted: ["Dentista"], completed: []), "Eliminé «Dentista»")
+        XCTAssertEqual(FocusDataStore.undoText(deleted: [], completed: ["A", "B"]), "Completé 2 cosas")
+        // Crear algo no ofrece deshacer.
+        _ = store.applyBackendActions([.addTask(BackendTaskCreate(label: "Regar", priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil, dateString: nil))], userText: "regar")
+        XCTAssertFalse(store.canUndo)
+    }
     func testExternalCalendarCannotBeDeletedThroughLocalMutation() {
         let store = FocusDataStore()
         let event = FocusEvent(title: "Calendario externo QA", startTime: Date(), source: .apple)

@@ -74,8 +74,8 @@ struct CalendarioView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let receipt = store.pendingEventDeletion {
-                    EventDeletionUndoBanner(receipt: receipt, identifier: "agenda.undoDelete")
+                if store.canUndo {
+                    LastChangeBanner(surface: "agenda")
                         .padding(.horizontal, Theme.Spacing.xl)
                         .padding(.vertical, 8)
                 }
@@ -883,18 +883,27 @@ private struct MonthGridView: View {
 }
 
 
-/// El mismo borrado se puede deshacer desde Hoy o Agenda.
-struct EventDeletionUndoBanner: View {
+/// Lo último que se borró o se completó, a mano o conversando, se puede deshacer desde
+/// cualquier pestaña.
+struct LastChangeBanner: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
-    let receipt: FocusDataStore.EventDeletionReceipt
-    let identifier: String
+    /// «today», «tasks», «agenda» o «nova».
+    let surface: String
 
     var body: some View {
-        UndoBanner(text: receipt.event.effectiveSource == .local ? "Evento eliminado" : "Eliminado de Focus", identifier: identifier) {
-            if !store.undoEventDeletion(receipt) {
-                toast.show(.warning(store.localSaveError ?? "Ya no se puede deshacer este cambio."))
+        if let receipt = store.pendingEventDeletion {
+            UndoBanner(text: receipt.event.effectiveSource == .local ? "Evento eliminado" : "Eliminado de Focus", identifier: "\(surface).undoDelete") {
+                check(store.undoEventDeletion(receipt))
             }
+        } else if let receipt = store.pendingTaskDeletion {
+            UndoBanner(text: "Tarea eliminada", identifier: "\(surface).undoDelete") { check(store.undoTaskDeletion(receipt)) }
+        } else if let receipt = store.pendingChange {
+            UndoBanner(text: receipt.text, identifier: "\(surface).undo") { check(store.undoChange(receipt)) }
         }
+    }
+
+    private func check(_ undone: Bool) {
+        if !undone { toast.show(.warning(store.localSaveError ?? "Ya no se puede deshacer este cambio.")) }
     }
 }

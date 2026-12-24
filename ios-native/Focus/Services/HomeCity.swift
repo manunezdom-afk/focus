@@ -1,0 +1,131 @@
+import CoreLocation
+
+/// En qué ciudad está la persona, con el permiso de ubicación del iPhone. Se mira una vez y solo
+/// cuando ella lo toca. Queda el nombre de la ciudad: las coordenadas no se guardan ni se envían a Focus.
+@MainActor
+final class HomeCity: NSObject, CLLocationManagerDelegate {
+    enum Answer: Equatable {
+        /// «Viña del Mar, Chile».
+        case found(String)
+        case denied
+        /// Sin señal, sin internet o en medio de otra búsqueda.
+        case unavailable
+    }
+
+    static let shared = HomeCity()
+
+    private let manager = CLLocationManager()
+    private var permission: CheckedContinuation<Void, Never>?
+    private var position: CheckedContinuation<CLLocation?, Never>?
+    private var isSearching = false
+
+    private override init() {
+        super.init()
+        manager.delegate = self
+        // Con la aproximada el punto puede caer en la comuna de al lado o en el mar. Aquí basta con un kilómetro.
+        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+    }
+
+    /// Dijo que no antes: iOS no vuelve a mostrar la pregunta.
+    var isDenied: Bool {
+        #if DEBUG
+        if let preview = Self.preview { return preview == .denied }
+        #endif
+        return [.denied, .restricted].contains(manager.authorizationStatus)
+    }
+
+    /// Muestra el permiso de Apple si todavía no se contesta, y busca la ciudad.
+    func find() async -> Answer {
+        #if DEBUG
+        if let preview = Self.preview { return preview }
+        #endif
+        guard !isSearching else { return .unavailable }
+        isSearching = true
+        defer { isSearching = false }
+        if manager.authorizationStatus == .notDetermined {
+            await withCheckedContinuation { permission = $0; manager.requestWhenInUseAuthorization() }
+        }
+        guard !isDenied else { return .denied }
+        guard let place = await locate() else { return .unavailable }
+        guard let found = await placemark(around: place), let name = Self.name(city: found.locality, province: found.subAdministrativeArea, region: found.administrativeArea,
+                                              country: found.country, code: found.isoCountryCode) else { return .unavailable }
+        return .found(name)
+    }
+
+    /// Quien da solo la ubicación aproximada puede quedar en el mar o en un cerro, donde no hay
+    /// ciudad: se mira alrededor y vale la que más se repite.
+    private func placemark(around place: CLLocation) async -> CLPlacemark? {
+        let center = await placemark(at: place)
+        guard center?.locality == nil else { return center }
+        let point = place.coordinate, reach = min(max(place.horizontalAccuracy, 3_000), 10_000) / 111_000
+        var near: [CLPlacemark] = []
+        for (north, east) in [(0.0, 1.0), (1.0, 0.0), (-1.0, 0.0), (0.0, -1.0)] {
+            let side = CLLocation(latitude: point.latitude + north * reach,
+                                  longitude: point.longitude + east * reach / max(cos(point.latitude * .pi / 180), 0.2))
+            if let found = await placemark(at: side), found.locality != nil { near.append(found) }
+        }
+        func votes(_ mark: CLPlacemark) -> Int { near.filter { $0.locality == mark.locality }.count }
+        return near.max { votes($0) < votes($1) } ?? center
+    }
+
+    private func placemark(at place: CLLocation) async -> CLPlacemark? {
+        try? await CLGeocoder().reverseGeocodeLocation(place, preferredLocale: Locale(identifier: "es")).first
+    }
+
+    private func locate() async -> CLLocation? {
+        let limit = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            if !Task.isCancelled { self?.finish(nil) }
+        }
+        defer { limit.cancel() }
+        return await withCheckedContinuation { position = $0; manager.requestLocation() }
+    }
+
+    private func finish(_ location: CLLocation?) {
+        position?.resume(returning: location)
+        position = nil
+    }
+
+    // iOS avisa en el hilo donde se creó `manager`, que es el principal.
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let answered = manager.authorizationStatus != .notDetermined
+        MainActor.assumeIsolated {
+            guard answered else { return }
+            permission?.resume()
+            permission = nil
+        }
+    }
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        let last = locations.last
+        MainActor.assumeIsolated { finish(last) }
+    }
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        MainActor.assumeIsolated { finish(nil) }
+    }
+
+    /// «Viña del Mar, Chile». Lejos de una ciudad vale la provincia; «Vivo en Región de Valparaíso» no lo
+    /// dice nadie, así que con solo la región es mejor no saberlo.
+    static func name(city: String?, province: String?, region: String?, country: String?, code: String?) -> String? {
+        let places = [city, province, region].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { place in
+            !place.isEmpty && !["Región", "Provincia", "Departamento", "Estado", "Conurbación"].contains { place.hasPrefix($0) }
+        }
+        guard var place = places.first else { return nil }
+        // Quien vive en Providencia dice que vive en Santiago. Apple llama «Santiago de Chile» a la provincia.
+        if code == "CL", region?.contains("Metropolitana") == true,
+           [city, province].contains(where: { ["santiago", "santiago de chile", "cordillera"].contains(AboutMe.fold(($0 ?? "").replacingOccurrences(of: "Provincia de ", with: ""))) }) {
+            place = "Santiago"
+        }
+        // Y en la capital de México, Apple da la alcaldía.
+        if code == "MX", [province, region].contains(where: { ["Ciudad de México", "CDMX"].contains($0 ?? "") }) { place = "Ciudad de México" }
+        return country.map { "\(place), \($0)" } ?? place
+    }
+
+    #if DEBUG
+    /// QA (`--ui-testing --city-preview=Valdivia, Chile`, o `=denied`): sin permiso, GPS ni internet.
+    private static var preview: Answer? {
+        let args = CommandLine.arguments, flag = "--city-preview="
+        guard args.contains("--ui-testing"), let value = args.first(where: { $0.hasPrefix(flag) })?.dropFirst(flag.count) else { return nil }
+        return value == "denied" ? .denied : value == "unavailable" ? .unavailable : .found(String(value))
+    }
+    #endif
+}

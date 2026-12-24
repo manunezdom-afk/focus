@@ -42,6 +42,8 @@ export function sanitizeNovaRequest(raw) {
     novaPersonality: text(raw.novaPersonality, 20),
     // La app que lo envía sabe poner alarmas; las anteriores solo avisan.
     alarms: raw.alarms === true,
+    // No sabe dónde vive la persona y puede ofrecerle usar su ubicación: no hace falta preguntarle.
+    canLocate: raw.canLocate === true,
     history: historyLimits(list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
       .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
       .map(h => ({ role: h.role, content: h.content.trim(), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),

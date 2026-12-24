@@ -22,6 +22,67 @@ final class KnowMeTests: XCTestCase {
         NovaMemory(category: category, key: key, value: value, source: source, createdAt: at, updatedAt: at)
     }
 
+    // MARK: - Su ciudad, con el permiso de ubicación
+
+    func testTheCityIsNamedTheWayPeopleSayIt() {
+        func name(_ city: String?, _ province: String?, _ region: String?, _ country: String? = "Chile", _ code: String? = "CL") -> String? {
+            HomeCity.name(city: city, province: province, region: region, country: country, code: code)
+        }
+        // Tal como lo entrega Apple.
+        XCTAssertEqual(name("Viña del Mar", "Gran Valparaíso", "Región de Valparaíso"), "Viña del Mar, Chile")
+        XCTAssertEqual(name("Providencia", "Santiago de Chile", "Región Metropolitana de Santiago"), "Santiago, Chile")
+        XCTAssertEqual(name("Colina", "Chacabuco", "Región Metropolitana de Santiago"), "Colina, Chile")
+        XCTAssertEqual(name("Cuauhtémoc", "Ciudad de México", "CDMX", "México", "MX"), "Ciudad de México, México")
+        // La ubicación aproximada cayó en el mar: «Vivo en Región de Valparaíso» no lo dice nadie.
+        XCTAssertNil(name(nil, nil, "Región de Valparaíso"))
+        XCTAssertNil(name(nil, "Conurbación La Serena-Coquimbo", "Región de Coquimbo"))
+        XCTAssertEqual(name("Santiago", nil, "Región Metropolitana"), "Santiago, Chile")
+        XCTAssertEqual(name("Puente Alto", "Provincia de Cordillera", "Región Metropolitana de Santiago"), "Santiago, Chile")
+        XCTAssertEqual(name("Melipilla", "Melipilla", "Región Metropolitana de Santiago"), "Melipilla, Chile")
+        XCTAssertEqual(name(" ", "Llanquihue", "Los Lagos"), "Llanquihue, Chile", "En el campo no hay ciudad: vale la provincia")
+        XCTAssertEqual(name("Madrid", "Madrid", "Comunidad de Madrid", "España", "ES"), "Madrid, España")
+        XCTAssertNil(name(nil, "", nil))
+    }
+
+    func testTheFoundCityIsKeptOnceAndUsed() throws {
+        try memory.answer(.lugar, options: [], own: "Valdivia, Chile")
+        XCTAssertEqual(AboutMe(memory.activeMemories).home, "Valdivia, Chile")
+        XCTAssertEqual(AboutMe(memory.activeMemories).city, "Valdivia")
+        try memory.answer(.lugar, options: [], own: "Viña del Mar, Chile")
+        XCTAssertEqual(memory.activeMemories.filter { AboutTopic.of($0) == .lugar }.map(\.value), ["Vives en Viña del Mar, Chile"])
+        // «No vivo aquí», en la bienvenida.
+        try memory.answer(.lugar, options: [], own: "")
+        XCTAssertNil(AboutMe(memory.activeMemories).city)
+    }
+
+    func testTheLocationIsOfferedOnlyWhenItHelps() throws {
+        UserDefaults.standard.removeObject(forKey: FocusDataStore.cityDeclinedKey)
+        defer { UserDefaults.standard.removeObject(forKey: FocusDataStore.cityDeclinedKey) }
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        store.settings.novaMemoryEnabled = true
+        func reply(wantsCity: Bool) {
+            store.receiveNovaResult(NovaService.Result(reply: "Te recomiendo ir a Viña del Mar el jueves. ¿Te lo agendo?", actions: [], smartActionsBlocked: false,
+                smartActionsMessage: nil, confidence: 1, shouldAskUser: false, mode: .chatOnly, proposedActions: [], requestId: UUID().uuidString,
+                wantsCity: wantsCity), userText: "quiero ir a la playa")
+        }
+        XCTAssertTrue(store.canLocateCity)
+        reply(wantsCity: false)
+        XCTAssertNil(store.cityOffer)
+        reply(wantsCity: true)
+        XCTAssertEqual(store.cityOffer, .offered)
+        // Dijo «Ahora no»: no se le insiste.
+        store.declineCity()
+        XCTAssertNil(store.cityOffer)
+        reply(wantsCity: true)
+        XCTAssertNil(store.cityOffer)
+        UserDefaults.standard.removeObject(forKey: FocusDataStore.cityDeclinedKey)
+        // Si ya se sabe, tampoco.
+        try memory.answer(.lugar, options: [], own: "Valdivia, Chile")
+        XCTAssertFalse(store.canLocateCity)
+        reply(wantsCity: true)
+        XCTAssertNil(store.cityOffer)
+    }
+
     override func setUp() async throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("KnowMe-" + UUID().uuidString)
         FocusLocalStore.useTestingDirectory(directory)

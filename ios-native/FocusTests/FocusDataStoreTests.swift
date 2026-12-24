@@ -179,6 +179,49 @@ final class FocusDataStoreTests: XCTestCase {
         XCTAssertEqual(Set(store.events.filter { $0.status == .done }.map(\.id)), Set(pills.prefix(3).map(\.id)))
     }
 
+    /// Completar también se deshace: vuelven a quedar pendientes ese y los que cerró con él.
+    func testACompletedReminderCanGoBack() async throws {
+        let fake = SyncFake(), account = UUID(), store = makeStore(fake), calendar = Calendar.current
+        store.applyAuthChange(accessToken: "test-only", userId: account)
+        let noon = try XCTUnwrap(calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
+        let pills = [-2, -1].map { FocusEvent(title: "Pastilla", startTime: calendar.date(byAdding: .day, value: $0, to: noon)!, isReminder: true) }
+        for pill in pills { store.addEvent(pill) }
+        XCTAssertTrue(store.completeReminder(pills[1]))
+        let receipt = try XCTUnwrap(store.pendingChange)
+        XCTAssertEqual(receipt.text, "Completaste «Pastilla»")
+        XCTAssertTrue(store.undoChange(receipt))
+        XCTAssertEqual(store.events.map(\.status), [.scheduled, .scheduled])
+        XCTAssertFalse(store.canUndo)
+        XCTAssertFalse(store.undoChange(receipt), "Una sola vez")
+        await store.fetchRemoteAndMerge()
+        XCTAssertEqual(store.events.map(\.status), [.scheduled, .scheduled], "La nube también lo sabe")
+        XCTAssertEqual(store.pendingSyncCount, 0)
+        store.applyAuthChange(accessToken: nil, userId: nil)
+    }
+
+    func testACompletedTaskCanGoBackAndOnlyTheLastChangeIsOffered() throws {
+        let store = makeStore(SyncFake())
+        let bread = FocusTask(title: "Comprar pan"), call = FocusTask(title: "Llamar"), event = FocusEvent(title: "Dentista", startTime: Date().addingTimeInterval(7_200))
+        store.addTask(bread); store.addTask(call); store.addEvent(event)
+        XCTAssertTrue(store.toggleTaskWithUndo(bread.id))
+        let first = try XCTUnwrap(store.pendingChange)
+        // Lo que cambió después en la tarea se respeta.
+        var renamed = try XCTUnwrap(store.tasks.first { $0.id == bread.id }); renamed.title = "Comprar pan integral"
+        store.updateTask(renamed)
+        XCTAssertTrue(store.undoChange(first))
+        let back = try XCTUnwrap(store.tasks.first { $0.id == bread.id })
+        XCTAssertFalse(back.done); XCTAssertNil(back.doneAt); XCTAssertEqual(back.title, "Comprar pan integral")
+        // Un solo «Deshacer» a la vez: el de lo último.
+        XCTAssertTrue(store.toggleTaskWithUndo(call.id))
+        let second = try XCTUnwrap(store.pendingChange)
+        let deletion = try XCTUnwrap(store.deleteEventWithUndo(event.id))
+        XCTAssertNil(store.pendingChange); XCTAssertFalse(store.undoChange(second))
+        XCTAssertTrue(store.undoEventDeletion(deletion))
+        // Volver a marcarla pendiente a mano no deja nada que deshacer.
+        XCTAssertTrue(store.toggleTaskWithUndo(call.id))
+        XCTAssertFalse(store.canUndo)
+    }
+
     /// Terminó el tratamiento y borró lo que quedaba: no se le ofrece agregarlo otra vez.
     func testASeriesThePersonEndedIsNotOfferedAgain() throws {
         let store = makeStore(SyncFake()), calendar = Calendar.current

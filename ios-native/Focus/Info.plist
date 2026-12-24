@@ -31,6 +31,8 @@
 	<false/>
 
 	<!-- Permission strings (mic + speech + calendario). -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Focus mira en qué ciudad estás, solo cuando lo pides, para recomendarte lugares cerca. Guarda la ciudad, no tu ubicación exacta.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Focus usa el micrófono para que puedas dictar lo que tienes en mente y organizar tu día con la voz.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

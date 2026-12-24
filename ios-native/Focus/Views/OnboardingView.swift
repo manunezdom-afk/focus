@@ -8,15 +8,17 @@ import SwiftUI
 /// 3. Dónde queda cada cosa (las cuatro pestañas).
 /// 4. Focus también escribe primero (una propuesta que se responde de un toque).
 /// 5. Traer el calendario del iPhone, y si el asistente también lo usa.
-/// 6. Cómo empezar: con cuenta, que enciende la conversación, o sin ella.
+/// 6. En qué ciudad vive, con el permiso de ubicación del iPhone y sin escribirla.
+/// 7. Cómo empezar: con cuenta, que enciende la conversación, o sin ella.
 ///
-/// Los ejemplos están marcados como tales y nunca se guardan. El nombre y el
-/// calendario acompañan a la cuenta que se abra después. El resto de los
+/// Los ejemplos están marcados como tales y nunca se guardan. El nombre, el
+/// calendario y la ciudad acompañan a la cuenta que se abra después. El resto de los
 /// permisos del iPhone se pide en contexto, desde Hoy.
 struct OnboardingView: View {
     enum Mode { case firstRun, replay }
-    enum Page: Int, CaseIterable, Hashable { case name, capture, places, initiative, calendar, start }
+    enum Page: Int, CaseIterable, Hashable { case name, capture, places, initiative, calendar, city, start }
     private enum CalendarStep { case ask, connected, denied }
+    private enum CityStep: Equatable { case ask, found(String), denied, unavailable }
 
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var store: FocusDataStore
@@ -33,6 +35,8 @@ struct OnboardingView: View {
     @FocusState private var nameFocused: Bool
     @State private var calendarStep = CalendarStep.ask
     @State private var connectingCalendar = false
+    @State private var cityStep = CityStep.ask
+    @State private var searchingCity = false
 
     private let mode: Mode
     /// Solo a quien llega por primera vez se le pregunta su nombre y su calendario.
@@ -98,6 +102,7 @@ struct OnboardingView: View {
             guard asks else { return }
             name = PersonalGreeting.preferred(store.settings.preferredName) ?? ""
             if !store.systemEvents.isEmpty { calendarStep = .connected }
+            if let city = store.aboutMe.home { cityStep = .found(city) }
         }
         .onChange(of: page) { _, _ in
             // Con el dedo puesto, iOS deja en espera el modo normal hasta que la página se detiene.
@@ -130,7 +135,7 @@ struct OnboardingView: View {
                 Button(action: onClose) { Text("Cerrar").focusTapTarget() }
                     .font(.subheadline.weight(.medium))
                     .accessibilityIdentifier("onboarding.close")
-            } else if ![.name, .calendar, .start].contains(settled) {
+            } else if ![.name, .calendar, .city, .start].contains(settled) {
                 Button { go(to: asks ? .calendar : .start) } label: { Text("Saltar").focusTapTarget() }
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.Colors.textSecondary)
@@ -151,6 +156,7 @@ struct OnboardingView: View {
             switch settled {
             case .name: nameActions
             case .calendar: calendarActions
+            case .city: cityActions
             case .start: startActions
             default:
                 Button(isLastPage ? "Entendido" : "Continuar") {
@@ -315,7 +321,7 @@ struct OnboardingView: View {
                     .buttonStyle(FocusPrimaryButtonStyle())
                     .disabled(connectingCalendar)
                     .accessibilityIdentifier("onboarding.calendar.connect")
-                secondary("Ahora no", "onboarding.calendar.skip") { go(to: .start) }
+                secondary("Ahora no", "onboarding.calendar.skip") { go(to: .city) }
             case .connected:
                 Button("Sí, que lo use") { answerCalendarUse(true) }
                     .buttonStyle(FocusPrimaryButtonStyle())
@@ -326,7 +332,7 @@ struct OnboardingView: View {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
                 .buttonStyle(FocusPrimaryButtonStyle())
-                secondary("Seguir sin calendario", "onboarding.calendar.skip") { go(to: .start) }
+                secondary("Seguir sin calendario", "onboarding.calendar.skip") { go(to: .city) }
             }
         }
     }
@@ -344,7 +350,77 @@ struct OnboardingView: View {
 
     private func answerCalendarUse(_ allowed: Bool) {
         store.answerWelcome { $0.assistantUsesCalendar = allowed }
-        go(to: .start)
+        go(to: .city)
+    }
+
+    // MARK: - Su ciudad
+
+    @ViewBuilder private var cityContent: some View {
+        switch cityStep {
+        case .ask:
+            heading("Recomendaciones cerca de ti.",
+                    "Si sabe en qué ciudad vives, Focus te propone lugares a los que sí puedes ir y tiene en cuenta los feriados de tu país.")
+            VStack(alignment: .leading, spacing: 14) {
+                fact("location", "El iPhone te pide permiso y Focus encuentra tu ciudad. No tienes que escribirla.")
+                fact("checkmark.shield", "Guarda el nombre de la ciudad, no tu ubicación exacta.")
+                fact("hand.tap", "La busca una sola vez, cuando tocas el botón.")
+            }
+        case .found(let city):
+            heading("Vives en \(city.prefix { $0 != "," }).", "Focus la tendrá en cuenta cuando le pidas ideas. Puedes cambiarla en «Lo que Focus sabe de ti».")
+        case .denied:
+            heading("Falta el permiso.",
+                    "Para encontrar tu ciudad, permite a Focus usar tu ubicación en los Ajustes del iPhone. También puedes decírsela después.")
+        case .unavailable:
+            heading("No encontré tu ciudad.", "Puede ser la señal. Prueba otra vez o díselo a Focus más adelante.")
+        }
+    }
+
+    private var cityActions: some View {
+        VStack(spacing: 10) {
+            switch cityStep {
+            case .ask, .unavailable:
+                Button(searchingCity ? "Buscando tu ciudad…" : cityStep == .ask ? "Usar mi ubicación" : "Probar otra vez", action: findCity)
+                    .buttonStyle(FocusPrimaryButtonStyle())
+                    .disabled(searchingCity)
+                    .accessibilityIdentifier("onboarding.city.use")
+                secondary("Ahora no", "onboarding.city.skip") { go(to: .start) }
+            case .found:
+                Button("Continuar") { go(to: .start) }
+                    .buttonStyle(FocusPrimaryButtonStyle())
+                    .accessibilityIdentifier("onboarding.city.keep")
+                // Puede estar de viaje.
+                secondary("No vivo aquí", "onboarding.city.wrong") {
+                    try? NovaMemoryStore.shared.answer(.lugar, options: [], own: "")
+                    cityStep = .ask
+                    go(to: .start)
+                }
+            case .denied:
+                Button("Abrir Ajustes del iPhone") {
+                    cityStep = .ask
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .buttonStyle(FocusPrimaryButtonStyle())
+                secondary("Seguir sin ubicación", "onboarding.city.skip") { go(to: .start) }
+            }
+        }
+    }
+
+    private func findCity() {
+        guard !searchingCity else { return }
+        searchingCity = true
+        Task { @MainActor in
+            let answer = await HomeCity.shared.find()
+            searchingCity = false
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                switch answer {
+                case .found(let city):
+                    let saved = (try? NovaMemoryStore.shared.answer(.lugar, options: [], own: city)) != nil
+                    cityStep = saved ? .found(city) : .unavailable
+                case .denied: cityStep = .denied
+                case .unavailable: cityStep = .unavailable
+                }
+            }
+        }
     }
 
     // MARK: - Navegación
@@ -384,6 +460,8 @@ struct OnboardingView: View {
                 nameField
             case .calendar:
                 calendarContent
+            case .city:
+                cityContent
             case .capture:
                 heading("Di lo que tienes en mente.",
                         "Escríbelo o díctalo como te salga. Focus lo convierte en actividades y tareas.", singleLine: compact)

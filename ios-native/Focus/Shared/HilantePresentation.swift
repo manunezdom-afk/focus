@@ -660,9 +660,19 @@ enum HilantePresentationFixture {
             guard !Task.isCancelled, let store, store.isNovaTyping,
                   store.novaMessages.last(where: { $0.role == .user })?.id == message.id else { return }
             store.isNovaTyping = false
+            if args.contains("--nova-preview-city") { return store.receiveNovaResult(place(in: store), userText: text) }
             store.receiveNovaResult(result(mode: .chatWithAction, soon: soon), userText: soon == nil ? "Hoy tengo fútbol a las 21:00" : text)
         }
         return true
+    }
+
+    /// `--nova-preview-city`: «quiero ir a la playa» sin saber dónde vive, y sabiéndolo.
+    private static func place(in store: FocusDataStore) -> NovaService.Result {
+        let city = AboutMe(NovaMemoryStore.shared.activeMemories).city
+        return NovaService.Result(reply: city.map { "Entonces te recomiendo un lugar cerca de \($0), el jueves 31 a las 10:00. ¿Te lo agendo?" }
+                ?? "Te recomiendo ir el jueves 31 a las 10:00 a Viña del Mar: es víspera de Año Nuevo. ¿Te lo agendo?",
+            actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1, shouldAskUser: false,
+            mode: .chatOnly, proposedActions: [], requestId: UUID().uuidString, wantsCity: city == nil)
     }
 
     /// `--nova-preview-soon=1`: lo que contesta el servidor a «tengo que… en 1

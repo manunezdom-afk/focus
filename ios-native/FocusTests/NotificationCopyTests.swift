@@ -634,6 +634,16 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(store.tasks.first { $0.id == task.id }?.doneAt, markedAt)
         XCTAssertTrue(WidgetBridge.loadCompletions(from: defaults).isEmpty)
         XCTAssertEqual(store.applyWidgetCompletions(queue: defaults), 0)
+
+        // Un toque sin querer en el aviso se deshace al abrir la app.
+        XCTAssertEqual(store.pendingChange?.text, "Completaste 2 cosas")
+        XCTAssertTrue(store.pendingChange.map { store.undoChange($0) } ?? false)
+        XCTAssertEqual(store.events.first { $0.id == reminder.id }?.status, .scheduled)
+        XCTAssertEqual(store.tasks.first { $0.id == task.id }?.done, false)
+        // Lo marcado hace horas ya no se ofrece.
+        WidgetBridge.mark(id: reminder.id, owner: store.widgetOwner, isEvent: true, now: Date().addingTimeInterval(-7_200), in: defaults)
+        XCTAssertEqual(store.applyWidgetCompletions(queue: defaults), 1)
+        XCTAssertFalse(store.canUndo)
     }
 
     /// «Listo» en el aviso de hoy cierra también el de ayer: aparecía en rojo, como si no se hubiera marcado.

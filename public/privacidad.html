@@ -78,7 +78,7 @@
     <span>Focus</span>
   </a>
   <h1>Política de privacidad</h1>
-  <div class="updated">Última actualización: 23 de diciembre de 2026</div>
+  <div class="updated">Última actualización: 24 de diciembre de 2026</div>
 </header>
 
 <p>En Focus respetamos tu privacidad. Este documento explica qué datos recolectamos, por qué y cómo los usamos. Si tienes preguntas, escríbenos a <a href="mailto:manunezdom@gmail.com">manunezdom@gmail.com</a>.</p>
@@ -95,7 +95,8 @@
   <li><strong>Contadores locales de uso en iOS</strong>: se cuenta, por ejemplo, el paso por la bienvenida, la creación de elementos y los resultados de acciones del asistente. Estos contadores no incluyen el texto de tus mensajes ni identificadores de cuenta, y no se envían a nuestros servidores.</li>
   <li><strong>Señales de uso en la versión web</strong>: se guardan señales de actividad y preferencias de uso asociadas a tu cuenta para personalizar las sugerencias.</li>
   <li><strong>Uso del servicio de IA</strong>: cuando se hace una petición externa, el servicio registra datos asociados a la cuenta, como la función usada, el modelo, la cantidad de tokens, el costo estimado y el resultado, sin incluir el contenido de tus mensajes en ese registro.</li>
-  <li><strong>Ubicación aproximada en la versión web</strong> (opcional): cuando otorgas permiso, se usa para dar contexto local a las sugerencias. La app iOS actual no solicita tu ubicación.</li>
+  <li><strong>Ubicación aproximada en la versión web</strong> (opcional): cuando otorgas permiso, se usa para dar contexto local a las sugerencias.</li>
+  <li><strong>Tu ciudad en la app iOS</strong> (opcional): si tocas «Usar mi ubicación» y das permiso, el iPhone obtiene tu ubicación una sola vez y Apple la convierte en el nombre de tu ciudad. Focus guarda ese nombre en tu iPhone, como cualquier otra memoria, para recomendarte lugares cerca; tus coordenadas no se guardan ni se envían a nuestros servidores. No se consulta tu ubicación en segundo plano. También puedes escribir la ciudad, cambiarla o borrarla.</li>
   <li><strong>Fotos en la versión web</strong> (opcional): al aceptar el análisis, las imágenes se envían a Anthropic para extraer una vista previa de actividades. Focus no guarda las fotos en su base de datos. Puedes revisar y corregir las actividades antes de importarlas.</li>
   <li><strong>Conexiones con otras apps en iOS</strong> (opcional): si las conectas, Focus lee tus recordatorios del iPhone, tus tareas de Todoist, tus páginas de Notion o tus eventos de Google Calendar. Solo lee: lo leído se mantiene en la memoria de la app mientras está abierta, salvo tus próximos eventos de Google Calendar, que se guardan en tu iPhone para mostrarlos en tu agenda. Se explica en la sección 2.</li>
   <li><strong>Dictado</strong> (opcional): en la app iOS el reconocimiento se realiza en el iPhone; el audio no se envía a OpenAI ni a Anthropic. Puedes revisar y editar el texto antes de enviarlo. En la web se usa el reconocimiento de voz del navegador, cuyo procesamiento puede depender de servicios externos del navegador; Focus no garantiza reconocimiento local en la web. La transcripción de audio en el servidor de Focus está pausada. Cuando envías texto dictado al chat del asistente, OpenAI lo procesa como cualquier otro mensaje.</li>
@@ -140,7 +141,7 @@
     <li><strong>Supabase</strong> (almacenamiento y autenticación): guarda tu cuenta, eventos y tareas sincronizados, registros de uso de IA, resultados temporales de solicitudes y tokens de notificación. iOS no mantiene una copia sincronizada completa de sus memorias en Supabase; algunas pueden aparecer en el resultado temporal de una petición. La versión web también guarda memorias y señales de uso en el servicio.</li>
     <li><strong>Resend</strong> (correo): envía los códigos OTP a tu email.</li>
     <li><strong>Apple Push Notification service</strong> y <strong>Web Push</strong>: entregan las notificaciones a tu dispositivo.</li>
-    <li><strong>OpenStreetMap / Nominatim</strong>: convierte tus coordenadas en el nombre de la ciudad cuando autorizas la ubicación.</li>
+    <li><strong>OpenStreetMap / Nominatim</strong>: convierte tus coordenadas en el nombre de la ciudad cuando autorizas la ubicación en la versión web.</li>
     <li><strong>Open-Meteo</strong> (clima): recibe tus coordenadas aproximadas —sin ningún identificador tuyo— para darte el pronóstico.</li>
     <li><strong>Vercel</strong> (hosting): entrega la web y las APIs que usa la app.</li>
   </ul>
