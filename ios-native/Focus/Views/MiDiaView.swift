@@ -548,7 +548,7 @@ struct MiDiaView: View {
         VStack(alignment: .leading, spacing: 6) {
             Label("¿Te escribo durante el día?", systemImage: "bubble.left.and.text.bubble.right")
                 .font(.subheadline.weight(.semibold))
-            Text("Hasta tres mensajes pensados para ti: cómo te fue en algo, una idea para un rato libre o un dato de lo que te gusta.")
+            Text("Hasta tres mensajes pensados para ti: cómo te fue en algo, una idea para un rato libre o un truco para algo que haces.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

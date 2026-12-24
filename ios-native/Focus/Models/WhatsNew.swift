@@ -20,7 +20,7 @@ enum WhatsNew {
 
     /// De lo más nuevo a lo más viejo.
     static let releases = [
-        Release(build: 79, note: "Corregí las alarmas: en algunos iPhone, la primera que me pedías no quedaba puesta."),
+        Release(build: 79, note: "Corregí las alarmas: en algunos iPhone, la primera que me pedías no quedaba puesta. Y cuando te escribo durante el día, es con algo que puedas usar, no con datos curiosos."),
         Release(build: 78, features: [.bar],
                 note: "Desde ahora te cuento qué cambió en cada actualización. También queda en Ajustes › Novedades."),
         Release(build: 77, features: [.alarm, .today]),

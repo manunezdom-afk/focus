@@ -677,7 +677,11 @@ final class FocusDataStoreTests: XCTestCase {
         let placed = await AlarmService.shared.synchronize([event])
         XCTAssertEqual(placed, [event.id])
         func state() -> [String: String]? { AlarmService.shared.labAlarms.first { $0["id"] == event.id.uuidString } }
-        for _ in 0..<160 where state()?["estado"] != "alerting" { try await Task.sleep(for: .milliseconds(250)) }
+        for _ in 0..<160 where state()?["estado"] != "alerting" {
+            // Focus, que hospeda la prueba, quita al abrirse las alarmas que no están en su agenda.
+            if state() == nil, event.startTime > Date() { _ = await AlarmService.shared.synchronize([event]) }
+            try await Task.sleep(for: .milliseconds(250))
+        }
         XCTAssertEqual(state()?["estado"], "alerting")
         AlarmService.shared.labSnooze(event.id)
         for _ in 0..<20 where state()?["estado"] != "countdown" { try await Task.sleep(for: .milliseconds(250)) }

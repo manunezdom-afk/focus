@@ -7730,7 +7730,7 @@ final class FocusDataStore: ObservableObject {
         guard dayNotes.notes.isEmpty else { return }
         settings.dayNotesEnabled = true
         let note = DayNote(id: UUID(), at: NovaResponder.referenceNow.addingTimeInterval(-60),
-                           text: "En fotografía análoga, la película primero crea un negativo. ¿Ya revelaste algún rollo en casa?", kind: "dato")
+                           text: "En el partido de hoy, mira por sobre el hombro antes de recibir: ya sabrás a quién pasarla. ¿En qué posición juegas?", kind: "dato")
         dayNotes.notes = [note]
         writeDueDayNotes()
     }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Un mensaje que Focus le escribe a la persona en un momento del día, sin que
-/// ella haya preguntado: cómo le fue en algo, una idea o un dato de lo que le gusta.
+/// ella haya preguntado: cómo le fue en algo, una idea o un truco para algo que hace.
 /// Llega como aviso y queda en la conversación con el mismo `id`.
 struct DayNote: Identifiable, Codable, Hashable {
     enum Status: String, Codable { case scheduled, unread, read }

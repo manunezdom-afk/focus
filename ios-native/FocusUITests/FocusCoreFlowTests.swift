@@ -126,7 +126,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(text.waitForExistence(timeout: 15))
         XCTAssertFalse(app.staticTexts["capture.result"].exists)
         app.buttons["daynote.reply"].tap()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "primero crea un negativo")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "antes de recibir")).firstMatch.waitForExistence(timeout: 20))
         app.tabBars.buttons["Hoy"].tap()
         XCTAssertFalse(text.waitForExistence(timeout: 2))
     }
@@ -857,7 +857,11 @@ final class FocusCoreFlowTests: FocusUITestCase {
     }
 
     private func ask(_ message: String, allowingIn system: XCUIApplication, firstTime: Bool = true) {
-        element("capture.input").tap()
+        // Recién encendido, un Mac de GitHub tarda en mostrar el teclado.
+        for _ in 1...3 where !app.keyboards.firstMatch.exists {
+            element("capture.input").tap()
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 20)
+        }
         element("capture.input").typeText(message)
         element("capture.send").tap()
         let allow = system.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["Permitir", "Allow"])).firstMatch
