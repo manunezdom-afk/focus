@@ -6,7 +6,7 @@ import { executeDayNotes, sanitizeDayNotes } from './_lib/dayNotes.js'
 import { sanitizeNovaRequest, novaRequestId } from './_lib/novaSafety.js'
 import { ASSISTANT_NAME } from './_lib/assistantBrand.js'
 import { rateLimited, clientIp } from './_lib/rateLimit.js'
-import { fetchWeather, describeWeatherCode } from './_lib/weather.js'
+import { cityForecast, fetchWeather, describeWeatherCode } from './_lib/weather.js'
 import { buildDateContext, addCivilDays } from './_lib/dateContext.js'
 import { validCivilDate } from './_lib/novaContract.js'
 import { rejectCrossSiteUnsafe, setCorsHeaders } from './_lib/security.js'
@@ -40,7 +40,7 @@ export default async function handler(req, res) {
   const admin = getSupabaseAdmin()
   const plan = await getUserPlan(admin, userId)
   try {
-    const result = await (dayNotes ? executeDayNotes : executeNovaRequest)({ admin, userId, requestId, body: validated.body, plan })
+    const result = await (dayNotes ? executeDayNotes : executeNovaRequest)({ admin, userId, requestId, body: validated.body, plan, forecast: cityForecast })
     return res.status(result.httpStatus).json(result.body)
   } catch {
     return res.status(503).json({ error: 'assistant_unavailable', requestId,

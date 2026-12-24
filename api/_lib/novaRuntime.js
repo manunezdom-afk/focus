@@ -5,11 +5,12 @@ import { NOVA_DOUBTS, activeIntentText, conversationReply, eitherHalf, expandNov
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, addsToPlan, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
-import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_LOCATED, NOVA_PLACE, NOVA_WHERE, NOVA_THAT_IS_ALL, NOVA_TOLD, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
+import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_LOCATED, NOVA_PLACE, NOVA_WEATHER, NOVA_WHERE, NOVA_THAT_IS_ALL, NOVA_TOLD, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { gettingToKnow, knowMeNote, tellsHome } from './knowMe.js'
 import { countryName, countryOf, datesContext, saturdays, seasonOf, specialDates } from './specialDates.js'
 import { followUpNote, followUpSubject } from './novaFollowUp.js'
+import { asksWeather, placeNamed, weatherContext } from './weather.js'
 import { DEFAULT_NOVA_PERSONALITY, buildPersonalityBlock, normalizeNovaPersonality } from './personality.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
 import { connectedContext, connectedNote } from './novaConnected.js'
@@ -79,6 +80,18 @@ function relevantContext(body, dateContext, route) {
   // Solo los relacionados sirven de prueba para un título nuevo.
   return { events, tasks, memories: known.map(item => item.content), evidence: known.filter(item => item.score > 0).map(item => item.content) }
 }
+export const homeAmong = known => known.map(line => String(line).replace(/^[^:]*:\s*/, '')).find(tellsHome)
+/** «Vives en Viña del Mar, Chile.» → «Viña del Mar, Chile». */
+export const cityOf = home => home?.replace(/^.*?vives en\s+/i, '').replace(/[.;!(].*$/, '') || null
+/** De qué ciudad conviene mirar el pronóstico para contestar esto, si es que conviene. */
+export function forecastPlace(body, dateContext) {
+  if (body.pendingProposal || body.pendingReview) return null
+  const lives = /^(?:ahora |yo )?vivo en (.+)/i.exec(body.message)?.[1]
+  if (!lives && !asksWeather(body.message) && !wishes(body.message) && !asksAdvice(body.message)) return null
+  const known = [...body.userMemories, ...body.memories.map(memory => memory.content)], home = homeAmong(known)
+  const named = lives || placeNamed(body.message), place = named || cityOf(home)
+  return place ? { place, fallback: named ? cityOf(home) : null, country: countryOf(dateContext.tz, known) } : null
+}
 export function prepareNovaRoute(body, dateContext, route) {
   const { evidence, ...context } = relevantContext(body, dateContext, route)
   let maxInputTokens = route.maxInputTokens
@@ -102,11 +115,12 @@ export function prepareNovaRoute(body, dateContext, route) {
   const place = /^(?:ahora |yo )?vivo (en .+)/i.exec(body.message)?.[1], lives = !!place && live.at(-1)?.role === 'assistant' && tellsHome(`Vives ${place}`)
   const wish = lives ? live.findLast(item => item.role === 'user')?.content || '' : body.message
   const wishing = !times && !planning && !asksPlan(wish) && wishes(wish)
-  const knownHome = known.map(line => String(line).replace(/^[^:]*:\s*/, '')).find(tellsHome)
+  const knownHome = homeAmong(known)
   const home = lives ? `Vives ${place}` : knownHome, saved = lives && !!knownHome && normalize(knownHome).startsWith(normalize(home).split(/[.,;!]/)[0])
   // Con su ubicación acertaría mejor: la app se la ofrece debajo de la respuesta.
   const asksWhere = /\b(?:donde|en que ciudad) vivo\b/.test(normalize(body.message))
-  const wantsCity = body.canLocate && !home && !building && !knowing && (wishing || asksWhere)
+  const weathering = !building && !knowing && asksWeather(body.message)
+  const wantsCity = body.canLocate && !home && !building && !knowing && (wishing || asksWhere || weathering && !body.weather)
   const names = date => namesDate(wish, date) || date <= addCivilDays(dateContext.todayISO, 7) && namesDay(wish, date, dateContext)
   // Solo si lo que está en pantalla es un plan: cambiar o borrar algo suelto no lo es.
   const adding = !!(body.pendingProposal || body.pendingReview) && addsToPlan(body.message)
@@ -117,6 +131,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   const onHoliday = dates.filter(item => item.holiday && names(item.date))
   // Para recomendar una salida no sirven Navidad, que es en familia, ni una fecha en que ya tiene algo grande. Si la nombró, sí.
   const slotOf = date => `${dayLabel(date, dateContext)} ${date}`
+  const weather = !planning && !building ? weatherContext(body.weather, date => dayLabel(date, dateContext)) : null
   const taken = wishing && slots ? dates.filter(item => !names(item.date) && slots[slotOf(item.date)] && (/^(?:Nochebuena|Navidad)$/.test(item.name) || !roomy(slots[slotOf(item.date)]))) : []
   for (const item of taken) delete slots[slotOf(item.date)]
   const open = dates.filter(item => !taken.includes(item))
@@ -143,8 +158,8 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (prefers.length ? ` Una hora sin AM/PM de eso mismo va como prefiere: ${prefers.map(text => `«${text}»`).join(' ')}.` : '')
       + (following ? followUpNote(following, dateContext) : '')
       + (onHoliday.length && !wishing ? NOVA_HOLIDAY : '')
-      + (wishing ? wishNote({ home, canLocate: body.canLocate, saturdays: saturdays(dateContext.todayISO), special: open.filter(item => roomy(slots?.[slotOf(item.date)])).map(item => `${slotOf(item.date)} (${item.name})`) }) : '')
-      + (wantsCity && !wishing ? NOVA_WHERE : '')
+      + (wishing ? wishNote({ home, canLocate: body.canLocate, forecast: !!weather, saturdays: saturdays(dateContext.todayISO), special: open.filter(item => roomy(slots?.[slotOf(item.date)])).map(item => `${slotOf(item.date)} (${item.name})`) }) : '')
+      + (wantsCity && !wishing ? NOVA_WHERE : weathering && weather && !wishing ? NOVA_WEATHER : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE : '')
   // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.
   const past = body.past && !body.pendingProposal && !body.pendingReview ? { ...body.past, groups: [...body.past.groups] } : null
@@ -153,7 +168,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   const openTurns = Math.min(live.length, 10)
   while (true) {
     const reminder = base + (linked && !(linked.items.length && !links.length) ? connectedNote(body.message, linked, { items: links, planning: planningNow, ahead }) : '') + pastNote(past)
-    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, ...around, connected: connectedContext(links, dateContext), past: pastContext(past, dateContext), temporalHints, severalActivities, alarms: body.alarms, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
+    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, ...around, weather, connected: connectedContext(links, dateContext), past: pastContext(past, dateContext), temporalHints, severalActivities, alarms: body.alarms, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
       pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true,
       // El tono por defecto ya es el del prompt: solo se agrega el que la persona cambió en Ajustes.
       personality: normalizeNovaPersonality(body.novaPersonality) === DEFAULT_NOVA_PERSONALITY ? '' : buildPersonalityBlock(body.novaPersonality) })
@@ -206,7 +221,7 @@ const needsConversation = (result, body) => result?.validation?.ok === false && 
   && result.validation.issues.length > 0 && result.validation.issues.every(issue => conversational.has(issue))
 /** One production chat provider; every explicit attempt requires an atomic lease. */
 export async function executeNovaRequest({ admin, userId, requestId, body: received, plan,
-  callProviders = { openai: callOpenAINova }, track = trackAIUsageEvent } = {}) {
+  callProviders = { openai: callOpenAINova }, track = trackAIUsageEvent, forecast = null } = {}) {
   const started = Date.now()
   if (!paidAICallsEnabled() || !process.env.OPENAI_API_KEY?.trim()) return unavailable(requestId)
   const dateContext = buildDateContext(received.clientNow, received.clientTimezone)
@@ -215,6 +230,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
   // Al contestar una pregunta de Focus, la actividad de la que hablaba cuenta como conversada.
   body.followUp = body.pendingProposal || body.pendingReview ? null : followUpSubject(body, dateContext)
   if (body.followUp?.event && !body.discussedEventIds.includes(body.followUp.event.id)) body.discussedEventIds = [body.followUp.event.id, ...body.discussedEventIds].slice(0, 5)
+  const spot = forecast ? forecastPlace(body, dateContext) : null
+  if (spot) body.weather = await forecast(spot.place, { country: spot.country }) || (spot.fallback ? await forecast(spot.fallback, { country: spot.country }) : null)
   let routes, reserveUSD
   try {
     routes = selectNovaRoutes(body)
