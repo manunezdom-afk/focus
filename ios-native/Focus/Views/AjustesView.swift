@@ -532,6 +532,10 @@ struct AjustesView: View {
                 }
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("settings.daynotes.limit")
+                if store.dayNotes.opinions?.isEmpty == false {
+                    NavigationLink("Lo que te sirve y lo que no") { NoteOpinionsView() }
+                        .accessibilityIdentifier("settings.daynotes.opinions")
+                }
                 if notificationStatus == .denied {
                     Button("Permitir avisos en Ajustes del iPhone", action: openSystemSettings)
                         .accessibilityIdentifier("settings.daynotes.system")

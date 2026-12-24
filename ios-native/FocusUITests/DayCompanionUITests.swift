@@ -96,7 +96,7 @@ final class DayCompanionUITests: FocusUITestCase {
     func testTheNewsTellWhatChanged() {
         launch(["--home-preview=one", "--whats-new"])
         XCTAssertTrue(element("news.choose").waitForExistence(timeout: 30))
-        XCTAssertTrue(element("news.shortcuts").waitForExistence(timeout: 40))
+        XCTAssertTrue(element("news.style").waitForExistence(timeout: 40))
         XCTAssertTrue(element("news.leave").exists)
         screenshot("Novedades de la build 75")
         // Los mensajes llegan de a poco y bajan solos: en un iPhone chico, la tarjeta queda más arriba.

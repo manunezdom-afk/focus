@@ -2548,6 +2548,7 @@ extension NovaExecutionTests {
             events: [event], tasks: [FocusTask(title: "Portafolio")],
             history: [.init(role: .user, content: "mañana tengo entrevista", at: now.addingTimeInterval(-50_000))],
             userMemories: ["estudios: publicidad"], recent: ["¿Cómo va todo?"],
+            opinions: [NoteOpinion(id: UUID(), text: "¿Cómo va todo?", kind: "conocer", at: now, saidAt: now, liked: false, reason: .known)],
             moments: [.init(id: "m1", at: now.addingTimeInterval(8100), afterEventID: event.id)], perDay: 2, name: "Ana",
             personality: .cercana, accessToken: "token", now: now), session: session, runtimeCheck: .init(), timezone: zone)
         XCTAssertEqual(notes, [DayNoteDraft(moment: "m1", kind: "dato", text: "Un dato.", eventId: nil)])
@@ -2559,6 +2560,9 @@ extension NovaExecutionTests {
         XCTAssertEqual(sent["mode"] as? String, "day-notes")
         XCTAssertEqual(sent["clientNow"] as? Int, 1_798_026_000_000)
         XCTAssertNil(sent["message"])
+        let opinion = try XCTUnwrap((sent["opinions"] as? [[String: Any]])?.first)
+        XCTAssertEqual([opinion["text"] as? String, opinion["reason"] as? String], ["¿Cómo va todo?", "known"])
+        XCTAssertEqual(opinion["liked"] as? Bool, false)
         let moment = try XCTUnwrap((sent["moments"] as? [[String: Any]])?.first)
         XCTAssertEqual(moment["afterEventId"] as? String, event.id.uuidString)
         XCTAssertEqual(moment["time"] as? String, "10:55")

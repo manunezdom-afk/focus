@@ -136,6 +136,56 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertFalse(text.waitForExistence(timeout: 2))
     }
 
+    /// «Más así» y «Menos así»: se dice con un toque, se cuenta qué cambia y queda en Ajustes.
+    func testThePersonTeachesFocusWhichMessagesHelp() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--day-note-preview"]
+        app.launch()
+        let less = element("daynote.less")
+        XCTAssertTrue(less.waitForExistence(timeout: 20))
+        screenshot("Opinar 1: el mensaje en Hoy")
+        less.tap()
+        XCTAssertTrue(element("daynote.reason.moment").waitForExistence(timeout: 20))
+        screenshot("Opinar 2: por qué no")
+        element("daynote.reason.moment").tap()
+        let said = app.staticTexts["daynote.opinion"]
+        XCTAssertTrue(said.waitForExistence(timeout: 20))
+        XCTAssertTrue(said.label.contains("no te escribo"), said.label)
+        screenshot("Opinar 3: anotado")
+        element("daynote.more").tap()
+        let more = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "más así"), object: said)
+        XCTAssertEqual(XCTWaiter.wait(for: [more], timeout: 20), .completed, "Se puede cambiar de opinión")
+        // En la conversación el mismo mensaje queda marcado.
+        element("daynote.reply").tap()
+        XCTAssertTrue(waitUntilHittable(element("daynote.more")))
+        XCTAssertTrue(element("daynote.more").isSelected)
+        XCTAssertFalse(element("daynote.less").isSelected)
+        screenshot("Opinar 4: en la conversación")
+        // Y en Ajustes se ve y se olvida.
+        tab("Hoy")
+        element("today.settings").tap()
+        let row = element("settings.daynotes.opinions")
+        for _ in 1...8 where !(row.exists && row.isHittable) { app.swipeUp() }
+        XCTAssertTrue(waitUntilStill(row))
+        row.tap()
+        XCTAssertTrue(element("opinions.clear").waitForExistence(timeout: 20))
+        screenshot("Opinar 5: en Ajustes")
+        element("opinions.clear").tap()
+        XCTAssertTrue(element("opinions.empty").waitForExistence(timeout: 20))
+    }
+
+    /// Un toque mientras la lista todavía se mueve solo la detiene.
+    private func waitUntilStill(_ element: XCUIElement) -> Bool {
+        guard waitUntilHittable(element) else { return false }
+        var last = element.frame
+        for _ in 1...20 {
+            Thread.sleep(forTimeInterval: 0.4)
+            if element.frame == last { return true }
+            last = element.frame
+        }
+        return false
+    }
+
     func testFirstLaunchHasOneClearStepAndNoFakeData() {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding"]

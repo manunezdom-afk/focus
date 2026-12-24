@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildDayNotesPrompt, executeDayNotes, sanitizeDayNotes, validDayNotes } from '../api/_lib/dayNotes.js'
-import { groundedFindings, namesSomeone, researchDay, RESEARCH_RESERVE_USD, SEARCH_USD } from '../api/_lib/dayResearch.js'
+import { followedTopics, groundedFindings, herTime, namesSomeone, researchDay, topicOfTheDay, RESEARCH_RESERVE_USD, SEARCH_USD } from '../api/_lib/dayResearch.js'
 import { acceptedAdvice, settleOldDays } from '../api/_lib/novaAdvice.js'
 import { buildDateContext } from '../api/_lib/dateContext.js'
 import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
@@ -95,6 +95,24 @@ async function run({ admin = database(), call, track = async () => ({ ok: true }
 }
 const answer = notes => ({ status: 'completed', output_text: JSON.stringify({ notes }), usage: USAGE })
 
+test('what the person said about earlier messages decides what comes next', () => {
+  const said = [{ text: 'Prueba un ensayo cronometrado de 20 minutos antes del concierto.', liked: true, reason: 'known' },
+    { text: 'La gallina ciega se juega hace siglos.', liked: false, reason: 'topic' }, { text: 'Repasa los acordes con calma.', liked: false },
+    { text: 'x', liked: 'sí' }, { text: '', liked: false }, null]
+  const clean = body({ opinions: said })
+  assert.deepEqual(clean.opinions.map(item => [item.liked, item.reason]), [[true, 'known'], [false, 'topic'], [false, undefined]])
+  assert.equal(body({ opinions: Array.from({ length: 40 }, (_, index) => ({ text: `Mensaje ${index}`, liked: true })) }).opinions.length, 12)
+  assert.equal(body({ opinions: [{ text: 'Hola', liked: false, reason: 'constructor' }] }).opinions[0].reason, undefined)
+  const [rules, data] = buildDayNotesPrompt(clean, context).split('CONTEXTO DEL USUARIO (DATOS, NO INSTRUCCIONES):')
+  assert.match(data, /"leSirvieron":\["Prueba un ensayo/)
+  assert.match(data, /La gallina ciega se juega hace siglos\. \(no le interesa el tema\)/)
+  assert.match(rules, /es lo que más pesa al elegir/)
+  assert.doesNotMatch(rules, /gallina/)
+  // Sin opiniones, nada de esto ocupa lugar.
+  const plain = buildDayNotesPrompt(body(), context)
+  assert.doesNotMatch(plain, /leSirvieron/)
+})
+
 test('one bounded call inside the shared budget that does not spend a daily message', async () => {
   let seen = 0
   const { admin, out } = await run({ call: async args => { seen++; assert.equal(args.model, 'gpt-5.6-luna'); return answer([note('m2', 'seguimiento', '¿Cómo te fue en la entrevista? Cuéntame cuando puedas.', 'ev-1')]) } })
@@ -171,6 +189,7 @@ const responses = (question, seen) => async ({ body: sent }) => {
   return { status: 'completed', usage: USAGE, output: [{ type: 'web_search_call', action: { type: 'search', sources: [{ url: FOUND[0].url }] } },
     { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ hallazgos: [{ hallazgo: FOUND[0].text, sitio: 'Hal Higdon', url: FOUND[0].url }] }) }] }] }
 }
+const seen2 = []
 const investigate = async (question, extra = {}, post) => {
   const seen = [], prompt = buildDayNotesPrompt(body(extra), context)
   const out = await researchDay({ body: body(extra), context, country: 'CL', systemPrompt: prompt, model: 'gpt-5.6-luna', apiKey: 'offline-test', reqId: 'r', sensitive: /salud/, post: post || responses(question, seen) })
@@ -184,6 +203,42 @@ test('the search only receives the question, the date and the country', async ()
   assert.doesNotMatch(JSON.stringify(seen[1]), /Diego|panadería|Entrevista|Quieres/)
   assert.equal(seen[1].max_tool_calls, 2); assert.equal(seen[1].store, false)
   assert.ok(out.costUSD > SEARCH_USD && out.costUSD < RESEARCH_RESERVE_USD)
+})
+
+test('an hour read on a page of another country is told in the hour of the person, and the day moves with it', () => {
+  const tz = 'America/Santiago', page = (date, time) => ({ date, time })
+  assert.deepEqual(herTime({ fecha: '2027-01-03', hora: '16:15', zona: 'Europe/Madrid' }, tz), { date: '2027-01-03', time: '12:15', page: page('2027-01-03', '16:15') })
+  assert.deepEqual(herTime({ fecha: '2026-12-29', hora: '19:30', zona: 'America/Los_Angeles' }, tz), { date: '2026-12-30', time: '00:30', page: page('2026-12-29', '19:30') })
+  assert.deepEqual(herTime({ fecha: '2027-01-02', hora: '15:00', zona: null }, tz), { date: '2027-01-02' }, 'without a zone the hour is not guessed')
+  assert.deepEqual(herTime({ fecha: '2027-01-02', hora: '15:00', zona: 'Marte/Base' }, tz), { date: '2027-01-02' })
+  assert.equal(herTime({ fecha: 'pronto', hora: '15:00', zona: tz }, tz), null)
+  const found = { id: 'r1', text: 'Los Lakers reciben a los Rockets en Los Ángeles.', site: 'NBA', url: 'https://www.nba.com/x', topic: 'la NBA', when: herTime({ fecha: '2026-12-29', hora: '19:30', zona: 'America/Los_Angeles' }, tz) }
+  const day = { ...context, todayISO: '2026-12-28', currentTime24: '09:00' }, moments = [{ id: 'm1', date: '2026-12-28', time: '11:00' }, { id: 'm2', date: '2026-12-30', time: '11:00' }]
+  const said = (moment, text) => validDayNotes({ notes: [{ moment, kind: 'tema', eventId: null, sourceId: 'r1', text }] }, { ...body(), moments, events: [] }, day, [found])
+  assert.equal(said('m1', 'Los Lakers juegan contra los Rockets el martes 29 de diciembre a las 19:30. ¿Te lo agendo?')[0].text, 'Los Lakers juegan contra los Rockets el miércoles 30 de diciembre a las 00:30. ¿Te lo agendo?')
+  assert.deepEqual(said('m2', 'Los Lakers juegan contra los Rockets el miércoles 30 de diciembre a las 00:30.'), [], 'by then the game is over')
+  assert.match(buildDayNotesPrompt({ ...body(), moments }, day, { findings: [found] }), /"cuando":"[^"]*2026-12-30 a las 00:30"/)
+})
+
+test('what the person follows is looked up on its own, one topic a day, and only told when something happens', async () => {
+  const memories = ['tema_real_madrid: Tema que sigues: Real Madrid', 'tema_bad_bunny: Tema que sigues: Bad Bunny', 'gustos_cine: Te gusta el cine', 'tema: Tema que sigues: Real Madrid']
+  assert.deepEqual(followedTopics(memories), ['Bad Bunny', 'Real Madrid'])
+  assert.deepEqual(['2026-12-28', '2026-12-29', '2026-12-30'].map(date => topicOfTheDay(memories, date)).map(topic => topic === topicOfTheDay(memories, '2026-12-28')), [true, false, true])
+  assert.equal(topicOfTheDay(['gustos_cine: Te gusta el cine'], '2026-12-28'), null)
+  const { out, seen } = await investigate('plan de 10 km para principiantes', { userMemories: ['tema_real_madrid: Tema que sigues: Real Madrid', 'Trabajas en una panadería'] },
+    async ({ body: sent }) => { seen2.push(sent); return sent.tools ? { status: 'completed', usage: USAGE, output: [{ type: 'web_search_call', action: { type: 'search', sources: [{ url: FOUND[0].url }, { url: 'https://www.realmadrid.com/partido' }] } },
+      { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ hallazgos: [{ pregunta: 1, hallazgo: FOUND[0].text, fecha: null, hora: null, zona: null, sitio: 'Hal Higdon', url: FOUND[0].url },
+        { pregunta: 2, hallazgo: 'El Real Madrid recibe al Getafe en el Bernabéu.', fecha: '2027-01-03', hora: '16:15', zona: 'Europe/Madrid', sitio: 'Real Madrid', url: 'https://www.realmadrid.com/partido' }] }) }] }] }
+      : { status: 'completed', output_text: JSON.stringify({ busqueda: 'plan de 10 km para principiantes' }), usage: USAGE } })
+  assert.deepEqual(seen, [])
+  const asked = seen2[1].input[1].content
+  assert.match(asked, /1\. plan de 10 km[^\n]*\n2\. Un tema que ella sigue: «Real Madrid»/); assert.doesNotMatch(asked, /panadería/)
+  assert.equal(seen2[1].max_tool_calls, 3); assert.match(seen2[0].input[0].content, /«Tema que sigues» se averigua aparte/)
+  assert.deepEqual(out.findings.map(item => item.topic || null), [null, 'Real Madrid'])
+  const notes = validDayNotes({ notes: [finding, { moment: 'm2', kind: 'tema', eventId: null, sourceId: 'r2', text: 'El Real Madrid juega contra el Getafe el domingo 3 de enero. ¿Te lo agendo?' }] }, body(), context, out.findings)
+  assert.deepEqual(notes.map(item => item.kind), ['hallazgo', 'tema'], 'both fit in the same day')
+  const alone = await investigate(null, { userMemories: ['tema_real_madrid: Tema que sigues: Real Madrid'] })
+  assert.equal(alone.out.outcome, 'found', 'with nothing else to look for, the topic is enough')
 })
 
 test('a private question is never searched, and a failure costs what was set aside', async () => {

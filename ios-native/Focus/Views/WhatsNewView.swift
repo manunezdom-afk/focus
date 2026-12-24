@@ -81,7 +81,6 @@ struct WhatsNewView: View {
                 switch step {
                 case .all: ConnectionsView()
                 case .one(let connector): ConnectorView(connector: connector)
-                case .feature(.shortcuts): ShortcutsHelpView()
                 case .feature(.goals): GoalsView()
                 case .feature: AssistantStyleView()
                 }

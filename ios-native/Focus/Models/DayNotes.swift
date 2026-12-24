@@ -40,6 +40,37 @@ struct DayNote: Identifiable, Codable, Hashable {
     }
 }
 
+/// Lo que la persona dijo de un mensaje de Focus, con un toque. Se guarda en el iPhone y
+/// acompaña al próximo pedido: así los siguientes se parecen a los que le sirven.
+struct NoteOpinion: Identifiable, Codable, Hashable {
+    enum Reason: String, Codable, CaseIterable, Identifiable {
+        case known, topic, moment, long
+        var id: Self { self }
+
+        var label: String {
+            switch self {
+            case .known: return "Ya lo sabía"
+            case .topic: return "No me interesa"
+            case .moment: return "Mal momento"
+            case .long: return "Muy largo"
+            }
+        }
+    }
+
+    /// El del mensaje.
+    let id: UUID
+    let text: String
+    let kind: String
+    /// Cuándo llegó el mensaje.
+    let at: Date
+    let saidAt: Date
+    var liked: Bool
+    var reason: Reason?
+
+    /// Lo reciente dice más de lo que le gusta que lo de hace meses.
+    static let limit = 20
+}
+
 /// Lo que redacta el servidor para uno de los momentos que propuso el iPhone.
 struct DayNoteDraft: Decodable, Equatable {
     let moment: String
@@ -54,8 +85,19 @@ struct DayNoteBook: Codable, Equatable {
     var notes: [DayNote] = []
     var askedAt: [Date] = []
     var failedAt: [Date] = []
+    /// Opcional: lo guardado por versiones anteriores no lo trae.
+    var opinions: [NoteOpinion]?
 
-    /// Una vez al día, y una segunda si desde entonces la persona contó algo más.
+    func opinion(on id: UUID) -> NoteOpinion? { opinions?.last { $0.id == id } }
+
+    /// Una opinión por mensaje: la última que dio.
+    mutating func judge(_ note: DayNote, liked: Bool, reason: NoteOpinion.Reason? = nil, now: Date) {
+        let others = (opinions ?? []).filter { $0.id != note.id }
+        opinions = Array((others + [NoteOpinion(id: note.id, text: note.text, kind: note.kind, at: note.at, saidAt: now, liked: liked,
+                                                reason: liked ? nil : reason)]).suffix(NoteOpinion.limit))
+    }
+
+    /// Una vez al día, y una segunda si desde entonces la persona contó algo más u opinó.
     func mayAsk(now: Date, lastUserMessage: Date?, calendar: Calendar) -> Bool {
         let today = askedAt.filter { calendar.isDate($0, inSameDayAs: now) }
         guard let last = today.max() else {
@@ -77,6 +119,37 @@ enum DayNotePlanner {
     static let afterEvent: TimeInterval = 15 * 60
     static let retention: TimeInterval = 14 * 86_400
 
+    /// Mañana, tarde o noche. Un «mal momento» deja sin mensajes esa parte del día.
+    enum Part: CaseIterable {
+        case morning, afternoon, evening
+
+        var label: String {
+            switch self {
+            case .morning: return "en la mañana"
+            case .afternoon: return "en la tarde"
+            case .evening: return "en la noche"
+            }
+        }
+    }
+
+    static func part(of date: Date, calendar: Calendar = .current) -> Part {
+        let minutes = minutes(date, calendar)
+        return minutes < 13 * 60 ? .morning : minutes < 19 * 60 ? .afternoon : .evening
+    }
+
+    /// Cuánto dura: después vuelve a probar.
+    static let quietFor: TimeInterval = 21 * 86_400
+
+    /// Las partes del día en que pidió que no le escriba. Siempre queda una: la de la queja más antigua.
+    static func quietParts(_ opinions: [NoteOpinion], now: Date, calendar: Calendar) -> [Part] {
+        var found: [Part] = []
+        for opinion in opinions.sorted(by: { $0.saidAt > $1.saidAt }) where opinion.reason == .moment && now.timeIntervalSince(opinion.saidAt) < quietFor {
+            let part = part(of: opinion.at, calendar: calendar)
+            if !found.contains(part) { found.append(part) }
+        }
+        return Part.allCases.filter(found.prefix(Part.allCases.count - 1).contains)
+    }
+
     struct Moment: Equatable {
         let id: String
         let at: Date
@@ -87,7 +160,7 @@ enum DayNotePlanner {
 
     /// Hoy y mañana, para que mañana llegue algo aunque la persona no abra Focus.
     static func moments(events: [FocusEvent], notes: [DayNote], now: Date, perDay: Int, calendar: Calendar,
-                        hours: (open: Int, close: Int) = (0, 24 * 60)) -> [Moment] {
+                        hours: (open: Int, close: Int) = (0, 24 * 60), quiet: [Part] = []) -> [Moment] {
         let active = events.filter { $0.status != .cancelled }
         var found: [(at: Date, after: UUID?)] = [], first: Date?
         for offset in 0...1 {
@@ -97,6 +170,7 @@ enum DayNotePlanner {
             func open(_ at: Date) -> Bool {
                 at.timeIntervalSince(now) >= 10 * 60 && isFree(at, events: active)
                     && (hours.open...hours.close).contains(minutes(at, calendar))
+                    && !quiet.contains(part(of: at, calendar: calendar))
                     && already.allSatisfy { abs($0.at.timeIntervalSince(at)) >= spacing }
             }
             // El primer mensaje llega al rato de activarlos, para saber cómo son.

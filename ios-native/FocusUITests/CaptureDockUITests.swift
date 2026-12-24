@@ -121,6 +121,7 @@ final class CaptureDockUITests: FocusUITestCase {
     func testTheNewsTellOnlyWhatIsNew() {
         launch(["--home-preview=one", "--whats-new=77"])
         XCTAssertTrue(element("news.bar").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(element("news.opinions").exists)
         XCTAssertTrue(element("news.research").exists)
         XCTAssertFalse(element("news.leave").exists)
         XCTAssertFalse(element("news.choose").exists, "No hay nada que elegir")
@@ -137,7 +138,8 @@ final class CaptureDockUITests: FocusUITestCase {
         for _ in 1...20 { Thread.sleep(forTimeInterval: 0.3); if row.frame == last { break }; last = row.frame }
         row.tap()
         XCTAssertTrue(element("history.bar").waitForExistence(timeout: 20), app.debugDescription)
-        XCTAssertTrue(element("history.alarm").exists)
         screenshot("Novedades en Ajustes")
+        for _ in 1...6 where !element("history.alarm").exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(element("history.alarm").exists, "Ahí queda también lo de antes")
     }
 }

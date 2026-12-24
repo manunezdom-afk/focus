@@ -432,6 +432,7 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(categories[FocusAlerts.reminderCategory], ["Listo", "Posponer 10 min", "Posponer 1 hora"])
         XCTAssertEqual(categories[FocusAlerts.taskCategory], ["Hecho", "Posponer 10 min", "Posponer 1 hora"])
         XCTAssertEqual(categories[FocusAlerts.alarmCategory], ["Detener", "Posponer 10 min"])
+        XCTAssertEqual(categories[FocusAlerts.noteCategory], ["Más así", "Menos así"])
         XCTAssertEqual(FocusAlerts.snoozeMinutes(for: FocusAlerts.snoozeAction), 10)
         XCTAssertEqual(FocusAlerts.snoozeMinutes(for: FocusAlerts.snoozeLongAction), 60)
         XCTAssertNil(FocusAlerts.snoozeMinutes(for: FocusAlerts.doneAction))

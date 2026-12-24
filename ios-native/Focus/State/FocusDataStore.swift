@@ -7664,13 +7664,64 @@ final class FocusDataStore: ObservableObject {
         if book != dayNotes { saveDayNotes(book) }
     }
 
+    // MARK: «Más así» y «Menos así»
+
+    func opinion(on noteID: UUID) -> NoteOpinion? { dayNotes.opinion(on: noteID) }
+
+    /// Solo los mensajes que Focus escribió por su cuenta llevan esos botones.
+    func isDayNote(_ messageID: UUID) -> Bool { dayNotes.notes.contains { $0.id == messageID } }
+
+    /// Tocar otra vez lo que ya había elegido lo retira. Un «mal momento» quita también lo que
+    /// estaba por llegar en esa parte del día.
+    func judgeDayNote(_ id: UUID, liked: Bool, reason: NoteOpinion.Reason? = nil, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) {
+        guard let note = dayNotes.notes.first(where: { $0.id == id }) else { return }
+        var book = dayNotes
+        book.judge(note, liked: liked, reason: reason, now: now)
+        let quiet = DayNotePlanner.quietParts(book.opinions ?? [], now: now, calendar: calendar)
+        book.notes.removeAll { note in
+            note.id != id && note.status == .scheduled && note.at > now && quiet.contains(DayNotePlanner.part(of: note.at, calendar: calendar))
+        }
+        let rescheduled = book.notes.count != dayNotes.notes.count
+        saveDayNotes(book)
+        if rescheduled { resyncAllLocalNotifications() }
+    }
+
+    func forgetOpinions(_ ids: Set<UUID>) {
+        var book = dayNotes
+        book.opinions = book.opinions?.filter { !ids.contains($0.id) }
+        saveDayNotes(book)
+    }
+
+    /// «Más así» o «Menos así» en el aviso, quizás con Focus cerrado: esperaban a que la app los aplicara.
+    func applyNoteVotes(now: Date = NovaResponder.referenceNow, from defaults: UserDefaults = .standard) {
+        let owner = FocusLocalStore.scopedStorageKey(for: "advice")
+        let votes = NoteVote.take(owner: owner, from: defaults)
+        guard !votes.isEmpty else { return }
+        writeDueDayNotes(now: now)
+        for vote in votes { judgeDayNote(vote.note, liked: vote.liked, now: vote.at) }
+        // Ya lo leyó en el aviso: en Hoy no hace falta mostrárselo otra vez.
+        var book = dayNotes
+        for index in book.notes.indices where book.notes[index].status == .unread && votes.contains(where: { $0.note == book.notes[index].id }) {
+            book.notes[index].status = .read
+        }
+        if book != dayNotes { saveDayNotes(book) }
+    }
+
+    /// Lo que se tocó fuera de la app: círculos de los widgets y botones de los avisos.
+    func applyOutsideMarks() {
+        applyWidgetCompletions()
+        applyNoteVotes()
+    }
+
     private func prepareDayNotes(now: Date, calendar: Calendar) {
         guard dayNotesTask == nil, !isNovaTyping, NovaAIConsent.granted, let credentials = syncCredentials,
               credentials.accessToken != dayNotesRejectedToken,
-              dayNotes.mayAsk(now: now, lastUserMessage: novaMessages.last { $0.role == .user }?.timestamp, calendar: calendar) else { return }
+              dayNotes.mayAsk(now: now, lastUserMessage: [novaMessages.last { $0.role == .user }?.timestamp, dayNotes.opinions?.last?.saidAt]
+                .compactMap { $0 }.max(), calendar: calendar) else { return }
         let perDay = settings.dayNotesLimit
         let moments = DayNotePlanner.moments(events: events + systemEvents, notes: dayNotes.notes, now: now, perDay: perDay, calendar: calendar,
-                                             hours: aboutMe.hours(from: 0, to: 24 * 60))
+                                             hours: aboutMe.hours(from: 0, to: 24 * 60),
+                                             quiet: DayNotePlanner.quietParts(dayNotes.opinions ?? [], now: now, calendar: calendar))
         guard !moments.isEmpty else { return }
         let today = calendar.startOfDay(for: now)
         let around = assistantEvents.filter {
@@ -7685,6 +7736,7 @@ final class FocusDataStore: ObservableObject {
                 .map { .init(role: $0.role == .user ? .user : .assistant, content: $0.content, at: $0.timestamp) },
             userMemories: settings.novaMemoryEnabled ? NovaMemoryStore.shared.contextForRequest("") : [],
             recent: dayNotes.notes.filter { $0.status != .scheduled }.sorted { $0.at < $1.at }.suffix(14).map(\.text),
+            opinions: dayNotes.opinions ?? [],
             moments: moments, perDay: perDay, name: personName,
             personality: NovaService.Personality(rawValue: settings.novaPersonality.rawValue) ?? .focus,
             accessToken: credentials.accessToken, now: now)
@@ -7731,6 +7783,7 @@ final class FocusDataStore: ObservableObject {
     /// QA (`--ui-testing --day-note-preview`): un mensaje recién llegado, sin red ni IA.
     func previewDayNote() {
         guard dayNotes.notes.isEmpty else { return }
+        NovaAIConsent.grant()
         settings.dayNotesEnabled = true
         let note = DayNote(id: UUID(), at: NovaResponder.referenceNow.addingTimeInterval(-60),
                            text: "Para el fútbol de hoy, prueben un 3-1: uno atrás, dos abiertos y uno arriba. Después de pasar, muévanse para ocupar otro espacio.", kind: "hallazgo",

@@ -53,7 +53,8 @@ struct NovaView: View {
                         ForEach(days) { day in
                             DaySeparator(day: day.id)
                             ForEach(day.messages) { message in
-                                NovaConversationEntry(message: message, isOnScreen: nav.selectedTab == .nova && scenePhase == .active) {
+                                NovaConversationEntry(message: message, isOnScreen: nav.selectedTab == .nova && scenePhase == .active,
+                                                      canBeJudged: message.role == .nova && store.isDayNote(message.id)) {
                                     // Sigue a lo que se va escribiendo, salvo que haya subido a leer.
                                     if edges.end <= edges.field + 80 { proxy.scrollTo(Self.end, anchor: .bottom) }
                                 }
@@ -390,6 +391,8 @@ struct FocusStartersView: View {
 private struct NovaConversationEntry: View {
     let message: NovaMessage
     var isOnScreen = false
+    /// Lo escribió Focus por su cuenta: la persona puede decir si le sirve.
+    var canBeJudged = false
     var onGrow: () -> Void = {}
     @Environment(\.openURL) private var openURL
 
@@ -423,7 +426,12 @@ private struct NovaConversationEntry: View {
                             HilanteText(content: text, words: $0)
                         }
                     }
-                    if let source = message.source { WebSourceLink(source: source) }
+                    if message.source != nil || canBeJudged {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let source = message.source { WebSourceLink(source: source) }
+                            if canBeJudged { NoteOpinionBar(noteID: message.id) }
+                        }
+                    }
                 }
             }
             .accessibilityElement(children: .contain)
@@ -1166,7 +1174,10 @@ struct NovaFeedbackView: View {
                 .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
                 .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("daynote.text")
-            if let source = note.source { WebSourceLink(source: source) }
+            VStack(alignment: .leading, spacing: 0) {
+                if let source = note.source { WebSourceLink(source: source) }
+                NoteOpinionBar(noteID: note.id)
+            }
             layout {
                 Button("Responder") { nav.openNova() }
                     .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("daynote.reply")

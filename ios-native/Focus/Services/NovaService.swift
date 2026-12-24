@@ -407,6 +407,8 @@ enum NovaService {
         let userMemories: [String]
         /// Lo que ya se le escribió, para no repetirlo.
         let recent: [String]
+        /// Lo que le pareció de los anteriores.
+        let opinions: [NoteOpinion]
         let moments: [DayNotePlanner.Moment]
         let perDay: Int
         let name: String?
@@ -423,13 +425,14 @@ enum NovaService {
     static func dayNotes(_ input: DayNotesRequest, session: URLSession, runtimeCheck: RuntimeCheck,
                          timezone: TimeZone = .current) async throws -> [DayNoteDraft] {
         struct Moment: Encodable { let id: String, date: String, time: String, afterEventId: String?, first: Bool? }
+        struct Opinion: Encodable { let text: String, liked: Bool, reason: String? }
         struct Payload: Encodable {
             let mode = "day-notes"
             /// Esta app muestra el enlace a la página: Focus puede investigar en internet antes de escribir.
             let sources = true
             let clientNow: Int, clientTimezone: String, novaPersonality: String, name: String?, perDay: Int
             let events: [BackendEventDTO], tasks: [BackendTaskDTO], history: [BackendHistoryEntry]
-            let userMemories: [String], recent: [String], moments: [Moment]
+            let userMemories: [String], recent: [String], opinions: [Opinion]?, moments: [Moment]
         }
         struct Answer: Decodable { let notes: [DayNoteDraft] }
         let deadline = ProcessInfo.processInfo.systemUptime + 55
@@ -443,6 +446,7 @@ enum NovaService {
             novaPersonality: input.personality.rawValue, name: input.name, perDay: input.perDay,
             events: input.events.map { BackendEventDTO(local: $0) }, tasks: input.tasks.map { BackendTaskDTO(local: $0) },
             history: input.history.map { BackendHistoryEntry($0) }, userMemories: input.userMemories, recent: input.recent,
+            opinions: input.opinions.isEmpty ? nil : input.opinions.suffix(12).map { Opinion(text: $0.text, liked: $0.liked, reason: $0.reason?.rawValue) },
             moments: input.moments.map { Moment(id: $0.id, date: text($0.at, "yyyy-MM-dd"), time: text($0.at, "HH:mm"), afterEventId: $0.afterEventID?.uuidString, first: $0.isFirst ? true : nil) })
         var request = URLRequest(url: FocusConfig.apiOrigin.appendingPathComponent("api/focus-assistant"))
         request.httpMethod = "POST"

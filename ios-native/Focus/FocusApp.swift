@@ -139,7 +139,7 @@ struct FocusApp: App {
             }
             // «Listo» o «Hecho» en un aviso con Focus en marcha: se aplica ya.
             .onReceive(NotificationCenter.default.publisher(for: .focusOutsideMarks)) { _ in
-                dataStore.applyWidgetCompletions()
+                dataStore.applyOutsideMarks()
             }
             .onChange(of: dataStore.settings.remindersEnabled) { _, enabled in
                 PushRegistrationService.shared.setEnabled(enabled)
@@ -154,7 +154,7 @@ struct FocusApp: App {
                 HilantePresentationFixture.previewSync(in: dataStore)
                 #endif
                 dataStore.accountFullName = authStore.currentFullName
-                dataStore.applyWidgetCompletions()
+                dataStore.applyOutsideMarks()
                 dataStore.refreshHilanteInitiativesIfAutomatic()
             }
             // Un toque en un widget: el sistema entrega el enlace solo a Focus.
@@ -167,7 +167,7 @@ struct FocusApp: App {
                 if phase == .active {
                     // Antes de traer lo remoto: lo marcado en un widget ya es
                     // un cambio local más, y el día pudo haber cambiado.
-                    dataStore.applyWidgetCompletions()
+                    dataStore.applyOutsideMarks()
                     dataStore.syncWidgetSnapshot()
                     dataStore.refreshHomeReply()
                     authStore.refreshIfNeeded()

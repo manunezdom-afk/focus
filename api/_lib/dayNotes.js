@@ -22,11 +22,13 @@ import { RESEARCH_RESERVE_USD, researchDay } from './dayResearch.js'
 import { admitNovaRequest, beginNovaAttempt, finishNovaRequest, reserveAttemptCost, reserveRequestCost, settleNovaAttempt } from './novaAdmission.js'
 
 export const DAY_NOTE_KINDS = Object.freeze(['seguimiento', 'idea', 'dato', 'conocer', 'animo'])
+/** Lo averiguado para ella y lo de un tema que sigue son dos mensajes distintos: caben los dos en un día. */
+const foundKinds = findings => [...(findings.some(item => !item.topic) ? ['hallazgo'] : []), ...(findings.some(item => item.topic) ? ['tema'] : [])]
 const REQUEST = 'Escribe los mensajes de Focus para estos momentos.'
 const dayNotesSchema = (moments, findings = []) => ({ name: 'focus_day_notes', strict: true, schema: {
   type: 'object', additionalProperties: false, required: ['notes'], properties: { notes: { type: 'array', items: {
     type: 'object', additionalProperties: false, required: ['moment', 'kind', 'eventId', ...(findings.length ? ['sourceId'] : []), 'text'], properties: {
-      moment: { type: 'string', enum: moments.map(item => item.id) }, kind: { type: 'string', enum: [...DAY_NOTE_KINDS, ...(findings.length ? ['hallazgo'] : [])] },
+      moment: { type: 'string', enum: moments.map(item => item.id) }, kind: { type: 'string', enum: [...DAY_NOTE_KINDS, ...foundKinds(findings)] },
       eventId: { type: ['string', 'null'] }, ...(findings.length ? { sourceId: { type: ['string', 'null'], enum: [...findings.map(item => item.id), null] } } : {}), text: { type: 'string' } } } } } } })
 /** Cuándo termina una actividad; sin término guardado se cuenta una hora. */
 const span = event => {
@@ -36,6 +38,9 @@ const span = event => {
 }
 /** ¿Ya terminó cuando llegue el mensaje? */
 const over = (event, moment) => event.date < moment.date || event.date === moment.date && (span(event)?.to ?? 1440) <= minutesOf(moment.time)
+
+/** Lo que la persona dijo, con un toque, de un mensaje que no le sirvió. */
+const REASONS = Object.freeze({ known: 'ya lo sabía', topic: 'no le interesa el tema', moment: 'llegó en mal momento', long: 'muy largo' })
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const line = (value, limit) => typeof value === 'string' ? value.replace(/[\u3000-\u303f]+/g, '').replace(/\s+/g, ' ').trim().slice(0, limit) : ''
@@ -53,12 +58,15 @@ export function sanitizeDayNotes(raw) {
     // Solo la app que sabe mostrar el enlace a la página recibe lo que se averiguó en internet.
     sources: raw.sources === true,
     perDay: Number.isInteger(raw.perDay) ? Math.min(Math.max(raw.perDay, 1), 3) : 3,
-    recent: (Array.isArray(raw.recent) ? raw.recent : []).slice(-14).map(item => line(item, 240)).filter(Boolean) } }
+    recent: (Array.isArray(raw.recent) ? raw.recent : []).slice(-14).map(item => line(item, 240)).filter(Boolean),
+    opinions: (Array.isArray(raw.opinions) ? raw.opinions : []).slice(-12).filter(item => typeof item?.liked === 'boolean')
+      .map(item => ({ text: line(item.text, 240), liked: item.liked, ...(Object.hasOwn(REASONS, item.reason ?? '') ? { reason: item.reason } : {}) })).filter(item => item.text) } }
 }
 
 export function buildDayNotesPrompt(body, context, { events = body.events, tasks = body.tasks, history = body.history, memories = body.userMemories, slots = freeSlots(body.events, context, '', body.userMemories), findings = [] } = {}) {
   const day = date => !date ? null : date === addCivilDays(context.todayISO, -1) ? 'ayer' : date < context.todayISO ? `el ${dayLabel(date, {})} pasado` : dayLabel(date, context)
   const title = id => body.events.find(event => event.id === id)?.title
+  const liked = (body.opinions || []).filter(item => item.liked), disliked = (body.opinions || []).filter(item => !item.liked)
   const unknown = missingTopics(memories).slice(0, 4).map(topic => topic.about)
   const country = countryOf(context.tz, memories), dates = datesContext(specialDates(context.todayISO, country, { days: 14 }), date => dayLabel(date, {}))
   const data = { ahora: `${dayLabel(context.todayISO, context)} ${context.todayISO} ${context.currentTime24}`, ...(body.name ? { nombre: body.name } : {}),
@@ -69,7 +77,8 @@ export function buildDayNotesPrompt(body, context, { events = body.events, tasks
     agenda: events.map(event => ({ id: event.id, titulo: event.title, dia: day(event.date), hora: event.time, ...(event.endTime ? { termina: event.endTime } : {}) })),
     tareas: tasks.filter(task => !task.done).map(task => `${task.label}${task.date ? ` (${day(task.date)})` : ''}`),
     ...(slots ? { huecosLibres: slots } : {}), yaLeEscribiste: body.recent,
-    ...(findings.length ? { investigacion: findings.map(item => ({ id: item.id, hallazgo: item.text, sitio: item.site })) } : {}),
+    ...(liked.length ? { leSirvieron: liked.map(item => item.text) } : {}), ...(disliked.length ? { noLeSirvieron: disliked.map(item => item.reason ? `${item.text} (${REASONS[item.reason]})` : item.text) } : {}),
+    ...(findings.length ? { investigacion: findings.map(item => ({ id: item.id, hallazgo: item.text, ...(item.when ? { cuando: `${dayLabel(item.when.date, {})} ${item.when.date}${item.when.time ? ` a las ${item.when.time}` : ''}` } : {}), sitio: item.site, ...(item.topic ? { temaQueSigue: item.topic } : {}) })) } : {}),
     momentos: body.moments.map(item => ({ id: item.id, cuando: `${dayLabel(item.date, {})} ${item.date} ${item.time}`, ...(item.afterEventId ? { reciénTermina: title(item.afterEventId), eventId: item.afterEventId } : {}), ...(item.first ? { primerMensaje: true } : {}) })) }
   return `Eres Focus, el asistente personal de esta persona. Hoy le escribes TÚ primero, sin que te lo pida: como alguien cercano que se acuerda de lo que ella cuenta. Redacta mensajes cortos para algunos de los MOMENTOS que recibes. Llegan como aviso al teléfono y quedan en el chat, donde puede responderte.
 
@@ -79,7 +88,9 @@ QUÉ ESCRIBIR (kind)
   Si propones algo al aire libre, mira clima (pronóstico de su ciudad): con lluvia probable, propón otra cosa; no des un pronóstico de un día que no aparece ahí.
   Si en fechas viene un feriado, un fin de semana largo o una fecha especial en los próximos días y la tiene libre, la idea puede ser un panorama para ESE día que calce con sus gustos y con la estación, en una ciudad, balneario, barrio o parque muy conocido y de verdad cerca de donde vive (loQueSabes); sin hora, y termina con «¿Te ayudo a organizarlo?». Si no sabes dónde vive, no nombres lugares. No llames feriado a un día que no lo dice ahí.
 - dato: un truco para algo que ELLA hace, entrena, estudia o tiene por delante (agenda, tareas, metas): qué hacer distinto y para qué, con la técnica concreta que le daría alguien con experiencia en eso. «En el ensayo de hoy, repite lento solo el cambio de acordes que se te traba, no la canción entera: ahí se pierde el ritmo.» El ejemplo muestra la forma: busca el tuyo. PROHIBIDA la trivia, lo que solo sirve para saberlo: cómo se llama algo, reglas, definiciones, historia, récords, curiosidades. Si solo sabes que un tema le gusta y no qué hace con él, no hay dato: pregúntale por eso («conocer»). SOLO conocimiento general asentado que sabes con certeza: nada de noticias, estadísticas, citas textuales, precios, horarios de lugares ni «estudios demuestran».
-${findings.length ? `- hallazgo: lo mejor de investigacion, que averiguaste en internet para ella. Es el mensaje más valioso del día: escribe UNO, en el primer momento en que todavía le sirva, con el hallazgo más concreto (cantidades, pasos, lugar y hora), no el más general. Si todos son obvios, ninguno. Cuenta lo concreto (qué hacer y cuánto; o qué, cuándo, dónde y a qué precio) para que le sirva sin abrir nada, y por qué se lo cuentas a ella. Hasta 280 caracteres. Nada que no diga el hallazgo. Pon su id en sourceId (null en los demás tipos).
+${findings.some(item => !item.topic) ? `- hallazgo: lo mejor de investigacion${findings.some(item => item.topic) ? ' que no trae temaQueSigue' : ''}, que averiguaste en internet para ella. Es el mensaje más valioso del día: escribe UNO, en el primer momento en que todavía le sirva, con el hallazgo más concreto (cantidades, pasos, lugar y hora), no el más general. Si todos son obvios, ninguno. Cuenta lo concreto (qué hacer y cuánto; o qué, cuándo, dónde y a qué precio) para que le sirva sin abrir nada, y por qué se lo cuentas a ella. Hasta 280 caracteres. Nada que no diga el hallazgo. Pon su id en sourceId (null en los demás tipos).
+` : ''}${findings.some(item => item.topic) ? `- tema: lo que trae temaQueSigue en investigacion. Ella pidió enterarse: cuéntaselo siempre, salvo que ya esté en yaLeEscribiste. Empieza por la noticia: qué pasa, qué día (con su fecha), a qué hora y dónde; sin opinar ni decir lo que no hay. Escríbelo con tiempo: antes de que pase. Si todavía no pasa y cuando trae hora, termina con «¿Te lo agendo?». Hasta 280 caracteres y nada que no diga el hallazgo. Pon su id en sourceId.
+` : ''}${findings.some(item => item.when) ? `- El día y la hora de un hallazgo son los de su «cuando», ya en la hora de ella: dilos así («el domingo 3 de enero a las 11:15»), sin nombrar zonas horarias ni la hora de otro país. Si cuando no trae hora, no digas ninguna.
 ` : ''}- conocer: una pregunta concreta y fácil de contestar para conocerla mejor, sobre UNO de loQueNoSabes o sobre alguien que aparece en su agenda y no sabes quién es («¿Quién es Ana, con la que almuerzas el jueves?»). Nunca sobre algo que ya está en loQueSabes. Con tres o más temas en loQueNoSabes, incluye una al día.
 - animo: antes de algo importante para ella, un consejo breve y práctico para ESO («llega con una pregunta preparada para ellos»). Nunca frases hechas, ni elogios sobre cosas que no sabes.
 
@@ -93,7 +104,8 @@ CÓMO
 - El mensaje se lee en la fecha y hora del momento: para ella ESE día es «hoy». No escribas «mañana» en los momentos del ${context.tomorrow}: lo de ese día es «hoy». No des por hecho lo que todavía no pasa.
 - «primerMensaje»: acaba de pedirte que le escribas y espera verlo. Usa ese momento siempre, con algo ligado a lo que sabes de ella; si no sabes nada, «conocer».
 - Si hablas de una actividad de la agenda, pon su id en eventId; si no, null.
-- No repitas ni parafrasees yaLeEscribiste. Si no contestó, cambia de tema.
+- No repitas ni parafrasees yaLeEscribiste. Si no contestó, cambia de tema.${liked.length || disliked.length ? `
+- leSirvieron y noLeSirvieron es lo que ella opinó de mensajes anteriores: es lo que más pesa al elegir. Da el mismo tipo de ayuda que los primeros, sobre otra cosa. Nada parecido a los segundos: si «no le interesa el tema», no lo toques más, ni de pasada; si «ya lo sabía», algo más específico y menos conocido; si «muy largo», una sola frase de menos de 110 caracteres.` : ''}
 - No afirmes que hiciste, guardaste o agendaste algo. No digas «según tus datos», «recuerdo que guardé», ni hables de IA.
 - La pantalla puede verla otra persona: nada de salud, dinero, deudas, religión, política, sexualidad, peleas ni nada que le dé vergüenza, aunque aparezca en los datos.
 - No inventes nada sobre ella ni sobre su gente.
@@ -108,6 +120,8 @@ function alike(a, b) {
 }
 // La app ya no envía recuerdos sensibles; esto cubre lo que aparezca en la agenda o el chat.
 const sensitive = /\b(?:salud|diagnostic\w*|enfermedad\w*|cancer|embaraz\w*|psicolog\w*|psiquiatr\w*|terapia|terapeuta|depresi\w*|ansiedad|medicament\w*|pastillas?|deudas?|sueldo|banco|credito|sexual\w*|religi\w*|iglesia|politic\w*|elecciones|divorcio|duelo|funeral|suicid\w*)\b/
+/** «2026-12-30» → «miércoles» y «30 de diciembre». */
+const spoken = date => { const say = options => new Intl.DateTimeFormat('es', { ...options, timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`)); return { weekday: say({ weekday: 'long' }), day: say({ day: 'numeric', month: 'long' }) } }
 /** Solo pasa lo que se puede mostrar en la pantalla de bloqueo sin revisar. */
 export function validDayNotes(payload, body, context, findings = []) {
   const moments = new Map(body.moments.map(item => [item.id, item])), events = new Map(body.events.map(event => [event.id, event]))
@@ -115,10 +129,16 @@ export function validDayNotes(payload, body, context, findings = []) {
   for (const raw of Array.isArray(payload?.notes) ? payload.notes : []) {
     const moment = moments.get(raw?.moment)
     const source = findings.find(item => item.id === raw?.sourceId)
-    if (!moment || used.has(moment.id) || !(raw.kind === 'hallazgo' ? source : DAY_NOTE_KINDS.includes(raw.kind)) || typeof raw.text !== 'string') continue
+    if (!moment || used.has(moment.id) || !(['hallazgo', 'tema'].includes(raw.kind) ? source : DAY_NOTE_KINDS.includes(raw.kind)) || typeof raw.text !== 'string') continue
     // «Hoy» y «mañana» se leen desde el día en que llega, no desde que se escribió.
     const reading = { todayISO: moment.date, tomorrow: addCivilDays(moment.date, 1), dayAfter: addCivilDays(moment.date, 2) }
-    const text = fixDayNames(neutralizeSpanish(line(raw.text, 400)), reading)
+    const when = source?.when, at = when && `${when.date}T${when.time || '23:59'}`
+    // Contar que viene algo que a esa hora ya pasó. Una noticia de ayer sí se cuenta.
+    if (at && at > `${context.todayISO}T${context.currentTime24}` && at <= `${moment.date}T${moment.time}`) continue
+    // Si se le escaparon el día o la hora de la página, van los de ella.
+    const heard = when?.time ? raw.text.replaceAll(when.page.time, when.time)
+      .replace(new RegExp(`(?:(lunes|martes|miércoles|jueves|viernes|sábado|domingo)\\s+)?\\b${spoken(when.page.date).day}\\b`, 'gi'), (_, name) => `${name ? `${spoken(when.date).weekday} ` : ''}${spoken(when.date).day}`) : raw.text
+    const text = fixDayNames(neutralizeSpanish(line(heard, 400)), reading)
     const said = norm(text)
     if (text.length < 20 || text.length > (source ? 300 : 260) || claimsDone(text) || leaksInstructions(text) || sensitive.test(said)
       || /https?:|www\.|\b(?:nova|hilante|openai|chatgpt|inteligencia artificial|segun tus datos|estudios (?:demuestran|muestran)|hola)\b/.test(said)
@@ -129,7 +149,9 @@ export function validDayNotes(payload, body, context, findings = []) {
     const about = events.get(raw.eventId)
     if (about && !over(about, moment) && /\b(?:como|que tal)\s+(?:te\s+|les\s+)?(?:fue|salio|estuvo|resulto|quedo)\b/.test(said)) continue
     const clock = said.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/)
-    if (clock && /\bagend/.test(said)) {
+    // «El sábado 2 a las 18:00» habla de otro día: esa hora no se compara con la de hoy.
+    const otherDay = /\b(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b|\b\d{1,2} de [a-z]{4,}/.test(said) && !/\bhoy\b/.test(said)
+    if (clock && /\bagend/.test(said) && !otherDay) {
       const at = +clock[1] * 60 + +clock[2]
       const date = /(?<!\b(?:la|esta) )\bmanana\b/.test(said) ? reading.tomorrow : moment.date
       if (date === moment.date && at < minutesOf(moment.time) + 10) continue

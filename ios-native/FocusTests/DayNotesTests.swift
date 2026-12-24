@@ -250,6 +250,99 @@ final class DayNotesTests: XCTestCase {
         XCTAssertEqual(asked, 2)
     }
 
+    // MARK: - «Más así» y «Menos así»
+
+    func testWhatThePersonSaysAboutAMessageTravelsWithTheNextRequest() async throws {
+        var requests: [NovaService.DayNotesRequest] = []
+        let store = makeStore { requests.append($0); return [] }
+        store.syncCredentials = .init(accessToken: "token", userId: account)
+        store.updateSettings { $0.dayNotesEnabled = true }
+        let note = try arrive(at: date(9, 11), in: store)
+        XCTAssertTrue(store.isDayNote(note.id))
+        XCTAssertFalse(store.isDayNote(UUID()))
+        store.judgeDayNote(note.id, liked: false, reason: .topic, now: date(9, 12), calendar: calendar)
+        XCTAssertEqual(store.opinion(on: note.id)?.reason, .topic)
+        // Cambió de opinión: vale la última, y lo que le gusta no lleva motivo.
+        store.judgeDayNote(note.id, liked: true, reason: .topic, now: date(9, 12, 5), calendar: calendar)
+        XCTAssertEqual(store.dayNotes.opinions?.count, 1)
+        XCTAssertEqual(store.opinion(on: note.id)?.liked, true)
+        XCTAssertNil(store.opinion(on: note.id)?.reason)
+
+        store.refreshDayNotes(now: date(10, 8), calendar: calendar)
+        for _ in 0..<50 where requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(requests.first?.opinions.map(\.text), [note.text])
+        FocusLocalStore.flush()
+        XCTAssertEqual(FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes)?.opinions?.first?.liked, true)
+        store.forgetOpinions([note.id])
+        XCTAssertNil(store.opinion(on: note.id))
+    }
+
+    func testOpinionsAreRecentAndOlderBooksStillOpen() throws {
+        var book = try JSONDecoder().decode(DayNoteBook.self, from: Data(#"{"notes":[],"askedAt":[],"failedAt":[]}"#.utf8))
+        XCTAssertNil(book.opinions)
+        for minute in 0..<30 { book.judge(written(date(9, 11, minute)), liked: true, now: date(9, 12, minute)) }
+        XCTAssertEqual(book.opinions?.count, NoteOpinion.limit)
+        XCTAssertEqual(book.opinions?.last?.at, date(9, 11, 29))
+        // Opinar también es contarle algo: ese mismo día puede volver a escribir mejor.
+        book.askedAt = [date(9, 8)]
+        XCTAssertTrue(book.mayAsk(now: date(9, 13), lastUserMessage: book.opinions?.last?.saidAt, calendar: calendar))
+    }
+
+    func testABadMomentLeavesThatPartOfTheDayWithoutMessages() throws {
+        func complaint(_ at: Date, _ saidAt: Date) -> NoteOpinion {
+            NoteOpinion(id: UUID(), text: "Una idea.", kind: "idea", at: at, saidAt: saidAt, liked: false, reason: .moment)
+        }
+        let morning = complaint(date(9, 10, 30), date(9, 10, 40))
+        func quiet(_ opinions: [NoteOpinion], _ now: Date) -> [DayNotePlanner.Part] { DayNotePlanner.quietParts(opinions, now: now, calendar: calendar) }
+        XCTAssertEqual(quiet([morning], date(10, 8)), [.morning])
+        let found = DayNotePlanner.moments(events: [], notes: [written(date(8, 12))], now: date(10, 8), perDay: 3, calendar: calendar, quiet: [.morning])
+        XCTAssertFalse(found.isEmpty)
+        XCTAssertTrue(found.allSatisfy { calendar.component(.hour, from: $0.at) >= 13 })
+        XCTAssertEqual(quiet([morning], date(30, 11)), [], "Después de unas semanas vuelve a probar")
+        // Con las tres partes marcadas, queda la de la queja más antigua: si no, no volvería a escribir.
+        XCTAssertEqual(quiet([morning, complaint(date(9, 16), date(9, 16, 5)), complaint(date(9, 20), date(9, 20, 5))], date(10, 8)), [.afternoon, .evening])
+
+        // Lo que ya estaba por llegar en esa parte del día se quita; lo demás sigue.
+        let store = makeStore()
+        store.updateSettings { $0.dayNotesEnabled = true }
+        let note = try arrive(at: date(9, 11), in: store)
+        store.receiveDayNotes([draft("m1", "idea"), draft("m2", "dato", "Una frase distinta para la tarde de hoy.")],
+                              moments: [.init(id: "m1", at: date(10, 11)), .init(id: "m2", at: date(10, 16))], now: date(9, 12), calendar: calendar)
+        XCTAssertEqual(store.dayNotes.notes.filter { $0.status == .scheduled }.count, 2)
+        store.judgeDayNote(note.id, liked: false, reason: .moment, now: date(9, 12, 5), calendar: calendar)
+        XCTAssertEqual(store.dayNotes.notes.filter { $0.status == .scheduled }.map(\.at), [date(10, 16)])
+        XCTAssertEqual(NoteOpinionBar.result(try XCTUnwrap(store.opinion(on: note.id)), calendar: calendar),
+                       "Anotado. Por unas semanas no te escribo en la mañana.")
+    }
+
+    /// Con Focus cerrado no hay dónde guardarla: espera, y al abrir queda aplicada una sola vez.
+    func testAnOpinionGivenInTheAlertWaitsUntilFocusOpens() throws {
+        let store = makeStore()
+        store.updateSettings { $0.dayNotesEnabled = true }
+        store.receiveDayNotes([draft("m1", "idea")], moments: [.init(id: "m1", at: date(10, 11))], now: date(10, 8), calendar: calendar)
+        let note = try XCTUnwrap(store.dayNotes.notes.first), defaults = try XCTUnwrap(UserDefaults(suiteName: "votes-" + UUID().uuidString))
+        NoteVote.add(.init(note: note.id, owner: FocusLocalStore.scopedStorageKey(for: "advice"), liked: true, at: date(10, 11, 1)), to: defaults)
+        NoteVote.add(.init(note: note.id, owner: FocusLocalStore.scopedStorageKey(for: "advice"), liked: false, at: date(10, 11, 2)), to: defaults)
+        NoteVote.add(.init(note: UUID(), owner: "otra-cuenta", liked: true, at: date(10, 11, 2)), to: defaults)
+        store.applyNoteVotes(now: date(10, 12), from: defaults)
+        XCTAssertEqual(store.opinion(on: note.id)?.liked, false)
+        XCTAssertEqual(store.dayNotes.notes.first?.status, .read, "Ya lo leyó en el aviso")
+        XCTAssertEqual(store.novaMessages.map(\.id), [note.id])
+        XCTAssertEqual(NoteVote.all(in: defaults).map(\.owner), ["otra-cuenta"])
+    }
+
+    private func draft(_ moment: String, _ kind: String, _ text: String = "Camina 20 minutos antes de estudiar.") -> DayNoteDraft {
+        DayNoteDraft(moment: moment, kind: kind, text: text, eventId: nil)
+    }
+
+    /// Un mensaje que ya llegó y está en la conversación.
+    private func arrive(at time: Date, in store: FocusDataStore) throws -> DayNote {
+        store.receiveDayNotes([DayNoteDraft(moment: "m1", kind: "dato", text: "Repite lento solo el cambio de acorde.", eventId: nil)],
+                              moments: [.init(id: "m1", at: time)], now: time.addingTimeInterval(-3 * 3600), calendar: calendar)
+        store.writeDueDayNotes(now: time.addingTimeInterval(60))
+        return try XCTUnwrap(store.dayNotes.notes.first { $0.at == time })
+    }
+
     // MARK: - Aviso
 
     func testTheAlertReadsLikeAMessageAndBelongsToTheQueue() {
@@ -259,6 +352,7 @@ final class DayNotesTests: XCTestCase {
         XCTAssertEqual(request.content.body, note.text)
         XCTAssertEqual(request.content.title, "")
         XCTAssertEqual(request.content.userInfo["note"] as? String, note.id.uuidString)
+        XCTAssertEqual(request.content.categoryIdentifier, FocusAlerts.noteCategory, "Se puede opinar sin abrir Focus")
     }
 
     func testOlderSettingsKeepWorkingAndNeverTurnItOnByThemselves() throws {

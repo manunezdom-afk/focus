@@ -23,6 +23,7 @@ enum FocusAlerts {
     static let reminderCategory = "focus.reminder"
     static let taskCategory = "focus.task"
     static let alarmCategory = "focus.alarm"
+    static let noteCategory = "focus.note"
 
     /// Cuántas veces seguidas suena una alarma que llega como notificación: unos 4 minutos.
     /// El sonido dura 28 segundos, y el iPhone no acepta uno de más de 30.
@@ -38,6 +39,8 @@ enum FocusAlerts {
     static let snoozeLongAction = "focus.action.snooze60"
     static let doneAction = "focus.action.done"
     static let stopAction = "focus.action.stop"
+    static let moreLikeThisAction = "focus.action.more"
+    static let lessLikeThisAction = "focus.action.less"
 
     static func snoozeMinutes(for action: String) -> Int? {
         switch action {
@@ -64,6 +67,8 @@ enum FocusAlerts {
                                    actions: [action(doneAction, "Listo", "checkmark.circle"), soon, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: taskCategory,
                                    actions: [action(doneAction, "Hecho", "checkmark.circle"), soon, later], intentIdentifiers: []),
+            UNNotificationCategory(identifier: noteCategory, actions: [action(moreLikeThisAction, "Más así", "hand.thumbsup"),
+                                                                       action(lessLikeThisAction, "Menos así", "hand.thumbsdown")], intentIdentifiers: []),
         ]
     }
 
@@ -158,6 +163,7 @@ enum FocusAlerts {
         content.body = note.text
         content.sound = .default
         content.threadIdentifier = "focus-day-notes"
+        content.categoryIdentifier = noteCategory
         content.userInfo = ["note": note.id.uuidString, "owner": owner]
         return UNNotificationRequest(identifier: DayNote.identifierPrefix + note.id.uuidString, content: content, trigger: trigger(at: note.at))
     }
@@ -264,6 +270,36 @@ enum FocusAlerts {
             if !ids.isEmpty { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids) }
         }
         DispatchQueue.main.async { NotificationCenter.default.post(name: .focusOutsideMarks, object: nil) }
+    }
+}
+
+/// «Más así» o «Menos así» tocado en el aviso de un mensaje, sin abrir Focus. Espera aquí a
+/// que la app lo aplique.
+struct NoteVote: Codable, Equatable {
+    let note: UUID
+    let owner: String
+    let liked: Bool
+    let at: Date
+
+    private static let key = "focus.v2.noteVotes"
+
+    static func all(in defaults: UserDefaults) -> [NoteVote] {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([NoteVote].self, from: $0) } ?? []
+    }
+
+    static func add(_ vote: NoteVote, to defaults: UserDefaults = .standard) {
+        save(Array((all(in: defaults).filter { $0.note != vote.note } + [vote]).suffix(40)), to: defaults)
+    }
+
+    /// Los de esta cuenta salen de la espera; los de otra siguen ahí.
+    static func take(owner: String, from defaults: UserDefaults) -> [NoteVote] {
+        let votes = all(in: defaults), mine = votes.filter { $0.owner == owner }
+        if !mine.isEmpty { save(votes.filter { $0.owner != owner }, to: defaults) }
+        return mine
+    }
+
+    private static func save(_ votes: [NoteVote], to defaults: UserDefaults) {
+        if votes.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(try? JSONEncoder().encode(votes), forKey: key) }
     }
 }
 
@@ -718,6 +754,14 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         }
         if response.actionIdentifier == FocusAlerts.doneAction {
             if let payload = AlertPayload(userInfo: info) { FocusAlerts.markDone(payload, now: Date()) }
+            completionHandler()
+            return
+        }
+        if [FocusAlerts.moreLikeThisAction, FocusAlerts.lessLikeThisAction].contains(response.actionIdentifier) {
+            if let id = (info["note"] as? String).flatMap(UUID.init(uuidString:)), let owner = info["owner"] as? String {
+                NoteVote.add(NoteVote(note: id, owner: owner, liked: response.actionIdentifier == FocusAlerts.moreLikeThisAction, at: Date()))
+                DispatchQueue.main.async { NotificationCenter.default.post(name: .focusOutsideMarks, object: nil) }
+            }
             completionHandler()
             return
         }
