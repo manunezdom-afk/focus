@@ -1028,6 +1028,36 @@ const laterToday = (time, context) => {
   const later = `${String(Math.floor(at / 60) + 12).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`
   return later > context.currentTime24 ? later : null
 }
+/** «A las 10:40», dicho a las 22:35 y sin decir de qué mitad del día, es dentro de cinco minutos. */
+function dialSoon(time, said, minutes, context) {
+  const at = clockMinutes(time), now = clockMinutes(context?.currentTime24)
+  if (at === null || now === null || explicitClockEvidence(said) || /\b(?:manana|madrugada|temprano|tarde|noche|mediodia|medianoche)\b/.test(norm(said))) return null
+  const wait = (at - now % 720 + 720) % 720, next = now + wait
+  if (!wait || wait > minutes) return null
+  return { dateISO: next < 1440 ? context.todayISO : context.tomorrow, time: `${String(Math.floor(next / 60) % 24).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}` }
+}
+const asksToRing = text => /\b(?:alarmas?|despert\w*|despiert\w*|levant\w*|dormid\w*|suen\w*|sonar)\b/.test(norm(text))
+/**
+ * Una alarma sin día es la próxima vez que den esas horas. Visto el 24-12: a las 10:35, «a las
+ * 10:40» quedaba para mañana porque antes se había hablado de mañana. El día dicho antes vale
+ * solo si la alarma sale de ahí («mañana tengo un vuelo a las 11», «despiértame a las 9») o si
+ * este mensaje completa ese pedido. null: queda el día que entendió la IA.
+ */
+function nextRing(a, said, history, events, context) {
+  if (saysADay(said)) return null
+  const time = a.time.padStart(5, '0'), now = context.currentTime24
+  if (a.dateISO === context.tomorrow) {
+    const earlier = history.filter(item => item?.role === 'user').slice(-2).map(item => item.content), before = earlier.at(-1) || ''
+    if (!clockMentions(said).length && !/\d/.test(said) || !asksToRing(said) && earlier.some(saysADay)) return null
+    if (namesDay(before, context.tomorrow, context) && (/\b(?:para|antes de) (?:es[aeo]|est[ao])\b/.test(norm(said))
+      || clockMentions(before).some(clock => { const gap = (clock - clockMinutes(time) % 720 + 720) % 720; return gap > 0 && gap <= 240 }))) return null
+    if (events.some(event => event?.date === context.tomorrow && !onlyRings(event.title) && startMinutes(event) > clockMinutes(time) && groundedTitle(event.title, said, []))) return null
+  }
+  if (time > now) return { dateISO: context.todayISO, time }
+  // Despertarse es de la mañana, salvo una siesta.
+  const wakes = /^(?:despert|levant)/.test(norm(a.title)) || /\b(?:despert\w*|despiert\w*|levant\w*|dormid\w*)\b/.test(norm(said))
+  return (!wakes || now >= '12:00' && now < '19:00') && dialSoon(time, said, 120, context) || { dateISO: context.tomorrow, time }
+}
 /** «A las 10:30», dicho a las nueve de la noche y sin día: esta noche o mañana, nunca hoy en la mañana. */
 export function eitherHalf(message, history, context) {
   const hours = clockMentions(message)
@@ -1640,10 +1670,16 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       if (a.dateISO === dateContext?.todayISO && a.time.padStart(5, '0') < '06:00' && (dateContext.currentTime24 >= '12:00' || saysMidnight(evidenceText))
         && !/\bayer\b/.test(scopeNorm)) a = { ...a, dateISO: dateContext.tomorrow }
     }
-    // «Despiértame a las 9», dicho a las 6 de la mañana, es para hoy: la próxima vez que den las 9.
-    if ((a.alert === 'alarm' || onlyRings(a.title)) && creating && !planning && !relative && validClockTime(a.time) && [dateContext?.todayISO, dateContext?.tomorrow].includes(a.dateISO)
-      && !mentionsDay([scope, userMessage, ...history.filter(item => item?.role === 'user').slice(-2).map(item => item.content)].join(' ')))
-      a = { ...a, dateISO: a.time.padStart(5, '0') > dateContext.currentTime24 ? dateContext.todayISO : dateContext.tomorrow }
+    if (creating && !planning && !relative && validClockTime(a.time) && dateContext?.currentTime24 && [dateContext.todayISO, dateContext.tomorrow].includes(a.dateISO)) {
+      const request = scope === userMessage ? userMessage : `${scope} ${userMessage}`, told = history.filter(item => item?.role === 'user').slice(-2).map(item => item.content)
+      if (a.alert === 'alarm' || onlyRings(a.title)) a = { ...a, ...nextRing(a, request, history, events, dateContext) }
+      // «Recuérdame la pastilla a las 10:40»: lo mismo con un aviso, si nadie nombró un día.
+      else if (saysClock(request, a.time) && !tellsPast(request) && !saysADay([request, ...told].join(' ')) && !namesDay(history.findLast(item => item?.role === 'assistant')?.content || '', dateContext.tomorrow, dateContext)) {
+        const soon = a.type === 'create_reminder' && a.time.padStart(5, '0') <= dateContext.currentTime24 ? dialSoon(a.time, request, 30, dateContext) : null
+        if (soon) a = { ...a, ...soon }
+        else if (a.dateISO === dateContext.tomorrow && a.time.padStart(5, '0') > dateContext.currentTime24) a = { ...a, dateISO: dateContext.todayISO }
+      }
+    }
     // «Definir las vacaciones con Ana a las 10:30», dicho a las nueve de la noche, quedaba
     // hoy en la mañana: guardado, pero en una hora que ya pasó, y nadie lo veía.
     // «Hoy fue un día raro, a las 6 tengo dentista»: manda la frase que trae la hora.

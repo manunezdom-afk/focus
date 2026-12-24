@@ -46,6 +46,39 @@ test('la próxima vez que den esas horas: hoy si aún no llegan, mañana si ya p
   const [flight] = await done('despiértame a las 9', wirePlan([create('Despertar', days.mañana, '09:00', 'despiértame a las 9')]), { clientNow: early, history: thread })
   assert.equal(flight.event.date, days.mañana)
 })
+const clock = time => Date.parse(`2026-12-22T${time}:00-03:00`)
+const talk = (...lines) => lines.map((content, i) => ({ role: i % 2 ? 'assistant' : 'user', content }))
+test('faltan cinco minutos: la alarma es para hoy, aunque la IA la ponga mañana', async () => {
+  for (const [message, now, time, date, at, history] of [
+    ['quiero una alarma a las 10:40', '10:35', '10:40', 'hoy', '10:40 AM'],
+    ['ponme una alarma en la mañana a las 10:40', '10:35', '10:40', 'hoy', '10:40 AM'],
+    ['ponme una alarma a las 10:40 de la mañana', '10:35', '10:40', 'hoy', '10:40 AM'],
+    // Lo que se habló antes nombraba otros días y no tiene que ver con la alarma.
+    ['despiértame a las 10:40', '10:35', '10:40', 'hoy', '10:40 AM', talk('qué tengo mañana', 'Mañana tienes «Gimnasio» a las 19:00.')],
+    ['quiero una alarma para las 10:40', '10:35', '10:40', 'hoy', '10:40 AM', talk('quiero ir algún día a la playa', 'Te recomiendo el jueves 31.', 'acuérdame celebrar la Navidad a las 8', 'Listo.')],
+    ['quiero una alarma para las 10:40', '10:35', '10:40', 'hoy', '10:40 AM', talk('mañana tengo gimnasio a las 7', 'Listo. Gimnasio mañana a las 07:00.')],
+    // De noche, «10:40» es dentro de cinco minutos, no mañana en la mañana.
+    ['quiero una alarma a las 10:40', '22:35', '10:40', 'hoy', '10:40 PM'],
+    ['ponme una alarma a las 12', '23:20', '12:00', 'mañana', '12:00 AM'],
+    ['voy a dormir siesta, despiértame a las 4', '15:30', '04:00', 'hoy', '4:00 PM'],
+    // Y lo que sí es de mañana se queda en mañana.
+    ['despiértame a las 10:40', '22:35', '10:40', 'mañana', '10:40 AM'],
+    ['ponme una alarma a las 10:40 de la mañana', '22:35', '10:40', 'mañana', '10:40 AM'],
+    ['ponme una alarma mañana a las 10:40', '10:35', '10:40', 'mañana', '10:40 AM'],
+    ['ponme una alarma a las 7', '22:35', '07:00', 'mañana', '7:00 AM'],
+    ['ponme una alarma a las 11', '10:35', '11:00', 'mañana', '11:00 AM', talk('mañana tengo reunión con Diego a las 12', 'Listo. Reunión con Diego mañana a las 12:00.')],
+    ['a las 10:40', '10:35', '10:40', 'mañana', '10:40 AM', talk('despiértame mañana', '¿A qué hora quieres que te despierte mañana?')],
+    ['sí', '06:10', '07:00', 'mañana', '7:00 AM', talk('no sé a qué hora levantarme mañana', '¿Te pongo una alarma mañana a las 07:00?')]
+  ]) {
+    const out = await ask(message, wirePlan([create(/despiért|levant|desp/.test(message) ? 'Despertar' : 'Alarma', days.mañana, time, message)]), { clientNow: clock(now), events: [], ...(history ? { history } : {}) })
+    const made = [...(out.actions || []), ...(out.proposed_actions || [])]
+    assert.deepEqual(made.map(({ event }) => [event.date, event.time, event.alarm]), [[days[date], at, true]], `${now} «${message}»: ${JSON.stringify(out).slice(0, 400)}`)
+  }
+})
+test('la alarma de algo que ya está mañana se queda en mañana', async () => {
+  const [action] = await done('ponme una alarma a las 9 para la clase de Teorías', wirePlan([create('Alarma', days.mañana, '09:00', 'ponme una alarma a las 9 para la clase de Teorías')]), { clientNow: clock('08:00') })
+  assert.deepEqual([action.event.date, action.event.time], [days.mañana, '9:00 AM'])
+})
 test('una actividad con alarma conserva lo que dura y cuánto antes suena', async () => {
   const message = 'mañana reunión con Ana de 9 a 11, ponme una alarma 30 minutos antes'
   const [action] = await done(message, wirePlan([wireAction({ type: 'create_event', title: 'Reunión con Ana', dateISO: days.mañana, time: '09:00', durationMinutes: 120,

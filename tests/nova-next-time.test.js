@@ -35,6 +35,16 @@ test('si esa hora todavía no llega, es hoy y sin aclaraciones', async () => {
   assert.equal(out.follow_up_question, null)
 })
 
+test('un aviso que cae en minutos es para hoy, aunque la IA lo ponga mañana', async () => {
+  const said = 'recuérdame la pastilla a las 10:40', reminder = day => create(said, day, '10:40', 'Tomar la pastilla', { type: 'create_reminder' })
+  assert.deepEqual(made(await ask(said, reminder(days.mañana), { clientNow: at('10:35'), events: [] })), [[days.hoy, '10:40 AM']])
+  assert.deepEqual(made(await ask(said, reminder(days.mañana), { clientNow: at('22:35'), events: [] })), [[days.hoy, '10:40 PM']])
+  // Aceptar algo que se ofreció para mañana no lo trae a hoy.
+  const offer = [{ role: 'user', content: 'quiero salir a correr' }, { role: 'assistant', content: '¿Te lo agendo mañana a las 11:00?' }]
+  const kept = await ask('dale, a las 11', create('dale, a las 11', days.mañana, '11:00', 'Salir a correr'), { clientNow: at('10:35'), events: [], history: offer })
+  assert.deepEqual([...kept.actions, ...(kept.proposed_actions || [])].map(({ event }) => event.date), [days.mañana])
+})
+
 test('lo que contó como hecho no se pasa a mañana', async () => {
   const said = 'almorcé con Ana a la una'
   const out = await ask(said, create(said, days.hoy, '13:00', 'Almuerzo con Ana'), { clientNow: at('21:04'), events: [] })

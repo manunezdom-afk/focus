@@ -68,7 +68,10 @@ test('una hora sin día que hoy ya pasó queda para mañana, y se dice', () => {
     assert.equal(out.follow_up_question, 'Quedó para mañana porque las 21:00 de hoy ya pasaron.')
   }
   assert.equal(personalCaptureEvidence('Tengo fútbol el viernes a las 21:00', context), null)
-  assert.equal(validate(wirePlan([action(original, { dateISO: context.tomorrow })])).validation.ok, false)
+  // Si hoy esa hora todavía no llega y la IA la pone mañana, queda hoy.
+  const early = validate(wirePlan([action(original, { dateISO: context.tomorrow })]))
+  assert.equal(early.validation.ok, true)
+  assert.deepEqual(early.actions.map(item => [item.event.date, item.event.time]), [[context.todayISO, '9:00 PM']])
 })
 
 test('sí continues an unsaved paraphrase once; a receipt cannot authorize another creation', () => {
