@@ -64,9 +64,13 @@ jobs:
           xcodebuild -version
           runtime="com.apple.CoreSimulator.SimRuntime.iOS-${IOS/./-}"
           df -h / | tail -1
-          if ! xcrun simctl list runtimes | grep -q "$runtime"; then
+          # A veces Apple contesta «not available for download» y al rato sí la entrega.
+          for intento in 1 2 3 4 5; do
+            if xcrun simctl list runtimes | grep -q "$runtime"; then break; fi
+            [ "$intento" = 1 ] || sleep 45
             xcodebuild -downloadPlatform iOS -buildVersion "$IOS" | tail -3
-          fi
+          done
+          xcrun simctl list runtimes | grep -q "$runtime" || { echo "Apple no entregó iOS $IOS"; exit 1; }
           xcrun simctl list runtimes | grep iOS
           echo "UDID=$(xcrun simctl create "Focus iOS $IOS" "$IPHONE" "$runtime")" >> "$GITHUB_ENV"
       - name: Compilar
