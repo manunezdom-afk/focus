@@ -1333,7 +1333,10 @@ final class FocusTabUITests: FocusUITestCase {
         app.buttons["know.done"].tap()
         app.buttons["nova.memory"].tap()
         XCTAssertTrue(app.staticTexts["Te conoce en 5 de 10 temas."].waitForExistence(timeout: 20))
-        // Cada dato es un botón: tocarlo lo corrige.
+        XCTAssertTrue(app.buttons["Vives en Valdivia"].waitForExistence(timeout: 20))
+        // Cada dato es un botón: tocarlo lo corrige. En un iPhone chico este queda más abajo, y
+        // una fila que no se ve todavía no existe.
+        for _ in 0..<4 where !app.buttons["Aprender a nadar"].exists { app.swipeUp() }
         XCTAssertTrue(app.buttons["Aprender a nadar"].waitForExistence(timeout: 20))
         shot("Lo que Focus sabe de ti")
     }
