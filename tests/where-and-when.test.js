@@ -103,6 +103,13 @@ test('si habla de un día que es feriado, Focus lo sabe', () => {
   assert.equal(route('dentista el lunes a las 10').reminder, '')
 })
 
+test('si pregunta cuándo comprar algo, sabe que en Navidad está cerrado', () => {
+  const closed = /tiendas y oficinas cerradas por feriado: mañana viernes 2026-12-25\./
+  assert.match(route('¿cuándo compro el regalo?').reminder, closed)
+  assert.doesNotMatch(route('quiero ir a la playa').reminder, closed, 'para una salida, el feriado sirve')
+  assert.doesNotMatch(route('dale', { history: [{ role: 'user', content: '¿cuándo compro el regalo?' }, { role: 'assistant', content: 'Te recomiendo comprarlo hoy a las 17:00.' }] }).reminder, closed, 'el día ya está elegido')
+})
+
 test('aceptar «el 31» agenda el 31 aunque falte más de una semana', () => {
   const history = [{ role: 'user', content: 'quiero ir a la playa' }, { role: 'assistant', content: 'Te recomiendo ir el 31 de diciembre a las 10:00 a Viña del Mar. ¿Te lo agendo?' }]
   const advice = acceptedAdvice('dale', history)

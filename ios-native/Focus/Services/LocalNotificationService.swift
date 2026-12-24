@@ -74,7 +74,7 @@ enum FocusAlerts {
 
     static func isOurs(_ identifier: String) -> Bool {
         [eventReminderPrefix, snoozePrefix, TaskAlert.identifierPrefix, MorningSummary.identifierPrefix,
-         ProactiveAdvice.identifierPrefix, DayNote.identifierPrefix, LeaveAlert.identifierPrefix].contains { identifier.hasPrefix($0) }
+         ProactiveAdvice.identifierPrefix, DayNote.identifierPrefix, LeaveAlert.identifierPrefix, BirthdayAlert.identifierPrefix].contains { identifier.hasPrefix($0) }
     }
 
     static func trigger(at date: Date) -> UNCalendarNotificationTrigger {
@@ -213,6 +213,15 @@ enum FocusAlerts {
         return UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger(at: alert.fireDate))
     }
 
+    static func birthdayRequest(_ alert: BirthdayAlert, owner: String) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = alert.title
+        content.body = alert.body
+        content.sound = .default
+        content.userInfo = ["owner": owner]
+        return UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger(at: alert.fireDate))
+    }
+
     /// Un aviso pospuesto sigue en pie mientras aquello exista, siga sin
     /// hacer y no haya cambiado de hora.
     static func snoozeStillValid(_ info: [AnyHashable: Any], owner: String, events: [UUID: FocusEvent],
@@ -325,6 +334,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         var summaries: [MorningSummary] = []
         /// Lo que Focus escribe durante el día, ya redactado.
         var notes: [DayNote] = []
+        var birthdays: [BirthdayAlert] = []
         /// «Es hora de salir», con el tiempo de viaje ya calculado.
         var departures: [LeaveAlert] = []
         /// Estilo elegido para el asistente: da el tono de los avisos.
@@ -542,6 +552,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         })
         desired.append(contentsOf: share.summaries.map { FocusAlerts.summaryRequest($0, owner: snapshot.owner) })
         desired.append(contentsOf: share.notes.map { FocusAlerts.noteRequest($0, owner: snapshot.owner) })
+        desired.append(contentsOf: share.birthdays.map { FocusAlerts.birthdayRequest($0, owner: snapshot.owner) })
         desired.append(contentsOf: share.departures.filter { !markedEvents.contains($0.eventID) }.map { FocusAlerts.leaveRequest($0, owner: snapshot.markOwner) })
         var reserved = bookings.filter { $0.value <= now && now.timeIntervalSince($0.value) < 2 * 86_400 }
         for tip in share.tips { reserved[tip.id] = tip.fireDate }
@@ -580,6 +591,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         var summaries: [MorningSummary]
         var notes: [DayNote]
         var tips: [ProactiveAdvice]
+        var birthdays: [BirthdayAlert] = []
         var departures: [LeaveAlert] = []
         var alerts: [FocusAlerts.Planned]
         var rings: [FocusAlerts.Ring] = []
@@ -604,7 +616,10 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     /// de aquí a un mes, ocupaba su lugar. Ese entra cuando se libera uno.
     static func share(_ plan: QueuePlan, events: [FocusEvent], tasks: [FocusTask], bookings: [String: Date],
                       available total: Int, now: Date) -> Share {
-        let ringing = Array(rings(plan, events: events, now: now).prefix(max(0, total / 2))), available = total - ringing.count
+        let ringing = Array(rings(plan, events: events, now: now).prefix(max(0, total / 2)))
+        // Son pocos y están lejos: se dejan puestos los que siguen, aunque no se abra Focus en semanas.
+        let birthdays = Array(plan.birthdays.filter { $0.fireDate > now }.prefix(min(Birthdays.scheduled, total - ringing.count)))
+        let available = total - ringing.count - birthdays.count
         let summaries = Array(plan.summaries.filter { $0.fireDate > now }.prefix(min(MorningSummary.daysAhead, available)))
         let notes = Array(plan.notes.filter { $0.at > now }.sorted { $0.at < $1.at }.prefix(max(0, min(6, available - summaries.count))))
         let tips = availableAdvice(plan.advice, bookings: bookings, now: now, capacity: available - summaries.count - notes.count)
@@ -616,7 +631,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         )
         // Una repetición sin su primer aviso no se entendería.
         let kept = ringing.filter { plan.alarms.contains($0.eventID) || alerts.contains(.event(id: $0.eventID, fireDate: $0.alarm)) }
-        return Share(summaries: summaries, notes: notes, tips: tips, departures: departures, alerts: alerts, rings: kept)
+        return Share(summaries: summaries, notes: notes, tips: tips, birthdays: birthdays, departures: departures, alerts: alerts, rings: kept)
     }
 
     /// Con Focus abierto ya se ve lo de ahora: se retiran los consejos, mensajes y
@@ -625,7 +640,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     static func stale(_ delivered: [(id: String, at: Date)], now: Date) -> [String] {
         delivered.filter { item in
             now.timeIntervalSince(item.at) >= 3600
-                && [ProactiveAdvice.identifierPrefix, MorningSummary.identifierPrefix, DayNote.identifierPrefix, LeaveAlert.identifierPrefix].contains { item.id.hasPrefix($0) }
+                && [ProactiveAdvice.identifierPrefix, MorningSummary.identifierPrefix, DayNote.identifierPrefix,
+                    LeaveAlert.identifierPrefix, BirthdayAlert.identifierPrefix].contains { item.id.hasPrefix($0) }
         }.map(\.id)
     }
 

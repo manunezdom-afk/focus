@@ -94,7 +94,7 @@ function link(url) {
 export function namesSomeone(question, { name = '', userMemories = [], events = [] } = {}) {
   const said = new Set(norm(question).match(/[a-zñ]{3,}/g) || [])
   const home = norm(userMemories.find(line => /vives en/i.test(line)))
-  const people = [name, ...userMemories.filter(line => /^gente/i.test(line)).map(line => line.replace(/^[^:]*:/, '')),
+  const people = [name, ...userMemories.filter(line => /^(?:gente|cumple)/i.test(line)).map(line => line.replace(/^[^:]*:/, '')),
     ...events.map(event => (/\bcon\s+(.+)$/i.exec(event.title || '') || [])[1] || '')]
   // Un nombre propio: empieza con mayúscula. La ciudad no cuenta («Santiago»).
   return people.flatMap(text => String(text).match(/\p{Lu}\p{Ll}{2,}/gu) || []).map(norm).some(word => said.has(word) && !home.includes(word) && !/^(?:tu|es|son|vive|mama|papa)$/.test(word))

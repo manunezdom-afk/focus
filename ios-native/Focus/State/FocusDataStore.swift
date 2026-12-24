@@ -5107,6 +5107,8 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var trips: [Trip] = []
     /// Cuántas veces por semana quiere cada meta, y lo que dijo que no hizo.
     @Published private(set) var goalBook = GoalBook()
+    /// De quién no quiere olvidarse. Solo en este iPhone.
+    @Published private(set) var birthdayBook = BirthdayBook()
     private var tripsTask: Task<Void, Never>?
     private var dayNotesTask: Task<Void, Never>?
     /// Una sesión vencida se renueva al abrir la app: con ella no se insiste.
@@ -5328,6 +5330,7 @@ final class FocusDataStore: ObservableObject {
         self.dayNotes = FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()
         self.trips = FocusLocalStore.load([Trip].self, forKey: .trips) ?? []
         self.goalBook = FocusLocalStore.load(GoalBook.self, forKey: .goals) ?? GoalBook()
+        self.birthdayBook = FocusLocalStore.load(BirthdayBook.self, forKey: .birthdays) ?? BirthdayBook()
         self.settings = FocusLocalStore.load(AppSettings.self, forKey: .settings)
             ?? .defaults
 
@@ -5895,6 +5898,8 @@ final class FocusDataStore: ObservableObject {
             let signedInNow = justAskedToSignIn(for: nextAccount)
             let drafts = signedInNow ? takeGuestDrafts() : [:]
             let answers = signedInNow ? NovaMemoryStore.shared.takeAnswers() : []
+            let birthdays = signedInNow ? birthdayBook : BirthdayBook()
+            if !birthdays.people.isEmpty { FocusLocalStore.clear(.birthdays) }
             activeAccountID = nextAccount
             FocusLocalStore.activateAccount(nextAccount)
             connections.reloadForCurrentAccount()
@@ -5902,6 +5907,7 @@ final class FocusDataStore: ObservableObject {
             for (field, text) in drafts where unsentDraft(in: field) == nil { keepDraft(text, in: field) }
             NovaMemoryStore.shared.reloadForCurrentAccount()
             NovaMemoryStore.shared.receive(answers)
+            receiveBirthdays(birthdays)
             resyncAllLocalNotifications()
         }
         guard let accessToken, let userId else {
@@ -6000,6 +6006,7 @@ final class FocusDataStore: ObservableObject {
         tripsTask?.cancel()
         trips = FocusLocalStore.load([Trip].self, forKey: .trips) ?? []
         goalBook = FocusLocalStore.load(GoalBook.self, forKey: .goals) ?? GoalBook()
+        birthdayBook = FocusLocalStore.load(BirthdayBook.self, forKey: .birthdays) ?? BirthdayBook()
         let saved = FocusLocalStore.load(AppSettings.self, forKey: .settings)
         settings = saved ?? .defaults
         if saved == nil, let guestChoices { carryChoices(from: guestChoices) }
@@ -6882,10 +6889,11 @@ final class FocusDataStore: ObservableObject {
             let leaves = self.settings.leaveAlertsOn && !self.trips.isEmpty
             let hasReminders = leaves || !ringsAlone
                 && !LocalNotificationService.plannedWindow(events: events, now: Date(), capacity: 1, standard: standard).isEmpty
+            let birthdays = Birthdays.alerts(self.birthdayBook, now: Date(), opening: self.aboutMe.hours(from: 9 * 60, to: 24 * 60).open)
             let service = LocalNotificationService.shared
             let status = await service.currentStatus()
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
-            let resolved = status == .notDetermined && (hasReminders || !notes.isEmpty) ? await service.requestAuthorization() : status
+            let resolved = status == .notDetermined && (hasReminders || !notes.isEmpty || !birthdays.isEmpty) ? await service.requestAuthorization() : status
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
             if self.notificationsDenied != (resolved == .denied) {
                 self.notificationsDenied = resolved == .denied
@@ -6894,7 +6902,7 @@ final class FocusDataStore: ObservableObject {
                 self.refreshHilanteInitiativesIfAutomatic()
             }
             self.notificationPermissionDenied = resolved == .denied
-                && (hasReminders || self.settings.proactiveAdviceEnabled == true || self.settings.morningSummaryEnabled == true || wantsNotes)
+                && (hasReminders || !birthdays.isEmpty || self.settings.proactiveAdviceEnabled == true || self.settings.morningSummaryEnabled == true || wantsNotes)
             let allowed = [.authorized, .provisional, .ephemeral].contains(resolved)
             let style = self.settings.novaPersonality
             let name = self.personName
@@ -6919,6 +6927,7 @@ final class FocusDataStore: ObservableObject {
                 tasks: allowed && self.settings.remindersEnabled ? self.tasks : [],
                 advice: tips + sunday, summaries: summaries,
                 notes: allowed ? notes : [],
+                birthdays: allowed ? birthdays : [],
                 departures: allowed && self.settings.leaveAlertsOn ? LeaveTime.alerts(self.trips, events: self.agendaWithSystemEvents, now: Date()) : [],
                 style: style, name: name,
                 offeredSeries: self.hilanteInitiativeEnabled ? Set(DailySeries.all(in: events).map(\.last.id)).subtracting(self.unwantedSeries) : []
@@ -7219,6 +7228,7 @@ final class FocusDataStore: ObservableObject {
         /// Tal como estaban antes del cambio.
         let events: [FocusEvent]
         let tasks: [FocusTask]
+        let birthday: Birthday?
         /// Lo hizo el asistente: al deshacerlo, la conversación también lo dice.
         let fromAssistant: Bool
         let generation: UUID
@@ -7226,10 +7236,11 @@ final class FocusDataStore: ObservableObject {
     }
 
     /// Hay un solo «Deshacer» a la vez, el de lo último, y se ve en todas las pestañas.
-    private func keepUndo(_ text: String, events: [FocusEvent] = [], tasks: [FocusTask] = [], fromAssistant: Bool = false, seconds: TimeInterval = 10) {
+    private func keepUndo(_ text: String, events: [FocusEvent] = [], tasks: [FocusTask] = [], birthday: Birthday? = nil,
+                          fromAssistant: Bool = false, seconds: TimeInterval = 10) {
         // En el chat primero se lee el recibo: dura un poco más.
         let seconds = fromAssistant ? max(seconds, 20) : seconds
-        let receipt = ChangeReceipt(text: text, events: events, tasks: tasks, fromAssistant: fromAssistant,
+        let receipt = ChangeReceipt(text: text, events: events, tasks: tasks, birthday: birthday, fromAssistant: fromAssistant,
                                     generation: accountGeneration, expiresAt: Date().addingTimeInterval(seconds))
         pendingEventDeletion = nil
         pendingTaskDeletion = nil
@@ -7271,6 +7282,7 @@ final class FocusDataStore: ObservableObject {
             requestSync()
             resyncAllLocalNotifications()
         }
+        if let birthday = receipt.birthday { restoreBirthday(birthday) }
         // Los del calendario del iPhone solo se habían dejado de mostrar.
         let hidden = receipt.events.filter { $0.effectiveSource != .local }
         let shown = hidden.filter { restoreSystemEvent($0) }
@@ -7750,7 +7762,7 @@ final class FocusDataStore: ObservableObject {
             // Lo que Focus propuso desde otra app acompaña a la conversación cuando la persona escribe, no a esto.
             history: novaMessages.filter { !offered.contains($0.id) }.suffix(20)
                 .map { .init(role: $0.role == .user ? .user : .assistant, content: $0.content, at: $0.timestamp) },
-            userMemories: (topic.map { [$0.line] } ?? []) + known,
+            userMemories: (topic.map { [$0.line] } ?? []) + (settings.novaMemoryEnabled ? Birthdays.forNotes(birthdayBook, now: now, calendar: calendar) : []) + known,
             recent: dayNotes.notes.filter { $0.status != .scheduled }.sorted { $0.at < $1.at }.suffix(14).map(\.text),
             opinions: dayNotes.opinions ?? [],
             moments: moments, perDay: perDay, name: personName,
@@ -7919,6 +7931,71 @@ final class FocusDataStore: ObservableObject {
         FocusLocalStore.save(next, forKey: .goals)
         HapticManager.shared.tick()
         resyncAllLocalNotifications()
+    }
+
+    // MARK: - Cumpleaños
+
+    func birthdaysDue(now: Date = NovaResponder.referenceNow) -> [Birthdays.Next] { Birthdays.due(birthdayBook, now: now) }
+
+    /// Anota uno nuevo o corrige el que ya estaba. `nil` si no cabe otro.
+    @discardableResult
+    func saveBirthday(_ person: Birthday) -> Birthday? {
+        var saved: Birthday?
+        updateBirthdays { saved = Birthdays.add(person, to: &$0) }
+        return saved
+    }
+
+    @discardableResult
+    func removeBirthday(_ id: UUID) -> Birthday? {
+        guard let person = birthdayBook.people.first(where: { $0.id == id }) else { return nil }
+        updateBirthdays { $0.people.removeAll { $0.id == id } }
+        return person
+    }
+
+    /// Para deshacer: la persona vuelve tal como estaba.
+    func restoreBirthday(_ person: Birthday) {
+        updateBirthdays { book in
+            if let index = book.people.firstIndex(where: { $0.id == person.id }) { book.people[index] = person } else { book.people.append(person) }
+        }
+    }
+
+    func setBirthdayLead(_ days: Int) { updateBirthdays { $0.lead = days } }
+
+    /// «Listo» en Hoy: el regalo ya está visto, o ya la saludó.
+    func settleBirthday(_ next: Birthdays.Next, now: Date = NovaResponder.referenceNow) {
+        guard let index = birthdayBook.people.firstIndex(where: { $0.id == next.person.id }) else { return }
+        let before = birthdayBook.people[index]
+        updateBirthdays { $0.people[index].settled = now }
+        HapticManager.shared.success()
+        keepUndo(next.days == 0 ? "Listo por hoy con \(before.who)" : "Listo el regalo para \(before.who)", birthday: before)
+    }
+
+    private func updateBirthdays(_ change: (inout BirthdayBook) -> Void) {
+        var next = birthdayBook
+        change(&next)
+        guard next != birthdayBook else { return }
+        birthdayBook = next
+        FocusLocalStore.save(next, forKey: .birthdays)
+        resyncAllLocalNotifications()
+    }
+
+    /// Los anotó sin cuenta y acaba de entrar: siguen con ella.
+    private func receiveBirthdays(_ guest: BirthdayBook) {
+        guard !guest.people.isEmpty else { return }
+        updateBirthdays { book in
+            for person in guest.people { Birthdays.add(person, to: &book) }
+            book.lead = book.lead ?? guest.lead
+        }
+    }
+
+    /// Lo que se le responde al anotarlos hablando, sin prometer un aviso que no va a llegar.
+    private func birthdaysReceipt(_ people: [Birthday], now: Date = Date()) -> String {
+        let alerts = notificationsDenied ? [] : Birthdays.alerts(BirthdayBook(people: people, lead: birthdayBook.lead), now: now)
+        let ahead = alerts.contains { $0.id.hasSuffix("-antes") }
+        let promise = alerts.isEmpty ? "Ese día lo verás en Hoy." : ahead ? "Te aviso \(Birthdays.leadLabel(birthdayBook.leadDays))." : "Te aviso ese día."
+        func day(_ person: Birthday) -> String { "\(person.day) de \(Birthdays.monthName(person.month))" }
+        if people.count == 1 { return "Anoté el cumpleaños de \(people[0].who): \(day(people[0])). \(promise)" }
+        return "Anoté \(people.count) cumpleaños: \(people.map { "\($0.who), \(day($0))" }.joined(separator: "; ")). \(promise)"
     }
 
     /// Las que no quiso seguir: dijo que no, o borró lo que quedaba.
@@ -8241,7 +8318,7 @@ final class FocusDataStore: ObservableObject {
         let isMultiEventBatch = creationCount > 1
         // Lo que borra o completa, tal como estaba: se puede deshacer igual que hecho a mano.
         var removed: [FocusEvent] = [], changedTasks: [FocusTask] = [], deletedNames: [String] = [], completedNames: [String] = []
-        var followed: [String] = []
+        var followed: [String] = [], birthdays: [Birthday] = []
 
         actionLoop: for (index, action) in actions.enumerated() {
             let receipt = actionIDs.indices.contains(index) ? actionIDs[index] : nil
@@ -8529,6 +8606,12 @@ final class FocusDataStore: ObservableObject {
                 outcome.ignored.append("remember(skipped_v1)")
 
             case .saveMemory(let key, let value, let categoryStr):
+                // «Mi hermana cumple el 12 de enero»: va a su lista, que avisa sola. No depende de la memoria.
+                if let told = Birthdays.read(value) {
+                    if let person = saveBirthday(told) { birthdays.append(person) }
+                    else { outcome.leftOut.append("Ya tengo \(Birthdays.limit) cumpleaños. Quita uno en Ajustes › Cumpleaños para agregar otro.") }
+                    continue
+                }
                 guard settings.novaMemoryEnabled else {
                     outcome.ignored.append("save_memory(disabled)")
                     outcome.leftOut.append("No lo guardé en mi memoria porque la tienes apagada en Ajustes.")
@@ -8575,6 +8658,14 @@ final class FocusDataStore: ObservableObject {
                     }
                     outcome.didMutate = true
                     outcome.changes.append(.other("Borré todas las memorias."))
+                } else if Birthdays.isBirthday(key: key) {
+                    let people = Birthdays.people(for: key, in: birthdayBook)
+                    if people.count == 1, let person = removeBirthday(people[0].id) {
+                        outcome.didMutate = true
+                        outcome.changes.append(.other("Quité el cumpleaños de \(person.who)."))
+                        keepUndo("Quité el cumpleaños de \(person.who)", birthday: person, fromAssistant: true)
+                    } else if people.isEmpty { outcome.repeated.append("No tenía anotado ese cumpleaños.") }
+                    else { outcome.leftOut.append("Tengo \(people.count) cumpleaños de \(people[0].name). Quita el que no va en Ajustes › Cumpleaños.") }
                 } else {
                     let matches = NovaMemoryStore.shared.matching(key)
                     for m in matches {
@@ -8610,6 +8701,11 @@ final class FocusDataStore: ObservableObject {
             outcome.didMutate = true
             outcome.changes.append(.other("Desde ahora sigo \(followed.count == 1 ? "este tema" : "estos temas") por ti: \(followed.joined(separator: ", ")). "
                 + (dayNotesOn ? "Te escribo cuando venga o pase algo." : "Para contarte lo que pase, enciende «Focus te escribe durante el día» en Ajustes.")))
+            HapticManager.shared.success()
+        }
+        if !birthdays.isEmpty {
+            outcome.didMutate = true
+            outcome.changes.append(.other(birthdaysReceipt(birthdays)))
             HapticManager.shared.success()
         }
         if !removed.isEmpty || !changedTasks.isEmpty {
@@ -9730,7 +9826,8 @@ final class FocusDataStore: ObservableObject {
                     personality: NovaService.Personality(rawValue: self.settings.novaPersonality.rawValue) ?? .focus,
                     surface: .novaChat, discussedEventIds: discussedIds,
                     userMemories: self.settings.novaMemoryEnabled
-                        ? NovaMemoryStore.shared.contextForRequest(trimmed) : [], requestID: requestID,
+                        ? Birthdays.context(for: trimmed, in: self.birthdayBook, now: NovaResponder.referenceNow)
+                            + NovaMemoryStore.shared.contextForRequest(trimmed) : [], requestID: requestID,
                     pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext, connected: connected, past: past,
                     canLocate: self.lacksCity
                 )
@@ -9887,7 +9984,8 @@ final class FocusDataStore: ObservableObject {
         let received = result.mode == .proposal ? result.proposedActions : result.actions
         let candidates = received.enumerated().filter { _, action in
             guard case .saveMemory(let key, let value, _) = action, aside != nil || received.count > 1 else { return true }
-            return settings.novaMemoryEnabled && NovaMemoryPrivacy.canRemember(key: key, value: value, userText: userText)
+            // Los cumpleaños tienen su propia lista: no dependen de la memoria.
+            return (settings.novaMemoryEnabled || Birthdays.read(value) != nil) && NovaMemoryPrivacy.canRemember(key: key, value: value, userText: userText)
         }
         if candidates.isEmpty, !received.isEmpty, let aside {
             appendNovaReply(aside)
@@ -9972,7 +10070,10 @@ final class FocusDataStore: ObservableObject {
                 updates.done.map { $0 ? "Completada" : "Pendiente" }].compactMap { $0 }.joined(separator: " · ")
             return "Editar \(name): \(changes)"
         case .toggleTask: return "Cambiar el estado de la tarea"
+        case .saveMemory(_, let value, _) where Birthdays.read(value) != nil: return "Anotar un cumpleaños"
         case .saveMemory(let key, let value, _): return FollowedTopics.isTopic(key: key) ? "Seguir: \(FollowedTopics.read(value).name)" : "Guardar una preferencia"
+        case .forgetMemory(let key) where Birthdays.isBirthday(key: key):
+            return "Quitar el cumpleaños de \(Birthdays.people(for: key, in: birthdayBook).first?.who ?? "esa persona")"
         case .forgetMemory(let key):
             guard let topic = NovaMemoryStore.shared.matching(key).first, FollowedTopics.isTopic(key: topic.key) else { return "Olvidar información guardada" }
             return "Dejar de seguir: \(FollowedTopics.read(topic.value).name)"
@@ -10033,7 +10134,7 @@ final class FocusDataStore: ObservableObject {
                                    updates.clearsDate ? "Queda sin fecha" : nil, updates.clearsTime ? "Queda sin hora" : nil,
                                    updates.done.map { $0 ? "Queda hecha" : "Vuelve a tus tareas por hacer" }))
             case .saveMemory(let key, let value, _) where !FollowedTopics.isTopic(key: key):
-                return ProposalLine(id: index, kind: .other, title: value, detail: "Focus lo va a recordar")
+                return ProposalLine(id: index, kind: .other, title: value, detail: Birthdays.read(value) == nil ? "Focus lo va a recordar" : "Focus te avisa antes y ese día")
             case .toggleTask, .saveMemory, .forgetMemory, .remember, .unsupported: break
             }
             return ProposalLine(id: index, kind: .other, title: novaActionLabel(action))
@@ -11281,6 +11382,7 @@ final class FocusDataStore: ObservableObject {
         tripsTask?.cancel()
         trips = []
         goalBook = GoalBook()
+        birthdayBook = BirthdayBook()
         homeReplyState = nil
         homeReplyPhase = .hidden
         settings = .defaults

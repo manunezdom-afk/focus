@@ -83,6 +83,7 @@ struct WhatsNewView: View {
                 case .one(let connector): ConnectorView(connector: connector)
                 case .feature(.goals): GoalsView()
                 case .feature(.topics): TopicsView()
+                case .feature(.birthdays): BirthdaysView()
                 case .feature: AssistantStyleView()
                 }
             }

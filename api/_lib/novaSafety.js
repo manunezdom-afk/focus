@@ -46,6 +46,8 @@ export function sanitizeNovaRequest(raw) {
     canLocate: raw.canLocate === true,
     // Sabe seguir temas por la persona (build 82 en adelante).
     topics: raw.topics === true,
+    // Tiene una lista de cumpleaños que avisa sola (build 83 en adelante).
+    birthdays: raw.birthdays === true,
     history: historyLimits(list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
       .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
       .map(h => ({ role: h.role, content: h.content.trim(), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),

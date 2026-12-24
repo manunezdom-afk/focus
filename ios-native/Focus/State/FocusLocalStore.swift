@@ -30,6 +30,7 @@ enum FocusLocalStore {
         case googleEvents = "focus.v2.googleEvents"
         case trips = "focus.v2.trips"
         case goals = "focus.v2.goals"
+        case birthdays = "focus.v2.birthdays"
     }
 
     #if DEBUG

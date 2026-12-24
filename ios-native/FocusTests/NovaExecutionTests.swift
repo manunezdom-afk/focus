@@ -2210,6 +2210,40 @@ extension NovaExecutionTests {
         XCTAssertEqual(store.novaMessages.last?.content.contains("Ajustes"), true)
     }
 
+    func testBirthdaysToldInTheChatGoToTheirOwnList() {
+        let store = store()
+        store.settings.novaMemoryEnabled = false
+        NovaResponder.testReferenceDate = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 10))
+        defer { NovaResponder.testReferenceDate = nil }
+        func told(_ key: String, _ value: String) -> BackendAction { .saveMemory(key: key, value: value, category: "preference") }
+        let day = Calendar.current.dateComponents([.day, .month], from: Date().addingTimeInterval(40 * 86_400))
+        let later = "\(day.day!) de \(Birthdays.monthName(day.month!))"
+        store.receiveNovaResult(response([told("cumple_ana", "Ana, tu hermana, cumple años el \(later) de 1997")]), userText: "mi hermana ana cumple el \(later)")
+        XCTAssertNil(store.novaErrorMessage)
+        XCTAssertEqual(store.novaMessages.last?.content, "Anoté el cumpleaños de Ana: \(later). Te aviso 1 semana antes.")
+        XCTAssertEqual(store.birthdayBook.people.map(\.relation), ["hermana"], "Va a su lista aunque la memoria esté apagada")
+        XCTAssertEqual(FocusLocalStore.load(BirthdayBook.self, forKey: .birthdays)?.people.count, 1)
+        store.receiveNovaResult(response([told("cumple_diego", "Diego cumple años el 3 de mayo"), told("cumple_papa", "Tu papá cumple años el 20 de julio")]), userText: "diego el 3 de mayo y mi papá el 20 de julio")
+        XCTAssertEqual(store.novaMessages.last?.content.hasPrefix("Anoté 2 cumpleaños: Diego, 3 de mayo; tu papá, 20 de julio."), true, store.novaMessages.last?.content ?? "")
+
+        // Quitarlo se confirma, y después se puede deshacer.
+        store.receiveNovaResult(response([.forgetMemory(key: "cumple_ana")]), userText: "borra el cumpleaños de ana")
+        XCTAssertNotNil(store.novaPendingProposal)
+        XCTAssertEqual(store.proposalLines(for: [.forgetMemory(key: "cumple_ana")]).first?.title, "Quitar el cumpleaños de Ana")
+        store.confirmNovaProposal()
+        XCTAssertEqual(store.birthdayBook.people.map(\.name), ["Diego", "Papá"])
+        XCTAssertEqual(store.pendingChange?.text, "Quité el cumpleaños de Ana")
+        XCTAssertTrue(store.undoChange(store.pendingChange!))
+        XCTAssertEqual(store.birthdayBook.people.map(\.name), ["Diego", "Papá", "Ana"])
+
+        // «Listo» en Hoy se deshace igual.
+        let next = Birthdays.next(store.birthdayBook.people[0], now: NovaResponder.referenceNow)!
+        store.settleBirthday(next)
+        XCTAssertNotNil(store.birthdayBook.people[0].settled)
+        XCTAssertTrue(store.undoChange(store.pendingChange!))
+        XCTAssertNil(store.birthdayBook.people[0].settled)
+    }
+
     func testAMemoryThatMustNotBeSavedDoesNotCutTheConversation() {
         let store = store()
         store.settings.novaMemoryEnabled = true

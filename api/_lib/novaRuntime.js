@@ -5,7 +5,7 @@ import { NOVA_DOUBTS, activeIntentText, conversationReply, eitherHalf, expandNov
 import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, addsToPlan, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
-import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_LOCATED, NOVA_PLACE, NOVA_WEATHER, NOVA_WHERE, NOVA_THAT_IS_ALL, NOVA_TOLD, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
+import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_LOCATED, NOVA_PLACE, NOVA_WEATHER, NOVA_WHERE, NOVA_THAT_IS_ALL, NOVA_TOLD, closedNote, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { gettingToKnow, knowMeNote, tellsHome } from './knowMe.js'
 import { countryName, countryOf, datesContext, saturdays, seasonOf, specialDates } from './specialDates.js'
@@ -17,6 +17,7 @@ import { clientSafeAnswer } from './novaClientSafe.js'
 import { connectedContext, connectedNote } from './novaConnected.js'
 import { pastContext, pastNote } from './novaPast.js'
 import { followNote } from './topics.js'
+import { birthdayNote } from './birthdays.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
@@ -141,6 +142,8 @@ export function prepareNovaRoute(body, dateContext, route) {
   const open = dates.filter(item => !taken.includes(item))
   // Un plan reparte lo de esta semana: le basta con saber qué días son feriado.
   const suggests = slots && !planning && !building && !adding
+  // Al aceptar ya está elegido el día: con la nota delante, lo volvía a pensar.
+  const closed = suggests && !wishing && !acceptedAdvice(body.message, body.history) ? open.filter(item => item.holiday && item.date <= addCivilDays(dateContext.todayISO, 7)) : []
   const around = { country: suggests ? countryName(country) : null, season: suggests ? seasonOf(dateContext.todayISO, country) : null,
     dates: datesContext(suggests ? open : slots ? dates.filter(item => item.date <= addCivilDays(dateContext.todayISO, 6)) : onHoliday, date => dayLabel(date, dateContext)) }
   // Un relato largo esconde más de una cosa aunque nombre una sola hora.
@@ -161,10 +164,11 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (either ? eitherHalfNote(either) : '') + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')
       + (prefers.length ? ` Una hora sin AM/PM de eso mismo va como prefiere: ${prefers.map(text => `«${text}»`).join(' ')}.` : '')
       + (following ? followUpNote(following, dateContext) : '')
-      + (onHoliday.length && !wishing ? NOVA_HOLIDAY : '')
+      + (onHoliday.length && !wishing ? NOVA_HOLIDAY : '') + (closed.length ? closedNote(closed.map(item => `${dayLabel(item.date, dateContext)} ${item.date}`)) : '')
       + (wishing ? wishNote({ home, canLocate: body.canLocate, forecast: !!weather, saturdays: saturdays(dateContext.todayISO), special: open.filter(item => roomy(slots?.[slotOf(item.date)])).map(item => `${slotOf(item.date)} (${item.name})`) }) : '')
       + (wantsCity && !wishing ? NOVA_WHERE : weathering && weather && !wishing ? NOVA_WEATHER : '')
       + (body.topics && !building && !knowing ? followNote(body.message, known, live) : '')
+      + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE : '')
   // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.
   const past = body.past && !body.pendingProposal && !body.pendingReview ? { ...body.past, groups: [...body.past.groups] } : null
@@ -317,7 +321,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       try {
         const output = extractResponsesText(data)
         if (output.length > 100000) throw Object.assign(new Error('output_too_large'), { code: 'output_too_large' })
-        try { payload = expandNovaPlan(JSON.parse(output)) } catch { throw Object.assign(new Error('invalid_json'), { code: 'invalid_json' }) }
+        // Una lista la escribe a veces con «\n» a la vista en vez de bajar de línea.
+        try { payload = expandNovaPlan(JSON.parse(output, (_, value) => typeof value === 'string' ? value.replace(/\\n/g, '\n') : value)) } catch { throw Object.assign(new Error('invalid_json'), { code: 'invalid_json' }) }
       } catch (failure) {
         payload = failure.partial ? expandNovaPlan(salvageNovaPlan(failure.partial)) : null
         if (!payload) throw failure

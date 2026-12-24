@@ -121,10 +121,11 @@ final class CaptureDockUITests: FocusUITestCase {
     func testTheNewsTellOnlyWhatIsNew() {
         launch(["--home-preview=one", "--whats-new=77"])
         XCTAssertTrue(element("news.bar").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(element("news.birthdays").exists)
         XCTAssertTrue(element("news.topics").exists)
         XCTAssertTrue(element("news.opinions").exists)
         XCTAssertTrue(element("news.research").exists)
-        XCTAssertFalse(element("news.leave").exists)
+        XCTAssertFalse(element("news.goals").exists)
         XCTAssertFalse(element("news.choose").exists, "No hay nada que elegir")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'cada actualización'")).firstMatch.waitForExistence(timeout: 20))
         screenshot("Novedades de esta actualización")
@@ -138,7 +139,7 @@ final class CaptureDockUITests: FocusUITestCase {
         var last = row.frame
         for _ in 1...20 { Thread.sleep(forTimeInterval: 0.3); if row.frame == last { break }; last = row.frame }
         row.tap()
-        XCTAssertTrue(element("history.bar").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(element("history.birthdays").waitForExistence(timeout: 20), app.debugDescription)
         screenshot("Novedades en Ajustes")
         for _ in 1...6 where !element("history.alarm").exists { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(element("history.alarm").exists, "Ahí queda también lo de antes")

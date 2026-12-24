@@ -59,6 +59,7 @@ struct AjustesView: View {
             accountSection
             recoverySection
             aboutYouSection
+            birthdaysSection
             connectionsSection
             novaSection
             notificationsSection
@@ -290,6 +291,16 @@ struct AjustesView: View {
         guard cleaned != (store.personName ?? "") else { return }
         store.updateSettings { $0.preferredName = cleaned }
         nameDraft = cleaned
+    }
+
+    private var birthdaysSection: some View {
+        Section {
+            NavigationLink { BirthdaysView() } label: {
+                let count = store.birthdayBook.people.count
+                LabeledContent("Cumpleaños", value: count == 0 ? "" : "\(count)")
+            }
+            .accessibilityIdentifier("settings.birthdays")
+        }
     }
 
     private var connectionsSection: some View {

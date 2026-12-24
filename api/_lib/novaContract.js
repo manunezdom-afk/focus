@@ -13,6 +13,7 @@ import { explicitClockEvidence, personalCaptureEvidence, clockMentions, clockRan
 import { connectedLoans, citesApp, sameThing, takenFrom } from './novaConnected.js'
 import { namedPlace } from './place.js'
 import { forgetsFirst, isTopicKey, topicIntent, topicValue, whichTopicChanges } from './topics.js'
+import { birthdayMemory, isBirthdayKey } from './birthdays.js'
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, whichTaskQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
@@ -1536,6 +1537,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     let a = original
     const reject = code => { issues.push(code); failed.push({ action: original, code }) }
     const doubt = code => unsure(code, reject)
+    let birthday = null
     if (!plainObject(a) || !NOVA_ACTION_TYPES.includes(a.type)) { reject('invalid_action'); continue }
     if (!['high', 'medium', 'low'].includes(a.confidence)) { reject('invalid_confidence'); continue }
     if (a.type === 'chat_only') continue
@@ -1948,6 +1950,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     } else if (a.type === 'save_memory' && isTopicKey(a.memoryKey) && topicIntent(userMessage, history).follows && bounded(a.memoryKey, 80) && bounded(a.memoryValue, 100)) {
       // «Avísame cuando juegue Colo-Colo»: es un encargo, no un dato suyo que haya que haberle oído.
       action = { type: 'save_memory', memory: { key: norm(a.memoryKey).trim().replace(/[\s:-]+/g, '_'), value: topicValue(a.memoryValue), category: 'preference' } }
+    } else if (a.type === 'save_memory' && dateContext?.todayISO && (birthday = birthdayMemory(a, { message: userMessage, history, memories: known, todayISO: dateContext.todayISO, alone: incoming.filter(item => isBirthdayKey(item?.memoryKey)).length === 1 }))) {
+      const before = knownMemory(known, birthday.key) || knownMemory(known, a.memoryKey)
+      if (before?.value.includes(/ \d{1,2} de [a-z]+/.exec(birthday.value)?.[0])) { unsaved = true; continue }
+      action = { type: 'save_memory', memory: before ? { ...birthday, key: before.key } : birthday }
     } else if (a.type === 'save_memory') {
       if (!bounded(a.memoryKey, 80) || !bounded(a.memoryValue, 240)) { reject('invalid_memory_intent'); continue }
       // Ya lo sabía, o no lo dijo la persona: no se guarda, y la conversación sigue.
@@ -1980,6 +1986,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       action = { type: 'save_memory', memory: { key, value: a.memoryValue.trim(), category: (before ? category || usual : usual || category) || 'preference' } }
     } else if (a.type === 'forget_memory' && isTopicKey(a.memoryKey) && topicIntent(userMessage, history).stops && knownMemory(known, a.memoryKey)) {
       // Dejar de seguir un tema no borra nada suyo: se hace de inmediato.
+      action = { type: 'forget_memory', memory: { key: knownMemory(known, a.memoryKey).key } }
+    } else if (a.type === 'forget_memory' && isBirthdayKey(a.memoryKey) && forgetIntent(scope) && knownMemory(known, a.memoryKey)) {
+      destructive = true
       action = { type: 'forget_memory', memory: { key: knownMemory(known, a.memoryKey).key } }
     } else if (a.type === 'forget_memory') {
       if (!forgetIntent(scope) || !bounded(a.memoryKey, 80)) { reject('invalid_forget_intent'); continue }

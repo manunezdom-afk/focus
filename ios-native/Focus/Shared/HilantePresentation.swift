@@ -856,6 +856,13 @@ enum HilantePresentationFixture {
             if args.contains("--appearance=dark") { store.settings.appearance = .dark }
             if args.contains("--appearance=light") { store.settings.appearance = .light }
             if args.contains("--day-note-preview") { store.previewDayNote() }
+            // `--birthday-preview=0`: hoy cumple años alguien inventado; con otro número, en esos días.
+            if let flag = args.first(where: { $0.hasPrefix("--birthday-preview=") }), store.birthdayBook.people.isEmpty,
+               let days = Int(flag.dropFirst("--birthday-preview=".count)), let day = Calendar.current.date(byAdding: .day, value: days, to: Date()) {
+                let parts = Calendar.current.dateComponents([.year, .month, .day], from: day)
+                store.saveBirthday(Birthday(name: "Ana", month: parts.month ?? 1, day: parts.day ?? 1, year: (parts.year ?? 2026) - 29,
+                                            relation: "hermana", likes: "el café y las plantas"))
+            }
             if args.contains("--reminders-off") { store.settings.remindersEnabled = false }
             if let flag = args.first(where: { $0.hasPrefix("--tip-soon=") }), !tipRequested {
                 tipRequested = true

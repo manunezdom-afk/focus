@@ -29,6 +29,8 @@ Si season no acompaña (playa en invierno), dilo y propón cómo disfrutarlo igu
 export const NOVA_WEATHER = ' weather trae el pronóstico día por día de weather.city. Contesta con eso y nada más: mode=chat_only, una o dos frases, con la ciudad, cómo estará el cielo y las temperaturas («El sábado en Valdivia va a estar nublado, entre 9 y 18 °C, con 60 % de probabilidad de lluvia: lleva paraguas.»). Si hay algo suyo al aire libre ese día y viene lluvia, avísale. Si el día no aparece, di que el pronóstico todavía no llega hasta ahí.'
 /** Viene un feriado: el dentista de ese día puede estar cerrado. */
 export const NOVA_HOLIDAY = ' dates trae los feriados, ya calculados. Si anota un trámite, médico, clase o trabajo para uno de esos días, hazlo igual y avísale en userConfirmationText en una frase («Ojo: ese viernes es feriado por Navidad.»).'
+/** Le va a proponer un día: el 25 de diciembre está libre, y todo está cerrado. */
+export const closedNote = days => ` Con las tiendas y oficinas cerradas por feriado: ${days.join(' y ')}. Para comprar algo o hacer un trámite no ofrezcas ${days.length > 1 ? 'esos días' : 'ese día'}: propón uno solo de los demás, hoy incluido, y siempre antes de la fecha para la que lo necesita.`
 /** Aceptó: el evento lleva el lugar que Focus recomendó. */
 export const NOVA_PLACE = ' Si tu recomendación nombraba un lugar, el title lo lleva («Playa en Valparaíso»).'
 /** Contó dónde vive cuando Focus le estaba recomendando algo. */

@@ -236,6 +236,7 @@ struct MiDiaView: View {
                     if offersGuestData { GuestDataOffer(count: store.guestOffer) }
                     else if asksAboutCalendarUse { CalendarUseQuestion() }
                     else if offersDayNotes { dayNotesInvitation }
+                    birthdayCards(leading: true)
 
                     if showsFirstSteps && !captureFocused {
                         FirstStepsCard(steps: firstSteps, notificationStatus: $notificationStatus,
@@ -247,7 +248,7 @@ struct MiDiaView: View {
                     // El día vacío y el aviso de sincronización nunca coinciden,
                     // así que este orden no cambia lo que ya se veía.
                     if quietDay && !captureFocused && !hasFeedback && !firstStepsOfferCreation {
-                        quietPresence(height: viewport.size.height, compact: showsFirstSteps)
+                        quietPresence(height: viewport.size.height, compact: showsFirstSteps || !birthdays.isEmpty)
                     }
 
                     if freeAgendaLeads { freeAgenda(height: viewport.size.height) }
@@ -260,6 +261,7 @@ struct MiDiaView: View {
                     if !agendaLeads && !dayEvents.isEmpty { nextActivitySection }
                     if !feedbackNeedsAttention && hasFeedback { NovaFeedbackView(showLatestReply: true) }
                     if dayEvents.count > 1 { laterActivitiesSection }
+                    birthdayCards(leading: false)
                         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: homeNow) ?? homeNow
                         let next = store.eventsFor(date: tomorrow).filter { $0.status != .cancelled && $0.status != .done }
                         if let first = next.first {
@@ -544,6 +546,19 @@ struct MiDiaView: View {
 
     /// Escribir sin que la persona haya preguntado envía sus datos a la IA: se
     /// explica y se pide antes, una sola vez. Después se cambia en Ajustes.
+    private var birthdays: [Birthdays.Next] { captureFocused ? [] : Array(store.birthdaysDue(now: homeNow).prefix(2)) }
+
+    /// El día en que Focus lo avisa, o si no hay nada más, van arriba. Los demás días, debajo de la agenda.
+    private func birthdayCards(leading: Bool) -> some View {
+        ForEach(birthdays.filter { (quietDay || Birthdays.leads($0, in: store.birthdayBook)) == leading }, id: \.person.id) { next in
+            BirthdayCard(next: next) {
+                nav.answer(.say(Birthdays.question(next)))
+            } onDone: {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { store.settleBirthday(next, now: homeNow) }
+            }
+        }
+    }
+
     private var dayNotesInvitation: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("¿Te escribo durante el día?", systemImage: "bubble.left.and.text.bubble.right")

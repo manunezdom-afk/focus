@@ -213,6 +213,72 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(waitUntilGone(element("topics.undo")))
     }
 
+    func testThePersonKeepsBirthdays() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=one", "--birthday-preview=7"]
+        app.launch()
+        // El día en que lo avisa, está arriba en Hoy.
+        XCTAssertTrue(element("today.birthday").waitForExistence(timeout: 20))
+        screenshot("Cumpleaños 1: en Hoy, una semana antes")
+        element("today.birthday.done").tap()
+        XCTAssertTrue(waitUntilGone(element("today.birthday")))
+        app.buttons["Deshacer"].firstMatch.tap()
+        XCTAssertTrue(element("today.birthday").waitForExistence(timeout: 20))
+
+        element("today.settings").tap()
+        let row = element("settings.birthdays")
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        XCTAssertTrue(element("birthdays.row.Ana").waitForExistence(timeout: 20))
+        // De los contactos del iPhone, sin pedir permiso.
+        element("birthdays.contacts").tap()
+        let kate = app.cells.staticTexts["Kate Bell"]
+        XCTAssertTrue(kate.waitForExistence(timeout: 30), app.debugDescription)
+        screenshot("Cumpleaños 2: contactos del iPhone")
+        kate.tap()
+        let done = app.navigationBars.buttons.matching(NSPredicate(format: "label IN {'Done', 'OK', 'Listo', 'Aceptar'}")).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10), app.debugDescription)
+        done.tap()
+        XCTAssertTrue(element("birthdays.row.Kate Bell").waitForExistence(timeout: 20))
+
+        element("birthdays.add").tap()
+        let name = app.textFields["birthday.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
+        name.tap()
+        name.typeText("Mamá")
+        app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "5")
+        app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "marzo")
+        element("birthday.relation.mamá").tap()
+        screenshot("Cumpleaños 3: agregar a mano")
+        element("birthday.save").tap()
+        let mom = element("birthdays.row.Mamá")
+        XCTAssertTrue(mom.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitUntilStill(mom))
+        screenshot("Cumpleaños 4: la lista")
+        mom.tap()
+        let remove = element("birthday.remove")
+        for _ in 1...4 where !(remove.exists && remove.isHittable) { app.swipeUp() }
+        XCTAssertTrue(waitUntilStill(remove))
+        remove.tap()
+        XCTAssertTrue(element("birthdays.undo").waitForExistence(timeout: 20))
+        XCTAssertFalse(mom.exists)
+        element("birthdays.undo").tap()
+        XCTAssertTrue(mom.waitForExistence(timeout: 20))
+    }
+
+    func testTheBirthdayAsksForGiftIdeas() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=empty", "--birthday-preview=0", "--nova-preview-flow"]
+        app.launch()
+        XCTAssertTrue(element("today.birthday").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("today.birthday").label.hasPrefix("Hoy cumple años Ana"))
+        screenshot("Cumpleaños 5: el mismo día, sin nada en la agenda")
+        element("today.birthday.ask").tap()
+        let asked = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ayúdame a escribirle un saludo de cumpleaños a Ana, mi hermana'")).firstMatch
+        XCTAssertTrue(asked.waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("Cumpleaños 6: se lo pide al asistente")
+    }
+
     /// Un toque mientras la lista todavía se mueve solo la detiene.
     private func waitUntilStill(_ element: XCUIElement) -> Bool {
         guard waitUntilHittable(element) else { return false }

@@ -271,6 +271,21 @@ final class FirstRunTests: XCTestCase {
         XCTAssertEqual(store.carriedDraft, "Mañana tengo fútbol a las 8")
     }
 
+    func testBirthdaysTravelWithWhoCreatesTheAccount() {
+        let store = makeStore()
+        XCTAssertNotNil(store.saveBirthday(Birthday(name: "Ana", month: 1, day: 12, relation: "hermana")))
+        store.applyAuthChange(accessToken: "test-only", userId: UUID())
+        XCTAssertTrue(store.birthdayBook.people.isEmpty, "Quien entra sin haberlo pedido desde aquí puede ser otra persona")
+        store.applyAuthChange(accessToken: nil, userId: nil)
+        XCTAssertEqual(store.birthdayBook.people.map(\.name), ["Ana"])
+
+        store.holdDraftsForSignIn()
+        store.applyAuthChange(accessToken: "test-only", userId: UUID())
+        XCTAssertEqual(store.birthdayBook.people.map(\.name), ["Ana"])
+        store.applyAuthChange(accessToken: nil, userId: nil)
+        XCTAssertTrue(store.birthdayBook.people.isEmpty, "Se fueron con su cuenta")
+    }
+
     func testCarriedDraftDoesNotReachASecondAccount() {
         let store = makeStore()
         store.sendNovaMessage("Idea privada")

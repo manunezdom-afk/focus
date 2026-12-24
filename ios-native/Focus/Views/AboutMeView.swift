@@ -29,6 +29,11 @@ struct AboutMeView: View {
                     LabeledContent("Cómo te habla", value: store.settings.novaPersonality.displayName)
                 }
                 .accessibilityIdentifier("about.style")
+                NavigationLink { BirthdaysView() } label: {
+                    let count = store.birthdayBook.people.count
+                    LabeledContent("Cumpleaños", value: count == 0 ? "" : "\(count)")
+                }
+                .accessibilityIdentifier("about.birthdays")
                 if store.settings.novaMemoryEnabled {
                     NavigationLink("Tus metas") { GoalsView() }.accessibilityIdentifier("about.goals")
                     NavigationLink { TopicsView() } label: {

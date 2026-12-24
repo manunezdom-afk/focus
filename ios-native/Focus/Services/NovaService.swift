@@ -768,6 +768,8 @@ private struct BackendRequestPayload: Encodable {
     let alarms = true
     /// Y sabe seguir temas por la persona (`FollowedTopics`).
     let topics = true
+    /// Y guardar cumpleaños en una lista que avisa sola (`Birthdays`).
+    let birthdays = true
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -787,6 +789,7 @@ private struct BackendRequestPayload: Encodable {
         case canLocate
         case alarms
         case topics
+        case birthdays
     }
 }
 
