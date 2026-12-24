@@ -1,5 +1,17 @@
 import Foundation
 
+/// Una página que Focus leyó para averiguar algo. Se muestra siempre junto a lo que dice.
+struct WebSource: Codable, Hashable {
+    let title: String
+    let url: String
+
+    /// Solo páginas seguras: lo que llega de fuera no puede abrir otra cosa.
+    var link: URL? {
+        guard let link = URL(string: url), link.scheme?.lowercased() == "https", link.host?.contains(".") == true else { return nil }
+        return link
+    }
+}
+
 /// Un mensaje que Focus le escribe a la persona en un momento del día, sin que
 /// ella haya preguntado: cómo le fue en algo, una idea o un truco para algo que hace.
 /// Llega como aviso y queda en la conversación con el mismo `id`.
@@ -16,6 +28,8 @@ struct DayNote: Identifiable, Codable, Hashable {
     var eventStart: Date?
     var eventTitle: String?
     var status: Status = .scheduled
+    /// La página de donde salió, si Focus lo averiguó en internet.
+    var source: WebSource?
 
     static let identifierPrefix = "focus-note-"
 
@@ -32,6 +46,7 @@ struct DayNoteDraft: Decodable, Equatable {
     let kind: String
     let text: String
     let eventId: String?
+    var source: WebSource?
 }
 
 /// Los mensajes preparados y cuándo se pidieron.
@@ -112,21 +127,22 @@ enum DayNotePlanner {
     }
 
     /// Une lo que redactó el servidor con sus momentos, sin amontonar mensajes:
-    /// primero lo que sigue a algo que la persona vivió, después el resto.
+    /// primero lo que Focus averiguó, luego lo que sigue a algo que la persona vivió y después el resto.
     static func accept(_ drafts: [DayNoteDraft], moments: [Moment], events: [FocusEvent], notes: [DayNote],
                        now: Date, perDay: Int, calendar: Calendar) -> [DayNote] {
         let byID = Dictionary(moments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let written = notes.filter { $0.status != .scheduled }
         var accepted: [DayNote] = []
-        func rank(_ draft: DayNoteDraft) -> Int { byID[draft.moment]?.isFirst == true ? 0 : draft.kind == "seguimiento" ? 1 : 2 }
+        func rank(_ draft: DayNoteDraft) -> Int { byID[draft.moment]?.isFirst == true ? 0 : draft.source != nil ? 1 : draft.kind == "seguimiento" ? 2 : 3 }
         for draft in drafts.sorted(by: { rank($0) < rank($1) }) {
             let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let moment = byID[draft.moment], moment.at > now, !text.isEmpty, text.count <= 300,
+                  draft.source == nil || draft.source?.link != nil,
                   !NovaService.claimsExecutedMutation(text) else { continue }
             let near = written + accepted
             guard near.allSatisfy({ abs($0.at.timeIntervalSince(moment.at)) >= spacing }),
                   near.filter({ calendar.isDate($0.at, inSameDayAs: moment.at) }).count < perDay else { continue }
-            var note = DayNote(id: UUID(), at: moment.at, text: text, kind: draft.kind)
+            var note = DayNote(id: UUID(), at: moment.at, text: text, kind: draft.kind, source: draft.source)
             if let raw = draft.eventId {
                 guard let event = events.first(where: { $0.id == UUID(uuidString: raw) }) else { continue }
                 note.eventID = event.id; note.eventStart = event.startTime; note.eventTitle = event.title

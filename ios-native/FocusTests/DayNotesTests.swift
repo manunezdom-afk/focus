@@ -147,6 +147,33 @@ final class DayNotesTests: XCTestCase {
         XCTAssertFalse(store.dayNotesOn)
     }
 
+    /// Lo que averiguó en internet se guarda y se muestra con su página; sin página segura no se cuenta.
+    func testWhatFocusFoundKeepsItsSourceAndGoesFirst() throws {
+        let slots = [DayNotePlanner.Moment(id: "m1", at: date(10, 10, 45)), .init(id: "m2", at: date(10, 11, 15))]
+        func draft(_ moment: String, _ url: String?) -> DayNoteDraft {
+            DayNoteDraft(moment: moment, kind: url == nil ? "idea" : "hallazgo", text: "Corre 4 km el martes y 3,2 km el jueves.", eventId: nil,
+                         source: url.map { WebSource(title: "Hal Higdon", url: $0) })
+        }
+        func accept(_ drafts: [DayNoteDraft]) -> [DayNote] {
+            DayNotePlanner.accept(drafts, moments: slots, events: [], notes: [], now: date(10, 8), perDay: 1, calendar: calendar)
+        }
+        let note = try XCTUnwrap(accept([draft("m1", nil), draft("m2", "https://www.halhigdon.com/10k")]).first)
+        XCTAssertEqual(note.source?.link?.host, "www.halhigdon.com")
+        for unsafe in ["http://sitio.cl/plan", "javascript:alert(1)", "focus://borrar", "https://localhost", ""] {
+            XCTAssertTrue(accept([draft("m2", unsafe)]).isEmpty, unsafe)
+        }
+        let answer = Data(#"{"moment":"m1","kind":"dato","text":"Hola","eventId":null}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(DayNoteDraft.self, from: answer).source, "Un mensaje sin investigar sigue llegando")
+
+        let store = makeStore()
+        store.updateSettings { $0.dayNotesEnabled = true }
+        store.receiveDayNotes([draft("m2", "https://www.halhigdon.com/10k")], moments: slots, now: date(10, 8), calendar: calendar)
+        store.writeDueDayNotes(now: date(10, 11, 20))
+        let message = try XCTUnwrap(store.novaMessages.last)
+        XCTAssertEqual(message.source?.title, "Hal Higdon")
+        XCTAssertEqual(try JSONDecoder().decode(NovaMessage.self, from: JSONEncoder().encode(message)).source, message.source)
+    }
+
     func testTheDayIsPreparedOnceAndTheMessageEntersTheConversationAtItsTime() async throws {
         var requests: [NovaService.DayNotesRequest] = []
         let store = makeStore { request in

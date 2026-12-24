@@ -7643,7 +7643,7 @@ final class FocusDataStore: ObservableObject {
             guard !conversation.contains(where: { $0.id == note.id }) else { continue }
             let position = note.id == opened ? conversation.endIndex
                 : conversation.firstIndex { $0.timestamp > note.at } ?? conversation.endIndex
-            conversation.insert(NovaMessage(id: note.id, role: .nova, content: note.text, timestamp: note.at), at: position)
+            conversation.insert(NovaMessage(id: note.id, role: .nova, content: note.text, timestamp: note.at, source: note.source), at: position)
         }
         guard book != dayNotes else { return }
         saveDayNotes(book)
@@ -7689,7 +7689,10 @@ final class FocusDataStore: ObservableObject {
             personality: NovaService.Personality(rawValue: settings.novaPersonality.rawValue) ?? .focus,
             accessToken: credentials.accessToken, now: now)
         let generation = accountGeneration
+        // Averiguar algo en internet toma unos 15 segundos: si la persona sale de Focus, que alcance a llegar.
+        let time = BackgroundTime("mensajes-del-dia")
         dayNotesTask = Task { [weak self] in
+            defer { time.end() }
             guard let self else { return }
             do {
                 let drafts = try await self.dayNotesTransport(request)
@@ -7730,7 +7733,8 @@ final class FocusDataStore: ObservableObject {
         guard dayNotes.notes.isEmpty else { return }
         settings.dayNotesEnabled = true
         let note = DayNote(id: UUID(), at: NovaResponder.referenceNow.addingTimeInterval(-60),
-                           text: "En el partido de hoy, mira por sobre el hombro antes de recibir: ya sabrás a quién pasarla. ¿En qué posición juegas?", kind: "dato")
+                           text: "Para el fútbol de hoy, prueben un 3-1: uno atrás, dos abiertos y uno arriba. Después de pasar, muévanse para ocupar otro espacio.", kind: "hallazgo",
+                           source: WebSource(title: "Escuela de fútbol sala", url: "https://example.com/rotaciones"))
         dayNotes.notes = [note]
         writeDueDayNotes()
     }

@@ -125,8 +125,13 @@ final class FocusCoreFlowTests: FocusUITestCase {
         let text = app.staticTexts["daynote.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 15))
         XCTAssertFalse(app.staticTexts["capture.result"].exists)
+        // Lo que averiguó en internet va con su página, en Hoy y en la conversación.
+        XCTAssertTrue(element("daynote.source").exists)
+        screenshot("Mensaje con su fuente en Hoy")
         app.buttons["daynote.reply"].tap()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "antes de recibir")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "prueben un 3-1")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(element("daynote.source").waitForExistence(timeout: 5))
+        screenshot("Mensaje con su fuente en la conversación")
         app.tabBars.buttons["Hoy"].tap()
         XCTAssertFalse(text.waitForExistence(timeout: 2))
     }

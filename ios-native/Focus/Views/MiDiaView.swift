@@ -548,11 +548,11 @@ struct MiDiaView: View {
         VStack(alignment: .leading, spacing: 6) {
             Label("¿Te escribo durante el día?", systemImage: "bubble.left.and.text.bubble.right")
                 .font(.subheadline.weight(.semibold))
-            Text("Hasta tres mensajes pensados para ti: cómo te fue en algo, una idea para un rato libre o un truco para algo que haces.")
+            Text("Hasta tres mensajes pensados para ti: cómo te fue en algo, una idea para un rato libre o algo que averigüé para lo que tienes por delante.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Para prepararlos, al abrir Focus se envían a OpenAI tu agenda, tus tareas, parte de la conversación y lo que Focus recuerda de ti.")
+            Text("Para prepararlos, al abrir Focus se envían a OpenAI tu agenda, tus tareas, parte de la conversación y lo que Focus recuerda de ti. Si Focus busca algo en internet, lo hace sin tu nombre ni tus datos.")
                 .font(.footnote)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

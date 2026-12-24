@@ -541,7 +541,7 @@ struct AjustesView: View {
             Text("Mensajes del día")
         } footer: {
             Text(auth.isLoggedIn
-                 ? "Mensajes cortos pensados para ti, entre las 10:00 y las 21:00: cómo te fue en algo, una idea para un rato libre o un truco para algo que haces. Para prepararlos, una o dos veces al día, al abrir Focus, se envían a OpenAI tu agenda, tus tareas, parte de la conversación y lo que Focus recuerda de ti. No cuentan como mensajes tuyos."
+                 ? "Mensajes cortos pensados para ti, entre las 10:00 y las 21:00: cómo te fue en algo, una idea para un rato libre o algo que averiguó para lo que tienes por delante. Para prepararlos, una o dos veces al día, al abrir Focus, se envían a OpenAI tu agenda, tus tareas, parte de la conversación y lo que Focus recuerda de ti. A veces Focus averigua algo en internet antes de escribirte: busca el tema, sin tu nombre ni tus datos, y te deja el enlace. No cuentan como mensajes tuyos."
                  : "Inicia sesión para que Focus te escriba durante el día.")
         }
     }

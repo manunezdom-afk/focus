@@ -423,6 +423,7 @@ private struct NovaConversationEntry: View {
                             HilanteText(content: text, words: $0)
                         }
                     }
+                    if let source = message.source { WebSourceLink(source: source) }
                 }
             }
             .accessibilityElement(children: .contain)
@@ -1165,6 +1166,7 @@ struct NovaFeedbackView: View {
                 .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
                 .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("daynote.text")
+            if let source = note.source { WebSourceLink(source: source) }
             layout {
                 Button("Responder") { nav.openNova() }
                     .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("daynote.reply")
@@ -1291,5 +1293,28 @@ struct NovaFeedbackView: View {
         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.Colors.danger.opacity(0.35), lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("nova.error")
+    }
+}
+
+/// De dónde salió lo que Focus averiguó en internet. Abre la página en el navegador.
+struct WebSourceLink: View {
+    let source: WebSource
+
+    var body: some View {
+        if let link = source.link {
+            Link(destination: link) {
+                HStack(spacing: 6) {
+                    Image(systemName: "link").imageScale(.small)
+                    Text(source.title).lineLimit(1)
+                    Image(systemName: "arrow.up.right").imageScale(.small)
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Theme.Colors.novaAccent)
+                .focusTapTarget()
+            }
+            .accessibilityLabel("Fuente: \(source.title)")
+            .accessibilityHint("Abre la página en el navegador")
+            .accessibilityIdentifier("daynote.source")
+        }
     }
 }

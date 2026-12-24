@@ -425,12 +425,14 @@ enum NovaService {
         struct Moment: Encodable { let id: String, date: String, time: String, afterEventId: String?, first: Bool? }
         struct Payload: Encodable {
             let mode = "day-notes"
+            /// Esta app muestra el enlace a la página: Focus puede investigar en internet antes de escribir.
+            let sources = true
             let clientNow: Int, clientTimezone: String, novaPersonality: String, name: String?, perDay: Int
             let events: [BackendEventDTO], tasks: [BackendTaskDTO], history: [BackendHistoryEntry]
             let userMemories: [String], recent: [String], moments: [Moment]
         }
         struct Answer: Decodable { let notes: [DayNoteDraft] }
-        let deadline = ProcessInfo.processInfo.systemUptime + 45
+        let deadline = ProcessInfo.processInfo.systemUptime + 55
         try await requireOpenAIChatRuntime(session: session, deadline: deadline, requiresReview: false, check: runtimeCheck)
         try Task.checkCancellation()
         let clock = DateFormatter()

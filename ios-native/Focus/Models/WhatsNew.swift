@@ -20,22 +20,24 @@ enum WhatsNew {
 
     /// De lo más nuevo a lo más viejo.
     static let releases = [
+        Release(build: 80, features: [.research]),
         Release(build: 79, note: "Corregí las alarmas: en algunos iPhone, la primera que me pedías no quedaba puesta. Y cuando te escribo durante el día, es con algo que puedas usar, no con datos curiosos."),
         Release(build: 78, features: [.bar],
                 note: "Desde ahora te cuento qué cambió en cada actualización. También queda en Ajustes › Novedades."),
-        Release(build: 77, features: [.alarm, .today]),
+        Release(build: 77, features: [.alarm],
+                note: "Si no tienes nada en la agenda, Hoy te lo dice primero. Debajo queda lo importante."),
         Release(build: 75, features: [.leave, .goals, .photo, .style, .shortcuts],
                 note: "Además, en la pantalla de bloqueo ves lo que estás haciendo y qué sigue, y miro el pronóstico antes de recomendarte un día."),
     ]
 
     enum Feature: String, Hashable {
-        case bar, alarm, today, leave, goals, photo, style, shortcuts
+        case research, bar, alarm, leave, goals, photo, style, shortcuts
 
         var title: String {
             switch self {
+            case .research: return "Investigo antes de escribirte"
             case .bar: return "Escríbeme desde cualquier pestaña"
             case .alarm: return "Las alarmas insisten"
-            case .today: return "Hoy, más claro"
             case .leave: return "Te digo cuándo salir"
             case .goals: return "Te ayudo con tus metas"
             case .photo: return "Mándame una foto"
@@ -46,11 +48,11 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .research: return "Cuando te escribo durante el día, primero averiguo en internet algo que te sirva para lo que tienes por delante. Te dejo el enlace, y busco sin tu nombre ni tus datos."
             case .bar: return "La barra para escribir o hablar ahora también está en Tareas y Agenda. Te respondo ahí mismo, mientras miras tu día."
             case .alarm:
                 if #available(iOS 26, *) { return "Si no detienes la alarma, te vuelvo a avisar un minuto después. Y si falta el permiso para que suene, te lo digo." }
                 return "Llegan con un sonido largo que se repite unos 4 minutos, hasta que tocas el aviso. Con el iPhone en silencio no suenan."
-            case .today: return "Si no tienes nada en la agenda, te lo digo primero. Debajo queda lo importante."
             case .leave: return "Si una actividad tiene lugar, calculo el viaje con el tráfico y te aviso a qué hora salir. Lo activas en Hoy."
             case .goals: return "Cada semana te propongo ratos concretos para lo que quieres lograr, y el domingo te cuento cómo te fue."
             case .photo: return "Una invitación, un horario o un calendario de pruebas: te propongo lo que tenga fecha. Es la cámara al lado del micrófono."
@@ -61,9 +63,9 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .research: return "magnifyingglass"
             case .bar: return "square.and.pencil"
             case .alarm: return "alarm"
-            case .today: return "sun.max"
             case .leave: return "car"
             case .goals: return "flag"
             case .photo: return "camera"

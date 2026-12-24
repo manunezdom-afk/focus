@@ -13,6 +13,8 @@ struct NovaMessage: Identifiable, Codable, Hashable {
     var actionLabels: [String]
     /// Un aviso de que el mensaje de arriba no se pudo procesar. `nil` en lo demás.
     var failed: Bool?
+    /// La página de donde salió lo que Focus cuenta, si lo averiguó en internet.
+    var source: WebSource?
 
     init(
         id: UUID = UUID(),
@@ -20,7 +22,8 @@ struct NovaMessage: Identifiable, Codable, Hashable {
         content: String,
         timestamp: Date = Date(),
         actionLabels: [String] = [],
-        failed: Bool? = nil
+        failed: Bool? = nil,
+        source: WebSource? = nil
     ) {
         self.id = id
         self.role = role
@@ -28,6 +31,7 @@ struct NovaMessage: Identifiable, Codable, Hashable {
         self.timestamp = timestamp
         self.actionLabels = actionLabels
         self.failed = failed
+        self.source = source
     }
 }
 
