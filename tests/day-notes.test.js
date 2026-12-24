@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildDayNotesPrompt, executeDayNotes, sanitizeDayNotes, validDayNotes } from '../api/_lib/dayNotes.js'
+import { groundedFindings, namesSomeone, researchDay, RESEARCH_RESERVE_USD, SEARCH_USD } from '../api/_lib/dayResearch.js'
 import { acceptedAdvice, settleOldDays } from '../api/_lib/novaAdvice.js'
 import { buildDateContext } from '../api/_lib/dateContext.js'
 import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
@@ -87,9 +88,9 @@ function database(admission = 'admitted', level = 'normal') {
     return { data: { status: { focus_ai_admit: admission, focus_ai_begin_attempt: 'started', focus_ai_settle_attempt: 'settled', focus_ai_finish: 'completed' }[name], lease_id: 'lease', budget_level: level } }
   } }
 }
-async function run({ admin = database(), call, track = async () => ({ ok: true }) }) {
+async function run({ admin = database(), call, track = async () => ({ ok: true }), research, extra }) {
   const saved = process.env.OPENAI_API_KEY; process.env.OPENAI_API_KEY = 'offline-test'
-  try { return { admin, out: await executeDayNotes({ admin, userId: 'synthetic', requestId: 'notes-1', body: body(), plan: 'free', call, track }) } }
+  try { return { admin, out: await executeDayNotes({ admin, userId: 'synthetic', requestId: 'notes-1', body: body(extra), plan: 'free', call, track, ...(research ? { research } : {}) }) } }
   finally { if (saved === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved }
 }
 const answer = notes => ({ status: 'completed', output_text: JSON.stringify({ notes }), usage: USAGE })
@@ -132,4 +133,87 @@ test('«dale» answers an offer Focus wrote first, not any message without a con
   assert.equal(said('Hoy a las 18:30 puedes pulir una pieza del portafolio. ¿Te lo agendo?').concrete, true)
   assert.equal(said('Hoy a las 18:30 conviene descansar.'), null)
   assert.equal(said('¿Qué tema te da curiosidad?'), null)
+})
+
+const FOUND = [{ id: 'r1', text: 'Corre 4 km el martes y 3,2 km el jueves; camina cuando lo necesites.', site: 'Hal Higdon', url: 'https://www.halhigdon.com/training-programs/10k-training/novice-10k/' }]
+const spent = { input_tokens: 9000, output_tokens: 400, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_tokens: 0, source: 'openai_usage' }
+const finding = { ...note('m1', 'hallazgo', 'Para tus 10 km, esta semana corre 4 km el martes y 3,2 km el jueves; camina cuando lo necesites.'), sourceId: 'r1' }
+
+test('what Focus found on the internet travels with the page it was read on, and nothing else does', () => {
+  const [kept1] = validDayNotes({ notes: [finding] }, body(), context, FOUND)
+  assert.deepEqual(kept1.source, { title: 'Hal Higdon', url: FOUND[0].url })
+  assert.deepEqual(validDayNotes({ notes: [{ ...finding, sourceId: 'r9' }] }, body(), context, FOUND), [], 'invented source')
+  assert.deepEqual(validDayNotes({ notes: [finding] }, body(), context), [], 'nothing was researched')
+  assert.match(buildDayNotesPrompt(body(), context, { findings: FOUND }), /- hallazgo: .*investigacion[\s\S]*Corre 4 km el martes/)
+  assert.doesNotMatch(buildDayNotesPrompt(body(), context), /hallazgo|investigacion/)
+})
+
+test('only pages the search really opened count, whatever the model says it read', () => {
+  const item = (hallazgo, url, sitio = 'Sitio') => ({ hallazgo, sitio, url })
+  const data = { status: 'completed', usage: USAGE, output: [
+    { type: 'web_search_call', action: { type: 'search', sources: [{ url: 'https://www.sitio.cl/plan/?utm_source=openai' }] } },
+    { type: 'message', content: [{ type: 'output_text', annotations: [], text: JSON.stringify({ hallazgos: [
+      item('Corre tres veces por semana y descansa un día entre sesiones. ([sitio.cl](https://sitio.cl/plan))', 'https://sitio.cl/plan#semana-1'),
+      item('Esto no salió de ninguna página que la búsqueda haya abierto.', 'https://otro.cl/plan'),
+      item('Una dirección sin candado no se le muestra a nadie en Focus.', 'http://sitio.cl/plan')] }) }] }] }
+  assert.deepEqual(groundedFindings(data), [{ id: 'r1', text: 'Corre tres veces por semana y descansa un día entre sesiones.', site: 'Sitio', url: 'https://sitio.cl/plan' }])
+})
+
+test('the search never names the person or their people, and says the city only as a place', () => {
+  const about = { name: 'Diego', userMemories: ['gente_ana: Ana es tu hermana', 'Vives en Santiago, Chile'], events: [{ title: 'Cena con Tomás' }] }
+  for (const question of ['plan de 10 km para Diego', 'regalos para Ana', 'restaurante para ir con tomas']) assert.ok(namesSomeone(question, about), question)
+  for (const question of ['plan de 10 km para principiantes', 'conciertos gratis en Santiago este fin de semana', 'ideas de regalo para una hermana']) assert.ok(!namesSomeone(question, about), question)
+})
+
+const responses = (question, seen) => async ({ body: sent }) => {
+  seen.push(sent)
+  if (!sent.tools) return { status: 'completed', output_text: JSON.stringify({ busqueda: question }), usage: USAGE }
+  return { status: 'completed', usage: USAGE, output: [{ type: 'web_search_call', action: { type: 'search', sources: [{ url: FOUND[0].url }] } },
+    { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ hallazgos: [{ hallazgo: FOUND[0].text, sitio: 'Hal Higdon', url: FOUND[0].url }] }) }] }] }
+}
+const investigate = async (question, extra = {}, post) => {
+  const seen = [], prompt = buildDayNotesPrompt(body(extra), context)
+  const out = await researchDay({ body: body(extra), context, country: 'CL', systemPrompt: prompt, model: 'gpt-5.6-luna', apiKey: 'offline-test', reqId: 'r', sensitive: /salud/, post: post || responses(question, seen) })
+  return { out, seen }
+}
+
+test('the search only receives the question, the date and the country', async () => {
+  const { out, seen } = await investigate('plan de 10 km para principiantes', { name: 'Diego', userMemories: ['Quieres correr 10 km', 'Trabajas en una panadería'] })
+  assert.equal(out.outcome, 'found'); assert.deepEqual(out.findings, FOUND)
+  assert.match(JSON.stringify(seen[0]), /panadería/)
+  assert.doesNotMatch(JSON.stringify(seen[1]), /Diego|panadería|Entrevista|Quieres/)
+  assert.equal(seen[1].max_tool_calls, 2); assert.equal(seen[1].store, false)
+  assert.ok(out.costUSD > SEARCH_USD && out.costUSD < RESEARCH_RESERVE_USD)
+})
+
+test('a private question is never searched, and a failure costs what was set aside', async () => {
+  const named = await investigate('regalo para Diego', { name: 'Diego' })
+  assert.equal(named.out.outcome, 'private'); assert.equal(named.seen.length, 1)
+  const nothing = await investigate(null)
+  assert.equal(nothing.out.outcome, 'nothing'); assert.deepEqual(nothing.out.findings, [])
+  const lost = await investigate('', {}, async () => { throw Object.assign(new Error('x'), { name: 'TimeoutError' }) })
+  assert.equal(lost.out.outcome, 'timeout'); assert.equal(lost.out.costUSD, RESEARCH_RESERVE_USD)
+  const refused = await investigate('', {}, async () => { throw Object.assign(new Error('x'), { status: 429 }) })
+  assert.equal(refused.out.costUSD, 0)
+})
+
+test('the app that can show the source gets the research, inside its own cap, and the rest keeps working', async () => {
+  const research = async () => ({ findings: FOUND, costUSD: 0.014, usage: spent, searches: 1, outcome: 'found' })
+  const call = async args => { assert.equal(args.findings.length, 1); return answer([finding]) }
+  const { admin, out } = await run({ call, research, extra: { sources: true } })
+  assert.equal(out.body.notes[0].source.url, FOUND[0].url)
+  assert.deepEqual(admin.calls.map(item => item.name), ['focus_ai_admit', 'focus_ai_begin_attempt', 'focus_ai_settle_attempt', 'focus_ai_begin_attempt', 'focus_ai_settle_attempt', 'focus_ai_finish'])
+  const { p_reserve_usd: reserve, p_policy: policy } = admin.calls[0].args
+  const begun = admin.calls.filter(item => item.name === 'focus_ai_begin_attempt').map(item => item.args)
+  assert.equal(policy.request_budget_usd, 0.05); assert.ok(reserve <= 0.05)
+  assert.deepEqual(begun.map(item => item.p_attempt_index), [0, 1])
+  assert.ok(begun.reduce((sum, item) => sum + item.p_reserve_usd, 0) <= reserve + 1e-9)
+  assert.ok(admin.calls.at(-1).args.p_actual_usd > 0.014)
+
+  const older = await run({ research: async () => assert.fail('an app without links never researches'), call: async args => { assert.deepEqual(args.findings, []); return answer([note('m1', 'animo', 'Antes de la entrevista, prepara una pregunta concreta sobre el equipo.')]) } })
+  assert.equal(older.out.body.notes.length, 1); assert.equal(older.admin.calls[0].args.p_policy.request_budget_usd, 0.01)
+  const saving = await run({ admin: database('admitted', 'alert'), extra: { sources: true }, research: async () => assert.fail('the search is the first thing to go'), call: async () => answer([note('m1', 'animo', 'Antes de la entrevista, prepara una pregunta concreta sobre el equipo.')]) })
+  assert.equal(saving.out.body.notes.length, 1)
+  const empty = await run({ extra: { sources: true }, research: async () => ({ findings: [], costUSD: 0.012, usage: spent, searches: 1, outcome: 'empty' }), call: async () => answer([note('m1', 'animo', 'Antes de la entrevista, prepara una pregunta concreta sobre el equipo.')]) })
+  assert.equal(empty.out.httpStatus, 200); assert.equal(empty.out.body.notes[0].source, undefined)
 })

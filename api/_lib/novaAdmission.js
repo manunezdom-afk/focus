@@ -21,7 +21,10 @@ export function budgetAlertPercentages() {
 // Chat reservations include both attempts. The separate photo endpoint keeps
 // its own per-request limit but counts toward the same daily and 30-day totals.
 const chatRequestCap = () => numeric('AI_MAX_COST_PER_REQUEST_USD', 0.01, 0.01)
-export function admissionPolicy({ photo = false } = {}) {
+// Buscar en internet cuesta más que escribir: US$0,01 por búsqueda. Tope propio por pedido,
+// dentro de los mismos totales por día y por mes.
+const researchRequestCap = () => numeric('AI_MAX_COST_PER_RESEARCH_USD', 0.05, 0.05)
+export function admissionPolicy({ photo = false, research = false } = {}) {
   return {
     // Conversar es responder corto y seguido («sí», «a las 5», «bórrala»): con 5 por
     // minuto se cortaba una charla normal. El gasto lo limitan los topes de abajo.
@@ -33,7 +36,7 @@ export function admissionPolicy({ photo = false } = {}) {
     // Red de seguridad por persona, invisible en uso normal: 30 mensajes cuestan unos
     // US$0,03. Un entorno no puede subirla; así nadie agota solo el total de todos.
     user_daily_budget_usd: numeric('AI_USER_DAILY_BUDGET_USD', 0.15, 0.15), user_monthly_budget_usd: numeric('AI_USER_MONTHLY_BUDGET_USD', 1.50, 1.50),
-    request_budget_usd: photo ? numeric('AI_MAX_COST_PER_REQUEST_USD', 0.05, 0.05) : chatRequestCap(),
+    request_budget_usd: photo ? numeric('AI_MAX_COST_PER_REQUEST_USD', 0.05, 0.05) : research ? researchRequestCap() : chatRequestCap(),
     sol_daily_budget_usd: numeric('AI_SOL_DAILY_BUDGET_USD', 0.50, 100),
     sol_monthly_budget_usd: numeric('AI_SOL_MONTHLY_BUDGET_USD', 3, 1000),
     sol_user_daily_requests: Math.floor(numeric('AI_SOL_USER_DAILY_REQUESTS', 2, 100)),
@@ -169,9 +172,9 @@ export async function recoverNovaReplay({ admin, userId, requestId, message, act
     return unavailable()
   }
 }
-export async function admitNovaRequest({ admin, userId, requestId, message, actionType, plan, reserveUSD, modelAttemptsRequired = false }) {
+export async function admitNovaRequest({ admin, userId, requestId, message, actionType, plan, reserveUSD, modelAttemptsRequired = false, research = false }) {
   if (!paidAICallsEnabled()) return { status: 'unavailable', reason: 'paid_ai_disabled' }
-  const policy = { ...admissionPolicy({ photo: actionType === ACTION_TYPES.PHOTO_ANALYSIS }), model_attempts_required: modelAttemptsRequired }
+  const policy = { ...admissionPolicy({ photo: actionType === ACTION_TYPES.PHOTO_ANALYSIS, research }), model_attempts_required: modelAttemptsRequired }
   if (reserveUSD > policy.request_budget_usd) return { status: 'budget', budget_level: 'blocked' }
   if (!policy.alert_percentages.length || policy.economy_percent <= 0 || policy.sol_share_alert_percent <= 0) return { status: 'unavailable', reason: 'invalid_alert_policy' }
   if (['daily_budget_usd','monthly_budget_usd','user_daily_budget_usd','user_monthly_budget_usd','request_budget_usd'].some(key => policy[key] <= 0)) return { status: 'budget', budget_level: 'blocked' }

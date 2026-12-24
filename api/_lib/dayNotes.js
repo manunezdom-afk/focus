@@ -18,15 +18,16 @@ import { calculateAICost, getModelPricing } from './aiPricing.js'
 import { ACTION_TYPES } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { admissionResponse, cityOf, homeAmong, providerEvidence, unavailable, usageFor } from './novaRuntime.js'
+import { RESEARCH_RESERVE_USD, researchDay } from './dayResearch.js'
 import { admitNovaRequest, beginNovaAttempt, finishNovaRequest, reserveAttemptCost, reserveRequestCost, settleNovaAttempt } from './novaAdmission.js'
 
 export const DAY_NOTE_KINDS = Object.freeze(['seguimiento', 'idea', 'dato', 'conocer', 'animo'])
 const REQUEST = 'Escribe los mensajes de Focus para estos momentos.'
-const dayNotesSchema = moments => ({ name: 'focus_day_notes', strict: true, schema: {
+const dayNotesSchema = (moments, findings = []) => ({ name: 'focus_day_notes', strict: true, schema: {
   type: 'object', additionalProperties: false, required: ['notes'], properties: { notes: { type: 'array', items: {
-    type: 'object', additionalProperties: false, required: ['moment', 'kind', 'eventId', 'text'], properties: {
-      moment: { type: 'string', enum: moments.map(item => item.id) }, kind: { type: 'string', enum: [...DAY_NOTE_KINDS] },
-      eventId: { type: ['string', 'null'] }, text: { type: 'string' } } } } } } })
+    type: 'object', additionalProperties: false, required: ['moment', 'kind', 'eventId', ...(findings.length ? ['sourceId'] : []), 'text'], properties: {
+      moment: { type: 'string', enum: moments.map(item => item.id) }, kind: { type: 'string', enum: [...DAY_NOTE_KINDS, ...(findings.length ? ['hallazgo'] : [])] },
+      eventId: { type: ['string', 'null'] }, ...(findings.length ? { sourceId: { type: ['string', 'null'], enum: [...findings.map(item => item.id), null] } } : {}), text: { type: 'string' } } } } } } })
 /** Cuándo termina una actividad; sin término guardado se cuenta una hora. */
 const span = event => {
   const [start, rangeEnd] = String(event?.time || '').split(/\s+-\s+/)
@@ -49,11 +50,13 @@ export function sanitizeDayNotes(raw) {
     .map(item => ({ id: item.id, date: item.date, time: item.time, ...(ended(item.afterEventId, item) ? { afterEventId: item.afterEventId } : {}), ...(item.first === true ? { first: true } : {}) }))
   if (!moments.length || new Set(moments.map(item => item.id)).size !== moments.length) return { error: 'invalid_moments' }
   return { body: { ...body, moments, name: line(raw.name, 40),
+    // Solo la app que sabe mostrar el enlace a la página recibe lo que se averiguó en internet.
+    sources: raw.sources === true,
     perDay: Number.isInteger(raw.perDay) ? Math.min(Math.max(raw.perDay, 1), 3) : 3,
     recent: (Array.isArray(raw.recent) ? raw.recent : []).slice(-14).map(item => line(item, 240)).filter(Boolean) } }
 }
 
-export function buildDayNotesPrompt(body, context, { events = body.events, tasks = body.tasks, history = body.history, memories = body.userMemories, slots = freeSlots(body.events, context, '', body.userMemories) } = {}) {
+export function buildDayNotesPrompt(body, context, { events = body.events, tasks = body.tasks, history = body.history, memories = body.userMemories, slots = freeSlots(body.events, context, '', body.userMemories), findings = [] } = {}) {
   const day = date => !date ? null : date === addCivilDays(context.todayISO, -1) ? 'ayer' : date < context.todayISO ? `el ${dayLabel(date, {})} pasado` : dayLabel(date, context)
   const title = id => body.events.find(event => event.id === id)?.title
   const unknown = missingTopics(memories).slice(0, 4).map(topic => topic.about)
@@ -66,6 +69,7 @@ export function buildDayNotesPrompt(body, context, { events = body.events, tasks
     agenda: events.map(event => ({ id: event.id, titulo: event.title, dia: day(event.date), hora: event.time, ...(event.endTime ? { termina: event.endTime } : {}) })),
     tareas: tasks.filter(task => !task.done).map(task => `${task.label}${task.date ? ` (${day(task.date)})` : ''}`),
     ...(slots ? { huecosLibres: slots } : {}), yaLeEscribiste: body.recent,
+    ...(findings.length ? { investigacion: findings.map(item => ({ id: item.id, hallazgo: item.text, sitio: item.site })) } : {}),
     momentos: body.moments.map(item => ({ id: item.id, cuando: `${dayLabel(item.date, {})} ${item.date} ${item.time}`, ...(item.afterEventId ? { reciénTermina: title(item.afterEventId), eventId: item.afterEventId } : {}), ...(item.first ? { primerMensaje: true } : {}) })) }
   return `Eres Focus, el asistente personal de esta persona. Hoy le escribes TÚ primero, sin que te lo pida: como alguien cercano que se acuerda de lo que ella cuenta. Redacta mensajes cortos para algunos de los MOMENTOS que recibes. Llegan como aviso al teléfono y quedan en el chat, donde puede responderte.
 
@@ -75,7 +79,8 @@ QUÉ ESCRIBIR (kind)
   Si propones algo al aire libre, mira clima (pronóstico de su ciudad): con lluvia probable, propón otra cosa; no des un pronóstico de un día que no aparece ahí.
   Si en fechas viene un feriado, un fin de semana largo o una fecha especial en los próximos días y la tiene libre, la idea puede ser un panorama para ESE día que calce con sus gustos y con la estación, en una ciudad, balneario, barrio o parque muy conocido y de verdad cerca de donde vive (loQueSabes); sin hora, y termina con «¿Te ayudo a organizarlo?». Si no sabes dónde vive, no nombres lugares. No llames feriado a un día que no lo dice ahí.
 - dato: un truco para algo que ELLA hace, entrena, estudia o tiene por delante (agenda, tareas, metas): qué hacer distinto y para qué, con la técnica concreta que le daría alguien con experiencia en eso. «En el ensayo de hoy, repite lento solo el cambio de acordes que se te traba, no la canción entera: ahí se pierde el ritmo.» El ejemplo muestra la forma: busca el tuyo. PROHIBIDA la trivia, lo que solo sirve para saberlo: cómo se llama algo, reglas, definiciones, historia, récords, curiosidades. Si solo sabes que un tema le gusta y no qué hace con él, no hay dato: pregúntale por eso («conocer»). SOLO conocimiento general asentado que sabes con certeza: nada de noticias, estadísticas, citas textuales, precios, horarios de lugares ni «estudios demuestran».
-- conocer: una pregunta concreta y fácil de contestar para conocerla mejor, sobre UNO de loQueNoSabes o sobre alguien que aparece en su agenda y no sabes quién es («¿Quién es Ana, con la que almuerzas el jueves?»). Nunca sobre algo que ya está en loQueSabes. Con tres o más temas en loQueNoSabes, incluye una al día.
+${findings.length ? `- hallazgo: lo mejor de investigacion, que averiguaste en internet para ella. Es el mensaje más valioso del día: escribe UNO, en el primer momento en que todavía le sirva, con el hallazgo más concreto (cantidades, pasos, lugar y hora), no el más general. Si todos son obvios, ninguno. Cuenta lo concreto (qué hacer y cuánto; o qué, cuándo, dónde y a qué precio) para que le sirva sin abrir nada, y por qué se lo cuentas a ella. Hasta 280 caracteres. Nada que no diga el hallazgo. Pon su id en sourceId (null en los demás tipos).
+` : ''}- conocer: una pregunta concreta y fácil de contestar para conocerla mejor, sobre UNO de loQueNoSabes o sobre alguien que aparece en su agenda y no sabes quién es («¿Quién es Ana, con la que almuerzas el jueves?»). Nunca sobre algo que ya está en loQueSabes. Con tres o más temas en loQueNoSabes, incluye una al día.
 - animo: antes de algo importante para ella, un consejo breve y práctico para ESO («llega con una pregunta preparada para ellos»). Nunca frases hechas, ni elogios sobre cosas que no sabes.
 
 CÓMO
@@ -104,19 +109,20 @@ function alike(a, b) {
 // La app ya no envía recuerdos sensibles; esto cubre lo que aparezca en la agenda o el chat.
 const sensitive = /\b(?:salud|diagnostic\w*|enfermedad\w*|cancer|embaraz\w*|psicolog\w*|psiquiatr\w*|terapia|terapeuta|depresi\w*|ansiedad|medicament\w*|pastillas?|deudas?|sueldo|banco|credito|sexual\w*|religi\w*|iglesia|politic\w*|elecciones|divorcio|duelo|funeral|suicid\w*)\b/
 /** Solo pasa lo que se puede mostrar en la pantalla de bloqueo sin revisar. */
-export function validDayNotes(payload, body, context) {
+export function validDayNotes(payload, body, context, findings = []) {
   const moments = new Map(body.moments.map(item => [item.id, item])), events = new Map(body.events.map(event => [event.id, event]))
   const accepted = [], used = new Set(), perDay = new Map()
   for (const raw of Array.isArray(payload?.notes) ? payload.notes : []) {
     const moment = moments.get(raw?.moment)
-    if (!moment || used.has(moment.id) || !DAY_NOTE_KINDS.includes(raw.kind) || typeof raw.text !== 'string') continue
+    const source = findings.find(item => item.id === raw?.sourceId)
+    if (!moment || used.has(moment.id) || !(raw.kind === 'hallazgo' ? source : DAY_NOTE_KINDS.includes(raw.kind)) || typeof raw.text !== 'string') continue
     // «Hoy» y «mañana» se leen desde el día en que llega, no desde que se escribió.
     const reading = { todayISO: moment.date, tomorrow: addCivilDays(moment.date, 1), dayAfter: addCivilDays(moment.date, 2) }
     const text = fixDayNames(neutralizeSpanish(line(raw.text, 400)), reading)
     const said = norm(text)
-    if (text.length < 20 || text.length > 260 || claimsDone(text) || leaksInstructions(text) || sensitive.test(said)
+    if (text.length < 20 || text.length > (source ? 300 : 260) || claimsDone(text) || leaksInstructions(text) || sensitive.test(said)
       || /https?:|www\.|\b(?:nova|hilante|openai|chatgpt|inteligencia artificial|segun tus datos|estudios (?:demuestran|muestran)|hola)\b/.test(said)
-      || /[{}[\]<>]|\d+(?:[.,]\d+)?\s?%/.test(text)) continue
+      || /[{}[\]<>]/.test(text) || !source && /\d+(?:[.,]\d+)?\s?%/.test(text)) continue
     // Lo escrito para otro día suele contar «mañana» desde hoy: llegaría corrido.
     if (moment.date !== context.todayISO && /(?<!\b(?:la|esta|cada|una) )\bmanana\b/.test(said)) continue
     // Preguntar cómo le fue antes de que termine, o proponer una hora que ya pasó u ocupada.
@@ -136,19 +142,20 @@ export function validDayNotes(payload, body, context) {
     const named = body.events.filter(event => event.title.length >= 4 && said.includes(norm(event.title)))
       .sort((a, b) => Math.abs(Date.parse(a.date) - Date.parse(moment.date)) - Math.abs(Date.parse(b.date) - Date.parse(moment.date)))[0]
     const eventId = events.has(raw.eventId) ? raw.eventId : named?.id || moment.afterEventId || null
-    accepted.push({ moment: moment.id, kind: raw.kind, text, eventId })
+    accepted.push({ moment: moment.id, kind: raw.kind, text, eventId, ...(source ? { source: { title: source.site, url: source.url } } : {}) })
     used.add(moment.id); perDay.set(moment.date, [...sameDay, raw.kind])
   }
   return accepted
 }
 
-function prepare(body, context, route) {
-  const parts = { events: [...body.events].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 30), tasks: body.tasks.slice(0, 15), history: [...body.history], memories: [...body.userMemories], slots: freeSlots(body.events, context, '', body.userMemories) }
+function prepare(body, context, route, findings = []) {
+  const parts = { events: [...body.events].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 30), tasks: body.tasks.slice(0, 15), history: [...body.history], memories: [...body.userMemories], slots: freeSlots(body.events, context, '', body.userMemories), findings }
+  const { schema } = dayNotesSchema(body.moments, findings)
   while (true) {
     const systemPrompt = buildDayNotesPrompt(body, context, parts)
     try {
-      boundNovaInput({ systemPrompt, message: REQUEST, history: [], schema: dayNotesSchema(body.moments).schema, maxInputTokens: route.maxInputTokens })
-      return { ...route, systemPrompt, inputTokens: novaInputUpperBound({ systemPrompt, message: REQUEST, history: [], schema: dayNotesSchema(body.moments).schema }) }
+      boundNovaInput({ systemPrompt, message: REQUEST, history: [], schema, maxInputTokens: route.maxInputTokens })
+      return { ...route, systemPrompt, inputTokens: novaInputUpperBound({ systemPrompt, message: REQUEST, history: [], schema }) }
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
       if (parts.events.length > 12) parts.events.pop()
@@ -162,60 +169,85 @@ function prepare(body, context, route) {
   }
 }
 
-export function callDayNotes({ moments, systemPrompt, model, apiKey, reqId, signal, timeoutMs, maxOutputTokens }) {
+export function callDayNotes({ moments, findings = [], systemPrompt, model, apiKey, reqId, signal, timeoutMs, maxOutputTokens }) {
   const { instructions, context } = splitNovaSystemPrompt(systemPrompt)
   return postOpenAIResponse({ apiKey, reqId, signal, timeoutMs, body: { model, store: false, service_tier: 'default', truncation: 'disabled',
     max_output_tokens: maxOutputTokens, reasoning: { effort: 'low' },
     input: [{ role: 'developer', content: [{ type: 'input_text', text: instructions }] }, { role: 'user', content: context }, { role: 'user', content: REQUEST }],
-    text: { format: { type: 'json_schema', ...dayNotesSchema(moments) } } } })
+    text: { format: { type: 'json_schema', ...dayNotesSchema(moments, findings) } } } })
 }
 
-/** Un intento, con la misma admisión, reserva y registro de gasto que un mensaje. */
-export async function executeDayNotes({ admin, userId, requestId, body, plan, call = callDayNotes, track = trackAIUsageEvent, forecast = null } = {}) {
-  if (!paidAICallsEnabled() || !process.env.OPENAI_API_KEY?.trim()) return unavailable(requestId)
-  const started = Date.now(), context = buildDateContext(body.clientNow, body.clientTimezone)
-  const home = forecast ? cityOf(homeAmong(body.userMemories)) : null
-  if (home) body.weather = await forecast(home, { country: countryOf(context.tz, body.userMemories) })
-  let route, reserveUSD
+/** Una llamada pagada: autoriza, llama, anota lo que costó y cierra. `null` si no se pudo. */
+async function attempt({ admin, userId, requestId, leaseId, index, route, reason, reserveUSD, track, run }) {
+  const authorization = await beginNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: index, route: { ...route, reason }, reserveUSD })
+  if (authorization.status !== 'started') return { value: null, costUSD: 0 }
+  const at = Date.now(), { value = null, failed = false, data, usage = usageFor(data), costUSD, extra } = await run()
+  let spent = costUSD ?? reserveUSD, recorded
   try {
-    route = { ...prepare(body, context, novaTierRoute('luna', true)), reasoningEffort: 'low', timeoutMs: 25000, routeReason: 'day_notes' }
+    recorded = await track({ admin, userId, action_type: ACTION_TYPES.NOVA_MESSAGE, endpoint: 'focus-assistant', model: route.model, usage,
+      cost_override_usd: spent, success: !failed, error_type: failed ? 'provider_error' : null, duration_ms: Date.now() - at,
+      metadata: { request_id: requestId, admission_lease_id: leaseId, provider: 'openai', provider_response_id: providerEvidence(data)?.responseId,
+        provider_model: providerEvidence(data)?.model, tier: route.tier, reasoning_effort: 'low', service_tier: 'default', retry_attempt: 0,
+        routing_reason: reason, cost_basis: costUSD === undefined ? 'reservation' : 'provider_usage', action_count: 0, ...extra } })
+  } catch { recorded = { ok: false } }
+  if (recorded?.ok !== true) spent = Math.max(spent, reserveUSD)
+  const settled = await settleNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: index, actualUSD: spent, outcome: failed || recorded?.ok !== true ? 'failed' : 'success' })
+  return { value: !failed && recorded?.ok === true && settled.status === 'settled' ? value : null, costUSD: spent }
+}
+
+/** Un pedido, con la misma admisión, reserva y registro de gasto que un mensaje. */
+export async function executeDayNotes({ admin, userId, requestId, body, plan, call = callDayNotes, research = researchDay, track = trackAIUsageEvent, forecast = null } = {}) {
+  if (!paidAICallsEnabled() || !process.env.OPENAI_API_KEY?.trim()) return unavailable(requestId)
+  const started = Date.now(), context = buildDateContext(body.clientNow, body.clientTimezone), apiKey = process.env.OPENAI_API_KEY.trim()
+  const home = forecast ? cityOf(homeAmong(body.userMemories)) : null, country = countryOf(context.tz, body.userMemories)
+  if (home) body.weather = await forecast(home, { country })
+  const routed = findings => ({ ...prepare(body, context, novaTierRoute('luna', true), findings), reasoningEffort: 'low', timeoutMs: body.sources ? 20000 : 25000 })
+  let route, writeUSD
+  try {
+    route = routed([])
     if (!getModelPricing(route.model, { requireCurrent: true })) return unavailable(requestId)
-    reserveUSD = reserveRequestCost([route])
+    writeUSD = reserveRequestCost([route])
   } catch { return unavailable(requestId) }
-  const admission = await admitNovaRequest({ admin, userId, requestId, message: REQUEST, actionType: ACTION_TYPES.NOVA_MESSAGE, plan, reserveUSD, modelAttemptsRequired: true })
+  // Lo averiguado agranda lo que se lee al escribir: se aparta el tope de un mensaje completo.
+  const writeCap = Math.max(writeUSD, 0.01), admit = (reserveUSD, wanted) => admitNovaRequest({ admin, userId, requestId, message: REQUEST,
+    actionType: ACTION_TYPES.NOVA_MESSAGE, plan, reserveUSD, modelAttemptsRequired: true, ...(wanted ? { research: true } : {}) })
+  let investigates = body.sources === true, admission = await admit(investigates ? RESEARCH_RESERVE_USD + writeCap : writeUSD, investigates)
+  // Sin lugar para investigar, los mensajes se escriben igual.
+  if (investigates && admission.status === 'budget') { investigates = false; admission = await admit(writeUSD, false) }
   if (admission.status !== 'admitted') return admissionResponse(admission, requestId, plan, body.clientTimezone)
-  const leaseId = admission.lease_id, attemptReserve = reserveAttemptCost(route)
+  const leaseId = admission.lease_id, paid = { admin, userId, requestId, leaseId, track }
+  let response = unavailable(requestId), actualUSD = 0, findings = [], outcome = 'off'
   // Con el presupuesto del día casi agotado, lo que queda es para conversar.
-  const authorization = admission.budget_level === 'economy' ? { status: 'budget' }
-    : await beginNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: 0, route: { ...route, reason: 'day_notes' }, reserveUSD: attemptReserve })
-  let response = unavailable(requestId), actualUSD = 0
-  if (authorization.status === 'started') {
-    let data, notes, failure
-    const at = Date.now()
-    try {
-      data = await call({ model: route.model, apiKey: process.env.OPENAI_API_KEY.trim(), reqId: requestId, systemPrompt: route.systemPrompt, moments: body.moments,
-        maxOutputTokens: route.maxOutputTokens, timeoutMs: route.timeoutMs, signal: AbortSignal.timeout(route.timeoutMs) })
-      notes = validDayNotes(JSON.parse(extractResponsesText(data)), body, context)
-    } catch (error) { failure = error }
-    const usage = usageFor(data), known = usage.source !== 'unavailable'
-    actualUSD = known ? calculateAICost({ model: route.model, ...usage, at: new Date(at) }).cost_usd_unrounded : attemptReserve
-    let recorded
-    try {
-      recorded = await track({ admin, userId, action_type: ACTION_TYPES.NOVA_MESSAGE, endpoint: 'focus-assistant', model: route.model, usage,
-        cost_override_usd: actualUSD, success: !failure, error_type: failure ? 'provider_error' : null, duration_ms: Date.now() - at,
-        metadata: { request_id: requestId, admission_lease_id: leaseId, provider: 'openai', provider_response_id: providerEvidence(data)?.responseId,
-          provider_model: providerEvidence(data)?.model, tier: route.tier, reasoning_effort: 'low', service_tier: 'default', retry_attempt: 0,
-          routing_reason: 'day_notes', cost_basis: known ? 'provider_usage' : 'reservation', action_count: 0 } })
-    } catch { recorded = { ok: false } }
-    if (recorded?.ok !== true) actualUSD = Math.max(actualUSD, attemptReserve)
-    const settled = await settleNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: 0, actualUSD, outcome: failure || recorded?.ok !== true ? 'failed' : 'success' })
-    if (!failure && recorded?.ok === true && settled.status === 'settled') {
-      response = { httpStatus: 200, body: { requestId, notes, actions: [], proposed_actions: [] } }
+  if (admission.budget_level !== 'economy') {
+    // Investigar es lo primero que se deja cuando el presupuesto pasa de tres cuartos.
+    if (investigates && !['normal', undefined].includes(admission.budget_level)) investigates = false
+    if (investigates) {
+      const found = await attempt({ ...paid, index: 0, route, reason: 'day_research', reserveUSD: RESEARCH_RESERVE_USD, run: async () => {
+        const result = await research({ body, context, country, systemPrompt: route.systemPrompt, model: route.model, apiKey, reqId: requestId, sensitive })
+        outcome = result.outcome
+        return { value: result.findings, usage: result.usage, costUSD: result.costUSD }
+      } })
+      actualUSD += found.costUSD
+      try { if (found.value?.length) { route = routed(found.value); findings = found.value } } catch { findings = [] }
     }
+    const notes = await attempt({ ...paid, index: investigates ? 1 : 0, route, reason: 'day_notes', reserveUSD: findings.length ? writeCap : writeUSD, run: async () => {
+      let data, value, failed = false
+      const at = Date.now()
+      try {
+        data = await call({ model: route.model, apiKey, reqId: requestId, systemPrompt: route.systemPrompt, moments: body.moments, findings,
+          maxOutputTokens: route.maxOutputTokens, timeoutMs: route.timeoutMs, signal: AbortSignal.timeout(route.timeoutMs) })
+        value = validDayNotes(JSON.parse(extractResponsesText(data)), body, context, findings)
+      } catch { failed = true }
+      const usage = usageFor(data)
+      return { value, failed, data, usage, ...(usage.source !== 'unavailable' ? { costUSD: calculateAICost({ model: route.model, ...usage, at: new Date(at) }).cost_usd_unrounded } : {}) }
+    } })
+    actualUSD += notes.costUSD
+    if (notes.value) response = { httpStatus: 200, body: { requestId, notes: notes.value, actions: [], proposed_actions: [] } }
   }
   if (response.httpStatus === 503) response.body = { ...response.body, request_completed: true, request_retryable: true }
   const finished = await finishNovaRequest({ admin, userId, requestId, leaseId, response, actualUSD, outcome: response.httpStatus === 200 ? 'success' : 'failed' })
   console.info('[day_notes]', JSON.stringify({ request_id: requestId, status: response.httpStatus, notes: response.body.notes?.length || 0,
+    research: outcome, sourced: response.body.notes?.filter(note => note.source).length || 0,
     total_ms: Date.now() - started, estimated_cost_usd: Math.round(actualUSD * 1e9) / 1e9 }))
   return finished.status === 'completed' ? response : unavailable(requestId)
 }
