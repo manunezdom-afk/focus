@@ -6876,8 +6876,9 @@ final class FocusDataStore: ObservableObject {
             let notes = wantsNotes ? self.dayNotes.notes.filter { $0.status == .scheduled && $0.at > Date() && $0.stillApplies(to: self.events) } : []
             // El permiso se pide cuando hay algo que avisar: una actividad con hora o un
             // mensaje de Focus. Los pendientes y consejos esperan a que ya exista. Con
-            // los avisos apagados, una alarma que el iPhone puede poner no lo necesita.
-            let ringsAlone = !self.settings.remindersEnabled && [.authorized, .notDetermined].contains(AlarmService.shared.access)
+            // los avisos apagados, una alarma que el iPhone ya puede poner no lo necesita. Mientras
+            // eso no se sabe, sí: si la pregunta de las alarmas no llega, queda la notificación.
+            let ringsAlone = !self.settings.remindersEnabled && AlarmService.shared.access == .authorized
             let leaves = self.settings.leaveAlertsOn && !self.trips.isEmpty
             let hasReminders = leaves || !ringsAlone
                 && !LocalNotificationService.plannedWindow(events: events, now: Date(), capacity: 1, standard: standard).isEmpty

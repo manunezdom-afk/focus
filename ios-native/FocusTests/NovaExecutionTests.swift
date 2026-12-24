@@ -3320,6 +3320,45 @@ extension NovaExecutionTests {
         }
     }
 
+    /// Hay iPhone donde el permiso de alarmas sigue «sin decidir» después de aceptarlo: ahí la primera
+    /// alarma no se ponía y Focus seguía prometiendo que iba a sonar.
+    func testTheAnswerToTheAlarmQuestionCountsWhenTheIPhoneStillSaysUndecided() {
+        XCTAssertEqual(AlarmService.settled(.notDetermined, answered: .authorized), .authorized)
+        XCTAssertEqual(AlarmService.settled(.notDetermined, answered: .denied), .denied, "No la pondrá: queda la notificación, y se dice")
+        XCTAssertEqual(AlarmService.settled(.notDetermined, answered: nil), .notDetermined, "Todavía no se le pregunta")
+        XCTAssertEqual(AlarmService.settled(.denied, answered: .authorized), .denied, "Lo quitó después en Ajustes")
+        XCTAssertEqual(AlarmService.settled(.authorized, answered: .denied), .authorized, "Lo dio después en Ajustes")
+    }
+
+    /// Con los avisos apagados y sin saber si el iPhone pondrá la alarma, tiene que quedar la notificación.
+    func testTheFirstAlarmAlsoAsksForNotifications() async throws {
+        AlarmService.testAccess = .notDetermined
+        LocalNotificationService.testStatus = .notDetermined
+        defer { AlarmService.testAccess = nil; LocalNotificationService.testStatus = nil }
+        LocalNotificationService.testRequests = 0
+        func settle() async throws { try await Task.sleep(for: .milliseconds(400)) }
+        let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false)
+        store.events = []
+        store.updateSettings { $0.remindersEnabled = false; $0.dayNotesEnabled = false; $0.proactiveAdviceEnabled = nil; $0.morningSummaryEnabled = nil }
+        try await settle()
+        XCTAssertEqual(LocalNotificationService.testRequests, 0, "Nada que avisar: no se molesta a nadie")
+        store.addEvent(FocusEvent(title: "Despertar", startTime: Date().addingTimeInterval(36_000), reminderOffsets: [0], alarm: true))
+        try await settle()
+        XCTAssertGreaterThan(LocalNotificationService.testRequests, 0)
+        // Con la alarma ya permitida, no hace falta.
+        store.events = []
+        store.bootstrapLocalNotifications()
+        try await settle()
+        AlarmService.testAccess = .authorized
+        LocalNotificationService.testRequests = 0
+        store.addEvent(FocusEvent(title: "Despertar", startTime: Date().addingTimeInterval(36_000), reminderOffsets: [0], alarm: true))
+        try await settle()
+        XCTAssertEqual(LocalNotificationService.testRequests, 0)
+        store.events = []
+        store.bootstrapLocalNotifications()
+        try await settle()
+    }
+
     /// Con los avisos apagados, «despiértame» igual avisa: es un pedido aparte. En un
     /// iPhone sin alarmas decía que llegaría una notificación que nadie programaba.
     func testAnAlarmAlertsEvenWithTheOtherAlertsOff() throws {
@@ -3518,7 +3557,10 @@ extension NovaExecutionTests {
         defer { AlarmService.testAccess = nil }
         let store = store()
         store.settings.notificationsEnabled = true
-        store.receiveNovaResult(response([soon("Dentista", in: 600)], requestID: UUID().uuidString), userText: "dentista en 10 horas")
+        // Mañana a las 10: media hora después sigue siendo el mismo día, corra a la hora que corra.
+        let calendar = Calendar.current
+        let tomorrow = try XCTUnwrap(calendar.date(byAdding: DateComponents(day: 1, hour: 10), to: calendar.startOfDay(for: Date())))
+        store.receiveNovaResult(response([soon("Dentista", in: tomorrow.timeIntervalSinceNow / 60)], requestID: UUID().uuidString), userText: "dentista mañana a las 10")
         let id = try XCTUnwrap(store.events.first?.id)
         func change(_ text: String, time: String? = nil, offsets: [Int]? = nil, alarm: Bool? = nil) -> String? {
             let updates = BackendEventUpdates(title: nil, timeString: time, endTimeString: nil, dateString: nil, location: nil,

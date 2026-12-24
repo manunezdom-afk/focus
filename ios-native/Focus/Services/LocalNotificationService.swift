@@ -372,7 +372,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     @discardableResult
     func requestAuthorization() async -> UNAuthorizationStatus {
         #if DEBUG
-        if let status = Self.testStatus { return status }
+        if let status = Self.testStatus { Self.testRequests += 1; return status }
         #endif
         let center = UNUserNotificationCenter.current()
         let current = await center.notificationSettings().authorizationStatus
@@ -405,6 +405,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
 
     #if DEBUG
     static var testStatus: UNAuthorizationStatus?
+    static var testRequests = 0
     #endif
 
     // MARK: - Scheduling

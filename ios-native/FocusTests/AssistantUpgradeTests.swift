@@ -196,11 +196,13 @@ final class AssistantUpgradeTests: XCTestCase {
         XCTAssertEqual(WhatsNew.releases.map(\.build), WhatsNew.releases.map(\.build).sorted(by: >))
         let features = WhatsNew.releases.flatMap(\.features)
         XCTAssertEqual(Set(features).count, features.count, "Cada novedad se cuenta una vez")
-        XCTAssertTrue(WhatsNew.releases.allSatisfy { !$0.features.isEmpty })
+        XCTAssertTrue(WhatsNew.releases.allSatisfy { !$0.features.isEmpty || $0.note != nil })
     }
 
     func testEachPersonSeesOnlyWhatTheyMissed() {
         XCTAssertEqual(WhatsNew.features(since: 77), [.bar])
+        XCTAssertTrue(WhatsNew.features(since: 78).isEmpty)
+        XCTAssertEqual(WhatsNew.notes(since: 78).count, 1, "Una build que solo corrige algo también lo cuenta")
         XCTAssertEqual(WhatsNew.features(since: 75), [.bar, .alarm, .today], "Quien se saltó una build ve también lo de esa")
         XCTAssertEqual(WhatsNew.features(since: 76), WhatsNew.features(since: 75))
         XCTAssertTrue(WhatsNew.features(since: WhatsNew.current).isEmpty)

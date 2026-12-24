@@ -61,7 +61,8 @@ final class CaptureDockUITests: FocusUITestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20))
         input.typeText("Hoy tengo fútbol a las 21:00")
         screenshot("Agenda, escribiendo")
-        XCTAssertTrue(day(1).isHittable, "Se sigue viendo la agenda mientras se escribe")
+        // En un iPhone chico la tira de días queda más arriba: se ve el día elegido.
+        XCTAssertTrue(app.staticTexts["Mañana"].firstMatch.isHittable, "Se sigue viendo la agenda mientras se escribe")
         element("capture.send").tap()
         let result = element("capture.result")
         XCTAssertTrue(result.waitForExistence(timeout: 30), app.debugDescription)

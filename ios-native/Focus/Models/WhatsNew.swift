@@ -11,7 +11,8 @@ enum WhatsNew {
     struct Release: Identifiable {
         /// La build que lo estrena.
         let build: Int
-        let features: [Feature]
+        /// Vacío si la build solo corrige algo: lo cuenta la nota.
+        var features: [Feature] = []
         /// Algo más que contar, sin su propia tarjeta.
         var note: String?
         var id: Int { build }
@@ -19,6 +20,7 @@ enum WhatsNew {
 
     /// De lo más nuevo a lo más viejo.
     static let releases = [
+        Release(build: 79, note: "Corregí las alarmas: en algunos iPhone, la primera que me pedías no quedaba puesta."),
         Release(build: 78, features: [.bar],
                 note: "Desde ahora te cuento qué cambió en cada actualización. También queda en Ajustes › Novedades."),
         Release(build: 77, features: [.alarm, .today]),

@@ -99,7 +99,15 @@ final class DayCompanionUITests: FocusUITestCase {
         XCTAssertTrue(element("news.shortcuts").waitForExistence(timeout: 40))
         XCTAssertTrue(element("news.leave").exists)
         screenshot("Novedades de la build 75")
-        reveal("news.goals").tap()
+        // Los mensajes llegan de a poco y bajan solos: en un iPhone chico, la tarjeta queda más arriba.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Además, en la pantalla de bloqueo'")).firstMatch.waitForExistence(timeout: 20))
+        let window = app.windows.firstMatch
+        let goals = element("news.goals")
+        for _ in 1...10 where goals.frame.minY < window.frame.height * 0.15 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.35))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.6)))
+        }
+        goals.tap()
         XCTAssertTrue(element("goals.choose").waitForExistence(timeout: 20), app.debugDescription)
     }
 }

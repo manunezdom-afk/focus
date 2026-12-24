@@ -31,6 +31,10 @@ final class AlarmService {
     private static let recordsKey = "focus.v2.alarms"
 
     private var last: Task<Set<UUID>, Never>?
+    /// Lo que el iPhone respondió al pedirle el permiso. Hay iPhone donde `authorizationState` sigue
+    /// «sin decidir» después de aceptar: Focus creía que faltaba el permiso, no ponía la alarma y
+    /// seguía prometiendo que iba a sonar.
+    private var answered: Access?
 
     #if DEBUG
     /// `--alarm-access=authorized|denied|notDetermined`: las pruebas de pantalla no dependen del permiso
@@ -57,15 +61,27 @@ final class AlarmService {
         #endif
         #if canImport(AlarmKit)
         if #available(iOS 26.0, *) {
-            switch AlarmManager.shared.authorizationState {
-            case .authorized: return .authorized
-            case .denied: return .denied
-            default: return .notDetermined
-            }
+            return Self.settled(Self.access(AlarmManager.shared.authorizationState), answered: answered)
         }
         #endif
         return .unavailable
     }
+
+    /// Lo que dice el iPhone ahora; si sigue sin decidir, lo que contestó al preguntarle.
+    static func settled(_ state: Access, answered: Access?) -> Access {
+        state == .notDetermined ? answered ?? state : state
+    }
+
+    #if canImport(AlarmKit)
+    @available(iOS 26.0, *)
+    private static func access(_ state: AlarmManager.AuthorizationState) -> Access {
+        switch state {
+        case .authorized: return .authorized
+        case .denied: return .denied
+        default: return .notDetermined
+        }
+    }
+    #endif
 
     #if DEBUG
     /// Las alarmas que el iPhone tiene puestas de verdad, para las pruebas.
@@ -171,8 +187,13 @@ final class AlarmService {
         }
 
         var ready = Set<UUID>(), failed = Set<UUID>()
-        if !planned.isEmpty, manager.authorizationState == .notDetermined { _ = try? await manager.requestAuthorization() }
-        if manager.authorizationState == .authorized {
+        if !planned.isEmpty, manager.authorizationState == .notDetermined {
+            // Ya respondida, el iPhone contesta sin preguntar de nuevo. Si no contesta o falla, no hay
+            // permiso: queda la notificación, y Focus lo dice.
+            let state = try? await manager.requestAuthorization()
+            answered = state.map(Self.access) == .authorized ? .authorized : .denied
+        }
+        if access == .authorized {
             for alarm in planned where alarm.date > now || active.contains(alarm.id) {
                 if !active.contains(alarm.id) {
                     do { _ = try await manager.schedule(id: alarm.id, configuration: Self.configuration(for: alarm)) }

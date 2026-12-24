@@ -1138,13 +1138,15 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertFalse(app.segmentedControls["agenda.mode"].buttons["Día"].exists)
         screenshot("Agenda, ratos libres")
         let schedule = app.buttons.matching(NSPredicate(format: "identifier == 'agenda.free.schedule' AND label BEGINSWITH 'Agendar Ordenar las fotos'")).firstMatch
-        for _ in 1...6 where !schedule.isHittable { dragForm() }
+        // Debajo de la barra para escribir, iOS lo da por tocable igual.
+        func isCovered(_ button: XCUIElement) -> Bool { !button.isHittable || button.frame.maxY > element("capture.input").frame.minY }
+        for _ in 1...6 where isCovered(schedule) { dragForm() }
         XCTAssertTrue(schedule.waitForExistence(timeout: 20))
         schedule.tap()
         XCTAssertTrue(waitUntilGone(schedule))
         // Un rato vacío abre un evento nuevo a esa hora.
         let gap = app.buttons.matching(identifier: "agenda.free.gap").firstMatch
-        for _ in 1...6 where !gap.isHittable { dragForm() }
+        for _ in 1...6 where isCovered(gap) { dragForm() }
         gap.tap()
         XCTAssertTrue(element("event.title").waitForExistence(timeout: 20))
         element("event.cancel").tap()
