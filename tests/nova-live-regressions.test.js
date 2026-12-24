@@ -67,8 +67,8 @@ test('the prompt teaches a complete valid empty reminder clarification within Lu
  assert.equal(out.validation.ok,true);assert.equal(out.mode,'clarification');assert.deepEqual(out.actions,[])
  const body=sanitizeNovaRequest({message:'comprar pan',clientNow:Date.parse('2026-09-08T15:00Z'),clientTimezone:'America/Santiago'}).body
  const route=prepareNovaRoute(body,dateContext,novaTierRoute('luna'))
- assert.ok(route.inputTokens<=9500,`Static instructions crowd out Luna context: ${route.inputTokens}`)
- assert.equal(route.maxInputTokens,12000)
+ assert.ok(route.inputTokens<=9650,`Static instructions crowd out Luna context: ${route.inputTokens}`)
+ assert.equal(route.maxInputTokens,12150)
 })
 
 test('Luna retains twelve relevant context items and the entire 1000-byte intent in its actual request',async()=>{
@@ -88,7 +88,7 @@ test('Luna retains twelve relevant context items and the entire 1000-byte intent
  const asSent=items=>items.map(item=>({...Object.fromEntries(Object.entries(item).filter(([,value])=>value!==''&&value!==null&&!(Array.isArray(value)&&!value.length))),day:'mañana miércoles'}))
  assert.deepEqual(context.events,asSent(body.events));assert.deepEqual(context.tasks,asSent(body.tasks))
  assert.deepEqual([...context.memories].sort(),[...memories].sort())
- assert.deepEqual(route.history,body.history);assert.ok(route.inputTokens<=12000)
+ assert.deepEqual(route.history,body.history);assert.ok(route.inputTokens<=12150)
  const saved=globalThis.fetch;let sent
  globalThis.fetch=async(_url,options)=>{sent=JSON.parse(options.body);return{ok:true,json:async()=>({status:'completed',output_text:'{}'})}}
  try {await callOpenAINova({...route,message:body.message,apiKey:'offline-fixture'})}

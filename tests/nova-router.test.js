@@ -48,7 +48,7 @@ test('bulk deletion risk increases context only',()=>{
 })
 test('caps and reasoning correspond to exact models',()=>{
  assert.deepEqual(['luna','terra','sol'].map(tier=>novaTierRoute(tier).reasoningEffort),['none','none','low'])
- assert.deepEqual(['luna','terra','sol'].map(tier=>novaTierRoute(tier).maxInputTokens),[12000,18000,24000])
+ assert.deepEqual(['luna','terra','sol'].map(tier=>novaTierRoute(tier).maxInputTokens),[12150,18000,24000])
  assert.deepEqual(['luna','terra','sol'].map(tier=>novaTierRoute(tier).maxOutputTokens),[1024,1600,3000])
  const old=process.env.AI_NOVA_MAX_TIER
  try {

@@ -11,6 +11,7 @@ import { asksForAgenda, memoryKeyFor, nextQuestion, tellsAboutLife, tellsHome, t
 import { explicitClockEvidence, personalCaptureEvidence, clockMentions, clockRanges, saysClock, saysStart, saysEnd, contradictsClock } from './novaCaptureEvidence.js'
 
 import { connectedLoans, citesApp, sameThing, takenFrom } from './novaConnected.js'
+import { namedPlace } from './place.js'
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, whichTaskQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
@@ -28,10 +29,11 @@ const actionProperties = {
   priority: { type: ['string', 'null'] },
   memoryKey: nullableString, memoryValue: nullableString, memoryCategory: nullableString,
   alert: { type: ['string', 'null'], enum: ['alarm', 'notification', 'none', null] },
+  place: nullableString,
 }
 const actionSchema = { type: 'object', additionalProperties: false,
-  // Un plan completo de antes no trae `alert`: sigue valiendo.
-  required: Object.keys(actionProperties).filter(key => key !== 'alert'), properties: actionProperties }
+  // Un plan completo de antes no trae `alert` ni `place`: sigue valiendo.
+  required: Object.keys(actionProperties).filter(key => key !== 'alert' && key !== 'place'), properties: actionProperties }
 export const NOVA_PLAN_SCHEMA = Object.freeze({
   name: 'nova_actions', strict: true,
   schema: { type: 'object', additionalProperties: false,
@@ -61,16 +63,16 @@ export const NOVA_WIRE_SCHEMA = Object.freeze({
   name: 'nova_actions', strict: true,
   schema: { ...NOVA_PLAN_SCHEMA.schema, properties: { ...NOVA_PLAN_SCHEMA.schema.properties,
     actions: { type: 'array', items: { anyOf: [
-      compactAction(['create_event', 'create_reminder'], ['title', 'subtitle', 'dateISO', 'time', 'durationMinutes', 'category', 'reminderOffsetMinutes', 'alert']),
+      compactAction(['create_event', 'create_reminder'], ['title', 'subtitle', 'place', 'dateISO', 'time', 'durationMinutes', 'category', 'reminderOffsetMinutes', 'alert']),
       compactAction(['create_task', 'edit_task'], ['targetTaskId', 'title', 'dateISO', 'time', 'priority']),
-      compactAction(['edit_event'], ['targetEventId', 'title', 'subtitle', 'dateISO', 'time', 'durationMinutes', 'reminderOffsetMinutes', 'alert']),
+      compactAction(['edit_event'], ['targetEventId', 'title', 'subtitle', 'place', 'dateISO', 'time', 'durationMinutes', 'reminderOffsetMinutes', 'alert']),
       compactAction(['complete_task', 'delete_task', 'delete_event'], ['targetEventId', 'targetTaskId', 'done']),
       compactAction(['save_memory', 'forget_memory'], ['memoryKey', 'memoryValue', 'memoryCategory']),
     ] } } } },
 })
 const neutralAction = Object.freeze({ title: '', subtitle: null, dateText: '', dateISO: null, time: null, durationMinutes: 0,
   category: 'otro', reminderOffsetMinutes: null, linkedToPreviousEvent: false, targetEventId: null, targetTaskId: null,
-  done: null, priority: null, memoryKey: null, memoryValue: null, memoryCategory: null, alert: null })
+  done: null, priority: null, memoryKey: null, memoryValue: null, memoryCategory: null, alert: null, place: null })
 /** Solo expande un plan compacto bien formado; cualquier otro sigue tal cual y lo rechaza el contrato. */
 export function expandNovaPlan(payload) {
   return matchesSchema(payload, NOVA_WIRE_SCHEMA.schema)
@@ -717,6 +719,7 @@ function newEvent(a, { reminder, own, ends }) {
     section: ['reunion', 'estudio', 'universidad'].includes(a.category) ? 'focus' : 'evening',
     icon: reminder ? 'alarm' : ({ salud: 'local_hospital', reunion: 'groups', estudio: 'menu_book', universidad: 'menu_book' }[a.category] || 'event') }
   if (a.subtitle?.trim() && detailAddsWords(a.title, a.subtitle)) event.subtitle = a.subtitle.trim()
+  if (a.place) event.location = a.place
   if (a.reminderOffsetMinutes != null) event.reminderOffsets = [...new Set([...noticesFor(a, own), ...(a.alsoNotices || [])])].sort((left, right) => right - left)
   if (a.alert === 'alarm') Object.assign(event, { alarm: true, reminderOffsets: event.reminderOffsets || [0] })
   else if (a.alert === 'none') event.reminderOffsets = []
@@ -1555,6 +1558,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       reject('invalid_reminder'); continue
     }
     if (a.subtitle != null && !bounded(a.subtitle, 300, true)) { reject('invalid_subtitle'); continue }
+    // Un lugar que no dijo, o que no está en un mapa, sobra: la actividad se guarda igual.
+    a = { ...a, place: namedPlace(a.place, [userMessage, scope, ...history.slice(-4).map(item => item?.content)].join(' ')) }
     if (reminderInstruction.test(a.title) || reminderInstruction.test(a.subtitle || '')) {
       reject('instruction_leaked_into_content'); continue
     }
@@ -1794,7 +1799,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         const otherHalf = recent && !!a.time && at !== null && clockMinutes(a.time) !== at && clockMinutes(a.time) % 720 === at % 720 && /\b(?:manana|tarde|noche|madrugada|[ap]\.? ?m)\b/.test(norm(own))
         const renamed = planning || undoing ? null : newTitle(a, original, own)
         // «Es en el estadio»: un detalle de lo recién guardado.
-        const detailed = recent && !!a.subtitle?.trim() && !a.time && !a.dateISO && a.reminderOffsetMinutes == null && !a.alert
+        const detailed = (recent && !!a.subtitle?.trim() || !!a.place) && !a.time && !a.dateISO && a.reminderOffsetMinutes == null && !a.alert
         const restated = swapped || otherHalf || !!ending || !!renamed || detailed || !started && (a.time && clockMinutes(a.time) !== at ? saysClock(own, a.time) : !!a.dateISO && !!dateContext && namesDay(own, a.dateISO, dateContext))
         // «Mañana… a las 4 y media tengo reunión con Juan» no mueve la del jueves: es otra.
         if (!planning && !undoing && !requestedReminder && tellsNew(own) && !hasExplicitEditIntent(own)
@@ -1806,6 +1811,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         if (ending) updates.endTime = ending
         if (a.dateISO) updates.date = a.dateISO
         if (a.subtitle != null) updates.subtitle = a.subtitle.trim()
+        if (a.place) updates.location = a.place
         // «También una hora antes» se suma a los avisos que ya tenía.
         const more = /^\W*y\b|\b(?:tambien|ademas|otr[oa])\b/.test(norm(own)) ? original.reminderOffsets || [] : []
         if (a.reminderOffsetMinutes != null) updates.reminderOffsets = [...new Set([...more, ...noticesFor(a, own)])].sort((left, right) => right - left)
@@ -1820,7 +1826,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         }
         if (!Object.keys(updates).length) { reject('empty_update'); continue }
         // Ya estaba así: se mira de nuevo y, si no hay nada que cambiar, se dice.
-        const same = { time: () => startMinutes(updates) === at, date: () => updates.date === original.date, title: () => false, subtitle: () => !!original.subtitle && updates.subtitle === original.subtitle,
+        const same = { time: () => startMinutes(updates) === at, date: () => updates.date === original.date, title: () => false, location: () => updates.location === original.location, subtitle: () => !!original.subtitle && updates.subtitle === original.subtitle,
           endTime: () => clockMinutes(updates.endTime) === clockMinutes(original.endTime || String(original.time || '').split(/\s+-\s+/)[1]) }
         if (!planning && Object.keys(updates).every(key => same[key]?.())) { if (doubt('unchanged')) continue; saved ||= original; repeated++; continue }
         action = { type: 'edit_event', id: targetId, updates }
@@ -2015,7 +2021,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
           && !/\b(?:otr[oa]s?|de nuevo|segund[oa])\b/.test(norm(own))) {
           saved ||= already
           // Lo nuevo (cuánto dura, un aviso, una alarma, un detalle) se le agrega a la que está.
-          const updates = { ...(event.endTime && event.endTime !== already.endTime ? { endTime: event.endTime } : {}), ...(event.subtitle && !already.subtitle ? { subtitle: event.subtitle } : {}),
+          const updates = { ...(event.endTime && event.endTime !== already.endTime ? { endTime: event.endTime } : {}), ...(event.subtitle && !already.subtitle ? { subtitle: event.subtitle } : {}), ...(event.location && !already.location ? { location: event.location } : {}),
             ...(event.reminderOffsets ? { reminderOffsets: event.reminderOffsets } : {}), ...(event.alarm ? { alarm: true } : {}) }
           if (!Object.keys(updates).length) { repeated++; continue }
           action = { type: 'edit_event', id: already.id, updates }

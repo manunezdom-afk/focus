@@ -21,7 +21,7 @@ export function pendingClockMinutes(value) {
 }
 function fields(raw, partial = false) {
   if (!object(raw)) return null
-  const allowed = ['title', 'date', 'time', 'endTime', 'subtitle', 'reminderOffsets', 'alarm']
+  const allowed = ['title', 'date', 'time', 'endTime', 'subtitle', 'location', 'reminderOffsets', 'alarm']
   const result = Object.fromEntries(allowed.filter(key => Object.hasOwn(raw, key)).map(key => [key, raw[key]]))
   if (!partial && !['title', 'date', 'time'].every(key => Object.hasOwn(result, key))) return null
   if ('title' in result && !bounded(result.title, 120)) return null
@@ -29,6 +29,7 @@ function fields(raw, partial = false) {
   if ('time' in result && pendingClockMinutes(result.time) === null) return null
   if (result.endTime != null && pendingClockMinutes(result.endTime) === null) return null
   if (result.subtitle != null && (typeof result.subtitle !== 'string' || result.subtitle.length > 300)) return null
+  if (result.location != null && !bounded(result.location, 300)) delete result.location
   if (result.reminderOffsets != null && (!Array.isArray(result.reminderOffsets) || result.reminderOffsets.length > 5 ||
       !result.reminderOffsets.every(value => Number.isInteger(value) && value >= 0 && value <= 10080))) return null
   if (result.alarm != null && typeof result.alarm !== 'boolean') return null
