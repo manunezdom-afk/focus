@@ -22,6 +22,10 @@ struct CalendarioView: View {
     @State private var viewMode: ViewMode = .week
     @State private var creating: NewEvent?
     @State private var editingEvent: FocusEvent? = nil
+    @State private var isAsking = false
+    @State private var height: CGFloat = 600
+    /// La agenda al enviar algo desde la barra: con lo que cambie se sabe qué día mostrar.
+    @State private var agendaBefore: [UUID: Date]?
 
     private struct NewEvent: Identifiable {
         let id = UUID()
@@ -38,8 +42,11 @@ struct CalendarioView: View {
         store.eventsFor(date: date).filter { $0.status != .cancelled }.count
     }
 
+    private static let day = "agenda.day"
+
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ZStack {
                 FocusAmbientBackground(intensity: 0.5)
 
@@ -64,7 +71,7 @@ struct CalendarioView: View {
                             case .month:
                                 monthMode
                             case .free:
-                                FreeTimeView { creating = NewEvent(date: $0.start, slot: $0) }
+                                FreeTimeView(onPick: { creating = NewEvent(date: $0.start, slot: $0) }, onCover: { isAsking = $0 })
                                     .padding(.horizontal, Theme.Spacing.xl)
                             }
                         }
@@ -73,13 +80,15 @@ struct CalendarioView: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if store.canUndo {
-                    LastChangeBanner(surface: "agenda")
-                        .padding(.horizontal, Theme.Spacing.xl)
-                        .padding(.vertical, 8)
-                }
+                CaptureDock(tab: .calendario, surface: "agenda", height: height,
+                            isCovered: creating != nil || editingEvent != nil || isAsking,
+                            onFocusChange: { if $0 { showDay(proxy) } },
+                            onSend: { agendaBefore = startTimes })
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .onChange(of: store.homeReply?.id) { _, id in if id != nil { followAnswer() } }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -127,6 +136,35 @@ struct CalendarioView: View {
                 }
                 nav.pendingCalendarDate = nil
             }
+            }
+        }
+    }
+
+    private var startTimes: [UUID: Date] {
+        Dictionary(store.events.filter { $0.status != .cancelled }.map { ($0.id, $0.startTime) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Lo que se pidió desde aquí quedó en otro día: la agenda va a ese día, igual que al crearlo a mano.
+    private func followAnswer() {
+        guard let before = agendaBefore, nav.bar.askedFrom == .calendario, nav.selectedTab == .calendario else { return }
+        let now = startTimes
+        agendaBefore = now
+        guard let start = now.filter({ before[$0.key] != $0.value }).map(\.value).min() else { return }
+        let day = Calendar.current.startOfDay(for: start)
+        guard day != selectedDate else { return }
+        let away = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: day).day ?? 0
+        withAnimation(.easeInOut(duration: 0.22)) {
+            selectedDate = day
+            if viewMode == .week, !dayOffsets.contains(away) { viewMode = .month }
+        }
+    }
+
+    /// Con el teclado abierto queda poco espacio: se ve el día elegido, no el título.
+    private func showDay(_ proxy: ScrollViewProxy) {
+        guard viewMode != .free else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            withAnimation(.easeInOut(duration: 0.22)) { proxy.scrollTo(Self.day, anchor: .top) }
         }
     }
 
@@ -198,6 +236,7 @@ struct CalendarioView: View {
                 .tracking(Theme.Tracking.body)
                 .foregroundStyle(Theme.Colors.textSecondary)
         }
+        .id(Self.day)
     }
 
     private var dayName: String {

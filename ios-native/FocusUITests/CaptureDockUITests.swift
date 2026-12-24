@@ -1,0 +1,138 @@
+import XCTest
+
+/// Lo que estrena la build 78: la barra para escribir o hablar en Tareas y Agenda, y las novedades
+/// de cada actualización.
+final class CaptureDockUITests: FocusUITestCase {
+    private let app = XCUIApplication()
+
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    private func launch(_ arguments: [String]) {
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--nova-preview-flow", "--nova-preview-delay=0.3"] + arguments
+        app.launch()
+    }
+
+    private func element(_ id: String) -> XCUIElement {
+        let button = app.buttons.matching(identifier: id).firstMatch
+        if button.exists { return button }
+        return app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private var input: XCUIElement { app.textViews["capture.input"] }
+
+    private func tab(_ title: String) {
+        let button = app.tabBars.buttons[title]
+        XCTAssertTrue(button.waitForExistence(timeout: 30), title)
+        button.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: button)
+        if XCTWaiter.wait(for: [selected], timeout: 3) != .completed { button.tap() }
+        XCTAssertTrue(button.isSelected, "No se abrió \(title)")
+    }
+
+    private func screenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name; attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func wait(_ element: XCUIElement, _ format: String, _ words: String) {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: format, words), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed, element.debugDescription)
+    }
+
+    private func isGone(_ element: XCUIElement) -> Bool {
+        XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)], timeout: 15) == .completed
+    }
+
+    private func day(_ days: Int) -> XCUIElement {
+        let calendar = Calendar.current
+        let date = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: Date()))!
+        return element("agenda.day.\(Int(date.timeIntervalSince1970))")
+    }
+
+    /// Se pide mirando la agenda: la respuesta sale ahí mismo y la agenda va al día de lo que se agendó.
+    func testAskingFromTheAgendaAnswersThere() {
+        launch(["--home-preview=activities"])
+        tab("Agenda")
+        XCTAssertTrue(input.waitForExistence(timeout: 20), app.debugDescription)
+        day(1).tap()
+        screenshot("Agenda con la barra")
+        input.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20))
+        input.typeText("Hoy tengo fútbol a las 21:00")
+        screenshot("Agenda, escribiendo")
+        XCTAssertTrue(day(1).isHittable, "Se sigue viendo la agenda mientras se escribe")
+        element("capture.send").tap()
+        let result = element("capture.result")
+        XCTAssertTrue(result.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(result.label.contains("Fútbol"), result.label)
+        XCTAssertTrue(app.tabBars.buttons["Agenda"].isSelected || !app.tabBars.buttons["Agenda"].isHittable)
+        screenshot("Agenda, respuesta")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'event.edit.' AND label CONTAINS 'Fútbol'")).firstMatch
+            .waitForExistence(timeout: 20), "La agenda vuelve al día de lo que se agendó")
+        element("capture.answer.close").tap()
+        XCTAssertTrue(isGone(result))
+        screenshot("Agenda, respuesta cerrada")
+    }
+
+    func testAskingFromTasksAnswersThereAndTheDraftFollowsTheTabs() {
+        launch(["--home-preview=three", "--appearance=dark"])
+        tab("Tareas")
+        XCTAssertTrue(input.waitForExistence(timeout: 20), app.debugDescription)
+        input.tap()
+        input.typeText("Comprar pan")
+        // Bajar el teclado con el dedo, como en Mensajes.
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.98)))
+        XCTAssertTrue(isGone(app.keyboards.firstMatch))
+        for title in ["Agenda", "Hoy", "Tareas"] {
+            tab(title)
+            wait(input, "value == %@", "Comprar pan")
+        }
+        screenshot("Tareas en oscuro, con lo escrito")
+        element("capture.send").tap()
+        XCTAssertTrue(element("capture.result").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(input.value as? String, "")
+        screenshot("Tareas en oscuro, respuesta")
+        tab("Agenda")
+        XCTAssertTrue(input.waitForExistence(timeout: 20))
+        XCTAssertFalse(element("capture.result").exists, "Se responde donde se preguntó")
+    }
+
+    func testDictatingFromTheAgenda() {
+        launch(["--home-preview=activities", "--voice-preview=review"])
+        tab("Agenda")
+        XCTAssertTrue(element("capture.voice").waitForExistence(timeout: 20), app.debugDescription)
+        element("capture.voice").tap()
+        wait(input, "value CONTAINS %@", "21:00")
+        screenshot("Agenda, dictando")
+        // Cambiar de pestaña no borra lo dictado.
+        element("voice.stop").tap()
+        XCTAssertTrue(element("capture.voice").waitForExistence(timeout: 30))
+        tab("Hoy")
+        wait(input, "value CONTAINS %@", "21:00")
+        element("capture.send").tap()
+        XCTAssertTrue(element("capture.result").waitForExistence(timeout: 30), app.debugDescription)
+    }
+
+    /// Quien viene de la build anterior ve solo lo de esta; lo demás queda en Ajustes.
+    func testTheNewsTellOnlyWhatIsNew() {
+        launch(["--home-preview=one", "--whats-new=77"])
+        XCTAssertTrue(element("news.bar").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(element("news.leave").exists)
+        XCTAssertFalse(element("news.choose").exists, "No hay nada que elegir")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'cada actualización'")).firstMatch.waitForExistence(timeout: 20))
+        screenshot("Novedades de esta actualización")
+        app.buttons["Entendido"].tap()
+        XCTAssertTrue(isGone(element("news.bar")))
+        element("today.settings").tap()
+        XCTAssertTrue(element("settings.close").waitForExistence(timeout: 20))
+        let row = element("settings.news")
+        for _ in 1...14 where !row.exists || !row.isHittable { app.swipeUp(velocity: .slow) }
+        row.tap()
+        XCTAssertTrue(element("history.bar").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(element("history.alarm").exists)
+        screenshot("Novedades en Ajustes")
+    }
+}

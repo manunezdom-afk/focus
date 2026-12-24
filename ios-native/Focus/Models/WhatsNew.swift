@@ -1,0 +1,136 @@
+import Foundation
+
+/// Lo que cambió en cada actualización, contado por Focus. Se muestra una vez, al abrir la app ya
+/// actualizada, a quien ya la usaba; quien recién llega ve la bienvenida. Después queda en
+/// Ajustes › Novedades.
+///
+/// **Cada build que se reparte agrega aquí su entrada** (pedido del dueño, 24-12-2026). Si falta,
+/// `testEveryBuildTellsWhatChanged` falla.
+@MainActor
+enum WhatsNew {
+    struct Release: Identifiable {
+        /// La build que lo estrena.
+        let build: Int
+        let features: [Feature]
+        /// Algo más que contar, sin su propia tarjeta.
+        var note: String?
+        var id: Int { build }
+    }
+
+    /// De lo más nuevo a lo más viejo.
+    static let releases = [
+        Release(build: 78, features: [.bar],
+                note: "Desde ahora te cuento qué cambió en cada actualización. También queda en Ajustes › Novedades."),
+        Release(build: 77, features: [.alarm, .today]),
+        Release(build: 75, features: [.leave, .goals, .photo, .style, .shortcuts],
+                note: "Además, en la pantalla de bloqueo ves lo que estás haciendo y qué sigue, y miro el pronóstico antes de recomendarte un día."),
+    ]
+
+    enum Feature: String, Hashable {
+        case bar, alarm, today, leave, goals, photo, style, shortcuts
+
+        var title: String {
+            switch self {
+            case .bar: return "Escríbeme desde cualquier pestaña"
+            case .alarm: return "Las alarmas insisten"
+            case .today: return "Hoy, más claro"
+            case .leave: return "Te digo cuándo salir"
+            case .goals: return "Te ayudo con tus metas"
+            case .photo: return "Mándame una foto"
+            case .style: return "Elige cómo te hablo"
+            case .shortcuts: return "Háblame sin buscar la app"
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .bar: return "La barra para escribir o hablar ahora también está en Tareas y Agenda. Te respondo ahí mismo, mientras miras tu día."
+            case .alarm:
+                if #available(iOS 26, *) { return "Si no detienes la alarma, te vuelvo a avisar un minuto después. Y si falta el permiso para que suene, te lo digo." }
+                return "Llegan con un sonido largo que se repite unos 4 minutos, hasta que tocas el aviso. Con el iPhone en silencio no suenan."
+            case .today: return "Si no tienes nada en la agenda, te lo digo primero. Debajo queda lo importante."
+            case .leave: return "Si una actividad tiene lugar, calculo el viaje con el tráfico y te aviso a qué hora salir. Lo activas en Hoy."
+            case .goals: return "Cada semana te propongo ratos concretos para lo que quieres lograr, y el domingo te cuento cómo te fue."
+            case .photo: return "Una invitación, un horario o un calendario de pruebas: te propongo lo que tenga fecha. Es la cámara al lado del micrófono."
+            case .style: return "Directo, cercano, exigente o estratégico. Y cuánto te escribo."
+            case .shortcuts: return "Con Siri, con el botón de acción o desde el Centro de control."
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .bar: return "square.and.pencil"
+            case .alarm: return "alarm"
+            case .today: return "sun.max"
+            case .leave: return "car"
+            case .goals: return "flag"
+            case .photo: return "camera"
+            case .style: return "text.bubble"
+            case .shortcuts: return "mic"
+            }
+        }
+
+        /// Lo demás ya está a la vista en las pestañas: ahí no hay nada que abrir.
+        var opensPage: Bool { [.goals, .style, .shortcuts].contains(self) }
+    }
+
+    /// La última build que tiene algo que contar.
+    static var current: Int { releases.first?.build ?? 0 }
+    /// La que estrenó las conexiones: a quien viene de antes también se le cuentan.
+    private static let connections = 63
+    private static let key = "focus.v1.newsSeen"
+    /// Más tarjetas que estas no se leen: lo más viejo queda en Ajustes › Novedades.
+    private static let limit = 8
+
+    /// Lo que se perdió quien vio por última vez las novedades de la build `seen`.
+    static func features(since seen: Int) -> [Feature] {
+        Array(releases.filter { $0.build > seen }.flatMap(\.features).prefix(limit))
+    }
+
+    static func notes(since seen: Int) -> [String] {
+        let shown = features(since: seen)
+        return releases.filter { $0.build > seen && $0.features.allSatisfy(shown.contains) }.compactMap(\.note)
+    }
+
+    static func isPending(seen: Int) -> Bool { seen < current }
+
+    /// Al abrir la app, antes de mostrar nada. Quien todavía no pasó por la bienvenida no viene de otra versión.
+    static func prepare(defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: "focus.v1.hasSeenOnboarding") else { return }
+        defaults.set(current, forKey: key)
+    }
+
+    static func includesConnections(seen: Int) -> Bool { seen < connections }
+
+    /// Las últimas novedades que vio. Se pregunta antes de darlas por vistas.
+    static func seen(defaults: UserDefaults = .standard) -> Int {
+        #if DEBUG
+        // `--whats-new=77`: como quien viene de esa build.
+        if let flag = CommandLine.arguments.first(where: { $0.hasPrefix("--whats-new") }) {
+            if CommandLine.arguments.contains("--connections-preview") { return connections - 1 }
+            return flag.split(separator: "=").last.flatMap { Int($0) } ?? connections
+        }
+        #endif
+        return defaults.integer(forKey: key)
+    }
+
+    static func isPending(defaults: UserDefaults = .standard) -> Bool {
+        #if DEBUG
+        let arguments = CommandLine.arguments
+        if arguments.contains(where: { $0.hasPrefix("--whats-new") }) { return !shownInThisRun }
+        if arguments.contains("--ui-testing") || AccountLab.requested { return false }
+        #endif
+        return isPending(seen: defaults.integer(forKey: key))
+    }
+
+    static func markSeen(defaults: UserDefaults = .standard) {
+        #if DEBUG
+        shownInThisRun = true
+        #endif
+        defaults.set(current, forKey: key)
+    }
+
+    #if DEBUG
+    private static var shownInThisRun = false
+    #endif
+}

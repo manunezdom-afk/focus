@@ -98,7 +98,7 @@ struct NovaView: View {
                         }
                         NovaCaptureField(text: $draft, identifier: "nova", placeholder: "Pregunta o pide un plan",
                                          onFocusChange: { writing = $0 }, onDictationChange: { dictating = $0 },
-                                         isCovered: nav.showSettings || showMemory || showQuestions, quickSend: $quickSend) {}
+                                         isCovered: nav.showSettings || showMemory || showQuestions, quickSend: $quickSend) { nav.bar.askedFrom = .nova }
                             .padding(.horizontal, 16)
                     }
                     .padding(.top, 10)
@@ -585,6 +585,8 @@ struct NovaCaptureField: View {
     var onDictationChange: (Bool) -> Void = { _ in }
     /// Otra pantalla de Focus tapa el campo: ahí no se dicta.
     var isCovered = false
+    /// Hoy, Tareas y Agenda comparten el texto: solo la barra que se ve lo repone y cuida su copia.
+    var isInCharge = true
     /// Un pedido de un toque: sale por la misma puerta y no toca el borrador.
     var quickSend: Binding<String?> = .constant(nil)
     var onSend: () -> Void
@@ -702,7 +704,7 @@ struct NovaCaptureField: View {
                     if value != dictation.shown.text, text != dictation.shown.text { dictation.typed() }
                     return
                 }
-                if let kept = store.unsentDraft(in: identifier), kept != value { store.keepDraft("", in: identifier) }
+                if isInCharge, let kept = store.unsentDraft(in: identifier), kept != value { store.keepDraft("", in: identifier) }
             }
             .onChange(of: store.novaAccountGateText) { previous, current in
                 // Al guardarlo como pendiente el texto ya tiene su lugar.
@@ -813,7 +815,7 @@ struct NovaCaptureField: View {
         guard let failed = store.novaLastFailedInput else { return }
         failedMeanwhile = dictation.isActive
         // Lo leído en una foto se reintenta desde su tarjeta: en el campo sería un montón de texto ajeno.
-        guard text.isEmpty, !dictation.isActive, PhotoNote.parse(failed) == nil else { return }
+        guard isInCharge, text.isEmpty, !dictation.isActive, PhotoNote.parse(failed) == nil else { return }
         // Con el teclado abierto el texto volvía sin que se viera.
         focused = false
         text = failed
@@ -909,10 +911,13 @@ struct NovaFeedbackView: View {
     @Environment(\.focusSignIn) private var focusSignIn
     @State private var progressStartedAt = Date()
     var showLatestReply: Bool
+    /// Tareas o Agenda: solo la respuesta a lo que se pidió ahí. Lo que Focus propone o escribe
+    /// por su cuenta queda en Hoy.
+    var tab: MainTab?
 
-    private var isSurfaceActive: Bool {
-        scenePhase == .active && nav.selectedTab == (showLatestReply ? .miDia : .nova)
-    }
+    private var surface: MainTab { tab ?? (showLatestReply ? .miDia : .nova) }
+
+    private var isSurfaceActive: Bool { scenePhase == .active && nav.selectedTab == surface }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -960,12 +965,12 @@ struct NovaFeedbackView: View {
                     }
                 }
             }
-            if !store.isNovaTyping, store.novaPendingProposal == nil, let initiative = store.pendingHilanteInitiative {
+            if tab == nil, !store.isNovaTyping, store.novaPendingProposal == nil, let initiative = store.pendingHilanteInitiative {
                 initiativeCard(initiative)
                     .id(initiative.id)
                     .transition(.opacity)
             }
-            if showLatestReply, !store.isNovaTyping, store.novaPendingProposal == nil, store.pendingHilanteInitiative == nil,
+            if showLatestReply, tab == nil, !store.isNovaTyping, store.novaPendingProposal == nil, store.pendingHilanteInitiative == nil,
                let note = store.unreadDayNote {
                 dayNoteCard(note)
                     .id(note.id)
@@ -1053,9 +1058,9 @@ struct NovaFeedbackView: View {
                 openURL(HilanteReport.mailURL(for: reply.content))
             }
         }
-        .onAppear { store.setHomeReplyReading(reply.id, reading: isSurfaceActive) }
-        .onDisappear { store.setHomeReplyReading(reply.id, reading: false) }
-        .onChange(of: isSurfaceActive) { _, active in store.setHomeReplyReading(reply.id, reading: active) }
+        .onAppear { store.setHomeReplyReading(reply.id, reading: isSurfaceActive, on: surface) }
+        .onDisappear { store.setHomeReplyReading(reply.id, reading: false, on: surface) }
+        .onChange(of: isSurfaceActive) { _, active in store.setHomeReplyReading(reply.id, reading: active, on: surface) }
     }
 
     private var progress: some View {

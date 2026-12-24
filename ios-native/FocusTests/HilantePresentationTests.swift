@@ -257,17 +257,18 @@ final class HilantePresentationTests: XCTestCase {
     }
 
     /// iOS 26 puede congelarse si el teclado se abre para un campo que está dentro de una
-    /// lista deslizable de SwiftUI. El de Hoy y el de Focus están fuera.
+    /// lista deslizable de SwiftUI. El de cada pestaña está fuera.
     @MainActor func testTheFieldsLiveOutsideTheScrollingContent() async throws {
         let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         func find(_ view: UIView) -> HilanteTextInput.ComposerTextView? {
             view as? HilanteTextInput.ComposerTextView ?? view.subviews.lazy.compactMap(find).first
         }
-        for screen in [AnyView(MiDiaView()), AnyView(NovaView())] {
+        let nav = NavigationCoordinator()
+        for screen in [AnyView(MiDiaView()), AnyView(TareasView()), AnyView(CalendarioView()), AnyView(NovaView())] {
             let window = UIWindow(windowScene: scene)
             window.rootViewController = UIHostingController(rootView: screen
-                .environmentObject(store).environmentObject(NavigationCoordinator()).environmentObject(ToastManager()))
+                .environmentObject(store).environmentObject(nav).environmentObject(nav.bar).environmentObject(ToastManager()))
             window.makeKeyAndVisible()
             for _ in 0..<60 where find(window) == nil { try? await Task.sleep(for: .milliseconds(50)) }
             var above = try XCTUnwrap(find(window), "Está el campo").superview
@@ -1209,6 +1210,18 @@ final class HomeReplyPersistenceTests: XCTestCase {
         subject.setHomeReplyReading(reply.id, reading: true)
         XCTAssertNil(subject.homeReply)
         XCTAssertNil(store().homeReply)
+    }
+
+    /// La misma respuesta se ve en Hoy y en Agenda: la pestaña que se deja no apaga la lectura de la que se abre.
+    func testLeavingATabDoesNotStopTheReadingInAnother() throws {
+        let subject = store()
+        subject.recordInlineNovaTurn(userText: "Hola", assistantReply: "Texto para leer")
+        let reply = try XCTUnwrap(subject.homeReply)
+        subject.setHomeReplyReading(reply.id, reading: true, on: .calendario)
+        subject.setHomeReplyReading(reply.id, reading: true, on: .miDia)
+        subject.setHomeReplyReading(reply.id, reading: false, on: .calendario)
+        subject.refreshHomeReply(now: reply.timestamp.addingTimeInterval(601))
+        XCTAssertEqual(subject.homeReply?.id, reply.id)
     }
 
     func testReadingHoldDoesNotCrossResponseOrAccountIdentity() throws {

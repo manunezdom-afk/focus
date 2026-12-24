@@ -200,6 +200,10 @@ struct AjustesView: View {
             }
             .accessibilityHint("Repite la bienvenida y muestra los primeros pasos que falten")
             .accessibilityIdentifier("settings.tour")
+            NavigationLink { NewsHistoryView() } label: {
+                Label("Novedades", systemImage: "sparkles").foregroundStyle(Theme.Colors.textPrimary)
+            }
+            .accessibilityIdentifier("settings.news")
             LabeledContent("Versión", value: AppVersion.displayString)
         }
     }

@@ -44,8 +44,16 @@ final class DeepLinkInbox: ObservableObject {
 final class NavigationCoordinator: ObservableObject {
     /// La barra de pestañas la asigna en cada toque, también en la que ya está abierta.
     @Published var selectedTab: MainTab = .miDia {
-        didSet { if selectedTab == .nova { novaOpenings += 1 } }
+        didSet {
+            if selectedTab == .nova { novaOpenings += 1 }
+            if [.miDia, .tareas, .calendario].contains(selectedTab) { barTab = selectedTab }
+        }
     }
+    /// El texto de la barra que comparten Hoy, Tareas y Agenda. Va aparte: con cada letra
+    /// se redibujarían todas las pestañas.
+    let bar = CaptureBar()
+    /// La última de esas tres que se vio: su barra es la que cuida el texto.
+    private(set) var barTab: MainTab = .miDia
     /// Alguien pidió anotar algo desde fuera (el «+» de un widget): Hoy pone
     /// el cursor en el campo de captura y apaga esta marca.
     @Published var pendingCaptureFocus = false
@@ -195,14 +203,14 @@ struct MainTabView: View {
     @StateObject private var toast = ToastManager()
     @ObservedObject private var notificationService = LocalNotificationService.shared
     @ObservedObject private var deepLinks = DeepLinkInbox.shared
-    @State private var newsConnections = false
+    @State private var newsSeen = 0
 
     /// Lo nuevo de la actualización, una sola vez y sin interrumpir a quien venía a otra cosa.
     private func offerNews() async {
         guard WhatsNew.isPending() else { return }
         try? await Task.sleep(nanoseconds: 900_000_000)
         guard !Task.isCancelled, !nav.cameForSomething, !nav.showSettings, nav.selectedTab == .miDia else { return }
-        newsConnections = WhatsNew.includesConnections()
+        newsSeen = WhatsNew.seen()
         WhatsNew.markSeen()
         nav.showNews = true
     }
@@ -261,6 +269,7 @@ struct MainTabView: View {
         .onAppear { if AccountLab.requested { nav.openNova() } }
         #endif
         .environmentObject(nav)
+        .environmentObject(nav.bar)
         .environmentObject(toast)
         .sheet(isPresented: $nav.showSettings) {
             AjustesView()
@@ -270,7 +279,7 @@ struct MainTabView: View {
         }
         .sheet(isPresented: $nav.showNews) { 
             // El calendario ya se podía conectar antes: a quien lo tiene no se le anuncia.
-            WhatsNewView(name: store.personName, connectors: newsConnections ? Connector.available.filter { $0 != .calendar || !store.showsPhoneCalendar } : [])
+            WhatsNewView(name: store.personName, seen: newsSeen, connectors: WhatsNew.includesConnections(seen: newsSeen) ? Connector.available.filter { $0 != .calendar || !store.showsPhoneCalendar } : [])
                 .environmentObject(nav)
         }
         .task { await offerNews() }

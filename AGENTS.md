@@ -178,6 +178,7 @@ Xcode compila lo que hay en el disco del Mac, no lo que hay en GitHub. Que algo 
 - **Si se actualizó y la app sigue igual:** `npm run native:ios:check` hace lo mismo y además compila; si no compila, lista los errores. Un build que falla deja instalada la app anterior.
 - **Cómo saber qué build corre:** en la app, Ajustes → Acerca de Focus muestra «1.0 · build N». Debe coincidir con `CURRENT_PROJECT_VERSION`.
 - **Cada tanda de cambios de iOS que se sube a `main` sube también `CURRENT_PROJECT_VERSION`** (los cuatro valores del `project.pbxproj`), y el asistente le dice al dueño qué número debe ver. Sin eso no hay forma de distinguir el build nuevo del viejo.
+- **Cada build que se reparte cuenta qué cambió (pedido del dueño, 2026-12-24).** Agrega su entrada al principio de `WhatsNew.releases` (`ios-native/Focus/Models/WhatsNew.swift`): título y detalle cortos, en las palabras de la persona, nada técnico. Focus la muestra una vez al abrirse ya actualizado y queda en Ajustes › Novedades. Si falta, `testEveryBuildTellsWhatChanged` falla.
 - **Codex (o cualquier agente en el Mac):** correr `npm run native:ios:update` al empezar y cada vez que el dueño diga que no ve los cambios.
 
 ## Mobile builds legacy — Expo (archivado, solo si se necesita como referencia)

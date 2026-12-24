@@ -183,12 +183,29 @@ final class AssistantUpgradeTests: XCTestCase {
     func testTheNewsMentionTheConnectionsOnlyToWhoMissedThem() {
         XCTAssertTrue(WhatsNew.includesConnections(seen: 0))
         XCTAssertFalse(WhatsNew.includesConnections(seen: 63))
-        XCTAssertTrue(WhatsNew.isPending(seen: 63, isNewPerson: false))
-        let short = WhatsNewView.messages(name: "Sofía")
-        XCTAssertEqual(short.first, .text("Hola, Sofía. Tengo cosas nuevas para ti."))
-        XCTAssertLessThanOrEqual(short.count, 7, "Más que eso no se lee")
-        XCTAssertTrue(short.contains(.feature(.photo)) && short.contains(.feature(.style)) && short.contains(.feature(.shortcuts)))
+        XCTAssertTrue(WhatsNew.isPending(seen: 63))
+        let short = WhatsNewView.messages(name: "Sofía", seen: 63)
+        XCTAssertEqual(short.first, .text("Hola, Sofía. Focus se actualizó y esto es lo nuevo:"))
         XCTAssertFalse(short.contains { if case .connector = $0 { true } else { false } })
-        XCTAssertTrue(WhatsNewView.messages(name: nil, connectors: [.todoist]).contains(.connector(.todoist)))
+        XCTAssertTrue(WhatsNewView.messages(name: nil, seen: 0, connectors: [.todoist]).contains(.connector(.todoist)))
+    }
+
+    /// Cada actualización cuenta lo suyo (pedido del dueño, 24-12-2026): sin su entrada, esta build no sale.
+    func testEveryBuildTellsWhatChanged() {
+        XCTAssertEqual(String(WhatsNew.current), Bundle.main.infoDictionary?["CFBundleVersion"] as? String, "Falta la entrada de esta build en WhatsNew.releases")
+        XCTAssertEqual(WhatsNew.releases.map(\.build), WhatsNew.releases.map(\.build).sorted(by: >))
+        let features = WhatsNew.releases.flatMap(\.features)
+        XCTAssertEqual(Set(features).count, features.count, "Cada novedad se cuenta una vez")
+        XCTAssertTrue(WhatsNew.releases.allSatisfy { !$0.features.isEmpty })
+    }
+
+    func testEachPersonSeesOnlyWhatTheyMissed() {
+        XCTAssertEqual(WhatsNew.features(since: 77), [.bar])
+        XCTAssertEqual(WhatsNew.features(since: 75), [.bar, .alarm, .today], "Quien se saltó una build ve también lo de esa")
+        XCTAssertEqual(WhatsNew.features(since: 76), WhatsNew.features(since: 75))
+        XCTAssertTrue(WhatsNew.features(since: WhatsNew.current).isEmpty)
+        XCTAssertFalse(WhatsNew.isPending(seen: WhatsNew.current))
+        XCTAssertLessThanOrEqual(WhatsNew.features(since: 0).count, 8, "Más que eso no se lee")
+        XCTAssertFalse(WhatsNewView.messages(name: nil, seen: 77).contains { if case .text(let text) = $0 { text.contains("pantalla de bloqueo") } else { false } })
     }
 }

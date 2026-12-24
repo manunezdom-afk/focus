@@ -5131,6 +5131,8 @@ final class FocusDataStore: ObservableObject {
     private var restoringHomeReply = true
     private var homeReplyDeadlineTask: Task<Void, Never>?
     private var homeReplyBeingRead: UUID?
+    /// En qué pestaña: al cambiar, la que se deja no apaga la lectura de la que se abre.
+    private var homeReplyReader: MainTab?
 
     var homeReply: NovaMessage? {
         guard homeReplyPhase != .hidden, let id = homeReplyState?.messageID else { return nil }
@@ -6140,11 +6142,12 @@ final class FocusDataStore: ObservableObject {
 
     /// View visibility is ephemeral; persisted deadlines and terminal dismissal
     /// remain scoped to the original account and reply identity.
-    func setHomeReplyReading(_ messageID: UUID, reading: Bool) {
+    func setHomeReplyReading(_ messageID: UUID, reading: Bool, on tab: MainTab = .miDia) {
         if reading {
             guard homeReplyState?.messageID == messageID, homeReplyPhase != .hidden else { return }
             homeReplyBeingRead = messageID
-        } else if homeReplyBeingRead == messageID {
+            homeReplyReader = tab
+        } else if homeReplyBeingRead == messageID, homeReplyReader == tab {
             homeReplyBeingRead = nil
             refreshHomeReply()
             scheduleHomeReplyDeadline()

@@ -3,7 +3,11 @@ import SwiftUI
 /// Lo nuevo de una actualización, contado por Focus: sus mensajes llegan de a uno, como en la
 /// conversación. Se muestra una vez y se puede cerrar en cualquier momento.
 struct WhatsNewView: View {
+    typealias Feature = WhatsNew.Feature
+
     let name: String?
+    /// Las últimas novedades que vio.
+    let seen: Int
     /// Lo que se anuncia. Queda fijo mientras la hoja está abierta, aunque se conecte algo.
     @State private var connectors: [Connector]
     @EnvironmentObject private var store: FocusDataStore
@@ -17,8 +21,9 @@ struct WhatsNewView: View {
     @State private var follows = true
     @State private var path: [Step] = []
 
-    init(name: String?, connectors: [Connector] = []) {
+    init(name: String?, seen: Int, connectors: [Connector] = []) {
         self.name = name
+        self.seen = seen
         _connectors = State(initialValue: connectors)
     }
 
@@ -30,53 +35,16 @@ struct WhatsNewView: View {
         case connector(Connector)
     }
 
-    enum Feature: String, CaseIterable, Hashable {
-        case leave, goals, photo, style, shortcuts
-
-        var title: String {
-            switch self {
-            case .leave: return "Te digo cuándo salir"
-            case .goals: return "Te ayudo con tus metas"
-            case .photo: return "Mándame una foto"
-            case .style: return "Elige cómo te hablo"
-            case .shortcuts: return "Háblame sin buscar la app"
-            }
-        }
-
-        var detail: String {
-            switch self {
-            case .leave: return "Si una actividad tiene lugar, calculo el viaje con el tráfico y te aviso a qué hora salir. Lo activas en Hoy."
-            case .goals: return "Cada semana te propongo ratos concretos para lo que quieres lograr, y el domingo te cuento cómo te fue."
-            case .photo: return "Una invitación, un horario o un calendario de pruebas: te propongo lo que tenga fecha. Es la cámara al lado del micrófono."
-            case .style: return "Directo, cercano, exigente o estratégico. Y cuánto te escribo."
-            case .shortcuts: return "Con Siri, con el botón de acción o desde el Centro de control."
-            }
-        }
-
-        var symbol: String {
-            switch self {
-            case .leave: return "car"
-            case .goals: return "flag"
-            case .photo: return "camera"
-            case .style: return "text.bubble"
-            case .shortcuts: return "mic"
-            }
-        }
-
-        /// La cámara y la hora de salir están en la pantalla de atrás: ahí no hay nada que abrir.
-        var opensPage: Bool { self != .photo && self != .leave }
-    }
-
-    static func messages(name: String?, connectors: [Connector] = []) -> [Message] {
-        var all: [Message] = [.text("\(name.map { "Hola, \($0)" } ?? "Hola"). Tengo cosas nuevas para ti.")]
-        all += Feature.allCases.map(Message.feature)
-        all.append(.text("Además, en la pantalla de bloqueo ves lo que estás haciendo y qué sigue, y miro el pronóstico antes de recomendarte un día."))
+    static func messages(name: String?, seen: Int, connectors: [Connector] = []) -> [Message] {
+        var all: [Message] = [.text("\(name.map { "Hola, \($0)" } ?? "Hola"). Focus se actualizó y esto es lo nuevo:")]
+        all += WhatsNew.features(since: seen).map(Message.feature)
+        all += WhatsNew.notes(since: seen).map(Message.text)
         guard !connectors.isEmpty else { return all }
         all.append(.text("Y puedes conectarme con las apps que ya usas. Tú eliges cuáles: solo leo, nunca cambio nada ahí."))
         return all + connectors.map(Message.connector)
     }
 
-    private var messages: [Message] { Self.messages(name: name, connectors: connectors) }
+    private var messages: [Message] { Self.messages(name: name, seen: seen, connectors: connectors) }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -184,17 +152,29 @@ struct WhatsNewView: View {
         }
     }
 
+    /// Lo que se puede elegir ahora mismo. La mayoría de las actualizaciones no pide nada.
+    private var choice: (label: String, step: Step)? {
+        if !connectors.isEmpty { return ("Elegir qué conectar", .all) }
+        return WhatsNew.features(since: seen).contains(.style) ? ("Elegir cómo me habla", .feature(.style)) : nil
+    }
+
     private var actions: some View {
         VStack(spacing: 6) {
-            Button(connectors.isEmpty ? "Elegir cómo me habla" : "Elegir qué conectar") { path = [connectors.isEmpty ? .feature(.style) : .all] }
-                .buttonStyle(FocusPrimaryButtonStyle())
-                .accessibilityIdentifier("news.choose")
-            Button { dismiss() } label: {
-                Text(!connectors.isEmpty && connections.records.isEmpty && !store.showsPhoneCalendar ? "Ahora no" : "Listo").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            if let choice {
+                Button(choice.label) { path = [choice.step] }
+                    .buttonStyle(FocusPrimaryButtonStyle())
+                    .accessibilityIdentifier("news.choose")
+                Button { dismiss() } label: {
+                    Text(!connectors.isEmpty && connections.records.isEmpty && !store.showsPhoneCalendar ? "Ahora no" : "Listo").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("news.later")
+            } else {
+                Button("Entendido") { dismiss() }
+                    .buttonStyle(FocusPrimaryButtonStyle())
+                    .accessibilityIdentifier("news.later")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("news.later")
         }
         .padding(.horizontal, 20)
         .padding(.top, 12)
@@ -226,6 +206,40 @@ struct WhatsNewView: View {
         guard shown < messages.count else { return }
         follows = false
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { typing = false; shown = messages.count }
+    }
+}
+
+/// Ajustes › Novedades: lo que trajo cada actualización, para leerlo cuando se quiera.
+struct NewsHistoryView: View {
+    var body: some View {
+        List {
+            ForEach(WhatsNew.releases) { release in
+                Section("Actualización \(release.build)") {
+                    ForEach(release.features, id: \.self) { feature in
+                        HStack(alignment: .top, spacing: 14) {
+                            IconBadge(symbol: feature.symbol, tint: Theme.Colors.focusAccent, size: 36)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(feature.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                                Text(feature.detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 4)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("history.\(feature.rawValue)")
+                    }
+                    if let note = release.note {
+                        Text(note).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background { FocusAmbientBackground(intensity: 0.45) }
+        .navigationTitle("Novedades")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

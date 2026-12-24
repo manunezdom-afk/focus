@@ -14,6 +14,7 @@ struct TareasView: View {
     @State private var showCreate = false
     @State private var editingTask: FocusTask?
     @State private var expandedTaskIds: Set<UUID> = []
+    @State private var height: CGFloat = 600
 
     private var filteredTasks: [FocusTask] {
         store.tasks.filter { $0.done == (filter == .done) }.sorted { lhs, rhs in
@@ -93,13 +94,13 @@ struct TareasView: View {
                     .accessibilityIdentifier("task.new")
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                if store.canUndo {
-                    LastChangeBanner(surface: "tasks")
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 8)
-                }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                CaptureDock(tab: .tareas, surface: "tasks", height: height, isCovered: showCreate || editingTask != nil,
+                            // Lo que se anota aparece en «Por hacer».
+                            onSend: { filter = .pending })
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .task(id: nav.pendingAdviceTaskID) {
                 guard let id = nav.pendingAdviceTaskID else { return }
                 nav.pendingAdviceTaskID = nil

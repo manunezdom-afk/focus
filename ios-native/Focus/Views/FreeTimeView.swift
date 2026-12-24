@@ -7,6 +7,8 @@ struct FreeTimeView: View {
     @ObservedObject private var memory = NovaMemoryStore.shared
     /// Agendar algo propio en un rato libre.
     let onPick: (DateInterval) -> Void
+    /// Abrió una pregunta encima: la barra de abajo deja de escuchar.
+    var onCover: (Bool) -> Void = { _ in }
 
     @State private var asking: AboutTopic?
 
@@ -25,6 +27,7 @@ struct FreeTimeView: View {
             }
         }
         .sheet(item: $asking) { KnowMeView(only: .topic($0)) }
+        .onChange(of: asking) { _, topic in onCover(topic != nil) }
     }
 
     private func summary(_ days: [FreeTime.Day]) -> some View {

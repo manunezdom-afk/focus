@@ -10,7 +10,7 @@ struct MiDiaView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
-    @State private var draft = ""
+    @EnvironmentObject private var bar: CaptureBar
     @State private var homeNow = NovaResponder.referenceNow
     @State private var captureFocused = false
     @State private var captureFocusRequests = 0
@@ -56,6 +56,11 @@ struct MiDiaView: View {
     }
 
     private static let top = "today.top"
+
+    private var draft: String {
+        get { bar.text }
+        nonmutating set { bar.text = newValue }
+    }
 
     private func use(example: String) {
         let written = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -367,10 +372,12 @@ struct MiDiaView: View {
                             replacedDraft = nil
                         }
                     }
-                    NovaCaptureField(text: $draft, identifier: "capture", placeholder: "Anota o dicta algo",
+                    NovaCaptureField(text: $bar.text, identifier: "capture", placeholder: "Anota o dicta algo",
                                      restoresCarriedDraft: true, focusRequests: captureFocusRequests, dictationRequests: dictationRequests,
                                      onFocusChange: { captureFocused = $0; if $0 { nav.startedSomething() } },
-                                     onDictationChange: { if $0 { nav.startedSomething() } }, isCovered: isCovered) {
+                                     onDictationChange: { if $0 { nav.startedSomething() } }, isCovered: isCovered,
+                                     isInCharge: nav.barTab == .miDia) {
+                        bar.askedFrom = .miDia
                         // La respuesta aparece arriba: con la lista desplazada, enviar parecía no hacer nada.
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) { proxy.scrollTo(Self.top, anchor: .top) }
                     }
