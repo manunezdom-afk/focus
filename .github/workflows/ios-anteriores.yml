@@ -92,6 +92,10 @@ jobs:
             set +e +o pipefail
             local ocupada=0 vistas=0 pid cpu quieta
             while sleep 5; do
+              # Un Mac no encendió la pantalla del iPhone y la prueba esperó dos horas y media sin correr nada.
+              if [ -f pasos.txt ] && [ $(( $(date +%s) - $(stat -f %m pasos.txt) )) -ge 900 ]; then
+                echo "CORTADA: 15 minutos sin avanzar"; pkill -x xcodebuild; sleep 60; continue
+              fi
               pid=$(pgrep -x Focus | head -1); [ -n "$pid" ] || { ocupada=0; continue; }
               cpu=$(ps -o %cpu= -p "$pid" | cut -d. -f1 | tr -d ' ')
               if [ "${cpu:-0}" -ge 80 ]; then ocupada=$((ocupada+1)); else ocupada=0; fi
