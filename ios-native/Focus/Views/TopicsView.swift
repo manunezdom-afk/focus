@@ -16,7 +16,7 @@ struct TopicsView: View {
 
     var body: some View {
         let topics = FollowedTopics.all(memory.activeMemories)
-        List {
+        FocusList {
             if store.settings.novaMemoryEnabled {
                 if topics.isEmpty, removed == nil { intro } else { following(topics) }
                 if topics.count < FollowedTopics.limit { adding } else { full }
@@ -30,9 +30,6 @@ struct TopicsView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.Colors.background)
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Temas que sigues")
         .navigationBarTitleDisplayMode(.inline)
@@ -166,7 +163,7 @@ struct TopicsView: View {
                 Button("Encender los mensajes del día") { Task { await store.setDayNotesEnabled(true) } }
                     .accessibilityIdentifier("topics.enable")
             } else {
-                Text("Se enciende en Ajustes › Mensajes del día.").font(.subheadline)
+                Text("Se enciende en Ajustes › Cuándo te escribe.").font(.subheadline)
             }
         }
     }

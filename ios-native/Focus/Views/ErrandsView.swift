@@ -535,7 +535,7 @@ struct ErrandSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FocusForm {
                 if case .answer(let errand) = draft.kind {
                     Section {
                         Text(errand.summary).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
@@ -685,7 +685,7 @@ struct SlotSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FocusForm {
                 Section {
                     Text(title).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)

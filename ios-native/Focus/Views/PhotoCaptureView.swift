@@ -83,7 +83,7 @@ struct PhotoCaptureView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FocusForm {
                 if let image {
                     Section {
                         Image(decorative: image, scale: 1).resizable().scaledToFit()
@@ -127,8 +127,6 @@ struct PhotoCaptureView: View {
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background { FocusAmbientBackground(intensity: 0.3) }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if case .read(let text) = step {
                     Button("Buscar eventos") {

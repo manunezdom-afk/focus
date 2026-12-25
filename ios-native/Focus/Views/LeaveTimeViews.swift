@@ -82,7 +82,7 @@ struct DayCompanionSettings: View {
 
     var body: some View {
         Section {
-            Toggle("Avisarme cuándo salir", isOn: Binding(
+            Toggle(isOn: Binding(
                 get: { store.settings.leaveAlertsOn },
                 set: { enabled in
                     denied = false
@@ -93,7 +93,9 @@ struct DayCompanionSettings: View {
                         working = false
                     }
                 }
-            ))
+            )) {
+                SettingsLabel("Avisarme cuándo salir", "Para lo que tenga un lugar, según el tráfico")
+            }
             .disabled(working)
             .accessibilityIdentifier("settings.leave")
             if store.settings.leaveAlertsOn {
@@ -113,18 +115,20 @@ struct DayCompanionSettings: View {
         } header: {
             Text("Llegar a tiempo")
         } footer: {
-            Text("Para las actividades de hoy y mañana que tengan un lugar. Lo calculo con el tráfico de Apple Maps cada vez que abres Focus, desde donde estés en ese momento, y sumo \(LeaveTime.margin) minutos. Tu ubicación va a Apple para eso; Focus no la guarda.")
+            Text("Se calcula con Apple Maps para hoy y mañana, desde donde estés al abrir Focus, con \(LeaveTime.margin) minutos de sobra. Tu ubicación va a Apple para eso; Focus no la guarda.")
         }
         Section {
-            Toggle("Mostrar lo de ahora", isOn: Binding(
+            Toggle(isOn: Binding(
                 get: { store.settings.liveActivityOn },
                 set: { enabled in store.updateSettings { $0.liveActivityEnabled = enabled } }
-            ))
+            )) {
+                SettingsLabel("Mostrar lo de ahora", "Qué estás haciendo, cuánto queda y qué sigue")
+            }
             .accessibilityIdentifier("settings.liveActivity")
         } header: {
             Text("Pantalla de bloqueo")
         } footer: {
-            Text("Lo que estás haciendo, cuánto queda y qué sigue, sin desbloquear el iPhone. \(Self.startHint)")
+            Text(Self.startHint)
         }
     }
 

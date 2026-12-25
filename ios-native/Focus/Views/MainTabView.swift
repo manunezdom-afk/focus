@@ -72,6 +72,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published var pendingAdviceTaskID: UUID?
     @Published var pendingCalendarDate: Date?
     @Published var showSettings = false
+    /// La parte de Ajustes con que se abre; nada: la primera página.
+    private(set) var settingsPage: SettingsPage?
     /// Las novedades de una actualización.
     @Published var showNews = false
     /// Las de siempre, para quien recién llega.
@@ -201,7 +203,17 @@ final class NavigationCoordinator: ObservableObject {
         openCalendar(on: event.startTime)
     }
 
-    func openSettings() { showSettings = true }
+    /// Ajustes o, si hace falta arreglar algo, justo la parte donde se arregla. Pedido desde las novedades, primero se
+    /// cierran: una hoja no se abre mientras otra se está cerrando.
+    func openSettings(_ page: SettingsPage? = nil, fromOutside: Bool = false) {
+        settingsPage = page
+        guard fromOutside else { return showSettings = true }
+        clearTheWay()
+        Task {
+            try? await Task.sleep(for: .milliseconds(650))
+            showSettings = true
+        }
+    }
     func openModes(_ start: FocusMode? = nil) { modeSheet = ModeSheet(start: start) }
 
     /// Lo deja escrito en la barra de Hoy, para que la persona lo termine.
@@ -320,7 +332,7 @@ struct MainTabView: View {
                         .accessibilityHidden(true)
                     Text("Focus no puede enviarte notificaciones.").font(.subheadline)
                     Spacer(minLength: 0)
-                    Button { nav.openSettings() } label: { Text("Revisar").focusTapTarget(minWidth: 44) }
+                    Button { nav.openSettings(.alerts) } label: { Text("Revisar").focusTapTarget(minWidth: 44) }
                         .font(.subheadline.weight(.semibold))
                 }
                 .padding(.horizontal, 20).padding(.vertical, 4)
@@ -363,16 +375,21 @@ struct MainTabView: View {
         }
         .tint(Theme.Colors.focusAccent)
         #if DEBUG
-        .onAppear { if AccountLab.requested { nav.openNova() } }
+        .onAppear {
+            if AccountLab.requested { nav.openNova() }
+            // `--settings-preview=alerts`: abre esa parte de Ajustes; sin nada, la primera página.
+            if let flag = CommandLine.arguments.first(where: { $0.hasPrefix("--settings-preview") }) {
+                nav.openSettings(flag.split(separator: "=").last.flatMap { SettingsPage(rawValue: String($0)) })
+            }
+        }
         #endif
         .environmentObject(nav)
         .environmentObject(nav.bar)
         .environmentObject(toast)
         .sheet(isPresented: $nav.showSettings) {
-            AjustesView()
+            AjustesView(start: nav.settingsPage)
                 .environmentObject(nav)
                 .environmentObject(toast)
-
         }
         .sheet(isPresented: $nav.showNews) {
             Group {

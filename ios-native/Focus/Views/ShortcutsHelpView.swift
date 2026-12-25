@@ -13,7 +13,7 @@ struct ShortcutsHelpView: View {
         Phrase(id: "talk", say: "«Oye Siri, hablar con Focus»", does: "Se abre ya escuchando.", symbol: "mic")]
 
     var body: some View {
-        Form {
+        FocusForm {
             Section {
                 ForEach(phrases) { phrase in
                     HStack(alignment: .top, spacing: 14) {
@@ -60,9 +60,6 @@ struct ShortcutsHelpView: View {
                     .accessibilityIdentifier("shortcuts.link")
             }
         }
-        .scrollContentBackground(.hidden)
-        .background { FocusAmbientBackground(intensity: 0.3) }
-        .tint(Theme.Colors.focusAccent)
         .navigationTitle("Siri y botón de acción")
         .navigationBarTitleDisplayMode(.inline)
     }

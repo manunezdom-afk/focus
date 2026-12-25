@@ -9,7 +9,7 @@ enum AppearancePreference: String, Codable, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .system: return "Sistema"
+        case .system: return "Como el iPhone"
         case .dark: return "Oscuro"
         case .light: return "Claro"
         }
@@ -71,6 +71,16 @@ enum AssistantPace: Int, CaseIterable, Identifiable {
         case .three: return "Hasta tres al día"
         }
     }
+
+    /// Lo mismo, contado desde afuera: lo que se lee en Ajustes sin entrar.
+    var summary: String {
+        switch self {
+        case .quiet: return "Solo cuando le hablas"
+        case .one: return "Hasta un mensaje al día"
+        case .two: return "Hasta dos mensajes al día"
+        case .three: return "Hasta tres mensajes al día"
+        }
+    }
 }
 
 enum PlanName: String, Codable, CaseIterable {
@@ -92,9 +102,9 @@ enum AdviceTopic: String, Codable, CaseIterable {
 
     var label: String {
         switch self {
-        case .all: return "Ambos"
-        case .taskWindow: return "Huecos para avanzar"
-        case .tightAgenda: return "Compromisos seguidos"
+        case .all: return "Todo"
+        case .taskWindow: return "Ratos libres"
+        case .tightAgenda: return "Días muy llenos"
         }
     }
 

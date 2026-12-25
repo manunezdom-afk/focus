@@ -5,6 +5,8 @@ struct AboutMeView: View {
     @EnvironmentObject private var store: FocusDataStore
     @ObservedObject private var memory = NovaMemoryStore.shared
     var onAsk: ((String) -> Void)?
+    /// En Ajustes, cómo te habla y los cumpleaños ya están en la página de afuera.
+    var isInSettings = false
 
     @State private var asking: Asking?
     @State private var editing: NovaMemory?
@@ -22,18 +24,21 @@ struct AboutMeView: View {
 
     var body: some View {
         let about = about
-        List {
+        FocusList {
             summary(about)
             Section {
-                NavigationLink { AssistantStyleView() } label: {
-                    LabeledContent("Cómo te habla", value: store.settings.novaPersonality.displayName)
+                if !isInSettings {
+                    NavigationLink { AssistantStyleView() } label: {
+                        LabeledContent("Cómo te habla", value: store.settings.novaPersonality.displayName)
+                    }
+                    .accessibilityIdentifier("about.style")
+                    NavigationLink { BirthdaysView() } label: {
+                        let count = store.birthdayBook.people.count
+                        LabeledContent("Cumpleaños", value: count == 0 ? "" : "\(count)")
+                    }
+                    .accessibilityIdentifier("about.birthdays")
                 }
-                .accessibilityIdentifier("about.style")
-                NavigationLink { BirthdaysView() } label: {
-                    let count = store.birthdayBook.people.count
-                    LabeledContent("Cumpleaños", value: count == 0 ? "" : "\(count)")
-                }
-                .accessibilityIdentifier("about.birthdays")
+                NavigationLink("Tus costumbres") { HabitSettings() }.accessibilityIdentifier("about.habits")
                 if store.settings.novaMemoryEnabled {
                     NavigationLink("Tus metas") { GoalsView() }.accessibilityIdentifier("about.goals")
                     NavigationLink { TopicsView() } label: {
@@ -79,14 +84,20 @@ struct AboutMeView: View {
             } footer: {
                 Text("Esto se guarda en este iPhone: no se copia a tu cuenta, y se pierde si borras la app. La IA lo usa para responderte, menos lo que diga «Solo en este iPhone».")
             }
+            Section {
+                Toggle("Recordar lo que le cuentas", isOn: Binding(
+                    get: { store.settings.novaMemoryEnabled },
+                    set: { value in store.updateSettings { $0.novaMemoryEnabled = value } }
+                ))
+                .accessibilityIdentifier("settings.memory")
+            } footer: {
+                Text("Si lo apagas, \(AssistantBrand.displayName) deja de aprender y de usar lo que sabe. No borra nada.")
+            }
             if !about.isEmpty {
                 Section { Button("Borrar todo lo que sabe", role: .destructive) { showClearAll = true }.accessibilityIdentifier("about.clear") }
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.Colors.background)
-        .navigationTitle("Lo que \(AssistantBrand.displayName) sabe de ti")
+        .navigationTitle(SettingsPage.about.title)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $asking) { KnowMeView(only: $0.only, onAsk: onAsk) }
         .alert("Corregir", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { memory in
@@ -112,7 +123,7 @@ struct AboutMeView: View {
     private func summary(_ about: AboutMe) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 12) {
-                Text(about.missing.isEmpty ? "Te conoce bien." : about.isEmpty ? "Todavía no te conoce." : "Te conoce en \(about.answered) de \(AboutMe.topicCount) temas.")
+                Text(about.summary + ".")
                     .font(.headline).foregroundStyle(Theme.Colors.textPrimary)
                     .accessibilityIdentifier("about.summary")
                 ProgressView(value: Double(about.answered), total: Double(AboutMe.topicCount))

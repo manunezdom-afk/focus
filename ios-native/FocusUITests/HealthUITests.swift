@@ -56,12 +56,7 @@ final class HealthUITests: FocusUITestCase {
     }
 
     private func openHealth() {
-        app.buttons["today.settings"].tap()
-        XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 20))
-        let row = element("settings.health")
-        for _ in 0..<10 where !row.exists || !row.isHittable { app.swipeUp(velocity: .slow) }
-        Thread.sleep(forTimeInterval: 0.6)
-        row.tap()
+        openSettings("settings.health", in: app)
         XCTAssertTrue(element("health.toggle").waitForExistence(timeout: 20), app.debugDescription)
     }
 }

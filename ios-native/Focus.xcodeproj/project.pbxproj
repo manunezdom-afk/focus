@@ -35,6 +35,7 @@
 		FA0000000000000000000048 /* CalendarioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000058 /* CalendarioView.swift */; };
 		FA0000000000000000000049 /* NovaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000059 /* NovaView.swift */; };
 		FA000000000000000000004A /* TareasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA000000000000000000005A /* TareasView.swift */; };
+		D0A7694700000000000000A1 /* SettingsPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7694700000000000000A2 /* SettingsPages.swift */; };
 		FA000000000000000000004B /* AjustesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA000000000000000000005B /* AjustesView.swift */; };
 		FA0000000000000000000080 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000070 /* AppSettings.swift */; };
 		D0A7694100000000000000A1 /* LateDays.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7694100000000000000A2 /* LateDays.swift */; };
@@ -190,6 +191,7 @@
 		D0A763D800000000000000A1 /* AssistantUpgradeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D800000000000000A2 /* AssistantUpgradeUITests.swift */; };
 		D0A7691900000000000000A1 /* QuietDayUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691900000000000000A2 /* QuietDayUITests.swift */; };
 		D0A763FD00000000000000A1 /* ModesUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763FD00000000000000A2 /* ModesUITests.swift */; };
+		D0A7694800000000000000A1 /* SettingsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7694800000000000000A2 /* SettingsUITests.swift */; };
 		D0A7694400000000000000A1 /* LateDayUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7694400000000000000A2 /* LateDayUITests.swift */; };
 		D0A7693900000000000000A1 /* PlaceUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7693900000000000000A2 /* PlaceUITests.swift */; };
 		D0A7693300000000000000A1 /* RepeatUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7693300000000000000A2 /* RepeatUITests.swift */; };
@@ -273,6 +275,7 @@
 		FA0000000000000000000058 /* CalendarioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarioView.swift; sourceTree = "<group>"; };
 		FA0000000000000000000059 /* NovaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaView.swift; sourceTree = "<group>"; };
 		FA000000000000000000005A /* TareasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TareasView.swift; sourceTree = "<group>"; };
+		D0A7694700000000000000A2 /* SettingsPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPages.swift; sourceTree = "<group>"; };
 		FA000000000000000000005B /* AjustesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AjustesView.swift; sourceTree = "<group>"; };
 		FA0000000000000000000070 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		D0A7694100000000000000A2 /* LateDays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LateDays.swift; sourceTree = "<group>"; };
@@ -423,6 +426,7 @@
 		D0A763D800000000000000A2 /* AssistantUpgradeUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AssistantUpgradeUITests.swift; sourceTree = "<group>"; };
 		D0A7691900000000000000A2 /* QuietDayUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuietDayUITests.swift; sourceTree = "<group>"; };
 		D0A763FD00000000000000A2 /* ModesUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ModesUITests.swift; sourceTree = "<group>"; };
+		D0A7694800000000000000A2 /* SettingsUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsUITests.swift; sourceTree = "<group>"; };
 		D0A7694400000000000000A2 /* LateDayUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LateDayUITests.swift; sourceTree = "<group>"; };
 		D0A7693900000000000000A2 /* PlaceUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlaceUITests.swift; sourceTree = "<group>"; };
 		D0A7693300000000000000A2 /* RepeatUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RepeatUITests.swift; sourceTree = "<group>"; };
@@ -478,6 +482,7 @@
 				D0A763D800000000000000A2 /* AssistantUpgradeUITests.swift */,
 				D0A7691900000000000000A2 /* QuietDayUITests.swift */,
 				D0A763FD00000000000000A2 /* ModesUITests.swift */,
+				D0A7694800000000000000A2 /* SettingsUITests.swift */,
 				D0A7694400000000000000A2 /* LateDayUITests.swift */,
 				D0A7693900000000000000A2 /* PlaceUITests.swift */,
 				D0A7693300000000000000A2 /* RepeatUITests.swift */,
@@ -635,6 +640,7 @@
 				FA0000000000000000000059 /* NovaView.swift */,
 				FA0000000000000000000098 /* FieldDictation.swift */,
 				FA000000000000000000005A /* TareasView.swift */,
+				D0A7694700000000000000A2 /* SettingsPages.swift */,
 				FA000000000000000000005B /* AjustesView.swift */,
 			);
 			path = Views;
@@ -924,6 +930,7 @@
 				D0A763D800000000000000A1 /* AssistantUpgradeUITests.swift in Sources */,
 				D0A7691900000000000000A1 /* QuietDayUITests.swift in Sources */,
 				D0A763FD00000000000000A1 /* ModesUITests.swift in Sources */,
+				D0A7694800000000000000A1 /* SettingsUITests.swift in Sources */,
 				D0A7694400000000000000A1 /* LateDayUITests.swift in Sources */,
 				D0A7693900000000000000A1 /* PlaceUITests.swift in Sources */,
 				D0A7693300000000000000A1 /* RepeatUITests.swift in Sources */,
@@ -1106,6 +1113,7 @@
 				FA0000000000000000000048 /* CalendarioView.swift in Sources */,
 				FA0000000000000000000049 /* NovaView.swift in Sources */,
 				FA000000000000000000004A /* TareasView.swift in Sources */,
+				D0A7694700000000000000A1 /* SettingsPages.swift in Sources */,
 				FA000000000000000000004B /* AjustesView.swift in Sources */,
 				986E24695C0FC7D912763426 /* FocusTelemetry.swift in Sources */,
 			);
@@ -1356,7 +1364,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1388,7 +1396,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1417,7 +1425,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1443,7 +1451,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

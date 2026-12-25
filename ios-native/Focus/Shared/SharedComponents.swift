@@ -622,6 +622,50 @@ struct Apart<Content: View>: View {
     var body: some View { content() }
 }
 
+// MARK: - Listas y formularios
+
+/// Un formulario de Focus, igual en toda la app: las filas del color de las tarjetas (en oscuro, el iPhone las pinta de
+/// un gris que no calza con el resto), el fondo de Focus y un título que no se mezcla con lo que pasa por debajo.
+struct FocusForm<Content: View>: View {
+    var glow = 0.3
+    @ViewBuilder let content: () -> Content
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Form { Group(content: content).listRowBackground(FocusListLook.row(scheme)) }
+            .modifier(FocusListLook(glow: glow))
+    }
+}
+
+/// Lo mismo, para una lista.
+struct FocusList<Content: View>: View {
+    var glow = 0.3
+    @ViewBuilder let content: () -> Content
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        List { Group(content: content).listRowBackground(FocusListLook.row(scheme)) }
+            .listStyle(.insetGrouped)
+            .modifier(FocusListLook(glow: glow))
+    }
+}
+
+struct FocusListLook: ViewModifier {
+    var glow = 0.3
+
+    /// En claro sirve el del iPhone, que es el mismo y marca la fila al presionarla. En oscuro no se puede tener las dos cosas.
+    static func row(_ scheme: ColorScheme) -> Color? { scheme == .dark ? Theme.Colors.surface : nil }
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(ReadableTitleBar())
+            .scrollContentBackground(.hidden)
+            // El `id`: al elegir otro color, las luces del fondo cambian con él.
+            .background { FocusAmbientBackground(intensity: glow).id(FocusLook.shared.redraw) }
+            .tint(Theme.Colors.focusAccent)
+    }
+}
+
 // MARK: - Empty state
 
 struct EmptyStateView: View {
@@ -1578,7 +1622,7 @@ struct GuestDataOffer: View {
                     .accessibilityIdentifier("today.guest.add")
                 Button {
                     store.declineGuestOffer()
-                    toast.show(.info("Quedan en Ajustes, en «Datos anteriores»"))
+                    toast.show(.info("Quedan en Ajustes › Tu cuenta"))
                 } label: { Text("Ahora no").focusTapTarget() }
                     .font(.subheadline)
                     .foregroundStyle(Theme.Colors.textSecondary)
@@ -1653,7 +1697,7 @@ struct NovaAIConsentSheet: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text("Focus también te escribe durante el día. Para prepararlo, lo mismo se envía una o dos veces al día, al abrir Focus. Puedes apagarlo cuando quieras en Ajustes, en «Mensajes del día».")
+                Text("Focus también te escribe durante el día. Para prepararlo, lo mismo se envía una o dos veces al día, al abrir Focus. Puedes apagarlo cuando quieras en Ajustes › Cuándo te escribe.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1663,7 +1707,7 @@ struct NovaAIConsentSheet: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text("El audio del dictado se transcribe en tu iPhone. Puedes revisar el texto antes de enviarlo. Puedes retirar este permiso en Ajustes y seguir creando tareas y eventos manualmente.")
+                Text("El audio del dictado se transcribe en tu iPhone. Puedes revisar el texto antes de enviarlo. Puedes retirar este permiso en Ajustes › Privacidad y seguir creando tareas y eventos manualmente.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

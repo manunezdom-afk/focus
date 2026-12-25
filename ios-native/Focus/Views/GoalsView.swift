@@ -10,7 +10,7 @@ struct GoalsView: View {
 
     var body: some View {
         let about = store.aboutMe, progress = store.goalProgress(about: about)
-        List {
+        FocusList {
             if progress.isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
@@ -29,9 +29,6 @@ struct GoalsView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.Colors.background)
         .navigationTitle("Tus metas")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $asking) { KnowMeView(only: .topic(.metas)) }

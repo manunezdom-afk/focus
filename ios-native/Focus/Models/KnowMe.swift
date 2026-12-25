@@ -237,6 +237,11 @@ struct AboutMe {
     static let topicCount = AboutTopic.allCases.count
     var answered: Int { Self.topicCount - missing.count }
     var isEmpty: Bool { known.isEmpty && others.isEmpty && strangers.isEmpty }
+    /// «Te conoce en 5 de 10 temas». Un nombre suelto de la agenda todavía no es conocerla.
+    var summary: String {
+        if missing.isEmpty { return "Te conoce bien" }
+        return answered == 0 ? "Todavía no te conoce" : "Te conoce en \(answered) de \(Self.topicCount) temas"
+    }
 
     static func fold(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es")).lowercased()

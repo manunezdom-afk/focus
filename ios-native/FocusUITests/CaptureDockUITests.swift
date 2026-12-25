@@ -127,14 +127,7 @@ final class CaptureDockUITests: FocusUITestCase {
         screenshot("Novedades, lo que se corrigió")
         element("news.later").tap()
         XCTAssertTrue(isGone(element("news.more")))
-        element("today.settings").tap()
-        XCTAssertTrue(element("settings.close").waitForExistence(timeout: 20))
-        let row = element("settings.news")
-        for _ in 1...14 where !row.exists || !row.isHittable { app.swipeUp(velocity: .slow) }
-        // Un toque con la lista todavía en movimiento solo la detiene.
-        var last = row.frame
-        for _ in 1...20 { Thread.sleep(forTimeInterval: 0.3); if row.frame == last { break }; last = row.frame }
-        row.tap()
+        openSettings("settings.news", in: app)
         // Lo más nuevo va arriba; lo de antes no existe hasta que se llega a ello.
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'history.'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
         screenshot("Novedades en Ajustes")

@@ -382,6 +382,7 @@ struct WhatsNewView: View {
                 case .page: path = [.feature(feature)]
                 case .session: nav.openSession(fromOutside: true)
                 case .lateDay: nav.openLateDay(fromOutside: true)
+                case .settings: nav.openSettings(fromOutside: true)
                 case .focusTab: if feature == .errands { nav.openErrands() } else { nav.openDesk() }
                 }
             })
@@ -433,7 +434,7 @@ struct NewsHistoryView: View {
     }
 
     var body: some View {
-        List {
+        FocusList(glow: 0.45) {
             Section {
                 Button { opened = Showing(features: WhatsNew.features) } label: {
                     HStack(spacing: 14) {
@@ -483,8 +484,6 @@ struct NewsHistoryView: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden)
-        .background { FocusAmbientBackground(intensity: 0.45) }
         .navigationTitle("Novedades")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $opened) { showing in

@@ -43,7 +43,7 @@ struct ModeView: View {
     }
 
     var body: some View {
-        Form {
+        FocusForm {
             kinds
             if let kind {
                 dates(kind)
@@ -53,10 +53,7 @@ struct ModeView: View {
             }
             if active != nil { ending }
         }
-        .scrollContentBackground(.hidden)
-        .background { FocusAmbientBackground(intensity: 0.3) }
-        .tint(Theme.Colors.focusAccent)
-        .navigationTitle("Modo")
+        .navigationTitle("Vacaciones, pruebas o calma")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom, spacing: 0) { if kind != nil { confirm } }
         .onChange(of: Need(kind: kind, until: until, events: store.events), initial: true) { _, _ in lookForStudy() }

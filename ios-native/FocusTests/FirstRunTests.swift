@@ -239,10 +239,10 @@ final class FirstRunTests: XCTestCase {
 
     func testTheHintInSettingsSaysWhatReallyAlerts() {
         var settings = AppSettings.defaults
-        XCTAssertTrue(AjustesView.alertsHint(for: settings, denied: false).hasPrefix("Toda actividad con hora te avisa;"))
-        XCTAssertTrue(AjustesView.alertsHint(for: settings, denied: true).hasPrefix("Cuando permitas las notificaciones,"))
+        XCTAssertTrue(AlertSettings.alertsHint(for: settings, denied: false).hasPrefix("Toda actividad con hora te avisa;"))
+        XCTAssertTrue(AlertSettings.alertsHint(for: settings, denied: true).hasPrefix("Cuando permitas las notificaciones,"))
         settings.remindersEnabled = false
-        XCTAssertTrue(AjustesView.alertsHint(for: settings, denied: false).contains("solo te avisa lo que pidas como alarma"))
+        XCTAssertTrue(AlertSettings.alertsHint(for: settings, denied: false).contains("solo te avisa lo que pidas como alarma"))
     }
 
     func testClosingTheGateKeepsTheDraft() {

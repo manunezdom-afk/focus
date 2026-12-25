@@ -45,6 +45,11 @@ final class AuthStore: ObservableObject {
                 endedSession = session
                 state = .loggedIn(session)
             }
+            // Con cuenta y sin servidor: lo que ve quien ya entró.
+            if CommandLine.arguments.contains("--signed-in") {
+                state = .loggedIn(SupabaseSession(accessToken: "", refreshToken: "", expiresAt: .distantFuture,
+                                                  userId: "qa", email: "qa@example.com", fullName: "Ana"))
+            }
             return
         }
         // Camino completo contra el servidor: una sesión que de verdad ya no existe.

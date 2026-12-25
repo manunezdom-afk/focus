@@ -206,6 +206,27 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Las demás quedan'")).firstMatch.exists, "Eso es para quien actualizó")
     }
 
+    /// Ajustes en orden: lo revuelto se acomoda solo, cada grupo se abre al tocarlo y «Probar» abre los de verdad.
+    func testTheSettingsExample() {
+        launch(["--whats-new=98", "--whats-new-until=99"])
+        XCTAssertTrue(element("news.settings").waitForExistence(timeout: 30), app.debugDescription)
+        waitUntilSelected(option("scene.group", 0))
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Ajustes en orden: el primer grupo")
+        option("scene.group", 1).tap()
+        waitUntilSelected(option("scene.group", 1))
+        XCTAssertFalse(option("scene.group", 0).isSelected, "Se abre uno a la vez")
+        XCTAssertTrue((option("scene.group", 1).value as? String ?? "").contains("Avisos"))
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Ajustes en orden: otro grupo")
+        element("news.try").tap()
+        XCTAssertTrue(element("settings.close").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(element("settings.writing").waitForExistence(timeout: 20))
+        shot("Ajustes en orden: probar")
+        element("settings.close").tap()
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 20))
+    }
+
     /// Un pedido grande: se escribe solo, vuelve por partes y cada parte se abre al tocarla.
     func testTheReportExample() {
         launch(["--whats-new=96", "--whats-new-until=97"])

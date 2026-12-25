@@ -70,7 +70,7 @@ struct LookView: View {
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 110 : 72), spacing: 12)] }
 
     var body: some View {
-        Form {
+        FocusForm(glow: 0.5) {
             Section {
                 VStack(spacing: 22) {
                     FocusOrbits(size: 92)
@@ -97,8 +97,6 @@ struct LookView: View {
                 Text(iconFailed ? "El iPhone no dejó cambiar el ícono. Prueba otra vez y, si sigue igual, reinicia el iPhone." : "Así se ve Focus en tu pantalla de inicio.")
             }
         }
-        .scrollContentBackground(.hidden)
-        .background { FocusAmbientBackground(intensity: 0.5).id(look.redraw) }
         .navigationTitle("Color e ícono")
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -16,7 +16,7 @@ final class AdviceSettingsUITests: FocusUITestCase {
         let picker = app.buttons["settings.adviceTopic"].firstMatch
         reveal(picker)
         picker.tap()
-        app.buttons["Compromisos seguidos"].tap()
+        app.buttons["Días muy llenos"].tap()
         let interest = app.buttons["settings.adviceInterest"].firstMatch
         reveal(interest)
         interest.tap()
@@ -30,7 +30,7 @@ final class AdviceSettingsUITests: FocusUITestCase {
         launch("empty", reset: false)
         openAdviceSettings()
         reveal(picker)
-        XCTAssertTrue([picker.label, picker.value as? String ?? ""].joined(separator: " ").contains("Compromisos seguidos"))
+        XCTAssertTrue([picker.label, picker.value as? String ?? ""].joined(separator: " ").contains("Días muy llenos"))
         reveal(interest)
         XCTAssertTrue([interest.label, interest.value as? String ?? ""].joined(separator: " ").contains("Estudio"))
         XCTAssertEqual(toggle.value as? String, "1")
@@ -44,11 +44,12 @@ final class AdviceSettingsUITests: FocusUITestCase {
         XCTAssertTrue(pending.waitForExistence(timeout: 20))
         app.swipeUp()
         XCTAssertFalse(app.buttons["today.advice.enable"].exists)
-        app.buttons["today.settings"].tap()
+        openSettings("settings.alerts", in: app)
         let manual = app.switches["settings.reminders"].firstMatch
         reveal(manual)
         let prior = manual.value as? String
         XCTAssertNotNil(prior)
+        backToSettings(in: app)
         app.buttons["settings.close"].tap()
         openAdviceSettings()
         let toggle = app.switches["settings.advice"].firstMatch
@@ -62,8 +63,8 @@ final class AdviceSettingsUITests: FocusUITestCase {
         launch("one", reset: false)
         openAdviceSettings()
         XCTAssertEqual(toggle.value as? String, "0")
-        app.buttons["settings.close"].tap()
-        app.buttons["today.settings"].tap()
+        backToSettings(in: app)
+        openRow("settings.alerts", in: app)
         reveal(manual)
         XCTAssertEqual(manual.value as? String, prior)
     }
@@ -76,8 +77,7 @@ final class AdviceSettingsUITests: FocusUITestCase {
     }
 
     private func openAdviceSettings() {
-        app.buttons["today.settings"].tap()
-        XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 15), "Ajustes no se abrió")
+        openSettings("settings.writing", in: app)
         reveal(app.switches["settings.advice"].firstMatch)
     }
 

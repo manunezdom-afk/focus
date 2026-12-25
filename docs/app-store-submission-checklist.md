@@ -82,7 +82,7 @@ MODERATION (Guideline 1.2): the assistant is restricted by system prompt
 to personal-organization topics; every AI reply has a long-press
 "Report response" action that emails our support inbox.
 
-ACCOUNT DELETION (5.1.1(v)): Settings → Privacidad → Eliminar cuenta —
+ACCOUNT DELETION (5.1.1(v)): Settings (gear) → Tu cuenta → Eliminar cuenta —
 immediate, irreversible, deletes all server data.
 
 REVIEW ACCESS: no account needed — tap "Continuar en modo demo" on the

@@ -528,6 +528,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     func currentStatus() async -> UNAuthorizationStatus {
         #if DEBUG
         if let status = Self.testStatus { return status }
+        if CommandLine.arguments.contains("--notifications=denied") { return .denied }
         #endif
         return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }

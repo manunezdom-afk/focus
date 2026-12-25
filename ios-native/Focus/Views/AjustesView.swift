@@ -2,841 +2,359 @@ import SwiftUI
 import UserNotifications
 import UIKit
 
+/// Una parte de Ajustes. Desde el resto de la app se puede abrir justo la que hace falta.
+enum SettingsPage: String, Hashable {
+    case account, style, writing, about, mode, alerts, connections, calendar, birthdays, places, health, look, shortcuts, privacy, news
+
+    var title: String {
+        switch self {
+        case .account: return "Tu cuenta"
+        case .style: return "Cómo te habla"
+        case .writing: return "Cuándo te escribe"
+        case .about: return "Lo que sabe de ti"
+        case .mode: return "Vacaciones, pruebas o calma"
+        case .alerts: return "Avisos"
+        case .connections: return "Conexiones"
+        case .calendar: return "Calendario del iPhone"
+        case .birthdays: return "Cumpleaños"
+        case .places: return "Tus lugares"
+        case .health: return "Sueño y ejercicio"
+        case .look: return "Color e ícono"
+        case .shortcuts: return "Siri y botón de acción"
+        case .privacy: return "Privacidad"
+        case .news: return "Novedades"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .account: return "person"
+        case .style: return "quote.bubble"
+        case .writing: return "clock"
+        case .about: return "person.text.rectangle"
+        case .mode: return "beach.umbrella"
+        case .alerts: return "bell"
+        case .connections: return "link"
+        case .calendar: return "calendar"
+        case .birthdays: return "gift"
+        case .places: return "mappin.and.ellipse"
+        case .health: return "bed.double"
+        case .look: return "paintpalette"
+        case .shortcuts: return "mic"
+        case .privacy: return "lock"
+        case .news: return "sparkles"
+        }
+    }
+
+    /// Con el que lo buscan las pruebas.
+    var identifier: String {
+        switch self {
+        case .style: return "settings.personality"
+        case .about: return "settings.memories"
+        default: return "settings.\(rawValue)"
+        }
+    }
+}
+
+/// La primera página de Ajustes: cuatro grupos cortos. Cada fila dice qué es y cómo está ahora; lo demás está adentro
+/// (`SettingsPages.swift`). Antes era una sola lista de diecisiete partes (pedido del dueño, 25-12-2026).
 struct AjustesView: View {
     @Environment(\.focusSignIn) private var focusSignIn
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var nav: NavigationCoordinator
     @ObservedObject private var look = FocusLook.shared
-    /// El color con que se dibujó esta lista.
+    @ObservedObject private var memory = NovaMemoryStore.shared
+    @ObservedObject private var connections = ConnectionsStore.shared
+    /// El color con que se dibujó esta página.
     @State private var painted = FocusLook.shared.redraw
-    @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var scenePhase
+    @State private var path: [SettingsPage]
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
-    @State private var requestingNotifications = false
-    @State private var changingAdvice = false
-    @State private var changingSummary = false
-    @State private var requestingCalendar = false
-    @State private var showCalendarDeniedAlert = false
-    @State private var showSignOutConfirm = false
-    @State private var showDeleteAccountAlert = false
-    @State private var deleteConfirmText = ""
-    @State private var isDeletingAccount = false
-    @State private var deleteAccountError: String?
-    @State private var aiConsentGranted = NovaAIConsent.granted
-    @State private var showAIConsent = false
-    /// Quiso activar los mensajes del día antes de permitir la IA externa.
-    @State private var dayNotesAwaitConsent = false
-    @State private var changingDayNotes = false
-    @State private var showRecoveryConfirm = false
-    @State private var recoverySource: RecoverySource = .legacy
-    @State private var recoveryCount = 0
-    @State private var recoveryTarget = ""
-    @State private var recoveryTargetID = ""
-    @State private var recoveryMessage: String?
     @State private var showTour = false
-    @AppStorage("focus.v1.openedConnections") private var openedConnections = false
-    @State private var nameDraft = ""
-    @FocusState private var nameFocused: Bool
 
-    private enum RecoverySource { case legacy, guest }
+    /// `start`: la parte con que se abre. Nada: la primera página.
+    init(start: SettingsPage? = nil) { _path = State(initialValue: start.map { [$0] } ?? []) }
 
-    // En partes: junta, esta pantalla no compila en los Mac más lentos.
     var body: some View {
-        NavigationStack { settingsWithDialogs }
-    }
-
-    private var settingsForm: some View {
-        Form {
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("A tu manera.").font(.title2.weight(.semibold)).tracking(-0.4).foregroundStyle(Theme.Colors.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Tu cuenta, tus preferencias y tu privacidad.").font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                // La esquina redonda de la sección cortaba la primera letra de la última línea.
-                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 14, trailing: 4))
-                .listRowBackground(Color.clear)
-            }
-            accountSection
-            recoverySection
-            aboutYouSection
-            birthdaysSection
-            connectionsSection
-            novaSection
-            notificationsSection
-            DayCompanionSettings()
-            dayNotesSection
-            initiativeSection
-            adviceSection
-            habitsSection
-            calendarSection
-            appearanceSection
-            privacySection
-            aboutFocusSection
-        }
-        .contentMargins(.top, 4, for: .scrollContent)
-        .scrollContentBackground(.hidden)
-        .background { FocusAmbientBackground(intensity: 0.3) }
-        .id(painted)
-        .tint(Theme.Colors.focusAccent)
-        .navigationTitle("Ajustes")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Cerrar") { nav.showSettings = false }
-                    .accessibilityIdentifier("settings.close")
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let error = store.localSaveError {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.Colors.danger)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-                    .background(Theme.Colors.surface)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("settings.saveError")
-            }
-        }
-    }
-
-    private var settingsWithSheets: some View {
-        settingsForm
-            .task { await refreshPermissions() }
-            .onChange(of: store.localSaveError) { _, error in
-                if let error {
-                    UIAccessibility.post(notification: .announcement, argument: error)
-                }
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await refreshPermissions() } }
-            }
-            .fullScreenCover(isPresented: $showTour) {
-                OnboardingView(replayOnClose: { showTour = false })
-                    .environmentObject(auth)
-            }
-            .sheet(isPresented: $showAIConsent) {
-                NovaAIConsentSheet(onAccept: {
-                    store.grantAIConsent()
-                    aiConsentGranted = true
-                    showAIConsent = false
-                    if dayNotesAwaitConsent { dayNotesAwaitConsent = false; setDayNotes(true) }
-                }, onDecline: {
-                    dayNotesAwaitConsent = false
-                    showAIConsent = false
-                })
-            }
-    }
-
-    private var settingsWithDialogs: some View {
-        settingsWithSheets
-            .confirmationDialog("Cerrar sesión", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
-                Button("Cerrar sesión", role: .destructive) {
-                    nav.showSettings = false
-                    ConnectionsStore.shared.disconnectAll()
-                    auth.signOut()
-                }
-                Button("Cancelar", role: .cancel) {}
-            } message: {
-                Text("Tus datos seguirán en tu cuenta. En este iPhone, tus avisos y alarmas dejarán de sonar hasta que entres otra vez."
-                     + (ConnectionsStore.shared.records.isEmpty ? "" : " También se cerrarán tus conexiones con otras apps."))
-            }
-            .alert("Acceso al calendario", isPresented: $showCalendarDeniedAlert) {
-                Button("Abrir Ajustes del iPhone", action: openSystemSettings)
-                Button("Ahora no", role: .cancel) {}
-            } message: {
-                Text("Para mostrar los eventos del iPhone, permite a Focus acceder a Calendarios.")
-            }
-            .confirmationDialog("Recuperar datos anteriores", isPresented: $showRecoveryConfirm, titleVisibility: .visible) {
-                Button("Recuperar datos", action: performRecovery)
-                Button("Cancelar", role: .cancel) {}
-            } message: {
-                Text("Se añadirán \(recoveryCount) tareas y eventos a \(recoveryTarget). Tus datos actuales se conservarán.")
-            }
-            .alert("Recuperar datos", isPresented: Binding(
-                get: { recoveryMessage != nil },
-                set: { if !$0 { recoveryMessage = nil } }
-            )) {
-                Button("Entendido", role: .cancel) { recoveryMessage = nil }
-            } message: {
-                Text(recoveryMessage ?? "")
-            }
-            .alert("¿Eliminar tu cuenta?", isPresented: $showDeleteAccountAlert) {
-                TextField("Escribe ELIMINAR", text: $deleteConfirmText)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.characters)
-                Button("Eliminar definitivamente", role: .destructive) {
-                    let typed = deleteConfirmText.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                    deleteConfirmText = ""
-                    guard typed == "ELIMINAR" else {
-                        deleteAccountError = "Escribe ELIMINAR para confirmar."
-                        return
-                    }
-                    Task { await performDeleteAccount() }
-                }
-                Button("Cancelar", role: .cancel) { deleteConfirmText = "" }
-            } message: {
-                Text("Se borrarán tu cuenta y sus datos de Focus. Esta acción no se puede deshacer.")
-            }
-            .alert("Eliminar cuenta", isPresented: Binding(
-                get: { deleteAccountError != nil },
-                set: { if !$0 { deleteAccountError = nil } }
-            )) {
-                Button("Entendido", role: .cancel) { deleteAccountError = nil }
-            } message: {
-                Text(deleteAccountError ?? "")
-            }
-    }
-
-    private var aboutFocusSection: some View {
-        Section("Acerca de Focus") {
-            Button { showTour = true } label: {
-                HStack {
-                    Label("Cómo funciona Focus", systemImage: "questionmark.circle")
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.Colors.textSecondary.opacity(0.6))
-                        .accessibilityHidden(true)
-                }
-            }
-            .accessibilityHint("Repite la bienvenida y muestra los primeros pasos que falten")
-            .accessibilityIdentifier("settings.tour")
-            NavigationLink { NewsHistoryView() } label: {
-                Label("Novedades", systemImage: "sparkles").foregroundStyle(Theme.Colors.textPrimary)
-            }
-            .accessibilityIdentifier("settings.news")
-            LabeledContent("Versión", value: AppVersion.displayString)
-        }
-    }
-
-    private var accountSection: some View {
-        Section {
-            if auth.isLoggedIn {
-                LabeledContent("Cuenta", value: auth.currentEmail ?? auth.displayName)
-                VStack(alignment: .leading, spacing: 4) {
-                    Label(syncTitle, systemImage: syncSymbol)
-                        .font(.body)
-                    Text(syncDetail)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("settings.syncStatus")
-                if auth.endedSession != nil {
-                    Button(SessionEndedCard.action) {
-                        nav.showSettings = false
-                        focusSignIn()
-                    }
-                    .accessibilityIdentifier("settings.signInAgain")
-                } else {
-                    Button {
-                        Task { await store.fetchRemoteAndMerge() }
-                    } label: {
-                        HStack {
-                            Text("Sincronizar ahora")
-                            Spacer()
-                            if store.syncState == .syncing { ProgressView() }
-                        }
-                    }
-                    .disabled(store.syncState == .syncing)
-                    .accessibilityIdentifier("settings.sync")
-                }
-                Button("Cerrar sesión", role: .destructive) { showSignOutConfirm = true }
-                    .accessibilityIdentifier("settings.signOut")
-            } else {
-                Label("En este iPhone", systemImage: "iphone")
-                Text("Tus tareas y eventos se guardan aquí. Inicia sesión para sincronizarlos.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                Button("Iniciar sesión") {
-                    nav.showSettings = false
-                    focusSignIn()
-                }
-                .accessibilityIdentifier("settings.signIn")
-            }
-        } header: {
-            Text("Cuenta y datos")
-        }
-    }
-
-    /// Lo que Focus sabe de la persona para tratarla como a ella le gusta.
-    private var aboutYouSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                Text("Tu nombre")
-                TextField("Cómo te llamo", text: $nameDraft)
-                    .multilineTextAlignment(.trailing)
-                    .textContentType(.givenName)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .focused($nameFocused)
-                    .onSubmit { nameFocused = false }
-                    .accessibilityIdentifier("settings.name")
-            }
-        } header: {
-            Text("Sobre ti")
-        } footer: {
-            Text("Focus te saluda por tu nombre en la app, en los widgets y en los avisos. Déjalo vacío si prefieres que no lo use.")
-        }
-        .onAppear { nameDraft = store.personName ?? "" }
-        .onChange(of: nameFocused) { _, editing in if !editing { saveName() } }
-        .onDisappear { saveName() }
-    }
-
-    /// Guarda el nombre solo si cambió. Vacío significa «no uses mi nombre»,
-    /// que no es lo mismo que no haberlo dicho nunca.
-    private func saveName() {
-        let cleaned = PersonalGreeting.preferred(nameDraft) ?? ""
-        guard cleaned != (store.personName ?? "") else { return }
-        store.updateSettings { $0.preferredName = cleaned }
-        nameDraft = cleaned
-    }
-
-    private var birthdaysSection: some View {
-        Section {
-            NavigationLink { BirthdaysView() } label: {
-                let count = store.birthdayBook.people.count
-                LabeledContent("Cumpleaños", value: count == 0 ? "" : "\(count)")
-            }
-            .accessibilityIdentifier("settings.birthdays")
-            NavigationLink { PlacesView() } label: {
-                let count = store.placeBook.places.count
-                LabeledContent("Tus lugares", value: count == 0 ? "" : "\(count)")
-            }
-            .accessibilityIdentifier("settings.places")
-            if HealthReader.isAvailable {
-                NavigationLink { HealthView() } label: { LabeledContent("Sueño y ejercicio", value: store.settings.usesHealth == true ? "Sí" : "No") }
-                    .accessibilityIdentifier("settings.health")
-            }
-            NavigationLink { ModeView(start: store.mode, onTell: nav.write) } label: {
-                LabeledContent("Modo", value: store.mode?.kind.name ?? "")
-            }
-            .accessibilityIdentifier("settings.mode")
-        }
-    }
-
-    private var connectionsSection: some View {
-        Section {
-            NavigationLink { ConnectionsView().onAppear { openedConnections = true } } label: {
-                HStack(spacing: 8) {
-                    Text("Conexiones")
-                    Spacer(minLength: 0)
-                    if !openedConnections {
-                        Text("Nuevo").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Theme.Colors.focusAccentSoft, in: Capsule())
+        NavigationStack(path: $path) {
+            home
+                .modifier(FocusListLook())
+                .settingsPage("Ajustes")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Cerrar") { nav.showSettings = false }.accessibilityIdentifier("settings.close")
                     }
                 }
-            }
-            .accessibilityIdentifier("settings.connections")
-        } footer: {
-            Text("Conecta tu calendario, tus recordatorios y otras apps para que \(AssistantBrand.displayName) te ayude con todo junto.")
+                .navigationDestination(for: SettingsPage.self) { open($0) }
         }
-    }
-
-    private var novaSection: some View {
-        Section {
-            NavigationLink { AssistantStyleView() } label: {
-                LabeledContent("Cómo te habla", value: store.settings.novaPersonality.displayName)
-            }
-            .accessibilityIdentifier("settings.personality")
-            NavigationLink("Siri y botón de acción") { ShortcutsHelpView() }
-                .accessibilityIdentifier("settings.shortcuts")
-            Toggle("Usar memoria", isOn: Binding(
-                get: { store.settings.novaMemoryEnabled },
-                set: { value in store.updateSettings { $0.novaMemoryEnabled = value } }
-            ))
-            .accessibilityIdentifier("settings.memory")
-            NavigationLink("Lo que \(AssistantBrand.displayName) sabe de ti") { AboutMeView() }
-                .accessibilityIdentifier("settings.memories")
-        } header: {
-            Text("Asistente")
-        } footer: {
-            Text("Al desactivar la memoria, \(AssistantBrand.displayName) deja de aprender y usar tus preferencias guardadas. Puedes revisarlas o borrarlas.")
+        .task { await refreshPermissions() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await refreshPermissions() } } }
+        .onChange(of: path) { _, pages in if pages.isEmpty { Task { await refreshPermissions() } } }
+        .onChange(of: store.localSaveError) { _, error in
+            if let error { UIAccessibility.post(notification: .announcement, argument: error) }
+        }
+        .fullScreenCover(isPresented: $showTour) {
+            OnboardingView(replayOnClose: { showTour = false }).environmentObject(auth)
         }
     }
 
     @ViewBuilder
-    private var recoverySection: some View {
-        if store.legacyRecoveryCount > 0 || (auth.isLoggedIn && store.guestRecoveryCount > 0) {
-            Section {
-                if store.legacyRecoveryCount > 0 {
-                    Button("Recuperar datos anteriores (\(store.legacyRecoveryCount))") { requestRecovery(.legacy) }
-                        .accessibilityIdentifier("settings.recoverLegacy")
-                }
-                if auth.isLoggedIn && store.guestRecoveryCount > 0 {
-                    Button("Añadir datos de este iPhone (\(store.guestRecoveryCount))") { requestRecovery(.guest) }
-                        .accessibilityIdentifier("settings.recoverGuest")
-                }
-            } header: {
-                Text("Datos anteriores")
-            } footer: {
-                Text("Encontramos tareas y eventos guardados antes. Elige recuperarlos y revisa dónde se añadirán.")
+    private func open(_ page: SettingsPage) -> some View {
+        switch page {
+        case .account: AccountSettings()
+        case .style: AssistantStyleView(showsPace: false)
+        case .writing: WritingSettings()
+        case .about: AboutMeView(isInSettings: true)
+        case .mode: ModeView(start: store.mode, onTell: nav.write)
+        case .alerts: AlertSettings()
+        case .connections: ConnectionsView()
+        case .calendar: ConnectorView(connector: .calendar)
+        case .birthdays: BirthdaysView()
+        case .places: PlacesView()
+        case .health: HealthView()
+        // Al volver, no antes: dibujar otra vez la primera página cierra lo que se abrió desde ella.
+        case .look: LookView().onDisappear { painted = look.redraw }
+        case .shortcuts: ShortcutsHelpView()
+        case .privacy: PrivacySettings()
+        case .news: NewsHistoryView()
+        }
+    }
+
+    // MARK: - La primera página
+
+    private var home: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                Apart { you }
+                Apart { group("\(AssistantBrand.displayName) y tú", [.style, .writing, .about, .mode]) }
+                Apart { group("Tu día", [.alerts, .connections, .birthdays, .places] + (HealthReader.isAvailable ? [.health] : [])) }
+                Apart { app }
+                Apart { help }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 28)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+        }
+        .id(painted)
+    }
+
+    private func panel<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).focusSectionTitle()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0, content: rows).focusPanel()
+        }
+    }
+
+    private func group(_ title: String, _ pages: [SettingsPage]) -> some View {
+        panel(title) {
+            ForEach(pages, id: \.self) { page in
+                if page != pages.first { FocusDivider.row(54) }
+                link(page)
             }
         }
     }
 
-    private var notificationsSection: some View {
-        Section {
-            Toggle("Avisos de eventos y tareas", isOn: Binding(
-                get: { store.settings.remindersEnabled },
-                set: { value in setRemindersEnabled(value) }
-            ))
-            .disabled(requestingNotifications)
-            .accessibilityIdentifier("settings.reminders")
+    private func link(_ page: SettingsPage) -> some View {
+        let now = state(page)
+        return NavigationLink(value: page) { SettingsRow(symbol: page.symbol, title: page.title, detail: now.text, isUrgent: now.isUrgent) }
+            .buttonStyle(.focusPress)
+            .accessibilityIdentifier(page.identifier)
+    }
 
-            if store.settings.remindersEnabled {
-                Picker("Cuándo avisar", selection: Binding(
-                    get: { store.settings.eventAlerts },
-                    set: { value in store.updateSettings { $0.eventAlertStyle = value } }
+    private var app: some View {
+        panel("La app") {
+            Menu {
+                Picker("Tema", selection: Binding(
+                    get: { store.settings.appearance },
+                    set: { value in store.updateSettings { $0.appearance = value } }
                 )) {
-                    ForEach(EventAlertStyle.allCases) { Text($0.label).tag($0) }
+                    ForEach(AppearancePreference.allCases) { Text($0.displayName).tag($0) }
                 }
-                .accessibilityIdentifier("settings.eventAlerts")
+            } label: {
+                SettingsRow(symbol: "circle.lefthalf.filled", title: "Tema", detail: store.settings.appearance.displayName, trailing: "chevron.up.chevron.down")
             }
-
-            Toggle("Resumen de la mañana", isOn: Binding(
-                get: { store.settings.morningSummaryOn },
-                set: { enabled in
-                    changingSummary = true
-                    Task { @MainActor in
-                        defer { changingSummary = false }
-                        _ = await store.setMorningSummaryEnabled(enabled)
-                        notificationStatus = await LocalNotificationService.shared.currentStatus()
-                    }
-                }
-            ))
-            .disabled(changingSummary || requestingNotifications)
-            .accessibilityIdentifier("settings.morningSummary")
-
-            if store.settings.morningSummaryOn {
-                DatePicker("Hora del resumen", selection: Binding(
-                    get: { summaryTime(store.morningSummaryTime) },
-                    set: { date in
-                        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-                        let minutes = MorningSummary.clamp((parts.hour ?? 8) * 60 + (parts.minute ?? 0))
-                        guard minutes != store.morningSummaryTime else { return }
-                        store.updateSettings { $0.morningSummaryMinutes = minutes }
-                    }
-                ), in: summaryTime(MorningSummary.allowedMinutes.lowerBound)...summaryTime(MorningSummary.allowedMinutes.upperBound),
-                   displayedComponents: .hourAndMinute)
-                .accessibilityIdentifier("settings.morningSummaryTime")
-            }
-
-            switch notificationStatus {
-            case .authorized, .provisional, .ephemeral:
-                Label("Notificaciones permitidas", systemImage: "checkmark.circle")
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            case .notDetermined:
-                Button("Permitir notificaciones") {
-                    setRemindersEnabled(true)
-                }
-                .disabled(requestingNotifications)
-                .accessibilityIdentifier("settings.requestNotifications")
-            case .denied:
-                Button("Permitir en Ajustes del iPhone", action: openSystemSettings)
-                    .accessibilityIdentifier("settings.openNotificationSettings")
-                Text("Los eventos se guardan, pero el iPhone no puede avisarte.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            @unknown default:
-                Button("Revisar Ajustes del iPhone", action: openSystemSettings)
-            }
-        } header: {
-            Text("Notificaciones")
-        } footer: {
-            let denied = notificationStatus == .denied
-            // De lo que está en el Calendario del iPhone ya avisa el Calendario.
-            let calendarAlerts = denied || store.systemEvents.isEmpty ? "" : "De los eventos de tus otros calendarios te avisa cada app. "
-            Text("\(Self.alertsHint(for: store.settings, denied: denied)) \(calendarAlerts)\(alarmHint)\(denied ? "" : "El resumen de la mañana te cuenta tu día, sin sonido, a la hora que elijas. ")El tono de los avisos es el que eliges arriba, en «Cómo te habla».")
-        }
-    }
-
-    /// Lo que de verdad va a avisar con lo elegido arriba.
-    static func alertsHint(for settings: AppSettings, denied: Bool) -> String {
-        if denied { return "Cuando permitas las notificaciones, Focus te avisará según lo que elijas aquí." }
-        guard settings.remindersEnabled else {
-            return "Con los avisos apagados, de tus actividades y tareas solo te avisa lo que pidas como alarma."
-        }
-        return (settings.eventAlerts == .onRequest
-                ? "Solo te avisan las actividades en las que pidas un aviso."
-                : "Toda actividad con hora te avisa; en cada una puedes elegir otro aviso.")
-            + " Una tarea con hora te avisa 30 minutos antes de vencer."
-    }
-
-    /// Antes de iOS 26 ninguna app puede poner una alarma: ahí no se ofrece.
-    private var alarmHint: String {
-        switch AlarmService.shared.access {
-        case .unavailable: return ""
-        case .denied: return "Para que una alarma suene aunque el iPhone esté en silencio, permite las alarmas de Focus en Ajustes del iPhone. "
-        case .authorized, .notDetermined: return "Si quieres que suene aunque el iPhone esté en silencio, pídele a Focus una alarma. "
-        }
-    }
-
-    /// Una hora del día (en minutos desde la medianoche) como fecha de hoy:
-    /// lo que necesita el selector de hora.
-    private func summaryTime(_ minutes: Int) -> Date {
-        Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
-    }
-
-    private var adviceSection: some View {
-        Section {
-            Toggle("Recibir consejos", isOn: Binding(
-                get: { store.settings.proactiveAdviceOn },
-                set: { enabled in
-                    changingAdvice = true
-                    Task { @MainActor in
-                        defer { changingAdvice = false }
-                        _ = await store.setProactiveAdviceEnabled(enabled)
-                        notificationStatus = await LocalNotificationService.shared.currentStatus()
-                    }
-                }
-            ))
-            .disabled(changingAdvice || requestingNotifications)
-            .accessibilityIdentifier("settings.advice")
-
-            Picker("Qué te interesa", selection: Binding(
-                get: { store.settings.adviceTopic ?? .all },
-                set: { topic in store.updateSettings { $0.adviceTopic = topic } }
-            )) {
-                ForEach(AdviceTopic.allCases, id: \.self) { topic in
-                    Text(topic.label).tag(topic)
-                }
-            }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("settings.adviceTopic")
-
-            Picker("También me interesa", selection: Binding(
-                get: { store.settings.adviceInterest },
-                set: { interest in store.updateSettings { $0.adviceInterest = interest } }
-            )) {
-                Text("Ningún tema").tag(nil as EventSection?)
-                ForEach([EventSection.estudio, .entrenamiento, .descanso, .foco]) { section in
-                    Text(section.displayName).tag(Optional(section))
-                }
-            }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("settings.adviceInterest")
-
-            if notificationStatus == .denied {
-                Button("Permitir consejos en Ajustes del iPhone", action: openSystemSettings)
-                    .accessibilityIdentifier("settings.adviceSystemSettings")
-            }
-        } header: {
-            Text("Consejos de Focus")
-        } footer: {
-            Text("Hasta un consejo al día entre las 9:00 y las 20:00, según tus tareas, tu agenda y el interés que elijas.")
-        }
-    }
-
-    private var dayNotesSection: some View {
-        Section {
-            Toggle("Focus te escribe durante el día", isOn: Binding(
-                get: { store.dayNotesOn && aiConsentGranted },
-                set: { enabled in
-                    if enabled && !aiConsentGranted {
-                        dayNotesAwaitConsent = true
-                        showAIConsent = true
-                    } else {
-                        setDayNotes(enabled)
-                    }
-                }
-            ))
-            .disabled(changingDayNotes || !auth.isLoggedIn)
-            .accessibilityIdentifier("settings.daynotes")
-            if store.dayNotesOn && aiConsentGranted {
-                Picker("Cuántos mensajes", selection: Binding(
-                    get: { store.settings.dayNotesLimit },
-                    set: { limit in store.updateSettings { $0.dayNotesPerDay = limit } }
-                )) {
-                    Text("Uno al día").tag(1)
-                    Text("Hasta dos").tag(2)
-                    Text("Hasta tres").tag(3)
-                }
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("settings.daynotes.limit")
-                NavigationLink("Temas que sigues") { TopicsView() }
-                    .accessibilityIdentifier("settings.daynotes.topics")
-                if store.dayNotes.opinions?.isEmpty == false {
-                    NavigationLink("Lo que te sirve y lo que no") { NoteOpinionsView() }
-                        .accessibilityIdentifier("settings.daynotes.opinions")
-                }
-                if notificationStatus == .denied {
-                    Button("Permitir avisos en Ajustes del iPhone", action: openSystemSettings)
-                        .accessibilityIdentifier("settings.daynotes.system")
-                }
-            }
-        } header: {
-            Text("Mensajes del día")
-        } footer: {
-            Text(auth.isLoggedIn
-                 ? "Mensajes cortos pensados para ti, entre las 10:00 y las 21:00: cómo te fue en algo, una idea para un rato libre o algo que averiguó para lo que tienes por delante. Para prepararlos, una o dos veces al día, al abrir Focus, se envían a OpenAI tu agenda, tus tareas, parte de la conversación y lo que Focus recuerda de ti. A veces Focus averigua algo en internet antes de escribirte: busca el tema, sin tu nombre ni tus datos, y te deja el enlace. No cuentan como mensajes tuyos."
-                 : "Inicia sesión para que Focus te escriba durante el día.")
-        }
-    }
-
-    private func setDayNotes(_ enabled: Bool) {
-        changingDayNotes = true
-        Task { @MainActor in
-            defer { changingDayNotes = false }
-            _ = await store.setDayNotesEnabled(enabled)
-            notificationStatus = await LocalNotificationService.shared.currentStatus()
-        }
-    }
-
-    private var initiativeSection: some View {
-        Section {
-            Toggle("\(AssistantBrand.displayName) toma la iniciativa", isOn: Binding(
-                get: { store.hilanteInitiativeEnabled },
-                set: { enabled in store.updateSettings { $0.hilanteInitiativeEnabled = enabled } }
-            ))
-            .accessibilityIdentifier("settings.hilanteInitiative")
-        } footer: {
-            Text("Te escribe al abrir Focus con un resumen o una propuesta, por ejemplo agendar una tarea en un espacio libre. Se calcula en este iPhone y no envía tus datos.")
-        }
-    }
-
-    /// Lo que Focus aprendió de la agenda de la persona, a la vista: qué
-    /// repite cada semana y cómo le gustan sus avisos.
-    private var habitsSection: some View {
-        let proposes = store.settings.habitProposalsOn
-        let habits = proposes ? store.learnedHabits() : []
-        let lead = store.usualReminderLead()
-        let dayStart = PersonalHabits.usualDayStart(events: store.events, now: Date())
-        return Section {
-            Toggle("Proponer lo que sueles hacer", isOn: Binding(
-                get: { store.settings.habitProposalsOn },
-                set: { enabled in store.updateSettings { $0.habitProposalsEnabled = enabled } }
-            ))
-            .disabled(!store.hilanteInitiativeEnabled)
-            .accessibilityIdentifier("settings.habits")
-            if proposes {
-                if habits.isEmpty {
-                    Text("Todavía no hay costumbres. Cuando repitas algo el mismo día de la semana durante tres semanas, aparecerá aquí.")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .accessibilityIdentifier("settings.habits.empty")
-                } else {
-                    ForEach(habits) { habit in
-                        LabeledContent(habit.title,
-                                       value: "\(PersonalHabits.weekdayPlural(habit.weekday)) · \(habitTime(habit.startMinutes))")
-                    }
-                }
-            }
-            if let lead {
-                LabeledContent("Tus avisos", value: "\(HilanteInitiativePlanner.span(lead)) antes")
-            }
-            if let dayStart {
-                LabeledContent("Tu día suele empezar", value: habitTime(dayStart))
-            }
-        } header: {
-            Text("Tus costumbres")
-        } footer: {
-            Text(store.hilanteInitiativeEnabled
-                 ? "Focus las deduce de tu agenda en este iPhone, sin IA. Si un día falta algo que sueles hacer, te propone agendarlo a tu hora de siempre."
-                 : "Focus las deduce de tu agenda en este iPhone, sin IA. Para que te las proponga, activa primero que Focus tome la iniciativa.")
-        }
-    }
-
-    /// Una hora del día en el formato del iPhone («20:00» o «8:00 p. m.»).
-    private func habitTime(_ minutes: Int) -> String {
-        let date = Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
-        return date.formatted(date: .omitted, time: .shortened)
-    }
-
-    private var calendarSection: some View {
-        Section {
-            Toggle("Mostrar eventos del iPhone", isOn: Binding(
-                get: { store.settings.systemCalendarOn },
-                set: { value in setSystemCalendarEnabled(value) }
-            ))
-            .disabled(requestingCalendar)
-            .accessibilityIdentifier("settings.calendar")
-            if store.settings.systemCalendarOn {
-                Toggle("El asistente también los usa", isOn: Binding(
-                    get: { store.settings.assistantUsesCalendar == true },
-                    set: { value in store.updateSettings { $0.assistantUsesCalendar = value } }
-                ))
-                .accessibilityIdentifier("settings.calendar.assistant")
-            }
-        } header: {
-            Text("Calendario del iPhone")
-        } footer: {
-            Text("Trae los eventos de tus calendarios a Focus. Lo que cambies o elimines aquí queda en Focus: el Calendario no se modifica."
-                 + (store.settings.systemCalendarOn ? " Si el asistente los usa, cuando le escribes se envían a OpenAI el título, el día y la hora de los próximos y, si preguntas por algo que ya pasó, de los anteriores que sirvan para responderte." : ""))
-        }
-    }
-
-    private var appearanceSection: some View {
-        Section("Apariencia") {
-            Picker("Tema", selection: Binding(
-                get: { store.settings.appearance },
-                set: { value in store.updateSettings { $0.appearance = value } }
-            )) {
-                ForEach(AppearancePreference.allCases) { Text($0.displayName).tag($0) }
-            }
+            .buttonStyle(.focusPress)
             .accessibilityIdentifier("settings.appearance")
-            // Al volver, no antes: dibujar esta lista otra vez cierra lo que se abrió desde ella.
-            NavigationLink { LookView().onDisappear { painted = look.redraw } } label: { LabeledContent("Color e ícono", value: look.palette.name) }
-                .accessibilityIdentifier("settings.look")
-        }
-    }
-
-    private var privacySection: some View {
-        Section {
-            Toggle("Permitir IA externa", isOn: Binding(
-                get: { aiConsentGranted },
-                set: { enabled in
-                    if enabled {
-                        showAIConsent = true
-                    } else {
-                        store.cancelNovaRequest()
-                        NovaAIConsent.revoke()
-                        aiConsentGranted = false
-                    }
-                }
-            ))
-            .accessibilityIdentifier("settings.aiConsent")
-            Link("Política de privacidad", destination: URL(string: "https://www.usefocus.me/privacidad")!)
-            Link("Términos del servicio", destination: URL(string: "https://www.usefocus.me/terminos")!)
-            if auth.isLoggedIn {
-                Button(isDeletingAccount ? "Eliminando cuenta…" : "Eliminar cuenta", role: .destructive) {
-                    showDeleteAccountAlert = true
-                }
-                .disabled(isDeletingAccount || auth.endedSession != nil)
-                .accessibilityIdentifier("settings.deleteAccount")
+            ForEach([SettingsPage.look, .shortcuts, .privacy], id: \.self) { page in
+                FocusDivider.row(54)
+                link(page)
             }
-        } header: {
-            Text("Privacidad")
-        } footer: {
-            Text("Con tu permiso, \(AssistantBrand.displayName) envía tu mensaje y el contexto necesario a proveedores de IA. Puedes retirar el permiso cuando quieras y seguir creando tareas y eventos a mano.")
         }
     }
 
-    private var syncTitle: String {
-        if auth.endedSession != nil { return "Tu sesión se cerró" }
-        switch store.syncState {
-        case .demo, .loggedOut: return "En este iPhone"
-        case .idle: return store.lastSyncAt == nil ? "Sincronización disponible" : "Sincronizado"
-        case .syncing: return "Sincronizando…"
-        case .error: return "Sincronización pendiente"
+    private var help: some View {
+        panel("Acerca de Focus") {
+            Button { showTour = true } label: {
+                SettingsRow(symbol: "questionmark.circle", title: "Cómo funciona Focus", detail: "La bienvenida y los primeros pasos")
+            }
+            .buttonStyle(.focusPress)
+            .accessibilityHint("Repite la bienvenida y muestra los primeros pasos que falten")
+            .accessibilityIdentifier("settings.tour")
+            FocusDivider.row(54)
+            link(.news)
+            FocusDivider.row(54)
+            SettingsRow(symbol: "info.circle", title: "Versión", detail: AppVersion.displayString, trailing: nil)
+                .accessibilityIdentifier("settings.version")
         }
     }
 
-    private var syncDetail: String {
-        if auth.endedSession != nil { return "Tus cosas siguen aquí, con sus avisos. Entra otra vez para que se guarden en tu cuenta." }
-        switch store.syncState {
-        case .demo, .loggedOut: return "Inicia sesión para sincronizar tus datos."
-        case .idle:
-            if let date = store.lastSyncAt { return "Última actualización: \(DateFormatters.hourMinute.string(from: date))." }
-            return "Tus datos se sincronizan con tu cuenta."
-        case .syncing: return "Actualizando tus tareas y eventos."
-        case .error(let message): return message
+    // MARK: - Tú
+
+    /// Quién es, dónde se guardan sus cosas y, solo si hace falta, lo que tiene que arreglar.
+    private var you: some View {
+        let account = accountState
+        return VStack(spacing: 0) {
+            NavigationLink(value: SettingsPage.account) {
+                HStack(spacing: 14) {
+                    portrait
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.personName ?? (auth.isLoggedIn ? "Tu cuenta" : "Tu nombre y tu cuenta"))
+                            .font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                        Text(account.text).font(.footnote).foregroundStyle(account.isUrgent ? Theme.Colors.warning : Theme.Colors.textSecondary)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
+                        .accessibilityHidden(true)
+                }
+                .padding(16)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .combine)
+            }
+            .buttonStyle(.focusPress)
+            .accessibilityHint("Tu nombre, tu cuenta y cómo salir")
+            .accessibilityIdentifier("settings.account")
+            if auth.endedSession != nil {
+                entry(SessionEndedCard.action, id: "settings.signInAgain")
+            } else if !auth.isLoggedIn {
+                entry("Iniciar sesión", id: "settings.signIn")
+            }
+            if notificationStatus == .denied {
+                FocusDivider.row(16)
+                Button { openPhoneSettings() } label: {
+                    SettingsRow(symbol: "bell.slash", title: "El iPhone no deja que Focus te avise", detail: "Permítelo en Ajustes del iPhone", isUrgent: true, trailing: "arrow.up.right")
+                }
+                .buttonStyle(.focusPress)
+                .accessibilityIdentifier("settings.notificationsDenied")
+            }
+            if store.legacyRecoveryCount > 0 || (auth.isLoggedIn && store.guestRecoveryCount > 0) {
+                FocusDivider.row(16)
+                NavigationLink(value: SettingsPage.account) {
+                    SettingsRow(symbol: "tray.and.arrow.down", title: "Hay tareas y eventos de antes", detail: "Puedes recuperarlos")
+                }
+                .buttonStyle(.focusPress)
+                .accessibilityIdentifier("settings.recovery")
+            }
+        }
+        .focusPanel()
+    }
+
+    private var portrait: some View {
+        Circle().fill(Theme.Colors.focusAccentSoft)
+            .overlay {
+                if let first = store.personName?.first {
+                    Text(String(first).uppercased()).font(.title3.weight(.semibold))
+                } else {
+                    Image(systemName: "person").font(.title3.weight(.light))
+                }
+            }
+            .foregroundStyle(Theme.Colors.focusAccent)
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .frame(width: 48, height: 48)
+            .accessibilityHidden(true)
+    }
+
+    private func entry(_ title: String, id: String) -> some View {
+        VStack(spacing: 0) {
+            FocusDivider.row(16)
+            Button {
+                nav.showSettings = false
+                focusSignIn()
+            } label: {
+                Text(title).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.focusPress)
+            .accessibilityIdentifier(id)
         }
     }
 
-    private var syncSymbol: String {
-        if auth.endedSession != nil { return "person.crop.circle.badge.exclamationmark" }
+    // MARK: - Cómo está cada cosa
+
+    private typealias Now = (text: String, isUrgent: Bool)
+
+    private var accountState: Now {
+        if auth.endedSession != nil { return ("Tu sesión se cerró", true) }
+        guard auth.isLoggedIn else { return ("Todo queda en este iPhone", false) }
         switch store.syncState {
-        case .demo, .loggedOut: return "iphone"
-        case .idle: return "checkmark.icloud"
-        case .syncing: return "arrow.triangle.2.circlepath"
-        case .error: return "exclamationmark.icloud"
+        case .error: return ("Falta guardar lo último en tu cuenta", true)
+        case .syncing: return ("Guardando en tu cuenta…", false)
+        default: return ("Agenda y tareas, en tu cuenta", false)
         }
     }
+
+    private func state(_ page: SettingsPage) -> Now {
+        switch page {
+        case .account: return accountState
+        case .style: return (store.settings.novaPersonality.displayName, false)
+        case .writing: return (store.assistantPace.summary, false)
+        case .about: return (knowledge, false)
+        case .mode: return (store.mode?.label(now: NovaResponder.referenceNow) ?? "Por unos días, cambia cuánto te escribe", false)
+        case .alerts:
+            if notificationStatus == .denied { return ("El iPhone no los permite", true) }
+            return (store.settings.remindersEnabled ? store.settings.eventAlerts.label : "Apagados", false)
+        case .connections: return connected
+        case .calendar: return (store.showsPhoneCalendar ? "Conectado" : "Sin conectar", false)
+        case .birthdays:
+            let next = Birthdays.upcoming(store.birthdayBook.people, now: NovaResponder.referenceNow).first
+            return (next.map { "\($0.person.name), \(Birthdays.when($0))" } ?? "Para que no se te pase ninguno", false)
+        case .places:
+            let names = store.placeBook.places.map(\.name)
+            return (names.isEmpty ? "Para avisarte al llegar o al salir" : Self.list(names), false)
+        case .health: return (store.settings.usesHealth == true ? "Encendido" : "Apagado", false)
+        case .look: return (look.palette.name, false)
+        case .shortcuts: return ("Para hablarle sin abrir la app", false)
+        case .privacy: return ("Qué se envía a la IA y qué no", false)
+        case .news: return ("Lo que trajo cada actualización", false)
+        }
+    }
+
+    private var knowledge: String {
+        store.settings.novaMemoryEnabled ? AboutMe(memory.activeMemories).summary : "La memoria está apagada"
+    }
+
+    private var connected: Now {
+        if let expired = Connector.available.first(where: connections.needsReconnect) { return ("Hay que conectar \(expired.name) de nuevo", true) }
+        let names = Connector.available.filter { $0 == .calendar ? store.showsPhoneCalendar : connections.isConnected($0) }.map(\.name)
+        return (names.isEmpty ? "Trae tu calendario y otras apps" : Self.list(names), false)
+    }
+
+    /// «Casa, Trabajo y 2 más».
+    private static func list(_ names: [String]) -> String {
+        guard names.count > 3 else { return ListFormatter.localizedString(byJoining: names) }
+        return names.prefix(2).joined(separator: ", ") + " y \(names.count - 2) más"
+    }
+
+    // MARK: - Permisos
 
     @MainActor
     private func refreshPermissions() async {
         notificationStatus = await LocalNotificationService.shared.currentStatus()
-        aiConsentGranted = NovaAIConsent.granted
         if store.settings.systemCalendarOn && !SystemCalendarService.shared.isAuthorized {
             store.updateSettings { $0.showSystemCalendar = false }
             store.refreshSystemEvents()
         }
     }
 
-    private func setRemindersEnabled(_ enabled: Bool) {
-        guard !requestingNotifications else { return }
-        if !enabled {
-            store.updateSettings { $0.remindersEnabled = false; $0.notificationsEnabled = false }
-            return
-        }
-        requestingNotifications = true
-        Task { @MainActor in
-            defer { requestingNotifications = false }
-            let status = await LocalNotificationService.shared.currentStatus()
-            notificationStatus = status == .notDetermined
-                ? await LocalNotificationService.shared.requestAuthorization()
-                : status
-            let allowed = [.authorized, .provisional, .ephemeral].contains(notificationStatus)
-            store.updateSettings { $0.remindersEnabled = allowed; $0.notificationsEnabled = allowed }
-            if allowed { store.bootstrapLocalNotifications() }
-        }
-    }
-
-    private func setSystemCalendarEnabled(_ enabled: Bool) {
-        guard !requestingCalendar else { return }
-        if !enabled {
-            store.updateSettings { $0.showSystemCalendar = false }
-            store.refreshSystemEvents()
-            return
-        }
-        requestingCalendar = true
-        Task { @MainActor in
-            defer { requestingCalendar = false }
-            if !(await store.connectSystemCalendar()) { showCalendarDeniedAlert = true }
-        }
-    }
-
-    private func openSystemSettings() {
+    private func openPhoneSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-    }
-
-    private var currentRecoveryTargetID: String {
-        if case .loggedIn(let session) = auth.state { return session.userId }
-        return "local"
-    }
-
-    private func requestRecovery(_ source: RecoverySource) {
-        recoverySource = source
-        recoveryCount = source == .legacy ? store.legacyRecoveryCount : store.guestRecoveryCount
-        recoveryTargetID = currentRecoveryTargetID
-        recoveryTarget = auth.isLoggedIn ? "tu cuenta \(auth.currentEmail ?? auth.displayName)" : "este iPhone"
-        showRecoveryConfirm = true
-    }
-
-    private func performRecovery() {
-        guard currentRecoveryTargetID == recoveryTargetID else {
-            recoveryMessage = "La cuenta cambió. Revisa el destino y vuelve a intentarlo."
-            return
-        }
-        let success = recoverySource == .legacy
-            ? store.importLegacyDataIntoCurrentAccount()
-            : store.importGuestDataIntoCurrentAccount()
-        recoveryMessage = success ? "Datos recuperados." : (store.localSaveError ?? "No pudimos recuperar los datos. Vuelve a intentarlo.")
-    }
-
-    @MainActor
-    private func performDeleteAccount() async {
-        guard !isDeletingAccount else { return }
-        let generation = store.accountGeneration
-        isDeletingAccount = true
-        defer { isDeletingAccount = false }
-        do {
-            try await auth.deleteAccount()
-            ConnectionsStore.shared.disconnectAll()
-            guard store.accountGeneration == generation else { return }
-            store.clearAllLocalData()
-            nav.showSettings = false
-        } catch {
-            deleteAccountError = "No pudimos eliminar tu cuenta. Revisa tu conexión e inténtalo de nuevo."
-            HapticManager.shared.warning()
-        }
     }
 }

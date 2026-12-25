@@ -45,6 +45,43 @@ class FocusUITestCase: XCTestCase {
         at(down ? 0.52 : 0.24).press(forDuration: 0.05, thenDragTo: at(down ? 0.24 : 0.52), withVelocity: .default, thenHoldForDuration: 0.1)
     }
 
+    /// Abre Ajustes desde Hoy y entra a una de sus partes; sin nombre, se queda en la primera página.
+    func openSettings(_ page: String? = nil, in app: XCUIApplication, line: UInt = #line) {
+        let gear = app.buttons["today.settings"]
+        XCTAssertTrue(gear.waitForExistence(timeout: 30), "Falta el engranaje", line: line)
+        gear.tap()
+        XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 20), "No se abrió Ajustes", line: line)
+        if let page { openRow(page, in: app, line: line) }
+    }
+
+    /// Toca una fila de Ajustes, a la vista entera y quieta: con la lista en movimiento un toque solo la detiene.
+    func openRow(_ id: String, in app: XCUIApplication, line: UInt = #line) {
+        settled(id, in: app, line: line).tap()
+    }
+
+    @discardableResult
+    func settled(_ id: String, in app: XCUIApplication, line: UInt = #line) -> XCUIElement {
+        let button = app.buttons.matching(identifier: id).firstMatch, any = app.descendants(matching: .any).matching(identifier: id).firstMatch
+        var row: XCUIElement { button.exists ? button : any }
+        _ = any.waitForExistence(timeout: 3)
+        let top = app.navigationBars.firstMatch.exists ? app.navigationBars.firstMatch.frame.maxY : 0, bottom = app.frame.maxY - 34
+        for _ in 0..<16 {
+            guard let frame = try? row.snapshot().frame else { scroll(app); continue }
+            if frame.minY >= top - 2, frame.maxY <= bottom { break }
+            scroll(app, down: frame.maxY > bottom)
+        }
+        XCTAssertTrue(row.exists, "Falta \(id)\n" + app.debugDescription, line: line)
+        var last = row.frame
+        for _ in 1...20 { Thread.sleep(forTimeInterval: 0.25); if row.frame == last { break }; last = row.frame }
+        return row
+    }
+
+    /// Vuelve a la primera página de Ajustes.
+    func backToSettings(in app: XCUIApplication, line: UInt = #line) {
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 20), "No volvió a Ajustes", line: line)
+    }
+
     /// Pasa las páginas de las novedades hasta que aparece algo.
     func turnNews(to id: String, in app: XCUIApplication, line: UInt = #line) {
         let wanted = app.descendants(matching: .any).matching(identifier: id).firstMatch, next = app.buttons["news.next"]
@@ -223,11 +260,8 @@ final class FocusCoreFlowTests: FocusUITestCase {
         screenshot("Opinar 4: en la conversación")
         // Y en Ajustes se ve y se olvida.
         tab("Hoy")
-        element("today.settings").tap()
-        let row = element("settings.daynotes.opinions")
-        for _ in 1...8 where !(row.exists && row.isHittable) { app.swipeUp() }
-        XCTAssertTrue(waitUntilStill(row))
-        row.tap()
+        openSettings("settings.writing", in: app)
+        openRow("settings.daynotes.opinions", in: app)
         XCTAssertTrue(element("opinions.clear").waitForExistence(timeout: 20))
         screenshot("Opinar 5: en Ajustes")
         element("opinions.clear").tap()
@@ -238,12 +272,8 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--day-note-preview"]
         app.launch()
-        XCTAssertTrue(element("today.settings").waitForExistence(timeout: 20))
-        element("today.settings").tap()
-        let row = element("settings.daynotes.topics")
-        for _ in 1...8 where !(row.exists && row.isHittable) { app.swipeUp() }
-        XCTAssertTrue(waitUntilStill(row))
-        row.tap()
+        openSettings("settings.writing", in: app)
+        openRow("settings.daynotes.topics", in: app)
         let name = app.textFields["topics.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 20))
         screenshot("Temas 1: sin ninguno")
@@ -287,10 +317,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.buttons["Deshacer"].firstMatch.tap()
         XCTAssertTrue(element("today.birthday").waitForExistence(timeout: 20))
 
-        element("today.settings").tap()
-        let row = element("settings.birthdays")
-        XCTAssertTrue(row.waitForExistence(timeout: 20))
-        row.tap()
+        openSettings("settings.birthdays", in: app)
         XCTAssertTrue(element("birthdays.row.Ana").waitForExistence(timeout: 20))
         // De los contactos del iPhone, sin pedir permiso.
         element("birthdays.contacts").tap()
@@ -900,10 +927,14 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(app.buttons["Entrar otra vez"].waitForExistence(timeout: 20))
         screenshot("Sesión cerrada, en Focus")
         tab("Hoy")
-        element("today.settings").tap()
+        openSettings(in: app)
         XCTAssertTrue(element("settings.signInAgain").waitForExistence(timeout: 20))
-        XCTAssertFalse(element("settings.sync").exists)
         screenshot("Sesión cerrada, en Ajustes")
+        openRow("settings.account", in: app)
+        XCTAssertTrue(element("settings.account.signInAgain").waitForExistence(timeout: 20))
+        XCTAssertFalse(element("settings.sync").exists)
+        screenshot("Sesión cerrada, en su cuenta")
+        backToSettings(in: app)
         element("settings.signInAgain").tap()
         XCTAssertTrue(element("login.notNow").waitForExistence(timeout: 20))
     }
@@ -1220,8 +1251,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
                 .waitForExistence(timeout: 20), app.debugDescription)
             screenshot("Agenda con una alarma sin permiso")
             tab("Hoy")
-            element("today.settings").tap()
-            XCTAssertTrue(element("settings.close").waitForExistence(timeout: 20))
+            openSettings("settings.alerts", in: app)
             let hint = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "permite las alarmas de Focus en Ajustes del iPhone")).firstMatch
             for _ in 1...8 where !hint.exists { app.swipeUp(velocity: .slow) }
             XCTAssertTrue(hint.waitForExistence(timeout: 20), app.debugDescription)
@@ -1410,25 +1440,13 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertFalse(element("news.choose").waitForExistence(timeout: 3), "Se cuentan una sola vez")
     }
 
-    /// En un iPhone SE la fila recién existe al bajar, y cortada por el borde de abajo manda el gesto del sistema.
-    private func connectionsRow() -> XCUIElement {
-        let row = element("settings.connections")
-        XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 20))
-        for _ in 1...6 where !(row.exists && row.isHittable && row.frame.maxY <= app.frame.maxY - 60) { dragForm() }
-        XCTAssertTrue(row.exists, app.debugDescription)
-        return row
-    }
-
     /// Ajustes → Conexiones: conectar, ver qué leyó y desconectar.
     func testConnectionsInSettings() {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--connections-preview"]
         app.launch()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))
-        element("today.settings").tap()
-        let entry = connectionsRow()
-        screenshot("Ajustes con Conexiones")
-        entry.tap()
+        openSettings("settings.connections", in: app)
         for id in ["calendar", "reminders", "todoist", "notion"] { XCTAssertTrue(element("connections.\(id)").waitForExistence(timeout: 20), id) }
         XCTAssertFalse(element("connections.gmail").exists)
         screenshot("Conexiones")
@@ -1458,8 +1476,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--connections-preview", "--google-preview"]
         app.launch()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))
-        element("today.settings").tap()
-        connectionsRow().tap()
+        openSettings("settings.connections", in: app)
         XCTAssertTrue(element("connections.google").waitForExistence(timeout: 20))
         screenshot("Conexiones con Google Calendar")
         element("connections.google").tap()

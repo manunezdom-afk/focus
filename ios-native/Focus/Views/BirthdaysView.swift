@@ -14,14 +14,11 @@ struct BirthdaysView: View {
 
     var body: some View {
         let coming = Birthdays.upcoming(store.birthdayBook.people, now: NovaResponder.referenceNow)
-        List {
+        FocusList {
             if coming.isEmpty, removed == nil { intro } else { people(coming) }
             adding
             if !coming.isEmpty { alerts }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.Colors.background)
         .background(ContactBirthdayPicker(isPresented: $choosing, onPick: add))
         .navigationTitle("Cumpleaños")
         .navigationBarTitleDisplayMode(.inline)
@@ -175,7 +172,7 @@ private struct BirthdayEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FocusForm {
                 Section {
                     TextField("Nombre", text: $person.name)
                         .textInputAutocapitalization(.words)

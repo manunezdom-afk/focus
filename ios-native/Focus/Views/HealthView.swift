@@ -10,7 +10,7 @@ struct HealthView: View {
     private var isOn: Bool { store.settings.usesHealth == true }
 
     var body: some View {
-        Form {
+        FocusForm {
             Section {
                 Toggle("Mirar en Salud", isOn: Binding(get: { isOn || isAsking }, set: turn))
                     .disabled(isAsking)
@@ -28,9 +28,6 @@ struct HealthView: View {
                 use("figure.run", "Tus entrenamientos cuentan para tus metas, aunque no estén en tu agenda.")
             }
         }
-        .scrollContentBackground(.hidden)
-        .background { FocusAmbientBackground(intensity: 0.3) }
-        .tint(Theme.Colors.focusAccent)
         .navigationTitle("Sueño y ejercicio")
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.refreshRest() }

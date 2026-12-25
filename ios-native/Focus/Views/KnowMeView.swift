@@ -456,7 +456,7 @@ struct KnowMeView: View {
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("know.effects")
-                Text("Lo ves, lo corriges o lo borras en «Lo que Focus sabe de ti».")
+                Text("Lo ves, lo corriges o lo borras en Ajustes › Lo que sabe de ti.")
                     .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -488,7 +488,7 @@ struct KnowMeView: View {
             Spacer()
             Image(systemName: "brain.head.profile").font(.largeTitle).foregroundStyle(Theme.Colors.textSecondary).accessibilityHidden(true)
             Text("La memoria está apagada").font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-            Text("Para conocerte, Focus necesita recordar lo que le cuentas. Puedes apagarla otra vez en Ajustes.")
+            Text("Para conocerte, Focus necesita recordar lo que le cuentas. Puedes apagarla otra vez en Ajustes › Lo que sabe de ti.")
                 .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary).multilineTextAlignment(.center)
             Spacer()
             Button("Encender la memoria") { store.updateSettings { $0.novaMemoryEnabled = true } }

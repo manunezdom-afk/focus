@@ -2561,7 +2561,7 @@ enum NovaResponder {
                 "Lo tienes todo en Hoy. ¿Hay algo que quieras mover o priorizar?"
             ])
         case .askAboutDemo:
-            return "Los ejemplos solo aparecen mientras no tengas datos tuyos. Apenas crees tu primer evento o tarea, se reemplazan automáticamente. Si quieres borrar todo, ve a Ajustes → Datos locales."
+            return "Los ejemplos solo aparecen mientras no tengas datos tuyos. Apenas crees tu primer evento o tarea, se reemplazan automáticamente. También puedes borrarlos uno por uno."
         case .smallTalk(let reply):
             return reply
         case .clarify(.taskNeedsTitle):
@@ -9511,7 +9511,7 @@ final class FocusDataStore: ObservableObject {
         if !followed.isEmpty {
             outcome.didMutate = true
             outcome.changes.append(.other("Desde ahora sigo \(followed.count == 1 ? "este tema" : "estos temas") por ti: \(followed.joined(separator: ", ")). "
-                + (dayNotesOn ? "Te escribo cuando venga o pase algo." : "Para contarte lo que pase, enciende «Focus te escribe durante el día» en Ajustes.")))
+                + (dayNotesOn ? "Te escribo cuando venga o pase algo." : "Para contarte lo que pase, enciende «Durante el día» en Ajustes › Cuándo te escribe.")))
             HapticManager.shared.success()
         }
         if !birthdays.isEmpty {
@@ -12088,7 +12088,7 @@ final class FocusDataStore: ObservableObject {
             "qué tienes en memoria", "que tienes en memoria"
         ]
         if readPatterns.contains(where: { lower.contains($0) }) {
-            guard settings.novaMemoryEnabled else { return "La memoria está desactivada. Puedes activarla en Ajustes." }
+            guard settings.novaMemoryEnabled else { return "La memoria está desactivada. Puedes activarla en Ajustes › Lo que sabe de ti." }
             let memories = NovaMemoryStore.shared.allActiveMemoriesHuman(maxEntries: 20)
             guard !memories.isEmpty else {
                 return "Todavía no tengo nada guardado. Cuéntame cosas sobre ti — quiénes son las personas importantes, qué ramos llevas, qué prefieres — y voy memorizando."

@@ -366,7 +366,7 @@ struct OnboardingView: View {
                 fact("hand.tap", "La busca una sola vez, cuando tocas el botón.")
             }
         case .found(let city):
-            heading("Vives en \(city.prefix { $0 != "," }).", "Focus la tendrá en cuenta cuando le pidas ideas. Puedes cambiarla en «Lo que Focus sabe de ti».")
+            heading("Vives en \(city.prefix { $0 != "," }).", "Focus la tendrá en cuenta cuando le pidas ideas. Puedes cambiarla en Ajustes › Lo que sabe de ti.")
         case .denied:
             heading("Falta el permiso.",
                     "Para encontrar tu ciudad, permite a Focus usar tu ubicación en los Ajustes del iPhone. También puedes decírsela después.")
@@ -477,7 +477,7 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     fact("checkmark.shield", "Nada cambia sin que lo confirmes.")
                     fact("bell", "Los avisos que aceptas llegan como notificación del iPhone.")
-                    fact("slider.horizontal.3", "Puedes apagar las propuestas cuando quieras en Ajustes.")
+                    fact("slider.horizontal.3", "Puedes apagarlas cuando quieras en Ajustes › Cuándo te escribe.")
                 }
             case .start:
                 heading("¿Cómo quieres empezar?", "Puedes cambiar de opinión cuando quieras.", singleLine: true)

@@ -742,7 +742,7 @@ struct MiDiaView: View {
                     .font(.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
                 Spacer(minLength: 0)
-                Button { nav.openSettings() } label: { Text("Revisar").focusTapTarget(minWidth: 44) }
+                Button { nav.openSettings(.calendar) } label: { Text("Revisar").focusTapTarget(minWidth: 44) }
                     .font(.caption.weight(.semibold))
             }.accessibilityIdentifier("today.calendarPermission")
         }

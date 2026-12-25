@@ -559,7 +559,7 @@ struct NuevoEventoSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FocusForm {
                 if let saveError {
                     Section {
                         Label(saveError, systemImage: "exclamationmark.circle")
@@ -660,10 +660,7 @@ struct NuevoEventoSheet: View {
                         .accessibilityIdentifier("event.notes")
                 }
             }
-            .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
-            .background(Theme.Colors.background)
-            .tint(Theme.Colors.focusAccent)
             .navigationTitle(original == nil ? "Nuevo evento" : "Editar evento")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -98,14 +98,14 @@ struct NoteOpinionBar: View {
     }
 }
 
-/// Ajustes › Mensajes del día: lo que la persona opinó, a la vista y fácil de olvidar.
+/// Ajustes › Cuándo te escribe: lo que la persona opinó, a la vista y fácil de olvidar.
 struct NoteOpinionsView: View {
     @EnvironmentObject private var store: FocusDataStore
 
     var body: some View {
         let opinions = (store.dayNotes.opinions ?? []).reversed().map { $0 }
         let quiet = DayNotePlanner.quietParts(opinions, now: NovaResponder.referenceNow, calendar: .current)
-        List {
+        FocusList {
             if opinions.isEmpty {
                 Section {
                     Text("Toca «Más así» o «Menos así» debajo de un mensaje de \(AssistantBrand.displayName) y lo verás aquí.")
@@ -144,9 +144,6 @@ struct NoteOpinionsView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.Colors.background)
         .navigationTitle("Lo que te sirve")
         .navigationBarTitleDisplayMode(.inline)
     }

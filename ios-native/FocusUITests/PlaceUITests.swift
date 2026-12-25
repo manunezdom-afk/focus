@@ -99,9 +99,7 @@ final class PlaceUITests: FocusUITestCase {
         shot("En Tareas")
 
         openTab("Hoy", in: app)
-        wait("today.settings")
-        element("today.settings").tap()
-        reach("settings.places").tap()
+        openSettings("settings.places", in: app)
         wait("places.row.Casa")
         wait("places.row.Trabajo")
         shot("Tus lugares")

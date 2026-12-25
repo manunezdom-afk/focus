@@ -32,36 +32,32 @@ final class AssistantUpgradeUITests: FocusUITestCase {
         return element(id)
     }
 
-    private func openSettings() {
-        XCTAssertTrue(element("today.settings").waitForExistence(timeout: 30))
-        element("today.settings").tap()
-        XCTAssertTrue(element("settings.close").waitForExistence(timeout: 20))
-    }
-
     func testTheToneAndThePaceAreChosenAndStay() {
         launch()
-        openSettings()
-        reveal("settings.personality").tap()
+        openSettings("settings.personality", in: app)
         XCTAssertTrue(element("style.tone.focus").waitForExistence(timeout: 20))
         screenshot("Cómo te habla")
-        reveal("style.tone.exigente").tap()
+        openRow("style.tone.exigente", in: app)
         let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: element("style.tone.exigente"))
         XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 20), .completed)
         XCTAssertFalse(element("style.tone.focus").isSelected)
-        reveal("style.pace.0").tap()
+        backToSettings(in: app)
+        openRow("settings.writing", in: app)
+        openRow("style.pace.0", in: app)
         let quiet = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: element("style.pace.0"))
         XCTAssertEqual(XCTWaiter.wait(for: [quiet], timeout: 20), .completed)
         screenshot("Exigente y en silencio")
         XCTAssertFalse(element("style.pace.3").exists, "Sin cuenta no se ofrecen mensajes escritos con IA")
         app.terminate()
 
+        // La fila lo dice sin abrirla.
         launch(reset: false)
-        openSettings()
-        let row = reveal("settings.personality")
-        XCTAssertTrue("\(row.label) \(row.value ?? "")".contains("Exigente"), row.debugDescription)
-        row.tap()
+        openSettings(in: app)
+        XCTAssertTrue(element("settings.personality").label.contains("Exigente"), element("settings.personality").debugDescription)
+        XCTAssertTrue(element("settings.writing").label.contains("Solo cuando le hablas"), element("settings.writing").debugDescription)
+        openRow("settings.personality", in: app)
         XCTAssertTrue(element("style.tone.exigente").waitForExistence(timeout: 20))
-        XCTAssertTrue(reveal("style.pace.0").isSelected)
+        XCTAssertTrue(element("style.tone.exigente").isSelected)
     }
 
     func testAPhotoBecomesAProposal() {
@@ -134,8 +130,7 @@ final class AssistantUpgradeUITests: FocusUITestCase {
 
     func testSiriIsExplainedInSettings() {
         launch()
-        openSettings()
-        reveal("settings.shortcuts").tap()
+        openSettings("settings.shortcuts", in: app)
         XCTAssertTrue(element("shortcuts.tell").waitForExistence(timeout: 20))
         screenshot("Siri y botón de acción")
     }

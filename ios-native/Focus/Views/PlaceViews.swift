@@ -266,7 +266,7 @@ struct PlacePicker: View {
     }
 
     private var search: some View {
-        List {
+        FocusList {
             if name == nil { naming }
             Section {
                 HStack(spacing: 10) {
@@ -306,8 +306,6 @@ struct PlacePicker: View {
             }
             results
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .onChange(of: query) { _, text in finder.search(text) }
     }
@@ -462,7 +460,7 @@ struct PlacesView: View {
 
     var body: some View {
         let places = store.placeBook.places
-        List {
+        FocusList {
             if places.isEmpty, removed == nil { intro } else { known(places) }
             Section {
                 Button { editing = Editing(place: nil) } label: { Label("Agregar un lugar", systemImage: "plus") }
@@ -477,9 +475,6 @@ struct PlacesView: View {
                 Text("Se guardan solo en este iPhone. Al asistente le llega el nombre, nunca la dirección.")
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.Colors.background)
         .navigationTitle("Tus lugares")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { access = HomeCity.shared.access }

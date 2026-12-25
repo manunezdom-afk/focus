@@ -780,7 +780,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         title.tap()
         XCTAssertTrue(app.buttons["today.guest.add"].exists, "Tocar el texto no decide por la persona")
         app.buttons["today.guest.dismiss"].tap()
-        XCTAssertTrue(app.staticTexts["Quedan en Ajustes, en «Datos anteriores»"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Quedan en Ajustes › Tu cuenta"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["today.guest.add"].exists)
     }
     /// Mantener presionado abre su menú, y cada opción hace lo suyo.
@@ -1282,7 +1282,7 @@ final class FocusTabUITests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts["Trabajo para ti"].waitForExistence(timeout: 20))
         shot("Focus primera visita")
         app.buttons["nova.memory"].tap()
-        XCTAssertTrue(app.navigationBars["Lo que Focus sabe de ti"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.navigationBars["Lo que sabe de ti"].waitForExistence(timeout: 20))
         shot("Focus memoria")
         app.buttons["Listo"].tap()
         XCTAssertTrue(app.buttons["desk.conversation"].waitForExistence(timeout: 20))

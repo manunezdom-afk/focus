@@ -28,7 +28,7 @@ struct NewsScene: View {
         .task(id: isActive) {
             guard isActive, !showsHint else { return }
             // Se ofrece tocar cuando ya hay algo que tocar: un encargo primero se escribe y se busca.
-            try? await Task.sleep(for: .seconds(reduceMotion ? 0 : feature == .errands || feature == .report ? 4 : 0.9))
+            try? await Task.sleep(for: .seconds(reduceMotion ? 0 : feature == .errands || feature == .report ? 4 : feature == .settings ? 2.4 : 0.9))
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) { showsHint = true }
         }
@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .settings: SettingsScene(isActive: isActive, onTouch: touch)
         case .report: ReportScene(isActive: isActive, onTouch: touch)
         case .countdown: CountdownScene(isActive: isActive, onTouch: touch)
         case .late: LateScene(isActive: isActive, onTouch: touch)
@@ -96,6 +97,105 @@ private extension View {
             .offset(y: isHere || reduceMotion ? 0 : 18)
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
+    }
+}
+
+// MARK: - Ajustes en orden
+
+/// Llega todo revuelto y se acomoda solo en tres grupos. Al tocar uno se ve qué tiene y cómo está cada cosa.
+private struct SettingsScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var drawings
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isTidy = false
+    @State private var opened: Int?
+    private typealias Row = (page: SettingsPage, now: String, x: CGFloat, y: CGFloat, turn: Double)
+    /// Las opciones de verdad, con un estado de muestra, y dónde parte cada dibujo.
+    private static let groups: [(title: String, rows: [Row])] = [
+        ("Focus y tú", [(.style, "Directo", -38, 116, -22), (.writing, "Hasta 1 al día", -196, -34, 16), (.about, "Te conoce bien", -46, 68, 34)]),
+        ("Tu día", [(.alerts, "10 min antes", 52, -66, 20), (.connections, "Calendario", -174, 88, -30), (.birthdays, "Ana, el viernes", -124, -96, -14)]),
+        ("La app", [(.look, "Azul", -74, -64, 28), (.shortcuts, "Oye, Siri", 14, 56, -18), (.privacy, "Qué se envía", -254, -38, 12)]),
+    ]
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(Self.groups.indices, id: \.self) { index in card(index) }
+        }
+        .task(id: isActive) {
+            guard isActive, !isTidy else { return }
+            guard !reduceMotion else {
+                (isTidy, opened) = (true, 0)
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            isTidy = true
+            try? await Task.sleep(for: .milliseconds(1100))
+            guard !Task.isCancelled, opened == nil else { return }
+            withAnimation(.answer) { opened = 0 }
+        }
+    }
+
+    private func card(_ index: Int) -> some View {
+        let group = Self.groups[index], isOpen = opened == index
+        return Button {
+            onTouch()
+            isTidy = true
+            withAnimation(reduceMotion ? nil : .answer) { opened = isOpen ? nil : index }
+        } label: {
+            VStack(spacing: 0) {
+                HStack(spacing: 16) {
+                    Text(group.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                        .opacity(isTidy ? 1 : 0)
+                    Spacer(minLength: 8)
+                    if !isOpen {
+                        ForEach(group.rows.indices, id: \.self) { row in drawing(group.rows[row], order: index * 3 + row) }
+                    }
+                }
+                .frame(height: 38)
+                if isOpen {
+                    ForEach(group.rows.indices, id: \.self) { row in
+                        HStack(spacing: 10) {
+                            drawing(group.rows[row], order: 0)
+                            Text(group.rows[row].page.title).foregroundStyle(Theme.Colors.textPrimary)
+                            Spacer(minLength: 6)
+                            Text(group.rows[row].now).foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                        .font(.footnote)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(height: 28)
+                        .transition(.opacity)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, isOpen ? 7 : 0)
+            .background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.Colors.surface).opacity(isTidy ? 1 : 0) }
+            .contentShape(Rectangle())
+            // Las tarjetas aparecen cuando los dibujos ya casi llegaron.
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.35).delay(0.45), value: isTidy)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(group.title)
+        .accessibilityValue(isOpen ? group.rows.map { "\($0.page.title), \($0.now)" }.joined(separator: ". ") : "")
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
+        .accessibilityIdentifier("scene.group")
+    }
+
+    private func drawing(_ row: Row, order: Int) -> some View {
+        Image(systemName: row.page.symbol)
+            .font(.system(size: 15))
+            .foregroundStyle(Theme.Colors.focusAccent)
+            .frame(width: 22, height: 22)
+            .background {
+                RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Theme.Colors.surface).padding(-8).opacity(isTidy ? 0 : 1)
+            }
+            .matchedGeometryEffect(id: row.page, in: drawings)
+            .rotationEffect(.degrees(isTidy ? 0 : row.turn))
+            .offset(x: isTidy ? 0 : row.x, y: isTidy ? 0 : row.y)
+            .animation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.74).delay(Double(order) * 0.045), value: isTidy)
     }
 }
 

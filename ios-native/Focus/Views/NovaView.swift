@@ -231,7 +231,8 @@ struct NovaView: View {
                 if nav.conversing {
                     VStack(spacing: 1) {
                         Text(AssistantBrand.displayName).font(.headline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                        Text("Planea, pregunta y decide").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                        // Es letra chica con la conversación pasando por debajo: necesita más contraste que otros grises.
+                        Text("Planea, pregunta y decide").font(.caption).foregroundStyle(Theme.Colors.textPrimary.opacity(0.8))
                     }
                 } else {
                     HStack(spacing: 7) {

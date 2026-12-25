@@ -316,7 +316,7 @@ struct NuevaTareaSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FocusForm {
                 if let saveError {
                     Section {
                         Label(saveError, systemImage: "exclamationmark.circle")
@@ -362,10 +362,7 @@ struct NuevaTareaSheet: View {
                         .accessibilityIdentifier("task.notes")
                 }
             }
-            .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
-            .background(Theme.Colors.background)
-            .tint(Theme.Colors.focusAccent)
             .navigationTitle(original == nil ? "Nueva tarea" : "Editar tarea")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

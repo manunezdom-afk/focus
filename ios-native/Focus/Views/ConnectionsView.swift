@@ -7,7 +7,7 @@ struct ConnectionsView: View {
     @ObservedObject private var connections = ConnectionsStore.shared
 
     var body: some View {
-        List {
+        FocusList {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Mientras más ve, más te ayuda.")
@@ -29,9 +29,6 @@ struct ConnectionsView: View {
                 Text("Tú eliges cuáles, y puedes desconectarlas cuando quieras.")
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.Colors.background)
         .navigationTitle("Conexiones")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { connections.refresh() }
@@ -94,7 +91,7 @@ struct ConnectorView: View {
     private var lacksAccount: Bool { connector.needsAccount && store.syncCredentials == nil && !previewsAccount }
 
     var body: some View {
-        List {
+        FocusList {
             header
             if isOn { state } else { offer }
             if connector == .calendar { calendarGuide }
@@ -102,9 +99,6 @@ struct ConnectorView: View {
             examples
             if isOn { disconnection }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.Colors.background)
         .navigationTitle(connector.name)
         .navigationBarTitleDisplayMode(.inline)
         .alert("No se conectó", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
