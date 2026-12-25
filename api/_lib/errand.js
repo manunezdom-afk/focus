@@ -8,7 +8,7 @@ import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { attempt } from './dayNotes.js'
 import { SEARCH_USD, format, foundIn, groundedIn, herTime, link, peopleNamed, siteName, withSureTimes } from './dayResearch.js'
 import { neutralizeSpanish } from './neutralize.js'
-import { admitNovaRequest, finishNovaRequest } from './novaAdmission.js'
+import { admitNovaRequest, finishNovaRequest, roomForMore } from './novaAdmission.js'
 import { novaTierRoute } from './novaRouter.js'
 import { admissionResponse, unavailable } from './novaRuntime.js'
 import { paidAICallsEnabled, sanitizeNovaRequest } from './novaSafety.js'
@@ -279,7 +279,7 @@ export async function executeErrand({ admin, userId, requestId, body, plan, run 
   const paid = { admin, userId, requestId, leaseId: admission.lease_id, track }
   let response = unavailable(requestId), actualUSD = 0, outcome = 'saving', searches = 0
   // Pasados tres cuartos del presupuesto, lo que queda es para conversar.
-  if (['normal', undefined].includes(admission.budget_level)) {
+  if (roomForMore(admission)) {
     const done = await attempt({ ...paid, index: 0, route, reason: checks ? 'errand_check' : 'errand', reserveUSD, actionType, run: async () => {
       const result = await run({ body, context, country, model: route.model, apiKey, reqId: requestId })
       outcome = result.outcome; searches = result.searches

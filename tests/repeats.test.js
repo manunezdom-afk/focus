@@ -104,6 +104,8 @@ const creates = [
   ['de lunes a viernes tengo turno de 9 a 6', E('Turno', D.mañana, '09:00', { durationMinutes: 540 }), ['add_recurring_event Turno 2026-12-23 9:00 AM weekdays']],
   // Una sola serie, aunque la IA la escriba día por día; hoy es martes y las 6 no han pasado.
   ['los martes y jueves tengo francés a las 6', [E('Francés', D.martes, '18:00'), E('Francés', D.jueves, '18:00')], ['add_recurring_event Francés 2026-12-22 6:00 PM weekly24']],
+  // La IA a veces cae un día corrida: sigue siendo la misma serie, no una actividad suelta el viernes.
+  ['quiero estudiar francés 30 minutos los martes y jueves a las 7', [E('Estudiar francés', D.martes, '19:00', { s: 'estudiar francés 30 minutos los martes y jueves a las 7', durationMinutes: 30 }), E('Estudiar francés', D.viernes, '19:00', { s: 'estudiar francés 30 minutos los martes y jueves a las 7', durationMinutes: 30 })], ['add_recurring_event Estudiar francés 2026-12-22 7:00 PM weekly24']],
   ['entreno los lunes miércoles y viernes a las 7 de la mañana', [E('Entrenar', D.lunes, '07:00'), E('Entrenar', D.mañana, '07:00'), E('Entrenar', D.viernes, '07:00')], ['add_recurring_event Entrenar 2026-12-23 7:00 AM weekly135']],
   ['los martes francés a las 6 y los jueves francés a las 7', [E('Francés', D.martes, '18:00', { s: 'los martes francés a las 6' }), E('Francés', D.jueves, '19:00', { s: 'los jueves francés a las 7' })], ['add_recurring_event Francés 2026-12-22 6:00 PM weekly2', 'add_recurring_event Francés 2026-12-24 7:00 PM weekly4']],
   ['cada domingo a la una almuerzo con mi familia', E('Almuerzo con mi familia', D.domingo, '13:00'), ['add_recurring_event Almuerzo con mi familia 2026-12-27 1:00 PM weekly0']],

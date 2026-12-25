@@ -5,7 +5,7 @@ import { NOVA_DOUBTS, activeIntentText, conversationReply, eitherHalf, expandNov
 import { boundNovaInput, looseTokens, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, addsToPlan, daysAhead, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
-import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_LOCATED, NOVA_PLACE, NOVA_WEATHER, NOVA_WHERE, NOVA_THAT_IS_ALL, NOVA_TOLD, closedNote, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
+import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_COMPLEX, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_LOCATED, NOVA_PLACE, NOVA_WEATHER, NOVA_WHERE, NOVA_THAT_IS_ALL, NOVA_TOLD, closedNote, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { gettingToKnow, knowMeNote, tellsHome } from './knowMe.js'
 import { countryName, countryOf, datesContext, saturdays, seasonOf, specialDates } from './specialDates.js'
@@ -28,8 +28,8 @@ import { activePendingProposal } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
-import { NOVA_CHAT_LIMITS, novaTierRoute, selectNovaRoutes, shouldEscalateNova, skippedClocks } from './novaRouter.js'
-import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost, reserveWithinCap, affordableRoute, routeWithin,
+import { NOVA_CHAT_LIMITS, NOVA_CHAT_MODEL, NOVA_DEEP_MODEL, NOVA_WAIT, deepNovaRoutes, novaTierRoute, selectNovaRoutes, shouldEscalateNova, skippedClocks } from './novaRouter.js'
+import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost, reserveWithinCap, affordableRoute, roomForMore, routeWithin,
   beginNovaAttempt, settleNovaAttempt, recoverNovaReplay } from './novaAdmission.js'
 export { selectNovaRoutes } from './novaRouter.js'
 
@@ -178,6 +178,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (body.modes && !building && !knowing ? modeNote(body.message, known, body.history) : '')
       // «Cuando llegue a la casa voy a estudiar 45 minutos» no empieza ahora.
       + (body.places && !building && placeNote(body.message, live) || (body.sessions && !building ? sessionNote(body.message, known, live) : ''))
+      + (route.complex ? NOVA_COMPLEX : '')
       + (isLate ? lateNote(body.message, live) : photo || building || body.pendingProposal || body.pendingReview ? '' : lateForOneNote(body.message))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
@@ -254,28 +255,33 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
   if (body.followUp?.event && !body.discussedEventIds.includes(body.followUp.event.id)) body.discussedEventIds = [body.followUp.event.id, ...body.discussedEventIds].slice(0, 5)
   const spot = forecast ? forecastPlace(body, dateContext) : null
   if (spot) body.weather = await forecast(spot.place, { country: spot.country }) || (spot.fallback ? await forecast(spot.fallback, { country: spot.country }) : null)
-  let routes, reserveUSD
-  try {
-    routes = selectNovaRoutes(body)
-    if (!getModelPricing(routes[0].model, { requireCurrent: true })) return unavailable(requestId)
-    const primary = prepareNovaRoute(body, dateContext, routes[0])
+  const prepare = ([first, second]) => {
+    const primary = prepareNovaRoute(body, dateContext, first)
     // The extra repair instructions must never prevent a valid first attempt.
-    try {
-      routes = [primary, prepareNovaRoute(body, dateContext, { ...routes[1], repairing: true })]
-    } catch (error) {
-      if (error.code !== 'input_budget_exceeded') throw error
-      routes = [primary]
-    }
-    routes = routes.map(affordableRoute)
-    reserveUSD = reserveWithinCap(routes)
+    let ready = [primary]
+    try { ready = [primary, prepareNovaRoute(body, dateContext, { ...second, repairing: true })] } catch (error) { if (error.code !== 'input_budget_exceeded') throw error }
+    ready = ready.map(affordableRoute)
+    return { routes: ready, reserveUSD: reserveWithinCap(ready) }
+  }
+  let routes, reserveUSD, advanced = null
+  try {
+    const complex = deepNovaRoutes(body)
+    if (!getModelPricing(NOVA_CHAT_MODEL, { requireCurrent: true })) return unavailable(requestId);
+    ({ routes, reserveUSD } = prepare(complex?.careful || selectNovaRoutes(body)))
+    // Si el modelo avanzado no se puede pagar o preparar, el pedido sigue igual con el rápido.
+    if (complex && getModelPricing(NOVA_DEEP_MODEL, { requireCurrent: true })) try { advanced = prepare(complex.deep) } catch { advanced = null }
   } catch (error) {
     // Nada de lo que dijo: solo que se quedó afuera y de qué porte era. Sin esto no se veía en ninguna parte.
     console.warn('[nova_refused]', JSON.stringify({ reason: errorCode(error), message_chars: body.message.length, history: body.history.length, events: body.events.length }))
     return error.code === 'input_budget_exceeded' ? { httpStatus: 400, body: { error: 'input_budget_exceeded', requestId,
       message: 'Divide este mensaje en solicitudes más pequeñas para poder revisarlas bien.', actions: [] } } : unavailable(requestId)
   }
-  let admission = await admitNovaRequest({ admin, userId, requestId, message: body.message,
-    actionType: ACTION_TYPES.NOVA_MESSAGE, plan, reserveUSD, modelAttemptsRequired: true })
+  const admit = (amount, deep = false) => admitNovaRequest({ admin, userId, requestId, message: body.message,
+    actionType: ACTION_TYPES.NOVA_MESSAGE, plan, reserveUSD: amount, modelAttemptsRequired: true, deep })
+  let admission = advanced ? await admit(advanced.reserveUSD, true) : null
+  // Sin cupo hoy para el modelo avanzado, no se gastó ni se apartó nada: lo piensa el rápido, con calma.
+  if (admission?.status === 'admitted') { if (roomForMore(admission)) ({ routes, reserveUSD } = advanced) }
+  else if (!admission || ['budget', 'model_budget', 'model_quota', 'economy'].includes(admission.status)) admission = await admit(reserveUSD)
   // A denied budget admission creates no request or quota charge. Retry admission
   // once with a smaller, single-route reservation so a possible repair cannot
   // block an affordable primary. Never resize an admitted lease or retry an
@@ -286,8 +292,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       const smallerReserve = reserveRequestCost([economical])
       if (smallerReserve < reserveUSD) {
         routes = [economical]; reserveUSD = smallerReserve
-        admission = await admitNovaRequest({ admin, userId, requestId, message: body.message,
-          actionType: ACTION_TYPES.NOVA_MESSAGE, plan, reserveUSD, modelAttemptsRequired: true })
+        admission = await admit(reserveUSD)
       }
     } catch { /* Keep the original budget denial if the smaller route is invalid. */ }
   }
@@ -297,13 +302,16 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
   }
   if (admission.status !== 'admitted') return admissionResponse(admission, requestId, plan, body.clientTimezone)
   const leaseId = admission.lease_id
-  const signal = AbortSignal.timeout(Math.max(1, 43000 - (Date.now() - started)))
+  const waits = routes[0].complex ? NOVA_WAIT.deep : NOVA_WAIT.everyday
+  const signal = AbortSignal.timeout(Math.max(1, waits - (Date.now() - started)))
   let actualUSD = 0, written = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0, partial = null, trusted = null, talk = null
   const doubted = new Set()
   for (let index = 0; index < routes.length; index++) {
-    if (signal.aborted || Date.now() - started >= 40000 || !paidAICallsEnabled()) break
+    if (signal.aborted || Date.now() - started >= waits - 3000 || !paidAICallsEnabled()) break
     let route = routes[index]
     if (index > 0 && previousError === 'redundant_capture_clarification') route.routeReason = 'clarification_repair'
+    // Si al primero se le acabó el tiempo, al segundo le queda poco: que conteste sin pausa.
+    if (index > 0 && route.complex && waits - (Date.now() - started) < 24000) route = { ...route, reasoningEffort: 'none' }
     let attemptReserve = reserveAttemptCost(route)
     const skipped = index > 0 && response.httpStatus === 200 ? skippedClocks(body, response.body) : []
     // Con un mensaje largo el segundo intento cabe solo si el primero costó poco. Para
@@ -414,7 +422,10 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     if (result && !(before && (result.validation.ok === false || size(result) < size(before)))) response = { httpStatus: 200, body: { ...result,
       processing: { route: 'remote_ai', model: route.model, reason: route.routeReason,
         provider: providerEvidence(data), durationMs: Date.now() - attemptStarted, estimatedCostUSD: estimate } } }
-    if (shouldEscalateNova({ error, result, route, nextRoute: routes[index+1], body, dateContext }) && admission.budget_level !== 'economy') continue
+    // Lo que entendió el modelo avanzado vale más que otra lectura del rápido: ese queda para cuando falla.
+    const answered = response.httpStatus === 200 && response.body.validation?.ok !== false || partial || trusted || talk
+    const again = route.complex && index === 0 ? !answered && routes.length > 1 : shouldEscalateNova({ error, result, route, nextRoute: routes[index+1], body, dateContext })
+    if (again && admission.budget_level !== 'economy') continue
     break
   }
   // Ningún intento quedó libre de dudas: vale lo que la IA entendió. Si faltó algo
@@ -444,6 +455,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     outcome: response.httpStatus === 200 ? 'success' : 'failed' })
   if (finalized.status !== 'completed') return unavailable(requestId)
   console.info('[nova_request]', JSON.stringify({ request_id: requestId, attempts, mode: response.body.mode, ios_build: body.iosBuild || null,
+    ...(routes[0].complex ? { complex: routes[0].routeReason, model: response.body.processing?.model, message_chars: body.message.length } : {}),
     // Códigos cerrados, nunca texto de la persona: dicen qué hizo dudar al servidor.
     ...(doubted.size ? { doubts: [...doubted].slice(0, 8) } : {}), changes: size({ actions: response.body.actions || [], proposed_actions: response.body.proposed_actions || [] }),
     request_total_ms: Date.now() - started, status: response.httpStatus,

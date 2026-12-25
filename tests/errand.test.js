@@ -204,7 +204,10 @@ test('sin lugar, lo dice con sus palabras', async () => {
   assert.deepEqual([quota.out.httpStatus, quota.out.body.error, quota.out.body.message], [429, 'errand_limit', 'Hoy ya hice 4 encargos tuyos. Mañana puedo hacer más.'])
   const month = await execute({ admin: database('quota', { period: 'monthly', used: 20, limit: 20 }) })
   assert.match(month.out.body.message, /Este mes ya hice 20/)
-  const tight = await execute({ admin: database('admitted', { budget_level: 'alert' }) })
+  // La base avisa desde la mitad del presupuesto: un tercer encargo en el día todavía cabe.
+  const third = await execute({ admin: database('admitted', { budget_level: 'alert', daily_spent_usd: 0.2, monthly_spent_usd: 3, user_daily_spent_usd: 0.097, user_monthly_spent_usd: 0.4 }) })
+  assert.equal(third.out.httpStatus, 200)
+  const tight = await execute({ admin: database('admitted', { budget_level: 'alert', daily_spent_usd: 0.8, monthly_spent_usd: 3, user_daily_spent_usd: 0.05, user_monthly_spent_usd: 0.4 }) })
   assert.deepEqual([tight.out.httpStatus, tight.out.body.error], [429, 'ai_budget_reached'])
   assert.ok(!tight.admin.calls.some(call => call.name === 'focus_ai_begin_attempt'), 'no gasta')
   const failed = await execute({ result: { errand: null, outcome: 'timeout', costUSD: 0.045, usage: { input_tokens: 1, output_tokens: 1 }, searches: 0 } })

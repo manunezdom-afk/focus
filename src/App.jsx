@@ -1,4 +1,4 @@
-import { MAX_PROPOSAL_ACTIONS, pendingReviewContext } from './utils/pendingProposal.js'
+import { MAX_PROPOSAL_ACTIONS, REQUEST_LENGTH, pendingReviewContext } from './utils/pendingProposal.js'
 import { resolveProposalDecision } from './utils/resolveProposalDecision.js'
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion'
@@ -505,7 +505,7 @@ export default function App() {
     const batchId = `proposal-${actions[0]?.actionId?.split(':')[0] || crypto.randomUUID()}`
     const goal = replacesProposalId ? appendProposalRequest(expectedProposal?.originalRequest, originalRequest) : originalRequest
     const reviewable = actions.length > 0 && actions.length <= MAX_PROPOSAL_ACTIONS
-    const metadata = reviewable && typeof goal === 'string' && goal.trim() && goal.length <= 4000
+    const metadata = reviewable && typeof goal === 'string' && goal.trim() && goal.length <= REQUEST_LENGTH
       ? { id: batchId, originalRequest: goal } : null
     const incoming = actions.map(action => {
       const suggestion = actionToSuggestion(action, { reason: reply, batchId, events, tasks, memories })

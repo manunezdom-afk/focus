@@ -116,9 +116,8 @@ test('attempt authorization uses exact model, index and lease and excludes user 
     assert.equal((await beginNovaAttempt({admin,...identity,attemptIndex:1,route:{...route(),reason:'private user text'},reserveUSD:.005})).status,'started')
     assert.deepEqual(admin.calls[0],{name:'focus_ai_begin_attempt',args:{p_user_id:identity.userId,p_request_id:identity.requestId,
       p_lease_id:identity.leaseId,p_attempt_index:1,p_model:'gpt-5.6-luna',p_tier:'luna',p_reserve_usd:.005,p_policy:admissionPolicy(),p_reason:'unspecified'}})
-    for(const tier of ['terra','sol']) {
-      assert.equal((await beginNovaAttempt({admin,...identity,attemptIndex:0,route:route(tier)})).reason,'invalid_model')
-    }
+    // El modelo avanzado va con su propia etiqueta; el más caro sigue cerrado, y ninguno viaja con la etiqueta de otro.
+    for(const wrong of [route('sol'),{...route('terra'),tier:'luna'},{...route(),tier:'terra'}]) assert.equal((await beginNovaAttempt({admin,...identity,attemptIndex:0,route:wrong})).reason,'invalid_model')
     const invalid=await beginNovaAttempt({admin,...identity,attemptIndex:0,route:{...route(),model:'gpt-5.6-luna-20260908'}})
     assert.equal(invalid.reason,'invalid_model');assert.equal(admin.calls.length,1)
   } finally { restore() }

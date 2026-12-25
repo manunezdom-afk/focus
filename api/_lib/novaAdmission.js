@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { ACTION_TYPES, getLimit } from './usageLimits.js'
-import { NOVA_CHAT_MODEL } from './novaRouter.js'
+import { NOVA_CHAT_MODEL, NOVA_DEEP_MODEL, NOVA_DEEP_TIER } from './novaRouter.js'
 import { getModelPricing } from './aiPricing.js'
 import { novaInputTokenLimit, paidAICallsEnabled } from './novaSafety.js'
 
@@ -21,10 +21,15 @@ export function budgetAlertPercentages() {
 // Chat reservations include both attempts. The separate photo endpoint keeps
 // its own per-request limit but counts toward the same daily and 30-day totals.
 const chatRequestCap = () => numeric('AI_MAX_COST_PER_REQUEST_USD', 0.01, 0.01)
+// Un pedido complejo lo piensa un modelo más avanzado (pedido del dueño, 2026-12-25). Tope propio por pedido, dentro de
+// los mismos totales por día y por mes, que no cambian. En la práctica cuesta unos dos centavos de dólar; el tope es
+// para uno de muchas páginas.
+const deepRequestCap = () => numeric('AI_MAX_COST_PER_DEEP_REQUEST_USD', 0.10, 0.10)
+const requestCap = routes => routes.some(route => route?.deep) ? deepRequestCap() : chatRequestCap()
 // Buscar en internet cuesta más que escribir: US$0,01 por búsqueda. Tope propio por pedido,
 // dentro de los mismos totales por día y por mes.
 const researchRequestCap = () => numeric('AI_MAX_COST_PER_RESEARCH_USD', 0.05, 0.05)
-export function admissionPolicy({ photo = false, research = false } = {}) {
+export function admissionPolicy({ photo = false, research = false, deep = false } = {}) {
   return {
     // Conversar es responder corto y seguido («sí», «a las 5», «bórrala»): con 5 por
     // minuto se cortaba una charla normal. El gasto lo limitan los topes de abajo.
@@ -32,13 +37,13 @@ export function admissionPolicy({ photo = false, research = false } = {}) {
     // valor pisaba este sin que se notara. El chequeo diario muestra el que rige.
     requests_per_minute: Math.floor(numeric('AI_USER_MESSAGES_PER_MINUTE', 15, 30)),
     // Lo que Focus averigua por su cuenta va de a uno y no frena la conversación.
-    max_concurrent: research ? 1 : 2, lease_seconds: 55,
+    max_concurrent: research ? 1 : 2, lease_seconds: deep ? 70 : 55,
     // Total de todos los usuarios juntos: US$1 al día y US$15 en 30 días (aprobado por el dueño, 2026-12-21).
     daily_budget_usd: numeric('AI_DAILY_BUDGET_USD', 1, 1), monthly_budget_usd: numeric('AI_MONTHLY_BUDGET_USD', 15, 15),
     // Red de seguridad por persona, invisible en uso normal: 30 mensajes cuestan unos
     // US$0,03. Un entorno no puede subirla; así nadie agota solo el total de todos.
     user_daily_budget_usd: numeric('AI_USER_DAILY_BUDGET_USD', 0.15, 0.15), user_monthly_budget_usd: numeric('AI_USER_MONTHLY_BUDGET_USD', 1.50, 1.50),
-    request_budget_usd: photo ? numeric('AI_MAX_COST_PER_REQUEST_USD', 0.05, 0.05) : research ? researchRequestCap() : chatRequestCap(),
+    request_budget_usd: photo ? numeric('AI_MAX_COST_PER_REQUEST_USD', 0.05, 0.05) : research ? researchRequestCap() : deep ? deepRequestCap() : chatRequestCap(),
     sol_daily_budget_usd: numeric('AI_SOL_DAILY_BUDGET_USD', 0.50, 100),
     sol_monthly_budget_usd: numeric('AI_SOL_MONTHLY_BUDGET_USD', 3, 1000),
     sol_user_daily_requests: Math.floor(numeric('AI_SOL_USER_DAILY_REQUESTS', 2, 100)),
@@ -49,6 +54,17 @@ export function admissionPolicy({ photo = false, research = false } = {}) {
     sol_share_alert_percent: numeric('AI_SOL_SHARE_ALERT_PERCENT', 5, 100),
     sol_share_min_requests: Math.floor(numeric('AI_SOL_SHARE_MIN_REQUESTS', 20, 10000)),
   }
+}
+/**
+ * ¿Queda para algo más caro que conversar (el modelo avanzado, buscar en internet)? Lo ya gastado incluye lo que se
+ * aparta para este pedido. Un cuarto del total de todos, y de lo de cada persona en el mes, es siempre para conversar.
+ * La base avisa desde la mitad del presupuesto: con ese aviso, un tercer encargo en el día ya se rechazaba.
+ */
+export function roomForMore(admission = {}) {
+  if (['economy', 'blocked'].includes(admission.budget_level)) return false
+  const policy = admissionPolicy()
+  return [['daily_spent_usd', 'daily_budget_usd', 0.75], ['monthly_spent_usd', 'monthly_budget_usd', 0.75], ['user_daily_spent_usd', 'user_daily_budget_usd', 0.9],
+    ['user_monthly_spent_usd', 'user_monthly_budget_usd', 0.75]].every(([spent, cap, share]) => admission[spent] == null || Number(admission[spent]) <= policy[cap] * share)
 }
 export function quotaLimits(plan, actionType) {
   const cfg = getLimit(plan, actionType)
@@ -63,13 +79,16 @@ export function reserveAttemptCost(route, inputTokens = route?.inputTokens ?? no
   if (!pricing || pricing.provider !== route.provider) throw Object.assign(new Error('pricing_unavailable'), { code: 'pricing_unavailable' })
   // Reserve the largest documented cache-write price even when the static
   // prefix hits cache, so caching cannot make the reservation optimistic.
-  return Math.ceil((inputTokens * Math.max(pricing.input, pricing.cacheWrite || 0,
+  // La cota de entrada cuenta bytes y sale al doble de lo que cobra el proveedor (medido: 5.700 a 6.500 de unos 12.000).
+  // Con un modelo caro, apartar ese doble dejaba sin cupo pedidos que sí cabían.
+  const counted = route.deep ? Math.ceil(inputTokens * 0.65) : inputTokens
+  return Math.ceil((counted * Math.max(pricing.input, pricing.cacheWrite || 0,
     pricing.cacheWrite5m || 0, pricing.cacheWrite1h || 0) + route.maxOutputTokens * pricing.output) / 1000) / 1000
 }
 export function reserveRequestCost(routes) {
   if (!Array.isArray(routes) || routes.length < 1 || routes.length > 2) throw Object.assign(new Error('invalid_attempt_count'), { code: 'invalid_attempt_count' })
   const amount = Math.round(routes.reduce((sum, route) => sum + reserveAttemptCost(route), 0) * 1000) / 1000
-  if (amount > chatRequestCap()) throw Object.assign(new Error('request_cost_limit'), { code: 'request_cost_limit' })
+  if (amount > requestCap(routes)) throw Object.assign(new Error('request_cost_limit'), { code: 'request_cost_limit' })
   return amount
 }
 /**
@@ -78,7 +97,8 @@ export function reserveRequestCost(routes) {
  * segundo intento solo parte si lo que costó de verdad el primero le deja lugar.
  */
 export function affordableRoute(route) {
-  const cap = chatRequestCap()
+  // Al modelo avanzado se le deja además el lugar de un segundo intento con el rápido, por si falla.
+  const cap = route.deep ? deepRequestCap() - chatRequestCap() : chatRequestCap()
   let maxOutputTokens = route.maxOutputTokens
   while (maxOutputTokens > 1024 && reserveAttemptCost({ ...route, maxOutputTokens }) > cap) maxOutputTokens = Math.max(1024, maxOutputTokens - 256)
   return maxOutputTokens === route.maxOutputTokens ? route : { ...route, maxOutputTokens }
@@ -94,7 +114,7 @@ export function routeWithin(route, budgetUSD, neededTokens) {
 }
 export function reserveWithinCap(routes) {
   reserveRequestCost(routes.slice(0, 1))
-  return Math.min(chatRequestCap(), Math.round(routes.reduce((sum, route) => sum + reserveAttemptCost(route), 0) * 1000) / 1000)
+  return Math.min(requestCap(routes), Math.round(routes.reduce((sum, route) => sum + reserveAttemptCost(route), 0) * 1000) / 1000)
 }
 const admissionOperations = new Set(['focus_ai_admit', 'focus_ai_begin_attempt', 'focus_ai_settle_attempt',
   'focus_ai_consume', 'focus_ai_finish', 'focus_ai_model_metrics', 'focus_ai_get_control', 'focus_ai_set_control', 'durable_replay_read'])
@@ -174,9 +194,9 @@ export async function recoverNovaReplay({ admin, userId, requestId, message, act
     return unavailable()
   }
 }
-export async function admitNovaRequest({ admin, userId, requestId, message, actionType, plan, reserveUSD, modelAttemptsRequired = false, research = false }) {
+export async function admitNovaRequest({ admin, userId, requestId, message, actionType, plan, reserveUSD, modelAttemptsRequired = false, research = false, deep = false }) {
   if (!paidAICallsEnabled()) return { status: 'unavailable', reason: 'paid_ai_disabled' }
-  const policy = { ...admissionPolicy({ photo: actionType === ACTION_TYPES.PHOTO_ANALYSIS, research }), model_attempts_required: modelAttemptsRequired }
+  const policy = { ...admissionPolicy({ photo: actionType === ACTION_TYPES.PHOTO_ANALYSIS, research, deep }), model_attempts_required: modelAttemptsRequired }
   if (reserveUSD > policy.request_budget_usd) return { status: 'budget', budget_level: 'blocked' }
   if (!policy.alert_percentages.length || policy.economy_percent <= 0 || policy.sol_share_alert_percent <= 0) return { status: 'unavailable', reason: 'invalid_alert_policy' }
   if (['daily_budget_usd','monthly_budget_usd','user_daily_budget_usd','user_monthly_budget_usd','request_budget_usd'].some(key => policy[key] <= 0)) return { status: 'budget', budget_level: 'blocked' }
@@ -192,14 +212,15 @@ export const finishNovaRequest = ({ admin, userId, requestId, leaseId, response,
 
 export async function beginNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex, route, reserveUSD }) {
   if (!paidAICallsEnabled()) return { status: 'unavailable', reason: 'paid_ai_disabled' }
-  if (!route || route.provider !== 'openai' || route.tier !== 'luna' || route.model !== NOVA_CHAT_MODEL) {
+  const known = route?.model === NOVA_CHAT_MODEL && route.tier === 'luna' || route?.model === NOVA_DEEP_MODEL && route.tier === NOVA_DEEP_TIER
+  if (route?.provider !== 'openai' || !known) {
     return { status: 'unavailable', reason: 'invalid_model' }
   }
   const rawReason = route.reason || route.escalationReason || 'unspecified'
   const reason = typeof rawReason === 'string' && /^[a-zA-Z0-9_:-]{1,96}$/.test(rawReason) ? rawReason : 'unspecified'
   return admissionRPC(admin, 'focus_ai_begin_attempt', { p_user_id: userId, p_request_id: requestId,
     p_lease_id: leaseId, p_attempt_index: attemptIndex, p_model: route.model, p_tier: route.tier,
-    p_reserve_usd: reserveUSD ?? reserveAttemptCost(route), p_policy: admissionPolicy(), p_reason: reason })
+    p_reserve_usd: reserveUSD ?? reserveAttemptCost(route), p_policy: admissionPolicy({ deep: route.deep === true }), p_reason: reason })
 }
 export const settleNovaAttempt = ({ admin, userId, requestId, leaseId, attemptIndex, actualUSD, outcome }) => admissionRPC(admin, 'focus_ai_settle_attempt', {
   p_user_id: userId, p_request_id: requestId, p_lease_id: leaseId, p_attempt_index: attemptIndex,

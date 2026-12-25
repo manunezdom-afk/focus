@@ -12,6 +12,8 @@ const asks = new RegExp([
   String.raw`\b(?:avis(?:a|ame|ar|arme|es)|dime|cuentame) (?:cuando|si|apenas|en cuanto)(?: \S+){0,6} (?:cambi|baj|sub|abr|sal|public|liber|suspend|cancel|agot|haya|vuelv|lleg)\w*\b`,
 ].join('|'))
 const accepts = /^\s*(?:si|sip|dale|ya|bueno|ok(?:ay)?|obvio|claro|porfa(?:vor)?|por favor|hazlo|busca(?:lo)?|me parece|perfecto)\b/
+/** «Tengo que ir a buscar a mi hermano», «lo paso a buscar a las 6»: es ir por alguien, no averiguar algo. */
+const withoutPickups = text => norm(text).replace(/\b(?:voy|vas|va|vamos|van|ir|iba|ire|fui|fue|pas(?:o|as|a|ar|amos|an|e|are)|salgo|salir|vengo|viene|vienen|venir|vengan|vaya|vayan)(?:me|lo|la|los|las)? (?:\w+ )?a (?:buscar|recoger)\w*/g, ' ')
 /** Focus le ofreció buscarlo y dijo que sí. */
 const accepted = (message, history) => {
   const last = history?.at?.(-1)
@@ -22,10 +24,10 @@ const awaitsAnswer = history => { const last = history?.at?.(-1); return last?.r
 /** Lo pidió, Focus le preguntó algo antes de empezar y ahora lo contesta: «del 10 al 14, hasta 60 mil». */
 const completes = (message, history) => {
   const [before, last] = (history || []).slice(-2)
-  return last?.role === 'assistant' && before?.role === 'user' && /\?\s*$/.test(last.content) && asks.test(norm(before.content))
+  return last?.role === 'assistant' && before?.role === 'user' && /\?\s*$/.test(last.content) && asks.test(withoutPickups(before.content))
     && !/^\s*(?:si|no|dale|ya|ok(?:ay)?|bueno|gracias|no,? gracias)\W*$/.test(norm(message))
 }
-export const asksErrand = (message, history = []) => asks.test(norm(message)) || accepted(message, history) || awaitsAnswer(history) || completes(message, history)
+export const asksErrand = (message, history = []) => asks.test(withoutPickups(message)) || accepted(message, history) || awaitsAnswer(history) || completes(message, history)
 /** «Cancela el encargo», «ya no busques el regalo», «deja de vigilar el partido». */
 export const dropsErrand = message => /\b(?:cancela|quita|borra|elimina|olvida|saca|deja de (?:buscar|vigilar|revisar|mirar|averiguar|avisarme)|ya no (?:busques|vigiles|revises|averigues|me avises|hace falta|quiero)|no (?:busques|sigas buscando|me avises))\b/.test(norm(message))
 

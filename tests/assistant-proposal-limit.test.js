@@ -16,7 +16,7 @@ function context(originalRequest) {
 }
 
 test('an oversized replacement returns a specific error and leaves the reviewed batch intact', () => {
-  const sent = context('Organiza la tarde ' + '😀'.repeat(1985))
+  const sent = context('Organiza la tarde ' + '😀'.repeat(7985))
   const before = structuredClone(sent)
   const message = 'No quiero estudiar después de las 20'
   const result = prepareAssistantResponse(replacement, sent, { requestId, message })
@@ -29,15 +29,15 @@ test('an oversized replacement returns a specific error and leaves the reviewed 
   assert.notEqual(stale.message, PROPOSAL_CONTEXT_LIMIT)
 })
 
-test('the 4000 UTF-16 boundary includes the separator and accepts a shorter revision', () => {
-  const sent = context('a'.repeat(3998))
+test('the 16000 UTF-16 boundary includes the separator and accepts a shorter revision', () => {
+  const sent = context('a'.repeat(15998))
   const prepare = message => prepareAssistantResponse(replacement, sent, { requestId, message })
   assert.equal(prepare('😀').message, PROPOSAL_CONTEXT_LIMIT)
   assert.equal(prepare('x').kind, 'review')
 })
 
 test('a full calendar proposal still accepts model decisions, clarifications and conversation', () => {
-  const sent = context('a'.repeat(4000))
+  const sent = context('a'.repeat(16000))
   for (const [message, decision] of [['sí', 'confirm'], ['no', 'discard']]) {
     const model = { mode: 'chat_only', requestId, proposalDecision: { id, decision }, confidence: 1 }
     const result = prepareAssistantResponse(model, sent, { requestId, message })

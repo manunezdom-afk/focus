@@ -7,10 +7,17 @@ import { looseTokens, novaInputTokenLimit, novaOutputTokenLimit } from './novaSa
 import { activePendingProposal } from './novaPendingProposal.js'
 import { connectedRoom } from './novaConnected.js'
 import { pastRoom } from './novaPast.js'
+import { asksAdvice, buildingPlan, wantsPlan } from './novaAdvice.js'
+import { asksErrand } from './errandAsk.js'
 
-// These legacy labels describe request complexity in analytics. They never
-// select a more expensive provider model, including during recovery.
+// The complexity labels (luna, terra, sol) are for analytics and context room. The
+// advanced model is chosen apart, in `needsDeepModel`.
 export const NOVA_CHAT_MODEL = 'gpt-5.6-luna'
+/** El de los pedidos complejos (pedido del dueño, 2026-12-25). Cuesta unas diez veces más: por eso no es el de todos los días. */
+export const NOVA_DEEP_MODEL = 'gpt-5.6-terra'
+export const NOVA_DEEP_TIER = 'terra'
+/** Lo que se espera una respuesta: la app corta a los 55 segundos. */
+export const NOVA_WAIT = Object.freeze({ everyday: 43000, deep: 49000 })
 const profiles = Object.freeze({
   luna: { input: 12150, output: 1024, reasoningEffort: 'none', timeoutMs: 12000, events: 20, tasks: 15, memories: 30 },
   terra: { input: 18000, output: 1600, reasoningEffort: 'none', timeoutMs: 18000, events: 24, tasks: 20, memories: 30 },
@@ -30,7 +37,9 @@ const listRoom = body => Math.min(NOVA_CHAT_LIMITS.output, Math.max(String(body.
  * El mensaje cuenta entero contra la entrada, así que trae entero su propio espacio. Antes lo traía recién desde los
  * 1200 bytes: uno de 900, con la nota de alguna función al lado, no cabía y se rechazaba.
  */
-const messageRoom = body => looseTokens(String(body.message || ''))
+const messageRoom = body => looseTokens(String(body.message || '')) + talkRoom(body.history || [])
+/** Si contesta algo sobre un mensaje largo, ese mensaje también trae su espacio: sin él, «a las 5» no se sabe de qué es. */
+const talkRoom = history => Math.max(0, looseTokens(String(history.findLast(item => item?.role === 'user')?.content || '')) - 500)
 const normalize = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const matches = (text, pattern) => [...text.matchAll(pattern)].length
 const setting = (name, fallback, ceiling) => {
@@ -110,6 +119,43 @@ export function selectNovaRoutes(body = {}) {
     { ...second, ...(captures ? { reasoningEffort: 'low', timeoutMs: Math.max(18000, second.timeoutMs) } : {}),
       routeReason: 'reserved_recovery', decision },
   ]
+}
+
+/**
+ * ¿Lo piensa el modelo más avanzado? Un plan con varias condiciones, un consejo largo o un mensaje de más de una
+ * página, sí. Anotar, mover, preguntar, un dictado con sus horas y un encargo para averiguar siguen con el rápido: ahí
+ * acierta igual y contesta mucho antes. Ajustar un plan que ya está en pantalla, también.
+ */
+export function needsDeepModel(body = {}, decision = analyzeNovaRequest(body)) {
+  const message = String(body.message || ''), { constraints, timeMentions } = decision.signals
+  if (process.env.AI_NOVA_DEEP_ENABLED === 'false' || isPhoto(message) || body.pendingProposal || body.pendingReview) return false
+  const plan = wantsPlan(message)
+  if (!plan && body.errands && asksErrand(message, body.history || [])) return false
+  // Muchas horas dichas una tras otra son una lista para anotar, por larga que sea: el rápido la escribe en la mitad del tiempo.
+  if (message.length >= 1200) return plan || timeMentions < 4 || timeMentions * 400 < message.length
+  if (plan || decision.tier === 'sol') return decision.tier === 'sol' || message.length >= 220 || constraints >= 2
+  if (message.length >= 220 && buildingPlan(message, body.history || [])) return true
+  return message.length >= 350 && timeMentions < 4 && asksAdvice(message)
+}
+/**
+ * Los caminos de un pedido complejo. `deep`: el modelo avanzado y, si falla, el rápido. `careful`: el rápido pensando
+ * un poco, para cuando el presupuesto del día no alcanza. Nunca se rechaza por ser complejo.
+ */
+export function deepNovaRoutes(body = {}) {
+  const decision = analyzeNovaRequest(body)
+  if (!needsDeepModel(body, decision)) return null
+  const [first, second] = selectNovaRoutes(body), extra = messageRoom(body) + connectedRoom(body.connected) + pastRoom(body.past)
+  const wide = { events: profiles.sol.events, tasks: profiles.sol.tasks, memories: profiles.sol.memories, complex: true,
+    maxInputTokens: Math.min(NOVA_CHAT_LIMITS.input, novaInputTokenLimit(profiles.terra.input) + extra), decision }
+  const room = String(body.message).length > 2500 ? 4000 : 3000, output = novaOutputTokenLimit(process.env.AI_MAX_OUTPUT_TOKENS, room, room)
+  return {
+    // Sin pausa para razonar: medido con pedidos inventados, da el mismo plan en 8 a 20 segundos en vez de 16 a 34, y con
+    // un mensaje muy largo la pausa se comía la respuesta entera (un minuto pensando y ni una palabra).
+    deep: [{ ...first, ...wide, deep: true, model: NOVA_DEEP_MODEL, tier: NOVA_DEEP_TIER, reasoningEffort: 'none', maxOutputTokens: output, timeoutMs: 34000, routeReason: 'complex_request' },
+      { ...second, ...wide, reasoningEffort: 'low', maxOutputTokens: output, timeoutMs: 30000, routeReason: 'deep_recovery' }],
+    careful: [{ ...first, ...wide, reasoningEffort: 'low', maxOutputTokens: output, timeoutMs: 34000, routeReason: 'complex_economical' },
+      { ...second, ...wide, reasoningEffort: 'none', timeoutMs: 30000, routeReason: 'reserved_recovery' }],
+  }
 }
 
 const structural = new Set(['invalid_json', 'invalid_schema', 'incomplete_output', 'empty_output', 'output_too_large'])

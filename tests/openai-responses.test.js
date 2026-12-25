@@ -24,7 +24,7 @@ test('Responses uses exact models, strict schema, standard service and stable ex
 test('unapproved model IDs and excessive reasoning never reach the network',async()=>{
  const saved=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++}
  try {
-  for(const model of ['gpt-5.6-terra','gpt-5.6-sol','gpt-6-astra','gpt-5.6','gpt-5.6-sol-pro','claude-haiku-4-5','gpt-5.6-luna-20260908']) await assert.rejects(callOpenAINova({model,systemPrompt:'safe',message:'hola'}),/unsupported_model/)
+  for(const model of ['gpt-5.6-sol','gpt-6-astra','gpt-5.6','gpt-5.6-sol-pro','claude-haiku-4-5','gpt-5.6-luna-20260908']) await assert.rejects(callOpenAINova({model,systemPrompt:'safe',message:'hola'}),/unsupported_model/)
   await assert.rejects(callOpenAINova({reasoningEffort:'max',systemPrompt:'safe',message:'hola'}),/unsupported_reasoning/)
   assert.equal(calls,0)
  } finally {globalThis.fetch=saved}
@@ -61,7 +61,7 @@ test('provider timeouts are capped per request and preserve an earlier runtime c
  globalThis.fetch=async(_url,options)=>{signals.push(options.signal);return{ok:true,json:async()=>({status:'completed',output_text:'{}'})}}
  try {
   for(const timeoutMs of [12000,18000,999999])await callOpenAINova({systemPrompt:'safe',message:'hola',apiKey:'offline-test',timeoutMs})
-  assert.deepEqual(timeouts,[12000,18000,30000])
+  assert.deepEqual(timeouts,[12000,18000,90000])
   const overall=new AbortController();overall.abort(new DOMException('Global request deadline','TimeoutError'))
   await callOpenAINova({model:'gpt-5.6-luna',systemPrompt:'safe',message:'hola',apiKey:'offline-test',signal:overall.signal})
   assert.equal(timeouts.at(-1),30000);assert.equal(signals.at(-1).aborted,true);assert.equal(signals.at(-1).reason,overall.signal.reason)

@@ -1,4 +1,4 @@
-import { NOVA_MAX_ACTIONS } from './novaPendingReview.js'
+import { NOVA_MAX_ACTIONS, REQUEST_LENGTH } from './novaPendingReview.js'
 // Draft calendar blocks are data awaiting review. They are never merged into
 // saved events and cannot supply authority for execution or destructive work.
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -36,9 +36,9 @@ function fields(raw, partial = false) {
   return result
 }
 export function sanitizePendingProposal(raw, events = []) {
-  if (!object(raw) || typeof raw.id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(raw.id) || !bounded(raw.originalRequest, 4000) ||
+  if (!object(raw) || typeof raw.id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(raw.id) || !bounded(raw.originalRequest, REQUEST_LENGTH) ||
       !Array.isArray(raw.actions) || raw.actions.length < 1 || raw.actions.length > NOVA_MAX_ACTIONS ||
-      Buffer.byteLength(JSON.stringify(raw), 'utf8') > 20000) return null
+      Buffer.byteLength(JSON.stringify(raw), 'utf8') > 80000) return null
   const actions = []
   for (const action of raw.actions) {
     if (!object(action)) return null

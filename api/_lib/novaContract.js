@@ -13,7 +13,7 @@ import { explicitClockEvidence, personalCaptureEvidence, clockMentions, clockRan
 import { connectedLoans, citesApp, sameThing, takenFrom } from './novaConnected.js'
 import { namedPlace } from './place.js'
 import { forgetsFirst, isTopicKey, topicIntent, topicValue, whichTopicChanges } from './topics.js'
-import { birthdayMemory, isBirthdayKey } from './birthdays.js'
+import { birthdayMemory, isBirthdayKey, mentionsBirthday } from './birthdays.js'
 import { dropsErrand, errandMemory, isErrandKey } from './errandAsk.js'
 import { endsMode, isModeKey, modeMemory } from './modeAsk.js'
 import { isSessionKey, sessionMemory, withoutTwin } from './sessionAsk.js'
@@ -1114,14 +1114,19 @@ function reminderByDayAndHour(action, scope, events, context) {
     && events.filter(event => event.date === target.date && clockMinutes(String(event.time || '').split(/\s+-\s+/)[0]) === at).length === 1
 }
 
+/** Lo más largo que se muestra de una respuesta. */
+const REPLY_LENGTH = 8000
 // Fallas de una actividad concreta que no ponen en duda a las demás.
 const recoverableItem = new Set(['low_confidence', 'invalid_time', 'invalid_title', 'missing_intent_evidence', 'missing_exact_time',
   'missing_event_schedule', 'explicit_time_conflict', 'superseded_time', 'date_changed_intent', 'reminder_needs_time', 'reminder_type_conflict',
   'task_with_invented_time', 'timed_departure_as_task', 'instruction_leaked_into_content', 'unrequested_creation', 'duplicate_action'])
-/** Pregunta por todo lo que quedó fuera, con su nombre: si faltaron dos, no solo por la primera. */
-function missingItemQuestion(failed, scope) {
+/**
+ * Pregunta por todo lo que quedó fuera, con su nombre: si faltaron dos, no solo por la primera. En un plan largo los
+ * pasos los nombra Focus («Mudanza» por «me cambio de casa»): ese nombre también sirve para preguntar.
+ */
+function missingItemQuestion(failed, scope, planned = false) {
   const titles = [...new Set(failed.map(({ action }) => String(action?.title || '').trim())
-    .filter(title => bounded(title, 60) && groundedNewTitle(title, scope, []) && !reminderInstruction.test(title)))].map(title => `«${title}»`)
+    .filter(title => bounded(title, 60) && (planned || groundedNewTitle(title, scope, [])) && !reminderInstruction.test(title)))].map(title => `«${title}»`)
   // «El cumpleaños de mi papá, para el sábado 16 de enero»: el día ya lo dijo, falta la hora.
   const hourOnly = titles.length > 0 && failed.every(({ action, code }) => ['missing_event_schedule', 'missing_exact_time', 'reminder_needs_time'].includes(code) && validCivilDate(action?.dateISO) && (code !== 'missing_event_schedule' || !action.time))
   if (failed.length < 2 || titles.length === 1 && failed.every(({ action }) => action?.title === failed[0].action?.title)) {
@@ -1413,7 +1418,11 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   // Lo que se repite con su regla cambia entero de una vez, o los días que nombró.
   const ruled = forever && !pendingProposal ? ruleChanges(wanted, { scope: activeIntentText(userMessage, history), history, events, context: dateContext, phraseOf }) : { wanted, rules: new Map(), series: null }
   const series = pendingProposal ? null : ruled.series || (ruled.rules.size ? null : wholeSeries(ruled.wanted, { message: String(userMessage), scope: activeIntentText(userMessage, history), history, events, context: dateContext }))
-  const incoming = series ? [series.action] : forgetsFirst(ruled.wanted)
+  // En un plan largo, «00:00» es como la IA escribe «ese día, sin hora»: nadie pidió nada a medianoche. Un cumpleaños
+  // que nombró para dejar ese día libre no es un paso del plan; a lo demás le falta la hora y se pregunta.
+  const noHour = a => a?.type === 'create_event' && a.time === '00:00' && !saysClock(userMessage, '00:00')
+  const ordered = series ? [series.action] : forgetsFirst(ruled.wanted)
+  const incoming = ordered.length < 5 ? ordered : ordered.filter(a => !(noHour(a) && mentionsBirthday(a.title))).map(a => noHour(a) ? { ...a, time: null } : a)
   const remaining = () => {
     const last = actions.at(-1), name = last?.event?.title || last?.task?.label
     return `Eran muchas cosas juntas y llegué ${name ? `hasta «${String(name).slice(0, 60)}»` : 'solo hasta aquí'}. Dime lo que venía después y lo agrego.`
@@ -1421,7 +1430,13 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   if (mode === 'chat_only' && incoming.some(a => !['chat_only', 'clarify'].includes(a?.type))) {
     if (unsure('mode_action_conflict')) return empty()
   }
-  if (!bounded(payload.userConfirmationText ?? '', 2000, true)) { reject('invalid_reply'); return empty() }
+  // Una respuesta larga es una respuesta: a un pedido grande contestaba con el plan entero escrito y se botaba por su
+  // tamaño («No me quedó claro qué quieres que anote»). Lo que pase de cuatro páginas se corta en un párrafo.
+  if (typeof payload.userConfirmationText === 'string' && payload.userConfirmationText.length > REPLY_LENGTH) {
+    const kept = payload.userConfirmationText.slice(0, REPLY_LENGTH), end = Math.max(kept.lastIndexOf('\n'), kept.lastIndexOf('. ') + 1)
+    payload = { ...payload, userConfirmationText: kept.slice(0, end > REPLY_LENGTH / 2 ? end : REPLY_LENGTH).trim() }
+  }
+  if (!bounded(payload.userConfirmationText ?? '', REPLY_LENGTH, true)) { reject('invalid_reply'); return empty() }
   if (pendingReview && mode === 'confirmation' && incoming.length && !permitsProposalDecision(userMessage, 'confirm')) {
     reject('invalid_proposal_decision'); return empty('No pude verificar la aprobación del lote original. La propuesta sigue pendiente.')
   }
@@ -1472,7 +1487,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const timesTask = a => a?.type === 'edit_task' && !!a.time && !!a.dateISO && !saysClock(String(userMessage), a.time)
   const placesTask = a => a?.type === 'edit_task' && !!a.dateISO && tasks.some(task => task?.id === a.targetTaskId && !task.done)
   // «También tengo que lavar el auto», con el plan en pantalla: esa cosa nueva también se reparte.
-  const plans = (!accepted || adding) && mode === 'proposal' && incoming.length > 0 && incoming.every(a => a?.type === 'create_event' || timesTask(a) || placesTask(a)) && (building || adding || asksAdvice(userMessage) && !(incoming.every(a => a.type === 'create_event' && lend(a)) && !asksForPlan))
+  // Un plan largo trae además lo que no tiene hora («recibir las llaves el 20») y algo para recordar: sigue siendo un plan.
+  const bigPlan = incoming.filter(a => a?.type === 'create_event').length >= 4 && incoming.every(a => ['create_event', 'create_task', 'save_memory'].includes(a?.type) || timesTask(a) || placesTask(a))
+  const plans = (!accepted || adding) && mode === 'proposal' && incoming.length > 0 && (bigPlan || incoming.every(a => a?.type === 'create_event' || timesTask(a) || placesTask(a))) && (building || adding || asksAdvice(userMessage) && !(incoming.every(a => a.type === 'create_event' && lend(a)) && !asksForPlan))
   // «Mañana no puedo», ahora o en un ajuste anterior: el plan no usa esos días.
   const offNow = pendingReview || pending ? daysOff(userMessage) : []
   const daysLeftOut = [...offNow, ...(pending || revised ? String((pending || pendingReview).originalRequest).split('\n').flatMap(daysOff) : [])
@@ -1562,7 +1579,12 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const startOf24 = event => { const at = startMinutes(event); return at === null ? null : `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}` }
   /** Cómo se repite según lo que dijo, desde cuándo y hasta cuándo. `strict`: es una cosa entre varias. */
   const recurrenceFor = (text, a, strict = false) => {
-    const rule = validCivilDate(a.dateISO) && a.time !== undefined ? repeatSaid(text, a.dateISO, { strict }) : null
+    const dated = validCivilDate(a.dateISO) && a.time !== undefined
+    // «Los martes y jueves», y a veces la IA cae un día corrida (el jueves 31 como viernes 1): si ya anotó lo mismo a esa
+    // hora otro de los días que dijo, es la misma serie y no una actividad suelta el viernes.
+    const slipped = () => incoming.some(other => other !== a && other?.type === a.type && other.time === a.time && activityNorm(other.title || '') === activityNorm(a.title || ''))
+      ? [-1, 1].map(days => repeatSaid(text, addCivilDays(a.dateISO, days), { strict })).find(rule => rule?.pattern === 'weekly' && rule.weekdays.length > 1) || null : null
+    const rule = dated ? repeatSaid(text, a.dateISO, { strict }) || slipped() : null
     if (!rule) return null
     // «Inglés los martes y jueves» a horas distintas: cada día la suya.
     if (rule.weekdays?.length > 1 && incoming.some(other => /^create_/.test(other?.type || '') && other !== a && other.time && other.time !== a.time && validCivilDate(other.dateISO)
@@ -2091,8 +2113,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       action = { type: 'forget_memory', memory: { key: (others === 1 ? kept : a.memoryKey).trim().toLowerCase() } }
     } else {
       // Una «tarea» con hora dicha es algo de la agenda; si la hora no la dijo, sobra.
-      if (trust && a.type === 'create_task' && (relative || a.time)) {
-        doubts.add('task_with_invented_time')
+      // Con la hora dicha se sabe a la primera: en un dictado de 24 cosas, pensarlo todo otra vez por una sola costaba 18 segundos.
+      const saidHour = a.type === 'create_task' && !relative && !!a.time && saysClock(evidenceText, a.time)
+      if (a.type === 'create_task' && (trust && (relative || a.time) || saidHour)) {
+        if (trust) doubts.add('task_with_invented_time')
         a = relative ? { ...a, type: 'create_event', dateISO: relative.dateISO, time: relative.time }
           : saysClock(evidenceText, a.time) ? { ...a, type: 'create_event', dateISO: a.dateISO || expectedDate || dateContext?.todayISO || null }
             : { ...a, time: null }
@@ -2114,11 +2138,15 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       const evidence = pending || revised ? `${scope}\n${pendingProposalSchedules(pending, events).map(event => event.title).join('\n')}\n${revised ? pendingReview.actionLabels.join('\n') : ''}`
         : planning && a.type !== 'create_task' ? `${scope}\n${tasks.map(task => task.label).join('\n')}\n${advice?.thread || ''}${loan ? `\n${loan.whole}` : ''}` : advice ? `${scope}\n${advice.thread}` : scope
       if (!planning && !advice && !pending && scope === userMessage && onlyAsks(userMessage) && doubt('unrequested_creation')) continue
-      if (((!planning && (informational(scope) || conversational(scope))) || !groundedNewTitle(a.title, evidence, planning ? [] : memories) && !sameRoot(a.title, own) && !wakesUp(a, scopeNorm)) && doubt('unrequested_creation')) continue
+      // «Me cambio de casa el 30» y el plan dice «Mudanza»: en un plan largo que casi entero sale de sus palabras, ese
+      // paso también. Va como propuesta: la persona lo ve antes de guardarlo.
+      const named = action => groundedNewTitle(action.title, evidence, [])
+      const step = planning && incoming.length >= 5 && incoming.filter(named).length * 4 >= incoming.length * 3
+      if (((!planning && (informational(scope) || conversational(scope))) || !step && !groundedNewTitle(a.title, evidence, planning ? [] : memories) && !sameRoot(a.title, own) && !wakesUp(a, scopeNorm)) && doubt('unrequested_creation')) continue
       if (a.type === 'create_task') {
         // Ya está entre sus pendientes ese día: no va dos veces.
         if (listed) { saved ||= listed; repeated++; continue }
-        if ((informational(scope) || conversational(scope)) && doubt('unrequested_creation')) continue
+        if (!bigPlan && (informational(scope) || conversational(scope)) && doubt('unrequested_creation')) continue
         // A task would silently discard an explicit departure time. Ask the
         // reserved recovery model to interpret it; never fabricate an event.
         if (relative && doubt('timed_departure_as_task')) continue
@@ -2311,10 +2339,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     if (keepValid) return keep('Creo que me faltó una de las actividades. ¿Cuál era y a qué hora?')
   }
   if (keepValid && onlyCreates && actions.length && failed.length && failed.every(item => recoverableItem.has(item.code))) {
-    return keep(missingItemQuestion(failed, scope))
+    return keep(missingItemQuestion(failed, scope, bigPlan))
   }
   if (trust && keepValid && !pending && actions.length && failed.length) return keep(guardQuestion
-    || (/^(?:edit|delete|complete)_/.test(failed[0].action?.type) ? 'Lo otro no lo encontré en tu agenda. ¿Con qué nombre está guardado?' : missingItemQuestion(failed, scope)))
+    || (/^(?:edit|delete|complete)_/.test(failed[0].action?.type) ? 'Lo otro no lo encontré en tu agenda. ¿Con qué nombre está guardado?' : missingItemQuestion(failed, scope, bigPlan)))
   if (guardQuestion) return empty(guardQuestion)
   if (issues.includes('reminder_needs_time')) return empty('¿A qué hora quieres que te avise?')
   if (issues.includes('missing_task_date')) return empty('¿Para qué día quieres dejar esa tarea?')

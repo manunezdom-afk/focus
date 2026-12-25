@@ -14,7 +14,7 @@ const convert = (actions, text = 'comprar pan antes del jueves') => convertOpenA
 
 test('Nova request rejects malformed input and bounds every model context collection', () => {
   assert.equal(sanitizeNovaRequest({ message: {} }).error, 'no_message')
-  assert.equal(sanitizeNovaRequest({ message: 'x'.repeat(4001) }).error, 'message_too_long')
+  assert.equal(sanitizeNovaRequest({ message: 'x'.repeat(12001) }).error, 'message_too_long')
   const request = sanitizeNovaRequest({ message: 'hola',
     history: Array.from({ length: 24 }, () => ({ role: 'user', content: 'x'.repeat(1200) })),
     events: Array.from({ length: 90 }, () => ({ title: 'x'.repeat(130) })),

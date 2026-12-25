@@ -228,7 +228,7 @@ test('un pedido de cualquier largo llega entero a la IA, con lo último que se c
   const plan = wirePlan([], { mode: 'chat_only', userConfirmationText: '¿Te busco cabañas para seis cerca de un lago?' })
   try {
     for (const history of [[], [{ role: 'user', content: 'hola', at: NOW - 90000 }, { role: 'assistant', content: opening, at: NOW - 60000 }]]) {
-      for (let length = 100; length <= 4000; length += 100) {
+      for (let length = 100; length <= 12000; length += length < 4000 ? 100 : 1000) {
         const message = told(length), seen = []
         const { body } = sanitizeNovaRequest({ message, history, events, tasks, userMemories: memoriesOf, clientNow: NOW, clientTimezone: 'America/Santiago', ...knows })
         const out = await executeNovaRequest({ admin, userId: 'synthetic-user', requestId: 'req-1', body, plan: 'free', track: async () => ({ ok: true }),

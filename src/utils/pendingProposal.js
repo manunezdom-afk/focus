@@ -5,6 +5,9 @@ const same = (left, right) => JSON.stringify(left) === JSON.stringify(right)
 
 // El mismo máximo que acepta el servidor (NOVA_MAX_ACTIONS en novaPendingReview.js).
 export const MAX_PROPOSAL_ACTIONS = 30
+// Los mismos largos que acepta el servidor (MESSAGE_LENGTH y REQUEST_LENGTH en novaPendingReview.js).
+export const MESSAGE_LENGTH = 12000
+export const REQUEST_LENGTH = 16000
 
 export function pendingReviewContext(suggestions = []) {
   const groups = new Map()
@@ -15,7 +18,7 @@ export function pendingReviewContext(suggestions = []) {
   for (const [id, items] of groups) {
     if (!items.length || items.length > MAX_PROPOSAL_ACTIONS || items.some(item => item.status !== 'pending')) continue
     const originalRequest = items[0].payload?.proposalContext?.originalRequest
-    if (!originalRequest || originalRequest.length > 4000 || items.some(item => item.payload?.proposalContext?.id !== id ||
+    if (!originalRequest || originalRequest.length > REQUEST_LENGTH || items.some(item => item.payload?.proposalContext?.id !== id ||
         item.payload.proposalContext.originalRequest !== originalRequest)) continue
     return { id, originalRequest, actionLabels: items.map(item => [item.previewTitle, item.previewBody].filter(Boolean).join(' · ').slice(0, 400)),
       items: clone(items) }
@@ -30,7 +33,7 @@ export const PROPOSAL_CONTEXT_LIMIT = 'La propuesta llegó al límite de ajustes
 export function appendProposalRequest(previous, message) {
   if (typeof previous !== 'string' || typeof message !== 'string') return null
   const combined = previous + '\n' + message
-  return combined.length <= 4000 ? combined : null
+  return combined.length <= REQUEST_LENGTH ? combined : null
 }
 
 export function pendingCalendarAction(raw) {
@@ -52,7 +55,7 @@ export function pendingCalendarProposal(suggestions = []) {
   for (const [id, items] of groups) {
     if (id.length > 128 || !items.length || items.length > MAX_PROPOSAL_ACTIONS || items.some(item => item.status !== 'pending')) continue
     const originalRequest = items[0].payload?.proposalContext?.originalRequest
-    if (typeof originalRequest !== 'string' || !originalRequest.trim() || originalRequest.length > 4000) continue
+    if (typeof originalRequest !== 'string' || !originalRequest.trim() || originalRequest.length > REQUEST_LENGTH) continue
     if (items.some(item => item.payload?.proposalContext?.id !== id || item.payload.proposalContext.originalRequest !== originalRequest)) continue
     const actions = items.map(item => pendingCalendarAction({ ...item.payload, type: item.kind }))
     if (actions.some(action => !action)) continue

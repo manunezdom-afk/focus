@@ -1,8 +1,21 @@
 # Hilante con OpenAI
 
+## Pedidos largos y complejos (desde el 25 de diciembre de 2026)
+
+El dueño pidió que los mensajes puedan ser muy largos y que lo complejo lo piense un modelo más avanzado.
+
+- **Largo:** un mensaje puede tener 12.000 letras (antes, 4.000) y un pedido con sus ajustes, 16.000. Los límites están en `MESSAGE_LENGTH` y `REQUEST_LENGTH` (`api/_lib/novaPendingReview.js`), con una copia para la web en `src/utils/pendingProposal.js` y otra para el iPhone en `NovaService`. Los espacios y líneas vacías de más se quitan al entrar (`tidy`). De un dictado se guardan 30 actividades y se dice hasta dónde llegó.
+- **Qué es complejo** (`needsDeepModel`, `api/_lib/novaRouter.js`): un plan con condiciones, un consejo contado con detalle o un mensaje muy largo que no sea un dictado de actividades con hora. Un dictado, un ajuste a lo que está en pantalla, una foto y un encargo siguen con Luna.
+- **Quién contesta** (`deepNovaRoutes`): `gpt-5.6-terra` sin razonamiento, 34 s de espera, 3.000 tokens de salida (4.000 si el mensaje pasa de 2.500 letras). Si falla, se demora o contesta algo que no sirve, Luna con razonamiento `low`. En total, 49 s como máximo; la app espera 55.
+- **Por qué sin razonamiento:** medido con pedidos inventados, el mismo plan sale en 8 a 20 s en vez de 16 a 34, y con un mensaje de 3.500 letras el razonamiento gastó 4.000 tokens y un minuto sin escribir nada.
+- **Costo:** entre US$0,005 y US$0,025 por pedido complejo. Se apartan hasta US$0,10 (`deepRequestCap`, `api/_lib/novaAdmission.js`), siempre dentro de los totales de siempre: US$1 por día y US$15 en 30 días para todos, US$0,15 y US$1,50 por persona.
+- **Nunca se rechaza por ser complejo:** si la reserva no cabe o la persona ya gastó casi todo lo suyo (`roomForMore`), contesta Luna con razonamiento `low`, dentro de US$0,01. Se apaga con `AI_NOVA_DEEP_ENABLED=false`.
+- **Registro:** `[nova_request]` agrega `complex`, `model` y `message_chars`; cada intento queda en `focus_ai_model_attempts` con su modelo y su nivel. No hubo cambios en la base.
+- **Respuestas largas:** hasta 8.000 letras. Antes, una de más de 2.000 se descartaba y la persona leía «No me quedó claro qué quieres que anote».
+
 ## Política de chat vigente desde el 15 de diciembre de 2026
 
-Hilante usa exclusivamente `gpt-5.6-luna` en la API de Responses con servicio estándar. El servidor ajusta el contexto y la salida al trabajo. Los nombres históricos de complejidad se conservan en las métricas. El modelo y el nivel facturable son siempre Luna.
+Fuera de los pedidos complejos de arriba, Focus usa `gpt-5.6-luna` en la API de Responses con servicio estándar. El servidor ajusta el contexto y la salida al trabajo. Los nombres históricos de complejidad se conservan en las métricas.
 
 | Petición | Razonamiento | Techo de entrada conservador | Salida máxima inicial |
 |---|---|---:|---:|

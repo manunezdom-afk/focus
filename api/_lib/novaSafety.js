@@ -1,5 +1,5 @@
 import { splitNovaSystemPrompt } from './novaPrompt.js'
-import { sanitizePendingReview, proposalFromReview } from './novaPendingReview.js'
+import { MESSAGE_LENGTH, sanitizePendingReview, proposalFromReview } from './novaPendingReview.js'
 import { randomUUID } from 'node:crypto'
 import { validTimezone } from './dateContext.js'
 import { sanitizePendingProposal } from './novaPendingProposal.js'
@@ -16,9 +16,14 @@ export const HISTORY_MESSAGES = 20
  */
 const historyLimits = history => {
   const last = history.findLastIndex(item => item.role === 'user')
-  return history.map((item, index) => ({ ...item, content: item.content.slice(0, index === last ? 4000 : 1000) }))
+  return history.map((item, index) => ({ ...item, content: item.content.slice(0, index === last ? MESSAGE_LENGTH : 1000) }))
 }
 const text = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : ''
+/**
+ * Lo que escribió, sin miles de espacios o líneas vacías seguidas (vienen al pegar desde una tabla o un PDF): no dicen
+ * nada y leerlos podía dejar al servidor pegado hasta que se acababa el tiempo.
+ */
+export const tidy = value => value.normalize('NFC').replace(/[^\S\n]{2,}/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
 const list = (value, limit) => Array.isArray(value) ? value.slice(0, limit) : []
 
 export function novaRequestId(value) {
@@ -29,7 +34,7 @@ export function novaRequestId(value) {
 export function sanitizeNovaRequest(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'invalid_request' }
   if (typeof raw.message !== 'string' || !raw.message.trim()) return { error: 'no_message' }
-  if (raw.message.length > 4000) return { error: 'message_too_long' }
+  if (raw.message.length > MESSAGE_LENGTH) return { error: 'message_too_long' }
   if (raw.clientNow != null && (typeof raw.clientNow !== 'number' || !Number.isFinite(raw.clientNow) || Math.abs(raw.clientNow) >= 8.64e15)) return { error: 'invalid_client_time' }
   if (raw.clientTimezone && !validTimezone(raw.clientTimezone)) return { error: 'invalid_timezone' }
   // Lo de otras apps tiene sus propios topes y se recorta: nunca es motivo para botar el mensaje. Tampoco una
@@ -38,7 +43,7 @@ export function sanitizeNovaRequest(raw) {
   const { connected: links, past: before, ...own } = raw
   if (Buffer.byteLength(JSON.stringify(own), 'utf8') > 600_000) return { error: 'request_too_large' }
   const result = {
-    message: raw.message.trim(),
+    message: tidy(raw.message),
     clientNow: typeof raw.clientNow === 'number' && Number.isFinite(raw.clientNow) ? raw.clientNow : undefined,
     clientTimezone: text(raw.clientTimezone, 80),
     novaPersonality: text(raw.novaPersonality, 20),
@@ -64,7 +69,7 @@ export function sanitizeNovaRequest(raw) {
     late: raw.late === true,
     history: historyLimits(list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
       .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
-      .map(h => ({ role: h.role, content: h.content.trim(), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),
+      .map(h => ({ role: h.role, content: tidy(h.content), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),
     events: list(raw.events, 80).filter(e => e && !e.done && !e.completed && !e.cancelled && text(e.title, 120)).map(e => ({
       id: text(e.id, 64), title: text(e.title, 120), subtitle: text(e.subtitle, 160), ...(text(e.location, 160) ? { location: text(e.location, 160) } : {}),
       time: text(e.time, 20), endTime: text(e.endTime, 20), date: text(e.date, 10), section: text(e.section, 20),

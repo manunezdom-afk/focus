@@ -1,7 +1,7 @@
 import { novaOutputTokenLimit, boundNovaInput, HISTORY_MESSAGES } from './novaSafety.js'
 import { NOVA_WIRE_SCHEMA, expandNovaPlan, validateNovaPlan } from './novaContract.js'
 import { createHash } from 'node:crypto'
-import { NOVA_CHAT_MODEL, NOVA_CHAT_LIMITS } from './novaRouter.js'
+import { NOVA_CHAT_MODEL, NOVA_CHAT_LIMITS, NOVA_DEEP_MODEL } from './novaRouter.js'
 import { splitNovaSystemPrompt } from './novaPrompt.js'
 export { buildNovaSystemPrompt as buildOpenAISystemPrompt } from './novaPrompt.js'
 export const NOVA_OPENAI_SCHEMA = NOVA_WIRE_SCHEMA
@@ -23,9 +23,9 @@ export async function callOpenAINova({
   timeoutMs,
 }) {
   const selectedModel = model ?? NOVA_CHAT_MODEL
-  if (selectedModel !== NOVA_CHAT_MODEL) throw Object.assign(new Error('unsupported_model'), { code: 'unsupported_model' })
+  if (![NOVA_CHAT_MODEL, NOVA_DEEP_MODEL].includes(selectedModel)) throw Object.assign(new Error('unsupported_model'), { code: 'unsupported_model' })
   const effort = reasoningEffort ?? 'none'
-  if (!['none', 'low'].includes(effort)) throw Object.assign(new Error('unsupported_reasoning'), { code: 'unsupported_reasoning' })
+  if (!['none', 'low', 'medium'].includes(effort)) throw Object.assign(new Error('unsupported_reasoning'), { code: 'unsupported_reasoning' })
   // Mapear history del backend ({role: 'user'|'assistant', content}) al
   // formato Responses API (mismo role + content). Mantenemos orden cronológico.
   const historyMessages = Array.isArray(history)
@@ -70,9 +70,11 @@ export async function callOpenAINova({
   return postOpenAIResponse({ body, apiKey, reqId, signal, timeoutMs })
 }
 
+/** Lo más que se espera una respuesta de OpenAI: un pedido complejo necesita más que uno de todos los días. */
+const LONGEST_WAIT_MS = 90000
 /** Envío único a OpenAI: mismo tope de tiempo y de tamaño para cada función. */
 export async function postOpenAIResponse({ body, apiKey, reqId, signal, timeoutMs }) {
-  const boundedSignal = AbortSignal.timeout(Math.max(1, Math.floor(Math.min(NOVA_CHAT_LIMITS.timeoutMs,
+  const boundedSignal = AbortSignal.timeout(Math.max(1, Math.floor(Math.min(LONGEST_WAIT_MS,
     Number.isFinite(timeoutMs) ? timeoutMs : NOVA_CHAT_LIMITS.timeoutMs))))
     const response = await fetch(OPENAI_RESPONSES_URL, {
       method: 'POST',

@@ -138,11 +138,11 @@ test('two accepted refinements retain earlier constraints once, including comple
 
 test('UTF-16 cap rejects a new refinement without truncation or changing the previous snapshot', () => {
   const context = pendingCalendarProposal(initial())
-  context.originalRequest = 'Organiza ' + '😀'.repeat(1990)
+  context.originalRequest = 'Organiza ' + '😀'.repeat(7990)
   const before = structuredClone(context)
-  assert.ok(context.originalRequest.length < 4000)
+  assert.ok(context.originalRequest.length < 16000)
   assert.equal(appendProposalRequest(context.originalRequest, 'No quiero estudiar después de las 20'), null)
   assert.deepEqual(context, before)
-  assert.equal(appendProposalRequest('a'.repeat(3998), 'x').length, 4000)
-  assert.equal(appendProposalRequest('a'.repeat(3998), '😀'), null)
+  assert.equal(appendProposalRequest('a'.repeat(15998), 'x').length, 16000)
+  assert.equal(appendProposalRequest('a'.repeat(15998), '😀'), null)
 })

@@ -217,8 +217,13 @@ export function isAdvising(history = []) {
 const planVerb = '(?:plane(?:ar|a|ame|emos)|planifi(?:car|ca|came|quemos)|organi(?:zar|za|zame|cemos)|orden(?:ar|a|ame|emos)|prepar(?:ar|a|ame|emos)|arm(?:ar|a|ame|emos)|repart(?:ir|e|eme|amos)|distribu(?:ir|ye|yeme|yamos))'
 const planNoun = '(?:dias?|hoy|manana|tarde|noche|semana|finde|fin de semana|agenda|horario|pendientes|tareas|lunes|martes|miercoles|jueves|viernes|sabado|domingo)'
 const planRequest = new RegExp(`\\b${planVerb}\\s+(?:bien\\s+)?(?:(?:el|la|lo|los|las|mi|mis|todo|toda|de|este|esta)\\s+)*${planNoun}\\b`)
-/** «Ayúdame a planear mi semana», «organízame el día», «prepárame mañana»: pide un plan. */
-export const asksPlan = text => planRequest.test(norm(text)) && !/\b(?:tengo que|debo|recuerd\w*|acuerd\w*|anota\w*|no (?:quiero|me))\b/.test(norm(text).split(planRequest)[0])
+/**
+ * «Ayúdame a planear mi semana», «organízame el día», «prepárame mañana»: pide un plan. Se mira frase por frase: en «no
+ * quiero estudiar de noche, ¿me armas el plan?» el «no quiero» es de otra cosa.
+ */
+export const asksPlan = text => norm(text).split(/[.!?¿¡;\n]|,(?!\d)/).some(part => planRequest.test(part) && !/\b(?:tengo que|debo|recuerd\w*|acuerd\w*|anota\w*|no (?:quiero|me))\b/.test(part.split(planRequest)[0]))
+/** «Hazme un plan con fechas», «¿me armas el plan?»: también un plan, aunque no nombre el día ni la semana. */
+export const wantsPlan = text => asksPlan(text) || norm(text).split(/[.!?¿¡;\n]|,(?!\d)/).some(part => /\b(?:haz(?:me|nos)?|hac(?:er|erme|es)|arm(?:a|ame|as|ar|arme)|prepar(?:a|ame|as|ar|arme)|dame|necesito|quiero|propon(?:me|es)?|crea(?:me|r|s)?)\b.{0,30}\bplan(?:es)?\b/.test(part) && !/\bno (?:quiero|me|necesito)\b/.test(part))
 /** «Organízame la semana: tengo que estudiar y comprar un regalo»: pide el plan y ya dice qué va en él. */
 export const plansWhatItSays = text => asksPlan(text) && clockMentions(text).length < 2 && (/(?<!\bque )\b(?:tengo que|necesito|debo|hay que|quiero) (?!(?:planea|planifica|organiza|ordena|prepara|arma|reparti|distribui|sabe|ve)r)[a-z]+(?:ar|er|ir)(?:me|l[aeo]s?)?\b/.test(norm(text)) || /:\s*[a-z]+(?:ar|er|ir)(?:me|l[aeo]s?)?\b/.test(norm(text)))
 /** «Nada más», «eso es todo»: terminó de contar qué va en el plan. */

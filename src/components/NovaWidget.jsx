@@ -20,6 +20,7 @@ import { hasAIConsent, grantAIConsent } from '../lib/aiConsent'
 import AIConsentCard from './AIConsentCard'
 import { advanceAccountEpoch } from '../utils/verifiedMutation.js'
 import { assistantSessionKey, readAssistantHistory, prepareLogicalRequest, clearLogicalRequest } from '../utils/assistantSession.js'
+import { MESSAGE_LENGTH } from '../utils/pendingProposal.js'
 
 // En Safari iPhone webkitSpeechRecognition existe desde iOS 14.5 y sí funciona
 // en Safari regular con permiso concedido. Antes gateábamos SR=null
@@ -637,7 +638,7 @@ function NovaWidget({
     // El input está deshabilitado mientras se escucha, así que no hay otra
     // vía donde esta verificación sea necesaria.
     if (!msg || busyRef.current) return
-    if (msg.length > 4000) {
+    if (msg.length > MESSAGE_LENGTH) {
       setInput(current => current || msg)
       setReply('El mensaje es demasiado largo. Acórtalo e inténtalo de nuevo.')
       return
