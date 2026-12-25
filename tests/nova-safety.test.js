@@ -3,6 +3,7 @@ import test from 'node:test'
 import { wirePlan, wireAction } from './helpers/novaFixtures.js'
 import { sanitizeNovaRequest, novaRequestId, providerFallbackEnabled, runNovaAttempt, novaOutputTokenLimit } from '../api/_lib/novaSafety.js'
 import { convertOpenAIToBackendResponse, callOpenAINova } from '../api/_lib/openaiNova.js'
+import { REFUSALS } from '../api/focus-assistant.js'
 
 const action = (changes = {}) => wireAction({
   type: 'create_task', title: 'Comprar pan', confidence: 'high', sourceText: 'comprar pan',
@@ -128,6 +129,13 @@ test('oversized aggregate payload and invalid dates are rejected before prompt c
   assert.equal(sanitizeNovaRequest({ message: 'hola', history: [{role:'user',content:'x'.repeat(700_000)}] }).error, 'request_too_large')
   assert.equal(sanitizeNovaRequest({ message: 'hola', clientNow: 1e100 }).error, 'invalid_client_time')
   assert.equal(sanitizeNovaRequest({ message: 'hola', clientTimezone: 'Mars/Private' }).error, 'invalid_timezone')
+})
+
+test('A request that could not be read says why, in words for the person', () => {
+  const reasons = [{ message: 'x'.repeat(12001) }, { message: 'hola', history: [{ role: 'user', content: 'x'.repeat(700_000) }] },
+    { message: 'hola', clientNow: 1e100 }, { message: 'hola', clientTimezone: 'Mars/Private' }].map(raw => sanitizeNovaRequest(raw).error)
+  for (const reason of reasons) assert.match(REFUSALS[reason] || '', /(?:Divídelo en dos|Revísala en los ajustes)/, reason)
+  assert.match(REFUSALS.message_too_long, /12\.000 letras/)
 })
 
 test('every text adapter refuses an oversized fixed input before any network request', async () => {

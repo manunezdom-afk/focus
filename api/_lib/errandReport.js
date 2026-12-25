@@ -144,7 +144,8 @@ export function withReport(errand, report, chapters, { rich = false } = {}) {
   if (!report?.sections.length) return errand
   const sources = reportSources(chapters), summary = report.summary || errand.summary
   const pages = sources.map(item => ({ title: item.part, detail: 'De aquí salió esta parte.', source: { title: item.title, url: item.url } }))
-  if (rich) return { ...errand, outcome: 'found', summary, options: errand.options.length ? errand.options : pages.slice(0, 4), report: { sections: report.sections, sources: sources.map(({ title, url }) => ({ title, url })) } }
+  if (rich) return { ...errand, outcome: 'found', summary, report: { sections: report.sections, sources: sources.map(({ title, url }) => ({ title, url })) } }
   return { ...errand, outcome: 'found', summary: [summary, ...report.sections.map(item => `${item.title.toUpperCase()}\n${item.text}`)].filter(Boolean).join('\n\n'),
-    options: [...errand.options, ...pages.filter((item, index) => pages.findIndex(other => other.title === item.title) === index)] }
+    // Una por parte, y ninguna que ya sea una opción: la app las distingue por su dirección.
+    options: [...errand.options, ...pages.filter((item, index) => pages.findIndex(other => other.title === item.title) === index && !errand.options.some(option => option.source.url === item.source.url))] }
 }

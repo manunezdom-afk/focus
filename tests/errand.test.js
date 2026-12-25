@@ -344,6 +344,8 @@ test('la app que todavía no tiene la página la lee entera en el resumen, con s
   assert.equal(errand.report, undefined)
   assert.match(errand.summary, /^Partiría por la Parcela Uno.*\n\nQUÉ REVISAR\n- Pide el certificado.*\n- La escritura.*\n\nQUÉ HARÍA AHORA\n- Pediría/s)
   assert.deepEqual(errand.options.map(item => [item.title, item.source.url]), [['Parcela Uno', land], ['Papeles y costos', papers], ['Agua y luz', water]])
+  const same = await investigate({ answers: { focus_errand_part: [part('La parcela Uno tiene rol propio desde 2019, según su ficha.', land), part('Un pozo inscrito necesita derechos de agua, que se piden en la dirección de aguas.', water)] } })
+  assert.equal(new Set(same.errand.options.map(item => item.source.url)).size, same.errand.options.length, 'la misma página no va dos veces')
 })
 test('con menos presupuesto se hace lo que alcanza, y nunca se rechaza por ser grande', async () => {
   // La base dice «economy» contando lo que se aparta: con tres centavos gastados cabe la mediana, y no se rechaza.
@@ -362,7 +364,10 @@ test('si falla la conclusión o la búsqueda principal, llega igual lo que se av
   const plain = await investigate({ answers: { focus_errand_report: slow } })
   assert.equal(plain.out.httpStatus, 200); assert.match(plain.errand.summary, /PAPELES Y COSTOS\n- La escritura de un terreno sale \$180\.000 en notaría\.\n\nAGUA Y LUZ\n- Un pozo/)
   const halfway = await investigate({ answers: { focus_errand_options: slow }, extra: { report: true } })
-  assert.deepEqual([halfway.errand.outcome, halfway.errand.options.map(item => item.title)], ['found', ['Papeles y costos', 'Agua y luz']]); assert.equal(halfway.errand.report.sections.length, 2)
+  assert.deepEqual([halfway.errand.outcome, halfway.errand.options, halfway.errand.report.sections.length], ['found', [], 2])
+  // La app de antes descarta un encargo sin opciones: ahí van las páginas.
+  const older = await investigate({ answers: { focus_errand_options: slow } })
+  assert.deepEqual([older.errand.outcome, older.errand.options.map(item => item.title)], ['found', ['Papeles y costos', 'Agua y luz']])
   const nothing = await investigate({ answers: { focus_errand_options: slow, focus_errand_part: [slow, slow] } })
   assert.equal(nothing.out.httpStatus, 503)
 })

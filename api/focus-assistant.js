@@ -4,6 +4,7 @@ import { executeNovaRequest } from './_lib/novaRuntime.js'
 import { iosBuild } from './_lib/novaClientSafe.js'
 import { executeDayNotes, sanitizeDayNotes } from './_lib/dayNotes.js'
 import { executeErrand, sanitizeErrand } from './_lib/errand.js'
+import { MESSAGE_LENGTH } from './_lib/novaPendingReview.js'
 import { sanitizeNovaRequest, novaRequestId } from './_lib/novaSafety.js'
 import { ASSISTANT_NAME } from './_lib/assistantBrand.js'
 import { rateLimited, clientIp } from './_lib/rateLimit.js'
@@ -36,7 +37,7 @@ export default async function handler(req, res) {
   const validated = clean(req.body)
   if (validated.error) {
     console.warn('[nova_refused]', JSON.stringify({ reason: validated.error, message_chars: typeof req.body?.message === 'string' ? req.body.message.length : 0 }))
-    return res.status(400).json({ error: validated.error })
+    return res.status(400).json({ error: validated.error, ...(REFUSALS[validated.error] ? { message: REFUSALS[validated.error] } : {}) })
   }
   // La app que no sabe de alarmas tampoco avisa por su cuenta: ver `missingAlerts`.
   const build = iosBuild(req.headers['user-agent'])
@@ -51,6 +52,14 @@ export default async function handler(req, res) {
     return res.status(503).json({ error: 'assistant_unavailable', requestId,
       message: 'El asistente no está disponible por un momento. Puedes crear tus tareas manualmente.', actions: [] })
   }
+}
+
+/** Por qué no se pudo leer un pedido, en palabras para la persona: la app lo muestra tal cual (build 97 en adelante). */
+export const REFUSALS = {
+  message_too_long: `Tu mensaje es más largo de lo que puedo leer de una vez (${MESSAGE_LENGTH.toLocaleString('es-CL')} letras). Divídelo en dos y mándame primero lo principal.`,
+  request_too_large: 'Es demasiado para leerlo de una vez. Divídelo en dos y mándame primero lo principal.',
+  invalid_client_time: 'La fecha de tu teléfono no parece correcta. Revísala en los ajustes y vuelve a intentarlo.',
+  invalid_timezone: 'No reconocí la zona horaria de tu teléfono. Revísala en los ajustes y vuelve a intentarlo.',
 }
 
 const TODAY_CTX_WEATHER_CACHE = new Map()
