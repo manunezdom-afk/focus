@@ -23,6 +23,7 @@ import { modeNote } from './modeAsk.js'
 import { sessionNote } from './sessionAsk.js'
 import { nearestOnly, repeatNote } from './repeats.js'
 import { placeNote } from './placeAsk.js'
+import { asksLate, lateForOneNote, lateNote } from './lateAsk.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
@@ -124,7 +125,9 @@ export function prepareNovaRoute(body, dateContext, route) {
   // «Vivo en La Serena» contesta a lo que venían hablando: se recomienda de nuevo, ahora cerca.
   const place = /^(?:ahora |yo )?vivo (en .+)/i.exec(body.message)?.[1], lives = !!place && live.at(-1)?.role === 'assistant' && tellsHome(`Vives ${place}`)
   const wish = lives ? live.findLast(item => item.role === 'user')?.content || '' : body.message
-  const wishing = !photo && !times && !planning && !asksPlan(wish) && wishes(wish)
+  // «Reordena lo que me queda»: lo acomoda el iPhone; no es un plan que haya que armar aquí.
+  const isLate = body.late && !photo && !building && !body.pendingProposal && !body.pendingReview && asksLate(body.message, live)
+  const wishing = !photo && !times && !planning && !isLate && !asksPlan(wish) && wishes(wish)
   const knownHome = homeAmong(known)
   const home = lives ? `Vives ${place}` : knownHome, saved = lives && !!knownHome && normalize(knownHome).startsWith(normalize(home).split(/[.,;!]/)[0])
   // Con su ubicación acertaría mejor: la app se la ofrece debajo de la respuesta.
@@ -158,14 +161,14 @@ export function prepareNovaRoute(body, dateContext, route) {
   // abierta la hora nueva la ajusta: ahí mandan sus propias reglas.
   const prefers = clockMentions(body.message).length ? hourPreferences(known) : []
   const either = building || asksPlan(body.message) ? null : eitherHalf(body.message, live, dateContext)
-  const planningNow = building || adding || asksPlan(body.message)
+  const planningNow = building || adding || !isLate && asksPlan(body.message)
   // Lo pendiente de Todoist o Recordatorios también es algo que repartir en un plan.
   const pendingElsewhere = !!body.connected?.items.some(item => ['todoist', 'reminders'].includes(item.source))
   // Mientras cuenta de su vida, lo de otras apps sobra, salvo que pregunte por eso.
   const linked = knowing && !connectedNote(body.message, body.connected, { items: [] }) ? null : body.connected, links = [...(linked?.items || [])]
   const base = photo ? PHOTO_NOTE : knowing ? knowMeNote(knowing, { memories: known, history: live }) : body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
     : (body.history.length ? NOVA_REMINDER + (ahead ? NOVA_AHEAD : '') : '')
-      + (asksPlan(body.message) ? (pendingElsewhere || body.tasks.some(task => !task.done) ? NOVA_PLAN : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : ''))
+      + (planningNow ? (pendingElsewhere || body.tasks.some(task => !task.done) ? NOVA_PLAN : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : ''))
       + (either ? eitherHalfNote(either) : '') + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')
       + (prefers.length ? ` Una hora sin AM/PM de eso mismo va como prefiere: ${prefers.map(text => `«${text}»`).join(' ')}.` : '')
       + (following ? followUpNote(following, dateContext) : '')
@@ -176,6 +179,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (body.modes && !building && !knowing ? modeNote(body.message, known, body.history) : '')
       // «Cuando llegue a la casa voy a estudiar 45 minutos» no empieza ahora.
       + (body.places && !building && placeNote(body.message, live) || (body.sessions && !building ? sessionNote(body.message, known, live) : ''))
+      + (isLate ? lateNote(body.message, live) : photo || building || body.pendingProposal || body.pendingReview ? '' : lateForOneNote(body.message))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE : '')
@@ -347,7 +351,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, ...(body.connected ? { connected: body.connected } : {}) }
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, ...(body.connected ? { connected: body.connected } : {}) }
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
       // muestra como propuesta, y nada se guarda sin que la persona la acepte.

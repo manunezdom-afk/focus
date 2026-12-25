@@ -78,6 +78,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published var modeSheet: ModeSheet?
     /// La hoja de la sesión de foco: para empezar una, o la que está corriendo.
     @Published var sessionDraft: SessionDraft?
+    /// La hoja «Se me atrasó todo».
+    @Published var lateDay: LateDayStart?
     /// Entró por un aviso, un widget o un enlace, o ya está escribiendo: no se le interrumpe.
     private(set) var cameForSomething = false
     /// Sube cada vez que se abre la pestaña Focus, aunque ya estuviera a la vista.
@@ -100,6 +102,20 @@ final class NavigationCoordinator: ObservableObject {
         showNews = false
         modeSheet = nil
         sessionDraft = nil
+        lateDay = nil
+    }
+
+    /// «Se me atrasó todo», desde Hoy o desde las novedades.
+    func openLateDay(fromOutside: Bool = false) {
+        guard lateDay == nil else { return }
+        guard fromOutside else { return lateDay = LateDayStart() }
+        clearTheWay()
+        selectedTab = .miDia
+        // Una hoja no se abre mientras otra se está cerrando.
+        Task {
+            try? await Task.sleep(for: .milliseconds(650))
+            if lateDay == nil { lateDay = LateDayStart() }
+        }
     }
 
     /// La sesión que está corriendo o, si no hay, la hoja para empezar una. Pedida desde fuera, cierra lo que hubiera
@@ -107,7 +123,7 @@ final class NavigationCoordinator: ObservableObject {
     func openSession(_ draft: SessionDraft = SessionDraft(), fromOutside: Bool = false) {
         guard sessionDraft == nil else { return }
         guard fromOutside else { return sessionDraft = draft }
-        let isCovered = showSettings || showNews || modeSheet != nil
+        let isCovered = showSettings || showNews || modeSheet != nil || lateDay != nil
         clearTheWay()
         selectedTab = .miDia
         guard isCovered else { return sessionDraft = draft }
@@ -358,6 +374,13 @@ struct MainTabView: View {
             .environmentObject(nav)
         }
         .sheet(item: $nav.sessionDraft) { SessionSheet(draft: $0) }
+        .sheet(item: $nav.lateDay) { LateDayView(start: $0).environmentObject(toast) }
+        // Lo pidió conversando: primero se lee la respuesta.
+        .onChange(of: store.lateDayAsked) { _, asked in
+            guard let asked else { return }
+            store.lateDayAsked = nil
+            nav.lateDay = asked
+        }
         // Terminó a su hora, o la cambió desde la pantalla de bloqueo.
         .onChange(of: sessions.session) { _, _ in store.settleSession() }
         .onChange(of: notificationService.pendingSessionTap, initial: true) { _, session in

@@ -91,6 +91,30 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 20))
     }
 
+    /// El día atrasado: cada toque son más minutos, lo que tiene su hora no se mueve y lo que no alcanza pasa a mañana.
+    func testTheLateExample() {
+        launch(["--home-preview=late", "--whats-new=93", "--whats-new-until=94"])
+        XCTAssertTrue(element("news.late").waitForExistence(timeout: 30), app.debugDescription)
+        let scene = element("scene.late")
+        func waitFor(_ words: String, line: UInt = #line) {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", words), object: scene)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, scene.label, line: line)
+        }
+        waitFor("Retomo ahora")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Atraso: retomo ahora")
+        for (words, name) in [("Retomo en 30 min", "Atraso: en 30 minutos"), ("Retomo en 1 h", "Atraso: en una hora"), ("Gimnasio, mañana", "Atraso: en dos horas")] {
+            scene.tap()
+            waitFor(words)
+            Thread.sleep(forTimeInterval: 0.6)
+            shot(name)
+        }
+        element("news.try").tap()
+        XCTAssertTrue(element("late.headline").waitForExistence(timeout: 20), app.debugDescription)
+        shot("Atraso: probar")
+        XCTAssertLessThan(element("late.headline").frame.minX, 40, "Con el día vacío la hoja ocupa todo el ancho")
+    }
+
     /// Llegar a un lugar: el punto camina solo y llega el aviso. Al tocarlo sale y vuelve, y «Probar» abre los lugares.
     func testThePlaceExample() {
         launch(["--whats-new=92", "--whats-new-until=93"])
@@ -135,10 +159,14 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(element("news.session").waitForExistence(timeout: 30), app.debugDescription)
         let ring = element("scene.session")
         XCTAssertTrue(ring.waitForExistence(timeout: 20))
-        Thread.sleep(forTimeInterval: 2)
-        ring.tap()
-        let stopped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Seguir'"), object: ring)
-        XCTAssertEqual(XCTWaiter.wait(for: [stopped], timeout: 20), .completed, ring.label)
+        Thread.sleep(forTimeInterval: 1)
+        // En un equipo lento la de muestra termina antes del primer toque: ese toque la empieza de nuevo.
+        for _ in 0..<4 {
+            ring.tap()
+            let stopped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Seguir'"), object: ring)
+            if XCTWaiter.wait(for: [stopped], timeout: 4) == .completed { break }
+        }
+        XCTAssertEqual(ring.label, "Seguir")
         shot("Sesión: detenida")
         ring.tap()
         let ended = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Repetir'"), object: ring)

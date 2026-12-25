@@ -5106,6 +5106,8 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var pendingEventDeletion: EventDeletionReceipt?
     @Published private(set) var pendingTaskDeletion: TaskDeletionReceipt?
     @Published private(set) var pendingChange: ChangeReceipt?
+    /// Pidió conversando que se le ordene el día: la app abre la hoja y lo apaga.
+    @Published var lateDayAsked: LateDayStart?
     #if DEBUG
     private var systemEventsFixture: [FocusEvent]?
     /// Pruebas con la cuenta real: avisa de cada escritura local antes de guardarla.
@@ -5328,6 +5330,7 @@ final class FocusDataStore: ObservableObject {
             if CommandLine.arguments.contains("--reset-fixture") {
                 FocusLocalStore.clearAll()
                 UserDefaults.standard.removeObject(forKey: Self.cityDeclinedKey)
+                UserDefaults.standard.removeObject(forKey: LateDayStart.closedKey)
                 FocusPalette.saved = CommandLine.arguments.first { $0.hasPrefix("--palette=") }
                     .flatMap { FocusPalette(rawValue: String($0.dropFirst("--palette=".count))) } ?? .blue
                 // Como quien todavía no permite la IA, aunque otra prueba ya lo haya hecho en este simulador.
@@ -9382,6 +9385,11 @@ final class FocusDataStore: ObservableObject {
                     } else { outcome.leftOut.append("No pude hacer eso con la sesión de foco. Puedes verla en Hoy, con el botón +.") }
                     break
                 }
+                // «Se me atrasó todo»: nada cambia todavía. Se le muestra cómo puede quedar y decide.
+                if LateAsk.isLate(key: key) {
+                    outcome.changes.append(.other(takeLateDay(value)))
+                    break
+                }
                 // «Cuando llegue a la casa, recuérdame sacar la ropa»: queda en Tareas y avisa el iPhone al llegar.
                 if PlaceAsk.isPlace(key: key) {
                     if let done = PlaceAsk(value).flatMap({ takePlace($0) }) {
@@ -9514,6 +9522,8 @@ final class FocusDataStore: ObservableObject {
                 : Self.undoText(deleted: deletedNames + endedSeries, completed: completedNames)
             keepUndo(text, events: removed, tasks: changedTasks, series: series, fromAssistant: true)
         }
+        // «Se me atrasó todo, el gimnasio a las 8»: esa hora ya la eligió.
+        if lateDayAsked != nil { lateDayAsked?.keeps = Set(outcome.alerting.map(\.id)) }
         if outcome.changes.count == 1 { outcome.summary = Self.receiptSentence(outcome.changes[0], moment: momentLabel) }
         else if outcome.changes.count > 1 { (outcome.summary, outcome.details) = Self.receiptList(outcome.changes) }
         return outcome
@@ -10778,7 +10788,7 @@ final class FocusDataStore: ObservableObject {
         let candidates = received.enumerated().filter { _, action in
             guard case .saveMemory(let key, let value, _) = action, aside != nil || received.count > 1 else { return true }
             // Los cumpleaños y los encargos tienen su propia lista: no dependen de la memoria.
-            return (settings.novaMemoryEnabled || Birthdays.read(value) != nil || Errands.isErrand(key: key) || FocusMode.isMode(key: key) || SessionAsk.isSession(key: key) || PlaceAsk.isPlace(key: key)) && NovaMemoryPrivacy.canRemember(key: key, value: value, userText: userText)
+            return (settings.novaMemoryEnabled || Birthdays.read(value) != nil || Errands.isErrand(key: key) || FocusMode.isMode(key: key) || SessionAsk.isSession(key: key) || PlaceAsk.isPlace(key: key) || LateAsk.isLate(key: key)) && NovaMemoryPrivacy.canRemember(key: key, value: value, userText: userText)
         }
         if candidates.isEmpty, !received.isEmpty, let aside {
             appendNovaReply(aside)
@@ -10876,6 +10886,7 @@ final class FocusDataStore: ObservableObject {
         case .saveMemory(let key, let value, _) where Errands.isErrand(key: key): return "Averiguar: \(Errands.shortTitle(value))"
         case .saveMemory(let key, let value, _) where SessionAsk.isSession(key: key): return SessionAsk(value)?.label ?? "Sesión de foco"
         case .saveMemory(let key, let value, _) where PlaceAsk.isPlace(key: key): return PlaceAsk(value)?.title ?? "Aviso en un lugar"
+        case .saveMemory(let key, _, _) where LateAsk.isLate(key: key): return "Ordenar lo que queda del día"
         case .saveMemory(let key, let value, _) where FocusMode.isMode(key: key):
             return FocusMode(key: key, value: value, events: events + systemEvents, current: mode, now: NovaResponder.referenceNow)
                 .map { "Cambiar de modo: \($0.label(now: NovaResponder.referenceNow))" } ?? "Cambiar de modo"
@@ -10964,6 +10975,7 @@ final class FocusDataStore: ObservableObject {
                 if FocusMode.isMode(key: key) { return ProposalLine(id: index, kind: .other, title: novaActionLabel(action), detail: "Cambia cuánto te escribo y sobre qué") }
                 if Errands.isErrand(key: key) { return ProposalLine(id: index, kind: .other, title: Errands.shortTitle(value), detail: "Focus lo averigua y te avisa") }
                 if PlaceAsk.isPlace(key: key) { return ProposalLine(id: index, kind: .other, title: novaActionLabel(action), detail: PlaceAsk(value)?.label) }
+                if LateAsk.isLate(key: key) { return ProposalLine(id: index, kind: .other, title: novaActionLabel(action), detail: "Te lo muestro antes de cambiar nada") }
                 if SessionAsk.isSession(key: key) { return ProposalLine(id: index, kind: .other, title: novaActionLabel(action), detail: "Con su reloj en la pantalla de bloqueo") }
                 return ProposalLine(id: index, kind: .other, title: value, detail: Birthdays.read(value) == nil ? "Focus lo va a recordar" : "Focus te avisa antes y ese día")
             case .toggleTask, .saveMemory, .forgetMemory, .remember, .unsupported: break

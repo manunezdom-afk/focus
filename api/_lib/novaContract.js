@@ -19,6 +19,7 @@ import { endsMode, isModeKey, modeMemory } from './modeAsk.js'
 import { isSessionKey, sessionMemory, withoutTwin } from './sessionAsk.js'
 import { endSaid, firstDay, ofThose, onDays, repeatSaid, ruleChanges, saidRule } from './repeats.js'
 import { isPlaceKey, placeMemory, withoutPlaceTwins } from './placeAsk.js'
+import { asksLate, isLateKey, lateMemory, withoutLateMoves } from './lateAsk.js'
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, whichTaskQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
@@ -1261,7 +1262,7 @@ function spanFrom(time, text) {
 }
 /** Single, provider-independent gate. Returns a plan; persistence happens in Focus. */
 export function validateNovaPlan({ payload, userMessage = '', history = [], events = [], tasks = [],
-  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, connected = null } = {}) {
+  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, connected = null } = {}) {
   const id = requestId || reqId || null
   const issues = []
   const doubts = new Set()
@@ -1294,6 +1295,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   if (isPhoto(userMessage) && !pendingReview && !pendingProposal) payload = { ...payload, actions: photoActions(payload.actions) }
   if (sessions) payload = { ...payload, actions: withoutTwin(payload.actions) }
   if (places) payload = { ...payload, actions: withoutPlaceTwins(payload.actions) }
+  const isLate = late && !pendingProposal && !pendingReview && !building && asksLate(userMessage, history)
+  if (isLate) payload = { ...payload, actions: withoutLateMoves(payload.actions, { message: userMessage, events, tasks }) }
   const mode = payload.mode || (payload.actions.length ? 'chat_with_action' : payload.needsClarification ? 'clarification' : 'chat_only')
   if (!NOVA_MODES.includes(mode)) { reject('invalid_mode'); return empty() }
   // Conociéndola, la pregunta siguiente es parte de la charla y no una duda: lo que contó se guarda igual.
@@ -1317,7 +1320,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     payload = { ...payload, actions: kept, proposed_actions: [], mode: kept.length ? 'chat_with_action' : 'chat_only', ...(kept.length ? {} : { userConfirmationText: asks }) }
   }
   // Lo que sale de un correo o de otra app se propone, y lo que solo pidió ese correo no se hace.
-  const asksForPlan = building || adding || !!pendingProposal || !!pendingReview || asksPlan(String(userMessage)) || planningIntent(String(userMessage))
+  const asksForPlan = building || adding || !!pendingProposal || !!pendingReview || !isLate && (asksPlan(String(userMessage)) || planningIntent(String(userMessage)))
   const { lend, foreign, remembers, pointsAt } = connectedLoans(connected?.items, { message: String(userMessage), scope: activeIntentText(userMessage, history), history,
     context: dateContext, planning: asksForPlan, namesDay: (text, date) => namesDay(text, date, dateContext) })
   const targetOf = action => action?.targetEventId ? events.find(event => event?.id === action.targetEventId)?.title : tasks.find(task => task?.id === action?.targetTaskId)?.label
@@ -1346,7 +1349,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     ? { ...action, targetEventId: sameId(action.targetEventId, eventIds), targetTaskId: sameId(action.targetTaskId, taskIds) } : action)
   const unfinished = cut || listed.length > wanted.length
   // «Planea mi día», «prepara mañana»: el día del plan, para lo que vino con hora y sin fecha.
-  const asked = String(userMessage), plan = building || adding || asksPlan(asked)
+  const asked = String(userMessage), plan = building || adding || !isLate && asksPlan(asked)
   const request = (building || adding) && history.findLast(item => item?.role === 'user' && asksPlan(item.content))?.content || asked
   const planDay = plan && (expectedCivilDate(request, dateContext) || /\b(?:mi|el) dia\b/.test(norm(request)) && dateContext?.todayISO) || null
   // «Mi semana» son los siete días que vienen: «el miércoles», dicho un martes, es mañana.
@@ -1463,7 +1466,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const isOff = (date, days) => !!date && days.some(day => date === { hoy: dateContext?.todayISO, manana: dateContext?.tomorrow, 'pasado manana': dateContext?.dayAfter }[day] || weekdayName(date) === day)
   // «Planea mi día», con lo de Todoist adelante: las horas las propone Focus, no la persona.
   const linkedPlan = !!connected?.items.length && asksPlan(String(userMessage)) && incoming.some(a => plainObject(a) && lend(a))
-  const planning = !!pending || revised || planningIntent(scope) || plans || linkedPlan || !!advice && !advice.concrete
+  const planning = !!pending || revised || !isLate && planningIntent(scope) || plans || linkedPlan || !!advice && !advice.concrete
   const previousUser = scope !== userMessage ? clarificationThread(history).join(' ') : null
   const captureText = previousUser ? confirmedPendingOffer(userMessage, history) ? previousUser : `${previousUser} ${userMessage}` : userMessage
   let capture = !planning ? personalCaptureEvidence(userMessage, dateContext) || personalCaptureEvidence(captureText, dateContext) : null
@@ -2001,6 +2004,11 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     } else if (places && a.type === 'save_memory' && isPlaceKey(a.memoryKey)) {
       // «Cuando llegue a la casa, recuérdame sacar la ropa»: avisa el iPhone al llegar; no es un recuerdo.
       const memory = placeMemory(a, { message: userMessage, history })
+      if (!memory) { unsaved = true; continue }
+      action = { type: 'save_memory', memory }
+    } else if (isLate && a.type === 'save_memory' && isLateKey(a.memoryKey)) {
+      // «Se me atrasó todo»: el iPhone ordena lo que queda y la persona lo acepta; no es un recuerdo.
+      const memory = lateMemory(a, { message: userMessage, history, now: dateContext?.currentTime24 })
       if (!memory) { unsaved = true; continue }
       action = { type: 'save_memory', memory }
     } else if (modes && a.type === 'save_memory' && isModeKey(a.memoryKey)) {

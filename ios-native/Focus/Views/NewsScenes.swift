@@ -38,6 +38,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .late: LateScene(isActive: isActive, onTouch: touch)
         case .places: PlaceScene(isActive: isActive, onTouch: touch)
         case .repeats: RepeatScene(isActive: isActive, onTouch: touch)
         case .session: SessionScene(isActive: isActive, onTouch: touch)
@@ -93,6 +94,97 @@ private extension View {
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
     }
+}
+
+// MARK: - Se atrasó todo
+
+/// Un día de muestra que se vuelve a acomodar. Lo ordena lo mismo que ordena el de verdad: cada toque son más minutos.
+private struct LateScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    /// `nil` es como estaba, antes de acomodarlo.
+    @State private var step: Int?
+    private static let steps = [0, 30, 60, 120]
+    private static let day = Calendar.current.startOfDay(for: Date()), now = day.addingTimeInterval(16 * 3600 + 8 * 60)
+    private static let events: [FocusEvent] = [("Estudiar", 15.0, 1.0, EventSection.estudio), ("Gimnasio", 17, 1, .entrenamiento), ("Cena con Ana", 20, 1.5, .personal), ("Leer", 21.5, 0.5, .personal)].map { title, hour, length, kind in
+        let start = day.addingTimeInterval(hour * 3600)
+        return FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(length * 3600), section: kind)
+    }
+
+    private var plan: LateDay? { step.map { LateDay.plan(events: Self.events, about: AboutMe([]), pace: .resume(after: Self.steps[$0]), now: Self.now) } }
+
+    var body: some View {
+        let plan = plan, rows = plan?.items ?? []
+        Button {
+            onTouch()
+            withAnimation(reduceMotion ? nil : .answer) { step = step.map { ($0 + 1) % Self.steps.count } ?? 0 }
+        } label: {
+            VStack(alignment: .leading, spacing: 16) {
+                Label(step.map { LateDay.Pace.resume(after: Self.steps[$0]).label } ?? "Son las \(Self.hour(Self.now))", systemImage: "clock")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(Theme.Colors.focusAccentSoft, in: Capsule())
+                    .contentTransition(.numericText())
+                VStack(spacing: 0) {
+                    ForEach(rows.isEmpty ? Self.events.map { Row(event: $0, start: $0.startTime, fate: nil) } : rows.map { Row(event: $0.event, start: $0.slot.start, fate: $0) }) { row in
+                        line(row, of: plan)
+                    }
+                }
+                .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .frame(maxWidth: 320, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .arrives(isHere, reduceMotion: reduceMotion)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken(plan))
+        .accessibilityHint("Te atrasa un poco más")
+        .accessibilityIdentifier("scene.late")
+        .onChange(of: isActive, initial: true) { _, active in if active { isHere = true } }
+        .task(id: isActive) {
+            guard isActive, step == nil else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled, step == nil else { return }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.86)) { step = 0 }
+        }
+    }
+
+    private struct Row: Identifiable {
+        let event: FocusEvent
+        let start: Date
+        let fate: LateDay.Item?
+        var id: UUID { event.id }
+    }
+
+    private func line(_ row: Row, of plan: LateDay?) -> some View {
+        let isMoved = row.start != row.event.startTime, isLater = !Calendar.current.isDate(row.start, inSameDayAs: Self.day)
+        return HStack(spacing: 12) {
+            ActivityArtView(art: row.event.art, tint: row.event.artColor, size: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(row.event.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                if let item = row.fate, item.isFixed { Text("A su hora").font(.caption).foregroundStyle(Theme.Colors.textSecondary).transition(.opacity) }
+                else if isLater { Text("Mañana").font(.caption).foregroundStyle(Theme.Colors.textSecondary).transition(.opacity) }
+            }
+            Spacer(minLength: 8)
+            Text(Self.hour(row.start)).font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(isMoved ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
+                .contentTransition(.numericText())
+        }
+        .frame(minHeight: 48)
+        .padding(.horizontal, 14)
+    }
+
+    private func spoken(_ plan: LateDay?) -> String {
+        guard let plan, let step else { return "Tu día, como estaba" }
+        return ([LateDay.Pace.resume(after: Self.steps[step]).label] + plan.items.map { item in
+            "\(item.event.title), \(Calendar.current.isDate(item.slot.start, inSameDayAs: Self.day) ? "" : "mañana ")\(Self.hour(item.slot.start))"
+        }).joined(separator: ". ")
+    }
+
+    private static func hour(_ date: Date) -> String { date.formatted(.dateTime.hour().minute()) }
 }
 
 // MARK: - Al llegar a un lugar

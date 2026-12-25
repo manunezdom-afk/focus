@@ -40,9 +40,16 @@ final class FocusLook: ObservableObject {
     @discardableResult
     func chooseIcon(_ icon: FocusPalette) async -> Bool {
         guard icon != self.icon else { return true }
-        do { try await changeIcon(icon.iconName) } catch { return false }
-        self.icon = icon
-        return true
+        // Desde iOS 26.1 el iPhone a veces contesta «no disponible por ahora» y al rato sí lo cambia.
+        for wait in [0, 600, 1500] {
+            if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }
+            do {
+                try await changeIcon(icon.iconName)
+                self.icon = icon
+                return true
+            } catch { continue }
+        }
+        return false
     }
 }
 
@@ -87,7 +94,7 @@ struct LookView: View {
             } header: {
                 Text("Ícono")
             } footer: {
-                Text(iconFailed ? "El iPhone no dejó cambiar el ícono. Prueba otra vez." : "Así se ve Focus en tu pantalla de inicio.")
+                Text(iconFailed ? "El iPhone no dejó cambiar el ícono. Prueba otra vez y, si sigue igual, reinicia el iPhone." : "Así se ve Focus en tu pantalla de inicio.")
             }
         }
         .scrollContentBackground(.hidden)

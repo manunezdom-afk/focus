@@ -859,6 +859,8 @@ private struct BackendRequestPayload: Encodable {
     let repeats = true
     /// Y avisar al llegar a un lugar o al salir de él (`PlaceAlert`).
     let places = true
+    /// Y ordenar lo que queda del día cuando se atrasó (`LateDay`).
+    let late = true
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -884,6 +886,7 @@ private struct BackendRequestPayload: Encodable {
         case sessions
         case repeats
         case places
+        case late
     }
 }
 

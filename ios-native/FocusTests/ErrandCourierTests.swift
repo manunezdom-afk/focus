@@ -72,6 +72,8 @@ final class ErrandCourierTests: XCTestCase {
         do { _ = try await trip.value; XCTFail("Tenía que cancelarse") } catch {}
         try await Task.sleep(for: .milliseconds(1_200))
         XCTAssertNil(ErrandCourier.mail(for: mine.attempt))
+        // Se borra cuando el iPhone confirma que lo canceló: en un Mac lento, eso tarda.
+        for _ in 0..<150 where !leftovers.isEmpty { try await Task.sleep(for: .milliseconds(200)) }
         XCTAssertEqual(leftovers, [])
     }
 

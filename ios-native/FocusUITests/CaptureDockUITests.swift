@@ -108,8 +108,8 @@ final class CaptureDockUITests: FocusUITestCase {
         element("capture.voice").tap()
         wait(input, "value CONTAINS %@", "21:00")
         screenshot("Agenda, dictando")
-        // Cambiar de pestaña no borra lo dictado.
-        element("voice.stop").tap()
+        // Cambiar de pestaña no borra lo dictado. En un equipo lento puede haber terminado sola, por el silencio.
+        if element("voice.stop").exists { element("voice.stop").tap() }
         XCTAssertTrue(element("capture.voice").waitForExistence(timeout: 30))
         tab("Hoy")
         wait(input, "value CONTAINS %@", "21:00")

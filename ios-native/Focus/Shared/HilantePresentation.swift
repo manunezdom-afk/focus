@@ -752,7 +752,7 @@ enum HilantePresentationFixture {
             if PhotoNote.parse(text) != nil { return store.receiveNovaResult(invitation, userText: text) }
             if let mode = mode(text) { return store.receiveNovaResult(mode, userText: text) }
             if let session = session(text) { return store.receiveNovaResult(session, userText: text) }
-            if let arrival = arrival(text) { return store.receiveNovaResult(arrival, userText: text) }
+            if let arrival = arrival(text) ?? late(text) { return store.receiveNovaResult(arrival, userText: text) }
             if args.contains("--nova-preview-city") { return store.receiveNovaResult(place(in: store), userText: text) }
             store.receiveNovaResult(result(mode: .chatWithAction, soon: soon), userText: soon == nil ? "Hoy tengo fútbol a las 21:00" : text)
         }
@@ -782,6 +782,14 @@ enum HilantePresentationFixture {
         let value = asked.contains("salga") ? "salir | trabajo | Comprar pan" : "llegar | casa | Sacar la ropa"
         return NovaService.Result(reply: "", actions: [.saveMemory(key: "aviso_lugar", value: value, category: "preference")], smartActionsBlocked: false, smartActionsMessage: nil,
                                   confidence: 1, shouldAskUser: false, mode: .chatWithAction, proposedActions: [], requestId: UUID().uuidString)
+    }
+
+    /// Lo que contesta el servidor a «se me atrasó todo» y «corre todo una hora».
+    private static func late(_ text: String) -> NovaService.Result? {
+        let asked = AboutMe.fold(text)
+        let value = asked.contains("se me atraso") ? "ahora" : asked.contains("corre todo una hora") ? "+60" : nil
+        return value.map { NovaService.Result(reply: "", actions: [.saveMemory(key: "dia_atrasado", value: $0, category: "preference")], smartActionsBlocked: false, smartActionsMessage: nil,
+                                              confidence: 1, shouldAskUser: false, mode: .chatWithAction, proposedActions: [], requestId: UUID().uuidString) }
     }
 
     /// Lo que contesta el servidor a «estoy de vacaciones hasta…» y «ya volví de vacaciones».
@@ -1087,6 +1095,17 @@ enum HilantePresentationFixture {
                     }
                     for days in 1...6 { _ = store.addEvent(FocusEvent(title: "Tomar la vitamina", startTime: at(days, 8), section: .personal, isReminder: true)) }
                     try? NovaMemoryStore.shared.answer(.lugar, options: [], own: "Vives en Valparaíso, Chile")
+                }
+                // Son las 10:00 y lo de las 8:30 sigue sin partir. La reunión tiene su hora; lo último de la noche ya no alcanza.
+                if mode == "late" {
+                    let plans: [(String, Double, Double, EventSection)] = [
+                        ("Estudiar historia", 8.5, 1.5, .estudio), ("Reunión de equipo", 11, 1, .reunion), ("Gimnasio", 12, 1, .entrenamiento),
+                        ("Escribir el informe", 16, 2, .foco), ("Leer", 21, 1, .personal),
+                    ]
+                    for (title, hour, length, section) in plans {
+                        let start = day.addingTimeInterval(hour * 3600)
+                        _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(length * 3600), section: section))
+                    }
                 }
                 // Un día variado: cada cosa con su dibujo.
                 if mode == "drawings" {

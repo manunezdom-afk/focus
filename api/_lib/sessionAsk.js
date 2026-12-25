@@ -10,7 +10,8 @@ export const SHORTEST = 5, LONGEST = 240
 const units = { un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, quince: 15, veinte: 20, veinticinco: 25, treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, noventa: 90 }
 const number = String.raw`(?:\d{1,3}|(?:treinta|cuarenta|cincuenta) y cinco|${Object.keys(units).join('|')})`
 const valueOf = word => /^\d/.test(word) ? Number(word) : word.endsWith(' y cinco') ? units[word.split(' ')[0]] + 5 : units[word]
-const spoken = new RegExp([
+/** Las duraciones que se dicen: «media hora», «1 hora y 20», «cuarenta minutos». */
+export const spoken = new RegExp([
   String.raw`\b(tres cuartos de hora|(?:un )?cuarto de hora|media (?:hora|horita)|(?:una )?(?:hora|horita) y media)\b`,
   String.raw`\b(${number}) ?(?:h|hs|hrs?|horas?|horitas?)\b(?: (?:y|con) (?:(media)|(cuarto)|(${number})(?: ?(?:min|mins|minutos?|minutitos?))?)\b)?`,
   String.raw`\b(${number}) ?(?:min|mins|minutos?|minutitos?)\b`,
@@ -66,7 +67,7 @@ export function sessionMemory(action, { message, history = [], memories = [], no
   return memory(`${minutes ? Math.min(Math.max(minutes, SHORTEST), LONGEST) : 0}${own ? ` | ${own}` : ''}`)
 }
 /** «Hasta las 6»: la próxima vez que el reloj marque esa hora. */
-function untilClock(message, now) {
+export function untilClock(message, now) {
   const [hour, minute] = now.split(':').map(Number), [clock] = clockMentions(message)
   return clock == null ? 0 : ((clock - (hour * 60 + minute)) % 720 + 720) % 720
 }

@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 94, features: [.late]),
         Release(build: 93, features: [.places]),
         Release(build: 92, features: [.repeats]),
         Release(build: 91, features: [.session]),
@@ -53,11 +54,12 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .late: return "Se me atrasó todo"
             case .places: return "Te aviso cuando llegues"
             case .repeats: return "Lo que repites ya no se acaba"
             case .session: return "Concéntrate conmigo"
@@ -78,6 +80,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .late: return "Dímelo así, o «corre todo una hora», y te muestro cómo puede quedar tu día: muevo lo tuyo, respeto lo que tiene su hora y lo que no alcance pasa a otro día. Nada cambia hasta que lo aceptas."
             case .places: return "Dime «cuando llegue a la casa, recuérdame sacar la ropa» y te aviso en la puerta, sin hora. También al salir de un lugar, o cada vez. Dónde queda se guarda solo en este iPhone."
             case .repeats: return "«Todos los días» sigue hasta que me digas que pare, también en lo que ya tenías. Dime «los martes y jueves», «día por medio» o «hasta marzo». Y cuando lo cambies, elige si es solo ese día o también los que siguen."
             case .session: return "Dime «voy a estudiar 45 minutos» y llevo el tiempo, con sus descansos. Lo ves en la pantalla de bloqueo, y al terminar queda en tu agenda y suma a tu meta. También está en Hoy, en el botón +."
@@ -98,6 +101,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .late: return "clock.arrow.circlepath"
             case .places: return "location"
             case .repeats: return "repeat"
             case .session: return "timer"
@@ -119,6 +123,7 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .late: return "Toca para atrasarte más"
             case .places: return "Toca para salir y volver"
             case .repeats: return "Toca los días"
             case .session: return "Toca para detenerla"
@@ -135,12 +140,13 @@ enum WhatsNew {
         }
 
         /// Dónde se prueba de verdad. Lo demás ya está a la vista en las pestañas.
-        enum Place { case page, focusTab, session }
+        enum Place { case page, focusTab, session, lateDay }
         var place: Place? {
             switch self {
             case .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
             case .errands, .desk: return .focusTab
             case .session: return .session
+            case .late: return .lateDay
             case .repeats, .quietDay, .opinions, .research, .bar: return nil
             }
         }

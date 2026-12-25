@@ -80,10 +80,18 @@ final class FocusPaletteTests: XCTestCase {
 
     func testAnIconThatDidNotChangeIsNotShownAsChosen() async {
         struct Refused: Error {}
-        let refusing = FocusLook { _ in throw Refused() }
+        var tries = 0
+        let refusing = FocusLook { _ in tries += 1; throw Refused() }
         let changed = await refusing.chooseIcon(.sea)
         XCTAssertFalse(changed)
+        XCTAssertEqual(tries, 3, "Insiste antes de decir que no se pudo")
         XCTAssertNotEqual(refusing.icon, .sea)
+        // Desde iOS 26.1 el iPhone a veces contesta «no disponible por ahora» la primera vez.
+        var isBusy = true
+        let late = FocusLook { _ in defer { isBusy = false }; if isBusy { throw Refused() } }
+        let atLast = await late.chooseIcon(.sea)
+        XCTAssertTrue(atLast)
+        XCTAssertEqual(late.icon, .sea)
         var asked: [String?] = []
         let look = FocusLook { asked.append($0) }
         let sea = await look.chooseIcon(.sea), again = await look.chooseIcon(.sea), blue = await look.chooseIcon(.blue)

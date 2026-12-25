@@ -30,6 +30,7 @@ struct MiDiaView: View {
     @State private var replacedDraft: (text: String, example: String)?
     @AppStorage(FirstStepsStorage.activeKey) private var firstStepsActive = false
     @AppStorage(FirstStepsStorage.hiddenKey) private var firstStepsHidden = false
+    @AppStorage(LateDayStart.closedKey) private var lateDayClosedOn = 0.0
     /// nil hasta leer el permiso: la lista no aparece con un dato a medias.
     @State private var notificationStatus: UNAuthorizationStatus?
 
@@ -276,6 +277,7 @@ struct MiDiaView: View {
                     if !feedbackNeedsAttention && hasFeedback { NovaFeedbackView(showLatestReply: true, decidesBelow: isFree) }
                     if isFree { quietSections }
                     if dayEvents.count > 1 { laterActivitiesSection }
+                    lateDayOffer
                     birthdayCards(leading: false)
                         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: homeNow) ?? homeNow
                         let next = store.eventsFor(date: tomorrow).filter { $0.status != .cancelled && $0.status != .done }
@@ -377,6 +379,7 @@ struct MiDiaView: View {
                         Button("Nueva tarea", systemImage: "checkmark.circle") { showNewTask = true }
                         Button("Nuevo evento", systemImage: "calendar.badge.plus") { showNewEvent = true }
                         Button(store.focusSession == nil ? "Sesión de foco" : "Ver tu sesión de foco", systemImage: "timer") { nav.openSession() }
+                        if LateDay.isUseful(events: store.events, now: homeNow) { Button("Se me atrasó todo", systemImage: "clock.arrow.circlepath") { nav.openLateDay() } }
                         Divider()
                         Button(store.mode == nil ? "Vacaciones, pruebas o calma" : "Cambiar de modo", systemImage: store.mode?.kind.symbol ?? "beach.umbrella") { nav.openModes(store.mode) }
                     } label: { Image(systemName: "plus") }
@@ -438,7 +441,7 @@ struct MiDiaView: View {
     }
 
     private var isCovered: Bool {
-        nav.showSettings || nav.showNews || nav.modeSheet != nil || nav.sessionDraft != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil || quiet.isOpen
+        nav.showSettings || nav.showNews || nav.modeSheet != nil || nav.sessionDraft != nil || nav.lateDay != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil || quiet.isOpen
     }
 
     /// Algo de la conversación espera respuesta arriba: una sola decisión a la vez.
@@ -619,6 +622,21 @@ struct MiDiaView: View {
                 .background(Theme.Colors.surface.opacity(0.55), in: Self.cardSlice(first: index == 0, last: isLast))
                 .overlay(alignment: .bottom) { if !isLast { Divider().padding(.horizontal, 14) } }
                 .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+        }
+    }
+
+    /// Solo cuando algo suyo quedó atrás y viene más. Si la cierra sin cambiar nada, hoy no insiste.
+    @ViewBuilder private var lateDayOffer: some View {
+        if !captureFocused, !waitsForAnswer, store.focusSession == nil, !Calendar.current.isDate(Date(timeIntervalSinceReferenceDate: lateDayClosedOn), inSameDayAs: homeNow),
+           LateDay.looksLate(events: store.events, now: homeNow) {
+            Button { nav.openLateDay() } label: {
+                Label("Se me atrasó todo", systemImage: "clock.arrow.circlepath")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
+                    .focusQuietPill(fill: Theme.Colors.surface.opacity(0.55), wide: false, minHeight: 46)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Te muestra cómo puede quedar lo que falta de hoy")
+            .accessibilityIdentifier("today.lateDay")
         }
     }
 
