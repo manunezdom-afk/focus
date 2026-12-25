@@ -127,7 +127,10 @@ final class QuietDayUITests: FocusUITestCase {
         input.tap(); input.typeText("a" + XCUIKeyboardKey.delete.rawValue)
         waitUntilGone(ask)
         shot("Escribiendo")
-        app.swipeDown()
+        // El teclado baja con el dedo: hay que llegar hasta él, que en un iPhone grande queda lejos del centro.
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)), withVelocity: .default, thenHoldForDuration: 0.1)
         XCTAssertTrue(ask.waitForExistence(timeout: 20), app.debugDescription)
         element("nova.starter.day").tap()
         waitUntilGone(ask)
