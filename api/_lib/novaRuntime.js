@@ -18,6 +18,7 @@ import { connectedContext, connectedNote } from './novaConnected.js'
 import { pastContext, pastNote } from './novaPast.js'
 import { followNote } from './topics.js'
 import { birthdayNote } from './birthdays.js'
+import { errandNote } from './errandAsk.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
@@ -167,7 +168,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (onHoliday.length && !wishing ? NOVA_HOLIDAY : '') + (closed.length ? closedNote(closed.map(item => `${dayLabel(item.date, dateContext)} ${item.date}`)) : '')
       + (wishing ? wishNote({ home, canLocate: body.canLocate, forecast: !!weather, saturdays: saturdays(dateContext.todayISO), special: open.filter(item => roomy(slots?.[slotOf(item.date)])).map(item => `${slotOf(item.date)} (${item.name})`) }) : '')
       + (wantsCity && !wishing ? NOVA_WHERE : weathering && weather && !wishing ? NOVA_WEATHER : '')
-      + (body.topics && !building && !knowing ? followNote(body.message, known, live) : '')
+      + (building || knowing ? '' : (body.topics && followNote(body.message, known, live)) || (body.errands && errandNote(body.message, known, live)) || '')
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE : '')
   // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.

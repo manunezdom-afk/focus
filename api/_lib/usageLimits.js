@@ -48,6 +48,8 @@ export const ACTION_TYPES = Object.freeze({
   WEEKLY_PLANNING:      'weekly_planning',       // futuro: planificación semanal con IA
   VOICE_AI:             'voice_ai',              // futuro: transcripción/dictado con IA backend
   PHOTO_ANALYSIS:       'photo_analysis',        // analyze-photo (vision)
+  ERRAND:               'errand',                // encargo: averiguar algo en internet y avisar (unos US$0,03)
+  ERRAND_CHECK:         'errand_check',          // volver a mirar algo que se vigila (menos de US$0,01)
 })
 
 export const VALID_ACTION_TYPES = new Set(Object.values(ACTION_TYPES))
@@ -88,6 +90,9 @@ const LIMITS = Object.freeze({
     [ACTION_TYPES.WEEKLY_PLANNING]:      { weekly: 1  },
     [ACTION_TYPES.VOICE_AI]:             { daily: 10  },
     [ACTION_TYPES.PHOTO_ANALYSIS]:       { daily: 5   },
+    // 20 encargos al mes son unos US$0,60 por persona como mucho.
+    [ACTION_TYPES.ERRAND]:               { daily: 4, monthly: 20 },
+    [ACTION_TYPES.ERRAND_CHECK]:         { daily: 2, monthly: 45 },
   },
   [PLANS.EARLY_ACCESS]: {
     [ACTION_TYPES.NOVA_MESSAGE]:         { daily: 60  },
@@ -97,6 +102,8 @@ const LIMITS = Object.freeze({
     [ACTION_TYPES.WEEKLY_PLANNING]:      { weekly: 3  },
     [ACTION_TYPES.VOICE_AI]:             { daily: 30  },
     [ACTION_TYPES.PHOTO_ANALYSIS]:       { daily: 15  },
+    [ACTION_TYPES.ERRAND]:               { daily: 5, monthly: 30 },
+    [ACTION_TYPES.ERRAND_CHECK]:         { daily: 3, monthly: 60 },
   },
   [PLANS.PLUS]: {
     [ACTION_TYPES.NOVA_MESSAGE]:         { daily: 200 },
@@ -106,6 +113,8 @@ const LIMITS = Object.freeze({
     [ACTION_TYPES.WEEKLY_PLANNING]:      { weekly: 10 },
     [ACTION_TYPES.VOICE_AI]:             { daily: 100 },
     [ACTION_TYPES.PHOTO_ANALYSIS]:       { daily: 50  },
+    [ACTION_TYPES.ERRAND]:               { daily: 10, monthly: 100 },
+    [ACTION_TYPES.ERRAND_CHECK]:         { daily: 6, monthly: 180 },
   },
   [PLANS.PRO]: {
     [ACTION_TYPES.NOVA_MESSAGE]:         { daily: 1000 },
@@ -115,6 +124,8 @@ const LIMITS = Object.freeze({
     [ACTION_TYPES.WEEKLY_PLANNING]:      { weekly: 30  },
     [ACTION_TYPES.VOICE_AI]:             { daily: 500  },
     [ACTION_TYPES.PHOTO_ANALYSIS]:       { daily: 200  },
+    [ACTION_TYPES.ERRAND]:               { daily: 20, monthly: 200 },
+    [ACTION_TYPES.ERRAND_CHECK]:         { daily: 10, monthly: 300 },
   },
   [PLANS.ADMIN]: {
     [ACTION_TYPES.NOVA_MESSAGE]:         { daily: HUGE },
@@ -124,6 +135,8 @@ const LIMITS = Object.freeze({
     [ACTION_TYPES.WEEKLY_PLANNING]:      { weekly: HUGE },
     [ACTION_TYPES.VOICE_AI]:             { daily: HUGE },
     [ACTION_TYPES.PHOTO_ANALYSIS]:       { daily: HUGE },
+    [ACTION_TYPES.ERRAND]:               { daily: HUGE },
+    [ACTION_TYPES.ERRAND_CHECK]:         { daily: HUGE },
   },
 })
 

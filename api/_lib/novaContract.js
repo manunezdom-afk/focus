@@ -14,6 +14,7 @@ import { connectedLoans, citesApp, sameThing, takenFrom } from './novaConnected.
 import { namedPlace } from './place.js'
 import { forgetsFirst, isTopicKey, topicIntent, topicValue, whichTopicChanges } from './topics.js'
 import { birthdayMemory, isBirthdayKey } from './birthdays.js'
+import { dropsErrand, errandMemory, isErrandKey } from './errandAsk.js'
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, whichTaskQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
@@ -1954,6 +1955,11 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       const before = knownMemory(known, birthday.key) || knownMemory(known, a.memoryKey)
       if (before?.value.includes(/ \d{1,2} de [a-z]+/.exec(birthday.value)?.[0])) { unsaved = true; continue }
       action = { type: 'save_memory', memory: before ? { ...birthday, key: before.key } : birthday }
+    } else if (a.type === 'save_memory' && isErrandKey(a.memoryKey)) {
+      // Un encargo no es un dato suyo: la app lo trabaja y no lo guarda como recuerdo.
+      const memory = errandMemory(a, { message: userMessage, history })
+      if (!memory) { unsaved = true; continue }
+      action = { type: 'save_memory', memory }
     } else if (a.type === 'save_memory') {
       if (!bounded(a.memoryKey, 80) || !bounded(a.memoryValue, 240)) { reject('invalid_memory_intent'); continue }
       // Ya lo sabía, o no lo dijo la persona: no se guarda, y la conversación sigue.
@@ -1986,6 +1992,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       action = { type: 'save_memory', memory: { key, value: a.memoryValue.trim(), category: (before ? category || usual : usual || category) || 'preference' } }
     } else if (a.type === 'forget_memory' && isTopicKey(a.memoryKey) && topicIntent(userMessage, history).stops && knownMemory(known, a.memoryKey)) {
       // Dejar de seguir un tema no borra nada suyo: se hace de inmediato.
+      action = { type: 'forget_memory', memory: { key: knownMemory(known, a.memoryKey).key } }
+    } else if (a.type === 'forget_memory' && isErrandKey(a.memoryKey) && dropsErrand(userMessage) && knownMemory(known, a.memoryKey)) {
       action = { type: 'forget_memory', memory: { key: knownMemory(known, a.memoryKey).key } }
     } else if (a.type === 'forget_memory' && isBirthdayKey(a.memoryKey) && forgetIntent(scope) && knownMemory(known, a.memoryKey)) {
       destructive = true

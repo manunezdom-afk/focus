@@ -30,7 +30,9 @@ export function admissionPolicy({ photo = false, research = false } = {}) {
     // minuto se cortaba una charla normal. El gasto lo limitan los topes de abajo.
     // Nombre nuevo a propósito: Vercel conserva AI_USER_REQUESTS_PER_MINUTE en 5, y ese
     // valor pisaba este sin que se notara. El chequeo diario muestra el que rige.
-    requests_per_minute: Math.floor(numeric('AI_USER_MESSAGES_PER_MINUTE', 15, 30)), max_concurrent: 1, lease_seconds: 55,
+    requests_per_minute: Math.floor(numeric('AI_USER_MESSAGES_PER_MINUTE', 15, 30)),
+    // Lo que Focus averigua por su cuenta va de a uno y no frena la conversación.
+    max_concurrent: research ? 1 : 2, lease_seconds: 55,
     // Total de todos los usuarios juntos: US$1 al día y US$15 en 30 días (aprobado por el dueño, 2026-12-21).
     daily_budget_usd: numeric('AI_DAILY_BUDGET_USD', 1, 1), monthly_budget_usd: numeric('AI_MONTHLY_BUDGET_USD', 15, 15),
     // Red de seguridad por persona, invisible en uso normal: 30 mensajes cuestan unos

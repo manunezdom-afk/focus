@@ -164,7 +164,7 @@ export function validDayNotes(payload, body, context, findings = []) {
     const named = body.events.filter(event => event.title.length >= 4 && said.includes(norm(event.title)))
       .sort((a, b) => Math.abs(Date.parse(a.date) - Date.parse(moment.date)) - Math.abs(Date.parse(b.date) - Date.parse(moment.date)))[0]
     const eventId = events.has(raw.eventId) ? raw.eventId : named?.id || moment.afterEventId || null
-    accepted.push({ moment: moment.id, kind: raw.kind, text, eventId, ...(source ? { source: { title: source.site, url: source.url } } : {}) })
+    accepted.push({ moment: moment.id, kind: raw.kind, text, eventId, ...(source ? { source: { title: source.site, url: source.url, ...(when ? { date: when.date, ...(when.time ? { time: when.time } : {}) } : {}) } } : {}) })
     used.add(moment.id); perDay.set(moment.date, [...sameDay, raw.kind])
   }
   return accepted
@@ -200,13 +200,13 @@ export function callDayNotes({ moments, findings = [], systemPrompt, model, apiK
 }
 
 /** Una llamada pagada: autoriza, llama, anota lo que costó y cierra. `null` si no se pudo. */
-async function attempt({ admin, userId, requestId, leaseId, index, route, reason, reserveUSD, track, run }) {
+export async function attempt({ admin, userId, requestId, leaseId, index, route, reason, reserveUSD, track, run, actionType = ACTION_TYPES.NOVA_MESSAGE }) {
   const authorization = await beginNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: index, route: { ...route, reason }, reserveUSD })
   if (authorization.status !== 'started') return { value: null, costUSD: 0 }
   const at = Date.now(), { value = null, failed = false, data, usage = usageFor(data), costUSD, extra } = await run()
   let spent = costUSD ?? reserveUSD, recorded
   try {
-    recorded = await track({ admin, userId, action_type: ACTION_TYPES.NOVA_MESSAGE, endpoint: 'focus-assistant', model: route.model, usage,
+    recorded = await track({ admin, userId, action_type: actionType, endpoint: 'focus-assistant', model: route.model, usage,
       cost_override_usd: spent, success: !failed, error_type: failed ? 'provider_error' : null, duration_ms: Date.now() - at,
       metadata: { request_id: requestId, admission_lease_id: leaseId, provider: 'openai', provider_response_id: providerEvidence(data)?.responseId,
         provider_model: providerEvidence(data)?.model, tier: route.tier, reasoning_effort: 'low', service_tier: 'default', retry_attempt: 0,

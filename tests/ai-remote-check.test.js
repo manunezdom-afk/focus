@@ -97,7 +97,7 @@ function fakeServer({ownershipMismatch=false,chatAttempts=1,legacyRuntime=false,
         if(row)return reply(row.state==='in_progress'?{status:'in_progress'}:{status:'replay',lease_id:row.lease_id,response:row.response})
         const own=[...rows.values()].filter(row=>row.user_id===body.p_user_id)
         if(own.length>=body.p_policy.requests_per_minute)return reply({status:'rate'})
-        if(own.some(row=>row.state==='in_progress'))return reply({status:'concurrency'})
+        if(own.filter(row=>row.state==='in_progress').length>=body.p_policy.max_concurrent)return reply({status:'concurrency'})
         if(own.length>=body.p_limits.daily)return reply({status:'quota'})
         if(body.p_reserve_usd>body.p_policy.user_daily_budget_usd)return reply({status:'budget'})
         row={id:randomUUID(),lease_id:randomUUID(),user_id:body.p_user_id,request_id:body.p_request_id,state:'in_progress',reserved_usd:body.p_reserve_usd,actual_usd:null,response:null,fingerprint:body.p_fingerprint};rows.set(row.id,row)
@@ -123,7 +123,7 @@ test('offline simulated live flow verifies contention and deletes only its own a
   const server=fakeServer(),report=await runRemoteCheck(parseRemoteOptions(['--live-db']),{env,fetchImpl:server.fetchImpl,writeReport:false})
   assert.equal(report.status,'passed',report.errorCode);assert.equal(report.cleanup.deleted,1);assert.equal(report.cleanup.verified,1)
   assert.equal(server.users.size,1);assert.ok(server.users.has(server.unrelated));assert.equal(server.paid,0)
-  assert.equal(server.rows.size,3);assert.ok([...server.rows.values()].every(row=>row.user_id===null && row.response===null && row.fingerprint==='' && row.actual_usd===0))
+  assert.equal(server.rows.size,4);assert.ok([...server.rows.values()].every(row=>row.user_id===null && row.response===null && row.fingerprint==='' && row.actual_usd===0))
   assert.doesNotMatch(JSON.stringify(report),/synthetic-service|synthetic-anon|example\.invalid|synthetic-token/)
 })
 test('cleanup refuses deletion when its run marker does not match',async()=>{

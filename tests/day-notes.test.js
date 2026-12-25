@@ -178,7 +178,7 @@ test('only pages the search really opened count, whatever the model says it read
       item('Esto no salió de ninguna página que la búsqueda haya abierto.', 'https://otro.cl/plan'),
       item('Una dirección sin candado no se le muestra a nadie en Focus.', 'http://sitio.cl/plan')] }) }] }] }
   assert.deepEqual(groundedFindings(data), [{ id: 'r1', text: 'Corre tres veces por semana y descansa un día entre sesiones.', site: 'Sitio', url: 'https://sitio.cl/plan' },
-    { id: 'r2', text: 'Hornea el pan la noche anterior y guárdalo envuelto en un paño.', site: 'Sitio', url: 'https://www.recetas.com/pan' }])
+    { id: 'r2', text: 'Hornea el pan la noche anterior y guárdalo envuelto en un paño.', site: 'recetas.com', url: 'https://www.recetas.com/pan' }])
 })
 
 test('the search never names the person or their people, and says the city only as a place', () => {
@@ -222,6 +222,8 @@ test('an hour read on a page of another country is told in the hour of the perso
   const said = (moment, text) => validDayNotes({ notes: [{ moment, kind: 'tema', eventId: null, sourceId: 'r1', text }] }, { ...body(), moments, events: [] }, day, [found])
   assert.equal(said('m1', 'Los Lakers juegan contra los Rockets el martes 29 de diciembre a las 19:30. ¿Te lo agendo?')[0].text, 'Los Lakers juegan contra los Rockets el miércoles 30 de diciembre a las 00:30. ¿Te lo agendo?')
   assert.deepEqual(said('m2', 'Los Lakers juegan contra los Rockets el miércoles 30 de diciembre a las 00:30.'), [], 'by then the game is over')
+  // La app ofrece agendarlo y lo deja a la vista hasta que pasa: necesita el día y la hora, ya en los de la persona.
+  assert.deepEqual(said('m1', 'Los Lakers juegan contra los Rockets el martes. ¿Te lo agendo?')[0].source, { title: 'NBA', url: 'https://www.nba.com/x', date: '2026-12-30', time: '00:30' })
   assert.match(buildDayNotesPrompt({ ...body(), moments }, day, { findings: [found] }), /"cuando":"[^"]*2026-12-30 a las 00:30"/)
 })
 

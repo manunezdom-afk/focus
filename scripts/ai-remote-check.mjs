@@ -75,7 +75,7 @@ export async function runRemoteCheck(options,{env=process.env,fetchImpl=fetch,wr
   const config=remoteConfiguration(env),policy={...admissionPolicy(),model_attempts_required:true}
   check(allowedChatOrigin(options.baseURL),'deployment_not_allowed')
   check(['daily_budget_usd','monthly_budget_usd','user_daily_budget_usd','user_monthly_budget_usd','request_budget_usd'].every(key=>policy[key]>0),'local_budget_disabled')
-  check(policy.requests_per_minute>=3 && policy.max_concurrent===1,'local_policy_incompatible_with_contention_fixture')
+  check(policy.requests_per_minute>=policy.max_concurrent+2 && [1,2].includes(policy.max_concurrent),'local_policy_incompatible_with_contention_fixture')
   const runId=randomUUID(),request=remoteTransport(config,fetchImpl),created=[]
   const reportPath=resolve(options.reportPath || join(tmpdir(),`focus-ai-remote-check-${runId}.json`))
   Object.assign(report,{status:'running',runId,startedAt:new Date().toISOString(),reportPath,passed:[],cleanup:{pendingSyntheticUserIds:[],deleted:0,verified:0}})
@@ -159,10 +159,10 @@ export async function runRemoteCheck(options,{env=process.env,fetchImpl=fetch,wr
     check(replay.status==='replay' && replay.lease_id===admitted.lease_id && replay.response?.body?.reply==='Synthetic plan only','db_replay_failed')
     pass('Eight simultaneous identical IDs produce one lease and durable replay')
     const ids=Array.from({length:6},()=>randomUUID()),distinct=await Promise.all(ids.map(id=>rpc('focus_ai_admit',args(user.id,id))))
-    check(distinct.filter(r=>r.status==='admitted').length===1 && distinct.filter(r=>r.status==='concurrency').length===5,'distinct_id_contention_failed')
-    const winner=distinct.findIndex(r=>r.status==='admitted')
-    check((await rpc('focus_ai_finish',finishArgs(user.id,ids[winner],distinct[winner].lease_id))).status==='completed','distinct_finish_failed')
-    pass('Six simultaneous distinct IDs enforce one active request per user')
+    const winners=distinct.flatMap((r,index)=>r.status==='admitted'?[index]:[])
+    check(winners.length===policy.max_concurrent && distinct.filter(r=>r.status==='concurrency').length===ids.length-winners.length,'distinct_id_contention_failed')
+    for(const winner of winners)check((await rpc('focus_ai_finish',finishArgs(user.id,ids[winner],distinct[winner].lease_id))).status==='completed','distinct_finish_failed')
+    pass(`Six simultaneous distinct IDs admit only ${policy.max_concurrent} active per user`)
     for(const [name,overrides,status] of [
       ['quota',{p_limits:{daily:1}},'quota'],['rate',{p_policy:{...policy,requests_per_minute:1}},'rate'],
       // Tighten only the synthetic user's cap: do not generate fake global alerts.
@@ -172,7 +172,7 @@ export async function runRemoteCheck(options,{env=process.env,fetchImpl=fetch,wr
     const solId=randomUUID(),sol=await rpc('focus_ai_admit',args(user.id,solId));check(sol.status==='admitted','sol_fixture_admission_failed')
     check((await rpc('focus_ai_begin_attempt',attemptArgs(user.id,solId,sol.lease_id))).status==='model_budget','sol_disabled_guard_failed')
     check((await rpc('focus_ai_finish',finishArgs(user.id,solId,sol.lease_id))).status==='completed','sol_fixture_finish_failed')
-    const rows=await ownRows(user);check(rows.length===3 && rows.every(row=>Number(row.actual_usd)===0),'synthetic_db_cost_not_zero')
+    const rows=await ownRows(user);check(rows.length===2+winners.length && rows.every(row=>Number(row.actual_usd)===0),'synthetic_db_cost_not_zero')
     pass('Disabled Sol never starts; database-only fixtures finish at zero cost')
     for(const role of ['anon','authenticated']) {
       const token=role==='anon'?config.anonKey:user.token

@@ -3,6 +3,7 @@ import handleHealth from './_lib/aiHealth.js'
 import { executeNovaRequest } from './_lib/novaRuntime.js'
 import { iosBuild } from './_lib/novaClientSafe.js'
 import { executeDayNotes, sanitizeDayNotes } from './_lib/dayNotes.js'
+import { executeErrand, sanitizeErrand } from './_lib/errand.js'
 import { sanitizeNovaRequest, novaRequestId } from './_lib/novaSafety.js'
 import { ASSISTANT_NAME } from './_lib/assistantBrand.js'
 import { rateLimited, clientIp } from './_lib/rateLimit.js'
@@ -30,8 +31,8 @@ export default async function handler(req, res) {
   if (auth.status !== 'authenticated') return res.status(401).json({ error: 'auth_required', message: `Inicia sesión para hablar con ${ASSISTANT_NAME}.` })
   const userId = auth.user.id
   if (req.body?.mode === 'today-context') return handleTodayContext(req, res, userId)
-  const dayNotes = req.body?.mode === 'day-notes'
-  const validated = dayNotes ? sanitizeDayNotes(req.body) : sanitizeNovaRequest(req.body)
+  const [clean, execute] = { 'day-notes': [sanitizeDayNotes, executeDayNotes], errand: [sanitizeErrand, executeErrand] }[req.body?.mode] || [sanitizeNovaRequest, executeNovaRequest]
+  const validated = clean(req.body)
   if (validated.error) return res.status(400).json({ error: validated.error })
   // La app que no sabe de alarmas tampoco avisa por su cuenta: ver `missingAlerts`.
   const build = iosBuild(req.headers['user-agent'])
@@ -40,7 +41,7 @@ export default async function handler(req, res) {
   const admin = getSupabaseAdmin()
   const plan = await getUserPlan(admin, userId)
   try {
-    const result = await (dayNotes ? executeDayNotes : executeNovaRequest)({ admin, userId, requestId, body: validated.body, plan, forecast: cityForecast })
+    const result = await execute({ admin, userId, requestId, body: validated.body, plan, forecast: cityForecast })
     return res.status(result.httpStatus).json(result.body)
   } catch {
     return res.status(503).json({ error: 'assistant_unavailable', requestId,

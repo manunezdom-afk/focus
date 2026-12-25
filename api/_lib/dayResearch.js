@@ -19,7 +19,7 @@ export const RESEARCH_RESERVE_USD = 0.04
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const clean = (value, limit) => typeof value === 'string' ? value.replace(/\(?\[[^\]]*\]\([^)]*\)\)?/g, '').replace(/[*_`#]+/g, '').replace(/\s+/g, ' ').trim().slice(0, limit) : ''
-const format = (name, properties) => ({ format: { type: 'json_schema', name, strict: true, schema: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties } } })
+export const format = (name, properties) => ({ format: { type: 'json_schema', name, strict: true, schema: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties } } })
 
 const CHOOSE = `Antes de escribirle a la persona, elige UNA cosa que valga la pena averiguar en internet para ella: lo que buscaría si tuviera tiempo y le serviría para hacer o decidir algo en los próximos días.
 
@@ -64,12 +64,11 @@ export function herTime({ fecha, hora, zona } = {}, tz) {
 }
 
 /** La hora se cuenta solo si alguna de las páginas que se leyeron la confirma. */
-async function withSureTimes(findings, data, tz, confirm) {
-  const consulted = [...new Set((data?.output || []).filter(item => item?.type === 'web_search_call')
-    .flatMap(item => [item.action?.url, ...(item.action?.sources || []).map(source => source?.url)]).filter(url => typeof url === 'string'))]
+export async function withSureTimes(findings, data, tz, confirm) {
+  const opened = [...new Set(foundIn(data).flatMap(item => [item.action?.url, ...(item.action?.sources || []).map(source => source?.url)]).filter(url => typeof url === 'string'))]
   return Promise.all(findings.map(async item => {
     if (!item.when?.time) return item
-    const at = await confirm({ ...item.when.page, text: item.text, url: item.url }, consulted)
+    const at = await confirm({ ...item.when.page, text: [item.title, item.text].filter(Boolean).join('. '), url: item.url }, opened)
     if (at !== null) return { ...item, when: { ...inZone(tz, at), page: item.when.page } }
     return { ...item, text: item.text.replace(/,?\s*(?:a|desde) las? \d{1,2}[:.]\d{2}(?:\s?(?:hrs?|horas|h)\b\.?)?/gi, ''), when: { date: item.when.page.date } }
   }))
@@ -78,7 +77,7 @@ const followed = topic => `Un tema que ella sigue: «${topic}». Si es una perso
 
 /** «https://sitio.cl/a/?utm=1#x» y «http://www.sitio.cl/a» son la misma página. */
 const page = url => { try { const at = new URL(url); return at.hostname.replace(/^(?:www|tollbit)\./, '') + at.pathname.replace(/\/+$/, '') } catch { return null } }
-function link(url) {
+export function link(url) {
   try {
     const at = new URL(url)
     if (at.protocol !== 'https:' || at.username || at.port || !at.hostname.includes('.')) return null
@@ -90,27 +89,46 @@ function link(url) {
   } catch { return null }
 }
 
-/** La búsqueda sale de Focus hacia internet: no puede nombrar a la persona ni a su gente. */
-export function namesSomeone(question, { name = '', userMemories = [], events = [] } = {}) {
-  const said = new Set(norm(question).match(/[a-zñ]{3,}/g) || [])
+/** El nombre del sitio, si de verdad es ese: a la IA se le cruza el de quien habla la página con el de la página. */
+export function siteName(site, url) {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, ''), plain = host.replace(/[^a-z0-9]/g, '')
+    return (norm(site).match(/[a-z0-9]{3,}/g) || []).some(word => plain.includes(word)) ? site : host
+  } catch { return site }
+}
+
+/** Lo que se buscó, y las páginas que se abrieron o citaron al hacerlo. */
+export const foundIn = data => (Array.isArray(data?.output) ? data.output : []).filter(item => item?.type === 'web_search_call')
+const consulted = data => (Array.isArray(data?.output) ? data.output : []).flatMap(item => item?.type === 'web_search_call' ? [item.action?.url, ...(item.action?.sources || []).map(source => source?.url)]
+  : (item?.content || []).flatMap(part => (part?.annotations || []).map(note => note?.url)))
+/** Solo queda lo que se leyó de verdad en una página que la búsqueda abrió o citó. Con `near` vale también la
+ *  misma ficha en otro formato («/fichas/3445/1» y «/fichas/3445/1/pdf»), si después se abre para comprobarla. */
+export function groundedIn(data, items, { near = false } = {}) {
+  const read = [...new Set(consulted(data).map(page).filter(Boolean))]
+  const same = (one, two) => one === two || near && one.split('/').length > 2 && two.startsWith(`${one}/`)
+  return items.filter(item => { const at = item.url && page(item.url); return !!at && read.some(other => same(at, other) || same(other, at)) })
+}
+
+/** Los nombres de la persona y de su gente que aparecen en un texto. */
+export function peopleNamed(text, { name = '', userMemories = [], events = [] } = {}) {
+  const said = new Set(norm(text).match(/[a-zñ]{3,}/g) || [])
   const home = norm(userMemories.find(line => /vives en/i.test(line)))
   const people = [name, ...userMemories.filter(line => /^(?:gente|cumple)/i.test(line)).map(line => line.replace(/^[^:]*:/, '')),
     ...events.map(event => (/\bcon\s+(.+)$/i.exec(event.title || '') || [])[1] || '')]
   // Un nombre propio: empieza con mayúscula. La ciudad no cuenta («Santiago»).
-  return people.flatMap(text => String(text).match(/\p{Lu}\p{Ll}{2,}/gu) || []).map(norm).some(word => said.has(word) && !home.includes(word) && !/^(?:tu|es|son|vive|mama|papa)$/.test(word))
+  return [...new Set(people.flatMap(line => String(line).match(/\p{Lu}\p{Ll}{2,}/gu) || []))]
+    .filter(word => said.has(norm(word)) && !home.includes(norm(word)) && !/^(?:tu|es|son|vive|mama|papa)$/.test(norm(word)))
 }
+/** La búsqueda sale de Focus hacia internet: no puede nombrar a la persona ni a su gente. */
+export const namesSomeone = (question, body) => peopleNamed(question, body).length > 0
 
-/** Solo queda lo que se leyó de verdad en una página que la búsqueda abrió o citó. */
 export function groundedFindings(data, topics = [], tz = 'UTC') {
-  const output = Array.isArray(data?.output) ? data.output : []
-  const read = new Set(output.flatMap(item => item?.type === 'web_search_call' ? [item.action?.url, ...(item.action?.sources || []).map(source => source?.url)]
-    : (item?.content || []).flatMap(part => (part?.annotations || []).map(note => note?.url))).map(page).filter(Boolean))
   const { hallazgos } = JSON.parse(extractResponsesText(data))
-  return (Array.isArray(hallazgos) ? hallazgos : []).map(item => {
+  return groundedIn(data, (Array.isArray(hallazgos) ? hallazgos : []).map(item => {
     const when = herTime(item || {}, tz)
-    return { text: neutralizeSpanish(clean(item?.hallazgo, 500)), site: clean(item?.sitio, 60), url: link(item?.url), ...(when ? { when } : {}), ...(topics[item?.pregunta - 1] ? { topic: topics[item.pregunta - 1] } : {}) }
-  })
-    .filter(item => item.text.length >= 30 && item.site && item.url && read.has(page(item.url))).slice(0, 3).map((item, index) => ({ id: `r${index + 1}`, ...item }))
+    const url = link(item?.url), site = clean(item?.sitio, 60)
+    return { text: neutralizeSpanish(clean(item?.hallazgo, 500)), site: site && siteName(site, url), url, ...(when ? { when } : {}), ...(topics[item?.pregunta - 1] ? { topic: topics[item.pregunta - 1] } : {}) }
+  })).filter(item => item.text.length >= 30 && item.site).slice(0, 3).map((item, index) => ({ id: `r${index + 1}`, ...item }))
 }
 
 const cost = (data, model) => {
@@ -129,7 +147,7 @@ export async function researchDay({ body, context, country, systemPrompt, model,
   const usage = { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_tokens: 0, source: 'openai_usage' }
   let costUSD = 0, searches = 0, outcome = 'nothing'
   const spend = data => {
-    const paid = cost(data, model), found = (Array.isArray(data?.output) ? data.output : []).filter(item => item?.type === 'web_search_call').length
+    const paid = cost(data, model), found = foundIn(data).length
     searches += found
     costUSD = paid === null ? RESEARCH_RESERVE_USD : costUSD + paid + found * SEARCH_USD
     usage.input_tokens += data?.usage?.input_tokens || 0; usage.output_tokens += data?.usage?.output_tokens || 0

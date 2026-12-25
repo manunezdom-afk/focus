@@ -18,14 +18,18 @@ export function isPublicPage(url) {
   } catch { return false }
 }
 
-/** El texto de la página, o nada: una página caída o que no deja leerla no es un error. */
-async function readPage(url, fetcher, signal) {
+const isFront = url => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/?)?$/i.test(new URL(url).pathname)
+
+/** Abre una página. `gone` es que ya no existe; una caída, o que no deja leerla, no se da por perdida. */
+export async function visit(url, { fetcher = fetch, signal } = {}) {
+  const asked = url
   try {
     for (let hop = 0; hop < 4 && isPublicPage(url); hop++) {
       const answer = await fetcher(url, { redirect: 'manual', signal, headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; LinkPreview/1.0)' } })
       const next = answer.status >= 300 && answer.status < 400 && answer.headers.get('location')
       if (next) { url = new URL(next, url).href; continue }
-      if (!answer.ok || !/html/i.test(answer.headers.get('content-type') || '')) return ''
+      if (answer.status === 404 || answer.status === 410) return { html: '', gone: true }
+      if (!answer.ok || !/html/i.test(answer.headers.get('content-type') || '')) return { html: '', gone: false }
       const reader = answer.body.getReader(), decoder = new TextDecoder()
       let text = ''
       while (text.length < LONGEST) {
@@ -34,11 +38,17 @@ async function readPage(url, fetcher, signal) {
         text += decoder.decode(value, { stream: true })
       }
       reader.cancel().catch(() => {})
-      return text
+      // Muchos sitios mandan a su portada lo que ya no tienen.
+      return { html: text, gone: isFront(url) && !isFront(asked) }
     }
   } catch { /* sin respuesta a tiempo */ }
-  return ''
+  return { html: '', gone: false }
 }
+const readPage = async (url, fetcher, signal) => (await visit(url, { fetcher, signal })).html
+
+/** Lo que lee una persona, sin etiquetas ni código. */
+export const visibleText = html => String(html || '').replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ').replace(/<[^>]+>/g, ' ')
+  .replace(/&nbsp;|&#160;|&#xa0;|\s+/gi, ' ').trim()
 
 /** El instante de un día y una hora en una zona. */
 export function instantIn(zone, date, time) {
@@ -64,7 +74,7 @@ function marks(html) {
 
 /** ¿La hora está escrita a la vista de quien lee? «16:15», «16.15 h», «4:15 p. m.», «4 pm». */
 function writes(html, time) {
-  const text = html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;|&#xa0;|\s+/gi, ' ')
+  const text = visibleText(html)
   const [hour, minute] = time.split(':').map(Number), two = String(minute).padStart(2, '0')
   const twelve = `0?${hour % 12 || 12}${minute ? `[:.]${two}` : '(?:[:.]00)?'} ?${hour < 12 ? 'a' : 'p'}\\.? ?m`
   const whole = minute ? '' : `|${hour} ?(?:h|hrs?|horas)\\b`

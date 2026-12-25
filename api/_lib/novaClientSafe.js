@@ -5,6 +5,7 @@
 import { draftsFromLabels } from './novaPendingReview.js'
 import { NOVA_MAX_ACTIONS } from './novaPendingReview.js'
 import { isTopicKey } from './topics.js'
+import { isErrandKey } from './errandAsk.js'
 const fold = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const orphan = new Set(['jugar', 'comer', 'cenar', 'almorzar', 'dormir', 'salir', 'volver', 'estudiar', 'trabajar', 'leer', 'escribir',
   'llamar', 'comprar', 'pagar', 'responder', 'preparar', 'revisar', 'limpiar'])
@@ -85,7 +86,8 @@ const sensitive = new RegExp(String.raw`\b(?:salud|diagnostic\w*|enfermedad\w*|c
 const trade = /\b(?:salud|psicolog\w*|psiquiatr\w*|terapeutas?|terapia|politic\w*|religio\w*|medicament\w*|credito)\b/g
 // «Universidad Católica (equipo)» es fútbol: pidió seguirlo, no cuenta nada delicado de ella.
 const isPublicTopic = memory => isTopicKey(memory?.key) && /\((?:equipo|artista|serie|juego|torneo)\)\s*$/.test(fold(memory?.value))
-const isSensitive = memory => isPublicTopic(memory) ? false : /^ocupacion/.test(fold(memory?.key)) && /^(?:estudias|trabajas|eres)\b/.test(fold(memory?.value))
+// «Busca una farmacia de turno»: es algo que pidió hacer, no un dato que se guarde de ella.
+const isSensitive = memory => isPublicTopic(memory) || isErrandKey(memory?.key) ? false : /^ocupacion/.test(fold(memory?.key)) && /^(?:estudias|trabajas|eres)\b/.test(fold(memory?.value))
   ? sensitive.test(fold(memory.value).replace(trade, '')) : sensitive.test(fold(`${memory?.key} ${memory?.value}`))
 const asksToRemember = /^\s*(?:quiero que (?:recuerdes|guardes)|recuerda que|guarda (?:en tu memoria|que)|memoriza)\b/
 const canRemember = (memory, message) => {
