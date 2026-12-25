@@ -138,6 +138,44 @@ final class ErrandsUITests: FocusUITestCase {
         waitUntilGone(element("research.title"))
     }
 
+    /// La página completa se lee igual de bien de noche y con la letra más grande.
+    func testAResearchIsReadableInBothAppearancesAndWithLargeText() throws {
+        func open(_ arguments: [String]) {
+            launch(["--nova-preview-flow", "--nova-preview-delay=1"] + arguments)
+            ask("mudarnos en marzo. Somos cuatro, con dos niños que van al colegio en el centro. No tenemos auto, trabajo cerca de la estación y nos gustaría que tuviera tres piezas, cerca de un parque, sin pasar de setecientos mil al mes.", from: "errand.idea.paperwork")
+            reveal(element("errand.report")).tap()
+            XCTAssertTrue(element("research.title").waitForExistence(timeout: 20), app.debugDescription)
+            Thread.sleep(forTimeInterval: 1.2)
+        }
+        var issues: [String] = []
+        for appearance in ["light", "dark"] {
+            open(["--appearance=\(appearance)"])
+            for part in 1...2 {
+                if part > 1 { app.swipeUp(); Thread.sleep(forTimeInterval: 1.2) }
+                shot("Investigación \(appearance) \(part)")
+                let bar = app.navigationBars.containing(.button, identifier: "research.close").firstMatch
+                try app.audit(for: [.contrast, .sufficientElementDescription]) { issue in
+                    // Lo que va pasando por debajo del título no se está leyendo.
+                    if let element = issue.element, element.frame.minY < bar.frame.maxY { return true }
+                    issues.append("\(appearance) \(part): \(issue.compactDescription) · \(issue.element?.label ?? "sin elemento")")
+                    return true
+                }
+            }
+            app.terminate()
+        }
+        XCTAssertEqual(issues, [])
+        open(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        func widest(_ piece: XCUIElementSnapshot) -> CGFloat { piece.children.map(widest).reduce(piece.frame.maxX, max) }
+        let page = app.scrollViews.containing(.staticText, identifier: "research.title").firstMatch
+        // Un punto de margen: las medidas vienen redondeadas.
+        XCTAssertLessThanOrEqual(widest(try page.snapshot()), app.windows.firstMatch.frame.maxX + 1, "Algo se sale de la pantalla")
+        for part in 1...3 {
+            shot("Investigación letra grande \(part)")
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+    }
+
     func testTheMissingDetailAndTheConversation() {
         launch()
         ask("Ana. Búscame un gimnasio con piscina", from: "errand.idea.gift")
