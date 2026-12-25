@@ -58,7 +58,7 @@ final class ErrandsUITests: FocusUITestCase {
 
     func testAnErrandArrivesAndGoesToTheAgenda() {
         // En un Mac lento, con menos llegaba antes de mirar cómo se ve mientras busca.
-        launch(["--nova-preview-flow", "--nova-preview-delay=5", "--ask-ai-consent"])
+        launch(["--nova-preview-flow", "--nova-preview-delay=12", "--ask-ai-consent"])
         reveal(element("errand.invitation"))
         shot("Encargos: por dónde empezar")
         XCTAssertFalse(element("errand.new").exists, "Sin nada pedido, las ideas ya son la puerta")
