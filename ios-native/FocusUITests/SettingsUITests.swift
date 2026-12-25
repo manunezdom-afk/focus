@@ -90,6 +90,8 @@ final class SettingsUITests: FocusUITestCase {
         check("settings.writing", says: "Solo cuando le hablas")
         check("settings.alerts", says: "Apagados")
         check("settings.appearance", says: "Oscuro")
+        settled("settings.appearance", in: app)
+        settingsFollow(isDark: true, "Al abrir Focus otra vez")
     }
 
     /// Cerrar con una respuesta a medias pregunta qué hacer con ella, y cada salida hace lo que dice.
@@ -137,6 +139,13 @@ final class SettingsUITests: FocusUITestCase {
             option.tap()
             check("settings.appearance", says: theme)
             settingsFollow(isDark: isDark, "Tema: \(theme)")
+            // Lo que se abre desde ahí salía con el tema anterior.
+            openRow("settings.tour", in: app)
+            let close = app.buttons["onboarding.close"]
+            XCTAssertTrue(close.waitForExistence(timeout: 20), app.debugDescription)
+            follows(isDark: isDark, [close], "Cómo funciona Focus, \(theme)")
+            close.tap()
+            XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 20))
         }
         // Y con «Como el iPhone», cuando el iPhone cambia solo.
         addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
@@ -151,7 +160,10 @@ final class SettingsUITests: FocusUITestCase {
 
     /// El título y la fila del tema: el fondo es el del tema, y las letras se leen encima.
     private func settingsFollow(isDark: Bool, _ moment: String) {
-        let parts = [app.navigationBars["Ajustes"].staticTexts["Ajustes"].firstMatch, element("settings.appearance")]
+        follows(isDark: isDark, [app.navigationBars["Ajustes"].staticTexts["Ajustes"].firstMatch, element("settings.appearance")], moment)
+    }
+
+    private func follows(isDark: Bool, _ parts: [XCUIElement], _ moment: String) {
         let followed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             parts.map(self.brightness).allSatisfy { isDark ? $0.background < 0.3 && $0.words > 0.7 : $0.background > 0.85 && $0.words < 0.4 }
         }, object: nil)

@@ -426,10 +426,30 @@ struct FocusOrbits: View {
     }
 }
 
+/// El tema elegido va en la escena, y de ahí lo toma todo: la ventana, las hojas abiertas, las preguntas, el teclado y lo
+/// que se abra después. Con `preferredColorScheme`, cada hoja se quedaba con el tema que había al abrir la primera.
+struct ChosenTheme: ViewModifier {
+    let appearance: AppearancePreference
+
+    func body(content: Content) -> some View {
+        content.modifier(TitleBarsFollowTheme()).onChange(of: appearance, initial: true) { _, chosen in
+            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { Self.paint(scene, chosen) }
+        }
+    }
+
+    @MainActor private static func paint(_ scene: UIWindowScene, _ chosen: AppearancePreference) {
+        switch chosen {
+        case .system: if scene.traitOverrides.contains(UITraitUserInterfaceStyle.self) { scene.traitOverrides.remove(UITraitUserInterfaceStyle.self) }
+        case .light: scene.traitOverrides.userInterfaceStyle = .light
+        case .dark: scene.traitOverrides.userInterfaceStyle = .dark
+        }
+    }
+}
+
 /// Desde iOS 26 la barra del título elige letras claras u oscuras según lo que pasa por debajo, y no lo vuelve a mirar
 /// cuando cambia el tema: con la página bajada, el título quedaba negro sobre oscuro, también al anochecer en un iPhone
 /// que cambia solo. Se acomoda otra vez cuando lo nuevo ya está dibujado.
-struct TitleBarsFollowTheme: ViewModifier {
+private struct TitleBarsFollowTheme: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
 

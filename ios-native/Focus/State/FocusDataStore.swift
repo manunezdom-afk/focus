@@ -5329,6 +5329,8 @@ final class FocusDataStore: ObservableObject {
             FocusLocalStore.useTestingDirectory(qaRoot)
             if CommandLine.arguments.contains("--reset-fixture") {
                 FocusLocalStore.clearAll()
+                // Otra prueba pudo dejar dicho que este iPhone ya leyó la cuenta.
+                UserDefaults.standard.removeObject(forKey: FocusLocalStore.scopedStorageKey(for: "hasSynced"))
                 UserDefaults.standard.removeObject(forKey: Self.cityDeclinedKey)
                 UserDefaults.standard.removeObject(forKey: LateDayStart.closedKey)
                 FocusPalette.saved = CommandLine.arguments.first { $0.hasPrefix("--palette=") }

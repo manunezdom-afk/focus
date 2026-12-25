@@ -1642,8 +1642,11 @@ struct GuestDataOffer: View {
 /// lo que falta es volver a entrar para que se guarde en la cuenta.
 struct SessionEndedCard: View {
     static let detail = "Tu sesión se cerró. Tus cosas siguen aquí, con sus avisos. Entra otra vez para que se guarden en tu cuenta."
+    static let detailWithNothingHere = "Tu sesión se cerró. Entra otra vez para traer tus cosas a este iPhone."
     static let action = "Entrar otra vez"
 
+    /// En este iPhone hay algo guardado de la cuenta.
+    var hasThings = true
     @Environment(\.focusSignIn) private var focusSignIn
 
     var body: some View {
@@ -1651,7 +1654,7 @@ struct SessionEndedCard: View {
             Label("Entra otra vez a tu cuenta", systemImage: "person.crop.circle.badge.exclamationmark")
                 .font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
-            Text(Self.detail)
+            Text(hasThings ? Self.detail : Self.detailWithNothingHere)
                 .font(.subheadline)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

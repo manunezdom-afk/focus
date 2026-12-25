@@ -936,6 +936,15 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         XCTAssertTrue(app.buttons["today.syncError.retry"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["today.quiet.title"].exists)
         shot("sincronización fallida")
+        app.terminate()
+        // Con la sesión cerrada no hay nada que esperar: se dice dónde está su día y cómo verlo.
+        launch(["--home-preview=loading", "--session-ended"])
+        XCTAssertTrue(app.staticTexts["Tu día está en tu cuenta"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(app.buttons["today.sessionEnded.signIn"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["today.loading"].firstMatch.exists, "No gira para siempre")
+        XCTAssertFalse(app.buttons["today.syncError.retry"].exists)
+        XCTAssertFalse(app.staticTexts["today.quiet.title"].exists)
+        shot("sesión cerrada sin nada guardado")
     }
 
     func testSystemReduceMotionKeepsTheVoiceCursorStill() throws {

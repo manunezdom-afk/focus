@@ -139,8 +139,7 @@ struct FocusApp: App {
             #endif
             .environmentObject(dataStore)
             .environmentObject(authStore)
-            .modifier(TitleBarsFollowTheme())
-            .preferredColorScheme(preferredColorScheme)
+            .modifier(ChosenTheme(appearance: dataStore.settings.appearance))
             .tint(Theme.Colors.focusAccent)
             .onReceive(NotificationCenter.default.publisher(for: .focusNotificationDelivered)) { _ in
                 dataStore.refreshHilanteInitiativesIfAutomatic()
@@ -225,14 +224,6 @@ struct FocusApp: App {
     @MainActor private func lookAtErrands() async {
         syncAuthIntoDataStore()
         await dataStore.lookAtErrandsAway()
-    }
-
-    private var preferredColorScheme: ColorScheme? {
-        switch dataStore.settings.appearance {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
     }
 
     /// Identidad que cambia cada vez que el `AuthState` produce credenciales

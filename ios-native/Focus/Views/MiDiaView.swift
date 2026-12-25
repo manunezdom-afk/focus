@@ -188,14 +188,18 @@ struct MiDiaView: View {
     /// En un iPhone que ya tiene cosas de la cuenta no hace falta esperar: lo
     /// guardado es el día. En uno nuevo, un corte de segundos sigue siendo «actualizando».
     private var isUpdatingDay: Bool {
-        guard !store.hasAccountDay else { return false }
+        guard !store.hasAccountDay, !store.sessionEnded else { return false }
         if case .error = store.syncState { return store.retryAttempt < 3 }
         return store.syncState == .syncing || store.syncState == .loggedOut
     }
 
+    /// Con la sesión cerrada ya no se vuelve a intentar: «Actualizando tu día» giraba para siempre.
+    private var dayWaitsForSignIn: Bool { store.sessionEnded && !store.hasAccountDay }
+
     /// Un día vacío no puede afirmarse en un iPhone que nunca leyó la cuenta ni
     /// tiene nada de ella, si ya falló varias veces seguidas.
     private var dayCouldNotLoad: Bool {
+        if dayWaitsForSignIn { return true }
         if case .error = store.syncState { return !store.hasAccountDay && store.retryAttempt >= 3 }
         return false
     }
@@ -209,6 +213,7 @@ struct MiDiaView: View {
     }
 
     private var dayStatusTitle: String {
+        if dayWaitsForSignIn { return "Tu día está en tu cuenta" }
         if dayCouldNotLoad { return "No se pudo actualizar tu día" }
         if isUpdatingDay { return "Actualizando tu día" }
         if calendarNeedsPermission { return "Falta acceso a tu calendario" }
@@ -216,6 +221,7 @@ struct MiDiaView: View {
     }
 
     private var dayStatusDetail: String {
+        if dayWaitsForSignIn { return "Al entrar otra vez, aparece aquí." }
         if dayCouldNotLoad, case .error(let message) = store.syncState { return message }
         if isUpdatingDay { return "Tus actividades aparecerán aquí al terminar." }
         if calendarNeedsPermission { return "Revisa el acceso al calendario del iPhone en Ajustes." }
@@ -251,7 +257,7 @@ struct MiDiaView: View {
                     .id(Self.top)
 
                     if let session = store.focusSession, !captureFocused { SessionCard(session: session) { nav.openSession() } }
-                    if asksToSignInAgain { SessionEndedCard() }
+                    if asksToSignInAgain { SessionEndedCard(hasThings: store.hasAccountDay) }
                     else if !quietDay || isFree || hasFeedback || captureFocused { syncNotice }
                     if feedbackNeedsAttention { NovaFeedbackView(showLatestReply: true, decidesBelow: isFree) }
                     if offersGuestData { GuestDataOffer(count: store.guestOffer) }
@@ -571,7 +577,9 @@ struct MiDiaView: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if dayCouldNotLoad {
+            if dayWaitsForSignIn {
+                // El botón para entrar ya está en la tarjeta de arriba.
+            } else if dayCouldNotLoad {
                 Button { Task { await store.fetchRemoteAndMerge() } } label: {
                     Label("Reintentar actualización", systemImage: "arrow.clockwise").focusTapTarget()
                 }
