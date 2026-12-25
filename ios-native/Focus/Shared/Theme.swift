@@ -9,9 +9,9 @@ enum Theme {
         static let surface = adaptive(light: 0xFFFFFF, dark: 0x191F2F)
         static let surfaceL1 = surface
         static let surfaceElevated = surface
-        static let surfaceHigh = adaptive(light: 0xEAF0FA, dark: 0x252E43)
+        static let surfaceHigh = chosen(\.quiet)
         static let surfaceL2 = surfaceHigh
-        static let surfaceTinted = adaptive(light: 0xEAF0FF, dark: 0x202C48)
+        static let surfaceTinted = chosen(\.tint)
         static let border = adaptive(light: 0xDAE1F0, dark: 0x36425C)
         static let borderEmphasis = Color(uiColor: .separator)
         static let borderHairline = border
@@ -21,17 +21,19 @@ enum Theme {
         static let textTertiary = textSecondary
         static let textQuaternary = Color(uiColor: .tertiaryLabel)
 
-        static let focusAccent = adaptive(light: 0x3554CC, dark: 0xA7BBFF)
+        // El color que la persona eligió: `FocusPalette`.
+        static let focusAccent = chosen(\.accent)
         static let accentGradient = LinearGradient(colors: [focusAccent, novaAccent], startPoint: .topLeading, endPoint: .bottomTrailing)
         // Saturated fills keep white button labels legible in either appearance.
-        static let actionGradient = LinearGradient(colors: [Color(uiColor: rgb(0x3355CE)), Color(uiColor: rgb(0x6450C5))], startPoint: .leading, endPoint: .trailing)
-        static let actionFill = Color(uiColor: rgb(0x3C55CE))
-        static let textOnAccent = adaptive(light: 0xFFFFFF, dark: 0x111D40)
-        static let ambientBlue = adaptive(light: 0xC4D9FF, dark: 0x203D88)
-        static let ambientIris = adaptive(light: 0xE3D9FF, dark: 0x413078)
+        static let actionGradient = LinearGradient(colors: [chosen { ($0.action.0, $0.action.0) }, chosen { ($0.action.1, $0.action.1) }],
+                                                   startPoint: .leading, endPoint: .trailing)
+        static let actionFill = chosen { ($0.action.0, $0.action.0) }
+        static let textOnAccent = chosen { (0xFFFFFF, $0.ink) }
+        static let ambientBlue = chosen(\.glow)
+        static let ambientIris = chosen(\.halo)
         static let focusAccentSoft = focusAccent.opacity(0.10)
         static let focusAccentHover = focusAccent
-        static let novaAccent = adaptive(light: 0x7050BA, dark: 0xC3B4FF)
+        static let novaAccent = chosen(\.second)
         static let novaAccentSoft = focusAccentSoft
         static let novaAccentDeep = focusAccent
         static let novaElectric = focusAccent
@@ -88,6 +90,14 @@ enum Theme {
             UIColor(red: CGFloat((value >> 16) & 0xFF) / 255,
                     green: CGFloat((value >> 8) & 0xFF) / 255,
                     blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+        }
+
+        /// Un tono del color elegido. Se resuelve al dibujar: al elegir otro, cambia en el momento.
+        private static func chosen(_ pick: @escaping (FocusPalette.Tones) -> (light: Int, dark: Int)) -> Color {
+            Color(uiColor: UIColor { traits in
+                let tone = pick(traits.focusPalette.tones)
+                return FocusPalette.rgb(traits.userInterfaceStyle == .dark ? tone.dark : tone.light)
+            })
         }
 
         static func adaptive(light: UInt, dark: UInt) -> Color {

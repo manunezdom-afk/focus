@@ -160,7 +160,7 @@ struct DayBriefing: Equatable {
     }
 
     /// La primera propuesta de la pestaña Focus, dicha en voz alta. Lo que no se resuelve en una frase no se cuenta.
-    static func suggestion(_ initiative: HilanteInitiative, decision: FocusDesk.Decision, now: Date, calendar: Calendar = .current) -> String? {
+    static func suggestion(_ initiative: HilanteInitiative, decision: FocusDesk.Decision, rest: RestedDay? = nil, now: Date, calendar: Calendar = .current) -> String? {
         guard let proposal = initiative.proposal else { return nil }
         func span(_ slot: DateInterval) -> String {
             let day = calendar.isDate(slot.start, inSameDayAs: now) ? "" : FocusStarterPlanner.dayName(slot.start, now: now, calendar: calendar) + " "
@@ -179,6 +179,9 @@ struct DayBriefing: Equatable {
         case .moveTasks(let ids, let day):
             let to = calendar.isDate(day, inSameDayAs: now) ? "hoy" : "mañana"
             let late = initiative.kind == .moveOverdue
+            if initiative.kind == .rest {
+                return (rest?.reason.map { $0 + " " } ?? "") + "Para que hoy sea más liviano, te conviene pasar a \(to) \(ids.count == 1 ? "la tarea que puede" : "las \(words(ids.count)) tareas que pueden") esperar."
+            }
             guard ids.count > 1, decision.title.first?.isNumber == true else {
                 return "\(SpokenTitle(decision.title).cited) \(late ? "quedó atrasada" : "quedó sin hacer"): te conviene pasarla a \(to)."
             }

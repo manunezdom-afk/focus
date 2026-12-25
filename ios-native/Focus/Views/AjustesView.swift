@@ -7,6 +7,7 @@ struct AjustesView: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var nav: NavigationCoordinator
+    @ObservedObject private var look = FocusLook.shared
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
@@ -301,6 +302,10 @@ struct AjustesView: View {
                 LabeledContent("Cumpleaños", value: count == 0 ? "" : "\(count)")
             }
             .accessibilityIdentifier("settings.birthdays")
+            if HealthReader.isAvailable {
+                NavigationLink { HealthView() } label: { LabeledContent("Sueño y ejercicio", value: store.settings.usesHealth == true ? "Sí" : "No") }
+                    .accessibilityIdentifier("settings.health")
+            }
             NavigationLink { ModeView(start: store.mode, onTell: nav.write) } label: {
                 LabeledContent("Modo", value: store.mode?.kind.name ?? "")
             }
@@ -686,6 +691,8 @@ struct AjustesView: View {
                 ForEach(AppearancePreference.allCases) { Text($0.displayName).tag($0) }
             }
             .accessibilityIdentifier("settings.appearance")
+            NavigationLink { LookView() } label: { LabeledContent("Color e ícono", value: look.palette.name) }
+                .accessibilityIdentifier("settings.look")
         }
     }
 

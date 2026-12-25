@@ -873,6 +873,23 @@ enum HilantePresentationFixture {
                                                                       date: NovaTimeFormatter.formatISODate(from: at(3, 0)), time: "18:00")))
     }
 
+    /// `--health-preview=short|usual|empty`: lo que habría en Salud. Todo inventado.
+    static var health: ((DateInterval) async throws -> (asleep: [DateInterval], workouts: [RecordedWorkout]))? {
+        guard CommandLine.arguments.contains("--ui-testing"),
+              let name = CommandLine.arguments.first(where: { $0.hasPrefix("--health-preview=") })?.dropFirst("--health-preview=".count) else { return nil }
+        return { _ in
+            guard name != "empty" else { return ([], []) }
+            let calendar = Calendar.current, today = calendar.startOfDay(for: NovaResponder.referenceNow)
+            func night(_ back: Int, _ hours: Double) -> DateInterval {
+                let wakes = (calendar.date(byAdding: .day, value: -back, to: today) ?? today).addingTimeInterval(7 * 3600)
+                return DateInterval(start: wakes.addingTimeInterval(-hours * 3600), end: wakes)
+            }
+            let run = Goals.week(of: today, calendar).start.addingTimeInterval(7 * 3600)
+            return ((1...9).map { night($0, 7.5) } + [night(0, name == "short" ? 4.8 : 7.25)],
+                    [RecordedWorkout(id: UUID(uuidString: "00000000-0000-4000-8000-000000000089")!, name: "Correr", span: DateInterval(start: run, duration: 2400))])
+        }
+    }
+
     /// Los encargos de las pruebas de pantalla: lo que contestaría el servidor, sin salir a internet. Todo inventado.
     static var worksOnErrands: Bool { CommandLine.arguments.contains("--ui-testing") && CommandLine.arguments.contains("--nova-preview-flow") }
 
@@ -973,6 +990,8 @@ enum HilantePresentationFixture {
             if let flag = args.first(where: { $0.hasPrefix("--mode-preview=") }), store.events.isEmpty {
                 previewMode(String(flag.dropFirst("--mode-preview=".count)), in: store)
             }
+            // Ya dio el permiso: lee lo de anoche al abrir.
+            if health != nil, args.contains("--health-on"), store.settings.usesHealth != true { Task { await store.useHealth(true) } }
             if args.contains("--reminders-off") { store.settings.remindersEnabled = false }
             if let flag = args.first(where: { $0.hasPrefix("--tip-soon=") }), !tipRequested {
                 tipRequested = true

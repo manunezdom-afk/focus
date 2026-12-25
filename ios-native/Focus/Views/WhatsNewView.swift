@@ -86,6 +86,7 @@ struct WhatsNewView: View {
                 case .feature(.topics): TopicsView()
                 case .feature(.birthdays): BirthdaysView()
                 case .feature(.modes): ModeView(start: store.mode, onTell: nav.write)
+                case .feature(.look): LookView()
                 case .feature: AssistantStyleView()
                 }
             }

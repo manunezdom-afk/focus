@@ -178,6 +178,7 @@ struct FocusApp: App {
                     dataStore.refreshHomeReply()
                     authStore.refreshIfNeeded()
                     dataStore.resumeErrands()
+                    Task { await dataStore.refreshRest() }
                     Task { await dataStore.fetchRemoteAndMerge() }
                     dataStore.refreshSystemEvents()
                     // Con algo propuesto desde otra app se lee siempre: quizás viene de hacerlo allá.

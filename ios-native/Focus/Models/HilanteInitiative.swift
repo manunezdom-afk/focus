@@ -10,7 +10,8 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
     /// `goal` propone un rato para algo que la persona quiere lograr y `goalRecap` cuenta el domingo cómo fue.
     /// `connected` trae algo que vence hoy en otra app conectada y no está en Focus.
     /// `study` propone un rato para estudiar una prueba que viene.
-    enum Kind: String, Codable { case morningBrief, scheduleTask, eveningWrap, moveOverdue, tightAgenda, eventReminder, habit, series, connected, goal, goalRecap, study }
+    /// `rest` ofrece un día más liviano después de dormir poco.
+    enum Kind: String, Codable { case morningBrief, scheduleTask, eveningWrap, moveOverdue, tightAgenda, eventReminder, habit, series, connected, goal, goalRecap, study, rest }
 
     /// `delivered` es un mensaje sin decisión pendiente. Los demás estados
     /// describen el ciclo de una propuesta.
@@ -76,7 +77,7 @@ enum HilanteInitiativePlanner {
         tasks: [FocusTask], events: [FocusEvent], now: Date, calendar: Calendar = .current, canRemind: Bool = false,
         name: String? = nil, habits: [PersonalHabits.Weekly] = [], lead: Int = reminderLead,
         endingSeries: [DailySeries] = [], about: AboutMe = AboutMe([]), connected: [ConnectedItem] = [],
-        goal: Goals.Step? = nil, goalRecap: String? = nil, study: StudyPlan.Step? = nil
+        goal: Goals.Step? = nil, goalRecap: String? = nil, study: StudyPlan.Step? = nil, rest: RestedDay? = nil
     ) -> [HilanteInitiative] {
         let today = calendar.startOfDay(for: now), hours = about.hours(from: openingMinute, to: closingMinute)
         guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
@@ -121,6 +122,10 @@ enum HilanteInitiativePlanner {
                 proposal: .extendSeries(lastID: series.last.id), action: "Agregar 2 semanas"
             ))
         }
+
+        // Durmió poco: lo que puede esperar no se le agenda hoy, se le ofrece pasarlo a mañana.
+        let lighter = rest.flatMap { LighterDay.proposal($0, tasks: tasks, now: now, calendar: calendar) }
+        if let lighter { result.append(lighter) }
 
         // Lo mismo no se ofrece dos veces: si ya anotó estudiar para esa prueba, se le agenda su tarea; y si hoy
         // ya tiene un rato para eso, la tarea no se agenda otra vez.
@@ -182,7 +187,8 @@ enum HilanteInitiativePlanner {
         }
 
         // Un candidato por pendiente: si se descarta uno, el siguiente puede proponerse más tarde.
-        for slot in scheduleSlots(dueToday: about.keepsFree(today, calendar: calendar) ? [] : unplanned,
+        let waiting = lighter == nil ? [] : Set(LighterDay.canWait(tasks, on: now, calendar: calendar).map(\.id))
+        for slot in scheduleSlots(dueToday: about.keepsFree(today, calendar: calendar) ? [] : unplanned.filter { !waiting.contains($0.id) },
                                   agenda: agenda + about.busy(from: today, to: tomorrow, calendar: calendar), now: now,
                                   opening: hours.open, closing: closing, calendar: calendar) {
             let from = clock(slot.start, calendar), to = clock(slot.end, calendar)

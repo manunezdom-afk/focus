@@ -5307,6 +5307,8 @@ final class FocusDataStore: ObservableObject {
             if CommandLine.arguments.contains("--reset-fixture") {
                 FocusLocalStore.clearAll()
                 UserDefaults.standard.removeObject(forKey: Self.cityDeclinedKey)
+                FocusPalette.saved = CommandLine.arguments.first { $0.hasPrefix("--palette=") }
+                    .flatMap { FocusPalette(rawValue: String($0.dropFirst("--palette=".count))) } ?? .blue
                 // Como quien todavía no permite la IA, aunque otra prueba ya lo haya hecho en este simulador.
                 if CommandLine.arguments.contains("--ask-ai-consent") { NovaAIConsent.revoke() }
             }
@@ -6949,7 +6951,7 @@ final class FocusDataStore: ObservableObject {
             func fits(_ date: Date, beside extra: [Date] = []) -> Bool { ProactiveAdvice.fits(date, beside: messages + extra, limit: limit) }
             // El domingo, cómo le fue con lo que quiere lograr.
             let sunday = allowed && wantsAdvice ? [Goals.sundayTip(
-                Goals.all(in: self.aboutMe, book: self.goalBook), events: self.agendaWithSystemEvents, book: self.goalBook, now: Date()
+                Goals.all(in: self.aboutMe, book: self.goalBook), events: self.agendaWithWorkouts(.current), book: self.goalBook, now: Date()
             )].compactMap { $0 }.filter { fits($0.fireDate) && self.mode(on: $0.fireDate)?.silences(.goalRecap) != true } : []
             // Los días con un modo puesto llevan solo los consejos que ese modo deja pasar.
             @MainActor func advice(_ kinds: Set<ProactiveAdvice.Kind>) -> [ProactiveAdvice] {
@@ -7993,17 +7995,58 @@ final class FocusDataStore: ObservableObject {
         FreeTime.days(events: events + systemEvents, tasks: tasks, about: about, now: NovaResponder.referenceNow, calendar: .current)
     }
 
+    // MARK: - Salud
+
+    /// Cómo durmió y cuánto entrenó, si quiso que Focus lo mire. No se guarda ni sale del iPhone.
+    var rest: RestedDay? { settings.usesHealth == true ? HealthReader.shared.rest : nil }
+
+    /// Encenderlo pide el permiso de Salud; apagarlo olvida lo leído. `false` si el permiso no se pudo pedir.
+    @discardableResult
+    func useHealth(_ on: Bool) async -> Bool {
+        guard on else {
+            updateSettings { $0.usesHealth = nil }
+            HealthReader.shared.forget()
+            return true
+        }
+        guard await HealthReader.shared.ask() else { return false }
+        updateSettings { $0.usesHealth = true }
+        await refreshRest()
+        return true
+    }
+
+    func refreshRest(now: Date = NovaResponder.referenceNow) async {
+        guard settings.usesHealth == true, HealthReader.isAvailable else { return }
+        let before = HealthReader.shared.rest
+        await HealthReader.shared.refresh(now: now)
+        guard HealthReader.shared.rest != before else { return }
+        objectWillChange.send()
+        refreshHilanteInitiativesIfAutomatic()
+    }
+
     // MARK: - Metas
 
     func goalProgress(about: AboutMe? = nil, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> [Goals.Progress] {
-        Goals.progress(Goals.all(in: about ?? aboutMe, book: goalBook), events: agendaWithSystemEvents, book: goalBook, now: now, calendar: calendar)
+        Goals.progress(Goals.all(in: about ?? aboutMe, book: goalBook), events: agendaWithWorkouts(calendar), book: goalBook, now: now, calendar: calendar)
+    }
+
+    private func agendaWithWorkouts(_ calendar: Calendar) -> [FocusEvent] {
+        let agenda = agendaWithSystemEvents
+        return agenda + RecordedWorkout.missing(rest?.workouts ?? [], from: agenda, calendar: calendar)
+    }
+
+    /// Si en la cuenta de esa meta, o de alguna, hay algo que solo está en Salud.
+    private func usesHealth(_ progress: [Goals.Progress]) -> Bool {
+        let known = Set((rest?.workouts ?? []).map(\.id))
+        return progress.contains { item in (item.done + item.skipped).contains { known.contains($0.id) } }
     }
 
     private func nextGoalStep(about: AboutMe, now: Date, calendar: Calendar) -> Goals.Step? {
         let progress = goalProgress(about: about, now: now, calendar: calendar)
         guard !progress.isEmpty else { return nil }
         let days = FreeTime.days(events: agendaWithSystemEvents, tasks: [], about: about, now: now, calendar: calendar)
-        return Goals.step(progress, days: days, best: about.bestPart?.hours, initiatives: hilanteInitiatives, now: now, calendar: calendar)
+        var step = Goals.step(progress, days: days, best: about.bestPart?.hours, initiatives: hilanteInitiatives, now: now, calendar: calendar)
+        if let found = step { step?.usesHealth = usesHealth([found.progress]) }
+        return step
     }
 
     /// El próximo rato de la semana donde cabe esta meta.
@@ -8123,8 +8166,8 @@ final class FocusDataStore: ObservableObject {
         // Con el día libre también cuenta la idea que se ve en Hoy.
         let isFree = DayBriefing.agenda(agenda, from: now, day: calendar.startOfDay(for: now), calendar: calendar).isEmpty
         for initiative in isFree ? quietDayProposals(now: now, calendar: calendar) : deskProposals(now: now, calendar: calendar) {
-            guard let decision = FocusDesk.decision(initiative, tasks: tasks, events: agenda, goals: goals, now: now, calendar: calendar),
-                  let text = DayBriefing.suggestion(initiative, decision: decision, now: now, calendar: calendar) else { continue }
+            guard let decision = FocusDesk.decision(initiative, tasks: tasks, events: agenda, goals: goals, rest: rest, now: now, calendar: calendar),
+                  let text = DayBriefing.suggestion(initiative, decision: decision, rest: rest, now: now, calendar: calendar) else { continue }
             said = (initiative, decision, text)
             break
         }
@@ -8573,15 +8616,18 @@ final class FocusDataStore: ObservableObject {
     private func initiativeCandidates(events twoDays: [FocusEvent], endingSeries: [DailySeries], about: AboutMe, now: Date, calendar: Calendar) -> [HilanteInitiative] {
         let known = Set(hilanteInitiatives.map(\.id)).union(HilanteInitiativePlanner.declinedTheNightBefore(hilanteInitiatives))
         let mode = mode(on: now, calendar: calendar)
+        // Ya le dije que durmió poco y decidió: el resto del día se propone como siempre.
+        let rest = known.contains(LighterDay.id(now)) ? nil : self.rest
+        let week = goalProgress(about: about, now: now, calendar: calendar)
         return HilanteInitiativePlanner.candidates(
             tasks: mode?.hidesTasks == true ? [] : tasks, events: twoDays, now: now, calendar: calendar, canRemind: canRemind, name: personName,
             habits: settings.habitProposalsOn ? learnedHabits(now: now, calendar: calendar) : [],
             lead: HilanteInitiativePlanner.lead(usual: usualReminderLead(now: now, calendar: calendar)),
             endingSeries: endingSeries, about: about,
             connected: connections.justRead(now: now),
-            goal: nextGoalStep(about: about, now: now, calendar: calendar),
-            goalRecap: Goals.recap(goalProgress(about: about, now: now, calendar: calendar), now: now, calendar: calendar),
-            study: nextStudyStep(about: about, now: now, calendar: calendar)
+            goal: rest?.isShort == true ? nil : nextGoalStep(about: about, now: now, calendar: calendar),
+            goalRecap: Goals.recap(week, usesHealth: usesHealth(week), now: now, calendar: calendar),
+            study: nextStudyStep(about: about, now: now, calendar: calendar), rest: rest
         ).filter { !known.contains($0.id) && mode?.silences($0.kind) != true }
     }
 

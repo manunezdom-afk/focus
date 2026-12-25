@@ -43,6 +43,8 @@ enum Goals {
     struct Step: Equatable {
         let progress: Progress
         let slot: DateInterval
+        /// La cuenta incluye algo de Salud: en la conversación, que se le manda al asistente, no se dice.
+        var usesHealth = false
     }
 
     // MARK: Cuáles son
@@ -176,10 +178,12 @@ enum Goals {
 
     static func message(_ step: Step, now: Date, calendar: Calendar = .current) -> String {
         let item = step.progress, goal = item.goal
+        let free = "\(calendar.isDate(step.slot.start, inSameDayAs: now) ? "Hoy" : "Mañana") a las \(HilanteInitiativePlanner.clock(step.slot.start, calendar)) tienes libre: "
+            + "¿agendo \(FreeTime.length(goal.minutes)) de «\(goal.block)»?"
+        guard !step.usesHealth else { return "\(goal.phrase). \(free)" }
         let ahead = item.planned.isEmpty ? "" : " y \(item.planned.count) en tu agenda"
-        let day = calendar.isDate(step.slot.start, inSameDayAs: now) ? "Hoy" : "Mañana"
         let week = item.done.isEmpty && item.planned.isEmpty ? "Esta semana todavía no tienes un rato para eso" : "Esta semana llevas \(item.done.count) de \(goal.perWeek)\(ahead)"
-        return "\(goal.phrase). \(week). \(day) a las \(HilanteInitiativePlanner.clock(step.slot.start, calendar)) tienes libre: ¿agendo \(FreeTime.length(goal.minutes)) de «\(goal.block)»?"
+        return "\(goal.phrase). \(week). \(free)"
     }
 
     // MARK: El domingo
@@ -197,8 +201,9 @@ enum Goals {
     }
 
     /// El domingo desde las 17:00, en la conversación y en Hoy.
-    static func recap(_ progress: [Progress], now: Date, calendar: Calendar = .current) -> String? {
+    static func recap(_ progress: [Progress], usesHealth: Bool = false, now: Date, calendar: Calendar = .current) -> String? {
         guard !progress.isEmpty, calendar.component(.weekday, from: now) == 1, calendar.component(.hour, from: now) >= 17 else { return nil }
+        guard !usesHealth else { return "Cerró tu semana. Cómo te fue con cada meta está en Agenda › Libre › Tus metas." }
         let reached = progress.filter(\.isReached).count
         let end = reached == progress.count ? "Cumpliste todo lo que te propusiste."
             : progress.contains { !$0.done.isEmpty } ? "Mañana empieza otra semana: te propongo los ratos que faltan."

@@ -20,6 +20,7 @@ enum WhatsNew {
 
     /// De lo más nuevo a lo más viejo.
     static let releases = [
+        Release(build: 89, features: [.look]),
         Release(build: 88, features: [.voice],
                 note: "Además, la barra que se mueve mientras busco algo ya no va a tirones, y el despertador que ya sonó no queda como vencido en Hoy."),
         Release(build: 87, features: [.quietDay]),
@@ -39,10 +40,11 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable {
-        case voice, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case look, voice, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
 
         var title: String {
             switch self {
+            case .look: return "Focus en tu color"
             case .voice: return "Tu día en voz alta"
             case .quietDay: return "Ideas para un día libre"
             case .modes: return "Vacaciones o semana de pruebas"
@@ -60,6 +62,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .look: return "Siete colores para la app y los widgets, y un ícono que haga juego en tu pantalla de inicio."
             case .voice: return "En medio minuto te cuento qué tienes y qué conviene mover. Toca «Escuchar» en Hoy. En Ajustes puedes pedirme que te lo cuente al despertar."
             case .quietDay: return "Cuando no tienes nada en la agenda, Hoy te propone qué avanzar, te muestra lo que viene en la semana y te deja a un toque lo que puedes pedirme."
             case .modes: return "Elige un modo por unos días y cambio cuánto te escribo, a qué hora y sobre qué. Antes de tus pruebas te busco los ratos para estudiar. Está en Hoy, en el botón +, o dime «estoy de vacaciones hasta el domingo»."
@@ -77,6 +80,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .look: return "paintpalette"
             case .voice: return "speaker.wave.2"
             case .quietDay: return "sun.horizon"
             case .modes: return "beach.umbrella"
@@ -93,7 +97,7 @@ enum WhatsNew {
         }
 
         /// Lo demás ya está a la vista en las pestañas: ahí no hay nada que abrir.
-        var opensPage: Bool { [.modes, .birthdays, .topics, .goals, .style].contains(self) }
+        var opensPage: Bool { [.look, .modes, .birthdays, .topics, .goals, .style].contains(self) }
     }
 
     /// La última build que tiene algo que contar.

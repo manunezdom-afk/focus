@@ -220,11 +220,11 @@ struct WidgetPalette {
     var primary: Color { fullColor ? Self.adaptive(0x192238, 0xF0F3FC) : .primary }
     var secondary: Color { fullColor ? Self.adaptive(0x56627A, 0xAFBBD2) : .secondary }
     var accent: Color { fullColor ? Self.blue : .primary }
-    var lavender: Color { fullColor ? Self.adaptive(0x7050BA, 0xC3B4FF) : .primary }
+    var lavender: Color { fullColor ? Self.chosen(\.second) : .primary }
     var success: Color { fullColor ? Self.adaptive(0x187344, 0x7AD6AA) : .primary }
     var danger: Color { fullColor ? Self.adaptive(0xBB3344, 0xFF97A6) : .primary }
     var hairline: Color { fullColor ? Self.adaptive(0xDAE1F0, 0x36425C) : Color.primary.opacity(0.25) }
-    var chip: Color { fullColor ? Self.adaptive(0xEAF0FA, 0x252E43) : Color.primary.opacity(0.14) }
+    var chip: Color { fullColor ? Self.chosen(\.quiet) : Color.primary.opacity(0.14) }
 
     /// El color del tipo de actividad: el mismo de la línea en Hoy y Agenda.
     func kind(_ raw: String, tint: String? = nil) -> Color {
@@ -260,10 +260,16 @@ struct WidgetPalette {
         }
     }
 
-    static let blue = adaptive(0x3554CC, 0xA7BBFF)
+    /// El color que la persona eligió en la app.
+    static var blue: Color { chosen(\.accent) }
     static let canvas = adaptive(0xFFFFFF, 0x0D111C)
-    static let glowBlue = adaptive(0xC4D9FF, 0x203D88)
-    static let glowIris = adaptive(0xE3D9FF, 0x413078)
+    static var glowBlue: Color { chosen(\.glow) }
+    static var glowIris: Color { chosen(\.halo) }
+
+    private static func chosen(_ pick: (FocusPalette.Tones) -> (light: Int, dark: Int)) -> Color {
+        let tone = pick(FocusPalette.saved.tones)
+        return adaptive(UInt32(tone.light), UInt32(tone.dark))
+    }
 
     static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in rgb(traits.userInterfaceStyle == .dark ? dark : light) })

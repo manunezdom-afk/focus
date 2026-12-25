@@ -589,7 +589,7 @@ struct FlowingLight: UIViewRepresentable {
             (clipsToBounds, isUserInteractionEnabled) = (true, false)
             (lights.startPoint, lights.endPoint) = (CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5))
             layer.addSublayer(lights)
-            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (track: Track, _: UITraitCollection) in track.paint() }
+            registerForTraitChanges(FocusPalette.traits) { (track: Track, _: UITraitCollection) in track.paint() }
         }
 
         required init?(coder: NSCoder) { nil }

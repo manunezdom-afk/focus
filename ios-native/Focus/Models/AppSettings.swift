@@ -204,6 +204,9 @@ struct AppSettings: Codable, Hashable {
     /// La voz que eligió. nil: la mejor en español que tenga el iPhone.
     var dayVoice: String?
 
+    /// Mirar en Salud cuánto durmió y si entrenó. nil: no.
+    var usesHealth: Bool?
+
     /// Avisar a qué hora salir para llegar a tiempo. nil: todavía no se le ofreció; usa la
     /// ubicación, así que nunca se enciende solo.
     var leaveAlertsEnabled: Bool?

@@ -90,7 +90,7 @@ struct FocusDeskView: View {
         let notes = FocusDesk.notes(store.dayNotes.notes, opinions: store.dayNotes.opinions ?? [], now: now)
         return Content(
             choices: store.isNovaTyping ? [] : store.deskProposals(now: now).compactMap { initiative in
-                FocusDesk.decision(initiative, tasks: store.tasks, events: agenda, goals: goals, now: now).map { Choice(initiative: initiative, decision: $0) }
+                FocusDesk.decision(initiative, tasks: store.tasks, events: agenda, goals: goals, rest: store.rest, now: now).map { Choice(initiative: initiative, decision: $0) }
             },
             notes: notes,
             schedulable: Set(notes.filter { FocusDesk.canSchedule($0, events: agenda, now: now) }.map(\.id)),

@@ -233,8 +233,7 @@ final class AlarmService {
             attributes: AlarmAttributes(
                 presentation: AlarmPresentation(alert: alert, countdown: AlarmPresentation.Countdown(title: title)),
                 metadata: FocusAlarmMetadata(),
-                // El azul de la marca, en un color fijo que se puede guardar.
-                tintColor: Color(red: 0.62, green: 0.69, blue: 1)),
+                tintColor: FocusPalette.saved.fixedAccent),
             // Al detenerla o posponerla se quita el respaldo de Focus.
             stopIntent: StopFocusAlarmIntent(alarm: alarm.id, event: alarm.eventID),
             secondaryIntent: SnoozeFocusAlarmIntent(alarm: alarm.id, event: alarm.eventID))

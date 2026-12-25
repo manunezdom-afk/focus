@@ -19,7 +19,7 @@ enum FocusDesk {
 
     static let decisionLimit = 5
 
-    static func decision(_ initiative: HilanteInitiative, tasks: [FocusTask], events: [FocusEvent], goals: [Goals.Progress],
+    static func decision(_ initiative: HilanteInitiative, tasks: [FocusTask], events: [FocusEvent], goals: [Goals.Progress], rest: RestedDay? = nil,
                          now: Date, calendar: Calendar = .current) -> Decision? {
         guard let proposal = initiative.proposal else { return nil }
         switch proposal {
@@ -44,6 +44,12 @@ enum FocusDesk {
             guard let first = moving.first else { return nil }
             let late = initiative.kind == .moveOverdue
             let action = "Pasar a \(calendar.isDate(day, inSameDayAs: now) ? "hoy" : "mañana")"
+            if initiative.kind == .rest {
+                // «Dormiste casi cinco horas. Comprar pan y Pagar la luz pueden esperar.»
+                return Decision(id: initiative.id, title: "Un día más liviano",
+                                why: [rest?.reason, "\(list(moving.map(\.title))) \(moving.count == 1 ? "puede" : "pueden") esperar."].compactMap { $0 }.joined(separator: " "),
+                                action: action)
+            }
             guard moving.count > 1 else {
                 return Decision(id: initiative.id, title: first.title, why: late ? "Quedó atrasada." : "Quedó sin hacer hoy.", action: action)
             }
