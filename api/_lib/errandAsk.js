@@ -15,21 +15,56 @@ const accepted = (message, history) => {
   const last = history?.at?.(-1)
   return last?.role === 'assistant' && /\b(?:busque|averigue|compare|cotice|te (?:lo |los |las )?busco|buscarte|averiguarte)\b[^?]*\?/.test(norm(last.content)) && String(message).length <= 160 && accepts.test(norm(message))
 }
-export const asksErrand = (message, history = []) => asks.test(norm(message)) || accepted(message, history)
+/** Lo último que escribió Focus es el dato que le falta para un encargo (`Errands.message`). */
+const awaitsAnswer = history => { const last = history?.at?.(-1); return last?.role === 'assistant' && /^\s*para seguir con tu encargo .{0,160}me falta un dato:/s.test(norm(last.content)) }
+/** Lo pidió, Focus le preguntó algo antes de empezar y ahora lo contesta: «del 10 al 14, hasta 60 mil». */
+const completes = (message, history) => {
+  const [before, last] = (history || []).slice(-2)
+  return last?.role === 'assistant' && before?.role === 'user' && /\?\s*$/.test(last.content) && asks.test(norm(before.content))
+    && !/^\s*(?:si|no|dale|ya|ok(?:ay)?|bueno|gracias|no,? gracias)\W*$/.test(norm(message))
+}
+export const asksErrand = (message, history = []) => asks.test(norm(message)) || accepted(message, history) || awaitsAnswer(history) || completes(message, history)
 /** «Cancela el encargo», «ya no busques el regalo», «deja de vigilar el partido». */
 export const dropsErrand = message => /\b(?:cancela|quita|borra|elimina|olvida|saca|deja de (?:buscar|vigilar|revisar|mirar|averiguar|avisarme)|ya no (?:busques|vigiles|revises|averigues|me avises|hace falta|quiero)|no (?:busques|sigas buscando|me avises))\b/.test(norm(message))
 
-/** El encargo tal como lo pidió, listo para trabajarlo. `null` si no pidió ninguno. */
-export function errandMemory(action, { message, history = [] }) {
-  if (!isErrandKey(action?.memoryKey) || !asksErrand(message, history)) return null
-  const value = String(action.memoryValue || '').replace(/^\s*(?:encargo|busca)\s*:\s*/i, '').replace(/[*_`#[\]]+/g, '').replace(/\s+/g, ' ').trim()
-  if (value.length < 6 || value.length > 400) return null
-  return { key: `encargo_${norm(action.memoryKey).replace(/^encargo[_ ]/, '').replace(/[^a-z0-9ñ]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'nuevo'}`, value, category: 'preference' }
+/** «Avísame si cambia la hora del partido»: sin eso solo se buscaría la hora, y no se vigilaría. */
+function withAlert(value, message) {
+  const wish = /\bav[ií]s(?:a|ame|ar|arme|es)\s+(?:si|cuando|apenas|en cuanto)\b[^.;!?¿\n]{3,120}/i.exec(String(message))?.[0].trim()
+  if (!wish || /\bavis/.test(norm(value))) return value
+  const words = text => new Set(norm(text).split(/[^a-z0-9]+/).filter(word => word.length > 4)), said = words(wish)
+  if (![...words(value)].some(word => said.has(word))) return value
+  return `${value.replace(/[.\s]+$/, '')}. ${wish.charAt(0).toUpperCase()}${wish.slice(1)}.`
 }
+
+/** El estado con que la app lo nombra (`Errands.lines`) no es parte de lo que pidió. */
+const withoutState = value => value.replace(/\s*\b(?:lo estoy buscando\.|falta hacerlo\.|me falta un dato:|ya est[aá], con sus p[aá]ginas|no encontr[eé] algo que sirva\.|no se resuelve buscando en internet\.|lo vigilo\.).*$/i, '')
+
+/** «Buscas un gimnasio» → «Un gimnasio»; «la hermana de la persona» → «tu hermana». */
+const spoken = value => value.replace(/^\s*(?:buscas|quieres|necesitas)\s+(?:(?:saber|averiguar|encontrar|buscar|comprar)\s+)?(?=\S)/i, '')
+  .replace(/\b(?:el|la|los|las) (\p{L}+) de la persona\b/giu, (_, who) => `${/s$/i.test(who) ? 'tus' : 'tu'} ${who}`)
+  .replace(/^\p{Ll}/u, letter => letter.toUpperCase())
+
+/** El encargo tal como lo pidió, listo para trabajarlo. `null` si no pidió ninguno. `before` es el que ya tenía con esa clave. */
+export function errandMemory(action, { message, history = [], before = null }) {
+  if (!isErrandKey(action?.memoryKey) || (!before && !asksErrand(message, history))) return null
+  let value = String(action.memoryValue || '').replace(/^\s*(?:encargo|busca)\s*:\s*/i, '').replace(/[*_`#[\]]+/g, '').replace(/\s+/g, ' ').trim()
+  value = spoken(withoutState(value))
+  if (value.length < 6 || value.length > 400) return null
+  // Nombrar uno que ya va en camino no lo cambia; agregarle un dato, sí.
+  if (before && !asksErrand(message, history) && norm(before.value).startsWith(norm(value).replace(/[.\s]+$/, ''))) return null
+  value = withAlert(value, message).slice(0, 400)
+  return { key: before?.key || `encargo_${norm(action.memoryKey).replace(/^encargo[_ ]/, '').replace(/[^a-z0-9ñ]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'nuevo'}`, value, category: 'preference' }
+}
+
+const ASK = ' Si pide (o acepta) que busques, averigües, compares o cotices algo que está en internet: productos, precios, lugares, horarios, trámites; si lo pregunta y no lo sabes al día («¿dónde compro…?», «¿cuánto cuesta…?», «¿está abierto…?»); o si quiere que le avises cuando algo público cambie→mode=chat_with_action con save_memory, uno por cada cosa distinta que haya que averiguar (dos cosas=dos): memoryKey=encargo_<tema>, memoryValue=el encargo completo como se lo dejarías a alguien, empezando por la cosa misma («Un regalo para…», «Cuánto cuesta…»): para qué o para quién, presupuesto, ciudad, fechas y gustos que dijo, sin inventar ni escribir «la persona». userConfirmationText="": Focus ya dice que se encarga y le avisa cuando lo tenga; no des tú opciones, precios, enlaces ni datos de memoria. Si además pregunta o pide otra cosa, hazla también. No preguntes lo que se puede buscar sin saber. Lo de su propia agenda («búscame un rato libre») y lo que sabes de sobra se contesta como siempre: no es un encargo.'
+const ANSWER = ' Acabas de preguntarle un dato para un encargo que ya tienes (memories encargo_…). Si su mensaje lo contesta→mode=chat_with_action con un save_memory: la MISMA memoryKey y memoryValue=el encargo completo con ese dato; userConfirmationText="": Focus ya dice que sigue. Si habla de otra cosa, contéstala como siempre.'
+const DROP = ' Si pide cancelar un encargo que tienes (memories encargo_…) o que dejes de vigilarlo→mode=chat_with_action con forget_memory y su memoryKey exacta, sin pedir que confirme; userConfirmationText="".'
+const STATUS = ' Las memories encargo_… son búsquedas que haces TÚ (Focus) en internet por la persona, con su estado. No son tareas suyas ni algo que tenga que comprar o hacer ella: si pregunta cómo van, dile ese estado en una frase (que sigues en eso, qué dato falta o que ya está en la pestaña Focus), sin prometer avisos. Si agrega o cambia un dato de una (fechas, presupuesto, gustos, lugar)→mode=chat_with_action con save_memory: la MISMA memoryKey y memoryValue=el encargo completo con ese cambio; userConfirmationText="".'
 
 /** Va justo antes del mensaje, solo si viene al caso y la app sabe hacer encargos. */
 export function errandNote(message, memories = [], history = []) {
-  if (memories.some(line => isErrandKey(line)) && dropsErrand(message)) return ' Si pide cancelar un encargo que tienes (memories encargo_…) o que dejes de vigilarlo→mode=chat_with_action con forget_memory y su memoryKey exacta, sin pedir que confirme; userConfirmationText="".'
-  if (!asksErrand(message, history)) return ''
-  return ' Si pide (o acepta que le hagas) buscar, averiguar, comparar o cotizar algo que está en internet: productos, precios, lugares, horarios, trámites; o que le avises si algo público cambia→mode=chat_with_action con un save_memory por encargo: memoryKey=encargo_<tema>, memoryValue=el encargo completo como se lo dejarías a otra persona: qué, para qué o para quién, presupuesto, ciudad, fechas y gustos que dijo, sin inventar. userConfirmationText="": Focus ya dice que se encarga y le avisa cuando lo tenga; no des tú opciones, precios, enlaces ni datos de memoria. Si además pregunta o pide otra cosa, hazla también. No preguntes lo que se puede buscar sin saber. Lo de su propia agenda («búscame un rato libre») y lo que sabes de sobra se contesta como siempre: no es un encargo.'
+  const has = memories.some(line => isErrandKey(line)), status = has ? STATUS : ''
+  if (has && dropsErrand(message)) return DROP + status
+  if (awaitsAnswer(history)) return ANSWER + status
+  return (asksErrand(message, history) ? ASK : '') + status
 }

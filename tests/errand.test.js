@@ -215,14 +215,41 @@ test('se entiende cuándo le deja un encargo', () => {
   for (const text of ['Búscame un regalo para mi hermana, hasta 30 mil', 'averigua cuánto cuesta renovar el pasaporte', 'compárame gimnasios cerca de mi casa', '¿cuánto cuestan las entradas para la Quinta?', 'dónde compro zapatillas baratas', 'a qué hora cierra el Jumbo hoy', 'avísame si baja de precio el iPhone', 'dime cuando abran las inscripciones', 'encárgate de encontrar un gásfiter', 'cotízame un pasaje a Lima']) assert.ok(asksErrand(text), text)
   for (const text of ['agenda reunión mañana a las 9', '¿qué tengo hoy?', 'estoy cansado', 'recuérdame comprar pan', 'mueve la reunión a las 5']) assert.ok(!asksErrand(text), text)
   const offer = [{ role: 'assistant', content: '¿Quieres que te busque opciones cerca de tu casa?' }]
+  const asked = [{ role: 'user', content: 'Búscame hoteles baratos en La Serena para febrero' }, { role: 'assistant', content: '¿Qué fechas quieres y cuánto quieres gastar por noche?' }]
+  assert.ok(asksErrand('del 10 al 14, hasta 60 mil', asked)); assert.ok(!asksErrand('no', asked)); assert.ok(!asksErrand('del 10 al 14, hasta 60 mil', asked.slice(1)))
+  assert.equal(errandMemory({ memoryKey: 'encargo_hoteles', memoryValue: 'Hoteles en La Serena del 10 al 14 de febrero para 2, hasta $60.000 la noche' }, { message: 'del 10 al 14, hasta 60 mil', history: asked }).key, 'encargo_hoteles')
   assert.ok(asksErrand('dale', offer)); assert.ok(!asksErrand('dale')); assert.ok(!asksErrand('no, gracias', offer))
   assert.ok(dropsErrand('ya no busques el regalo')); assert.ok(!dropsErrand('busca otro regalo'))
   assert.match(errandNote('búscame un regalo'), /encargo_<tema>/)
   assert.match(errandNote('cancela lo del regalo', ['encargo_regalo: Regalo para tu hermana']), /forget_memory/)
+  assert.match(errandNote('¿cómo va lo del regalo?', ['encargo_regalo: Un regalo para tu hermana. Lo estoy buscando.']), /búsquedas que haces TÚ/)
+  // «Avísame si cambia» no se pierde aunque la IA solo anote qué mirar; y no se le pega a otro encargo.
+  const wish = 'búscame un hotel en Pucón y avísame si cambia la hora del partido del sábado'
+  assert.equal(errandMemory({ memoryKey: 'encargo_partido', memoryValue: 'La hora del partido del sábado' }, { message: wish }).value, 'La hora del partido del sábado. Avísame si cambia la hora del partido del sábado.')
+  assert.equal(errandMemory({ memoryKey: 'encargo_hotel', memoryValue: 'Un hotel en Pucón' }, { message: wish }).value, 'Un hotel en Pucón')
+  assert.equal(errandMemory({ memoryKey: 'encargo_partido', memoryValue: 'Avisar si cambia la hora del partido' }, { message: wish }).value, 'Avisar si cambia la hora del partido')
+  // Contestar lo que faltaba sigue el mismo encargo, aunque el mensaje sea una sola palabra.
+  const question = [{ role: 'assistant', content: 'Para seguir con tu encargo «Un gimnasio con piscina» me falta un dato: ¿En qué comuna lo buscas?' }]
+  assert.match(errandNote('en Ñuñoa', ['encargo_un_gimnasio_con_piscina: Un gimnasio con piscina.'], question), /MISMA memoryKey/)
+  assert.deepEqual(errandMemory({ memoryKey: 'encargo_un_gimnasio_con_piscina', memoryValue: 'Un gimnasio con piscina en Ñuñoa' }, { message: 'en Ñuñoa', history: question }),
+    { key: 'encargo_un_gimnasio_con_piscina', value: 'Un gimnasio con piscina en Ñuñoa', category: 'preference' })
+  assert.equal(errandMemory({ memoryKey: 'encargo_x', memoryValue: 'Un gimnasio' }, { message: 'en Ñuñoa', history: [{ role: 'assistant', content: '¿En qué te ayudo?' }] }), null)
   assert.equal(errandNote('hola'), '')
+  const said = memoryValue => errandMemory({ memoryKey: 'encargo_x', memoryValue }, { message: 'búscame eso' }).value
+  assert.equal(said('Buscas un gimnasio con piscina en Ñuñoa'), 'Un gimnasio con piscina en Ñuñoa')
+  assert.equal(said('Quieres saber cuánto cuesta el pasaporte'), 'Cuánto cuesta el pasaporte')
+  assert.equal(said('Un regalo para Ana, la hermana de la persona, hasta $20.000'), 'Un regalo para Ana, tu hermana, hasta $20.000')
+  assert.equal(said('Juguetes para los hijos de la persona'), 'Juguetes para tus hijos')
+  // Agregarle un dato al que ya va en camino lo cambia; nombrarlo, no.
+  const going = { key: 'encargo_hoteles_en_la_serena', value: 'Hoteles en La Serena para febrero. Lo estoy buscando.' }
+  assert.match(errandNote('del 10 al 14, hasta 60 lucas', [`${going.key}: ${going.value}`]), /MISMA memoryKey y memoryValue/)
+  assert.deepEqual(errandMemory({ memoryKey: 'encargo hoteles en La Serena', memoryValue: 'Hoteles en La Serena del 10 al 14 de febrero, hasta $60.000. Lo estoy buscando.' }, { message: 'del 10 al 14, hasta 60 lucas', before: going }),
+    { key: going.key, value: 'Hoteles en La Serena del 10 al 14 de febrero, hasta $60.000.', category: 'preference' })
+  assert.equal(errandMemory({ memoryKey: going.key, memoryValue: 'Un regalo de plantas para Ana. Ya está, con sus páginas en la pestaña Focus.' }, { message: 'mejor algo de plantas', before: going }).value, 'Un regalo de plantas para Ana.')
+  assert.equal(errandMemory({ memoryKey: going.key, memoryValue: 'Hoteles en La Serena para febrero.' }, { message: '¿cómo va eso?', before: going }), null)
   assert.ok(followNote('avísame cuando juegue Colo-Colo'), 'eso ya es un tema que se sigue')
   assert.equal(followNote('búscame entradas para el partido'), '')
-  assert.deepEqual(errandMemory({ memoryKey: 'encargo Regalo Ana', memoryValue: 'Encargo: un regalo para su hermana, hasta $30.000' }, { message: 'búscame un regalo para mi hermana' }), { key: 'encargo_regalo_ana', value: 'un regalo para su hermana, hasta $30.000', category: 'preference' })
+  assert.deepEqual(errandMemory({ memoryKey: 'encargo Regalo Ana', memoryValue: 'Encargo: un regalo para su hermana, hasta $30.000' }, { message: 'búscame un regalo para mi hermana' }), { key: 'encargo_regalo_ana', value: 'Un regalo para su hermana, hasta $30.000', category: 'preference' })
   assert.equal(errandMemory({ memoryKey: 'encargo_x', memoryValue: 'un regalo' }, { message: 'hola' }), null)
 })
 

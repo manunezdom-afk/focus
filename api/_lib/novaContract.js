@@ -1957,7 +1957,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       action = { type: 'save_memory', memory: before ? { ...birthday, key: before.key } : birthday }
     } else if (a.type === 'save_memory' && isErrandKey(a.memoryKey)) {
       // Un encargo no es un dato suyo: la app lo trabaja y no lo guarda como recuerdo.
-      const memory = errandMemory(a, { message: userMessage, history })
+      const memory = errandMemory(a, { message: userMessage, history, before: knownMemory(known, a.memoryKey) })
       if (!memory) { unsaved = true; continue }
       action = { type: 'save_memory', memory }
     } else if (a.type === 'save_memory') {
