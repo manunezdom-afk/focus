@@ -10,6 +10,19 @@ class FocusUITestCase: XCTestCase {
         issue.add(picture)
         super.record(issue)
     }
+
+    /// La pestaña Focus abre en lo que tiene para la persona; la conversación está a un toque.
+    func openConversation(in app: XCUIApplication, line: UInt = #line) {
+        let tab = app.tabBars.buttons["Focus"], back = app.buttons["nova.back"], chat = app.buttons["desk.conversation"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 20), line: line)
+        tab.tap()
+        // La página que se va sigue en pantalla mientras cambia.
+        Thread.sleep(forTimeInterval: 0.8)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in back.exists || chat.exists }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, line: line)
+        if !back.exists { chat.tap() }
+        XCTAssertTrue(back.waitForExistence(timeout: 20), line: line)
+    }
 }
 
 final class FocusCoreFlowTests: FocusUITestCase {

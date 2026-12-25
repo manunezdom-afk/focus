@@ -178,3 +178,54 @@ struct NoteOpinionsView: View {
         }
     }
 }
+
+/// A quien ya conversa con Focus y no ha dicho si quiere que le escriba durante el día.
+struct DayNotesInvitation: View {
+    @EnvironmentObject private var store: FocusDataStore
+    @EnvironmentObject private var toast: ToastManager
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var answering = false
+    /// «today» o «desk».
+    let surface: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("¿Te escribo durante el día?", systemImage: "bubble.left.and.text.bubble.right")
+                .font(.subheadline.weight(.semibold))
+            Text("Hasta tres mensajes pensados para ti: cómo te fue en algo, una idea para un rato libre o algo que averigüé para lo que tienes por delante.")
+                .font(.subheadline)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Para prepararlos, al abrir Focus se envían a OpenAI tu agenda, tus tareas, parte de la conversación y lo que Focus recuerda de ti. Si Focus busca algo en internet, lo hace sin tu nombre ni tus datos.")
+                .font(.footnote)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
+            layout {
+                Button { answer(true) } label: { Text("Sí, escríbeme").focusTapTarget() }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("\(surface).daynotes.enable")
+                Button { answer(false) } label: { Text("Ahora no").focusTapTarget() }
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .accessibilityIdentifier("\(surface).daynotes.dismiss")
+            }
+            .buttonStyle(.borderless)
+            .disabled(answering)
+            .controlSize(.large)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func answer(_ enabled: Bool) {
+        guard !answering else { return }
+        answering = true
+        Task { @MainActor in
+            defer { answering = false }
+            if await store.setDayNotesEnabled(enabled), enabled { toast.success("Listo. Te escribiré durante el día") }
+        }
+    }
+}

@@ -4,11 +4,32 @@ import Foundation
 struct WebSource: Codable, Hashable {
     let title: String
     let url: String
+    /// Cuándo pasa lo que cuenta, en la hora de la persona: «2026-12-28» y «18:00». Sin eso, no tiene fecha.
+    var date: String?
+    var time: String?
 
     /// Solo páginas seguras: lo que llega de fuera no puede abrir otra cosa.
     var link: URL? {
         guard let link = URL(string: url), link.scheme?.lowercased() == "https", link.host?.contains(".") == true else { return nil }
         return link
+    }
+
+    func day(_ calendar: Calendar) -> Date? {
+        let parts = (date ?? "").split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+
+    /// Solo si se sabe la hora.
+    func moment(_ calendar: Calendar) -> Date? {
+        let parts = (time ?? "").split(separator: ":").compactMap { Int($0) }
+        guard let day = day(calendar), parts.count == 2 else { return nil }
+        return calendar.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: day)
+    }
+
+    /// Cuándo deja de servir: a su hora, o al terminar ese día.
+    func expires(_ calendar: Calendar) -> Date? {
+        moment(calendar) ?? day(calendar).flatMap { calendar.date(byAdding: .day, value: 1, to: $0) }
     }
 }
 

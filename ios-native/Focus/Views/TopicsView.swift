@@ -57,7 +57,7 @@ struct TopicsView: View {
                     Image(systemName: topic.kind.symbol).foregroundStyle(Theme.Colors.focusAccent).frame(width: 26).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(topic.name).foregroundStyle(Theme.Colors.textPrimary)
-                        Text(status(topic)).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                        Text(FollowedTopics.status(topic, seen: store.dayNotes.topicsSeen ?? [:])).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityElement(children: .combine)
@@ -159,14 +159,6 @@ struct TopicsView: View {
                 Text("Se enciende en Ajustes › Mensajes del día.").font(.subheadline)
             }
         }
-    }
-
-    private func status(_ topic: FollowedTopics.Topic) -> String {
-        guard let seen = store.dayNotes.topicsSeen?[topic.id.uuidString] else { return "Lo miro la próxima vez que prepare tus mensajes" }
-        let calendar = Calendar.current
-        if calendar.isDateInToday(seen) { return "Lo miré hoy" }
-        if calendar.isDateInYesterday(seen) { return "Lo miré ayer" }
-        return "Lo miré el \(DateFormatters.weekdayDay.string(from: seen).lowercased())"
     }
 
     private func add() {

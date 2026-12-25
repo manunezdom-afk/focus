@@ -80,7 +80,7 @@ final class AssistantUpgradeUITests: FocusUITestCase {
         XCTAssertTrue(element("nova.proposal").waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Cumpleaños de Sofía'")).firstMatch.exists, app.debugDescription)
         screenshot("Propuesta desde una foto")
-        app.tabBars.buttons["Focus"].tap()
+        openConversation(in: app)
         let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Tú: Una foto que dice'")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 20))
         screenshot("La foto en la conversación")

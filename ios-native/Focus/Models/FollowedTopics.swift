@@ -85,6 +85,14 @@ enum FollowedTopics {
         }
     }
 
+    /// Cuándo lo miró por última vez.
+    static func status(_ topic: Topic, seen: [String: Date], now: Date = Date(), calendar: Calendar = .current) -> String {
+        guard let last = seen[topic.id.uuidString] else { return "Lo miro la próxima vez que prepare tus mensajes" }
+        if calendar.isDate(last, inSameDayAs: now) { return "Lo miré hoy" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(last, inSameDayAs: yesterday) { return "Lo miré ayer" }
+        return "Lo miré el \(DateFormatters.weekdayDay.string(from: last).lowercased())"
+    }
+
     enum Problem: Error, Equatable {
         case tooMany, sensitive, tooLong, notSaved
 

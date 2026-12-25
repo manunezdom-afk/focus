@@ -1,0 +1,242 @@
+import XCTest
+@testable import Focus
+
+/// La portada de la pestaña Focus: cómo se cuenta cada propuesta, qué se ve de lo que averiguó y lo que
+/// sigue de cerca, y que decidir ahí se pueda deshacer.
+@MainActor
+final class FocusDeskTests: XCTestCase {
+    private var directory: URL!
+    private let calendar = Calendar.current
+
+    override func setUp() async throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("FocusDesk-" + UUID().uuidString)
+        FocusLocalStore.useTestingDirectory(directory)
+    }
+
+    override func tearDown() async throws {
+        NovaResponder.testReferenceDate = nil
+        FocusLocalStore.flush()
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// Marzo de 2026: el 10 es martes.
+    private func at(_ hour: Int, _ minute: Int = 0, day: Int = 10) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 3, day: day, hour: hour, minute: minute))!
+    }
+
+    private func proposal(_ proposal: HilanteInitiative.Proposal, _ kind: HilanteInitiative.Kind, message: String = "", action: String? = nil) -> HilanteInitiative {
+        HilanteInitiative(id: UUID().uuidString, kind: kind, message: message, proposal: proposal, actionLabel: action, createdAt: at(9), status: .pending)
+    }
+
+    private func decision(_ initiative: HilanteInitiative, tasks: [FocusTask] = [], events: [FocusEvent] = [], goals: [Goals.Progress] = [], now: Date? = nil) -> FocusDesk.Decision? {
+        FocusDesk.decision(initiative, tasks: tasks, events: events, goals: goals, now: now ?? at(10), calendar: calendar)
+    }
+
+    // MARK: Cómo se cuenta cada propuesta
+
+    func testEachProposalSaysWhatWhenAndWhy() throws {
+        let study = FocusTask(title: "Estudiar", dueDate: at(0), dueTime: at(18)), pay = FocusTask(title: "Pagar la luz", dueDate: at(0, day: 9))
+        let bread = FocusTask(title: "Comprar pan", dueDate: at(0, day: 8)), water = FocusTask(title: "Regar", dueDate: at(0, day: 7))
+        let schedule = try XCTUnwrap(decision(proposal(.scheduleTask(taskID: study.id, start: at(15), end: at(16)), .scheduleTask), tasks: [study]))
+        XCTAssertEqual(schedule.title, "Estudiar")
+        XCTAssertEqual(schedule.when, "Hoy, de 15:00 a 16:00")
+        XCTAssertEqual(schedule.why, "Vence hoy a las 18:00 y ese rato lo tienes libre.")
+        XCTAssertEqual(schedule.slot, DateInterval(start: at(15), end: at(16)))
+        XCTAssertNil(decision(proposal(.scheduleTask(taskID: UUID(), start: at(15), end: at(16)), .scheduleTask)), "Sin la tarea no hay nada que decidir")
+
+        let habit = try XCTUnwrap(decision(proposal(.addHabit(title: "Entrenar", start: at(20), end: nil, section: .entrenamiento, isReminder: false, reminderOffsets: []), .habit)))
+        XCTAssertEqual([habit.when, habit.why], ["Hoy a las 20:00", "Los martes lo haces a esta hora."])
+
+        let late = try XCTUnwrap(decision(proposal(.moveTasks(taskIDs: [pay.id], to: at(0)), .moveOverdue), tasks: [pay]))
+        XCTAssertEqual([late.title, late.why, late.action], ["Pagar la luz", "Quedó atrasada.", "Pasar a hoy"])
+        XCTAssertNil(late.slot, "Mover de día no tiene otra hora")
+        let several = try XCTUnwrap(decision(proposal(.moveTasks(taskIDs: [pay.id, bread.id, water.id], to: at(0, day: 11)), .eveningWrap), tasks: [pay, bread, water]))
+        XCTAssertEqual([several.title, several.why, several.action], ["3 tareas de hoy sin hacer", "Pagar la luz, Comprar pan y 1 más", "Pasar a mañana"])
+
+        let match = FocusEvent(title: "Fútbol", startTime: at(21), endTime: at(22))
+        let remind = try XCTUnwrap(decision(proposal(.remind(eventID: match.id, minutes: 30), .eventReminder), events: [match]))
+        XCTAssertEqual([remind.title, remind.when, remind.action], ["Fútbol", "Hoy a las 21:00", "Avisarme 30 min antes"])
+
+        let pill = FocusEvent(title: "Pastilla", startTime: at(8, day: 12), isReminder: true)
+        let series = try XCTUnwrap(decision(proposal(.extendSeries(lastID: pill.id), .series, action: "Agregar 2 semanas"), events: [pill]))
+        XCTAssertEqual([series.title, series.when, series.action], ["Pastilla", "Termina el jueves", "Agregar 2 semanas"])
+
+        let elsewhere = try XCTUnwrap(decision(proposal(.addConnected(title: "Pagar el gas", day: at(0), time: nil), .connected,
+                                                        message: "En tus Recordatorios tienes «Pagar el gas» para hoy y no está en Focus. ¿Lo sumo a tus tareas?")))
+        XCTAssertEqual([elsewhere.when, elsewhere.why], ["Para hoy", "Lo tienes en tus Recordatorios y no en Focus."])
+    }
+
+    func testAGoalSaysHowTheWeekIsGoing() throws {
+        let goal = try XCTUnwrap(Goals.all(in: AboutMe([NovaMemory(category: .projectContext, key: "metas_ejercicio", value: "Quieres hacer ejercicio seguido")]), book: GoalBook()).first)
+        let done = FocusEvent(title: "Ejercicio", startTime: at(8, day: 9), endTime: at(9, day: 9), section: .entrenamiento, status: .done)
+        let ahead = FocusEvent(title: "Ejercicio", startTime: at(8, day: 13), endTime: at(9, day: 13), section: .entrenamiento)
+        let progress = Goals.Progress(goal: goal, done: [done], skipped: [], planned: [ahead])
+        let found = try XCTUnwrap(decision(proposal(.addHabit(title: goal.block, start: at(18, day: 11), end: at(19, day: 11), section: .entrenamiento, isReminder: false, reminderOffsets: []), .goal),
+                                           goals: [progress]))
+        XCTAssertEqual(found.when, "Mañana, de 18:00 a 19:00")
+        XCTAssertEqual(found.why, "Esta semana llevas 1 de 3 y tienes 1 en la agenda.")
+        XCTAssertEqual(FocusDesk.withoutQuestion("Esta semana llevas 1 de 3. ¿Agendo «Ejercicio»?"), "Esta semana llevas 1 de 3.")
+    }
+
+    func testOtherTimesAreFreeAndCloseToTheSameHour() {
+        let slot = DateInterval(start: at(17), end: at(18))
+        func day(_ number: Int, _ gaps: [(Int, Int)], kept: Bool = false) -> FreeTime.Day {
+            FreeTime.Day(date: at(0, day: number), gaps: gaps.map { FreeTime.Gap(start: at($0.0, day: number), end: at($0.1, day: number)) }, isKeptFree: kept, isWide: false)
+        }
+        let options = FocusDesk.otherTimes(slot, days: [day(10, [(15, 22)]), day(11, [(9, 10), (19, 21)]), day(12, [(8, 22)], kept: true), day(13, [(10, 12)]), day(14, [])], calendar: calendar)
+        XCTAssertEqual(options.map(\.start), [at(18), at(19, day: 11), at(11, day: 13)], "Hoy ofrece otra hora, no la misma; lo que quiere dejar libre no se toca")
+        XCTAssertTrue(options.allSatisfy { $0.duration == 3600 })
+        XCTAssertEqual(FocusDesk.otherTimes(slot, days: (10...16).map { day($0, [(8, 22)]) }, calendar: calendar).count, 4)
+    }
+
+    // MARK: Te averigüé
+
+    private func note(_ text: String = "Tu equipo juega el sábado a las 18:00.", at date: Date, source: WebSource? = nil, status: DayNote.Status = .read) -> DayNote {
+        DayNote(id: UUID(), at: date, text: text, kind: "tema", status: status, source: source)
+    }
+
+    private func page(_ date: String? = nil, _ time: String? = nil) -> WebSource { WebSource(title: "Federación", url: "https://example.com/fecha", date: date, time: time) }
+
+    func testWhatItFoundStaysUntilItHappens() {
+        let match = note(at: at(9, day: 6), source: page("2026-03-14", "18:00")), over = note(at: at(9), source: page("2026-03-10", "09:30"))
+        let undated = note(at: at(9, day: 8), source: page()), old = note(at: at(9, day: 6), source: page())
+        let today = note("¿Cómo te fue?", at: at(8)), yesterday = note("Una idea", at: at(20, day: 9)), later = note(at: at(18), status: .scheduled)
+        let all = [match, over, undated, old, today, yesterday, later]
+        XCTAssertEqual(FocusDesk.notes(all, opinions: [], now: at(10), calendar: calendar).map(\.id), [today.id, undated.id, match.id])
+        let bad = NoteOpinion(id: match.id, text: match.text, kind: match.kind, at: match.at, saidAt: at(9), liked: false, reason: nil)
+        XCTAssertFalse(FocusDesk.notes(all, opinions: [bad], now: at(10), calendar: calendar).contains(match), "«Menos así» lo saca")
+        XCTAssertEqual(FocusDesk.notesTitle([match]), "Te averigüé")
+        XCTAssertEqual(FocusDesk.notesTitle([match, today]), "Te escribí")
+    }
+
+    func testOnlyWhatHasADateAndIsNotOnTheAgendaCanBeScheduled() {
+        let match = note(at: at(9), source: page("2026-03-14", "18:00"))
+        func can(_ note: DayNote, _ events: [FocusEvent] = []) -> Bool { FocusDesk.canSchedule(note, events: events, now: at(10), calendar: calendar) }
+        XCTAssertTrue(can(match))
+        XCTAssertFalse(can(match, [FocusEvent(title: "Partido", startTime: at(18, day: 14))]), "Ya está")
+        XCTAssertTrue(can(match, [FocusEvent(title: "Cena", startTime: at(21, day: 14))]))
+        XCTAssertFalse(can(note(at: at(9), source: page())))
+        XCTAssertFalse(can(note(at: at(9), source: page("2026-03-09"))))
+        let festival = note("El festival de jazz es el sábado.", at: at(9), source: page("2026-03-14"))
+        XCTAssertTrue(can(festival, [FocusEvent(title: "Dentista", startTime: at(9, day: 14))]))
+        XCTAssertFalse(can(festival, [FocusEvent(title: "Festival de jazz", startTime: at(9, day: 14))]))
+        XCTAssertEqual(FocusDesk.scheduleRequest(festival), "Agenda esto que me averiguaste: «El festival de jazz es el sábado.»")
+    }
+
+    /// Una app anterior guardó la página sin fecha, y el servidor puede no mandarla.
+    func testASourceWithoutADateStillOpens() throws {
+        let old = try JSONDecoder().decode(WebSource.self, from: Data(#"{"title":"Federación","url":"https://example.com/a"}"#.utf8))
+        XCTAssertNotNil(old.link)
+        XCTAssertNil(old.expires(calendar))
+        XCTAssertEqual(page("2026-03-14", "18:00").moment(calendar), at(18, day: 14))
+        XCTAssertEqual(page("2026-03-14").expires(calendar), at(0, day: 15))
+        XCTAssertNil(page("mañana").day(calendar))
+    }
+
+    // MARK: Sigo de cerca
+
+    func testWhatItFollowsAndWhatIsMissing() throws {
+        let ana = Birthday(name: "Ana", month: 3, day: 16, year: 1997, relation: "hermana"), leo = Birthday(name: "Leo", month: 9, day: 2)
+        let people = Birthdays.upcoming([leo, ana], now: at(10), calendar: calendar)
+        let near = FocusDesk.followed(birthdays: people, goals: [], topics: [], seen: [:], topicsPaused: false, now: at(10), calendar: calendar)
+        XCTAssertEqual(near.map(\.title), ["Cumpleaños de Ana"])
+        XCTAssertEqual(near.map(\.detail), ["En 6 días, el lunes"])
+        let far = FocusDesk.followed(birthdays: Birthdays.upcoming([leo], now: at(10), calendar: calendar), goals: [], topics: [], seen: [:], topicsPaused: false, now: at(10), calendar: calendar)
+        XCTAssertEqual(far.map(\.detail), ["Es el 2 de septiembre"], "Aunque falte mucho, se ve que está anotado")
+        XCTAssertEqual(FocusDesk.missing(near), [.goals, .topics])
+        XCTAssertEqual(FocusDesk.missing([]), [.birthdays, .goals, .topics])
+
+        XCTAssertEqual(FocusDesk.summary(decisions: 2, notes: [note(at: at(9), source: page())], follows: true).detail, "Dos decisiones y algo que te averigüé")
+        XCTAssertEqual(FocusDesk.summary(decisions: 1, notes: [], follows: false).detail, "Una decisión")
+        XCTAssertEqual(FocusDesk.summary(decisions: 0, notes: [], follows: true).title, "Todo al día")
+        XCTAssertEqual(FocusDesk.summary(decisions: 0, notes: [], follows: false).title, "Trabajo para ti")
+    }
+
+    // MARK: Decidir y deshacer
+
+    private func desk() -> (store: FocusDataStore, task: FocusTask) {
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false), task = FocusTask(title: "Entregar informe", dueDate: at(0))
+        store.addTask(task)
+        return (store, task)
+    }
+
+    func testLookingAtTheDeskWritesNothingAndAcceptingCanBeUndone() throws {
+        let (store, task) = desk(), before = try XCTUnwrap(store.tasks.first)
+        let offer = try XCTUnwrap(store.deskProposals(now: at(10)).first { $0.kind == .scheduleTask })
+        XCTAssertTrue(store.novaMessages.isEmpty, "Mirar no escribe en la conversación")
+        XCTAssertTrue(store.hilanteInitiatives.isEmpty)
+
+        XCTAssertTrue(store.decide(offer, accepting: true, now: at(10, 1)))
+        let event = try XCTUnwrap(store.events.first)
+        XCTAssertEqual(store.tasks.first?.linkedEventId, event.id)
+        XCTAssertFalse(store.deskProposals(now: at(10, 2)).contains { $0.id == offer.id })
+        XCTAssertTrue(store.novaMessages.last?.content.hasPrefix("Listo. «Entregar informe» quedó hoy de") == true)
+
+        let receipt = try XCTUnwrap(store.pendingChange)
+        XCTAssertEqual(receipt.text, "Agendé «Entregar informe»")
+        XCTAssertTrue(store.undoChange(receipt))
+        XCTAssertTrue(store.events.isEmpty)
+        XCTAssertEqual(store.tasks.first { $0.id == task.id }, before)
+        XCTAssertTrue(store.deskProposals(now: at(10, 2)).contains { $0.id == offer.id }, "Vuelve a estar por decidir")
+    }
+
+    func testAnotherTimeIsTheOneThePersonChose() throws {
+        let (store, _) = desk()
+        store.addEvent(FocusEvent(title: "Clase", startTime: at(9, day: 12), endTime: at(12, day: 12)))
+        let offer = try XCTUnwrap(store.deskProposals(now: at(10)).first { $0.kind == .scheduleTask })
+        XCTAssertTrue(store.decide(offer, accepting: true, at: DateInterval(start: at(11, day: 12), end: at(11, 45, day: 12)), now: at(10, 1)), "La hora la eligió ella, aunque a esa hora tenga clase")
+        let event = try XCTUnwrap(store.events.first { $0.title == "Entregar informe" })
+        XCTAssertEqual([event.startTime, event.endTime], [at(11, day: 12), at(11, 45, day: 12)])
+        XCTAssertEqual(store.novaMessages.last?.content, "Listo. «Entregar informe» quedó el jueves de 11:00 a 11:45.")
+
+        let other = desk().store, again = try XCTUnwrap(other.deskProposals(now: at(10)).first { $0.kind == .scheduleTask })
+        XCTAssertFalse(other.decide(again, accepting: true, at: DateInterval(start: at(9), end: at(9, 30)), now: at(10, 1)), "Una hora que ya pasó no se agenda")
+    }
+
+    func testDismissingAndMovingCanBeUndone() throws {
+        let (store, _) = desk()
+        let late = FocusTask(title: "Comprar pan", dueDate: at(0, day: 9))
+        store.addTask(late)
+        let move = try XCTUnwrap(store.deskProposals(now: at(10)).first { $0.kind == .moveOverdue })
+        XCTAssertTrue(store.decide(move, accepting: false, now: at(10)))
+        XCTAssertFalse(store.deskProposals(now: at(10, 1)).contains { $0.id == move.id })
+        XCTAssertEqual(store.pendingChange?.text, "Propuesta descartada")
+        XCTAssertTrue(store.undoChange(try XCTUnwrap(store.pendingChange)))
+        XCTAssertTrue(store.deskProposals(now: at(10, 1)).contains { $0.id == move.id })
+
+        XCTAssertTrue(store.decide(move, accepting: true, now: at(10, 2)))
+        XCTAssertEqual(store.tasks.first { $0.id == late.id }?.dueDate, at(0))
+        XCTAssertEqual(store.pendingChange?.text, "Pasé «Comprar pan» a hoy")
+        XCTAssertTrue(store.undoChange(try XCTUnwrap(store.pendingChange)))
+        XCTAssertEqual(store.tasks.first { $0.id == late.id }?.dueDate, at(0, day: 9))
+    }
+
+    func testAReminderFromTheDeskCanBeUndone() throws {
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        store.updateSettings { $0.notificationsEnabled = true; $0.remindersEnabled = true }
+        let match = FocusEvent(title: "Jugar fútbol", startTime: at(20), endTime: at(21))
+        store.addEvent(match)
+        let offer = try XCTUnwrap(store.deskProposals(now: at(15)).first { $0.kind == .eventReminder })
+        XCTAssertTrue(store.decide(offer, accepting: true, now: at(15, 1)))
+        XCTAssertEqual(store.events.first?.reminderOffsets, [30, 0])
+        XCTAssertTrue(store.undoChange(try XCTUnwrap(store.pendingChange)))
+        XCTAssertNil(store.events.first?.reminderOffsets)
+    }
+
+    // MARK: Entre la portada y la conversación
+
+    func testTheTabOpensOnTheDeskAndComesBackToTheConversation() {
+        let nav = NavigationCoordinator()
+        nav.selectedTab = .nova
+        XCTAssertFalse(nav.conversing, "Abre en lo que tiene para la persona")
+        nav.conversing = true
+        nav.selectedTab = .calendario
+        nav.selectedTab = .nova
+        XCTAssertTrue(nav.conversing, "Fue a mirar su agenda y volvió: sigue donde estaba")
+        nav.selectedTab = .nova
+        XCTAssertFalse(nav.conversing, "Tocar la pestaña abierta vuelve al principio")
+        nav.selectedTab = .miDia
+        nav.openNova()
+        XCTAssertTrue(nav.conversing, "«Ver la conversación» y los avisos llegan directo a ella")
+    }
+}

@@ -141,7 +141,7 @@ final class CaptureDockUITests: FocusUITestCase {
         row.tap()
         XCTAssertTrue(element("history.birthdays").waitForExistence(timeout: 20), app.debugDescription)
         screenshot("Novedades en Ajustes")
-        for _ in 1...6 where !element("history.alarm").exists { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(element("history.alarm").exists, "Ahí queda también lo de antes")
+        for _ in 1...6 where !element("history.goals").exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(element("history.goals").exists, "Ahí queda también lo de antes")
     }
 }

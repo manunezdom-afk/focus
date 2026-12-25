@@ -45,7 +45,13 @@ final class NavigationCoordinator: ObservableObject {
     /// La barra de pestañas la asigna en cada toque, también en la que ya está abierta.
     @Published var selectedTab: MainTab = .miDia {
         didSet {
-            if selectedTab == .nova { novaOpenings += 1 }
+            if selectedTab == .nova {
+                // Tocar la pestaña que ya está abierta vuelve al principio, como en cualquier app. Al
+                // volver de otra se sigue donde estaba, salvo que haya pasado un buen rato.
+                if oldValue == .nova { focusRetaps += 1 }
+                if oldValue == .nova || leftFocusAt.map({ Date().timeIntervalSince($0) > Self.conversationStaysOpen }) == true { conversing = false }
+                novaOpenings += 1
+            } else if oldValue == .nova { leftFocusAt = Date() }
             if [.miDia, .tareas, .calendario].contains(selectedTab) { barTab = selectedTab }
         }
     }
@@ -70,8 +76,14 @@ final class NavigationCoordinator: ObservableObject {
     @Published var showNews = false
     /// Entró por un aviso, un widget o un enlace, o ya está escribiendo: no se le interrumpe.
     private(set) var cameForSomething = false
-    /// Sube cada vez que se abre la conversación, aunque ya estuviera a la vista.
+    /// Sube cada vez que se abre la pestaña Focus, aunque ya estuviera a la vista.
     @Published private(set) var novaOpenings = 0
+    /// En la pestaña Focus: se ve la conversación. Si no, lo que Focus tiene para la persona.
+    @Published var conversing = false
+    /// Sube al tocar la pestaña Focus cuando ya estaba abierta: cierra lo que se abrió desde ella.
+    @Published private(set) var focusRetaps = 0
+    private var leftFocusAt: Date?
+    private static let conversationStaysOpen: TimeInterval = 15 * 60
 
     func startedSomething() { cameForSomething = true }
 
@@ -88,6 +100,7 @@ final class NavigationCoordinator: ObservableObject {
         }
         novaSegment = .chat
         selectedTab = .nova
+        conversing = true
     }
 
     func openCalendar(on date: Date) {
@@ -131,7 +144,7 @@ final class NavigationCoordinator: ObservableObject {
         switch ask {
         case .say(let text):
             pendingRequest = text
-            selectedTab = .nova
+            openNova()
         case .listen:
             selectedTab = .miDia
             pendingDictation = true
@@ -311,7 +324,10 @@ struct MainTabView: View {
             nav.openNova()
         }
         .onChange(of: nav.selectedTab) { _, tab in
-            if tab == .nova { store.markDayNotesRead() }
+            guard tab == .nova else { return }
+            store.markDayNotesRead()
+            // Focus está respondiendo, o algo falló: eso es lo que viene a ver.
+            if store.isNovaTyping || store.novaErrorMessage != nil || store.novaAccountGateText != nil { nav.conversing = true }
         }
         .onChange(of: store.unreadDayNote?.id) { _, id in
             if id != nil, nav.selectedTab == .nova { store.markDayNotesRead() }

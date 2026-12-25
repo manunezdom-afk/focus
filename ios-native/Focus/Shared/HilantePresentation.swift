@@ -825,6 +825,24 @@ enum HilantePresentationFixture {
         }
     }
 
+    /// `--desk-preview`: algo para decidir, algo averiguado y algo que seguir de cerca. Todo inventado.
+    private static func previewDesk(in store: FocusDataStore) {
+        let day = Calendar.current.startOfDay(for: Date())
+        NovaResponder.testReferenceDate = day.addingTimeInterval(10 * 3600)
+        func at(_ days: Int, _ hour: Double) -> Date { (Calendar.current.date(byAdding: .day, value: days, to: day) ?? day).addingTimeInterval(hour * 3600) }
+        for (title, due) in [("Estudiar para la prueba de historia", at(0, 0)), ("Comprar pan", at(-1, 0))] {
+            _ = store.addTask(FocusTask(title: title, priority: .alta, dueDate: due))
+        }
+        _ = store.addEvent(FocusEvent(title: "Reunión de equipo", startTime: at(0, 11), endTime: at(0, 12), section: .reunion))
+        _ = store.addEvent(FocusEvent(title: "Prueba de historia", startTime: at(2, 8.5), endTime: at(2, 10)))
+        let memory = NovaMemoryStore.shared
+        try? memory.answer(.metas, options: ["ejercicio"], own: "")
+        _ = try? memory.follow("Selección femenina", kind: .equipo)
+        store.previewDeskNote(DayNote(id: UUID(), at: at(0, 9), text: "La selección femenina juega el sábado a las 18:00 en Rancagua. Las entradas ya están a la venta.",
+                                      kind: "tema", source: WebSource(title: "Federación de Fútbol", url: "https://example.com/partidos",
+                                                                      date: NovaTimeFormatter.formatISODate(from: at(3, 0)), time: "18:00")))
+    }
+
     private static var tipRequested = false
 
     /// `--tip-soon=0` hace como si la persona tocara un consejo recién abierta la
@@ -863,6 +881,7 @@ enum HilantePresentationFixture {
                 store.saveBirthday(Birthday(name: "Ana", month: parts.month ?? 1, day: parts.day ?? 1, year: (parts.year ?? 2026) - 29,
                                             relation: "hermana", likes: "el café y las plantas"))
             }
+            if args.contains("--desk-preview"), store.tasks.isEmpty, store.events.isEmpty { previewDesk(in: store) }
             if args.contains("--reminders-off") { store.settings.remindersEnabled = false }
             if let flag = args.first(where: { $0.hasPrefix("--tip-soon=") }), !tipRequested {
                 tipRequested = true

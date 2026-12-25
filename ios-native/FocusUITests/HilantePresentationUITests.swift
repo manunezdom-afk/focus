@@ -13,13 +13,7 @@ final class HilantePresentationUITests: FocusUITestCase {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = title; attachment.lifetime = .keepAlways; add(attachment)
     }
-    private func openHilante() {
-        let tab = app.tabBars.buttons["Focus"]
-        tab.tap()
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: tab)
-        if XCTWaiter.wait(for: [selected], timeout: 3) != .completed { tab.tap() }
-        XCTAssertTrue(tab.isSelected)
-    }
+    private func openHilante() { openConversation(in: app) }
     private var result: XCUIElement { app.staticTexts["capture.result"] }
 
     func testComposerKeepsMultilineTextAndControlsAboveKeyboard() {
@@ -249,8 +243,8 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
         tab("Agenda")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Fútbol")).firstMatch.exists
                       || app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Fútbol")).firstMatch.exists)
-        tab("Focus")
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", cardText)).firstMatch.exists)
+        openConversation(in: app)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", cardText)).firstMatch.waitForExistence(timeout: 20))
         tab("Hoy")
         input.tap(); input.typeText("y a las 9 el fútbol")
         app.buttons["capture.send"].tap()
@@ -422,8 +416,8 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
             app.terminate()
         }
     }
-    /// En la conversación se dicta igual, y lo último queda a la vista.
-    func testDictatingInTheConversation() {
+    /// En la pestaña Focus se dicta igual, sin salir de lo que tiene para la persona.
+    func testDictatingInTheFocusTab() {
         for appearance in ["light", "dark"] {
             launch(["--voice-preview=long", "--appearance=\(appearance)"])
             app.tabBars.buttons["Focus"].tap()
@@ -433,7 +427,7 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
             let whole = NSPredicate(format: "value CONTAINS 'dentista' AND value CONTAINS 'cumpleaños de la Vale'")
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: whole, object: input)], timeout: 60), .completed)
             for id in ["voice.cancel", "voice.stop", "nova.send"] { XCTAssertTrue(app.buttons[id].isHittable, id) }
-            shot("RC voz en la conversación \(appearance)")
+            shot("RC voz en la pestaña Focus \(appearance)")
             app.buttons["voice.stop"].tap()
             XCTAssertTrue(app.buttons["nova.voice"].waitForExistence(timeout: 30))
             app.terminate()
@@ -482,7 +476,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         XCTAssertTrue(app.buttons["Ocultar"].waitForExistence(timeout: 30))
         app.buttons["Ocultar"].tap()
         XCTAssertFalse(result.exists)
-        app.tabBars.buttons["Focus"].tap()
+        openConversation(in: app)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Fútbol")).firstMatch.waitForExistence(timeout: 30))
         app.tabBars.buttons["Hoy"].tap()
         XCUIDevice.shared.press(.home); app.activate()
@@ -524,7 +518,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
                 // Focus vuelve creciendo desde su ícono: un toque en ese instante cae en otra pestaña.
                 Thread.sleep(forTimeInterval: 2)
             }
-            app.tabBars.buttons["Focus"].tap()
+            openConversation(in: app)
             XCTAssertTrue(sent("fútbol a las 9 de la noche").waitForExistence(timeout: 60), leaves)
             shot("enviado completo desde \(leaves)")
             app.tabBars.buttons["Hoy"].tap()
@@ -1068,7 +1062,9 @@ final class FocusTabUITests: FocusUITestCase {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = title; attachment.lifetime = .keepAlways; add(attachment)
     }
-    private func open(_ name: String) { app.tabBars.buttons[name].tap() }
+    private func open(_ name: String) {
+        if name == "Focus" { openConversation(in: app) } else { app.tabBars.buttons[name].tap() }
+    }
     private var newest: XCUIElement { app.staticTexts["Este es el último mensaje."] }
     private var starters: XCUIElementQuery {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "nova.starter."))
@@ -1211,7 +1207,7 @@ final class FocusTabUITests: FocusUITestCase {
     func testTheTabOpensRightAfterLaunch() {
         for time in 1...6 {
             launch("history", extra: Self.withTasks)
-            open("Focus")
+            app.tabBars.buttons["Focus"].tap()
             XCTAssertTrue(app.textViews["nova.input"].waitForExistence(timeout: 20), "apertura \(time)")
             XCTAssertTrue(app.tabBars.buttons["Focus"].isSelected, "apertura \(time)")
             app.terminate()
@@ -1261,20 +1257,24 @@ final class FocusTabUITests: FocusUITestCase {
 
     func testTheFirstVisitSaysWhatItIsForAndOpensTheMemory() {
         launch()
-        open("Focus")
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "En Hoy anotas algo rápido")).firstMatch.waitForExistence(timeout: 20))
-        XCTAssertGreaterThanOrEqual(starters.count, 2)
+        app.tabBars.buttons["Focus"].tap()
+        XCTAssertTrue(app.staticTexts["Trabajo para ti"].waitForExistence(timeout: 20))
         shot("Focus primera visita")
         app.buttons["nova.memory"].tap()
         XCTAssertTrue(app.navigationBars["Lo que Focus sabe de ti"].waitForExistence(timeout: 20))
         shot("Focus memoria")
         app.buttons["Listo"].tap()
+        XCTAssertTrue(app.buttons["desk.conversation"].waitForExistence(timeout: 20))
+        app.buttons["desk.conversation"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "En Hoy anotas algo rápido")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertGreaterThanOrEqual(starters.count, 2)
+        shot("Focus conversación sin empezar")
         // Sin nada guardado, no se habla de pendientes que no hay: Focus pregunta qué hay que hacer.
         app.buttons["nova.starter.week"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "pregúntame qué tengo que hacer")).firstMatch.waitForExistence(timeout: 20))
         app.terminate()
         launch(extra: [])
-        open("Focus")
+        app.tabBars.buttons["Focus"].tap()
         XCTAssertTrue(app.buttons["nova.signIn"].waitForExistence(timeout: 20))
         // Sin cuenta solo se ofrece lo que no la necesita: contestar para que te conozca.
         XCTAssertEqual(starters.count, 1)
@@ -1285,7 +1285,7 @@ final class FocusTabUITests: FocusUITestCase {
     /// Contestar de punta a punta, tocando y escribiendo, y verlo en «Lo que Focus sabe de ti».
     func testAnsweringTheQuestionsTeachesFocus() {
         launch(extra: ["--city-preview=Valdivia, Chile"])
-        open("Focus")
+        app.tabBars.buttons["Focus"].tap()
         let know = app.buttons["nova.starter.know"]
         XCTAssertTrue(know.waitForExistence(timeout: 20))
         // En un iPhone SE queda detrás del campo de escribir: hay que bajar. (iOS 17 dice que

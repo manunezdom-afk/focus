@@ -22,7 +22,6 @@ struct MiDiaView: View {
     @State private var editingEvent: FocusEvent?
     /// Lo escrito antes de tocar un ejemplo: el ejemplo lo reemplaza, pero se puede recuperar.
     @State private var replacedDraft: (text: String, example: String)?
-    @State private var answeringDayNotes = false
     @AppStorage(FirstStepsStorage.activeKey) private var firstStepsActive = false
     @AppStorage(FirstStepsStorage.hiddenKey) private var firstStepsHidden = false
     /// nil hasta leer el permiso: la lista no aparece con un dato a medias.
@@ -235,7 +234,7 @@ struct MiDiaView: View {
                     if feedbackNeedsAttention { NovaFeedbackView(showLatestReply: true) }
                     if offersGuestData { GuestDataOffer(count: store.guestOffer) }
                     else if asksAboutCalendarUse { CalendarUseQuestion() }
-                    else if offersDayNotes { dayNotesInvitation }
+                    else if offersDayNotes { DayNotesInvitation(surface: "today") }
                     birthdayCards(leading: true)
 
                     if showsFirstSteps && !captureFocused {
@@ -556,47 +555,6 @@ struct MiDiaView: View {
             } onDone: {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { store.settleBirthday(next, now: homeNow) }
             }
-        }
-    }
-
-    private var dayNotesInvitation: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("¿Te escribo durante el día?", systemImage: "bubble.left.and.text.bubble.right")
-                .font(.subheadline.weight(.semibold))
-            Text("Hasta tres mensajes pensados para ti: cómo te fue en algo, una idea para un rato libre o algo que averigüé para lo que tienes por delante.")
-                .font(.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Para prepararlos, al abrir Focus se envían a OpenAI tu agenda, tus tareas, parte de la conversación y lo que Focus recuerda de ti. Si Focus busca algo en internet, lo hace sin tu nombre ni tus datos.")
-                .font(.footnote)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
-            layout {
-                Button { respondToDayNotesInvitation(true) } label: { Text("Sí, escríbeme").focusTapTarget() }
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityIdentifier("today.daynotes.enable")
-                Button { respondToDayNotesInvitation(false) } label: { Text("Ahora no").focusTapTarget() }
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .accessibilityIdentifier("today.daynotes.dismiss")
-            }
-            .buttonStyle(.borderless)
-            .disabled(answeringDayNotes)
-            .controlSize(.large)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 18))
-    }
-
-    private func respondToDayNotesInvitation(_ enabled: Bool) {
-        guard !answeringDayNotes else { return }
-        answeringDayNotes = true
-        Task { @MainActor in
-            defer { answeringDayNotes = false }
-            if await store.setDayNotesEnabled(enabled), enabled { toast.success("Listo. Te escribiré durante el día") }
         }
     }
 
