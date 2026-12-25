@@ -462,10 +462,10 @@ final class NovaExecutionTests: XCTestCase {
     }
 
     func testLocationReminderNeverCreatesArbitraryTime() async {
-        let store = fixtureStore([question("Los avisos por ubicación no están disponibles. ¿A qué hora quieres el aviso?")])
-        await sendFixture(store, "recuérdame pagar cuando llegue a casa")
+        let store = fixtureStore([question("¿Cuando llegues a qué lugar?")])
+        await sendFixture(store, "recuérdame pagar cuando llegue")
         XCTAssertTrue(store.tasks.isEmpty); XCTAssertTrue(store.events.isEmpty)
-        XCTAssertTrue(store.novaMessages.last?.content.contains("ubicación") == true)
+        XCTAssertTrue(store.novaMessages.last?.content.contains("lugar") == true)
     }
 
     func testBusyRejectsRepeatedSendAndCancelClearsProposal() {

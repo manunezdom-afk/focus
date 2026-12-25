@@ -38,6 +38,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .places: PlaceScene(isActive: isActive, onTouch: touch)
         case .repeats: RepeatScene(isActive: isActive, onTouch: touch)
         case .session: SessionScene(isActive: isActive, onTouch: touch)
         case .look: LookScene(isActive: isActive, onTouch: touch)
@@ -91,6 +92,148 @@ private extension View {
             .offset(y: isHere || reduceMotion ? 0 : 18)
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
+    }
+}
+
+// MARK: - Al llegar a un lugar
+
+/// Va por la calle, entra al círculo de su casa y le llega el aviso. Al tocar sale, y vuelve.
+private struct PlaceScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    /// Qué tan cerca va: 0 lejos, 1 en la puerta.
+    @State private var way: CGFloat = 0
+    @State private var arrived = false
+    @State private var trip = 0
+
+    var body: some View {
+        Button {
+            onTouch()
+            trip += 1
+        } label: {
+            ZStack(alignment: .top) {
+                map
+                notice.padding(.top, 2)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .arrives(isHere, reduceMotion: reduceMotion)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(arrived ? "Llegaste a tu casa. Recuerda que tienes que sacar la ropa." : "Vas camino a tu casa")
+        .accessibilityHint("Sale y vuelve a llegar")
+        .accessibilityIdentifier("scene.places")
+        .onChange(of: isActive, initial: true) { _, active in if active { isHere = true } }
+        .task(id: Walk(trip: trip, isActive: isActive)) { await walk() }
+    }
+
+    private struct Walk: Equatable { let trip: Int, isActive: Bool }
+
+    private func walk() async {
+        guard isActive else { return }
+        guard !reduceMotion else {
+            arrived = trip % 2 == 0
+            way = arrived ? 1 : 0
+            return
+        }
+        withAnimation(.easeOut(duration: 0.25)) { arrived = false }
+        if way > 0 { withAnimation(.easeInOut(duration: 0.7)) { way = 0 } }
+        try? await Task.sleep(for: .seconds(trip == 0 ? 0.7 : 0.8))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeInOut(duration: 2.1)) { way = 1 }
+        try? await Task.sleep(for: .seconds(1.75))
+        guard !Task.isCancelled else { return }
+        HapticManager.shared.tick()
+        withAnimation(.answer) { arrived = true }
+    }
+
+    private var map: some View {
+        GeometryReader { frame in
+            let size = frame.size, home = CGPoint(x: size.width * 0.66, y: size.height * 0.66)
+            ZStack {
+                Streets().stroke(Theme.Colors.textTertiary.opacity(0.28), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
+                Route().trim(from: 0, to: way).stroke(Theme.Colors.focusAccent.opacity(0.55), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                Circle().fill(Theme.Colors.focusAccent.opacity(arrived ? 0.22 : 0.1))
+                    .overlay(Circle().strokeBorder(Theme.Colors.focusAccent.opacity(arrived ? 0.8 : 0.4), lineWidth: 1.5))
+                    .frame(width: 112, height: 112)
+                    .scaleEffect(arrived && !reduceMotion ? 1.06 : 1)
+                    .position(home)
+                Image(systemName: "house.fill").font(.system(size: 26, weight: .medium)).foregroundStyle(Theme.Colors.focusAccent).position(home)
+                Circle().fill(Theme.Colors.actionFill).overlay(Circle().strokeBorder(.white, lineWidth: 3)).frame(width: 20, height: 20)
+                    .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+                    .modifier(Along(way: way, size: size))
+            }
+        }
+    }
+
+    private var notice: some View {
+        HStack(spacing: 10) {
+            FocusMark(size: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Llegaste a tu casa").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                Text("Recuerda que tienes que sacar la ropa.").font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: .black.opacity(0.14), radius: 12, y: 5)
+        .offset(y: arrived || reduceMotion ? 0 : -34)
+        .opacity(arrived ? 1 : 0)
+    }
+
+    /// Las calles de los alrededores.
+    private struct Streets: Shape {
+        func path(in box: CGRect) -> Path {
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.minX + box.width * x, y: box.minY + box.height * y) }
+            var path = Path()
+            for (from, to) in [((0.02, 0.44), (0.98, 0.36)), ((0.0, 0.93), (0.98, 0.84)), ((0.3, 0.3), (0.36, 0.98)), ((0.86, 0.3), (0.92, 0.98))] {
+                path.move(to: point(from.0, from.1))
+                path.addLine(to: point(to.0, to.1))
+            }
+            return path
+        }
+    }
+
+    /// Por dónde viene, hasta quedar en la puerta.
+    private struct Route: Shape {
+        static let stops: [(CGFloat, CGFloat)] = [(0.08, 0.435), (0.31, 0.415), (0.35, 0.86), (0.61, 0.835), (0.62, 0.74)]
+
+        func path(in box: CGRect) -> Path {
+            var path = Path()
+            for (index, stop) in Self.stops.enumerated() {
+                let point = CGPoint(x: box.minX + box.width * stop.0, y: box.minY + box.height * stop.1)
+                if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+            }
+            return path
+        }
+
+        static func point(at way: CGFloat, in size: CGSize) -> CGPoint {
+            let points = stops.map { CGPoint(x: size.width * $0.0, y: size.height * $0.1) }
+            let lengths = zip(points, points.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
+            var left = min(max(way, 0), 1) * lengths.reduce(0, +)
+            for (index, length) in lengths.enumerated() {
+                if left <= length || index == lengths.count - 1 {
+                    let part = length > 0 ? min(left / length, 1) : 0
+                    return CGPoint(x: points[index].x + (points[index + 1].x - points[index].x) * part, y: points[index].y + (points[index + 1].y - points[index].y) * part)
+                }
+                left -= length
+            }
+            return points[0]
+        }
+    }
+
+    /// El punto sigue la calle, no la línea recta entre una esquina y otra.
+    private struct Along: ViewModifier, Animatable {
+        var way: CGFloat
+        let size: CGSize
+        var animatableData: CGFloat {
+            get { way }
+            set { way = newValue }
+        }
+        func body(content: Content) -> some View { content.position(Route.point(at: way, in: size)) }
     }
 }
 

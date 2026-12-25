@@ -130,7 +130,7 @@ Cuando App Store Connect te pida "Data the app collects", marca exactamente esto
 | Categoría Apple | Tipo específico | Propósito |
 |---|---|---|
 | Contact Info | Email Address | App Functionality, Account |
-| Location | Coarse Location (la ciudad, desde el build 73; no la ubicación precisa) | App Functionality, Product Personalization |
+| Location | Coarse Location (la ciudad, desde el build 73; no la ubicación precisa: la de los avisos por lugar, build 93, no sale del iPhone) | App Functionality, Product Personalization |
 | User Content | Other User Content (eventos, tareas, memorias, mensajes a Nova) | App Functionality |
 | Identifiers | User ID | App Functionality, Account |
 | Identifiers | Device ID | App Functionality |

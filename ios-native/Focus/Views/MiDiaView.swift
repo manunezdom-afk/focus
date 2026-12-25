@@ -733,7 +733,8 @@ struct MiDiaView: View {
     @ViewBuilder private func attentionRow(_ item: HomePriorityPlan.Item) -> some View {
         switch item.content {
         case .task(let task):
-            todayTaskRow(task, reason: item.reason, tone: item.tone)
+            // Lo que espera un lugar dice cuál: «Al llegar a tu casa».
+            todayTaskRow(task, reason: store.placeNote(task.id).flatMap { $0.isWaiting ? $0.text : nil } ?? item.reason, tone: item.tone)
         case .reminder(let event):
             overdueReminderRow(event, reason: item.reason)
         }

@@ -56,6 +56,8 @@ export function sanitizeNovaRequest(raw) {
     sessions: raw.sessions === true,
     // Guarda la regla de lo que se repite: sin un último día, sigue siempre (build 92 en adelante).
     repeats: raw.repeats === true,
+    // Sabe avisar al llegar a un lugar o al salir de él (build 93 en adelante).
+    places: raw.places === true,
     history: historyLimits(list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
       .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
       .map(h => ({ role: h.role, content: h.content.trim(), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),

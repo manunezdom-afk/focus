@@ -31,6 +31,9 @@ final class FocusLook: ObservableObject {
             for window in scene.windows { window.traitOverrides.focusPalette = palette }
         }
         WidgetCenter.shared.reloadAllTimelines()
+        // En iOS 17 una vista puede alcanzar a dibujarse con el color de antes mientras este cambia, y quedarse así:
+        // se le avisa otra vez, ya con el nuevo.
+        if redraw != nil { DispatchQueue.main.async { self.objectWillChange.send() } }
     }
 
     /// El iPhone muestra su propio aviso al cambiarlo. `false` si no se pudo.

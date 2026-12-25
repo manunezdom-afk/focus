@@ -857,6 +857,8 @@ private struct BackendRequestPayload: Encodable {
     let sessions = true
     /// Y repetir algo para siempre, y cambiarlo o detenerlo entero (`RepeatRule`).
     let repeats = true
+    /// Y avisar al llegar a un lugar o al salir de él (`PlaceAlert`).
+    let places = true
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -881,6 +883,7 @@ private struct BackendRequestPayload: Encodable {
         case modes
         case sessions
         case repeats
+        case places
     }
 }
 

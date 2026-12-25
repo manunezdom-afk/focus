@@ -34,7 +34,7 @@ struct NovaView: View {
     }
 
     /// Lo que se agrega al final de la conversación sin ser un mensaje.
-    private var extras: [Bool] { [isBusy, store.pendingHilanteInitiative != nil, store.asksAboutCalendarUse, store.sessionEnded, store.cityOffer != nil] }
+    private var extras: [Bool] { [isBusy, store.pendingHilanteInitiative != nil, store.asksAboutCalendarUse, store.sessionEnded, store.cityOffer != nil, store.placeOffer != nil] }
 
     private var talkedToday: Bool {
         store.novaMessages.last.map { Calendar.current.isDate($0.timestamp, inSameDayAs: NovaResponder.referenceNow) } ?? false
@@ -1042,6 +1042,10 @@ struct NovaFeedbackView: View {
                !showLatestReply || store.homeReply != nil {
                 CityOfferCard(offer: offer).transition(.opacity)
             }
+            if let awaiting = store.placeAwaiting, !store.isNovaTyping, store.novaPendingProposal == nil, store.novaErrorMessage == nil,
+               !showLatestReply || store.homeReply != nil {
+                PlaceOfferCard(alert: awaiting.alert, need: awaiting.need).transition(.opacity)
+            }
             if let proposal = store.novaPendingProposal {
                 VStack(alignment: .leading, spacing: 14) {
                     Label("Propuesta por revisar", systemImage: "square.and.pencil")
@@ -1092,6 +1096,7 @@ struct NovaFeedbackView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: initiative?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.unreadDayNote?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.cityOffer)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.placeOffer)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if showLatestReply, !store.isNovaTyping, store.novaPendingProposal == nil,
                store.novaErrorMessage == nil, let reply = store.homeReply {

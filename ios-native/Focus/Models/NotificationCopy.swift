@@ -6,6 +6,16 @@ import Foundation
 /// cuánto falta y del estilo elegido para el asistente (Ajustes → Asistente).
 /// Funciones puras: todo se arma en el iPhone, sin IA.
 enum NotificationCopy {
+    /// «Llegaste a tu casa» · «Recuerda que tienes que sacar la ropa.»
+    static func place(title: String, headline: String) -> Text {
+        let body = switch SpokenTitle(title) {
+        case .action(let text): "Recuerda que tienes que \(text)."
+        case .thing(let text): "Recuerda: \(text)."
+        case .quoted(let text): text.isEmpty ? "Tienes algo que hacer aquí." : "Recuerda: \(text)."
+        }
+        return Text(title: headline, subtitle: "", body: body)
+    }
+
     struct Text: Equatable {
         var title: String
         var subtitle: String
@@ -503,7 +513,7 @@ enum SpokenTitle: Equatable {
 
     /// En la frase habla Focus: lo que la persona escribió sobre sí misma
     /// («mi hermano») pasa a segunda persona («tu hermano»).
-    private static func secondPerson(_ word: String) -> String {
+    static func secondPerson(_ word: String) -> String {
         switch word {
         case "mi": return "tu"
         case "mis": return "tus"
@@ -649,6 +659,8 @@ struct AlertPayload: Equatable {
     var location: String?
     /// La pidió como alarma y este iPhone la avisa con notificaciones: suenan largo y se repiten.
     var isAlarm = false
+    /// «Llegaste a tu casa»: avisa por el lugar y no por la hora.
+    var arrival: String?
 
     /// Solo valores que el sistema sabe guardar junto al aviso.
     var userInfo: [String: Any] {
@@ -662,12 +674,13 @@ struct AlertPayload: Equatable {
         if let note { info["note"] = note }
         if let location { info["location"] = location }
         if isAlarm { info["alarm"] = true }
+        if let arrival { info["arrival"] = arrival }
         return info
     }
 
     init(kind: Kind, id: UUID, owner: String, title: String, moment: Date, section: EventSection = .personal,
          isReminder: Bool = false, style: NovaPersonality = .focus, name: String? = nil, note: String? = nil,
-         location: String? = nil, isAlarm: Bool = false) {
+         location: String? = nil, isAlarm: Bool = false, arrival: String? = nil) {
         self.kind = kind
         self.id = id
         self.owner = owner
@@ -680,6 +693,7 @@ struct AlertPayload: Equatable {
         self.note = note
         self.location = location
         self.isAlarm = isAlarm
+        self.arrival = arrival
     }
 
     init?(userInfo info: [AnyHashable: Any]) {
@@ -693,12 +707,13 @@ struct AlertPayload: Equatable {
             isReminder: info["reminder"] as? Bool ?? false,
             style: (info["style"] as? String).flatMap(NovaPersonality.init(rawValue:)) ?? .focus,
             name: info["name"] as? String, note: info["note"] as? String, location: info["location"] as? String,
-            isAlarm: info["alarm"] as? Bool ?? false
+            isAlarm: info["alarm"] as? Bool ?? false, arrival: info["arrival"] as? String
         )
     }
 
     /// El texto que corresponde si el aviso suena en `fireDate`.
     func text(firingAt fireDate: Date, calendar: Calendar = .current, locale: Locale = .current) -> NotificationCopy.Text {
+        if let arrival { return NotificationCopy.place(title: title, headline: arrival) }
         switch kind {
         case .event:
             return NotificationCopy.event(title: title, section: section, isReminder: isReminder, fireDate: fireDate,

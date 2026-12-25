@@ -1,5 +1,8 @@
 import CoreLocation
 
+/// Qué tan listo está el iPhone para avisar al llegar a un lugar.
+enum PlaceAccess: Equatable { case ready, ask, denied, approximate }
+
 /// En qué ciudad está la persona, con el permiso de ubicación del iPhone. Se mira una vez y solo
 /// cuando ella lo toca. Queda el nombre de la ciudad: las coordenadas no se guardan ni se envían a Focus.
 @MainActor
@@ -55,6 +58,7 @@ final class HomeCity: NSObject, CLLocationManagerDelegate {
     /// Para calcular cuánto se demora en llegar. Muestra el permiso de Apple si todavía no se contesta.
     func allow() async -> Bool {
         #if DEBUG
+        if let preview = PlaceFinder.preview { return preview != .denied }
         if TravelTimes.preview != nil || Self.preview != nil { return Self.preview != .denied }
         #endif
         if manager.authorizationStatus == .notDetermined, permission == nil {
@@ -72,6 +76,44 @@ final class HomeCity: NSObject, CLLocationManagerDelegate {
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         defer { isSearching = false; manager.desiredAccuracy = kCLLocationAccuracyKilometer }
         return await locate()
+    }
+
+    /// Si el iPhone puede notar que llegó a un lugar. Con la ubicación aproximada no se entera.
+    var access: PlaceAccess {
+        #if DEBUG
+        if let preview = PlaceFinder.preview { return preview }
+        #endif
+        switch manager.authorizationStatus {
+        case .notDetermined: return .ask
+        case .authorizedWhenInUse, .authorizedAlways: return manager.accuracyAuthorization == .fullAccuracy ? .ready : .approximate
+        default: return .denied
+        }
+    }
+
+    /// Lo último que supo el iPhone, para buscar cerca. No enciende el GPS.
+    var lastKnown: CLLocation? { [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) ? manager.location : nil }
+
+    /// El punto en que está ahora, para guardar un lugar suyo. `nil`: sin permiso, sin señal o con la aproximada.
+    func spot() async -> PlaceFinder.Found? {
+        #if DEBUG
+        if let preview = PlaceFinder.preview { return preview == .ready ? PlaceFinder.previewResults[0] : nil }
+        #endif
+        guard await allow(), !isSearching, manager.accuracyAuthorization == .fullAccuracy else { return nil }
+        isSearching = true
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        defer { isSearching = false; manager.desiredAccuracy = kCLLocationAccuracyKilometer }
+        // Peor que eso, avisaría en la casa de al lado o a la vuelta de la esquina.
+        guard let here = await locate(), here.horizontalAccuracy >= 0, here.horizontalAccuracy <= 100 else { return nil }
+        let address = await placemark(at: here).flatMap(PlaceFinder.address)
+        return PlaceFinder.Found(name: address ?? "Aquí", address: address, latitude: here.coordinate.latitude, longitude: here.coordinate.longitude)
+    }
+
+    /// La dirección de un punto del mapa, para mostrarla. Se la pregunta a Apple.
+    func address(at point: CLLocationCoordinate2D) async -> String? {
+        #if DEBUG
+        if PlaceFinder.preview != nil { return PlaceFinder.previewResults[0].address }
+        #endif
+        return await placemark(at: CLLocation(latitude: point.latitude, longitude: point.longitude)).flatMap(PlaceFinder.address)
     }
 
     /// Quien da solo la ubicación aproximada puede quedar en el mar o en un cerro, donde no hay

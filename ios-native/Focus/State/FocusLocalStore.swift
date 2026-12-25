@@ -33,6 +33,7 @@ enum FocusLocalStore {
         case birthdays = "focus.v2.birthdays"
         case mode = "focus.v2.mode"
         case errands = "focus.v2.errands"
+        case places = "focus.v2.places"
     }
 
     #if DEBUG
@@ -147,6 +148,17 @@ enum FocusLocalStore {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             return try? decoder.decode(FocusSyncSnapshot.self, from: data)
+        }
+    }
+
+    /// Lo que quedó guardado sin cuenta, para llevarlo a la que acaba de entrar.
+    static func guestCopy<T: Decodable>(_ type: T.Type, forKey key: Key) -> T? {
+        queue.sync {
+            let url = storageRoot.appendingPathComponent("guest", isDirectory: true).appendingPathComponent(key.rawValue + ".json")
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try? decoder.decode(type, from: data)
         }
     }
 

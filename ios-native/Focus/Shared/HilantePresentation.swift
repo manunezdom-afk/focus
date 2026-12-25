@@ -752,6 +752,7 @@ enum HilantePresentationFixture {
             if PhotoNote.parse(text) != nil { return store.receiveNovaResult(invitation, userText: text) }
             if let mode = mode(text) { return store.receiveNovaResult(mode, userText: text) }
             if let session = session(text) { return store.receiveNovaResult(session, userText: text) }
+            if let arrival = arrival(text) { return store.receiveNovaResult(arrival, userText: text) }
             if args.contains("--nova-preview-city") { return store.receiveNovaResult(place(in: store), userText: text) }
             store.receiveNovaResult(result(mode: .chatWithAction, soon: soon), userText: soon == nil ? "Hoy tengo fútbol a las 21:00" : text)
         }
@@ -772,6 +773,15 @@ enum HilantePresentationFixture {
         let value = asked.contains("estudiar 45") ? "45 | Estudiar" : asked == "pausa" ? "pausa" : asked == "sigue" ? "sigue" : asked.contains("minutos mas") ? "+10" : asked == "ya termine" ? "termina" : nil
         return value.map { NovaService.Result(reply: "", actions: [.saveMemory(key: "sesion_foco", value: $0, category: "preference")], smartActionsBlocked: false, smartActionsMessage: nil,
                                               confidence: 1, shouldAskUser: false, mode: .chatWithAction, proposedActions: [], requestId: UUID().uuidString) }
+    }
+
+    /// Lo que contesta el servidor a «cuando llegue a la casa…» y «cuando salga del trabajo…».
+    private static func arrival(_ text: String) -> NovaService.Result? {
+        let asked = AboutMe.fold(text)
+        guard asked.contains("cuando llegue a la casa") || asked.contains("cuando salga del trabajo") else { return nil }
+        let value = asked.contains("salga") ? "salir | trabajo | Comprar pan" : "llegar | casa | Sacar la ropa"
+        return NovaService.Result(reply: "", actions: [.saveMemory(key: "aviso_lugar", value: value, category: "preference")], smartActionsBlocked: false, smartActionsMessage: nil,
+                                  confidence: 1, shouldAskUser: false, mode: .chatWithAction, proposedActions: [], requestId: UUID().uuidString)
     }
 
     /// Lo que contesta el servidor a «estoy de vacaciones hasta…» y «ya volví de vacaciones».

@@ -304,6 +304,11 @@ struct AjustesView: View {
                 LabeledContent("Cumpleaños", value: count == 0 ? "" : "\(count)")
             }
             .accessibilityIdentifier("settings.birthdays")
+            NavigationLink { PlacesView() } label: {
+                let count = store.placeBook.places.count
+                LabeledContent("Tus lugares", value: count == 0 ? "" : "\(count)")
+            }
+            .accessibilityIdentifier("settings.places")
             if HealthReader.isAvailable {
                 NavigationLink { HealthView() } label: { LabeledContent("Sueño y ejercicio", value: store.settings.usesHealth == true ? "Sí" : "No") }
                     .accessibilityIdentifier("settings.health")

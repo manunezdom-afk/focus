@@ -160,6 +160,7 @@ struct TareasView: View {
                                             .font(.subheadline)
                                             .foregroundStyle(group(task) == 0 && !task.done ? Theme.Colors.danger : Theme.Colors.textSecondary)
                                     }
+                                    if !task.done { PlaceNoteLabel(taskID: task.id) }
                                     if task.priority == .alta && !task.done {
                                         Label("Alta prioridad", systemImage: "flag.fill")
                                             .font(.caption)
@@ -258,6 +259,7 @@ struct TareasView: View {
 }
 
 struct NuevaTareaSheet: View {
+    @EnvironmentObject private var store: FocusDataStore
     @Environment(\.dismiss) private var dismiss
     private let original: FocusTask?
     let onSave: (FocusTask) -> Bool
@@ -270,6 +272,9 @@ struct NuevaTareaSheet: View {
     @State private var dueTime: Date
     @State private var saveError: String?
     @State private var saved = false
+    /// Al llegar a un lugar o al salir de él. `nil`: todavía no se mira qué tenía.
+    @State private var place: PlaceDraft?
+    @State private var picking: PlaceToPick?
     @FocusState private var titleFocused: Bool
 
     init(onSave: @escaping (FocusTask) -> Bool) {
@@ -329,6 +334,7 @@ struct NuevaTareaSheet: View {
                 } footer: {
                     Text("La fecha te ayuda a ver qué necesita atención. Puedes dejarla sin fecha.")
                 }
+                PlaceAlertFields(draft: Binding(get: { place ?? knownPlace }, set: { place = $0 })) { picking = $0 }
                 Section("Detalles") {
                     Picker("Prioridad", selection: $priority) {
                         ForEach(TaskPriority.allCases) { Text($0.label).tag($0) }
@@ -357,12 +363,23 @@ struct NuevaTareaSheet: View {
                 }
             }
         }
+        .sheet(item: $picking) { picked in
+            PlacePicker(name: picked.name) { found in
+                guard store.savePlace(found) else { return false }
+                var draft = place ?? knownPlace
+                draft.place = store.placeBook.place(named: found.name)?.name ?? found.name
+                place = draft
+                return true
+            }
+        }
         // Un gesto hacia abajo cerraba la hoja y borraba lo escrito. «Cancelar» sigue cerrando.
         .interactiveDismissDisabled(hasChanges)
     }
 
+    private var knownPlace: PlaceDraft { PlaceDraft(original.flatMap { store.placeBook.alert(of: $0.id) }) }
+
     private var hasChanges: Bool {
-        title != (original?.title ?? "") || notes != (original?.notes ?? "") || priority != (original?.priority ?? .media)
+        place.map { $0 != knownPlace } == true || title != (original?.title ?? "") || notes != (original?.notes ?? "") || priority != (original?.priority ?? .media)
             || hasDueDate != (original?.dueDate != nil) || hasDueTime != (original?.dueTime != nil)
             || original?.dueDate.map { $0 != dueDate } == true || original?.dueTime.map { $0 != dueTime } == true
     }
@@ -387,6 +404,7 @@ struct NuevaTareaSheet: View {
         if hasDueDate { task.category = Calendar.current.isDateInToday(dueDate) ? .hoy : .semana }
         else if original == nil || original?.dueDate != nil { task.category = .algunDia }
         if onSave(task) {
+            if let place, place != knownPlace { store.setPlaceAlert(place.isOn ? place : nil, for: task.id) }
             saved = true
             dismiss()
         } else {

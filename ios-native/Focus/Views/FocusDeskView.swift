@@ -44,7 +44,7 @@ struct FocusDeskView: View {
 
     private var showsFeedback: Bool {
         showsReply || store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil
-            || store.novaAccountGateText != nil || store.cityOffer != nil
+            || store.novaAccountGateText != nil || store.cityOffer != nil || store.placeAwaiting != nil
     }
 
     var body: some View {

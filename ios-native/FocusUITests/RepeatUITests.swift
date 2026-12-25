@@ -42,8 +42,8 @@ final class RepeatUITests: FocusUITestCase {
     private func row(_ id: String, _ line: UInt = #line) -> XCUIElement {
         let window = app.windows.firstMatch
         for _ in 0..<6 {
-            let row = element(id)
-            if row.exists, row.frame.minY > 90, row.frame.maxY < app.frame.height * 0.94 { return row }
+            // Al cerrarse el teclado la hoja se encoge y la fila puede dejar de existir justo ahora.
+            if let frame = try? element(id).snapshot().frame, frame.minY > 90, frame.maxY < app.frame.height * 0.94 { return element(id) }
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
                 .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)), withVelocity: .default, thenHoldForDuration: 0.15)
         }
@@ -220,7 +220,10 @@ final class RepeatUITests: FocusUITestCase {
         let today = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'today.event.'")).firstMatch
         for _ in 0..<4 where !(today.exists && today.frame.maxY < app.frame.height * 0.62) { scroll(app) }
         shot("Hoy, algo de todos los días")
-        today.swipeLeft()
+        // A lo ancho de la fila: lo primero que se llama así es su dibujo.
+        let height = today.frame.midY / app.frame.height, window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: height))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: height)), withVelocity: .default, thenHoldForDuration: 0.1)
         tap("Eliminar")
         shot("Hoy, ¿cuáles borro?")
         tap("Eliminar este y los que siguen")

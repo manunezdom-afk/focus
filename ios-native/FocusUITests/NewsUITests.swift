@@ -91,6 +91,27 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 20))
     }
 
+    /// Llegar a un lugar: el punto camina solo y llega el aviso. Al tocarlo sale y vuelve, y «Probar» abre los lugares.
+    func testThePlaceExample() {
+        launch(["--whats-new=92", "--whats-new-until=93"])
+        XCTAssertTrue(element("news.places").waitForExistence(timeout: 30), app.debugDescription)
+        let scene = element("scene.places")
+        func waitFor(_ words: String, line: UInt = #line) {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", words), object: scene)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, scene.label, line: line)
+        }
+        waitFor("Llegaste a tu casa")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Lugares: llegó")
+        scene.tap()
+        waitFor("Vas camino a tu casa")
+        shot("Lugares: en camino")
+        waitFor("Llegaste a tu casa")
+        element("news.try").tap()
+        XCTAssertTrue(app.navigationBars["Tus lugares"].waitForExistence(timeout: 20), app.debugDescription)
+        shot("Lugares: probar")
+    }
+
     /// Lo que se repite: se eligen los días y se lee cómo queda.
     func testTheRepeatingExample() {
         launch(["--whats-new=91", "--whats-new-until=92"])

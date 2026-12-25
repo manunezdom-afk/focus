@@ -175,6 +175,8 @@ struct FocusApp: App {
                     // un cambio local más, y el día pudo haber cambiado.
                     dataStore.applyOutsideMarks()
                     dataStore.settleSession()
+                    // Pudo dar o quitar el permiso de ubicación en Ajustes.
+                    dataStore.placesMayHaveChanged()
                     dataStore.syncWidgetSnapshot()
                     dataStore.refreshHomeReply()
                     authStore.refreshIfNeeded()

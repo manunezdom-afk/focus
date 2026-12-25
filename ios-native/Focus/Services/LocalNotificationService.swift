@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import UserNotifications
 import Combine
@@ -26,6 +27,8 @@ enum FocusAlerts {
     static let eventCategory = "focus.event"
     static let reminderCategory = "focus.reminder"
     static let taskCategory = "focus.task"
+    /// «Cada vez que llegue…»: marcarla hecha la apagaría para siempre, así que no lleva «Hecho».
+    static let placeCategory = "focus.place"
     static let alarmCategory = "focus.alarm"
     static let noteCategory = "focus.note"
 
@@ -71,6 +74,7 @@ enum FocusAlerts {
                                    actions: [action(doneAction, "Listo", "checkmark.circle"), soon, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: taskCategory,
                                    actions: [action(doneAction, "Hecho", "checkmark.circle"), soon, later], intentIdentifiers: []),
+            UNNotificationCategory(identifier: placeCategory, actions: [soon, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: noteCategory, actions: [action(moreLikeThisAction, "Más así", "hand.thumbsup"),
                                                                        action(lessLikeThisAction, "Menos así", "hand.thumbsdown")], intentIdentifiers: []),
         ]
@@ -99,7 +103,7 @@ enum FocusAlerts {
 
     static func isOurs(_ identifier: String) -> Bool {
         [eventReminderPrefix, snoozePrefix, TaskAlert.identifierPrefix, MorningSummary.identifierPrefix,
-         ProactiveAdvice.identifierPrefix, DayNote.identifierPrefix, LeaveAlert.identifierPrefix, BirthdayAlert.identifierPrefix].contains { identifier.hasPrefix($0) }
+         ProactiveAdvice.identifierPrefix, DayNote.identifierPrefix, LeaveAlert.identifierPrefix, BirthdayAlert.identifierPrefix, PlannedPlaceAlert.identifierPrefix].contains { identifier.hasPrefix($0) }
     }
 
     static func trigger(at date: Date) -> UNCalendarNotificationTrigger {
@@ -219,7 +223,9 @@ enum FocusAlerts {
     /// El mismo aviso, vuelto a armar para dentro de `minutes`: el texto
     /// dice lo que será cierto a esa hora («Empieza ahora», «Venció a las…»).
     static func snoozedRequest(from info: [AnyHashable: Any], minutes: Int, now: Date) -> UNNotificationRequest? {
-        guard minutes > 0, let payload = AlertPayload(userInfo: info) else { return nil }
+        guard minutes > 0, var payload = AlertPayload(userInfo: info) else { return nil }
+        // Un rato después, «Llegaste a tu casa» ya no viene al caso.
+        if payload.arrival != nil { payload.arrival = "Te lo recuerdo de nuevo" }
         let interval = Double(minutes) * 60
         return UNNotificationRequest(
             identifier: snoozePrefix + payload.id.uuidString,
@@ -258,6 +264,16 @@ enum FocusAlerts {
         return UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger(at: alert.fireDate))
     }
 
+    /// Al llegar al lugar o al salir de él. Cuándo pasa lo nota el iPhone, también con Focus cerrado.
+    static func placeRequest(_ planned: PlannedPlaceAlert, owner: String, style: NovaPersonality, name: String?) -> UNNotificationRequest {
+        let payload = AlertPayload(kind: .task, id: planned.alert.taskID, owner: owner, title: planned.title, moment: planned.alert.createdAt,
+                                   style: style, name: PersonalGreeting.preferred(name), arrival: planned.alert.headline)
+        let content = content(for: payload, firingAt: planned.alert.createdAt)
+        if planned.alert.always { content.categoryIdentifier = placeCategory }
+        return UNNotificationRequest(identifier: planned.id, content: content,
+                                     trigger: UNLocationNotificationTrigger(region: planned.region, repeats: planned.alert.always))
+    }
+
     /// Un aviso pospuesto sigue en pie mientras aquello exista, siga sin
     /// hacer y no haya cambiado de hora.
     static func snoozeStillValid(_ info: [AnyHashable: Any], owner: String, events: [UUID: FocusEvent],
@@ -268,6 +284,7 @@ enum FocusAlerts {
             guard let event = events[payload.id], event.status != .done, event.status != .cancelled else { return false }
             return abs(event.startTime.timeIntervalSince(payload.moment)) < 1
         case .task:
+            if payload.arrival != nil { return tasks[payload.id]?.done == false }
             guard let task = tasks[payload.id], !task.done,
                   let due = TaskAlert.dueMoment(of: task, calendar: calendar) else { return false }
             return abs(due.timeIntervalSince(payload.moment)) < 1
@@ -390,6 +407,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         /// Lo que Focus escribe durante el día, ya redactado.
         var notes: [DayNote] = []
         var birthdays: [BirthdayAlert] = []
+        /// Al llegar a un lugar o al salir de él.
+        var places: [PlannedPlaceAlert] = []
         /// «Es hora de salir», con el tiempo de viaje ya calculado.
         var departures: [LeaveAlert] = []
         /// Estilo elegido para el asistente: da el tono de los avisos.
@@ -408,6 +427,9 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let markOwner: String
         let plan: QueuePlan
     }
+    /// Los avisos por lugar que tenía el iPhone antes de esta vuelta (`nil`: sin permiso no se sabe), los que tiene ahora y de
+    /// qué cuenta son.
+    var onPlaces: ((_ before: Set<String>?, _ after: Set<String>, _ owner: String) -> Void)?
     private var latest: QueueSnapshot?
     private var syncing = false
     private var revision = UUID()
@@ -588,12 +610,16 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         }
         let scheduled = ours.filter { !$0.identifier.hasPrefix(FocusAlerts.snoozePrefix) }
 
-        let available = max(0, 64 - (pending.count - ours.count) - (snoozed.count - staleSnoozes.count))
+        // Uno que ya avisó no está en la lista del iPhone: volver a ponerlo avisaría otra vez.
+        let waiting = Set(scheduled.map(\.identifier).filter { $0.hasPrefix(PlannedPlaceAlert.identifierPrefix) })
+        let places = plan.places.filter { !markedTasks.contains($0.alert.taskID) && !$0.alert.hasFired(waiting: waiting) }
+        let available = max(0, 64 - (pending.count - ours.count) - (snoozed.count - staleSnoozes.count) - places.count)
         // Persist scheduled times per account. Clearing a delivered notification
         // while Focus is closed must not release that day's allowance again.
         let bookings = FocusLocalStore.load([String: Date].self, forKey: .adviceBookings) ?? [:]
         let share = Self.share(plan, events: events, tasks: tasks, bookings: bookings, available: available, now: now)
         let endings = Set(DailySeries.all(in: events).map(\.last.id))
+        let placeRequests = places.map { FocusAlerts.placeRequest($0, owner: snapshot.markOwner, style: plan.style, name: plan.name) }
         var desired: [UNNotificationRequest] = share.alerts.compactMap { alert in
             switch alert {
             case .event(let id, let fireDate):
@@ -612,6 +638,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             ringing[ring.eventID].map { FocusAlerts.ringRequest(ring, for: $0, owner: snapshot.markOwner, style: plan.style, name: plan.name) }
         })
         desired.append(contentsOf: share.repeating.map { FocusAlerts.repeatingRequest($0, owner: snapshot.markOwner, style: plan.style, name: plan.name) })
+        desired.append(contentsOf: placeRequests)
         desired.append(contentsOf: share.summaries.map { FocusAlerts.summaryRequest($0, owner: snapshot.owner) })
         desired.append(contentsOf: share.notes.map { FocusAlerts.noteRequest($0, owner: snapshot.owner) })
         desired.append(contentsOf: share.birthdays.map { FocusAlerts.birthdayRequest($0, owner: snapshot.owner) })
@@ -623,7 +650,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         }
 
         let changes = Self.queueChanges(pending: scheduled, desired: desired)
-        let add = changes.add.filter { ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() != nil }
+        let add = changes.add.filter { $0.trigger is UNLocationNotificationTrigger || ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() != nil }
+        var queued = Set(placeRequests.map(\.identifier))
         // Agregar un aviso con el mismo identificador reemplaza al anterior:
         // quitarlo antes solo abriría una ventana en la que no hay ninguno.
         let replaced = Set(add.map(\.identifier))
@@ -635,6 +663,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             guard current(snapshot) else { return }
             do { try await center.add(request) }
             catch {
+                queued.remove(request.identifier)
                 if current(snapshot), request.identifier.hasPrefix(ProactiveAdvice.identifierPrefix) {
                     reserved.removeValue(forKey: request.identifier)
                     FocusLocalStore.saveSync(reserved, forKey: .adviceBookings)
@@ -642,6 +671,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
                 debugLog("[LocalNotificationService] scheduling failed")
             }
         }
+        onPlaces?(plan.places.isEmpty ? nil : waiting, queued, snapshot.markOwner)
         let delivered = await center.deliveredNotifications()
         guard current(snapshot) else { return }
         let old = Self.stale(delivered.map { ($0.request.identifier, $0.date) }, now: Date())
@@ -746,8 +776,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
                     existing.content.subtitle == wanted.content.subtitle &&
                     existing.content.categoryIdentifier == wanted.content.categoryIdentifier &&
                     (existing.content.userInfo as NSDictionary).isEqual(wanted.content.userInfo as NSDictionary) &&
-                    (existing.trigger as? UNCalendarNotificationTrigger)?.dateComponents == (wanted.trigger as? UNCalendarNotificationTrigger)?.dateComponents
-                    && existing.trigger?.repeats == wanted.trigger?.repeats
+                    sameTrigger(existing.trigger, wanted.trigger)
             }) {
                 remaining.remove(at: index)
             } else {
@@ -755,6 +784,17 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             }
         }
         return (remaining.map(\.identifier), add)
+    }
+
+    private static func sameTrigger(_ one: UNNotificationTrigger?, _ other: UNNotificationTrigger?) -> Bool {
+        if one is UNLocationNotificationTrigger || other is UNLocationNotificationTrigger {
+            guard let one = one as? UNLocationNotificationTrigger, let other = other as? UNLocationNotificationTrigger,
+                  let a = one.region as? CLCircularRegion, let b = other.region as? CLCircularRegion else { return false }
+            return one.repeats == other.repeats && a.notifyOnEntry == b.notifyOnEntry && a.notifyOnExit == b.notifyOnExit && a.radius == b.radius
+                && abs(a.center.latitude - b.center.latitude) < 0.00001 && abs(a.center.longitude - b.center.longitude) < 0.00001
+        }
+        return one?.repeats == other?.repeats
+            && (one as? UNCalendarNotificationTrigger)?.dateComponents == (other as? UNCalendarNotificationTrigger)?.dateComponents
     }
 
     static func availableAdvice(_ tips: [ProactiveAdvice], bookings: [String: Date], now: Date,
