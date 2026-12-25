@@ -9,7 +9,7 @@ struct QuietDayHeading: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(QuietDay.title(isOver: isOver))
+            Text(QuietDay.title(isOver: isOver, inSession: store.focusSession.map { $0.endedAt == nil } == true))
                 .font(.title2.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("today.quiet.title")

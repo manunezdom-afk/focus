@@ -7,6 +7,7 @@ struct FocusDeskView: View {
     @EnvironmentObject private var toast: ToastManager
     @EnvironmentObject private var nav: NavigationCoordinator
     @ObservedObject private var memory = NovaMemoryStore.shared
+    @ObservedObject private var sessions = FocusSessionCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
@@ -54,6 +55,7 @@ struct FocusDeskView: View {
                 HilanteQABadge()
                 #endif
                 heading(content).id(Self.top)
+                if let session = store.focusSession { SessionCard(session: session) { nav.openSession() } }
                 if showsFeedback { NovaFeedbackView(showLatestReply: showsReply, tab: .nova) }
                 if !canAsk, store.novaAccountGateText == nil { AccountInvitation() }
                 ModeOffers(surface: "desk")

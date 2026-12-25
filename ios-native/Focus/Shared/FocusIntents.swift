@@ -10,6 +10,8 @@ enum FocusAsk: Equatable {
     case say(String)
     /// Abrir Hoy y empezar a escuchar.
     case listen
+    /// Abrir la sesión de foco: la que está corriendo, o la hoja para empezar una.
+    case session
 }
 
 @MainActor
@@ -20,7 +22,7 @@ final class FocusAskInbox: ObservableObject {
         // `--ask-preview=listen` o `--ask-preview=<pedido>`: como si viniera de Siri.
         if CommandLine.arguments.contains("--ui-testing"),
            let ask = CommandLine.arguments.first(where: { $0.hasPrefix("--ask-preview=") })?.dropFirst(14) {
-            inbox.receive(ask == "listen" ? .listen : .say(ask.precomposedStringWithCanonicalMapping))
+            inbox.receive(ask == "listen" ? .listen : ask == "session" ? .session : .say(ask.precomposedStringWithCanonicalMapping))
         }
         #endif
         return inbox
@@ -69,6 +71,18 @@ struct TalkToFocusIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         FocusAskInbox.shared.receive(.listen)
+        return .result()
+    }
+}
+
+struct StartSessionIntent: AppIntent {
+    static let title: LocalizedStringResource = "Empezar una sesión de foco"
+    static let description: IntentDescription? = IntentDescription("Abre Focus con todo listo para concentrarte un rato: eliges en qué y cuánto, y empieza.")
+    static let openAppWhenRun: Bool = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        FocusAskInbox.shared.receive(.session)
         return .result()
     }
 }
@@ -149,6 +163,9 @@ struct FocusShortcuts: AppShortcutsProvider {
         AppShortcut(intent: TalkToFocusIntent(),
                     phrases: ["Hablar con \(.applicationName)", "Habla con \(.applicationName)", "Quiero hablar con \(.applicationName)"],
                     shortTitle: "Hablar", systemImageName: "mic")
+        AppShortcut(intent: StartSessionIntent(),
+                    phrases: ["Empieza una sesión de foco en \(.applicationName)", "Quiero concentrarme con \(.applicationName)", "Sesión de foco en \(.applicationName)"],
+                    shortTitle: "Sesión de foco", systemImageName: "timer")
         AppShortcut(intent: TodayInFocusIntent(),
                     phrases: ["Qué tengo hoy en \(.applicationName)", "Qué me queda hoy en \(.applicationName)", "Mi día en \(.applicationName)"],
                     shortTitle: "Qué tengo hoy", systemImageName: "calendar")

@@ -22,7 +22,16 @@ enum WhatsNew {
     }
 
     /// De lo más nuevo a lo más viejo.
-    static let releases = [
+    static let releases: [Release] = {
+        #if DEBUG
+        // `--whats-new-until=90`: como si esa build fuera la última.
+        if let last = CommandLine.arguments.first(where: { $0.hasPrefix("--whats-new-until=") })?.split(separator: "=").last.flatMap({ Int($0) }) { return all.filter { $0.build <= last } }
+        #endif
+        return all
+    }()
+
+    private static let all = [
+        Release(build: 91, features: [.session]),
         Release(build: 90, note: "Cada vez que Focus se actualice, lo nuevo llega así: con un ejemplo que se mueve y que puedes tocar. Y saqué la voz que leía tu día.", isAside: true),
         Release(build: 89, features: [.look]),
         Release(build: 88, note: "La barra que se mueve mientras busco algo ya no va a tirones, y el despertador que ya sonó no queda como vencido en Hoy."),
@@ -42,11 +51,12 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .session: return "Concéntrate conmigo"
             case .look: return "Focus en tu color"
             case .quietDay: return "Ideas para un día libre"
             case .modes: return "Vacaciones o semana de pruebas"
@@ -64,6 +74,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .session: return "Dime «voy a estudiar 45 minutos» y llevo el tiempo, con sus descansos. Lo ves en la pantalla de bloqueo, y al terminar queda en tu agenda y suma a tu meta. También está en Hoy, en el botón +."
             case .look: return "Siete colores para la app y los widgets, y un ícono que haga juego en tu pantalla de inicio."
             case .quietDay: return "Cuando no tienes nada en la agenda, Hoy te propone qué avanzar, te muestra lo que viene en la semana y te deja a un toque lo que puedes pedirme."
             case .modes: return "Elige un modo por unos días y cambio cuánto te escribo, a qué hora y sobre qué. Antes de tus pruebas te busco los ratos para estudiar. Está en Hoy, en el botón +, o dime «estoy de vacaciones hasta el domingo»."
@@ -81,6 +92,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .session: return "timer"
             case .look: return "paintpalette"
             case .quietDay: return "sun.horizon"
             case .modes: return "beach.umbrella"
@@ -99,6 +111,7 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .session: return "Toca para detenerla"
             case .look: return "Toca un color"
             case .quietDay: return "Elige una"
             case .modes: return "Toca un modo"
@@ -112,11 +125,12 @@ enum WhatsNew {
         }
 
         /// Dónde se prueba de verdad. Lo demás ya está a la vista en las pestañas.
-        enum Place { case page, focusTab }
+        enum Place { case page, focusTab, session }
         var place: Place? {
             switch self {
             case .look, .modes, .birthdays, .topics, .goals, .style: return .page
             case .errands, .desk: return .focusTab
+            case .session: return .session
             case .quietDay, .opinions, .research, .bar: return nil
             }
         }

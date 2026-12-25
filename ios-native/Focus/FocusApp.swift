@@ -174,6 +174,7 @@ struct FocusApp: App {
                     // Antes de traer lo remoto: lo marcado en un widget ya es
                     // un cambio local más, y el día pudo haber cambiado.
                     dataStore.applyOutsideMarks()
+                    dataStore.settleSession()
                     dataStore.syncWidgetSnapshot()
                     dataStore.refreshHomeReply()
                     authStore.refreshIfNeeded()

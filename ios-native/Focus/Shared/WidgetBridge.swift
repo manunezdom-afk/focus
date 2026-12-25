@@ -34,7 +34,7 @@ enum WidgetBridge {
     /// A dónde lleva un toque en el widget. El sistema entrega estos enlaces
     /// solo a Focus: no hace falta registrar un esquema de URL público.
     enum Link: String, CaseIterable {
-        case today, tasks, agenda, capture
+        case today, tasks, agenda, capture, session
 
         var url: URL { URL(string: "focus://widget/\(rawValue)")! }
 

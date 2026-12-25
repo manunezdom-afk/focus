@@ -119,7 +119,7 @@ final class CaptureDockUITests: FocusUITestCase {
 
     /// Quien se saltó algunas ve solo lo de esas, con lo que corrigieron; lo demás queda en Ajustes.
     func testTheNewsTellOnlyWhatIsNew() {
-        launch(["--home-preview=one", "--whats-new=83"])
+        launch(["--home-preview=one", "--whats-new=83", "--whats-new-until=89"])
         for news in ["look", "quietDay", "modes", "errands", "desk", "more"] { turnNews(to: "news.\(news)", in: app) }
         XCTAssertFalse(element("news.birthdays").exists)
         XCTAssertFalse(element("news.choose").exists, "No hay nada que elegir")
@@ -136,8 +136,9 @@ final class CaptureDockUITests: FocusUITestCase {
         for _ in 1...20 { Thread.sleep(forTimeInterval: 0.3); if row.frame == last { break }; last = row.frame }
         row.tap()
         // Lo más nuevo va arriba; lo de antes no existe hasta que se llega a ello.
-        XCTAssertTrue(element("history.quietDay").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'history.'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
         screenshot("Novedades en Ajustes")
+        for _ in 1...12 where !(element("history.quietDay").exists && element("history.quietDay").isHittable) { scroll(app) }
         element("history.quietDay").tap()
         XCTAssertTrue(element("news.quietDay").waitForExistence(timeout: 20), "Ahí se vuelve a ver su ejemplo")
         element("news.later").tap()

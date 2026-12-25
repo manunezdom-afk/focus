@@ -34,12 +34,16 @@ enum DayActivityPlan {
     }
 
     /// Lo de ahora (o lo que empieza dentro de una hora) y lo primero que viene después de eso,
-    /// para dejarlo programado. `events` viene sin recordatorios ni lo que ya se hizo.
-    static func states(_ events: [WidgetSnapshot.Event], now: Date) -> (live: DayActivityAttributes.ContentState?, later: DayActivityAttributes.ContentState?) {
+    /// para dejarlo programado. `events` viene sin recordatorios ni lo que ya se hizo. `quietUntil`: hasta esa hora la pantalla
+    /// de bloqueo es de una sesión de foco.
+    static func states(_ events: [WidgetSnapshot.Event], quietUntil: Date? = nil, now: Date) -> (live: DayActivityAttributes.ContentState?, later: DayActivityAttributes.ContentState?) {
         let agenda = events.filter { until($0) > now && until($0).timeIntervalSince($0.start) <= longest }
             .sorted { ($0.start, $0.id.uuidString) < ($1.start, $1.id.uuidString) }
         func state(_ event: WidgetSnapshot.Event) -> DayActivityAttributes.ContentState {
             .init(now: event, next: agenda.first { $0.id != event.id && $0.start >= max(event.start, now) && $0.start.timeIntervalSince(until(event)) < 12 * 3600 && $0.start > event.start })
+        }
+        if let quietUntil, quietUntil > now {
+            return (nil, agenda.first { $0.start >= quietUntil && $0.start.timeIntervalSince(now) < 24 * 3600 }.map(state))
         }
         let live = agenda.last { $0.start <= now } ?? agenda.first { $0.start.timeIntervalSince(now) <= ahead }
         let later = agenda.first { $0.start > max(now, live?.start ?? now) && $0.start.timeIntervalSince(now) < 24 * 3600 }

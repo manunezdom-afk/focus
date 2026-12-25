@@ -9,15 +9,15 @@ final class DayActivityService {
     private typealias Live = Activity<DayActivityAttributes>
     private typealias State = DayActivityAttributes.ContentState
 
-    private struct Request { let events: [WidgetSnapshot.Event], owner: String }
+    private struct Request { let events: [WidgetSnapshot.Event], owner: String, quietUntil: Date? }
     private var latest: Request?
     private var isWorking = false
 
     private init() {}
 
-    /// Vacío si está apagada en Ajustes: así se quita lo que hubiera.
-    func synchronize(_ events: [WidgetSnapshot.Event], owner: String) {
-        latest = Request(events: events, owner: owner)
+    /// Vacío si está apagada en Ajustes: así se quita lo que hubiera. `quietUntil`: hasta cuándo ese lugar es de una sesión de foco.
+    func synchronize(_ events: [WidgetSnapshot.Event], owner: String, quietUntil: Date? = nil) {
+        latest = Request(events: events, owner: owner, quietUntil: quietUntil)
         guard !isWorking else { return }
         isWorking = true
         Task {
@@ -31,7 +31,7 @@ final class DayActivityService {
 
     private func apply(_ request: Request) async {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let now = Date(), plan = DayActivityPlan.states(request.events, now: now)
+        let now = Date(), plan = DayActivityPlan.states(request.events, quietUntil: request.quietUntil, now: now)
         var shown = Self.shown.filter { now.timeIntervalSince($0.value) < 2 * 86_400 }
         var kept = Set<String>()
         let running = Live.activities.filter { $0.attributes.owner == request.owner }

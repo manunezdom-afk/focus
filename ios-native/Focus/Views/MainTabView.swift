@@ -76,6 +76,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published var showNews = false
     /// La hoja de los modos, y el que aparece elegido.
     @Published var modeSheet: ModeSheet?
+    /// La hoja de la sesión de foco: para empezar una, o la que está corriendo.
+    @Published var sessionDraft: SessionDraft?
     /// Entró por un aviso, un widget o un enlace, o ya está escribiendo: no se le interrumpe.
     private(set) var cameForSomething = false
     /// Sube cada vez que se abre la pestaña Focus, aunque ya estuviera a la vista.
@@ -97,6 +99,22 @@ final class NavigationCoordinator: ObservableObject {
         showSettings = false
         showNews = false
         modeSheet = nil
+        sessionDraft = nil
+    }
+
+    /// La sesión que está corriendo o, si no hay, la hoja para empezar una. Pedida desde fuera, cierra lo que hubiera
+    /// encima: una hoja no se abre mientras otra se está cerrando.
+    func openSession(_ draft: SessionDraft = SessionDraft(), fromOutside: Bool = false) {
+        guard sessionDraft == nil else { return }
+        guard fromOutside else { return sessionDraft = draft }
+        let isCovered = showSettings || showNews || modeSheet != nil
+        clearTheWay()
+        selectedTab = .miDia
+        guard isCovered else { return sessionDraft = draft }
+        Task {
+            try? await Task.sleep(for: .milliseconds(650))
+            if sessionDraft == nil { sessionDraft = draft }
+        }
     }
 
     func openNova(prompt: String? = nil, segment: NovaSegment? = nil) {
@@ -174,6 +192,7 @@ final class NavigationCoordinator: ObservableObject {
         case .listen:
             selectedTab = .miDia
             pendingDictation = true
+        case .session: openSession(fromOutside: true)
         }
     }
 
@@ -186,6 +205,7 @@ final class NavigationCoordinator: ObservableObject {
         case .capture:
             selectedTab = .miDia
             pendingCaptureFocus = true
+        case .session: openSession(fromOutside: true)
         }
     }
 }
@@ -242,7 +262,9 @@ struct MainTabView: View {
     @StateObject private var toast = ToastManager()
     @ObservedObject private var notificationService = LocalNotificationService.shared
     @ObservedObject private var deepLinks = DeepLinkInbox.shared
+    /// Al elegir otro color se dibuja de nuevo la barra de pestañas; cada pestaña se ocupa de lo suyo.
     @ObservedObject private var look = FocusLook.shared
+    @ObservedObject private var sessions = FocusSessionCenter.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var newsSeen = 0
 
@@ -292,22 +314,18 @@ struct MainTabView: View {
             }
             TabView(selection: $nav.selectedTab) {
                 MiDiaView()
-                    .id(look.redraw)
                     .tabItem { Label("Hoy", systemImage: "sun.max") }
                     .tag(MainTab.miDia)
                     .accessibilityIdentifier("tab.hoy")
                 TareasView()
-                    .id(look.redraw)
                     .tabItem { Label("Tareas", systemImage: "checklist") }
                     .tag(MainTab.tareas)
                     .accessibilityIdentifier("tab.tareas")
                 CalendarioView()
-                    .id(look.redraw)
                     .tabItem { Label("Agenda", systemImage: "calendar") }
                     .tag(MainTab.calendario)
                     .accessibilityIdentifier("tab.agenda")
                 NovaView()
-                    .id(look.redraw)
                     .tabItem { Label { Text(AssistantBrand.displayName) } icon: { Image("OrbitalMark") } }
                     .badge((store.unreadDayNote == nil ? 0 : 1) + store.unseenErrands)
                     .tag(MainTab.nova)
@@ -338,6 +356,15 @@ struct MainTabView: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { nav.modeSheet = nil }.accessibilityIdentifier("mode.close") } }
             }
             .environmentObject(nav)
+        }
+        .sheet(item: $nav.sessionDraft) { SessionSheet(draft: $0) }
+        // Terminó a su hora, o la cambió desde la pantalla de bloqueo.
+        .onChange(of: sessions.session) { _, _ in store.settleSession() }
+        .onChange(of: notificationService.pendingSessionTap, initial: true) { _, session in
+            guard session != nil else { return }
+            notificationService.pendingSessionTap = nil
+            store.settleSession()
+            if store.focusSession != nil { nav.openSession(fromOutside: true) } else { nav.clearTheWay(); nav.selectedTab = .miDia }
         }
         .task { await offerNews() }
         .onChange(of: nav.selectedTab) { oldValue, newValue in

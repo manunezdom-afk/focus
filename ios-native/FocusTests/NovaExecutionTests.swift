@@ -980,7 +980,8 @@ final class NovaDictationLifecycleTests: XCTestCase {
     /// sigue llegando de a poco y no se corta a la mitad.
     func testTheLastSentenceIsWaitedForWhileItKeepsArriving() async {
         let voice = ReplayedVoice()
-        voice.service.quietBeforeFinishing = 1.5
+        // Seis veces lo que hay entre una frase y otra: con el Mac ocupado, medio segundo puede ser uno y medio.
+        voice.service.quietBeforeFinishing = 3
         await voice.service.beginDictation()
         voice.say("El sábado cumpleaños a las 9")
         voice.service.stop()

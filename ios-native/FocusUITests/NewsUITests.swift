@@ -30,7 +30,7 @@ final class NewsUITests: FocusUITestCase {
 
     /// Todas las páginas, tocando cada ejemplo.
     func testEveryExampleAnswers() {
-        launch(["--whats-new=76"])
+        launch(["--whats-new=76", "--whats-new-until=89"])
         XCTAssertTrue(element("news.look").waitForExistence(timeout: 30), app.debugDescription)
         let coral = app.buttons.matching(NSPredicate(format: "identifier == 'scene.color' AND label == 'Coral'")).firstMatch
         XCTAssertTrue(coral.waitForExistence(timeout: 20))
@@ -51,7 +51,9 @@ final class NewsUITests: FocusUITestCase {
         turnNews(to: "news.modes", in: app)
         app.buttons["Semana de pruebas"].tap()
         waitUntilSelected(app.buttons["Semana de pruebas"])
-        Thread.sleep(forTimeInterval: 0.6)
+        // Pasaban solos: el que se toca se queda.
+        Thread.sleep(forTimeInterval: 2.4)
+        XCTAssertTrue(app.buttons["Semana de pruebas"].isSelected, "Se queda en el que se eligió")
         shot("Novedad 3: modos")
 
         turnNews(to: "news.errands", in: app)
@@ -89,9 +91,28 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 20))
     }
 
+    /// La sesión de foco corre sola, se detiene al tocarla y «Probar» abre la de verdad.
+    func testTheSessionExample() {
+        launch(["--whats-new=90", "--whats-new-until=91"])
+        XCTAssertTrue(element("news.session").waitForExistence(timeout: 30), app.debugDescription)
+        let ring = element("scene.session")
+        XCTAssertTrue(ring.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 2)
+        ring.tap()
+        let stopped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Seguir'"), object: ring)
+        XCTAssertEqual(XCTWaiter.wait(for: [stopped], timeout: 20), .completed, ring.label)
+        shot("Sesión: detenida")
+        ring.tap()
+        let ended = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Repetir'"), object: ring)
+        XCTAssertEqual(XCTWaiter.wait(for: [ended], timeout: 40), .completed, ring.label)
+        shot("Sesión: terminó")
+        element("news.try").tap()
+        XCTAssertTrue(element("session.start").waitForExistence(timeout: 20), app.debugDescription)
+    }
+
     /// Se pasan con el dedo, para los dos lados, y se cierran cuando uno quiere.
     func testTheyTurnWithTheFinger() {
-        launch(["--whats-new=83"])
+        launch(["--whats-new=83", "--whats-new-until=89"])
         XCTAssertTrue(element("news.look").waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 1)
         let window = app.windows.firstMatch
@@ -112,7 +133,7 @@ final class NewsUITests: FocusUITestCase {
 
     /// «Probar» lleva a la función de verdad.
     func testTryingOpensTheRealThing() {
-        launch(["--whats-new=83"])
+        launch(["--whats-new=83", "--whats-new-until=89"])
         XCTAssertTrue(element("news.look").waitForExistence(timeout: 30))
         element("news.try").tap()
         XCTAssertTrue(app.navigationBars["Color e ícono"].waitForExistence(timeout: 20))
@@ -124,15 +145,16 @@ final class NewsUITests: FocusUITestCase {
 
     /// Una actualización que solo corrige cosas también se cuenta, y deja ver las anteriores.
     func testAnUpdateWithoutNewThings() {
-        launch(["--whats-new=89"])
+        launch(["--whats-new=89", "--whats-new-until=90"])
         XCTAssertTrue(element("news.notes").waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertFalse(element("news.next").exists)
         Thread.sleep(forTimeInterval: 1.2)
         shot("Solo correcciones")
         let deck = element("scene.deck"), first = deck.value as? String
         deck.tap()
+        let turned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in deck.value as? String != first }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [turned], timeout: 15), .completed, "Pasa a la siguiente")
         Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertNotEqual(deck.value as? String, first, "Pasa a la siguiente")
         shot("Solo correcciones, el mazo tocado")
         element("news.previous").tap()
         XCTAssertTrue(element("news.look").waitForExistence(timeout: 20))
@@ -143,18 +165,23 @@ final class NewsUITests: FocusUITestCase {
     }
 
     func testInDarkAndWithLargeText() {
-        launch(["--whats-new=76", "--appearance=dark"])
+        launch(["--whats-new=76", "--whats-new-until=89", "--appearance=dark"])
         for news in ["look", "quietDay", "modes", "errands", "desk", "birthdays", "more"] {
             turnNews(to: "news.\(news)", in: app)
             Thread.sleep(forTimeInterval: news == "errands" ? 4.2 : 1.2)
             shot("Oscuro, \(news)")
         }
         app.terminate()
-        launch(["--whats-new=76", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        launch(["--whats-new=76", "--whats-new-until=89", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
         for news in ["look", "quietDay", "errands", "desk", "birthdays", "more"] {
             turnNews(to: "news.\(news)", in: app)
             Thread.sleep(forTimeInterval: 1.2)
             shot("Letra grande, \(news)")
+            // «Probar» va al final del texto: abajo queda un solo botón y la página que se ve es la que toca.
+            guard news == "look" || news == "errands" else { continue }
+            for _ in 0..<3 where !element("news.try").isHittable || element("news.try").frame.maxY > element("news.next").frame.minY { scroll(app) }
+            XCTAssertLessThanOrEqual(element("news.try").frame.maxY, element("news.next").frame.minY, news)
+            shot("Letra grande, \(news), abajo")
         }
         XCTAssertTrue(element("news.later").isHittable)
     }

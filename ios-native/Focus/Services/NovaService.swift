@@ -851,6 +851,8 @@ private struct BackendRequestPayload: Encodable {
     let errands = true
     /// Y cambiar de modo por unos días (`FocusMode`).
     let modes = true
+    /// Y llevar una sesión de foco que empieza ahora (`FocusSession`).
+    let sessions = true
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -873,6 +875,7 @@ private struct BackendRequestPayload: Encodable {
         case birthdays
         case errands
         case modes
+        case sessions
     }
 }
 

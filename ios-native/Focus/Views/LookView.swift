@@ -9,7 +9,8 @@ final class FocusLook: ObservableObject {
     @Published private(set) var palette: FocusPalette
     @Published private(set) var icon: FocusPalette
     /// Cambia con el color solo donde lo ya dibujado no se pinta de nuevo por su cuenta, iOS 17 y 18: va en el `.id` de lo que
-    /// haya que dibujar otra vez.
+    /// haya que dibujar otra vez (`redrawn(for:)`). **Siempre adentro de un `NavigationStack`, nunca alrededor**: en iOS 17, volver a
+    /// crear una barra de navegación que se está viendo cierra la app (visto el 25-12-2026).
     var redraw: FocusPalette? {
         if #available(iOS 26.0, *) { return nil }
         return palette
@@ -39,6 +40,13 @@ final class FocusLook: ObservableObject {
         do { try await changeIcon(icon.iconName) } catch { return false }
         self.icon = icon
         return true
+    }
+}
+
+extension View {
+    /// Se dibuja otra vez al cambiar el color, sin animarlo: lo de antes y lo nuevo no conviven.
+    func redrawn(for look: FocusLook) -> some View {
+        id(look.redraw).transaction(value: look.redraw) { $0.animation = nil }
     }
 }
 

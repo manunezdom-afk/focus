@@ -38,6 +38,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .session: SessionScene(isActive: isActive, onTouch: touch)
         case .look: LookScene(isActive: isActive, onTouch: touch)
         case .quietDay: QuietDayScene(isActive: isActive, onTouch: touch)
         case .modes: ModesScene(isActive: isActive, isTouched: touched, onTouch: touch)
@@ -89,6 +90,98 @@ private extension View {
             .offset(y: isHere || reduceMotion ? 0 : 18)
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
+    }
+}
+
+// MARK: - Una sesión de foco
+
+/// Cuarenta y cinco minutos en nueve segundos, con su descanso. Se detiene y sigue al tocarla.
+private struct SessionScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    /// Desde cuándo corre esta vez, y cuánto llevaba.
+    @State private var since: Date?
+    @State private var played: TimeInterval = 0
+    @State private var isPaused = false
+    private static let parts = FocusSession.split(45, rests: true), length: TimeInterval = 45 * 60, speed: TimeInterval = 300
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: since == nil)) { timeline in
+            let seconds = seconds(at: timeline.date), isOver = seconds >= Self.length
+            Button { toggle(isOver: isOver) } label: {
+                VStack(spacing: 26) {
+                    ZStack {
+                        SessionRing(parts: Self.parts, fractions: fractions(seconds), size: 172, width: 10)
+                        if isOver {
+                            Image(systemName: "checkmark").font(.system(size: 54, weight: .light)).foregroundStyle(Theme.Colors.focusAccent)
+                                .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
+                        } else {
+                            VStack(spacing: 0) {
+                                Text("\(Int(((Self.length - seconds) / 60).rounded(.up)))").font(.system(size: 56, weight: .light)).monospacedDigit()
+                                    .foregroundStyle(isPaused ? Theme.Colors.textSecondary : Theme.Colors.textPrimary)
+                                Text("minutos").font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                            }
+                        }
+                    }
+                    Label(status(seconds, isOver), systemImage: isOver ? "arrow.counterclockwise" : isPaused ? "play.fill" : "pause.fill")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                        .padding(.horizontal, 18).frame(height: 44)
+                        .background(Theme.Colors.focusAccentSoft, in: Capsule())
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .animation(reduceMotion ? nil : .answer, value: isOver)
+            .animation(reduceMotion ? nil : .answer, value: isPaused)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(isOver ? "Repetir" : isPaused ? "Seguir" : "Detener")
+            .accessibilityValue(status(seconds, isOver))
+            .accessibilityIdentifier("scene.session")
+            .onChange(of: isOver) { _, over in if over { rest() } }
+        }
+        .arrives(isHere, reduceMotion: reduceMotion)
+        .onChange(of: isActive, initial: true) { _, active in
+            guard active else { return rest() }
+            isHere = true
+            if reduceMotion { played = Self.length * 0.36 } else if !isPaused, played < Self.length { since = Date().addingTimeInterval(0.7) }
+        }
+    }
+
+    private func seconds(at now: Date) -> TimeInterval { min(played + max(since.map { now.timeIntervalSince($0) } ?? 0, 0) * Self.speed, Self.length) }
+
+    private func fractions(_ seconds: TimeInterval) -> [Double] {
+        var left = seconds
+        return Self.parts.map { part in
+            let length = TimeInterval(part.minutes * 60), done = min(max(left, 0), length)
+            left -= length
+            return done / length
+        }
+    }
+
+    private func status(_ seconds: TimeInterval, _ isOver: Bool) -> String {
+        if isOver { return "Terminaste" }
+        if isPaused { return "Detenida" }
+        let first = TimeInterval(Self.parts[0].minutes * 60)
+        return (first..<(first + TimeInterval(FocusSession.rest * 60))).contains(seconds) ? "Descanso" : "Estudiar"
+    }
+
+    /// Guarda cuánto llevaba y se queda quieta.
+    private func rest() {
+        played = seconds(at: Date())
+        since = nil
+    }
+
+    private func toggle(isOver: Bool) {
+        onTouch()
+        if isOver {
+            (played, isPaused) = (0, false)
+        } else {
+            rest()
+            isPaused.toggle()
+        }
+        if !isPaused, !reduceMotion { since = Date() }
     }
 }
 
@@ -233,12 +326,13 @@ private struct ModesScene: View {
             .id(kind)
             .transition(reduceMotion ? .opacity : .asymmetric(insertion: .offset(y: 12).combined(with: .opacity), removal: .offset(y: -12).combined(with: .opacity)))
         }
-        .task(id: isActive) {
-            guard isActive, !reduceMotion else { return }
+        // Tocarlo lo detiene ahí mismo: si no, a los dos segundos cambiaría lo que se eligió.
+        .task(id: isActive && !isTouched) {
+            guard isActive, !isTouched, !reduceMotion else { return }
             // Dos vueltas y se queda quieto.
             for _ in 0..<(FocusMode.Kind.allCases.count * 2) {
                 try? await Task.sleep(for: .seconds(1.7))
-                guard !Task.isCancelled, !isTouched else { return }
+                guard !Task.isCancelled else { return }
                 choose(FocusMode.Kind.allCases[((FocusMode.Kind.allCases.firstIndex(of: kind) ?? 0) + 1) % FocusMode.Kind.allCases.count])
             }
         }

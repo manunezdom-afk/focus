@@ -751,6 +751,7 @@ enum HilantePresentationFixture {
             store.isNovaTyping = false
             if PhotoNote.parse(text) != nil { return store.receiveNovaResult(invitation, userText: text) }
             if let mode = mode(text) { return store.receiveNovaResult(mode, userText: text) }
+            if let session = session(text) { return store.receiveNovaResult(session, userText: text) }
             if args.contains("--nova-preview-city") { return store.receiveNovaResult(place(in: store), userText: text) }
             store.receiveNovaResult(result(mode: .chatWithAction, soon: soon), userText: soon == nil ? "Hoy tengo fútbol a las 21:00" : text)
         }
@@ -763,6 +764,14 @@ enum HilantePresentationFixture {
             mode: .proposal, proposedActions: [.addEvent(BackendEventCreate(title: "Cumpleaños de Sofía", timeString: "16:00", endTimeString: "19:00",
                 dateString: "2027-01-09", section: nil, icon: "event", reminderOffsets: nil, reminderNotes: nil, location: "Parque Central", notes: nil, subtitle: nil))],
             requestId: UUID().uuidString, followUpQuestion: "Encontré un cumpleaños en la foto; revísalo antes de guardarlo.")
+    }
+
+    /// Lo que contesta el servidor a «voy a estudiar 45 minutos», «pausa», «sigue», «10 minutos más» y «ya terminé».
+    private static func session(_ text: String) -> NovaService.Result? {
+        let asked = AboutMe.fold(text)
+        let value = asked.contains("estudiar 45") ? "45 | Estudiar" : asked == "pausa" ? "pausa" : asked == "sigue" ? "sigue" : asked.contains("minutos mas") ? "+10" : asked == "ya termine" ? "termina" : nil
+        return value.map { NovaService.Result(reply: "", actions: [.saveMemory(key: "sesion_foco", value: $0, category: "preference")], smartActionsBlocked: false, smartActionsMessage: nil,
+                                              confidence: 1, shouldAskUser: false, mode: .chatWithAction, proposedActions: [], requestId: UUID().uuidString) }
     }
 
     /// Lo que contesta el servidor a «estoy de vacaciones hasta…» y «ya volví de vacaciones».
@@ -934,6 +943,16 @@ enum HilantePresentationFixture {
                              source: WebSource(title: "Federación de Fútbol", url: "https://example.com/partidos", date: NovaTimeFormatter.formatISODate(from: day), time: hour))
     }
 
+    /// `--session-preview=running|rest|paused|done`: 45 minutos que empezaron hace 12, en el descanso, detenidos, o que acaban de terminar
+    /// y suman a una meta inventada.
+    private static func previewSession(_ name: String, in store: FocusDataStore) {
+        try? NovaMemoryStore.shared.answer(.metas, options: ["estudios"], own: "")
+        let now = Date(), minutes: Double = name == "done" ? 45.5 : name == "rest" ? 22 : 12
+        _ = store.startSession(SessionDraft(title: "Estudiar matemáticas"), minutes: 45, rests: true, now: now.addingTimeInterval(-minutes * 60))
+        if name == "paused" { store.sessions.change(.pause, now: now) }
+        store.settleSession(now: now)
+    }
+
     /// `--errand-preview`: uno listo, uno en camino y uno que vigila.
     private static func previewErrands(in store: FocusDataStore) {
         let now = NovaResponder.referenceNow
@@ -987,6 +1006,9 @@ enum HilantePresentationFixture {
             }
             if args.contains("--desk-preview"), store.tasks.isEmpty, store.events.isEmpty { previewDesk(in: store) }
             if args.contains("--errand-preview"), store.errands.isEmpty { previewErrands(in: store) }
+            if let flag = args.first(where: { $0.hasPrefix("--session-preview=") }), store.sessions.session == nil, args.contains("--reset-fixture") {
+                previewSession(String(flag.dropFirst("--session-preview=".count)), in: store)
+            }
             if let flag = args.first(where: { $0.hasPrefix("--mode-preview=") }), store.events.isEmpty {
                 previewMode(String(flag.dropFirst("--mode-preview=".count)), in: store)
             }

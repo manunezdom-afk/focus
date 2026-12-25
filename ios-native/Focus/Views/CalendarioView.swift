@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct CalendarioView: View {
+    @ObservedObject private var look = FocusLook.shared
     /// Semana y Mes muestran lo ocupado; Libre, cuándo hay tiempo y qué cabe. No hay un modo
     /// «Día»: repetía lo de Hoy y lo del día elegido en Semana (pedido del dueño, 23-12-2026).
     enum ViewMode: String, CaseIterable, Identifiable {
@@ -137,6 +138,7 @@ struct CalendarioView: View {
                 nav.pendingCalendarDate = nil
             }
             }
+            .redrawn(for: look)
         }
     }
 

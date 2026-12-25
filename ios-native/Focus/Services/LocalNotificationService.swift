@@ -20,6 +20,8 @@ enum FocusAlerts {
     static let snoozePrefix = "focus-snooze-"
     /// Volvió con un encargo. Llega en el momento: no pasa por la cola que se rearma.
     static let errandPrefix = "focus-errand-"
+    /// Los descansos y el final de una sesión de foco. Los pone y los quita `FocusSessionCenter`.
+    static let sessionPrefix = "focus-session-"
 
     static let eventCategory = "focus.event"
     static let reminderCategory = "focus.reminder"
@@ -398,6 +400,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     @Published var pendingNoteTap: NoteTap?
     /// Toque en el aviso de un encargo: abre la pestaña Focus.
     @Published var pendingErrandTap: UUID?
+    /// Toque en el aviso de una sesión de foco: la abre.
+    @Published var pendingSessionTap: UUID?
 
     private override init() {
         super.init()
@@ -821,6 +825,12 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         if response.notification.request.identifier.hasPrefix(FocusAlerts.errandPrefix) {
             let id = (info["errand"] as? String).flatMap(UUID.init(uuidString:))
             Task { @MainActor in self.pendingErrandTap = id }
+            completionHandler()
+            return
+        }
+        if response.notification.request.identifier.hasPrefix(FocusAlerts.sessionPrefix) {
+            let id = (info["session"] as? String).flatMap(UUID.init(uuidString:))
+            Task { @MainActor in self.pendingSessionTap = id }
             completionHandler()
             return
         }

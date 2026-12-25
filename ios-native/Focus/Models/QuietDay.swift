@@ -6,7 +6,11 @@ enum QuietDay {
     // MARK: Cómo está el día
 
     /// `isOver`: hoy tuvo algo y ya pasó.
-    static func title(isOver: Bool) -> String { isOver ? "Ya no te queda nada hoy" : "Hoy tienes la agenda libre" }
+    /// `inSession`: se está concentrando ahora mismo, y lo suyo ya está arriba.
+    static func title(isOver: Bool, inSession: Bool = false) -> String {
+        if inSession { return "Después no te queda nada hoy" }
+        return isOver ? "Ya no te queda nada hoy" : "Hoy tienes la agenda libre"
+    }
 
     static func detail(isOver: Bool, hasPriorities: Bool, mode: FocusMode.Kind?, isKeptFree: Bool, canAsk: Bool) -> String {
         if hasPriorities { return "Solo te queda lo importante." }

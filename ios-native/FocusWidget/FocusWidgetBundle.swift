@@ -7,6 +7,7 @@ struct FocusWidgetBundle: WidgetBundle {
         FocusTodayWidget()
         FocusTasksWidget()
         DayActivityWidget()
+        SessionActivityWidget()
         if #available(iOS 18.0, *) { TalkToFocusControl() }
         #if canImport(AlarmKit)
         if #available(iOS 26.0, *) { FocusAlarmActivity() }

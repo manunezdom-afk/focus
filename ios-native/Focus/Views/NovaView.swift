@@ -4,6 +4,7 @@ import SwiftUI
 /// está detrás, a un toque. Las dos comparten la barra: lo que se está escribiendo no se pierde al pasar.
 /// La conversación abre siempre en lo último que se dijo.
 struct NovaView: View {
+    @ObservedObject private var look = FocusLook.shared
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var nav: NavigationCoordinator
     @Environment(\.scenePhase) private var scenePhase
@@ -77,12 +78,16 @@ struct NovaView: View {
             .navigationBarTitleDisplayMode(.inline)
             .modifier(ReadableTitleBar())
             .toolbar { barItems }
+            .redrawn(for: look)
             .navigationDestination(for: FocusDesk.Page.self) { page in
-                switch page {
-                case .birthdays: BirthdaysView()
-                case .goals: GoalsView()
-                case .topics: TopicsView()
+                Group {
+                    switch page {
+                    case .birthdays: BirthdaysView()
+                    case .goals: GoalsView()
+                    case .topics: TopicsView()
+                    }
                 }
+                .redrawn(for: look)
             }
             .sheet(isPresented: $showMemory) {
                 NavigationStack {

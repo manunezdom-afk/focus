@@ -5938,6 +5938,7 @@ final class FocusDataStore: ObservableObject {
             NovaMemoryStore.shared.reloadForCurrentAccount()
             NovaMemoryStore.shared.receive(answers)
             receiveBirthdays(birthdays)
+            leaveSession()
             resyncAllLocalNotifications()
         }
         guard let accessToken, let userId else {
@@ -6480,7 +6481,10 @@ final class FocusDataStore: ObservableObject {
     /// Las dos siguen a la agenda: cada cambio las pone al día.
     private func followAgenda() {
         if Self.showsLiveActivities {
-            DayActivityService.shared.synchronize(settings.liveActivityOn ? WidgetFeed.activity(agendaWithSystemEvents) : [], owner: widgetOwner)
+            let session = focusSession.flatMap { $0.endedAt == nil ? $0 : nil }
+            DayActivityService.shared.synchronize(
+                settings.liveActivityOn ? WidgetFeed.activity(agendaWithSystemEvents).filter { $0.id != session?.eventID } : [], owner: widgetOwner,
+                quietUntil: session.map { $0.isPaused ? .distantFuture : $0.end(at: Date()) })
         }
         refreshTrips()
     }
@@ -9242,6 +9246,14 @@ final class FocusDataStore: ObservableObject {
                     } else { outcome.leftOut.append("No entendí hasta cuándo. Puedes elegirlo en Hoy, con el botón +.") }
                     break
                 }
+                // «Voy a estudiar 45 minutos», «pausa», «10 minutos más»: se hace ahora mismo.
+                if SessionAsk.isSession(key: key) {
+                    if let done = SessionAsk(value).flatMap({ takeSession($0) }) {
+                        outcome.didMutate = true
+                        outcome.changes.append(.other(done))
+                    } else { outcome.leftOut.append("No pude hacer eso con la sesión de foco. Puedes verla en Hoy, con el botón +.") }
+                    break
+                }
                 // «Búscame un regalo»: tampoco es algo que recordar. Va a su lista y se trabaja aparte.
                 if Errands.isErrand(key: key) {
                     // Contestó lo que faltaba o le agregó algo («del 10 al 14»): sigue el mismo, con todo.
@@ -10479,7 +10491,7 @@ final class FocusDataStore: ObservableObject {
                     accessToken: credentials.accessToken,
                     personality: NovaService.Personality(rawValue: self.settings.novaPersonality.rawValue) ?? .focus,
                     surface: .novaChat, discussedEventIds: discussedIds,
-                    userMemories: self.modeLines() + Errands.lines(self.errands, now: NovaResponder.referenceNow) + (self.settings.novaMemoryEnabled
+                    userMemories: self.sessionLines() + self.modeLines() + Errands.lines(self.errands, now: NovaResponder.referenceNow) + (self.settings.novaMemoryEnabled
                         ? Birthdays.context(for: trimmed, in: self.birthdayBook, now: NovaResponder.referenceNow)
                             + NovaMemoryStore.shared.contextForRequest(trimmed) : []), requestID: requestID,
                     pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext, connected: connected, past: past,
@@ -10639,7 +10651,7 @@ final class FocusDataStore: ObservableObject {
         let candidates = received.enumerated().filter { _, action in
             guard case .saveMemory(let key, let value, _) = action, aside != nil || received.count > 1 else { return true }
             // Los cumpleaños y los encargos tienen su propia lista: no dependen de la memoria.
-            return (settings.novaMemoryEnabled || Birthdays.read(value) != nil || Errands.isErrand(key: key) || FocusMode.isMode(key: key)) && NovaMemoryPrivacy.canRemember(key: key, value: value, userText: userText)
+            return (settings.novaMemoryEnabled || Birthdays.read(value) != nil || Errands.isErrand(key: key) || FocusMode.isMode(key: key) || SessionAsk.isSession(key: key)) && NovaMemoryPrivacy.canRemember(key: key, value: value, userText: userText)
         }
         if candidates.isEmpty, !received.isEmpty, let aside {
             appendNovaReply(aside)
@@ -10726,6 +10738,7 @@ final class FocusDataStore: ObservableObject {
         case .toggleTask: return "Cambiar el estado de la tarea"
         case .saveMemory(_, let value, _) where Birthdays.read(value) != nil: return "Anotar un cumpleaños"
         case .saveMemory(let key, let value, _) where Errands.isErrand(key: key): return "Averiguar: \(Errands.shortTitle(value))"
+        case .saveMemory(let key, let value, _) where SessionAsk.isSession(key: key): return SessionAsk(value)?.label ?? "Sesión de foco"
         case .saveMemory(let key, let value, _) where FocusMode.isMode(key: key):
             return FocusMode(key: key, value: value, events: events + systemEvents, current: mode, now: NovaResponder.referenceNow)
                 .map { "Cambiar de modo: \($0.label(now: NovaResponder.referenceNow))" } ?? "Cambiar de modo"
@@ -10796,6 +10809,7 @@ final class FocusDataStore: ObservableObject {
             case .saveMemory(let key, let value, _) where !FollowedTopics.isTopic(key: key):
                 if FocusMode.isMode(key: key) { return ProposalLine(id: index, kind: .other, title: novaActionLabel(action), detail: "Cambia cuánto te escribo y sobre qué") }
                 if Errands.isErrand(key: key) { return ProposalLine(id: index, kind: .other, title: Errands.shortTitle(value), detail: "Focus lo averigua y te avisa") }
+                if SessionAsk.isSession(key: key) { return ProposalLine(id: index, kind: .other, title: novaActionLabel(action), detail: "Con su reloj en la pantalla de bloqueo") }
                 return ProposalLine(id: index, kind: .other, title: value, detail: Birthdays.read(value) == nil ? "Focus lo va a recordar" : "Focus te avisa antes y ese día")
             case .toggleTask, .saveMemory, .forgetMemory, .remember, .unsupported: break
             }

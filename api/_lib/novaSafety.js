@@ -52,6 +52,8 @@ export function sanitizeNovaRequest(raw) {
     errands: raw.errands === true,
     // Sabe estar en modo vacaciones, pruebas o calma por unos días (build 86 en adelante).
     modes: raw.modes === true,
+    // Sabe llevar una sesión de foco con su reloj (build 91 en adelante).
+    sessions: raw.sessions === true,
     history: historyLimits(list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
       .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
       .map(h => ({ role: h.role, content: h.content.trim(), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),

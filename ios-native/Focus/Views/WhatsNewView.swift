@@ -175,6 +175,9 @@ struct WhatsNewView: View {
                 case .connect(let connectors):
                     connect(connectors)
                 }
+                // Con letra muy grande no caben los dos botones abajo, y uno sobre otro cambian el alto de la barra: en
+                // iOS 17 eso deja a la vista una página que no es la que toca.
+                if typeSize.isAccessibilitySize, let side = side(of: page) { sideButton(side, wide: true) }
             }
             .padding(.horizontal, 20)
             .padding(.top, 6)
@@ -319,21 +322,21 @@ struct WhatsNewView: View {
     }
 
     private var bottomBar: some View {
-        let isWide = typeSize.isAccessibilitySize
-        let layout = isWide ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            if let side {
-                Button(action: side.action) { Text(side.title).focusQuietPill(wide: isWide) }
-                    .buttonStyle(.plain)
-                    .font(.headline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityIdentifier(side.id)
-            }
+        HStack(spacing: 12) {
+            if !typeSize.isAccessibilitySize, let side = side(of: current) { sideButton(side, wide: false) }
             Button(main.title, action: main.action)
                 .buttonStyle(FocusPrimaryButtonStyle())
                 .accessibilityIdentifier(main.id)
         }
         .frame(maxWidth: 560)
         .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8)
+    }
+
+    private func sideButton(_ side: Choice, wide: Bool) -> some View {
+        Button(action: side.action) { Text(side.title).focusQuietPill(wide: wide) }
+            .buttonStyle(.plain)
+            .font(.headline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+            .accessibilityIdentifier(side.id)
     }
 
     private typealias Choice = (title: String, id: String, action: () -> Void)
@@ -344,12 +347,16 @@ struct WhatsNewView: View {
         return ("Listo", "news.later", { dismiss() })
     }
 
-    private var side: Choice? {
-        switch current {
+    private func side(of page: Page?) -> Choice? {
+        switch page {
         case .feature(let feature)?:
             guard let place = feature.place else { return nil }
             return ("Probar", "news.try", {
-                if place == .page { path = [.feature(feature)] } else if feature == .errands { nav.openErrands() } else { nav.openDesk() }
+                switch place {
+                case .page: path = [.feature(feature)]
+                case .session: nav.openSession(fromOutside: true)
+                case .focusTab: if feature == .errands { nav.openErrands() } else { nav.openDesk() }
+                }
             })
         case .more? where isAlone:
             return ("Ver las anteriores", "news.previous", replay)

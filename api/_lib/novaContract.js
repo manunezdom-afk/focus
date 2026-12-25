@@ -16,6 +16,7 @@ import { forgetsFirst, isTopicKey, topicIntent, topicValue, whichTopicChanges } 
 import { birthdayMemory, isBirthdayKey } from './birthdays.js'
 import { dropsErrand, errandMemory, isErrandKey } from './errandAsk.js'
 import { endsMode, isModeKey, modeMemory } from './modeAsk.js'
+import { isSessionKey, sessionMemory, withoutTwin } from './sessionAsk.js'
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, whichTaskQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
@@ -1258,7 +1259,7 @@ function spanFrom(time, text) {
 }
 /** Single, provider-independent gate. Returns a plan; persistence happens in Focus. */
 export function validateNovaPlan({ payload, userMessage = '', history = [], events = [], tasks = [],
-  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, connected = null } = {}) {
+  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, connected = null } = {}) {
   const id = requestId || reqId || null
   const issues = []
   const doubts = new Set()
@@ -1289,6 +1290,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   // Lo leído en una foto se revisa siempre antes de guardar.
   if (isPhoto(userMessage) && payload.mode === 'chat_with_action' && payload.actions.every(action => /^create_/.test(action?.type))) payload = { ...payload, mode: 'proposal' }
   if (isPhoto(userMessage) && !pendingReview && !pendingProposal) payload = { ...payload, actions: photoActions(payload.actions) }
+  if (sessions) payload = { ...payload, actions: withoutTwin(payload.actions) }
   const mode = payload.mode || (payload.actions.length ? 'chat_with_action' : payload.needsClarification ? 'clarification' : 'chat_only')
   if (!NOVA_MODES.includes(mode)) { reject('invalid_mode'); return empty() }
   // Conociéndola, la pregunta siguiente es parte de la charla y no una duda: lo que contó se guarda igual.
@@ -1959,6 +1961,11 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     } else if (a.type === 'save_memory' && isErrandKey(a.memoryKey)) {
       // Un encargo no es un dato suyo: la app lo trabaja y no lo guarda como recuerdo.
       const memory = errandMemory(a, { message: userMessage, history, before: knownMemory(known, a.memoryKey) })
+      if (!memory) { unsaved = true; continue }
+      action = { type: 'save_memory', memory }
+    } else if (sessions && isSessionKey(a.memoryKey) && ['save_memory', 'forget_memory'].includes(a.type)) {
+      // «Voy a estudiar 45 minutos»: empieza ahora mismo en la app; no es un recuerdo.
+      const memory = sessionMemory(a, { message: userMessage, history, memories: known, now: dateContext?.currentTime24 })
       if (!memory) { unsaved = true; continue }
       action = { type: 'save_memory', memory }
     } else if (modes && a.type === 'save_memory' && isModeKey(a.memoryKey)) {

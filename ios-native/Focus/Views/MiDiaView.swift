@@ -4,6 +4,7 @@ import UserNotifications
 
 /// Hoy responde a una sola pregunta: qué puedo hacer ahora.
 struct MiDiaView: View {
+    @ObservedObject private var look = FocusLook.shared
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var nav: NavigationCoordinator
     @EnvironmentObject private var toast: ToastManager
@@ -11,6 +12,7 @@ struct MiDiaView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var bar: CaptureBar
+    @ObservedObject private var sessions = FocusSessionCenter.shared
     @State private var homeNow = NovaResponder.referenceNow
     @State private var captureFocused = false
     @State private var captureFocusRequests = 0
@@ -55,8 +57,10 @@ struct MiDiaView: View {
         )
     }
 
+    /// El rato de una sesión de foco se ve en su tarjeta: no se repite abajo.
     private var dayEvents: [FocusEvent] {
-        HomePriorityPlanner.agenda(store.eventsFor(date: homeNow), now: homeNow)
+        let session = store.focusSession?.eventID
+        return HomePriorityPlanner.agenda(store.eventsFor(date: homeNow), now: homeNow).filter { $0.id != session }
     }
 
     private static let top = "today.top"
@@ -237,6 +241,7 @@ struct MiDiaView: View {
                     .padding(.top, 4)
                     .id(Self.top)
 
+                    if let session = store.focusSession, !captureFocused { SessionCard(session: session) { nav.openSession() } }
                     if asksToSignInAgain { SessionEndedCard() }
                     else if !quietDay || isFree || hasFeedback || captureFocused { syncNotice }
                     if feedbackNeedsAttention { NovaFeedbackView(showLatestReply: true, decidesBelow: isFree) }
@@ -348,6 +353,7 @@ struct MiDiaView: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: quietDay)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: isFree)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: hasFeedback)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: store.focusSession?.id)
             .background { FocusAmbientBackground(intensity: 0.85) }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Hoy")
@@ -368,6 +374,7 @@ struct MiDiaView: View {
                     Menu {
                         Button("Nueva tarea", systemImage: "checkmark.circle") { showNewTask = true }
                         Button("Nuevo evento", systemImage: "calendar.badge.plus") { showNewEvent = true }
+                        Button(store.focusSession == nil ? "Sesión de foco" : "Ver tu sesión de foco", systemImage: "timer") { nav.openSession() }
                         Divider()
                         Button(store.mode == nil ? "Vacaciones, pruebas o calma" : "Cambiar de modo", systemImage: store.mode?.kind.symbol ?? "beach.umbrella") { nav.openModes(store.mode) }
                     } label: { Image(systemName: "plus") }
@@ -419,6 +426,7 @@ struct MiDiaView: View {
             }
             }
             }
+            .redrawn(for: look)
         }
     }
 
@@ -430,7 +438,7 @@ struct MiDiaView: View {
     }
 
     private var isCovered: Bool {
-        nav.showSettings || nav.showNews || nav.modeSheet != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil || quiet.isOpen
+        nav.showSettings || nav.showNews || nav.modeSheet != nil || nav.sessionDraft != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil || quiet.isOpen
     }
 
     /// Algo de la conversación espera respuesta arriba: una sola decisión a la vez.
@@ -876,6 +884,11 @@ struct MiDiaView: View {
         }
     }
 
+    /// Ya empezó y es para concentrarse.
+    private func offersSession(_ event: FocusEvent) -> Bool {
+        store.focusSession == nil && event.isReminder != true && [.foco, .estudio].contains(event.section) && event.startTime <= homeNow && event.lastsUntil > homeNow
+    }
+
     private func eventDetails(_ event: FocusEvent, widestHour: Date?, overdue: Bool, featured: Bool, inList: Bool) -> some View {
         // Con letra grande, la hora al lado le quitaba el espacio al título y en un
         // iPhone chico partía las palabras: va arriba.
@@ -907,6 +920,12 @@ struct MiDiaView: View {
                     }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }.buttonStyle(.plain)
                 LeaveTimeRow(event: event, now: homeNow)
+                if offersSession(event) {
+                    Button { nav.openSession(SessionDraft(title: event.title, source: .event(event.id))) } label: {
+                        Label("Empezar sesión de foco", systemImage: "timer").font(.subheadline.weight(.medium)).focusTapTarget()
+                    }
+                    .accessibilityIdentifier("today.session.offer")
+                }
                 if let link = event.link { EventLinkButton(link: link) }
             }
             if event.isReminder == true && event.effectiveSource == .local {

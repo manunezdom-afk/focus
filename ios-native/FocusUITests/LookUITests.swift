@@ -38,7 +38,11 @@ final class LookUITests: FocusUITestCase {
         app.buttons["today.settings"].tap()
         XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 20))
         let row = app.descendants(matching: .any).matching(identifier: "settings.look").firstMatch
-        for _ in 0..<24 where !row.exists || !row.isHittable { app.swipeUp(velocity: .slow) }
+        // Con el marco basta: preguntar si se puede tocar mientras la lista se mueve a veces falla.
+        for _ in 0..<24 {
+            if row.exists, row.frame.minY > app.frame.height * 0.15, row.frame.maxY < app.frame.height * 0.9 { break }
+            app.swipeUp(velocity: .slow)
+        }
         Thread.sleep(forTimeInterval: 0.6)
         row.tap()
         XCTAssertTrue(option("Coral", "look.color").waitForExistence(timeout: 20), app.debugDescription)

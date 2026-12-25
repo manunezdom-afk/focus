@@ -6,6 +6,7 @@ struct GoalsView: View {
     @EnvironmentObject private var toast: ToastManager
     @ObservedObject private var memory = NovaMemoryStore.shared
     @State private var asking = false
+    @State private var session: SessionDraft?
 
     var body: some View {
         let about = store.aboutMe, progress = store.goalProgress(about: about)
@@ -20,7 +21,7 @@ struct GoalsView: View {
                     Button("Elegir mis metas") { asking = true }.accessibilityIdentifier("goals.choose")
                 }
             } else {
-                ForEach(progress) { item in GoalSection(item: item, about: about) }
+                ForEach(progress) { item in GoalSection(item: item, about: about) { session = $0 } }
                 Section {
                     Button("Cambiar mis metas") { asking = true }.accessibilityIdentifier("goals.change")
                 } footer: {
@@ -34,12 +35,14 @@ struct GoalsView: View {
         .navigationTitle("Tus metas")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $asking) { KnowMeView(only: .topic(.metas)) }
+        .sheet(item: $session) { SessionSheet(draft: $0) }
     }
 }
 
 private struct GoalSection: View {
     let item: Goals.Progress
     let about: AboutMe
+    let onStart: (SessionDraft) -> Void
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
 
@@ -73,6 +76,12 @@ private struct GoalSection: View {
                     if store.schedule(item.goal, at: slot) { toast.success("Quedó \(Self.day(slot.start, inSentence: true))") }
                 } label: { Label("Agendar \(Self.day(slot.start, inSentence: true))", systemImage: "calendar.badge.plus") }
                 .accessibilityIdentifier("goals.\(item.goal.id).schedule")
+            }
+            if [.foco, .estudio, .entrenamiento].contains(item.goal.section), store.focusSession == nil {
+                Button { onStart(SessionDraft(title: item.goal.block.replacingOccurrences(of: "Avanzar: ", with: ""), minutes: item.goal.minutes)) } label: {
+                    Label("Empezar ahora", systemImage: "timer")
+                }
+                .accessibilityIdentifier("goals.\(item.goal.id).session")
             }
             Stepper(value: Binding(get: { item.goal.perWeek }, set: { store.setGoalTarget(item.goal, $0) }), in: Goals.range) {
                 Text(item.goal.perWeek == 1 ? "1 vez por semana" : "\(item.goal.perWeek) veces por semana")

@@ -7,6 +7,7 @@ private enum TaskFilter: String, CaseIterable, Identifiable {
 }
 
 struct TareasView: View {
+    @ObservedObject private var look = FocusLook.shared
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
     @EnvironmentObject private var nav: NavigationCoordinator
@@ -123,6 +124,7 @@ struct TareasView: View {
                     return saved
                 }
             }
+            .redrawn(for: look)
         }
     }
 
@@ -209,6 +211,12 @@ struct TareasView: View {
                             store.deleteTaskWithUndo(task.id)
                         } label: { Label("Eliminar", systemImage: "trash") }
                         Button { editingTask = task } label: { Label("Editar", systemImage: "pencil") }
+                    }
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        if !task.done {
+                            Button { nav.openSession(SessionDraft(title: task.title, source: .task(task.id))) } label: { Label("Concentrarme", systemImage: "timer") }
+                                .tint(Theme.Colors.actionFill)
+                        }
                     }
                     .listRowInsets(EdgeInsets(top: 12, leading: 8, bottom: 12, trailing: 8))
                     .listRowBackground(Theme.Colors.surface)
