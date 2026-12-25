@@ -54,10 +54,7 @@ struct CaptureDock: View {
         .padding(.horizontal, 20)
         .padding(.top, 10)
         .padding(.bottom, 8)
-        .background {
-            Theme.Colors.background.opacity(0.97)
-                .ignoresSafeArea(edges: .bottom)
-        }
+        .focusBottomFade()
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: showsAnswer)
     }
 

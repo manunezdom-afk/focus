@@ -69,6 +69,7 @@ struct AjustesView: View {
             adviceSection
             habitsSection
             calendarSection
+            voiceSection
             appearanceSection
             privacySection
             aboutFocusSection
@@ -656,6 +657,23 @@ struct AjustesView: View {
         } footer: {
             Text("Trae los eventos de tus calendarios a Focus. Lo que cambies o elimines aquí queda en Focus: el Calendario no se modifica."
                  + (store.settings.systemCalendarOn ? " Si el asistente los usa, cuando le escribes se envían a OpenAI el título, el día y la hora de los próximos y, si preguntas por algo que ya pasó, de los anteriores que sirvan para responderte." : ""))
+        }
+    }
+
+    /// Escuchar el día en vez de leerlo.
+    private var voiceSection: some View {
+        Section {
+            NavigationLink { DayVoiceSettings() } label: { Text("Voz") }
+                .accessibilityIdentifier("settings.voice")
+            Toggle("Contarme el día al empezar", isOn: Binding(
+                get: { store.settings.tellsMorning == true },
+                set: { value in store.updateSettings { $0.tellsMorning = value ? true : nil } }
+            ))
+            .accessibilityIdentifier("settings.tellsMorning")
+        } header: {
+            Text("Tu día en voz alta")
+        } footer: {
+            Text("Al tocar el resumen de la mañana, o al abrir Focus después de tu despertador. Sin esto, toca «Escuchar» en Hoy.")
         }
     }
 

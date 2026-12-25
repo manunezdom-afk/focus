@@ -242,6 +242,19 @@ final class HomePriorityTests: XCTestCase {
         XCTAssertFalse(plan.items.contains { $0.taskID == task.id })
     }
 
+    /// Al levantarse, Hoy no parte con «Despertar · Aviso vencido» en rojo. La alarma de un remedio sí sigue hasta que se marca.
+    func testAWakeUpAlarmThatAlreadyRangLeavesNothingToDo() throws {
+        let morning = try date(day: 9, hour: 8)
+        let wake = FocusEvent(title: "Despertar", startTime: try date(day: 9, hour: 7), section: .personal, isReminder: true, reminderOffsets: [0], alarm: true)
+        let block = FocusEvent(title: "Despertarme", startTime: try date(day: 9, hour: 7), reminderOffsets: [0], alarm: true)
+        let later = FocusEvent(title: "Despertar", startTime: try date(day: 9, hour: 9), section: .personal, isReminder: true, reminderOffsets: [0], alarm: true)
+        let pill = FocusEvent(title: "Tomar el remedio", startTime: try date(day: 9, hour: 7), section: .personal, isReminder: true, reminderOffsets: [0], alarm: true)
+        let plan = HomePriorityPlanner.makePlan(tasks: [], events: [wake, block, later, pill], now: morning, calendar: calendar)
+        XCTAssertEqual(plan.items.map(\.reason), ["Aviso vencido · 07:00"])
+        XCTAssertEqual(plan.items.compactMap { if case .reminder(let event) = $0.content { return event.title } else { return nil } }, ["Tomar el remedio"])
+        XCTAssertEqual(HomePriorityPlanner.agenda([wake, block, later, pill], now: morning).map(\.id), [later.id], "Lo que falta por sonar sí se ve")
+    }
+
     private func date(day: Int, hour: Int = 0) throws -> Date {
         try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 9, day: day, hour: hour)))
     }

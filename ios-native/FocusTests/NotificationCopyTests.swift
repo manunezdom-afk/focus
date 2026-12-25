@@ -433,12 +433,13 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(categories[FocusAlerts.taskCategory], ["Hecho", "Posponer 10 min", "Posponer 1 hora"])
         XCTAssertEqual(categories[FocusAlerts.alarmCategory], ["Detener", "Posponer 10 min"])
         XCTAssertEqual(categories[FocusAlerts.noteCategory], ["Más así", "Menos así"])
+        XCTAssertEqual(categories[FocusAlerts.summaryCategory], ["Escuchar mi día"])
         XCTAssertEqual(FocusAlerts.snoozeMinutes(for: FocusAlerts.snoozeAction), 10)
         XCTAssertEqual(FocusAlerts.snoozeMinutes(for: FocusAlerts.snoozeLongAction), 60)
         XCTAssertNil(FocusAlerts.snoozeMinutes(for: FocusAlerts.doneAction))
         XCTAssertNil(FocusAlerts.snoozeMinutes(for: UNNotificationDefaultActionIdentifier))
         for action in FocusAlerts.categories().flatMap(\.actions) {
-            XCTAssertFalse(action.options.contains(.foreground), "Ningún botón abre Focus")
+            XCTAssertEqual(action.options.contains(.foreground), action.identifier == FocusAlerts.listenAction, "Solo «Escuchar mi día» abre Focus")
         }
     }
 
@@ -872,7 +873,7 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(request.content.body, "Hoy tienes 1 compromiso.")
         XCTAssertEqual(request.content.interruptionLevel, .passive)
         XCTAssertNil(request.content.sound)
-        XCTAssertTrue(request.content.categoryIdentifier.isEmpty, "Sin botones: no hay nada que posponer")
+        XCTAssertEqual(request.content.categoryIdentifier, FocusAlerts.summaryCategory, "Se puede escuchar; no hay nada que posponer")
         XCTAssertTrue(FocusAlerts.isOurs(request.identifier))
         XCTAssertNil(AlertPayload(userInfo: request.content.userInfo))
     }

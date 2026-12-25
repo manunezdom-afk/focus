@@ -44,6 +44,15 @@ final class KnowMeTests: XCTestCase {
         XCTAssertNil(name(nil, "", nil))
     }
 
+    /// La ciudad escrita a mano, sin mayúsculas, sale bien en «Algo para hacer hoy en La Serena».
+    func testACityWrittenInLowercaseIsNamedProperly() throws {
+        for (typed, named) in [("la serena", "La Serena"), ("viña del mar", "Viña del Mar"), ("san pedro de la paz", "San Pedro de la Paz"), ("ñuñoa", "Ñuñoa"),
+                               ("La Serena", "La Serena"), ("Villa de Leyva", "Villa de Leyva"), ("CDMX", "CDMX")] {
+            try memory.answer(.lugar, options: [], own: typed)
+            XCTAssertEqual(AboutMe(memory.activeMemories).city, named)
+        }
+    }
+
     func testTheFoundCityIsKeptOnceAndUsed() throws {
         try memory.answer(.lugar, options: [], own: "Valdivia, Chile")
         XCTAssertEqual(AboutMe(memory.activeMemories).home, "Valdivia, Chile")

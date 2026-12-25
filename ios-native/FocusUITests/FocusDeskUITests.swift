@@ -31,7 +31,7 @@ final class FocusDeskUITests: FocusUITestCase {
 
     /// Baja hasta que algo quede sobre la barra de escribir.
     private func reveal(_ element: XCUIElement) {
-        for _ in 0..<8 where !element.exists || !element.isHittable || element.frame.maxY > app.textViews["nova.input"].frame.minY - 60 { app.swipeUp(velocity: .slow) }
+        for _ in 0..<14 where !element.exists || !element.isHittable || element.frame.maxY > app.textViews["nova.input"].frame.minY - 60 { scroll(app) }
         Thread.sleep(forTimeInterval: 0.8)
     }
 
@@ -149,7 +149,7 @@ final class FocusDeskUITests: FocusUITestCase {
         for appearance in ["light", "dark"] {
             launch(Self.full + ["--appearance=\(appearance)"])
             for moment in ["arriba", "abajo"] {
-                if moment == "abajo" { for _ in 0..<3 { app.swipeUp() }; Thread.sleep(forTimeInterval: 1) }
+                if moment == "abajo" { for _ in 0..<5 { scroll(app) }; Thread.sleep(forTimeInterval: 1) }
                 shot("Portada \(appearance) \(moment)")
                 let bar = app.navigationBars.firstMatch, chat = app.buttons["desk.conversation"].frame.minY - 20
                 try app.audit(for: [.contrast, .sufficientElementDescription]) { issue in
@@ -168,7 +168,7 @@ final class FocusDeskUITests: FocusUITestCase {
         launch(Self.full + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         shot("Portada letra grande 1")
         let accept = element("desk.accept")
-        for _ in 0..<6 where !accept.isHittable || accept.frame.maxY > app.textViews["nova.input"].frame.minY { app.swipeUp(velocity: .slow) }
+        for _ in 0..<14 where !(accept.exists && accept.isHittable) || accept.frame.maxY > app.buttons["desk.conversation"].frame.minY { scroll(app) }
         shot("Portada letra grande 2")
         XCTAssertTrue(accept.isHittable)
         XCTAssertLessThanOrEqual(accept.frame.maxX, app.windows.firstMatch.frame.maxX)

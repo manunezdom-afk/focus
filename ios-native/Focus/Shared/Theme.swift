@@ -294,7 +294,8 @@ extension View {
         frame(minWidth: minWidth, minHeight: 44).contentShape(Rectangle())
     }
 
-    /// El fondo de un botón fijo abajo: lo que pasa por debajo se desvanece en vez de cortarse.
+    /// El fondo de lo que queda fijo abajo: lo que pasa por debajo se desvanece en vez de cortarse, y no se
+    /// transparenta detrás de las pestañas.
     func focusBottomFade() -> some View {
         background {
             Theme.Colors.background.overlay(alignment: .top) {

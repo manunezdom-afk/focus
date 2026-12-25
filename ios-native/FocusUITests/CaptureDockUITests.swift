@@ -117,21 +117,17 @@ final class CaptureDockUITests: FocusUITestCase {
         XCTAssertTrue(element("capture.result").waitForExistence(timeout: 30), app.debugDescription)
     }
 
-    /// Quien viene de la build anterior ve solo lo de esta; lo demás queda en Ajustes.
+    /// Quien se saltó algunas ve solo lo de esas, con lo que corrigieron; lo demás queda en Ajustes.
     func testTheNewsTellOnlyWhatIsNew() {
-        launch(["--home-preview=one", "--whats-new=77"])
-        XCTAssertTrue(element("news.bar").waitForExistence(timeout: 30), app.debugDescription)
-        XCTAssertTrue(element("news.errands").exists)
-        XCTAssertTrue(element("news.birthdays").exists)
-        XCTAssertTrue(element("news.topics").exists)
-        XCTAssertTrue(element("news.opinions").exists)
-        XCTAssertTrue(element("news.research").exists)
-        XCTAssertFalse(element("news.goals").exists)
+        launch(["--home-preview=one", "--whats-new=83"])
+        XCTAssertTrue(element("news.desk").waitForExistence(timeout: 30), app.debugDescription)
+        for news in ["voice", "quietDay", "modes", "errands"] { XCTAssertTrue(element("news.\(news)").exists, news) }
+        XCTAssertFalse(element("news.birthdays").exists)
         XCTAssertFalse(element("news.choose").exists, "No hay nada que elegir")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'cada actualización'")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'ya no va a tirones'")).firstMatch.waitForExistence(timeout: 20))
         screenshot("Novedades de esta actualización")
         app.buttons["Entendido"].tap()
-        XCTAssertTrue(isGone(element("news.bar")))
+        XCTAssertTrue(isGone(element("news.desk")))
         element("today.settings").tap()
         XCTAssertTrue(element("settings.close").waitForExistence(timeout: 20))
         let row = element("settings.news")
@@ -140,9 +136,10 @@ final class CaptureDockUITests: FocusUITestCase {
         var last = row.frame
         for _ in 1...20 { Thread.sleep(forTimeInterval: 0.3); if row.frame == last { break }; last = row.frame }
         row.tap()
-        XCTAssertTrue(element("history.birthdays").waitForExistence(timeout: 20), app.debugDescription)
+        // Lo más nuevo va arriba; lo de antes no existe hasta que se llega a ello.
+        XCTAssertTrue(element("history.voice").waitForExistence(timeout: 20), app.debugDescription)
         screenshot("Novedades en Ajustes")
-        for _ in 1...6 where !element("history.goals").exists { app.swipeUp(velocity: .slow) }
+        for _ in 1...12 where !element("history.goals").exists { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(element("history.goals").exists, "Ahí queda también lo de antes")
     }
 }

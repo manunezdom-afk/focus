@@ -199,6 +199,11 @@ struct AppSettings: Codable, Hashable {
 
     var morningSummaryOn: Bool { morningSummaryEnabled != false }
 
+    /// Contarle el día en voz alta al tocar el resumen de la mañana o al apagar el despertador. nil: solo si toca «Escuchar».
+    var tellsMorning: Bool?
+    /// La voz que eligió. nil: la mejor en español que tenga el iPhone.
+    var dayVoice: String?
+
     /// Avisar a qué hora salir para llegar a tiempo. nil: todavía no se le ofreció; usa la
     /// ubicación, así que nunca se enciende solo.
     var leaveAlertsEnabled: Bool?

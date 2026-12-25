@@ -30,7 +30,7 @@ final class QuietDayUITests: FocusUITestCase {
     @discardableResult
     private func reveal(_ element: XCUIElement) -> XCUIElement {
         let bottom = app.textViews["capture.input"].frame.minY - 30
-        for _ in 0..<6 where !element.exists || element.frame.maxY > bottom { app.swipeUp(velocity: .slow) }
+        for _ in 0..<10 where !element.exists || element.frame.maxY > bottom { scroll(app) }
         // Un toque mientras la lista todavía se mueve solo la detiene.
         Thread.sleep(forTimeInterval: 0.8)
         return element

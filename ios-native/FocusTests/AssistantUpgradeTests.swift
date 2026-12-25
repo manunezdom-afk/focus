@@ -204,7 +204,8 @@ final class AssistantUpgradeTests: XCTestCase {
         XCTAssertEqual(missed(77).suffix(8), [.modes, .errands, .desk, .birthdays, .topics, .opinions, .research, .bar])
         XCTAssertFalse(missed(78).contains(.bar))
         for build in [74, 77, 78, 82] { XCTAssertEqual(WhatsNew.features(since: build), Array(missed(build).prefix(WhatsNew.limit)), "\(build)") }
-        XCTAssertEqual(WhatsNew.notes(since: 78).count, 1, "Una build que solo corrige algo también lo cuenta")
+        XCTAssertTrue(WhatsNew.notes(since: 78).contains { $0.hasPrefix("Corregí las alarmas") }, "Una build que solo corrige algo también lo cuenta")
+        XCTAssertFalse(WhatsNew.notes(since: 79).contains { $0.hasPrefix("Corregí las alarmas") })
         XCTAssertFalse(WhatsNew.features(since: 74).contains(.goals), "Quien se saltó varias ve lo más nuevo; lo demás queda en Ajustes")
         XCTAssertTrue(WhatsNew.notes(since: 76).contains { $0.hasPrefix("Las alarmas insisten") })
         XCTAssertEqual(WhatsNew.features(since: 76), WhatsNew.features(since: 75))

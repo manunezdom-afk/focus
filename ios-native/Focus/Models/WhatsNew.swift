@@ -20,6 +20,8 @@ enum WhatsNew {
 
     /// De lo más nuevo a lo más viejo.
     static let releases = [
+        Release(build: 88, features: [.voice],
+                note: "Además, la barra que se mueve mientras busco algo ya no va a tirones, y el despertador que ya sonó no queda como vencido en Hoy."),
         Release(build: 87, features: [.quietDay]),
         Release(build: 86, features: [.modes]),
         Release(build: 85, features: [.errands]),
@@ -37,10 +39,11 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable {
-        case quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case voice, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
 
         var title: String {
             switch self {
+            case .voice: return "Tu día en voz alta"
             case .quietDay: return "Ideas para un día libre"
             case .modes: return "Vacaciones o semana de pruebas"
             case .errands: return "Encárgame algo"
@@ -57,6 +60,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .voice: return "En medio minuto te cuento qué tienes y qué conviene mover. Toca «Escuchar» en Hoy. En Ajustes puedes pedirme que te lo cuente al despertar."
             case .quietDay: return "Cuando no tienes nada en la agenda, Hoy te propone qué avanzar, te muestra lo que viene en la semana y te deja a un toque lo que puedes pedirme."
             case .modes: return "Elige un modo por unos días y cambio cuánto te escribo, a qué hora y sobre qué. Antes de tus pruebas te busco los ratos para estudiar. Está en Hoy, en el botón +, o dime «estoy de vacaciones hasta el domingo»."
             case .errands: return "Un regalo, un precio, un trámite: lo busco en internet, reviso cada página y te aviso cuando esté. También puedo avisarte si algo cambia. Está en la pestaña Focus, o me lo pides conversando."
@@ -73,6 +77,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .voice: return "speaker.wave.2"
             case .quietDay: return "sun.horizon"
             case .modes: return "beach.umbrella"
             case .errands: return "bag"

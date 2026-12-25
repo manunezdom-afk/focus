@@ -558,27 +558,80 @@ struct ErrandSheet: View {
 /// Focus está buscando. Sin porcentaje: nadie sabe cuánto falta.
 private struct ErrandWorkingBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        Group {
-            if reduceMotion || scenePhase != .active {
-                Capsule().fill(Theme.Colors.actionGradient).opacity(0.5)
-            } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
-                    GeometryReader { space in
-                        let width = space.size.width, piece = width * 0.34
-                        let turn = (timeline.date.timeIntervalSinceReferenceDate / 1.7).truncatingRemainder(dividingBy: 1)
-                        Capsule().fill(Theme.Colors.actionGradient).frame(width: piece)
-                            .offset(x: (width + piece) * (0.5 - cos(turn * .pi) / 2) - piece)
-                    }
-                }
-            }
+        FlowingLight(isStill: reduceMotion)
+            .frame(height: 4)
+            .background(Theme.Colors.focusAccentSoft)
+            .clipShape(Capsule())
+            .accessibilityHidden(true)
+    }
+}
+
+/// Luces que cruzan la barra sin parar ni saltar: cuando sale una, ya viene entrando la otra. Las mueve el iPhone y no la
+/// pantalla de Focus, así que van parejas aunque Focus esté ocupado con otra cosa.
+struct FlowingLight: UIViewRepresentable {
+    var isStill = false
+
+    func makeUIView(context: Context) -> Track { Track() }
+    func updateUIView(_ track: Track, context: Context) { track.isStill = isStill }
+
+    final class Track: UIView {
+        /// Cada cuánto pasa una luz, y a cuántos anchos de barra viene la siguiente.
+        static let turn: CFTimeInterval = 1.5
+        static let distance: CGFloat = 1.2
+        let lights = CAGradientLayer()
+        private var laidOut = CGSize.zero
+        var isStill = false { didSet { if isStill != oldValue { rebuild() } } }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            (clipsToBounds, isUserInteractionEnabled) = (true, false)
+            (lights.startPoint, lights.endPoint) = (CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5))
+            layer.addSublayer(lights)
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (track: Track, _: UITraitCollection) in track.paint() }
         }
-        .frame(height: 3)
-        .background(Theme.Colors.focusAccentSoft)
-        .clipShape(Capsule())
-        .accessibilityHidden(true)
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if bounds.size != laidOut { rebuild() }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { rebuild() }
+        }
+
+        private func rebuild() {
+            guard bounds.width > 0 else { return }
+            laidOut = bounds.size
+            let step = bounds.width * Self.distance
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            lights.removeAllAnimations()
+            lights.frame = isStill ? bounds : CGRect(x: -step, y: 0, width: step * 2, height: bounds.height)
+            paint()
+            if !isStill {
+                let flow = CABasicAnimation(keyPath: "transform.translation.x")
+                (flow.fromValue, flow.toValue, flow.duration, flow.repeatCount) = (0, step, Self.turn, .infinity)
+                // La fase sale del reloj: si la tarjeta se dibuja otra vez, la luz sigue por donde iba.
+                flow.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: Self.turn)
+                // Que siga ahí al volver a Focus.
+                flow.isRemovedOnCompletion = false
+                lights.add(flow, forKey: "flow")
+            }
+            CATransaction.commit()
+        }
+
+        private func paint() {
+            func tone(_ color: Color, _ alpha: CGFloat) -> CGColor { UIColor(color).resolvedColor(with: traitCollection).withAlphaComponent(alpha).cgColor }
+            let tail = Theme.Colors.focusAccent, head = Theme.Colors.novaAccent
+            guard !isStill else { return (lights.colors, lights.locations) = ([tone(tail, 0.5), tone(head, 0.5)], nil) }
+            let light = [tone(tail, 0), tone(tail, 1), tone(head, 1), tone(head, 0)]
+            (lights.colors, lights.locations) = (light + light, [0, 0.16, 0.25, 0.3, 0.5, 0.66, 0.75, 0.8])
+        }
     }
 }
 

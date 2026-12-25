@@ -311,7 +311,16 @@ struct AboutMe {
     /// Solo la ciudad, para nombrarla en una frase.
     var city: String? {
         guard let name = home?.prefix(while: { !",.;(".contains($0) }).trimmingCharacters(in: .whitespaces) else { return nil }
-        return name.isEmpty || name.count > 40 ? nil : name
+        return name.isEmpty || name.count > 40 ? nil : Self.placeName(name)
+    }
+
+    /// «la serena» → «La Serena», «Viña del mar» → «Viña del Mar». Si ya trae otra mayúscula, queda como lo escribió.
+    static func placeName(_ text: String) -> String {
+        guard text.dropFirst() == text.dropFirst().lowercased() else { return text }
+        let joins: Set = ["de", "del", "la", "las", "los", "el", "y"]
+        return text.split(separator: " ").enumerated().map { index, word in
+            index > 0 && joins.contains(String(word)) ? String(word) : word.prefix(1).uppercased() + word.dropFirst()
+        }.joined(separator: " ")
     }
 
     /// Lo que Focus hace distinto con lo que ya sabe.

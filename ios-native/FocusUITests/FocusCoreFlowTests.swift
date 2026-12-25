@@ -26,6 +26,14 @@ class FocusUITestCase: XCTestCase {
         super.record(issue)
     }
 
+    /// Desliza solo dentro del contenido. En un iPhone SE `app.swipeUp()` parte sobre la barra de escribir, y ahí no se
+    /// mueve nada. Se detiene antes de soltar: un toque mientras la lista todavía corre solo la frena.
+    func scroll(_ app: XCUIApplication, down: Bool = true) {
+        let window = app.windows.firstMatch
+        func at(_ y: Double) -> XCUICoordinate { window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)) }
+        at(down ? 0.52 : 0.24).press(forDuration: 0.05, thenDragTo: at(down ? 0.24 : 0.52), withVelocity: .default, thenHoldForDuration: 0.1)
+    }
+
     /// La pestaña Focus abre en lo que tiene para la persona; la conversación está a un toque.
     func openConversation(in app: XCUIApplication, line: UInt = #line) {
         let tab = app.tabBars.buttons["Focus"], back = app.buttons["nova.back"], chat = app.buttons["desk.conversation"]
@@ -1375,6 +1383,15 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertFalse(element("news.choose").waitForExistence(timeout: 3), "Se cuentan una sola vez")
     }
 
+    /// En un iPhone SE la fila recién existe al bajar, y cortada por el borde de abajo manda el gesto del sistema.
+    private func connectionsRow() -> XCUIElement {
+        let row = element("settings.connections")
+        XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 20))
+        for _ in 1...6 where !(row.exists && row.isHittable && row.frame.maxY <= app.frame.maxY - 60) { dragForm() }
+        XCTAssertTrue(row.exists, app.debugDescription)
+        return row
+    }
+
     /// Ajustes → Conexiones: conectar, ver qué leyó y desconectar.
     func testConnectionsInSettings() {
         app.terminate()
@@ -1382,10 +1399,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.launch()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))
         element("today.settings").tap()
-        let entry = element("settings.connections")
-        XCTAssertTrue(entry.waitForExistence(timeout: 20))
-        // En un iPhone SE la fila queda cortada por el borde de abajo, y ahí manda el gesto del sistema.
-        for _ in 1...4 where !entry.isHittable || entry.frame.maxY > app.frame.maxY - 60 { dragForm() }
+        let entry = connectionsRow()
         screenshot("Ajustes con Conexiones")
         entry.tap()
         for id in ["calendar", "reminders", "todoist", "notion"] { XCTAssertTrue(element("connections.\(id)").waitForExistence(timeout: 20), id) }
@@ -1418,10 +1432,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.launch()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))
         element("today.settings").tap()
-        let entry = element("settings.connections")
-        XCTAssertTrue(entry.waitForExistence(timeout: 20))
-        for _ in 1...4 where !entry.isHittable || entry.frame.maxY > app.frame.maxY - 60 { dragForm() }
-        entry.tap()
+        connectionsRow().tap()
         XCTAssertTrue(element("connections.google").waitForExistence(timeout: 20))
         screenshot("Conexiones con Google Calendar")
         element("connections.google").tap()

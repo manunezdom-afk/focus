@@ -26,6 +26,7 @@ enum FocusAlerts {
     static let taskCategory = "focus.task"
     static let alarmCategory = "focus.alarm"
     static let noteCategory = "focus.note"
+    static let summaryCategory = "focus.summary"
 
     /// Cuántas veces seguidas suena una alarma que llega como notificación: unos 4 minutos.
     /// El sonido dura 28 segundos, y el iPhone no acepta uno de más de 30.
@@ -43,6 +44,7 @@ enum FocusAlerts {
     static let stopAction = "focus.action.stop"
     static let moreLikeThisAction = "focus.action.more"
     static let lessLikeThisAction = "focus.action.less"
+    static let listenAction = "focus.action.listen"
 
     static func snoozeMinutes(for action: String) -> Int? {
         switch action {
@@ -52,7 +54,7 @@ enum FocusAlerts {
         }
     }
 
-    /// Los botones de cada tipo de aviso. Ninguno abre Focus.
+    /// Los botones de cada tipo de aviso.
     static func categories() -> Set<UNNotificationCategory> {
         func action(_ id: String, _ title: String, _ symbol: String) -> UNNotificationAction {
             UNNotificationAction(identifier: id, title: title, options: [],
@@ -71,6 +73,10 @@ enum FocusAlerts {
                                    actions: [action(doneAction, "Hecho", "checkmark.circle"), soon, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: noteCategory, actions: [action(moreLikeThisAction, "Más así", "hand.thumbsup"),
                                                                        action(lessLikeThisAction, "Menos así", "hand.thumbsdown")], intentIdentifiers: []),
+            // El único que abre Focus: es quien lo cuenta.
+            UNNotificationCategory(identifier: summaryCategory, actions: [
+                UNNotificationAction(identifier: listenAction, title: "Escuchar mi día", options: [.foreground],
+                                     icon: UNNotificationActionIcon(systemImageName: "speaker.wave.2"))], intentIdentifiers: []),
         ]
     }
 
@@ -188,6 +194,7 @@ enum FocusAlerts {
         content.body = summary.text.body
         content.interruptionLevel = .passive
         content.threadIdentifier = "focus-summary"
+        content.categoryIdentifier = summaryCategory
         content.userInfo = ["summary": summary.id, "owner": owner]
         return UNNotificationRequest(identifier: summary.id, content: content, trigger: trigger(at: summary.fireDate))
     }
@@ -390,6 +397,13 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     }
     @Published var pendingEventTap: EventTap?
 
+    /// Toque en el resumen de la mañana.
+    struct DayTap: Equatable {
+        let owner: String?
+        /// Tocó «Escuchar mi día».
+        let listens: Bool
+    }
+
     /// Toque en un mensaje de Focus: abre la conversación en ese mensaje.
     struct NoteTap: Equatable {
         let noteID: UUID
@@ -398,6 +412,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     @Published var pendingNoteTap: NoteTap?
     /// Toque en el aviso de un encargo: abre la pestaña Focus.
     @Published var pendingErrandTap: UUID?
+    /// El resumen de la mañana, tocado o con «Escuchar mi día».
+    @Published var pendingDayTap: DayTap?
 
     private override init() {
         super.init()
@@ -792,6 +808,13 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
                 NoteVote.add(NoteVote(note: id, owner: owner, liked: response.actionIdentifier == FocusAlerts.moreLikeThisAction, at: Date()))
                 DispatchQueue.main.async { NotificationCenter.default.post(name: .focusOutsideMarks, object: nil) }
             }
+            completionHandler()
+            return
+        }
+        let isSummary = response.notification.request.identifier.hasPrefix(MorningSummary.identifierPrefix)
+        if isSummary, [FocusAlerts.listenAction, UNNotificationDefaultActionIdentifier].contains(response.actionIdentifier) {
+            let tap = DayTap(owner: info["owner"] as? String, listens: response.actionIdentifier == FocusAlerts.listenAction)
+            Task { @MainActor in self.pendingDayTap = tap }
             completionHandler()
             return
         }

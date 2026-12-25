@@ -516,4 +516,22 @@ final class ErrandsTests: XCTestCase {
         XCTAssertTrue(store.undoChange(try XCTUnwrap(store.pendingChange)))
         await until("Deshacer lo retoma") { store.errands.first?.phase == .ready }
     }
+
+    /// La barra mientras busca: la mueve el iPhone, siempre a la misma velocidad, y una vuelta termina justo donde empieza la otra.
+    func testTheWorkingBarFlowsWithoutStoppingOrJumping() throws {
+        let track = FlowingLight.Track(frame: CGRect(x: 0, y: 0, width: 300, height: 4))
+        track.layoutIfNeeded()
+        let flow = try XCTUnwrap(track.lights.animation(forKey: "flow") as? CABasicAnimation)
+        XCTAssertEqual(flow.repeatCount, .infinity)
+        XCTAssertNil(flow.timingFunction, "Sin frenar en las puntas")
+        XCTAssertFalse(flow.isRemovedOnCompletion, "Sigue al volver a Focus")
+        let width = track.lights.bounds.width, stops = try XCTUnwrap(track.lights.locations).map(\.doubleValue)
+        XCTAssertEqual(try XCTUnwrap(flow.toValue as? Double), width / 2, accuracy: 0.01)
+        XCTAssertEqual(track.lights.frame.minX, -width / 2, accuracy: 0.01)
+        for index in 0..<4 { XCTAssertEqual(stops[index] + 0.5, stops[index + 4], accuracy: 0.0001, "Las dos luces son iguales") }
+        XCTAssertLessThan((stops[4] - stops[3]) * width, track.bounds.width, "Nunca queda la barra vacía")
+        track.isStill = true
+        XCTAssertNil(track.lights.animation(forKey: "flow"), "Con «Reducir movimiento» se queda quieta")
+        XCTAssertEqual(track.lights.frame, track.bounds)
+    }
 }

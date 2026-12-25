@@ -191,13 +191,7 @@ struct NovaView: View {
         }
         .padding(.top, 10)
         .padding(.bottom, 8)
-        .background {
-            // Lo que pasa por debajo se desvanece en vez de cortarse.
-            Theme.Colors.background.overlay(alignment: .top) {
-                LinearGradient(colors: [Theme.Colors.background.opacity(0), Theme.Colors.background], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 18).offset(y: -18).allowsHitTesting(false)
-            }
-        }
+        .focusBottomFade()
         // El campo crece hacia arriba con cada renglón y tapaba lo que se está
         // respondiendo. Quien subió a leer se queda donde está.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
@@ -433,6 +427,8 @@ struct FocusStartersView: View {
                 }
                 .padding(.horizontal, 16)
             }
+            // Con la letra más grande, «Conversación» no cabía a lo ancho de un iPhone SE.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("nova.starters")
         }

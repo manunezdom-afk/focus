@@ -103,7 +103,7 @@ final class ModesUITests: FocusUITestCase {
     }
 
     private func openPage(until element: XCUIElement) {
-        for _ in 0..<6 where !element.exists || !element.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<10 where !element.exists || !element.isHittable { scroll(app) }
         Thread.sleep(forTimeInterval: 0.6)
     }
 }

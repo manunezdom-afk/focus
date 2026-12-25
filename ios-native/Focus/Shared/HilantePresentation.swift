@@ -614,7 +614,7 @@ struct HilanteLivingMark: View {
     var body: some View {
         Group {
             if moving {
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+                TimelineView(.animation) { timeline in
                     symbol(at: timeline.date.timeIntervalSinceReferenceDate)
                 }
             } else {
@@ -641,8 +641,8 @@ struct HilanteLivingMark: View {
             Ellipse()
                 .fill(Theme.Colors.accentGradient.opacity(phase == .resting ? 0.09 : 0.13 + energy * 0.15))
                 .frame(width: size * 1.18, height: size * 0.9)
-                .scaleEffect(motion.haloScale)
                 .blur(radius: size * 0.25)
+                .scaleEffect(motion.haloScale)
             HilanteMarkGlyph(size: size, motion: motion)
             if phase == .ready || phase == .unavailable || (!moving && phase != .resting) {
                 Image(systemName: phase == .ready ? "checkmark" : phase == .unavailable ? "mic.slash" : phase == .processing ? "ellipsis" : "mic.fill")
@@ -1056,6 +1056,13 @@ enum HilantePresentationFixture {
                         endTime: day.addingTimeInterval(11 * 3600), section: .reunion))
                 }
             }
+        }
+        // Lo pidió en Ajustes, y su despertador sonó hace veinte minutos. Va después de `--home-preview`, que pone la hora y el día.
+        if args.contains("--ui-testing"), args.contains("--voice-morning"), !store.events.contains(where: { $0.alarm == true }) {
+            store.settings.tellsMorning = true
+            let rang = NovaResponder.referenceNow.addingTimeInterval(-20 * 60)
+            _ = store.addEvent(FocusEvent(title: "Despertar", startTime: rang, endTime: rang, section: .personal, isReminder: true, reminderOffsets: [0], alarm: true))
+            UserDefaults.standard.removeObject(forKey: "focus.v1.dayTold")
         }
         guard args.contains("--ui-testing"), let flag = args.first(where: { $0.hasPrefix("--hilante-preview=") }),
               store.novaMessages.isEmpty else { return }

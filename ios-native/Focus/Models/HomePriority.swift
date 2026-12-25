@@ -97,7 +97,8 @@ enum HomePriorityPlanner {
         let active = dayEvents.filter { $0.status != .cancelled && $0.status != .done }
         let starts = active.filter { $0.isReminder != true }.map(\.startTime)
         return active.filter { event in
-            if event.isReminder == true { return event.startTime >= now }
+            // El despertador que ya sonó no deja nada que hacer.
+            if event.isReminder == true || DayBriefing.isWakeUp(event) { return event.startTime >= now }
             guard event.knownEnd == nil,
                   let next = starts.filter({ $0 > event.startTime && $0 < event.lastsUntil }).min() else {
                 return event.lastsUntil >= now
@@ -127,7 +128,7 @@ enum HomePriorityPlanner {
             .union(agenda(blocks, now: now).map(\.id))
 
         // De uno que se repite todos los días basta el último que sonó.
-        let rung = Dictionary(grouping: activeEvents.filter { $0.isReminder == true && $0.startTime < now }) {
+        let rung = Dictionary(grouping: activeEvents.filter { $0.isReminder == true && $0.startTime < now && !DayBriefing.isWakeUp($0) }) {
             seriesKey($0, calendar)
         }.values.compactMap { $0.max { $0.startTime < $1.startTime } }
         var ranked: [RankedItem] = rung.map { event in

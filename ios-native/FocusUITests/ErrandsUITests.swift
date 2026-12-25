@@ -37,8 +37,8 @@ final class ErrandsUITests: FocusUITestCase {
     @discardableResult
     private func reveal(_ element: XCUIElement) -> XCUIElement {
         let bottom = app.textViews["nova.input"].frame.minY - 60, top = app.navigationBars.firstMatch.frame.maxY
-        for _ in 0..<8 where !element.exists || element.frame.maxY > bottom || element.frame.minY < top {
-            if element.exists, element.frame.minY < top { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+        for _ in 0..<14 where !element.exists || element.frame.maxY > bottom || element.frame.minY < top {
+            scroll(app, down: !(element.exists && element.frame.minY < top))
         }
         Thread.sleep(forTimeInterval: 0.8)
         return element
@@ -199,7 +199,7 @@ final class ErrandsUITests: FocusUITestCase {
         XCTAssertEqual(issues, [])
         launch(["--errand-preview", "--nova-preview-flow", "--nova-preview-delay=600", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         for part in 1...4 {
-            app.swipeUp(velocity: .slow)
+            scroll(app)
             Thread.sleep(forTimeInterval: 0.8)
             shot("Encargos letra grande \(part)")
         }
