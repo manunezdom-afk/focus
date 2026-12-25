@@ -77,7 +77,7 @@ struct ModeView: View {
             ForEach(FocusMode.Kind.allCases) { option in
                 Button { choose(option) } label: {
                     HStack(spacing: 14) {
-                        Image(systemName: option.symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent).frame(width: 26)
+                        Image(systemName: option.symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent).iconColumn(26)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(option.name).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                             Text(option.summary).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
@@ -200,7 +200,7 @@ struct ModeView: View {
         Section("Mientras dure") {
             ForEach(Self.changes(kind, summary: store.settings.morningSummaryOn), id: \.text) { change in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Image(systemName: change.symbol).font(.footnote).foregroundStyle(Theme.Colors.focusAccent).frame(width: 22).accessibilityHidden(true)
+                    Image(systemName: change.symbol).font(.footnote).foregroundStyle(Theme.Colors.focusAccent).iconColumn(22).accessibilityHidden(true)
                     Text(change.text).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -324,7 +324,7 @@ struct ModeCard: View {
     var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 18))
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(Theme.Colors.focusAccent).frame(width: 28).accessibilityHidden(true)
+            Image(systemName: symbol).font(.title3).foregroundStyle(Theme.Colors.focusAccent).iconColumn(28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                     .accessibilityIdentifier("\(surface).mode.offer")

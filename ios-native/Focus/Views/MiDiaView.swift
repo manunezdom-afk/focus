@@ -292,7 +292,7 @@ struct MiDiaView: View {
                                 HStack(spacing: 12) {
                                     Image(systemName: "sunrise").font(.title3)
                                         .foregroundStyle(Theme.Colors.focusAccent)
-                                        .frame(width: 28)
+                                        .iconColumn(28)
                                         .accessibilityHidden(true)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text("Mañana").font(.subheadline.weight(.semibold))

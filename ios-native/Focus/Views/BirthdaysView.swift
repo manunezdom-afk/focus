@@ -280,7 +280,7 @@ struct BirthdayCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "gift").font(.title3).foregroundStyle(Theme.Colors.focusAccent).frame(width: 28).accessibilityHidden(true)
+            Image(systemName: "gift").font(.title3).foregroundStyle(Theme.Colors.focusAccent).iconColumn(28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(Birthdays.headline(next)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                     .accessibilityIdentifier("today.birthday")

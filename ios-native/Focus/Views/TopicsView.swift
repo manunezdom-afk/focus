@@ -56,7 +56,7 @@ struct TopicsView: View {
         Section {
             ForEach(topics) { topic in
                 HStack(spacing: 12) {
-                    Image(systemName: topic.kind.symbol).foregroundStyle(Theme.Colors.focusAccent).frame(width: 26).accessibilityHidden(true)
+                    Image(systemName: topic.kind.symbol).foregroundStyle(Theme.Colors.focusAccent).iconColumn(26).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(topic.name).foregroundStyle(Theme.Colors.textPrimary)
                         Text(FollowedTopics.status(topic, seen: store.dayNotes.topicsSeen ?? [:])).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)

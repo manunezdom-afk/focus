@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 98, note: "Con la letra más grande del iPhone, los dibujos de la pestaña Focus ya no chocan con el texto. Y si lo que te averigüé no es una compra, como un arriendo o un viaje, te ofrezco agendar un rato para verlo."),
         Release(build: 97, features: [.report],
                 note: "Un día sin nada en la agenda se ve más despejado: lo que viene, en pocas líneas, y por dónde va el sol. Y si algo no sale, te digo qué pasó y qué puedes hacer."),
         Release(build: 96, features: [.countdown]),

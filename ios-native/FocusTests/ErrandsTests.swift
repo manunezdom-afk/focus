@@ -434,6 +434,16 @@ final class ErrandsTests: XCTestCase {
         XCTAssertEqual(["Cafetera italiana de tres tazas", "Audífonos JBL Tune 510", "Samsung Galaxy Buds", "PlayStation 5"].map(Errands.buying),
                        ["Comprar cafetera italiana de tres tazas", "Comprar audífonos JBL Tune 510", "Comprar Samsung Galaxy Buds", "Comprar PlayStation 5"])
         XCTAssertEqual(event.notes, "Precio: $9.990 (por confirmar)\nEncargo: Un regalo")
+        // Un arriendo o una investigación también traen precio, y no se compran en un rato libre.
+        let flat = option("Departamento de tres piezas", price: "$620.000 al mes")
+        var big = Errand(request: "Qué necesito para mudarnos", title: "Mudarnos", createdAt: at(10), options: [flat])
+        big.report = .init(sections: [.init(title: "Dónde buscar", text: "Cerca del metro."), .init(title: "Cuánto cuesta", text: "Depende.")])
+        for errand in [big] + ["Hoteles baratos en La Serena", "Un depto en arriendo cerca del metro", "¿Dónde puedo arrendar por el verano?"].map({
+            Errand(request: $0, title: "Dónde quedarse", createdAt: at(10), options: [flat])
+        }) {
+            XCTAssertEqual(Errands.scheduleLabel(errand, now: at(10), calendar: calendar), "Agendar un rato")
+            XCTAssertEqual(Errands.event(flat, of: errand, at: slots[0], now: at(16), calendar: calendar).title, "Departamento de tres piezas")
+        }
         // Con su propio día, solo ese, aunque lo guarde libre.
         let fair = option("Feria", price: nil, date: "2026-03-14")
         XCTAssertEqual(Errands.slots(fair, days: days, now: at(16), calendar: calendar).map(\.start), [at(10, day: 14)])

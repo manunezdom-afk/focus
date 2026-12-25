@@ -105,7 +105,7 @@ private struct SessionStart: View {
     private var field: some View {
         HStack(spacing: 12) {
             let art = ActivityArt.of(title, kind: "foco")
-            Image(systemName: title.isEmpty ? "timer" : art.symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent).frame(width: 26).accessibilityHidden(true)
+            Image(systemName: title.isEmpty ? "timer" : art.symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent).iconColumn(26).accessibilityHidden(true)
             TextField("Estudiar, leer, un informe…", text: $title, axis: .vertical)
                 .lineLimit(1...3)
                 .focused($isWriting)

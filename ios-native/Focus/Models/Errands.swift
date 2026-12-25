@@ -432,7 +432,13 @@ enum Errands {
 
     static func scheduleLabel(_ errand: Errand, now: Date, calendar: Calendar = .current) -> String {
         if errand.options.contains(where: { when($0, now: now, calendar: calendar) != nil }) { return "Agendar" }
-        return errand.options.contains { $0.price != nil } ? "Agendar la compra" : "Agendar un rato"
+        return buys(errand) && errand.options.contains { $0.price != nil } ? "Agendar la compra" : "Agendar un rato"
+    }
+
+    /// Un arriendo, un hotel o una investigación también traen precio, y no se compran en un rato libre.
+    private static func buys(_ errand: Errand) -> Bool {
+        guard errand.report == nil, !["airplane", "mappin.and.ellipse"].contains(symbol(errand)) else { return false }
+        return AboutMe.fold(errand.request).range(of: #"\b(?:arri?end|alquil|terreno|parcela|departament|depto)"#, options: .regularExpression) == nil
     }
 
     /// Con día y hora propios va ahí mismo; lo demás se elige entre los ratos libres.
@@ -463,7 +469,7 @@ enum Errands {
     /// Queda en la agenda con su página, para abrirla en ese momento.
     @MainActor
     static func event(_ option: Errand.Option, of errand: Errand, at slot: DateInterval, now: Date, calendar: Calendar = .current) -> FocusEvent {
-        let buys = option.price != nil && when(option, now: now, calendar: calendar) == nil
+        let buys = buys(errand) && option.price != nil && when(option, now: now, calendar: calendar) == nil
         var event = FocusEvent(title: buys ? buying(option.title) : option.title, startTime: slot.start, endTime: slot.end, section: .personal)
         event.notes = [option.price.map { "Precio: \($0)" + (option.unsure == true ? " (por confirmar)" : "") }, "Encargo: \(errand.title)"].compactMap { $0 }.joined(separator: "\n")
         event.url = option.source.link?.absoluteString

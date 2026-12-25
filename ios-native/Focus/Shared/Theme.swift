@@ -416,7 +416,20 @@ struct FocusOrbits: View {
     }
 }
 
+private struct IconColumn: ViewModifier {
+    let width: CGFloat
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    func body(content: Content) -> some View { content.frame(width: width * max(scale, 1)) }
+}
+
 extension View {
+    /// La columna del dibujo de una fila crece con la letra, hasta donde todavía deja lugar para leer. Con un
+    /// ancho fijo, el dibujo terminaba tocando el borde y el título.
+    func iconColumn(_ width: CGFloat = 24) -> some View {
+        modifier(IconColumn(width: width)).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
     /// Un botón de solo texto responde en todo su alto, no solo sobre las letras.
     func focusTapTarget(minWidth: CGFloat? = nil) -> some View {
         frame(minWidth: minWidth, minHeight: 44).contentShape(Rectangle())

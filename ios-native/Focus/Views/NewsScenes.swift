@@ -157,10 +157,13 @@ private struct ReportScene: View {
                     Image(systemName: isDone ? "checkmark.circle.fill" : "circle.dotted")
                         .foregroundStyle(isDone ? Theme.Colors.focusAccent : Theme.Colors.textTertiary)
                         .contentTransition(.symbolEffect(.replace)).frame(width: 20)
+                        // Un visto bueno dentro de un botón se lee «seleccionado», aunque la parte esté cerrada.
+                        .accessibilityHidden(true)
                     Text(title).font(.subheadline.weight(.medium)).foregroundStyle(isDone ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
                         .rotationEffect(.degrees(isOpen ? 180 : 0)).opacity(isDone ? 1 : 0)
+                        .accessibilityHidden(true)
                 }
                 if isOpen {
                     Text(text).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)

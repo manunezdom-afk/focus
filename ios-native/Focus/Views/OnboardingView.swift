@@ -511,7 +511,7 @@ struct OnboardingView: View {
             Image(systemName: symbol)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.Colors.focusAccent)
-                .frame(width: 24)
+                .iconColumn()
                 .accessibilityHidden(true)
             Text(text)
                 .font(.subheadline)

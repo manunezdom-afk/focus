@@ -70,6 +70,7 @@ struct FocusDeskView: View {
             .padding(.top, 10)
             .padding(.bottom, 28)
         }
+        .modifier(ReadableTitleBar())
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: key, initial: true) { _, _ in
             let next = make()
@@ -186,7 +187,7 @@ struct FocusDeskView: View {
         return HStack(alignment: .top, spacing: 14) {
             Image(systemName: note.source == nil ? "text.bubble" : "magnifyingglass")
                 .font(.body).foregroundStyle(Theme.Colors.focusAccent)
-                .frame(width: 24).padding(.top, 1)
+                .iconColumn().padding(.top, 1)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(note.text)
@@ -265,7 +266,7 @@ struct FocusDeskView: View {
         NavigationLink(value: page) {
             HStack(spacing: 14) {
                 Image(systemName: symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent)
-                    .frame(width: 24).accessibilityHidden(true)
+                    .iconColumn().accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                     Text(detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)

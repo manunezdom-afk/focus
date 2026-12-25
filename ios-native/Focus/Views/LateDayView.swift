@@ -89,7 +89,7 @@ struct LateDayView: View {
 
     private func promise(_ symbol: String, _ text: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).font(.subheadline).foregroundStyle(Theme.Colors.focusAccent).frame(width: 26).accessibilityHidden(true)
+            Image(systemName: symbol).font(.subheadline).foregroundStyle(Theme.Colors.focusAccent).iconColumn(26).accessibilityHidden(true)
             Text(text).font(.subheadline).foregroundStyle(Theme.Colors.textPrimary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }

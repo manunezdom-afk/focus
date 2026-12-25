@@ -79,7 +79,6 @@ struct NovaView: View {
             .background { FocusAmbientBackground() }
             .navigationTitle(AssistantBrand.displayName)
             .navigationBarTitleDisplayMode(.inline)
-            .modifier(ReadableTitleBar())
             .toolbar { barItems }
             .redrawn(for: look)
             .navigationDestination(for: FocusDesk.Page.self) { page in
@@ -153,6 +152,7 @@ struct NovaView: View {
             .padding(.top, 16)
             .padding(.bottom, 20)
         }
+        .modifier(ReadableTitleBar())
         .defaultScrollAnchor(store.novaMessages.isEmpty ? .top : .bottom)
         .scrollDismissesKeyboard(.interactively)
         // Al abrirla se ve lo último, también si ya estaba a la vista.
@@ -450,7 +450,7 @@ struct FocusStartersView: View {
                 Image(systemName: starter.symbol)
                     .font(.body)
                     .foregroundStyle(Theme.Colors.focusAccent)
-                    .frame(width: 24)
+                    .iconColumn()
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(starter.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
@@ -582,10 +582,16 @@ private struct OwnMessageText: View {
     }
 }
 
-/// La conversación pasa por debajo del título sin mezclarse con él.
-private struct ReadableTitleBar: ViewModifier {
+/// Lo que pasa por debajo del título no se mezcla con él. Al principio no hay nada debajo, y en iOS 27
+/// la franja se veía igual.
+struct ReadableTitleBar: ViewModifier {
+    @State private var isOverContent = false
+
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) { content.scrollEdgeEffectStyle(.hard, for: .top) } else { content }
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectStyle(isOverContent ? .hard : .soft, for: .top)
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { _, isOver in isOverContent = isOver }
+        } else { content }
     }
 }
 

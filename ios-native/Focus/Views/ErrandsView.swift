@@ -158,7 +158,7 @@ struct ErrandsSection: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: Errands.symbol(errand)).font(.body).foregroundStyle(Theme.Colors.focusAccent)
-                    .frame(width: 24).padding(.top, 1).accessibilityHidden(true)
+                    .iconColumn().padding(.top, 1).accessibilityHidden(true)
                 Text(errand.title).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -232,7 +232,7 @@ struct ErrandsSection: View {
         Button { withAnimation(change) { opened = errand.id } } label: {
             HStack(spacing: 14) {
                 Image(systemName: Errands.symbol(errand)).font(.body).foregroundStyle(Theme.Colors.focusAccent)
-                    .frame(width: 24).accessibilityHidden(true)
+                    .iconColumn().accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(errand.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                     Text(errand.summary).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).lineLimit(stacked ? nil : 1)
@@ -444,7 +444,7 @@ struct ErrandsSection: View {
     private func watchRow(_ errand: Errand) -> some View {
         HStack(spacing: 14) {
             Image(systemName: "eye").font(.body).foregroundStyle(Theme.Colors.focusAccent)
-                .frame(width: 24).accessibilityHidden(true)
+                .iconColumn().accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(errand.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                 Text(Errands.lookedAt(errand, now: now)).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
