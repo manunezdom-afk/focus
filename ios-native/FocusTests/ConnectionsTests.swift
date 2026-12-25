@@ -572,6 +572,11 @@ final class ConnectionsTests: XCTestCase {
         nav.open(.capture)
         XCTAssertFalse(nav.showNews || nav.showSettings)
         XCTAssertTrue(nav.cameForSomething)
+        // Las mismas páginas sirven para quien recién llega y para quien actualizó.
+        nav.openTour()
+        XCTAssertTrue(nav.showNews && nav.isTouring)
+        nav.openNews()
+        XCTAssertTrue(nav.showNews && !nav.isTouring)
         // Ya está escribiendo: las novedades quedan para la próxima vez que abra Focus.
         let writing = NavigationCoordinator()
         XCTAssertFalse(writing.cameForSomething)

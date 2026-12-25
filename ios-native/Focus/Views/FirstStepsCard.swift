@@ -20,6 +20,8 @@ struct FirstStepsCard<ManualActions: View>: View {
     var onExample: (String) -> Void
     /// Abre las preguntas para conocerla.
     var onKnow: () -> Void
+    /// Abre todo lo que hace Focus, con sus ejemplos.
+    var onTour: () -> Void
     var onHide: () -> Void
     /// «Crear tarea» y «Crear evento» de Hoy: mientras el primer paso está
     /// pendiente viven dentro de la lista y no repetidos debajo.
@@ -255,6 +257,8 @@ struct FirstStepsCard<ManualActions: View>: View {
             } else {
                 actionButton("Activar", step: step) { enableReminders() }
             }
+        case .tour:
+            actionButton("Ver", step: step, action: onTour)
         case .account:
             actionButton("Crear", step: step) { focusSignIn() }
         }
@@ -288,6 +292,7 @@ struct FirstStepsCard<ManualActions: View>: View {
         case .know: return "Cuéntale un poco de ti"
         case .calendar: return "Trae tu calendario del iPhone"
         case .reminders: return "Activa los avisos"
+        case .tour: return "Mira todo lo que hace Focus"
         case .account: return "Crea tu cuenta"
         }
     }
@@ -308,6 +313,8 @@ struct FirstStepsCard<ManualActions: View>: View {
             return notificationStatus == .denied
                 ? "Las notificaciones de Focus están apagadas en el iPhone."
                 : "Para que tus recordatorios lleguen como notificación del iPhone."
+        case .tour:
+            return "Cada cosa con un ejemplo que se mueve y se toca. Lo cierras cuando quieras."
         case .account:
             return "Con ella Focus entiende lo que escribes o dictas, y tus datos te siguen a otros dispositivos. Gratis, con un código que llega a tu correo."
         }

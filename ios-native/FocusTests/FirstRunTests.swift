@@ -107,6 +107,19 @@ final class FirstRunTests: XCTestCase {
         XCTAssertTrue(steps(nil).isComplete)
     }
 
+    /// Quien recién llega no vio pasar las novedades: las tiene ahí, antes de crear la cuenta.
+    func testSeeingEverythingFocusDoesIsAStep() {
+        func steps(_ seen: Bool?, account: Bool = true) -> FirstSteps {
+            FirstSteps(hasSavedSomething: true, calendarConnected: true, remindersReady: true, hasAccount: account, tourSeen: seen)
+        }
+        XCTAssertEqual(steps(false).steps, [.capture, .calendar, .reminders, .tour])
+        XCTAssertEqual(steps(false).next, .tour)
+        XCTAssertFalse(steps(false).isComplete)
+        XCTAssertTrue(steps(true).isComplete)
+        XCTAssertEqual(steps(true, account: false).steps.suffix(2), [.tour, .account])
+        XCTAssertFalse(steps(nil).steps.contains(.tour))
+    }
+
     func testActivatingShowsTheListAgainEvenIfItWasHidden() throws {
         let suite = "FirstRunTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

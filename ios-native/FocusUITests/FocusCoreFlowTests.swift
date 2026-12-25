@@ -50,7 +50,7 @@ class FocusUITestCase: XCTestCase {
         let wanted = app.descendants(matching: .any).matching(identifier: id).firstMatch, next = app.buttons["news.next"]
         // Primero saluda: antes de eso no hay página que mirar.
         XCTAssertTrue(app.buttons["news.close"].waitForExistence(timeout: 30), "No se abrieron las novedades", line: line)
-        for _ in 0..<12 {
+        for _ in 0..<30 {
             if wanted.waitForExistence(timeout: 1.5) { return }
             guard next.exists else { break }
             next.tap()
@@ -1381,7 +1381,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
     /// Las novedades llegan como mensajes, llevan a la conexión elegida y no vuelven a salir.
     func testTheNewsLeadToConnectingAnApp() {
         app.terminate()
-        app.launchArguments = ["--ui-testing", "--reset-fixture", "--whats-new", "--connections-preview"]
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--whats-new", "--whats-new-until=78", "--connections-preview"]
         app.launch()
         XCTAssertTrue(element("news.next").waitForExistence(timeout: 20))
         XCTAssertTrue(element("news.close").isHittable, "Se puede cerrar desde la primera")

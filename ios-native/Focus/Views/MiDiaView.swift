@@ -30,6 +30,7 @@ struct MiDiaView: View {
     @State private var replacedDraft: (text: String, example: String)?
     @AppStorage(FirstStepsStorage.activeKey) private var firstStepsActive = false
     @AppStorage(FirstStepsStorage.hiddenKey) private var firstStepsHidden = false
+    @AppStorage(FirstStepsStorage.tourKey) private var tourSeen = false
     @AppStorage(LateDayStart.closedKey) private var lateDayClosedOn = 0.0
     /// nil hasta leer el permiso: la lista no aparece con un dato a medias.
     @State private var notificationStatus: UNAuthorizationStatus?
@@ -150,7 +151,8 @@ struct MiDiaView: View {
             hasAccount: store.syncCredentials != nil || Self.previewsAccountSteps,
             asksName: PersonalGreeting.firstName(store.accountFullName) == nil,
             nameAnswered: store.settings.preferredName != nil,
-            topicsAnswered: store.settings.novaMemoryEnabled ? store.aboutMe.answered : nil
+            topicsAnswered: store.settings.novaMemoryEnabled ? store.aboutMe.answered : nil,
+            tourSeen: tourSeen
         )
     }
 
@@ -256,7 +258,7 @@ struct MiDiaView: View {
 
                     if showsFirstSteps && !captureFocused {
                         FirstStepsCard(steps: firstSteps, notificationStatus: $notificationStatus,
-                                       onExample: use, onKnow: { showQuestions = true }, onHide: { firstStepsHidden = true }) {
+                                       onExample: use, onKnow: { showQuestions = true }, onTour: nav.openTour, onHide: { firstStepsHidden = true }) {
                             emptyDayActions(fill: Theme.Colors.surfaceHigh)
                         }
                     }

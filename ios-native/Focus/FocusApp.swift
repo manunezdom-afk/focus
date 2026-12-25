@@ -61,6 +61,7 @@ struct FocusApp: App {
             UserDefaults.standard.set(CommandLine.arguments.contains { $0.hasPrefix("--first-steps") },
                                       forKey: FirstStepsStorage.activeKey)
             UserDefaults.standard.set(false, forKey: FirstStepsStorage.hiddenKey)
+            UserDefaults.standard.removeObject(forKey: FirstStepsStorage.tourKey)
             UserDefaults.standard.removeObject(forKey: FocusDataStore.welcomeKey)
         }
         // Test runner gate: `FOCUS_RUN_TESTS=1` env var (preferido —

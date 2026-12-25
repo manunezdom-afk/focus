@@ -74,6 +74,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published var showSettings = false
     /// Las novedades de una actualización.
     @Published var showNews = false
+    /// Las de siempre, para quien recién llega.
+    private(set) var isTouring = false
     /// La hoja de los modos, y el que aparece elegido.
     @Published var modeSheet: ModeSheet?
     /// La hoja de la sesión de foco: para empezar una, o la que está corriendo.
@@ -103,6 +105,17 @@ final class NavigationCoordinator: ObservableObject {
         modeSheet = nil
         sessionDraft = nil
         lateDay = nil
+    }
+
+    /// Todo lo que hace Focus, con sus ejemplos.
+    func openTour() {
+        isTouring = true
+        showNews = true
+    }
+
+    func openNews() {
+        isTouring = false
+        showNews = true
     }
 
     /// «Se me atrasó todo», desde Hoy o desde las novedades.
@@ -296,7 +309,7 @@ struct MainTabView: View {
         guard !Task.isCancelled, !nav.cameForSomething, !nav.showSettings, nav.selectedTab == .miDia else { return }
         newsSeen = WhatsNew.seen()
         WhatsNew.markSeen()
-        nav.showNews = true
+        nav.openNews()
     }
 
     var body: some View {
@@ -362,9 +375,16 @@ struct MainTabView: View {
 
         }
         .sheet(isPresented: $nav.showNews) {
-            // El calendario ya se podía conectar antes: a quien lo tiene no se le anuncia.
-            WhatsNewView(name: store.personName, seen: newsSeen, connectors: WhatsNew.includesConnections(seen: newsSeen) ? Connector.available.filter { $0 != .calendar || !store.showsPhoneCalendar } : [])
-                .environmentObject(nav)
+            Group {
+                if nav.isTouring {
+                    WhatsNewView(name: store.personName, again: WhatsNew.features)
+                } else {
+                    // El calendario ya se podía conectar antes: a quien lo tiene no se le anuncia.
+                    WhatsNewView(name: store.personName, seen: newsSeen, connectors: WhatsNew.includesConnections(seen: newsSeen) ? Connector.available.filter { $0 != .calendar || !store.showsPhoneCalendar } : [])
+                }
+            }
+            .environmentObject(nav)
+            .environmentObject(toast)
         }
         .sheet(item: $nav.modeSheet) { sheet in
             NavigationStack {

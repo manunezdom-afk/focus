@@ -28,10 +28,11 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 20), .completed, line: line)
     }
 
-    /// Todas las páginas, tocando cada ejemplo.
+    /// Quien se saltó varias las ve todas, tocando cada ejemplo, y puede ir directo a la que quiera.
     func testEveryExampleAnswers() {
         launch(["--whats-new=76", "--whats-new-until=89"])
         XCTAssertTrue(element("news.look").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(element("news.index").label, "Novedad 1 de 11")
         let coral = app.buttons.matching(NSPredicate(format: "identifier == 'scene.color' AND label == 'Coral'")).firstMatch
         XCTAssertTrue(coral.waitForExistence(timeout: 20))
         Thread.sleep(forTimeInterval: 1.2)
@@ -84,11 +85,109 @@ final class NewsUITests: FocusUITestCase {
         Thread.sleep(forTimeInterval: 0.35)
         shot("Novedad 6: el regalo, abierto")
 
+        // Las que faltan están en la lista: se va directo a una, y a otra.
+        for (title, id, count) in [("Y además", "news.more", "Novedad 11 de 11"), ("Dime qué te sirve", "news.opinions", "Novedad 8 de 11")] {
+            element("news.index").tap()
+            let row = app.buttons[title]
+            XCTAssertTrue(row.waitForExistence(timeout: 20), app.debugDescription)
+            shot("Novedades, la lista")
+            row.tap()
+            XCTAssertTrue(element(id).waitForExistence(timeout: 20), app.debugDescription)
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertEqual(element("news.index").label, count)
+            shot("Novedades, directo a \(title)")
+        }
+        // La página queda de frente y a todo el ancho, no como cuando va pasando.
+        XCTAssertGreaterThan(option("scene.opinion", 1).frame.maxX, app.windows.firstMatch.frame.width - 45)
+        // Se cierra antes del final: dice dónde quedaron las demás.
+        element("news.close").tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Las demás quedan en Ajustes'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 20))
+    }
+
+    /// Las primeras de todas, que antes solo se nombraban.
+    func testTheFirstExamplesAnswer() {
+        launch(["--whats-new=63", "--whats-new-until=82"])
+        XCTAssertTrue(element("news.topics").waitForExistence(timeout: 30), app.debugDescription)
+        option("scene.topic", 2).tap()
+        waitUntilSelected(option("scene.topic", 2))
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Primeras: temas")
+
+        turnNews(to: "news.opinions", in: app)
+        option("scene.opinion", 0).tap()
+        waitUntilSelected(option("scene.opinion", 0))
+        shot("Primeras: más así")
+
+        turnNews(to: "news.research", in: app)
+        let search = element("scene.research")
+        func waitFor(_ words: String, line: UInt = #line) {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", words), object: search)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, search.label, line: line)
+        }
+        Thread.sleep(forTimeInterval: 1)
+        shot("Primeras: investigar, buscando")
+        waitFor("feria del libro")
+        Thread.sleep(forTimeInterval: 0.7)
+        shot("Primeras: investigar, encontró")
+        search.tap()
+        waitFor("maratón")
+        Thread.sleep(forTimeInterval: 0.7)
+        shot("Primeras: investigar, otra")
+
+        turnNews(to: "news.bar", in: app)
+        Thread.sleep(forTimeInterval: 1.4)
+        shot("Primeras: la barra, escribiendo")
+        let agenda = app.buttons.matching(NSPredicate(format: "identifier == 'scene.tab' AND label == 'Agenda'")).firstMatch
+        agenda.tap()
+        waitUntilSelected(agenda)
+        Thread.sleep(forTimeInterval: 3.4)
+        XCTAssertTrue(agenda.isSelected, "La que se toca se queda")
+        shot("Primeras: la barra, en Agenda")
+
+        turnNews(to: "news.goals", in: app)
+        Thread.sleep(forTimeInterval: 2.2)
+        shot("Primeras: metas, la primera")
+        for index in 0..<3 where !option("scene.slot", index).isSelected { option("scene.slot", index).tap(); waitUntilSelected(option("scene.slot", index)) }
+        XCTAssertTrue(app.staticTexts["¡Lo lograste!"].waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Primeras: metas, completa")
+
+        turnNews(to: "news.style", in: app)
+        let firm = app.buttons.matching(NSPredicate(format: "identifier == 'scene.tone' AND label == 'Exigente'")).firstMatch
+        firm.tap()
+        waitUntilSelected(firm)
+        Thread.sleep(forTimeInterval: 2.6)
+        XCTAssertTrue(firm.isSelected, "El que se elige se queda")
+        shot("Primeras: cómo habla")
+
         turnNews(to: "news.more", in: app)
-        XCTAssertTrue(element("news.topics").exists)
-        shot("Novedad 7: lo demás")
+        shot("Primeras: lo que se corrigió")
         element("news.later").tap()
         XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 20))
+    }
+
+    /// Quien recién instala Focus no vio pasar nada: lo tiene en los primeros pasos.
+    func testWhoJustArrivedCanSeeThemAll() {
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--first-steps=account", "--palette=blue"]
+        app.launch()
+        let see = element("today.firstSteps.tour.action")
+        XCTAssertTrue(element("today.firstSteps").waitForExistence(timeout: 30))
+        // Es el último de la lista: hay que sacarlo de debajo de la barra de escribir, que flota encima.
+        let bar = app.textViews["capture.input"].frame.minY - 30
+        for _ in 1...6 where !(see.exists && see.isHittable && see.frame.maxY < bar) { scroll(app) }
+        XCTAssertLessThan(see.frame.maxY, bar)
+        shot("Primeros pasos: ver todo")
+        see.tap()
+        XCTAssertTrue(element("news.index").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(element("news.index").label.hasPrefix("Novedad 1 de "))
+        Thread.sleep(forTimeInterval: 1)
+        shot("Todo lo que hace Focus")
+        element("news.close").tap()
+        let step = element("today.firstSteps.tour")
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Hecho'"), object: step)
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 20), .completed)
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Las demás quedan'")).firstMatch.exists, "Eso es para quien actualizó")
     }
 
     /// El día atrasado: cada toque son más minutos, lo que tiene su hora no se mueve y lo que no alcanza pasa a mañana.
@@ -224,22 +323,22 @@ final class NewsUITests: FocusUITestCase {
         shot("Solo correcciones, el mazo tocado")
         element("news.previous").tap()
         XCTAssertTrue(element("news.look").waitForExistence(timeout: 20))
-        // La última de las anteriores: ahí ya no queda otra que pasar.
-        turnNews(to: "news.birthdays", in: app)
+        // La primera de todas: ahí ya no queda otra que pasar.
+        turnNews(to: "news.style", in: app)
         element("news.later").tap()
         XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 20))
     }
 
     func testInDarkAndWithLargeText() {
         launch(["--whats-new=76", "--whats-new-until=89", "--appearance=dark"])
-        for news in ["look", "quietDay", "modes", "errands", "desk", "birthdays", "more"] {
+        for news in ["look", "quietDay", "modes", "errands", "desk", "birthdays", "topics", "opinions", "research", "bar", "more"] {
             turnNews(to: "news.\(news)", in: app)
-            Thread.sleep(forTimeInterval: news == "errands" ? 4.2 : 1.2)
+            Thread.sleep(forTimeInterval: ["errands", "research"].contains(news) ? 4.2 : 1.2)
             shot("Oscuro, \(news)")
         }
         app.terminate()
         launch(["--whats-new=76", "--whats-new-until=89", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
-        for news in ["look", "quietDay", "errands", "desk", "birthdays", "more"] {
+        for news in ["look", "quietDay", "errands", "desk", "birthdays", "research", "bar", "more"] {
             turnNews(to: "news.\(news)", in: app)
             Thread.sleep(forTimeInterval: 1.2)
             shot("Letra grande, \(news)")

@@ -140,17 +140,16 @@ final class AssistantUpgradeUITests: FocusUITestCase {
         screenshot("Siri y botón de acción")
     }
 
-    /// Lo que no alcanzó a tener su página queda nombrado en la última, y desde ahí se abre.
+    /// Desde la página de una novedad se abre lo que cuenta, y al volver sigue donde iba.
     func testTheNewsLeadToWhatTheyTell() {
-        launch(["--home-preview=one", "--whats-new=81"])
-        turnNews(to: "news.more", in: app)
-        XCTAssertFalse(element("news.opinions").exists, "Eso ya se le contó")
-        XCTAssertFalse(element("news.choose").exists, "No hay nada que elegir")
-        screenshot("Novedades, lo demás")
-        element("news.topics").tap()
+        launch(["--home-preview=one", "--whats-new=81", "--whats-new-until=85"])
+        turnNews(to: "news.topics", in: app)
+        XCTAssertFalse(element("news.next").exists, "Eso es lo más viejo que se perdió")
+        element("news.try").tap()
         XCTAssertTrue(app.navigationBars["Temas que sigues"].waitForExistence(timeout: 20), app.debugDescription)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(element("news.later").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("news.topics").exists)
         element("news.later").tap()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))
     }

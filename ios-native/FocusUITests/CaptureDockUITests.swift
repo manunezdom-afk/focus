@@ -138,6 +138,12 @@ final class CaptureDockUITests: FocusUITestCase {
         // Lo más nuevo va arriba; lo de antes no existe hasta que se llega a ello.
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'history.'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
         screenshot("Novedades en Ajustes")
+        // Todas juntas, una por una.
+        element("history.all").tap()
+        XCTAssertTrue(element("news.index").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(element("news.next").exists)
+        element("news.close").tap()
+        XCTAssertTrue(isGone(element("news.index")))
         for _ in 1...12 where !(element("history.quietDay").exists && element("history.quietDay").isHittable) { scroll(app) }
         element("history.quietDay").tap()
         XCTAssertTrue(element("news.quietDay").waitForExistence(timeout: 20), "Ahí se vuelve a ver su ejemplo")

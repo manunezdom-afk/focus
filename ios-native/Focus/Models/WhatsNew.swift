@@ -1,12 +1,12 @@
 import Foundation
 
 /// Lo que cambió en cada actualización. Se muestra una vez, al abrir la app ya actualizada, a quien ya la
-/// usaba, con un ejemplo que se mueve y se toca por cada novedad (`NewsScenes.swift`); quien recién llega ve
-/// la bienvenida. Después queda en Ajustes › Novedades.
+/// usaba, con un ejemplo que se mueve y se toca por cada novedad (`NewsScenes.swift`). Quien se saltó versiones
+/// las ve todas, no solo las últimas (pedido del dueño, 25-12-2026). Quien recién llega ve la bienvenida, y las
+/// tiene en los primeros pasos. Después quedan en Ajustes › Novedades.
 ///
 /// **Cada build que se reparte agrega aquí su entrada** (pedido del dueño, 24-12-2026). Si falta,
-/// `testEveryBuildTellsWhatChanged` falla. Una novedad sin ejemplo propio usa el de todas: su símbolo entre
-/// las órbitas, que responde al tocarlo.
+/// `testEveryBuildTellsWhatChanged` falla. Una novedad nueva trae su propio ejemplo: sin él, `NewsScene` no compila.
 @MainActor
 enum WhatsNew {
     struct Release: Identifiable {
@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 95, note: "Si te saltaste actualizaciones, ahora te muestro todo lo que te perdiste, cada cosa con su ejemplo. Y puedes ver las novedades de siempre, una por una, en Ajustes › Novedades.", isAside: true),
         Release(build: 94, features: [.late]),
         Release(build: 93, features: [.places]),
         Release(build: 92, features: [.repeats]),
@@ -135,7 +136,10 @@ enum WhatsNew {
             case .birthdays: return "Toca el regalo"
             case .topics: return "Elige qué seguir"
             case .opinions: return "Dime qué te pareció"
-            case .research, .bar, .goals, .style: return "Tócalo"
+            case .research: return "Toca para ver otro"
+            case .bar: return "Cambia de pestaña"
+            case .goals: return "Marca los que hiciste"
+            case .style: return "Elige uno"
             }
         }
 
@@ -152,26 +156,21 @@ enum WhatsNew {
         }
     }
 
+    /// Todas, de lo más nuevo a lo más viejo.
+    static var features: [Feature] { releases.flatMap(\.features) }
+
     /// La última build que tiene algo que contar.
     static var current: Int { releases.first?.build ?? 0 }
     /// La que estrenó las conexiones: a quien viene de antes también se le cuentan.
     private static let connections = 63
     private static let key = "focus.v1.newsSeen"
-    /// Con más páginas que estas nadie llega al final: lo demás va junto en la última.
-    static let limit = 6
-    /// Y de las correcciones, las últimas.
-    static let notesLimit = 3
 
-    /// Lo que se perdió quien vio por última vez las novedades de la build `seen`: lo más nuevo primero.
-    private static func missed(since seen: Int) -> [Feature] { releases.filter { $0.build > seen }.flatMap(\.features) }
-    /// Lo que se muestra con su ejemplo.
-    static func features(since seen: Int) -> [Feature] { Array(missed(since: seen).prefix(limit)) }
-    /// Lo que no alcanzó: solo se nombra.
-    static func more(since seen: Int) -> [Feature] { Array(missed(since: seen).dropFirst(limit)) }
+    /// Todo lo que se perdió quien vio por última vez las novedades de la build `seen`, lo más nuevo primero.
+    static func features(since seen: Int) -> [Feature] { releases.filter { $0.build > seen }.flatMap(\.features) }
 
     static func notes(since seen: Int) -> [String] {
-        let isAlone = missed(since: seen).isEmpty
-        return Array(releases.filter { $0.build > seen && (isAlone || !$0.isAside) }.compactMap(\.note).prefix(notesLimit))
+        let isAlone = features(since: seen).isEmpty
+        return releases.filter { $0.build > seen && (isAlone || !$0.isAside) }.compactMap(\.note)
     }
 
     static func isPending(seen: Int) -> Bool { seen < current }

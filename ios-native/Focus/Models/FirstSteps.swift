@@ -15,6 +15,8 @@ struct FirstSteps: Equatable {
         case calendar
         /// Dejar que el iPhone avise antes de cada actividad.
         case reminders
+        /// Ver, con sus ejemplos, todo lo que hace Focus.
+        case tour
         /// Crear la cuenta que enciende la conversación con Focus.
         case account
 
@@ -32,12 +34,13 @@ struct FirstSteps: Equatable {
     /// `nameAnswered`: la persona ya dijo cómo llamarla o que prefiere que no
     /// se use nombre.
     init(hasSavedSomething: Bool, calendarConnected: Bool, remindersReady: Bool, hasAccount: Bool,
-         asksName: Bool = false, nameAnswered: Bool = false, topicsAnswered: Int? = nil) {
+         asksName: Bool = false, nameAnswered: Bool = false, topicsAnswered: Int? = nil, tourSeen: Bool? = nil) {
         var steps: [Step] = [.capture, .calendar, .reminders]
         // Va después de guardar lo primero: antes de pedir nada, que pruebe la app.
         if asksName { steps.insert(.name, at: 1) }
         // Con la memoria apagada no se ofrece.
         if topicsAnswered != nil { steps.insert(.know, at: asksName ? 2 : 1) }
+        if tourSeen != nil { steps.append(.tour) }
         // La cuenta solo es un paso para quien empezó sin ella, y va al final:
         // acaba de elegir no crearla y lo primero es que pruebe la app.
         if !hasAccount { steps.append(.account) }
@@ -48,6 +51,7 @@ struct FirstSteps: Equatable {
         if hasSavedSomething { done.insert(.capture) }
         if calendarConnected { done.insert(.calendar) }
         if remindersReady { done.insert(.reminders) }
+        if tourSeen == true { done.insert(.tour) }
         self.done = done
     }
 
@@ -64,6 +68,8 @@ struct FirstSteps: Equatable {
 enum FirstStepsStorage {
     static let activeKey = "focus.v1.firstSteps.active"
     static let hiddenKey = "focus.v1.firstSteps.hidden"
+    /// Ya vio pasar las novedades una por una.
+    static let tourKey = "focus.v1.firstSteps.tour"
 
     /// Se llama al terminar la bienvenida (la primera vez o al repetirla).
     static func activate(in defaults: UserDefaults = .standard) {

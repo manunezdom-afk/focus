@@ -1,9 +1,7 @@
 import SwiftUI
 
 /// El ejemplo de una novedad: se mueve solo al llegar a su página y después responde al dedo. Es de muestra y
-/// nada queda guardado, salvo el color, que se elige ahí mismo.
-///
-/// Una novedad nueva no necesita más que su texto: sin escena propia sale `SymbolScene`.
+/// nada queda guardado, salvo el color, que se elige ahí mismo. Cada novedad tiene el suyo.
 struct NewsScene: View {
     let feature: WhatsNew.Feature
     /// Solo se mueve la página que se está viendo.
@@ -50,7 +48,10 @@ struct NewsScene: View {
         case .birthdays: GiftScene(isActive: isActive, onTouch: touch)
         case .topics: TopicsScene(isActive: isActive, onTouch: touch)
         case .opinions: OpinionScene(isActive: isActive, onTouch: touch)
-        case .research, .bar, .goals, .style: SymbolScene(symbol: feature.symbol, isActive: isActive, onTouch: touch)
+        case .research: ResearchScene(isActive: isActive, onTouch: touch)
+        case .bar: BarScene(isActive: isActive, isTouched: touched, onTouch: touch)
+        case .goals: GoalScene(isActive: isActive, onTouch: touch)
+        case .style: ToneScene(isActive: isActive, isTouched: touched, onTouch: touch)
         }
     }
 
@@ -1028,37 +1029,423 @@ private struct OpinionScene: View {
     }
 }
 
-// MARK: - La de todas
+// MARK: - Lo que averigua antes de escribir
 
-/// El símbolo de la novedad entre las órbitas. Al tocarlo giran.
-struct SymbolScene: View {
+/// La lupa pasa por tres páginas, se queda con la que sirve y de ahí sale el mensaje. Al tocarla busca otro.
+private struct ResearchScene: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let symbol: String
     let isActive: Bool
     let onTouch: () -> Void
-    @State private var isOpen = false
-    @State private var turns = 0
+    @State private var isHere = false
+    @State private var turn = 0
+    @State private var shown = 0
+    /// La página que está mirando.
+    @State private var spot = 0
+    @State private var isLooking = false
+    @State private var found = false
+    private static let finds = [
+        (text: "La feria del libro cierra hoy a las \(exampleClock(21)) y tienes la tarde libre.", source: "La feria", page: 2),
+        (text: "Mañana cortan calles por la maratón. Sal 20 minutos antes a tu reunión.", source: "La maratón", page: 0),
+        (text: "Ya puedes hacer el check-in de tu vuelo del viernes.", source: "La aerolínea", page: 1),
+    ]
+    private static let width: CGFloat = 78, gap: CGFloat = 14, lines: [CGFloat] = [0.55, 0.95, 0.8, 0.9, 0.5]
 
     var body: some View {
-        Button {
+        let find = Self.finds[shown]
+        return Button {
             onTouch()
-            withAnimation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.6)) { turns += 1 }
+            turn += 1
         } label: {
-            ZStack {
-                FocusOrbits(size: 190, spread: (isOpen || reduceMotion ? 38 : 90) + Double(turns) * 180).opacity(0.55)
-                Image(systemName: symbol).font(.system(size: 50, weight: .medium)).foregroundStyle(Theme.Colors.focusAccent)
-                    .symbolEffect(.bounce, value: turns)
-                    .scaleEffect(isOpen || reduceMotion ? 1 : 0.4)
+            VStack(spacing: 18) {
+                ZStack {
+                    HStack(spacing: Self.gap) {
+                        ForEach(0..<3, id: \.self) { index in page(index, isChosen: found && index == find.page).arrives(isHere, index, reduceMotion: reduceMotion) }
+                    }
+                    lens
+                }
+                .frame(height: 94)
+                ZStack(alignment: .top) {
+                    message(find.text, find.source).arrives(found, reduceMotion: reduceMotion)
+                    Text("Busco algo que te sirva hoy").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                        .padding(.top, 14)
+                        .opacity(isLooking ? 1 : 0)
+                }
             }
-            .animation(reduceMotion ? nil : .spring(response: 0.8, dampingFraction: 0.6), value: isOpen)
-            .contentShape(Circle())
+            .frame(maxWidth: 320)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Ejemplo")
-        .accessibilityIdentifier("scene.symbol")
-        .onChange(of: isActive, initial: true) { _, active in if active { isOpen = true } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(found ? "\(find.text) Fuente: \(find.source)." : "Buscando en internet")
+        .accessibilityHint("Busca otra cosa")
+        .accessibilityIdentifier("scene.research")
+        .onChange(of: isActive, initial: true) { _, active in if active { isHere = true } }
+        .task(id: Search(turn: turn, isActive: isActive)) { await search() }
+    }
+
+    private struct Search: Equatable { let turn: Int, isActive: Bool }
+
+    private func search() async {
+        guard isActive else { return }
+        guard !reduceMotion else { return (shown, found) = (turn % Self.finds.count, true) }
+        withAnimation(.easeOut(duration: 0.22)) { found = false }
+        try? await Task.sleep(for: .milliseconds(turn == 0 ? 700 : 260))
+        guard !Task.isCancelled else { return }
+        shown = turn % Self.finds.count
+        withAnimation(.answer) { (isLooking, spot) = (true, 0) }
+        for next in [1, 2, Self.finds[shown].page] {
+            try? await Task.sleep(for: .milliseconds(480))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) { spot = next }
+        }
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        withAnimation(.answer) { (isLooking, found) = (false, true) }
+    }
+
+    private func page(_ index: Int, isChosen: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous), isRead = isLooking && spot == index
+        return VStack(alignment: .leading, spacing: 7) {
+            ForEach(Self.lines.indices, id: \.self) { line in
+                Capsule()
+                    .fill(line == 0 ? Theme.Colors.focusAccent.opacity(isChosen || isRead ? 0.85 : 0.35) : Theme.Colors.textTertiary.opacity(isRead ? 0.6 : 0.3))
+                    .frame(width: (Self.width - 20) * Self.lines[line], height: line == 0 ? 6 : 4)
+            }
+        }
+        .padding(10)
+        .frame(width: Self.width, height: 82, alignment: .topLeading)
+        .background(Theme.Colors.surface, in: shape)
+        .overlay { shape.strokeBorder(Theme.Colors.focusAccent.opacity(isChosen ? 0.8 : 0), lineWidth: 1.5) }
+        .overlay(alignment: .topTrailing) {
+            if isChosen {
+                Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.white, Theme.Colors.actionFill)
+                    .offset(x: 8, y: -8)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .opacity(found && !isChosen ? 0.45 : 1)
+        .scaleEffect(isChosen && !reduceMotion ? 1.06 : 1)
+    }
+
+    private var lens: some View {
+        Image(systemName: "magnifyingglass").font(.system(size: 42, weight: .semibold)).foregroundStyle(Theme.Colors.actionGradient)
+            .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+            .scaleEffect(isLooking ? 1 : 0.5)
+            .opacity(isLooking ? 1 : 0)
+            .offset(x: CGFloat(spot - 1) * (Self.width + Self.gap) + 10, y: 12)
+    }
+
+    private func message(_ text: String, _ source: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            FocusOrbits(size: 24)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(text).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                    .multilineTextAlignment(.leading).lineLimit(3, reservesSpace: true)
+                Label(source, systemImage: "link").font(.footnote.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
+
+// MARK: - La barra en cada pestaña
+
+/// Tres pestañas y una sola barra: lo que se escribe aparece ahí mismo. Pasan solas, una vez, hasta que se toca una.
+private struct BarScene: View {
+    private struct Tab {
+        let symbol: String, name: String, ask: String
+        /// La última es la que se escribe.
+        let rows: [(title: String, detail: String)]
+    }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var space
+    let isActive: Bool
+    let isTouched: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var tab = 0
+    @State private var typed = 0
+    @State private var landed = false
+    /// Cuántas veces se ha escrito: tocar la pestaña que ya está a la vista lo escribe de nuevo.
+    @State private var turn = 0
+    private static let tabs = [
+        Tab(symbol: "sun.max", name: "Hoy", ask: "Fútbol a las 8 de la noche", rows: [("Reunión", exampleClock(10)), ("Almuerzo con Ana", exampleClock(13)), ("Fútbol", exampleClock(20))]),
+        Tab(symbol: "checklist", name: "Tareas", ask: "Comprar pan mañana", rows: [("Pagar la luz", "Hoy"), ("Llamar a Diego", "Hoy"), ("Comprar pan", "Mañana")]),
+        Tab(symbol: "calendar", name: "Agenda", ask: "Dentista el jueves a las 10", rows: [("Clases", "Lunes"), ("Gimnasio", "Miércoles"), ("Dentista", "Jueves")]),
+    ]
+
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 0) {
+                ForEach(0..<3, id: \.self) { row($0) }
+            }
+            .id(tab)
+            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .offset(x: 34).combined(with: .opacity), removal: .offset(x: -34).combined(with: .opacity)))
+            .padding(.horizontal, 16).padding(.vertical, 2)
+            .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            field
+            HStack(spacing: 6) { ForEach(Self.tabs.indices, id: \.self) { choice($0) } }
+        }
+        .frame(maxWidth: 320)
+        .arrives(isHere, reduceMotion: reduceMotion)
+        .onChange(of: isActive, initial: true) { _, active in if active { isHere = true } }
+        .task(id: Writing(turn: turn, isActive: isActive)) { await write() }
+    }
+
+    private struct Writing: Equatable { let turn: Int, isActive: Bool }
+
+    private func write() async {
+        guard isActive else { return }
+        guard !reduceMotion else { return (typed, landed) = (0, true) }
+        let ask = Self.tabs[tab].ask
+        (typed, landed) = (0, false)
+        try? await Task.sleep(for: .milliseconds(turn == 0 ? 800 : 420))
+        for count in 1...ask.count {
+            guard !Task.isCancelled else { return }
+            typed = count
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        try? await Task.sleep(for: .milliseconds(360))
+        guard !Task.isCancelled else { return }
+        withAnimation(.answer) { (typed, landed) = (0, true) }
+        guard !isTouched, turn < Self.tabs.count - 1 else { return }
+        try? await Task.sleep(for: .seconds(1.4))
+        guard !Task.isCancelled else { return }
+        show(tab + 1)
+    }
+
+    private func show(_ index: Int) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86)) { (tab, typed, landed) = (index, 0, false) }
+        turn += 1
+    }
+
+    private func row(_ index: Int) -> some View {
+        let row = Self.tabs[tab].rows[index], isNew = index == 2, isShown = !isNew || landed
+        return HStack(spacing: 10) {
+            Text(row.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+            Spacer(minLength: 8)
+            Text(row.detail).font(.footnote.weight(isNew ? .semibold : .regular).monospacedDigit())
+                .foregroundStyle(isNew ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
+        }
+        .lineLimit(1)
+        .frame(height: 35)
+        // Sube desde la barra, que es donde se escribió.
+        .scaleEffect(isShown || reduceMotion ? 1 : 0.9)
+        .offset(y: isShown || reduceMotion ? 0 : 40)
+        .opacity(isShown ? 1 : 0)
+        .overlay(alignment: .top) { if index > 0 { Divider().opacity(isShown ? 1 : 0) } }
+    }
+
+    private var field: some View {
+        let ask = Self.tabs[tab].ask, isWriting = typed > 0
+        return HStack(spacing: 8) {
+            Text(isWriting ? String(ask.prefix(typed)) : "Anota o dicta algo")
+                .font(.subheadline).foregroundStyle(isWriting ? Theme.Colors.textPrimary : Theme.Colors.textTertiary)
+                .lineLimit(1).minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .transaction { $0.animation = nil }
+            Image(systemName: "arrow.up").font(.footnote.weight(.bold)).foregroundStyle(isWriting ? Color.white : Theme.Colors.textTertiary)
+                .frame(width: 30, height: 30)
+                .background(isWriting ? Theme.Colors.actionFill : Theme.Colors.surfaceHigh, in: Circle())
+        }
+        .padding(.leading, 16).padding(.trailing, 6).frame(height: 42)
+        .background(Theme.Colors.surface, in: Capsule())
+        .overlay { Capsule().strokeBorder(Theme.Colors.focusAccent.opacity(isWriting ? 0.6 : 0.18), lineWidth: 1) }
+        .accessibilityHidden(true)
+    }
+
+    private func choice(_ index: Int) -> some View {
+        let isOn = index == tab
+        return Button {
+            onTouch()
+            show(index)
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: Self.tabs[index].symbol).font(.system(size: 17, weight: .medium)).frame(height: 20)
+                Text(Self.tabs[index].name).font(.caption2.weight(.medium))
+            }
+            .foregroundStyle(isOn ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background { if isOn { Capsule().fill(Theme.Colors.focusAccentSoft).matchedGeometryEffect(id: "tab", in: space) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.tabs[index].name)
+        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("scene.tab")
+    }
+}
+
+// MARK: - Una meta
+
+/// Tres ratos para una meta: cada uno que se marca llena un poco más el anillo.
+private struct GoalScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var done: Set<Int> = []
+    private static let slots = [("Martes", 7), ("Jueves", 19), ("Sábado", 10)]
+
+    private var isComplete: Bool { done.count == Self.slots.count }
+    private var status: String {
+        switch done.count {
+        case 0: return "Te busqué tres ratos esta semana"
+        case 1: return "Va uno. Te quedan dos"
+        case 2: return "Van dos. Te falta uno"
+        default: return "¡Lo lograste!"
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 22) {
+            HStack(spacing: 18) {
+                ring
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Correr tres veces").font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                    Text(status).font(.subheadline).foregroundStyle(isComplete ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
+                        .contentTransition(.opacity)
+                        .lineLimit(2, reservesSpace: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .arrives(isHere, reduceMotion: reduceMotion)
+            HStack(spacing: 10) {
+                ForEach(Self.slots.indices, id: \.self) { index in slot(index).arrives(isHere, index + 1, reduceMotion: reduceMotion) }
+            }
+        }
+        .frame(maxWidth: 320)
+        .onChange(of: isActive, initial: true) { _, active in if active { isHere = true } }
+        .task(id: isActive) {
+            guard isActive, done.isEmpty, !reduceMotion else { return }
+            // La primera se marca sola: así se entiende qué se toca.
+            try? await Task.sleep(for: .seconds(1.3))
+            guard !Task.isCancelled, done.isEmpty else { return }
+            withAnimation(.answer) { done = [0] }
+        }
+    }
+
+    private var ring: some View {
+        ZStack {
+            Circle().stroke(Theme.Colors.focusAccent.opacity(0.16), lineWidth: 9)
+            Circle().trim(from: 0, to: CGFloat(done.count) / CGFloat(Self.slots.count))
+                .stroke(Theme.Colors.actionGradient, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .opacity(done.isEmpty ? 0 : 1)
+                .animation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.8), value: done.count)
+            if isComplete {
+                Image(systemName: "checkmark").font(.system(size: 32, weight: .medium)).foregroundStyle(Theme.Colors.focusAccent)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
+            } else {
+                VStack(spacing: -2) {
+                    Text("\(done.count)").font(.title.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.Colors.textPrimary).contentTransition(.numericText())
+                    Text("de \(Self.slots.count)").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                }
+            }
+        }
+        .frame(width: 84, height: 84)
+        .scaleEffect(isComplete && !reduceMotion ? 1.06 : 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(done.count) de \(Self.slots.count)")
+    }
+
+    private func slot(_ index: Int) -> some View {
+        let (day, hour) = Self.slots[index], isOn = done.contains(index), shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return Button {
+            onTouch()
+            withAnimation(reduceMotion ? nil : .answer) { if done.remove(index) == nil { done.insert(index) } }
+            if isComplete { HapticManager.shared.success() }
+        } label: {
+            VStack(spacing: 5) {
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.title2.weight(.light))
+                    .foregroundStyle(isOn ? Theme.Colors.focusAccent : Theme.Colors.textTertiary)
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                Text(day).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                Text(exampleClock(hour)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.Colors.textPrimary)
+            }
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: 94)
+            .background(Theme.Colors.surface, in: shape)
+            .overlay { shape.strokeBorder(Theme.Colors.focusAccent.opacity(isOn ? 0.6 : 0), lineWidth: 1.5) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(day), \(exampleClock(hour))")
+        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("scene.slot")
+    }
+}
+
+// MARK: - Cómo habla
+
+/// Lo mismo, dicho en cada tono. Pasan solos, una vez, hasta que se elige uno.
+private struct ToneScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let isTouched: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var tone = NovaPersonality.focus
+
+    var body: some View {
+        VStack(spacing: 20) {
+            HStack(alignment: .top, spacing: 12) {
+                FocusOrbits(size: 26).accessibilityHidden(true)
+                Text(tone.example).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                    .lineLimit(3, reservesSpace: true)
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .id(tone)
+            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .offset(y: 14).combined(with: .opacity), removal: .offset(y: -14).combined(with: .opacity)))
+            .arrives(isHere, reduceMotion: reduceMotion)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+                ForEach(Array(NovaPersonality.allCases.enumerated()), id: \.element) { index, option in
+                    choice(option).arrives(isHere, index + 1, reduceMotion: reduceMotion)
+                }
+            }
+        }
+        .frame(maxWidth: 320)
+        .onChange(of: isActive, initial: true) { _, active in if active { isHere = true } }
+        .task(id: isActive && !isTouched) {
+            guard isActive, !isTouched, !reduceMotion else { return }
+            for next in NovaPersonality.allCases.dropFirst() + [.focus] {
+                try? await Task.sleep(for: .seconds(2.1))
+                guard !Task.isCancelled else { return }
+                choose(next)
+            }
+        }
+    }
+
+    private func choose(_ option: NovaPersonality) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.84)) { tone = option }
+    }
+
+    private func choice(_ option: NovaPersonality) -> some View {
+        let isOn = option == tone
+        return Button {
+            onTouch()
+            choose(option)
+        } label: {
+            Text(option.displayName).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(isOn ? Color.white : Theme.Colors.textPrimary)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(isOn ? AnyShapeStyle(Theme.Colors.actionGradient) : AnyShapeStyle(Theme.Colors.surface), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("scene.tone")
+    }
+}
+
+// MARK: - Las anteriores
 
 /// Las novedades anteriores como un mazo: al tocarlo pasa a la siguiente.
 struct NewsDeck: View {

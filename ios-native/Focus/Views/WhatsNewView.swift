@@ -1,15 +1,24 @@
 import SwiftUI
 
 /// Lo nuevo de una actualización: una página por novedad, con un ejemplo que se mueve y se toca (`NewsScene`).
-/// Sale una vez, apenas se abre Focus ya actualizado, y se puede cerrar en cualquier momento.
+/// Sale una vez, apenas se abre Focus ya actualizado, y se puede cerrar en cualquier momento. Quien se saltó
+/// versiones las ve todas; tocando la cuenta elige a cuál ir.
 struct WhatsNewView: View {
     typealias Feature = WhatsNew.Feature
 
     enum Page: Hashable {
         case feature(Feature)
-        /// Lo que no alcanzó a tener página, y lo que se corrigió.
-        case more([Feature], [String])
+        /// Lo que se corrigió.
+        case more([String])
         case connect([Connector])
+
+        var title: String {
+            switch self {
+            case .feature(let feature): return feature.title
+            case .more: return "Y además"
+            case .connect: return "Conéctame con tus apps"
+            }
+        }
     }
 
     enum Step: Hashable { case all, one(Connector), feature(Feature) }
@@ -23,6 +32,7 @@ struct WhatsNewView: View {
     private let isRecap: Bool
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var nav: NavigationCoordinator
+    @EnvironmentObject private var toast: ToastManager
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -30,6 +40,7 @@ struct WhatsNewView: View {
     @ObservedObject private var connections = ConnectionsStore.shared
     @ObservedObject private var look = FocusLook.shared
     @State private var isOpen = false
+    @State private var isJumping = false
     @State private var path: [Step] = []
 
     init(name: String?, seen: Int, connectors: [Connector] = []) {
@@ -51,15 +62,16 @@ struct WhatsNewView: View {
     }
 
     static func pages(seen: Int, connectors: [Connector] = []) -> [Page] {
-        let more = WhatsNew.more(since: seen), notes = WhatsNew.notes(since: seen)
+        let notes = WhatsNew.notes(since: seen)
         return WhatsNew.features(since: seen).map(Page.feature)
-            + (more.isEmpty && notes.isEmpty ? [] : [.more(more, notes)])
+            + (notes.isEmpty ? [] : [.more(notes)])
             + (connectors.isEmpty ? [] : [.connect(connectors)])
     }
 
     private var position: Int { current.flatMap(pages.firstIndex) ?? 0 }
     /// Solo hay correcciones que contar: ocupa toda la pantalla, con las novedades anteriores a mano.
     private var isAlone: Bool { if pages.count == 1, case .more = pages.first { return true } else { return false } }
+    private var featureCount: Int { pages.filter { if case .feature = $0 { return true } else { return false } }.count }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -88,6 +100,7 @@ struct WhatsNewView: View {
             }
         }
         .task { await greet() }
+        .onAppear { if pages.count > 1 { UserDefaults.standard.set(true, forKey: FirstStepsStorage.tourKey) } }
         .onChange(of: current) { old, _ in if old != nil { HapticManager.shared.tick() } }
     }
 
@@ -101,6 +114,9 @@ struct WhatsNewView: View {
             VStack(spacing: 6) {
                 Text(name.map { "Hola, \($0)" } ?? "Hola").font(.largeTitle.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
                 Text("Focus se actualizó").font(.title3).foregroundStyle(Theme.Colors.textSecondary)
+                if featureCount > 1 {
+                    Text("\(featureCount) novedades desde la última vez").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent).padding(.top, 8)
+                }
             }
             .multilineTextAlignment(.center)
             .opacity(isOpen ? 1 : 0)
@@ -133,18 +149,22 @@ struct WhatsNewView: View {
     // MARK: Las páginas
 
     private var tour: some View {
-        VStack(spacing: 0) {
+        let isStill = reduceMotion
+        return VStack(spacing: 0) {
             topBar
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(pages, id: \.self) { page in
                         content(page)
                             .containerRelativeFrame([.horizontal, .vertical])
-                            .scrollTransition(.interactive, axis: .horizontal) { view, phase in
-                                view
-                                    .scaleEffect(reduceMotion ? 1 : 1 - abs(phase.value) * 0.1)
-                                    .opacity(1 - abs(phase.value) * 0.6)
-                                    .rotation3DEffect(.degrees(reduceMotion ? 0 : phase.value * -14), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
+                            // Según dónde va la página, de -1 a 1: de frente es 0. `scrollTransition` se quedaba con el valor
+                            // viejo al saltar desde la lista, y la página seguía chica y torcida.
+                            .visualEffect { view, area in
+                                let away = max(-1, min(1, area.frame(in: .scrollView(axis: .horizontal)).minX / max(area.size.width, 1)))
+                                return view
+                                    .scaleEffect(isStill ? 1 : 1 - abs(away) * 0.1)
+                                    .opacity(1 - abs(away) * 0.6)
+                                    .rotation3DEffect(.degrees(isStill ? 0 : away * -14), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
                             }
                             .accessibilityHidden(page != current)
                     }
@@ -155,6 +175,7 @@ struct WhatsNewView: View {
             .scrollPosition(id: $current)
             .scrollIndicators(.hidden)
             .scrollDisabled(pages.count == 1)
+            .opacity(isJumping ? 0 : 1)
             bottomBar.id(look.redraw)
         }
     }
@@ -166,12 +187,12 @@ struct WhatsNewView: View {
                 case .feature(let feature):
                     stage { NewsScene(feature: feature, isActive: page == current && path.isEmpty) }
                     words(feature.title, feature.detail, id: "news.\(feature.rawValue)")
-                case .more(let features, let notes):
+                case .more(let notes):
                     if isAlone {
-                        stage { NewsDeck(features: Self.latest) }
+                        stage { NewsDeck(features: WhatsNew.features) }
                         words("Focus se actualizó", notes.joined(separator: "\n\n"), id: "news.notes")
                     } else {
-                        more(features, notes)
+                        more(notes)
                     }
                 case .connect(let connectors):
                     connect(connectors)
@@ -210,29 +231,11 @@ struct WhatsNewView: View {
     }
 
     @ViewBuilder
-    private func more(_ features: [Feature], _ notes: [String]) -> some View {
+    private func more(_ notes: [String]) -> some View {
         Text("Y además").font(.title.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
             .padding(.top, 14)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("news.more")
-        if !features.isEmpty {
-            VStack(spacing: 0) {
-                ForEach(features, id: \.self) { feature in
-                    if feature != features.first { Divider().overlay(Theme.Colors.border.opacity(0.4)).padding(.leading, 38) }
-                    if feature.place == .page {
-                        Button { path = [.feature(feature)] } label: { line(feature.symbol, feature.title, opens: true) }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("news.\(feature.rawValue)")
-                    } else {
-                        line(feature.symbol, feature.title, opens: false)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("news.\(feature.rawValue)")
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .background(Theme.Colors.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        }
         ForEach(notes, id: \.self) { note in
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.Colors.focusAccent).accessibilityHidden(true)
@@ -240,19 +243,6 @@ struct WhatsNewView: View {
             }
             .padding(.horizontal, 4)
         }
-    }
-
-    private func line(_ symbol: String, _ title: String, opens: Bool) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent).frame(width: 24).accessibilityHidden(true)
-            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            if opens { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary).accessibilityHidden(true) }
-        }
-        .padding(.vertical, 8)
-        .frame(minHeight: 52)
-        .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -292,9 +282,14 @@ struct WhatsNewView: View {
 
     // MARK: Las barras
 
+    /// Con más páginas que estas, una raya por página ya no se distingue: va una sola, con la cuenta al lado.
+    private static let dashes = 9
+
     private var topBar: some View {
         HStack(spacing: 14) {
-            if pages.count > 1 {
+            if pages.count > Self.dashes {
+                progress
+            } else if pages.count > 1 {
                 HStack(spacing: 5) {
                     ForEach(pages.indices, id: \.self) { index in
                         Capsule().fill(Theme.Colors.textTertiary.opacity(0.28))
@@ -309,7 +304,7 @@ struct WhatsNewView: View {
             } else {
                 Spacer(minLength: 0)
             }
-            Button { dismiss() } label: {
+            Button(action: close) {
                 Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.Colors.textSecondary)
                     .frame(width: 32, height: 32).background(Theme.Colors.surfaceHigh, in: Circle())
                     .focusTapTarget(minWidth: 44)
@@ -320,6 +315,40 @@ struct WhatsNewView: View {
         }
         .frame(maxWidth: 560)
         .padding(.leading, 20).padding(.trailing, 14).padding(.top, 10)
+    }
+
+    private var progress: some View {
+        HStack(spacing: 12) {
+            Capsule().fill(Theme.Colors.textTertiary.opacity(0.28))
+                .overlay(alignment: .leading) { Capsule().fill(Theme.Colors.focusAccent).scaleEffect(x: CGFloat(position + 1) / CGFloat(pages.count), anchor: .leading) }
+                .clipShape(Capsule())
+                .frame(height: 4)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: position)
+                .accessibilityHidden(true)
+            Menu {
+                Picker("Ir a", selection: Binding(get: { position }, set: { jump(to: $0) })) {
+                    ForEach(pages.indices, id: \.self) { Text(pages[$0].title).tag($0) }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("\(position + 1) de \(pages.count)").monospacedDigit().contentTransition(.numericText())
+                    Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                }
+                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize()
+                .focusTapTarget(minWidth: 44)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .accessibilityLabel("Novedad \(position + 1) de \(pages.count)")
+            .accessibilityHint("Elige a cuál ir")
+            .accessibilityIdentifier("news.index")
+        }
+    }
+
+    /// Quien cierra antes de llegar al final sabe dónde quedó el resto.
+    private func close() {
+        if !isRecap, position < featureCount - 1 { toast.show(.info("Las demás quedan en Ajustes › Novedades.", symbol: "sparkles")) }
+        dismiss()
     }
 
     private var bottomBar: some View {
@@ -361,7 +390,7 @@ struct WhatsNewView: View {
                 }
             })
         case .more? where isAlone:
-            return ("Ver las anteriores", "news.previous", replay)
+            return ("Verlas todas", "news.previous", replay)
         case .connect?:
             return (connections.records.isEmpty && !store.showsPhoneCalendar ? "Ahora no" : "Listo", "news.later", { dismiss() })
         default:
@@ -373,12 +402,23 @@ struct WhatsNewView: View {
         withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.9)) { current = pages[index] }
     }
 
-    /// Las últimas, con sus ejemplos: para quien ya las vio pasar.
-    private static var latest: [Feature] { Array(WhatsNew.releases.flatMap(\.features).prefix(WhatsNew.limit)) }
+    /// A una que está lejos se llega con un fundido: pasar por todas las de en medio marea.
+    private func jump(to index: Int) {
+        guard index != position, pages.indices.contains(index) else { return }
+        guard abs(index - position) > 1 else { return go(to: index) }
+        withAnimation(.easeOut(duration: 0.14)) { isJumping = true }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            current = pages[index]
+            try? await Task.sleep(for: .milliseconds(80))
+            withAnimation(.easeIn(duration: 0.22)) { isJumping = false }
+        }
+    }
 
+    /// Todas otra vez, con sus ejemplos: para quien ya las vio pasar.
     private func replay() {
         withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.9)) {
-            pages = Self.latest.map(Page.feature)
+            pages = WhatsNew.features.map(Page.feature)
             current = pages.first
         }
     }
@@ -388,14 +428,38 @@ struct WhatsNewView: View {
 struct NewsHistoryView: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var nav: NavigationCoordinator
-    @State private var opened: WhatsNew.Feature?
+    @EnvironmentObject private var toast: ToastManager
+    @State private var opened: Showing?
+
+    private struct Showing: Identifiable {
+        let features: [WhatsNew.Feature]
+        var id: String { features.map(\.rawValue).joined(separator: ",") }
+    }
 
     var body: some View {
         List {
+            Section {
+                Button { opened = Showing(features: WhatsNew.features) } label: {
+                    HStack(spacing: 14) {
+                        IconBadge(symbol: "play.fill", tint: Theme.Colors.focusAccent, size: 36).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Verlas todas, una por una").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                            Text("\(WhatsNew.features.count) ejemplos para tocar").font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("history.all")
+            }
             ForEach(WhatsNew.releases) { release in
                 Section("Actualización \(release.build)") {
                     ForEach(release.features, id: \.self) { feature in
-                        Button { opened = feature } label: {
+                        Button { opened = Showing(features: [feature]) } label: {
                             HStack(alignment: .top, spacing: 14) {
                                 IconBadge(symbol: feature.symbol, tint: Theme.Colors.focusAccent, size: 36)
                                     .accessibilityHidden(true)
@@ -427,8 +491,8 @@ struct NewsHistoryView: View {
         .background { FocusAmbientBackground(intensity: 0.45) }
         .navigationTitle("Novedades")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $opened) { feature in
-            WhatsNewView(name: store.personName, again: [feature]).environmentObject(nav)
+        .sheet(item: $opened) { showing in
+            WhatsNewView(name: store.personName, again: showing.features).environmentObject(nav).environmentObject(toast)
         }
     }
 }
