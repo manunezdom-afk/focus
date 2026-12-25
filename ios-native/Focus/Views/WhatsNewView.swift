@@ -149,23 +149,13 @@ struct WhatsNewView: View {
     // MARK: Las páginas
 
     private var tour: some View {
-        let isStill = reduceMotion
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             topBar
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(pages, id: \.self) { page in
                         content(page)
                             .containerRelativeFrame([.horizontal, .vertical])
-                            // Según dónde va la página, de -1 a 1: de frente es 0. `scrollTransition` se quedaba con el valor
-                            // viejo al saltar desde la lista, y la página seguía chica y torcida.
-                            .visualEffect { view, area in
-                                let away = max(-1, min(1, area.frame(in: .scrollView(axis: .horizontal)).minX / max(area.size.width, 1)))
-                                return view
-                                    .scaleEffect(isStill ? 1 : 1 - abs(away) * 0.1)
-                                    .opacity(1 - abs(away) * 0.6)
-                                    .rotation3DEffect(.degrees(isStill ? 0 : away * -14), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
-                            }
                             .accessibilityHidden(page != current)
                     }
                 }
@@ -181,7 +171,8 @@ struct WhatsNewView: View {
     }
 
     private func content(_ page: Page) -> some View {
-        ScrollView {
+        let isStill = reduceMotion
+        return ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 switch page {
                 case .feature(let feature):
@@ -206,6 +197,15 @@ struct WhatsNewView: View {
             .padding(.bottom, 18)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
+            // Según dónde va la página, de -1 a 1: de frente es 0. Va en lo de adentro: al saltar desde la lista, el
+            // `ScrollView` se quedaba con el tamaño de cuando iba pasando y la página seguía chica.
+            .visualEffect { view, area in
+                let away = max(-1, min(1, area.frame(in: .scrollView(axis: .horizontal)).minX / max(area.size.width, 1)))
+                return view
+                    .scaleEffect(isStill ? 1 : 1 - abs(away) * 0.1)
+                    .opacity(1 - abs(away) * 0.6)
+                    .rotation3DEffect(.degrees(isStill ? 0 : away * -14), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
+            }
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.hidden)

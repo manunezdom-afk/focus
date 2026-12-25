@@ -941,9 +941,20 @@ enum HilantePresentationFixture {
             return Errand.Answer(outcome: "found", title: "La hora del partido del sábado", summary: "Se juega a las 18:00. Si la cambian, te aviso.",
                 options: [match(hour: "18:00")], watch: watch)
         }
+        if asked.contains("mudarnos") {
+            return Errand.Answer(outcome: "found", title: "Dónde mudarnos en marzo", summary: "Conviene buscar cerca del metro: hay más oferta, y el colegio y tu trabajo quedan a menos de media hora.",
+                options: [option("Departamento de tres piezas", "A dos cuadras del metro, con bodega.", "$620.000 al mes", "Arriendos Centro", "depto")], report: report)
+        }
         return Errand.Answer(outcome: "found", title: "Un regalo para Ana, hasta $20.000", summary: "Tres ideas para alguien que disfruta el café, todas bajo tu tope.", options: gifts)
     }
 
+    private static let report = Errand.Report(sections: [
+        .init(title: "Dónde buscar", text: "Las cuadras que rodean la estación tienen la mejor mezcla de precio y distancia. Más al sur baja el arriendo, pero el viaje al colegio pasa de una hora.\n- **Cerca de la estación:** todo a pie.\n- **Al sur del parque:** más espacio, con auto."),
+        .init(title: "Cuánto cuesta", text: "Un departamento de tres piezas pide entre $560.000 y $700.000 al mes, más gastos comunes.\nPara entrar se paga el primer mes, uno de garantía y la comisión."),
+        .init(title: "Qué papeles piden", text: "1. Tus tres últimas liquidaciones de sueldo.\n2. Un certificado de cotizaciones de doce meses.\n3. Un aval, si el arriendo pasa de un tercio de lo que ganas."),
+        .init(title: "Qué haría ahora", text: "Visitar esta semana el departamento cerca de la estación y pedir el certificado, que se saca en línea en el momento. No encontré cuánto cobran por los gastos comunes: pregúntalo antes de firmar."),
+    ], sources: [WebSource(title: "Arriendos Centro", url: "https://example.com/depto"), WebSource(title: "Guía para arrendar", url: "https://example.com/guia"),
+                 WebSource(title: "Municipalidad", url: "https://example.com/municipalidad")])
     private static let watch = Errand.Watch(text: "El partido es el sábado a las 18:00", url: "https://example.com/partidos")
     private static var gifts: [Errand.Option] {
         [option("Cafetera italiana de tres tazas", "Sirve en cualquier cocina y no usa cápsulas.", "$14.990", "Casa Café", "cafetera"),
@@ -1043,7 +1054,9 @@ enum HilantePresentationFixture {
         }
         if args.contains("--ui-testing"), let preview = args.first(where: { $0.hasPrefix("--home-preview=") }) {
             let day = Calendar.current.startOfDay(for: Date())
-            NovaResponder.testReferenceDate = day.addingTimeInterval(10 * 3600)
+            // `--home-hour=23`: la misma pantalla a otra hora.
+            let hour = args.first { $0.hasPrefix("--home-hour=") }.flatMap { Double($0.dropFirst("--home-hour=".count)) }
+            NovaResponder.testReferenceDate = day.addingTimeInterval((hour ?? 10) * 3600)
             let mode = String(preview.split(separator: "=").last ?? "")
             previewSync(in: store)
             if mode == "calendar-permission" {
@@ -1095,6 +1108,16 @@ enum HilantePresentationFixture {
                     }
                     for days in 1...6 { _ = store.addEvent(FocusEvent(title: "Tomar la vitamina", startTime: at(days, 8), section: .personal, isReminder: true)) }
                     try? NovaMemoryStore.shared.answer(.lugar, options: [], own: "Vives en Valparaíso, Chile")
+                }
+                // Lo de hoy ya pasó, y todo lo que viene es de mañana.
+                if mode == "over" {
+                    let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day
+                    for (title, start, section) in [("Desayuno con Ana", day.addingTimeInterval(8 * 3600), EventSection.personal),
+                                                    ("Ir al gimnasio", tomorrow.addingTimeInterval(7 * 3600), .entrenamiento),
+                                                    ("Reunión de equipo", tomorrow.addingTimeInterval(10.5 * 3600), .reunion),
+                                                    ("Cena en casa de Diego", tomorrow.addingTimeInterval(20 * 3600), .personal)] {
+                        _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(3600), section: section))
+                    }
                 }
                 // Son las 10:00 y lo de las 8:30 sigue sin partir. La reunión tiene su hora; lo último de la noche ya no alcanza.
                 if mode == "late" {
@@ -1173,6 +1196,11 @@ enum HilantePresentationFixture {
         store.novaMessages = [NovaMessage(role: .user, content: "Ayúdame a ordenar el día"),
                               NovaMessage(role: .nova, content: content, timestamp: Date().addingTimeInterval(-age))]
         if mode == "thinking" { store.novaMessages.removeLast(); store.isNovaTyping = true }
+        if mode == "long" {
+            let ask = "Queremos mudarnos en marzo y necesito que me ayudes a decidir. Somos cuatro, con dos niños que van al colegio en el centro. " +
+                String(repeating: "Trabajo cerca de la estación, no tenemos auto y nos gustaría que quedara cerca de un parque, con tres piezas y sin pasar de setecientos mil al mes. ", count: 9) + "¿Qué harías tú?"
+            store.novaMessages[0] = NovaMessage(role: .user, content: ask)
+        }
         FocusLocalStore.saveSync(store.novaMessages, forKey: .novaMessages)
     }
 }

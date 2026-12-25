@@ -41,8 +41,8 @@ final class ErrandCourier: NSObject, URLSessionDataDelegate, @unchecked Sendable
         super.init()
         configuration.isDiscretionary = false
         configuration.sessionSendsLaunchEvents = true
-        // El servidor trabaja hasta 60 segundos. Pasada casi una hora, el permiso con que se envió ya venció.
-        configuration.timeoutIntervalForRequest = 75
+        // Una investigación grande toma hasta 80 segundos. Pasada casi una hora, el permiso con que se envió ya venció.
+        configuration.timeoutIntervalForRequest = 110
         configuration.timeoutIntervalForResource = 50 * 60
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil

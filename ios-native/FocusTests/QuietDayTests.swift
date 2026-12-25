@@ -123,6 +123,16 @@ final class QuietDayTests: XCTestCase {
         XCTAssertTrue(store.quietDayProposals().isEmpty, "Pidió que Focus no proponga")
     }
 
+    func testWhatIsAlreadyListedIsNotOfferedAgain() {
+        let task = UUID(), start = at(10)
+        func offer(_ proposal: HilanteInitiative.Proposal) -> HilanteInitiative {
+            HilanteInitiative(id: "x", kind: .scheduleTask, message: "", proposal: proposal, actionLabel: "", createdAt: start, status: .pending)
+        }
+        XCTAssertTrue(QuietDay.repeats(offer(.scheduleTask(taskID: task, start: start, end: start)), listed: [task]))
+        XCTAssertFalse(QuietDay.repeats(offer(.scheduleTask(taskID: task, start: start, end: start)), listed: []))
+        XCTAssertFalse(QuietDay.repeats(offer(.moveTasks(taskIDs: [task], to: start)), listed: [task]), "Mover varias es otra decisión")
+    }
+
     // MARK: Lo que viene
 
     func testTheWeekShowsWhatIsNotFromEveryDay() {
@@ -146,6 +156,18 @@ final class QuietDayTests: XCTestCase {
         XCTAssertEqual(later.first?.isUppercase, true, later)
     }
 
+    /// Todo de mañana: el día va arriba una vez. Si se mezclan días, cada cosa dice el suyo.
+    func testTheDayIsSaidOnceWhenItIsShared() {
+        let tomorrow = [FocusEvent(title: "Gimnasio", startTime: at(7, 1)), FocusEvent(title: "Cena", startTime: at(20, 1))]
+        XCTAssertEqual(QuietDay.sharedDay(tomorrow, now: at(10), calendar: calendar), "Mañana")
+        let mixed = tomorrow + [FocusEvent(title: "Dentista", startTime: at(9, 3))]
+        XCTAssertNil(QuietDay.sharedDay(mixed, now: at(10), calendar: calendar))
+        XCTAssertNil(QuietDay.sharedDay([], now: at(10), calendar: calendar))
+        let later = QuietDay.sharedDay([mixed[2]], now: at(10), calendar: calendar)
+        XCTAssertEqual(later?.first?.isUppercase, true, "\(String(describing: later))")
+        XCTAssertEqual(later?.hasPrefix("El "), false, "\(String(describing: later))")
+    }
+
     // MARK: Lo que dice
 
     func testLookingForSomethingToDo() {
@@ -157,18 +179,32 @@ final class QuietDayTests: XCTestCase {
         XCTAssertEqual(night.request, "Búscame algo para hacer mañana en ", "Sin ciudad, falta decirla")
     }
 
+    /// Un día libre se lee de un vistazo: solo se agrega lo que no se ve ya en la pantalla.
     func testWhatItSaysFitsTheDay() {
-        func detail(over: Bool = false, priorities: Bool = false, mode: FocusMode.Kind? = nil, kept: Bool = false, asks: Bool = true) -> String {
-            QuietDay.detail(isOver: over, hasPriorities: priorities, mode: mode, isKeptFree: kept, canAsk: asks)
+        func detail(priorities: Bool = false, mode: FocusMode.Kind? = nil, kept: Bool = false, blank: Bool = false, asks: Bool = true) -> String? {
+            QuietDay.detail(hasPriorities: priorities, mode: mode, isKeptFree: kept, isBlank: blank, canAsk: asks)
         }
         XCTAssertEqual(QuietDay.title(isOver: false), "Hoy tienes la agenda libre")
         XCTAssertEqual(QuietDay.title(isOver: true), "Ya no te queda nada hoy")
         XCTAssertEqual(QuietDay.title(isOver: true, inSession: true), "Después no te queda nada hoy")
-        XCTAssertEqual(detail(priorities: true), "Solo te queda lo importante.")
+        XCTAssertNil(detail())
+        XCTAssertNil(detail(priorities: true), "«Lo importante» ya se ve debajo")
         XCTAssertEqual(detail(mode: .vacation), "Disfruta. Tus tareas y tus metas esperan.")
+        XCTAssertEqual(detail(mode: .calm), "Con calma: nada te apura.")
         XCTAssertEqual(detail(kept: true), "Me pediste dejarte este día libre.")
         XCTAssertEqual(detail(asks: false), "Anota una idea, una tarea o un evento.")
-        XCTAssertEqual(Set([detail(), detail(over: true), detail(mode: .calm)]).count, 3)
+        XCTAssertEqual(detail(blank: true), "Cuéntame qué tienes que hacer y lo ordeno contigo.")
+        XCTAssertEqual(detail(kept: true, blank: true), "Me pediste dejarte este día libre.")
+    }
+
+    /// El dibujo del día vacío: el sol sale, llega arriba a mediodía y se esconde; después, la luna hasta que amanece.
+    func testTheSkyFollowsTheHour() {
+        XCTAssertEqual([6.5, 13.5].map { QuietDay.sky(at: at($0), calendar: calendar).progress }, [0, 0.5])
+        XCTAssertEqual([6.5, 13.5, 20.4, 20.5, 23, 0, 6.4].map { QuietDay.sky(at: at($0), calendar: calendar).isNight }, [false, false, false, true, true, true, true])
+        let night = [20.5, 23, 0, 3, 6.4].map { QuietDay.sky(at: at($0), calendar: calendar).progress }
+        XCTAssertEqual(night[0], 0)
+        XCTAssertEqual(night, night.sorted(), "La luna no vuelve atrás a medianoche")
+        for hour in stride(from: 0.0, to: 24, by: 0.25) { XCTAssertTrue((0...1).contains(QuietDay.sky(at: at(hour), calendar: calendar).progress), "\(hour)") }
     }
 
     /// Ya se le dijo que hoy no tiene nada: las sugerencias no lo repiten.

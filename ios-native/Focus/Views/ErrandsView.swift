@@ -11,6 +11,8 @@ struct ErrandsSection: View {
     let onAsk: (String) -> Void
     @State private var draft: ErrandDraft?
     @State private var booking: Booking?
+    /// La investigación que está leyendo entera.
+    @State private var reading: Errand?
     /// La tarjeta que la persona abrió. Sin elegir, la primera que está lista.
     @State private var opened: UUID?
     /// Las que muestran todas sus opciones.
@@ -46,6 +48,7 @@ struct ErrandsSection: View {
         .animation(change, value: store.errands)
         .sheet(item: $draft) { draft in ErrandSheet(draft: draft) { send($0, from: draft) } }
         .sheet(item: $booking) { booking in bookingSheet(booking) }
+        .sheet(item: $reading) { errand in if let report = errand.report { ResearchView(errand: errand, report: report) } }
     }
 
     private var heading: some View {
@@ -131,14 +134,14 @@ struct ErrandsSection: View {
             frame(errand) {
                 text(errand.summary.isEmpty ? "Busqué y no encontré algo que sirva." : errand.summary)
                 if let problem = errand.problem { note(problem, "exclamationmark.circle") }
-                pill("Pedirlo de otra forma", "errand.again") { write(ErrandDraft(kind: .again(errand), text: errand.request)) }
+                pill("Pedirlo de otra forma", "errand.again") { write(ErrandDraft(kind: .again(errand), text: errand.details ?? errand.request)) }
             }
         case .cannot:
             frame(errand) {
                 text("Esto no lo puedo resolver buscando en internet, pero podemos verlo conversando.")
                 pill("Hablarlo con \(AssistantBrand.displayName)", "errand.talk") {
                     store.closeErrand(errand.id)
-                    onAsk(errand.request)
+                    onAsk(errand.details ?? errand.request)
                 }
             }
         case .failed:
@@ -216,7 +219,8 @@ struct ErrandsSection: View {
             : store.errandsOffline ? "Sin conexión. Sigo apenas vuelva." : nil
         return frame(errand) {
             VStack(alignment: .leading, spacing: 12) {
-                text(waits ?? "Busco en internet y reviso cada página. Suele tomar menos de un minuto.")
+                text(waits ?? (Errands.isBig(errand) ? "Es una investigación grande: busco por partes, reviso cada página y te escribo la respuesta completa. Puede tomar un minuto."
+                    : "Busco en internet y reviso cada página. Suele tomar menos de un minuto."))
                 if waits == nil { ErrandWorkingBar() }
             }
         }
@@ -253,6 +257,10 @@ struct ErrandsSection: View {
         return frame(errand, calls: true) {
             if !errand.summary.isEmpty { text(errand.summary) }
             VStack(spacing: 0) {
+                if let report = errand.report {
+                    FocusDivider()
+                    wholeReport(errand, report)
+                }
                 ForEach(shown, id: \.source.url) { option in
                     FocusDivider()
                     row(option)
@@ -275,8 +283,29 @@ struct ErrandsSection: View {
                     ErrandWorkingBar()
                 }
             }
-            actions(errand)
+            if !errand.options.isEmpty { actions(errand) }
         }
+    }
+
+    /// La respuesta completa no cabe en la tarjeta: de qué trata, y se abre entera.
+    private func wholeReport(_ errand: Errand, _ report: Errand.Report) -> some View {
+        Button { reading = errand } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Leer la investigación completa").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                    Text(Errands.contents(report)).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).lineLimit(stacked ? nil : 2)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary).accessibilityHidden(true)
+            }
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("errand.report")
     }
 
     /// Cada opción abre la página que Focus revisó.
@@ -486,9 +515,9 @@ struct ErrandSheet: View {
     private var said: String { Errands.tidy(text) }
 
     private var canSend: Bool {
-        if case .answer = draft.kind { return !said.isEmpty && said.count <= Errands.longest }
+        if case .answer = draft.kind { return !said.isEmpty && said.count <= Errands.longestDetails }
         // La frase que Focus dejó empezada todavía no dice nada.
-        return (Errands.shortest...Errands.longest).contains(said.count) && (draft.isComplete || draft.text.isEmpty || said != Errands.tidy(draft.text) || draft.kind != .new)
+        return (Errands.shortest...Errands.longestDetails).contains(said.count) && (draft.isComplete || draft.text.isEmpty || said != Errands.tidy(draft.text) || draft.kind != .new)
     }
 
     private var title: String {
@@ -519,7 +548,7 @@ struct ErrandSheet: View {
                 }
                 Section {
                     TextField(hint, text: $text, axis: .vertical)
-                        .lineLimit(3...8)
+                        .lineLimit(3...10)
                         .focused($writing)
                         .accessibilityIdentifier("errand.field")
                 } footer: { footer }
@@ -542,7 +571,7 @@ struct ErrandSheet: View {
     }
 
     @ViewBuilder private var footer: some View {
-        if said.count > Errands.longest { Text("Es muy largo: dímelo en menos de \(Errands.longest) letras.") }
+        if said.count > Errands.longestDetails { Text("Es muy largo: puedo leer hasta \(Errands.longestDetails.formatted(.number.locale(Locale(identifier: "es_CL")))) letras de una vez.") }
         else if case .answer = draft.kind { EmptyView() }
         else { Text("Mientras más detalles, mejor: para quién es, cuánto quieres gastar, en qué comuna. Busco sin tu nombre ni tus datos.") }
     }
@@ -551,7 +580,7 @@ struct ErrandSheet: View {
         guard canSend else { return }
         guard NovaAIConsent.granted else { writing = false; asksConsent = true; return }
         dismiss()
-        onSend(said)
+        onSend(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }
 

@@ -349,8 +349,12 @@ struct DecisionCard: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface, in: Self.shape)
-        .overlay(Self.shape.strokeBorder(Theme.Colors.actionGradient.opacity(0.6), lineWidth: 1.2))
+        .background {
+            // En Hoy es una tarjeta más: el botón ya dice que hay algo que decidir.
+            if surface == "today" { FocusPanel() } else {
+                Self.shape.fill(Theme.Colors.surface).overlay(Self.shape.strokeBorder(Theme.Colors.actionGradient.opacity(0.6), lineWidth: 1.2))
+            }
+        }
         .contextMenu {
             Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
                 openURL(HilanteReport.mailURL(for: choice.initiative.message))

@@ -57,7 +57,8 @@ final class ErrandsUITests: FocusUITestCase {
     }
 
     func testAnErrandArrivesAndGoesToTheAgenda() {
-        launch(["--nova-preview-flow", "--nova-preview-delay=1.5", "--ask-ai-consent"])
+        // En un Mac lento, con menos llegaba antes de mirar cómo se ve mientras busca.
+        launch(["--nova-preview-flow", "--nova-preview-delay=5", "--ask-ai-consent"])
         reveal(element("errand.invitation"))
         shot("Encargos: por dónde empezar")
         XCTAssertFalse(element("errand.new").exists, "Sin nada pedido, las ideas ya son la puerta")
@@ -108,6 +109,34 @@ final class ErrandsUITests: FocusUITestCase {
     }
 
     /// Lo que encontró queda también en la conversación, y Focus pregunta lo que le falta.
+    /// Un pedido grande: cabe entero, se dice que toma más y la respuesta se lee completa, con sus páginas.
+    func testAResearchIsReadWhole() {
+        launch(["--nova-preview-flow", "--nova-preview-delay=4"])
+        ask("mudarnos en marzo. Somos cuatro, con dos niños que van al colegio en el centro. No tenemos auto, trabajo cerca de la estación y nos gustaría que tuviera tres piezas, cerca de un parque, sin pasar de setecientos mil al mes.", from: "errand.idea.paperwork")
+        wait(element("errand.text"), says: "Es una investigación grande")
+        reveal(element("errand.text"))
+        shot("Investigación: buscando")
+        let report = element("errand.report")
+        XCTAssertTrue(report.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(report.label.contains("Dónde buscar · Cuánto cuesta"), report.label)
+        XCTAssertEqual(count("errand.option"), 1)
+        reveal(report)
+        shot("Investigación: la tarjeta")
+        report.tap()
+        XCTAssertTrue(element("research.title").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["research.share"].exists)
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Investigación completa")
+        let last = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'De dónde salió'")).firstMatch
+        for _ in 0..<8 where !last.exists || !last.isHittable { app.swipeUp() }
+        XCTAssertTrue(last.isHittable, app.debugDescription)
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Investigación: de dónde salió")
+        app.buttons["research.close"].tap()
+        waitUntilGone(element("research.title"))
+    }
+
     func testTheMissingDetailAndTheConversation() {
         launch()
         ask("Ana. Búscame un gimnasio con piscina", from: "errand.idea.gift")

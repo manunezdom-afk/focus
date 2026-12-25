@@ -15,6 +15,7 @@ struct MiDiaView: View {
     @ObservedObject private var sessions = FocusSessionCenter.shared
     @State private var homeNow = NovaResponder.referenceNow
     @State private var captureFocused = false
+    @State private var dictating = false
     @State private var captureFocusRequests = 0
     @State private var dictationRequests = 0
     @State private var showNewTask = false
@@ -26,6 +27,9 @@ struct MiDiaView: View {
     @State private var deletingSeries: FocusEvent?
     /// Lo abierto desde un día sin nada en la agenda.
     @State private var quiet = QuietDaySheets.Open()
+    /// El espacio que sobra entre lo último de Hoy y la barra de escribir.
+    @State private var spareRoom: CGFloat = 0
+    @State private var edges = HomeEdges()
     /// Lo escrito antes de tocar un ejemplo: el ejemplo lo reemplaza, pero se puede recuperar.
     @State private var replacedDraft: (text: String, example: String)?
     @AppStorage(FirstStepsStorage.activeKey) private var firstStepsActive = false
@@ -223,6 +227,7 @@ struct MiDiaView: View {
             GeometryReader { viewport in
             ScrollViewReader { proxy in
             List {
+                Apart {
                 Group {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(PersonalGreeting.text(name: store.personName, at: homeNow))
@@ -242,6 +247,7 @@ struct MiDiaView: View {
                         #endif
                     }
                     .padding(.top, 4)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { edges.top = $0; measure(viewport.size.height) }
                     .id(Self.top)
 
                     if let session = store.focusSession, !captureFocused { SessionCard(session: session) { nav.openSession() } }
@@ -311,6 +317,14 @@ struct MiDiaView: View {
                             .accessibilityIdentifier("today.tomorrow")
                             .padding(.bottom, 20)
                         }
+                    if isFree {
+                        Color.clear.frame(height: 1)
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { edges.end = $0; measure(viewport.size.height) }
+                            // Fuera de la pantalla no hay lugar que sobre.
+                            .onDisappear { edges.end = nil; measure(viewport.size.height) }
+                            .listRowInsets(EdgeInsets())
+                            .accessibilityHidden(true)
+                    }
                 }
                 // En una lista de iOS, un botón sin estilo propio responde al tocar cualquier
                 // parte de su fila (y si hay varios, todos a la vez): tocar la hora de un
@@ -319,6 +333,7 @@ struct MiDiaView: View {
                 .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+                }
             }
             #if DEBUG
             .onAppear {
@@ -358,7 +373,13 @@ struct MiDiaView: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: isFree)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: hasFeedback)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: store.focusSession?.id)
+            .background(alignment: .bottom) {
+                if isFree, !captureFocused, spareRoom >= QuietHorizon.least {
+                    QuietHorizon(now: homeNow).frame(height: min(spareRoom, QuietHorizon.most)).transition(.opacity)
+                }
+            }
             .background { FocusAmbientBackground(intensity: 0.85) }
+            .onChange(of: viewport.size.height) { _, height in measure(height) }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Hoy")
             .navigationBarTitleDisplayMode(.inline)
@@ -388,7 +409,15 @@ struct MiDiaView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
-                    if store.canUndo { LastChangeBanner(surface: "today") }
+                    if store.canUndo {
+                        LastChangeBanner(surface: "today")
+                    } else if offersStarters {
+                        FocusStartersView(style: .chips, onlyKnow: !store.canAskFocus,
+                                          first: store.canAskFocus ? QuietDay.outing(city: store.aboutMe.city, now: homeNow) : nil,
+                                          onPick: pick)
+                            .padding(.horizontal, -20)
+                            .transition(.opacity)
+                    }
                     if let replaced = replacedDraft, draft == replaced.example {
                         UndoBanner(text: "Cambié tu texto por el ejemplo.", action: "Recuperar", identifier: "today.recoverDraft") {
                             closeKeyboard()
@@ -399,7 +428,7 @@ struct MiDiaView: View {
                     NovaCaptureField(text: $bar.text, identifier: "capture", placeholder: "Anota o dicta algo",
                                      restoresCarriedDraft: true, focusRequests: captureFocusRequests, dictationRequests: dictationRequests,
                                      onFocusChange: { captureFocused = $0; if $0 { nav.startedSomething() } },
-                                     onDictationChange: { if $0 { nav.startedSomething() } }, isCovered: isCovered,
+                                     onDictationChange: { dictating = $0; if $0 { nav.startedSomething() } }, isCovered: isCovered,
                                      isInCharge: nav.barTab == .miDia) {
                         bar.askedFrom = .miDia
                         // La respuesta aparece arriba: con la lista desplazada, enviar parecía no hacer nada.
@@ -407,9 +436,11 @@ struct MiDiaView: View {
                     }
                         .id("today.capture")
                 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: offersStarters)
                 .padding(.horizontal, 20)
                 .padding(.top, 10)
                 .padding(.bottom, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { edges.bar = $0; measure(viewport.size.height) }
                 .focusBottomFade()
             }
             .refreshable { await store.fetchRemoteAndMerge(); store.refreshSystemEvents() }
@@ -433,6 +464,23 @@ struct MiDiaView: View {
         }
     }
 
+    /// Mide cuánto sobra abajo. Espera a que lleguen todas las medidas: al deslizar, lo primero y lo último de la
+    /// lista avisan por separado. Con el teclado abierto no hay nada que medir.
+    private func measure(_ height: CGFloat) {
+        edges.height = height
+        guard !edges.isWaiting else { return }
+        edges.isWaiting = true
+        DispatchQueue.main.async {
+            edges.isWaiting = false
+            guard !captureFocused else { return }
+            // Los 10 puntos de aire que cada fila lleva arriba.
+            let room = edges.end.map { edges.height - edges.bar - ($0 - edges.top + 14) } ?? 0
+            let rounded = max(0, (room / 4).rounded(.down) * 4)
+            guard rounded != spareRoom else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { spareRoom = rounded }
+        }
+    }
+
     /// Lo pidieron desde fuera. Con algo abierto encima no se escucha: espera a que se cierre.
     private func startDictation() {
         guard nav.pendingDictation, !isCovered else { return }
@@ -449,9 +497,17 @@ struct MiDiaView: View {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil || store.novaAccountGateText != nil
     }
 
+    /// Con el día libre, lo que se le puede pedir va sobre la barra, y deja su lugar apenas se hace otra cosa.
+    private var offersStarters: Bool {
+        isFree && !store.sessionEnded && !captureFocused && !dictating && !hasFeedback && draft.isEmpty
+            && store.focusSession.map { $0.endedAt == nil } != true
+    }
+
     @ViewBuilder private var quietSections: some View {
-        QuietDayView(now: homeNow, offersChoice: priorityPlan.recommendation == nil && !waitsForAnswer, onMove: { quiet.choice = $0 }, onPick: pick)
-        if quietDay {
+        let plan = priorityPlan
+        QuietDayView(now: homeNow, offersChoice: plan.recommendation == nil && !waitsForAnswer, listed: Set(plan.items.compactMap(\.taskID))) { quiet.choice = $0 }
+        // Quien puede pedírselo a Focus no los necesita: lo escribe en la barra o toca «+».
+        if quietDay && !store.canAskFocus {
             let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
             layout { emptyDayActions(fill: Theme.Colors.surface.opacity(0.85)) }
         }
@@ -996,6 +1052,14 @@ struct MiDiaView: View {
                 .foregroundStyle(Theme.Colors.warning)
         }
     }
+}
+
+/// Dónde empieza y termina lo de Hoy, para saber cuánto sobra. Es una clase para que medir no redibuje la pantalla.
+private final class HomeEdges {
+    var height: CGFloat = 0, bar: CGFloat = 0, top: CGFloat = 0
+    /// Sin lo último a la vista, no sobra nada.
+    var end: CGFloat?
+    var isWaiting = false
 }
 
 /// Desde iOS 26 el sistema difumina lo que pasa bajo la barra. Antes no: con el

@@ -2206,6 +2206,34 @@ extension NovaExecutionTests {
         store.receiveNovaResult(response([errand("encargo_un_gimnasio_con_piscina", "Un gimnasio con piscina en Ñuñoa, abierto los domingos")]), userText: "que abra los domingos")
         XCTAssertEqual(store.errands.map(\.request), ["Un gimnasio con piscina en Ñuñoa, abierto los domingos"])
         XCTAssertEqual(store.novaMessages.last?.content, "Me encargo: Un gimnasio con piscina en Ñuñoa, abierto los domingos. Sigue con lo tuyo y te aviso cuando lo tenga.")
+        XCTAssertNil(store.errands.first?.details)
+    }
+
+    /// Contó mucho para un solo encargo: el asistente lo resume, pero lo que dijo también viaja.
+    func testALongRequestInTheConversationTravelsWhole() {
+        let store = store()
+        func errand(_ key: String, _ value: String) -> BackendAction { .saveMemory(key: key, value: value, category: "preference") }
+        let story = "Quiero que investigues dónde nos conviene mudarnos. " + String(repeating: "No tenemos auto y trabajo cerca de la estación. ", count: 12) + "Que acepten perros."
+        store.receiveNovaResult(response([errand("encargo_mudanza", "Dónde les conviene mudarse, sin auto y cerca de la estación")]), userText: story)
+        XCTAssertNil(store.novaErrorMessage)
+        XCTAssertEqual(store.errands.map(\.request), ["Dónde les conviene mudarse, sin auto y cerca de la estación"])
+        XCTAssertEqual(store.errands.first?.details, story)
+        // Le agrega algo: sigue siendo el mismo, con lo de antes.
+        store.receiveNovaResult(response([errand(Errands.key(store.errands[0]), "Dónde les conviene mudarse, con tres piezas")]), userText: "que tenga tres piezas")
+        XCTAssertEqual(store.errands.count, 1, "\(store.errands.map(Errands.key))")
+        XCTAssertEqual(store.errands.first?.details, story + "\nque tenga tres piezas")
+        // El mismo encargo, con otra historia larga: se suma. Un «gracias» no lo empieza de nuevo.
+        let more = "Me faltó contarte algo. " + String(repeating: "Mi hermana vive en el barrio norte y nos ayuda con los niños. ", count: 5)
+        store.receiveNovaResult(response([errand(Errands.key(store.errands[0]), store.errands[0].request)]), userText: more)
+        XCTAssertEqual(store.errands.map(\.details), [story + "\nque tenga tres piezas\n" + more.trimmingCharacters(in: .whitespaces)])
+        let trip = store.errands.first?.attempt?.id
+        store.receiveNovaResult(response([errand(Errands.key(store.errands[0]), store.errands[0].request)]), userText: "gracias")
+        XCTAssertEqual(store.errands.map { $0.attempt?.id }, [trip])
+
+        // Dos encargos en un mismo mensaje: cada uno con lo suyo, sin mezclarlos.
+        store.previewErrands([])
+        store.receiveNovaResult(response([errand("encargo_regalo", "Un regalo para Ana"), errand("encargo_hotel", "Un hotel en La Serena")]), userText: story)
+        XCTAssertEqual(store.errands.map(\.details), [nil, nil])
     }
 
     func testAskingFocusToFollowATopicAndToStop() {
@@ -2653,6 +2681,23 @@ extension NovaExecutionTests {
         XCTAssertEqual(Set(NovaCapabilityURLProtocol.requests.compactMap { $0.value(forHTTPHeaderField: "X-Request-Id") }).count, 1)
     }
 
+    /// Lo que el servidor no acepta trae el motivo: se dice eso. Sin motivo, lo de siempre.
+    func testWhatIsNotAcceptedSaysWhy() async throws {
+        for (status, body, expected) in [(400, #"{"error":"message_too_long","message":"Divídelo en dos."}"#, "Divídelo en dos."),
+                                         (413, "Request Entity Too Large", "Algo no salió como esperaba. Vuelve a intentarlo en un momento."),
+                                         (400, #"{"error":"invalid_request"}"#, "Algo no salió como esperaba. Vuelve a intentarlo en un momento.")] {
+            let session = capabilitySession()
+            defer { session.invalidateAndCancel() }
+            NovaCapabilityURLProtocol.configure(.init(), chatScript: [.answers(status, body)])
+            do {
+                _ = try await NovaService.send(message: "Hola", events: [], tasks: [], history: [], accessToken: "synthetic-only", session: session, runtimeCheck: .init())
+                XCTFail("\(status) no es una respuesta")
+            } catch let error as NovaServiceError {
+                XCTAssertEqual(error.localizedDescription, expected)
+            }
+        }
+    }
+
     /// Con la misma identidad, el mismo texto fallaría durante un día entero.
     func testASendCutInHalfReleasesItsIdentity() async throws {
         let session = capabilitySession()
@@ -2998,9 +3043,9 @@ extension NovaExecutionTests {
             throw NovaServiceError.offline
         })
         store.settings.novaMemoryEnabled = false
-        let goal = "Organiza " + String(repeating: "😀", count: 1990)
-        XCTAssertLessThan(goal.count, 4000)
-        XCTAssertLessThan(goal.utf16.count, 4000)
+        let limit = NovaService.maximumRequestLength
+        let goal = "Organiza " + String(repeating: "😀", count: limit / 2 - 10)
+        XCTAssertLessThan(goal.utf16.count, limit)
         store.receiveNovaResult(response([], mode: .proposal, proposed: [event("Estudiar")]), userText: goal)
         let id = try XCTUnwrap(store.novaPendingProposal?.id)
         store.syncCredentials = .init(accessToken: "test-only", userId: UUID())
@@ -3012,9 +3057,9 @@ extension NovaExecutionTests {
         XCTAssertEqual(store.novaPendingProposal?.id, id)
         XCTAssertNotNil(store.novaErrorMessage)
         XCTAssertTrue(store.events.isEmpty)
-        XCTAssertNil(NovaService.PendingProposal(id: id.uuidString, originalRequest: String(repeating: "😀", count: 2001), actions: [event()]))
-        XCTAssertEqual(NovaService.PendingProposal.appending("x", to: String(repeating: "a", count: 3998))?.utf16.count, 4000)
-        XCTAssertNil(NovaService.PendingProposal.appending("😀", to: String(repeating: "a", count: 3998)))
+        XCTAssertNil(NovaService.PendingProposal(id: id.uuidString, originalRequest: String(repeating: "😀", count: limit / 2 + 1), actions: [event()]))
+        XCTAssertEqual(NovaService.PendingProposal.appending("x", to: String(repeating: "a", count: limit - 2))?.utf16.count, limit)
+        XCTAssertNil(NovaService.PendingProposal.appending("😀", to: String(repeating: "a", count: limit - 2)))
         // A direct/late response is checked too, even if preflight was skipped.
         var late = response([], mode: .proposal, proposed: [event("Otro")])
         late.replacesProposalId = id.uuidString

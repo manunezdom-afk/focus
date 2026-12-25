@@ -610,6 +610,18 @@ final class HapticManager {
     func error() { notification.notificationOccurred(.error) }
 }
 
+// MARK: - Contenido que se arma aparte
+
+/// Guarda cómo se arma su contenido, no el contenido. Cada modificador de SwiftUI copia entera la vista a la que se le
+/// pone: la lista de Hoy pesaba 22 KB y sus treinta modificadores llenaban la pila del hilo principal, que en un iPhone
+/// es de 1 MB y en el simulador de 8. La build 96 se cerraba al abrir. Va dentro de una lista larga con muchos
+/// modificadores; las pruebas corren con menos pila que un iPhone para notarlo (`scripts/pila-de-iphone.py`).
+struct Apart<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+}
+
 // MARK: - Empty state
 
 struct EmptyStateView: View {

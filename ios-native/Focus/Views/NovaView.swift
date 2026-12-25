@@ -26,7 +26,10 @@ struct NovaView: View {
     /// Los mensajes que se dibujan de una vez: así el final siempre está en su lugar.
     private static let page = 30
 
-    private var days: [ConversationDay] { ConversationDay.group(store.novaMessages.suffix(shown)) }
+    /// La tarjeta «No pude terminar» ya dice qué pasó: el mismo texto en un globo, justo encima, se leía dos veces.
+    private var days: [ConversationDay] {
+        ConversationDay.group(store.novaMessages.suffix(shown).filter { $0.failed != true || $0.content != store.novaErrorMessage })
+    }
 
     /// Mientras Focus trabaja o hay un plan por revisar no se ofrece nada más.
     private var isBusy: Bool {
@@ -393,8 +396,9 @@ struct FocusStartersView: View {
     var hidesStarters = false
     /// En la portada, el primer botón lleva a la conversación.
     var onConversation: (() -> Void)?
-    /// Hoy, en un día sin nada en la agenda: va primero.
+    /// Hoy, en un día sin nada en la agenda: va primero, y las demás son menos.
     var first: FocusStarter?
+    var showsSymbols = true
     let onPick: (FocusStarter) -> Void
 
     private var starters: [FocusStarter] {
@@ -403,12 +407,12 @@ struct FocusStartersView: View {
         return [first].compactMap { $0 } + FocusStarterPlanner.starters(
             tasks: store.tasks, events: store.events + store.systemEvents,
             unknown: unknown,
-            now: NovaResponder.referenceNow, limit: style == .chips ? FocusStarterPlanner.limit : first == nil ? 3 : 2, isFree: first != nil)
+            now: NovaResponder.referenceNow, limit: first != nil ? 2 : style == .chips ? FocusStarterPlanner.limit : 3, isFree: first != nil)
     }
 
     var body: some View {
         switch style {
-        case .cards where starters.isEmpty: EmptyView()
+        case _ where starters.isEmpty && onConversation == nil: EmptyView()
         case .cards:
             VStack(spacing: 0) {
                 ForEach(Array(starters.enumerated()), id: \.element.id) { index, starter in
@@ -472,7 +476,10 @@ struct FocusStartersView: View {
     }
 
     private func chipLabel(_ title: String, _ symbol: String) -> some View {
-        Label(title, systemImage: symbol)
+        HStack(spacing: 7) {
+            if showsSymbols { Image(systemName: symbol).accessibilityHidden(true) }
+            Text(title)
+        }
             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
             .lineLimit(1)
             .padding(.horizontal, 14).frame(minHeight: 44)
@@ -500,9 +507,7 @@ private struct NovaConversationEntry: View {
                     if let photo = PhotoNote.parse(message.content) {
                         PhotoBubble(note: photo.note, text: photo.text)
                     } else {
-                        Text(message.content).font(.body).foregroundStyle(Theme.Colors.textPrimary)
-                            .textSelection(.enabled)
-                            .accessibilityLabel("Tú: \(message.content)")
+                        OwnMessageText(content: message.content)
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -545,6 +550,34 @@ private struct NovaConversationEntry: View {
                 openURL(HilanteReport.mailURL(for: message.content))
             }
             .accessibilityIdentifier("nova.reply")
+        }
+    }
+}
+
+/// Lo que escribió la persona. Si es muy largo se ve el comienzo, para que la respuesta quede cerca, y el resto a un toque.
+private struct OwnMessageText: View {
+    let content: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isWhole = false
+
+    private var isLong: Bool { content.utf16.count > 700 || content.utf8.reduce(0) { $1 == 10 ? $0 + 1 : $0 } > 14 }
+
+    var body: some View {
+        let isLong = isLong
+        VStack(alignment: .leading, spacing: 4) {
+            Text(content).font(.body).foregroundStyle(Theme.Colors.textPrimary)
+                .lineLimit(isLong && !isWhole ? 9 : nil)
+                .textSelection(.enabled)
+                .accessibilityLabel("Tú: \(content)")
+            if isLong {
+                Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isWhole.toggle() } } label: {
+                    Text(isWhole ? "Ver menos" : "Ver completo").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                        .focusTapTarget()
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, -10)
+                .accessibilityIdentifier("nova.own.whole")
+            }
         }
     }
 }
@@ -846,7 +879,7 @@ struct NovaCaptureField: View {
                 Text("Lo envío apenas termine de responderte.")
                     .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
             } else if length > maxLength {
-                Text("Haz tu mensaje un poco más corto (máximo \(maxLength) caracteres).")
+                Text("Haz tu mensaje un poco más corto: puedo leer hasta \(maxLength.formatted(.number.locale(Locale(identifier: "es_CL")))) letras de una vez.")
                     .font(.caption).foregroundStyle(Theme.Colors.danger)
             } else if length > maxLength - 400 {
                 Text("\(length)/\(maxLength)")
@@ -1188,7 +1221,7 @@ struct NovaFeedbackView: View {
                 HilanteLivingMark(phase: isSurfaceActive ? .processing : .resting, size: 48)
                 if isSurfaceActive {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
-                        progressText(prolonged: context.date.timeIntervalSince(progressStartedAt) >= 20)
+                        progressText(prolonged: context.date.timeIntervalSince(progressStartedAt) >= (sentABigRequest ? 7 : 20))
                     }
                 } else {
                     progressText(prolonged: false)
@@ -1208,16 +1241,17 @@ struct NovaFeedbackView: View {
     }
 
     /// Un dictado largo tarda más: decir que llegó entero evita que parezca perdido.
-    private var sentALongMessage: Bool {
-        (store.novaMessages.last { $0.role == .user }?.content.count ?? 0) > 160
-    }
+    private var sentALongMessage: Bool { sentLength > 160 }
+    /// Lo más complejo lo piensa un modelo más avanzado, con más tiempo: se dice antes de que parezca pegado.
+    private var sentABigRequest: Bool { sentLength > 600 }
+    private var sentLength: Int { store.novaMessages.last { $0.role == .user }?.content.count ?? 0 }
 
     private func progressText(prolonged: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(sentALongMessage ? "Recibí todo. Estoy ordenando cada cosa…" : "Preparando tu respuesta…")
+            Text(sentABigRequest ? "Lo leí completo. Lo pienso con calma…" : sentALongMessage ? "Recibí todo. Estoy ordenando cada cosa…" : "Preparando tu respuesta…")
                 .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
             if prolonged {
-                Text("Está tardando un poco. Puedes cancelar y conservar tu mensaje.")
+                Text(sentABigRequest ? "Un pedido así de grande puede tomar hasta un minuto." : "Está tardando un poco. Puedes cancelar y conservar tu mensaje.")
                     .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
             }
         }

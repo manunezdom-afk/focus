@@ -64,7 +64,7 @@ final class ErrandsTests: XCTestCase {
         XCTAssertEqual(first.phase, .searching)
         XCTAssertEqual(Errands.add("buscame un regalo", to: &list, now: at(11))?.id, first.id)
         XCTAssertNil(Errands.add("a", to: &list, now: at(10)))
-        XCTAssertNil(Errands.add(String(repeating: "largo ", count: 100), to: &list, now: at(10)))
+        XCTAssertNil(Errands.add(String(repeating: "largo ", count: 2_100), to: &list, now: at(10)), "Más de lo que se puede leer de una vez")
         for number in 1..<Errands.limit { XCTAssertNotNil(Errands.add("Compara precios de \(number)", to: &list, now: at(10))) }
         XCTAssertNil(Errands.add("Uno más de los que caben", to: &list, now: at(10)))
         list[3].closed = true
@@ -89,7 +89,108 @@ final class ErrandsTests: XCTestCase {
         XCTAssertEqual(list[0].title, "Un gimnasio con sauna")
     }
 
+    /// Un pedido largo viaja entero: en corto para nombrarlo y, aparte, todo lo que escribió.
+    func testALongErrandLosesNothing() throws {
+        let story = "Averigua dónde nos conviene mudarnos en marzo.\nSomos cuatro. " + String(repeating: "Trabajo cerca de la estación y no tenemos auto. ", count: 30) + "Que acepten perros."
+        var list: [Errand] = []
+        let errand = try XCTUnwrap(Errands.add(story, to: &list, now: at(10)))
+        XCTAssertEqual(errand.title, "Dónde nos conviene mudarnos en marzo")
+        XCTAssertTrue((250...Errands.longest).contains(errand.request.count), "\(errand.request.count)")
+        XCTAssertTrue(errand.request.hasSuffix("no tenemos auto"), "Se corta entre frases: \(errand.request.suffix(40))")
+        XCTAssertEqual(errand.details, story)
+        XCTAssertTrue(Errands.isBig(errand))
+        XCTAssertEqual(Errands.add(story, to: &list, now: at(11))?.id, errand.id, "Pedido dos veces, es el mismo")
+        XCTAssertNotEqual(Errands.add(story + " Y busca también un colegio.", to: &list, now: at(11))?.id, errand.id, "Empieza igual y pide otra cosa")
+        list.removeLast()
+
+        // Lo que contesta después no se pierde por venir al final.
+        receive(.init(outcome: "question", title: "Dónde mudarnos", summary: "¿Hasta cuánto quieres pagar al mes?"), in: &list, at: at(10, 1))
+        Errands.answer(errand.id, with: "Hasta $700.000", in: &list, now: at(10, 5))
+        XCTAssertTrue(list[0].request.hasSuffix("¿Hasta cuánto quieres pagar al mes? Hasta $700.000"), list[0].request)
+        XCTAssertLessThanOrEqual(list[0].request.count, Errands.longest)
+        XCTAssertEqual(list[0].details, story + "\n¿Hasta cuánto quieres pagar al mes? Hasta $700.000")
+        XCTAssertEqual(list[0].title, "Dónde mudarnos")
+
+        // Otra vez lo mismo va con todo; pedido de otra forma y en corto, ya no.
+        Errands.restart(errand.id, in: &list, now: at(10, 6))
+        XCTAssertEqual(list[0].details?.hasPrefix(story), true)
+        Errands.restart(errand.id, with: "Búscame un departamento", in: &list, now: at(10, 7))
+        XCTAssertNil(list[0].details)
+
+        var short: [Errand] = []
+        XCTAssertNil(try XCTUnwrap(Errands.add("Búscame un regalo", to: &short, now: at(10))).details)
+        XCTAssertFalse(Errands.isBig(short[0]))
+    }
+
+    /// Al servidor va lo que escribió entero; al buscar más o al volver a mirar, solo lo que hace falta.
+    func testWhatTravelsToTheServer() throws {
+        func sent(_ errand: Errand, _ kind: Errand.Attempt.Kind) throws -> [String: Any] {
+            let body = try NovaService.errandBody(.init(errand: errand, attempt: .init(id: UUID(), kind: kind, since: at(10)), userMemories: ["Vives en Valparaíso"], accessToken: "test-only", notifies: false, now: at(10)))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        }
+        var errand = Errand(request: "Dónde mudarnos", title: "Dónde mudarnos", createdAt: at(10))
+        errand.details = "Somos cuatro y tenemos un perro."
+        errand.options = [option("a")]
+        let first = try sent(errand, .find)
+        XCTAssertEqual([first["mode"] as? String, first["request"] as? String, first["details"] as? String], ["errand", "Dónde mudarnos", "Somos cuatro y tenemos un perro."])
+        XCTAssertEqual(first["report"] as? Bool, true)
+        XCTAssertNil(first["shown"])
+        let more = try sent(errand, .more)
+        XCTAssertEqual(more["shown"] as? [String], ["a"])
+        XCTAssertTrue(more["details"] == nil && more["report"] == nil)
+        errand.details = nil
+        XCTAssertNil(try sent(errand, .find)["details"])
+    }
+
     // MARK: Lo que trae
+
+    /// Una investigación grande: vale por sí sola, se cuenta entera en la conversación y se puede mandar a alguien.
+    func testAResearchIsKeptToldAndShared() throws {
+        let report = Errand.Report(sections: [.init(title: "Cuánto cuesta", text: "- Entre $560.000 y $700.000."), .init(title: "Qué haría ahora", text: "Visitar dos.")],
+                                   sources: [page("guia"), WebSource(title: "Sin candado", url: "http://example.com")])
+        var list: [Errand] = []
+        Errands.add("Averigua dónde nos conviene mudarnos", to: &list, now: at(10))
+        receive(.init(outcome: "found", title: "Dónde mudarnos", summary: "Conviene cerca del metro.", report: report), in: &list, at: at(10, 1))
+        XCTAssertEqual(list[0].phase, .ready, "Sin opciones sueltas también está lista")
+        XCTAssertFalse(list[0].canHaveMore)
+        XCTAssertEqual(Errands.contents(report), "Cuánto cuesta · Qué haría ahora")
+        XCTAssertEqual(Errands.alert(list[0]).body, "Conviene cerca del metro.", "El aviso es corto")
+        XCTAssertEqual(Errands.message(list[0], now: at(10, 1), calendar: calendar), """
+        Ya está tu encargo «Dónde mudarnos». Conviene cerca del metro.
+
+        ## Cuánto cuesta
+        - Entre $560.000 y $700.000.
+
+        ## Qué haría ahora
+        Visitar dos.
+        """)
+        list[0].options = [option("a", unsure: true)]
+        XCTAssertTrue(Errands.message(list[0], now: at(10, 1), calendar: calendar).hasSuffix("## Opciones\n- [a](https://example.com/a): $10.000 (por confirmar) · Detalle de a"))
+        XCTAssertFalse(WebLinks.spelledOut(in: Errands.message(list[0], now: at(10, 1), calendar: calendar)).contains("## "), "Copiado, sin marcas")
+        XCTAssertEqual(Errands.written(list[0]), """
+        Dónde mudarnos
+
+        Conviene cerca del metro.
+
+        CUÁNTO CUESTA
+        - Entre $560.000 y $700.000.
+
+        QUÉ HARÍA AHORA
+        Visitar dos.
+
+        OPCIONES
+        - a, $10.000 (por confirmar): https://example.com/a
+
+        DE DÓNDE SALIÓ
+        - Tienda guia: https://example.com/guia
+        """)
+        XCTAssertEqual(try JSONDecoder().decode(Errand.self, from: JSONEncoder().encode(list[0])), list[0])
+        // Pedirlo de nuevo empieza de cero; una respuesta sin partes no es una investigación.
+        Errands.restart(list[0].id, in: &list, now: at(10, 2))
+        XCTAssertNil(list[0].report)
+        receive(.init(outcome: "found", title: "Dónde mudarnos", report: .init(sections: [])), in: &list, at: at(10, 3))
+        XCTAssertEqual(list[0].phase, .nothing)
+    }
 
     func testOnlyWhatCanBeOpenedIsShown() throws {
         var list: [Errand] = []

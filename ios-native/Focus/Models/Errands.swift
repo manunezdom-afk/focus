@@ -30,6 +30,16 @@ struct Errand: Identifiable, Codable, Equatable {
         var failures = 0
     }
 
+    /// Una investigación grande: la respuesta por partes y las páginas de donde salió (`errandReport.js`).
+    struct Report: Codable, Equatable {
+        struct Section: Codable, Hashable {
+            let title: String
+            let text: String
+        }
+        let sections: [Section]
+        var sources: [WebSource]?
+    }
+
     enum Outcome: String, Codable {
         case found, nothing, question, cannot
 
@@ -48,10 +58,11 @@ struct Errand: Identifiable, Codable, Equatable {
         var watch: Watch?
         /// Dónde se vio lo que cambió.
         var source: WebSource?
+        var report: Report?
     }
 
     var id = UUID()
-    /// Lo que pidió, completo: es lo que viaja.
+    /// Lo que pidió, en hasta `Errands.longest` letras.
     var request: String
     var title: String
     let createdAt: Date
@@ -77,6 +88,9 @@ struct Errand: Identifiable, Codable, Equatable {
     var uncertain: Bool?
     /// Lo último que trajo es un cambio en lo que vigila.
     var changed: Bool?
+    /// Lo que escribió entero, si no cabe en `request`: también viaja, y así no se pierde ninguna condición.
+    var details: String?
+    var report: Report?
 
     enum Phase { case searching, waiting, failed, question, ready, nothing, cannot, watching }
 
@@ -117,6 +131,8 @@ enum Errands {
     /// Cosas que se vigilan a la vez.
     static let watches = 2
     static let shortest = 4, longest = 500
+    /// Lo más que se le puede escribir, igual que en la conversación.
+    static let longestDetails = NovaService.maximumMessageLength
     static let prefix = "encargo_"
     /// Cuánto se vigila algo que no tiene fecha.
     static let watchDays = 30
@@ -130,14 +146,36 @@ enum Errands {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
+    /// Un pedido largo, en corto: hasta la última frase que cabe. Lo demás va en `details`.
+    static func brief(_ text: String) -> String {
+        guard text.count > longest else { return text }
+        let cut = text.prefix(longest - 20)
+        let ends = [". ", "; ", ", ", " "].compactMap { cut.range(of: $0, options: .backwards)?.lowerBound }
+        return String(cut[..<(ends.first { cut.distance(from: cut.startIndex, to: $0) > longest / 2 } ?? cut.endIndex)])
+    }
+
+    /// Lo que hay que mandar además del pedido corto. `message` es lo que dijo conversando, si de ahí salió.
+    private static func details(of text: String, message: String?) -> String? {
+        if tidy(text).count > longest { return String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(longestDetails)) }
+        guard let message = message?.trimmingCharacters(in: .whitespacesAndNewlines), message.count >= tidy(text).count + 100 else { return nil }
+        return String(message.prefix(longestDetails))
+    }
+
+    /// Lo mismo que ya pidió, sin nada nuevo. Dos pedidos largos pueden empezar igual y pedir cosas distintas al final.
+    static func isSame(_ errand: Errand, _ text: String, message: String? = nil) -> Bool {
+        let new = details(of: text, message: message).map { AboutMe.fold(tidy($0)) }
+        return AboutMe.fold(errand.request) == AboutMe.fold(brief(tidy(text))) && (new == nil || new == errand.details.map { AboutMe.fold(tidy($0)) })
+    }
+
     /// Lo suma a la lista. Pedido dos veces igual, es el mismo. `nil` si no se entiende o no cabe otro.
     @discardableResult
-    static func add(_ text: String, to errands: inout [Errand], now: Date) -> Errand? {
-        let request = tidy(text)
-        guard (shortest...longest).contains(request.count) else { return nil }
-        if let same = errands.first(where: { $0.outcome == nil && !$0.closed && AboutMe.fold($0.request) == AboutMe.fold(request) }) { return same }
+    static func add(_ text: String, message: String? = nil, to errands: inout [Errand], now: Date) -> Errand? {
+        let whole = tidy(text), request = brief(whole)
+        guard (shortest...longestDetails).contains(whole.count) else { return nil }
+        if let same = errands.first(where: { $0.outcome == nil && !$0.closed && isSame($0, text, message: message) }) { return same }
         guard hasRoom(errands) else { return nil }
-        let errand = Errand(request: request, title: shortTitle(request), createdAt: now, attempt: .init(id: UUID(), kind: .find, since: now))
+        var errand = Errand(request: request, title: shortTitle(request), createdAt: now, attempt: .init(id: UUID(), kind: .find, since: now))
+        errand.details = details(of: text, message: message)
         errands.append(errand)
         return errand
     }
@@ -149,21 +187,31 @@ enum Errands {
         guard let index = errands.firstIndex(where: { $0.id == id }) else { return }
         let said = tidy(text)
         guard !said.isEmpty else { return }
-        let asked = errands[index].outcome == .question ? "\(errands[index].summary) " : ""
-        restart(index, with: String("\(errands[index].request). \(asked)\(said)".prefix(longest)), in: &errands, now: now)
+        let old = errands[index], reply = (old.outcome == .question ? "\(old.summary) " : "") + said
+        // Con un pedido largo, recortar por el final botaba justo lo que acaba de contestar.
+        let end = brief(reply), start = old.request.prefix(max(0, longest - end.count - 2))
+        let request = start.isEmpty ? end : "\(start). \(end)", whole = "\(old.details ?? old.request)\n\(reply)"
+        restart(index, with: request, details: whole.count > request.count ? String(whole.suffix(longestDetails)) : nil, in: &errands, now: now)
     }
 
     /// Lo mismo otra vez, o pedido de otra forma.
-    static func restart(_ id: UUID, with text: String? = nil, in errands: inout [Errand], now: Date) {
+    static func restart(_ id: UUID, with text: String? = nil, message: String? = nil, in errands: inout [Errand], now: Date) {
         guard let index = errands.firstIndex(where: { $0.id == id }) else { return }
-        restart(index, with: text.map(tidy) ?? errands[index].request, in: &errands, now: now)
+        guard let text else { return restart(index, with: errands[index].request, details: errands[index].details, in: &errands, now: now) }
+        // Le agregó algo conversando: lo de antes sigue valiendo.
+        let before = message.flatMap { said in errands[index].details.map { "\($0)\n\(said)" } } ?? message
+        restart(index, with: brief(tidy(text)), details: details(of: text, message: before), in: &errands, now: now)
     }
 
-    private static func restart(_ index: Int, with request: String, in errands: inout [Errand], now: Date) {
+    private static func restart(_ index: Int, with request: String, details: String?, in errands: inout [Errand], now: Date) {
         let old = errands[index]
         errands[index] = Errand(id: old.id, request: request, title: old.request == request || old.outcome == .question ? old.title : shortTitle(request),
                                 createdAt: old.createdAt, attempt: .init(id: UUID(), kind: .find, since: now))
+        errands[index].details = details
     }
+
+    /// Un pedido así se averigua por partes y toma más: se dice mientras busca.
+    static func isBig(_ errand: Errand) -> Bool { errand.request.count >= 220 || (errand.details?.count ?? 0) >= 400 }
 
     static func lookForMore(_ id: UUID, in errands: inout [Errand], now: Date) {
         guard let index = errands.firstIndex(where: { $0.id == id }), errands[index].canHaveMore, [nil, .check].contains(errands[index].attempt?.kind) else { return }
@@ -256,7 +304,8 @@ enum Errands {
         switch attempt.kind {
         case .find:
             errand.outcome = Errand.Outcome(rawValue: answer.outcome) ?? .nothing
-            if errand.outcome == .found, options.isEmpty { errand.outcome = .nothing }
+            errand.report = answer.report.flatMap { $0.sections.isEmpty ? nil : $0 }
+            if errand.outcome == .found, options.isEmpty, errand.report == nil { errand.outcome = .nothing }
             if let title = answer.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { errand.title = title }
             errand.summary = summary
             errand.options = options
@@ -457,8 +506,25 @@ enum Errands {
                 let rest = [when(option, now: now, calendar: calendar), price, option.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                 return "- \(WebLinks.written(option.title, option.source))" + (rest.isEmpty ? "" : ": \(rest)")
             }
-            return "\(lead) \(errand.summary)".trimmingCharacters(in: .whitespaces) + "\n\n" + list.joined(separator: "\n")
+            let parts = (errand.report?.sections ?? []).map { "## \($0.title)\n\($0.text)" }
+            let choices = list.isEmpty ? [] : [(parts.isEmpty ? "" : "## Opciones\n") + list.joined(separator: "\n")]
+            return (["\(lead) \(errand.summary)".trimmingCharacters(in: .whitespaces)] + parts + choices).joined(separator: "\n\n")
         }
+    }
+
+    /// De qué trata la investigación, para saberlo sin abrirla: «Papeles · Agua y luz · Qué haría ahora».
+    static func contents(_ report: Errand.Report) -> String { report.sections.map(\.title).joined(separator: " · ") }
+
+    /// La investigación entera, para mandársela a alguien.
+    static func written(_ errand: Errand) -> String {
+        let parts = (errand.report?.sections ?? []).map { "\($0.title.uppercased())\n\($0.text)" }
+        let options = errand.options.map { option in
+            let price = option.price.map { ", \($0)" + (option.unsure == true ? " (por confirmar)" : "") } ?? ""
+            return "- \(option.title)\(price): \(option.source.url)"
+        }
+        let pages = (errand.report?.sources ?? []).filter { $0.link != nil }.map { "- \($0.title): \($0.url)" }
+        return ([errand.title, errand.summary] + parts + [options.isEmpty ? "" : "OPCIONES\n" + options.joined(separator: "\n"),
+            pages.isEmpty ? "" : "DE DÓNDE SALIÓ\n" + pages.joined(separator: "\n")]).filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     /// El aviso: de qué era y qué encontró, sin abrir nada.
@@ -540,7 +606,8 @@ enum WebLinks {
 
     /// Para copiarlo fuera de Focus: «Cafetera (https://…)».
     static func spelledOut(in text: String) -> String {
-        guard text.contains("](https:") else { return text }
-        return text.replacingOccurrences(of: pattern, with: "$1 ($2)", options: .regularExpression)
+        let plain = text.replacingOccurrences(of: #"(?m)^#{1,6}\s+"#, with: "", options: .regularExpression)
+        guard plain.contains("](https:") else { return plain }
+        return plain.replacingOccurrences(of: pattern, with: "$1 ($2)", options: .regularExpression)
     }
 }

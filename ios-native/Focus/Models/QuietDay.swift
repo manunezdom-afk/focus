@@ -12,13 +12,15 @@ enum QuietDay {
         return isOver ? "Ya no te queda nada hoy" : "Hoy tienes la agenda libre"
     }
 
-    static func detail(isOver: Bool, hasPriorities: Bool, mode: FocusMode.Kind?, isKeptFree: Bool, canAsk: Bool) -> String {
-        if hasPriorities { return "Solo te queda lo importante." }
+    /// Solo lo que no se ve ya en la pantalla: un día libre se lee de un vistazo.
+    /// `isBlank`: tampoco hay tareas ni nada en la semana.
+    static func detail(hasPriorities: Bool, mode: FocusMode.Kind?, isKeptFree: Bool, isBlank: Bool, canAsk: Bool) -> String? {
+        if hasPriorities { return nil }
         if mode == .vacation { return "Disfruta. Tus tareas y tus metas esperan." }
         if mode == .calm { return "Con calma: nada te apura." }
         if isKeptFree { return "Me pediste dejarte este día libre." }
         guard canAsk else { return "Anota una idea, una tarea o un evento." }
-        return isOver ? "Te dejo lo que viene y lo que puedes pedirme." : "Te dejo ideas para aprovecharla."
+        return isBlank ? "Cuéntame qué tienes que hacer y lo ordeno contigo." : nil
     }
 
     // MARK: Qué avanzar
@@ -46,6 +48,12 @@ enum QuietDay {
                                  proposal: .scheduleTask(taskID: task.id, start: slot.start, end: slot.end), actionLabel: "Agendar a las \(from)", createdAt: now, status: .pending)
     }
 
+    /// Una tarea que ya se lee en «Lo importante» no vuelve debajo en otra tarjeta: su hora se decide en la pestaña Focus.
+    static func repeats(_ initiative: HilanteInitiative, listed: Set<UUID>) -> Bool {
+        if case .scheduleTask(let task, _, _) = initiative.proposal { return listed.contains(task) }
+        return false
+    }
+
     // MARK: Lo que viene
 
     static let glance = 3
@@ -65,11 +73,32 @@ enum QuietDay {
         return notable.isEmpty ? first { _ in true } : notable
     }
 
+    /// «Mañana», «Lunes».
+    static func day(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        let name = FocusStarterPlanner.dayName(date, now: now, calendar: calendar)
+        let day = name.hasPrefix("el ") ? String(name.dropFirst(3)) : name
+        return day.prefix(1).uppercased() + day.dropFirst()
+    }
+
+    /// Si todo es del mismo día, ese día va arriba una sola vez y cada cosa muestra solo su hora.
+    static func sharedDay(_ events: [FocusEvent], now: Date, calendar: Calendar = .current) -> String? {
+        guard let first = events.first, events.allSatisfy({ calendar.isDate($0.startTime, inSameDayAs: first.startTime) }) else { return nil }
+        return day(first.startTime, now: now, calendar: calendar)
+    }
+
     /// «Mañana · 9:00 a. m.», con la hora como la muestra el resto de Hoy.
     static func when(_ event: FocusEvent, now: Date, calendar: Calendar = .current) -> String {
-        let name = FocusStarterPlanner.dayName(event.startTime, now: now, calendar: calendar)
-        let day = name.hasPrefix("el ") ? String(name.dropFirst(3)) : name
-        return "\(day.prefix(1).uppercased() + day.dropFirst()) · \(event.startTime.formatted(.dateTime.hour().minute()))"
+        "\(day(event.startTime, now: now, calendar: calendar)) · \(event.startTime.formatted(.dateTime.hour().minute()))"
+    }
+
+    // MARK: El camino del sol
+
+    /// En qué va el día, para dibujarlo: de día el sol y de noche la luna, cada uno de 0 (recién sale) a 1.
+    static func sky(at now: Date, calendar: Calendar = .current) -> (isNight: Bool, progress: Double) {
+        let hour = Double(calendar.component(.hour, from: now)) + Double(calendar.component(.minute, from: now)) / 60
+        let dawn = 6.5, dusk = 20.5
+        if hour >= dawn, hour < dusk { return (false, (hour - dawn) / (dusk - dawn)) }
+        return (true, (hour >= dusk ? hour - dusk : hour + 24 - dusk) / (24 - dusk + dawn))
     }
 
     // MARK: Algo distinto

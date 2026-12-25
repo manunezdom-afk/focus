@@ -868,10 +868,30 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         launch(["--hilante-preview=error"])
         XCTAssertTrue(app.buttons["nova.retry"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["capture.result"].exists)
+        // Qué pasó se dice una vez: en la tarjeta, y no también en un globo encima.
+        let card = app.descendants(matching: .any).matching(identifier: "nova.error").firstMatch
+        let said = card.staticTexts.allElementsBoundByIndex.map(\.label).max { $0.count < $1.count } ?? ""
+        XCTAssertGreaterThan(said.count, 20, app.debugDescription)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", said)).count, 1, said)
         shot("error recuperable sin comprobante")
         app.buttons["nova.error.discard"].tap()
         XCTAssertFalse(app.buttons["nova.retry"].waitForExistence(timeout: 2), "Descartada, la tarjeta se va")
     }
+    /// Un mensaje de una página se pliega: la respuesta queda a la vista y lo que escribió, a un toque.
+    func testALongMessageOfYoursIsFolded() {
+        launch(["--hilante-preview=long"])
+        let more = app.buttons["nova.own.whole"]
+        XCTAssertTrue(more.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(more.label, "Ver completo")
+        shot("Mensaje largo plegado")
+        let before = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tú: Queremos mudarnos'")).firstMatch.frame.height
+        more.tap()
+        let open = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Ver menos'"), object: more)
+        XCTAssertEqual(XCTWaiter.wait(for: [open], timeout: 20), .completed, app.debugDescription)
+        XCTAssertGreaterThan(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tú: Queremos mudarnos'")).firstMatch.frame.height, before + 100)
+        shot("Mensaje largo abierto")
+    }
+
     /// Con el teclado abierto manda lo que se ve en el campo: el mensaje ya resuelto desde
     /// su tarjeta se quedaba escrito, y lo siguiente se pegaba a él.
     func testSolvingAFailureWithTheKeyboardOpenEmptiesTheField() {

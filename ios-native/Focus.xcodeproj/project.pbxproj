@@ -112,6 +112,7 @@
 		D0A7690600000000000000A1 /* LookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7690600000000000000A2 /* LookView.swift */; };
 		D0A7691300000000000000A1 /* HealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691300000000000000A2 /* HealthView.swift */; };
 		D0A763FA00000000000000A1 /* ModeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763FA00000000000000A2 /* ModeView.swift */; };
+		D0A7694600000000000000A1 /* ResearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7694600000000000000A2 /* ResearchView.swift */; };
 		D0A763F500000000000000A1 /* ErrandsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F500000000000000A2 /* ErrandsView.swift */; };
 		D0A763F000000000000000A1 /* FocusDeskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F000000000000000A2 /* FocusDeskView.swift */; };
 		D0A763EB00000000000000A1 /* TopicsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763EB00000000000000A2 /* TopicsView.swift */; };
@@ -351,6 +352,7 @@
 		D0A7690600000000000000A2 /* LookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookView.swift; sourceTree = "<group>"; };
 		D0A7691300000000000000A2 /* HealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthView.swift; sourceTree = "<group>"; };
 		D0A763FA00000000000000A2 /* ModeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModeView.swift; sourceTree = "<group>"; };
+		D0A7694600000000000000A2 /* ResearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResearchView.swift; sourceTree = "<group>"; };
 		D0A763F500000000000000A2 /* ErrandsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrandsView.swift; sourceTree = "<group>"; };
 		D0A763F000000000000000A2 /* FocusDeskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusDeskView.swift; sourceTree = "<group>"; };
 		D0A763EB00000000000000A2 /* TopicsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopicsView.swift; sourceTree = "<group>"; };
@@ -615,6 +617,7 @@
 				D0A7690600000000000000A2 /* LookView.swift */,
 				D0A7691300000000000000A2 /* HealthView.swift */,
 				D0A763FA00000000000000A2 /* ModeView.swift */,
+				D0A7694600000000000000A2 /* ResearchView.swift */,
 				D0A763F500000000000000A2 /* ErrandsView.swift */,
 				D0A763F000000000000000A2 /* FocusDeskView.swift */,
 				D0A763EB00000000000000A2 /* TopicsView.swift */,
@@ -1020,6 +1023,7 @@
 				D0A7690600000000000000A1 /* LookView.swift in Sources */,
 				D0A7691300000000000000A1 /* HealthView.swift in Sources */,
 				D0A763FA00000000000000A1 /* ModeView.swift in Sources */,
+				D0A7694600000000000000A1 /* ResearchView.swift in Sources */,
 				D0A763F500000000000000A1 /* ErrandsView.swift in Sources */,
 				D0A763F000000000000000A1 /* FocusDeskView.swift in Sources */,
 				D0A763EB00000000000000A1 /* TopicsView.swift in Sources */,
@@ -1352,7 +1356,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 96;
+				CURRENT_PROJECT_VERSION = 97;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1384,7 +1388,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 96;
+				CURRENT_PROJECT_VERSION = 97;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1413,7 +1417,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 96;
+				CURRENT_PROJECT_VERSION = 97;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1439,7 +1443,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 96;
+				CURRENT_PROJECT_VERSION = 97;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

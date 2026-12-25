@@ -27,8 +27,8 @@ struct NewsScene: View {
         .modifier(NewsStage())
         .task(id: isActive) {
             guard isActive, !showsHint else { return }
-            // Se ofrece tocar cuando ya hay algo que tocar: el encargo primero se escribe y se busca.
-            try? await Task.sleep(for: .seconds(reduceMotion ? 0 : feature == .errands ? 4 : 0.9))
+            // Se ofrece tocar cuando ya hay algo que tocar: un encargo primero se escribe y se busca.
+            try? await Task.sleep(for: .seconds(reduceMotion ? 0 : feature == .errands || feature == .report ? 4 : 0.9))
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) { showsHint = true }
         }
@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .report: ReportScene(isActive: isActive, onTouch: touch)
         case .countdown: CountdownScene(isActive: isActive, onTouch: touch)
         case .late: LateScene(isActive: isActive, onTouch: touch)
         case .places: PlaceScene(isActive: isActive, onTouch: touch)
@@ -95,6 +96,105 @@ private extension View {
             .offset(y: isHere || reduceMotion ? 0 : 18)
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
+    }
+}
+
+// MARK: - Un pedido grande
+
+/// Un mensaje largo que se lee entero y vuelve contestado por partes. Cada parte se abre al tocarla.
+private struct ReportScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var lines = 0
+    @State private var done = 0
+    @State private var opened: Int?
+    private static let ask = ["Queremos ir al sur en febrero. Somos", "cinco, con dos niños y un perro. Nos", "gustaría un lago, cocinar ahí y gastar…"]
+    private static let parts = [
+        ("Dónde ir", "Un pueblo con playa de lago, a media hora del aeropuerto."),
+        ("Cuánto cuesta", "El arriendo y los pasajes, con el total para los cinco."),
+        ("Qué haría ahora", "Reservar esta semana la cabaña que acepta perros."),
+    ]
+    private static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(Self.ask.indices, id: \.self) { index in
+                    Text(Self.ask[index]).opacity(index < lines ? 1 : 0).offset(y: index < lines || reduceMotion ? 0 : 6)
+                }
+            }
+            .font(.footnote.weight(.medium)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Theme.Colors.actionGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .arrives(isHere, reduceMotion: reduceMotion)
+            .accessibilityElement(children: .combine)
+            // El alto ya cuenta con una parte abierta: abrir otra no mueve el resto.
+            VStack(spacing: 0) {
+                ForEach(Self.parts.indices, id: \.self) { index in
+                    if index > 0 { FocusDivider.row(46) }
+                    part(index)
+                }
+            }
+            .background(Theme.Colors.surface, in: Self.shape)
+            .frame(height: 172, alignment: .top)
+            .arrives(lines == Self.ask.count, 1, reduceMotion: reduceMotion)
+            .allowsHitTesting(done == Self.parts.count)
+        }
+        .frame(maxWidth: 320)
+        .task(id: isActive) { await play() }
+    }
+
+    private func part(_ index: Int) -> some View {
+        let (title, text) = Self.parts[index], isDone = index < done, isOpen = opened == index
+        return Button {
+            onTouch()
+            withAnimation(reduceMotion ? nil : .answer) { opened = isOpen ? nil : index }
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 12) {
+                    Image(systemName: isDone ? "checkmark.circle.fill" : "circle.dotted")
+                        .foregroundStyle(isDone ? Theme.Colors.focusAccent : Theme.Colors.textTertiary)
+                        .contentTransition(.symbolEffect(.replace)).frame(width: 20)
+                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(isDone ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
+                        .rotationEffect(.degrees(isOpen ? 180 : 0)).opacity(isDone ? 1 : 0)
+                }
+                if isOpen {
+                    Text(text).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 32).padding(.trailing, 12)
+                        .transition(.opacity)
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
+        .accessibilityIdentifier("scene.part")
+    }
+
+    private func play() async {
+        guard isActive, done < Self.parts.count else { return }
+        guard !reduceMotion else { return (isHere, lines, done, opened) = (true, Self.ask.count, Self.parts.count, 0) }
+        (isHere, lines, done, opened) = (true, 0, 0, nil)
+        for line in 1...Self.ask.count {
+            try? await Task.sleep(for: .milliseconds(line == 1 ? 450 : 330))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.35)) { lines = line }
+        }
+        for part in 1...Self.parts.count {
+            try? await Task.sleep(for: .milliseconds(part == 1 ? 900 : 620))
+            guard !Task.isCancelled else { return }
+            withAnimation(.answer) { done = part }
+        }
+        try? await Task.sleep(for: .milliseconds(380))
+        guard !Task.isCancelled else { return }
+        withAnimation(.answer) { opened = 0 }
     }
 }
 

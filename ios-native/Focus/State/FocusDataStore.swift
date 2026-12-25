@@ -8353,9 +8353,9 @@ final class FocusDataStore: ObservableObject {
 
     /// Lo anota y empieza a averiguarlo. `nil` si no cabe otro o no se pudo guardar.
     @discardableResult
-    func takeErrand(_ request: String, now: Date = NovaResponder.referenceNow) -> Errand? {
+    func takeErrand(_ request: String, from message: String? = nil, now: Date = NovaResponder.referenceNow) -> Errand? {
         var taken: Errand?
-        guard updateErrands({ taken = Errands.add(request, to: &$0, now: now) }), let taken else { return nil }
+        guard updateErrands({ taken = Errands.add(request, message: message, to: &$0, now: now) }), let taken else { return nil }
         // «Te aviso» depende del permiso: se pide cuando la persona acaba de dejar algo.
         if schedulesNotifications { Task { await LocalNotificationService.shared.requestAuthorization() } }
         workOnErrands(now: now)
@@ -8376,9 +8376,9 @@ final class FocusDataStore: ObservableObject {
     }
 
     /// Lo mismo otra vez, o pedido de otra forma.
-    func repeatErrand(_ id: UUID, as text: String? = nil, now: Date = NovaResponder.referenceNow) {
+    func repeatErrand(_ id: UUID, as text: String? = nil, from message: String? = nil, now: Date = NovaResponder.referenceNow) {
         let before = errands.first { $0.id == id }?.attempt?.id
-        guard updateErrands({ Errands.restart(id, with: text, in: &$0, now: now) }) else { return }
+        guard updateErrands({ Errands.restart(id, with: text, message: message, in: &$0, now: now) }) else { return }
         // Lo que iba en camino con el pedido anterior ya no sirve.
         if before != nil, before == errandInHand { stopErrandTask() }
         workOnErrands(now: now)
@@ -9400,11 +9400,15 @@ final class FocusDataStore: ObservableObject {
                 }
                 // «Búscame un regalo»: tampoco es algo que recordar. Va a su lista y se trabaja aparte.
                 if Errands.isErrand(key: key) {
+                    // El asistente lo resume: si escribió mucho para un solo encargo, va también entero, con todas sus condiciones.
+                    let isAlone = actions.filter { if case .saveMemory(let other, _, _) = $0 { return Errands.isErrand(key: other) } else { return false } }.count == 1
+                    let message = isAlone && PhotoNote.parse(userText) == nil ? userText : nil
                     // Contestó lo que faltaba o le agregó algo («del 10 al 14»): sigue el mismo, con todo.
-                    if let asked = Errands.named(key, in: errands), AboutMe.fold(asked.request) != AboutMe.fold(Errands.tidy(value)) {
-                        repeatErrand(asked.id, as: value)
+                    if let asked = Errands.named(key, in: errands),
+                       asked.outcome == nil ? !Errands.isSame(asked, value, message: message) : AboutMe.fold(asked.request) != AboutMe.fold(Errands.tidy(value)) {
+                        repeatErrand(asked.id, as: value, from: message)
                         taken.append(errands.first { $0.id == asked.id }?.title ?? asked.title)
-                    } else if let errand = takeErrand(value) { taken.append(errand.title) }
+                    } else if let errand = takeErrand(value, from: message) { taken.append(errand.title) }
                     else {
                         outcome.leftOut.append(Errands.hasRoom(errands) ? "No pude anotar ese encargo en este iPhone. Libera espacio e inténtalo de nuevo."
                             : "Ya tienes \(Errands.limit) encargos en la pestaña Focus. Quita uno para dejarme otro.")

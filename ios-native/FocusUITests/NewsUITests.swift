@@ -23,13 +23,28 @@ final class NewsUITests: FocusUITestCase {
         attachment.name = title; attachment.lifetime = .keepAlways; add(attachment)
     }
 
+    /// Hasta dónde llega de verdad lo dibujado en una franja: las medidas de accesibilidad decían que la página
+    /// estaba entera, y en la foto se veía más chica.
+    private func drawnEnd(of frame: CGRect) throws -> CGFloat {
+        let screen = try XCTUnwrap(app.screenshot().image.cgImage), width = app.windows.firstMatch.frame.width, scale = CGFloat(screen.width) / width
+        let crop = try XCTUnwrap(screen.cropping(to: CGRect(x: 0, y: frame.midY * scale, width: width * scale, height: max(frame.height * 0.3 * scale, 4)).integral))
+        var pixels = [UInt8](repeating: 0, count: crop.width * crop.height)
+        let context = try XCTUnwrap(CGContext(data: &pixels, width: crop.width, height: crop.height, bitsPerComponent: 8, bytesPerRow: crop.width,
+                                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+        let last = (0..<crop.width).last { column in
+            (0..<crop.height).contains { abs(Int(pixels[$0 * crop.width + column]) - Int(pixels[$0 * crop.width + crop.width - 1])) > 100 }
+        }
+        return CGFloat(try XCTUnwrap(last)) / scale
+    }
+
     private func waitUntilSelected(_ element: XCUIElement, line: UInt = #line) {
         let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 20), .completed, line: line)
     }
 
     /// Quien se saltó varias las ve todas, tocando cada ejemplo, y puede ir directo a la que quiera.
-    func testEveryExampleAnswers() {
+    func testEveryExampleAnswers() throws {
         launch(["--whats-new=76", "--whats-new-until=89"])
         XCTAssertTrue(element("news.look").waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertEqual(element("news.index").label, "Novedad 1 de 11")
@@ -96,9 +111,10 @@ final class NewsUITests: FocusUITestCase {
             Thread.sleep(forTimeInterval: 1)
             XCTAssertEqual(element("news.index").label, count)
             shot("Novedades, directo a \(title)")
+            // La página queda de frente y a todo el ancho, no como cuando va pasando.
+            let name = element(id).frame
+            XCTAssertEqual(try drawnEnd(of: name), name.maxX, accuracy: 9, "\(title) quedó dibujada de otro tamaño")
         }
-        // La página queda de frente y a todo el ancho, no como cuando va pasando.
-        XCTAssertGreaterThan(option("scene.opinion", 1).frame.maxX, app.windows.firstMatch.frame.width - 45)
         // Se cierra antes del final: dice dónde quedaron las demás.
         element("news.close").tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Las demás quedan en Ajustes'")).firstMatch.waitForExistence(timeout: 10))
@@ -188,6 +204,21 @@ final class NewsUITests: FocusUITestCase {
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Hecho'"), object: step)
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 20), .completed)
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Las demás quedan'")).firstMatch.exists, "Eso es para quien actualizó")
+    }
+
+    /// Un pedido grande: se escribe solo, vuelve por partes y cada parte se abre al tocarla.
+    func testTheReportExample() {
+        launch(["--whats-new=96", "--whats-new-until=97"])
+        XCTAssertTrue(element("news.report").waitForExistence(timeout: 30), app.debugDescription)
+        waitUntilSelected(option("scene.part", 0))
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Pedido grande: contestado")
+        option("scene.part", 2).tap()
+        waitUntilSelected(option("scene.part", 2))
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == false"), object: option("scene.part", 0))
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 20), .completed, "Se abre una a la vez")
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Pedido grande: otra parte")
     }
 
     /// Cuánto falta: la hora avanza sola hasta que empieza, cada toque la adelanta, y los días de arriba se eligen.

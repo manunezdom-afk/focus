@@ -19,7 +19,10 @@ enum NovaService {
 
     /// Lo que el servidor acepta en un mensaje, contado como lo cuenta él
     /// (`utf16`). Son unos cuatro minutos de dictado.
-    static let maximumMessageLength = 4000
+    /// Lo mismo que acepta el servidor (`MESSAGE_LENGTH`): unas cuatro páginas (pedido del dueño, 25-12-2026).
+    static let maximumMessageLength = 12_000
+    /// Un pedido con los ajustes que se le van sumando (`REQUEST_LENGTH`).
+    static let maximumRequestLength = 16_000
     /// Cambios que puede traer una respuesta (`NOVA_MAX_ACTIONS` en el servidor).
     static let maximumActions = 30
 
@@ -122,12 +125,12 @@ enum NovaService {
 
         static func appending(_ message: String, to originalRequest: String) -> String? {
             let combined = originalRequest + "\n" + message
-            return combined.utf16.count <= maximumMessageLength ? combined : nil
+            return combined.utf16.count <= maximumRequestLength ? combined : nil
         }
 
         init?(id: String, originalRequest: String, actions: [BackendAction]) {
             guard !id.isEmpty, id.count <= 128, !originalRequest.isEmpty,
-                  originalRequest.utf16.count <= maximumMessageLength,
+                  originalRequest.utf16.count <= maximumRequestLength,
                   !actions.isEmpty, actions.count <= maximumActions else { return nil }
             let encoded = actions.compactMap(PendingCalendarAction.init)
             guard encoded.count == actions.count else { return nil }
@@ -340,6 +343,9 @@ enum NovaService {
             throw NovaServiceError.completedRetryableRequest(requestID: requestID)
         case 429:
             throw rateLimitError(from: data)
+        case 400, 413, 422:
+            // El servidor dice qué pasó y qué hacer: antes salía «Algo no salió como esperaba» para todo.
+            throw explanation(in: data).map(NovaServiceError.refused) ?? .server(status: http.statusCode)
         case 502:
             throw NovaServiceError.badLLMOutput
         case 503:
@@ -393,6 +399,12 @@ enum NovaService {
                 }
             }
         }
+    }
+
+    private static func explanation(in data: Data) -> String? {
+        struct Refusal: Decodable { let message: String? }
+        let said = (try? jsonDecoder.decode(Refusal.self, from: data))?.message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return said.isEmpty ? nil : said
     }
 
     private static func refusal(in data: Data) -> String? {
@@ -486,20 +498,12 @@ enum NovaService {
 
     static func errand(_ input: ErrandRequest, session: URLSession, runtimeCheck: RuntimeCheck, courier: @autoclosure () -> ErrandCourier,
                        timezone: TimeZone = .current) async throws -> Errand.Answer {
-        struct Payload: Encodable {
-            let mode = "errand"
-            let clientNow: Int, clientTimezone: String, request: String, userMemories: [String]
-            let shown: [String]?, known: Errand.Watch?
-        }
         let errand = input.errand, kind = input.attempt.kind
         let deadline = ProcessInfo.processInfo.systemUptime + 57
         do {
             try await requireOpenAIChatRuntime(session: session, deadline: deadline, requiresReview: false, check: runtimeCheck)
             try Task.checkCancellation()
-            let body = try jsonEncoder.encode(Payload(
-                clientNow: Int(input.now.timeIntervalSince1970 * 1000), clientTimezone: timezone.identifier,
-                request: errand.request, userMemories: input.userMemories,
-                shown: kind == .more ? errand.options.suffix(12).map(\.title) : nil, known: kind == .check ? errand.watch : nil))
+            let body = try errandBody(input, timezone: timezone)
             var request = URLRequest(url: FocusConfig.apiOrigin.appendingPathComponent("api/focus-assistant"))
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -525,6 +529,22 @@ enum NovaService {
         } catch is URLError {
             throw ErrandProblem.offline
         }
+    }
+
+    static func errandBody(_ input: ErrandRequest, timezone: TimeZone = .current) throws -> Data {
+        struct Payload: Encodable {
+            let mode = "errand"
+            let clientNow: Int, clientTimezone: String, request: String, userMemories: [String]
+            let shown: [String]?, known: Errand.Watch?
+            /// Lo que escribió entero, y que esta app sabe mostrar una investigación completa.
+            let details: String?, report: Bool?
+        }
+        let errand = input.errand, kind = input.attempt.kind
+        return try jsonEncoder.encode(Payload(
+            clientNow: Int(input.now.timeIntervalSince1970 * 1000), clientTimezone: timezone.identifier,
+            request: errand.request, userMemories: input.userMemories,
+            shown: kind == .more ? errand.options.suffix(12).map(\.title) : nil, known: kind == .check ? errand.watch : nil,
+            details: kind == .find ? errand.details : nil, report: kind == .find ? true : nil))
     }
 
     static func errandAnswer(in data: Data, status: Int) throws -> Errand.Answer {
@@ -714,6 +734,8 @@ enum NovaServiceError: Error, LocalizedError {
     case encoding(Error)
     case decoding(Error)
     case server(status: Int)
+    /// El servidor no aceptó el pedido y explicó por qué, en palabras para la persona.
+    case refused(String)
 
     /// True cuando el error es "esperable" y la app debería usar el
     /// `NovaResponder` local con un mensaje sutil.
@@ -729,7 +751,7 @@ enum NovaServiceError: Error, LocalizedError {
     /// al parser local con una nota humana.
     var canFallbackToLocal: Bool {
         switch self {
-        case .emptyMessage, .messageTooLong, .runtimeUpdating:
+        case .emptyMessage, .messageTooLong, .runtimeUpdating, .refused:
             return false
         default:
             return true
@@ -758,6 +780,7 @@ enum NovaServiceError: Error, LocalizedError {
         case .encoding:            return "No pude armar tu solicitud. Vuelve a intentarlo."
         case .decoding:            return "No pude leer la respuesta. Vuelve a intentarlo."
         case .server:              return "Algo no salió como esperaba. Vuelve a intentarlo en un momento."
+        case .refused(let said):   return said
         }
     }
 
@@ -784,7 +807,7 @@ enum NovaServiceError: Error, LocalizedError {
             return "Falló la conexión con el asistente — usé el modo local de respaldo. Revisa tu internet y vuelve a intentarlo."
         case .badLLMOutput, .server, .invalidResponse, .encoding, .decoding:
             return "No pude contactar al asistente — usé el modo local de respaldo. Vuelve a intentarlo en un momento."
-        case .emptyMessage, .messageTooLong, .runtimeUpdating:
+        case .emptyMessage, .messageTooLong, .runtimeUpdating, .refused:
             return ""  // No aplica: estos no hacen fallback.
         }
     }
@@ -809,6 +832,7 @@ enum NovaServiceError: Error, LocalizedError {
         case .encoding:            return "encoding"
         case .decoding:            return "decoding"
         case .server(let s):       return "server(status=\(s))"
+        case .refused:             return "refused"
         }
     }
 }

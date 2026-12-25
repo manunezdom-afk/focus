@@ -175,7 +175,8 @@ final class HomePriorityUITests: FocusUITestCase {
         field.tap()
         field.typeText(title)
         let priority = element("task.priority")
-        for _ in 0..<3 where !priority.isHittable { app.swipeUp() }
+        // Con el teclado abierto, en un iPhone chico `swipeUp` parte sobre las teclas y no mueve nada.
+        for _ in 0..<5 where !priority.isHittable { scroll(app) }
         XCTAssertTrue(priority.isHittable)
         priority.tap()
         let high = app.buttons["Alta"].firstMatch

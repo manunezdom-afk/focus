@@ -1,14 +1,14 @@
 import XCTest
 
-/// Un día sin nada en la agenda, como lo vive una persona: ve qué puede avanzar, qué viene y qué pedir.
+/// Un día sin nada en la agenda, como lo vive una persona: despejado, con qué avanzar, qué viene y qué pedir.
 /// Lo que contesta el servidor es inventado.
 final class QuietDayUITests: FocusUITestCase {
     private let app = XCUIApplication()
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    private func launch(_ arguments: [String] = []) {
-        app.launchArguments = ["--ui-testing", "--reset-fixture", "--nova-preview-flow", "--nova-preview-delay=0.3", "--home-preview=free"] + arguments
+    private func launch(_ arguments: [String] = [], day: String = "free") {
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--nova-preview-flow", "--nova-preview-delay=0.3", "--home-preview=\(day)"] + arguments
         app.launch()
         XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
         XCTAssertTrue(element("today.quiet.title").waitForExistence(timeout: 20), app.debugDescription)
@@ -73,9 +73,10 @@ final class QuietDayUITests: FocusUITestCase {
 
     func testAskingForSomethingToDoBecomesAnErrand() {
         launch()
+        // Va sobre la barra: se ve sin bajar.
         let outing = element("nova.starter.outing")
-        reveal(outing)
-        shot("Lo que viene y lo que puede pedir")
+        XCTAssertTrue(outing.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 0.8)
         outing.tap()
         let field = element("errand.field")
         XCTAssertTrue(field.waitForExistence(timeout: 20), app.debugDescription)
@@ -103,8 +104,55 @@ final class QuietDayUITests: FocusUITestCase {
             app.terminate()
             launch(arguments)
             shot("Un día libre, \(name)")
-            reveal(element("nova.starter.outing"))
+            reveal(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'today.coming.' AND label CONTAINS 'Reunión de equipo'")).firstMatch)
             shot("Más abajo, \(name)")
         }
+    }
+
+    /// Lo de hoy ya pasó: un título, tres líneas de mañana y qué pedir. Nada más.
+    func testADayThatIsOverStaysClear() {
+        launch(day: "over")
+        XCTAssertEqual(element("today.quiet.title").label, "Ya no te queda nada hoy")
+        XCTAssertFalse(element("today.quiet.detail").exists)
+        XCTAssertEqual(element("today.coming.title").label, "Mañana", "El día se dice una vez")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'today.coming.'")).count, 3)
+        for title in ["Puedes pedirme", "Crear tarea", "Crear evento"] {
+            XCTAssertFalse(app.descendants(matching: .any)[title].firstMatch.exists, title)
+        }
+        let ask = element("nova.starter.outing"), input = app.textViews["capture.input"]
+        XCTAssertTrue(ask.isHittable)
+        shot("Ya pasó todo")
+        // Al escribir, las ideas dejan su lugar; sin nada escrito, vuelven.
+        input.tap()
+        waitUntilGone(ask)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "Sin teclado en pantalla no hay qué bajar")
+        shot("Escribiendo")
+        app.swipeDown()
+        XCTAssertTrue(ask.waitForExistence(timeout: 20), app.debugDescription)
+        element("nova.starter.day").tap()
+        waitUntilGone(ask)
+        shot("Planear mi día, pedido")
+    }
+
+    /// Con algo importante y la agenda libre, cada tarea se ve una sola vez.
+    func testWhatIsImportantIsNotRepeatedBelow() {
+        launch(day: "one")
+        XCTAssertTrue(app.staticTexts["Lo importante"].waitForExistence(timeout: 20))
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cerrar la propuesta'"))
+        XCTAssertEqual(row.count, 1, app.debugDescription)
+        // En iOS 17 el texto de un botón también se cuenta aparte: repetido sería el que está en otro lugar.
+        let texts = app.staticTexts.matching(NSPredicate(format: "label == 'Cerrar la propuesta'")).allElementsBoundByIndex
+        XCTAssertTrue(texts.allSatisfy { row.firstMatch.frame.contains($0.frame) }, app.debugDescription)
+        XCTAssertFalse(element("today.decision").exists)
+        XCTAssertTrue(element("nova.starter.outing").exists)
+        shot("Libre, con algo importante")
+    }
+
+    func testAnEmptyWeekInvitesToTellIt() {
+        launch(day: "quiet")
+        XCTAssertEqual(element("today.quiet.detail").label, "Cuéntame qué tienes que hacer y lo ordeno contigo.")
+        XCTAssertFalse(element("today.coming.title").exists)
+        XCTAssertTrue(element("nova.starter.outing").exists)
+        shot("Una semana en blanco")
     }
 }
