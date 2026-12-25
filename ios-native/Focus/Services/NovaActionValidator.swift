@@ -71,7 +71,7 @@ enum NovaActionValidator {
     static func isDestructive(_ action: BackendAction) -> Bool {
         switch action {
         // Dejar de seguir un tema no pierde nada: basta con volver a pedirlo.
-        case .forgetMemory(let key): return !FollowedTopics.isTopic(key: key) && !Errands.isErrand(key: key)
+        case .forgetMemory(let key): return !FollowedTopics.isTopic(key: key) && !Errands.isErrand(key: key) && !FocusMode.isMode(key: key)
         case .deleteEvent, .deleteTask: return true
         default: return false
         }
@@ -529,6 +529,7 @@ enum NovaMemoryPrivacy {
     static func isSensitive(key: String, value: String) -> Bool {
         // «Universidad Católica (equipo)» es fútbol: elegido para seguirlo, no cuenta nada delicado de ella.
         if FollowedTopics.isTopic(key: key), FollowedTopics.read(value).kind != .otro { return isSecret(value) }
+        if FocusMode.isMode(key: key) { return isSecret(value) }
         // «Búscame un psicólogo en Ñuñoa»: lo pidió ella y se queda en su lista. Una clave no viaja nunca.
         if Errands.isErrand(key: key) { return isSecret(value) }
         guard AboutTopic.named(in: key) == .ocupacion, has(#"^(?:estudias|trabajas|eres)\b"#, value) else { return isSensitive(key + " " + value) }

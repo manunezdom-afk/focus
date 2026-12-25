@@ -138,7 +138,7 @@ struct PhotoCaptureView: View {
                     .buttonStyle(FocusPrimaryButtonStyle())
                     .accessibilityIdentifier("photo.send")
                     .padding(.horizontal, 20).padding(.vertical, 12)
-                    .background(.bar)
+                    .focusBottomFade()
                 }
             }
             .navigationTitle("Desde una foto")

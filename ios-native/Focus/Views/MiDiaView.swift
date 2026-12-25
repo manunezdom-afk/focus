@@ -42,11 +42,14 @@ struct MiDiaView: View {
         }
     }
 
+    /// De vacaciones, las tareas esperan en su pestaña.
+    private var mode: FocusMode? { store.mode(on: homeNow) }
+
     private var priorityPlan: HomePriorityPlan {
         HomePriorityPlanner.makePlan(
-            tasks: store.tasks,
+            tasks: mode?.hidesTasks == true ? [] : store.tasks,
             events: store.events + store.systemEvents,
-            suggestions: store.settings.smartSuggestionsEnabled ? store.pendingSuggestions : [], now: homeNow
+            suggestions: store.settings.smartSuggestionsEnabled && mode == nil ? store.pendingSuggestions : [], now: homeNow
         )
     }
 
@@ -222,6 +225,7 @@ struct MiDiaView: View {
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Theme.Colors.textSecondary)
                             .accessibilityIdentifier("today.date")
+                        if let mode = store.mode { ModeChip(mode: mode, surface: "today") { nav.openModes(mode) }.padding(.top, 4) }
                         #if DEBUG
                         HilanteQABadge()
                         #endif
@@ -235,6 +239,7 @@ struct MiDiaView: View {
                     if offersGuestData { GuestDataOffer(count: store.guestOffer) }
                     else if asksAboutCalendarUse { CalendarUseQuestion() }
                     else if offersDayNotes { DayNotesInvitation(surface: "today") }
+                    if !captureFocused && !feedbackNeedsAttention { ModeOffers(surface: "today", now: homeNow) }
                     birthdayCards(leading: true)
 
                     if showsFirstSteps && !captureFocused {
@@ -359,6 +364,8 @@ struct MiDiaView: View {
                     Menu {
                         Button("Nueva tarea", systemImage: "checkmark.circle") { showNewTask = true }
                         Button("Nuevo evento", systemImage: "calendar.badge.plus") { showNewEvent = true }
+                        Divider()
+                        Button(store.mode == nil ? "Vacaciones, pruebas o calma" : "Cambiar de modo", systemImage: store.mode?.kind.symbol ?? "beach.umbrella") { nav.openModes(store.mode) }
                     } label: { Image(systemName: "plus") }
                     .accessibilityLabel("Crear").accessibilityIdentifier("today.new")
                 }
@@ -421,7 +428,7 @@ struct MiDiaView: View {
     }
 
     private var isCovered: Bool {
-        nav.showSettings || nav.showNews || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil
+        nav.showSettings || nav.showNews || nav.modeSheet != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil
     }
 
     private func saveTask(_ task: FocusTask, editing: Bool = false) -> Bool {

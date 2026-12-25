@@ -300,6 +300,10 @@ struct AjustesView: View {
                 LabeledContent("Cumpleaños", value: count == 0 ? "" : "\(count)")
             }
             .accessibilityIdentifier("settings.birthdays")
+            NavigationLink { ModeView(start: store.mode, onTell: nav.write) } label: {
+                LabeledContent("Modo", value: store.mode?.kind.name ?? "")
+            }
+            .accessibilityIdentifier("settings.mode")
         }
     }
 

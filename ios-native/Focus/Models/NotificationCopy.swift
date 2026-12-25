@@ -774,17 +774,20 @@ struct MorningSummary: Equatable, Identifiable {
     /// que la app muestra, sin repetidas. A quien no lo pidió no se le avisa de un día vacío.
     static func plan(events: [FocusEvent], tasks: [FocusTask], minutes: Int, name: String?, style: NovaPersonality,
                      now: Date, calendar: Calendar = .current, days: Int = daysAhead,
-                     locale: Locale = .current, skippingEmptyDays: Bool = false) -> [MorningSummary] {
-        let time = clamp(minutes)
+                     locale: Locale = .current, skippingEmptyDays: Bool = false, mode: FocusMode? = nil) -> [MorningSummary] {
         let today = calendar.startOfDay(for: now)
         var result: [MorningSummary] = []
         for offset in 0...max(days, 1) where result.count < days {
-            guard let day = calendar.date(byAdding: .day, value: offset, to: today),
-                  let nextDay = calendar.date(byAdding: .day, value: 1, to: day),
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
+            // De vacaciones llega más tarde, sin tareas y solo si hay algo; con calma, no llega.
+            let mode = mode.flatMap { $0.covers(day, calendar: calendar) ? $0 : nil }
+            if mode?.kind == .calm { continue }
+            let time = clamp(mode?.summaryMinutes(minutes) ?? minutes)
+            guard let nextDay = calendar.date(byAdding: .day, value: 1, to: day),
                   let fire = calendar.date(bySettingHour: time / 60, minute: time % 60, second: 0, of: day),
                   fire > now else { continue }
-            let overview = overview(events: events, tasks: tasks, from: fire, day: day, nextDay: nextDay, calendar: calendar)
-            if skippingEmptyDays && overview.isEmpty { continue }
+            let overview = overview(events: events, tasks: mode?.hidesTasks == true ? [] : tasks, from: fire, day: day, nextDay: nextDay, calendar: calendar)
+            if (skippingEmptyDays || mode?.hidesTasks == true) && overview.isEmpty { continue }
             let parts = calendar.dateComponents([.year, .month, .day], from: day)
             let id = identifierPrefix + String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
             result.append(MorningSummary(id: id, fireDate: fire, text: NotificationCopy.summary(

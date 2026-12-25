@@ -471,6 +471,8 @@ struct FocusStartersView: View {
             .background(Theme.Colors.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.Colors.border, lineWidth: 1))
             .contentShape(Capsule())
+            // Con la letra más grande no cabría entero en la pantalla.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 

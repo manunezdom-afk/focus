@@ -294,6 +294,17 @@ extension View {
         frame(minWidth: minWidth, minHeight: 44).contentShape(Rectangle())
     }
 
+    /// El fondo de un botón fijo abajo: lo que pasa por debajo se desvanece en vez de cortarse.
+    func focusBottomFade() -> some View {
+        background {
+            Theme.Colors.background.overlay(alignment: .top) {
+                LinearGradient(colors: [Theme.Colors.background.opacity(0), Theme.Colors.background], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 18).offset(y: -18).allowsHitTesting(false)
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
     /// La opción tranquila junto a la principal («Ahora no», «Descartar»). La forma va
     /// dentro del botón: así se puede tocar entera.
     func focusQuietPill(fill: Color = Theme.Colors.surfaceHigh, wide: Bool, minHeight: CGFloat = 54) -> some View {

@@ -9,7 +9,8 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
     /// `series` ofrece seguir con algo de todos los días que está por acabarse.
     /// `goal` propone un rato para algo que la persona quiere lograr y `goalRecap` cuenta el domingo cómo fue.
     /// `connected` trae algo que vence hoy en otra app conectada y no está en Focus.
-    enum Kind: String, Codable { case morningBrief, scheduleTask, eveningWrap, moveOverdue, tightAgenda, eventReminder, habit, series, connected, goal, goalRecap }
+    /// `study` propone un rato para estudiar una prueba que viene.
+    enum Kind: String, Codable { case morningBrief, scheduleTask, eveningWrap, moveOverdue, tightAgenda, eventReminder, habit, series, connected, goal, goalRecap, study }
 
     /// `delivered` es un mensaje sin decisión pendiente. Los demás estados
     /// describen el ciclo de una propuesta.
@@ -75,7 +76,7 @@ enum HilanteInitiativePlanner {
         tasks: [FocusTask], events: [FocusEvent], now: Date, calendar: Calendar = .current, canRemind: Bool = false,
         name: String? = nil, habits: [PersonalHabits.Weekly] = [], lead: Int = reminderLead,
         endingSeries: [DailySeries] = [], about: AboutMe = AboutMe([]), connected: [ConnectedItem] = [],
-        goal: Goals.Step? = nil, goalRecap: String? = nil
+        goal: Goals.Step? = nil, goalRecap: String? = nil, study: StudyPlan.Step? = nil
     ) -> [HilanteInitiative] {
         let today = calendar.startOfDay(for: now), hours = about.hours(from: openingMinute, to: closingMinute)
         guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
@@ -118,6 +119,23 @@ enum HilanteInitiativePlanner {
                 "series-\(series.last.id.uuidString)-\(day)", .series,
                 "\(subject) «\(series.last.title)» de las \(clock(series.last.startTime, calendar)) \(when). ¿Agrego dos semanas más?",
                 proposal: .extendSeries(lastID: series.last.id), action: "Agregar 2 semanas"
+            ))
+        }
+
+        // Lo mismo no se ofrece dos veces: si ya anotó estudiar para esa prueba, se le agenda su tarea; y si hoy
+        // ya tiene un rato para eso, la tarea no se agenda otra vez.
+        let todays = events.filter { $0.status != .cancelled && calendar.isDate($0.startTime, inSameDayAs: now) }
+        let unplanned = dueToday.filter { task in
+            let isSame = StudyPlan.sameStudy(as: task.title)
+            return !todays.contains { isSame($0.title) }
+        }
+        let isNoted = study.map { dueToday.map(\.title).contains(where: StudyPlan.sameStudy(as: $0.block.title)) } == true
+        if let study, !isNoted {
+            let start = study.block.slot.start, at = clock(start, calendar)
+            result.append(make(
+                StudyPlan.proposalID(study.block, calendar: calendar), .study, StudyPlan.message(study.block, exam: study.exam, now: now, calendar: calendar),
+                proposal: .addHabit(title: study.block.title, start: start, end: study.block.slot.end, section: .estudio, isReminder: false, reminderOffsets: []),
+                action: calendar.isDate(start, inSameDayAs: now) ? "Agendar a las \(at)" : "Agendar mañana a las \(at)"
             ))
         }
 
@@ -164,7 +182,7 @@ enum HilanteInitiativePlanner {
         }
 
         // Un candidato por pendiente: si se descarta uno, el siguiente puede proponerse más tarde.
-        for slot in scheduleSlots(dueToday: about.keepsFree(today, calendar: calendar) ? [] : dueToday,
+        for slot in scheduleSlots(dueToday: about.keepsFree(today, calendar: calendar) ? [] : unplanned,
                                   agenda: agenda + about.busy(from: today, to: tomorrow, calendar: calendar), now: now,
                                   opening: hours.open, closing: closing, calendar: calendar) {
             let from = clock(slot.start, calendar), to = clock(slot.end, calendar)
@@ -265,7 +283,7 @@ enum HilanteInitiativePlanner {
                 && event.startTime.timeIntervalSince(now) > TimeInterval(minutes * 60)
         case .addHabit(let title, let start, let end, _, _, _):
             // Un rato libre deja de servir si algo lo ocupó; una costumbre es a esa hora igual.
-            if initiative.kind == .goal, let end, events.contains(where: { occupies($0, from: start, to: end) }) { return false }
+            if [.goal, .study].contains(initiative.kind), let end, events.contains(where: { occupies($0, from: start, to: end) }) { return false }
             // `events` trae también el día siguiente: la costumbre puede ser de mañana.
             let key = PersonalHabits.normalized(title)
             return start > now && !events.contains {

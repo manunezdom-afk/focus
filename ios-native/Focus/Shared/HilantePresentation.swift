@@ -750,6 +750,7 @@ enum HilantePresentationFixture {
                   store.novaMessages.last(where: { $0.role == .user })?.id == message.id else { return }
             store.isNovaTyping = false
             if PhotoNote.parse(text) != nil { return store.receiveNovaResult(invitation, userText: text) }
+            if let mode = mode(text) { return store.receiveNovaResult(mode, userText: text) }
             if args.contains("--nova-preview-city") { return store.receiveNovaResult(place(in: store), userText: text) }
             store.receiveNovaResult(result(mode: .chatWithAction, soon: soon), userText: soon == nil ? "Hoy tengo fútbol a las 21:00" : text)
         }
@@ -762,6 +763,35 @@ enum HilantePresentationFixture {
             mode: .proposal, proposedActions: [.addEvent(BackendEventCreate(title: "Cumpleaños de Sofía", timeString: "16:00", endTimeString: "19:00",
                 dateString: "2027-01-09", section: nil, icon: "event", reminderOffsets: nil, reminderNotes: nil, location: "Parque Central", notes: nil, subtitle: nil))],
             requestId: UUID().uuidString, followUpQuestion: "Encontré un cumpleaños en la foto; revísalo antes de guardarlo.")
+    }
+
+    /// Lo que contesta el servidor a «estoy de vacaciones hasta…» y «ya volví de vacaciones».
+    private static func mode(_ text: String) -> NovaService.Result? {
+        let asked = AboutMe.fold(text)
+        guard asked.contains("vacaciones"), !asked.contains("reparte") else { return nil }
+        let until = Calendar.current.date(byAdding: .day, value: 5, to: NovaResponder.referenceNow) ?? NovaResponder.referenceNow
+        let action = asked.contains("volvi") ? BackendAction.forgetMemory(key: "modo_vacaciones")
+            : .saveMemory(key: "modo_vacaciones", value: "hasta \(NovaTimeFormatter.formatISODate(from: until))", category: "preference")
+        return NovaService.Result(reply: "", actions: [action], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1, shouldAskUser: false,
+                                  mode: .chatWithAction, proposedActions: [], requestId: UUID().uuidString)
+    }
+
+    /// `--mode-preview=exams|vacation|back`: tres pruebas en la semana, de vacaciones desde ayer, o recién de vuelta. Todo inventado.
+    private static func previewMode(_ name: String, in store: FocusDataStore) {
+        let calendar = Calendar.current, day = calendar.startOfDay(for: Date())
+        NovaResponder.testReferenceDate = day.addingTimeInterval(10 * 3600)
+        func at(_ days: Int, _ hour: Double) -> Date { (calendar.date(byAdding: .day, value: days, to: day) ?? day).addingTimeInterval(hour * 3600) }
+        _ = store.addEvent(FocusEvent(title: "Almuerzo con Ana", startTime: at(0, 13), endTime: at(0, 14.5), section: .personal))
+        switch name {
+        case "exams":
+            for (title, days, hour) in [("Prueba de historia", 2, 8.5), ("Control 2 de física", 4, 10), ("Examen de inglés", 5, 9)] {
+                _ = store.addEvent(FocusEvent(title: title, startTime: at(days, hour), endTime: at(days, hour + 1.5), section: .estudio))
+            }
+        default:
+            for (title, days) in [("Pagar la luz", -2), ("Responder a Diego", -1), ("Comprar pan", 0)] { _ = store.addTask(FocusTask(title: title, priority: .alta, dueDate: at(days, 0))) }
+            _ = store.addEvent(FocusEvent(title: "Despertar", startTime: at(1, 7), endTime: at(1, 7), section: .personal, isReminder: true, reminderOffsets: [0], alarm: true))
+            store.previewMode(FocusMode(kind: .vacation, from: at(-5, 0), until: at(name == "back" ? -1 : 6, 0), calendar: calendar))
+        }
     }
 
     /// `--nova-preview-city`: «quiero ir a la playa» sin saber dónde vive, y sabiéndolo.
@@ -940,6 +970,9 @@ enum HilantePresentationFixture {
             }
             if args.contains("--desk-preview"), store.tasks.isEmpty, store.events.isEmpty { previewDesk(in: store) }
             if args.contains("--errand-preview"), store.errands.isEmpty { previewErrands(in: store) }
+            if let flag = args.first(where: { $0.hasPrefix("--mode-preview=") }), store.events.isEmpty {
+                previewMode(String(flag.dropFirst("--mode-preview=".count)), in: store)
+            }
             if args.contains("--reminders-off") { store.settings.remindersEnabled = false }
             if let flag = args.first(where: { $0.hasPrefix("--tip-soon=") }), !tipRequested {
                 tipRequested = true

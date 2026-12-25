@@ -74,6 +74,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published var showSettings = false
     /// Las novedades de una actualización.
     @Published var showNews = false
+    /// La hoja de los modos, y el que aparece elegido.
+    @Published var modeSheet: ModeSheet?
     /// Entró por un aviso, un widget o un enlace, o ya está escribiendo: no se le interrumpe.
     private(set) var cameForSomething = false
     /// Sube cada vez que se abre la pestaña Focus, aunque ya estuviera a la vista.
@@ -94,6 +96,7 @@ final class NavigationCoordinator: ObservableObject {
         cameForSomething = true
         showSettings = false
         showNews = false
+        modeSheet = nil
     }
 
     func openNova(prompt: String? = nil, segment: NovaSegment? = nil) {
@@ -147,6 +150,15 @@ final class NavigationCoordinator: ObservableObject {
     }
 
     func openSettings() { showSettings = true }
+    func openModes(_ start: FocusMode? = nil) { modeSheet = ModeSheet(start: start) }
+
+    /// Lo deja escrito en la barra de Hoy, para que la persona lo termine.
+    func write(_ text: String) {
+        clearTheWay()
+        selectedTab = .miDia
+        bar.text = text
+        pendingCaptureFocus = true
+    }
 
     func answer(_ ask: FocusAsk) {
         clearTheWay()
@@ -309,6 +321,13 @@ struct MainTabView: View {
             // El calendario ya se podía conectar antes: a quien lo tiene no se le anuncia.
             WhatsNewView(name: store.personName, seen: newsSeen, connectors: WhatsNew.includesConnections(seen: newsSeen) ? Connector.available.filter { $0 != .calendar || !store.showsPhoneCalendar } : [])
                 .environmentObject(nav)
+        }
+        .sheet(item: $nav.modeSheet) { sheet in
+            NavigationStack {
+                ModeView(start: sheet.start, onTell: nav.write)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { nav.modeSheet = nil }.accessibilityIdentifier("mode.close") } }
+            }
+            .environmentObject(nav)
         }
         .task { await offerNews() }
         .onChange(of: nav.selectedTab) { oldValue, newValue in

@@ -1,0 +1,109 @@
+import XCTest
+
+/// Los modos, como los usa una persona: aceptar el plan para sus pruebas, irse de vacaciones desde Hoy o
+/// conversando, y volver. Lo que contesta el servidor es inventado.
+final class ModesUITests: FocusUITestCase {
+    private let app = XCUIApplication()
+
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    private func launch(_ arguments: [String]) {
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--nova-preview-flow", "--nova-preview-delay=0.3"] + arguments
+        app.launch()
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
+    }
+
+    private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+
+    private func shot(_ title: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = title; attachment.lifetime = .keepAlways; add(attachment)
+    }
+
+    private func waitUntilGone(_ element: XCUIElement, line: UInt = #line) {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, app.debugDescription, line: line)
+    }
+
+    private func wait(_ element: XCUIElement, says text: String, line: UInt = #line) {
+        let found = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [found], timeout: 20), .completed, element.exists ? element.label : app.debugDescription, line: line)
+    }
+
+    func testAnExamWeekGetsItsStudyPlan() {
+        launch(["--mode-preview=exams"])
+        wait(element("today.mode.offer"), says: "Tienes 3 pruebas")
+        shot("Hoy ofrece el plan")
+        element("today.mode.offer.act").tap()
+        XCTAssertTrue(element("mode.block").waitForExistence(timeout: 20), app.debugDescription)
+        shot("Los ratos para estudiar")
+        let start = app.buttons["mode.start"]
+        XCTAssertTrue(start.label.contains("agendar"), start.label)
+        let all = start.label
+        element("mode.block").tap()
+        XCTAssertNotEqual(start.label, all, "Se puede dejar uno fuera")
+        start.tap()
+        wait(element("today.mode"), says: "Semana de pruebas")
+        XCTAssertFalse(element("today.mode.offer").exists)
+        shot("En semana de pruebas")
+        // «Deshacer» se va solo a los 10 segundos.
+        element("today.undo").tap()
+        waitUntilGone(element("today.mode"))
+        XCTAssertTrue(element("today.mode.offer").waitForExistence(timeout: 20), "Al deshacer vuelve a ofrecerlo")
+        element("today.mode.offer.dismiss").tap()
+        waitUntilGone(element("today.mode.offer"))
+    }
+
+    func testVacationsFromTodayAndBack() {
+        launch(["--mode-preview=vacation"])
+        wait(element("today.mode"), says: "Vacaciones")
+        XCTAssertFalse(app.staticTexts["Pagar la luz"].exists, "Las tareas esperan en su pestaña")
+        XCTAssertFalse(element("today.priority.header").exists)
+        shot("Hoy de vacaciones")
+        element("today.mode").tap()
+        XCTAssertTrue(element("mode.start").waitForExistence(timeout: 20))
+        shot("Cambiar o terminar")
+        XCTAssertTrue(element("mode.wakeUps").exists, "Tiene un despertador puesto")
+        openPage(until: element("mode.end"))
+        element("mode.end").tap()
+        waitUntilGone(element("today.mode"))
+        wait(element("today.mode.offer"), says: "Volviste de vacaciones")
+        XCTAssertTrue(element("today.priority.header").waitForExistence(timeout: 20), "Las tareas vuelven a Hoy")
+        shot("De vuelta")
+        element("today.mode.offer.act").tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tú: Volví de vacaciones'")).firstMatch.waitForExistence(timeout: 20))
+    }
+
+    func testTellingFocusInTheConversation() {
+        launch([])
+        openTab("Focus", in: app)
+        let input = app.textViews["nova.input"]
+        input.tap(); input.typeText("Estoy de vacaciones hasta el domingo")
+        app.buttons["nova.send"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'las tareas y las metas esperan'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        shot("Lo cuenta en la conversación")
+        app.buttons["nova.back"].tap()
+        wait(element("desk.mode"), says: "Vacaciones")
+        shot("La portada de vacaciones")
+    }
+
+    func testTheSheetIsReadableInDarkAndWithLargeText() {
+        for (name, arguments) in [("oscuro", ["--appearance=dark"]), ("letra grande", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])] {
+            launch(["--mode-preview=exams"] + arguments)
+            let act = element("today.mode.offer.act")
+            XCTAssertTrue(act.waitForExistence(timeout: 20))
+            shot("Oferta, \(name)")
+            act.tap()
+            XCTAssertTrue(element("mode.start").waitForExistence(timeout: 20))
+            shot("Hoja, \(name)")
+            openPage(until: element("mode.exams.list"))
+            shot("Hoja abajo, \(name)")
+            app.terminate()
+        }
+    }
+
+    private func openPage(until element: XCUIElement) {
+        for _ in 0..<6 where !element.exists || !element.isHittable { app.swipeUp(velocity: .slow) }
+        Thread.sleep(forTimeInterval: 0.6)
+    }
+}

@@ -5,6 +5,7 @@ import SwiftUI
 struct FocusDeskView: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
+    @EnvironmentObject private var nav: NavigationCoordinator
     @ObservedObject private var memory = NovaMemoryStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -41,13 +42,13 @@ struct FocusDeskView: View {
     /// Todo lo que cambia esta página.
     private struct Key: Equatable {
         let tasks: [FocusTask], events: [FocusEvent], phone: [FocusEvent], initiatives: [HilanteInitiative]
-        let notes: DayNoteBook, goals: GoalBook, birthdays: BirthdayBook, memories: [NovaMemory], settings: AppSettings
+        let notes: DayNoteBook, goals: GoalBook, birthdays: BirthdayBook, modes: ModeBook, memories: [NovaMemory], settings: AppSettings
         let isBusy: Bool, minute: Int
     }
 
     private var key: Key {
         Key(tasks: store.tasks, events: store.events, phone: store.systemEvents, initiatives: store.hilanteInitiatives,
-            notes: store.dayNotes, goals: store.goalBook, birthdays: store.birthdayBook, memories: memory.activeMemories, settings: store.settings,
+            notes: store.dayNotes, goals: store.goalBook, birthdays: store.birthdayBook, modes: store.modeBook, memories: memory.activeMemories, settings: store.settings,
             isBusy: store.isNovaTyping || store.novaPendingProposal != nil, minute: minute)
     }
 
@@ -66,6 +67,7 @@ struct FocusDeskView: View {
                 heading(content).id(Self.top)
                 if showsFeedback { NovaFeedbackView(showLatestReply: showsReply, tab: .nova) }
                 if !canAsk, store.novaAccountGateText == nil { AccountInvitation() }
+                ModeOffers(surface: "desk")
                 if !content.choices.isEmpty { decide(content.choices) }
                 if canAsk || !store.errands.isEmpty { ErrandsSection(onAsk: onAsk).id(ErrandsSection.anchor) }
                 if !content.notes.isEmpty { findings(content) }
@@ -124,6 +126,7 @@ struct FocusDeskView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("desk.title")
             Text(text.detail).font(.body).foregroundStyle(Theme.Colors.textSecondary)
+            if let mode = store.mode { ModeChip(mode: mode, surface: "desk") { nav.openModes(mode) }.padding(.top, 4) }
         }
         .fixedSize(horizontal: false, vertical: true)
     }

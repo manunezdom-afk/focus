@@ -31,6 +31,9 @@ enum FocusDesk {
             let why: String?
             if initiative.kind == .goal {
                 why = goals.first { $0.goal.block == title }.map { week($0) + "." } ?? withoutQuestion(initiative.message)
+            } else if initiative.kind == .study {
+                // «Tienes «Prueba de historia» el viernes.»
+                why = initiative.message.components(separatedBy: ". ").first.map { $0 + "." }
             } else {
                 why = "\(PersonalHabits.weekdayPlural(calendar.component(.weekday, from: start))) lo haces a esta hora."
             }

@@ -11,6 +11,7 @@ struct WhatsNewView: View {
     /// Lo que se anuncia. Queda fijo mientras la hoja está abierta, aunque se conecte algo.
     @State private var connectors: [Connector]
     @EnvironmentObject private var store: FocusDataStore
+    @EnvironmentObject private var nav: NavigationCoordinator
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -84,6 +85,7 @@ struct WhatsNewView: View {
                 case .feature(.goals): GoalsView()
                 case .feature(.topics): TopicsView()
                 case .feature(.birthdays): BirthdaysView()
+                case .feature(.modes): ModeView(start: store.mode, onTell: nav.write)
                 case .feature: AssistantStyleView()
                 }
             }
@@ -174,7 +176,7 @@ struct WhatsNewView: View {
         .padding(.horizontal, 20)
         .padding(.top, 12)
         .padding(.bottom, 6)
-        .background(.bar)
+        .focusBottomFade()
     }
 
     private func play() async {

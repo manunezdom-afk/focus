@@ -849,6 +849,8 @@ private struct BackendRequestPayload: Encodable {
     let birthdays = true
     /// Y dejarle algo a Focus para que lo averigüe aparte (`Errands`).
     let errands = true
+    /// Y cambiar de modo por unos días (`FocusMode`).
+    let modes = true
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -870,6 +872,7 @@ private struct BackendRequestPayload: Encodable {
         case topics
         case birthdays
         case errands
+        case modes
     }
 }
 

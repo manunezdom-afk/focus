@@ -3,8 +3,10 @@ import XCTest
 /// Al fallar guarda lo que se veía en el iPhone: en GitHub, donde corren iOS 17 y 18,
 /// es la única forma de saber qué pasó.
 class FocusUITestCase: XCTestCase {
-    /// Una pestaña, desde la barra de abajo. Con el Mac muy cargado el simulador pierde a veces el primer toque: se
-    /// comprueba que quedó elegida antes de seguir. Solo se repite la navegación, nunca algo que cambie datos.
+    /// Una pestaña, desde la barra de abajo. Con el Mac muy cargado el simulador a veces cancela el dedo a la mitad y la
+    /// app recibe un toque cancelado: se comprueba que quedó elegida antes de seguir. Solo se repite la navegación,
+    /// nunca algo que cambie datos. Si otro botón «no hace nada» en una prueba, se confirma en el registro del
+    /// simulador: `backboardd` dice «didn't see a previous touch down» en ese toque.
     func openTab(_ title: String, in app: XCUIApplication, line: UInt = #line) {
         let button = app.tabBars.buttons[title]
         XCTAssertTrue(button.waitForExistence(timeout: 20), "Falta la pestaña \(title)", line: line)

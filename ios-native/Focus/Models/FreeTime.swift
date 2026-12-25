@@ -28,16 +28,16 @@ enum FreeTime {
     static let dayCount = 7
     static let shortest = 30
 
-    static func days(events: [FocusEvent], tasks: [FocusTask], about: AboutMe, now: Date, calendar: Calendar) -> [Day] {
+    static func days(events: [FocusEvent], tasks: [FocusTask], about: AboutMe, now: Date, calendar: Calendar, count: Int = dayCount) -> [Day] {
         let today = calendar.startOfDay(for: now), hours = about.hours(from: 8 * 60, to: 22 * 60)
-        guard let limit = calendar.date(byAdding: .day, value: dayCount, to: today) else { return [] }
+        guard let limit = calendar.date(byAdding: .day, value: count, to: today) else { return [] }
         let active = events.filter { $0.status != .done && $0.status != .cancelled }
         // Un recordatorio no ocupa un rato. Sin término conocido, se cuenta una hora.
         let busy = (active.filter { $0.isReminder != true } + about.busy(from: today, to: limit, calendar: calendar))
             .map { (from: $0.startTime, to: $0.lastsUntil) }.sorted { $0.from < $1.from }
         let earliest = calendar.date(byAdding: .minute, value: 5, to: now).map { roundedUp($0, calendar) } ?? now
 
-        var days: [Day] = (0..<dayCount).compactMap { offset in
+        var days: [Day] = (0..<count).compactMap { offset in
             guard let day = calendar.date(byAdding: .day, value: offset, to: today),
                   let opening = calendar.date(bySettingHour: hours.open / 60, minute: hours.open % 60, second: 0, of: day),
                   let closing = calendar.date(bySettingHour: hours.close / 60, minute: hours.close % 60, second: 0, of: day) else { return nil }
@@ -116,7 +116,7 @@ enum FreeTime {
         switch priority { case .alta: return 0; case .media: return 1; case .baja: return 2 }
     }
 
-    private static func roundedUp(_ date: Date, _ calendar: Calendar) -> Date {
+    static func roundedUp(_ date: Date, _ calendar: Calendar) -> Date {
         let start = calendar.startOfDay(for: date), minutes = Int((date.timeIntervalSince(start) / 60).rounded(.up))
         return start.addingTimeInterval(TimeInterval((minutes + 14) / 15 * 15 * 60))
     }

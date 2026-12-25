@@ -20,6 +20,7 @@ enum WhatsNew {
 
     /// De lo más nuevo a lo más viejo.
     static let releases = [
+        Release(build: 86, features: [.modes]),
         Release(build: 85, features: [.errands]),
         Release(build: 84, features: [.desk]),
         Release(build: 83, features: [.birthdays]),
@@ -35,10 +36,11 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable {
-        case errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
 
         var title: String {
             switch self {
+            case .modes: return "Vacaciones o semana de pruebas"
             case .errands: return "Encárgame algo"
             case .desk: return "La pestaña Focus es nueva"
             case .birthdays: return "Me acuerdo de los cumpleaños"
@@ -53,6 +55,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .modes: return "Elige un modo por unos días y cambio cuánto te escribo, a qué hora y sobre qué. Antes de tus pruebas te busco los ratos para estudiar. Está en Hoy, en el botón +, o dime «estoy de vacaciones hasta el domingo»."
             case .errands: return "Un regalo, un precio, un trámite: lo busco en internet, reviso cada página y te aviso cuando esté. También puedo avisarte si algo cambia. Está en la pestaña Focus, o me lo pides conversando."
             case .desk: return "Abre con lo que tengo para ti: lo que hay para decidir, lo que te averigüé y lo que sigo de cerca. Aceptas con un toque, y la conversación está al lado."
             case .birthdays: return "Elige los que te importan desde tus contactos, o dime «mi hermana cumple el 12 de enero». Te aviso antes, con ideas para el regalo, y ese día."
@@ -67,6 +70,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .modes: return "beach.umbrella"
             case .errands: return "bag"
             case .desk: return "square.stack"
             case .birthdays: return "gift"
@@ -80,7 +84,7 @@ enum WhatsNew {
         }
 
         /// Lo demás ya está a la vista en las pestañas: ahí no hay nada que abrir.
-        var opensPage: Bool { [.birthdays, .topics, .goals, .style].contains(self) }
+        var opensPage: Bool { [.modes, .birthdays, .topics, .goals, .style].contains(self) }
     }
 
     /// La última build que tiene algo que contar.
@@ -89,7 +93,7 @@ enum WhatsNew {
     private static let connections = 63
     private static let key = "focus.v1.newsSeen"
     /// Más tarjetas que estas no se leen: lo más viejo queda en Ajustes › Novedades.
-    private static let limit = 8
+    static let limit = 8
 
     /// Lo que se perdió quien vio por última vez las novedades de la build `seen`.
     static func features(since seen: Int) -> [Feature] {
