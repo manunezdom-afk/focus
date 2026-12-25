@@ -31,6 +31,7 @@ enum FocusLocalStore {
         case trips = "focus.v2.trips"
         case goals = "focus.v2.goals"
         case birthdays = "focus.v2.birthdays"
+        case errands = "focus.v2.errands"
     }
 
     #if DEBUG
@@ -56,6 +57,11 @@ enum FocusLocalStore {
     static var hasUnassignedLegacyData: Bool {
         Key.allCases.contains { UserDefaults.standard.data(forKey: $0.rawValue) != nil }
             || UserDefaults.standard.data(forKey: "focus.v1.nova.memories") != nil
+    }
+
+    /// Archivos de paso, de todas las cuentas: cada uno lleva un nombre que solo conoce su dueña.
+    static func sideFolder(_ name: String) -> URL {
+        queue.sync { storageRoot.appendingPathComponent("paso", isDirectory: true).appendingPathComponent(name, isDirectory: true) }
     }
 
     private static func fileURL(_ key: Key) -> URL {

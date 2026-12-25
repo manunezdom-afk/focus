@@ -68,6 +68,15 @@ struct NovaView: View {
                 .onChange(of: nav.novaOpenings) { _, _ in
                     if !nav.conversing { withAnimation(turning) { proxy.scrollTo(FocusDeskView.top, anchor: .top) } }
                 }
+                .onChange(of: nav.errandOpenings, initial: true) { _, openings in
+                    guard openings > 0 else { return }
+                    (path, showMemory, showQuestions) = ([], false, false)
+                    // La portada recién aparece: se baja cuando ya está en su lugar.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(450))
+                        if !nav.conversing { withAnimation(turning) { proxy.scrollTo(ErrandsSection.anchor, anchor: .top) } }
+                    }
+                }
             }
             .background { FocusAmbientBackground() }
             .navigationTitle(AssistantBrand.displayName)
@@ -178,7 +187,7 @@ struct NovaView: View {
                     FocusStartersView(style: .chips, hidesStarters: !canAsk || isBusy || deskOffersStarters, onConversation: { nav.conversing = true }, onPick: pick)
                 }
             }
-            NovaCaptureField(text: $draft, identifier: "nova", placeholder: nav.conversing ? "Pregunta o pide un plan" : "Pídeme algo",
+            NovaCaptureField(text: $draft, identifier: "nova", placeholder: nav.conversing ? "Pregunta o pide un plan" : "Búscame, compara, agenda…",
                              onFocusChange: { writing = $0 }, onDictationChange: { dictating = $0 },
                              isCovered: nav.showSettings || showMemory || showQuestions || !path.isEmpty, quickSend: $quickSend) {
                 nav.bar.askedFrom = .nova
@@ -516,7 +525,7 @@ private struct NovaConversationEntry: View {
             // Pulsación larga: copiar o reportar la respuesta (guía 1.2).
             .contextMenu {
                 Button("Copiar", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = message.content
+                    UIPasteboard.general.string = WebLinks.spelledOut(in: message.content)
                 }
                 Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
                     openURL(HilanteReport.mailURL(for: message.content))
@@ -1123,9 +1132,10 @@ struct NovaFeedbackView: View {
                             .accessibilityIdentifier("capture.result.notes")
                     }
                 }
-                Button { nav.openNova() } label: {
+                let isErrand = store.isErrand(reply.id)
+                Button { if isErrand { nav.openErrands() } else { nav.openNova() } } label: {
                     HStack(spacing: 5) {
-                        Text("Ver la conversación")
+                        Text(isErrand ? "Ver lo que encontré" : "Ver la conversación")
                         Image(systemName: "arrow.up.right").font(.caption2.weight(.semibold))
                     }.font(.caption.weight(.medium)).focusTapTarget()
                 }

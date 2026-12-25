@@ -2173,6 +2173,39 @@ extension NovaExecutionTests {
         XCTAssertNotNil(store.novaErrorMessage)
     }
 
+    /// «Búscame un regalo»: queda como encargo y no como algo que recordar. Conversando también se sigue o se cancela.
+    func testLeavingAnErrandInTheConversation() throws {
+        let store = store()
+        store.settings.novaMemoryEnabled = false
+        func errand(_ key: String, _ value: String) -> BackendAction { .saveMemory(key: key, value: value, category: "preference") }
+        store.receiveNovaResult(response([errand("encargo_regalo_ana", "Un regalo para tu hermana Ana, hasta $20.000, le gusta el café")]),
+                                userText: "búscame un regalo para mi hermana ana, le gusta el café, hasta 20 mil")
+        XCTAssertNil(store.novaErrorMessage)
+        XCTAssertEqual(store.errands.map(\.title), ["Un regalo para tu hermana Ana, hasta $20.000"])
+        XCTAssertEqual(store.novaMessages.last?.content, "Me encargo: Un regalo para tu hermana Ana, hasta $20.000. Sigue con lo tuyo y te aviso cuando lo tenga.")
+        XCTAssertTrue(NovaMemoryStore.shared.activeMemories.allSatisfy { !$0.key.hasPrefix("encargo") })
+
+        // Cancelarlo no pide confirmar nada: se puede deshacer.
+        let key = try XCTUnwrap(Errands.lines(store.errands, now: Date()).first?.split(separator: ":").first.map(String.init))
+        store.receiveNovaResult(response([.forgetMemory(key: key)]), userText: "ya no busques el regalo")
+        XCTAssertNil(store.novaPendingProposal)
+        XCTAssertTrue(store.errands.isEmpty)
+        XCTAssertEqual(store.novaMessages.last?.content, "Cancelé «Un regalo para tu hermana Ana, hasta $20.000».")
+        XCTAssertTrue(store.undoChange(try XCTUnwrap(store.pendingChange)))
+        XCTAssertEqual(store.errands.count, 1)
+
+        // Lo que faltaba sigue el mismo encargo, con el pedido completo.
+        store.previewErrands([Errand(request: "Búscame un gimnasio con piscina", title: "Un gimnasio con piscina", createdAt: Date(), outcome: .question, summary: "¿En qué comuna lo buscas?")])
+        store.receiveNovaResult(response([errand("encargo_un_gimnasio_con_piscina", "Un gimnasio con piscina en Ñuñoa")]), userText: "en ñuñoa")
+        XCTAssertEqual(store.errands.map(\.request), ["Un gimnasio con piscina en Ñuñoa"])
+        XCTAssertEqual(store.errands.map(\.title), ["Un gimnasio con piscina"])
+        XCTAssertEqual(store.errands.first?.phase, .searching)
+        // Y si le agrega algo cuando ya va en camino, también es el mismo.
+        store.receiveNovaResult(response([errand("encargo_un_gimnasio_con_piscina", "Un gimnasio con piscina en Ñuñoa, abierto los domingos")]), userText: "que abra los domingos")
+        XCTAssertEqual(store.errands.map(\.request), ["Un gimnasio con piscina en Ñuñoa, abierto los domingos"])
+        XCTAssertEqual(store.novaMessages.last?.content, "Me encargo: Un gimnasio con piscina en Ñuñoa, abierto los domingos. Sigue con lo tuyo y te aviso cuando lo tenga.")
+    }
+
     func testAskingFocusToFollowATopicAndToStop() {
         let store = store()
         store.settings.novaMemoryEnabled = true

@@ -211,16 +211,20 @@ enum FocusDesk {
 
     // MARK: El saludo
 
-    /// «Dos decisiones y algo que te averigüé».
-    static func summary(decisions: Int, notes: [DayNote], follows: Bool) -> (title: String, detail: String) {
+    /// «Un encargo listo, dos decisiones y algo que te averigüé».
+    static func summary(decisions: Int, errands: [Errand] = [], notes: [DayNote], follows: Bool) -> (title: String, detail: String) {
         var parts: [String] = []
+        let open = errands.filter { !$0.closed }, ready = open.filter { $0.phase == .ready }.count
+        if ready > 0 { parts.append(ready == 1 ? "un encargo listo" : "\(number(ready)) encargos listos") }
+        else if open.contains(where: { [.question, .nothing, .cannot, .failed].contains($0.phase) }) { parts.append("novedades de tu encargo") }
         if decisions > 0 { parts.append(decisions == 1 ? "una decisión" : "\(number(decisions)) decisiones") }
         if !notes.isEmpty { parts.append(notes.allSatisfy { $0.source != nil } ? "algo que te averigüé" : notes.count == 1 ? "un mensaje" : "\(number(notes.count)) mensajes") }
         guard !parts.isEmpty else {
+            if open.contains(where: { $0.phase == .searching }) { return ("Estoy en eso", "Busco lo que me pediste. Puedes seguir con lo tuyo.") }
             return follows ? ("Todo al día", "Cuando vea algo que te sirva, te lo dejo aquí.")
                 : ("Trabajo para ti", "Te propongo qué hacer y cuándo, averiguo lo que te sirve y sigo de cerca lo que me pidas.")
         }
-        let text = parts.joined(separator: " y ")
+        let text = parts.count > 2 ? "\(parts.dropLast().joined(separator: ", ")) y \(parts[parts.count - 1])" : parts.joined(separator: " y ")
         return ("Esto tengo para ti", text.prefix(1).uppercased() + text.dropFirst())
     }
 

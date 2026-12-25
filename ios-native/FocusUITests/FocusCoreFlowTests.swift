@@ -3,6 +3,19 @@ import XCTest
 /// Al fallar guarda lo que se veía en el iPhone: en GitHub, donde corren iOS 17 y 18,
 /// es la única forma de saber qué pasó.
 class FocusUITestCase: XCTestCase {
+    /// Una pestaña, desde la barra de abajo. Con el Mac muy cargado el simulador pierde a veces el primer toque: se
+    /// comprueba que quedó elegida antes de seguir. Solo se repite la navegación, nunca algo que cambie datos.
+    func openTab(_ title: String, in app: XCUIApplication, line: UInt = #line) {
+        let button = app.tabBars.buttons[title]
+        XCTAssertTrue(button.waitForExistence(timeout: 20), "Falta la pestaña \(title)", line: line)
+        for _ in 0..<4 {
+            button.tap()
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: button)
+            if XCTWaiter.wait(for: [selected], timeout: 4) == .completed { return }
+        }
+        XCTFail("No se abrió la pestaña \(title)", line: line)
+    }
+
     override func record(_ issue: XCTIssue) {
         var issue = issue
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

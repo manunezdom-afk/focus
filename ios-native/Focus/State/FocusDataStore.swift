@@ -3,6 +3,8 @@ import Combine
 import Foundation
 import WidgetKit
 import CryptoKit
+import BackgroundTasks
+import UserNotifications
 
 /// Quick action que el usuario puede tocar en la pestaña Acciones de Nova.
 /// Cubre el ciclo del día (planificar / agregar / revisar / cerrar) más el
@@ -5109,6 +5111,23 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var goalBook = GoalBook()
     /// De quién no quiere olvidarse. Solo en este iPhone.
     @Published private(set) var birthdayBook = BirthdayBook()
+    /// Lo que la persona le dejó para averiguar en internet. Solo en este iPhone.
+    @Published private(set) var errands: [Errand] = []
+    /// Falta señal para seguir con ellos: se intenta solo.
+    @Published private(set) var errandsOffline = false
+    /// Qué parte de la pestaña Focus está a la vista: lo que llega ahí ya se está viendo.
+    enum ErrandSight { case away, desk, chat }
+    var errandSight = ErrandSight.away { didSet { if errandSight != .away { markErrandsSeen() } } }
+    private var errandTask: Task<Void, Never>?
+    /// El intento que va en camino. Sin él, la tarea solo espera para insistir.
+    private var errandInHand: UUID?
+    private var errandLeftAway = false
+    private var errandTries = 0
+    private var errandRejectedToken: String?
+    /// Cada cuánto se insiste sin señal, o si el servidor está en otra cosa.
+    static var errandPauses: [TimeInterval] = [3, 6, 12, 30]
+    /// Las pruebas miran qué se avisaría.
+    var announceErrand: (Errand, Date?) -> Void = { UNUserNotificationCenter.current().add(FocusAlerts.errandRequest($0, at: $1)) }
     private var tripsTask: Task<Void, Never>?
     private var dayNotesTask: Task<Void, Never>?
     /// Una sesión vencida se renueva al abrir la app: con ella no se insiste.
@@ -5120,8 +5139,8 @@ final class FocusDataStore: ObservableObject {
             if let reply = novaMessages.last, reply.role == .nova,
                !oldValue.contains(where: { $0.id == reply.id }),
                novaErrorMessage == nil, novaPendingProposal == nil,
-               // Un mensaje del día tiene su propia tarjeta en Hoy.
-               !dayNotes.notes.contains(where: { $0.id == reply.id }) {
+               // Un mensaje del día tiene su propia tarjeta en Hoy, y el encargo que llega con la pestaña Focus abierta ya se ve ahí.
+               !dayNotes.notes.contains(where: { $0.id == reply.id }), !(errandSight == .desk && isErrand(reply.id)) {
                 publishHomeReply(reply)
             } else if novaMessages.last?.id != oldValue.last?.id {
                 hideHomeReply(reason: .superseded)
@@ -5220,6 +5239,7 @@ final class FocusDataStore: ObservableObject {
     private var notificationRevision = UUID()
     private let novaTransport: (NovaService.Request) async throws -> NovaService.Result
     private let dayNotesTransport: (NovaService.DayNotesRequest) async throws -> [DayNoteDraft]
+    private let errandTransport: (NovaService.ErrandRequest) async throws -> Errand.Answer
     @Published private(set) var pendingSyncCount = 0
     @Published private(set) var localSaveError: String?
     @Published private(set) var notificationPermissionDenied = false
@@ -5261,8 +5281,10 @@ final class FocusDataStore: ObservableObject {
 
     init(syncTransport: FocusSyncTransport = .live, restoreAccount: Bool = true, schedulesNotifications: Bool = true,
          novaTransport: @escaping (NovaService.Request) async throws -> NovaService.Result = NovaService.send,
-         dayNotesTransport: @escaping (NovaService.DayNotesRequest) async throws -> [DayNoteDraft] = NovaService.dayNotes) {
+         dayNotesTransport: @escaping (NovaService.DayNotesRequest) async throws -> [DayNoteDraft] = NovaService.dayNotes,
+         errandTransport: @escaping (NovaService.ErrandRequest) async throws -> Errand.Answer = NovaService.errand) {
         self.dayNotesTransport = dayNotesTransport
+        self.errandTransport = errandTransport
         self.syncTransport = syncTransport
         self.novaTransport = novaTransport
         #if DEBUG
@@ -5283,6 +5305,8 @@ final class FocusDataStore: ObservableObject {
             if CommandLine.arguments.contains("--reset-fixture") {
                 FocusLocalStore.clearAll()
                 UserDefaults.standard.removeObject(forKey: Self.cityDeclinedKey)
+                // Como quien todavía no permite la IA, aunque otra prueba ya lo haya hecho en este simulador.
+                if CommandLine.arguments.contains("--ask-ai-consent") { NovaAIConsent.revoke() }
             }
         }
         #endif
@@ -5331,6 +5355,7 @@ final class FocusDataStore: ObservableObject {
         self.trips = FocusLocalStore.load([Trip].self, forKey: .trips) ?? []
         self.goalBook = FocusLocalStore.load(GoalBook.self, forKey: .goals) ?? GoalBook()
         self.birthdayBook = FocusLocalStore.load(BirthdayBook.self, forKey: .birthdays) ?? BirthdayBook()
+        self.errands = FocusLocalStore.load([Errand].self, forKey: .errands) ?? []
         self.settings = FocusLocalStore.load(AppSettings.self, forKey: .settings)
             ?? .defaults
 
@@ -5923,6 +5948,8 @@ final class FocusDataStore: ObservableObject {
             retryTask = nil
             syncState = .idle
             requestSync()
+            errandRejectedToken = nil
+            workOnErrands()
         }
     }
 
@@ -6007,6 +6034,9 @@ final class FocusDataStore: ObservableObject {
         trips = FocusLocalStore.load([Trip].self, forKey: .trips) ?? []
         goalBook = FocusLocalStore.load(GoalBook.self, forKey: .goals) ?? GoalBook()
         birthdayBook = FocusLocalStore.load(BirthdayBook.self, forKey: .birthdays) ?? BirthdayBook()
+        stopErrandTask()
+        withdrawErrandAlerts(errands)
+        errands = FocusLocalStore.load([Errand].self, forKey: .errands) ?? []
         let saved = FocusLocalStore.load(AppSettings.self, forKey: .settings)
         settings = saved ?? .defaults
         if saved == nil, let guestChoices { carryChoices(from: guestChoices) }
@@ -7229,6 +7259,7 @@ final class FocusDataStore: ObservableObject {
         let events: [FocusEvent]
         let tasks: [FocusTask]
         let birthday: Birthday?
+        let errand: Errand?
         /// Lo hizo el asistente: al deshacerlo, la conversación también lo dice.
         let fromAssistant: Bool
         let generation: UUID
@@ -7247,11 +7278,11 @@ final class FocusDataStore: ObservableObject {
     }
 
     /// Hay un solo «Deshacer» a la vez, el de lo último, y se ve en todas las pestañas.
-    private func keepUndo(_ text: String, events: [FocusEvent] = [], tasks: [FocusTask] = [], birthday: Birthday? = nil,
+    private func keepUndo(_ text: String, events: [FocusEvent] = [], tasks: [FocusTask] = [], birthday: Birthday? = nil, errand: Errand? = nil,
                           fromAssistant: Bool = false, seconds: TimeInterval = 10, accepted: AcceptedProposal? = nil) {
         // En el chat primero se lee el recibo: dura un poco más.
         let seconds = fromAssistant ? max(seconds, 20) : seconds
-        let receipt = ChangeReceipt(text: text, events: events, tasks: tasks, birthday: birthday, fromAssistant: fromAssistant,
+        let receipt = ChangeReceipt(text: text, events: events, tasks: tasks, birthday: birthday, errand: errand, fromAssistant: fromAssistant,
                                     generation: accountGeneration, expiresAt: Date().addingTimeInterval(seconds), accepted: accepted)
         pendingEventDeletion = nil
         pendingTaskDeletion = nil
@@ -7298,6 +7329,10 @@ final class FocusDataStore: ObservableObject {
             return false
         }
         if let birthday = receipt.birthday { restoreBirthday(birthday) }
+        if let errand = receipt.errand, !restoreErrand(errand) {
+            pendingChange = receipt
+            return false
+        }
         // Los del calendario del iPhone solo se habían dejado de mostrar.
         let hidden = receipt.events.filter { $0.effectiveSource != .local }
         let shown = hidden.filter { restoreSystemEvent($0) }
@@ -7809,7 +7844,7 @@ final class FocusDataStore: ObservableObject {
             events: Array(around.prefix(40)), tasks: Array(open.prefix(20)),
             // Lo que Focus propuso desde otra app acompaña a la conversación cuando la persona escribe, no a esto.
             history: novaMessages.filter { !offered.contains($0.id) }.suffix(20)
-                .map { .init(role: $0.role == .user ? .user : .assistant, content: $0.content, at: $0.timestamp) },
+                .map { .init(role: $0.role == .user ? .user : .assistant, content: WebLinks.removed(from: $0.content), at: $0.timestamp) },
             userMemories: (topic.map { [$0.line] } ?? []) + (settings.novaMemoryEnabled ? Birthdays.forNotes(birthdayBook, now: now, calendar: calendar) : []) + known,
             recent: dayNotes.notes.filter { $0.status != .scheduled }.sorted { $0.at < $1.at }.suffix(14).map(\.text),
             opinions: dayNotes.opinions ?? [],
@@ -8048,6 +8083,264 @@ final class FocusDataStore: ObservableObject {
         func day(_ person: Birthday) -> String { "\(person.day) de \(Birthdays.monthName(person.month))" }
         if people.count == 1 { return "Anoté el cumpleaños de \(people[0].who): \(day(people[0])). \(promise)" }
         return "Anoté \(people.count) cumpleaños: \(people.map { "\($0.who), \(day($0))" }.joined(separator: "; ")). \(promise)"
+    }
+
+    // MARK: - Encargos
+
+    /// Lo anota y empieza a averiguarlo. `nil` si no cabe otro o no se pudo guardar.
+    @discardableResult
+    func takeErrand(_ request: String, now: Date = NovaResponder.referenceNow) -> Errand? {
+        var taken: Errand?
+        guard updateErrands({ taken = Errands.add(request, to: &$0, now: now) }), let taken else { return nil }
+        // «Te aviso» depende del permiso: se pide cuando la persona acaba de dejar algo.
+        if schedulesNotifications { Task { await LocalNotificationService.shared.requestAuthorization() } }
+        workOnErrands(now: now)
+        return taken
+    }
+
+    /// El dato que faltaba.
+    func answerErrand(_ id: UUID, with text: String, now: Date = NovaResponder.referenceNow) {
+        let question = errands.first { $0.id == id }?.messageID, said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !said.isEmpty, updateErrands({ Errands.answer(id, with: said, in: &$0, now: now) }) else { return }
+        // Si la pregunta es lo último de la conversación, ahí también queda contestada: si no, seguiría
+        // esperando la respuesta y lo que traiga el encargo no se contaría.
+        if let question, novaMessages.last?.id == question {
+            novaMessages.append(NovaMessage(role: .user, content: said, timestamp: now))
+            persistNovaMessages()
+        }
+        workOnErrands(now: now)
+    }
+
+    /// Lo mismo otra vez, o pedido de otra forma.
+    func repeatErrand(_ id: UUID, as text: String? = nil, now: Date = NovaResponder.referenceNow) {
+        let before = errands.first { $0.id == id }?.attempt?.id
+        guard updateErrands({ Errands.restart(id, with: text, in: &$0, now: now) }) else { return }
+        // Lo que iba en camino con el pedido anterior ya no sirve.
+        if before != nil, before == errandInHand { stopErrandTask() }
+        workOnErrands(now: now)
+    }
+
+    func moreForErrand(_ id: UUID, now: Date = NovaResponder.referenceNow) {
+        if updateErrands({ Errands.lookForMore(id, in: &$0, now: now) }) { workOnErrands(now: now) }
+    }
+
+    /// Lo saca de la portada. Lo que vigila sigue abajo; lo demás se acaba, también si iba en camino.
+    @discardableResult
+    func closeErrand(_ id: UUID, fromAssistant: Bool = false) -> String? {
+        guard let errand = errands.first(where: { $0.id == id }) else { return nil }
+        let keepsWatching = errand.watch != nil && !errand.closed && !fromAssistant
+        guard updateErrands({ list in
+            guard let index = list.firstIndex(where: { $0.id == id }) else { return }
+            guard keepsWatching else { list.remove(at: index); return }
+            list[index].closed = true
+            list[index].seen = true
+        }) else { return nil }
+        if !keepsWatching, let attempt = errand.attempt, attempt.id == errandInHand {
+            stopErrandTask()
+            workOnErrands()
+        }
+        let done = keepsWatching ? "Sigo atento a" : errand.watch != nil ? "Dejé de vigilar" : errand.attempt?.kind == .find ? "Cancelé" : "Quité"
+        keepUndo("\(done) «\(errand.title)»", errand: errand, fromAssistant: fromAssistant)
+        return "\(done) «\(errand.title)»."
+    }
+
+    private func restoreErrand(_ errand: Errand) -> Bool {
+        guard updateErrands({ list in
+            if let index = list.firstIndex(where: { $0.id == errand.id }) { list[index] = errand } else { list.append(errand) }
+        }) else { return false }
+        workOnErrands()
+        return true
+    }
+
+    /// Una opción a la agenda, con su página para abrirla en ese momento.
+    @discardableResult
+    func scheduleErrand(_ option: Errand.Option, of errand: Errand, at slot: DateInterval, now: Date = NovaResponder.referenceNow) -> Bool {
+        let event = Errands.event(option, of: errand, at: slot, now: now)
+        guard addEvent(event) else { return false }
+        HapticManager.shared.success()
+        keepUndo("Agendé «\(event.title)»", accepted: AcceptedProposal(id: "", createdEvents: [event.id]))
+        return true
+    }
+
+    func isErrand(_ messageID: UUID) -> Bool { errands.contains { $0.messageID == messageID } }
+
+    /// Lo que llegó y todavía no se ha visto: es el número de la pestaña Focus.
+    var unseenErrands: Int { errands.filter { !$0.seen }.count }
+
+    func markErrandsSeen() {
+        // En la conversación se ve lo que ya se contó ahí.
+        let unseen = errands.filter { !$0.seen && (errandSight != .chat || $0.messageID != nil) }, ids = Set(unseen.map(\.id))
+        guard !unseen.isEmpty, updateErrands({ list in for index in list.indices where ids.contains(list[index].id) { list[index].seen = true } }) else { return }
+        withdrawErrandAlerts(unseen)
+        if let shown = homeReplyState?.messageID, unseen.contains(where: { $0.messageID == shown }) { dismissHomeReply(shown) }
+    }
+
+    private func withdrawErrandAlerts(_ errands: [Errand]) {
+        guard schedulesNotifications, !errands.isEmpty else { return }
+        let ids = errands.map { FocusAlerts.errandPrefix + $0.id.uuidString }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+    }
+
+    @discardableResult
+    private func updateErrands(_ change: (inout [Errand]) -> Void) -> Bool {
+        var next = errands
+        change(&next)
+        guard next != errands else { return true }
+        guard FocusLocalStore.saveSync(next, forKey: .errands) else { return false }
+        errands = next
+        return true
+    }
+
+    private func stopErrandTask() {
+        errandTask?.cancel()
+        errandTask = nil
+        errandInHand = nil
+    }
+
+    /// De vuelta en Focus: lo que esperaba señal, o salió con la app cerrada y iOS puede dejar para después, se intenta ya.
+    func resumeErrands() {
+        if errandInHand == nil || errandLeftAway { stopErrandTask() }
+        errandTries = 0
+        workOnErrands()
+    }
+
+    /// Hace lo que falte, de a uno: el servidor trabaja en un encargo a la vez. Llamarla de más no hace nada.
+    func workOnErrands(now: Date = NovaResponder.referenceNow) {
+        guard !errands.isEmpty else { return }
+        collectErrandMail(now: now)
+        updateErrands { Errands.refresh(&$0, now: now) }
+        tellErrands(now: now)
+        guard errandTask == nil, NovaAIConsent.granted, !sessionEnded, let token = errandToken, token != errandRejectedToken,
+              let errand = Errands.next(errands), let attempt = errand.attempt else { return }
+        let known = settings.novaMemoryEnabled ? Birthdays.context(for: errand.request, in: birthdayBook, now: now)
+            + NovaMemoryStore.shared.contextForRequest(errand.request).filter { !FollowedTopics.isTopic(key: $0) } : []
+        let request = NovaService.ErrandRequest(errand: errand, attempt: attempt, userMemories: known, accessToken: token,
+                                                notifies: schedulesNotifications, now: now)
+        let generation = accountGeneration, time = BackgroundTime("encargo")
+        errandInHand = attempt.id
+        errandLeftAway = UIApplication.shared.applicationState == .background
+        errandTask = Task { [weak self] in
+            defer { time.end() }
+            guard let self else { return }
+            let result: Result<Errand.Answer, Error>
+            do { result = .success(try await self.fetchErrand(request)) } catch { result = .failure(error) }
+            guard !Task.isCancelled, self.accountGeneration == generation else { return }
+            self.errandTask = nil
+            self.errandInHand = nil
+            self.finishErrand(result, id: errand.id, attempt: attempt.id, token: token)
+        }
+    }
+
+    /// Con qué cuenta se piden. Las pruebas de pantalla no entran a ninguna.
+    private var errandToken: String? {
+        #if DEBUG
+        if HilantePresentationFixture.worksOnErrands { return "qa" }
+        #endif
+        return syncCredentials?.accessToken
+    }
+
+    /// El permiso dura una hora: si venció, se renueva y el mismo encargo sigue.
+    private func fetchErrand(_ request: NovaService.ErrandRequest) async throws -> Errand.Answer {
+        #if DEBUG
+        if HilantePresentationFixture.worksOnErrands { return try await HilantePresentationFixture.errand(request) }
+        #endif
+        do { return try await errandTransport(request) } catch ErrandProblem.signIn where renewAccessToken != nil {
+            guard let fresh = await renewAccessToken?(request.accessToken) else {
+                throw syncCredentials == nil || sessionEnded ? ErrandProblem.signIn : .offline
+            }
+            var again = request
+            again.accessToken = fresh
+            return try await errandTransport(again)
+        }
+    }
+
+    private func finishErrand(_ result: Result<Errand.Answer, Error>, id: UUID, attempt: UUID, token: String, now: Date = NovaResponder.referenceNow) {
+        switch result {
+        case .success(let answer):
+            errandTries = 0
+            errandsOffline = false
+            guard receiveErrand(answer, for: id, attempt: attempt, now: now) else { return }
+        case .failure(let error):
+            let problem = error as? ErrandProblem ?? .offline
+            errandsOffline = problem == .offline
+            switch problem {
+            // Espera a que entre otra vez a su cuenta.
+            case .signIn: errandRejectedToken = token; return
+            case .busy, .offline: waitForErrands(); return
+            case .limit, .failed: guard updateErrands({ Errands.fail(problem, for: id, attempt: attempt, in: &$0, now: now) }) else { return }
+            }
+        }
+        workOnErrands()
+    }
+
+    private func waitForErrands() {
+        let pause = Self.errandPauses[min(errandTries, Self.errandPauses.count - 1)]
+        errandTries += 1
+        errandTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(pause))
+            guard let self, !Task.isCancelled else { return }
+            self.errandTask = nil
+            self.workOnErrands()
+        }
+    }
+
+    /// `false` si no se pudo guardar: no se insiste hasta volver a Focus.
+    private func receiveErrand(_ answer: Errand.Answer, for id: UUID, attempt: UUID, announced: Bool = false, now: Date) -> Bool {
+        var news: Errand?
+        guard updateErrands({ news = Errands.receive(answer, for: id, attempt: attempt, in: &$0, now: now) }) else { return false }
+        ErrandCourier.discardMail(for: attempt)
+        tellErrands(now: now)
+        guard let news, !news.seen else { return true }
+        if errandSight != .away { markErrandsSeen() }
+        // Con la conversación ocupada en otra cosa todavía no se contó: ahí también avisa.
+        if errands.contains(where: { $0.id == id && $0.seen }) {
+            let said = Errands.alert(news)
+            UIAccessibility.post(notification: .announcement, argument: "\(said.title). \(said.body)")
+        } else if schedulesNotifications, !announced { announceErrand(news, Errands.alertTime(news, now: now, hours: aboutMe.hours(from: 9 * 60, to: 22 * 60))) }
+        return true
+    }
+
+    /// Lo que llegó con Focus cerrado: el aviso ya salió.
+    private func collectErrandMail(now: Date) {
+        for errand in errands {
+            guard let attempt = errand.attempt, attempt.id != errandInHand, let answer = ErrandCourier.mail(for: attempt.id) else { continue }
+            _ = receiveErrand(answer, for: errand.id, attempt: attempt.id, announced: true, now: now)
+        }
+        ErrandCourier.tidy(keeping: Set(errands.compactMap(\.attempt?.id)))
+    }
+
+    /// Lo que trajo queda también en la conversación, con sus páginas, cuando ahí no hay nada esperando respuesta.
+    func tellErrands(now: Date = NovaResponder.referenceNow) {
+        guard !isNovaTyping, novaPendingProposal == nil, !chatAwaitsAnAnswer(now: now) else { return }
+        let news = errands.filter { $0.outcome != nil && $0.messageID == nil }.sorted { ($0.answeredAt ?? now) < ($1.answeredAt ?? now) }
+        guard !news.isEmpty else { return }
+        let messages = news.map { NovaMessage(role: .nova, content: Errands.message($0, now: now), timestamp: now) }
+        guard updateErrands({ list in
+            for (errand, message) in zip(news, messages) { if let index = list.firstIndex(where: { $0.id == errand.id }) { list[index].messageID = message.id } }
+        }) else { return }
+        for message in messages { novaMessages.append(message) }
+        persistNovaMessages()
+    }
+
+    #if DEBUG
+    func previewErrands(_ list: [Errand]) { errands = list }
+    #endif
+
+    /// Le pide al iPhone un momento con Focus cerrado para volver a mirar lo que vigila. iOS decide cuándo.
+    func scheduleErrandLook(now: Date = Date()) {
+        guard schedulesNotifications, let next = Errands.nextLook(errands) else { return }
+        let request = BGAppRefreshTaskRequest(identifier: ErrandCourier.lookIdentifier)
+        request.earliestBeginDate = max(next, now.addingTimeInterval(15 * 60))
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    /// Ese momento: unos 30 segundos.
+    func lookAtErrandsAway() async {
+        workOnErrands()
+        // Si iOS corta antes, el envío sigue solo y avisa al llegar.
+        while errandTask != nil, errandInHand != nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(300)) }
+        scheduleErrandLook()
     }
 
     /// Las que no quiso seguir: dijo que no, o borró lo que quedaba.
@@ -8336,6 +8629,8 @@ final class FocusDataStore: ObservableObject {
         var repeated: [String] = []
         /// Lo que quedó fuera y por qué, contado en palabras.
         var leftOut: [String] = []
+        /// Lo que Focus se fue a averiguar, o dejó de hacer, contado en palabras.
+        var errands: [String] = []
         /// Lo que cambió de hora o de aviso: el recibo dice cuándo va a avisar.
         var alerting: [FocusEvent] = []
         /// ID del evento creado o editado en esta tanda (si aplica). Para
@@ -8419,7 +8714,7 @@ final class FocusDataStore: ObservableObject {
         let isMultiEventBatch = creationCount > 1
         // Lo que borra o completa, tal como estaba: se puede deshacer igual que hecho a mano.
         var removed: [FocusEvent] = [], changedTasks: [FocusTask] = [], deletedNames: [String] = [], completedNames: [String] = []
-        var followed: [String] = [], birthdays: [Birthday] = []
+        var followed: [String] = [], birthdays: [Birthday] = [], taken: [String] = []
 
         actionLoop: for (index, action) in actions.enumerated() {
             let receipt = actionIDs.indices.contains(index) ? actionIDs[index] : nil
@@ -8713,6 +9008,19 @@ final class FocusDataStore: ObservableObject {
                     else { outcome.leftOut.append("Ya tengo \(Birthdays.limit) cumpleaños. Quita uno en Ajustes › Cumpleaños para agregar otro.") }
                     continue
                 }
+                // «Búscame un regalo»: tampoco es algo que recordar. Va a su lista y se trabaja aparte.
+                if Errands.isErrand(key: key) {
+                    // Contestó lo que faltaba o le agregó algo («del 10 al 14»): sigue el mismo, con todo.
+                    if let asked = Errands.named(key, in: errands), AboutMe.fold(asked.request) != AboutMe.fold(Errands.tidy(value)) {
+                        repeatErrand(asked.id, as: value)
+                        taken.append(errands.first { $0.id == asked.id }?.title ?? asked.title)
+                    } else if let errand = takeErrand(value) { taken.append(errand.title) }
+                    else {
+                        outcome.leftOut.append(Errands.hasRoom(errands) ? "No pude anotar ese encargo en este iPhone. Libera espacio e inténtalo de nuevo."
+                            : "Ya tienes \(Errands.limit) encargos en la pestaña Focus. Quita uno para dejarme otro.")
+                    }
+                    break
+                }
                 guard settings.novaMemoryEnabled else {
                     outcome.ignored.append("save_memory(disabled)")
                     outcome.leftOut.append("No lo guardé en mi memoria porque la tienes apagada en Ajustes.")
@@ -8767,6 +9075,9 @@ final class FocusDataStore: ObservableObject {
                         keepUndo("Quité el cumpleaños de \(person.who)", birthday: person, fromAssistant: true)
                     } else if people.isEmpty { outcome.repeated.append("No tenía anotado ese cumpleaños.") }
                     else { outcome.leftOut.append("Tengo \(people.count) cumpleaños de \(people[0].name). Quita el que no va en Ajustes › Cumpleaños.") }
+                } else if Errands.isErrand(key: key) {
+                    if let errand = Errands.named(key, in: errands), let done = closeErrand(errand.id, fromAssistant: true) { outcome.errands.append(done) }
+                    else { outcome.repeated.append("No tenía ese encargo.") }
                 } else {
                     let matches = NovaMemoryStore.shared.matching(key)
                     for m in matches {
@@ -8809,6 +9120,7 @@ final class FocusDataStore: ObservableObject {
             outcome.changes.append(.other(birthdaysReceipt(birthdays)))
             HapticManager.shared.success()
         }
+        if !taken.isEmpty { outcome.errands.append(Errands.promise(taken, canAlert: !notificationsDenied)) }
         if !removed.isEmpty || !changedTasks.isEmpty {
             keepUndo(Self.undoText(deleted: deletedNames, completed: completedNames), events: removed, tasks: changedTasks, fromAssistant: true)
         }
@@ -9832,7 +10144,7 @@ final class FocusDataStore: ObservableObject {
         // Reintentar tras un corte no repite el mensaje que quedó al final.
         let alreadyShown = retrying && novaMessages.last?.role == .user && novaMessages.last?.content == trimmed
         let history = novaMessages.dropLast(alreadyShown ? 1 : 0).suffix(20).map {
-            NovaService.HistoryEntry(role: $0.role == .user ? .user : .assistant, content: $0.content, at: $0.timestamp)
+            NovaService.HistoryEntry(role: $0.role == .user ? .user : .assistant, content: WebLinks.removed(from: $0.content), at: $0.timestamp)
         }
         if !alreadyShown {
             novaMessages.append(NovaMessage(role: .user, content: trimmed))
@@ -9909,6 +10221,8 @@ final class FocusDataStore: ObservableObject {
                     self.novaRequestID = nil
                     // «Sigue a Colo-Colo»: lo mira ahora, no mañana.
                     self.lookAtNewTopics()
+                    // Un encargo que llegó mientras conversaban esperaba su turno para contarlo.
+                    self.tellErrands()
                 }
             }
             // Lo que venga al caso de las otras apps que la persona conectó, y de lo que ya pasó.
@@ -9926,9 +10240,9 @@ final class FocusDataStore: ObservableObject {
                     accessToken: credentials.accessToken,
                     personality: NovaService.Personality(rawValue: self.settings.novaPersonality.rawValue) ?? .focus,
                     surface: .novaChat, discussedEventIds: discussedIds,
-                    userMemories: self.settings.novaMemoryEnabled
+                    userMemories: Errands.lines(self.errands, now: NovaResponder.referenceNow) + (self.settings.novaMemoryEnabled
                         ? Birthdays.context(for: trimmed, in: self.birthdayBook, now: NovaResponder.referenceNow)
-                            + NovaMemoryStore.shared.contextForRequest(trimmed) : [], requestID: requestID,
+                            + NovaMemoryStore.shared.contextForRequest(trimmed) : []), requestID: requestID,
                     pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext, connected: connected, past: past,
                     canLocate: self.lacksCity
                 )
@@ -10085,8 +10399,8 @@ final class FocusDataStore: ObservableObject {
         let received = result.mode == .proposal ? result.proposedActions : result.actions
         let candidates = received.enumerated().filter { _, action in
             guard case .saveMemory(let key, let value, _) = action, aside != nil || received.count > 1 else { return true }
-            // Los cumpleaños tienen su propia lista: no dependen de la memoria.
-            return (settings.novaMemoryEnabled || Birthdays.read(value) != nil) && NovaMemoryPrivacy.canRemember(key: key, value: value, userText: userText)
+            // Los cumpleaños y los encargos tienen su propia lista: no dependen de la memoria.
+            return (settings.novaMemoryEnabled || Birthdays.read(value) != nil || Errands.isErrand(key: key)) && NovaMemoryPrivacy.canRemember(key: key, value: value, userText: userText)
         }
         if candidates.isEmpty, !received.isEmpty, let aside {
             appendNovaReply(aside)
@@ -10172,6 +10486,8 @@ final class FocusDataStore: ObservableObject {
             return "Editar \(name): \(changes)"
         case .toggleTask: return "Cambiar el estado de la tarea"
         case .saveMemory(_, let value, _) where Birthdays.read(value) != nil: return "Anotar un cumpleaños"
+        case .saveMemory(let key, let value, _) where Errands.isErrand(key: key): return "Averiguar: \(Errands.shortTitle(value))"
+        case .forgetMemory(let key) where Errands.isErrand(key: key): return "Dejar el encargo: \(Errands.named(key, in: errands)?.title ?? "ese")"
         case .saveMemory(let key, let value, _): return FollowedTopics.isTopic(key: key) ? "Seguir: \(FollowedTopics.read(value).name)" : "Guardar una preferencia"
         case .forgetMemory(let key) where Birthdays.isBirthday(key: key):
             return "Quitar el cumpleaños de \(Birthdays.people(for: key, in: birthdayBook).first?.who ?? "esa persona")"
@@ -10235,6 +10551,7 @@ final class FocusDataStore: ObservableObject {
                                    updates.clearsDate ? "Queda sin fecha" : nil, updates.clearsTime ? "Queda sin hora" : nil,
                                    updates.done.map { $0 ? "Queda hecha" : "Vuelve a tus tareas por hacer" }))
             case .saveMemory(let key, let value, _) where !FollowedTopics.isTopic(key: key):
+                if Errands.isErrand(key: key) { return ProposalLine(id: index, kind: .other, title: Errands.shortTitle(value), detail: "Focus lo averigua y te avisa") }
                 return ProposalLine(id: index, kind: .other, title: value, detail: Birthdays.read(value) == nil ? "Focus lo va a recordar" : "Focus te avisa antes y ese día")
             case .toggleTask, .saveMemory, .forgetMemory, .remember, .unsupported: break
             }
@@ -10267,7 +10584,7 @@ final class FocusDataStore: ObservableObject {
         // Lo repetido y lo que quedó fuera se cuentan siempre: nadie debería
         // descubrir días después que algo no se guardó.
         let promise = alertSentence(for: outcome.alerting)
-        let notes = [promise].compactMap { $0 } + outcome.repeated + [leftOut].compactMap { $0 } + outcome.leftOut
+        let notes = [promise].compactMap { $0 } + outcome.errands + outcome.repeated + [leftOut].compactMap { $0 } + outcome.leftOut
         if outcome.ignored.contains(where: { $0.contains("persistence_failed") }) {
             failNova(outcome.didMutate
                 ? receipt + "\nNo pude guardar el resto. Al reintentar, conservaré los cambios ya guardados."
@@ -11484,6 +11801,10 @@ final class FocusDataStore: ObservableObject {
         trips = []
         goalBook = GoalBook()
         birthdayBook = BirthdayBook()
+        stopErrandTask()
+        withdrawErrandAlerts(errands)
+        for errand in errands { if let attempt = errand.attempt { ErrandCourier.discardMail(for: attempt.id) } }
+        errands = []
         homeReplyState = nil
         homeReplyPhase = .hidden
         settings = .defaults
@@ -12204,13 +12525,14 @@ extension FocusDataStore {
     struct LabSnapshot: Codable {
         var events: [FocusEvent], tasks: [FocusTask], messages: [NovaMessage], memories: [NovaMemory]
         var initiatives: [HilanteInitiative], dayNotes: DayNoteBook
+        var errands: [Errand]?
     }
 
     func labSnapshot() -> LabSnapshot {
         FocusLocalStore.flush()
         return LabSnapshot(events: events, tasks: tasks, messages: novaMessages,
                            memories: FocusLocalStore.load([NovaMemory].self, forKey: .novaMemories) ?? [],
-                           initiatives: hilanteInitiatives, dayNotes: dayNotes)
+                           initiatives: hilanteInitiatives, dayNotes: dayNotes, errands: errands)
     }
 
     /// Cada prueba parte de la conversación que la persona tiene de verdad: salen

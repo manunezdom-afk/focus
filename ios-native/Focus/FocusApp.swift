@@ -21,6 +21,12 @@ final class FocusAppDelegate: NSObject, UIApplicationDelegate {
         // Esperado en simulador sin soporte APNs — no es un error de app.
         debugLog("[Push] registro APNs falló: \(error.localizedDescription)")
     }
+
+    /// Un encargo llegó con Focus cerrado: iOS lo despierta unos segundos para recibirlo.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        guard identifier == ErrandCourier.identifier else { return completionHandler() }
+        ErrandCourier.shared.wake(then: completionHandler)
+    }
 }
 
 #if DEBUG
@@ -171,6 +177,7 @@ struct FocusApp: App {
                     dataStore.syncWidgetSnapshot()
                     dataStore.refreshHomeReply()
                     authStore.refreshIfNeeded()
+                    dataStore.resumeErrands()
                     Task { await dataStore.fetchRemoteAndMerge() }
                     dataStore.refreshSystemEvents()
                     // Con algo propuesto desde otra app se lee siempre: quizás viene de hacerlo allá.
@@ -180,7 +187,7 @@ struct FocusApp: App {
                     // concedido, pedir/renovar el device token de APNs.
                     // Idempotente y barato — iOS re-entrega el token cacheado.
                     Task { await PushRegistrationService.shared.registerIfAuthorized() }
-                }
+                } else if phase == .background { dataStore.scheduleErrandLook() }
             }
             // Bootstrap notificaciones locales: al arrancar la app,
             // re-asegurar que cada recordatorio futuro tenga su notif
@@ -204,6 +211,13 @@ struct FocusApp: App {
                 #endif
             }
         }
+        // Un momento con Focus cerrado para volver a mirar lo que vigila. Cuándo, lo decide iOS.
+        .backgroundTask(.appRefresh(ErrandCourier.lookIdentifier)) { await lookAtErrands() }
+    }
+
+    @MainActor private func lookAtErrands() async {
+        syncAuthIntoDataStore()
+        await dataStore.lookAtErrandsAway()
     }
 
     private var preferredColorScheme: ColorScheme? {

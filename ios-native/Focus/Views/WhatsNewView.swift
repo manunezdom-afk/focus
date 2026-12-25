@@ -153,20 +153,14 @@ struct WhatsNewView: View {
         }
     }
 
-    /// Lo que se puede elegir ahora mismo. La mayoría de las actualizaciones no pide nada.
-    private var choice: (label: String, step: Step)? {
-        if !connectors.isEmpty { return ("Elegir qué conectar", .all) }
-        return WhatsNew.features(since: seen).contains(.style) ? ("Elegir cómo me habla", .feature(.style)) : nil
-    }
-
     private var actions: some View {
         VStack(spacing: 6) {
-            if let choice {
-                Button(choice.label) { path = [choice.step] }
+            if !connectors.isEmpty {
+                Button("Elegir qué conectar") { path = [.all] }
                     .buttonStyle(FocusPrimaryButtonStyle())
                     .accessibilityIdentifier("news.choose")
                 Button { dismiss() } label: {
-                    Text(!connectors.isEmpty && connections.records.isEmpty && !store.showsPhoneCalendar ? "Ahora no" : "Listo").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                    Text(connections.records.isEmpty && !store.showsPhoneCalendar ? "Ahora no" : "Listo").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
                         .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

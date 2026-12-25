@@ -1,0 +1,648 @@
+import SwiftUI
+
+/// «Encargos» en la pestaña Focus: lo que la persona dejó para averiguar, lo que ya está y lo que Focus vigila.
+struct ErrandsSection: View {
+    @EnvironmentObject private var store: FocusDataStore
+    @EnvironmentObject private var toast: ToastManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openURL) private var openURL
+    /// Lo que no se resuelve buscando sigue conversando.
+    let onAsk: (String) -> Void
+    @State private var draft: ErrandDraft?
+    @State private var booking: Booking?
+    /// La tarjeta que la persona abrió. Sin elegir, la primera que está lista.
+    @State private var opened: UUID?
+    /// Las que muestran todas sus opciones.
+    @State private var whole: Set<UUID> = []
+
+    static let anchor = "desk.errands"
+    private static let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+    /// Las opciones que se ven sin pedir más.
+    private static let glance = 4
+
+    private struct Booking: Identifiable {
+        let errand: Errand
+        let option: Errand.Option
+        var id: String { option.source.url }
+    }
+
+    private var now: Date { NovaResponder.referenceNow }
+    private var stacked: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var change: Animation? { reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.88) }
+
+    var body: some View {
+        let cards = Errands.cards(store.errands), watched = Errands.watched(store.errands)
+        let open = opened ?? cards.first { $0.phase == .ready }?.id
+        VStack(alignment: .leading, spacing: 12) {
+            heading
+            if cards.isEmpty && watched.isEmpty { invitation }
+            ForEach(cards) { errand in
+                card(errand, isOpen: errand.id == open)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
+            }
+            if !watched.isEmpty { attentive(watched) }
+        }
+        .animation(change, value: store.errands)
+        .sheet(item: $draft) { draft in ErrandSheet(draft: draft) { send($0, from: draft) } }
+        .sheet(item: $booking) { booking in bookingSheet(booking) }
+    }
+
+    private var heading: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Encargos").font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            if !store.errands.isEmpty {
+                Button { write(ErrandDraft()) } label: {
+                    Image(systemName: "plus").font(.body.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
+                        .focusTapTarget(minWidth: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Nuevo encargo")
+                .accessibilityIdentifier("errand.new")
+            }
+        }
+    }
+
+    // MARK: Pedirlo
+
+    private var invitation: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Encárgame algo").font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                Text("Lo busco en internet, reviso cada página y te aviso. Tú sigues con lo tuyo.")
+                    .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            ChipFlow(spacing: 8) {
+                ForEach(ErrandIdea.all(for: store.birthdayBook, now: now)) { idea in
+                    Button { write(ErrandDraft(text: idea.start)) } label: {
+                        Label(idea.title, systemImage: idea.symbol)
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                            .padding(.horizontal, 14).frame(minHeight: 44)
+                            .background(Theme.Colors.surfaceHigh, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("errand.idea.\(idea.id)")
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface.opacity(0.85), in: Self.shape)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("errand.invitation")
+    }
+
+    private func write(_ next: ErrandDraft) {
+        guard next.kind != .new || Errands.hasRoom(store.errands) else {
+            return toast.show(.warning("Ya tienes \(Errands.limit) encargos. Quita uno para dejarme otro."))
+        }
+        draft = next
+    }
+
+    private func send(_ text: String, from draft: ErrandDraft) {
+        withAnimation(change) {
+            switch draft.kind {
+            case .new:
+                if store.takeErrand(text) == nil { toast.show(.warning("No pude anotar el encargo. Inténtalo otra vez.")) }
+            case .answer(let errand): store.answerErrand(errand.id, with: text)
+            case .again(let errand): store.repeatErrand(errand.id, as: text)
+            }
+        }
+    }
+
+    // MARK: Cada uno
+
+    @ViewBuilder private func card(_ errand: Errand, isOpen: Bool) -> some View {
+        switch errand.phase {
+        case .ready where isOpen: ready(errand)
+        case .ready: closedCard(errand)
+        case .searching: searching(errand)
+        case .question:
+            frame(errand, calls: true) {
+                text(errand.summary)
+                Button("Responder") { write(ErrandDraft(kind: .answer(errand))) }
+                    .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("errand.answer")
+            }
+        case .nothing:
+            frame(errand) {
+                text(errand.summary.isEmpty ? "Busqué y no encontré algo que sirva." : errand.summary)
+                if let problem = errand.problem { note(problem, "exclamationmark.circle") }
+                pill("Pedirlo de otra forma", "errand.again") { write(ErrandDraft(kind: .again(errand), text: errand.request)) }
+            }
+        case .cannot:
+            frame(errand) {
+                text("Esto no lo puedo resolver buscando en internet, pero podemos verlo conversando.")
+                pill("Hablarlo con \(AssistantBrand.displayName)", "errand.talk") {
+                    store.closeErrand(errand.id)
+                    onAsk(errand.request)
+                }
+            }
+        case .failed:
+            frame(errand) {
+                text(errand.problem ?? "No pude terminarlo.")
+                pill("Reintentar", "errand.retry") { withAnimation(change) { store.repeatErrand(errand.id) } }
+            }
+        case .waiting, .watching: frame(errand) { text(errand.problem ?? "Lo retomo mañana.") }
+        }
+    }
+
+    /// El título, su ✕ y lo que corresponda debajo.
+    private func frame<Content: View>(_ errand: Errand, calls: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: Errands.symbol(errand)).font(.body).foregroundStyle(Theme.Colors.focusAccent)
+                    .frame(width: 24).padding(.top, 1).accessibilityHidden(true)
+                Text(errand.title).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("errand.title")
+                close(errand)
+            }
+            content()
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface, in: Self.shape)
+        .overlay { if calls { Self.shape.strokeBorder(Theme.Colors.actionGradient.opacity(0.6), lineWidth: 1.2) } }
+        .contextMenu {
+            Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
+                openURL(HilanteReport.mailURL(for: WebLinks.spelledOut(in: Errands.message(errand, now: now))))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("errand.card")
+    }
+
+    private func close(_ errand: Errand) -> some View {
+        let label = errand.phase == .searching ? "Cancelar el encargo" : errand.watch != nil ? "Listo, sigue atento" : "Quitar"
+        return Button { withAnimation(change) { _ = store.closeErrand(errand.id) } } label: {
+            Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, -12).padding(.trailing, -14).padding(.bottom, -14)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("errand.close")
+    }
+
+    private func text(_ text: String) -> some View {
+        Text(text).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+            .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("errand.text")
+    }
+
+    private func note(_ text: String, _ symbol: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).imageScale(.small).accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func pill(_ title: String, _ identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).deskPill() }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(identifier)
+    }
+
+    private func searching(_ errand: Errand) -> some View {
+        let waits = store.sessionEnded ? "Entra otra vez a tu cuenta y sigo con esto."
+            : store.errandsOffline ? "Sin conexión. Sigo apenas vuelva." : nil
+        return frame(errand) {
+            VStack(alignment: .leading, spacing: 12) {
+                text(waits ?? "Busco en internet y reviso cada página. Suele tomar menos de un minuto.")
+                if waits == nil { ErrandWorkingBar() }
+            }
+        }
+    }
+
+    // MARK: Listo
+
+    private func closedCard(_ errand: Errand) -> some View {
+        Button { withAnimation(change) { opened = errand.id } } label: {
+            HStack(spacing: 14) {
+                Image(systemName: Errands.symbol(errand)).font(.body).foregroundStyle(Theme.Colors.focusAccent)
+                    .frame(width: 24).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(errand.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    Text(errand.summary).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).lineLimit(stacked ? nil : 1)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .background(Theme.Colors.surface.opacity(0.85), in: Self.shape)
+            .contentShape(Self.shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Muestra lo que encontré")
+        .accessibilityIdentifier("errand.open")
+    }
+
+    private func ready(_ errand: Errand) -> some View {
+        let shown = whole.contains(errand.id) ? errand.options : Array(errand.options.prefix(Self.glance))
+        return frame(errand, calls: true) {
+            if !errand.summary.isEmpty { text(errand.summary) }
+            VStack(spacing: 0) {
+                ForEach(shown, id: \.source.url) { option in
+                    Divider()
+                    row(option)
+                }
+                if shown.count < errand.options.count {
+                    Divider()
+                    Button { withAnimation(change) { _ = whole.insert(errand.id) } } label: {
+                        Text("Ver \(errand.options.count - shown.count) más").font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.Colors.focusAccent).frame(maxWidth: .infinity).focusTapTarget()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("errand.all")
+                }
+            }
+            if errand.watch != nil { note("Lo sigo mirando y te aviso si cambia.", "eye") }
+            if let problem = errand.problem { note(problem, "info.circle") }
+            if errand.isLookingForMore {
+                VStack(alignment: .leading, spacing: 10) {
+                    note("Busco más opciones", "magnifyingglass")
+                    ErrandWorkingBar()
+                }
+            }
+            actions(errand)
+        }
+    }
+
+    /// Cada opción abre la página que Focus revisó.
+    @ViewBuilder private func row(_ option: Errand.Option) -> some View {
+        if let link = option.source.link {
+            Link(destination: link) {
+                let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                layout {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(option.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                        if let when = Errands.when(option, now: now) {
+                            Text(when).font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                        }
+                        if !option.detail.isEmpty { Text(option.detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary) }
+                        HStack(spacing: 4) {
+                            Text(option.source.title).lineLimit(1)
+                            Image(systemName: "arrow.up.right").imageScale(.small)
+                        }
+                        .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.novaAccent)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if let price = option.price { priceTag(price, unsure: option.unsure == true) }
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Abre la página en el navegador")
+            .accessibilityIdentifier("errand.option")
+        }
+    }
+
+    private func priceTag(_ price: String, unsure: Bool) -> some View {
+        VStack(alignment: stacked ? .leading : .trailing, spacing: 2) {
+            Text(price).font(.subheadline.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
+            if unsure { Text("Confírmalo ahí").font(.caption2).foregroundStyle(Theme.Colors.textSecondary) }
+        }
+        .multilineTextAlignment(stacked ? .leading : .trailing)
+        .frame(maxWidth: stacked ? .infinity : 116, alignment: stacked ? .leading : .trailing)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: Agendarlo
+
+    /// Lo que ya puso en la agenda desde este encargo.
+    private func booked(_ errand: Errand) -> FocusEvent? {
+        let pages = Set(errand.options.compactMap { $0.source.link?.absoluteString })
+        return store.events.filter { $0.url.map(pages.contains) == true && $0.startTime > now && $0.status != .cancelled }.min { $0.startTime < $1.startTime }
+    }
+
+    @ViewBuilder private func actions(_ errand: Errand) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
+        let event = booked(errand)
+        if let event { note("En tu agenda: \(FocusDesk.span(event.startTime, nil, now: now, calendar: .current).lowercasedFirst)", "calendar") }
+        layout {
+            if event == nil { schedule(errand) }
+            if errand.canHaveMore, !errand.isLookingForMore {
+                Button { withAnimation(change) { store.moreForErrand(errand.id) } } label: { Text("Más opciones").focusQuietPill(wide: stacked || event != nil) }
+                    .buttonStyle(.plain)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityIdentifier("errand.more")
+            }
+        }
+    }
+
+    @ViewBuilder private func schedule(_ errand: Errand) -> some View {
+        let label = Errands.scheduleLabel(errand, now: now)
+        if errand.options.count == 1 {
+            Button { book(errand.options[0], of: errand) } label: { oneLine(label) }
+                .buttonStyle(FocusPrimaryButtonStyle())
+                .accessibilityIdentifier("errand.schedule")
+        } else {
+            Menu {
+                Section("¿Cuál?") {
+                    ForEach(errand.options, id: \.source.url) { option in
+                        Button([option.title, option.price].compactMap { $0 }.joined(separator: ", ")) { book(option, of: errand) }
+                    }
+                }
+            } label: { oneLine(label) }
+                .menuStyle(.button)
+                .buttonStyle(FocusPrimaryButtonStyle())
+                .accessibilityIdentifier("errand.schedule")
+        }
+    }
+
+    /// Con «Más opciones» al lado cabe justo: se achica un poco antes de partirse en dos.
+    private func oneLine(_ label: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            Text(label).lineLimit(1)
+            Text(label).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(label)
+        }
+        .padding(.horizontal, -10)
+    }
+
+    private func book(_ option: Errand.Option, of errand: Errand) {
+        guard let moment = Errands.moment(option, now: now) else { return booking = Booking(errand: errand, option: option) }
+        put(option, of: errand, at: moment)
+    }
+
+    private func put(_ option: Errand.Option, of errand: Errand, at slot: DateInterval) {
+        if !store.scheduleErrand(option, of: errand, at: slot) { toast.show(.warning("No pude agendarlo. Inténtalo otra vez.")) }
+    }
+
+    private func bookingSheet(_ booking: Booking) -> some View {
+        let days = FreeTime.days(events: store.events + store.systemEvents, tasks: [], about: store.aboutMe, now: now, calendar: .current)
+        let options = Errands.slots(booking.option, days: days, now: now)
+        let event = Errands.event(booking.option, of: booking.errand, at: DateInterval(start: now, duration: 0), now: now)
+        return SlotSheet(title: event.title, heading: "¿Cuándo?", start: options.first?.start ?? now.addingTimeInterval(3600),
+                         duration: options.first?.duration ?? 1800, options: options) { slot in
+            self.booking = nil
+            put(booking.option, of: booking.errand, at: slot)
+        }
+    }
+
+    // MARK: Atento
+
+    private func attentive(_ errands: [Errand]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: 0) {
+                ForEach(errands) { errand in
+                    if errand.id != errands.first?.id { Divider().padding(.leading, 54) }
+                    watchRow(errand)
+                }
+            }
+            .background(Theme.Colors.surface.opacity(0.85), in: Self.shape)
+            Text("Lo miro una vez al día. Si pasas días sin abrir Focus, el iPhone puede demorarlo.")
+                .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+        }
+    }
+
+    private func watchRow(_ errand: Errand) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "eye").font(.body).foregroundStyle(Theme.Colors.focusAccent)
+                .frame(width: 24).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(errand.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                Text(Errands.lookedAt(errand, now: now)).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("errand.watch")
+            Menu {
+                if let link = errand.options.first?.source.link { Link(destination: link) { Label("Abrir la página", systemImage: "arrow.up.right") } }
+                Button("Dejar de vigilar", systemImage: "eye.slash", role: .destructive) { withAnimation(change) { _ = store.closeErrand(errand.id) } }
+            } label: {
+                Image(systemName: "ellipsis").font(.body).foregroundStyle(Theme.Colors.textSecondary)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Opciones de \(errand.title)")
+            .accessibilityIdentifier("errand.watch.options")
+        }
+        .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 8)
+    }
+}
+
+/// Por dónde empezar: abre la hoja con la frase ya comenzada.
+struct ErrandIdea: Identifiable {
+    let id: String
+    let title: String
+    let symbol: String
+    let start: String
+
+    /// Con un cumpleaños cerca, el regalo es para esa persona.
+    static func all(for book: BirthdayBook, now: Date) -> [ErrandIdea] {
+        let near = Birthdays.upcoming(book.people, now: now).first { $0.days <= 30 }?.person.name
+        return [
+            ErrandIdea(id: "gift", title: near.map { "Un regalo para \($0)" } ?? "Un regalo", symbol: "gift",
+                       start: near.map { "Búscame un regalo para \($0), hasta $" } ?? "Búscame un regalo para "),
+            ErrandIdea(id: "prices", title: "Comparar precios", symbol: "tag", start: "Compara precios de "),
+            ErrandIdea(id: "paperwork", title: "Un trámite", symbol: "doc.text", start: "Averigua qué necesito para "),
+            ErrandIdea(id: "watch", title: "Avísame si cambia", symbol: "eye", start: "Avísame si cambia "),
+        ]
+    }
+}
+
+struct ErrandDraft: Identifiable {
+    enum Kind: Equatable { case new, answer(Errand), again(Errand) }
+    let id = UUID()
+    var kind = Kind.new
+    var text = ""
+}
+
+/// Dónde se escribe un encargo, o el dato que faltaba.
+private struct ErrandSheet: View {
+    @EnvironmentObject private var store: FocusDataStore
+    @Environment(\.dismiss) private var dismiss
+    let draft: ErrandDraft
+    let onSend: (String) -> Void
+    @State private var text: String
+    @State private var asksConsent = false
+    @FocusState private var writing: Bool
+
+    init(draft: ErrandDraft, onSend: @escaping (String) -> Void) {
+        self.draft = draft
+        self.onSend = onSend
+        _text = State(initialValue: draft.text)
+    }
+
+    private var said: String { Errands.tidy(text) }
+
+    private var canSend: Bool {
+        if case .answer = draft.kind { return !said.isEmpty && said.count <= Errands.longest }
+        // La frase que Focus dejó empezada todavía no dice nada.
+        return (Errands.shortest...Errands.longest).contains(said.count) && (draft.text.isEmpty || said != Errands.tidy(draft.text) || draft.kind != .new)
+    }
+
+    private var title: String {
+        switch draft.kind {
+        case .new: return "Nuevo encargo"
+        case .answer: return "Falta un dato"
+        case .again: return "De otra forma"
+        }
+    }
+
+    private var hint: String {
+        if case .answer = draft.kind { return "Tu respuesta" }
+        return "Búscame, compara, averigua, avísame si…"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if case .answer(let errand) = draft.kind {
+                    Section {
+                        Text(errand.summary).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                            .accessibilityIdentifier("errand.question")
+                    }
+                    .listSectionSpacing(.compact)
+                }
+                Section {
+                    TextField(hint, text: $text, axis: .vertical)
+                        .lineLimit(3...8)
+                        .focused($writing)
+                        .accessibilityIdentifier("errand.field")
+                } footer: { footer }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(draft.kind == .new ? "Encargar" : "Enviar") { send() }.disabled(!canSend)
+                        .accessibilityIdentifier("errand.send")
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .onAppear { writing = true }
+        .sheet(isPresented: $asksConsent, onDismiss: { if NovaAIConsent.granted { send() } }) {
+            NovaAIConsentSheet(onAccept: { store.grantAIConsent(); asksConsent = false }, onDecline: { asksConsent = false })
+        }
+    }
+
+    @ViewBuilder private var footer: some View {
+        if said.count > Errands.longest { Text("Es muy largo: dímelo en menos de \(Errands.longest) letras.") }
+        else if case .answer = draft.kind { EmptyView() }
+        else { Text("Mientras más detalles, mejor: para quién es, cuánto quieres gastar, en qué comuna. Busco sin tu nombre ni tus datos.") }
+    }
+
+    private func send() {
+        guard canSend else { return }
+        guard NovaAIConsent.granted else { writing = false; asksConsent = true; return }
+        dismiss()
+        onSend(said)
+    }
+}
+
+/// Focus está buscando. Sin porcentaje: nadie sabe cuánto falta.
+private struct ErrandWorkingBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        Group {
+            if reduceMotion || scenePhase != .active {
+                Capsule().fill(Theme.Colors.actionGradient).opacity(0.5)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+                    GeometryReader { space in
+                        let width = space.size.width, piece = width * 0.34
+                        let turn = (timeline.date.timeIntervalSinceReferenceDate / 1.7).truncatingRemainder(dividingBy: 1)
+                        Capsule().fill(Theme.Colors.actionGradient).frame(width: piece)
+                            .offset(x: (width + piece) * (0.5 - cos(turn * .pi) / 2) - piece)
+                    }
+                }
+            }
+        }
+        .frame(height: 3)
+        .background(Theme.Colors.focusAccentSoft)
+        .clipShape(Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
+/// Los próximos ratos libres, o el día y la hora que elija la persona.
+struct SlotSheet: View {
+    let title: String
+    let heading: String
+    let duration: TimeInterval
+    let options: [DateInterval]
+    let onPick: (DateInterval) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var chosen: Date
+
+    init(title: String, heading: String, start: Date, duration: TimeInterval, options: [DateInterval], onPick: @escaping (DateInterval) -> Void) {
+        self.title = title
+        self.heading = heading
+        self.duration = duration
+        self.options = options
+        self.onPick = onPick
+        _chosen = State(initialValue: start)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(title).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                }
+                .listSectionSpacing(.compact)
+                if !options.isEmpty {
+                    Section("Ratos libres") {
+                        ForEach(options, id: \.start) { slot in
+                            Button { onPick(slot) } label: {
+                                HStack {
+                                    Text(FocusDesk.span(slot.start, duration > 0 ? slot.end : nil, now: NovaResponder.referenceNow, calendar: .current))
+                                        .foregroundStyle(Theme.Colors.textPrimary)
+                                    Spacer(minLength: 8)
+                                    Text("Agendar").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("desk.slot")
+                        }
+                    }
+                }
+                Section("Otro momento") {
+                    DatePicker("Día y hora", selection: $chosen, in: NovaResponder.referenceNow..., displayedComponents: [.date, .hourAndMinute])
+                        .accessibilityIdentifier("desk.picker")
+                    Button("Agendar a esa hora") { onPick(DateInterval(start: chosen, duration: duration)) }
+                        .disabled(chosen <= NovaResponder.referenceNow)
+                        .accessibilityIdentifier("desk.pick")
+                }
+            }
+            .navigationTitle(heading)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
+        }
+        .presentationDetents([.fraction(0.7), .large])
+    }
+}
+
+private extension String {
+    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
+}

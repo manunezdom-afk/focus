@@ -1602,6 +1602,11 @@ struct NovaAIConsentSheet: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
+                Text("Si le dejas un encargo, OpenAI lo busca en internet. La búsqueda no lleva tu nombre, los de otras personas ni tu agenda.")
+                    .font(Theme.Typography.body)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 Text("El audio del dictado se transcribe en tu iPhone. Puedes revisar el texto antes de enviarlo. Puedes retirar este permiso en Ajustes y seguir creando tareas y eventos manualmente.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)

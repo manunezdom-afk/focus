@@ -200,10 +200,10 @@ final class AssistantUpgradeTests: XCTestCase {
     }
 
     func testEachPersonSeesOnlyWhatTheyMissed() {
-        XCTAssertEqual(WhatsNew.features(since: 77), [.desk, .birthdays, .topics, .opinions, .research, .bar])
-        XCTAssertEqual(WhatsNew.features(since: 78), [.desk, .birthdays, .topics, .opinions, .research])
+        XCTAssertEqual(WhatsNew.features(since: 77), [.errands, .desk, .birthdays, .topics, .opinions, .research, .bar])
+        XCTAssertEqual(WhatsNew.features(since: 78), [.errands, .desk, .birthdays, .topics, .opinions, .research])
         XCTAssertEqual(WhatsNew.notes(since: 78).count, 1, "Una build que solo corrige algo también lo cuenta")
-        XCTAssertEqual(WhatsNew.features(since: 74), [.desk, .birthdays, .topics, .opinions, .research, .bar, .goals, .style], "Quien se saltó una build ve también lo de esa")
+        XCTAssertEqual(WhatsNew.features(since: 74), [.errands, .desk, .birthdays, .topics, .opinions, .research, .bar, .goals], "Quien se saltó varias ve lo más nuevo; lo demás queda en Ajustes")
         XCTAssertTrue(WhatsNew.notes(since: 76).contains { $0.hasPrefix("Las alarmas insisten") })
         XCTAssertEqual(WhatsNew.features(since: 76), WhatsNew.features(since: 75))
         XCTAssertTrue(WhatsNew.features(since: WhatsNew.current).isEmpty)

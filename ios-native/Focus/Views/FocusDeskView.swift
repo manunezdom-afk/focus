@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// La portada de la pestaña Focus: qué hay para decidir, qué averiguó y qué sigue de cerca.
+/// La portada de la pestaña Focus: qué hay para decidir, sus encargos, qué averiguó y qué sigue de cerca.
 /// La conversación queda a un toque.
 struct FocusDeskView: View {
     @EnvironmentObject private var store: FocusDataStore
@@ -67,6 +67,7 @@ struct FocusDeskView: View {
                 if showsFeedback { NovaFeedbackView(showLatestReply: showsReply, tab: .nova) }
                 if !canAsk, store.novaAccountGateText == nil { AccountInvitation() }
                 if !content.choices.isEmpty { decide(content.choices) }
+                if canAsk || !store.errands.isEmpty { ErrandsSection(onAsk: onAsk).id(ErrandsSection.anchor) }
                 if !content.notes.isEmpty { findings(content) }
                 else if store.offersDayNotes, canAsk { DayNotesInvitation(surface: "desk") }
                 following(content.followed)
@@ -90,7 +91,8 @@ struct FocusDeskView: View {
             }
         }
         .sheet(item: $movingHour) { choice in
-            OtherTimeSheet(decision: choice.decision, options: otherTimes(choice)) { slot in
+            SlotSheet(title: choice.decision.title, heading: "Otra hora", start: choice.decision.slot?.start ?? NovaResponder.referenceNow,
+                      duration: choice.decision.slot?.duration ?? 0, options: otherTimes(choice)) { slot in
                 movingHour = nil
                 resolve(choice, accepting: true, at: slot)
             }
@@ -116,7 +118,7 @@ struct FocusDeskView: View {
     // MARK: El saludo
 
     private func heading(_ content: Content) -> some View {
-        let text = FocusDesk.summary(decisions: content.choices.count, notes: content.notes, follows: !content.followed.isEmpty)
+        let text = FocusDesk.summary(decisions: content.choices.count, errands: store.errands, notes: content.notes, follows: !content.followed.isEmpty)
         return VStack(alignment: .leading, spacing: 6) {
             Text(text.title).font(.largeTitle.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
@@ -371,67 +373,6 @@ extension View {
             .padding(.horizontal, 14).frame(minHeight: 34)
             .background(Theme.Colors.focusAccentSoft, in: Capsule())
             .padding(.vertical, 5).contentShape(Rectangle())
-    }
-}
-
-/// Los próximos ratos libres para lo mismo, o el día y la hora que elija la persona.
-private struct OtherTimeSheet: View {
-    let decision: FocusDesk.Decision
-    let options: [DateInterval]
-    let onPick: (DateInterval) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var chosen: Date
-
-    init(decision: FocusDesk.Decision, options: [DateInterval], onPick: @escaping (DateInterval) -> Void) {
-        self.decision = decision
-        self.options = options
-        self.onPick = onPick
-        _chosen = State(initialValue: decision.slot?.start ?? NovaResponder.referenceNow)
-    }
-
-    private var duration: TimeInterval { decision.slot?.duration ?? 0 }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Text(decision.title).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                }
-                .listSectionSpacing(.compact)
-                if !options.isEmpty {
-                    Section("Ratos libres") {
-                        ForEach(options, id: \.start) { slot in
-                            Button { onPick(slot) } label: {
-                                HStack {
-                                    Text(FocusDesk.span(slot.start, duration > 0 ? slot.end : nil, now: NovaResponder.referenceNow, calendar: .current))
-                                        .foregroundStyle(Theme.Colors.textPrimary)
-                                    Spacer(minLength: 8)
-                                    Text("Agendar").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("desk.slot")
-                        }
-                    }
-                }
-                Section("Otro momento") {
-                    DatePicker("Día y hora", selection: $chosen, in: NovaResponder.referenceNow..., displayedComponents: [.date, .hourAndMinute])
-                        .accessibilityIdentifier("desk.picker")
-                    Button("Agendar a esa hora") { onPick(DateInterval(start: chosen, duration: duration)) }
-                        .disabled(chosen <= NovaResponder.referenceNow)
-                        .accessibilityIdentifier("desk.pick")
-                }
-            }
-            .navigationTitle("Otra hora")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
-        }
-        .presentationDetents([.fraction(0.7), .large])
     }
 }
 

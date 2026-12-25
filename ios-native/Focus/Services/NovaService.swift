@@ -464,6 +464,83 @@ enum NovaService {
         return try jsonDecoder.decode(Answer.self, from: data).notes
     }
 
+    // MARK: - Encargos
+
+    struct ErrandRequest {
+        let errand: Errand
+        let attempt: Errand.Attempt
+        let userMemories: [String]
+        var accessToken: String
+        /// Avisar también si llega con Focus cerrado.
+        let notifies: Bool
+        let now: Date
+    }
+
+    /// Averigua algo en internet, o vuelve a mirar lo que se vigila. No gasta un mensaje de la persona.
+    /// Repetirlo con el mismo intento devuelve lo que el servidor ya hizo.
+    static func errand(_ input: ErrandRequest) async throws -> Errand.Answer {
+        try await errand(input, session: .shared, runtimeCheck: .shared, courier: .shared)
+    }
+
+    static func errand(_ input: ErrandRequest, session: URLSession, runtimeCheck: RuntimeCheck, courier: @autoclosure () -> ErrandCourier,
+                       timezone: TimeZone = .current) async throws -> Errand.Answer {
+        struct Payload: Encodable {
+            let mode = "errand"
+            let clientNow: Int, clientTimezone: String, request: String, userMemories: [String]
+            let shown: [String]?, known: Errand.Watch?
+        }
+        let errand = input.errand, kind = input.attempt.kind
+        let deadline = ProcessInfo.processInfo.systemUptime + 57
+        do {
+            try await requireOpenAIChatRuntime(session: session, deadline: deadline, requiresReview: false, check: runtimeCheck)
+            try Task.checkCancellation()
+            let body = try jsonEncoder.encode(Payload(
+                clientNow: Int(input.now.timeIntervalSince1970 * 1000), clientTimezone: timezone.identifier,
+                request: errand.request, userMemories: input.userMemories,
+                shown: kind == .more ? errand.options.suffix(12).map(\.title) : nil, known: kind == .check ? errand.watch : nil))
+            var request = URLRequest(url: FocusConfig.apiOrigin.appendingPathComponent("api/focus-assistant"))
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("Bearer \(input.accessToken)", forHTTPHeaderField: "Authorization")
+            request.setValue(input.attempt.id.uuidString, forHTTPHeaderField: "X-Request-Id")
+            if let bypass = FocusConfig.vercelBypassToken { request.setValue(bypass, forHTTPHeaderField: "x-vercel-protection-bypass") }
+            guard kind != .check else {
+                // Volver a mirar toma unos segundos, y si se corta se repite sin costo.
+                request.httpBody = body
+                let (data, http) = try await transmit(request, session: session, deadline: deadline)
+                return try errandAnswer(in: data, status: http.statusCode)
+            }
+            let slip = ErrandCourier.Slip(attempt: input.attempt.id, errand: errand.id, kind: kind, title: errand.title, notifies: input.notifies)
+            let (data, status) = try await courier().carry(request, body: body, slip: slip)
+            return try errandAnswer(in: data, status: status)
+        } catch let error as NovaServiceError {
+            switch error {
+            case .offline, .network: throw ErrandProblem.offline
+            // El servidor se está actualizando, o no alcanzó a contestar: sigue siendo el mismo encargo.
+            default: throw ErrandProblem.busy
+            }
+        } catch is URLError {
+            throw ErrandProblem.offline
+        }
+    }
+
+    static func errandAnswer(in data: Data, status: Int) throws -> Errand.Answer {
+        struct Reply: Decodable { let errand: Errand.Answer }
+        struct Refusal: Decodable { let error: String?, message: String? }
+        if status == 200 {
+            guard let reply = try? jsonDecoder.decode(Reply.self, from: data) else { throw ErrandProblem.failed }
+            return reply.errand
+        }
+        let refusal = try? jsonDecoder.decode(Refusal.self, from: data)
+        switch (status, refusal?.error) {
+        case (401, _), (403, _): throw ErrandProblem.signIn
+        case (409, "request_in_progress"), (429, "rate_limit"), (504, _): throw ErrandProblem.busy
+        case (429, _): throw ErrandProblem.limit(refusal?.message ?? "Por hoy no puedo buscar más en internet. Mañana lo intento de nuevo.")
+        default: throw ErrandProblem.failed
+        }
+    }
+
     /// Check the deployed chat contract before transmitting any user content.
     /// Every send uses its own check, at most seconds old, so rollbacks are covered.
     private static func requireOpenAIChatRuntime(session: URLSession, deadline: TimeInterval, requiresReview: Bool, check: RuntimeCheck) async throws {
@@ -770,6 +847,8 @@ private struct BackendRequestPayload: Encodable {
     let topics = true
     /// Y guardar cumpleaños en una lista que avisa sola (`Birthdays`).
     let birthdays = true
+    /// Y dejarle algo a Focus para que lo averigüe aparte (`Errands`).
+    let errands = true
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -790,6 +869,7 @@ private struct BackendRequestPayload: Encodable {
         case alarms
         case topics
         case birthdays
+        case errands
     }
 }
 

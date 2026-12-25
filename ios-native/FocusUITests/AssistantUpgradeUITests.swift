@@ -140,16 +140,18 @@ final class AssistantUpgradeUITests: FocusUITestCase {
         screenshot("Siri y botón de acción")
     }
 
-    func testTheNewsLeadToTheTone() {
-        launch(["--whats-new"])
-        XCTAssertTrue(element("news.choose").waitForExistence(timeout: 30))
-        XCTAssertTrue(element("news.style").waitForExistence(timeout: 30), "Los mensajes llegan solos")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Además, si una actividad tiene lugar'")).firstMatch.waitForExistence(timeout: 20))
-        XCTAssertFalse(element("news.todoist").exists, "Las conexiones ya se le contaron")
-        screenshot("Novedades de la build 74")
-        element("news.choose").tap()
-        XCTAssertTrue(element("style.tone.cercana").waitForExistence(timeout: 20))
-        element("style.tone.cercana").tap()
+    /// Una novedad con su propia página se abre desde ahí, y al volver sigue todo escrito.
+    func testTheNewsLeadToWhatTheyTell() {
+        launch(["--home-preview=one", "--whats-new=81"])
+        let topics = element("news.topics")
+        XCTAssertTrue(topics.waitForExistence(timeout: 40), "Los mensajes llegan solos")
+        XCTAssertTrue(element("news.errands").exists)
+        XCTAssertFalse(element("news.opinions").exists, "Eso ya se le contó")
+        XCTAssertFalse(element("news.choose").exists, "No hay nada que elegir")
+        Thread.sleep(forTimeInterval: 1.5)
+        screenshot("Novedades de esta build")
+        topics.tap()
+        XCTAssertTrue(app.navigationBars["Temas que sigues"].waitForExistence(timeout: 20), app.debugDescription)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(element("news.later").waitForExistence(timeout: 20))
         element("news.later").tap()

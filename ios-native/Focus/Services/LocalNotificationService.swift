@@ -18,6 +18,8 @@ enum FocusAlerts {
     static let eventReminderPrefix = "focus-reminder-event-"
     /// Un aviso que la persona pospuso. Uno por actividad o pendiente.
     static let snoozePrefix = "focus-snooze-"
+    /// Volvió con un encargo. Llega en el momento: no pasa por la cola que se rearma.
+    static let errandPrefix = "focus-errand-"
 
     static let eventCategory = "focus.event"
     static let reminderCategory = "focus.reminder"
@@ -166,6 +168,16 @@ enum FocusAlerts {
         content.categoryIdentifier = noteCategory
         content.userInfo = ["note": note.id.uuidString, "owner": owner]
         return UNNotificationRequest(identifier: DayNote.identifierPrefix + note.id.uuidString, content: content, trigger: trigger(at: note.at))
+    }
+
+    /// Llega en el momento, o a `date` si no es hora de escribirle.
+    static func errandRequest(_ errand: Errand, at date: Date? = nil) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        (content.title, content.body) = Errands.alert(errand)
+        content.sound = .default
+        content.threadIdentifier = "focus-errands"
+        content.userInfo = ["errand": errand.id.uuidString]
+        return UNNotificationRequest(identifier: errandPrefix + errand.id.uuidString, content: content, trigger: date.map(trigger(at:)))
     }
 
     /// Silencioso: se queda esperando en la pantalla de bloqueo sin interrumpir.
@@ -384,6 +396,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let owner: String
     }
     @Published var pendingNoteTap: NoteTap?
+    /// Toque en el aviso de un encargo: abre la pestaña Focus.
+    @Published var pendingErrandTap: UUID?
 
     private override init() {
         super.init()
@@ -801,6 +815,12 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             if let id = (info["note"] as? String).flatMap(UUID.init(uuidString:)), let owner = info["owner"] as? String {
                 Task { @MainActor in self.pendingNoteTap = NoteTap(noteID: id, owner: owner) }
             }
+            completionHandler()
+            return
+        }
+        if response.notification.request.identifier.hasPrefix(FocusAlerts.errandPrefix) {
+            let id = (info["errand"] as? String).flatMap(UUID.init(uuidString:))
+            Task { @MainActor in self.pendingErrandTap = id }
             completionHandler()
             return
         }

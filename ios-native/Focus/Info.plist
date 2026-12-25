@@ -52,6 +52,16 @@
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 
+	<!-- Volver a mirar, con Focus cerrado, lo que la persona pidió vigilar. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>me.usefocus.app.errands.look</string>
+	</array>
+
 	<!-- Scene manifest + indirect input. -->
 	<key>UIApplicationSceneManifest</key>
 	<dict>

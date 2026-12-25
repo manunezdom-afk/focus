@@ -1,0 +1,211 @@
+import XCTest
+
+/// Dejarle un encargo a Focus, como lo hace una persona: pedirlo, seguir con otra cosa, ver lo que trajo,
+/// agendarlo, contestar lo que falta y dejar algo en vigilancia. Lo que contesta el servidor es inventado.
+final class ErrandsUITests: FocusUITestCase {
+    private let app = XCUIApplication()
+
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    private func launch(_ arguments: [String] = ["--nova-preview-flow", "--nova-preview-delay=1.5"]) {
+        app.launchArguments = ["--ui-testing", "--reset-fixture"] + arguments
+        app.launch()
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
+        openTab("Focus", in: app)
+        XCTAssertTrue(element("desk.title").waitForExistence(timeout: 20))
+    }
+
+    private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+    private func count(_ id: String) -> Int { app.descendants(matching: .any).matching(identifier: id).count }
+
+    private func shot(_ title: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = title; attachment.lifetime = .keepAlways; add(attachment)
+    }
+
+    private func wait(_ element: XCUIElement, says text: String, line: UInt = #line) {
+        let found = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [found], timeout: 20), .completed, element.exists ? element.label : app.debugDescription, line: line)
+    }
+
+    private func waitUntilGone(_ element: XCUIElement, line: UInt = #line) {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, app.debugDescription, line: line)
+    }
+
+    /// Baja o sube hasta que algo quede entre el título y la barra de escribir.
+    @discardableResult
+    private func reveal(_ element: XCUIElement) -> XCUIElement {
+        let bottom = app.textViews["nova.input"].frame.minY - 60, top = app.navigationBars.firstMatch.frame.maxY
+        for _ in 0..<8 where !element.exists || element.frame.maxY > bottom || element.frame.minY < top {
+            if element.exists, element.frame.minY < top { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+        }
+        Thread.sleep(forTimeInterval: 0.8)
+        return element
+    }
+
+    /// Lo escribe en la hoja y lo manda. La primera vez Focus pide permiso para usar la IA.
+    private func ask(_ text: String, from button: String = "errand.new") {
+        reveal(element(button)).tap()
+        let field = element("errand.field")
+        XCTAssertTrue(field.waitForExistence(timeout: 20), app.debugDescription)
+        field.typeText(text)
+        app.buttons["errand.send"].tap()
+        let accept = app.buttons["Aceptar y continuar"]
+        if accept.waitForExistence(timeout: 2) { accept.tap() }
+        waitUntilGone(field)
+    }
+
+    func testAnErrandArrivesAndGoesToTheAgenda() {
+        launch(["--nova-preview-flow", "--nova-preview-delay=1.5", "--ask-ai-consent"])
+        reveal(element("errand.invitation"))
+        shot("Encargos: por dónde empezar")
+        XCTAssertFalse(element("errand.new").exists, "Sin nada pedido, las ideas ya son la puerta")
+        element("errand.idea.gift").tap()
+        XCTAssertTrue(element("errand.field").waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["errand.send"].isEnabled, "La frase empezada todavía no dice nada")
+        element("errand.field").typeText("Ana, hasta $20.000. Le gusta el café")
+        shot("Encargos: pedirlo")
+        app.buttons["errand.send"].tap()
+        let accept = app.buttons["Aceptar y continuar"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 20))
+        shot("Encargos: el permiso la primera vez")
+        accept.tap()
+        wait(element("errand.title"), says: "Un regalo para Ana, hasta $20.000")
+        XCTAssertEqual(element("desk.title").label, "Estoy en eso")
+        shot("Encargos: buscando")
+
+        XCTAssertTrue(element("errand.option").waitForExistence(timeout: 20))
+        XCTAssertEqual(count("errand.option"), 3)
+        wait(element("errand.option"), says: "$14.990")
+        reveal(element("errand.more"))
+        shot("Encargos: listo")
+        element("errand.more").tap()
+        let fourth = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in count("errand.option") == 4 }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [fourth], timeout: 20), .completed, app.debugDescription)
+        XCTAssertTrue(element("errand.option").label.contains("Taza térmica"), "Lo nuevo va primero")
+
+        reveal(element("errand.schedule")).tap()
+        let choice = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cafetera italiana'")).allElementsBoundByIndex.first { $0.identifier != "errand.option" }
+        XCTAssertNotNil(choice, app.debugDescription)
+        shot("Encargos: cuál agendar")
+        choice?.tap()
+        XCTAssertTrue(element("desk.slot").waitForExistence(timeout: 20))
+        shot("Encargos: cuándo")
+        element("desk.slot").tap()
+        XCTAssertTrue(element("nova.undo").waitForExistence(timeout: 20))
+        let booked = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'En tu agenda'")).firstMatch
+        XCTAssertTrue(booked.waitForExistence(timeout: 20), app.debugDescription)
+        // «Deshacer» se va solo a los 10 segundos: con el Mac cargado, buscar el texto en la pantalla tomaba más que eso.
+        shot("Encargos: agendado")
+        element("nova.undo").tap()
+        waitUntilGone(booked)
+
+        reveal(element("errand.close")).tap()
+        waitUntilGone(element("errand.card"))
+        element("nova.undo").tap()
+        XCTAssertTrue(element("errand.card").waitForExistence(timeout: 20), "Deshacer lo devuelve")
+    }
+
+    /// Lo que encontró queda también en la conversación, y Focus pregunta lo que le falta.
+    func testTheMissingDetailAndTheConversation() {
+        launch()
+        ask("Ana. Búscame un gimnasio con piscina", from: "errand.idea.gift")
+        XCTAssertTrue(element("errand.answer").waitForExistence(timeout: 20))
+        wait(element("errand.text"), says: "¿En qué comuna")
+        reveal(element("errand.answer"))
+        shot("Encargos: falta un dato")
+        element("errand.answer").tap()
+        XCTAssertTrue(element("errand.question").waitForExistence(timeout: 20))
+        element("errand.field").typeText("En el centro")
+        shot("Encargos: contestar")
+        app.buttons["errand.send"].tap()
+        XCTAssertTrue(element("errand.option").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("errand.title").label.contains("Un gimnasio con piscina"))
+
+        app.buttons["desk.conversation"].tap()
+        let told = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Ya está tu encargo'")).firstMatch
+        XCTAssertTrue(told.waitForExistence(timeout: 20), app.debugDescription)
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Encargos: en la conversación")
+    }
+
+    func testWatchingSomethingUntilItChanges() {
+        launch()
+        ask("Avísame. Mira si cambia la hora del partido del sábado", from: "errand.idea.gift")
+        XCTAssertTrue(element("errand.option").waitForExistence(timeout: 20))
+        wait(element("errand.option"), says: "a las 18:00")
+        reveal(element("errand.schedule"))
+        shot("Encargos: lo que vigila, recién llegado")
+        element("errand.schedule").tap()
+        XCTAssertTrue(element("nova.undo").waitForExistence(timeout: 20), "Con día y hora va directo a la agenda")
+
+        reveal(element("errand.close")).tap()
+        XCTAssertTrue(element("errand.watch").waitForExistence(timeout: 20))
+        waitUntilGone(element("errand.card"))
+        wait(element("errand.watch"), says: "Sin cambios. Lo revisé hoy")
+        reveal(element("errand.watch"))
+        shot("Encargos: atento")
+        element("errand.watch.options").tap()
+        app.buttons["Dejar de vigilar"].tap()
+        waitUntilGone(element("errand.watch"))
+        XCTAssertTrue(element("errand.invitation").waitForExistence(timeout: 20))
+    }
+
+    func testWhatCouldNotBeDone() {
+        launch(["--nova-preview-flow", "--nova-preview-delay=0.4"])
+        ask("Ana. Esto falla", from: "errand.idea.gift")
+        XCTAssertTrue(element("errand.retry").waitForExistence(timeout: 20))
+        reveal(element("errand.retry"))
+        shot("Encargos: no pudo")
+        element("errand.close").tap()
+        waitUntilGone(element("errand.card"))
+
+        ask("Ana. Quiero un unicornio", from: "errand.idea.gift")
+        XCTAssertTrue(element("errand.again").waitForExistence(timeout: 20))
+        reveal(element("errand.again")).tap()
+        XCTAssertTrue(element("errand.field").waitForExistence(timeout: 20))
+        XCTAssertTrue((element("errand.field").value as? String)?.contains("unicornio") == true, "Se corrige lo que ya había escrito")
+        app.buttons["Cancelar"].tap()
+
+        ask("Llama a mi dentista")
+        XCTAssertTrue(element("errand.talk").waitForExistence(timeout: 20))
+        reveal(element("errand.talk"))
+        shot("Encargos: eso no se busca")
+        element("errand.talk").tap()
+        XCTAssertTrue(app.buttons["nova.back"].waitForExistence(timeout: 20), "Sigue conversando")
+    }
+
+    func testTheSectionIsReadableInBothAppearancesAndWithLargeText() throws {
+        var issues: [String] = []
+        for appearance in ["light", "dark"] {
+            launch(["--errand-preview", "--nova-preview-flow", "--nova-preview-delay=600", "--appearance=\(appearance)"])
+            reveal(element("errand.more"))
+            shot("Encargos \(appearance)")
+            let bar = app.navigationBars.firstMatch, chat = app.buttons["desk.conversation"].frame.minY - 20
+            try app.audit(for: [.contrast, .sufficientElementDescription]) { issue in
+                if let element = issue.element {
+                    // Lo que va pasando por debajo del título o de la barra de escribir no se está leyendo.
+                    if element.frame.minY < bar.frame.maxY, !bar.staticTexts[element.label].exists { return true }
+                    if element.frame.maxY > chat { return true }
+                }
+                issues.append("\(appearance): \(issue.compactDescription) · \(issue.element?.label ?? "sin elemento")")
+                return true
+            }
+            reveal(element("errand.watch"))
+            shot("Encargos \(appearance), lo que vigila")
+            app.terminate()
+        }
+        XCTAssertEqual(issues, [])
+        launch(["--errand-preview", "--nova-preview-flow", "--nova-preview-delay=600", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        for part in 1...4 {
+            app.swipeUp(velocity: .slow)
+            Thread.sleep(forTimeInterval: 0.8)
+            shot("Encargos letra grande \(part)")
+        }
+        let window = app.windows.firstMatch.frame
+        for index in 0..<count("errand.option") {
+            XCTAssertLessThanOrEqual(app.descendants(matching: .any).matching(identifier: "errand.option").element(boundBy: index).frame.maxX, window.maxX)
+        }
+    }
+}

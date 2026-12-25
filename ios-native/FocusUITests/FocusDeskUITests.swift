@@ -13,7 +13,7 @@ final class FocusDeskUITests: FocusUITestCase {
         app.launchArguments = ["--ui-testing", "--reset-fixture"] + arguments
         app.launch()
         XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
-        app.tabBars.buttons["Focus"].tap()
+        openTab("Focus", in: app)
         XCTAssertTrue(element("desk.title").waitForExistence(timeout: 20))
     }
 

@@ -843,6 +843,63 @@ enum HilantePresentationFixture {
                                                                       date: NovaTimeFormatter.formatISODate(from: at(3, 0)), time: "18:00")))
     }
 
+    /// Los encargos de las pruebas de pantalla: lo que contestaría el servidor, sin salir a internet. Todo inventado.
+    static var worksOnErrands: Bool { CommandLine.arguments.contains("--ui-testing") && CommandLine.arguments.contains("--nova-preview-flow") }
+
+    static func errand(_ request: NovaService.ErrandRequest) async throws -> Errand.Answer {
+        let flag = "--nova-preview-delay=", delay = CommandLine.arguments.first { $0.hasPrefix(flag) }.flatMap { Double($0.dropFirst(flag.count)) } ?? 4
+        try await Task.sleep(for: .seconds(delay))
+        let asked = AboutMe.fold(request.errand.request)
+        if request.attempt.kind == .check { return Errand.Answer(outcome: "same", watch: request.errand.watch) }
+        if request.attempt.kind == .more {
+            return Errand.Answer(outcome: "found", options: [option("Taza térmica de medio litro", "Mantiene el café caliente seis horas.", "$9.990", "Todo Hogar", "taza-termica")])
+        }
+        if asked.contains("falla") { throw ErrandProblem.failed }
+        if asked.contains("unicornio") { return Errand.Answer(outcome: "nothing", title: "Un unicornio", summary: "Ninguna página lo vende de verdad: solo peluches y disfraces.") }
+        if asked.contains("llama a") { return Errand.Answer(outcome: "cannot", title: "Llamar al dentista") }
+        if asked.contains("gimnasio"), !asked.contains("centro") { return Errand.Answer(outcome: "question", title: "Un gimnasio con piscina", summary: "¿En qué comuna o barrio lo buscas?") }
+        if asked.contains("gimnasio") {
+            return Errand.Answer(outcome: "found", title: "Un gimnasio con piscina", summary: "Dos con piscina temperada, a pocas cuadras.",
+                options: [option("Club Central", "Piscina de 25 metros, abierto desde las 6:30.", "$32.000 al mes", "Club Central", "club"),
+                          option("Polideportivo Norte", "Se paga por clase y no pide matrícula.", nil, "Polideportivo Norte", "poli")])
+        }
+        if asked.contains("partido") {
+            return Errand.Answer(outcome: "found", title: "La hora del partido del sábado", summary: "Se juega a las 18:00. Si la cambian, te aviso.",
+                options: [match(hour: "18:00")], watch: watch)
+        }
+        return Errand.Answer(outcome: "found", title: "Un regalo para Ana, hasta $20.000", summary: "Tres ideas para alguien que disfruta el café, todas bajo tu tope.", options: gifts)
+    }
+
+    private static let watch = Errand.Watch(text: "El partido es el sábado a las 18:00", url: "https://example.com/partidos")
+    private static var gifts: [Errand.Option] {
+        [option("Cafetera italiana de tres tazas", "Sirve en cualquier cocina y no usa cápsulas.", "$14.990", "Casa Café", "cafetera"),
+         option("Molinillo manual", "Muele justo para una taza, sin electricidad.", "$18.500", "Tostaduría Sur", "molinillo"),
+         option("Dos tazas de greda", "Hechas a mano, con envío a todo el país.", "$16.000", "Taller Greda", "tazas", unsure: true)]
+    }
+
+    private static func option(_ title: String, _ detail: String, _ price: String?, _ site: String, _ page: String, unsure: Bool? = nil) -> Errand.Option {
+        Errand.Option(title: title, detail: detail, price: price, unsure: unsure, source: WebSource(title: site, url: "https://example.com/\(page)"))
+    }
+
+    private static func match(hour: String) -> Errand.Option {
+        let day = Calendar.current.date(byAdding: .day, value: 3, to: NovaResponder.referenceNow) ?? NovaResponder.referenceNow
+        return Errand.Option(title: "Partido de la selección femenina", detail: "En el estadio de Rancagua.",
+                             source: WebSource(title: "Federación de Fútbol", url: "https://example.com/partidos", date: NovaTimeFormatter.formatISODate(from: day), time: hour))
+    }
+
+    /// `--errand-preview`: uno listo, uno en camino y uno que vigila.
+    private static func previewErrands(in store: FocusDataStore) {
+        let now = NovaResponder.referenceNow
+        var gift = Errand(request: "Búscame un regalo para Ana, hasta $20.000", title: "Un regalo para Ana, hasta $20.000", createdAt: now.addingTimeInterval(-900))
+        (gift.outcome, gift.summary, gift.options, gift.answeredAt) = (.found, "Tres ideas para alguien que disfruta el café, todas bajo tu tope.", gifts, now.addingTimeInterval(-840))
+        var match = Errand(request: "Avísame si cambia la hora del partido del sábado", title: "La hora del partido del sábado", createdAt: now.addingTimeInterval(-7200))
+        (match.outcome, match.options, match.answeredAt, match.checkedAt) = (.found, [Self.match(hour: "18:00")], now.addingTimeInterval(-7100), now.addingTimeInterval(-3600))
+        (match.watch, match.watchUntil, match.closed) = (watch, now.addingTimeInterval(3 * 86_400), true)
+        let going = Errand(request: "Averigua qué necesito para renovar el pasaporte", title: "Qué necesito para renovar el pasaporte", createdAt: now,
+                           attempt: .init(id: UUID(), kind: .find, since: now))
+        store.previewErrands([match, gift, going])
+    }
+
     private static var tipRequested = false
 
     /// `--tip-soon=0` hace como si la persona tocara un consejo recién abierta la
@@ -882,6 +939,7 @@ enum HilantePresentationFixture {
                                             relation: "hermana", likes: "el café y las plantas"))
             }
             if args.contains("--desk-preview"), store.tasks.isEmpty, store.events.isEmpty { previewDesk(in: store) }
+            if args.contains("--errand-preview"), store.errands.isEmpty { previewErrands(in: store) }
             if args.contains("--reminders-off") { store.settings.remindersEnabled = false }
             if let flag = args.first(where: { $0.hasPrefix("--tip-soon=") }), !tipRequested {
                 tipRequested = true

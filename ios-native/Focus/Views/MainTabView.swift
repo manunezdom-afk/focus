@@ -82,6 +82,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published var conversing = false
     /// Sube al tocar la pestaña Focus cuando ya estaba abierta: cierra lo que se abrió desde ella.
     @Published private(set) var focusRetaps = 0
+    /// Sube al tocar el aviso de un encargo: la portada baja hasta ellos.
+    @Published private(set) var errandOpenings = 0
     private var leftFocusAt: Date?
     private static let conversationStaysOpen: TimeInterval = 15 * 60
 
@@ -101,6 +103,13 @@ final class NavigationCoordinator: ObservableObject {
         novaSegment = .chat
         selectedTab = .nova
         conversing = true
+    }
+
+    func openErrands() {
+        clearTheWay()
+        selectedTab = .nova
+        conversing = false
+        errandOpenings += 1
     }
 
     func openCalendar(on date: Date) {
@@ -216,7 +225,13 @@ struct MainTabView: View {
     @StateObject private var toast = ToastManager()
     @ObservedObject private var notificationService = LocalNotificationService.shared
     @ObservedObject private var deepLinks = DeepLinkInbox.shared
+    @Environment(\.scenePhase) private var scenePhase
     @State private var newsSeen = 0
+
+    private var errandSight: FocusDataStore.ErrandSight {
+        guard nav.selectedTab == .nova, scenePhase == .active, !nav.showSettings, !nav.showNews else { return .away }
+        return nav.conversing ? .chat : .desk
+    }
 
     /// Lo nuevo de la actualización, una sola vez y sin interrumpir a quien venía a otra cosa.
     private func offerNews() async {
@@ -272,7 +287,7 @@ struct MainTabView: View {
                     .accessibilityIdentifier("tab.agenda")
                 NovaView()
                     .tabItem { Label { Text(AssistantBrand.displayName) } icon: { Image("OrbitalMark") } }
-                    .badge(store.unreadDayNote == nil ? 0 : 1)
+                    .badge((store.unreadDayNote == nil ? 0 : 1) + store.unseenErrands)
                     .tag(MainTab.nova)
                     .accessibilityIdentifier("tab.nova")
             }
@@ -323,6 +338,12 @@ struct MainTabView: View {
             nav.clearTheWay()
             nav.openNova()
         }
+        .onChange(of: notificationService.pendingErrandTap, initial: true) { _, errand in
+            guard errand != nil else { return }
+            notificationService.pendingErrandTap = nil
+            nav.openErrands()
+        }
+        .onChange(of: errandSight, initial: true) { _, sight in store.errandSight = sight }
         .onChange(of: nav.selectedTab) { _, tab in
             guard tab == .nova else { return }
             store.markDayNotesRead()

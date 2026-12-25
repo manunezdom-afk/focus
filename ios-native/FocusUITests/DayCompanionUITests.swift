@@ -92,21 +92,4 @@ final class DayCompanionUITests: FocusUITestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [planned], timeout: 20), .completed, element("goals.ejercicio").label)
         screenshot("Meta con un rato agendado")
     }
-
-    func testTheNewsTellWhatChanged() {
-        launch(["--home-preview=one", "--whats-new"])
-        XCTAssertTrue(element("news.choose").waitForExistence(timeout: 30))
-        XCTAssertTrue(element("news.style").waitForExistence(timeout: 40))
-        screenshot("Novedades de la build 75")
-        // Los mensajes llegan de a poco y bajan solos: en un iPhone chico, la tarjeta queda más arriba.
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Además, si una actividad tiene lugar'")).firstMatch.waitForExistence(timeout: 20))
-        let window = app.windows.firstMatch
-        let goals = element("news.goals")
-        for _ in 1...10 where goals.frame.minY < window.frame.height * 0.15 {
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.35))
-                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.6)))
-        }
-        goals.tap()
-        XCTAssertTrue(element("goals.choose").waitForExistence(timeout: 20), app.debugDescription)
-    }
 }

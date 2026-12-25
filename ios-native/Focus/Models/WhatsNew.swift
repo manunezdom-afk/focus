@@ -20,6 +20,7 @@ enum WhatsNew {
 
     /// De lo más nuevo a lo más viejo.
     static let releases = [
+        Release(build: 85, features: [.errands]),
         Release(build: 84, features: [.desk]),
         Release(build: 83, features: [.birthdays]),
         Release(build: 82, features: [.topics]),
@@ -34,10 +35,11 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable {
-        case desk, birthdays, topics, opinions, research, bar, goals, style
+        case errands, desk, birthdays, topics, opinions, research, bar, goals, style
 
         var title: String {
             switch self {
+            case .errands: return "Encárgame algo"
             case .desk: return "La pestaña Focus es nueva"
             case .birthdays: return "Me acuerdo de los cumpleaños"
             case .topics: return "Sigo temas por ti"
@@ -51,6 +53,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .errands: return "Un regalo, un precio, un trámite: lo busco en internet, reviso cada página y te aviso cuando esté. También puedo avisarte si algo cambia. Está en la pestaña Focus, o me lo pides conversando."
             case .desk: return "Abre con lo que tengo para ti: lo que hay para decidir, lo que te averigüé y lo que sigo de cerca. Aceptas con un toque, y la conversación está al lado."
             case .birthdays: return "Elige los que te importan desde tus contactos, o dime «mi hermana cumple el 12 de enero». Te aviso antes, con ideas para el regalo, y ese día."
             case .topics: return "Tu equipo, un artista, un juego: los miro en internet y te escribo solo cuando viene o pasa algo. Elígelos aquí, o dime «sigue a…»."
@@ -64,6 +67,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .errands: return "bag"
             case .desk: return "square.stack"
             case .birthdays: return "gift"
             case .topics: return "star"
