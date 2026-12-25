@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { aboutIt, checkErrand, checkedOptions, CHECK_RESERVE_USD, doErrand, ERRAND_RESERVE_USD, executeErrand, honest, sanitizeErrand, writesAmount } from '../api/_lib/errand.js'
-import { asksErrand, dropsErrand, errandMemory, errandNote } from '../api/_lib/errandAsk.js'
+import { ERRAND_LENGTH, asksErrand, dropsErrand, errandMemory, errandNote } from '../api/_lib/errandAsk.js'
 import { followNote } from '../api/_lib/topics.js'
 import { admissionPolicy, quotaLimits } from '../api/_lib/novaAdmission.js'
 import { buildDateContext } from '../api/_lib/dateContext.js'
@@ -251,6 +251,27 @@ test('se entiende cuándo le deja un encargo', () => {
   assert.equal(followNote('búscame entradas para el partido'), '')
   assert.deepEqual(errandMemory({ memoryKey: 'encargo Regalo Ana', memoryValue: 'Encargo: un regalo para su hermana, hasta $30.000' }, { message: 'búscame un regalo para mi hermana' }), { key: 'encargo_regalo_ana', value: 'Un regalo para su hermana, hasta $30.000', category: 'preference' })
   assert.equal(errandMemory({ memoryKey: 'encargo_x', memoryValue: 'un regalo' }, { message: 'hola' }), null)
+})
+
+test('«hazme una investigación de…» es un encargo', () => {
+  for (const message of ['necesito que me hagas una investigación bien completa de terrenos en la costa', 'quiero una comparación de precios de cabañas', 'hazme una cotización de pasajes a Lima'])
+    assert.ok(asksErrand(message), message)
+  for (const message of ['mañana tengo que entregar la investigación de historia', 'terminé la cotización del proyecto'])
+    assert.equal(errandMemory({ memoryKey: 'encargo_x', memoryValue: '' }, { message }), null)
+})
+test('un encargo largo se acorta donde termina una idea: nunca se pierde', () => {
+  const said = 'Una investigación para comprar un terreno de unos 5.000 m² entre Pichilemu y Constitución, con agua, luz cercana, rol propio, acceso todo el año y a menos de 30 minutos de un pueblo con consultorio. '
+    + 'Comparar al menos tres zonas con precios de referencia por parcela, revisar qué papeles pedir antes de firmar y qué gastos hay aparte, como notaría, Conservador y contribuciones. '
+    + 'Recomendar la zona más conveniente para una familia con niños pequeños, e investigar créditos o subsidios para comprar terreno y qué piden los bancos.'
+  const message = `necesito que me hagas una investigación bien completa de terrenos ${'y te cuento todo lo que buscamos '.repeat(40)}`
+  const { value } = errandMemory({ memoryKey: 'encargo_terrenos', memoryValue: said }, { message })
+  // La app acepta hasta 500 letras (`Errands.longest`).
+  assert.ok(said.length > ERRAND_LENGTH && value.length <= ERRAND_LENGTH && value.length > 300, `${value.length}`)
+  assert.ok(said.startsWith(value.slice(0, -1))); assert.match(value, /contribuciones\. Recomendar la zona más conveniente para una familia con niños pequeños\.$/)
+  const alert = errandMemory({ memoryKey: 'encargo_terrenos', memoryValue: said }, { message: `${message}. Avísame si cambia el precio de los terrenos en Pichilemu.` }).value
+  assert.ok(alert.length <= ERRAND_LENGTH); assert.match(alert, /Avísame si cambia el precio de los terrenos en Pichilemu\.$/)
+  // Sin un punto ni una coma donde cortar, al menos no queda una palabra a medias.
+  assert.match(errandMemory({ memoryKey: 'encargo_x', memoryValue: 'palabra '.repeat(120) }, { message: 'búscame eso' }).value, /palabra\.$/)
 })
 
 test('pedido en el chat, llega a la app como un encargo y no como un recuerdo', async t => {

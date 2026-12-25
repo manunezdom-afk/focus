@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { validateNovaPlan, timedActivities, relativeSchedules } from '../api/_lib/novaContract.js'
 import { executeNovaRequest, selectNovaRoutes, prepareNovaRoute } from '../api/_lib/novaRuntime.js'
-import { reserveRequestCost } from '../api/_lib/novaAdmission.js'
+import { reserveAttemptCost, reserveWithinCap } from '../api/_lib/novaAdmission.js'
 import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { buildDateContext } from '../api/_lib/dateContext.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
@@ -238,7 +238,8 @@ test('cinco eventos con la agenda llena conservan el segundo intento dentro del 
   const events = Array.from({ length: 40 }, (_, i) => ({ id: `e-${i}`, title: `Compromiso bastante largo ${i}`, time: '5:00 PM', date: D.man, section: 'evening', reminderOffsets: [10] }))
   const { body } = sanitizeNovaRequest({ message: cases[9][0], clientNow: NOW, clientTimezone: TZ, events })
   const routes = selectNovaRoutes(body).map((route, i) => prepareNovaRoute(body, at(NOW), { ...route, repairing: i > 0 }))
-  assert.equal(routes.length, 2); assert.ok(reserveRequestCost(routes) <= 0.01)
+  // Lo que se aparta es el tope; el segundo parte si lo que costó de verdad el primero (aquí, el doble de lo normal) le deja lugar.
+  assert.equal(routes.length, 2); assert.ok(reserveWithinCap(routes) <= 0.01); assert.ok(0.004 + reserveAttemptCost(routes[1]) <= 0.01)
 })
 test('con la agenda llena no se pierde la conversación abierta', async () => {
   const history = [{ role: 'user', content: 'tengo que ir al médico' }, { role: 'assistant', content: '¿Qué día y a qué hora tienes que ir al médico?' }, { role: 'user', content: 'el miércoles' }, { role: 'assistant', content: '¿A qué hora tienes que ir al médico el miércoles?' }]

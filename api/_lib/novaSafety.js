@@ -32,9 +32,11 @@ export function sanitizeNovaRequest(raw) {
   if (raw.message.length > 4000) return { error: 'message_too_long' }
   if (raw.clientNow != null && (typeof raw.clientNow !== 'number' || !Number.isFinite(raw.clientNow) || Math.abs(raw.clientNow) >= 8.64e15)) return { error: 'invalid_client_time' }
   if (raw.clientTimezone && !validTimezone(raw.clientTimezone)) return { error: 'invalid_timezone' }
-  // Lo de otras apps tiene sus propios topes y se recorta: nunca es motivo para botar el mensaje.
+  // Lo de otras apps tiene sus propios topes y se recorta: nunca es motivo para botar el mensaje. Tampoco una
+  // conversación con respuestas largas o una agenda llena, que más abajo se recortan igual: este tope es solo
+  // para lo que no puede venir de la app.
   const { connected: links, past: before, ...own } = raw
-  if (Buffer.byteLength(JSON.stringify(own), 'utf8') > 80_000) return { error: 'request_too_large' }
+  if (Buffer.byteLength(JSON.stringify(own), 'utf8') > 600_000) return { error: 'request_too_large' }
   const result = {
     message: raw.message.trim(),
     clientNow: typeof raw.clientNow === 'number' && Number.isFinite(raw.clientNow) ? raw.clientNow : undefined,
@@ -137,7 +139,7 @@ export function novaInputTokenLimit(fallback = 12000) {
 // real ocupan 3,3 bytes por token. La agenda, la conversación y lo que la persona
 // escribe o dicta, unos 2,6: contar el ASCII a 2 y el resto a 1 sigue sobrando. A un
 // token por byte se perdía el hilo y un dictado de dos minutos no cabía.
-const looseTokens = value => {
+export const looseTokens = value => {
   const bytes = Buffer.byteLength(value, 'utf8'), ascii = value.replace(/[^\x00-\x7f]/g, '').length
   return Math.ceil(ascii / 2) + bytes - ascii
 }

@@ -3,7 +3,7 @@ import { NOVA_DOUBTS, activeIntentText, relativeMotionMinutes } from './novaCont
 import { competingEvents } from './novaPlanGuards.js'
 import { beforeOffsets, relativeOffsets } from './novaTemporalEvidence.js'
 import { clockMentions } from './novaCaptureEvidence.js'
-import { novaInputTokenLimit, novaOutputTokenLimit } from './novaSafety.js'
+import { looseTokens, novaInputTokenLimit, novaOutputTokenLimit } from './novaSafety.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 import { connectedRoom } from './novaConnected.js'
 import { pastRoom } from './novaPast.js'
@@ -26,8 +26,11 @@ export const NOVA_CHAT_LIMITS = Object.freeze({ ...profiles.sol, output: 4000, t
 const listRoom = body => Math.min(NOVA_CHAT_LIMITS.output, Math.max(String(body.message || '').length * 4,
   // Ajustar una propuesta obliga a escribirla completa otra vez.
   (body.pendingProposal?.actions?.length || 0) * 110))
-/** El mensaje cuenta entero contra la entrada: si es largo trae su propio espacio. */
-const messageRoom = body => Math.max(0, Buffer.byteLength(String(body.message || ''), 'utf8') - 1200)
+/**
+ * El mensaje cuenta entero contra la entrada, así que trae entero su propio espacio. Antes lo traía recién desde los
+ * 1200 bytes: uno de 900, con la nota de alguna función al lado, no cabía y se rechazaba.
+ */
+const messageRoom = body => looseTokens(String(body.message || ''))
 const normalize = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const matches = (text, pattern) => [...text.matchAll(pattern)].length
 const setting = (name, fallback, ceiling) => {

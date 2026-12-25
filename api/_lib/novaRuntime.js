@@ -2,7 +2,7 @@ import { sanitizePendingReview } from './novaPendingReview.js'
 import { addCivilDays, buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText, salvageNovaPlan } from './openaiNova.js'
 import { NOVA_DOUBTS, activeIntentText, conversationReply, eitherHalf, expandNovaPlan, namesDay, tellsPast, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
-import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
+import { boundNovaInput, looseTokens, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, addsToPlan, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
 import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_LOCATED, NOVA_PLACE, NOVA_WEATHER, NOVA_WHERE, NOVA_THAT_IS_ALL, NOVA_TOLD, closedNote, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
@@ -28,7 +28,7 @@ import { activePendingProposal } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
-import { novaTierRoute, selectNovaRoutes, shouldEscalateNova, skippedClocks } from './novaRouter.js'
+import { NOVA_CHAT_LIMITS, novaTierRoute, selectNovaRoutes, shouldEscalateNova, skippedClocks } from './novaRouter.js'
 import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost, reserveWithinCap, affordableRoute, routeWithin,
   beginNovaAttempt, settleNovaAttempt, recoverNovaReplay } from './novaAdmission.js'
 export { selectNovaRoutes } from './novaRouter.js'
@@ -103,7 +103,6 @@ export function forecastPlace(body, dateContext) {
 }
 export function prepareNovaRoute(body, dateContext, route) {
   const { evidence, ...context } = relevantContext(body, dateContext, route)
-  let maxInputTokens = route.maxInputTokens
   const temporalHints = relativeDepartureSchedule(body.message, dateContext)
     || relativeDepartureSchedule(activeIntentText(body.message, body.history), dateContext)
     // Varias actividades: una hora ya calculada por cada «en N horas más».
@@ -188,6 +187,10 @@ export function prepareNovaRoute(body, dateContext, route) {
   // La conversación pesa más que la parte menos relevante de la agenda cuando no
   // cabe todo: perder el hilo se nota más que no ver un pendiente lejano.
   const openTurns = Math.min(live.length, 10)
+  // Las notas de cada función también traen su espacio: si no, le quitaban el suyo a la agenda, a lo que Focus sabe
+  // de la persona y a la conversación.
+  const ceiling = Math.max(route.maxInputTokens, Math.min(NOVA_CHAT_LIMITS.input, novaTierRoute('sol').maxInputTokens))
+  let maxInputTokens = Math.min(ceiling, route.maxInputTokens + looseTokens(base))
   while (true) {
     const reminder = base + (linked && !(linked.items.length && !links.length) ? connectedNote(body.message, linked, { items: links, planning: planningNow, ahead }) : '') + pastNote(past)
     const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, ...around, weather, connected: connectedContext(links, dateContext), past: pastContext(past, dateContext), temporalHints, severalActivities, alarms: body.alarms, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
@@ -218,13 +221,10 @@ export function prepareNovaRoute(body, dateContext, route) {
       else if (context.tasks.length) context.tasks.pop()
       else if (context.events.length) context.events.pop()
       else {
-        // A long immutable review can exceed the ordinary input allowance
-        // even without optional context. Keep the same model, output cap,
-        // configured ceilings and admission/reservation checks.
-        if (!body.pendingReview && !body.pendingProposal) throw error
-        const limit = novaTierRoute('sol').maxInputTokens
-        if (maxInputTokens >= limit) throw error
-        maxInputTokens = limit
+        // Ya no queda nada que quitar: lo que la persona escribió va siempre. Con el mismo modelo,
+        // la misma respuesta máxima y los mismos topes de costo.
+        if (maxInputTokens >= ceiling) throw error
+        maxInputTokens = ceiling
       }
     }
   }
@@ -269,6 +269,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     routes = routes.map(affordableRoute)
     reserveUSD = reserveWithinCap(routes)
   } catch (error) {
+    // Nada de lo que dijo: solo que se quedó afuera y de qué porte era. Sin esto no se veía en ninguna parte.
+    console.warn('[nova_refused]', JSON.stringify({ reason: errorCode(error), message_chars: body.message.length, history: body.history.length, events: body.events.length }))
     return error.code === 'input_budget_exceeded' ? { httpStatus: 400, body: { error: 'input_budget_exceeded', requestId,
       message: 'Divide este mensaje en solicitudes más pequeñas para poder revisarlas bien.', actions: [] } } : unavailable(requestId)
   }

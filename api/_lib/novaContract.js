@@ -2345,7 +2345,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   if (pending && needsClarification) return { ...empty(question), validation: { ok: true, issues: [] } }
   // «Dale» a bloques con día y hora: ya los vio, no hay que confirmarlos otra vez.
   const agreed = !!advice?.concrete && actions.every(action => action.type === 'add_event')
-  const proposed = planning || destructive || doubts.size > 0 || beyondAdvice || lent || pastOrAmbiguousTime || !!midnight || !!twin || !agreed && (['proposal', 'confirmation'].includes(mode) || (payload.proposed_actions?.length || 0) > 0)
+  // Un encargo solo averigua algo: no cambia nada suyo, así que parte de inmediato aunque diga «me lo dejas ordenado».
+  const onlyErrands = !pending && actions.length > 0 && actions.every(action => action.type === 'save_memory' && isErrandKey(action.memory.key))
+  const proposed = !onlyErrands && (planning || destructive || doubts.size > 0 || beyondAdvice || lent || pastOrAmbiguousTime || !!midnight || !!twin || !agreed && (['proposal', 'confirmation'].includes(mode) || (payload.proposed_actions?.length || 0) > 0))
   if (needsClarification && actions.length < 2 && actions.length && !/[,;\n]|\b(?:y|despues|luego|tambien|ademas)\b/.test(scopeNorm)) { if (unsure('ambiguous_partial_execution')) return empty() }
   const finalMode = actions.length ? (proposed ? 'proposal' : 'chat_with_action') : (needsClarification ? 'clarification' : 'chat_only')
   let reply = String(payload.userConfirmationText || '').trim()

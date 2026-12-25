@@ -33,7 +33,10 @@ export default async function handler(req, res) {
   if (req.body?.mode === 'today-context') return handleTodayContext(req, res, userId)
   const [clean, execute] = { 'day-notes': [sanitizeDayNotes, executeDayNotes], errand: [sanitizeErrand, executeErrand] }[req.body?.mode] || [sanitizeNovaRequest, executeNovaRequest]
   const validated = clean(req.body)
-  if (validated.error) return res.status(400).json({ error: validated.error })
+  if (validated.error) {
+    console.warn('[nova_refused]', JSON.stringify({ reason: validated.error, message_chars: typeof req.body?.message === 'string' ? req.body.message.length : 0 }))
+    return res.status(400).json({ error: validated.error })
+  }
   // La app que no sabe de alarmas tampoco avisa por su cuenta: ver `missingAlerts`.
   const build = iosBuild(req.headers['user-agent'])
   Object.assign(validated.body, { iosBuild: build, quietApp: !!build && !validated.body.alarms })

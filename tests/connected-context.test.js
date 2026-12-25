@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { sanitizeConnected, connectedNote, connectedRoom, CONNECTED_LIMITS } from '../api/_lib/novaConnected.js'
 import { carriesSecret } from '../api/_lib/novaClientSafe.js'
-import { sanitizeNovaRequest, novaInputUpperBound } from '../api/_lib/novaSafety.js'
+import { looseTokens, sanitizeNovaRequest, novaInputUpperBound } from '../api/_lib/novaSafety.js'
 import { selectNovaRoutes } from '../api/_lib/novaRouter.js'
 import { executeNovaRequest, prepareNovaRoute } from '../api/_lib/novaRuntime.js'
 import { NOVA_OPENAI_SCHEMA } from '../api/_lib/openaiNova.js'
@@ -235,7 +235,8 @@ test('doce elementos largos y veinte mensajes caben sin botar la conversación n
   assert.ok(novaInputUpperBound({ systemPrompt: linked.systemPrompt, message: `¿y mañana?${linked.reminder}`, history: linked.history, schema: NOVA_OPENAI_SCHEMA.schema }) <= linked.maxInputTokens)
   // Con el tope apretado se van primero los correos, no el hilo, y no se dice que no hay nada.
   const { body } = sanitizeNovaRequest({ message: '¿y mañana?', history, events, tasks, clientNow: NOW, clientTimezone: 'America/Santiago', ...link(many) })
-  const [route] = selectNovaRoutes(body), tight = prepareNovaRoute(body, buildDateContext(NOW, 'America/Santiago'), { ...route, maxInputTokens: plain.inputTokens + 20 })
+  // La nota que acompaña al mensaje trae su propio espacio: aquí se descuenta para que quede justo.
+  const [route] = selectNovaRoutes(body), tight = prepareNovaRoute(body, buildDateContext(NOW, 'America/Santiago'), { ...route, maxInputTokens: plain.inputTokens + 20 - looseTokens(plain.reminder) })
   assert.equal(tight.history.length, plain.history.length); assert.doesNotMatch(tight.systemPrompt, /"app":"Gmail"/); assert.doesNotMatch(tight.reminder, /no llegó nada|connected/)
 })
 

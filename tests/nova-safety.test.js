@@ -125,7 +125,7 @@ test('output token budget remains bounded under invalid environment configuratio
 })
 
 test('oversized aggregate payload and invalid dates are rejected before prompt construction', () => {
-  assert.equal(sanitizeNovaRequest({ message: 'hola', history: [{role:'user',content:'x'.repeat(90_000)}] }).error, 'request_too_large')
+  assert.equal(sanitizeNovaRequest({ message: 'hola', history: [{role:'user',content:'x'.repeat(700_000)}] }).error, 'request_too_large')
   assert.equal(sanitizeNovaRequest({ message: 'hola', clientNow: 1e100 }).error, 'invalid_client_time')
   assert.equal(sanitizeNovaRequest({ message: 'hola', clientTimezone: 'Mars/Private' }).error, 'invalid_timezone')
 })

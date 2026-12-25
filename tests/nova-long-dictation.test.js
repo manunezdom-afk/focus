@@ -212,3 +212,39 @@ test('«Entendí…» sin anotar nada, o preguntar lo que ya pidió, se piensa o
   // Conversar no dispara segundas lecturas.
   assert.equal((await ask('estoy muy cansado hoy', [says('Descansa un rato. ¿Quieres que te anote una pausa a las 16:00?')])).calls, 1)
 })
+
+// 25-12-2026: un pedido dictado de unas 900 letras se rechazaba entero antes de llegar a la IA («Algo no salió como
+// esperaba») y reintentarlo daba lo mismo: con la nota de los encargos al lado, no cabía en el espacio de un mensaje.
+const story = ['Ayúdame con algo que tengo pendiente hace rato, organizar unos días de descanso con toda la familia', 'quiero que busques una casa o una cabaña cerca de un lago en el sur para seis personas',
+  'también que compares terrenos en venta por esa zona, porque pensamos comprar algo más adelante', 'ojalá con agua, luz y buen camino, y que no quede tan lejos de un pueblo para ir a comprar',
+  'nos gustaría ir la segunda quincena de febrero, porque antes tengo trabajo y los niños sus talleres', 'dime qué lugares recomiendas y cuánto sale cada uno más o menos, para poder comparar']
+const told = length => { let text = ''; for (let i = 0; text.length < length; i++) text += `${text ? ' ' : ''}${story[i % story.length]}`; return text.slice(0, length).trim() }
+const knows = { alarms: true, canLocate: true, topics: true, birthdays: true, errands: true, modes: true, sessions: true, repeats: true, places: true, late: true }
+const memoriesOf = ['Vives en La Serena, Chile.', 'Prefieres el gimnasio en la mañana.', 'Tienes dos hijos.', 'Trabajas de lunes a viernes.']
+const opening = '¿Quieres que te ayude a organizar algo de estas vacaciones?'
+
+test('un pedido de cualquier largo llega entero a la IA, con lo último que se conversó y la agenda', async () => {
+  const saved = process.env.OPENAI_API_KEY; process.env.OPENAI_API_KEY = 'offline-test'
+  const plan = wirePlan([], { mode: 'chat_only', userConfirmationText: '¿Te busco cabañas para seis cerca de un lago?' })
+  try {
+    for (const history of [[], [{ role: 'user', content: 'hola', at: NOW - 90000 }, { role: 'assistant', content: opening, at: NOW - 60000 }]]) {
+      for (let length = 100; length <= 4000; length += 100) {
+        const message = told(length), seen = []
+        const { body } = sanitizeNovaRequest({ message, history, events, tasks, userMemories: memoriesOf, clientNow: NOW, clientTimezone: 'America/Santiago', ...knows })
+        const out = await executeNovaRequest({ admin, userId: 'synthetic-user', requestId: 'req-1', body, plan: 'free', track: async () => ({ ok: true }),
+          callProviders: { openai: async call => { seen.push(call); return { status: 'completed', output_text: JSON.stringify(plan), usage } } } })
+        const where = `${length} letras, ${history.length} mensajes antes`
+        assert.equal(out.httpStatus, 200, where); assert.equal(seen[0].message, message, where)
+        assert.equal(seen[0].history.length, history.length, where)
+        for (const event of events) assert.ok(seen[0].systemPrompt.includes(event.title), `${where}: falta ${event.title}`)
+        for (const line of memoriesOf) assert.ok(seen[0].systemPrompt.includes(line), `${where}: falta «${line}»`)
+      }
+    }
+  } finally { saved === undefined ? delete process.env.OPENAI_API_KEY : process.env.OPENAI_API_KEY = saved }
+})
+test('una conversación con respuestas largas y la agenda llena no botan el mensaje', () => {
+  const history = Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: 'Una respuesta larga con sus fuentes. '.repeat(170), at: NOW - (20 - i) * 60000 }))
+  const full = Array.from({ length: 80 }, (_, i) => ({ id: `e-${i}`, title: `Compromiso ${i}`, date: TOMORROW, time: '5:00 PM', notes: 'x'.repeat(400) }))
+  const clean = sanitizeNovaRequest({ message: 'hola', history, events: full, clientNow: NOW, clientTimezone: 'America/Santiago' })
+  assert.equal(clean.error, undefined); assert.equal(clean.body.history.length, 20); assert.equal(clean.body.events.length, 80)
+})
