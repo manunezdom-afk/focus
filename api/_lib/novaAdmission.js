@@ -29,7 +29,10 @@ const requestCap = routes => routes.some(route => route?.deep) ? deepRequestCap(
 // Buscar en internet cuesta más que escribir: US$0,01 por búsqueda. Tope propio por pedido,
 // dentro de los mismos totales por día y por mes.
 const researchRequestCap = () => numeric('AI_MAX_COST_PER_RESEARCH_USD', 0.05, 0.05)
-export function admissionPolicy({ photo = false, research = false, deep = false } = {}) {
+// Una investigación grande son varias búsquedas y una conclusión bien escrita (pedido del dueño, 2026-12-25). Cuesta
+// menos de diez centavos de dólar, y por el tope de cada persona alcanza para una al día.
+const reportRequestCap = () => numeric('AI_MAX_COST_PER_REPORT_USD', 0.12, 0.12)
+export function admissionPolicy({ photo = false, research = false, deep = false, report = false } = {}) {
   return {
     // Conversar es responder corto y seguido («sí», «a las 5», «bórrala»): con 5 por
     // minuto se cortaba una charla normal. El gasto lo limitan los topes de abajo.
@@ -37,13 +40,13 @@ export function admissionPolicy({ photo = false, research = false, deep = false 
     // valor pisaba este sin que se notara. El chequeo diario muestra el que rige.
     requests_per_minute: Math.floor(numeric('AI_USER_MESSAGES_PER_MINUTE', 15, 30)),
     // Lo que Focus averigua por su cuenta va de a uno y no frena la conversación.
-    max_concurrent: research ? 1 : 2, lease_seconds: deep ? 70 : 55,
+    max_concurrent: research ? 1 : 2, lease_seconds: report ? 110 : deep ? 70 : 55,
     // Total de todos los usuarios juntos: US$1 al día y US$15 en 30 días (aprobado por el dueño, 2026-12-21).
     daily_budget_usd: numeric('AI_DAILY_BUDGET_USD', 1, 1), monthly_budget_usd: numeric('AI_MONTHLY_BUDGET_USD', 15, 15),
     // Red de seguridad por persona, invisible en uso normal: 30 mensajes cuestan unos
     // US$0,03. Un entorno no puede subirla; así nadie agota solo el total de todos.
     user_daily_budget_usd: numeric('AI_USER_DAILY_BUDGET_USD', 0.15, 0.15), user_monthly_budget_usd: numeric('AI_USER_MONTHLY_BUDGET_USD', 1.50, 1.50),
-    request_budget_usd: photo ? numeric('AI_MAX_COST_PER_REQUEST_USD', 0.05, 0.05) : research ? researchRequestCap() : deep ? deepRequestCap() : chatRequestCap(),
+    request_budget_usd: photo ? numeric('AI_MAX_COST_PER_REQUEST_USD', 0.05, 0.05) : report ? reportRequestCap() : research ? researchRequestCap() : deep ? deepRequestCap() : chatRequestCap(),
     sol_daily_budget_usd: numeric('AI_SOL_DAILY_BUDGET_USD', 0.50, 100),
     sol_monthly_budget_usd: numeric('AI_SOL_MONTHLY_BUDGET_USD', 3, 1000),
     sol_user_daily_requests: Math.floor(numeric('AI_SOL_USER_DAILY_REQUESTS', 2, 100)),
@@ -65,6 +68,16 @@ export function roomForMore(admission = {}) {
   const policy = admissionPolicy()
   return [['daily_spent_usd', 'daily_budget_usd', 0.75], ['monthly_spent_usd', 'monthly_budget_usd', 0.75], ['user_daily_spent_usd', 'user_daily_budget_usd', 0.9],
     ['user_monthly_spent_usd', 'user_monthly_budget_usd', 0.75]].every(([spent, cap, share]) => admission[spent] == null || Number(admission[spent]) <= policy[cap] * share)
+}
+/**
+ * El mismo permiso, si de lo apartado se usa menos. La base calcula el nivel contando lo apartado entero: a quien ya había
+ * usado tres centavos en el día se le rechazaba una investigación grande, aunque la versión corta cabía.
+ */
+export function withLessReserved(admission, lessUSD) {
+  const policy = admissionPolicy(), spent = [['daily_spent_usd', 'daily_budget_usd'], ['monthly_spent_usd', 'monthly_budget_usd'], ['user_daily_spent_usd', 'user_daily_budget_usd'], ['user_monthly_spent_usd', 'user_monthly_budget_usd']]
+  if (!(lessUSD > 0) || !spent.every(([key]) => admission[key] != null)) return admission
+  const left = Object.fromEntries(spent.map(([key]) => [key, Number(admission[key]) - lessUSD])), percent = 100 * Math.max(...spent.map(([key, cap]) => left[key] / policy[cap]))
+  return { ...admission, ...left, budget_level: percent >= 100 ? 'blocked' : percent >= policy.economy_percent ? 'economy' : percent >= Math.min(...policy.alert_percentages) ? 'alert' : 'normal' }
 }
 export function quotaLimits(plan, actionType) {
   const cfg = getLimit(plan, actionType)
@@ -194,9 +207,9 @@ export async function recoverNovaReplay({ admin, userId, requestId, message, act
     return unavailable()
   }
 }
-export async function admitNovaRequest({ admin, userId, requestId, message, actionType, plan, reserveUSD, modelAttemptsRequired = false, research = false, deep = false }) {
+export async function admitNovaRequest({ admin, userId, requestId, message, actionType, plan, reserveUSD, modelAttemptsRequired = false, research = false, deep = false, report = false }) {
   if (!paidAICallsEnabled()) return { status: 'unavailable', reason: 'paid_ai_disabled' }
-  const policy = { ...admissionPolicy({ photo: actionType === ACTION_TYPES.PHOTO_ANALYSIS, research, deep }), model_attempts_required: modelAttemptsRequired }
+  const policy = { ...admissionPolicy({ photo: actionType === ACTION_TYPES.PHOTO_ANALYSIS, research, deep, report }), model_attempts_required: modelAttemptsRequired }
   if (reserveUSD > policy.request_budget_usd) return { status: 'budget', budget_level: 'blocked' }
   if (!policy.alert_percentages.length || policy.economy_percent <= 0 || policy.sol_share_alert_percent <= 0) return { status: 'unavailable', reason: 'invalid_alert_policy' }
   if (['daily_budget_usd','monthly_budget_usd','user_daily_budget_usd','user_monthly_budget_usd','request_budget_usd'].some(key => policy[key] <= 0)) return { status: 'budget', budget_level: 'blocked' }

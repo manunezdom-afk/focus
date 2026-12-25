@@ -20,7 +20,7 @@ import { ACTION_TYPES } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { admissionResponse, cityOf, homeAmong, providerEvidence, unavailable, usageFor } from './novaRuntime.js'
 import { RESEARCH_RESERVE_USD, researchDay } from './dayResearch.js'
-import { admitNovaRequest, beginNovaAttempt, finishNovaRequest, reserveAttemptCost, reserveRequestCost, settleNovaAttempt } from './novaAdmission.js'
+import { admitNovaRequest, beginNovaAttempt, finishNovaRequest, reserveAttemptCost, reserveRequestCost, settleNovaAttempt, withLessReserved } from './novaAdmission.js'
 
 export const DAY_NOTE_KINDS = Object.freeze(['seguimiento', 'idea', 'dato', 'conocer', 'animo'])
 /** Lo averiguado para ella y lo de un tema que sigue son dos mensajes distintos: caben los dos en un día. */
@@ -238,6 +238,8 @@ export async function executeDayNotes({ admin, userId, requestId, body, plan, ca
   // Sin lugar para investigar, los mensajes se escriben igual.
   if (investigates && admission.status === 'budget') { investigates = false; admission = await admit(writeUSD, false) }
   if (admission.status !== 'admitted') return admissionResponse(admission, requestId, plan, body.clientTimezone)
+  // Lo apartado para investigar también cuenta en el nivel: si con eso se pasa, se escribe sin investigar.
+  if (investigates && admission.budget_level === 'economy') { investigates = false; admission = withLessReserved(admission, RESEARCH_RESERVE_USD + writeCap - writeUSD) }
   const leaseId = admission.lease_id, paid = { admin, userId, requestId, leaseId, track }
   let response = unavailable(requestId), actualUSD = 0, findings = [], outcome = 'off'
   // Con el presupuesto del día casi agotado, lo que queda es para conversar.

@@ -13,6 +13,23 @@ El dueño pidió que los mensajes puedan ser muy largos y que lo complejo lo pie
 - **Registro:** `[nova_request]` agrega `complex`, `model` y `message_chars`; cada intento queda en `focus_ai_model_attempts` con su modelo y su nivel. No hubo cambios en la base.
 - **Respuestas largas:** hasta 8.000 letras. Antes, una de más de 2.000 se descartaba y la persona leía «No me quedó claro qué quieres que anote».
 
+### Una investigación grande llega completa
+
+Un encargo como «búscame terrenos con agua y luz, qué papeles reviso y cuánto sale la escritura» era una sola búsqueda con cuatro opciones y un resumen de 420 letras. Desde el 25 de diciembre de 2026 (`api/_lib/errandReport.js`):
+
+1. La IA lee el pedido y lo divide: lo que se elige o se compra, y hasta dos partes más que hay que averiguar.
+2. Todo se busca a la vez. Cada dato lleva su página, que se abre: un monto que la página no trae se descarta, uno de una página que no se pudo leer queda «por confirmar» y un teléfono que no está escrito ahí no se dice.
+3. `gpt-5.6-terra`, sin razonamiento, escribe la respuesta solo con eso: la conclusión, de tres a cinco secciones y qué haría ahora. Si falla, llega lo averiguado, parte por parte.
+
+- **Cuándo:** solo si el pedido es grande (`wantsReport`) y la IA encuentra más de una cosa que averiguar. Lo demás sigue siendo una búsqueda.
+- **Cómo llega:** la app que manda `report: true` (build 97 en adelante) recibe `report.sections` y `report.sources`. Las anteriores muestran el resumen entero, así que ahí va el texto completo y las páginas van como enlaces: no hace falta actualizar.
+- **`details`:** desde la build 97 viaja también lo que la persona escribió entero; el texto del encargo es una versión de hasta 480 letras.
+- **Costo medido:** entre US$0,06 y US$0,084, y unos 32 s. Se apartan hasta US$0,11, con un tope de US$0,12 (`reportRequestCap`) dentro de los totales de siempre: por persona alcanza para una al día.
+- **Con menos presupuesto** (`ERRAND_LEVELS`): primero la conclusión la escribe Luna; si tampoco cabe, se hace el encargo de una sola búsqueda. Nunca se rechaza por ser grande.
+- **Tiempo:** la función puede durar 120 s y la reserva 110.
+- **El nivel de presupuesto cuenta lo apartado.** La base dice «economy» sumando la reserva entera, así que apartar más podía rechazar un pedido que en su versión corta cabía. `withLessReserved` (`api/_lib/novaAdmission.js`) recalcula el nivel con lo que de verdad se va a usar; lo usan los encargos, los mensajes complejos y los mensajes del día.
+- **Un precio trae las palabras de donde salió** (`cita`). Si la página no se pudo leer y esas palabras no lo traen, el precio no se dice: la IA llegó a poner un gasto mensual en pesos citando una página de otro país.
+
 ## Política de chat vigente desde el 15 de diciembre de 2026
 
 Fuera de los pedidos complejos de arriba, Focus usa `gpt-5.6-luna` en la API de Responses con servicio estándar. El servidor ajusta el contexto y la salida al trabajo. Los nombres históricos de complejidad se conservan en las métricas.

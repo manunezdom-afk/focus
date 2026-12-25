@@ -10,7 +10,7 @@ import { startSaid } from '../api/_lib/repeats.js'
 import { asksPlan, daysAhead, wantsPlan } from '../api/_lib/novaAdvice.js'
 import { asksErrand } from '../api/_lib/errandAsk.js'
 import { needsDeepModel } from '../api/_lib/novaRouter.js'
-import { roomForMore } from '../api/_lib/novaAdmission.js'
+import { roomForMore, withLessReserved } from '../api/_lib/novaAdmission.js'
 import { wirePlan, wireAction } from './helpers/novaFixtures.js'
 
 const NOW = Date.parse('2026-12-25T14:18:00Z') // viernes, 11:18 en Santiago
@@ -179,6 +179,10 @@ test('sin presupuesto para el avanzado lo piensa el rápido con calma, y tampoco
   const poor = await route(move, whole, { admit: args => args.p_policy.request_budget_usd > 0.05 ? { status: 'budget', budget_level: 'blocked' } : {} })
   assert.deepEqual([poor.status, poor.models, poor.calls[0].reasoningEffort, poor.admitted.length], [200, [LUNA], 'low', 2])
   assert.ok(poor.admitted[1].p_reserve_usd <= 0.01)
+  // Lo apartado para el avanzado deja a la persona «sin cupo», pero el rápido cabe: si el primero falla, hay un segundo intento.
+  const spent = args => { const total = 0.08 + args.p_reserve_usd; return { budget_level: total >= 0.135 ? 'economy' : 'alert', daily_spent_usd: total, monthly_spent_usd: total, user_daily_spent_usd: total, user_monthly_spent_usd: total } }
+  const again = await route(move, [{ nada: true }, whole], { admit: spent })
+  assert.deepEqual([again.status, again.models, again.admitted.length], [200, [LUNA, LUNA], 1])
   // Ya gastó casi todo lo suyo de hoy: lo que queda es para conversar.
   const tight = await route(move, whole, { admit: () => ({ user_daily_spent_usd: 0.14 }) })
   assert.deepEqual([tight.status, tight.models, tight.admitted.length], [200, [LUNA], 1])
@@ -255,4 +259,9 @@ test('queda lugar para algo más caro solo si no le quita la conversación a nad
   assert.equal(spent(0.13), true); assert.equal(spent(0.14), false)
   assert.equal(spent(0.05, { daily_spent_usd: 0.8 }), false); assert.equal(spent(0.05, { monthly_spent_usd: 12 }), false); assert.equal(spent(0.05, { user_monthly_spent_usd: 1.2 }), false)
   assert.equal(roomForMore({ budget_level: 'economy' }), false); assert.equal(roomForMore({ budget_level: 'normal' }), true); assert.equal(roomForMore(), true)
+  // Lo apartado cuenta en el nivel que dice la base: con menos apartado, el nivel es otro.
+  const held = { status: 'admitted', budget_level: 'economy', daily_spent_usd: 0.14, monthly_spent_usd: 0.5, user_daily_spent_usd: 0.14, user_monthly_spent_usd: 0.3 }
+  const level = less => withLessReserved(held, less).budget_level
+  assert.deepEqual([level(0.026), level(0.09), level(0.003), level(0)], ['alert', 'normal', 'economy', 'economy'])
+  assert.equal(withLessReserved({ status: 'admitted', budget_level: 'economy' }, 0.05).budget_level, 'economy', 'sin los montos no se supone nada')
 })

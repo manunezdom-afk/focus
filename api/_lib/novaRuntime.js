@@ -29,7 +29,7 @@ import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimit
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
 import { NOVA_CHAT_LIMITS, NOVA_CHAT_MODEL, NOVA_DEEP_MODEL, NOVA_WAIT, deepNovaRoutes, novaTierRoute, selectNovaRoutes, shouldEscalateNova, skippedClocks } from './novaRouter.js'
-import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost, reserveWithinCap, affordableRoute, roomForMore, routeWithin,
+import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost, reserveWithinCap, affordableRoute, roomForMore, routeWithin, withLessReserved,
   beginNovaAttempt, settleNovaAttempt, recoverNovaReplay } from './novaAdmission.js'
 export { selectNovaRoutes } from './novaRouter.js'
 
@@ -280,7 +280,10 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     actionType: ACTION_TYPES.NOVA_MESSAGE, plan, reserveUSD: amount, modelAttemptsRequired: true, deep })
   let admission = advanced ? await admit(advanced.reserveUSD, true) : null
   // Sin cupo hoy para el modelo avanzado, no se gastó ni se apartó nada: lo piensa el rápido, con calma.
-  if (admission?.status === 'admitted') { if (roomForMore(admission)) ({ routes, reserveUSD } = advanced) }
+  if (admission?.status === 'admitted') {
+    if (roomForMore(admission)) ({ routes, reserveUSD } = advanced)
+    else admission = withLessReserved(admission, advanced.reserveUSD - reserveUSD)
+  }
   else if (!admission || ['budget', 'model_budget', 'model_quota', 'economy'].includes(admission.status)) admission = await admit(reserveUSD)
   // A denied budget admission creates no request or quota charge. Retry admission
   // once with a smaller, single-route reservation so a possible repair cannot

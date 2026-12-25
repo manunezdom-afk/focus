@@ -13,7 +13,8 @@ import { validCivilDate } from './_lib/novaContract.js'
 import { rejectCrossSiteUnsafe, setCorsHeaders } from './_lib/security.js'
 import { getSupabaseAdmin, getUserFromAuthDetailed } from './_supabaseAdmin.js'
 import { getUserPlan } from './_lib/usageLimits.js'
-export const maxDuration = 60
+// Una investigación grande busca varias cosas y después escribe la conclusión: hasta 80 segundos.
+export const maxDuration = 120
 
 export default async function handler(req, res) {
   // Keep the compatibility probe on this function to fit the existing hosting plan.

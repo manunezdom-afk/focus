@@ -17,7 +17,7 @@ const body = extra => sanitizeErrand(raw(extra)).body
 const usage = { input_tokens: 4000, output_tokens: 500, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 60 } }
 const said = (value, pages = []) => ({ status: 'completed', output_text: JSON.stringify(value), usage, output: pages.length ? [{ type: 'web_search_call', action: { sources: pages.map(url => ({ url })) } }] : [] })
 const plan = extra => said({ titulo: 'Regalo para tu hermana', busqueda: 'Regalo para una mujer que disfruta el café, hasta $30.000 en Valparaíso', vigila: false, pregunta: null, posible: true, ...extra })
-const option = (nombre, url, extra) => ({ nombre, detalle: 'Viene con todo para empezar.', precio: null, fecha: null, hora: null, zona: null, sitio: 'Tienda', url, ...extra })
+const option = (nombre, url, extra) => ({ nombre, detalle: 'Viene con todo para empezar.', precio: null, cita: extra?.precio ? `Precio ${extra.precio}` : null, fecha: null, hora: null, zona: null, sitio: 'Tienda', url, ...extra })
 const run = (answers, { extra, pages = {}, confirm = async () => null } = {}) => {
   const sent = [], queue = [...answers]
   return doErrand({ body: body(extra), context, country: 'CL', model: 'gpt-5.6-luna', apiKey: 'x', reqId: 'r', confirm,
@@ -294,4 +294,98 @@ test('pedido en el chat, llega a la app como un encargo y no como un recuerdo', 
   assert.deepEqual(dropped.actions.map(action => [action.type, action.memory?.key]), [['forget_memory', 'encargo_regalo']])
   const pharmacy = await ask('búscame una farmacia de turno que tenga mis remedios', { ...save, sourceText: 'búscame una farmacia de turno', memoryKey: 'encargo_farmacia', memoryValue: 'Farmacia de turno hoy en Valparaíso que tenga remedios con receta' })
   assert.equal(pharmacy.actions[0]?.memory.key, 'encargo_farmacia', 'lo que pide hacer no es un dato delicado que guardar')
+})
+
+// ——— Una investigación grande: «haz que los pedidos puedan ser muy largos y, cuando sean complejos, un modelo más avanzado» (el dueño, 2026-12-25).
+const big = 'Investígame terrenos de 5.000 metros cerca de La Serena, hasta 45 millones, con rol propio, agua y luz. También qué papeles tengo que revisar antes de comprar y cuánto sale la escritura con notaría y conservador.'
+const [land, papers, water] = ['https://parcelas.cl/uno', 'https://www.chileatiende.gob.cl/fichas/3160', 'https://aguas.cl/pozo']
+const split = extra => plan({ titulo: 'Terreno cerca de La Serena', busqueda: 'Terrenos de 5.000 metros cerca de La Serena, hasta $45.000.000', partes: [{ titulo: 'Papeles y costos', busqueda: 'Papeles y costos para comprar un terreno en Chile' }, { titulo: 'Agua y luz', busqueda: 'Cómo tener agua y luz en una parcela en Chile' }, { titulo: 'Sobra', busqueda: 'Otra cosa más que no cabe' }], ...extra })
+const lands = said({ resumen: 'La parcela Uno cumple con todo.', opciones: [option('Parcela Uno', land, { precio: '$42.000.000', detalle: 'Rol propio, agua y luz instaladas.' })] }, [land])
+const part = (texto, url) => said({ hallazgos: [].concat(texto).map(item => ({ texto: item, sitio: '', url })) }, [url])
+const conclusion = said({ resumen: 'Partiría por la Parcela Uno, si el rol propio está inscrito.', secciones: [{ titulo: 'Qué revisar', texto: '- Pide el certificado de dominio vigente en el Conservador.\n- La escritura sale $180.000 en notaría.\n- La mejor abogada cobra $990.000.\n- Llama al +56 9 1234 5678.' }, { titulo: 'Qué haría ahora', texto: '- Pediría los papeles esta semana.' }] })
+const pagesOpen = { [land]: { html: '<b>$42.000.000</b>', gone: false }, [papers]: { html: '<p>La escritura cuesta $180.000</p>', gone: false }, [water]: { html: '', gone: false } }
+/** El camino entero, con lo que contesta la IA según lo que se le pide y lo que la persona ya gastó hoy. */
+async function investigate({ spent = 0, extra = {}, answers = {}, request = big } = {}) {
+  const calls = [], admitted = [], attempts = []
+  const db = { rpc: async (name, args) => {
+    if (name === 'focus_ai_admit') { admitted.push(args); const total = spent + args.p_reserve_usd
+      return { data: total > 0.15 ? { status: 'budget', budget_level: 'blocked' } : { status: 'admitted', lease_id: 'l', budget_level: total >= 0.135 ? 'economy' : total >= 0.075 ? 'alert' : 'normal', daily_spent_usd: total, monthly_spent_usd: total, user_daily_spent_usd: total, user_monthly_spent_usd: total } } }
+    if (name === 'focus_ai_begin_attempt') { attempts.push(args); return { data: { status: 'started', budget_level: 'normal' } } }
+    return { data: { focus_ai_settle_attempt: { status: 'settled' }, focus_ai_finish: { status: 'completed' } }[name] }
+  } }
+  const replies = { focus_errand: split(), focus_errand_options: lands, focus_errand_part: [part(['La escritura de un terreno sale $180.000 en notaría.', 'Un trámite que cuesta $77.000 según la página.'], papers), part('Un pozo inscrito necesita derechos de agua, que se piden en la dirección de aguas.', water)], focus_errand_report: conclusion, ...answers }
+  const post = async ({ body: sent }) => { const kind = sent.text.format.name; calls.push({ kind, model: sent.model, effort: sent.reasoning.effort, sent }); const next = Array.isArray(replies[kind]) ? replies[kind].shift() : replies[kind]; if (next instanceof Error) throw next; return next }
+  const saved = process.env.OPENAI_API_KEY; process.env.OPENAI_API_KEY = 'offline-test'
+  try {
+    const { concludeReport } = await import('../api/_lib/errandReport.js')
+    const out = await executeErrand({ admin: db, userId: 'u', requestId: 'r', body: body({ request, ...extra }), plan: 'free', track: async () => ({ ok: true }),
+      run: input => doErrand({ ...input, post, confirm: async () => null, open: async url => pagesOpen[url] ?? { html: '', gone: false } }), conclude: input => concludeReport({ ...input, post }) })
+    return { out, errand: out.body.errand, calls, admitted, attempts }
+  } finally { if (saved === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved }
+}
+
+test('una investigación grande se reparte, cada dato con su página, y la conclusión la escribe el modelo avanzado', async () => {
+  const { errand, calls, admitted, attempts } = await investigate({ extra: { report: true } })
+  assert.deepEqual(calls.map(call => call.kind).sort(), ['focus_errand', 'focus_errand_options', 'focus_errand_part', 'focus_errand_part', 'focus_errand_report'])
+  assert.deepEqual([calls.at(-1).kind, calls.at(-1).model, calls.at(-1).effort], ['focus_errand_report', 'gpt-5.6-terra', 'none'])
+  assert.deepEqual(attempts.map(item => [item.p_attempt_index, item.p_model, item.p_tier]), [[0, 'gpt-5.6-luna', 'luna'], [1, 'gpt-5.6-terra', 'terra']])
+  assert.equal(admitted.length, 1); assert.ok(admitted[0].p_reserve_usd <= admitted[0].p_policy.request_budget_usd && admitted[0].p_policy.request_budget_usd <= 0.12)
+  assert.deepEqual([admitted[0].p_policy.user_daily_budget_usd, admitted[0].p_policy.daily_budget_usd, admitted[0].p_policy.lease_seconds], [0.15, 1, 110])
+  assert.ok(attempts.reduce((sum, item) => sum + item.p_reserve_usd, 0) <= admitted[0].p_reserve_usd + 1e-9)
+  assert.equal(errand.outcome, 'found'); assert.equal(errand.summary, 'Partiría por la Parcela Uno, si el rol propio está inscrito.')
+  assert.deepEqual(errand.report.sections.map(item => item.title), ['Qué revisar', 'Qué haría ahora'])
+  // Ni el precio ni el teléfono que nadie leyó en una página.
+  assert.equal(errand.report.sections[0].text, '- Pide el certificado de dominio vigente en el Conservador.\n- La escritura sale $180.000 en notaría.')
+  assert.deepEqual(errand.report.sources.map(item => item.url), [papers, water]); assert.equal(errand.options.length, 1)
+  assert.doesNotMatch(JSON.stringify(calls.at(-1).sent.input), /77\.000/, 'un monto que la página no trae no llega a la conclusión')
+})
+test('la app que todavía no tiene la página la lee entera en el resumen, con sus enlaces', async () => {
+  const { errand } = await investigate()
+  assert.equal(errand.report, undefined)
+  assert.match(errand.summary, /^Partiría por la Parcela Uno.*\n\nQUÉ REVISAR\n- Pide el certificado.*\n- La escritura.*\n\nQUÉ HARÍA AHORA\n- Pediría/s)
+  assert.deepEqual(errand.options.map(item => [item.title, item.source.url]), [['Parcela Uno', land], ['Papeles y costos', papers], ['Agua y luz', water]])
+})
+test('con menos presupuesto se hace lo que alcanza, y nunca se rechaza por ser grande', async () => {
+  // La base dice «economy» contando lo que se aparta: con tres centavos gastados cabe la mediana, y no se rechaza.
+  const some = await investigate({ spent: 0.03 })
+  assert.deepEqual([some.admitted.length, some.out.httpStatus, some.attempts.map(item => item.p_model), some.calls.at(-1).kind, some.calls.at(-1).model], [1, 200, ['gpt-5.6-luna'], 'focus_errand_report', 'gpt-5.6-luna'])
+  const tight = await investigate({ spent: 0.05 })
+  assert.deepEqual([tight.admitted.length, tight.attempts.map(item => item.p_model), tight.calls.at(-1).kind, tight.calls.at(-1).model], [2, ['gpt-5.6-luna'], 'focus_errand_report', 'gpt-5.6-luna'])
+  assert.match(tight.errand.summary, /QUÉ HARÍA AHORA/)
+  const poor = await investigate({ spent: 0.085 })
+  assert.deepEqual([poor.admitted.length, poor.out.httpStatus, poor.calls.map(call => call.kind)], [3, 200, ['focus_errand', 'focus_errand_options']])
+  assert.doesNotMatch(JSON.stringify(poor.calls[0].sent.text), /partes/); assert.equal(poor.errand.options.length, 1)
+  assert.equal((await investigate({ spent: 0.12 })).out.httpStatus, 429)
+})
+test('si falla la conclusión o la búsqueda principal, llega igual lo que se averiguó', async () => {
+  const slow = Object.assign(new Error('tarde'), { name: 'TimeoutError' })
+  const plain = await investigate({ answers: { focus_errand_report: slow } })
+  assert.equal(plain.out.httpStatus, 200); assert.match(plain.errand.summary, /PAPELES Y COSTOS\n- La escritura de un terreno sale \$180\.000 en notaría\.\n\nAGUA Y LUZ\n- Un pozo/)
+  const halfway = await investigate({ answers: { focus_errand_options: slow }, extra: { report: true } })
+  assert.deepEqual([halfway.errand.outcome, halfway.errand.options.map(item => item.title)], ['found', ['Papeles y costos', 'Agua y luz']]); assert.equal(halfway.errand.report.sections.length, 2)
+  const nothing = await investigate({ answers: { focus_errand_options: slow, focus_errand_part: [slow, slow] } })
+  assert.equal(nothing.out.httpStatus, 503)
+})
+test('un encargo simple sigue siendo una sola búsqueda', async () => {
+  const { calls, admitted } = await investigate({ request: 'Regalo para mi hermana, le gusta el café, hasta $30.000' })
+  assert.deepEqual(calls.map(call => call.kind), ['focus_errand', 'focus_errand_options']); assert.equal(admitted[0].p_reserve_usd, ERRAND_RESERVE_USD)
+})
+test('lo que escribió completo viaja aparte, y tampoco lleva nombres a internet', async () => {
+  const details = `${big} Es para mi mamá Ana, que se jubila en marzo. ${'No quiere nada con subida, y tiene que llegar el bus. '.repeat(12)}`
+  const { calls } = await investigate({ extra: { details }, answers: { focus_errand: split({ busqueda: 'Terrenos para Ana de 5.000 metros cerca de La Serena' }) } })
+  assert.match(JSON.stringify(calls[0].sent.input), /tiene que llegar el bus/); assert.match(JSON.stringify(calls.at(-1).sent.input), /tiene que llegar el bus/)
+  for (const call of calls.filter(item => /options|part/.test(item.kind))) assert.doesNotMatch(JSON.stringify(call.sent.input), /Ana|jubila/)
+  assert.equal(body({ details: 'corto' }).details, undefined); assert.equal(body({ details: 'x'.repeat(20000) }).details.length, 12000)
+})
+test('varias opciones con el mismo precio y una página que no se pudo leer: ese precio no se dice', async () => {
+  const list = 'https://guia.com/razas'
+  const { errand } = await run([plan(), said({ resumen: 'Cualquiera sirve.', opciones: [option('Uno chico', list, { precio: '$25.000 al mes' }), option('Dos mediano', list, { precio: '$25.000 al mes' })] }, [list])], { pages: { [list]: { html: '', gone: false } } })
+  assert.deepEqual(errand.options.map(item => item.price), [undefined, undefined])
+})
+test('un precio que la IA calculó, sin las palabras de la página, no se dice', async () => {
+  const [one, two, three] = ['https://perros.org/uno', 'https://perros.org/dos', 'https://tienda.cl/tres']
+  const { errand } = await run([plan(), said({ resumen: 'El primero gasta $28.000 al mes. Los tres sirven.', opciones: [option('Uno chico', one, { precio: '$28.000 al mes', cita: null }), option('Dos mediano', two, { precio: '$49.000 al mes', cita: 'A medium sized dog' }),
+    option('Tres', three, { precio: '$15.990', cita: 'Precio internet $15.990' })] }, [one, two, three])], { pages: { [one]: { html: '<p>A small and happy dog</p>', gone: false }, [two]: { html: '', gone: false }, [three]: { html: '<p>Cargando…</p>', gone: false } } })
+  assert.deepEqual(errand.options.map(item => [item.price, item.unsure]), [[undefined, undefined], [undefined, undefined], ['$15.990', true]])
+  assert.equal(errand.summary, 'Los tres sirven.')
 })

@@ -276,6 +276,13 @@ test('the app that can show the source gets the research, inside its own cap, an
   assert.equal(older.out.body.notes.length, 1); assert.equal(older.admin.calls[0].args.p_policy.request_budget_usd, 0.01)
   const saving = await run({ admin: database('admitted', 'alert'), extra: { sources: true }, research: async () => assert.fail('the search is the first thing to go'), call: async () => answer([note('m1', 'animo', 'Antes de la entrevista, prepara una pregunta concreta sobre el equipo.')]) })
   assert.equal(saving.out.body.notes.length, 1)
+  // Lo apartado para buscar la deja «sin cupo», pero escribir cabe: los mensajes llegan igual, sin búsqueda.
+  const held = database(), rpc = held.rpc.bind(held)
+  held.rpc = async (name, args) => { const result = await rpc(name, args), total = 0.09 + args.p_reserve_usd
+    if (name === 'focus_ai_admit') Object.assign(result.data, { budget_level: 'economy', daily_spent_usd: total, monthly_spent_usd: total, user_daily_spent_usd: total, user_monthly_spent_usd: total })
+    return result }
+  const still = await run({ admin: held, extra: { sources: true }, research: async () => assert.fail('no queda para buscar'), call: async () => answer([note('m1', 'animo', 'Antes de la entrevista, repasa en voz alta tus dos mejores ejemplos.')]) })
+  assert.deepEqual([still.out.httpStatus, still.out.body.notes.length], [200, 1])
   const empty = await run({ extra: { sources: true }, research: async () => ({ findings: [], costUSD: 0.012, usage: spent, searches: 1, outcome: 'empty' }), call: async () => answer([note('m1', 'animo', 'Antes de la entrevista, prepara una pregunta concreta sobre el equipo.')]) })
   assert.equal(empty.out.httpStatus, 200); assert.equal(empty.out.body.notes[0].source, undefined)
 })
