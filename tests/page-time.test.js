@@ -52,7 +52,12 @@ test('only public pages are opened, and none that fails stops the message', asyn
   opened.length = 0
   await ask('https://a.com/1', ['https://a.com/2', 'https://a.com/3', 'https://b.com/1', 'https://b.com/2', 'https://b.com/3', 'https://c.com/getafe', 'https://d.com/1'])
   assert.equal(opened.length, 5); assert.ok(opened.includes('https://c.com/getafe')); assert.equal(opened.filter(url => url.startsWith('https://a.com')).length, 2)
-  assert.equal(await confirmTime({ ...game, url: 'https://a.com/lenta' }, [], { waitMs: 20, fetcher: (_, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))) }), null)
+  // Una página que no contesta mantiene abierta la conexión. Aquí la reemplaza un reloj: sin nada pendiente, Node 22 daba la prueba por cortada.
+  const silent = (_, { signal }) => new Promise((_, reject) => {
+    const held = setTimeout(() => {}, 5000)
+    signal.addEventListener('abort', () => { clearTimeout(held); reject(signal.reason) })
+  })
+  assert.equal(await confirmTime({ ...game, url: 'https://a.com/lenta' }, [], { waitMs: 20, fetcher: silent }), null)
 })
 
 test('without a page that confirms it, the person hears the day and not the hour', async () => {
