@@ -343,8 +343,9 @@ struct ModeCard: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(14)
+        // Los botones ya traen su propio aire abajo.
+        .padding([.top, .horizontal], 16).padding(.bottom, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 18))
+        .focusPanel()
     }
 }

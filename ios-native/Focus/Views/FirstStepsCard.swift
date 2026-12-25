@@ -11,6 +11,7 @@ struct FirstStepsCard<ManualActions: View>: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .subheadline) private var halfLetter: CGFloat = 5.3
 
     let steps: FirstSteps
     /// Estado del permiso de notificaciones; lo mantiene la pantalla que
@@ -47,9 +48,7 @@ struct FirstStepsCard<ManualActions: View>: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface.opacity(0.82), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
-            .strokeBorder(Theme.Colors.focusAccent.opacity(0.16), lineWidth: 1))
+        .focusPanel()
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: steps)
         .alert("Permite el acceso al calendario", isPresented: $showCalendarDenied) {
             Button("Abrir Ajustes del iPhone", action: openSystemSettings)
@@ -63,9 +62,7 @@ struct FirstStepsCard<ManualActions: View>: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("Primeros pasos")
-                .font(.headline)
-                .foregroundStyle(Theme.Colors.textPrimary)
+            Text("Primeros pasos").focusSectionTitle()
                 .accessibilityAddTraits(.isHeader)
             Text("\(steps.completedCount) de \(steps.steps.count)")
                 .font(.footnote.weight(.medium).monospacedDigit())
@@ -110,8 +107,10 @@ struct FirstStepsCard<ManualActions: View>: View {
         let done = steps.isDone(step)
         let isNext = steps.next == step
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                // El número, a la altura del nombre aunque la fila traiga un botón.
                 indicator(number: number, done: done, isNext: isNext)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + halfLetter }
                 VStack(alignment: .leading, spacing: 8) {
                     let stack = dynamicTypeSize.isAccessibilitySize
                         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))

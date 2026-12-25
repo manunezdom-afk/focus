@@ -255,6 +255,40 @@ final class HomePriorityTests: XCTestCase {
         XCTAssertEqual(HomePriorityPlanner.agenda([wake, block, later, pill], now: morning).map(\.id), [later.id], "Lo que falta por sonar sí se ve")
     }
 
+    /// Bajo «Ahora» y «Lo próximo»: cuánto falta o cuánto queda, dicho como lo diría una persona.
+    func testWhatIsNextSaysHowMuchTimeIsLeft() throws {
+        let starts = try date(day: 9, hour: 10), ends = starts.addingTimeInterval(90 * 60)
+        let lesson = FocusEvent(title: "Clase", startTime: starts, endTime: ends, section: .estudio)
+        func left(_ event: FocusEvent, minutes: Double) -> EventCountdown { EventCountdown(event, now: starts.addingTimeInterval(minutes * 60)) }
+
+        XCTAssertEqual(left(lesson, minutes: -30).left, "En 30 min")
+        XCTAssertEqual(left(lesson, minutes: -30).until, "hasta \(FocusSession.at(ends))")
+        XCTAssertNil(left(lesson, minutes: -30).progress, "Todavía no empieza")
+        XCTAssertEqual(left(lesson, minutes: -0.5).left, "Ya empieza")
+        XCTAssertEqual(left(lesson, minutes: -75).left, "En 1 h 15 min")
+        XCTAssertEqual(left(lesson, minutes: -6 * 60 - 10).left, "En unas 6 horas")
+
+        XCTAssertEqual(left(lesson, minutes: 0).left, "Queda 1 h 30 min")
+        XCTAssertEqual(try XCTUnwrap(left(lesson, minutes: 0).progress), 0, accuracy: 0.001)
+        XCTAssertEqual(left(lesson, minutes: 45).left, "Quedan 45 min")
+        XCTAssertEqual(try XCTUnwrap(left(lesson, minutes: 45).progress), 0.5, accuracy: 0.001)
+        XCTAssertEqual(left(lesson, minutes: 89).left, "Está por terminar")
+        XCTAssertEqual(left(lesson, minutes: 90), left(lesson, minutes: 120))
+        XCTAssertEqual(left(lesson, minutes: 90).left, "Terminó a \(FocusSession.at(ends))")
+        XCTAssertNil(left(lesson, minutes: 90).until)
+        XCTAssertNil(left(lesson, minutes: 90).progress)
+
+        // Los cinco minutos que se guardan para ordenar no son un término: no se muestran.
+        let open = FocusEvent(title: "Ir al centro", startTime: starts, endTime: starts.addingTimeInterval(300), section: .personal, inferredDuration: true)
+        XCTAssertNil(left(open, minutes: -30).until)
+        XCTAssertEqual(left(open, minutes: 0), EventCountdown(open, now: starts))
+        XCTAssertEqual(left(open, minutes: 0).left, "Empieza ahora")
+        XCTAssertEqual(left(open, minutes: 12).left, "Empezó hace 12 min")
+        XCTAssertNil(left(open, minutes: 12).progress)
+        let pill = FocusEvent(title: "Tomar la pastilla", startTime: starts, endTime: ends, section: .reminder, isReminder: true)
+        XCTAssertNil(left(pill, minutes: -5).until, "Un recordatorio es un momento, no un rato")
+    }
+
     private func date(day: Int, hour: Int = 0) throws -> Date {
         try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 9, day: day, hour: hour)))
     }

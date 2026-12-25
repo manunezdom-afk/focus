@@ -178,7 +178,7 @@ struct NovaView: View {
     private func bar(_ proxy: ScrollViewProxy) -> some View {
         VStack(spacing: 10) {
             if store.canUndo {
-                LastChangeBanner(surface: "nova").padding(.horizontal, 16)
+                LastChangeBanner(surface: "nova").padding(.horizontal, 20)
             } else if !writing && !dictating && draft.isEmpty {
                 if nav.conversing {
                     if talkedToday && !isBusy && canAsk { FocusStartersView(style: .chips, onPick: pick) }
@@ -186,13 +186,14 @@ struct NovaView: View {
                     FocusStartersView(style: .chips, hidesStarters: !canAsk || isBusy || deskOffersStarters, onConversation: { nav.conversing = true }, onPick: pick)
                 }
             }
-            NovaCaptureField(text: $draft, identifier: "nova", placeholder: nav.conversing ? "Pregunta o pide un plan" : "Búscame, compara, agenda…",
+            NovaCaptureField(text: $draft, identifier: "nova", placeholder: nav.conversing ? "Pregunta o pide un plan" : "Pídeme lo que sea",
                              onFocusChange: { writing = $0 }, onDictationChange: { dictating = $0 },
                              isCovered: nav.showSettings || showMemory || showQuestions || !path.isEmpty, quickSend: $quickSend) {
                 nav.bar.askedFrom = .nova
                 nav.conversing = true
             }
-            .padding(.horizontal, 16)
+            // Del mismo ancho que en las otras pestañas: al cambiar, la barra se queda quieta.
+            .padding(.horizontal, 20)
         }
         .padding(.top, 10)
         .padding(.bottom, 8)
@@ -411,12 +412,12 @@ struct FocusStartersView: View {
         case .cards:
             VStack(spacing: 0) {
                 ForEach(Array(starters.enumerated()), id: \.element.id) { index, starter in
-                    if index > 0 { Divider().padding(.leading, 60) }
+                    if index > 0 { FocusDivider.row(54) }
                     card(starter)
                 }
             }
             .padding(.vertical, 4)
-            .background(Theme.Colors.surface.opacity(0.82), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .focusPanel()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("nova.starters")
         case .chips:
@@ -430,7 +431,7 @@ struct FocusStartersView: View {
                     }
                     if !hidesStarters { ForEach(starters) { chip($0) } }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 20)
             }
             // Con la letra más grande, «Conversación» no cabía a lo ancho de un iPhone SE.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -441,12 +442,11 @@ struct FocusStartersView: View {
 
     private func card(_ starter: FocusStarter) -> some View {
         Button { onPick(starter) } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 14) {
                 Image(systemName: starter.symbol)
-                    .font(.body.weight(.medium))
+                    .font(.body)
                     .foregroundStyle(Theme.Colors.focusAccent)
-                    .frame(width: 36, height: 36)
-                    .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 12))
+                    .frame(width: 24)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(starter.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
@@ -456,7 +456,7 @@ struct FocusStartersView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 12).padding(.vertical, 12)
+            .padding(.horizontal, 16).padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -477,7 +477,7 @@ struct FocusStartersView: View {
             .lineLimit(1)
             .padding(.horizontal, 14).frame(minHeight: 44)
             .background(Theme.Colors.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.Colors.border, lineWidth: 1))
+            .overlay(Capsule().strokeBorder(Theme.Colors.border, lineWidth: 0.5))
             .contentShape(Capsule())
             // Con la letra más grande no cabría entero en la pantalla.
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -1153,18 +1153,19 @@ struct NovaFeedbackView: View {
                 }
                 let isErrand = store.isErrand(reply.id)
                 Button { if isErrand { nav.openErrands() } else { nav.openNova() } } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Text(isErrand ? "Ver lo que encontré" : "Ver la conversación")
-                        Image(systemName: "arrow.up.right").font(.caption2.weight(.semibold))
-                    }.font(.caption.weight(.medium)).focusTapTarget()
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                    }.font(.footnote.weight(.medium)).focusTapTarget()
                 }
                 .foregroundStyle(Theme.Colors.focusAccent)
                 .accessibilityIdentifier("capture.history")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 20))
+        // El botón ya trae su propio aire abajo.
+        .padding([.top, .horizontal], 16).padding(.bottom, 6)
+        .focusPanel()
         .accessibilityAction(named: "Ocultar") { dismissReply(reply.id) }
         .accessibilityAction(named: HilanteReport.actionTitle) { openURL(HilanteReport.mailURL(for: reply.content)) }
         .contextMenu {

@@ -10,7 +10,7 @@ struct QuietDayHeading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(QuietDay.title(isOver: isOver, inSession: store.focusSession.map { $0.endedAt == nil } == true))
-                .font(.title2.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                .font(.title2.weight(.semibold)).tracking(-0.4).foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("today.quiet.title")
             Text(QuietDay.detail(isOver: isOver, hasPriorities: hasPriorities, mode: store.mode(on: now)?.kind,
@@ -92,7 +92,7 @@ struct QuietDayView: View {
 
     private func section(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+            Text(title).focusSectionTitle()
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             content()
@@ -105,11 +105,11 @@ struct QuietDayView: View {
         section("Lo que viene") {
             VStack(spacing: 0) {
                 ForEach(events) { event in
-                    if event.id != events.first?.id { Divider().padding(.leading, 54) }
+                    if event.id != events.first?.id { FocusDivider.row(54) }
                     row(event)
                 }
             }
-            .background(Theme.Colors.surface.opacity(0.82), in: Self.shape)
+            .focusPanel()
         }
     }
 

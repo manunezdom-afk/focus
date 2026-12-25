@@ -525,11 +525,11 @@ struct OnboardingView: View {
             place("Hoy", "Lo que viene ahora y lo importante. Aquí anotas algo rápido.") {
                 Image(systemName: "sun.max")
             }
-            Divider().padding(.leading, 56)
+            FocusDivider.row(56)
             place("Tareas", "Lo que tienes que hacer, con fecha o sin ella.") {
                 Image(systemName: "checklist")
             }
-            Divider().padding(.leading, 56)
+            FocusDivider.row(56)
             place("Agenda", "Tu semana. Cada tipo de actividad lleva su color.") {
                 Image(systemName: "calendar")
             } extra: {
@@ -546,7 +546,7 @@ struct OnboardingView: View {
                 .padding(.top, 4)
                 .accessibilityHidden(true)
             }
-            Divider().padding(.leading, 56)
+            FocusDivider.row(56)
             place("Focus", "Para planear y decidir: te arma el día o la semana y tú lo apruebas.") {
                 Image("OrbitalMark").renderingMode(.template)
             }

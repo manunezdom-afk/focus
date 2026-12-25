@@ -46,8 +46,10 @@ final class HomePriorityUITests: FocusUITestCase {
         attachScreenshot("Home con tres prioridades")
 
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.complete.")).firstMatch.tap()
+        // El círculo se llena y recién ahí la tarea se va y entra la cuarta.
+        let more = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Ver las demás tareas"])
+        XCTAssertEqual(XCTWaiter.wait(for: [more], timeout: 10), .completed)
         XCTAssertEqual(priorityRows.count, 3)
-        XCTAssertFalse(app.buttons["Ver las demás tareas"].exists)
     }
 
     /// Lo que empezó hace rato y no tiene hora de término no tapa lo que viene en tres minutos.

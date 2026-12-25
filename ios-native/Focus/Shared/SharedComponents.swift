@@ -188,7 +188,9 @@ struct UndoBanner: View {
                 .accessibilityIdentifier(identifier)
         }
         .padding(.horizontal, 16)
-        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 16))
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.Colors.border.opacity(0.65), lineWidth: 0.5) }
+        .shadow(color: Theme.Colors.cardShadow, radius: 14, y: 5)
     }
 }
 
@@ -204,19 +206,16 @@ struct ToastBanner: View {
                 .font(Theme.Typography.subheadEmphasized)
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .lineLimit(2)
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, Theme.Spacing.md + 2)
-        .padding(.vertical, Theme.Spacing.sm + 2)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                .fill(Theme.Colors.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                        .strokeBorder(toast.tint.opacity(0.20), lineWidth: Theme.Stroke.hairline)
-                )
-                .shadow(color: Color.black.opacity(0.08), radius: 16, y: 4)
-        )
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        // Del ancho de lo que dice.
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
+            shape.fill(Theme.Colors.surface)
+                .overlay { shape.strokeBorder(Theme.Colors.border.opacity(0.65), lineWidth: 0.5) }
+                .shadow(color: Color.black.opacity(0.1), radius: 18, y: 6)
+        }
         .padding(.horizontal, Theme.Spacing.xl)
     }
 }
@@ -625,10 +624,8 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.lg) {
             Image(systemName: symbol)
-                .font(.title2)
+                .font(.largeTitle.weight(.light))
                 .foregroundStyle(Theme.Colors.focusAccent)
-                .frame(width: 64, height: 64)
-                .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 22))
                 .accessibilityHidden(true)
 
             VStack(spacing: Theme.Spacing.sm) {
@@ -731,41 +728,88 @@ struct StatePill: View {
 
 // MARK: - Section header
 
+/// El encabezado de una pantalla: en Tareas y Agenda queda a la misma altura que el saludo de Hoy.
 struct FocusPageIntro: View {
     let title: String
     let subtitle: String
-    let symbol: String
-    var compact = false
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    private var layout: AnyLayout {
-        dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 20))
-    }
 
     var body: some View {
-        layout {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title)
-                    .font(compact ? .title2.weight(.semibold) : .largeTitle.weight(.semibold))
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Image(systemName: symbol)
-                .font(.title3.weight(.medium))
-                .foregroundStyle(Theme.Colors.focusAccent)
-                .frame(width: 48, height: 48)
-                .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 16))
-                .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).focusScreenTitle()
+                .accessibilityAddTraits(.isHeader)
+            Text(subtitle)
+                .font(.subheadline.weight(.medium)).monospacedDigit()
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .contentTransition(.numericText())
         }
-        .padding(.vertical, compact ? 8 : 12)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 14)
+    }
+}
+
+/// El círculo de una tarea: se llena antes de que se vaya, para alcanzar a ver que quedó hecha.
+struct TaskCheck: View {
+    let isDone: Bool
+    var height: CGFloat = 44
+    let action: () -> Void
+    @State private var isFilling = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let isFull = isDone || isFilling
+        Button {
+            guard !isFilling else { return }
+            guard !isDone, !reduceMotion else { return action() }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.7)) { isFilling = true }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(260))
+                action()
+                isFilling = false
+            }
+        } label: {
+            Image(systemName: isFull ? "checkmark.circle.fill" : "circle")
+                .font(.title2.weight(.light))
+                .foregroundStyle(isFull ? Theme.Colors.success : Theme.Colors.focusAccent)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 44, height: height)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+/// Cuánto falta o cuánto queda. Cambia cada minuto sin saltos.
+struct EventCountdownView: View {
+    let countdown: EventCountdown
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text([countdown.left, countdown.until].compactMap { $0 }.joined(separator: " · "))
+                .font(.subheadline).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary)
+                .contentTransition(.numericText())
+                .accessibilityIdentifier("today.countdown")
+            if let progress = countdown.progress { FocusProgressLine(progress: progress) }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: countdown)
+    }
+}
+
+/// El título de una parte de la pantalla, con cuántas cosas tiene.
+struct FocusSectionTitle: View {
+    let title: String
+    var count: Int?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).focusSectionTitle()
+            if let count {
+                Text("\(count)").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary)
+                    .contentTransition(.numericText())
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -1400,7 +1444,7 @@ struct CalendarUseQuestion: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 18))
+        .focusPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("calendarUse")
     }
@@ -1444,7 +1488,7 @@ struct CityOfferCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 18))
+        .focusPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("city.offer")
     }
@@ -1532,7 +1576,7 @@ struct GuestDataOffer: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 18))
+        .focusPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.guest")
     }
@@ -1562,7 +1606,7 @@ struct SessionEndedCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 18))
+        .focusPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.sessionEnded")
     }

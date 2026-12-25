@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .countdown: CountdownScene(isActive: isActive, onTouch: touch)
         case .late: LateScene(isActive: isActive, onTouch: touch)
         case .places: PlaceScene(isActive: isActive, onTouch: touch)
         case .repeats: RepeatScene(isActive: isActive, onTouch: touch)
@@ -94,6 +95,96 @@ private extension View {
             .offset(y: isHere || reduceMotion ? 0 : 18)
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
+    }
+}
+
+// MARK: - Cuánto falta
+
+/// Una semana y lo que viene hoy, con las piezas de verdad. Cada toque adelanta la hora: falta, empieza, queda.
+private struct CountdownScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var moment = 0
+    @State private var isTouched = false
+    @State private var chosen = 0
+    @Namespace private var week
+    /// Minutos desde que empieza.
+    private static let moments: [Double] = [-25, -10, 5, 30, 50]
+    private static let loads = [2, 3, 1, 0, 2]
+    private static let today = Calendar.current.startOfDay(for: Date())
+    private static let days = (0..<5).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: today) }
+    private static let event: FocusEvent = {
+        let start = Calendar.current.date(bySettingHour: 11, minute: 0, second: 0, of: today) ?? today
+        return FocusEvent(title: "Reunión con Ana", startTime: start, endTime: start.addingTimeInterval(3600), section: .reunion)
+    }()
+
+    private var countdown: EventCountdown { EventCountdown(Self.event, now: Self.event.startTime.addingTimeInterval(Self.moments[moment] * 60)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 2) {
+                ForEach(Array(Self.days.enumerated()), id: \.offset) { index, date in
+                    DayPill(date: date, isSelected: index == chosen, eventsCount: Self.loads[index], space: week) {
+                        isTouched = true
+                        onTouch()
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.84)) { chosen = index }
+                    }
+                    .accessibilityIdentifier("scene.day")
+                }
+            }
+            .arrives(isHere, reduceMotion: reduceMotion)
+            card.arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .onChange(of: isActive, initial: true) { _, active in if active { isHere = true } }
+        .task(id: isActive) {
+            guard isActive, !isTouched else { return }
+            // El tiempo pasa solo hasta que empieza; desde ahí es de quien toca.
+            for _ in 0..<2 {
+                try? await Task.sleep(for: .seconds(1.3))
+                guard !Task.isCancelled, !isTouched else { return }
+                advance()
+            }
+        }
+    }
+
+    private var card: some View {
+        Button {
+            isTouched = true
+            onTouch()
+            if chosen != 0 { withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.84)) { chosen = 0 } } else { advance() }
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                if chosen == 0 {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(countdown.progress == nil ? "Lo próximo" : "Ahora").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                        Spacer(minLength: 8)
+                        ActivityArtView(art: Self.event.art, tint: Self.event.artColor, size: 24)
+                    }
+                    Text(FocusSession.clock(Self.event.startTime)).font(.largeTitle.weight(.semibold)).tracking(-0.8).monospacedDigit().foregroundStyle(Theme.Colors.focusAccent)
+                    Text(Self.event.title).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    EventCountdownView(countdown: countdown)
+                } else {
+                    let count = Self.loads[chosen]
+                    Text(DateFormatters.capitalizeFirst(Self.days[chosen].formatted(.dateTime.weekday(.wide)))).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    Text(count == 0 ? "Un día libre" : count == 1 ? "1 actividad" : "\(count) actividades").font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 132, alignment: .leading)
+            .padding(18)
+            .focusHighlight()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.focusPress)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Adelanta la hora")
+        .accessibilityIdentifier("scene.countdown")
+    }
+
+    private func advance() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.5)) { moment = (moment + 1) % Self.moments.count }
     }
 }
 
@@ -1235,7 +1326,7 @@ private struct BarScene: View {
         .scaleEffect(isShown || reduceMotion ? 1 : 0.9)
         .offset(y: isShown || reduceMotion ? 0 : 40)
         .opacity(isShown ? 1 : 0)
-        .overlay(alignment: .top) { if index > 0 { Divider().opacity(isShown ? 1 : 0) } }
+        .overlay(alignment: .top) { if index > 0 { FocusDivider().opacity(isShown ? 1 : 0) } }
     }
 
     private var field: some View {

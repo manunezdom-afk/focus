@@ -49,12 +49,12 @@ struct AjustesView: View {
     private var settingsForm: some View {
         Form {
             Section {
-                FocusPageIntro(
-                    title: "A tu manera.",
-                    subtitle: "Tu cuenta, tus preferencias y tu privacidad.",
-                    symbol: "slider.horizontal.3",
-                    compact: true
-                )
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("A tu manera.").font(.title2.weight(.semibold)).tracking(-0.4).foregroundStyle(Theme.Colors.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Tu cuenta, tus preferencias y tu privacidad.").font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
                 // La esquina redonda de la sección cortaba la primera letra de la última línea.
                 .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 14, trailing: 4))
                 .listRowBackground(Color.clear)
@@ -76,6 +76,7 @@ struct AjustesView: View {
             privacySection
             aboutFocusSection
         }
+        .contentMargins(.top, 4, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background { FocusAmbientBackground(intensity: 0.3) }
         .id(painted)

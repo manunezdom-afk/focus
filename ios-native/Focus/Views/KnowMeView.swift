@@ -226,12 +226,12 @@ struct KnowMeView: View {
         VStack(spacing: 0) {
             DatePicker("Me levanto", selection: $wake, displayedComponents: .hourAndMinute)
                 .frame(minHeight: 52).accessibilityIdentifier("know.wake")
-            Divider()
+            FocusDivider()
             DatePicker("Me duermo", selection: $sleep, displayedComponents: .hourAndMinute)
                 .frame(minHeight: 52).accessibilityIdentifier("know.sleep")
         }
         .padding(.horizontal, 16)
-        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .focusPanel()
     }
 
     private var people: some View {

@@ -46,6 +46,8 @@ struct CalendarioView: View {
     }
 
     private static let day = "agenda.day"
+    @Namespace private var week
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
@@ -61,7 +63,7 @@ struct CalendarioView: View {
                                 .padding(.horizontal, Theme.Spacing.xl)
                                 .accessibilityIdentifier("agenda.saveError")
                         }
-                        FocusPageIntro(title: "Agenda", subtitle: viewMode == .free ? "Tu tiempo libre" : monthYearLabel, symbol: "calendar")
+                        FocusPageIntro(title: "Agenda", subtitle: viewMode == .free ? "Tu tiempo libre" : monthYearLabel)
                             .padding(.horizontal, Theme.Spacing.xl)
 
                         modePicker
@@ -96,9 +98,7 @@ struct CalendarioView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { creating = NewEvent(date: viewMode == .free ? Date() : selectedDate) } label: {
-                        Image(systemName: "plus").frame(minWidth: 44, minHeight: 44)
-                    }
+                    Button { creating = NewEvent(date: viewMode == .free ? Date() : selectedDate) } label: { Image(systemName: "plus") }
                     .accessibilityLabel("Nuevo evento")
                     .accessibilityIdentifier("event.new")
                 }
@@ -193,7 +193,6 @@ struct CalendarioView: View {
     private var weekMode: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             weekSelector
-                .padding(.horizontal, Theme.Spacing.xl)
             dateDetailHeader
                 .padding(.horizontal, Theme.Spacing.xl)
             dayContent
@@ -237,16 +236,14 @@ struct CalendarioView: View {
     // MARK: - Day detail
 
     private var dateDetailHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(dayName)
-                .font(Theme.Typography.title1)
-                .tracking(Theme.Tracking.title1)
-                .foregroundStyle(Theme.Colors.textPrimary)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(dayName).focusSectionTitle()
+                .accessibilityAddTraits(.isHeader)
             Text(dayMetadataLabel)
                 .font(Theme.Typography.subhead)
-                .tracking(Theme.Tracking.body)
                 .foregroundStyle(Theme.Colors.textSecondary)
         }
+        .contentTransition(.opacity)
         .id(Self.day)
     }
 
@@ -271,17 +268,7 @@ struct CalendarioView: View {
         }
         guard totalMins > 0 else { return eventStr }
 
-        let h = totalMins / 60
-        let m = totalMins % 60
-        let timeStr: String
-        if h > 0 && m > 0 {
-            timeStr = "\(h)h \(m)m"
-        } else if h > 0 {
-            timeStr = "\(h)h"
-        } else {
-            timeStr = "\(m) min"
-        }
-        return "\(eventStr) · \(timeStr) en agenda"
+        return "\(eventStr) · \(FreeTime.length(totalMins)) en agenda"
     }
 
     @ViewBuilder
@@ -302,8 +289,8 @@ struct CalendarioView: View {
                     // eliminan aquí mismo; en el Calendario siguen intactos.
                     VStack(spacing: 0) {
                         HStack(spacing: 0) {
-                            Button { editingEvent = event } label: { CalendarEventCard(event: event) }
-                                .buttonStyle(.plain)
+                            Button { editingEvent = event } label: { CalendarEventCard(event: event).contentShape(Rectangle()) }
+                                .buttonStyle(.focusPress)
                                 .accessibilityIdentifier("event.edit.\(event.id.uuidString)")
 
                             Menu {
@@ -311,8 +298,9 @@ struct CalendarioView: View {
                                 Button(event.outsideName != nil ? "Eliminar de Focus" : "Eliminar",
                                        systemImage: "trash", role: .destructive) { delete(event) }
                             } label: {
-                                Image(systemName: "ellipsis")
+                                Image(systemName: "ellipsis").foregroundStyle(Theme.Colors.textSecondary)
                                     .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
                             }
                             .accessibilityLabel("Opciones de \(event.title)")
                             .accessibilityIdentifier("event.options.\(event.id.uuidString)")
@@ -322,8 +310,7 @@ struct CalendarioView: View {
                             EventLinkButton(link: link).padding([.horizontal, .bottom], 14)
                         }
                     }
-                    .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20))
-                    .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.Colors.borderSoft, lineWidth: 0.5))
+                    .focusPanel()
                     .asksWhichToDelete($deletingSeries, of: event)
                 }
             }
@@ -335,16 +322,17 @@ struct CalendarioView: View {
     private var weekSelector: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Spacing.sm) {
+                HStack(spacing: 2) {
                     ForEach(dayOffsets, id: \.self) { offset in
                         let cal = Calendar.current
                         let date = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: Date())) ?? Date()
                         DayPill(
                             date: date,
                             isSelected: cal.isDate(date, inSameDayAs: selectedDate),
-                            eventsCount: eventsCount(for: date)
+                            eventsCount: eventsCount(for: date),
+                            space: week
                         ) {
-                            withAnimation(.easeInOut(duration: 0.18)) {
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.84)) {
                                 selectedDate = cal.startOfDay(for: date)
                             }
                             HapticManager.shared.tick()
@@ -353,6 +341,18 @@ struct CalendarioView: View {
                     }
                 }
                 .padding(.vertical, 2)
+            }
+            // De borde a borde: los días que siguen se desvanecen en vez de cortarse.
+            .contentMargins(.horizontal, Theme.Spacing.xl, for: .scrollContent)
+            .scrollClipDisabled()
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: Theme.Spacing.xl)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: Theme.Spacing.xl)
+                }
+                // Más alto que la tira: la sombra del día elegido no se corta.
+                .padding(.vertical, -16)
             }
             .onAppear {
                 proxy.scrollTo(selectedOffset ?? 0, anchor: selectedOffset == nil ? .leading : .center)
@@ -379,39 +379,57 @@ struct CalendarioView: View {
 
 // MARK: - Day pill
 
-private struct DayPill: View {
+struct DayPill: View {
     let date: Date
     let isSelected: Bool
     let eventsCount: Int
+    /// El fondo del elegido es uno solo: se desliza de un día a otro.
+    let space: Namespace.ID
     let action: () -> Void
-    @ScaledMetric(relativeTo: .body) private var width = 54.0
+    @ScaledMetric(relativeTo: .body) private var width = 52.0
     @ScaledMetric(relativeTo: .body) private var height = 76.0
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous), isToday = Calendar.current.isDateInToday(date)
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: 5) {
                 Text(DateFormatters.weekdayShort.string(from: date))
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(isSelected ? .white : Theme.Colors.textSecondary)
                 Text("\(Calendar.current.component(.day, from: date))")
-                    .font(.headline)
-                Circle()
-                    .fill(eventsCount > 0 ? (isSelected ? Color.white : Theme.Colors.focusAccent) : .clear)
-                    .frame(width: 5, height: 5)
+                    .font(.title3.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(isSelected ? .white : isToday ? Theme.Colors.focusAccent : Theme.Colors.textPrimary)
+                DayLoad(count: eventsCount, tint: isSelected ? .white : Theme.Colors.focusAccent)
             }
-            .foregroundStyle(isSelected ? .white : Theme.Colors.textPrimary)
             .frame(width: width, height: height)
             .background {
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(isSelected ? AnyShapeStyle(Theme.Colors.actionGradient) : AnyShapeStyle(Theme.Colors.surface))
+                if isSelected {
+                    shape.fill(Theme.Colors.actionGradient)
+                        .shadow(color: Theme.Colors.actionFill.opacity(0.24), radius: 8, y: 3)
+                        .matchedGeometryEffect(id: "day", in: space)
+                }
             }
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(
-                Calendar.current.isDateInToday(date) && !isSelected ? Theme.Colors.focusAccent : .clear, lineWidth: 1))
+            .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.focusPress)
         .accessibilityLabel(date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
         .accessibilityValue(CalendarioView.tally(eventsCount))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("agenda.day.\(Int(Calendar.current.startOfDay(for: date).timeIntervalSince1970))")
+    }
+}
+
+/// Un punto por actividad, hasta tres: de un vistazo se ve qué día está cargado.
+private struct DayLoad: View {
+    let count: Int
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(0..<max(1, min(count, 3)), id: \.self) { _ in
+                Circle().fill(count > 0 ? tint : .clear).frame(width: 4, height: 4)
+            }
+        }
     }
 }
 
@@ -882,11 +900,11 @@ private struct MonthGridView: View {
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.Colors.focusAccent)
+                        .foregroundStyle(Theme.Colors.textSecondary)
                         .frame(width: 44, height: 44)
-                        .background(Circle().fill(Theme.Colors.focusAccentSoft))
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.focusPress)
                 .accessibilityLabel("Mes anterior")
                 .accessibilityIdentifier("agenda.previousMonth")
                 Button {
@@ -895,11 +913,11 @@ private struct MonthGridView: View {
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.Colors.focusAccent)
+                        .foregroundStyle(Theme.Colors.textSecondary)
                         .frame(width: 44, height: 44)
-                        .background(Circle().fill(Theme.Colors.focusAccentSoft))
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.focusPress)
                 .accessibilityLabel("Mes siguiente")
                 .accessibilityIdentifier("agenda.nextMonth")
             }
@@ -924,15 +942,7 @@ private struct MonthGridView: View {
             }
         }
         .padding(Theme.Spacing.md)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                .fill(Theme.Colors.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                        .strokeBorder(Theme.Colors.border, lineWidth: Theme.Stroke.hairline)
-                )
-                .focusCardShadow()
-        )
+        .focusPanel()
         // El día también cambia desde fuera: al guardar un evento de otro mes.
         .onChange(of: anchorDate) { monthOffset = 0 }
         .onChange(of: displayedMonth, initial: true) { _, month in onShowMonth(month) }
@@ -953,19 +963,13 @@ private struct MonthGridView: View {
                     Text("\(calendar.component(.day, from: day))")
                         .font(.subheadline.weight(selected || isToday ? .semibold : .regular))
                         .foregroundStyle(selected ? .white : (isToday ? Theme.Colors.focusAccent : Theme.Colors.textPrimary))
-                    // Dot cuando hay eventos. Cobalto si seleccionado fondo blanco.
-                    Circle()
-                        .fill(count > 0 ? (selected ? Color.white : Theme.Colors.focusAccent) : Color.clear)
-                        .frame(width: 4, height: 4)
+                    DayLoad(count: count, tint: selected ? .white : Theme.Colors.focusAccent)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(selected ? Theme.Colors.focusAccent : Color.clear)
-                )
+                .background { if selected { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Colors.actionGradient) } }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.focusPress)
             .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
             .accessibilityValue(CalendarioView.tally(count))
             .accessibilityAddTraits(selected ? .isSelected : [])

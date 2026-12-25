@@ -226,9 +226,7 @@ struct MiDiaView: View {
                 Group {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(PersonalGreeting.text(name: store.personName, at: homeNow))
-                            .font(.largeTitle.weight(.semibold))
-                            .tracking(-0.8)
-                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .focusScreenTitle()
                             .lineLimit(2)
                             .minimumScaleFactor(0.7)
                             .fixedSize(horizontal: false, vertical: true)
@@ -373,7 +371,7 @@ struct MiDiaView: View {
                     }.accessibilityElement(children: .combine)
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { nav.openSettings() } label: { Image(systemName: "gearshape") }
+                    Button { nav.openSettings() } label: { Image(systemName: "gearshape").foregroundStyle(Theme.Colors.textSecondary) }
                         .accessibilityLabel("Ajustes").accessibilityIdentifier("today.settings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -455,7 +453,7 @@ struct MiDiaView: View {
         QuietDayView(now: homeNow, offersChoice: priorityPlan.recommendation == nil && !waitsForAnswer, onMove: { quiet.choice = $0 }, onPick: pick)
         if quietDay {
             let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-            layout { emptyDayActions(fill: Theme.Colors.surface.opacity(0.75)) }
+            layout { emptyDayActions(fill: Theme.Colors.surface.opacity(0.85)) }
         }
     }
 
@@ -535,7 +533,7 @@ struct MiDiaView: View {
             } else {
                 let layout = dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-                layout { emptyDayActions(fill: Theme.Colors.surface.opacity(0.75)) }
+                layout { emptyDayActions(fill: Theme.Colors.surface.opacity(0.85)) }
             }
         }
         .multilineTextAlignment(.center)
@@ -553,11 +551,12 @@ struct MiDiaView: View {
                 Text("Crear tarea").fixedSize(horizontal: false, vertical: true)
             }
                 .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 46)
                 .background(fill, in: Capsule())
+                .overlay { Capsule().strokeBorder(Theme.Colors.border.opacity(0.7), lineWidth: 0.5) }
         }
         .font(.subheadline.weight(.medium))
-        .buttonStyle(.plain)
+        .buttonStyle(.focusPress)
         .accessibilityIdentifier("today.empty.newTask")
         Button { showNewEvent = true } label: {
             HStack(spacing: 7) {
@@ -565,11 +564,12 @@ struct MiDiaView: View {
                 Text("Crear evento").fixedSize(horizontal: false, vertical: true)
             }
                 .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 46)
                 .background(fill, in: Capsule())
+                .overlay { Capsule().strokeBorder(Theme.Colors.border.opacity(0.7), lineWidth: 0.5) }
         }
         .font(.subheadline.weight(.medium))
-        .buttonStyle(.plain)
+        .buttonStyle(.focusPress)
         .accessibilityIdentifier("today.empty.newEvent")
     }
 
@@ -592,20 +592,22 @@ struct MiDiaView: View {
         if let next = dayEvents.first {
         HStack {
             Text(next.startTime <= homeNow ? "Ahora" : "Lo próximo")
-                .font(.headline)
+                .focusSectionTitle()
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             Button { nav.openCalendar(on: homeNow) } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Text("Agenda")
-                    Image(systemName: "arrow.up.right").font(.caption.weight(.semibold))
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
                 }
                 .font(.subheadline.weight(.medium))
                 .focusTapTarget()
             }.accessibilityLabel("Ver agenda")
         }
-        eventRow(next, featured: agendaLeads)
-            .background(Theme.Colors.surface.opacity(agendaLeads ? 0 : 0.55), in: Self.cardSlice(first: true, last: true))
+        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 0, trailing: 20))
+        eventRow(next, featured: agendaLeads, countdown: EventCountdown(next, now: homeNow))
+            .background { if !agendaLeads { FocusPanel() } }
+            .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 10, trailing: 20))
         }
     }
 
@@ -614,15 +616,15 @@ struct MiDiaView: View {
         // La hora más larga («10:30 p. m.») reserva el ancho de todas: ninguna se
         // corta y los títulos empiezan a la misma altura.
         let widest = later.map(\.startTime).max { Self.hour($0).count < Self.hour($1).count }
-        sectionTitle("Después", count: later.count)
+        FocusSectionTitle(title: "Después", count: later.count)
         // Una sola tarjeta con una línea entre un evento y otro. Cada uno sigue siendo una fila
         // de la lista: así se borra deslizando.
         ForEach(Array(later.enumerated()), id: \.element.id) { index, event in
             let isLast = index == later.count - 1
             eventRow(event, widestHour: widest)
                 .padding(.vertical, 3)
-                .background(Theme.Colors.surface.opacity(0.55), in: Self.cardSlice(first: index == 0, last: isLast))
-                .overlay(alignment: .bottom) { if !isLast { Divider().padding(.horizontal, 14) } }
+                .focusPanel(first: index == 0, last: isLast)
+                .overlay(alignment: .bottom) { if !isLast { FocusDivider.row() } }
                 .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
         }
     }
@@ -634,17 +636,12 @@ struct MiDiaView: View {
             Button { nav.openLateDay() } label: {
                 Label("Se me atrasó todo", systemImage: "clock.arrow.circlepath")
                     .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
-                    .focusQuietPill(fill: Theme.Colors.surface.opacity(0.55), wide: false, minHeight: 46)
+                    .focusQuietPill(fill: Theme.Colors.surface.opacity(0.85), wide: false, minHeight: 46)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.focusPress)
             .accessibilityHint("Te muestra cómo puede quedar lo que falta de hoy")
             .accessibilityIdentifier("today.lateDay")
         }
-    }
-
-    private static func cardSlice(first: Bool, last: Bool) -> UnevenRoundedRectangle {
-        let top: CGFloat = first ? 22 : 0, bottom: CGFloat = last ? 22 : 0
-        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
     }
 
     @ViewBuilder private var syncNotice: some View {
@@ -676,7 +673,7 @@ struct MiDiaView: View {
                     .font(.footnote.weight(.semibold))
             }
             .padding(.horizontal, 14)
-            .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .focusPanel()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("today.syncError")
         }
@@ -695,24 +692,12 @@ struct MiDiaView: View {
         }
     }
 
-    private func sectionTitle(_ title: String, count: Int) -> some View {
-        HStack(spacing: 8) {
-            Text(title).font(.headline)
-            Text("\(count)")
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Theme.Colors.focusAccent)
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(Theme.Colors.focusAccentSoft, in: Capsule())
-        }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-    }
-
     private var importantSection: some View {
         let plan = priorityPlan
         return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(plan.items.isEmpty ? "Una idea para hoy" : "Lo importante")
-                    .font(.headline)
-                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .focusSectionTitle()
                     .accessibilityAddTraits(.isHeader)
             }
             .accessibilityElement(children: .combine)
@@ -722,11 +707,11 @@ struct MiDiaView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(plan.items.enumerated()), id: \.element.id) { index, item in
                         attentionRow(item)
-                        if index < plan.items.count - 1 { Divider().padding(.leading, 60) }
+                        if index < plan.items.count - 1 { FocusDivider.row(60) }
                     }
                 }
                 .padding(.vertical, 4)
-                .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .focusPanel()
             }
 
             if let recommendation = plan.recommendation {
@@ -766,21 +751,16 @@ struct MiDiaView: View {
         tone: HomePriorityPlan.Item.Tone
     ) -> some View {
         HStack(spacing: 8) {
-            Button {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                    _ = store.toggleTaskWithUndo(task.id)
-                }
-            } label: {
-                Image(systemName: "circle").font(.title2).foregroundStyle(Theme.Colors.focusAccent)
-                    .frame(width: 44, height: 52)
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("Completar \(task.title)")
+            TaskCheck(isDone: false, height: 52) {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { _ = store.toggleTaskWithUndo(task.id) }
+            }
+                .buttonStyle(.plain).accessibilityLabel("Completar \(task.title)")
                 .accessibilityIdentifier("today.complete.\(task.id.uuidString)")
             Button { editingTask = task } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(task.title).font(.body.weight(.medium)).foregroundStyle(.primary)
                     Text(reason)
-                        .font(.caption)
+                        .font(.footnote)
                         .foregroundStyle(priorityToneColor(tone))
                 }.frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .contentShape(Rectangle())
@@ -802,7 +782,7 @@ struct MiDiaView: View {
             Button { editingEvent = event } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(event.title).font(.body.weight(.medium)).foregroundStyle(.primary)
-                    Text(reason).font(.caption).foregroundStyle(Theme.Colors.danger)
+                    Text(reason).font(.footnote).foregroundStyle(Theme.Colors.danger)
                 }
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .contentShape(Rectangle())
@@ -813,7 +793,7 @@ struct MiDiaView: View {
                     store.completeReminder(event)
                 } label: {
                     Image(systemName: "checkmark.circle")
-                        .font(.title2)
+                        .font(.title2.weight(.light))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -863,7 +843,7 @@ struct MiDiaView: View {
             .accessibilityIdentifier("today.priority.recommendation.dismiss")
         }
         .padding(16)
-        .background(Theme.Colors.novaAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Theme.Colors.novaAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
     }
 
     private func priorityToneColor(_ tone: HomePriorityPlan.Item.Tone) -> Color {
@@ -876,29 +856,28 @@ struct MiDiaView: View {
 
     private static func hour(_ date: Date) -> String { date.formatted(.dateTime.hour().minute()) }
 
-    private func eventRow(_ event: FocusEvent, widestHour: Date? = nil, overdue: Bool = false, featured: Bool = false) -> some View {
+    private func eventRow(_ event: FocusEvent, widestHour: Date? = nil, overdue: Bool = false, featured: Bool = false, countdown: EventCountdown? = nil) -> some View {
         // En la tarjeta grande y con letra grande, el dibujo acompaña a todo lo demás; en la
         // lista va entre la hora y el nombre.
         let huge = dynamicTypeSize.isAccessibilitySize, inList = !featured && dynamicTypeSize < .xLarge
         let layout = huge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: featured ? .center : .top, spacing: 14))
-        return layout {
-            if !inList && (!featured || huge) { ActivityArtView(art: event.art, tint: event.artColor, size: 28) }
-            eventDetails(event, widestHour: widestHour, overdue: overdue, featured: featured, inList: inList)
-            if featured && !huge { ActivityArtView(art: event.art, tint: event.artColor, size: 36) }
+        return VStack(alignment: .leading, spacing: 0) {
+            layout {
+                if !inList && (!featured || huge) { ActivityArtView(art: event.art, tint: event.artColor, size: 28) }
+                eventDetails(event, widestHour: widestHour, overdue: overdue, featured: featured, inList: inList)
+                if featured && !huge { ActivityArtView(art: event.art, tint: event.artColor, size: 36) }
+            }
+            // Todo el ancho de la tarjeta: al lado del dibujo se partía en dos líneas.
+            if let countdown { EventCountdownView(countdown: countdown) }
+            if featured { reminderCheck(event).padding(.leading, -10) }
         }.fixedSize(horizontal: false, vertical: true)
         .padding(featured ? 22 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         // La hora, el dibujo y los bordes abren la actividad, igual que el título.
         .contentShape(Rectangle())
         .onTapGesture { editingEvent = event }
-        .background {
-            if featured {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(LinearGradient(colors: [Theme.Colors.focusAccent.opacity(0.16), Theme.Colors.novaAccent.opacity(0.07)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(Theme.Colors.focusAccent.opacity(0.12), lineWidth: 1) }
-            }
-        }
+        .background { if featured { Color.clear.focusHighlight() } }
         .accessibilityIdentifier("today.event.\(event.id.uuidString)")
         // En Focus se elimina cualquier evento. Uno del calendario del iPhone
         // solo deja de verse aquí: el Calendario no se toca.
@@ -926,6 +905,7 @@ struct MiDiaView: View {
                     Text(Self.hour(event.startTime)).minimumScaleFactor(0.8)
                 }
                 .font(featured ? .largeTitle.weight(.semibold).monospacedDigit() : .subheadline.weight(.semibold).monospacedDigit())
+                .tracking(featured ? -0.8 : 0)
                 .foregroundStyle(featured ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
                 .lineLimit(1)
                 .fixedSize(horizontal: inList, vertical: false)
@@ -954,14 +934,17 @@ struct MiDiaView: View {
                 }
                 if let link = event.link { EventLinkButton(link: link) }
             }
-            if event.isReminder == true && event.effectiveSource == .local {
-                Button {
-                    store.completeReminder(event)
-                } label: { Image(systemName: "checkmark.circle").font(.title2).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                .accessibilityLabel("Completar recordatorio \(event.title)")
-                // El círculo mide la mitad de lo que se toca: ese aire, en un iPhone chico, le sirve al título.
-                .padding(.horizontal, inList ? -9 : 0)
+            // El círculo mide la mitad de lo que se toca: ese aire, en un iPhone chico, le sirve al título.
+            if !featured { reminderCheck(event).padding(.horizontal, inList ? -9 : 0) }
+        }
+    }
+
+    @ViewBuilder private func reminderCheck(_ event: FocusEvent) -> some View {
+        if event.isReminder == true && event.effectiveSource == .local {
+            Button { store.completeReminder(event) } label: {
+                Image(systemName: "checkmark.circle").font(.title2.weight(.light)).frame(width: 44, height: 44).contentShape(Rectangle())
             }
+            .accessibilityLabel("Completar recordatorio \(event.title)")
         }
     }
 

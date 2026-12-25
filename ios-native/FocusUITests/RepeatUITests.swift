@@ -69,6 +69,13 @@ final class RepeatUITests: FocusUITestCase {
     private var card: XCUIElement { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'event.edit.' AND label CONTAINS %@", title)).firstMatch }
     private var options: XCUIElement { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'event.options.'")).firstMatch }
 
+    /// «Deshacer» dura diez segundos: se toca apenas sale.
+    private func undo(_ line: UInt = #line) {
+        let button = app.buttons["agenda.undo"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 20), app.debugDescription, line: line)
+        button.tap()
+    }
+
     /// Mañana a las 9, todos los días.
     private func createDaily() {
         openTab("Agenda", in: app)
@@ -101,7 +108,8 @@ final class RepeatUITests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts["«\(title)» queda todos los días"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(card.waitForExistence(timeout: 20))
         shot("En la agenda")
-        for days in [2, 9, 13] {
+        // La tira de la semana llega hasta 11 días.
+        for days in [2, 9, 11] {
             openDay(days)
             XCTAssertTrue(card.waitForExistence(timeout: 20), "En \(days) días")
         }
@@ -123,7 +131,7 @@ final class RepeatUITests: FocusUITestCase {
         app.launchArguments = ["--ui-testing"]
         app.launch()
         openTab("Agenda", in: app)
-        openDay(13)
+        openDay(11)
         XCTAssertTrue(card.waitForExistence(timeout: 20))
         card.tap()
         wait("event.title")
@@ -136,7 +144,7 @@ final class RepeatUITests: FocusUITestCase {
         createDaily()
         save()
         XCTAssertTrue(card.waitForExistence(timeout: 20))
-        XCTAssertTrue(card.label.contains("1h"), card.label)
+        XCTAssertTrue(card.label.contains("1 h"), card.label)
 
         func removeTheEnd(_ answer: String) {
             card.tap()
@@ -150,24 +158,28 @@ final class RepeatUITests: FocusUITestCase {
             XCTAssertTrue(card.waitForExistence(timeout: 20))
         }
         removeTheEnd("Solo este día")
-        XCTAssertFalse(card.label.contains("1h"), card.label)
+        XCTAssertFalse(card.label.contains("1 h"), card.label)
         openDay(2)
         XCTAssertTrue(card.waitForExistence(timeout: 20))
-        XCTAssertTrue(card.label.contains("1h"), "Los demás siguen igual: \(card.label)")
+        XCTAssertTrue(card.label.contains("1 h"), "Los demás siguen igual: \(card.label)")
+
+        openDay(3)
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+        removeTheEnd("Este y los que siguen")
+        undo()
+        openDay(6)
+        let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '1 h'"), object: card)
+        XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 20), .completed, "«Deshacer» los devuelve: \(card.label)")
 
         openDay(3)
         XCTAssertTrue(card.waitForExistence(timeout: 20))
         removeTheEnd("Este y los que siguen")
         openDay(6)
         XCTAssertTrue(card.waitForExistence(timeout: 20))
-        XCTAssertFalse(card.label.contains("1h"), card.label)
+        XCTAssertFalse(card.label.contains("1 h"), card.label)
         openDay(2)
         XCTAssertTrue(card.waitForExistence(timeout: 20))
-        XCTAssertTrue(card.label.contains("1h"), "El de antes sigue igual: \(card.label)")
-        element("agenda.undo").tap()
-        openDay(6)
-        let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '1h'"), object: card)
-        XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 20), .completed, card.label)
+        XCTAssertTrue(card.label.contains("1 h"), "El de antes sigue igual: \(card.label)")
     }
 
     func testDeleteOneDayOrAllThatFollow() {
@@ -190,14 +202,21 @@ final class RepeatUITests: FocusUITestCase {
         options.tap()
         tap("Eliminar")
         tap("Eliminar este y los que siguen")
+        undo()
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "«Deshacer» la devuelve")
+        openDay(10)
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "«Deshacer» devuelve también las que siguen")
+
+        openDay(4)
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+        options.tap()
+        tap("Eliminar")
+        tap("Eliminar este y los que siguen")
         waitUntilGone(card)
         openDay(10)
         XCTAssertTrue(app.staticTexts["Día libre"].waitForExistence(timeout: 20))
         openDay(3)
         XCTAssertTrue(card.waitForExistence(timeout: 20), "Los de antes se quedan")
-        element("agenda.undo").tap()
-        openDay(10)
-        XCTAssertTrue(card.waitForExistence(timeout: 20), "«Deshacer» las devuelve")
     }
 
     /// Con letra grande y en oscuro, en Hoy: se desliza, pregunta y se va.

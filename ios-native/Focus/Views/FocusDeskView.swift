@@ -107,7 +107,7 @@ struct FocusDeskView: View {
     private func heading(_ content: Content) -> some View {
         let text = FocusDesk.summary(decisions: content.choices.count, errands: store.errands, notes: content.notes, follows: !content.followed.isEmpty)
         return VStack(alignment: .leading, spacing: 6) {
-            Text(text.title).font(.largeTitle.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
+            Text(text.title).focusScreenTitle()
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("desk.title")
             Text(text.detail).font(.body).foregroundStyle(Theme.Colors.textSecondary)
@@ -117,7 +117,7 @@ struct FocusDeskView: View {
     }
 
     private func title(_ text: String) -> some View {
-        Text(text).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+        Text(text).focusSectionTitle()
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
     }
@@ -172,11 +172,11 @@ struct FocusDeskView: View {
             title(FocusDesk.notesTitle(content.notes))
             VStack(spacing: 0) {
                 ForEach(Array(content.notes.enumerated()), id: \.element.id) { index, note in
-                    if index > 0 { Divider().padding(.leading, 54) }
+                    if index > 0 { FocusDivider.row(54) }
                     finding(note, canSchedule: canAsk && content.schedulable.contains(note.id))
                 }
             }
-            .background(Theme.Colors.surface.opacity(0.85), in: Self.shape)
+            .focusPanel()
         }
     }
 
@@ -228,19 +228,19 @@ struct FocusDeskView: View {
             VStack(spacing: 0) {
                 if items.isEmpty {
                     ForEach(missing) { page in
-                        if page != missing.first { Divider().padding(.leading, 54) }
+                        if page != missing.first { FocusDivider.row(54) }
                         row(page, symbol: page.symbol, title: page.invitation.title, detail: page.invitation.detail)
                             .accessibilityIdentifier("desk.add.\(page.rawValue)")
                     }
                 } else {
                     ForEach(items) { item in
-                        if item != items.first { Divider().padding(.leading, 54) }
+                        if item != items.first { FocusDivider.row(54) }
                         row(item.page, symbol: item.symbol, title: item.title, detail: item.detail)
                             .accessibilityIdentifier("desk.followed.\(item.page.rawValue)")
                     }
                 }
             }
-            .background(Theme.Colors.surface.opacity(0.85), in: Self.shape)
+            .focusPanel()
             if !items.isEmpty, !missing.isEmpty {
                 ChipFlow(spacing: 8) {
                     ForEach(missing) { page in
@@ -428,7 +428,7 @@ struct AccountInvitation: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .focusPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("nova.accountInvitation")
     }

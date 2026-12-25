@@ -66,7 +66,7 @@ struct BirthdaysView: View {
                 .accessibilityHint("Abre para cambiarlo o quitarlo")
                 .accessibilityIdentifier("birthdays.row.\(next.person.name)")
                 .swipeActions {
-                    Button("Quitar", role: .destructive) { remove(next.person) }
+                    Button("Quitar", role: .destructive) { remove(next.person) }.tint(.red)
                 }
             }
             if let removed {
@@ -306,7 +306,7 @@ struct BirthdayCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 18))
+        .focusPanel()
     }
 }
 

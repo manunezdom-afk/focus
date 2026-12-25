@@ -295,14 +295,11 @@ struct FocusEvent: Identifiable, Codable, Hashable {
     }
 
     var timeRangeLabel: String {
-        let fmt = DateFormatters.hourMinute
-        let start = fmt.string(from: startTime)
+        // Con el reloj del iPhone, de 12 o de 24 horas, como en Hoy.
+        let start = startTime.formatted(date: .omitted, time: .shortened)
         // Recordatorios se muestran como punto en el tiempo (sin rango).
-        if displayAsPointInTime { return start }
-        if let endTime {
-            return "\(start) – \(fmt.string(from: endTime))"
-        }
-        return start
+        guard !displayAsPointInTime, let endTime, endTime > startTime else { return start }
+        return (startTime..<endTime).formatted(.interval.hour().minute())
     }
 
     var durationLabel: String? {
@@ -315,7 +312,7 @@ struct FocusEvent: Identifiable, Codable, Hashable {
         }
         let h = mins / 60
         let m = mins % 60
-        return m == 0 ? "\(h)h" : "\(h)h \(m)m"
+        return m == 0 ? "\(h) h" : "\(h) h \(m) min"
     }
 
     var isNow: Bool {

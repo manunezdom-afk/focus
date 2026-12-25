@@ -155,7 +155,7 @@ struct AboutMeView: View {
         }
         // En una lista, un botón sin estilo propio responde al tocar cualquier parte de la fila.
         .buttonStyle(.borderless)
-        .swipeActions { Button("Borrar", role: .destructive) { self.memory.delete(id: memory.id) } }
+        .swipeActions { Button("Borrar", role: .destructive) { self.memory.delete(id: memory.id) }.tint(.red) }
     }
 
     private func opens(_ text: String) -> some View {

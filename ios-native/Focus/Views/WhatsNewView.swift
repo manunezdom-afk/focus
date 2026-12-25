@@ -112,7 +112,7 @@ struct WhatsNewView: View {
                 .scaleEffect(isOpen ? 1 : 0.5)
                 .accessibilityHidden(true)
             VStack(spacing: 6) {
-                Text(name.map { "Hola, \($0)" } ?? "Hola").font(.largeTitle.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
+                Text(name.map { "Hola, \($0)" } ?? "Hola").font(.largeTitle.weight(.semibold)).tracking(-0.8).foregroundStyle(Theme.Colors.textPrimary)
                 Text("Focus se actualizó").font(.title3).foregroundStyle(Theme.Colors.textSecondary)
                 if featureCount > 1 {
                     Text("\(featureCount) novedades desde la última vez").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent).padding(.top, 8)
@@ -221,7 +221,7 @@ struct WhatsNewView: View {
             if position == 0, !isRecap, reduceMotion || voiceOver, !isAlone {
                 Text(name.map { "Hola, \($0). Focus se actualizó." } ?? "Focus se actualizó.").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
             }
-            Text(title).font(.title.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
+            Text(title).font(.title.weight(.semibold)).tracking(-0.6).foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(id)
             Text(detail).font(.body).foregroundStyle(Theme.Colors.textSecondary)
@@ -232,7 +232,7 @@ struct WhatsNewView: View {
 
     @ViewBuilder
     private func more(_ notes: [String]) -> some View {
-        Text("Y además").font(.title.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
+        Text("Y además").font(.title.weight(.semibold)).tracking(-0.6).foregroundStyle(Theme.Colors.textPrimary)
             .padding(.top, 14)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("news.more")
@@ -319,12 +319,8 @@ struct WhatsNewView: View {
 
     private var progress: some View {
         HStack(spacing: 12) {
-            Capsule().fill(Theme.Colors.textTertiary.opacity(0.28))
-                .overlay(alignment: .leading) { Capsule().fill(Theme.Colors.focusAccent).scaleEffect(x: CGFloat(position + 1) / CGFloat(pages.count), anchor: .leading) }
-                .clipShape(Capsule())
-                .frame(height: 4)
+            FocusProgressLine(progress: Double(position + 1) / Double(pages.count))
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: position)
-                .accessibilityHidden(true)
             Menu {
                 Picker("Ir a", selection: Binding(get: { position }, set: { jump(to: $0) })) {
                     ForEach(pages.indices, id: \.self) { Text(pages[$0].title).tag($0) }

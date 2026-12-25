@@ -118,7 +118,7 @@ struct FocusTask: Identifiable, Codable, Hashable {
             dayPart = DateFormatters.shortDayMonth.string(from: dueDate)
         }
         guard let dueTime else { return dayPart }
-        return "\(dayPart) · \(DateFormatters.hourMinute.string(from: dueTime))"
+        return "\(dayPart) · \(dueTime.formatted(date: .omitted, time: .shortened))"
     }
 
     var hasSubtasks: Bool { !subtasks.isEmpty }

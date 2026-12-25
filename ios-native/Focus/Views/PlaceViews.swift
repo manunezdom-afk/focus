@@ -48,7 +48,7 @@ struct PlaceOfferCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 18))
+        .focusPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("place.offer")
         .sheet(isPresented: $picking) {
@@ -526,7 +526,7 @@ struct PlacesView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Abre para cambiarlo")
                 .accessibilityIdentifier("places.row.\(place.name)")
-                .swipeActions { Button("Quitar", role: .destructive) { remove(place) } }
+                .swipeActions { Button("Quitar", role: .destructive) { remove(place) }.tint(.red) }
             }
             if let removed {
                 HStack {

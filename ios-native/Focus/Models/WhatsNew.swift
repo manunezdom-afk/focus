@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 96, features: [.countdown]),
         Release(build: 95, note: "Si te saltaste actualizaciones, ahora te muestro todo lo que te perdiste, cada cosa con su ejemplo. Y puedes ver las novedades de siempre, una por una, en Ajustes › Novedades.", isAside: true),
         Release(build: 94, features: [.late]),
         Release(build: 93, features: [.places]),
@@ -55,11 +56,12 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .countdown: return "Cuánto falta, de un vistazo"
             case .late: return "Se me atrasó todo"
             case .places: return "Te aviso cuando llegues"
             case .repeats: return "Lo que repites ya no se acaba"
@@ -81,6 +83,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .countdown: return "Lo que viene te dice cuánto falta, y lo que está pasando, cuánto le queda. En Agenda, los puntos muestran qué días están más cargados. Y toda la app quedó más limpia y pareja."
             case .late: return "Dímelo así, o «corre todo una hora», y te muestro cómo puede quedar tu día: muevo lo tuyo, respeto lo que tiene su hora y lo que no alcance pasa a otro día. Nada cambia hasta que lo aceptas."
             case .places: return "Dime «cuando llegue a la casa, recuérdame sacar la ropa» y te aviso en la puerta, sin hora. También al salir de un lugar, o cada vez. Dónde queda se guarda solo en este iPhone."
             case .repeats: return "«Todos los días» sigue hasta que me digas que pare, también en lo que ya tenías. Dime «los martes y jueves», «día por medio» o «hasta marzo». Y cuando lo cambies, elige si es solo ese día o también los que siguen."
@@ -102,6 +105,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .countdown: return "hourglass"
             case .late: return "clock.arrow.circlepath"
             case .places: return "location"
             case .repeats: return "repeat"
@@ -124,6 +128,7 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .countdown: return "Toca para adelantar la hora"
             case .late: return "Toca para atrasarte más"
             case .places: return "Toca para salir y volver"
             case .repeats: return "Toca los días"
@@ -151,7 +156,7 @@ enum WhatsNew {
             case .errands, .desk: return .focusTab
             case .session: return .session
             case .late: return .lateDay
-            case .repeats, .quietDay, .opinions, .research, .bar: return nil
+            case .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
             }
         }
     }

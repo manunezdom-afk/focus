@@ -50,7 +50,7 @@ struct ErrandsSection: View {
 
     private var heading: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text("Encargos").font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+            Text("Encargos").focusSectionTitle()
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             if !store.errands.isEmpty {
@@ -91,7 +91,7 @@ struct ErrandsSection: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface.opacity(0.85), in: Self.shape)
+        .focusPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("errand.invitation")
     }
@@ -239,7 +239,7 @@ struct ErrandsSection: View {
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
-            .background(Theme.Colors.surface.opacity(0.85), in: Self.shape)
+            .focusPanel()
             .contentShape(Self.shape)
         }
         .buttonStyle(.plain)
@@ -254,11 +254,11 @@ struct ErrandsSection: View {
             if !errand.summary.isEmpty { text(errand.summary) }
             VStack(spacing: 0) {
                 ForEach(shown, id: \.source.url) { option in
-                    Divider()
+                    FocusDivider()
                     row(option)
                 }
                 if shown.count < errand.options.count {
-                    Divider()
+                    FocusDivider()
                     Button { withAnimation(change) { _ = whole.insert(errand.id) } } label: {
                         Text("Ver \(errand.options.count - shown.count) más").font(.subheadline.weight(.medium))
                             .foregroundStyle(Theme.Colors.focusAccent).frame(maxWidth: .infinity).focusTapTarget()
@@ -400,11 +400,11 @@ struct ErrandsSection: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(spacing: 0) {
                 ForEach(errands) { errand in
-                    if errand.id != errands.first?.id { Divider().padding(.leading, 54) }
+                    if errand.id != errands.first?.id { FocusDivider.row(54) }
                     watchRow(errand)
                 }
             }
-            .background(Theme.Colors.surface.opacity(0.85), in: Self.shape)
+            .focusPanel()
             Text("Lo miro una vez al día. Si pasas días sin abrir Focus, el iPhone puede demorarlo.")
                 .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

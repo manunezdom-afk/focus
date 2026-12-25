@@ -11,6 +11,8 @@ struct TareasView: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
     @EnvironmentObject private var nav: NavigationCoordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var filter: TaskFilter = .pending
     @State private var showCreate = false
     @State private var editingTask: FocusTask?
@@ -28,15 +30,33 @@ struct TareasView: View {
         }
     }
 
+    /// Cómo está la lista, dicho en una línea.
+    private var summary: String {
+        let pending = store.tasks.filter { !$0.done }
+        if filter == .done {
+            let done = store.tasks.count - pending.count
+            return done == 0 ? "Lo que termines queda aquí" : done == 1 ? "1 completada" : "\(done) completadas"
+        }
+        let late = pending.filter { group($0) == 0 }.count, today = pending.filter { group($0) == 1 }.count
+        let lateText = late == 0 ? nil : late == 1 ? "1 atrasada" : "\(late) atrasadas"
+        if today > 0 { return ["\(today) para hoy", lateText].compactMap { $0 }.joined(separator: " · ") }
+        return lateText ?? (pending.isEmpty ? "Todo al día" : "Nada para hoy")
+    }
+
     var body: some View {
         NavigationStack {
             List {
+                // Juntos: la esquina redonda de una sección cortaba la primera letra de la segunda línea.
                 Section {
-                    FocusPageIntro(
-                        title: "Tareas",
-                        subtitle: "Una cosa a la vez.",
-                        symbol: "checklist"
-                    )
+                    FocusPageIntro(title: "Tareas", subtitle: summary)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 18, trailing: 0))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    Picker("Mostrar tareas", selection: $filter) {
+                        ForEach(TaskFilter.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("tasks.filter")
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -48,29 +68,18 @@ struct TareasView: View {
                             .accessibilityIdentifier("tasks.saveError")
                     }
                 }
-                Section {
-                    Picker("Mostrar tareas", selection: $filter) {
-                        ForEach(TaskFilter.allCases) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("tasks.filter")
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                    .listRowBackground(Color.clear)
-                }
 
                 if filteredTasks.isEmpty {
-                    ContentUnavailableView {
-                        Label(filter == .done ? "Aún no hay tareas completadas" : "Todo en orden", systemImage: "checkmark.circle")
-                    } description: {
-                        Text(filter == .done ? "Lo que termines queda aquí para que puedas revisarlo." : "Guarda lo que tienes en mente. Una cosa a la vez.")
-                    } actions: {
-                        if filter == .pending {
-                            Button("Nueva tarea") { showCreate = true }
-                                .buttonStyle(FocusPrimaryButtonStyle())
-                                .frame(minHeight: 44)
-                        }
-                    }
+                    EmptyStateView(
+                        symbol: "checkmark.circle",
+                        title: filter == .done ? "Aún no hay tareas completadas" : "Todo en orden",
+                        message: filter == .done ? "Lo que termines queda aquí para que puedas revisarlo." : "Guarda lo que tienes en mente. Una cosa a la vez.",
+                        actionLabel: filter == .pending ? "Nueva tarea" : nil,
+                        action: filter == .pending ? { showCreate = true } : nil
+                    )
+                    .frame(minHeight: 280)
                     .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 } else if filter == .done {
                     taskSection("Completadas", items: filteredTasks)
                 } else {
@@ -81,16 +90,18 @@ struct TareasView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .listSectionSpacing(24)
+            .listSectionSpacing(20)
+            // El título a la misma altura que en Hoy y en Agenda.
+            .contentMargins(.top, 0, for: .scrollContent)
+            .contentMargins(.horizontal, 20, for: .scrollContent)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: summary)
             .scrollContentBackground(.hidden)
             .background { FocusAmbientBackground(intensity: 0.45) }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showCreate = true } label: {
-                        Image(systemName: "plus").frame(minWidth: 44, minHeight: 44)
-                    }
+                    Button { showCreate = true } label: { Image(systemName: "plus") }
                     .accessibilityLabel("Nueva tarea")
                     .accessibilityIdentifier("task.new")
                 }
@@ -135,14 +146,8 @@ struct TareasView: View {
                 ForEach(items) { task in
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .center, spacing: Theme.Spacing.sm) {
-                            Button {
-                                store.toggleTaskWithUndo(task.id)
-                            } label: {
-                                Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
-                                    .font(.title2)
-                                    .foregroundStyle(task.done ? Theme.Colors.success : Theme.Colors.focusAccent)
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
+                            TaskCheck(isDone: task.done) {
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { _ = store.toggleTaskWithUndo(task.id) }
                             }
                             .buttonStyle(.borderless)
                             .accessibilityLabel(task.done ? "Marcar como pendiente: \(task.title)" : "Completar: \(task.title)")
@@ -155,18 +160,10 @@ struct TareasView: View {
                                         .font(.body.weight(.medium))
                                         .foregroundStyle(Theme.Colors.textPrimary)
                                         .strikethrough(task.done)
-                                    if let due = task.dueLabel {
-                                        Text(due)
-                                            .font(.subheadline)
-                                            .foregroundStyle(group(task) == 0 && !task.done ? Theme.Colors.danger : Theme.Colors.textSecondary)
-                                    }
+                                    details(task)
                                     if !task.done { PlaceNoteLabel(taskID: task.id) }
-                                    if task.priority == .alta && !task.done {
-                                        Label("Alta prioridad", systemImage: "flag.fill")
-                                            .font(.caption)
-                                            .foregroundStyle(Theme.Colors.danger)
-                                    }
                                 }
+                                .multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
@@ -174,7 +171,7 @@ struct TareasView: View {
                             .accessibilityHint("Editar tarea")
                             .accessibilityIdentifier("task.edit.\(task.id.uuidString)")
 
-                            TaskArtView(task: task)
+                            TaskArtView(task: task).padding(.trailing, 4)
 
                             if task.hasSubtasks {
                                 Button {
@@ -211,6 +208,7 @@ struct TareasView: View {
                         Button(role: .destructive) {
                             store.deleteTaskWithUndo(task.id)
                         } label: { Label("Eliminar", systemImage: "trash") }
+                        .tint(.red)
                         Button { editingTask = task } label: { Label("Editar", systemImage: "pencil") }
                     }
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -219,21 +217,40 @@ struct TareasView: View {
                                 .tint(Theme.Colors.actionFill)
                         }
                     }
-                    .listRowInsets(EdgeInsets(top: 12, leading: 8, bottom: 12, trailing: 8))
-                    .listRowBackground(Theme.Colors.surface)
+                    .listRowInsets(EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8))
+                    // La misma línea que en Hoy: la del sistema, en iOS 26, es más gruesa.
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.Colors.surface.opacity(0.85).overlay(alignment: .bottom) {
+                        if task.id != items.last?.id { FocusDivider.row(60) }
+                    })
                 }
             } header: {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                    Text("\(items.count)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                }
-                .textCase(nil)
-                .accessibilityElement(children: .combine)
+                FocusSectionTitle(title: title, count: items.count)
+                    .textCase(nil)
+                    // Al borde de las tarjetas, igual que en Hoy.
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 10, trailing: 0))
             }
+        }
+    }
+
+    /// Cuándo y si importa, en una línea. Con la letra grande, una debajo de la otra.
+    @ViewBuilder private func details(_ task: FocusTask) -> some View {
+        let isUrgent = task.priority == .alta && !task.done
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 10))
+        if task.dueLabel != nil || isUrgent {
+            layout {
+                if let due = task.dueLabel {
+                    Text(due).foregroundStyle(group(task) == 0 && !task.done ? Theme.Colors.danger : Theme.Colors.textSecondary)
+                }
+                if isUrgent {
+                    HStack(spacing: 4) {
+                        Image(systemName: "flag.fill").font(.caption2).accessibilityHidden(true)
+                        Text("Alta prioridad")
+                    }
+                    .foregroundStyle(Theme.Colors.danger)
+                }
+            }
+            .font(.subheadline)
         }
     }
 

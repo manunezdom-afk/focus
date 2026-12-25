@@ -207,7 +207,7 @@ private struct SessionStart: View {
         }
         .tint(Theme.Colors.focusAccent)
         .padding(.horizontal, 16).padding(.vertical, 12)
-        .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .focusPanel()
         .accessibilityIdentifier("session.rests")
     }
 
@@ -415,7 +415,7 @@ private struct SessionDone: View {
                             Text(FocusDataStore.sessionProgress(goal.count, of: goal.progress.goal.perWeek)).font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
                         }
                         .padding(18).frame(maxWidth: .infinity)
-                        .background(Theme.Colors.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .focusPanel()
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("session.goal")
                     }
@@ -456,7 +456,7 @@ private struct SessionDone: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 18).frame(minHeight: 56)
-            .background(Theme.Colors.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .focusPanel()
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -516,11 +516,7 @@ struct SessionCard: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-            shape.fill(LinearGradient(colors: [Theme.Colors.focusAccent.opacity(0.16), Theme.Colors.novaAccent.opacity(0.07)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay { shape.strokeBorder(Theme.Colors.focusAccent.opacity(0.12), lineWidth: 1) }
-        }
+        .focusHighlight()
     }
 
     private func detail(_ now: Date) -> String {

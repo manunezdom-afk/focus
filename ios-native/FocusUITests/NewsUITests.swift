@@ -190,6 +190,32 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Las demás quedan'")).firstMatch.exists, "Eso es para quien actualizó")
     }
 
+    /// Cuánto falta: la hora avanza sola hasta que empieza, cada toque la adelanta, y los días de arriba se eligen.
+    func testTheCountdownExample() {
+        launch(["--whats-new=95", "--whats-new-until=96"])
+        XCTAssertTrue(element("news.countdown").waitForExistence(timeout: 30), app.debugDescription)
+        let scene = element("scene.countdown")
+        func waitFor(_ words: String, line: UInt = #line) {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", words), object: scene)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, scene.label, line: line)
+        }
+        waitFor("Quedan 55 min")
+        shot("Cuánto falta: ya empezó")
+        for (words, name) in [("Quedan 30 min", "Cuánto falta: a la mitad"), ("Quedan 10 min", "Cuánto falta: al final"), ("En 25 min", "Cuánto falta: antes")] {
+            scene.tap()
+            waitFor(words)
+            Thread.sleep(forTimeInterval: 0.6)
+            shot(name)
+        }
+        option("scene.day", 3).tap()
+        waitUntilSelected(option("scene.day", 3))
+        waitFor("Un día libre")
+        Thread.sleep(forTimeInterval: 0.5)
+        shot("Cuánto falta: otro día")
+        scene.tap()
+        waitFor("En 25 min")
+    }
+
     /// El día atrasado: cada toque son más minutos, lo que tiene su hora no se mueve y lo que no alcanza pasa a mañana.
     func testTheLateExample() {
         launch(["--home-preview=late", "--whats-new=93", "--whats-new-until=94"])

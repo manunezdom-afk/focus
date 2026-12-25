@@ -13,9 +13,15 @@ enum Theme {
         static var surfaceL2: Color { surfaceHigh }
         static var surfaceTinted: Color { chosen.tint }
         static let border = adaptive(light: 0xDAE1F0, dark: 0x36425C)
+        /// El filo de arriba de lo que brilla.
+        static let light = Color(uiColor: UIColor { UIColor(white: 1, alpha: $0.userInterfaceStyle == .dark ? 0.16 : 0.8) })
         static let borderEmphasis = Color(uiColor: .separator)
         static let borderHairline = border
         static let borderSoft = border
+        /// La línea entre una cosa y otra. La del sistema, de noche, casi no se veía sobre las tarjetas.
+        static let line = Color(uiColor: UIColor {
+            $0.userInterfaceStyle == .dark ? UIColor(red: 0.78, green: 0.84, blue: 1, alpha: 0.26) : UIColor(red: 0.2, green: 0.24, blue: 0.36, alpha: 0.26)
+        })
         static let textPrimary = adaptive(light: 0x192238, dark: 0xF0F3FC)
         static let textSecondary = adaptive(light: 0x56627A, dark: 0xAFBBD2)
         static let textTertiary = textSecondary
@@ -84,6 +90,18 @@ enum Theme {
         static var novaLabelOnDark: Color { focusAccent }
         static let novaGlow = Color.clear
         static var novaSendGradient: LinearGradient { flat(focusAccent) }
+
+        /// Antes de iOS 26 las pestañas llevan una raya gris arriba. El contenido ya se desvanece antes de llegar a
+        /// ellas: quedan del color del fondo, sin raya.
+        @MainActor static func softenTabBar() {
+            if #available(iOS 26.0, *) { return }
+            let bar = UITabBarAppearance()
+            bar.configureWithOpaqueBackground()
+            bar.backgroundColor = UIColor { rgb($0.userInterfaceStyle == .dark ? 0x0D111C : 0xF5F7FC) }
+            bar.shadowColor = .clear
+            UITabBar.appearance().standardAppearance = bar
+            UITabBar.appearance().scrollEdgeAppearance = bar
+        }
 
         private static func rgb(_ value: UInt) -> UIColor {
             UIColor(red: CGFloat((value >> 16) & 0xFF) / 255,
@@ -242,6 +260,31 @@ extension View {
         shadow(color: Theme.Colors.cardShadow, radius: strong ? 20 : 12, x: 0, y: 6)
     }
 
+    /// El título de una pantalla, igual en todas.
+    func focusScreenTitle() -> some View {
+        font(.largeTitle.weight(.semibold)).tracking(-0.8).foregroundStyle(Theme.Colors.textPrimary)
+    }
+
+    /// El título de una parte de la pantalla.
+    func focusSectionTitle() -> some View {
+        font(.title3.weight(.semibold)).tracking(-0.3).foregroundStyle(Theme.Colors.textPrimary)
+    }
+
+    /// La tarjeta de Focus, igual en toda la app (`FocusPanel`).
+    func focusPanel(first: Bool = true, last: Bool = true) -> some View {
+        background { FocusPanel(first: first, last: last) }
+    }
+
+    /// Lo que está pasando ahora: la misma tarjeta, con la luz del color elegido.
+    func focusHighlight() -> some View {
+        background {
+            let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+            shape.fill(LinearGradient(colors: [Theme.Colors.focusAccent.opacity(0.17), Theme.Colors.novaAccent.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay { shape.strokeBorder(LinearGradient(colors: [Theme.Colors.light, Theme.Colors.focusAccent.opacity(0.14)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
+        }
+    }
+
+    /// Lo que flota sobre el contenido, como la barra de escribir.
     func focusSurface(radius: CGFloat = 24, padding: CGFloat = 20) -> some View {
         self.padding(padding)
             .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
@@ -251,6 +294,58 @@ extension View {
     }
 }
 
+
+/// Una raya fina que se llena.
+struct FocusProgressLine: View {
+    let progress: Double
+
+    var body: some View {
+        Capsule().fill(Theme.Colors.focusAccent.opacity(0.16))
+            .overlay {
+                GeometryReader { area in
+                    Capsule().fill(Theme.Colors.actionGradient).frame(width: max(4, area.size.width * min(max(progress, 0), 1)))
+                }
+            }
+            .frame(height: 4)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Casi lisa y con un filo delgado; la sombra es solo de lo que flota. En una lista cada fila es una parte de la
+/// misma tarjeta: `first` y `last` dicen qué bordes le tocan.
+struct FocusPanel: View {
+    static let radius: CGFloat = 22
+    @Environment(\.colorSchemeContrast) private var contrast
+    var first = true
+    var last = true
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous), isStrong = contrast == .increased
+        shape.fill(Theme.Colors.surface.opacity(isStrong ? 1 : 0.85))
+            .overlay { shape.strokeBorder(Theme.Colors.border.opacity(isStrong ? 1 : 0.7), lineWidth: isStrong ? 1 : 0.5) }
+            // El borde que comparte con la fila de al lado queda afuera y no se ve.
+            .padding(.top, first ? 0 : -Self.radius * 2)
+            .padding(.bottom, last ? 0 : -Self.radius * 2)
+            .clipped()
+    }
+}
+
+/// La línea que separa una cosa de otra dentro de una tarjeta: un solo píxel.
+struct FocusDivider: View {
+    /// Entre las filas de una tarjeta: empieza donde el nombre y termina antes del borde.
+    static func row(_ leading: CGFloat = 14) -> some View { FocusDivider().padding(.leading, leading).padding(.trailing, 14) }
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        let isStrong = contrast == .increased
+        Rectangle().fill(isStrong ? Theme.Colors.textSecondary : Theme.Colors.line)
+            .frame(height: isStrong ? 1 : 1 / max(scale, 1))
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+    }
+}
 
 /// Static, inexpensive atmosphere. All decoration is excluded from accessibility
 /// and hit testing; increased contrast removes the color wash altogether.
@@ -342,7 +437,7 @@ extension View {
     /// La opción tranquila junto a la principal («Ahora no», «Descartar»). La forma va
     /// dentro del botón: así se puede tocar entera.
     func focusQuietPill(fill: Color = Theme.Colors.surfaceHigh, wide: Bool, minHeight: CGFloat = 54) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: FocusPrimaryButtonStyle.radius, style: .continuous)
         return padding(.horizontal, 18)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: minHeight)
             .background(fill, in: shape)
@@ -350,21 +445,45 @@ extension View {
     }
 }
 
-struct FocusPrimaryButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
+/// Cede un poco bajo el dedo: así se siente que respondió, sin mover nada más.
+struct FocusPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.975 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.75), value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == FocusPressStyle {
+    static var focusPress: FocusPressStyle { FocusPressStyle() }
+}
+
+struct FocusPrimaryButtonStyle: ButtonStyle {
+    /// La mitad de su alto: con una línea es una cápsula; con la letra grande, un rectángulo redondeado.
+    static let radius: CGFloat = 27
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous), isPressed = configuration.isPressed
+        return configuration.label
             .font(.headline)
             .multilineTextAlignment(.center)
             .foregroundStyle(Color.white)
             .padding(.horizontal, 22)
             .padding(.vertical, 15)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(Theme.Colors.actionGradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .opacity(enabled ? (configuration.isPressed ? 0.82 : 1) : 0.5)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
+            .background {
+                // Un filo de luz arriba y una sombra de su propio color: flota apenas.
+                shape.fill(Theme.Colors.actionGradient)
+                    .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.3), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
+                    .shadow(color: Theme.Colors.actionFill.opacity(enabled ? (isPressed ? 0.12 : 0.24) : 0), radius: isPressed ? 5 : 10, y: isPressed ? 2 : 4)
+            }
+            .opacity(enabled ? (isPressed ? 0.9 : 1) : 0.5)
+            .scaleEffect(isPressed && !reduceMotion ? 0.98 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.75), value: isPressed)
     }
 }

@@ -50,6 +50,7 @@ struct FocusApp: App {
 
     init() {
         _ = LocalNotificationService.shared
+        Theme.Colors.softenTabBar()
         WhatsNew.prepare()
         #if DEBUG
         if CommandLine.arguments.contains("--ui-testing") {

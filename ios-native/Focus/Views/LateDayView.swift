@@ -63,7 +63,7 @@ struct LateDayView: View {
     private func heading(_ plan: LateDay) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(plan.headline)
-                .font(.title2.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                .font(.title2.weight(.semibold)).tracking(-0.4).foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("late.headline")
             Text(plan.detail())
@@ -79,12 +79,12 @@ struct LateDayView: View {
     private var promises: some View {
         VStack(spacing: 0) {
             promise("arrow.down", "Lo tuyo se corre, en el mismo orden.")
-            Divider().padding(.horizontal, 14)
+            FocusDivider.row()
             promise("person.2", "Lo que tiene su hora no se toca.")
-            Divider().padding(.horizontal, 14)
+            FocusDivider.row()
             promise("calendar", "Lo que no alcance pasa a otro día.")
         }
-        .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .focusPanel()
     }
 
     private func promise(_ symbol: String, _ text: String) -> some View {
@@ -133,17 +133,17 @@ struct LateDayView: View {
             let widest = items.map(\.slot.start).max { Self.hour($0).count < Self.hour($1).count }
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.headline).foregroundStyle(Theme.Colors.textPrimary).accessibilityAddTraits(.isHeader)
+                    Text(title).focusSectionTitle().accessibilityAddTraits(.isHeader)
                     if let note { Text(note).font(.footnote).foregroundStyle(Theme.Colors.textSecondary) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         row(item, of: plan, widest: widest)
-                            .overlay(alignment: .bottom) { if index < items.count - 1 { Divider().padding(.horizontal, 14) } }
+                            .overlay(alignment: .bottom) { if index < items.count - 1 { FocusDivider.row() } }
                     }
                 }
-                .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .focusPanel()
             }
             .transition(.opacity)
         }

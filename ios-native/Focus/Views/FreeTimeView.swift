@@ -90,7 +90,7 @@ struct FreeTimeView: View {
             .accessibilityHint("Crea un evento en este rato")
             .accessibilityIdentifier("agenda.free.gap")
             if let task = gap.task, let slot = gap.slot {
-                Divider().padding(.leading, 16)
+                FocusDivider.row(16)
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Aquí cabe").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
@@ -112,8 +112,7 @@ struct FreeTimeView: View {
                 .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 10)
             }
         }
-        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.Colors.borderSoft, lineWidth: 0.5))
+        .focusPanel()
     }
 
     private func question(_ topic: AboutTopic) -> some View {

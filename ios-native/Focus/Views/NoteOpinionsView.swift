@@ -217,7 +217,7 @@ struct DayNotesInvitation: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 18))
+        .focusPanel()
     }
 
     private func answer(_ enabled: Bool) {

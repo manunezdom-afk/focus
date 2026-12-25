@@ -134,7 +134,7 @@ struct HilanteText: View {
             ForEach(visible, id: \.block.id) { block, words in
                 HStack(alignment: .firstTextBaseline, spacing: 9) {
                     if let marker = block.marker {
-                        Text(marker).foregroundStyle(Theme.Colors.textSecondary)
+                        Text(marker).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary)
                             .frame(minWidth: 12, alignment: .leading).accessibilityHidden(true)
                     }
                     Text(words.map { Self.revealed(Self.inline(block.text), words: $0) } ?? Self.inline(block.text))
