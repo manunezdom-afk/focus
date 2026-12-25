@@ -168,7 +168,12 @@ final class FocusDeskUITests: FocusUITestCase {
         launch(Self.full + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         shot("Portada letra grande 1")
         let accept = element("desk.accept")
-        for _ in 0..<14 where !(accept.exists && accept.isHittable) || accept.frame.maxY > app.buttons["desk.conversation"].frame.minY { scroll(app) }
+        // En un iPhone chico con la letra más grande queda libre una franja angosta: se arrastra desde ahí, no desde los botones.
+        let window = app.windows.firstMatch
+        for _ in 0..<24 where !(accept.exists && accept.isHittable) || accept.frame.maxY > app.buttons["desk.conversation"].frame.minY {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.44))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)), withVelocity: .default, thenHoldForDuration: 0.1)
+        }
         shot("Portada letra grande 2")
         XCTAssertTrue(accept.isHittable)
         XCTAssertLessThanOrEqual(accept.frame.maxX, app.windows.firstMatch.frame.maxX)

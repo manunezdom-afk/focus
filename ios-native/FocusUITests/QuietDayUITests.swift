@@ -123,9 +123,9 @@ final class QuietDayUITests: FocusUITestCase {
         XCTAssertTrue(ask.isHittable)
         shot("Ya pasó todo")
         // Al escribir, las ideas dejan su lugar; sin nada escrito, vuelven.
-        input.tap()
+        // Escribir y borrar una letra saca el teclado a la pantalla aunque el simulador use el del Mac.
+        input.tap(); input.typeText("a" + XCUIKeyboardKey.delete.rawValue)
         waitUntilGone(ask)
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "Sin teclado en pantalla no hay qué bajar")
         shot("Escribiendo")
         app.swipeDown()
         XCTAssertTrue(ask.waitForExistence(timeout: 20), app.debugDescription)

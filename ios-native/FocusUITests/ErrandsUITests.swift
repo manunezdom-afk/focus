@@ -111,7 +111,8 @@ final class ErrandsUITests: FocusUITestCase {
     /// Lo que encontró queda también en la conversación, y Focus pregunta lo que le falta.
     /// Un pedido grande: cabe entero, se dice que toma más y la respuesta se lee completa, con sus páginas.
     func testAResearchIsReadWhole() {
-        launch(["--nova-preview-flow", "--nova-preview-delay=4"])
+        // En los Mac de GitHub, con 4 segundos la respuesta llegaba antes de alcanzar a mirar.
+        launch(["--nova-preview-flow", "--nova-preview-delay=12"])
         ask("mudarnos en marzo. Somos cuatro, con dos niños que van al colegio en el centro. No tenemos auto, trabajo cerca de la estación y nos gustaría que tuviera tres piezas, cerca de un parque, sin pasar de setecientos mil al mes.", from: "errand.idea.paperwork")
         wait(element("errand.text"), says: "Es una investigación grande")
         reveal(element("errand.text"))

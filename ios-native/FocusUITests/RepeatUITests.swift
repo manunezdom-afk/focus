@@ -63,7 +63,14 @@ final class RepeatUITests: FocusUITestCase {
     private func openDay(_ days: Int) {
         let calendar = Calendar.current
         let day = calendar.startOfDay(for: calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: Date()))!)
-        element("agenda.day.\(Int(day.timeIntervalSince1970))").tap()
+        let button = element("agenda.day.\(Int(day.timeIntervalSince1970))"), width = app.windows.firstMatch.frame.width
+        // La tira muestra una semana y iOS 17 no la corre solo para llegar a un día que quedó afuera.
+        for _ in 0..<6 where button.frame.maxX > width {
+            let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: width - 40, dy: button.frame.midY))
+            edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: 100 - width, dy: 0)))
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        button.tap()
     }
 
     private var card: XCUIElement { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'event.edit.' AND label CONTAINS %@", title)).firstMatch }

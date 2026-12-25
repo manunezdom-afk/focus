@@ -160,7 +160,8 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 2. [x] Integrar en `main` los cambios pendientes de revisión de Apple, salud y navegación (`276e8c1`, `0c45966`, `17d1e80`). El acceso de revisión está implementado. La cuenta real sigue sin provisionar.
 3. Revisar la [ficha de App Store y las instrucciones de acceso](focus-2/RELEASE.md), confirmar privacidad y edad y tomar capturas del iPhone. Ejecutar la preparación de la cuenta en el entorno privado de Supabase antes de la entrega.
 4. **Archive, Validate y TestFlight** del build candidato (lo hace el dueño o un agente con computer use en su Mac).
-5. **Después de la primera versión:** recordatorios en tareas, Siri y App Intents, escribir en el calendario del iPhone (ver sección 5 del plan).
+5. **Para la próxima build de iOS (chico):** en el ejemplo «Pídeme algo grande» (`ReportScene`, `NewsScenes.swift`), el visto bueno de cada parte se lee «seleccionado» con VoiceOver: va con `accessibilityHidden`; hasta entonces falla `NewsUITests/testTheReportExample`. Y una investigación con precios (un arriendo, un terreno) ofrece «Agendar la compra» y queda como «Comprar…»: debería decir «Agendar un rato» y «Ver…» (`Errands.scheduleLabel` y `Errands.event`).
+6. **Después de la primera versión:** recordatorios en tareas, Siri y App Intents, escribir en el calendario del iPhone (ver sección 5 del plan).
 
 ### Preguntas abiertas para el dueño
 
