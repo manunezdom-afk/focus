@@ -27,7 +27,7 @@ test('una hora dicha una vez es de una sola: por las otras se pregunta', async (
   const said = 'mañana a las 9 tengo clase, una reunión con Ana y ensayo'
   const out = await ask(said, wirePlan(['Clase', 'Reunión con Ana', 'Ensayo'].map(title => event(title, days.mañana, '09:00', said))), { events: [] })
   assert.deepEqual(made(out.actions), [['Clase', days.mañana, '9:00 AM']])
-  assert.equal(out.follow_up_question, 'Me faltaron «Reunión con Ana» y «Ensayo». ¿Qué día y a qué hora son?')
+  assert.equal(out.follow_up_question, '¿A qué hora son «Reunión con Ana» y «Ensayo»?')
   // Dos avisos a la misma hora sí son dos avisos.
   const both = 'mañana a las 9 recuérdame tomar la pastilla y sacar la basura'
   const reminders = await ask(both, wirePlan(['Tomar la pastilla', 'Sacar la basura'].map(title => wireAction({ type: 'create_reminder', title, dateISO: days.mañana, time: '09:00', sourceText: both }))), { events: [] })

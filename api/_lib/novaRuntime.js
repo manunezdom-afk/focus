@@ -4,7 +4,7 @@ import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractRes
 import { NOVA_DOUBTS, activeIntentText, conversationReply, eitherHalf, expandNovaPlan, namesDay, tellsPast, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
 import { boundNovaInput, looseTokens, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
-import { acceptedAdvice, addsToPlan, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
+import { acceptedAdvice, addsToPlan, daysAhead, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
 import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_LOCATED, NOVA_PLACE, NOVA_WEATHER, NOVA_WHERE, NOVA_THAT_IS_ALL, NOVA_TOLD, closedNote, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { gettingToKnow, knowMeNote, tellsHome } from './knowMe.js'
@@ -138,7 +138,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   const adding = !!(body.pendingProposal || body.pendingReview) && addsToPlan(body.message)
     && [(body.pendingReview || body.pendingProposal).originalRequest || '', ...body.history.slice(-6).filter(item => item.role === 'user').map(item => item.content)].some(asksPlan)
   if (building || ahead) context.events = stillAhead(context.events, dateContext)
-  let slots = (adding || !body.pendingReview) && (adding || building || knowing && knowing !== 'ends' || !times && (asksAdvice(body.message) || wishes(body.message) || isAdvising(body.history) || following) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message, known, planning ? [] : dates.map(item => item.date).filter(date => date <= addCivilDays(dateContext.todayISO, 28)).slice(0, 4)) : null
+  let slots = (adding || !body.pendingReview) && (adding || building || knowing && knowing !== 'ends' || !times && (asksAdvice(body.message) || wishes(body.message) || isAdvising(body.history) || following) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message, known, planning ? daysAhead(body.message, dateContext.todayISO) : dates.map(item => item.date).filter(date => date <= addCivilDays(dateContext.todayISO, 28)).slice(0, 4)) : null
   // Un mensaje cualquiera no las necesita, salvo que hable de un día que es feriado.
   const onHoliday = dates.filter(item => item.holiday && names(item.date))
   // Para recomendar una salida no sirven Navidad, que es en familia, ni una fecha en que ya tiene algo grande. Si la nombró, sí.

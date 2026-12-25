@@ -131,12 +131,32 @@ export function endSaid(text, from, todayISO = from) {
 
 const saysStart = /\b(?:desde|a partir|part(?:e|ir|iendo|imos|o)|empez\w*|empiez\w*|comenz\w*|comienz\w*|proxim[oa] (?:semana|mes|ano|lunes|martes|miercoles|jueves|viernes|sabado|domingo)|otra semana|que viene|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/
 
-/** El primer día que le toca: el próximo que calza, hoy si la hora todavía no pasa. Si dijo desde cuándo, desde ahí. */
-export function firstDay(rule, { date, time, text, context }) {
+/** «Parto el lunes 4 de enero», «empezamos en febrero», «desde la próxima semana»: el primer día. */
+export function startSaid(text, todayISO) {
+  const value = norm(asked(text)).replace(/\s+/g, ' '), [year, thisMonth] = todayISO.split('-').map(Number)
+  const starts = [...value.matchAll(/\b(?:desde|a partir del?|(?:part|empez|comenz|arranc)(?:ar|ir)?(?:e|ia|iamos|emos|amos|imos|o)?|(?:empiez|comienz)[oa])\s+(?:(?:ya|todo|recien|con todo) )?(?:desde |a partir del? )?(?=(.{2,60}))/g)].map(match => match[1])
+  for (const rest of starts) {
+    const named = rest.match(new RegExp(`^(?:en |el mes de |el 1(?:ero|ro)? de |principios de |a principios de )?(${month})\\b`))
+    if (named) { const at = monthIndex(named[1]); return iso(at + 1 < thisMonth ? year + 1 : year, at, 1) }
+    if (/^(?:el )?(?:proximo mes|mes (?:que viene|siguiente|proximo))\b/.test(rest)) return thisMonth === 12 ? iso(year + 1, 0, 1) : iso(year, thisMonth, 1)
+    if (/^(?:la )?(?:proxima semana|otra semana|semana (?:que viene|proxima|siguiente))\b/.test(rest)) return addCivilDays(todayISO, 7 - (weekdayOf(todayISO) + 6) % 7)
+    const day = endSaid(`hasta ${rest}`, todayISO)?.until
+    if (day && day > todayISO) return day
+  }
+  return null
+}
+
+/**
+ * El primer día que le toca: el próximo que calza, hoy si la hora todavía no pasa. Si dijo desde cuándo, desde ahí.
+ * `whole`: el mensaje entero. «Correr los martes, leer en la noche… Parto el lunes 4» lo dice una vez para todo.
+ */
+export function firstDay(rule, { date, time, text, context, whole = '' }) {
   const today = context?.todayISO
   if (!today) return date
   // «Desde ahora» y «desde hoy» no son otra fecha: la próxima que toca.
-  const started = saysStart.test(norm(text).replace(/\b(?:desde|a partir de) (?:ahora|hoy|ya)\b|\bde (?:ahora|hoy|aqui) en adelante\b/g, ' ')), from = started ? date : String(time || '').padStart(5, '0') > context.currentTime24 ? today : addCivilDays(today, 1)
+  const own = saysStart.test(norm(text).replace(/\b(?:desde|a partir de) (?:ahora|hoy|ya)\b|\bde (?:ahora|hoy|aqui) en adelante\b/g, ' '))
+  const later = !own && whole && whole !== text ? startSaid(whole, today) : null, started = own || !!later && later <= date
+  const from = own ? date : started ? later : String(time || '').padStart(5, '0') > context.currentTime24 ? today : addCivilDays(today, 1)
   const falls = item => {
     const at = weekdayOf(item)
     if (rule.pattern === 'weekdays') return at > 0 && at < 6

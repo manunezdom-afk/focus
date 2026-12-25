@@ -4,6 +4,7 @@
 import { addCivilDays, buildDateContext } from './dateContext.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { dayHours } from './knowMe.js'
+import { daysSaid } from './birthdays.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const weekdays = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
@@ -119,6 +120,18 @@ export const stillAhead = (events, { todayISO, currentTime24 } = {}) => events.f
   const { from, to } = spanOf(event)
   return event.date === todayISO && (from === null || to > minutesOf(currentTime24))
 })
+/**
+ * Hasta qué día llega lo que pide. «Ordena la próxima semana», dicho un viernes, necesita sus siete días, y un plan
+ * «para la prueba del lunes 18», lo de en medio. Devuelve los días que siguen a los siete de siempre, hasta seis semanas.
+ */
+export function daysAhead(message, todayISO, limit = 42) {
+  if (!todayISO) return []
+  const text = norm(message), today = new Date(`${todayISO}T12:00:00Z`).getUTCDay(), next = Array.from({ length: limit + 1 }, (_, offset) => addCivilDays(todayISO, offset))
+  let last = /\b(?:proxima semana|otra semana|semana (?:que viene|proxima|siguiente))\b/.test(text) ? 14 - (today || 7) : /\b(?:proximas dos semanas|dos semanas|quincena)\b/.test(text) ? 14 : 6
+  for (const [, name, day] of text.matchAll(/\b(domingo|lunes|martes|miercoles|jueves|viernes|sabado) (\d{1,2})\b(?!:)/g)) last = Math.max(last, next.findIndex(date => Number(date.slice(8)) === Number(day) && norm(weekday(date)) === name))
+  for (const { day, month } of daysSaid(message, todayISO)) last = Math.max(last, next.findIndex(date => Number(date.slice(8)) === day && Number(date.slice(5, 7)) === month))
+  return next.slice(7, last + 1)
+}
 /** Huecos de al menos 30 minutos entre las 8:00 y las 22:00, o las horas de la persona, en los próximos 7 días y en `later`. */
 export function freeSlots(events = [], context = {}, message = '', memories = [], later = []) {
   if (!context.todayISO || !context.currentTime24) return null

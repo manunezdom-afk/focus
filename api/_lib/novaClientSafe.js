@@ -29,7 +29,7 @@ export function clientEventTitle(raw) {
   for (let i = 1; i < words.length; i++) {
     const word = bare(words[i]), before = bare(words[i - 1])
     // «Ordenar comer», «hermano jugar»: la app los lee como dos cosas pegadas.
-    if (orphan.has(word) && !links.has(before) || ['que', 'luego', 'despues'].includes(before) && /^(?:llevar|volver|comer|cenar|almorzar|salir|ir|hacer|tomar|traer|estudiar|trabajar|jugar|leer)$/.test(word)) {
+    if (orphan.has(word) && !links.has(before) && !/[:;,.–-]$/.test(words[i - 1]) || ['que', 'luego', 'despues'].includes(before) && /^(?:llevar|volver|comer|cenar|almorzar|salir|ir|hacer|tomar|traer|estudiar|trabajar|jugar|leer)$/.test(word)) {
       if (['que', 'luego', 'despues'].includes(before)) words[i - 1] = 'y'
       else words.splice(i, 0, 'y')
       i++

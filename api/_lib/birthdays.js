@@ -44,12 +44,16 @@ function bornIn(message, { month, day, year }, todayISO) {
  */
 export function birthdayMemory(action, { message, history = [], memories = [], todayISO, alone = true }) {
   if (!isBirthdayKey(action?.memoryKey) || ![message, ...history.slice(-2).map(item => item?.content)].some(mentionsBirthday)) return null
-  const [, said, day, month, year] = /^\s*(.{1,80}?),?\s+cumple(?: años)?(?: el)?\s+(\d{1,2}) de ([a-záéíóú]+)(?: de (\d{4}))?/i.exec(action.memoryValue || '') || []
+  // «Tomás cumple años el viernes» no sirve guardado: en una semana sería otro viernes. Va con su fecha.
+  const [, before, after] = /^(\s*.{1,80}?,?\s+cumple(?: años)?)\s+(.{3,60})$/i.exec(action.memoryValue || '') || [], near = after && !/\d/.test(after) ? daysSaid(after, todayISO) : []
+  const written = near.length === 1 ? `${before} el ${near[0].day} de ${MONTHS[near[0].month - 1]}` : action.memoryValue || ''
+  const [, said, day, month, year] = /^\s*(.{1,80}?),?\s+cumple(?: años)?(?: el)?\s+(\d{1,2}) de ([a-záéíóú]+)(?: de (\d{4}))?/i.exec(written) || []
   if (!said) return null
   const told = norm([message, ...history.map(item => item?.content), ...memories].join(' ')), kin = /\b(?:tu|mi) ([\p{L}]+)/iu.exec(said)?.[1]
   // Un nombre que nadie dijo no se guarda: queda lo que es para ella.
   const name = said.replace(/,?\s*\b(?:tu|mi) [\p{L}]+.*$/iu, '').trim(), known = name && (norm(name).match(/[a-zñ]{2,}/g) || []).every(word => told.includes(word))
-  const who = known && kin ? `${name}, tu ${kin.toLowerCase()},` : known ? name : kin ? `tu ${kin.toLowerCase()}` : ''
+  // «Tu amigo» lo supuso la IA: si ella no lo dijo, basta el nombre.
+  const who = known && kin && told.includes(norm(kin)) ? `${name}, tu ${kin.toLowerCase()},` : known ? name : kin ? `tu ${kin.toLowerCase()}` : ''
   if (!who) return null
   const days = daysSaid(message, todayISO), at = alone && days.length === 1 ? days[0] : { day: +day, month: monthOf(norm(month)), ...(year && norm(message).includes(year) ? { year: +year } : {}) }
   if (!at.month || !at.day || at.day > LENGTHS[at.month - 1]) return null
