@@ -15,6 +15,7 @@ import { namedPlace } from './place.js'
 import { forgetsFirst, isTopicKey, topicIntent, topicValue, whichTopicChanges } from './topics.js'
 import { birthdayMemory, isBirthdayKey } from './birthdays.js'
 import { dropsErrand, errandMemory, isErrandKey } from './errandAsk.js'
+import { endsMode, isModeKey, modeMemory } from './modeAsk.js'
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, whichTaskQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
@@ -1257,7 +1258,7 @@ function spanFrom(time, text) {
 }
 /** Single, provider-independent gate. Returns a plan; persistence happens in Focus. */
 export function validateNovaPlan({ payload, userMessage = '', history = [], events = [], tasks = [],
-  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, connected = null } = {}) {
+  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, connected = null } = {}) {
   const id = requestId || reqId || null
   const issues = []
   const doubts = new Set()
@@ -1960,6 +1961,11 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       const memory = errandMemory(a, { message: userMessage, history, before: knownMemory(known, a.memoryKey) })
       if (!memory) { unsaved = true; continue }
       action = { type: 'save_memory', memory }
+    } else if (modes && a.type === 'save_memory' && isModeKey(a.memoryKey)) {
+      // «Estoy de vacaciones hasta el 10»: la app lo pone en marcha, no lo guarda como recuerdo.
+      const memory = modeMemory(a, { message: userMessage, history, todayISO: dateContext?.todayISO })
+      if (!memory) { unsaved = true; continue }
+      action = { type: 'save_memory', memory }
     } else if (a.type === 'save_memory') {
       if (!bounded(a.memoryKey, 80) || !bounded(a.memoryValue, 240)) { reject('invalid_memory_intent'); continue }
       // Ya lo sabía, o no lo dijo la persona: no se guarda, y la conversación sigue.
@@ -1994,6 +2000,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       // Dejar de seguir un tema no borra nada suyo: se hace de inmediato.
       action = { type: 'forget_memory', memory: { key: knownMemory(known, a.memoryKey).key } }
     } else if (a.type === 'forget_memory' && isErrandKey(a.memoryKey) && dropsErrand(userMessage) && knownMemory(known, a.memoryKey)) {
+      action = { type: 'forget_memory', memory: { key: knownMemory(known, a.memoryKey).key } }
+    } else if (modes && a.type === 'forget_memory' && isModeKey(a.memoryKey) && endsMode(userMessage) && knownMemory(known, a.memoryKey)) {
       action = { type: 'forget_memory', memory: { key: knownMemory(known, a.memoryKey).key } }
     } else if (a.type === 'forget_memory' && isBirthdayKey(a.memoryKey) && forgetIntent(scope) && knownMemory(known, a.memoryKey)) {
       destructive = true
