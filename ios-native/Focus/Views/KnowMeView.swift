@@ -71,7 +71,7 @@ struct KnowMeView: View {
             .toolbar { toolbar }
         }
         .interactiveDismissDisabled(hasChanges)
-        .confirmationDialog("¿Guardo esta respuesta?", isPresented: $asksToKeep, titleVisibility: .visible) {
+        .alert("¿Guardo esta respuesta?", isPresented: $asksToKeep) {
             Button("Guardar y cerrar") { if save() { dismiss() } }
             Button("Cerrar sin guardarla", role: .destructive) { dismiss() }
             Button("Seguir aquí", role: .cancel) {}

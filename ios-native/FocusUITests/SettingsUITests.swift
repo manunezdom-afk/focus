@@ -47,7 +47,8 @@ final class SettingsUITests: FocusUITestCase {
         shot("Ajustes, abajo")
         XCTAssertTrue(element("settings.version").label.contains("build"))
         openRow("settings.tour", in: app)
-        XCTAssertTrue(app.buttons["onboarding.start"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["onboarding.close"].waitForExistence(timeout: 20), app.debugDescription)
+        shot("Cómo funciona Focus")
     }
 
     /// Lo que se cambia adentro se lee afuera, y sigue igual al volver a abrir Focus.
@@ -91,6 +92,87 @@ final class SettingsUITests: FocusUITestCase {
         check("settings.appearance", says: "Oscuro")
     }
 
+    /// Cerrar con una respuesta a medias pregunta qué hacer con ella, y cada salida hace lo que dice.
+    func testClosingWithAnAnswerHalfWayAsksFirst() {
+        launch()
+        openSettings("settings.memories", in: app)
+        func answer(_ option: String) {
+            openRow("about.start", in: app)
+            let choice = app.buttons["know.option.\(option)"]
+            XCTAssertTrue(choice.waitForExistence(timeout: 20), app.debugDescription)
+            choice.tap()
+            app.buttons["know.close"].tap()
+            XCTAssertTrue(question.waitForExistence(timeout: 20), app.debugDescription)
+        }
+        let question = app.alerts["¿Guardo esta respuesta?"]
+        answer("estudio")
+        shot("¿Guardo esta respuesta?")
+        question.buttons["Seguir aquí"].tap()
+        waitUntilGone(question)
+        XCTAssertTrue(app.buttons["know.option.estudio"].isSelected, "Seguir aquí no pierde la respuesta")
+        app.buttons["know.close"].tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 20))
+        question.buttons["Cerrar sin guardarla"].tap()
+        XCTAssertTrue(element("about.start").waitForExistence(timeout: 20))
+        XCTAssertFalse(element("about.change.ocupacion").exists, "No la guarda")
+        answer("trabajo")
+        question.buttons["Guardar y cerrar"].tap()
+        XCTAssertTrue(element("about.change.ocupacion").waitForExistence(timeout: 20), app.debugDescription)
+        shot("Con la respuesta guardada")
+    }
+
+    private func waitUntilGone(_ element: XCUIElement, line: UInt = #line) {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, line: line)
+    }
+
+    /// El tema se cambia con la hoja abierta: el título tiene que seguir leyéndose (quedaba negro sobre negro).
+    func testTheTitleIsReadableAfterChangingTheTheme() {
+        launch(["--appearance=light"])
+        openSettings(in: app)
+        for (theme, isDark) in [("Oscuro", true), ("Claro", false), ("Oscuro", true), ("Como el iPhone", false)] {
+            openRow("settings.appearance", in: app)
+            let option = app.buttons[theme].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 20), theme)
+            option.tap()
+            check("settings.appearance", says: theme)
+            settingsFollow(isDark: isDark, "Tema: \(theme)")
+        }
+        // Y con «Como el iPhone», cuando el iPhone cambia solo.
+        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
+        for isDark in [true, false] {
+            XCUIDevice.shared.appearance = isDark ? .dark : .light
+            settingsFollow(isDark: isDark, isDark ? "El iPhone pasa a oscuro" : "El iPhone pasa a claro")
+        }
+        openRow("settings.alerts", in: app)
+        XCTAssertTrue(app.navigationBars["Avisos"].waitForExistence(timeout: 20))
+        shot("Avisos después de cambiar el tema")
+    }
+
+    /// El título y la fila del tema: el fondo es el del tema, y las letras se leen encima.
+    private func settingsFollow(isDark: Bool, _ moment: String) {
+        let parts = [app.navigationBars["Ajustes"].staticTexts["Ajustes"].firstMatch, element("settings.appearance")]
+        let followed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            parts.map(self.brightness).allSatisfy { isDark ? $0.background < 0.3 && $0.words > 0.7 : $0.background > 0.85 && $0.words < 0.4 }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [followed], timeout: 10), .completed, "\(moment): \(parts.map(brightness))")
+        shot(moment)
+    }
+
+    /// El tono que más se repite en una parte de la pantalla y el que más se aleja de él, de 0 (negro) a 1 (blanco).
+    private func brightness(of element: XCUIElement) -> (background: Double, words: Double) {
+        guard element.exists, let image = element.screenshot().image.cgImage else { return (0, 0) }
+        var pixels = [UInt8](repeating: 0, count: image.width * image.height)
+        let context = CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width,
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        var times = [Int](repeating: 0, count: 256)
+        for pixel in pixels { times[Int(pixel)] += 1 }
+        let background = times.indices.max { times[$0] < times[$1] } ?? 0
+        let words = pixels.max { abs(Int($0) - background) < abs(Int($1) - background) } ?? 0
+        return (Double(background) / 255, Double(words) / 255)
+    }
+
     /// Lo que hay que arreglar está arriba de todo, y se arregla desde ahí.
     func testWhatNeedsAttentionIsOnTop() {
         launch(["--home-preview=activities", "--session-ended", "--notifications=denied"])
@@ -118,14 +200,19 @@ final class SettingsUITests: FocusUITestCase {
     func testTheAccountPage() {
         launch(["--signed-in"])
         openSettings("settings.account", in: app)
-        XCTAssertTrue(app.staticTexts["qa@example.com"].waitForExistence(timeout: 20), app.debugDescription)
+        let mail = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'qa@example.com'")).firstMatch
+        XCTAssertTrue(mail.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertFalse(element("settings.account.signIn").exists)
         shot("Con cuenta")
         openRow("settings.signOut", in: app)
-        let cancel = app.buttons["Cancelar"].firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 20), app.debugDescription)
+        // Al centro y con las dos salidas a la vista: en iOS 26 salía arriba, junto al correo, y sin «Cancelar».
+        let question = app.alerts["¿Cerrar sesión?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(question.buttons["Cerrar sesión"].exists)
         shot("Cerrar sesión pregunta antes")
-        cancel.tap()
+        question.buttons["Cancelar"].tap()
+        waitUntilGone(question)
+        XCTAssertTrue(mail.exists, "Cancelar no cierra la sesión")
         openRow("settings.deleteAccount", in: app)
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 20), app.debugDescription)
         shot("Eliminar la cuenta pide escribirlo")

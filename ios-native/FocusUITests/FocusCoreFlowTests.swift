@@ -1464,8 +1464,10 @@ final class FocusCoreFlowTests: FocusUITestCase {
         let disconnect = element("connector.disconnect")
         for _ in 1...6 where !(disconnect.exists && disconnect.isHittable) { dragForm() }
         disconnect.tap()
-        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Desconectar' AND identifier != 'connector.disconnect'")).firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
+        let confirm = app.alerts.buttons["Desconectar"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.alerts.buttons["Cancelar"].exists, "Siempre se puede volver atrás")
+        screenshot("Desconectar pregunta antes")
         confirm.tap()
         XCTAssertTrue(element("connector.connect").waitForExistence(timeout: 20))
     }

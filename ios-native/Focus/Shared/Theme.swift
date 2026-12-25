@@ -333,7 +333,17 @@ struct FocusPanel: View {
 /// La línea que separa una cosa de otra dentro de una tarjeta: un solo píxel.
 struct FocusDivider: View {
     /// Entre las filas de una tarjeta: empieza donde el nombre y termina antes del borde.
-    static func row(_ leading: CGFloat = 14) -> some View { FocusDivider().padding(.leading, leading).padding(.trailing, 14) }
+    static func row(_ leading: CGFloat = 14) -> some View { FocusDivider().modifier(RowInset(leading: leading)) }
+
+    /// Donde el dibujo de la fila se va (`iconColumn`), la línea también empieza donde el nombre.
+    private struct RowInset: ViewModifier {
+        let leading: CGFloat
+        @Environment(\.dynamicTypeSize) private var typeSize
+
+        func body(content: Content) -> some View {
+            content.padding(.leading, typeSize < .accessibility4 ? leading : min(leading, 16)).padding(.trailing, 14)
+        }
+    }
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.displayScale) private var scale
@@ -416,6 +426,41 @@ struct FocusOrbits: View {
     }
 }
 
+/// Desde iOS 26 la barra del título elige letras claras u oscuras según lo que pasa por debajo, y no lo vuelve a mirar
+/// cuando cambia el tema: con la página bajada, el título quedaba negro sobre oscuro, también al anochecer en un iPhone
+/// que cambia solo. Se acomoda otra vez cuando lo nuevo ya está dibujado.
+struct TitleBarsFollowTheme: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
+
+    private struct Moment: Equatable { let scheme: ColorScheme, isActive: Bool }
+
+    func body(content: Content) -> some View {
+        content.task(id: Moment(scheme: scheme, isActive: scenePhase == .active)) {
+            guard #available(iOS 26.0, *), scenePhase == .active else { return }
+            // Antes de unos 150 ms todavía ve lo anterior; la segunda es para un iPhone más lento.
+            for wait in [220, 500] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                if Task.isCancelled { return }
+                for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                    scene.windows.compactMap(\.rootViewController).forEach(Self.settleBars)
+                }
+            }
+        }
+    }
+
+    /// Medio punto y de vuelta en el mismo instante: no se ve, y basta para que la barra mire otra vez.
+    private static func settleBars(in controller: UIViewController) {
+        if let bar = (controller as? UINavigationController)?.navigationBar {
+            let place = bar.frame
+            bar.frame = place.insetBy(dx: 0, dy: -0.5)
+            bar.frame = place
+        }
+        controller.children.forEach(settleBars)
+        if let shown = controller.presentedViewController, shown.presentingViewController === controller { settleBars(in: shown) }
+    }
+}
+
 private struct IconColumn: ViewModifier {
     let width: CGFloat
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -423,12 +468,22 @@ private struct IconColumn: ViewModifier {
     func body(content: Content) -> some View { content.frame(width: width * max(scale, 1)) }
 }
 
+/// Con las dos letras más grandes el dibujo se va: su lugar es para que las palabras no se corten.
+private struct RoomForWords: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View { if typeSize < .accessibility4 { content } }
+}
+
 extension View {
     /// La columna del dibujo de una fila crece con la letra, hasta donde todavía deja lugar para leer. Con un
     /// ancho fijo, el dibujo terminaba tocando el borde y el título.
     func iconColumn(_ width: CGFloat = 24) -> some View {
-        modifier(IconColumn(width: width)).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        modifier(IconColumn(width: width)).dynamicTypeSize(...DynamicTypeSize.accessibility1).leavesRoomForWords()
     }
+
+    /// Un dibujo que solo acompaña: con las dos letras más grandes no se muestra.
+    func leavesRoomForWords() -> some View { modifier(RoomForWords()) }
 
     /// Un botón de solo texto responde en todo su alto, no solo sobre las letras.
     func focusTapTarget(minWidth: CGFloat? = nil) -> some View {

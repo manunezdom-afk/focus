@@ -212,7 +212,7 @@ struct AjustesView: View {
         return VStack(spacing: 0) {
             NavigationLink(value: SettingsPage.account) {
                 HStack(spacing: 14) {
-                    portrait
+                    portrait.leavesRoomForWords()
                     VStack(alignment: .leading, spacing: 2) {
                         Text(store.personName ?? (auth.isLoggedIn ? "Tu cuenta" : "Tu nombre y tu cuenta"))
                             .font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)

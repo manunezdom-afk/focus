@@ -139,6 +139,7 @@ struct FocusApp: App {
             #endif
             .environmentObject(dataStore)
             .environmentObject(authStore)
+            .modifier(TitleBarsFollowTheme())
             .preferredColorScheme(preferredColorScheme)
             .tint(Theme.Colors.focusAccent)
             .onReceive(NotificationCenter.default.publisher(for: .focusNotificationDelivered)) { _ in

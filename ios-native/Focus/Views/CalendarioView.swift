@@ -677,7 +677,7 @@ struct NuevoEventoSheet: View {
         }
         // Un gesto hacia abajo cerraba la hoja y borraba lo escrito. «Cancelar» sigue cerrando.
         .interactiveDismissDisabled(hasChanges)
-        .confirmationDialog("«\(original?.title ?? "")» se repite. ¿Qué cambio?", isPresented: $isAskingWhich, titleVisibility: .visible) {
+        .alert("«\(original?.title ?? "")» se repite. ¿Qué cambio?", isPresented: $isAskingWhich) {
             Button("Solo este día") { finish(.alone) }.accessibilityIdentifier("event.save.one")
             Button("Este y los que siguen") { finish(following) }.accessibilityIdentifier("event.save.following")
             Button("Cancelar", role: .cancel) {}

@@ -307,6 +307,7 @@ struct MainTabView: View {
     @ObservedObject private var look = FocusLook.shared
     @ObservedObject private var sessions = FocusSessionCenter.shared
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var scheme
     @State private var newsSeen = 0
 
     private var errandSight: FocusDataStore.ErrandSight {
@@ -390,6 +391,8 @@ struct MainTabView: View {
             AjustesView(start: nav.settingsPage)
                 .environmentObject(nav)
                 .environmentObject(toast)
+                // El tema se elige ahí adentro, y una hoja abierta se queda con el que tenía.
+                .preferredColorScheme(scheme)
         }
         .sheet(isPresented: $nav.showNews) {
             Group {

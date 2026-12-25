@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 100, note: "Cuando el iPhone pasa de claro a oscuro, o lo cambias en Ajustes, el título de la página ya no se pierde en el fondo. Antes de cerrar sesión o desconectar algo, la pregunta sale al centro y siempre con «Cancelar». Y con la letra más grande del iPhone, los nombres tienen más lugar."),
         Release(build: 99, features: [.settings]),
         Release(build: 98, note: "Con la letra más grande del iPhone, los dibujos de la pestaña Focus ya no chocan con el texto. Y si lo que te averigüé no es una compra, como un arriendo o un viaje, te ofrezco agendar un rato para verlo."),
         Release(build: 97, features: [.report],

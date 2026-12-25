@@ -44,6 +44,15 @@ final class ErrandsUITests: FocusUITestCase {
         return element
     }
 
+    /// Con la letra más grande, en un iPhone chico, una fila no cabe entera: se toca donde se ve, no en su centro,
+    /// que queda detrás de la barra de escribir.
+    private func tapWhereItShows(_ element: XCUIElement) {
+        let frame = reveal(element).frame
+        let bottom = app.textViews["nova.input"].frame.minY - 60, top = app.navigationBars.firstMatch.frame.maxY
+        let y = (max(frame.minY, top) + min(frame.maxY, bottom)) / 2
+        element.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.width / 2, dy: y - frame.minY)).tap()
+    }
+
     /// Lo escribe en la hoja y lo manda. La primera vez Focus pide permiso para usar la IA.
     private func ask(_ text: String, from button: String = "errand.new") {
         reveal(element(button)).tap()
@@ -143,7 +152,7 @@ final class ErrandsUITests: FocusUITestCase {
         func open(_ arguments: [String]) {
             launch(["--nova-preview-flow", "--nova-preview-delay=1"] + arguments)
             ask("mudarnos en marzo. Somos cuatro, con dos niños que van al colegio en el centro. No tenemos auto, trabajo cerca de la estación y nos gustaría que tuviera tres piezas, cerca de un parque, sin pasar de setecientos mil al mes.", from: "errand.idea.paperwork")
-            reveal(element("errand.report")).tap()
+            tapWhereItShows(element("errand.report"))
             XCTAssertTrue(element("research.title").waitForExistence(timeout: 20), app.debugDescription)
             Thread.sleep(forTimeInterval: 1.2)
         }

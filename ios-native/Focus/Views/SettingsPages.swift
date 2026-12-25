@@ -166,7 +166,8 @@ struct AccountSettings: View {
 
     private var withRecovery: some View {
         form
-            .confirmationDialog("Cerrar sesión", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
+            // Alertas y no hojas de opciones: puestas sobre la página, en iOS 26 salen lejos del botón y sin «Cancelar».
+            .alert("¿Cerrar sesión?", isPresented: $showSignOutConfirm) {
                 Button("Cerrar sesión", role: .destructive) {
                     nav.showSettings = false
                     ConnectionsStore.shared.disconnectAll()
@@ -177,7 +178,7 @@ struct AccountSettings: View {
                 Text("Tus datos seguirán en tu cuenta. En este iPhone, tus avisos y alarmas dejarán de sonar hasta que entres otra vez."
                      + (ConnectionsStore.shared.records.isEmpty ? "" : " También se cerrarán tus conexiones con otras apps."))
             }
-            .confirmationDialog("Recuperar datos anteriores", isPresented: $showRecoveryConfirm, titleVisibility: .visible) {
+            .alert("¿Recuperar datos anteriores?", isPresented: $showRecoveryConfirm) {
                 Button("Recuperar datos", action: performRecovery)
                 Button("Cancelar", role: .cancel) {}
             } message: {

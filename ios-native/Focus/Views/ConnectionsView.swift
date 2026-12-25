@@ -105,7 +105,7 @@ struct ConnectorView: View {
             if deniedByPhone { Button("Abrir Ajustes del iPhone", action: openSettings) }
             Button("Entendido", role: .cancel) {}
         } message: { Text(problem ?? "") }
-        .confirmationDialog("¿Desconectar \(connector.name)?", isPresented: $asksToDisconnect, titleVisibility: .visible) {
+        .alert("¿Desconectar \(connector.name)?", isPresented: $asksToDisconnect) {
             Button("Desconectar", role: .destructive, action: disconnect)
             Button("Cancelar", role: .cancel) {}
         } message: { Text(disconnectNote) }
