@@ -39,13 +39,7 @@ struct NovaView: View {
         store.novaMessages.last.map { Calendar.current.isDate($0.timestamp, inSameDayAs: NovaResponder.referenceNow) } ?? false
     }
 
-    /// Sin cuenta, o con la sesión cerrada, no se puede pedir nada: se invita a entrar.
-    private var canAsk: Bool {
-        #if DEBUG
-        if CommandLine.arguments.contains("--nova-preview-flow") { return true }
-        #endif
-        return store.syncCredentials != nil && !store.sessionEnded
-    }
+    private var canAsk: Bool { store.canAskFocus }
 
     private var turning: Animation? { reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.92) }
 
@@ -339,6 +333,16 @@ struct NovaView: View {
     }
 }
 
+extension FocusDataStore {
+    /// Sin cuenta, o con la sesión cerrada, no se puede pedir nada: se invita a entrar.
+    var canAskFocus: Bool {
+        #if DEBUG
+        if CommandLine.arguments.contains("--nova-preview-flow") { return true }
+        #endif
+        return syncCredentials != nil && !sessionEnded
+    }
+}
+
 /// Los mensajes de un mismo día, seguidos.
 struct ConversationDay: Identifiable, Equatable {
     let id: Date
@@ -389,19 +393,22 @@ struct FocusStartersView: View {
     var hidesStarters = false
     /// En la portada, el primer botón lleva a la conversación.
     var onConversation: (() -> Void)?
+    /// Hoy, en un día sin nada en la agenda: va primero.
+    var first: FocusStarter?
     let onPick: (FocusStarter) -> Void
 
     private var starters: [FocusStarter] {
         let unknown = store.settings.novaMemoryEnabled ? AboutMe(memory.activeMemories).missing.count : nil
         if onlyKnow { return [FocusStarterPlanner.know(unknown)].compactMap { $0 } }
-        return FocusStarterPlanner.starters(
+        return [first].compactMap { $0 } + FocusStarterPlanner.starters(
             tasks: store.tasks, events: store.events + store.systemEvents,
             unknown: unknown,
-            now: NovaResponder.referenceNow, limit: style == .cards ? 3 : FocusStarterPlanner.limit)
+            now: NovaResponder.referenceNow, limit: style == .chips ? FocusStarterPlanner.limit : first == nil ? 3 : 2, isFree: first != nil)
     }
 
     var body: some View {
         switch style {
+        case .cards where starters.isEmpty: EmptyView()
         case .cards:
             VStack(spacing: 0) {
                 ForEach(Array(starters.enumerated()), id: \.element.id) { index, starter in
@@ -1011,6 +1018,10 @@ struct NovaFeedbackView: View {
     /// Tareas o Agenda: solo la respuesta a lo que se pidió ahí. Lo que Focus propone o escribe
     /// por su cuenta queda en Hoy.
     var tab: MainTab?
+    /// Hoy con el día libre: lo que Focus propone se decide más abajo, en su tarjeta.
+    var decidesBelow = false
+
+    private var initiative: HilanteInitiative? { decidesBelow ? nil : store.pendingHilanteInitiative }
 
     private var surface: MainTab { tab ?? (showLatestReply ? .miDia : .nova) }
 
@@ -1062,12 +1073,12 @@ struct NovaFeedbackView: View {
                     }
                 }
             }
-            if tab == nil, !store.isNovaTyping, store.novaPendingProposal == nil, let initiative = store.pendingHilanteInitiative {
+            if tab == nil, !store.isNovaTyping, store.novaPendingProposal == nil, let initiative {
                 initiativeCard(initiative)
                     .id(initiative.id)
                     .transition(.opacity)
             }
-            if showLatestReply, tab == nil, !store.isNovaTyping, store.novaPendingProposal == nil, store.pendingHilanteInitiative == nil,
+            if showLatestReply, tab == nil, !store.isNovaTyping, store.novaPendingProposal == nil, initiative == nil,
                let note = store.unreadDayNote {
                 dayNoteCard(note)
                     .id(note.id)
@@ -1077,7 +1088,7 @@ struct NovaFeedbackView: View {
             if let pending = store.novaAccountGateText { accountGateCard(pending) }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.homeReply?.id)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.pendingHilanteInitiative?.id)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: initiative?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.unreadDayNote?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.cityOffer)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {

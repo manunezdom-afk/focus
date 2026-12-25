@@ -20,6 +20,7 @@ enum WhatsNew {
 
     /// De lo más nuevo a lo más viejo.
     static let releases = [
+        Release(build: 87, features: [.quietDay]),
         Release(build: 86, features: [.modes]),
         Release(build: 85, features: [.errands]),
         Release(build: 84, features: [.desk]),
@@ -36,10 +37,11 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable {
-        case modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
 
         var title: String {
             switch self {
+            case .quietDay: return "Ideas para un día libre"
             case .modes: return "Vacaciones o semana de pruebas"
             case .errands: return "Encárgame algo"
             case .desk: return "La pestaña Focus es nueva"
@@ -55,6 +57,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .quietDay: return "Cuando no tienes nada en la agenda, Hoy te propone qué avanzar, te muestra lo que viene en la semana y te deja a un toque lo que puedes pedirme."
             case .modes: return "Elige un modo por unos días y cambio cuánto te escribo, a qué hora y sobre qué. Antes de tus pruebas te busco los ratos para estudiar. Está en Hoy, en el botón +, o dime «estoy de vacaciones hasta el domingo»."
             case .errands: return "Un regalo, un precio, un trámite: lo busco en internet, reviso cada página y te aviso cuando esté. También puedo avisarte si algo cambia. Está en la pestaña Focus, o me lo pides conversando."
             case .desk: return "Abre con lo que tengo para ti: lo que hay para decidir, lo que te averigüé y lo que sigo de cerca. Aceptas con un toque, y la conversación está al lado."
@@ -70,6 +73,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .quietDay: return "sun.horizon"
             case .modes: return "beach.umbrella"
             case .errands: return "bag"
             case .desk: return "square.stack"

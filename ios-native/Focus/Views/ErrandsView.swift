@@ -463,10 +463,12 @@ struct ErrandDraft: Identifiable {
     let id = UUID()
     var kind = Kind.new
     var text = ""
+    /// Lo que Focus dejó escrito ya dice todo: se puede mandar así.
+    var isComplete = false
 }
 
 /// Dónde se escribe un encargo, o el dato que faltaba.
-private struct ErrandSheet: View {
+struct ErrandSheet: View {
     @EnvironmentObject private var store: FocusDataStore
     @Environment(\.dismiss) private var dismiss
     let draft: ErrandDraft
@@ -486,7 +488,7 @@ private struct ErrandSheet: View {
     private var canSend: Bool {
         if case .answer = draft.kind { return !said.isEmpty && said.count <= Errands.longest }
         // La frase que Focus dejó empezada todavía no dice nada.
-        return (Errands.shortest...Errands.longest).contains(said.count) && (draft.text.isEmpty || said != Errands.tidy(draft.text) || draft.kind != .new)
+        return (Errands.shortest...Errands.longest).contains(said.count) && (draft.isComplete || draft.text.isEmpty || said != Errands.tidy(draft.text) || draft.kind != .new)
     }
 
     private var title: String {

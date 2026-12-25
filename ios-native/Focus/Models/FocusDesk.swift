@@ -75,6 +75,14 @@ enum FocusDesk {
     }
 
     private static func due(_ task: FocusTask, now: Date, calendar: Calendar) -> String {
+        guard let day = task.dueDate else {
+            switch task.category {
+            case .hoy: return "La elegiste para hoy"
+            case .semana: return "Es para esta semana"
+            case .algunDia: return "No tiene fecha"
+            }
+        }
+        if calendar.startOfDay(for: day) > now { return "Es para \(FocusStarterPlanner.dayName(day, now: now, calendar: calendar))" }
         guard let time = task.dueTime else { return "Vence hoy" }
         let parts = calendar.dateComponents([.hour, .minute], from: time)
         guard let at = calendar.date(bySettingHour: parts.hour ?? 0, minute: parts.minute ?? 0, second: 0, of: now), at > now else { return "Vence hoy" }

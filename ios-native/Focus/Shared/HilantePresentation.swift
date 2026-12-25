@@ -1026,6 +1026,17 @@ enum HilantePresentationFixture {
                     _ = store.addEvent(FocusEvent(title: "Dentista", startTime: start, endTime: start.addingTimeInterval(3600), section: .personal,
                                                   location: "Clínica Santa María"))
                 }
+                // Nada hoy: dos tareas sin apuro, tres cosas en la semana y una de todos los días.
+                if mode == "free" {
+                    func at(_ days: Int, _ hour: Double) -> Date { (Calendar.current.date(byAdding: .day, value: days, to: day) ?? day).addingTimeInterval(hour * 3600) }
+                    _ = store.addTask(FocusTask(title: "Ordenar las fotos del viaje", priority: .media, category: .algunDia))
+                    _ = store.addTask(FocusTask(title: "Renovar el pasaporte", priority: .media, category: .semana, dueDate: at(4, 0)))
+                    for (title, days, hour, section) in [("Dentista", 1, 9.0, EventSection.personal), ("Cumpleaños de Tomás", 3, 20, .personal), ("Reunión de equipo", 5, 10.5, .reunion)] {
+                        _ = store.addEvent(FocusEvent(title: title, startTime: at(days, hour), endTime: at(days, hour + 1), section: section))
+                    }
+                    for days in 1...6 { _ = store.addEvent(FocusEvent(title: "Tomar la vitamina", startTime: at(days, 8), section: .personal, isReminder: true)) }
+                    try? NovaMemoryStore.shared.answer(.lugar, options: [], own: "Vives en Valparaíso, Chile")
+                }
                 // Un día variado: cada cosa con su dibujo.
                 if mode == "drawings" {
                     let plans: [(String, Double, EventSection)] = [

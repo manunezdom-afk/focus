@@ -17,8 +17,9 @@ enum FocusStarterPlanner {
     static let limit = 4
 
     /// `unknown`: cuántos temas de la persona le faltan a Focus; `nil` si la memoria está apagada.
+    /// `isFree`: ya se le dijo que hoy no tiene nada en la agenda.
     static func starters(tasks: [FocusTask], events: [FocusEvent], unknown: Int?, now: Date,
-                         calendar: Calendar = .current, limit: Int = Self.limit) -> [FocusStarter] {
+                         calendar: Calendar = .current, limit: Int = Self.limit, isFree: Bool = false) -> [FocusStarter] {
         let today = calendar.startOfDay(for: now)
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today) ?? today }
         let agenda = events.filter { $0.status != .done && $0.status != .cancelled && $0.isReminder != true && ($0.endTime ?? $0.startTime) >= now }
@@ -43,7 +44,7 @@ enum FocusStarterPlanner {
         if let event = soon.first(where: { needsPreparation($0.title) && !isPrepared($0, in: agenda) }) {
             let when = dayName(event.startTime, now: now, calendar: calendar)
             found.append(FocusStarter(
-                id: "prepare", title: "Preparar \(short(event.title))", reason: "Es \(when) a las \(clock(event.startTime, calendar)).",
+                id: "prepare", title: "Preparar \(named(event.title))", reason: "Es \(when) a las \(clock(event.startTime, calendar)).",
                 symbol: "book", request: "Ayúdame a preparar «\(event.title)» \(of(when)): ármame un plan con mis horas libres."))
         }
 
@@ -61,14 +62,14 @@ enum FocusStarterPlanner {
             let next = agenda.first { calendar.isDate($0.startTime, inSameDayAs: now) && $0.startTime > now }
             found.append(FocusStarter(
                 id: "day", title: "Planear mi día",
-                reason: next.map { "Lo próximo: \(short($0.title)), a las \(clock($0.startTime, calendar))." } ?? "No tienes nada más agendado hoy.",
+                reason: next.map { "Lo próximo: \(short($0.title)), a las \(clock($0.startTime, calendar))." } ?? (isFree ? "Dime qué quieres hacer y te busco la hora." : "No tienes nada más agendado hoy."),
                 symbol: "sun.max", request: "Ayúdame a planear mi día: \(bare ? findTimes : "qué hago primero y a qué hora hago mis tareas.")"))
         case 12..<18:
             let current = agenda.first { $0.startTime <= now && ($0.endTime ?? $0.startTime) > now }
             let next = agenda.first { calendar.isDate($0.startTime, inSameDayAs: now) && $0.startTime > now }
             found.append(FocusStarter(
                 id: "now", title: "¿Qué hago ahora?",
-                reason: current.map { "Estás en \(short($0.title))." } ?? next.map { "Tienes libre hasta las \(clock($0.startTime, calendar))." } ?? "No tienes nada más agendado hoy.",
+                reason: current.map { "Estás en \(short($0.title))." } ?? next.map { "Tienes libre hasta las \(clock($0.startTime, calendar))." } ?? (isFree ? "Según lo que tienes pendiente y la hora." : "No tienes nada más agendado hoy."),
                 symbol: "location.north", request: "¿Qué me conviene hacer ahora?"))
         default:
             let first = agenda.first { calendar.isDate($0.startTime, inSameDayAs: day(1)) }
@@ -113,7 +114,7 @@ enum FocusStarterPlanner {
         let total = AboutMe.topicCount
         return FocusStarter(
             id: knowID, title: "Que me conozcas mejor",
-            reason: unknown == total ? "Preguntas cortas, y lo que te propone calza contigo." : "Ya sabe \(total - unknown) de \(total) cosas de ti. Sigue con el resto.",
+            reason: unknown == total ? "Preguntas cortas, y lo que te propongo calza contigo." : "Ya sé \(total - unknown) de \(total) cosas de ti. Sigue con el resto.",
             symbol: "person.crop.circle", request: "Quiero que me conozcas mejor. Hazme una pregunta corta a la vez.")
     }
 
@@ -125,6 +126,19 @@ enum FocusStarterPlanner {
         guard text.range(of: #"\b(medico|dental|dentista|repasar|estudiar|preparar)\b"#, options: .regularExpression) == nil else { return false }
         return text.range(of: #"\b(pruebas?|examen|examenes|certamen|solemne|parcial|control|disertacion|presentacion|exposicion|entrevista|defensa|audicion|viaje|viajar|mudanza|cumpleanos|matrimonio)\b"#,
                           options: .regularExpression) != nil
+    }
+
+    /// «la prueba de historia», «el cumpleaños de Tomás». Lo que no empieza así va entre comillas.
+    private static func named(_ title: String) -> String {
+        let word = NovaResponder.normalizeForFuzzy(title).split(separator: " ").first.map(String.init) ?? "", article: String
+        switch word {
+        case "examen", "certamen", "parcial", "control", "viaje", "cumpleanos", "matrimonio": article = "el"
+        case "prueba", "solemne", "disertacion", "presentacion", "exposicion", "entrevista", "defensa", "audicion", "mudanza": article = "la"
+        case "examenes": article = "los"
+        case "pruebas": article = "las"
+        default: return "«\(short(title))»"
+        }
+        return "\(article) \(short(title, starting: true))"
     }
 
     /// Ya hay algo agendado antes para prepararlo («Estudiar para la prueba de historia»).

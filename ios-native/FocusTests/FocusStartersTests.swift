@@ -46,7 +46,7 @@ final class FocusStartersTests: XCTestCase {
         XCTAssertEqual(starters([], [class9], unknown: 7, at: date(10, 21)).map(\.id).prefix(2), ["tomorrow", "know"], "Sabiendo poco, va entre lo primero")
         XCTAssertNotEqual(starters([], [class9], unknown: 4, at: date(10, 21)).map(\.id)[1], "know")
         XCTAssertFalse(starters(unknown: 2, at: date(10, 21)).contains { $0.id == "know" }, "Ya la conoce")
-        XCTAssertEqual(try XCTUnwrap(FocusStarterPlanner.know(5)).reason, "Ya sabe 5 de 10 cosas de ti. Sigue con el resto.")
+        XCTAssertEqual(try XCTUnwrap(FocusStarterPlanner.know(5)).reason, "Ya sé 5 de 10 cosas de ti. Sigue con el resto.")
     }
 
     func testTheOfferFollowsTheTimeOfDay() {
@@ -73,7 +73,7 @@ final class FocusStartersTests: XCTestCase {
         let exam = FocusEvent(title: "Prueba de historia", startTime: date(13, 10))
         let found = starters([], [exam], at: date(10, 9)).first
         XCTAssertEqual(found?.id, "prepare")
-        XCTAssertEqual(found?.title, "Preparar Prueba de historia")
+        XCTAssertEqual(found?.title, "Preparar la prueba de historia")
         XCTAssertEqual(found?.reason, "Es el viernes a las 10:00.")
         XCTAssertEqual(found?.request, "Ayúdame a preparar «Prueba de historia» del viernes: ármame un plan con mis horas libres.")
         XCTAssertEqual(starters([], [exam], at: date(12, 9)).first?.request, "Ayúdame a preparar «Prueba de historia» de mañana: ármame un plan con mis horas libres.")

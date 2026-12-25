@@ -77,6 +77,7 @@
 		FAA000000000000000000102 /* NovaLocalRoutingPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAA000000000000000000101 /* NovaLocalRoutingPolicy.swift */; };
 		F10000000000000000000001 /* HomePriority.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000011 /* HomePriority.swift */; };
 		000A752FBC2C43639FD39E03 /* ProactiveAdvice.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9C254C063EF4DCB845E2F9F /* ProactiveAdvice.swift */; };
+		D0A7691600000000000000A1 /* QuietDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691600000000000000A2 /* QuietDay.swift */; };
 		D0A763F900000000000000A1 /* FocusMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F900000000000000A2 /* FocusMode.swift */; };
 		D0A763F300000000000000A1 /* Errands.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F300000000000000A2 /* Errands.swift */; };
 		D0A763EC00000000000000A1 /* Birthdays.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763EC00000000000000A2 /* Birthdays.swift */; };
@@ -91,6 +92,7 @@
 		D0A763D300000000000000A1 /* PhotoCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D300000000000000A2 /* PhotoCaptureView.swift */; };
 		D0A762B200000000000000A1 /* AboutMeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B200000000000000A2 /* AboutMeView.swift */; };
 		D0A763ED00000000000000A1 /* BirthdaysView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763ED00000000000000A2 /* BirthdaysView.swift */; };
+		D0A7691700000000000000A1 /* QuietDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691700000000000000A2 /* QuietDayView.swift */; };
 		D0A763FA00000000000000A1 /* ModeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763FA00000000000000A2 /* ModeView.swift */; };
 		D0A763F500000000000000A1 /* ErrandsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F500000000000000A2 /* ErrandsView.swift */; };
 		D0A763F000000000000000A1 /* FocusDeskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F000000000000000A2 /* FocusDeskView.swift */; };
@@ -139,6 +141,7 @@
 		F10000000000000000000002 /* HomePriorityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000012 /* HomePriorityTests.swift */; };
 		85CE857CFE4E4182AD1F391B /* ProactiveAdviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1655FC5A977C4AC581E2494A /* ProactiveAdviceTests.swift */; };
 		D0A763F100000000000000A1 /* FocusDeskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F100000000000000A2 /* FocusDeskTests.swift */; };
+		D0A7691800000000000000A1 /* QuietDayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691800000000000000A2 /* QuietDayTests.swift */; };
 		D0A763FB00000000000000A1 /* FocusModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763FB00000000000000A2 /* FocusModeTests.swift */; };
 		D0A763FC00000000000000A1 /* ModeStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763FC00000000000000A2 /* ModeStoreTests.swift */; };
 		D0A763F600000000000000A1 /* ErrandsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F600000000000000A2 /* ErrandsTests.swift */; };
@@ -154,6 +157,7 @@
 		D0A7680200000000000000A1 /* PastSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7680200000000000000A2 /* PastSearchTests.swift */; };
 		D0A762B600000000000000A1 /* FreeTimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B600000000000000A2 /* FreeTimeTests.swift */; };
 		D0A763D800000000000000A1 /* AssistantUpgradeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D800000000000000A2 /* AssistantUpgradeUITests.swift */; };
+		D0A7691900000000000000A1 /* QuietDayUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691900000000000000A2 /* QuietDayUITests.swift */; };
 		D0A763FD00000000000000A1 /* ModesUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763FD00000000000000A2 /* ModesUITests.swift */; };
 		D0A763F700000000000000A1 /* ErrandsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F700000000000000A2 /* ErrandsUITests.swift */; };
 		D0A763F200000000000000A1 /* FocusDeskUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F200000000000000A2 /* FocusDeskUITests.swift */; };
@@ -275,6 +279,7 @@
 		FAA000000000000000000101 /* NovaLocalRoutingPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaLocalRoutingPolicy.swift; sourceTree = "<group>"; };
 		F10000000000000000000011 /* HomePriority.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePriority.swift; sourceTree = "<group>"; };
 		A9C254C063EF4DCB845E2F9F /* ProactiveAdvice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProactiveAdvice.swift; sourceTree = "<group>"; };
+		D0A7691600000000000000A2 /* QuietDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietDay.swift; sourceTree = "<group>"; };
 		D0A763F900000000000000A2 /* FocusMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusMode.swift; sourceTree = "<group>"; };
 		D0A763F300000000000000A2 /* Errands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Errands.swift; sourceTree = "<group>"; };
 		D0A763EC00000000000000A2 /* Birthdays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Birthdays.swift; sourceTree = "<group>"; };
@@ -289,6 +294,7 @@
 		D0A763D300000000000000A2 /* PhotoCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCaptureView.swift; sourceTree = "<group>"; };
 		D0A762B200000000000000A2 /* AboutMeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutMeView.swift; sourceTree = "<group>"; };
 		D0A763ED00000000000000A2 /* BirthdaysView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BirthdaysView.swift; sourceTree = "<group>"; };
+		D0A7691700000000000000A2 /* QuietDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietDayView.swift; sourceTree = "<group>"; };
 		D0A763FA00000000000000A2 /* ModeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModeView.swift; sourceTree = "<group>"; };
 		D0A763F500000000000000A2 /* ErrandsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrandsView.swift; sourceTree = "<group>"; };
 		D0A763F000000000000000A2 /* FocusDeskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusDeskView.swift; sourceTree = "<group>"; };
@@ -332,6 +338,7 @@
 		F10000000000000000000012 /* HomePriorityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomePriorityTests.swift; sourceTree = "<group>"; };
 		1655FC5A977C4AC581E2494A /* ProactiveAdviceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProactiveAdviceTests.swift; sourceTree = "<group>"; };
 		D0A763F100000000000000A2 /* FocusDeskTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FocusDeskTests.swift; sourceTree = "<group>"; };
+		D0A7691800000000000000A2 /* QuietDayTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuietDayTests.swift; sourceTree = "<group>"; };
 		D0A763FB00000000000000A2 /* FocusModeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FocusModeTests.swift; sourceTree = "<group>"; };
 		D0A763FC00000000000000A2 /* ModeStoreTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ModeStoreTests.swift; sourceTree = "<group>"; };
 		D0A763F600000000000000A2 /* ErrandsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ErrandsTests.swift; sourceTree = "<group>"; };
@@ -347,6 +354,7 @@
 		D0A7680200000000000000A2 /* PastSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PastSearchTests.swift; sourceTree = "<group>"; };
 		D0A762B600000000000000A2 /* FreeTimeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FreeTimeTests.swift; sourceTree = "<group>"; };
 		D0A763D800000000000000A2 /* AssistantUpgradeUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AssistantUpgradeUITests.swift; sourceTree = "<group>"; };
+		D0A7691900000000000000A2 /* QuietDayUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuietDayUITests.swift; sourceTree = "<group>"; };
 		D0A763FD00000000000000A2 /* ModesUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ModesUITests.swift; sourceTree = "<group>"; };
 		D0A763F700000000000000A2 /* ErrandsUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ErrandsUITests.swift; sourceTree = "<group>"; };
 		D0A763F200000000000000A2 /* FocusDeskUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FocusDeskUITests.swift; sourceTree = "<group>"; };
@@ -394,6 +402,7 @@
 			children = (
 				304FB960A2ED3A4D9CE34FE8 /* FocusCoreFlowTests.swift */,
 				D0A763D800000000000000A2 /* AssistantUpgradeUITests.swift */,
+				D0A7691900000000000000A2 /* QuietDayUITests.swift */,
 				D0A763FD00000000000000A2 /* ModesUITests.swift */,
 				D0A763F700000000000000A2 /* ErrandsUITests.swift */,
 				D0A763F200000000000000A2 /* FocusDeskUITests.swift */,
@@ -423,6 +432,7 @@
 				F10000000000000000000012 /* HomePriorityTests.swift */,
 				1655FC5A977C4AC581E2494A /* ProactiveAdviceTests.swift */,
 				D0A763F100000000000000A2 /* FocusDeskTests.swift */,
+				D0A7691800000000000000A2 /* QuietDayTests.swift */,
 				D0A763FB00000000000000A2 /* FocusModeTests.swift */,
 				D0A763FC00000000000000A2 /* ModeStoreTests.swift */,
 				D0A763F600000000000000A2 /* ErrandsTests.swift */,
@@ -512,6 +522,7 @@
 				D0A763D300000000000000A2 /* PhotoCaptureView.swift */,
 				D0A762B200000000000000A2 /* AboutMeView.swift */,
 				D0A763ED00000000000000A2 /* BirthdaysView.swift */,
+				D0A7691700000000000000A2 /* QuietDayView.swift */,
 				D0A763FA00000000000000A2 /* ModeView.swift */,
 				D0A763F500000000000000A2 /* ErrandsView.swift */,
 				D0A763F000000000000000A2 /* FocusDeskView.swift */,
@@ -557,6 +568,7 @@
 				FA0000000000000000000052 /* FocusTask.swift */,
 				F10000000000000000000011 /* HomePriority.swift */,
 				A9C254C063EF4DCB845E2F9F /* ProactiveAdvice.swift */,
+				D0A7691600000000000000A2 /* QuietDay.swift */,
 				D0A763F900000000000000A2 /* FocusMode.swift */,
 				D0A763F300000000000000A2 /* Errands.swift */,
 				D0A763EC00000000000000A2 /* Birthdays.swift */,
@@ -800,6 +812,7 @@
 			files = (
 				DBA464EDE8EC0D8ACEA423D3 /* FocusCoreFlowTests.swift in Sources */,
 				D0A763D800000000000000A1 /* AssistantUpgradeUITests.swift in Sources */,
+				D0A7691900000000000000A1 /* QuietDayUITests.swift in Sources */,
 				D0A763FD00000000000000A1 /* ModesUITests.swift in Sources */,
 				D0A763F700000000000000A1 /* ErrandsUITests.swift in Sources */,
 				D0A763F200000000000000A1 /* FocusDeskUITests.swift in Sources */,
@@ -820,6 +833,7 @@
 				F10000000000000000000002 /* HomePriorityTests.swift in Sources */,
 				85CE857CFE4E4182AD1F391B /* ProactiveAdviceTests.swift in Sources */,
 				D0A763F100000000000000A1 /* FocusDeskTests.swift in Sources */,
+				D0A7691800000000000000A1 /* QuietDayTests.swift in Sources */,
 				D0A763FB00000000000000A1 /* FocusModeTests.swift in Sources */,
 				D0A763FC00000000000000A1 /* ModeStoreTests.swift in Sources */,
 				D0A763F600000000000000A1 /* ErrandsTests.swift in Sources */,
@@ -858,6 +872,7 @@
 				FA0000000000000000000042 /* FocusTask.swift in Sources */,
 				F10000000000000000000001 /* HomePriority.swift in Sources */,
 				000A752FBC2C43639FD39E03 /* ProactiveAdvice.swift in Sources */,
+				D0A7691600000000000000A1 /* QuietDay.swift in Sources */,
 				D0A763F900000000000000A1 /* FocusMode.swift in Sources */,
 				D0A763F300000000000000A1 /* Errands.swift in Sources */,
 				D0A763EC00000000000000A1 /* Birthdays.swift in Sources */,
@@ -872,6 +887,7 @@
 				D0A763D300000000000000A1 /* PhotoCaptureView.swift in Sources */,
 				D0A762B200000000000000A1 /* AboutMeView.swift in Sources */,
 				D0A763ED00000000000000A1 /* BirthdaysView.swift in Sources */,
+				D0A7691700000000000000A1 /* QuietDayView.swift in Sources */,
 				D0A763FA00000000000000A1 /* ModeView.swift in Sources */,
 				D0A763F500000000000000A1 /* ErrandsView.swift in Sources */,
 				D0A763F000000000000000A1 /* FocusDeskView.swift in Sources */,
@@ -1191,7 +1207,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 86;
+				CURRENT_PROJECT_VERSION = 87;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1222,7 +1238,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 86;
+				CURRENT_PROJECT_VERSION = 87;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1251,7 +1267,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 86;
+				CURRENT_PROJECT_VERSION = 87;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1277,7 +1293,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 86;
+				CURRENT_PROJECT_VERSION = 87;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

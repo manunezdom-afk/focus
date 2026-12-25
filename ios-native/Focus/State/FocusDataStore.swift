@@ -7049,7 +7049,7 @@ final class FocusDataStore: ObservableObject {
 
     /// Las actividades de Focus y las del calendario del iPhone que la app
     /// muestra, sin repetir las que están en los dos lados.
-    private var agendaWithSystemEvents: [FocusEvent] {
+    var agendaWithSystemEvents: [FocusEvent] {
         let own = Set(events.map(\.calendarDuplicateKey))
         return events + systemEvents.filter { !own.contains($0.calendarDuplicateKey) }
     }
@@ -8557,6 +8557,13 @@ final class FocusDataStore: ObservableObject {
         let mode = mode(on: now, calendar: calendar)
         let waiting = hilanteInitiatives.filter { $0.status == .pending && mode?.silences($0.kind) != true }
         return Array((waiting + found.filter { $0.proposal != nil }).prefix(FocusDesk.decisionLimit))
+    }
+
+    /// Lo que Hoy ofrece en un día sin agenda: lo primero que haya para decidir o, si no hay nada, una tarea para avanzar.
+    func quietDayProposals(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> [HilanteInitiative] {
+        let waiting = deskProposals(now: now, calendar: calendar)
+        guard waiting.isEmpty, hilanteInitiativeEnabled, novaPendingProposal == nil, mode(on: now, calendar: calendar) == nil else { return waiting }
+        return [QuietDay.idea(tasks: tasks, events: agendaWithSystemEvents, about: aboutMe, seen: hilanteInitiatives, now: now, calendar: calendar)].compactMap { $0 }
     }
 
     /// Acepta o descarta una de esas, también si aún no estaba en la conversación.

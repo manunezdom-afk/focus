@@ -20,6 +20,8 @@ struct MiDiaView: View {
     @State private var showNewEvent = false
     @State private var editingTask: FocusTask?
     @State private var editingEvent: FocusEvent?
+    /// Lo abierto desde un día sin nada en la agenda.
+    @State private var quiet = QuietDaySheets.Open()
     /// Lo escrito antes de tocar un ejemplo: el ejemplo lo reemplaza, pero se puede recuperar.
     @State private var replacedDraft: (text: String, example: String)?
     @AppStorage(FirstStepsStorage.activeKey) private var firstStepsActive = false
@@ -86,7 +88,7 @@ struct MiDiaView: View {
 
     private var feedbackNeedsAttention: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil
-            || store.pendingHilanteInitiative != nil || store.novaAccountGateText != nil || store.unreadDayNote != nil
+            || hasInitiative || store.novaAccountGateText != nil || store.unreadDayNote != nil
             || (store.homeReply != nil && store.homeReplyPhase == .fresh)
     }
 
@@ -113,11 +115,10 @@ struct MiDiaView: View {
         priorityPlan.items.isEmpty && priorityPlan.recommendation == nil && dayEvents.isEmpty
     }
 
-    /// Nada en la agenda, pero sí algo importante: se dice primero, y lo importante viene debajo.
-    /// Antes «Lo importante» quedaba solo arriba, sobre una pantalla en blanco.
-    private var freeAgendaLeads: Bool {
-        dayEvents.isEmpty && !quietDay && !captureFocused && !hasFeedback && !showsFirstSteps
-            && store.localSaveError == nil && !dayCouldNotLoad && !isUpdatingDay && !calendarNeedsPermission
+    /// Nada en la agenda, y se sabe: ya se leyó la cuenta y no falta un permiso. Se dice primero, y debajo va
+    /// lo importante y con qué aprovechar el día. Los primeros pasos ocupan ese lugar mientras duran.
+    private var isFree: Bool {
+        dayEvents.isEmpty && !showsFirstSteps && !dayCouldNotLoad && !isUpdatingDay && !calendarNeedsPermission
     }
 
     /// Hoy tuvo algo y ya pasó.
@@ -125,9 +126,12 @@ struct MiDiaView: View {
         store.eventsFor(date: homeNow).contains { $0.status != .cancelled }
     }
 
+    /// Con el día libre, lo que Focus propone va en la tarjeta para decidir y no arriba.
+    private var hasInitiative: Bool { !isFree && store.pendingHilanteInitiative != nil }
+
     private var hasFeedback: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil || store.homeReply != nil
-            || store.pendingHilanteInitiative != nil || store.novaAccountGateText != nil || store.unreadDayNote != nil
+            || hasInitiative || store.novaAccountGateText != nil || store.unreadDayNote != nil
     }
 
     private var firstSteps: FirstSteps {
@@ -234,8 +238,8 @@ struct MiDiaView: View {
                     .id(Self.top)
 
                     if asksToSignInAgain { SessionEndedCard() }
-                    else if !quietDay || hasFeedback || captureFocused { syncNotice }
-                    if feedbackNeedsAttention { NovaFeedbackView(showLatestReply: true) }
+                    else if !quietDay || isFree || hasFeedback || captureFocused { syncNotice }
+                    if feedbackNeedsAttention { NovaFeedbackView(showLatestReply: true, decidesBelow: isFree) }
                     if offersGuestData { GuestDataOffer(count: store.guestOffer) }
                     else if asksAboutCalendarUse { CalendarUseQuestion() }
                     else if offersDayNotes { DayNotesInvitation(surface: "today") }
@@ -249,13 +253,12 @@ struct MiDiaView: View {
                         }
                     }
 
-                    // El día vacío y el aviso de sincronización nunca coinciden,
-                    // así que este orden no cambia lo que ya se veía.
-                    if quietDay && !captureFocused && !hasFeedback && !firstStepsOfferCreation {
+                    // El día no se pudo leer todavía, o los primeros pasos ocupan el lugar principal.
+                    if quietDay && !isFree && !captureFocused && !hasFeedback && !firstStepsOfferCreation {
                         quietPresence(height: viewport.size.height, compact: showsFirstSteps || !birthdays.isEmpty)
                     }
 
-                    if freeAgendaLeads { freeAgenda(height: viewport.size.height) }
+                    if isFree { QuietDayHeading(isOver: agendaIsOver, hasPriorities: !priorityPlan.items.isEmpty, now: homeNow) }
                     if agendaLeads {
                         nextActivitySection
                     }
@@ -263,12 +266,13 @@ struct MiDiaView: View {
                         importantSection
                     }
                     if !agendaLeads && !dayEvents.isEmpty { nextActivitySection }
-                    if !feedbackNeedsAttention && hasFeedback { NovaFeedbackView(showLatestReply: true) }
+                    if !feedbackNeedsAttention && hasFeedback { NovaFeedbackView(showLatestReply: true, decidesBelow: isFree) }
+                    if isFree { quietSections }
                     if dayEvents.count > 1 { laterActivitiesSection }
                     birthdayCards(leading: false)
                         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: homeNow) ?? homeNow
                         let next = store.eventsFor(date: tomorrow).filter { $0.status != .cancelled && $0.status != .done }
-                        if let first = next.first {
+                        if let first = next.first, !isFree {
                             Button { nav.openCalendar(on: tomorrow) } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: "sunrise").font(.title3)
@@ -342,7 +346,7 @@ struct MiDiaView: View {
             .scrollContentBackground(.hidden)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: dayEvents.map(\.id))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: quietDay)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: freeAgendaLeads)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: isFree)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: hasFeedback)
             .background { FocusAmbientBackground(intensity: 0.85) }
             .scrollDismissesKeyboard(.interactively)
@@ -401,6 +405,7 @@ struct MiDiaView: View {
             }
             .refreshable { await store.fetchRemoteAndMerge(); store.refreshSystemEvents() }
             .sheet(isPresented: $showQuestions) { KnowMeView() }
+            .modifier(QuietDaySheets(open: $quiet))
             .sheet(isPresented: $showNewTask) {
                 NuevaTareaSheet { saveTask($0) }
             }
@@ -428,7 +433,30 @@ struct MiDiaView: View {
     }
 
     private var isCovered: Bool {
-        nav.showSettings || nav.showNews || nav.modeSheet != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil
+        nav.showSettings || nav.showNews || nav.modeSheet != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil || quiet.isOpen
+    }
+
+    /// Algo de la conversación espera respuesta arriba: una sola decisión a la vez.
+    private var waitsForAnswer: Bool {
+        store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil || store.novaAccountGateText != nil
+    }
+
+    @ViewBuilder private var quietSections: some View {
+        QuietDayView(now: homeNow, offersChoice: priorityPlan.recommendation == nil && !waitsForAnswer, onMove: { quiet.choice = $0 }, onPick: pick)
+        if quietDay {
+            let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+            layout { emptyDayActions(fill: Theme.Colors.surface.opacity(0.75)) }
+        }
+    }
+
+    private func pick(_ starter: FocusStarter) {
+        switch starter.id {
+        case QuietDay.outingID:
+            guard Errands.hasRoom(store.errands) else { return toast.show(.warning("Ya tienes \(Errands.limit) encargos. Quita uno para dejarme otro.")) }
+            quiet.errand = ErrandDraft(text: starter.request, isComplete: store.aboutMe.city != nil)
+        case FocusStarterPlanner.knowID: showQuestions = true
+        default: nav.answer(.say(starter.request))
+        }
     }
 
     private func saveTask(_ task: FocusTask, editing: Bool = false) -> Bool {
@@ -500,27 +528,6 @@ struct MiDiaView: View {
         .frame(minHeight: (compact || dynamicTypeSize.isAccessibilitySize) ? nil : min(360, height * 0.52))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.priority.empty")
-    }
-
-    private func freeAgenda(height: CGFloat) -> some View {
-        VStack(spacing: 14) {
-            HilanteLivingMark(phase: .resting, size: dynamicTypeSize.isAccessibilitySize || height < 650 ? 54 : 76)
-            VStack(spacing: 6) {
-                Text(dayStatusTitle)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Text(priorityPlan.items.isEmpty ? "Abajo te dejo una idea." : "Solo te queda lo importante.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, height < 650 ? 8 : 20)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("today.agenda.empty")
     }
 
     @ViewBuilder private func emptyDayActions(fill: Color) -> some View {

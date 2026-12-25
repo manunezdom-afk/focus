@@ -39,18 +39,7 @@ struct FocusDeskView: View {
         var isQuiet: Bool { choices.isEmpty && notes.isEmpty }
     }
 
-    /// Todo lo que cambia esta página.
-    private struct Key: Equatable {
-        let tasks: [FocusTask], events: [FocusEvent], phone: [FocusEvent], initiatives: [HilanteInitiative]
-        let notes: DayNoteBook, goals: GoalBook, birthdays: BirthdayBook, modes: ModeBook, memories: [NovaMemory], settings: AppSettings
-        let isBusy: Bool, minute: Int
-    }
-
-    private var key: Key {
-        Key(tasks: store.tasks, events: store.events, phone: store.systemEvents, initiatives: store.hilanteInitiatives,
-            notes: store.dayNotes, goals: store.goalBook, birthdays: store.birthdayBook, modes: store.modeBook, memories: memory.activeMemories, settings: store.settings,
-            isBusy: store.isNovaTyping || store.novaPendingProposal != nil, minute: minute)
-    }
+    private var key: DeskKey { DeskKey(store, memories: memory.activeMemories, minute: minute) }
 
     private var showsFeedback: Bool {
         showsReply || store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil
@@ -92,13 +81,7 @@ struct FocusDeskView: View {
                 minute += 1
             }
         }
-        .sheet(item: $movingHour) { choice in
-            SlotSheet(title: choice.decision.title, heading: "Otra hora", start: choice.decision.slot?.start ?? NovaResponder.referenceNow,
-                      duration: choice.decision.slot?.duration ?? 0, options: otherTimes(choice)) { slot in
-                movingHour = nil
-                resolve(choice, accepting: true, at: slot)
-            }
-        }
+        .modifier(OtherTimeSheet(choice: $movingHour) { choice, slot in resolve(choice, accepting: true, at: slot) })
     }
 
     private func make() -> Content {
@@ -162,7 +145,7 @@ struct FocusDeskView: View {
                     .accessibilityIdentifier("desk.next")
                 }
             }
-            card(choices[index])
+            DecisionCard(choice: choices[index], surface: "desk", onMove: { movingHour = choices[index] }) { resolve(choices[index], accepting: $0) }
                 .id(choices[index].id)
                 .transition(reduceMotion ? .opacity : .asymmetric(
                     insertion: .offset(x: 40).combined(with: .opacity), removal: .offset(x: -40).combined(with: .opacity)))
@@ -171,55 +154,6 @@ struct FocusDeskView: View {
 
     private var change: Animation? { reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.88) }
 
-    private func card(_ choice: Choice) -> some View {
-        let decision = choice.decision, stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
-        return VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(decision.title).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                if let when = decision.when {
-                    Text(when).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
-                }
-                if let why = decision.why {
-                    Text(why).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("desk.decision")
-            layout {
-                Button(decision.action) { resolve(choice, accepting: true) }
-                    .buttonStyle(FocusPrimaryButtonStyle())
-                    .lineLimit(stacked ? nil : 2).minimumScaleFactor(0.8)
-                    .accessibilityIdentifier("desk.accept")
-                if decision.slot != nil {
-                    Button { movingHour = choice } label: { Text("Otra hora").focusQuietPill(wide: stacked) }
-                        .buttonStyle(.plain)
-                        .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                        .accessibilityIdentifier("desk.otherTime")
-                }
-                Button { resolve(choice, accepting: false) } label: {
-                    if stacked { Text("Ahora no").focusQuietPill(wide: true) }
-                    else { Image(systemName: "xmark").font(.footnote.weight(.semibold)).focusQuietPill(wide: false) }
-                }
-                .buttonStyle(.plain)
-                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                .accessibilityLabel("Ahora no")
-                .accessibilityIdentifier("desk.dismiss")
-            }
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface, in: Self.shape)
-        .overlay(Self.shape.strokeBorder(Theme.Colors.actionGradient.opacity(0.6), lineWidth: 1.2))
-        .contextMenu {
-            Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
-                openURL(HilanteReport.mailURL(for: choice.initiative.message))
-            }
-        }
-        .accessibilityElement(children: .contain)
-    }
-
     private func resolve(_ choice: Choice, accepting: Bool, at slot: DateInterval? = nil) {
         withAnimation(change) {
             if !store.decide(choice.initiative, accepting: accepting, at: slot) {
@@ -227,12 +161,6 @@ struct FocusDeskView: View {
             }
             content = make()
         }
-    }
-
-    private func otherTimes(_ choice: Choice) -> [DateInterval] {
-        guard let slot = choice.decision.slot else { return [] }
-        let days = FreeTime.days(events: store.events + store.systemEvents, tasks: [], about: store.aboutMe, now: NovaResponder.referenceNow, calendar: .current)
-        return FocusDesk.otherTimes(slot, days: days)
     }
 
     // MARK: Te averigüé
@@ -365,6 +293,105 @@ struct FocusDeskView: View {
         } else if !store.sessionEnded {
             FocusStartersView(style: .cards, onlyKnow: true, onPick: onPick)
         }
+    }
+}
+
+/// Una propuesta para decidir de un vistazo, en la pestaña Focus y en Hoy si el día está libre.
+struct DecisionCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openURL) private var openURL
+    let choice: FocusDeskView.Choice
+    /// «desk» o «today».
+    let surface: String
+    let onMove: () -> Void
+    let onResolve: (Bool) -> Void
+
+    private static let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+
+    var body: some View {
+        let decision = choice.decision, stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(decision.title).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                if let when = decision.when {
+                    Text(when).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                }
+                if let why = decision.why {
+                    Text(why).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("\(surface).decision")
+            layout {
+                Button(decision.action) { onResolve(true) }
+                    .buttonStyle(FocusPrimaryButtonStyle())
+                    .lineLimit(stacked ? nil : 2).minimumScaleFactor(0.8)
+                    .accessibilityIdentifier("\(surface).accept")
+                if decision.slot != nil {
+                    Button { onMove() } label: { Text("Otra hora").focusQuietPill(wide: stacked) }
+                        .buttonStyle(.plain)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                        .accessibilityIdentifier("\(surface).otherTime")
+                }
+                Button { onResolve(false) } label: {
+                    if stacked { Text("Ahora no").focusQuietPill(wide: true) }
+                    else { Image(systemName: "xmark").font(.footnote.weight(.semibold)).focusQuietPill(wide: false) }
+                }
+                .buttonStyle(.plain)
+                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                .accessibilityLabel("Ahora no")
+                .accessibilityIdentifier("\(surface).dismiss")
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface, in: Self.shape)
+        .overlay(Self.shape.strokeBorder(Theme.Colors.actionGradient.opacity(0.6), lineWidth: 1.2))
+        .contextMenu {
+            Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
+                openURL(HilanteReport.mailURL(for: choice.initiative.message))
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// «Otra hora» para lo que se está decidiendo.
+struct OtherTimeSheet: ViewModifier {
+    @EnvironmentObject private var store: FocusDataStore
+    @Binding var choice: FocusDeskView.Choice?
+    let onPick: (FocusDeskView.Choice, DateInterval) -> Void
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $choice) { choice in
+            SlotSheet(title: choice.decision.title, heading: "Otra hora", start: choice.decision.slot?.start ?? NovaResponder.referenceNow,
+                      duration: choice.decision.slot?.duration ?? 0, options: options(choice)) { slot in
+                self.choice = nil
+                onPick(choice, slot)
+            }
+        }
+    }
+
+    private func options(_ choice: FocusDeskView.Choice) -> [DateInterval] {
+        guard let slot = choice.decision.slot else { return [] }
+        let days = FreeTime.days(events: store.events + store.systemEvents, tasks: [], about: store.aboutMe, now: NovaResponder.referenceNow, calendar: .current)
+        return FocusDesk.otherTimes(slot, days: days)
+    }
+}
+
+/// Todo lo que cambia lo que Focus tiene para decidir o contar.
+struct DeskKey: Equatable {
+    let tasks: [FocusTask], events: [FocusEvent], phone: [FocusEvent], initiatives: [HilanteInitiative]
+    let notes: DayNoteBook, goals: GoalBook, birthdays: BirthdayBook, modes: ModeBook, memories: [NovaMemory], settings: AppSettings
+    let isBusy: Bool, minute: Int
+
+    @MainActor init(_ store: FocusDataStore, memories: [NovaMemory], minute: Int) {
+        (tasks, events, phone, initiatives) = (store.tasks, store.events, store.systemEvents, store.hilanteInitiatives)
+        (notes, goals, birthdays, modes) = (store.dayNotes, store.goalBook, store.birthdayBook, store.modeBook)
+        (self.memories, settings, self.minute) = (memories, store.settings, minute)
+        isBusy = store.isNovaTyping || store.novaPendingProposal != nil
     }
 }
 
