@@ -180,9 +180,6 @@ struct MiDiaView: View {
         return store.syncState == .syncing || store.syncState == .loggedOut
     }
 
-    /// Contar un día que todavía no se conoce, o encima de los primeros pasos, no sirve.
-    private var canListen: Bool { !showsFirstSteps && !captureFocused && !isUpdatingDay && !dayCouldNotLoad }
-
     /// Un día vacío no puede afirmarse en un iPhone que nunca leyó la cuenta ni
     /// tiene nada de ella, si ya falló varias veces seguidas.
     private var dayCouldNotLoad: Bool {
@@ -228,14 +225,10 @@ struct MiDiaView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("today.greeting")
-                        HStack(spacing: 10) {
-                            Text(dateLabel)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Theme.Colors.textSecondary)
-                                .accessibilityIdentifier("today.date")
-                            Spacer(minLength: 0)
-                            if canListen { ListenChip { nav.showsDayVoice = true } }
-                        }
+                        Text(dateLabel)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .accessibilityIdentifier("today.date")
                         if let mode = store.mode { ModeChip(mode: mode, surface: "today") { nav.openModes(mode) }.padding(.top, 4) }
                         #if DEBUG
                         HilanteQABadge()
@@ -437,7 +430,7 @@ struct MiDiaView: View {
     }
 
     private var isCovered: Bool {
-        nav.showSettings || nav.showNews || nav.showsDayVoice || nav.modeSheet != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil || quiet.isOpen
+        nav.showSettings || nav.showNews || nav.modeSheet != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil || quiet.isOpen
     }
 
     /// Algo de la conversación espera respuesta arriba: una sola decisión a la vez.

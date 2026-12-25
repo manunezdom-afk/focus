@@ -345,7 +345,6 @@ final class ConnectionsTests: XCTestCase {
     func testGmailIsNotOfferedUntilItWorks() {
         let works = FocusConfig.gmailEnabled && FocusConfig.googleClientID != nil
         XCTAssertEqual(Connector.available.contains(.gmail), works)
-        XCTAssertEqual(WhatsNewView.messages(name: "Ana", seen: 0).contains(.connector(.gmail)), works)
         let auth = ConnectorAuth.gmail(clientID: "123-abc.apps.googleusercontent.com")
         XCTAssertEqual(auth.redirect, "com.googleusercontent.apps.123-abc:/oauth2redirect")
         XCTAssertEqual(auth.callbackScheme, "com.googleusercontent.apps.123-abc")
@@ -592,8 +591,7 @@ final class ConnectionsTests: XCTestCase {
         WhatsNew.prepare(defaults: defaults)
         XCTAssertTrue(WhatsNew.isPending(seen: defaults.integer(forKey: "focus.v1.newsSeen")))
         XCTAssertFalse(WhatsNew.isPending(seen: WhatsNew.current))
-        let messages = WhatsNewView.messages(name: nil, seen: 0, connectors: [.calendar, .todoist])
-        XCTAssertEqual(messages.first, .text("Hola. Focus se actualizó y esto es lo nuevo:"))
+        XCTAssertEqual(WhatsNewView.pages(seen: 0, connectors: [.calendar, .todoist]).last, .connect([.calendar, .todoist]))
         XCTAssertEqual(WhatsNewView.announcement(.todoist), "Ahora puedes conectar Todoist")
     }
 }

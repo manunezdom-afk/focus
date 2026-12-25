@@ -81,10 +81,7 @@ final class LookUITests: FocusUITestCase {
         for _ in 0..<4 where !sea.exists || !sea.isHittable { app.swipeUp(velocity: .slow) }
         shot("Los íconos")
         sea.tap()
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let done = springboard.alerts.buttons.firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 20), "El aviso del iPhone")
-        done.tap()
+        closeIconAlert()
         let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: sea)
         XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 20), .completed)
         XCUIDevice.shared.press(.home)
@@ -95,8 +92,16 @@ final class LookUITests: FocusUITestCase {
         let blue = option("Azul", "look.icon")
         XCTAssertTrue(blue.waitForExistence(timeout: 20))
         blue.tap()
-        XCTAssertTrue(done.waitForExistence(timeout: 20))
-        done.tap()
+        closeIconAlert()
+    }
+
+    /// El aviso del iPhone al cambiar el ícono. Según la versión, sale de Focus o de la pantalla de inicio.
+    private func closeIconAlert(line: UInt = #line) {
+        let places = [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")]
+        func button() -> XCUIElement? { places.map { $0.alerts.buttons.firstMatch }.first { $0.exists } }
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in button() != nil }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 20), .completed, "El aviso del iPhone", line: line)
+        button()?.tap()
     }
 
     func testEveryColourInDarkAndWithLargeText() {

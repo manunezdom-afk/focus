@@ -98,7 +98,7 @@ enum HomePriorityPlanner {
         let starts = active.filter { $0.isReminder != true }.map(\.startTime)
         return active.filter { event in
             // El despertador que ya sonó no deja nada que hacer.
-            if event.isReminder == true || DayBriefing.isWakeUp(event) { return event.startTime >= now }
+            if event.isReminder == true || event.isWakeUp { return event.startTime >= now }
             guard event.knownEnd == nil,
                   let next = starts.filter({ $0 > event.startTime && $0 < event.lastsUntil }).min() else {
                 return event.lastsUntil >= now
@@ -128,7 +128,7 @@ enum HomePriorityPlanner {
             .union(agenda(blocks, now: now).map(\.id))
 
         // De uno que se repite todos los días basta el último que sonó.
-        let rung = Dictionary(grouping: activeEvents.filter { $0.isReminder == true && $0.startTime < now && !DayBriefing.isWakeUp($0) }) {
+        let rung = Dictionary(grouping: activeEvents.filter { $0.isReminder == true && $0.startTime < now && !$0.isWakeUp }) {
             seriesKey($0, calendar)
         }.values.compactMap { $0.max { $0.startTime < $1.startTime } }
         var ranked: [RankedItem] = rung.map { event in
@@ -288,5 +288,12 @@ enum HomePriorityPlanner {
     private static func normalized(_ value: String) -> String {
         value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+private extension FocusEvent {
+    /// Un despertador, lo haya escrito como lo haya escrito.
+    var isWakeUp: Bool {
+        alarm == true && (SpokenTitle(title).wakesUp || AboutMe.fold(title).range(of: #"^(?:alarma|despertador)\b"#, options: .regularExpression) != nil)
     }
 }

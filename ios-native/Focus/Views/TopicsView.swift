@@ -8,6 +8,8 @@ struct TopicsView: View {
     @State private var draft = ""
     @State private var kind = FollowedTopics.Kind.equipo
     @State private var problem: String?
+    /// El que acaba de agregar. En un iPhone chico la lista queda más arriba, fuera de la vista.
+    @State private var added: String?
     /// Lo último que quitó, para deshacerlo ahí mismo.
     @State private var removed: NovaMemory?
     @FocusState private var writing: Bool
@@ -96,7 +98,7 @@ struct TopicsView: View {
                     Button {
                         HapticManager.shared.tick()
                         kind = option
-                        problem = nil
+                        (problem, added) = (nil, nil)
                         writing = true
                     } label: {
                         Text(option.label).font(.footnote.weight(.medium))
@@ -118,7 +120,10 @@ struct TopicsView: View {
                     .submitLabel(.done)
                     .autocorrectionDisabled()
                     .onSubmit(add)
-                    .onChange(of: draft) { _, _ in problem = nil }
+                    .onChange(of: draft) { _, text in
+                        problem = nil
+                        if !text.isEmpty { added = nil }
+                    }
                     .accessibilityIdentifier("topics.name")
                 Button("Seguir", action: add)
                     .buttonStyle(.borderless)
@@ -131,6 +136,11 @@ struct TopicsView: View {
             if let problem {
                 Text(problem).font(.footnote).foregroundStyle(Theme.Colors.danger).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("topics.problem")
+            } else if let added {
+                Label("Ya sigo «\(added)».", systemImage: "checkmark").font(.footnote.weight(.medium)).foregroundStyle(Theme.Colors.success)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("topics.added")
             }
         } header: { Text("Agregar") } footer: { footer }
     }
@@ -166,8 +176,7 @@ struct TopicsView: View {
             guard let topic = try memory.follow(draft, kind: kind) else { return }
             HapticManager.shared.success()
             draft = ""
-            problem = nil
-            removed = nil
+            (problem, removed, added) = (nil, nil, topic.name)
             AccessibilityNotification.Announcement("Desde ahora sigo este tema: \(topic.name)").post()
         } catch {
             problem = (error as? FollowedTopics.Problem)?.message ?? FollowedTopics.Problem.notSaved.message
@@ -176,6 +185,7 @@ struct TopicsView: View {
 
     private func remove(_ topic: FollowedTopics.Topic) {
         HapticManager.shared.tick()
+        added = nil
         withAnimation(.easeOut(duration: 0.2)) { removed = memory.unfollow(topic) }
     }
 }

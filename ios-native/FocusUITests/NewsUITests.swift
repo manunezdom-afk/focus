@@ -1,0 +1,161 @@
+import XCTest
+
+/// Las novedades de una actualización: salen al abrir, cada una con su ejemplo, y todos responden al tocarlos.
+final class NewsUITests: FocusUITestCase {
+    private let app = XCUIApplication()
+
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    private func launch(_ arguments: [String]) {
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=one", "--palette=blue"] + arguments
+        app.launch()
+    }
+
+    private func element(_ id: String) -> XCUIElement {
+        let button = app.buttons.matching(identifier: id).firstMatch
+        return button.exists ? button : app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private func option(_ id: String, _ index: Int = 0) -> XCUIElement { app.buttons.matching(identifier: id).element(boundBy: index) }
+
+    private func shot(_ title: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = title; attachment.lifetime = .keepAlways; add(attachment)
+    }
+
+    private func waitUntilSelected(_ element: XCUIElement, line: UInt = #line) {
+        let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 20), .completed, line: line)
+    }
+
+    /// Todas las páginas, tocando cada ejemplo.
+    func testEveryExampleAnswers() {
+        launch(["--whats-new=76"])
+        XCTAssertTrue(element("news.look").waitForExistence(timeout: 30), app.debugDescription)
+        let coral = app.buttons.matching(NSPredicate(format: "identifier == 'scene.color' AND label == 'Coral'")).firstMatch
+        XCTAssertTrue(coral.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 1.2)
+        shot("Novedad 1: color")
+        coral.tap()
+        waitUntilSelected(coral)
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Novedad 1: color, tocada")
+        app.buttons.matching(NSPredicate(format: "identifier == 'scene.color' AND label == 'Azul'")).firstMatch.tap()
+
+        turnNews(to: "news.quietDay", in: app)
+        option("scene.idea", 1).tap()
+        waitUntilSelected(option("scene.idea", 1))
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Novedad 2: día libre")
+
+        turnNews(to: "news.modes", in: app)
+        app.buttons["Semana de pruebas"].tap()
+        waitUntilSelected(app.buttons["Semana de pruebas"])
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Novedad 3: modos")
+
+        turnNews(to: "news.errands", in: app)
+        Thread.sleep(forTimeInterval: 2)
+        shot("Novedad 4: encargo, buscando")
+        Thread.sleep(forTimeInterval: 2.5)
+        option("scene.option", 1).tap()
+        waitUntilSelected(option("scene.option", 1))
+        shot("Novedad 4: encargo, elegido")
+
+        turnNews(to: "news.desk", in: app)
+        Thread.sleep(forTimeInterval: 0.9)
+        shot("Novedad 5: decidir")
+        for answer in ["scene.yes", "scene.no", "scene.yes"] {
+            let button = app.buttons.matching(identifier: answer).firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 20))
+            button.tap()
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        XCTAssertTrue(element("scene.again").waitForExistence(timeout: 20))
+        shot("Novedad 5: todo decidido")
+
+        turnNews(to: "news.birthdays", in: app)
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Novedad 6: el regalo")
+        option("scene.gift").tap()
+        XCTAssertTrue(app.buttons["Regalo abierto"].waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 0.35)
+        shot("Novedad 6: el regalo, abierto")
+
+        turnNews(to: "news.more", in: app)
+        XCTAssertTrue(element("news.topics").exists)
+        shot("Novedad 7: lo demás")
+        element("news.later").tap()
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 20))
+    }
+
+    /// Se pasan con el dedo, para los dos lados, y se cierran cuando uno quiere.
+    func testTheyTurnWithTheFinger() {
+        launch(["--whats-new=83"])
+        XCTAssertTrue(element("news.look").waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1)
+        let window = app.windows.firstMatch
+        func drag(from: Double, to: Double) {
+            window.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.72)).press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.72)))
+        }
+        drag(from: 0.85, to: 0.15)
+        XCTAssertTrue(element("news.quietDay").waitForExistence(timeout: 20))
+        drag(from: 0.85, to: 0.15)
+        XCTAssertTrue(element("news.modes").waitForExistence(timeout: 20))
+        drag(from: 0.15, to: 0.85)
+        XCTAssertTrue(element("news.quietDay").waitForExistence(timeout: 20))
+        element("news.close").tap()
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 20))
+        openTab("Agenda", in: app); openTab("Hoy", in: app)
+        XCTAssertFalse(element("news.close").waitForExistence(timeout: 3), "Salen una sola vez")
+    }
+
+    /// «Probar» lleva a la función de verdad.
+    func testTryingOpensTheRealThing() {
+        launch(["--whats-new=83"])
+        XCTAssertTrue(element("news.look").waitForExistence(timeout: 30))
+        element("news.try").tap()
+        XCTAssertTrue(app.navigationBars["Color e ícono"].waitForExistence(timeout: 20))
+        app.navigationBars.buttons.firstMatch.tap()
+        turnNews(to: "news.errands", in: app)
+        element("news.try").tap()
+        XCTAssertTrue(element("desk.title").waitForExistence(timeout: 20), app.debugDescription)
+    }
+
+    /// Una actualización que solo corrige cosas también se cuenta, y deja ver las anteriores.
+    func testAnUpdateWithoutNewThings() {
+        launch(["--whats-new=89"])
+        XCTAssertTrue(element("news.notes").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(element("news.next").exists)
+        Thread.sleep(forTimeInterval: 1.2)
+        shot("Solo correcciones")
+        let deck = element("scene.deck"), first = deck.value as? String
+        deck.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertNotEqual(deck.value as? String, first, "Pasa a la siguiente")
+        shot("Solo correcciones, el mazo tocado")
+        element("news.previous").tap()
+        XCTAssertTrue(element("news.look").waitForExistence(timeout: 20))
+        // La última de las anteriores: ahí ya no queda otra que pasar.
+        turnNews(to: "news.birthdays", in: app)
+        element("news.later").tap()
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 20))
+    }
+
+    func testInDarkAndWithLargeText() {
+        launch(["--whats-new=76", "--appearance=dark"])
+        for news in ["look", "quietDay", "modes", "errands", "desk", "birthdays", "more"] {
+            turnNews(to: "news.\(news)", in: app)
+            Thread.sleep(forTimeInterval: news == "errands" ? 4.2 : 1.2)
+            shot("Oscuro, \(news)")
+        }
+        app.terminate()
+        launch(["--whats-new=76", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        for news in ["look", "quietDay", "errands", "desk", "birthdays", "more"] {
+            turnNews(to: "news.\(news)", in: app)
+            Thread.sleep(forTimeInterval: 1.2)
+            shot("Letra grande, \(news)")
+        }
+        XCTAssertTrue(element("news.later").isHittable)
+    }
+}

@@ -105,8 +105,6 @@ final class RestedDayTests: XCTestCase {
         let decision = try XCTUnwrap(FocusDesk.decision(offer, tasks: [urgent, other], events: [], goals: [], rest: rest, now: at(8), calendar: calendar))
         XCTAssertEqual(decision.title, "Un día más liviano")
         XCTAssertEqual(decision.why, "Dormiste cuatro horas y media. Ordenar el escritorio puede esperar.")
-        XCTAssertEqual(DayBriefing.suggestion(offer, decision: decision, rest: rest, now: at(8), calendar: calendar),
-                       "Dormiste cuatro horas y media. Para que hoy sea más liviano, te conviene pasar a mañana la tarea que puede esperar.")
         other.done = true; urgent.priority = .media
         XCTAssertEqual(LighterDay.canWait([other, urgent], on: at(8), calendar: calendar).map(\.title), ["Entregar el informe"])
     }

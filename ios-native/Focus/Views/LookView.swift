@@ -8,6 +8,12 @@ final class FocusLook: ObservableObject {
     static let shared = FocusLook()
     @Published private(set) var palette: FocusPalette
     @Published private(set) var icon: FocusPalette
+    /// Cambia con el color solo donde lo ya dibujado no se pinta de nuevo por su cuenta, iOS 17 y 18: va en el `.id` de lo que
+    /// haya que dibujar otra vez.
+    var redraw: FocusPalette? {
+        if #available(iOS 26.0, *) { return nil }
+        return palette
+    }
     private let changeIcon: (String?) async throws -> Void
 
     init(changeIcon: @escaping (String?) async throws -> Void = { try await UIApplication.shared.setAlternateIconName($0) }) {
@@ -50,6 +56,7 @@ struct LookView: View {
             Section {
                 VStack(spacing: 22) {
                     FocusOrbits(size: 92)
+                        .id(look.redraw)
                         .accessibilityHidden(true)
                     LazyVGrid(columns: columns, spacing: 14) {
                         ForEach(FocusPalette.allCases) { colour($0) }
@@ -73,7 +80,7 @@ struct LookView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background { FocusAmbientBackground(intensity: 0.5) }
+        .background { FocusAmbientBackground(intensity: 0.5).id(look.redraw) }
         .navigationTitle("Color e ícono")
         .navigationBarTitleDisplayMode(.inline)
     }

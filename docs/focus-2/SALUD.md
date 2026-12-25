@@ -9,7 +9,7 @@
 
 Se lee y se calcula en el iPhone (`HealthReader` → `RestedDay`). No se guarda, no se sincroniza y no se envía al asistente ni a OpenAI. Está apagado hasta que la persona lo enciende en Ajustes › Sueño y ejercicio.
 
-**La conversación se le manda al asistente**, así que lo que se escribe ahí nunca dice cuánto durmió ni cuántas veces entrenó según Salud: la propuesta dice «puede esperar a mañana», y el motivo («Dormiste casi cinco horas») se calcula al mostrarlo en la pestaña Focus o al decirlo en voz alta. Lo mismo con las metas cuando la cuenta incluye algo de Salud (`Goals.Step.usesHealth`). Lo cuida `RestedDayTests`.
+**La conversación se le manda al asistente**, así que lo que se escribe ahí nunca dice cuánto durmió ni cuántas veces entrenó según Salud: la propuesta dice «puede esperar a mañana», y el motivo («Dormiste casi cinco horas») se calcula al mostrarlo en la pestaña Focus. Lo mismo con las metas cuando la cuenta incluye algo de Salud (`Goals.Step.usesHealth`). Lo cuida `RestedDayTests`.
 
 ## Cómo se enciende
 

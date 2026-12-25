@@ -10,13 +10,15 @@ final class FocusPaletteTests: XCTestCase {
     override func setUp() async throws { before = FocusPalette.saved }
     override func tearDown() async throws { FocusPalette.saved = before }
 
-    private func resolved(_ color: Color, _ palette: FocusPalette, dark: Bool) -> [CGFloat] {
+    /// Antes de iOS 26 cada color trae sus propios tonos: hay que pedirlos con ese ya puesto.
+    private func resolved(_ color: @autoclosure () -> Color, _ palette: FocusPalette, dark: Bool) -> [CGFloat] {
+        FocusPalette.saved = palette
         let traits = UITraitCollection { traits in
             traits.userInterfaceStyle = dark ? .dark : .light
             traits.focusPalette = palette
         }
         var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
-        UIColor(color).resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+        UIColor(color()).resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
         return [r, g, b]
     }
 
@@ -32,7 +34,8 @@ final class FocusPaletteTests: XCTestCase {
     func testEveryColourIsReadableInBothAppearances() {
         for palette in FocusPalette.allCases {
             for dark in [false, true] {
-                func seen(_ color: Color) -> [CGFloat] { resolved(color, palette, dark: dark) }
+                func seen(_ color: @autoclosure () -> Color) -> [CGFloat] { resolved(color(), palette, dark: dark) }
+                FocusPalette.saved = palette
                 let place = "\(palette.name), \(dark ? "oscuro" : "claro")"
                 for ground in [Theme.Colors.background, Theme.Colors.surface, Theme.Colors.surfaceHigh, Theme.Colors.surfaceTinted] {
                     XCTAssertGreaterThanOrEqual(contrast(seen(Theme.Colors.focusAccent), seen(ground)), 4.5, place)

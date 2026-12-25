@@ -8144,43 +8144,6 @@ final class FocusDataStore: ObservableObject {
         return "Anoté \(people.count) cumpleaños: \(people.map { "\($0.who), \(day($0))" }.joined(separator: "; ")). \(promise)"
     }
 
-    // MARK: - El día en voz alta
-
-    private static let toldMorningKey = "focus.v1.dayTold"
-
-    /// Su despertador sonó hace menos de una hora y hoy todavía no se le cuenta el día. Solo a quien lo pidió en Ajustes.
-    func shouldTellMorning(now: Date = NovaResponder.referenceNow, defaults: UserDefaults = .standard) -> Bool {
-        guard settings.tellsMorning == true, defaults.string(forKey: Self.toldMorningKey) != NovaTimeFormatter.formatISODate(from: now) else { return false }
-        return events.contains { DayBriefing.isWakeUp($0) && $0.status != .cancelled && (0..<3600).contains(now.timeIntervalSince($0.startTime)) }
-    }
-
-    func markMorningTold(now: Date = NovaResponder.referenceNow, defaults: UserDefaults = .standard) {
-        defaults.set(NovaTimeFormatter.formatISODate(from: now), forKey: Self.toldMorningKey)
-    }
-
-    /// Lo que se le cuenta ahora, y la propuesta que nombra al final. Todo sale de este iPhone.
-    func dayBriefing(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current)
-        -> (briefing: DayBriefing, proposal: (initiative: HilanteInitiative, decision: FocusDesk.Decision)?) {
-        let agenda = agendaWithSystemEvents, goals = goalProgress()
-        var said: (initiative: HilanteInitiative, decision: FocusDesk.Decision, text: String)?
-        // Con el día libre también cuenta la idea que se ve en Hoy.
-        let isFree = DayBriefing.agenda(agenda, from: now, day: calendar.startOfDay(for: now), calendar: calendar).isEmpty
-        for initiative in isFree ? quietDayProposals(now: now, calendar: calendar) : deskProposals(now: now, calendar: calendar) {
-            guard let decision = FocusDesk.decision(initiative, tasks: tasks, events: agenda, goals: goals, rest: rest, now: now, calendar: calendar),
-                  let text = DayBriefing.suggestion(initiative, decision: decision, rest: rest, now: now, calendar: calendar) else { continue }
-            said = (initiative, decision, text)
-            break
-        }
-        let birthdays = Dictionary(grouping: Birthdays.upcoming(birthdayBook.people, now: now, calendar: calendar).filter { $0.days <= 1 }, by: \.days)
-            .mapValues { $0.map(\.person.who) }
-        let briefing = DayBriefing.make(.init(name: personName, events: agenda, tasks: tasks, birthdays: birthdays,
-                                              suggestion: said.map { ($0.initiative.id, $0.text) }, mode: mode(on: now, calendar: calendar)),
-                                        now: now, calendar: calendar)
-        // Si dos cosas se cruzan, cuenta eso y no la propuesta.
-        let isTold = briefing.lines.contains { if case .suggestion = $0.kind { return true } else { return false } }
-        return (briefing, isTold ? said.map { ($0.initiative, $0.decision) } : nil)
-    }
-
     // MARK: - Modos
 
     /// El que está puesto, o el que empieza en unos días.

@@ -184,10 +184,8 @@ final class AssistantUpgradeTests: XCTestCase {
         XCTAssertTrue(WhatsNew.includesConnections(seen: 0))
         XCTAssertFalse(WhatsNew.includesConnections(seen: 63))
         XCTAssertTrue(WhatsNew.isPending(seen: 63))
-        let short = WhatsNewView.messages(name: "Sofía", seen: 63)
-        XCTAssertEqual(short.first, .text("Hola, Sofía. Focus se actualizó y esto es lo nuevo:"))
-        XCTAssertFalse(short.contains { if case .connector = $0 { true } else { false } })
-        XCTAssertTrue(WhatsNewView.messages(name: nil, seen: 0, connectors: [.todoist]).contains(.connector(.todoist)))
+        XCTAssertFalse(WhatsNewView.pages(seen: 63).contains { if case .connect = $0 { true } else { false } })
+        XCTAssertEqual(WhatsNewView.pages(seen: 0, connectors: [.todoist]).last, .connect([.todoist]), "Van al final")
     }
 
     /// Cada actualización cuenta lo suyo (pedido del dueño, 24-12-2026): sin su entrada, esta build no sale.
@@ -197,21 +195,34 @@ final class AssistantUpgradeTests: XCTestCase {
         let features = WhatsNew.releases.flatMap(\.features)
         XCTAssertEqual(Set(features).count, features.count, "Cada novedad se cuenta una vez")
         XCTAssertTrue(WhatsNew.releases.allSatisfy { !$0.features.isEmpty || $0.note != nil })
+        // Todas se pueden tocar: la que no tiene ejemplo propio usa el de todas.
+        XCTAssertTrue(features.allSatisfy { !$0.hint.isEmpty && !$0.symbol.isEmpty && $0.title.count <= 40 })
     }
 
     func testEachPersonSeesOnlyWhatTheyMissed() {
         func missed(_ build: Int) -> [WhatsNew.Feature] { WhatsNew.releases.filter { $0.build > build }.flatMap(\.features) }
         XCTAssertEqual(missed(77).suffix(8), [.modes, .errands, .desk, .birthdays, .topics, .opinions, .research, .bar])
         XCTAssertFalse(missed(78).contains(.bar))
-        for build in [74, 77, 78, 82] { XCTAssertEqual(WhatsNew.features(since: build), Array(missed(build).prefix(WhatsNew.limit)), "\(build)") }
-        XCTAssertTrue(WhatsNew.notes(since: 78).contains { $0.hasPrefix("Corregí las alarmas") }, "Una build que solo corrige algo también lo cuenta")
-        XCTAssertFalse(WhatsNew.notes(since: 79).contains { $0.hasPrefix("Corregí las alarmas") })
-        XCTAssertFalse(WhatsNew.features(since: 74).contains(.goals), "Quien se saltó varias ve lo más nuevo; lo demás queda en Ajustes")
-        XCTAssertTrue(WhatsNew.notes(since: 76).contains { $0.hasPrefix("Las alarmas insisten") })
-        XCTAssertEqual(WhatsNew.features(since: 76), WhatsNew.features(since: 75))
+        for build in [74, 77, 78, 82, 88] {
+            let shown = WhatsNew.features(since: build)
+            XCTAssertLessThanOrEqual(shown.count, WhatsNew.limit, "Con más páginas nadie llega al final")
+            XCTAssertEqual(shown + WhatsNew.more(since: build), missed(build), "Lo que no tiene página queda nombrado al final: \(build)")
+            let notes = WhatsNew.releases.filter { $0.build > build && !$0.isAside }.compactMap(\.note)
+            XCTAssertEqual(WhatsNew.notes(since: build), Array(notes.prefix(WhatsNew.notesLimit)), "\(build)")
+        }
         XCTAssertTrue(WhatsNew.features(since: WhatsNew.current).isEmpty)
         XCTAssertFalse(WhatsNew.isPending(seen: WhatsNew.current))
-        XCTAssertLessThanOrEqual(WhatsNew.features(since: 0).count, 8, "Más que eso no se lee")
-        XCTAssertFalse(WhatsNewView.messages(name: nil, seen: 77).contains { if case .text(let text) = $0 { text.contains("pantalla de bloqueo") } else { false } })
+        XCTAssertTrue(WhatsNewView.pages(seen: WhatsNew.current).isEmpty)
+        // Cada novedad va en su página, y lo demás junto en la última.
+        let pages = WhatsNewView.pages(seen: 76)
+        XCTAssertEqual(pages.count, WhatsNew.limit + 1)
+        XCTAssertEqual(pages.last, .more(WhatsNew.more(since: 76), WhatsNew.notes(since: 76)))
+    }
+
+    /// La nota que habla de las novedades mismas sale solo si no hay nada más que contar.
+    func testAnUpdateAlwaysHasSomethingToShow() throws {
+        let aside = try XCTUnwrap(WhatsNew.releases.first(where: \.isAside))
+        XCTAssertFalse(WhatsNew.notes(since: 88).contains(try XCTUnwrap(aside.note)))
+        for release in WhatsNew.releases { XCTAssertFalse(WhatsNewView.pages(seen: release.build - 1).isEmpty, "\(release.build)") }
     }
 }

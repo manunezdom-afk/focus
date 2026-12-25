@@ -664,7 +664,7 @@ struct OnboardingView: View {
 // MARK: - Ejemplo: de una frase a la agenda
 
 /// Hora de ejemplo con el formato del iPhone (12 o 24 horas).
-private func exampleClock(_ hour: Int, _ minute: Int = 0) -> String {
+func exampleClock(_ hour: Int, _ minute: Int = 0) -> String {
     let date = Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
     return date.formatted(.dateTime.hour().minute())
 }

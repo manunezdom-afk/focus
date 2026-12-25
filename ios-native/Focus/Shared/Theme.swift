@@ -9,9 +9,9 @@ enum Theme {
         static let surface = adaptive(light: 0xFFFFFF, dark: 0x191F2F)
         static let surfaceL1 = surface
         static let surfaceElevated = surface
-        static let surfaceHigh = chosen(\.quiet)
-        static let surfaceL2 = surfaceHigh
-        static let surfaceTinted = chosen(\.tint)
+        static var surfaceHigh: Color { chosen.quiet }
+        static var surfaceL2: Color { surfaceHigh }
+        static var surfaceTinted: Color { chosen.tint }
         static let border = adaptive(light: 0xDAE1F0, dark: 0x36425C)
         static let borderEmphasis = Color(uiColor: .separator)
         static let borderHairline = border
@@ -22,21 +22,20 @@ enum Theme {
         static let textQuaternary = Color(uiColor: .tertiaryLabel)
 
         // El color que la persona eligió: `FocusPalette`.
-        static let focusAccent = chosen(\.accent)
-        static let accentGradient = LinearGradient(colors: [focusAccent, novaAccent], startPoint: .topLeading, endPoint: .bottomTrailing)
+        static var focusAccent: Color { chosen.accent }
+        static var accentGradient: LinearGradient { LinearGradient(colors: [focusAccent, novaAccent], startPoint: .topLeading, endPoint: .bottomTrailing) }
         // Saturated fills keep white button labels legible in either appearance.
-        static let actionGradient = LinearGradient(colors: [chosen { ($0.action.0, $0.action.0) }, chosen { ($0.action.1, $0.action.1) }],
-                                                   startPoint: .leading, endPoint: .trailing)
-        static let actionFill = chosen { ($0.action.0, $0.action.0) }
-        static let textOnAccent = chosen { (0xFFFFFF, $0.ink) }
-        static let ambientBlue = chosen(\.glow)
-        static let ambientIris = chosen(\.halo)
-        static let focusAccentSoft = focusAccent.opacity(0.10)
-        static let focusAccentHover = focusAccent
-        static let novaAccent = chosen(\.second)
-        static let novaAccentSoft = focusAccentSoft
-        static let novaAccentDeep = focusAccent
-        static let novaElectric = focusAccent
+        static var actionGradient: LinearGradient { LinearGradient(colors: [chosen.action, chosen.actionEnd], startPoint: .leading, endPoint: .trailing) }
+        static var actionFill: Color { chosen.action }
+        static var textOnAccent: Color { chosen.ink }
+        static var ambientBlue: Color { chosen.glow }
+        static var ambientIris: Color { chosen.halo }
+        static var focusAccentSoft: Color { focusAccent.opacity(0.10) }
+        static var focusAccentHover: Color { focusAccent }
+        static var novaAccent: Color { chosen.second }
+        static var novaAccentSoft: Color { focusAccentSoft }
+        static var novaAccentDeep: Color { focusAccent }
+        static var novaElectric: Color { focusAccent }
         static let novaHalo = Color.clear
 
         static let success = adaptive(light: 0x187344, dark: 0x7AD6AA)
@@ -45,10 +44,10 @@ enum Theme {
         static let warningSoft = warning.opacity(0.10)
         static let danger = adaptive(light: 0xBB3344, dark: 0xFF97A6)
         static let dangerSoft = danger.opacity(0.10)
-        static let info = focusAccent
-        static let infoSoft = focusAccentSoft
+        static var info: Color { focusAccent }
+        static var infoSoft: Color { focusAccentSoft }
 
-        static let sectionFoco = focusAccent
+        static var sectionFoco: Color { focusAccent }
         // Cada tipo de actividad tiene su propio tono para que la línea de la
         // agenda distinga de un vistazo fútbol, familia, trabajo o descanso.
         // «Personal» lleva el café: es el tipo de lo cotidiano (buscar a alguien,
@@ -67,24 +66,24 @@ enum Theme {
         static let modalShadow = Color.clear
 
         // Source-compatible aliases for components being retired.
-        static let focusDeepGradient = actionGradient
-        static let novaPrismGradient = flat(focusAccent)
-        static let novaGradient = flat(focusAccent)
+        static var focusDeepGradient: LinearGradient { actionGradient }
+        static var novaPrismGradient: LinearGradient { flat(focusAccent) }
+        static var novaGradient: LinearGradient { flat(focusAccent) }
         static let heroSunsetGradient = flat(surface)
         static let dangerMeltGradient = flat(danger)
         static let ambientCalmRadial = RadialGradient(colors: [.clear, .clear], center: .center, startRadius: 0, endRadius: 1)
         static let novaChatBackground = flat(background)
         static let novaChatHalo = ambientCalmRadial
         static let novaGlassFill = surface
-        static let novaGlassUserFill = focusAccentSoft
+        static var novaGlassUserFill: Color { focusAccentSoft }
         static let novaGlassStroke = border
-        static let novaGlassStrokeEmphasis = focusAccent
+        static var novaGlassStrokeEmphasis: Color { focusAccent }
         static let novaTextOnDark = textPrimary
         static let novaTextOnDarkSecondary = textSecondary
         static let novaTextOnDarkTertiary = textTertiary
-        static let novaLabelOnDark = focusAccent
+        static var novaLabelOnDark: Color { focusAccent }
         static let novaGlow = Color.clear
-        static let novaSendGradient = flat(focusAccent)
+        static var novaSendGradient: LinearGradient { flat(focusAccent) }
 
         private static func rgb(_ value: UInt) -> UIColor {
             UIColor(red: CGFloat((value >> 16) & 0xFF) / 255,
@@ -92,12 +91,36 @@ enum Theme {
                     blue: CGFloat(value & 0xFF) / 255, alpha: 1)
         }
 
-        /// Un tono del color elegido. Se resuelve al dibujar: al elegir otro, cambia en el momento.
-        private static func chosen(_ pick: @escaping (FocusPalette.Tones) -> (light: Int, dark: Int)) -> Color {
-            Color(uiColor: UIColor { traits in
-                let tone = pick(traits.focusPalette.tones)
-                return FocusPalette.rgb(traits.userInterfaceStyle == .dark ? tone.dark : tone.light)
-            })
+        /// Los tonos del color elegido. Desde iOS 26 se resuelven al dibujar y cambian solos con la pantalla. Antes, SwiftUI
+        /// guarda para siempre lo que resolvió para cada `UIColor`: cada color trae los suyos y lo ya dibujado se dibuja otra
+        /// vez (`FocusLook.redraw`). Por eso los que dependen de él son `var` y no `let`.
+        private struct Chosen {
+            let accent, second, action, actionEnd, ink, glow, halo, tint, quiet: Color
+
+            /// `nil`: el que tenga puesto la pantalla.
+            init(_ palette: FocusPalette?) {
+                func tone(_ pick: @escaping (FocusPalette.Tones) -> (light: Int, dark: Int)) -> Color {
+                    Color(uiColor: UIColor { traits in
+                        let tone = pick((palette ?? traits.focusPalette).tones)
+                        return FocusPalette.rgb(traits.userInterfaceStyle == .dark ? tone.dark : tone.light)
+                    })
+                }
+                accent = tone(\.accent)
+                second = tone(\.second)
+                action = tone { ($0.action.0, $0.action.0) }
+                actionEnd = tone { ($0.action.1, $0.action.1) }
+                ink = tone { (0xFFFFFF, $0.ink) }
+                glow = tone(\.glow)
+                halo = tone(\.halo)
+                tint = tone(\.tint)
+                quiet = tone(\.quiet)
+            }
+        }
+        private static let live = Chosen(nil)
+        private static let fixed = Dictionary(uniqueKeysWithValues: FocusPalette.allCases.map { ($0, Chosen($0)) })
+        private static var chosen: Chosen {
+            if #available(iOS 26.0, *) { return live }
+            return fixed[FocusPalette.current] ?? live
         }
 
         static func adaptive(light: UInt, dark: UInt) -> Color {

@@ -34,6 +34,19 @@ class FocusUITestCase: XCTestCase {
         at(down ? 0.52 : 0.24).press(forDuration: 0.05, thenDragTo: at(down ? 0.24 : 0.52), withVelocity: .default, thenHoldForDuration: 0.1)
     }
 
+    /// Pasa las páginas de las novedades hasta que aparece algo.
+    func turnNews(to id: String, in app: XCUIApplication, line: UInt = #line) {
+        let wanted = app.descendants(matching: .any).matching(identifier: id).firstMatch, next = app.buttons["news.next"]
+        // Primero saluda: antes de eso no hay página que mirar.
+        XCTAssertTrue(app.buttons["news.close"].waitForExistence(timeout: 30), "No se abrieron las novedades", line: line)
+        for _ in 0..<12 {
+            if wanted.waitForExistence(timeout: 1.5) { return }
+            guard next.exists else { break }
+            next.tap()
+        }
+        XCTFail("No llegó a \(id)", line: line)
+    }
+
     /// La pestaña Focus abre en lo que tiene para la persona; la conversación está a un toque.
     func openConversation(in app: XCUIApplication, line: UInt = #line) {
         let tab = app.tabBars.buttons["Focus"], back = app.buttons["nova.back"], chat = app.buttons["desk.conversation"]
@@ -229,10 +242,12 @@ final class FocusCoreFlowTests: FocusUITestCase {
             name.typeText(text)
             element("topics.add").tap()
         }
+        // En un iPhone SE con el teclado abierto la lista queda más arriba: el aviso se ve igual.
         follow("Universidad Católica", "equipo")
-        XCTAssertTrue(element("topics.row.Universidad Católica").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("topics.added").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("topics.added").label.contains("Universidad Católica"))
         follow("Bad Bunny", "artista")
-        XCTAssertTrue(element("topics.row.Bad Bunny").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("topics.added").waitForExistence(timeout: 20))
         follow("mi diabetes", "otro")
         XCTAssertTrue(element("topics.problem").waitForExistence(timeout: 20))
         screenshot("Temas 2: dos temas y uno que no")
@@ -1357,10 +1372,11 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--whats-new", "--connections-preview"]
         app.launch()
-        XCTAssertTrue(element("news.choose").waitForExistence(timeout: 20))
-        XCTAssertTrue(element("news.later").isHittable, "Se puede cerrar desde el primer momento")
+        XCTAssertTrue(element("news.next").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("news.close").isHittable, "Se puede cerrar desde la primera")
+        turnNews(to: "news.choose", in: app)
         let todoist = element("news.todoist")
-        XCTAssertTrue(todoist.waitForExistence(timeout: 20), "Los mensajes llegan solos")
+        XCTAssertTrue(todoist.waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Tú eliges cuáles'")).firstMatch.waitForExistence(timeout: 20))
         screenshot("Novedades")
         XCTAssertFalse(element("news.gmail").exists, "Gmail no se anuncia hasta que funcione")

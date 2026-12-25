@@ -120,14 +120,13 @@ final class CaptureDockUITests: FocusUITestCase {
     /// Quien se saltó algunas ve solo lo de esas, con lo que corrigieron; lo demás queda en Ajustes.
     func testTheNewsTellOnlyWhatIsNew() {
         launch(["--home-preview=one", "--whats-new=83"])
-        XCTAssertTrue(element("news.desk").waitForExistence(timeout: 30), app.debugDescription)
-        for news in ["voice", "quietDay", "modes", "errands"] { XCTAssertTrue(element("news.\(news)").exists, news) }
+        for news in ["look", "quietDay", "modes", "errands", "desk", "more"] { turnNews(to: "news.\(news)", in: app) }
         XCTAssertFalse(element("news.birthdays").exists)
         XCTAssertFalse(element("news.choose").exists, "No hay nada que elegir")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'ya no va a tirones'")).firstMatch.waitForExistence(timeout: 20))
-        screenshot("Novedades de esta actualización")
-        app.buttons["Entendido"].tap()
-        XCTAssertTrue(isGone(element("news.desk")))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'ya no va a tirones'")).firstMatch.exists)
+        screenshot("Novedades, lo que se corrigió")
+        element("news.later").tap()
+        XCTAssertTrue(isGone(element("news.more")))
         element("today.settings").tap()
         XCTAssertTrue(element("settings.close").waitForExistence(timeout: 20))
         let row = element("settings.news")
@@ -137,8 +136,12 @@ final class CaptureDockUITests: FocusUITestCase {
         for _ in 1...20 { Thread.sleep(forTimeInterval: 0.3); if row.frame == last { break }; last = row.frame }
         row.tap()
         // Lo más nuevo va arriba; lo de antes no existe hasta que se llega a ello.
-        XCTAssertTrue(element("history.voice").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(element("history.quietDay").waitForExistence(timeout: 20), app.debugDescription)
         screenshot("Novedades en Ajustes")
+        element("history.quietDay").tap()
+        XCTAssertTrue(element("news.quietDay").waitForExistence(timeout: 20), "Ahí se vuelve a ver su ejemplo")
+        element("news.later").tap()
+        XCTAssertTrue(isGone(element("news.quietDay")))
         for _ in 1...12 where !element("history.goals").exists { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(element("history.goals").exists, "Ahí queda también lo de antes")
     }

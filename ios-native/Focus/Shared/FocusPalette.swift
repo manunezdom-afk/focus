@@ -85,8 +85,13 @@ enum FocusPalette: String, CaseIterable, Identifiable {
     /// Los widgets leen el mismo valor.
     static var saved: FocusPalette {
         get { (WidgetBridge.defaults?.string(forKey: key)).flatMap(FocusPalette.init(rawValue:)) ?? .blue }
-        set { WidgetBridge.defaults?.set(newValue.rawValue, forKey: key) }
+        set {
+            WidgetBridge.defaults?.set(newValue.rawValue, forKey: key)
+            current = newValue
+        }
     }
+    /// El mismo, a mano: `Theme` lo pregunta cada vez que dibuja algo en iOS 17 y 18.
+    private(set) static var current = saved
 }
 
 // MARK: - Que cambie en vivo

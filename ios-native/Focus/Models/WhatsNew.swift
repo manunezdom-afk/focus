@@ -1,11 +1,12 @@
 import Foundation
 
-/// Lo que cambió en cada actualización, contado por Focus. Se muestra una vez, al abrir la app ya
-/// actualizada, a quien ya la usaba; quien recién llega ve la bienvenida. Después queda en
-/// Ajustes › Novedades.
+/// Lo que cambió en cada actualización. Se muestra una vez, al abrir la app ya actualizada, a quien ya la
+/// usaba, con un ejemplo que se mueve y se toca por cada novedad (`NewsScenes.swift`); quien recién llega ve
+/// la bienvenida. Después queda en Ajustes › Novedades.
 ///
 /// **Cada build que se reparte agrega aquí su entrada** (pedido del dueño, 24-12-2026). Si falta,
-/// `testEveryBuildTellsWhatChanged` falla.
+/// `testEveryBuildTellsWhatChanged` falla. Una novedad sin ejemplo propio usa el de todas: su símbolo entre
+/// las órbitas, que responde al tocarlo.
 @MainActor
 enum WhatsNew {
     struct Release: Identifiable {
@@ -13,16 +14,18 @@ enum WhatsNew {
         let build: Int
         /// Vacío si la build solo corrige algo: lo cuenta la nota.
         var features: [Feature] = []
-        /// Algo más que contar, sin su propia tarjeta.
+        /// Algo más que contar, sin su propia página.
         var note: String?
+        /// La nota habla de las novedades mismas: a quien tiene otras por ver no hace falta contárselo.
+        var isAside = false
         var id: Int { build }
     }
 
     /// De lo más nuevo a lo más viejo.
     static let releases = [
+        Release(build: 90, note: "Cada vez que Focus se actualice, lo nuevo llega así: con un ejemplo que se mueve y que puedes tocar. Y saqué la voz que leía tu día.", isAside: true),
         Release(build: 89, features: [.look]),
-        Release(build: 88, features: [.voice],
-                note: "Además, la barra que se mueve mientras busco algo ya no va a tirones, y el despertador que ya sonó no queda como vencido en Hoy."),
+        Release(build: 88, note: "La barra que se mueve mientras busco algo ya no va a tirones, y el despertador que ya sonó no queda como vencido en Hoy."),
         Release(build: 87, features: [.quietDay]),
         Release(build: 86, features: [.modes]),
         Release(build: 85, features: [.errands]),
@@ -32,20 +35,19 @@ enum WhatsNew {
         Release(build: 81, features: [.opinions]),
         Release(build: 80, features: [.research]),
         Release(build: 79, note: "Corregí las alarmas: en algunos iPhone, la primera que me pedías no quedaba puesta. Y cuando te escribo durante el día, es con algo que puedas usar, no con datos curiosos."),
-        Release(build: 78, features: [.bar],
-                note: "Desde ahora te cuento qué cambió en cada actualización. También queda en Ajustes › Novedades."),
+        Release(build: 78, features: [.bar]),
         Release(build: 77, note: "Las alarmas insisten hasta que respondes, y si falta el permiso para que suenen, te lo digo. Además, si no tienes nada en la agenda, Hoy te lo dice primero."),
         Release(build: 75, features: [.goals, .style],
                 note: "Además, si una actividad tiene lugar, te aviso a qué hora salir según el tráfico: lo activas en Hoy. Puedes mandarme la foto de una invitación o de un horario y te propongo lo que tenga fecha. En la pantalla de bloqueo ves lo que estás haciendo y qué sigue, miro el pronóstico antes de recomendarte un día, y puedes hablarme con Siri, con el botón de acción o desde el Centro de control."),
     ]
 
-    enum Feature: String, Hashable {
-        case look, voice, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+    enum Feature: String, Hashable, Identifiable {
+        case look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        var id: String { rawValue }
 
         var title: String {
             switch self {
             case .look: return "Focus en tu color"
-            case .voice: return "Tu día en voz alta"
             case .quietDay: return "Ideas para un día libre"
             case .modes: return "Vacaciones o semana de pruebas"
             case .errands: return "Encárgame algo"
@@ -63,7 +65,6 @@ enum WhatsNew {
         var detail: String {
             switch self {
             case .look: return "Siete colores para la app y los widgets, y un ícono que haga juego en tu pantalla de inicio."
-            case .voice: return "En medio minuto te cuento qué tienes y qué conviene mover. Toca «Escuchar» en Hoy. En Ajustes puedes pedirme que te lo cuente al despertar."
             case .quietDay: return "Cuando no tienes nada en la agenda, Hoy te propone qué avanzar, te muestra lo que viene en la semana y te deja a un toque lo que puedes pedirme."
             case .modes: return "Elige un modo por unos días y cambio cuánto te escribo, a qué hora y sobre qué. Antes de tus pruebas te busco los ratos para estudiar. Está en Hoy, en el botón +, o dime «estoy de vacaciones hasta el domingo»."
             case .errands: return "Un regalo, un precio, un trámite: lo busco en internet, reviso cada página y te aviso cuando esté. También puedo avisarte si algo cambia. Está en la pestaña Focus, o me lo pides conversando."
@@ -81,7 +82,6 @@ enum WhatsNew {
         var symbol: String {
             switch self {
             case .look: return "paintpalette"
-            case .voice: return "speaker.wave.2"
             case .quietDay: return "sun.horizon"
             case .modes: return "beach.umbrella"
             case .errands: return "bag"
@@ -96,8 +96,30 @@ enum WhatsNew {
             }
         }
 
-        /// Lo demás ya está a la vista en las pestañas: ahí no hay nada que abrir.
-        var opensPage: Bool { [.look, .modes, .birthdays, .topics, .goals, .style].contains(self) }
+        /// Qué se puede hacer con su ejemplo.
+        var hint: String {
+            switch self {
+            case .look: return "Toca un color"
+            case .quietDay: return "Elige una"
+            case .modes: return "Toca un modo"
+            case .errands: return "Elige una opción"
+            case .desk: return "Decide tú"
+            case .birthdays: return "Toca el regalo"
+            case .topics: return "Elige qué seguir"
+            case .opinions: return "Dime qué te pareció"
+            case .research, .bar, .goals, .style: return "Tócalo"
+            }
+        }
+
+        /// Dónde se prueba de verdad. Lo demás ya está a la vista en las pestañas.
+        enum Place { case page, focusTab }
+        var place: Place? {
+            switch self {
+            case .look, .modes, .birthdays, .topics, .goals, .style: return .page
+            case .errands, .desk: return .focusTab
+            case .quietDay, .opinions, .research, .bar: return nil
+            }
+        }
     }
 
     /// La última build que tiene algo que contar.
@@ -105,17 +127,21 @@ enum WhatsNew {
     /// La que estrenó las conexiones: a quien viene de antes también se le cuentan.
     private static let connections = 63
     private static let key = "focus.v1.newsSeen"
-    /// Más tarjetas que estas no se leen: lo más viejo queda en Ajustes › Novedades.
-    static let limit = 8
+    /// Con más páginas que estas nadie llega al final: lo demás va junto en la última.
+    static let limit = 6
+    /// Y de las correcciones, las últimas.
+    static let notesLimit = 3
 
-    /// Lo que se perdió quien vio por última vez las novedades de la build `seen`.
-    static func features(since seen: Int) -> [Feature] {
-        Array(releases.filter { $0.build > seen }.flatMap(\.features).prefix(limit))
-    }
+    /// Lo que se perdió quien vio por última vez las novedades de la build `seen`: lo más nuevo primero.
+    private static func missed(since seen: Int) -> [Feature] { releases.filter { $0.build > seen }.flatMap(\.features) }
+    /// Lo que se muestra con su ejemplo.
+    static func features(since seen: Int) -> [Feature] { Array(missed(since: seen).prefix(limit)) }
+    /// Lo que no alcanzó: solo se nombra.
+    static func more(since seen: Int) -> [Feature] { Array(missed(since: seen).dropFirst(limit)) }
 
     static func notes(since seen: Int) -> [String] {
-        let shown = features(since: seen)
-        return releases.filter { $0.build > seen && $0.features.allSatisfy(shown.contains) }.compactMap(\.note)
+        let isAlone = missed(since: seen).isEmpty
+        return Array(releases.filter { $0.build > seen && (isAlone || !$0.isAside) }.compactMap(\.note).prefix(notesLimit))
     }
 
     static func isPending(seen: Int) -> Bool { seen < current }

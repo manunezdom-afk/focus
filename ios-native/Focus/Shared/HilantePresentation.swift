@@ -1076,13 +1076,6 @@ enum HilantePresentationFixture {
                 }
             }
         }
-        // Lo pidió en Ajustes, y su despertador sonó hace veinte minutos. Va después de `--home-preview`, que pone la hora y el día.
-        if args.contains("--ui-testing"), args.contains("--voice-morning"), !store.events.contains(where: { $0.alarm == true }) {
-            store.settings.tellsMorning = true
-            let rang = NovaResponder.referenceNow.addingTimeInterval(-20 * 60)
-            _ = store.addEvent(FocusEvent(title: "Despertar", startTime: rang, endTime: rang, section: .personal, isReminder: true, reminderOffsets: [0], alarm: true))
-            UserDefaults.standard.removeObject(forKey: "focus.v1.dayTold")
-        }
         guard args.contains("--ui-testing"), let flag = args.first(where: { $0.hasPrefix("--hilante-preview=") }),
               store.novaMessages.isEmpty else { return }
         let mode = String(flag.split(separator: "=").last ?? "")

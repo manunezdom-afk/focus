@@ -2,7 +2,7 @@ import Foundation
 
 /// Cómo durmió y cuánto se movió, según Salud. Se calcula en este iPhone y no sale de él: ni a nuestros
 /// servidores ni al asistente. Por eso nada de esto se escribe en la conversación, que sí se le manda: se dice
-/// en la pestaña Focus y en voz alta, en el momento.
+/// en la pestaña Focus, en el momento.
 struct RestedDay: Equatable {
     /// Horas dormidas anoche. `nil` si Salud no tiene nada de anoche.
     var slept: Double?
@@ -24,14 +24,23 @@ struct RestedDay: Equatable {
     /// «cinco horas y media», de a cuartos de hora: más exacto que eso no lo sabe ni el reloj.
     static func said(_ hours: Double) -> String {
         let quarters = Int((hours * 4).rounded()), whole = quarters / 4
-        let name = whole == 1 ? "una hora" : "\(DayBriefing.words(whole)) horas"
+        let name = whole == 1 ? "una hora" : "\(RestedDay.words(whole)) horas"
         switch quarters % 4 {
         case 1: return "\(name) y cuarto"
         case 2: return "\(name) y media"
-        case 3: return "casi \(whole + 1 == 1 ? "una hora" : "\(DayBriefing.words(whole + 1)) horas")"
+        case 3: return "casi \(whole + 1 == 1 ? "una hora" : "\(RestedDay.words(whole + 1)) horas")"
         default: return name
         }
     }
+
+    private static let speller: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "es_MX")
+        formatter.numberStyle = .spellOut
+        return formatter
+    }()
+
+    static func words(_ number: Int) -> String { speller.string(from: NSNumber(value: number)) ?? "\(number)" }
 
     /// Cuenta las horas dormidas de cada noche. El reloj y el iPhone anotan lo mismo a la vez: lo que se
     /// superpone vale una sola vez. Una noche va de las 18:00 a las 18:00; una siesta de la tarde no es la noche.
@@ -64,7 +73,7 @@ struct RestedDay: Equatable {
         let night = slept.map { "Anoche dormiste \(Self.said($0))" + (usual.map { "; lo tuyo son \(Self.said($0))" } ?? "") + "." } ?? "Salud no tiene nada de anoche."
         let week = Goals.week(of: now, calendar)
         let days = Set(workouts.filter { $0.span.duration >= RecordedWorkout.shortest && week.contains($0.span.start) }.map { calendar.startOfDay(for: $0.span.start) }).count
-        return days == 0 ? night : "\(night) Esta semana entrenaste \(days == 1 ? "un día" : "\(DayBriefing.words(days)) días")."
+        return days == 0 ? night : "\(night) Esta semana entrenaste \(days == 1 ? "un día" : "\(RestedDay.words(days)) días")."
     }
 }
 
@@ -86,7 +95,7 @@ enum LighterDay {
         let waiting = canWait(tasks, on: now, calendar: calendar)
         guard let first = waiting.first else { return nil }
         let isOne = waiting.count == 1
-        let what = isOne ? "\(SpokenTitle(first.title).cited) puede" : "Hay \(DayBriefing.words(waiting.count)) tareas que pueden"
+        let what = isOne ? "\(SpokenTitle(first.title).cited) puede" : "Hay \(RestedDay.words(waiting.count)) tareas que pueden"
         // Sin decir cuánto durmió: esto queda en la conversación.
         return HilanteInitiative(id: id(now), kind: .rest,
                                  message: "\(what) esperar a mañana. ¿\(isOne ? "La" : "Las") paso para que hoy sea más liviano?",

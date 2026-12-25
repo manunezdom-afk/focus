@@ -8,6 +8,8 @@ struct AjustesView: View {
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var nav: NavigationCoordinator
     @ObservedObject private var look = FocusLook.shared
+    /// El color con que se dibujó esta lista.
+    @State private var painted = FocusLook.shared.redraw
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
@@ -70,13 +72,13 @@ struct AjustesView: View {
             adviceSection
             habitsSection
             calendarSection
-            voiceSection
             appearanceSection
             privacySection
             aboutFocusSection
         }
         .scrollContentBackground(.hidden)
         .background { FocusAmbientBackground(intensity: 0.3) }
+        .id(painted)
         .tint(Theme.Colors.focusAccent)
         .navigationTitle("Ajustes")
         .navigationBarTitleDisplayMode(.inline)
@@ -665,23 +667,6 @@ struct AjustesView: View {
         }
     }
 
-    /// Escuchar el día en vez de leerlo.
-    private var voiceSection: some View {
-        Section {
-            NavigationLink { DayVoiceSettings() } label: { Text("Voz") }
-                .accessibilityIdentifier("settings.voice")
-            Toggle("Contarme el día al empezar", isOn: Binding(
-                get: { store.settings.tellsMorning == true },
-                set: { value in store.updateSettings { $0.tellsMorning = value ? true : nil } }
-            ))
-            .accessibilityIdentifier("settings.tellsMorning")
-        } header: {
-            Text("Tu día en voz alta")
-        } footer: {
-            Text("Al tocar el resumen de la mañana, o al abrir Focus después de tu despertador. Sin esto, toca «Escuchar» en Hoy.")
-        }
-    }
-
     private var appearanceSection: some View {
         Section("Apariencia") {
             Picker("Tema", selection: Binding(
@@ -691,7 +676,8 @@ struct AjustesView: View {
                 ForEach(AppearancePreference.allCases) { Text($0.displayName).tag($0) }
             }
             .accessibilityIdentifier("settings.appearance")
-            NavigationLink { LookView() } label: { LabeledContent("Color e ícono", value: look.palette.name) }
+            // Al volver, no antes: dibujar esta lista otra vez cierra lo que se abrió desde ella.
+            NavigationLink { LookView().onDisappear { painted = look.redraw } } label: { LabeledContent("Color e ícono", value: look.palette.name) }
                 .accessibilityIdentifier("settings.look")
         }
     }

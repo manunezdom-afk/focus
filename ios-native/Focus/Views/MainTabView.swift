@@ -76,12 +76,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published var showNews = false
     /// La hoja de los modos, y el que aparece elegido.
     @Published var modeSheet: ModeSheet?
-    /// El día, contado en voz alta.
-    @Published var showsDayVoice = false
     /// Entró por un aviso, un widget o un enlace, o ya está escribiendo: no se le interrumpe.
-    private(set) var cameForSomething = false { didSet { if cameForSomething { lastPurpose = Date() } } }
-    /// Cuándo fue lo último de eso.
-    private(set) var lastPurpose: Date?
+    private(set) var cameForSomething = false
     /// Sube cada vez que se abre la pestaña Focus, aunque ya estuviera a la vista.
     @Published private(set) var novaOpenings = 0
     /// En la pestaña Focus: se ve la conversación. Si no, lo que Focus tiene para la persona.
@@ -101,7 +97,6 @@ final class NavigationCoordinator: ObservableObject {
         showSettings = false
         showNews = false
         modeSheet = nil
-        showsDayVoice = false
     }
 
     func openNova(prompt: String? = nil, segment: NovaSegment? = nil) {
@@ -113,10 +108,15 @@ final class NavigationCoordinator: ObservableObject {
         conversing = true
     }
 
-    func openErrands() {
+    /// «Probar», desde las novedades, lo que vive en la pestaña Focus.
+    func openDesk() {
         clearTheWay()
         selectedTab = .nova
         conversing = false
+    }
+
+    func openErrands() {
+        openDesk()
         errandOpenings += 1
     }
 
@@ -236,32 +236,13 @@ private struct OutsideAsks: ViewModifier {
     }
 }
 
-/// Quien lo pidió en Ajustes escucha su día al abrir Focus después del despertador: una vez, y nunca encima de lo que vino a hacer.
-private struct MorningVoice: ViewModifier {
-    @EnvironmentObject private var store: FocusDataStore
-    @Environment(\.scenePhase) private var scenePhase
-    let nav: NavigationCoordinator
-
-    func body(content: Content) -> some View {
-        content.task(id: scenePhase) {
-            guard scenePhase == .active else { return }
-            let opened = Date()
-            // Que se alcance a ver Hoy, y a saber si entró por un aviso.
-            try? await Task.sleep(for: .seconds(0.9))
-            guard !Task.isCancelled, nav.selectedTab == .miDia, !nav.showSettings, !nav.showNews, nav.modeSheet == nil,
-                  nav.lastPurpose.map({ $0 < opened }) != false, store.shouldTellMorning() else { return }
-            store.markMorningTold()
-            nav.showsDayVoice = true
-        }
-    }
-}
-
 struct MainTabView: View {
     @EnvironmentObject private var store: FocusDataStore
     @StateObject private var nav = NavigationCoordinator()
     @StateObject private var toast = ToastManager()
     @ObservedObject private var notificationService = LocalNotificationService.shared
     @ObservedObject private var deepLinks = DeepLinkInbox.shared
+    @ObservedObject private var look = FocusLook.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var newsSeen = 0
 
@@ -311,18 +292,22 @@ struct MainTabView: View {
             }
             TabView(selection: $nav.selectedTab) {
                 MiDiaView()
+                    .id(look.redraw)
                     .tabItem { Label("Hoy", systemImage: "sun.max") }
                     .tag(MainTab.miDia)
                     .accessibilityIdentifier("tab.hoy")
                 TareasView()
+                    .id(look.redraw)
                     .tabItem { Label("Tareas", systemImage: "checklist") }
                     .tag(MainTab.tareas)
                     .accessibilityIdentifier("tab.tareas")
                 CalendarioView()
+                    .id(look.redraw)
                     .tabItem { Label("Agenda", systemImage: "calendar") }
                     .tag(MainTab.calendario)
                     .accessibilityIdentifier("tab.agenda")
                 NovaView()
+                    .id(look.redraw)
                     .tabItem { Label { Text(AssistantBrand.displayName) } icon: { Image("OrbitalMark") } }
                     .badge((store.unreadDayNote == nil ? 0 : 1) + store.unseenErrands)
                     .tag(MainTab.nova)
@@ -342,15 +327,10 @@ struct MainTabView: View {
                 .environmentObject(toast)
 
         }
-        .sheet(isPresented: $nav.showNews) { 
+        .sheet(isPresented: $nav.showNews) {
             // El calendario ya se podía conectar antes: a quien lo tiene no se le anuncia.
             WhatsNewView(name: store.personName, seen: newsSeen, connectors: WhatsNew.includesConnections(seen: newsSeen) ? Connector.available.filter { $0 != .calendar || !store.showsPhoneCalendar } : [])
                 .environmentObject(nav)
-        }
-        .sheet(isPresented: $nav.showsDayVoice) {
-            NavigationStack { DayVoiceView() }
-                .environmentObject(nav)
-                .presentationDragIndicator(.visible)
         }
         .sheet(item: $nav.modeSheet) { sheet in
             NavigationStack {
@@ -402,12 +382,6 @@ struct MainTabView: View {
         .onChange(of: store.unreadDayNote?.id) { _, id in
             if id != nil, nav.selectedTab == .nova { store.markDayNotesRead() }
         }
-        .onChange(of: notificationService.pendingDayTap, initial: true) { _, tap in
-            guard let tap else { return }
-            notificationService.pendingDayTap = nil
-            nav.openEvent(nil, events: [])
-            if tap.listens || store.settings.tellsMorning == true, tap.owner == store.widgetOwner { nav.showsDayVoice = true }
-        }
         .onChange(of: notificationService.pendingEventTap, initial: true) { _, tap in
             guard let tap else { return }
             notificationService.pendingEventTap = nil
@@ -415,7 +389,6 @@ struct MainTabView: View {
         }
         .modifier(AssistantAnnouncements())
         .modifier(OutsideAsks(nav: nav))
-        .modifier(MorningVoice(nav: nav))
         .onChange(of: deepLinks.pending, initial: true) { _, link in
             guard let link else { return }
             deepLinks.pending = nil

@@ -1,82 +1,77 @@
 import SwiftUI
 
-/// Lo nuevo de una actualización, contado por Focus: sus mensajes llegan de a uno, como en la
-/// conversación. Se muestra una vez y se puede cerrar en cualquier momento.
+/// Lo nuevo de una actualización: una página por novedad, con un ejemplo que se mueve y se toca (`NewsScene`).
+/// Sale una vez, apenas se abre Focus ya actualizado, y se puede cerrar en cualquier momento.
 struct WhatsNewView: View {
     typealias Feature = WhatsNew.Feature
 
-    let name: String?
-    /// Las últimas novedades que vio.
-    let seen: Int
-    /// Lo que se anuncia. Queda fijo mientras la hoja está abierta, aunque se conecte algo.
-    @State private var connectors: [Connector]
+    enum Page: Hashable {
+        case feature(Feature)
+        /// Lo que no alcanzó a tener página, y lo que se corrigió.
+        case more([Feature], [String])
+        case connect([Connector])
+    }
+
+    enum Step: Hashable { case all, one(Connector), feature(Feature) }
+
+    private let name: String?
+    /// Se arma una vez: lo que se anuncia queda fijo mientras está abierta, aunque se conecte algo.
+    @State private var pages: [Page]
+    @State private var current: Page?
+    /// Al abrirse sola saluda. Desde Ajustes no: ahí nadie llega recién.
+    @State private var greets: Bool
+    private let isRecap: Bool
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var nav: NavigationCoordinator
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var connections = ConnectionsStore.shared
-    @State private var shown = 0
-    @State private var typing = false
-    /// Mientras los mensajes llegan de a uno, la lista baja con ellos.
-    @State private var follows = true
+    @ObservedObject private var look = FocusLook.shared
+    @State private var isOpen = false
     @State private var path: [Step] = []
 
     init(name: String?, seen: Int, connectors: [Connector] = []) {
+        let pages = Self.pages(seen: seen, connectors: connectors)
         self.name = name
-        self.seen = seen
-        _connectors = State(initialValue: connectors)
+        isRecap = false
+        _pages = State(initialValue: pages)
+        _current = State(initialValue: pages.first)
+        _greets = State(initialValue: true)
     }
 
-    enum Step: Hashable { case all, one(Connector), feature(Feature) }
-
-    enum Message: Hashable {
-        case text(String)
-        case feature(Feature)
-        case connector(Connector)
+    /// Para volver a ver algo que ya se contó.
+    init(name: String?, again features: [Feature]) {
+        self.name = name
+        isRecap = true
+        _pages = State(initialValue: features.map(Page.feature))
+        _current = State(initialValue: features.first.map(Page.feature))
+        _greets = State(initialValue: false)
     }
 
-    static func messages(name: String?, seen: Int, connectors: [Connector] = []) -> [Message] {
-        var all: [Message] = [.text("\(name.map { "Hola, \($0)" } ?? "Hola"). Focus se actualizó y esto es lo nuevo:")]
-        all += WhatsNew.features(since: seen).map(Message.feature)
-        all += WhatsNew.notes(since: seen).map(Message.text)
-        guard !connectors.isEmpty else { return all }
-        all.append(.text("Y puedes conectarme con las apps que ya usas. Tú eliges cuáles: solo leo, nunca cambio nada ahí."))
-        return all + connectors.map(Message.connector)
+    static func pages(seen: Int, connectors: [Connector] = []) -> [Page] {
+        let more = WhatsNew.more(since: seen), notes = WhatsNew.notes(since: seen)
+        return WhatsNew.features(since: seen).map(Page.feature)
+            + (more.isEmpty && notes.isEmpty ? [] : [.more(more, notes)])
+            + (connectors.isEmpty ? [] : [.connect(connectors)])
     }
 
-    private var messages: [Message] { Self.messages(name: name, seen: seen, connectors: connectors) }
+    private var position: Int { current.flatMap(pages.firstIndex) ?? 0 }
+    /// Solo hay correcciones que contar: ocupa toda la pantalla, con las novedades anteriores a mano.
+    private var isAlone: Bool { if pages.count == 1, case .more = pages.first { return true } else { return false } }
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        // Las órbitas se abren al llegar y se mueven mientras escribe.
-                        FocusOrbits(size: 52, spread: typing ? 62 : 38)
-                            .animation(.spring(response: 0.7, dampingFraction: 0.6), value: typing)
-                            .padding(.bottom, 4)
-                            .accessibilityHidden(true)
-                        ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
-                            if index < shown { bubble(message).id(index).transition(arrival) }
-                        }
-                        if typing { TypingDots().transition(.opacity).id("typing") }
-                        Color.clear.frame(height: 1).id("end")
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 24)
-                }
-                .contentShape(Rectangle())
-                // Quien no quiere esperar toca la pantalla y ve todo.
-                .simultaneousGesture(TapGesture().onEnded { finish() })
-                .onChange(of: shown) { _, _ in
-                    guard follows else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { proxy.scrollTo("end", anchor: .bottom) }
+            ZStack {
+                if greets {
+                    hello.transition(reduceMotion ? .opacity : .scale(scale: 1.12).combined(with: .opacity))
+                } else {
+                    tour.transition(reduceMotion ? .opacity : .offset(y: 40).combined(with: .opacity))
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { actions }
-            .background { FocusAmbientBackground() }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { FocusAmbientBackground().id(look.redraw) }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Step.self) { step in
                 switch step {
@@ -91,61 +86,196 @@ struct WhatsNewView: View {
                 }
             }
         }
-        .task { await play() }
-        // Ya eligió: al volver encuentra todo escrito, y no sigue vibrando desde otra pantalla.
-        .onChange(of: path) { _, next in if !next.isEmpty { finish() } }
+        .task { await greet() }
+        .onChange(of: current) { old, _ in if old != nil { HapticManager.shared.tick() } }
     }
 
-    private var arrival: AnyTransition {
-        reduceMotion ? .opacity : .offset(x: -18, y: 14).combined(with: .scale(scale: 0.9, anchor: .topLeading)).combined(with: .opacity)
+    // MARK: El saludo
+
+    private var hello: some View {
+        VStack(spacing: 28) {
+            FocusOrbits(size: 124, spread: isOpen ? 38 : 90)
+                .scaleEffect(isOpen ? 1 : 0.5)
+                .accessibilityHidden(true)
+            VStack(spacing: 6) {
+                Text(name.map { "Hola, \($0)" } ?? "Hola").font(.largeTitle.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
+                Text("Focus se actualizó").font(.title3).foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .multilineTextAlignment(.center)
+            .opacity(isOpen ? 1 : 0)
+            .offset(y: isOpen ? 0 : 16)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        // Quien no quiere esperar toca la pantalla.
+        .onTapGesture { start() }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("news.hello")
+    }
+
+    private func greet() async {
+        guard greets else { return }
+        // Con VoiceOver o sin movimiento no hay nada que esperar: el saludo va escrito arriba de la primera.
+        guard !reduceMotion, !voiceOver else { return greets = false }
+        withAnimation(.spring(response: 0.8, dampingFraction: 0.62)) { isOpen = true }
+        HapticManager.shared.tick()
+        try? await Task.sleep(for: .seconds(1.7))
+        start()
+    }
+
+    private func start() {
+        guard greets else { return }
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.88)) { greets = false }
+    }
+
+    // MARK: Las páginas
+
+    private var tour: some View {
+        VStack(spacing: 0) {
+            topBar
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(pages, id: \.self) { page in
+                        content(page)
+                            .containerRelativeFrame([.horizontal, .vertical])
+                            .scrollTransition(.interactive, axis: .horizontal) { view, phase in
+                                view
+                                    .scaleEffect(reduceMotion ? 1 : 1 - abs(phase.value) * 0.1)
+                                    .opacity(1 - abs(phase.value) * 0.6)
+                                    .rotation3DEffect(.degrees(reduceMotion ? 0 : phase.value * -14), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
+                            }
+                            .accessibilityHidden(page != current)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $current)
+            .scrollIndicators(.hidden)
+            .scrollDisabled(pages.count == 1)
+            bottomBar.id(look.redraw)
+        }
+    }
+
+    private func content(_ page: Page) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                switch page {
+                case .feature(let feature):
+                    stage { NewsScene(feature: feature, isActive: page == current && path.isEmpty) }
+                    words(feature.title, feature.detail, id: "news.\(feature.rawValue)")
+                case .more(let features, let notes):
+                    if isAlone {
+                        stage { NewsDeck(features: Self.latest) }
+                        words("Focus se actualizó", notes.joined(separator: "\n\n"), id: "news.notes")
+                    } else {
+                        more(features, notes)
+                    }
+                case .connect(let connectors):
+                    connect(connectors)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .padding(.bottom, 18)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
+    }
+
+    /// El ejemplo ocupa poco más de la mitad, y nunca menos de lo que necesita para verse entero.
+    private func stage<Scene: View>(@ViewBuilder _ scene: () -> Scene) -> some View {
+        scene().containerRelativeFrame(.vertical) { height, _ in min(max(height * 0.57, 280), 400) }
+    }
+
+    private func words(_ title: String, _ detail: String, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if position == 0, !isRecap, reduceMotion || voiceOver, !isAlone {
+                Text(name.map { "Hola, \($0). Focus se actualizó." } ?? "Focus se actualizó.").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
+            }
+            Text(title).font(.title.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(id)
+            Text(detail).font(.body).foregroundStyle(Theme.Colors.textSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
-    private func bubble(_ message: Message) -> some View {
-        switch message {
-        case .text(let text):
-            Text(text)
-                .font(.body)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        case .connector(let connector):
-            Button { path = [.one(connector)] } label: {
-                card(connector.symbol, Self.announcement(connector), connector.summary, opens: true)
+    private func more(_ features: [Feature], _ notes: [String]) -> some View {
+        Text("Y además").font(.title.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
+            .padding(.top, 14)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("news.more")
+        if !features.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(features, id: \.self) { feature in
+                    if feature != features.first { Divider().overlay(Theme.Colors.border.opacity(0.4)).padding(.leading, 38) }
+                    if feature.place == .page {
+                        Button { path = [.feature(feature)] } label: { line(feature.symbol, feature.title, opens: true) }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("news.\(feature.rawValue)")
+                    } else {
+                        line(feature.symbol, feature.title, opens: false)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("news.\(feature.rawValue)")
+                    }
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("news.\(connector.rawValue)")
-        case .feature(let feature) where feature.opensPage:
-            Button { path = [.feature(feature)] } label: {
-                card(feature.symbol, feature.title, feature.detail, opens: true)
+            .padding(.horizontal, 16)
+            .background(Theme.Colors.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        ForEach(notes, id: \.self) { note in
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.Colors.focusAccent).accessibilityHidden(true)
+                Text(note).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("news.\(feature.rawValue)")
-        case .feature(let feature):
-            card(feature.symbol, feature.title, feature.detail, opens: false)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("news.\(feature.rawValue)")
+            .padding(.horizontal, 4)
         }
     }
 
-    private func card(_ symbol: String, _ title: String, _ detail: String, opens: Bool) -> some View {
+    private func line(_ symbol: String, _ title: String, opens: Bool) -> some View {
         HStack(spacing: 14) {
-            IconBadge(symbol: symbol, tint: Theme.Colors.focusAccent, size: 40)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                Text(detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
-            }
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if opens { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary) }
+            Image(systemName: symbol).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent).frame(width: 24).accessibilityHidden(true)
+            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if opens { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary).accessibilityHidden(true) }
         }
-        .padding(14)
-        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.Colors.focusAccent.opacity(opens ? 0.35 : 0.15), lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.vertical, 8)
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func connect(_ connectors: [Connector]) -> some View {
+        words("Conéctame con tus apps", "Tú eliges cuáles: solo leo, nunca cambio nada ahí.", id: "news.connect").padding(.top, 14)
+        VStack(spacing: 10) {
+            ForEach(connectors) { connector in
+                Button { path = [.one(connector)] } label: {
+                    HStack(spacing: 14) {
+                        IconBadge(symbol: connector.symbol, tint: Theme.Colors.focusAccent, size: 40).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Self.announcement(connector)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                            Text(connector.summary).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary).accessibilityHidden(true)
+                    }
+                    .padding(14)
+                    .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("news.\(connector.rawValue)")
+            }
+        }
     }
 
     static func announcement(_ connector: Connector) -> String {
@@ -156,75 +286,125 @@ struct WhatsNewView: View {
         }
     }
 
-    private var actions: some View {
-        VStack(spacing: 6) {
-            if !connectors.isEmpty {
-                Button("Elegir qué conectar") { path = [.all] }
-                    .buttonStyle(FocusPrimaryButtonStyle())
-                    .accessibilityIdentifier("news.choose")
-                Button { dismiss() } label: {
-                    Text(connections.records.isEmpty && !store.showsPhoneCalendar ? "Ahora no" : "Listo").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+    // MARK: Las barras
+
+    private var topBar: some View {
+        HStack(spacing: 14) {
+            if pages.count > 1 {
+                HStack(spacing: 5) {
+                    ForEach(pages.indices, id: \.self) { index in
+                        Capsule().fill(Theme.Colors.textTertiary.opacity(0.28))
+                            .overlay(alignment: .leading) { Capsule().fill(Theme.Colors.focusAccent).scaleEffect(x: index <= position ? 1 : 0, anchor: .leading) }
+                            .clipShape(Capsule())
+                            .frame(height: 4)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("news.later")
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: position)
+                .accessibilityElement()
+                .accessibilityLabel("Novedad \(position + 1) de \(pages.count)")
             } else {
-                Button("Entendido") { dismiss() }
-                    .buttonStyle(FocusPrimaryButtonStyle())
-                    .accessibilityIdentifier("news.later")
+                Spacer(minLength: 0)
             }
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.Colors.textSecondary)
+                    .frame(width: 32, height: 32).background(Theme.Colors.surfaceHigh, in: Circle())
+                    .focusTapTarget(minWidth: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cerrar las novedades")
+            .accessibilityIdentifier("news.close")
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 12)
-        .padding(.bottom, 6)
-        .focusBottomFade()
+        .frame(maxWidth: 560)
+        .padding(.leading, 20).padding(.trailing, 14).padding(.top, 10)
     }
 
-    private func play() async {
-        guard shown == 0 else { return }
-        // Con VoiceOver o sin movimiento no hay nada que esperar.
-        guard !reduceMotion, !voiceOver else { return finish() }
-        for index in messages.indices {
-            guard shown == index, !Task.isCancelled else { return }
-            let isText = if case .text = messages[index] { true } else { false }
-            if isText {
-                withAnimation(.easeOut(duration: 0.2)) { typing = true }
-                try? await Task.sleep(nanoseconds: index == 0 ? 700_000_000 : 1_000_000_000)
-            } else {
-                try? await Task.sleep(nanoseconds: 480_000_000)
+    private var bottomBar: some View {
+        let isWide = typeSize.isAccessibilitySize
+        let layout = isWide ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            if let side {
+                Button(action: side.action) { Text(side.title).focusQuietPill(wide: isWide) }
+                    .buttonStyle(.plain)
+                    .font(.headline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityIdentifier(side.id)
             }
-            guard shown == index, !Task.isCancelled else { return }
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) { typing = false; shown = index + 1 }
-            HapticManager.shared.tick()
-            if isText { try? await Task.sleep(nanoseconds: 350_000_000) }
+            Button(main.title, action: main.action)
+                .buttonStyle(FocusPrimaryButtonStyle())
+                .accessibilityIdentifier(main.id)
+        }
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8)
+    }
+
+    private typealias Choice = (title: String, id: String, action: () -> Void)
+
+    private var main: Choice {
+        if pages.indices.contains(position + 1) { return ("Siguiente", "news.next", { go(to: position + 1) }) }
+        if case .connect = current { return ("Elegir qué conectar", "news.choose", { path = [.all] }) }
+        return ("Listo", "news.later", { dismiss() })
+    }
+
+    private var side: Choice? {
+        switch current {
+        case .feature(let feature)?:
+            guard let place = feature.place else { return nil }
+            return ("Probar", "news.try", {
+                if place == .page { path = [.feature(feature)] } else if feature == .errands { nav.openErrands() } else { nav.openDesk() }
+            })
+        case .more? where isAlone:
+            return ("Ver las anteriores", "news.previous", replay)
+        case .connect?:
+            return (connections.records.isEmpty && !store.showsPhoneCalendar ? "Ahora no" : "Listo", "news.later", { dismiss() })
+        default:
+            return nil
         }
     }
 
-    private func finish() {
-        guard shown < messages.count else { return }
-        follows = false
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { typing = false; shown = messages.count }
+    private func go(to index: Int) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.9)) { current = pages[index] }
+    }
+
+    /// Las últimas, con sus ejemplos: para quien ya las vio pasar.
+    private static var latest: [Feature] { Array(WhatsNew.releases.flatMap(\.features).prefix(WhatsNew.limit)) }
+
+    private func replay() {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.9)) {
+            pages = Self.latest.map(Page.feature)
+            current = pages.first
+        }
     }
 }
 
-/// Ajustes › Novedades: lo que trajo cada actualización, para leerlo cuando se quiera.
+/// Ajustes › Novedades: lo que trajo cada actualización. Tocar una muestra otra vez su ejemplo.
 struct NewsHistoryView: View {
+    @EnvironmentObject private var store: FocusDataStore
+    @EnvironmentObject private var nav: NavigationCoordinator
+    @State private var opened: WhatsNew.Feature?
+
     var body: some View {
         List {
             ForEach(WhatsNew.releases) { release in
                 Section("Actualización \(release.build)") {
                     ForEach(release.features, id: \.self) { feature in
-                        HStack(alignment: .top, spacing: 14) {
-                            IconBadge(symbol: feature.symbol, tint: Theme.Colors.focusAccent, size: 36)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(feature.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                                Text(feature.detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                        Button { opened = feature } label: {
+                            HStack(alignment: .top, spacing: 14) {
+                                IconBadge(symbol: feature.symbol, tint: Theme.Colors.focusAccent, size: 36)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(feature.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                                    Text(feature.detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                                }
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                Image(systemName: "play.circle").foregroundStyle(Theme.Colors.focusAccent).accessibilityHidden(true)
                             }
-                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.vertical, 4)
+                        .buttonStyle(.plain)
                         .accessibilityElement(children: .combine)
+                        .accessibilityHint("Muestra el ejemplo")
                         .accessibilityIdentifier("history.\(feature.rawValue)")
                     }
                     if let note = release.note {
@@ -238,28 +418,8 @@ struct NewsHistoryView: View {
         .background { FocusAmbientBackground(intensity: 0.45) }
         .navigationTitle("Novedades")
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-/// Focus está escribiendo.
-private struct TypingDots: View {
-    @State private var lit = 0
-    private let beat = Timer.publish(every: 0.28, on: .main, in: .common).autoconnect()
-
-    var body: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<3, id: \.self) { index in
-                Circle().fill(Theme.Colors.textSecondary)
-                    .frame(width: 7, height: 7)
-                    .opacity(index == lit ? 0.9 : 0.3)
-                    .offset(y: index == lit ? -3 : 0)
-            }
+        .sheet(item: $opened) { feature in
+            WhatsNewView(name: store.personName, again: [feature]).environmentObject(nav)
         }
-        .animation(.easeInOut(duration: 0.24), value: lit)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 16)
-        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .onReceive(beat) { _ in lit = (lit + 1) % 3 }
-        .accessibilityHidden(true)
     }
 }
