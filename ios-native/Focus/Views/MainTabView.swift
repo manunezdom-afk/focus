@@ -167,7 +167,7 @@ final class NavigationCoordinator: ObservableObject {
     /// no existe y un recordatorio que quedó sin marcar se ven en Hoy.
     func openEvent(_ id: UUID?, events: [FocusEvent], now: Date = Date()) {
         clearTheWay()
-        guard let event = events.first(where: { $0.id == id }), !Calendar.current.isDate(event.startTime, inSameDayAs: now),
+        guard let event = id.flatMap(events.named), !Calendar.current.isDate(event.startTime, inSameDayAs: now),
               event.isReminder != true || event.startTime > now else { return selectedTab = .miDia }
         openCalendar(on: event.startTime)
     }

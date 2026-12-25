@@ -133,6 +133,8 @@ struct FocusEvent: Identifiable, Codable, Hashable {
     /// Suena como alarma, aunque el iPhone esté en silencio («despiértame a las
     /// 9»). Vive en el iPhone donde se pidió: la nube no la guarda.
     var alarm: Bool? = nil
+    /// La regla que la puso, si se repite. También vive solo en el iPhone.
+    var seriesID: UUID? = nil
 
     /// Minutos antes del inicio en que avisa: los elegidos para esta actividad
     /// (una lista vacía es «sin aviso») o, si nadie eligió, los de siempre.
@@ -256,7 +258,8 @@ struct FocusEvent: Identifiable, Codable, Hashable {
         reminderOffsets: [Int]? = nil,
         reminderNotes: [String]? = nil,
         subtitle: String? = nil,
-        alarm: Bool? = nil
+        alarm: Bool? = nil,
+        seriesID: UUID? = nil
     ) {
         self.id = id
         self.title = title
@@ -279,6 +282,7 @@ struct FocusEvent: Identifiable, Codable, Hashable {
         self.reminderNotes = reminderNotes
         self.subtitle = subtitle
         self.alarm = alarm
+        self.seriesID = seriesID
     }
 
     /// Devuelve la nota custom para el offset en posición `index`. Maneja

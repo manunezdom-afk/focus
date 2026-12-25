@@ -64,7 +64,7 @@ enum FocusDesk {
             let ended = calendar.startOfDay(for: last.startTime) < calendar.startOfDay(for: now)
             return Decision(id: initiative.id, title: last.title,
                             when: "\(ended ? "Terminó" : "Termina") \(ended ? "ayer" : FocusStarterPlanner.dayName(last.startTime, now: now, calendar: calendar))",
-                            why: "Es algo de todos los días. ¿Sigo dos semanas más?", action: initiative.actionLabel ?? "Agregar 2 semanas")
+                            why: "Es algo de todos los días. ¿Sigo hasta que me digas que pare?", action: initiative.actionLabel ?? "Seguir siempre")
         case .addConnected(let title, _, let time):
             let place = initiative.message.components(separatedBy: " tienes «").first.map { $0.prefix(1).lowercased() + $0.dropFirst() }
             return Decision(id: initiative.id, title: title, when: time.map { span($0, nil, now: now, calendar: calendar) } ?? "Para hoy",

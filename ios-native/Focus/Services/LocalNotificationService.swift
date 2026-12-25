@@ -76,6 +76,27 @@ enum FocusAlerts {
         ]
     }
 
+    /// Un aviso que el iPhone repite solo, para siempre: uno por serie y anticipación, o uno por día de la semana.
+    struct Repeating: Equatable {
+        let rule: RepeatRule
+        let lead: Int
+        let beat: DateComponents
+        let next: Date
+    }
+
+    static func repeatingRequest(_ alert: Repeating, owner: String, style: NovaPersonality, name: String?) -> UNNotificationRequest {
+        // El texto es el de cualquiera de las veces. Los datos se ponen al día cuando suena (`SeriesDay.current`).
+        let model = alert.rule.model
+        let first = eventRequest(for: model, at: model.startTime.addingTimeInterval(-Double(alert.lead) * 60), owner: owner, style: style, name: name)
+        let content = (first.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
+        content.userInfo[SeriesDay.key] = alert.rule.id.uuidString
+        content.userInfo[SeriesDay.leadKey] = alert.lead
+        content.threadIdentifier = alert.rule.id.uuidString
+        return UNNotificationRequest(
+            identifier: "\(eventReminderPrefix)\(alert.rule.id.uuidString)-siempre-\(alert.lead)-\(alert.beat.weekday ?? 0)", content: content,
+            trigger: UNCalendarNotificationTrigger(dateMatching: alert.beat, repeats: true))
+    }
+
     static func isOurs(_ identifier: String) -> Bool {
         [eventReminderPrefix, snoozePrefix, TaskAlert.identifierPrefix, MorningSummary.identifierPrefix,
          ProactiveAdvice.identifierPrefix, DayNote.identifierPrefix, LeaveAlert.identifierPrefix, BirthdayAlert.identifierPrefix].contains { identifier.hasPrefix($0) }
@@ -122,6 +143,7 @@ enum FocusAlerts {
         )
         let id = eventReminderPrefix + event.id.uuidString + "-" + String(Int(fireDate.timeIntervalSince1970))
         let content = content(for: payload, firingAt: fireDate)
+        if let series = event.seriesID { content.userInfo[SeriesDay.key] = series.uuidString }
         // Quien solo ve los avisos no se entera de que los de todos los días se acaban.
         if endsSeries, fireDate >= event.startTime {
             content.body = [content.body, "Es el último de esta serie" + (offersMore ? ": abre Focus si quieres seguir." : ".")]
@@ -196,8 +218,8 @@ enum FocusAlerts {
 
     /// El mismo aviso, vuelto a armar para dentro de `minutes`: el texto
     /// dice lo que será cierto a esa hora («Empieza ahora», «Venció a las…»).
-    static func snoozedRequest(from content: UNNotificationContent, minutes: Int, now: Date) -> UNNotificationRequest? {
-        guard minutes > 0, let payload = AlertPayload(userInfo: content.userInfo) else { return nil }
+    static func snoozedRequest(from info: [AnyHashable: Any], minutes: Int, now: Date) -> UNNotificationRequest? {
+        guard minutes > 0, let payload = AlertPayload(userInfo: info) else { return nil }
         let interval = Double(minutes) * 60
         return UNNotificationRequest(
             identifier: snoozePrefix + payload.id.uuidString,
@@ -207,9 +229,9 @@ enum FocusAlerts {
     }
 
     /// Lo mismo, y si es una alarma, con todas sus repeticiones.
-    static func snoozedRequests(from content: UNNotificationContent, minutes: Int, now: Date) -> [UNNotificationRequest] {
-        guard let first = snoozedRequest(from: content, minutes: minutes, now: now) else { return [] }
-        guard AlertPayload(userInfo: content.userInfo)?.isAlarm == true else { return [first] }
+    static func snoozedRequests(from info: [AnyHashable: Any], minutes: Int, now: Date) -> [UNNotificationRequest] {
+        guard let first = snoozedRequest(from: info, minutes: minutes, now: now) else { return [] }
+        guard AlertPayload(userInfo: info)?.isAlarm == true else { return [first] }
         let wait = Double(minutes) * 60, alarm = now.addingTimeInterval(wait)
         return (0..<rings).map { turn in
             repeated(first.content, of: alarm, as: turn == 0 ? first.identifier : "\(first.identifier)-\(Int(alarm.timeIntervalSince1970))-\(turn)",
@@ -281,6 +303,23 @@ enum FocusAlerts {
         }.prefix(max(0, capacity)))
     }
 
+    /// El aviso que sigue ya no hace falta, y los demás días sí: hasta que se abra Focus, van uno por uno.
+    private static func spare(_ event: String, from request: UNNotificationRequest, calendar: Calendar = .current) {
+        let info = request.content.userInfo
+        guard info[SeriesDay.leadKey] != nil, let trigger = request.trigger as? UNCalendarNotificationTrigger, trigger.repeats,
+              let next = trigger.nextTriggerDate(), SeriesDay.current(info, deliveredAt: next)["eventId"] as? String == event else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [request.identifier])
+        var date = next
+        for _ in 0..<14 {
+            guard let later = calendar.nextDate(after: date, matching: trigger.dateComponents, matchingPolicy: .nextTime) else { break }
+            date = later
+            let content = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
+            content.userInfo = SeriesDay.current(info, deliveredAt: later)
+            center.add(UNNotificationRequest(identifier: "\(request.identifier)-\(Int(later.timeIntervalSince1970))", content: content, trigger: Self.trigger(at: later)))
+        }
+    }
+
     /// «Listo» o «Hecho» en un aviso: deja la marca en la cola que la app
     /// aplica al abrirse y quita lo que quedara programado para lo mismo.
     static func markDone(_ payload: AlertPayload, now: Date) {
@@ -289,8 +328,10 @@ enum FocusAlerts {
         WidgetCenter.shared.reloadAllTimelines()
         let key = payload.kind == .event ? "eventId" : "taskId", value = payload.id.uuidString
         UNUserNotificationCenter.current().getPendingNotificationRequests { requests in
-            let ids = requests.filter { $0.content.userInfo[key] as? String == value }.map(\.identifier)
+            let ids = requests.filter { $0.content.userInfo[key] as? String == value && $0.content.userInfo[SeriesDay.leadKey] == nil }.map(\.identifier)
             if !ids.isEmpty { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids) }
+            // Algo que se repite solo y todavía iba a avisar de esto mismo hoy («una hora antes y a la hora»).
+            for request in requests { spare(value, from: request) }
         }
         DispatchQueue.main.async { NotificationCenter.default.post(name: .focusOutsideMarks, object: nil) }
     }
@@ -356,6 +397,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         var name: String? = nil
         /// Las series que Focus de verdad va a ofrecer seguir.
         var offeredSeries: Set<UUID> = []
+        /// Lo que se repite para siempre: sus avisos los repite el iPhone, sin ocupar un lugar por día.
+        var repeats: [RepeatRule] = []
     }
 
     private struct QueueSnapshot {
@@ -533,9 +576,9 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             ? WidgetBridge.loadCompletions(from: WidgetBridge.defaults).filter { $0.owner == snapshot.markOwner } : []
         let markedEvents = Set(marks.filter(\.isEvent).map(\.taskID))
         let markedTasks = Set(marks.filter { !$0.isEvent }.map(\.taskID))
-        let events = plan.events.filter { !markedEvents.contains($0.id) && !plan.alarms.contains($0.id) }
+        let events = plan.events.filter { markedEvents.isDisjoint(with: $0.alertIDs) && !plan.alarms.contains($0.id) }
         let tasks = plan.tasks.filter { !markedTasks.contains($0.id) }
-        let byID = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary(events.flatMap { event in event.alertIDs.map { ($0, event) } }, uniquingKeysWith: { first, _ in first })
         let tasksByID = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         let snoozed = ours.filter { $0.identifier.hasPrefix(FocusAlerts.snoozePrefix) }
@@ -564,10 +607,11 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
                 }
             }
         }
-        let ringing = Dictionary(plan.events.filter { !markedEvents.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ringing = Dictionary(plan.events.filter { markedEvents.isDisjoint(with: $0.alertIDs) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         desired.append(contentsOf: share.rings.compactMap { ring in
             ringing[ring.eventID].map { FocusAlerts.ringRequest(ring, for: $0, owner: snapshot.markOwner, style: plan.style, name: plan.name) }
         })
+        desired.append(contentsOf: share.repeating.map { FocusAlerts.repeatingRequest($0, owner: snapshot.markOwner, style: plan.style, name: plan.name) })
         desired.append(contentsOf: share.summaries.map { FocusAlerts.summaryRequest($0, owner: snapshot.owner) })
         desired.append(contentsOf: share.notes.map { FocusAlerts.noteRequest($0, owner: snapshot.owner) })
         desired.append(contentsOf: share.birthdays.map { FocusAlerts.birthdayRequest($0, owner: snapshot.owner) })
@@ -613,6 +657,28 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         var departures: [LeaveAlert] = []
         var alerts: [FocusAlerts.Planned]
         var rings: [FocusAlerts.Ring] = []
+        var repeating: [FocusAlerts.Repeating] = []
+    }
+
+    /// Lo que el iPhone puede repetir solo. Con un día borrado, movido o ya hecho no puede saltárselo: esa serie
+    /// vuelve a avisar fecha por fecha hasta que ese día pase.
+    static func repeating(_ plan: QueuePlan, events: [FocusEvent], now: Date, room: Int = 32, calendar: Calendar = .current) -> (alerts: [FocusAlerts.Repeating], covered: Set<UUID>) {
+        let open = Set(events.map(\.id))
+        var result: [FocusAlerts.Repeating] = [], covered = Set<UUID>()
+        for rule in plan.repeats {
+            // Todas las que vienen tienen que avisar con una notificación: ni marcadas afuera, ni puestas como alarma del iPhone.
+            guard let mine = rule.steady(in: plan.events, now: now, calendar: calendar), mine.isSubset(of: open) else { continue }
+            let leads = rule.model.alertOffsets(standard: plan.standardAlerts), beats = leads.compactMap { rule.beats(lead: $0, calendar: calendar) }
+            guard !leads.isEmpty, beats.count == leads.count else { continue }
+            let own = zip(leads, beats).flatMap { lead, beats in beats.compactMap { beat in
+                rule.next(beat, lead: lead, now: now, calendar: calendar).map { FocusAlerts.Repeating(rule: rule, lead: lead, beat: beat, next: $0) }
+            } }
+            // El iPhone guarda 64 avisos en total: la mitad queda para lo demás.
+            guard own.count == beats.reduce(0, { $0 + $1.count }), result.count + own.count <= room else { continue }
+            result += own
+            covered.formUnion(mine)
+        }
+        return (result, covered)
     }
 
     /// Las veces que vuelven a sonar las próximas alarmas. Las que pone el iPhone (`plan.alarms`) solo
@@ -634,6 +700,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     /// de aquí a un mes, ocupaba su lugar. Ese entra cuando se libera uno.
     static func share(_ plan: QueuePlan, events: [FocusEvent], tasks: [FocusTask], bookings: [String: Date],
                       available total: Int, now: Date) -> Share {
+        let (repeating, covered) = repeating(plan, events: events, now: now, room: max(0, total / 2)), alone = events.filter { !covered.contains($0.id) }
+        let total = total - repeating.count
         let ringing = Array(rings(plan, events: events, now: now).prefix(max(0, total / 2)))
         // Son pocos y están lejos: se dejan puestos los que siguen, aunque no se abra Focus en semanas.
         let birthdays = Array(plan.birthdays.filter { $0.fireDate > now }.prefix(min(Birthdays.scheduled, total - ringing.count)))
@@ -643,13 +711,13 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let tips = availableAdvice(plan.advice, bookings: bookings, now: now, capacity: available - summaries.count - notes.count)
         let departures = Array(plan.departures.filter { $0.fireDate > now }.prefix(max(0, available - summaries.count - notes.count - tips.count)))
         let alerts = FocusAlerts.plannedAlerts(
-            reminders: plannedWindow(events: events, now: now, capacity: 64, standard: plan.standardAlerts),
+            reminders: plannedWindow(events: alone, now: now, capacity: 64, standard: plan.standardAlerts),
             tasks: TaskAlert.plan(tasks: tasks, events: events, now: now),
             capacity: available - summaries.count - notes.count - tips.count - departures.count
         )
         // Una repetición sin su primer aviso no se entendería.
-        let kept = ringing.filter { plan.alarms.contains($0.eventID) || alerts.contains(.event(id: $0.eventID, fireDate: $0.alarm)) }
-        return Share(summaries: summaries, notes: notes, tips: tips, birthdays: birthdays, departures: departures, alerts: alerts, rings: kept)
+        let kept = ringing.filter { plan.alarms.contains($0.eventID) || covered.contains($0.eventID) || alerts.contains(.event(id: $0.eventID, fireDate: $0.alarm)) }
+        return Share(summaries: summaries, notes: notes, tips: tips, birthdays: birthdays, departures: departures, alerts: alerts, rings: kept, repeating: repeating)
     }
 
     /// Con Focus abierto ya se ve lo de ahora: se retiran los consejos, mensajes y
@@ -679,6 +747,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
                     existing.content.categoryIdentifier == wanted.content.categoryIdentifier &&
                     (existing.content.userInfo as NSDictionary).isEqual(wanted.content.userInfo as NSDictionary) &&
                     (existing.trigger as? UNCalendarNotificationTrigger)?.dateComponents == (wanted.trigger as? UNCalendarNotificationTrigger)?.dateComponents
+                    && existing.trigger?.repeats == wanted.trigger?.repeats
             }) {
                 remaining.remove(at: index)
             } else {
@@ -762,17 +831,18 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let info = response.notification.request.content.userInfo
+        // Uno que el iPhone repite solo trae los datos del día en que se puso: aquí pasan a ser los de hoy.
+        let info = SeriesDay.current(response.notification.request.content.userInfo, deliveredAt: response.notification.date)
         // Tocarla, detenerla, posponerla o quitarla: una alarma deja de repetirse.
         if let payload = AlertPayload(userInfo: info), payload.isAlarm {
             let again = FocusAlerts.snoozeMinutes(for: response.actionIdentifier).map {
-                FocusAlerts.snoozedRequests(from: response.notification.request.content, minutes: $0, now: Date())
+                FocusAlerts.snoozedRequests(from: info, minutes: $0, now: Date())
             } ?? []
             if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
                 let tap = EventTap(eventID: payload.id, owner: payload.owner)
                 Task { @MainActor in self.pendingEventTap = tap }
             }
-            AlarmRings.silence(payload.id.uuidString) {
+            AlarmRings.silence(payload.id.uuidString, of: info[SeriesDay.key] as? String) {
                 for request in again { UNUserNotificationCenter.current().add(request, withCompletionHandler: nil) }
                 completionHandler()
             }
@@ -780,7 +850,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         }
         // Los botones del aviso funcionan sin abrir Focus.
         if let minutes = FocusAlerts.snoozeMinutes(for: response.actionIdentifier) {
-            if let later = FocusAlerts.snoozedRequest(from: response.notification.request.content, minutes: minutes, now: Date()) {
+            if let later = FocusAlerts.snoozedRequest(from: info, minutes: minutes, now: Date()) {
                 center.add(later, withCompletionHandler: nil)
             }
             completionHandler()

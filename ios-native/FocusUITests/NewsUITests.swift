@@ -91,6 +91,23 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 20))
     }
 
+    /// Lo que se repite: se eligen los días y se lee cómo queda.
+    func testTheRepeatingExample() {
+        launch(["--whats-new=91", "--whats-new-until=92"])
+        XCTAssertTrue(element("news.repeats").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Todos los días"].waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 2.4)
+        shot("Repetir: todos los días")
+        for day in [5, 6] { option("scene.repeat", day).tap() }
+        XCTAssertTrue(app.staticTexts["De lunes a viernes"].waitForExistence(timeout: 20), app.debugDescription)
+        for day in [0, 2, 4] { option("scene.repeat", day).tap() }
+        XCTAssertTrue(app.staticTexts["Los martes y jueves"].waitForExistence(timeout: 20), app.debugDescription)
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Repetir: martes y jueves")
+        element("news.later").tap()
+        XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 20))
+    }
+
     /// La sesión de foco corre sola, se detiene al tocarla y «Probar» abre la de verdad.
     func testTheSessionExample() {
         launch(["--whats-new=90", "--whats-new-until=91"])

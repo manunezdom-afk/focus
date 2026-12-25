@@ -54,6 +54,8 @@ export function sanitizeNovaRequest(raw) {
     modes: raw.modes === true,
     // Sabe llevar una sesión de foco con su reloj (build 91 en adelante).
     sessions: raw.sessions === true,
+    // Guarda la regla de lo que se repite: sin un último día, sigue siempre (build 92 en adelante).
+    repeats: raw.repeats === true,
     history: historyLimits(list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
       .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
       .map(h => ({ role: h.role, content: h.content.trim(), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),
@@ -62,6 +64,7 @@ export function sanitizeNovaRequest(raw) {
       time: text(e.time, 20), endTime: text(e.endTime, 20), date: text(e.date, 10), section: text(e.section, 20),
       reminderOffsets: list(e.reminderOffsets, 5).filter(n => Number.isInteger(n) && n >= 0 && n <= 10080),
       ...(e.alarm === true ? { alarm: true } : {}),
+      ...(raw.repeats === true && text(e.repeats, 80) ? { repeats: text(e.repeats, 80), ...(/^\d{4}-\d{2}-\d{2}$/.test(String(e.until || '')) ? { until: e.until } : {}) } : {}),
     })),
     tasks: list(raw.tasks, 50).filter(t => t && text(t.label, 120)).map(t => ({
       id: text(t.id, 64), label: text(t.label, 120), done: t.done === true,

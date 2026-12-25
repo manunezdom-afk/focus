@@ -33,19 +33,10 @@ struct ProposalLine: Identifiable, Equatable {
         return "Antes: " + spoken + (hasTime ? " a las " + DateFormatters.hourMinute.string(from: date) : "")
     }
 
-    /// «Cada martes · 26 veces».
-    static func rhythm(_ recurrence: BackendRecurrence) -> String {
-        let pattern = recurrence.pattern.lowercased()
-        let weekdays = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
-        let often = pattern == "daily" ? "Todos los días" : pattern == "weekdays" ? "De lunes a viernes"
-            : recurrence.weekday.flatMap { weekdays.indices.contains($0) ? "Cada \(weekdays[$0])" : nil } ?? "Cada semana"
-        return "\(often) · \(count(recurrence)) veces"
-    }
-
-    /// Las fechas que se crean de verdad: sin una cantidad, un mes o medio año.
-    static func count(_ recurrence: BackendRecurrence) -> Int {
-        let pattern = recurrence.pattern.lowercased()
-        return min(recurrence.count ?? (pattern == "daily" ? 30 : pattern == "weekdays" ? 44 : 26), pattern == "weekly" ? 52 : 60)
+    /// «Todos los martes», o «Todos los días, hasta el 10 de enero».
+    static func rhythm(_ recurrence: BackendRecurrence, from day: Date) -> String {
+        let text = recurrence.rule(from: day)?.fullLabel ?? "Se repite"
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 }
 

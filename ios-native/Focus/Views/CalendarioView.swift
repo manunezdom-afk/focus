@@ -23,6 +23,8 @@ struct CalendarioView: View {
     @State private var viewMode: ViewMode = .week
     @State private var creating: NewEvent?
     @State private var editingEvent: FocusEvent? = nil
+    /// Lo que se repite pregunta antes de borrarse: ¿ese día, o también los que siguen?
+    @State private var deletingSeries: FocusEvent?
     @State private var isAsking = false
     @State private var height: CGFloat = 600
     /// La agenda al enviar algo desde la barra: con lo que cambie se sabe qué día mostrar.
@@ -102,26 +104,12 @@ struct CalendarioView: View {
                 }
             }
             .sheet(item: $creating) { new in
-                NuevoEventoSheet(initialDate: new.date, slot: new.slot) { newEvent in
-                    let saved = store.addEvent(newEvent)
-                    if saved {
-                        toast.success("Evento creado")
-                        selectedDate = Calendar.current.startOfDay(for: newEvent.startTime)
-                    }
-                    return saved
-                }
+                NuevoEventoSheet(initialDate: new.date, slot: new.slot) { save($0, isNew: true, $1) }
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Theme.Colors.background)
             }
             .sheet(item: $editingEvent) { event in
-                NuevoEventoSheet(editing: event) { updated in
-                    let saved = store.updateEvent(updated)
-                    if saved {
-                        toast.success("Evento actualizado")
-                        selectedDate = Calendar.current.startOfDay(for: updated.startTime)
-                    }
-                    return saved
-                }
+                NuevoEventoSheet(editing: event, rule: store.repeatRule(of: event)) { save($0, isNew: false, $1) }
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Theme.Colors.background)
             }
@@ -140,6 +128,23 @@ struct CalendarioView: View {
             }
             .redrawn(for: look)
         }
+    }
+
+    private func save(_ event: FocusEvent, isNew: Bool, _ how: FocusDataStore.EventSave) -> Bool {
+        let undo = store.pendingChange?.id
+        guard store.save(event, isNew: isNew, how) else { return false }
+        // Con «Deshacer» a la vista ya se lee qué pasó.
+        if store.pendingChange?.id == undo { toast.success(isNew ? "Evento creado" : "Evento actualizado") }
+        var day = event.startTime
+        // «De lunes a viernes», creado un sábado, parte el lunes.
+        if case .series(let every?, _) = how { day = every.first(from: day) ?? day }
+        selectedDate = Calendar.current.startOfDay(for: day)
+        return true
+    }
+
+    private func delete(_ event: FocusEvent) {
+        guard store.repeatRule(of: event) == nil else { return deletingSeries = event }
+        if store.deleteEventWithUndo(event.id) == nil { toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo.")) }
     }
 
     private var startTimes: [UUID: Date] {
@@ -206,6 +211,10 @@ struct CalendarioView: View {
                 onTapDay: { date in
                     HapticManager.shared.tick()
                     selectedDate = Calendar.current.startOfDay(for: date)
+                },
+                // Lo que se repite está puesto un mes adelante; al mirar más lejos, también.
+                onShowMonth: { month in
+                    if let next = Calendar.current.date(byAdding: .month, value: 1, to: month) { store.fillSeries(through: next) }
                 }
             )
             .padding(.horizontal, Theme.Spacing.xl)
@@ -247,12 +256,14 @@ struct CalendarioView: View {
         return DateFormatters.capitalizeFirst(DateFormatters.weekdayDay.string(from: selectedDate))
     }
 
+    /// «1 evento», «3 eventos». También se lee en voz alta en cada día.
+    static func tally(_ count: Int) -> String { count == 0 ? "Sin eventos" : count == 1 ? "1 evento" : "\(count) eventos" }
+
     /// Cantidad y duración total de los eventos del día.
     private var dayMetadataLabel: String {
         let events = displayEvents
         if events.isEmpty { return "Sin eventos agendados." }
-        let count = events.count
-        let eventStr = "\(count) \(count == 1 ? "evento" : "eventos")"
+        let eventStr = Self.tally(events.count)
 
         let totalMins = events.reduce(0) { acc, e in
             guard let end = e.endTime else { return acc }
@@ -298,11 +309,7 @@ struct CalendarioView: View {
                             Menu {
                                 Button("Editar", systemImage: "pencil") { editingEvent = event }
                                 Button(event.outsideName != nil ? "Eliminar de Focus" : "Eliminar",
-                                       systemImage: "trash", role: .destructive) {
-                                    if store.deleteEventWithUndo(event.id) == nil {
-                                        toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo."))
-                                    }
-                                }
+                                       systemImage: "trash", role: .destructive) { delete(event) }
                             } label: {
                                 Image(systemName: "ellipsis")
                                     .frame(width: 44, height: 44)
@@ -317,7 +324,7 @@ struct CalendarioView: View {
                     }
                     .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20))
                     .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.Colors.borderSoft, lineWidth: 0.5))
-
+                    .asksWhichToDelete($deletingSeries, of: event)
                 }
             }
         }
@@ -402,7 +409,7 @@ private struct DayPill: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-        .accessibilityValue("\(eventsCount) eventos")
+        .accessibilityValue(CalendarioView.tally(eventsCount))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("agenda.day.\(Int(Calendar.current.startOfDay(for: date).timeIntervalSince1970))")
     }
@@ -435,6 +442,7 @@ private struct CalendarEventCard: View {
                     if let duration = event.durationLabel {
                         Text(duration).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                     }
+                    RepeatMark(rule: store.repeatRule(of: event))
                 }
                 Text(event.title)
                     .font(.body.weight(.medium))
@@ -474,7 +482,9 @@ struct NuevoEventoSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: FocusDataStore
     private let original: FocusEvent?
-    let onSave: (FocusEvent) -> Bool
+    /// Cómo se repetía al abrirla.
+    private let savedRepeats: RepeatChoice
+    let onSave: (FocusEvent, FocusDataStore.EventSave) -> Bool
     @State private var title: String
     @State private var location: String
     @State private var notes: String
@@ -489,21 +499,25 @@ struct NuevoEventoSheet: View {
     @State private var reminder: Int?
     @State private var alarm: Bool
     @State private var completed: Bool
+    @State private var repeats: RepeatChoice
+    @State private var isAskingWhich = false
     @State private var saveError: String?
     @State private var saved = false
     @FocusState private var titleFocused: Bool
 
-    init(initialDate: Date, slot: DateInterval? = nil, onSave: @escaping (FocusEvent) -> Bool) {
-        self.init(original: nil, initialDate: initialDate, slot: slot, onSave: onSave)
+    init(initialDate: Date, slot: DateInterval? = nil, onSave: @escaping (FocusEvent, FocusDataStore.EventSave) -> Bool) {
+        self.init(original: nil, rule: nil, initialDate: initialDate, slot: slot, onSave: onSave)
     }
 
-    init(editing event: FocusEvent, onSave: @escaping (FocusEvent) -> Bool) {
-        self.init(original: event, initialDate: event.startTime, onSave: onSave)
+    init(editing event: FocusEvent, rule: RepeatRule?, onSave: @escaping (FocusEvent, FocusDataStore.EventSave) -> Bool) {
+        self.init(original: event, rule: rule, initialDate: event.startTime, onSave: onSave)
     }
 
-    private init(original: FocusEvent?, initialDate: Date, slot: DateInterval? = nil, onSave: @escaping (FocusEvent) -> Bool) {
+    private init(original: FocusEvent?, rule: RepeatRule?, initialDate: Date, slot: DateInterval? = nil,
+                 onSave: @escaping (FocusEvent, FocusDataStore.EventSave) -> Bool) {
         self.original = original
         self.onSave = onSave
+        savedRepeats = RepeatChoice(rule, on: initialDate)
         let calendar = Calendar.current
         let now = Date()
         let defaultStart: Date
@@ -522,6 +536,7 @@ struct NuevoEventoSheet: View {
         _section = State(initialValue: original?.section ?? .personal)
         _alarm = State(initialValue: original?.alarm == true)
         _completed = State(initialValue: original?.status == .done)
+        _repeats = State(initialValue: savedRepeats)
     }
 
     var body: some View {
@@ -587,6 +602,9 @@ struct NuevoEventoSheet: View {
                     }
                 }
 
+                // Lo de otro calendario se repite allá.
+                if original?.outsideName == nil { RepeatSection(choice: $repeats, day: startTime) }
+
                 Section {
                     Picker("Aviso", selection: reminderBinding) {
                         if staysInIPhoneCalendar { Text("El de tu calendario").tag(Self.calendarAlert) }
@@ -644,13 +662,18 @@ struct NuevoEventoSheet: View {
         }
         // Un gesto hacia abajo cerraba la hoja y borraba lo escrito. «Cancelar» sigue cerrando.
         .interactiveDismissDisabled(hasChanges)
+        .confirmationDialog("«\(original?.title ?? "")» se repite. ¿Qué cambio?", isPresented: $isAskingWhich, titleVisibility: .visible) {
+            Button("Solo este día") { finish(.alone) }.accessibilityIdentifier("event.save.one")
+            Button("Este y los que siguen") { finish(following) }.accessibilityIdentifier("event.save.following")
+            Button("Cancelar", role: .cancel) {}
+        }
     }
 
     private var hasChanges: Bool {
         guard let original else {
             return [title, notes, location].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         }
-        return draft != original || reminder != nil || alarm != (original.alarm == true)
+        return draft != original || reminder != nil || alarm != (original.alarm == true) || repeats != savedRepeats
     }
 
     /// Si el término estaba antes del inicio, la persona lo puso primero: ya dijo a qué
@@ -747,10 +770,8 @@ struct NuevoEventoSheet: View {
         return event
     }
 
-    private func save() {
-        // Un segundo toque no guarda otra vez: solo cierra.
-        guard !saved else { return dismiss() }
-        guard canSave else { return }
+    /// Todo lo de la ficha, con el aviso y la alarma.
+    private var edited: FocusEvent {
         var event = draft
         // Preserve every untouched field, including completion, links,
         // custom reminder notes, subtitle and external calendar metadata.
@@ -760,7 +781,36 @@ struct NuevoEventoSheet: View {
             if reminder == Self.noAlert { event.isReminder = false }
         }
         if alarm != (original?.alarm == true) { event.alarm = alarm ? true : nil }
-        if onSave(event) {
+        return event
+    }
+
+    private var following: FocusDataStore.EventSave {
+        .series(repeats.every(from: startTime, was: original?.startTime), until: repeats.until.map { max($0, startTime) })
+    }
+
+    /// Un cambio en algo que se repite: ¿solo este día, o también los que siguen? Correr de día algo de todos los
+    /// días, o volver a dejarlo pendiente, es siempre de ese día.
+    private var asksWhich: Bool {
+        guard let original, savedRepeats.kind != .never else { return false }
+        var same = edited
+        same.status = original.status
+        let moved = same.startTime.timeIntervalSince(original.startTime)
+        if savedRepeats.kind == .daily, RepeatRule.moment(startTime, on: original.startTime) == original.startTime {
+            same.startTime = original.startTime
+            same.endTime = same.endTime?.addingTimeInterval(-moved)
+        }
+        return same != original
+    }
+
+    private func save() {
+        // Un segundo toque no guarda otra vez: solo cierra.
+        guard !saved else { return dismiss() }
+        guard canSave else { return }
+        if repeats != savedRepeats { finish(following) } else if asksWhich { isAskingWhich = true } else { finish(.alone) }
+    }
+
+    private func finish(_ how: FocusDataStore.EventSave) {
+        if onSave(edited, how) {
             saved = true
             dismiss()
         } else {
@@ -778,6 +828,7 @@ private struct MonthGridView: View {
     let eventsCount: (Date) -> Int
     let isSelected: (Date) -> Bool
     let onTapDay: (Date) -> Void
+    let onShowMonth: (Date) -> Void
 
     @State private var monthOffset: Int = 0
 
@@ -884,6 +935,7 @@ private struct MonthGridView: View {
         )
         // El día también cambia desde fuera: al guardar un evento de otro mes.
         .onChange(of: anchorDate) { monthOffset = 0 }
+        .onChange(of: displayedMonth, initial: true) { _, month in onShowMonth(month) }
     }
 
     @ViewBuilder
@@ -915,7 +967,7 @@ private struct MonthGridView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-            .accessibilityValue("\(count) eventos")
+            .accessibilityValue(CalendarioView.tally(count))
             .accessibilityAddTraits(selected ? .isSelected : [])
         } else {
             Color.clear.frame(minHeight: 44)

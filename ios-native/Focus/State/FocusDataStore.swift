@@ -113,6 +113,20 @@ enum RecurrenceHint: Hashable {
         case .unspecified:                    return "recurrente"
         }
     }
+
+    /// Lo mismo, como lo guarda Focus.
+    func every(from first: Date, calendar: Calendar = .current) -> RepeatRule.Every {
+        let day = calendar.component(.weekday, from: first)
+        switch self {
+        case .daily: return .everyDay
+        case .weekly, .weeklyOn, .unspecified: return .weekdays([day], weeks: 1)
+        case .biweeklyOn: return .weekdays([day], weeks: 2)
+        case .everyNDays(let n): return .days(max(1, min(n, 90)))
+        case .weekdays: return .workdays
+        case .multiWeekday(let list, _): return .weekdays(Set(list).sorted(), weeks: 1)
+        case .monthly: return .month(day: calendar.component(.day, from: first), every: 1)
+        }
+    }
 }
 
 /// Lo que Nova entendió del mensaje del usuario. La interpretación es local
@@ -5230,6 +5244,8 @@ final class FocusDataStore: ObservableObject {
     private var recoveryEventIDs: [UUID: UUID] = [:]
     private var recoveryTaskIDs: [UUID: UUID] = [:]
     private var novaAppliedActionIDs: Set<String> = []
+    /// Lo que se repite, y cómo (ver `RepeatRule`). `nil`: falta mirar qué series venían de antes de la build 92.
+    @Published private(set) var repeatRules: [RepeatRule]?
     private var currentNovaActionID: String?
     private var syncTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
@@ -5331,6 +5347,7 @@ final class FocusDataStore: ObservableObject {
         self.recoveryEventIDs = snapshot?.recoveryEventIDs ?? [:]
         self.recoveryTaskIDs = snapshot?.recoveryTaskIDs ?? [:]
         self.novaAppliedActionIDs = snapshot?.novaAppliedActionIDs ?? []
+        self.repeatRules = snapshot?.repeats
         self.pendingSyncCount = self.outbox.mutations.count
 
         // Sugerencias: NO pre-seedeamos demo en el store. Las demos viven
@@ -5755,11 +5772,16 @@ final class FocusDataStore: ObservableObject {
                     externalEventId: original.externalEventId, url: original.url,
                     lastSyncedAt: original.lastSyncedAt, isReminder: original.isReminder,
                     inferredDuration: original.inferredDuration, reminderOffsets: original.reminderOffsets,
-                    reminderNotes: original.reminderNotes, subtitle: original.subtitle, alarm: original.alarm
+                    reminderNotes: original.reminderNotes, subtitle: original.subtitle, alarm: original.alarm,
+                    seriesID: original.seriesID
                 )
                 events.append(copy)
                 enqueueSync(.event, id: copy.id, operation: .upsert)
             }
+            // Lo que se repetía sigue repitiéndose en la cuenta.
+            let known = Set((repeatRules ?? []).map(\.key))
+            let arriving = (source.repeats ?? []).filter { !known.contains($0.key) }
+            if !arriving.isEmpty { repeatRules = (repeatRules ?? []) + arriving }
             for original in incomingTasks {
                 let copy = FocusTask(
                     id: recoveryTaskIDs[original.id] ?? original.id, title: original.title,
@@ -6025,6 +6047,7 @@ final class FocusDataStore: ObservableObject {
         recoveryEventIDs = snapshot?.recoveryEventIDs ?? [:]
         recoveryTaskIDs = snapshot?.recoveryTaskIDs ?? [:]
         novaAppliedActionIDs = snapshot?.novaAppliedActionIDs ?? []
+        repeatRules = snapshot?.repeats
         pendingSyncCount = outbox.mutations.count
         pendingDeleteEventIds = Set(outbox.mutations.filter { $0.entity == .event && $0.operation == .delete }.map(\.id))
         pendingDeleteTaskIds = Set(outbox.mutations.filter { $0.entity == .task && $0.operation == .delete }.map(\.id))
@@ -6362,6 +6385,7 @@ final class FocusDataStore: ObservableObject {
                     event.status = prior.status
                     event.featured = prior.featured
                     event.alarm = prior.alarm
+                    event.seriesID = prior.seriesID
                     event.linkedTaskIds = prior.linkedTaskIds
                 } else if firstSync, event.isReminder == true, event.startTime < Calendar.current.startOfDay(for: Date()) {
                     // Recién instalada, la app no sabe cuáles se completaron: los de días anteriores volvían todos en rojo.
@@ -6411,7 +6435,7 @@ final class FocusDataStore: ObservableObject {
 
     @discardableResult
     private func persistSyncSnapshot() -> Bool {
-        let saved = FocusLocalStore.saveSync(FocusSyncSnapshot(events: events, tasks: tasks, outbox: outbox, recoveryEventIDs: recoveryEventIDs, recoveryTaskIDs: recoveryTaskIDs, novaAppliedActionIDs: novaAppliedActionIDs), forKey: .syncSnapshot)
+        let saved = FocusLocalStore.saveSync(FocusSyncSnapshot(events: events, tasks: tasks, outbox: outbox, recoveryEventIDs: recoveryEventIDs, recoveryTaskIDs: recoveryTaskIDs, novaAppliedActionIDs: novaAppliedActionIDs, repeats: repeatRules), forKey: .syncSnapshot)
         localSaveError = saved ? nil : "No pudimos guardar el cambio. Revisa el espacio disponible en tu iPhone e inténtalo de nuevo."
         if let localSaveError { syncState = .error(localSaveError) }
         return saved
@@ -6545,7 +6569,13 @@ final class FocusDataStore: ObservableObject {
         // `store` solo lo pasan las pruebas, que usan una cola propia.
         guard store != nil || Self.sharesWithWidgets else { return 0 }
         let defaults = store ?? WidgetBridge.defaults
-        let queue = WidgetBridge.loadCompletions(from: defaults)
+        let queue = WidgetBridge.loadCompletions(from: defaults).map { mark in
+            // El aviso de algo que se repite la nombra por su día.
+            guard mark.isEvent, let event = events.named(mark.taskID), event.id != mark.taskID else { return mark }
+            var mark = mark
+            mark.taskID = event.id
+            return mark
+        }
         guard !queue.isEmpty else { return 0 }
         // Solo un recordatorio propio se puede dar por hecho: lo mismo que
         // permite el botón de Hoy.
@@ -6717,7 +6747,7 @@ final class FocusDataStore: ObservableObject {
     /// Mutations become visible as successful only after their data and outbox
     /// are atomically on disk. A failed write restores the previous UI state.
     private func commitLocalMutation(_ mutation: () -> Void) -> Bool {
-        let previous = FocusSyncSnapshot(events: events, tasks: tasks, outbox: outbox, recoveryEventIDs: recoveryEventIDs, recoveryTaskIDs: recoveryTaskIDs, novaAppliedActionIDs: novaAppliedActionIDs)
+        let previous = FocusSyncSnapshot(events: events, tasks: tasks, outbox: outbox, recoveryEventIDs: recoveryEventIDs, recoveryTaskIDs: recoveryTaskIDs, novaAppliedActionIDs: novaAppliedActionIDs, repeats: repeatRules)
         mutation()
         if let currentNovaActionID { novaAppliedActionIDs.insert(currentNovaActionID) }
         guard persistSyncSnapshot() else {
@@ -6727,6 +6757,7 @@ final class FocusDataStore: ObservableObject {
             recoveryEventIDs = previous.recoveryEventIDs ?? [:]
             recoveryTaskIDs = previous.recoveryTaskIDs ?? [:]
             novaAppliedActionIDs = previous.novaAppliedActionIDs ?? []
+            repeatRules = previous.repeats
             refreshPendingDeletes()
             HapticManager.shared.warning()
             return false
@@ -6976,7 +7007,8 @@ final class FocusDataStore: ObservableObject {
                 birthdays: allowed ? birthdays : [],
                 departures: allowed && self.settings.leaveAlertsOn ? LeaveTime.alerts(self.trips, events: self.agendaWithSystemEvents, now: Date()) : [],
                 style: style, name: name,
-                offeredSeries: self.hilanteInitiativeEnabled ? Set(DailySeries.all(in: events).map(\.last.id)).subtracting(self.unwantedSeries) : []
+                offeredSeries: self.hilanteInitiativeEnabled ? Set(DailySeries.all(in: events).map(\.last.id)).subtracting(self.unwantedSeries) : [],
+                repeats: self.repeatRules ?? []
             )
             let hasAlarms = !AlarmService.planned(self.events, now: Date()).isEmpty
             let asksFirst = hasAlarms && AlarmService.shared.access == .notDetermined
@@ -6987,7 +7019,7 @@ final class FocusDataStore: ObservableObject {
                 await service.synchronize(plan)
                 guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
             }
-            plan.alarms = await AlarmService.shared.synchronize(self.events)
+            plan.alarms = await AlarmService.shared.synchronize(self.events, repeats: self.repeatRules ?? [])
             guard self.accountGeneration == generation, self.notificationRevision == revision else { return }
             self.alarmPermissionDenied = hasAlarms && AlarmService.shared.access == .denied
             if self.alarmPermissionDenied, ringsAlone {
@@ -7146,83 +7178,6 @@ final class FocusDataStore: ObservableObject {
         return updateSettings { $0.proactiveAdviceEnabled = true }
     }
 
-    /// Expande una recurrencia local a una lista de fechas concretas.
-    /// Conservador para beta — N fijo por tipo, sin RRULE real:
-    ///   - daily / everyNDays: 14 ocurrencias (~2 semanas)
-    ///   - weekly / weeklyOn / biweeklyOn / unspecified: 8 ocurrencias
-    ///   - weekdays / multiWeekday: 4 semanas de cobertura (~20 fechas)
-    ///   - monthly: 3 ocurrencias
-    /// Cada `FocusEvent` resultante es independiente — el usuario puede
-    /// editar/borrar uno sin que afecte al resto. Trade-off consciente:
-    /// editar la "serie" entera requiere editar uno por uno.
-    func expandLocalRecurrenceDates(start: Date, recurrence: RecurrenceHint) -> [Date] {
-        // Counts ampliados 2026-05-26 — el usuario espera que "todos los
-        // lunes" cubra el semestre o más, no solo 2 meses. Estos valores
-        // generan datos razonables sin saturar el storage local.
-        switch recurrence {
-        case .daily:
-            // Mes completo de meditación/hábito diario.
-            return makeFixedSeries(start: start, component: .day, increment: 1, count: 30)
-        case .weekly, .weeklyOn, .unspecified:
-            // 6 meses de clases semanales (típico semestre académico).
-            return makeFixedSeries(start: start, component: .weekOfYear, increment: 1, count: 26)
-        case .biweeklyOn:
-            // ~6 meses con cadencia quincenal.
-            return makeFixedSeries(start: start, component: .weekOfYear, increment: 2, count: 13)
-        case .everyNDays(let n):
-            let safeN = max(1, min(n, 30))
-            // Cubre 60 días.
-            return makeFixedSeries(start: start, component: .day, increment: safeN, count: max(14, 60 / safeN))
-        case .weekdays:
-            // 60 días naturales, ~44 días hábiles (~2 meses laborales).
-            return expandWeekdayPattern(start: start, weekdays: [2, 3, 4, 5, 6], spanDays: 60)
-        case .multiWeekday(let weekdays, _):
-            // ~3 meses.
-            return expandWeekdayPattern(start: start, weekdays: weekdays, spanDays: 90)
-        case .monthly:
-            // Semestre completo (6 meses).
-            return makeFixedSeries(start: start, component: .month, increment: 1, count: 6)
-        }
-        // Silencia warning de exhaustividad si Swift detecta unreachable
-        // (no se da hoy porque todos los casos retornan).
-    }
-
-    /// Serie aritmética simple: start, start+inc, start+2*inc, ...
-    private func makeFixedSeries(start: Date, component: Calendar.Component, increment: Int, count: Int) -> [Date] {
-        let cal = Calendar.current
-        var dates: [Date] = [start]
-        var cursor = start
-        for _ in 1..<count {
-            guard let next = cal.date(byAdding: component, value: increment, to: cursor) else { break }
-            dates.append(next)
-            cursor = next
-        }
-        return dates
-    }
-
-    /// Expande un patrón "días específicos de la semana" sobre N días
-    /// calendar. La hora se preserva del `start`. Incluye `start` si
-    /// su weekday está en la lista.
-    /// Mapeo Calendar.weekday: 1=domingo, 2=lunes, 3=martes, ..., 7=sábado.
-    private func expandWeekdayPattern(start: Date, weekdays: [Int], spanDays: Int) -> [Date] {
-        let cal = Calendar.current
-        let hour = cal.component(.hour, from: start)
-        let minute = cal.component(.minute, from: start)
-        let startDay = cal.startOfDay(for: start)
-        var result: [Date] = []
-        for offset in 0..<spanDays {
-            guard let day = cal.date(byAdding: .day, value: offset, to: startDay) else { continue }
-            let wd = cal.component(.weekday, from: day)
-            guard weekdays.contains(wd) else { continue }
-            guard let dt = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day) else { continue }
-            // Si el primer match cae antes que `start` (mismo día pero hora ya
-            // pasada), saltamos para no agendar en el pasado.
-            if dt < start && offset == 0 { continue }
-            result.append(dt)
-        }
-        return result.isEmpty ? [start] : result
-    }
-
     /// Llamado por `FocusApp` al arrancar — asegura que recordatorios
     /// futuros tengan sus notificaciones programadas. iOS no garantiza
     /// persistir notificaciones locales tras reinstalar la app, así que
@@ -7278,6 +7233,8 @@ final class FocusDataStore: ObservableObject {
         let errand: Errand?
         /// Los modos, como estaban antes.
         let modes: ModeBook?
+        /// Lo que se repetía y sus fechas, como estaban antes.
+        var series: SeriesChange?
         /// Lo hizo el asistente: al deshacerlo, la conversación también lo dice.
         let fromAssistant: Bool
         let generation: UUID
@@ -7296,11 +7253,11 @@ final class FocusDataStore: ObservableObject {
     }
 
     /// Hay un solo «Deshacer» a la vez, el de lo último, y se ve en todas las pestañas.
-    private func keepUndo(_ text: String, events: [FocusEvent] = [], tasks: [FocusTask] = [], birthday: Birthday? = nil, errand: Errand? = nil,
-                          modes: ModeBook? = nil, fromAssistant: Bool = false, seconds: TimeInterval = 10, accepted: AcceptedProposal? = nil) {
+    func keepUndo(_ text: String, events: [FocusEvent] = [], tasks: [FocusTask] = [], birthday: Birthday? = nil, errand: Errand? = nil,
+                          modes: ModeBook? = nil, series: SeriesChange? = nil, fromAssistant: Bool = false, seconds: TimeInterval = 10, accepted: AcceptedProposal? = nil) {
         // En el chat primero se lee el recibo: dura un poco más.
         let seconds = fromAssistant ? max(seconds, 20) : seconds
-        let receipt = ChangeReceipt(text: text, events: events, tasks: tasks, birthday: birthday, errand: errand, modes: modes, fromAssistant: fromAssistant,
+        let receipt = ChangeReceipt(text: text, events: events, tasks: tasks, birthday: birthday, errand: errand, modes: modes, series: series, fromAssistant: fromAssistant,
                                     generation: accountGeneration, expiresAt: Date().addingTimeInterval(seconds), accepted: accepted)
         pendingEventDeletion = nil
         pendingTaskDeletion = nil
@@ -7342,6 +7299,10 @@ final class FocusDataStore: ObservableObject {
             requestSync()
             resyncAllLocalNotifications()
         }
+        if let series = receipt.series, !undoSeries(series) {
+            pendingChange = receipt
+            return false
+        }
         if let accepted = receipt.accepted, !undoAccepted(accepted) {
             pendingChange = receipt
             return false
@@ -7359,6 +7320,45 @@ final class FocusDataStore: ObservableObject {
         if receipt.fromAssistant { appendNovaReply("Listo, lo dejé como estaba.") }
         HapticManager.shared.tick()
         return shown.count == hidden.count
+    }
+
+    /// Lo que cambió en algo que se repite, para volver atrás de una vez.
+    struct SeriesChange {
+        let rules: [RepeatRule]
+        /// Las que se borraron o cambiaron, tal como estaban, y las que se pusieron.
+        var before: [FocusEvent] = []
+        var added: [UUID] = []
+
+        /// Dos cambios seguidos se deshacen juntos.
+        func followed(by next: SeriesChange) -> SeriesChange {
+            let known = Set(added).union(before.map(\.id))
+            return SeriesChange(rules: rules, before: before + next.before.filter { !known.contains($0.id) }, added: added + next.added)
+        }
+    }
+
+    /// Cambia la regla y sus fechas en un solo guardado: nunca queda una sin la otra. `nil` si no se pudo guardar.
+    @discardableResult
+    func changeSeries(_ rules: [RepeatRule], adding: [FocusEvent] = [], replacing: [FocusEvent] = [], removing: Set<UUID> = []) -> SeriesChange? {
+        let changed = Dictionary(replacing.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        let change = SeriesChange(rules: repeatRules ?? [], before: events.filter { removing.contains($0.id) || changed[$0.id] != nil }, added: adding.map(\.id))
+        guard commitLocalMutation({
+            repeatRules = rules
+            guard !adding.isEmpty || !changed.isEmpty || !removing.isEmpty else { return }
+            events = (events.filter { !removing.contains($0.id) }.map { changed[$0.id] ?? $0 } + adding).sorted { $0.startTime < $1.startTime }
+            for id in removing { enqueueSync(.event, id: id, operation: .delete) }
+            for event in replacing + adding { enqueueSync(.event, id: event.id, operation: .upsert) }
+        }) else { return nil }
+        cleanupStaleSuggestions()
+        requestSync()
+        resyncAllLocalNotifications()
+        return change
+    }
+
+    private func undoSeries(_ change: SeriesChange) -> Bool {
+        let present = Set(events.map(\.id))
+        // Lo que se marcó o movió entre medio no importa: se pidió volver a como estaba.
+        return changeSeries(change.rules, adding: change.before.filter { !present.contains($0.id) },
+                            replacing: change.before.filter { present.contains($0.id) }, removing: Set(change.added)) != nil
     }
 
     /// Saca lo que se agendó, devuelve lo que se movió y la propuesta queda otra vez por decidir.
@@ -7823,6 +7823,8 @@ final class FocusDataStore: ObservableObject {
 
     /// Lo que se tocó fuera de la app: círculos de los widgets y botones de los avisos.
     func applyOutsideMarks() {
+        // Antes que nada: lo marcado puede ser de un día que todavía no estaba puesto.
+        fillSeries()
         applyWidgetCompletions()
         applyNoteVotes()
     }
@@ -8541,9 +8543,11 @@ final class FocusDataStore: ObservableObject {
     func previewErrands(_ list: [Errand]) { errands = list }
     #endif
 
-    /// Le pide al iPhone un momento con Focus cerrado para volver a mirar lo que vigila. iOS decide cuándo.
+    /// Le pide al iPhone un momento con Focus cerrado: para volver a mirar lo que vigila, y una vez por semana para poner
+    /// los días que vienen de lo que se repite. iOS decide cuándo.
     func scheduleErrandLook(now: Date = Date()) {
-        guard schedulesNotifications, let next = Errands.nextLook(errands) else { return }
+        let looks = [Errands.nextLook(errands), (repeatRules ?? []).isEmpty ? nil : now.addingTimeInterval(7 * 86_400)].compactMap { $0 }
+        guard schedulesNotifications, let next = looks.min() else { return }
         let request = BGAppRefreshTaskRequest(identifier: ErrandCourier.lookIdentifier)
         request.earliestBeginDate = max(next, now.addingTimeInterval(15 * 60))
         try? BGTaskScheduler.shared.submit(request)
@@ -8551,6 +8555,7 @@ final class FocusDataStore: ObservableObject {
 
     /// Ese momento: unos 30 segundos.
     func lookAtErrandsAway() async {
+        fillSeries()
         workOnErrands()
         // Si iOS corta antes, el envío sigue solo y avisa al llegar.
         while errandTask != nil, errandInHand != nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(300)) }
@@ -8558,7 +8563,7 @@ final class FocusDataStore: ObservableObject {
     }
 
     /// Las que no quiso seguir: dijo que no, o borró lo que quedaba.
-    private var unwantedSeries: Set<UUID> {
+    var unwantedSeries: Set<UUID> {
         HilanteInitiativePlanner.declinedSeries(hilanteInitiatives).union(FocusLocalStore.load([UUID].self, forKey: .endedSeries) ?? [])
     }
 
@@ -8801,10 +8806,10 @@ final class FocusDataStore: ObservableObject {
             offerUndo("Sumé «\(title)» a tus tareas", AcceptedProposal(id: id, createdTasks: [task.id]))
         case .extendSeries(let lastID):
             guard let series = DailySeries.ending(in: events, now: now, calendar: calendar).first(where: { $0.last.id == lastID }),
-                  let added = commitPreparedNovaEvents(series.next(after: now, calendar: calendar)), let last = added.last else { return false }
-            let until = last.startTime.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "es")))
-            finish(.accepted, reply: "Listo. «\(last.title)» de las \(HilanteInitiativePlanner.clock(last.startTime, calendar)) sigue hasta el \(until).", labels: ["\(last.title) · hasta el \(until)"])
-            offerUndo("«\(last.title)» sigue dos semanas más", AcceptedProposal(id: id, createdEvents: added.map(\.id)))
+                  let change = continueSeries(series, now: now) else { return false }
+            let last = series.last
+            finish(.accepted, reply: "Listo. «\(last.title)» de las \(HilanteInitiativePlanner.clock(last.startTime, calendar)) sigue \(series.weekdaysOnly ? "de lunes a viernes" : "todos los días"), hasta que me digas que pare.", labels: ["\(last.title) · sin término"])
+            keepUndo("«\(last.title)» sigue sin término", series: change)
         }
         HapticManager.shared.success()
         return true
@@ -8846,7 +8851,7 @@ final class FocusDataStore: ObservableObject {
         /// Un cambio ya guardado en este iPhone.
         enum Change {
             case event(FocusEvent)
-            case series(first: FocusEvent, every: String, count: Int)
+            case series(first: FocusEvent, rule: RepeatRule)
             case task(FocusTask)
             case memory(String)
             /// Algo que ya existía: editado, completado o borrado.
@@ -8907,12 +8912,15 @@ final class FocusDataStore: ObservableObject {
         for (index, action) in actions.enumerated() {
             if actionIDs.indices.contains(index), novaAppliedActionIDs.contains(actionIDs[index]) { continue }
             switch action {
-            case .editEvent(let raw, _), .deleteEvent(let raw):
+            case .editEvent(let raw, _), .deleteEvent(let raw), .editSeries(let raw, _, _), .deleteSeries(let raw, _):
                 guard var event = assistantEvent(parseEventId(raw)) else {
                     outcome.ignored = ["event_not_found"]
                     return outcome
                 }
-                if case .editEvent(_, let updates) = action, !applyUpdates(updates, to: &event) {
+                var isValid = true
+                if case .editEvent(_, let updates) = action { isValid = applyUpdates(updates, to: &event) }
+                if case .editSeries(_, let updates, let change) = action { isValid = applyUpdates(updates, change, to: &event) }
+                guard isValid else {
                     outcome.ignored = ["invalid_event_update"]
                     return outcome
                 }
@@ -8944,6 +8952,7 @@ final class FocusDataStore: ObservableObject {
         // Lo que borra o completa, tal como estaba: se puede deshacer igual que hecho a mano.
         var removed: [FocusEvent] = [], changedTasks: [FocusTask] = [], deletedNames: [String] = [], completedNames: [String] = []
         var followed: [String] = [], birthdays: [Birthday] = [], taken: [String] = []
+        var series: SeriesChange?, changedSeries: [String] = [], endedSeries: [String] = []
 
         actionLoop: for (index, action) in actions.enumerated() {
             let receipt = actionIDs.indices.contains(index) ? actionIDs[index] : nil
@@ -8954,7 +8963,7 @@ final class FocusDataStore: ObservableObject {
             // Entity and recurring-series writes commit the receipt in the same
             // atomic snapshot as their complete data and outbox mutations.
             switch action {
-            case .addEvent, .addRecurringEvent, .editEvent, .deleteEvent, .addTask, .editTask, .completeTask, .toggleTask, .deleteTask:
+            case .addEvent, .addRecurringEvent, .editEvent, .deleteEvent, .editSeries, .deleteSeries, .addTask, .editTask, .completeTask, .toggleTask, .deleteTask:
                 currentNovaActionID = receipt
             default: currentNovaActionID = nil
             }
@@ -9058,7 +9067,8 @@ final class FocusDataStore: ObservableObject {
                 }
 
             case .addRecurringEvent(let payload, let recurrence):
-                guard let created = expandRecurringEvent(payload: payload, recurrence: recurrence, userText: userText, isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming) else {
+                let series = startRecurringEvent(payload: payload, recurrence: recurrence, userText: userText, isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming)
+                if case .failed = series {
                     guard localSaveError == nil else {
                         outcome.ignored.append("persistence_failed")
                         break actionLoop
@@ -9067,20 +9077,19 @@ final class FocusDataStore: ObservableObject {
                     outcome.leftOut.append("«\(payload.title)» quedó fuera: no me quedó claro cada cuánto se repite. Dímelo de nuevo.")
                     continue
                 }
-                if let first = created.first {
+                if case .started(let rule, let added, _) = series, let first = nextInSeries(rule) ?? added.first {
                     outcome.didMutate = true
-                    outcome.changes.append(created.count == 1 ? .event(first)
-                        : .series(first: first, every: Self.frequencyLabel(recurrence, first: first.startTime), count: created.count))
-                    outcome.primaryEventId = created.first?.id
-                    outcome.createdEvents.append(contentsOf: created)
-                    outcome.alerting.append(contentsOf: created)
+                    outcome.changes.append(added.count == 1 && rule.until != nil ? .event(first) : .series(first: first, rule: rule))
+                    outcome.primaryEventId = first.id
+                    outcome.createdEvents.append(contentsOf: added)
+                    outcome.alerting.append(contentsOf: added.isEmpty ? [first] : added)
                     updateNovaContext(
                         from: userText,
                         title: payload.title,
-                        date: created.first?.startTime,
-                        section: created.first?.section,
+                        date: first.startTime,
+                        section: first.section,
                         kind: .event,
-                        eventId: created.first?.id
+                        eventId: first.id
                     )
                 } else {
                     outcome.repeated.append("Ya tenías «\(payload.title)» en tu agenda esos días.")
@@ -9119,6 +9128,80 @@ final class FocusDataStore: ObservableObject {
                     kind: .event,
                     eventId: event.id
                 )
+
+            case .editSeries(let idString, let updates, let change):
+                guard let found = assistantEvent(parseEventId(idString)) else {
+                    outcome.ignored.append("edit_series(id_not_found)")
+                    outcome.leftOut.append("Un cambio quedó fuera: eso ya no está en tu agenda.")
+                    continue
+                }
+                guard let rule = repeatRule(of: found) else {
+                    // «Que sea todos los días»: lo que estaba una sola vez empieza a repetirse.
+                    var event = found
+                    guard found.effectiveSource == .local, let every = change.recurrence, applyUpdates(updates, change, to: &event), let rule = every.rule(from: event.startTime) else {
+                        outcome.ignored.append("edit_series(no_rule)")
+                        outcome.leftOut.append(found.outsideName.map { "«\(found.title)» viene de \($0): ahí se cambia cada cuánto se repite." } ?? "No me quedó claro cada cuánto se repite «\(found.title)». Dímelo de nuevo.")
+                        continue
+                    }
+                    guard let done = repeatEvent(event, rule.every, until: rule.until) else {
+                        outcome.ignored.append("persistence_failed")
+                        break actionLoop
+                    }
+                    series = series?.followed(by: done) ?? done
+                    outcome.didMutate = true
+                    let saved = (repeatRules ?? []).first { $0.key == DailySeries.key(event) } ?? rule, first = nextInSeries(saved) ?? event
+                    outcome.changes.append(.other(seriesReceipt(saved, first: first)))
+                    changedSeries.append(first.title)
+                    outcome.alerting.append(first)
+                    outcome.primaryEventId = first.id
+                    updateNovaContext(from: userText, title: first.title, date: first.startTime, location: first.location, section: first.section, kind: .event, eventId: first.id)
+                    continue
+                }
+                // «Los martes a las 8»: 0 es domingo para el servidor y 1 para el iPhone.
+                let days = change.weekdays.map { $0.map { $0 + 1 } }
+                // Desde la próxima: la de hoy, si ya pasó, se queda como fue.
+                var event = updates.dateString == nil ? nextInSeries(rule, on: days) ?? found : found
+                let previous = event.startTime
+                guard applyUpdates(updates, change, to: &event) else {
+                    outcome.ignored.append("edit_series(invalid_time)")
+                    break actionLoop
+                }
+                let until: Date?? = change.forever ? .some(nil) : change.until.flatMap { NovaTimeFormatter.parseISODate($0) }.map { .some($0) }
+                guard let done = updateSeries(event, every: change.recurrence?.every(from: event.startTime), until: until, on: days) else {
+                    outcome.ignored.append("persistence_failed")
+                    break actionLoop
+                }
+                series = series?.followed(by: done) ?? done
+                outcome.didMutate = true
+                let saved = (repeatRules ?? []).first { $0.key == DailySeries.key(event) && $0.until.map { $0 >= Calendar.current.startOfDay(for: Date()) } ?? true } ?? rule
+                let first = nextInSeries(saved) ?? event
+                outcome.changes.append(.other(seriesReceipt(saved, first: first)))
+                changedSeries.append(saved.model.title)
+                if first.startTime != previous || updates.reminderOffsets != nil || updates.alarm != nil { outcome.alerting.append(first) }
+                outcome.primaryEventId = first.id
+                updateNovaContext(from: userText, title: first.title, date: first.startTime, location: first.location, section: first.section, kind: .event, eventId: first.id)
+
+            case .deleteSeries(let idString, let weekdays):
+                guard let found = assistantEvent(parseEventId(idString)), let rule = repeatRule(of: found) else {
+                    outcome.ignored.append("delete_series(id_not_found)")
+                    outcome.leftOut.append("Algo que querías borrar ya no se repetía en tu agenda.")
+                    continue
+                }
+                let days = weekdays.map { $0.map { $0 + 1 } }
+                guard let done = stopSeries(from: found.startTime > Date() ? found : nextInSeries(rule, on: days) ?? found, on: days) else {
+                    outcome.ignored.append("persistence_failed")
+                    break actionLoop
+                }
+                series = series?.followed(by: done) ?? done
+                outcome.didMutate = true
+                if let left = (repeatRules ?? []).first(where: { $0.id == rule.id }), !left.isOver(now: Date()) {
+                    outcome.changes.append(.other("Listo. «\(rule.model.title)» queda \(left.fullLabel)."))
+                    changedSeries.append(rule.model.title)
+                } else {
+                    outcome.changes.append(.other("«\(rule.model.title)» ya no se repite: borré las que venían."))
+                    endedSeries.append(rule.model.title)
+                    clearNovaContext()
+                }
 
             case .deleteEvent(let idString):
                 guard let event = assistantEvent(parseEventId(idString)) else {
@@ -9372,8 +9455,11 @@ final class FocusDataStore: ObservableObject {
             HapticManager.shared.success()
         }
         if !taken.isEmpty { outcome.errands.append(Errands.promise(taken, canAlert: !notificationsDenied)) }
-        if !removed.isEmpty || !changedTasks.isEmpty {
-            keepUndo(Self.undoText(deleted: deletedNames, completed: completedNames), events: removed, tasks: changedTasks, fromAssistant: true)
+        if !removed.isEmpty || !changedTasks.isEmpty || series != nil {
+            let text = !changedSeries.isEmpty && removed.isEmpty && changedTasks.isEmpty && endedSeries.isEmpty
+                ? changedSeries.count == 1 ? "Cambiaste «\(changedSeries[0])»" : "Cambiaste \(changedSeries.count) cosas que se repiten"
+                : Self.undoText(deleted: deletedNames + endedSeries, completed: completedNames)
+            keepUndo(text, events: removed, tasks: changedTasks, series: series, fromAssistant: true)
         }
         if outcome.changes.count == 1 { outcome.summary = Self.receiptSentence(outcome.changes[0], moment: momentLabel) }
         else if outcome.changes.count > 1 { (outcome.summary, outcome.details) = Self.receiptList(outcome.changes) }
@@ -9386,8 +9472,8 @@ final class FocusDataStore: ObservableObject {
     private static func receiptSentence(_ change: NovaApplyOutcome.Change, moment: (Date) -> String) -> String {
         switch change {
         case .event(let event): return "Listo, \(event.title) \(moment(event.startTime))."
-        case .series(let first, let every, let count):
-            return "Listo. Te dejé «\(first.title)» \(every) a las \(DateFormatters.hourMinute.string(from: first.startTime)) (\(count) próximas)."
+        case .series(let first, let rule):
+            return "Listo. Te dejé «\(first.title)» \(rule.label) a las \(DateFormatters.hourMinute.string(from: first.startTime)), \(rule.end)."
         case .task(let task): return "Tarea «\(task.title)» agregada."
         case .memory(let value): return "Recordaré esto: «\(value)»."
         case .other(let text): return text
@@ -9431,8 +9517,8 @@ final class FocusDataStore: ObservableObject {
             case .event(let event):
                 let time = eventHours(event)
                 return "\(event.title) — \(showsDay ? dayName(event.startTime) + " " : "")\(time)" + (reminderLead(event).map { "  🔔 \($0)" } ?? "")
-            case .series(let first, let every, let count):
-                return "\(first.title) — \(every) \(eventHours(first)) (\(count) próximas)"
+            case .series(let first, let rule):
+                return "\(first.title) — \(rule.label) \(eventHours(first)), \(rule.end)"
             case .task(let task): return task.title + (showsDay ? task.dueDate.map { " — \(dayName($0))" } ?? "" : "")
             case .memory(let value): return value
             case .other(let text): return text.hasSuffix(".") ? String(text.dropLast()) : text
@@ -9446,7 +9532,7 @@ final class FocusDataStore: ObservableObject {
     private static func receiptLabel(_ change: NovaApplyOutcome.Change) -> String {
         switch change {
         case .event(let event): return savedEventLabel(event)
-        case .series(let first, let every, let count): return "\(first.title) · \(every), \(eventHours(first)) · \(count) próximas"
+        case .series(let first, let rule): return "\(first.title) · \(rule.label), \(eventHours(first)) · \(rule.end)"
         case .task(let task): return task.title + (task.dueDate.map { " · \(DateFormatters.shortDayMonth.string(from: $0))" } ?? "")
         case .memory(let value): return "Recordaré esto: «\(value)»."
         case .other(let text): return text
@@ -9518,15 +9604,14 @@ final class FocusDataStore: ObservableObject {
             : minutes % 60 == 0 ? "\(minutes / 60) h antes" : "\(minutes / 60) h \(minutes % 60) min antes"
     }
 
-    /// «todos los días», «de lunes a viernes», «todos los martes».
-    private static func frequencyLabel(_ recurrence: BackendRecurrence, first: Date) -> String {
-        switch recurrence.pattern.lowercased() {
-        case "daily": return "todos los días"
-        case "weekdays": return "de lunes a viernes"
-        default:
-            let names = ["domingos", "lunes", "martes", "miércoles", "jueves", "viernes", "sábados"]
-            return "todos los " + names[Calendar.current.component(.weekday, from: first) - 1]
-        }
+    /// «Listo. «Pastilla» queda todos los días a las 22:00, hasta que me digas que pare.»
+    private func seriesReceipt(_ rule: RepeatRule, first: FocusEvent) -> String {
+        "Listo. «\(first.title)» queda \(rule.label) a las \(DateFormatters.hourMinute.string(from: first.startTime)), \(rule.end)."
+    }
+
+    /// La próxima de esa serie que todavía no se hace.
+    private func nextInSeries(_ rule: RepeatRule, on days: [Int]? = nil, now: Date = Date()) -> FocusEvent? {
+        events.first { $0.seriesID == rule.id && $0.startTime > now && $0.status == .scheduled && days?.contains(Calendar.current.component(.weekday, from: $0.startTime)) != false }
     }
 
     /// Crea un `FocusEvent` desde el payload del backend. Resuelve fecha/hora,
@@ -9807,10 +9892,13 @@ final class FocusDataStore: ObservableObject {
         return true
     }
 
+    /// Lo que se repite puede cambiar solo cada cuánto o hasta cuándo, sin tocar la hora ni el nombre.
+    private func applyUpdates(_ updates: BackendEventUpdates, _ change: BackendSeriesChange, to event: inout FocusEvent) -> Bool {
+        updates.isEmpty ? !change.isEmpty : applyUpdates(updates, to: &event)
+    }
+
     private func applyUpdates(_ updates: BackendEventUpdates, to event: inout FocusEvent) -> Bool {
-        guard updates.title != nil || updates.dateString != nil || updates.timeString != nil
-            || updates.endTimeString != nil || updates.location != nil || updates.reminderOffsets != nil
-            || updates.subtitle != nil || updates.alarm != nil else { return false }
+        guard !updates.isEmpty else { return false }
         if let title = updates.title, title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
         if let newTitle = updates.title?.trimmingCharacters(in: .whitespacesAndNewlines),
            !newTitle.isEmpty {
@@ -9858,59 +9946,44 @@ final class FocusDataStore: ObservableObject {
         return true
     }
 
-    /// Prepare every occurrence before a single durable commit. No partial
-    /// series or completed receipt can survive a rejected date or disk write.
-    private func expandRecurringEvent(
+    /// Deja la regla y sus primeras fechas en un solo guardado: una hora que no existe o un disco
+    /// lleno no dejan media serie.
+    private func startRecurringEvent(
         payload: BackendEventCreate,
         recurrence: BackendRecurrence,
         userText: String,
         isMultiEventBatch: Bool = false,
         reviewedTiming: Bool = false
-    ) -> [FocusEvent]? {
-        let cal = NovaTimeFormatter.calendar()
-        guard let firstStart = NovaTimeFormatter.resolveDate(
-            dateString: recurrence.startDate ?? payload.dateString,
-            timeString: payload.timeString
-        ) else { return nil }
-        let pattern = recurrence.pattern.lowercased()
-        let limit: Int
-        let stride: Int
-        switch pattern {
-        case "daily": limit = min(recurrence.count ?? 30, 60); stride = 1
-        case "weekdays": limit = min(recurrence.count ?? 44, 60); stride = 1
-        case "weekly": limit = min(recurrence.count ?? 26, 52); stride = 7
-        default: return nil
+    ) -> SeriesStart {
+        let calendar = Calendar.current
+        guard let day = NovaTimeFormatter.resolveDate(dateString: recurrence.startDate ?? payload.dateString, timeString: payload.timeString),
+              let rule = recurrence.rule(from: day, calendar: calendar), rule.until.map({ $0 >= calendar.startOfDay(for: rule.model.startTime) }) ?? true,
+              // Cada vez es como cualquiera de las que vienen: la primera puede ser hoy, con su aviso ya pasado.
+              let usual = calendar.date(byAdding: .day, value: 28, to: rule.model.startTime) else { return .failed }
+        let single = BackendEventCreate(title: payload.title, timeString: payload.timeString,
+            endTimeString: payload.endTimeString, dateString: NovaTimeFormatter.formatISODate(from: usual),
+            section: payload.section, icon: payload.icon, reminderOffsets: payload.reminderOffsets,
+            reminderNotes: payload.reminderNotes, location: payload.location, notes: payload.notes, subtitle: payload.subtitle,
+            alarm: payload.alarm)
+        guard var model = makeEvent(from: single, userText: userText, isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming),
+              let start = RepeatRule.moment(model.startTime, on: rule.model.startTime, calendar: calendar) else { return .failed }
+        model.endTime = model.endTime.map { start.addingTimeInterval($0.timeIntervalSince(model.startTime)) }
+        model.startTime = start
+        let result = startSeries(rule.every, like: model, until: rule.until)
+        if case .started(_, let added, _) = result { celebrate(added) }
+        return result
+    }
+
+    private func celebrate(_ added: [FocusEvent]) {
+        guard !added.isEmpty else { return }
+        FocusTelemetry.recordFirstItem()
+        if added.contains(where: { $0.isReminder == true || !($0.reminderOffsets?.isEmpty ?? true) }) {
+            FocusTelemetry.record(.reminderCreated)
         }
-        guard limit > 0 else { return nil }
-        var current = firstStart
-        if pattern == "weekly", let target = recurrence.weekday {
-            guard (0...6).contains(target) else { return nil }
-            let offset = (target + 1 - cal.component(.weekday, from: current) + 7) % 7
-            guard let aligned = cal.date(byAdding: .day, value: offset, to: current) else { return nil }
-            current = aligned
+        HapticManager.shared.success()
+        if settings.novaMemoryEnabled {
+            for title in Set(added.map(\.title)) { NovaMemoryStore.shared.passivelyLearnFromEvent(title: title) }
         }
-        var planned: [FocusEvent] = []
-        var safety = 0
-        while planned.count < limit && safety < 200 {
-            safety += 1
-            let weekday = cal.component(.weekday, from: current)
-            if pattern != "weekdays" || (weekday != 1 && weekday != 7) {
-                let single = BackendEventCreate(title: payload.title, timeString: payload.timeString,
-                    endTimeString: payload.endTimeString, dateString: NovaTimeFormatter.formatISODate(from: current),
-                    section: payload.section, icon: payload.icon, reminderOffsets: payload.reminderOffsets,
-                    reminderNotes: payload.reminderNotes, location: payload.location, notes: payload.notes, subtitle: payload.subtitle,
-                    alarm: payload.alarm)
-                guard let event = makeEvent(from: single, userText: userText,
-                    isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming) else { return nil }
-                planned.append(event)
-            }
-            if planned.count < limit {
-                guard let next = cal.date(byAdding: .day, value: stride, to: current) else { return nil }
-                current = next
-            }
-        }
-        guard planned.count == limit else { return nil }
-        return commitPreparedNovaEvents(planned)
     }
 
     /// The same transaction is used for local and remote recurring creations.
@@ -9928,16 +10001,9 @@ final class FocusDataStore: ObservableObject {
             for event in newEvents { enqueueSync(.event, id: event.id, operation: .upsert) }
         }) else { return nil }
         if !newEvents.isEmpty {
-            FocusTelemetry.recordFirstItem()
-            if newEvents.contains(where: { $0.isReminder == true || !($0.reminderOffsets?.isEmpty ?? true) }) {
-                FocusTelemetry.record(.reminderCreated)
-            }
             requestSync()
             resyncAllLocalNotifications()
-            HapticManager.shared.success()
-            if settings.novaMemoryEnabled {
-                for title in Set(newEvents.map(\.title)) { NovaMemoryStore.shared.passivelyLearnFromEvent(title: title) }
-            }
+            celebrate(newEvents)
         }
         return newEvents
     }
@@ -10442,7 +10508,14 @@ final class FocusDataStore: ObservableObject {
         // Ya salió: su borrador no puede reaparecer más tarde en ninguno de los dos campos.
         forgetDraft(trimmed)
         // Si no caben todos, los del calendario nunca dejan fuera a los de Focus.
-        let own = contextEvents.filter { $0.effectiveSource == .local }.prefix(80)
+        // De algo de todos los días basta con las próximas: el servidor sabe que se repite.
+        var turns: [UUID: Int] = [:]
+        let soon = today.addingTimeInterval(8 * 86_400), listed = contextEvents.filter { event in
+            guard event.effectiveSource == .local, let series = event.seriesID, !discussedIDs.contains(event.id) else { return event.effectiveSource == .local }
+            turns[series, default: 0] += 1
+            return turns[series, default: 0] <= 14
+        }
+        let own = (listed.filter { $0.seriesID == nil || $0.startTime < soon } + listed.filter { $0.seriesID != nil && $0.startTime >= soon }).prefix(80)
         let sentEvents = (own + contextEvents.filter { $0.effectiveSource != .local }.prefix(80 - own.count))
             .sorted { $0.startTime < $1.startTime }
         let taskQuery = (trimmed + " " + (novaMessages.suffix(3).map(\.content).joined(separator: " ")))
@@ -10495,7 +10568,7 @@ final class FocusDataStore: ObservableObject {
                         ? Birthdays.context(for: trimmed, in: self.birthdayBook, now: NovaResponder.referenceNow)
                             + NovaMemoryStore.shared.contextForRequest(trimmed) : []), requestID: requestID,
                     pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext, connected: connected, past: past,
-                    canLocate: self.lacksCity
+                    canLocate: self.lacksCity, repeats: self.repeatRules ?? []
                 )
                 let result: NovaService.Result
                 do {
@@ -10578,7 +10651,7 @@ final class FocusDataStore: ObservableObject {
         for (index, action) in actions.enumerated() {
             if novaAppliedActionIDs.contains(requestID.uuidString.lowercased() + ":" + String(index)) { continue }
             switch action {
-            case .editEvent(let raw, _), .deleteEvent(let raw):
+            case .editEvent(let raw, _), .deleteEvent(let raw), .editSeries(let raw, _, _), .deleteSeries(let raw, _):
                 guard let id = UUID(uuidString: raw), let sent = sentEvents.first(where: { $0.id == id }),
                       isStillTheSame(sent) else { return false }
             case .editTask(let raw, _), .completeTask(let raw, _), .toggleTask(let raw), .deleteTask(let raw):
@@ -10703,6 +10776,11 @@ final class FocusDataStore: ObservableObject {
         if novaErrorMessage == nil, let aside { appendNovaReply(aside) }
     }
 
+    /// Cuáles de algo que se repite: todas, o las de unos días de la semana (0 = domingo).
+    private func whichOnes(_ weekdays: [Int]?) -> String {
+        weekdays.map { "las de \(RepeatRule.Every.names($0.map { $0 + 1 }))" } ?? "todas las que vienen"
+    }
+
     private func novaActionLabel(_ action: BackendAction) -> String {
         switch action {
         case .addEvent(let event), .addRecurringEvent(let event, _):
@@ -10710,13 +10788,9 @@ final class FocusDataStore: ObservableObject {
             let details = [event.dateString, timeRange.isEmpty ? nil : timeRange].compactMap { $0 }.joined(separator: " · ")
             let label = "Crear: \(event.title)" + (details.isEmpty ? "" : " · " + details)
             guard case .addRecurringEvent(_, let recurrence) = action else { return label }
-            let pattern = recurrence.pattern.lowercased()
-            let frequency = pattern == "daily" ? "cada día" : pattern == "weekdays" ? "de lunes a viernes" : "cada semana"
-            let count = ProposalLine.count(recurrence)
-            let weekdays = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
-            let weekday = recurrence.weekday.flatMap { weekdays.indices.contains($0) ? weekdays[$0] : nil }
-            let recurrenceDetails = [frequency, weekday, recurrence.startDate.map { "desde \($0)" }, "\(count) próximas"].compactMap { $0 }.joined(separator: " · ")
-            return label + " · " + recurrenceDetails
+            let start = recurrence.startDate ?? event.dateString
+            let rule = NovaTimeFormatter.parseISODate(start).flatMap { recurrence.rule(from: $0) }
+            return [label, rule?.fullLabel ?? "se repite", start.map { "desde \($0)" }].compactMap { $0 }.joined(separator: " · ")
         case .addTask(let task): return "Añadir tarea: \(task.label)"
         case .editEvent(let id, let updates):
             let name = assistantEvent(UUID(uuidString: id))?.title ?? "evento"
@@ -10725,6 +10799,14 @@ final class FocusDataStore: ObservableObject {
         case .deleteEvent(let id):
             guard let event = assistantEvent(UUID(uuidString: id)) else { return "Eliminar evento" }
             return "Eliminar: \(event.title) · \(DateFormatters.shortDayMonth.string(from: event.startTime)) · \(DateFormatters.hourMinute.string(from: event.startTime))"
+        case .editSeries(let id, let updates, let change):
+            let event = assistantEvent(UUID(uuidString: id))
+            let changes = [updates.title, updates.timeString.map { "inicio \($0)" }, updates.endTimeString.map { "término \($0)" }, updates.subtitle, updates.location,
+                           event.flatMap { change.recurrence?.rule(from: $0.startTime)?.label }, change.until.map { "hasta \($0)" }, change.forever ? "sin término" : nil].compactMap { $0 }.joined(separator: " · ")
+            return "Editar \(event?.title ?? "evento"): \(changes.isEmpty ? "" : changes + " · ")\(whichOnes(change.weekdays))"
+        case .deleteSeries(let id, let weekdays):
+            guard let event = assistantEvent(UUID(uuidString: id)) else { return "Eliminar: \(whichOnes(weekdays))" }
+            return "Eliminar: \(event.title) · \(whichOnes(weekdays)) · \(DateFormatters.hourMinute.string(from: event.startTime))"
         case .deleteTask(let id): return "Eliminar: \(tasks.first { $0.id.uuidString.lowercased() == id.lowercased() }?.title ?? "tarea")"
         case .completeTask(let id, let done):
             let name = tasks.first { $0.id.uuidString.lowercased() == id.lowercased() }?.title ?? "tarea"
@@ -10771,7 +10853,7 @@ final class FocusDataStore: ObservableObject {
             let title = NovaResponder.normalizeForFuzzy(payload.title)
             let isPending = !isReminder && recurrence == nil && tasks.contains { !$0.done && NovaResponder.normalizeForFuzzy($0.title) == title }
             return ProposalLine(id: index, kind: .event, day: start ?? moment(day, "00:00"), start: start, end: end, title: payload.title,
-                detail: detail(payload.subtitle, payload.location, recurrence.map(ProposalLine.rhythm),
+                detail: detail(payload.subtitle, payload.location, recurrence.map { ProposalLine.rhythm($0, from: start ?? moment(day, "00:00") ?? now) },
                                payload.alarm == true ? alarmWord : nil, isPending ? "De tus tareas" : nil), section: section)
         }
         return actions.enumerated().map { index, action in
@@ -10794,6 +10876,23 @@ final class FocusDataStore: ObservableObject {
             case .deleteEvent(let id):
                 guard let event = assistantEvent(UUID(uuidString: id)) else { break }
                 return ProposalLine(id: index, kind: .removal, day: event.startTime, start: event.startTime, title: event.title, detail: "Se elimina", section: event.section)
+            case .editSeries(let id, let updates, let change):
+                guard let event = assistantEvent(UUID(uuidString: id)), let rule = repeatRule(of: event) ?? change.recurrence?.rule(from: event.startTime) else { break }
+                var next = event
+                _ = applyUpdates(updates, to: &next)
+                var after = rule
+                let own = change.weekdays.flatMap { rule.every.only(Set($0.map { $0 + 1 })) } ?? rule.every
+                after.every = change.recurrence?.every(from: next.startTime) ?? own.moved(from: event.startTime, to: next.startTime)
+                after.until = change.forever ? nil : change.until.flatMap { NovaTimeFormatter.parseISODate($0) } ?? rule.until
+                let often = after.fullLabel.prefix(1).uppercased() + after.fullLabel.dropFirst(), was = DateFormatters.hourMinute.string(from: event.startTime)
+                return ProposalLine(id: index, kind: .change, day: next.startTime, start: next.startTime, end: next.knownEnd, title: next.title,
+                    detail: detail(often, updates.title.map { _ in "Antes: «\(event.title)»" }, was != DateFormatters.hourMinute.string(from: next.startTime) ? "Antes: a las \(was)" : nil,
+                                   updates.subtitle, updates.location, updates.alarm.map { $0 ? alarmWord : "Sin alarma" }), section: event.section)
+            case .deleteSeries(let id, let weekdays):
+                guard let event = assistantEvent(UUID(uuidString: id)) else { break }
+                let left = weekdays.flatMap { days in repeatRule(of: event)?.every.without(Set(days.map { $0 + 1 })) }
+                return ProposalLine(id: index, kind: .removal, day: event.startTime, start: event.startTime, title: event.title,
+                                    detail: left == nil ? "No se repite más" : "Se quitan \(whichOnes(weekdays))", section: event.section)
             case .deleteTask(let id):
                 return ProposalLine(id: index, kind: .removal, day: task(id)?.dueDate, title: task(id)?.title ?? "Tarea", detail: "Se elimina de tus tareas")
             case .completeTask(let id, let done):
@@ -10820,7 +10919,7 @@ final class FocusDataStore: ObservableObject {
     private func reviewedEvents(for actions: [BackendAction]) -> [FocusEvent] {
         actions.compactMap { action in
             switch action {
-            case .editEvent(let raw, _), .deleteEvent(let raw): return assistantEvent(UUID(uuidString: raw))
+            case .editEvent(let raw, _), .deleteEvent(let raw), .editSeries(let raw, _, _), .deleteSeries(let raw, _): return assistantEvent(UUID(uuidString: raw))
             default: return nil
             }
         }
@@ -11289,37 +11388,28 @@ final class FocusDataStore: ObservableObject {
                 extractedNotes = nil
             }
 
-            // PASO 6: si hay recurrencia, calcular las fechas de las N
-            // ocurrencias futuras y crear un evento por cada una. Estable
-            // para beta: NO usa modelo de recurrencia real (cada evento
-            // es independiente). Pro: ediciones individuales sin lógica
-            // de "este evento o toda la serie". Contra: si el usuario
-            // quiere cancelar la serie completa, hoy hay que borrar uno
-            // por uno. Aceptable para beta v1.
-            let occurrences: [Date]
+            // PASO 6: si se repite, la regla va poniendo las fechas (`RepeatRule`).
+            let one = FocusEvent(title: title, startTime: date, endTime: end, section: effectiveSection,
+                location: location, isReminder: isReminderFlag, inferredDuration: inferredFlag,
+                reminderOffsets: extractedOffsets, reminderNotes: extractedNotes, subtitle: eventSubtitle)
+            let firstEventId: UUID
+            var lastDay: Date?
             if let recurrence {
-                occurrences = expandLocalRecurrenceDates(start: date, recurrence: recurrence)
-            } else {
-                occurrences = [date]
-            }
-
-            let sourceHour = cal.component(.hour, from: date)
-            let sourceMinute = cal.component(.minute, from: date)
-            var planned: [FocusEvent] = []
-            for candidate in occurrences {
-                guard let startDate = NovaTimeFormatter.civilDate(on: candidate, hour: sourceHour, minute: sourceMinute, calendar: cal) else {
-                    return "No pude guardar la serie: una hora no existe o se repite por el cambio de horario. Elige otra hora."
+                lastDay = RepeatRule.lastDay(in: userText, from: date, calendar: cal)
+                switch startSeries(recurrence.every(from: date, calendar: cal), like: one, until: lastDay) {
+                case .failed: return "No pude guardarlo. No añadí ninguna fecha. Inténtalo de nuevo."
+                case .already: return "Ya se repetía así en tu agenda."
+                case .started(let rule, let added, _):
+                    celebrate(added)
+                    firstEventId = added.first?.id ?? nextInSeries(rule)?.id ?? one.id
                 }
-                let duration = end.timeIntervalSince(date)
-                planned.append(FocusEvent(title: title, startTime: startDate,
-                    endTime: startDate.addingTimeInterval(duration), section: effectiveSection,
-                    location: location, isReminder: isReminderFlag, inferredDuration: inferredFlag,
-                    reminderOffsets: extractedOffsets, reminderNotes: extractedNotes, subtitle: eventSubtitle))
+            } else {
+                guard let created = commitPreparedNovaEvents([one]) else {
+                    return "No pude guardar la serie. No añadí ninguno de esos eventos. Inténtalo de nuevo."
+                }
+                guard let id = created.first?.id else { return "Ya tenías esas ocurrencias en tu agenda." }
+                firstEventId = id
             }
-            guard let created = commitPreparedNovaEvents(planned) else {
-                return "No pude guardar la serie. No añadí ninguno de esos eventos. Inténtalo de nuevo."
-            }
-            guard let firstEventId = created.first?.id else { return "Ya tenías esas ocurrencias en tu agenda." }
             updateNovaContext(
                 from: userText,
                 title: title,
@@ -11336,12 +11426,7 @@ final class FocusDataStore: ObservableObject {
                 return "el \(DateFormatters.weekdayDay.string(from: date).lowercased())"
             }()
             // Texto base de confirmación.
-            let recurrenceBit: String
-            if let recurrence, occurrences.count > 1 {
-                recurrenceBit = " (\(recurrence.label), \(occurrences.count) próximas)"
-            } else {
-                recurrenceBit = ""
-            }
+            let recurrenceBit = recurrence.map { " (\($0.label), \(lastDay.map { "hasta \(RepeatRule.dayName($0))" } ?? "hasta que me digas que pare"))" } ?? ""
             // Copy unificado: "bloque" en vez de mezclar "recordatorio" /
             // "evento". El chip 🔔 dentro del bloque comunica el offset.
             if let mins = extractedOffsets?.first {
@@ -12046,6 +12131,7 @@ final class FocusDataStore: ObservableObject {
         recoveryEventIDs = [:]
         recoveryTaskIDs = [:]
         novaAppliedActionIDs = []
+        repeatRules = nil
         refreshPendingDeletes()
         suggestions = []
         novaMessages = []

@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 92, features: [.repeats]),
         Release(build: 91, features: [.session]),
         Release(build: 90, note: "Cada vez que Focus se actualice, lo nuevo llega así: con un ejemplo que se mueve y que puedes tocar. Y saqué la voz que leía tu día.", isAside: true),
         Release(build: 89, features: [.look]),
@@ -51,11 +52,12 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .repeats: return "Lo que repites ya no se acaba"
             case .session: return "Concéntrate conmigo"
             case .look: return "Focus en tu color"
             case .quietDay: return "Ideas para un día libre"
@@ -74,6 +76,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .repeats: return "«Todos los días» sigue hasta que me digas que pare, también en lo que ya tenías. Dime «los martes y jueves», «día por medio» o «hasta marzo». Y cuando lo cambies, elige si es solo ese día o también los que siguen."
             case .session: return "Dime «voy a estudiar 45 minutos» y llevo el tiempo, con sus descansos. Lo ves en la pantalla de bloqueo, y al terminar queda en tu agenda y suma a tu meta. También está en Hoy, en el botón +."
             case .look: return "Siete colores para la app y los widgets, y un ícono que haga juego en tu pantalla de inicio."
             case .quietDay: return "Cuando no tienes nada en la agenda, Hoy te propone qué avanzar, te muestra lo que viene en la semana y te deja a un toque lo que puedes pedirme."
@@ -92,6 +95,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .repeats: return "repeat"
             case .session: return "timer"
             case .look: return "paintpalette"
             case .quietDay: return "sun.horizon"
@@ -111,6 +115,7 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .repeats: return "Toca los días"
             case .session: return "Toca para detenerla"
             case .look: return "Toca un color"
             case .quietDay: return "Elige una"
@@ -131,7 +136,7 @@ enum WhatsNew {
             case .look, .modes, .birthdays, .topics, .goals, .style: return .page
             case .errands, .desk: return .focusTab
             case .session: return .session
-            case .quietDay, .opinions, .research, .bar: return nil
+            case .repeats, .quietDay, .opinions, .research, .bar: return nil
             }
         }
     }

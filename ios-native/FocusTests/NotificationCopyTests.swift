@@ -534,12 +534,12 @@ final class NotificationCopyTests: XCTestCase {
         }
 
         // Pospuesta, vuelve a sonar igual de largo.
-        let later = FocusAlerts.snoozedRequests(from: first.content, minutes: 10, now: now)
+        let later = FocusAlerts.snoozedRequests(from: first.content.userInfo, minutes: 10, now: now)
         XCTAssertEqual(later.compactMap { ($0.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval },
                        (0..<8).map { 600 + Double($0) * 30 })
         XCTAssertTrue(later.allSatisfy { $0.content.categoryIdentifier == FocusAlerts.alarmCategory })
         let normal = FocusAlerts.eventRequest(for: class_, at: class_.startTime, owner: "yo", style: .focus, name: nil)
-        XCTAssertEqual(FocusAlerts.snoozedRequests(from: normal.content, minutes: 10, now: now).count, 1)
+        XCTAssertEqual(FocusAlerts.snoozedRequests(from: normal.content.userInfo, minutes: 10, now: now).count, 1)
         XCTAssertEqual(normal.content.sound, .default)
     }
 
@@ -551,7 +551,7 @@ final class NotificationCopyTests: XCTestCase {
                                                 style: .focus, name: nil)
 
         // Sonó 10 minutos antes y se pospone 10: volverá a sonar a la hora de empezar.
-        let again = try XCTUnwrap(FocusAlerts.snoozedRequest(from: original.content, minutes: 10,
+        let again = try XCTUnwrap(FocusAlerts.snoozedRequest(from: original.content.userInfo, minutes: 10,
                                                              now: start.addingTimeInterval(-600)))
         XCTAssertEqual(again.identifier, FocusAlerts.snoozePrefix + meeting.id.uuidString)
         XCTAssertEqual((again.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval, 600)
@@ -562,7 +562,7 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(AlertPayload(userInfo: again.content.userInfo), AlertPayload(userInfo: original.content.userInfo))
 
         // Una hora después ya empezó: el texto lo dice.
-        let late = try XCTUnwrap(FocusAlerts.snoozedRequest(from: original.content, minutes: 60,
+        let late = try XCTUnwrap(FocusAlerts.snoozedRequest(from: original.content.userInfo, minutes: 60,
                                                             now: start.addingTimeInterval(-600)))
         XCTAssertEqual(late.content.title, "Ya empezó")
         XCTAssertTrue(late.content.body.hasPrefix("Recuerda que tienes reunión con Ana. Empezó a la"), late.content.body)
@@ -570,8 +570,8 @@ final class NotificationCopyTests: XCTestCase {
 
         let advice = UNMutableNotificationContent()
         advice.userInfo = ["dayID": "focus-advice-2026-12-21"]
-        XCTAssertNil(FocusAlerts.snoozedRequest(from: advice, minutes: 10, now: Date()))
-        XCTAssertNil(FocusAlerts.snoozedRequest(from: original.content, minutes: 0, now: Date()))
+        XCTAssertNil(FocusAlerts.snoozedRequest(from: advice.userInfo, minutes: 10, now: Date()))
+        XCTAssertNil(FocusAlerts.snoozedRequest(from: original.content.userInfo, minutes: 0, now: Date()))
     }
 
     func testAPostponedAlertLastsOnlyWhileItStillApplies() {

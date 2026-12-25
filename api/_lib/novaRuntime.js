@@ -21,6 +21,7 @@ import { birthdayNote } from './birthdays.js'
 import { errandNote } from './errandAsk.js'
 import { modeNote } from './modeAsk.js'
 import { sessionNote } from './sessionAsk.js'
+import { nearestOnly, repeatNote } from './repeats.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
@@ -75,7 +76,7 @@ function relevantContext(body, dateContext, route) {
     + (body.discussedEventIds.includes(item.id) ? 1000 : 0)
     + (discussedTasks.includes(item.id) ? 1000 : 0)
     + (item.date === dateContext.todayISO ? 10 : item.date === dateContext.tomorrow ? 8 : 0)
-  const events = [...body.events].sort((a,b) => score(b,b.title)-score(a,a.title)).slice(0, route.events)
+  const events = nearestOnly([...body.events].sort((a,b) => score(b,b.title)-score(a,a.title))).slice(0, route.events)
   const tasks = [...body.tasks].sort((a,b) => score(b,b.label)-score(a,a.label)).slice(0, route.tasks)
   // Lo que Focus sabe de la persona va siempre, primero lo relacionado con el
   // mensaje: «¿qué guardaste?» o «quiero ir al gimnasio» no repiten sus palabras.
@@ -173,6 +174,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (building || knowing ? '' : (body.topics && followNote(body.message, known, live)) || (body.errands && errandNote(body.message, known, live)) || '')
       + (body.modes && !building && !knowing ? modeNote(body.message, known, body.history) : '')
       + (body.sessions && !building ? sessionNote(body.message, known, live) : '')
+      + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE : '')
   // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.
@@ -343,7 +345,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, ...(body.connected ? { connected: body.connected } : {}) }
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, ...(body.connected ? { connected: body.connected } : {}) }
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
       // muestra como propuesta, y nada se guarda sin que la persona la acepte.

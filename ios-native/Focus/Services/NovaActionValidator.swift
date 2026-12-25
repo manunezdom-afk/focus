@@ -52,7 +52,7 @@ enum NovaActionValidator {
                     : .rejected("es información sensible y solo la recuerdo si me lo pides directamente")
             case .unsupported:
                 outcome = .rejected("todavía no puedo hacerlo")
-            case .editEvent, .editTask, .completeTask, .deleteEvent, .toggleTask, .deleteTask, .remember, .forgetMemory:
+            case .editEvent, .editSeries, .editTask, .completeTask, .deleteEvent, .deleteSeries, .toggleTask, .deleteTask, .remember, .forgetMemory:
                 // Los cambios sobre algo que ya existe se comprueban contra la
                 // agenda al aplicarlos.
                 outcome = .safe(action)
@@ -72,7 +72,7 @@ enum NovaActionValidator {
         switch action {
         // Dejar de seguir un tema no pierde nada: basta con volver a pedirlo.
         case .forgetMemory(let key): return !FollowedTopics.isTopic(key: key) && !Errands.isErrand(key: key) && !FocusMode.isMode(key: key)
-        case .deleteEvent, .deleteTask: return true
+        case .deleteEvent, .deleteSeries, .deleteTask: return true
         default: return false
         }
     }
@@ -291,7 +291,7 @@ enum NovaActionValidator {
             case .unsupported:
                 demoted.append(action)
 
-            case .editEvent, .editTask, .completeTask, .deleteEvent, .toggleTask, .deleteTask,
+            case .editEvent, .editSeries, .editTask, .completeTask, .deleteEvent, .deleteSeries, .toggleTask, .deleteTask,
                  .remember, .saveMemory, .forgetMemory:
                 safe.append(action)
             }

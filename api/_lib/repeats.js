@@ -1,0 +1,319 @@
+// Lo que se repite: cada cuánto y hasta cuándo, tal como lo dijo la persona. Sin un último día sigue
+// siempre: la app guarda la regla (RepeatRule.swift) y va poniendo las fechas. Las versiones anteriores
+// a la 92 no la conocen y siguen recibiendo una cantidad de veces (`repeats` en novaContract.js).
+import { addCivilDays } from './dateContext.js'
+const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+const month = `(?:${MONTHS.join('|')}|setiembre)`, monthIndex = name => name === 'setiembre' ? 8 : MONTHS.indexOf(name)
+const numbers = { un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, quince: 15, veinte: 20, veintiun: 21, treinta: 30 }
+const number = `(?:\\d{1,3}|${Object.keys(numbers).join('|')})`, valueOf = word => numbers[word] ?? Number(word)
+const day = '(?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)'
+const list = `${day}(?:(?:\\s*,\\s*|\\s+(?:y|e)\\s+)?(?:\\s*(?:los|el)\\s+)?\\s*${day})*`
+const daysIn = text => [...new Set([...text.matchAll(new RegExp(day, 'g'))].map(([name]) => WEEKDAYS.indexOf(name.replace(/^(sabado|domingo)s$/, '$1'))))].sort((a, b) => a - b)
+export const weekdayOf = dateISO => new Date(`${dateISO}T12:00:00Z`).getUTCDay()
+const lastOf = (year, index) => new Date(Date.UTC(year, index + 1, 0)).toISOString().slice(0, 10)
+const iso = (year, index, date) => `${year}-${String(index + 1).padStart(2, '0')}-${String(date).padStart(2, '0')}`
+
+/** «¿Qué hago todos los días para dormir mejor?» no pide repetir nada; «¿me recuerdas todos los días…?», sí. */
+const asked = text => String(text || '').split(/(?<=[.!?\n])\s+/).filter(part => !(/[?¿]/.test(part) && /^\W*(?:y |pero |oye )?(?:que|cual(?:es)?|cuando|como|cuant[oa]s?|por que|donde|a que hora|quien)\b/.test(norm(part)))).join(' ')
+
+/** Las fechas de un rango que no da la vuelta: «de lunes a jueves», «de domingo a jueves». */
+const between = (from, to) => Array.from({ length: (to - from + 7) % 7 + 1 }, (_, index) => (from + index) % 7).sort((a, b) => a - b)
+
+/**
+ * Cada cuánto: `{ pattern: 'daily' | 'weekdays' | 'weekly' | 'days' | 'monthly', weekdays, interval, monthDay, nth, weekday }`.
+ * `strict`: la frase es de una sola cosa entre varias, y el día que le puso la IA tiene que calzar.
+ */
+export function repeatSaid(text, dateISO, { strict = false } = {}) {
+  const value = norm(asked(text)).replace(/\s+/g, ' '), own = weekdayOf(dateISO)
+  const weekly = (weekdays, interval = 1) => {
+    const days = weekdays.length ? weekdays : [own]
+    if (strict && !days.includes(own)) return null
+    if (days.length === 7 && interval === 1) return { pattern: 'daily' }
+    return { pattern: 'weekly', weekdays: days, ...(interval > 1 ? { interval } : {}) }
+  }
+  const lists = [...value.matchAll(new RegExp(`\\b(?:todos los(?: dias)?|cada(?: dia)?|los(?: dias)?|todas las semanas (?:el|los)|cada semana (?:el|los))\\s+(${list})\\b`, 'g'))].map(match => daysIn(match[1]))
+  const named = lists.find(days => days.includes(own)) || lists[0] || null
+  const range = value.match(new RegExp(`\\bde (${day}) a (${day})\\b`))
+  const monthly = (rest, interval = 1) => ({ pattern: 'monthly', ...rest, ...(interval > 1 ? { interval } : {}) })
+  const date = Number(dateISO.slice(8))
+
+  // El mes y el año
+  const nth = value.match(new RegExp(`\\b(primer|segundo|tercer|cuarto|ultimo) (${day}) (?:de (?:cada|todos los) mes(?:es)?|del mes)\\b`))
+  const every = value.match(new RegExp(`\\bcada (${number}) (dia|semana|mes|ano)(?:e?s)?\\b`)), step = every ? valueOf(every[1]) : 0
+  if (nth) return monthly({ weekday: daysIn(nth[2])[0], nth: nth[1] === 'ultimo' ? -1 : ['primer', 'segundo', 'tercer', 'cuarto'].indexOf(nth[1]) + 1 })
+  const months = /\b(?:todos los anos|cada ano|anual(?:mente)?|una vez al ano)\b/.test(value) ? 12 : every?.[2] === 'ano' ? step * 12 : every?.[2] === 'mes' ? step
+    : /\bmes por medio\b|\bbimestral\w*/.test(value) ? 2 : /\btrimestral\w*/.test(value) ? 3 : /\bsemestral\w*|\bcada medio ano\b/.test(value) ? 6
+    : /\b(?:cada mes|todos los meses|mensual(?:mente)?|una vez al mes)\b|\b(?:de|a) fin(?:es)? de (?:cada )?mes\b(?=.*\b(?:cada|todos|siempre)\b)/.test(value) ? 1 : 0
+  if (months > 0 && months <= 60) {
+    const numbersSaid = [...value.matchAll(/\b(?:el|los|dia|y)(?: dia)? (\d{1,2})(?= (?:y (?:el )?\d{1,2} )?(?:de )?(?:cada|todos los) mes)/g)].map(match => Number(match[1])).filter(item => item >= 1 && item <= 31)
+    const last = /\b(?:ultimo dia (?:de(?:l)?|de cada) mes|fin(?:es)? de (?:cada )?mes)\b/.test(value)
+    return monthly({ monthDay: last ? 31 : numbersSaid.includes(date) || !numbersSaid.length ? date : numbersSaid[0] }, months)
+  }
+  // Cada tantos días o semanas. «Cada 15 días» es semana por medio, y «cada 8», cada semana.
+  if (/\b(?:dia por medio|dia si,? (?:y )?(?:otro )?(?:dia )?no|un dia si (?:y )?(?:otro|uno|un dia) no|dejando un dia)\b/.test(value)) return { pattern: 'days', interval: 2 }
+  const weeks = /\b(?:semanas? por medio|quincenal(?:mente)?)\b/.test(value) ? 2 : every?.[2] === 'semana' ? step : every?.[2] === 'dia' ? ({ 7: 1, 8: 1, 14: 2, 15: 2, 21: 3, 28: 4 })[step] || 0 : 0
+  if (weeks) return weekly(named || [], Math.min(weeks, 26))
+  if (every?.[2] === 'dia' && step >= 1 && step <= 90) return step === 1 ? { pattern: 'daily' } : { pattern: 'days', interval: step }
+  // Los días de la semana
+  if (/\bde lunes a viernes\b|\bdias? (?:de semana|habil(?:es)?|laboral(?:es)?)\b|\bentre semana\b/.test(value)) return strict && [0, 6].includes(own) ? null : { pattern: 'weekdays' }
+  if (range) return weekly(between(daysIn(range[1])[0], daysIn(range[2])[0]))
+  if (/\b(?:los|todos los|cada) (?:fin(?:es)? de semana|findes?)\b/.test(value)) return weekly([0, 6])
+  if (named) return weekly(named)
+  if (/\b(?:todas las semanas|cada semana|semanal(?:mente)?|una vez (?:a la|por) semana)\b/.test(value)) {
+    const said = daysIn(value)
+    return weekly(said.includes(own) ? said : [])
+  }
+  if (/\b(?:todos los dias|cada dia|diari[oa]s?|diariamente|a diario|dia a dia)\b|\b(?:todas las|cada) (?:mananas?|tardes?|noches?|madrugadas?)\b|\bsiempre a las? \d/.test(value)) return { pattern: 'daily' }
+  return null
+}
+
+/**
+ * Hasta cuándo: `{ until }` con el último día, `{ count }` si dijo cuántas veces, `{ forever: true }` si dijo que
+ * no termina, `{ unclear: true }` si dijo un final que no se entiende, o `null` si no dijo nada.
+ */
+export function endSaid(text, from, todayISO = from) {
+  const value = norm(asked(text)).replace(/\s+/g, ' '), start = from > todayISO ? from : todayISO, [year, thisMonth] = start.split('-').map(Number)
+  const next = (index, date) => { const own = iso(year, index, date); return own >= start ? own : iso(year + 1, index, date) }
+  const ends = until => until && until >= start ? { until } : { unclear: true }
+  const onWeekday = (name, after = start) => { const index = daysIn(name)[0]; return Array.from({ length: 7 }, (_, offset) => addCivilDays(after, offset)).find(date => weekdayOf(date) === index) }
+  const sunday = date => addCivilDays(date, (7 - weekdayOf(date)) % 7)
+  if (/\b(?:para siempre|por siempre|siempre siempre|indefinid\w*|sin (?:fin|termino|limite)|de por vida|hasta que (?:yo )?(?:te|me|lo|la|pare|diga|avise|aburra|muera)\b|hasta nuevo aviso)/.test(value)) return { forever: true }
+  const times = value.match(new RegExp(`\\b(?:por|durante|solo|solamente|en total|son) (?:las |los )?(?:proxim[oa]s )?(${number}) (?:veces|sesiones|clases|repeticiones)\\b(?! (?:al|por|a la|cada|en el|diari))`))
+    || value.match(new RegExp(`\\b(${number}) (?:veces|sesiones|clases) (?:en total|nomas|no mas|solamente|y (?:listo|ya))\\b`))
+  if (times && valueOf(times[1]) > 1) return { count: Math.min(valueOf(times[1]), 400) }
+  const span = value.match(new RegExp(`\\b(?:(?:por|durante|x)(?: el| la| los| las| lo que queda de(?:l| la)?)?|(?:los|las)(?= (?:proxim|siguient)))(?: (?:proxim[oa]s?|siguientes?))? (${number})? ?(dia|semana|mes|ano)(?:e?s)?\\b(?! (?:si|por medio))`))
+  if (span && (span[1] || /\b(?:proxim|siguient)/.test(span[0]))) {
+    const size = span[1] ? valueOf(span[1]) : 1
+    if (span[2] === 'dia') return ends(addCivilDays(from, size - 1))
+    if (span[2] === 'semana') return ends(addCivilDays(from, size * 7 - 1))
+    const [y, m, d] = from.split('-').map(Number), index = m - 1 + size * (span[2] === 'ano' ? 12 : 1), last = lastOf(y + Math.floor(index / 12), index % 12)
+    return ends(addCivilDays(`${last.slice(0, 8)}${String(Math.min(d, Number(last.slice(8)))).padStart(2, '0')}`, -1))
+  }
+  // «Hasta las 6» es a qué hora termina, no el último día.
+  const until = value.match(/\bhasta (?!(?:como )?(?:a )?las? \d|la una\b|el mediodia|la medianoche)(?:el |la |los |este |esta )?(.{2,60})/)?.[1]
+  if (until) {
+    const whole = until.match(new RegExp(`^(?:dia )?(?:${day},? )?(\\d{1,2}) de (${month})(?: (?:de|del) (\\d{4}))?\\b`)), slash = until.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?\b/)
+    const [date, index, own] = whole ? [Number(whole[1]), monthIndex(whole[2]), whole[3]] : slash ? [Number(slash[1]), Number(slash[2]) - 1, slash[3]] : []
+    if (date) return index >= 0 && index < 12 && date <= Number(lastOf(Number(own) || year, index).slice(8)) ? ends(own ? iso(Number(own), index, date) : next(index, date)) : { unclear: true }
+    const alone = until.match(new RegExp(`^(?:dia )?(?:${day},? )?(\\d{1,2})\\b(?! ?(?::|am\\b|pm\\b|hrs?\\b|horas?\\b|de la\\b|en punto))`))
+    if (alone && Number(alone[1]) >= 1 && Number(alone[1]) <= 31) {
+      for (let add = 0; add < 3; add++) {
+        const y = year + Math.floor((thisMonth - 1 + add) / 12), m = (thisMonth - 1 + add) % 12
+        if (Number(alone[1]) <= Number(lastOf(y, m).slice(8)) && iso(y, m, Number(alone[1])) >= start) return ends(iso(y, m, Number(alone[1])))
+      }
+    }
+    if (/^pasado manana\b/.test(until)) return ends(addCivilDays(todayISO, 2))
+    if (/^manana\b/.test(until)) return ends(addCivilDays(todayISO, 1))
+    if (/^(?:fin(?:es)?|final(?:es)?|termino) de(?:l)? (?:este |el )?mes\b/.test(until)) return ends(lastOf(year, thisMonth - 1))
+    if (/^(?:fin(?:es)?|final(?:es)?|termino) de(?:l)? (?:este |el )?ano\b/.test(until)) return ends(iso(year, 11, 31))
+    if (/^(?:proximo )?(?:fin de semana|finde)\b|^(?:fin(?:es)?|final(?:es)?) de (?:la |esta )?semana\b/.test(until)) return ends(sunday(start))
+    const byMonth = until.match(new RegExp(`^(?:fin(?:es)? de |finales de |mes de )?(${month})(?: (?:de|del) (\\d{4}))?\\b`))
+    if (byMonth) { const at = monthIndex(byMonth[1]), y = Number(byMonth[2]) || (at + 1 < thisMonth ? year + 1 : year); return ends(lastOf(y, at)) }
+    if (/^nochebuena\b/.test(until)) return ends(next(11, 24))
+    if (/^navidad\b/.test(until)) return ends(next(11, 25))
+    if (/^ano nuevo\b/.test(until)) return ends(next(11, 31))
+    const byName = until.match(new RegExp(`^(?:proximo |otro |siguiente )?(${day})\\b( de la (?:(?:proxima|otra|siguiente) semana|semana (?:que viene|proxima|siguiente)))?`))
+    if (byName?.[2]) return ends(onWeekday(byName[1], addCivilDays(sunday(todayISO), 1)))
+    if (byName) return ends(onWeekday(byName[1], addCivilDays(start, start === todayISO ? 1 : 0)))
+    return { unclear: true }
+  }
+  // «Todos los días de esta semana», «durante enero», «los martes de marzo».
+  if (/\b(?:de |por |durante |toda )?esta semana\b/.test(value)) return ends(sunday(todayISO))
+  if (/\b(?:la |toda la )?(?:proxima semana|otra semana|semana (?:que viene|proxima|siguiente))\b/.test(value) && !/\b(?:desde|a partir)\b/.test(value)) return ends(sunday(from))
+  if (/\b(?:de|por|durante|todo) (?:todo )?este mes\b/.test(value)) return ends(lastOf(year, thisMonth - 1))
+  if (/\b(?:de|por|durante|todo) (?:todo )?este ano\b/.test(value)) return ends(iso(year, 11, 31))
+  const inMonth = value.match(new RegExp(`\\b(?:(?:dias|noches|mananas|tardes|semanas|${day}) de|durante(?: todo)?(?: el mes de)?|todo(?: el mes de)?) (${month})\\b`))
+  if (inMonth) { const at = monthIndex(inMonth[1]); return ends(lastOf(at + 1 < thisMonth ? year + 1 : year, at)) }
+  return null
+}
+
+const saysStart = /\b(?:desde|a partir|part(?:e|ir|iendo|imos|o)|empez\w*|empiez\w*|comenz\w*|comienz\w*|proxim[oa] (?:semana|mes|ano|lunes|martes|miercoles|jueves|viernes|sabado|domingo)|otra semana|que viene|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/
+
+/** El primer día que le toca: el próximo que calza, hoy si la hora todavía no pasa. Si dijo desde cuándo, desde ahí. */
+export function firstDay(rule, { date, time, text, context }) {
+  const today = context?.todayISO
+  if (!today) return date
+  // «Desde ahora» y «desde hoy» no son otra fecha: la próxima que toca.
+  const started = saysStart.test(norm(text).replace(/\b(?:desde|a partir de) (?:ahora|hoy|ya)\b|\bde (?:ahora|hoy|aqui) en adelante\b/g, ' ')), from = started ? date : String(time || '').padStart(5, '0') > context.currentTime24 ? today : addCivilDays(today, 1)
+  const falls = item => {
+    const at = weekdayOf(item)
+    if (rule.pattern === 'weekdays') return at > 0 && at < 6
+    if (rule.pattern === 'weekly') return rule.weekdays.includes(at)
+    if (rule.pattern !== 'monthly') return true
+    const [year, index, day] = item.split('-').map(Number), last = Number(lastOf(year, index - 1).slice(8))
+    if (rule.nth) return at === rule.weekday && (rule.nth < 0 ? day + 7 > last : Math.ceil(day / 7) === rule.nth)
+    return day === Math.min(rule.monthDay, last)
+  }
+  // «Cada 3 meses» o «semana por medio» parten el día que se dijo.
+  if (rule.pattern === 'days' || rule.interval > 1) return Array.from({ length: 62 }, (_, offset) => addCivilDays(date, offset)).find(falls) || date
+  return Array.from({ length: 62 }, (_, offset) => addCivilDays(from, offset)).find(falls) || date
+}
+
+/** «todos los días», «los martes y jueves»: lo que la app manda de cada una, vuelto a días de la semana. `null`: no va por semana. */
+export function weekdaysOf(label) {
+  const value = norm(label)
+  if (/^todos los dias\b/.test(value)) return [0, 1, 2, 3, 4, 5, 6]
+  if (/^de lunes a viernes\b/.test(value)) return [1, 2, 3, 4, 5]
+  const days = daysIn(value)
+  return days.length && !/\bmes(?:es)?\b/.test(value) ? days : null
+}
+
+/** «Ya no me lo recuerdes», «deja de avisarme», «que pare»: se termina entera, no solo la de hoy. */
+export const stopsForGood = text => /\b(?:ya no (?:quiero|necesito|hace falta|voy a|mas)|ya no (?:me|nos|la|lo|se|tomo|hago|voy|vamos|entreno|tengo)\b|no (?:me |lo |la |se )?\w+ (?:mas|nunca)|nunca mas|dej[ae]\w* de|dejes de|par[ae]\w* de|que (?:pare|no siga|no se repita)|no (?:sigas|repitas)|termin[ae]\w* con|para siempre|de una vez|definitivamente)\b/.test(norm(text))
+  && !/\b(?:hoy|manana|esta (?:semana|vez|noche|tarde)|solo|por ahora)\b/.test(norm(text))
+
+const wordsOf = text => norm(text).match(/[a-z0-9ñ]{4,}/g) || []
+const NOTE = ' En events, «repeats» dice cada cuánto se repite, sin término salvo «until». Si el mensaje cambia, detiene, alarga o pone fin a algo que ya se repite («ya no», «bórralo», «a las 10 mejor», «hasta el viernes», «ahora los martes y jueves», «de los jueves a los viernes», «día por medio»)→UN solo edit_event o delete_event con el targetEventId de la próxima; no crees otra ni una acción por fecha. Solo un día («mañana no»)→la de ese día.'
+/** Va justo antes del mensaje, solo si habla de algo que ya se repite. */
+export function repeatNote(message, events = [], discussed = []) {
+  const said = norm(message)
+  return events.some(event => event?.repeats && (discussed.includes(event.id) || wordsOf(event.title).some(word => said.includes(word.slice(0, 5)))))
+    || events.some(event => event?.repeats) && /\b(?:repit\w*|serie|todos los dias|hasta|ya no|cada)\b/.test(said) ? NOTE : ''
+}
+
+const startOf = event => String(event?.time || '').split(/\s+-\s+/)[0]
+const ruleKey = event => `${norm(event.title).trim()}|${startOf(event)}`
+/** De algo de todos los días basta con la semana que viene para saber cuál es. */
+export function nearestOnly(events, most = 8) {
+  const byRule = new Map()
+  for (const event of events) if (event?.repeats) byRule.set(ruleKey(event), [...(byRule.get(ruleKey(event)) || []), event])
+  const far = new Set([...byRule.values()].flatMap(list => list.sort((a, b) => a.date < b.date ? -1 : 1).slice(most)))
+  return far.size ? events.filter(event => !far.has(event)) : events
+}
+
+/** «El inglés de los martes» dice cuál es, no cada cuánto. Va sobre el texto sin tildes. */
+export const ofThose = new RegExp(`\\bde (?:todos )?(?:los|cada) (?:dias )?${list}`, 'g')
+export const onDays = days => ({ weekdays: days, ...(days.length === 1 ? { weekday: days[0] } : {}) })
+const plural = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'], ordinal = ['primer', 'segundo', 'tercer', 'cuarto']
+/** Lo mismo que dice la app (`RepeatRule.label`), para una pregunta. */
+export function saidRule(rule) {
+  if (rule.pattern === 'daily') return 'todos los días'
+  if (rule.pattern === 'weekdays') return 'de lunes a viernes'
+  if (rule.pattern === 'days') return rule.interval === 2 ? 'día por medio' : `cada ${rule.interval} días`
+  if (rule.pattern === 'monthly') {
+    if (rule.nth) return `el ${rule.nth < 0 ? 'último' : ordinal[rule.nth - 1]} ${plural[rule.weekday].replace(/(sábado|domingo)s/, '$1')} de cada mes`
+    return rule.interval === 12 ? 'todos los años' : rule.interval > 1 ? `cada ${rule.interval} meses` : rule.monthDay === 31 ? 'el último día de cada mes' : `el ${rule.monthDay} de cada mes`
+  }
+  const names = [...rule.weekdays].sort((a, b) => (a + 6) % 7 - (b + 6) % 7).map(day => plural[day]), all = names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names.at(-1)}` : names[0]
+  return rule.interval > 1 ? `los ${all}, ${rule.interval === 2 ? 'semana por medio' : `cada ${rule.interval} semanas`}` : names.length > 1 ? `los ${all}` : `todos los ${all}`
+}
+/** «De los jueves a los viernes», «los viernes en vez de los jueves»: unos días por otros, y los demás siguen. */
+function swapped(said, current) {
+  const to = said.match(new RegExp(`\\bde los (${list}) (?:a|para|por) los (${list})\\b`)), instead = '(?:en (?:vez|lugar) de|no)'
+  const after = to ? null : said.match(new RegExp(`\\blos (${list}),? (?:y )?${instead} (?:los )?(${list})\\b`)), before = to || after ? null : said.match(new RegExp(`\\b${instead} (?:los )?(${list}),? (?:[a-zñ]+ ){0,5}los (${list})\\b`))
+  const [from, into] = to ? [to[1], to[2]] : after ? [after[2], after[1]] : before ? [before[1], before[2]] : []
+  if (!from || !current) return null
+  const old = daysIn(from), fresh = daysIn(into)
+  return old.every(item => current.includes(item)) && !old.some(item => fresh.includes(item)) ? [...new Set([...current.filter(item => !old.includes(item)), ...fresh])].sort((a, b) => a - b) : null
+}
+const wire = ({ weekdays, ...rule }) => ({ ...rule, ...(weekdays ? onDays(weekdays) : {}) })
+const equal = (a, b) => a.length === b.length && a.every(item => b.includes(item))
+
+const everyWord = /\b(?:tod[oa]s|siempre|de ahora en adelante|de aqui en adelante|desde|a partir|la serie)\b|\b(?:cambi|borr|elimin|cancel|muev|pon|pas|quit|corr|adelant|atras|saca)[a-z]*l[oa]s\b/
+const oneDay = /\b(?:hoy|manana|pasado|lunes|martes|miercoles|jueves|viernes|sabado|domingo|fecha|feriado|navidad|ano nuevo)\b|\b(?:el|dia) \d{1,2}\b(?! ?:)/
+/** «Hoy», «mañana», «el jueves», «el 24»: ¿nombra esa fecha? */
+const namesDate = (said, date, today) => date === today && /\bhoy\b/.test(said) || date === addCivilDays(today, 2) && /\bpasado manana\b/.test(said)
+  || date === addCivilDays(today, 1) && /(?<!\b(?:la|esta|pasado) )\bmanana\b/.test(said) || new RegExp(`\\b${WEEKDAYS[weekdayOf(date)]}\\b`).test(said) || new RegExp(`\\b(?:el|dia|del) ${Number(date.slice(8))}\\b(?! ?:)`).test(said)
+/** Qué cambia de algo que se repite: `change` con la regla entera, o vacío si es solo la de un día. */
+function ruleChange(group, all, { scope, history, events, context, phraseOf }) {
+  const [{ action, target }] = group, deleting = action.type === 'delete_event', today = context.todayISO
+  const mine = events.filter(event => event?.repeats && event.date >= today && ruleKey(event) === ruleKey(target)).sort((a, b) => a.date < b.date ? -1 : 1)
+  if (!mine.length) return null
+  const own = all.length > group.length ? phraseOf(action.sourceText, scope)?.phrase || scope : scope
+  const said = norm(own).replace(/\s+/g, ' '), current = weekdaysOf(target.repeats), name = norm(target.title).trim()
+  const last = norm(history.findLast(item => item?.role === 'assistant')?.content)
+  const fresh = last.split('\n').some(line => line.includes(name) && /hasta que me digas que pare|, hasta el \d|\(\d+ proximas\)/.test(line))
+  const from = /\b(?:desde|a partir)\b/.test(said), since = from ? action.dateISO && action.dateISO >= today ? action.dateISO : target.date : null
+  const lead = (since && mine.find(event => event.date >= since)) || mine[0]
+  const others = new Set(mine.filter(event => event !== lead).map(event => event.id))
+  const found = (change, rest = {}) => ({ action: { ...action, type: 'edit_event', ...(deleting && !rest.reaches ? { type: 'delete_event' } : {}), targetEventId: lead.id, dateISO: null, ...(rest.reaches ? rest.fields : {}) }, change: { scope: 'series', ...change }, others, fresh, ...rest })
+  const only = (list, removes) => list.length ? { only: list, all: mine, removes, fresh } : { asks: true, action: { ...action, targetEventId: lead.id }, others }
+
+  // Hasta cuándo. «No me lo recuerdes hasta el lunes» es una pausa; «solo hasta el lunes», el final.
+  const ends = /\bhasta\b|\b(?:por|durante|x) (?:los |las )?(?:proxim[oa]s )?(?:\d{1,3}|una?|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince)? ?(?:dia|semana|mes|ano)|\bpara siempre\b|\bindefinid|\bsin (?:fin|termino)\b|\bveces\b|\b(?:termin|acab)\w* (?:el|en) /.test(said)
+  const end = ends ? endSaid(said.replace(/\b(?:que )?(?:termin|acab)\w* (?=(?:el|en) )/g, 'hasta ').replace(/\bhasta en /g, 'hasta '), today, today) : null
+  const declines = /\b(?:no|sin) (?:me |lo |la |nos |te )?(?:record\w*|recuerd\w*|avis\w*|pong\w*|despiert\w*|voy|vamos|ire|tomo|hago|tengo|hay)\b/.test(said)
+  // «Pausa la pastilla hasta el lunes»: esos días no, y después sigue igual.
+  const holds = /\b(?:paus\w*|suspend\w*|congel\w*)\b/.test(said), pauses = deleting || declines || holds
+  const until = end?.until || (end?.count ? mine[Math.min(end.count, mine.length) - 1].date : null)
+  if (until && pauses && /\bhasta\b/.test(said) && !/\b(?:solo|solamente|nomas|no mas|ultim[oa])\b/.test(said)) {
+    const rest = mine.filter(event => event.date < until)
+    return rest.length === mine.length && mine.length > 7 ? only([]) : only(rest, true)
+  }
+  if (holds && !until) return { asksPause: true, action: { ...action, targetEventId: lead.id }, others }
+  if (end?.unclear && !pauses) return { asksEnd: true, action: { ...action, targetEventId: lead.id }, others }
+  const fields = { time: deleting ? null : action.time && startOf({ time: action.time }) !== '' && !/\bhasta las? \d/.test(said) ? action.time : null, durationMinutes: 0 }
+  if (until || end?.forever) return found(until ? { until } : { forever: true }, { reaches: true, fields })
+  // «Esta semana no», «la próxima semana a las 9»: solo esas.
+  const sunday = addCivilDays(today, (7 - weekdayOf(today)) % 7)
+  if (/\besta semana\b/.test(said)) return only(mine.filter(event => event.date <= sunday), deleting)
+  if (!from && /\b(?:la )?(?:proxima semana|otra semana|semana (?:que viene|proxima|siguiente))\b/.test(said)) return only(mine.filter(event => event.date > sunday && event.date <= addCivilDays(sunday, 7)), deleting)
+
+  const swap = deleting ? null : swapped(said, current)
+  if (swap) return found({ recurrence: wire({ pattern: 'weekly', weekdays: swap }) }, { reaches: true, fields: { time: fields.time, durationMinutes: action.durationMinutes } })
+
+  const moved = !from && !deleting && action.dateISO && action.dateISO !== target.date && current?.length === 1 && Math.abs(Date.parse(action.dateISO) - Date.parse(target.date)) <= 6 * 864e5
+  const pointed = [...said.matchAll(new RegExp(`\\b(?:los|cada|todos los)(?: dias)? (${list})\\b`, 'g'))].flatMap(match => daysIn(match[1])), days = [...new Set(pointed)].sort((a, b) => a - b)
+  const renews = /\b(?:ahora|solo|solamente|nomas|mejor|en vez|en lugar|que sea|se repita|repetir\w*|repit\w*)\b/.test(said) && !said.match(ofThose)
+  if (days.length && current && days.every(day => current.includes(day)) && days.length < current.length && (deleting || (action.time || action.title || action.alert || action.place) && !(renews && !action.time))) {
+    // «Los martes a las 8», de algo de lunes a viernes: los otros días quedan igual.
+    const first = mine.find(event => days.includes(weekdayOf(event.date)) && (!since || event.date >= since)) || lead
+    return { action: { ...action, targetEventId: first.id, dateISO: null }, change: { scope: 'series', weekdays: days }, others: new Set(mine.filter(event => event !== first).map(event => event.id)), fresh, stops: true }
+  }
+  const pattern = deleting ? null : repeatSaid(said.replace(ofThose, ' '), target.date), next = pattern && (pattern.pattern === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : pattern.pattern === 'weekdays' ? [1, 2, 3, 4, 5] : pattern.interval > 1 ? null : pattern.weekdays)
+  if (pattern && !(next && current ? equal(next, current) : norm(saidRule(pattern)) === norm(target.repeats)))
+    return found({ recurrence: wire(pattern) }, { reaches: true, fields: { time: fields.time, durationMinutes: action.durationMinutes } })
+
+  const stops = deleting && stopsForGood(own), whole = everyWord.test(said) || stops || days.length > 0 && !!current && equal(days, current) || !!pattern
+    || group.length > 1 && group.length >= Math.min(mine.length, 3)
+  const single = /\b(?:solo|solamente|unicamente|est[ea]|es[ea]|proxim[oa])\b/.test(said) || oneDay.test(said.replace(ofThose, ' ').replace(/\b(?:la|esta|por la|en la|de la) manana\b/g, ' '))
+  if (whole || fresh && (!single || moved)) return { ...found({}, { stops }), ...(moved ? { action: { ...action, targetEventId: target.id }, others: new Set(mine.filter(event => event !== target).map(event => event.id)) } : {}) }
+  if (single) {
+    // «El jueves no»: el próximo, aunque la IA haya apuntado a otro o haya varios jueves.
+    const pick = item => namesDate(said, item.date, today) ? item : mine.find(event => namesDate(said, event.date, today)) || (/\bproxim[oa]\b/.test(said) ? mine[0] : item)
+    return { singles: group.map(item => {
+      const event = group.length > 1 ? item.target : pick(item.target)
+      return { action: { ...item.action, targetEventId: event.id }, change: {}, others: new Set(mine.filter(other => other !== event).map(other => other.id)), fresh, stops: deleting && declines }
+    }) }
+  }
+  // Sin nombrar un día, lo de todos los días es la rutina entera. Un aviso o el nombre, también.
+  if (current && current.length > 3 || !deleting && !action.time && !action.dateISO) return found({}, { stops: deleting })
+  return { asks: true, action: { ...action, targetEventId: lead.id }, others }
+}
+/**
+ * Los cambios a algo que se repite con su regla: «bórralo», «a las 10 mejor», «hasta el viernes», «ahora los
+ * martes y jueves». Va una sola acción por regla, con `scope: 'series'`; la app cambia las que vienen.
+ */
+export function ruleChanges(wanted, info) {
+  const groups = new Map(), rules = new Map(), order = []
+  for (const action of wanted) {
+    const target = /^(?:edit|delete)_event$/.test(action?.type || '') ? info.events.find(event => event?.id === action.targetEventId) : null
+    if (!target?.repeats) { order.push(action); continue }
+    // «Los martes a las 5 y los jueves a las 7» son dos cambios, aunque sea la misma regla.
+    const key = `${action.type}|${ruleKey(target)}|${JSON.stringify([action.title, action.subtitle, action.time, action.durationMinutes, action.reminderOffsetMinutes, action.alert, action.place])}`
+    if (!groups.has(key)) { groups.set(key, []); order.push(key) }
+    groups.get(key).push({ action, target })
+  }
+  if (!groups.size) return { wanted, rules, series: null }
+  let series = null
+  const kept = order.flatMap(item => {
+    if (typeof item !== 'string') return [item]
+    const group = groups.get(item), change = ruleChange(group, wanted, info)
+    if (!change) return group.map(({ action }) => action)
+    if (change.singles) return change.singles.map(one => { rules.set(one.action.targetEventId, one); return one.action })
+    if (change.only) {
+      // Unas pocas fechas: se cambian una por una y la regla sigue igual.
+      const [first, ...others] = change.only, action = { ...group[0].action, ...(change.removes ? { type: 'delete_event' } : {}), targetEventId: first.id, dateISO: null }
+      if (wanted.length === group.length) { series = { action, others, moved: 0, only: true, stops: change.removes }; return [] }
+      return change.only.map(event => {
+        rules.set(event.id, { change: {}, others: new Set(change.all.filter(other => other !== event).map(other => other.id)), fresh: change.fresh, stops: change.removes })
+        return { ...action, targetEventId: event.id }
+      })
+    }
+    rules.set(change.action.targetEventId, change)
+    return [change.action]
+  })
+  return { wanted: kept, rules, series }
+}

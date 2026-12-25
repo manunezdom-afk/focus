@@ -22,6 +22,8 @@ struct MiDiaView: View {
     @State private var showNewEvent = false
     @State private var editingTask: FocusTask?
     @State private var editingEvent: FocusEvent?
+    /// Lo que se repite pregunta antes de borrarse: ¿ese día, o también los que siguen?
+    @State private var deletingSeries: FocusEvent?
     /// Lo abierto desde un día sin nada en la agenda.
     @State private var quiet = QuietDaySheets.Open()
     /// Lo escrito antes de tocar un ejemplo: el ejemplo lo reemplaza, pero se puede recuperar.
@@ -414,15 +416,13 @@ struct MiDiaView: View {
                 NuevaTareaSheet { saveTask($0) }
             }
             .sheet(isPresented: $showNewEvent) {
-                NuevoEventoSheet(initialDate: Date()) { saveEvent($0) }
+                NuevoEventoSheet(initialDate: Date()) { saveEvent($0, $1) }
             }
             .sheet(item: $editingTask) { task in
                 NuevaTareaSheet(editing: task) { saveTask($0, editing: true) }
             }
             .sheet(item: $editingEvent) { event in
-                NuevoEventoSheet(editing: event) {
-                    saveEvent($0, editing: true)
-                }
+                NuevoEventoSheet(editing: event, rule: store.repeatRule(of: event)) { saveEvent($0, $1, editing: true) }
             }
             }
             }
@@ -470,10 +470,16 @@ struct MiDiaView: View {
         return saved
     }
 
-    private func saveEvent(_ event: FocusEvent, editing: Bool = false) -> Bool {
-        let saved = editing ? store.updateEvent(event) : store.addEvent(event)
-        if saved { toast.success(editing ? "Cambios guardados" : "Evento guardado") }
+    private func saveEvent(_ event: FocusEvent, _ how: FocusDataStore.EventSave, editing: Bool = false) -> Bool {
+        let undo = store.pendingChange?.id, saved = store.save(event, isNew: !editing, how)
+        // Con «Deshacer» a la vista ya se lee qué pasó.
+        if saved, store.pendingChange?.id == undo { toast.success(editing ? "Cambios guardados" : "Evento guardado") }
         return saved
+    }
+
+    private func delete(_ event: FocusEvent) {
+        guard store.repeatRule(of: event) == nil else { return deletingSeries = event }
+        if store.deleteEventWithUndo(event.id) == nil { toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo.")) }
     }
 
     /// Lee el permiso de notificaciones para la lista de primeros pasos. Al
@@ -876,12 +882,11 @@ struct MiDiaView: View {
         // En Focus se elimina cualquier evento. Uno del calendario del iPhone
         // solo deja de verse aquí: el Calendario no se toca.
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) {
-                if store.deleteEventWithUndo(event.id) == nil {
-                    toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo."))
-                }
-            } label: { Label("Eliminar", systemImage: "trash") }.buttonStyle(.automatic).tint(.red)
+            // Con el papel de borrar, la fila se va antes de preguntar.
+            Button(role: store.repeatRule(of: event) == nil ? .destructive : nil) { delete(event) } label: { Label("Eliminar", systemImage: "trash") }
+                .buttonStyle(.automatic).tint(.red)
         }
+        .asksWhichToDelete($deletingSeries, of: event)
     }
 
     /// Ya empezó y es para concentrarse.

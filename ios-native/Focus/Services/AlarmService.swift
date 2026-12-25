@@ -19,6 +19,9 @@ final class AlarmService {
         let eventID: UUID
         let date: Date
         let title: String
+        /// De todos los días, o de algunos: el iPhone la repite solo, para siempre. Vacío si suena una vez.
+        var weekdays: [Int] = []
+        var series: UUID? = nil
     }
 
     /// Las más próximas. El iPhone guarda una cantidad limitada; la lista se
@@ -93,6 +96,9 @@ final class AlarmService {
         return ((try? AlarmManager.shared.alarms) ?? []).map { alarm in
             var line = ["id": alarm.id.uuidString, "estado": "\(alarm.state)"]
             if case .fixed(let date) = alarm.schedule { line["hora"] = clock.string(from: date) }
+            if case .relative(let relative) = alarm.schedule, case .weekly(let days) = relative.repeats {
+                line["se repite"] = "\(relative.time.hour):\(relative.time.minute) · \(days.map(\.rawValue).joined(separator: " "))"
+            }
             return line
         }
         #else
@@ -110,10 +116,32 @@ final class AlarmService {
 
     // MARK: - Qué alarmas van
 
-    static func planned(_ events: [FocusEvent], now: Date, capacity: Int = capacity) -> [Planned] {
-        Array(all(events).filter { $0.date > now }.sorted {
+    static func planned(_ events: [FocusEvent], repeats: [RepeatRule] = [], now: Date, capacity: Int = capacity) -> [Planned] {
+        let (forever, covered) = repeating(repeats, events: events, now: now)
+        return Array((forever + all(events.filter { !covered.contains($0.id) })).filter { $0.date > now }.sorted {
             $0.date != $1.date ? $0.date < $1.date : $0.id.uuidString < $1.id.uuidString
         }.prefix(capacity))
+    }
+
+    /// «Despiértame todos los días a las 7» es una sola alarma del iPhone, no una por día: suena siempre, aunque
+    /// Focus no se abra más. Si falta un día o alguno cambió, van por separado.
+    private static func repeating(_ rules: [RepeatRule], events: [FocusEvent], now: Date) -> (alarms: [Planned], covered: Set<UUID>) {
+        var alarms: [Planned] = [], covered = Set<UUID>()
+        for rule in rules where rule.model.alarm == true {
+            guard let mine = rule.steady(in: events, now: now) else { continue }
+            let leads = rule.model.alertOffsets(standard: [])
+            let own = leads.compactMap { lead -> Planned? in
+                guard let beats = rule.beats(lead: lead), beats.allSatisfy({ $0.day == nil }) else { return nil }
+                let dates = beats.compactMap { rule.next($0, lead: lead, now: now) }, days = beats.compactMap(\.weekday)
+                guard dates.count == beats.count, let next = dates.min() else { return nil }
+                return Planned(id: alarmID(rule.id, lead: lead), eventID: SeriesDay.id(of: rule.id, on: next.addingTimeInterval(Double(lead) * 60)),
+                               date: next, title: rule.model.title, weekdays: days.isEmpty ? Array(1...7) : days, series: rule.id)
+            }
+            guard own.count == leads.count else { continue }
+            alarms += own
+            covered.formUnion(mine)
+        }
+        return (alarms, covered)
     }
 
     /// Las de actividades vigentes, también las que ya sonaron.
@@ -149,17 +177,17 @@ final class AlarmService {
     /// Deja puestas las alarmas de `events` y ninguna otra. Devuelve las
     /// actividades cuyas alarmas quedaron puestas; el resto avisa con una
     /// notificación. Si llegan dos cambios seguidos, se aplican en orden.
-    func synchronize(_ events: [FocusEvent]) async -> Set<UUID> {
+    func synchronize(_ events: [FocusEvent], repeats: [RepeatRule] = []) async -> Set<UUID> {
         let previous = last
         let task = Task { @MainActor () -> Set<UUID> in
             _ = await previous?.value
-            return await self.apply(events, now: Date())
+            return await self.apply(events, repeats: repeats, now: Date())
         }
         last = task
         return await task.value
     }
 
-    private func apply(_ events: [FocusEvent], now: Date) async -> Set<UUID> {
+    private func apply(_ events: [FocusEvent], repeats: [RepeatRule], now: Date) async -> Set<UUID> {
         #if canImport(AlarmKit)
         guard #available(iOS 26.0, *) else { return [] }
         #if DEBUG
@@ -170,13 +198,18 @@ final class AlarmService {
         let manager = AlarmManager.shared
         // Las del último minuto cuentan como puestas: una que empieza a sonar justo ahora
         // parecía cambiada de hora, y ponerla de nuevo la callaba.
-        let planned = Self.planned(events, now: now.addingTimeInterval(-60))
+        let planned = Self.planned(events, repeats: repeats, now: now.addingTimeInterval(-60))
         var records = UserDefaults.standard.dictionary(forKey: Self.recordsKey) as? [String: String] ?? [:]
         let set = (try? manager.alarms) ?? []
         guard !planned.isEmpty || !set.isEmpty else { return [] }
 
         // El número final cambia cuando cambia cómo se pone una alarma: las de antes se ponen de nuevo.
-        func record(_ alarm: Planned) -> String { "\(Int(alarm.date.timeIntervalSince1970))|\(alarm.title)|2" }
+        func record(_ alarm: Planned) -> String {
+            let time = Calendar.current.dateComponents([.hour, .minute], from: alarm.date)
+            let when = alarm.weekdays.isEmpty ? "\(Int(alarm.date.timeIntervalSince1970))"
+                : "\(time.hour ?? 0):\(time.minute ?? 0) \(alarm.weekdays.map(String.init).joined())"
+            return "\(when)|\(alarm.title)|2"
+        }
         let wanted = Dictionary(planned.map { ($0.id, record($0)) }, uniquingKeysWith: { first, _ in first })
         let current = Set(Self.all(events).map(\.id))
         var active = Set<UUID>()
@@ -200,11 +233,13 @@ final class AlarmService {
                     catch {
                         debugLog("[AlarmService] scheduling failed")
                         failed.insert(alarm.eventID)
+                        if let series = alarm.series { failed.formUnion(events.filter { $0.seriesID == series }.map(\.id)) }
                         continue
                     }
                 }
                 records[alarm.id.uuidString] = record(alarm)
                 ready.insert(alarm.eventID)
+                if let series = alarm.series { ready.formUnion(events.filter { $0.seriesID == series }.map(\.id)) }
             }
         }
         UserDefaults.standard.set(records.filter { key, _ in wanted.keys.contains { $0.uuidString == key } }, forKey: Self.recordsKey)
@@ -229,14 +264,23 @@ final class AlarmService {
         }
         return AlarmManager.AlarmConfiguration(
             countdownDuration: Alarm.CountdownDuration(preAlert: nil, postAlert: snooze),
-            schedule: .fixed(alarm.date),
+            schedule: schedule(for: alarm),
             attributes: AlarmAttributes(
                 presentation: AlarmPresentation(alert: alert, countdown: AlarmPresentation.Countdown(title: title)),
                 metadata: FocusAlarmMetadata(),
                 tintColor: FocusPalette.saved.fixedAccent),
             // Al detenerla o posponerla se quita el respaldo de Focus.
-            stopIntent: StopFocusAlarmIntent(alarm: alarm.id, event: alarm.eventID),
-            secondaryIntent: SnoozeFocusAlarmIntent(alarm: alarm.id, event: alarm.eventID))
+            stopIntent: StopFocusAlarmIntent(alarm: alarm.id, event: alarm.eventID, series: alarm.series),
+            secondaryIntent: SnoozeFocusAlarmIntent(alarm: alarm.id, event: alarm.eventID, series: alarm.series))
+    }
+
+    @available(iOS 26.0, *)
+    private static func schedule(for alarm: Planned) -> Alarm.Schedule {
+        guard !alarm.weekdays.isEmpty else { return .fixed(alarm.date) }
+        let time = Calendar.current.dateComponents([.hour, .minute], from: alarm.date)
+        let names: [Locale.Weekday] = [.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday]
+        return .relative(Alarm.Schedule.Relative(time: Alarm.Schedule.Relative.Time(hour: time.hour ?? 0, minute: time.minute ?? 0),
+                                                 repeats: .weekly(alarm.weekdays.map { names[$0 - 1] })))
     }
     #endif
 }

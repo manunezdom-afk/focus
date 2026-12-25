@@ -185,6 +185,7 @@ enum NovaService {
         var connected: ConnectedContext? = nil
         var past: PastContext? = nil
         var canLocate = false
+        var repeats: [RepeatRule] = []
     }
 
     static func send(_ request: Request) async throws -> Result {
@@ -193,7 +194,7 @@ enum NovaService {
                        personality: request.personality, surface: request.surface,
                        discussedEventIds: request.discussedEventIds, userMemories: request.userMemories,
                        requestID: request.requestID, pendingProposal: request.pendingProposal, pendingReview: request.pendingReview,
-                       connected: request.connected, past: request.past, canLocate: request.canLocate)
+                       connected: request.connected, past: request.past, canLocate: request.canLocate, repeats: request.repeats)
     }
 
     /// Prospective model text cannot act as an execution receipt. Reject an
@@ -230,6 +231,7 @@ enum NovaService {
         connected: ConnectedContext? = nil,
         past: PastContext? = nil,
         canLocate: Bool = false,
+        repeats: [RepeatRule] = [],
         session: URLSession = .shared,
         runtimeCheck: RuntimeCheck = .shared
     ) async throws -> Result {
@@ -258,7 +260,7 @@ enum NovaService {
             message: trimmed,
             novaPersonality: personality.rawValue,
             mode: surface.rawValue,
-            events: events.map { BackendEventDTO(local: $0) },
+            events: events.map { event in BackendEventDTO(local: event, rule: event.seriesID.flatMap { id in repeats.first { $0.id == id } }) },
             tasks: tasks.map { BackendTaskDTO(local: $0) },
             history: history.map { BackendHistoryEntry($0) },
             clientNow: Int(now.timeIntervalSince1970 * 1000),
@@ -853,6 +855,8 @@ private struct BackendRequestPayload: Encodable {
     let modes = true
     /// Y llevar una sesión de foco que empieza ahora (`FocusSession`).
     let sessions = true
+    /// Y repetir algo para siempre, y cambiarlo o detenerlo entero (`RepeatRule`).
+    let repeats = true
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -876,6 +880,7 @@ private struct BackendRequestPayload: Encodable {
         case errands
         case modes
         case sessions
+        case repeats
     }
 }
 
@@ -904,8 +909,11 @@ private struct BackendEventDTO: Encodable {
     let reminderOffsets: [Int]?
     let alarm: Bool?
     let location: String?
+    /// «todos los días», y hasta cuándo si lo dijo.
+    let repeats: String?
+    let until: String?
 
-    init(local event: FocusEvent) {
+    init(local event: FocusEvent, rule: RepeatRule? = nil) {
         self.id = event.id.uuidString
         self.title = event.title
         self.subtitle = event.subtitle
@@ -915,6 +923,8 @@ private struct BackendEventDTO: Encodable {
         self.alarm = event.alarm == true ? true : nil
         self.location = event.placeLabel.map { String($0.prefix(160)) }
         self.date = NovaTimeFormatter.formatISODate(from: event.startTime)
+        self.repeats = rule?.label
+        self.until = rule?.until.map(NovaTimeFormatter.formatISODate)
         let hour = Calendar.current.component(.hour, from: event.startTime)
         self.section = hour >= 14 ? "evening" : "focus"
     }
@@ -1052,6 +1062,10 @@ enum BackendAction {
     case editEvent(id: String, updates: BackendEventUpdates)
     /// Borrar evento.
     case deleteEvent(id: String)
+    /// El mismo cambio en todas las que vienen de algo que se repite; también cada cuánto y hasta cuándo.
+    case editSeries(id: String, updates: BackendEventUpdates, change: BackendSeriesChange)
+    /// Que no se repita más.
+    case deleteSeries(id: String, weekdays: [Int]? = nil)
     /// Crear tarea.
     case addTask(BackendTaskCreate)
     /// Toggle de tarea (marca/desmarca como hecha).
@@ -1093,12 +1107,70 @@ struct BackendEventCreate {
     var alarm: Bool? = nil
 }
 
-/// Recurrencia (matchea shape backend).
+/// Recurrencia (matchea shape backend). Sin una cantidad ni un último día, sigue siempre.
 struct BackendRecurrence {
-    let pattern: String          // "daily" | "weekdays" | "weekly"
+    let pattern: String          // "daily" | "weekdays" | "weekly" | "days" | "monthly"
     let weekday: Int?            // 0=domingo
     let count: Int?
     let startDate: String?       // "YYYY-MM-DD"
+    /// Varios días de la semana: «los martes y jueves».
+    var weekdays: [Int]? = nil
+    /// Cada cuántos días («days») o semanas («weekly»).
+    var interval: Int? = nil
+    /// El número del mes: «el 31 de cada mes».
+    var monthDay: Int? = nil
+    /// «El primer lunes de cada mes»: cuál de los `weekday` del mes; -1 es el último.
+    var nth: Int? = nil
+    /// El último día, si lo dijo.
+    var until: String? = nil
+
+    /// Cada cuánto, como lo guarda Focus. `nil` si no se entiende.
+    func every(from first: Date, calendar: Calendar = .current) -> RepeatRule.Every? {
+        let step = interval ?? 1
+        guard (1...90).contains(step) else { return nil }
+        switch pattern.lowercased() {
+        case "daily": return .everyDay
+        case "weekdays": return .workdays
+        case "days": return step == 7 ? .weekdays([calendar.component(.weekday, from: first)], weeks: 1) : .days(step)
+        case "monthly":
+            if let nth {
+                let day = weekday ?? calendar.component(.weekday, from: first) - 1
+                return (0...6).contains(day) && (nth == -1 || (1...4).contains(nth)) ? .monthWeekday(day + 1, nth: nth) : nil
+            }
+            let day = monthDay ?? calendar.component(.day, from: first)
+            return (1...31).contains(day) ? .month(day: day, every: step) : nil
+        case "weekly":
+            let days = Set(weekdays ?? [weekday ?? calendar.component(.weekday, from: first) - 1])
+            guard !days.isEmpty, days.allSatisfy((0...6).contains) else { return nil }
+            return days.count == 7 && step == 1 ? .everyDay : .weekdays(days.map { $0 + 1 }.sorted(), weeks: step)
+        default: return nil
+        }
+    }
+
+    /// La regla que resulta, para contarla o para saber su último día.
+    func rule(from day: Date, calendar: Calendar = .current) -> RepeatRule? {
+        guard let every = every(from: day, calendar: calendar), let first = every.first(from: day, calendar: calendar) else { return nil }
+        var rule = RepeatRule(id: UUID(), every: every, model: FocusEvent(title: "", startTime: RepeatRule.moment(day, on: first, calendar: calendar) ?? day), until: nil, filled: first)
+        if let until { rule.until = NovaTimeFormatter.parseISODate(until) }
+        else if let count {
+            // Una cantidad de veces es lo mismo que un último día.
+            guard count > 0, let far = calendar.date(byAdding: .day, value: 1600, to: first) else { return nil }
+            rule.until = rule.days(from: first, through: far, calendar: calendar).prefix(count).last
+        }
+        return rule
+    }
+}
+
+/// Lo que cambia de algo que ya se repite, además de su hora o su nombre.
+struct BackendSeriesChange {
+    var recurrence: BackendRecurrence? = nil
+    /// Solo esos días de la semana (0 = domingo): «los martes a las 8».
+    var weekdays: [Int]? = nil
+    var until: String? = nil
+    /// Que siga siempre, aunque antes tuviera un último día.
+    var forever = false
+
+    var isEmpty: Bool { recurrence == nil && until == nil && !forever }
 }
 
 /// Campos parciales para editar un evento.
@@ -1114,6 +1186,10 @@ struct BackendEventUpdates {
     var subtitle: String? = nil
     /// Ponerle o quitarle la alarma. nil = no tocar.
     var alarm: Bool? = nil
+
+    var isEmpty: Bool {
+        title == nil && dateString == nil && timeString == nil && endTimeString == nil && location == nil && reminderOffsets == nil && subtitle == nil && alarm == nil
+    }
 }
 
 /// Datos para crear una tarea.
@@ -1173,6 +1249,10 @@ private struct RawAction: Decodable {
         case recurrence
         case memory
         case done
+        case scope
+        case until
+        case forever
+        case weekdays
     }
 
     init(from decoder: Decoder) throws {
@@ -1203,12 +1283,18 @@ private struct RawAction: Decodable {
                 ?? EventUpdatesDecoded()
             if id.isEmpty {
                 self.decoded = .unsupported(typeName: rawType)
+            } else if (try? c.decode(String.self, forKey: .scope)) == "series" {
+                self.decoded = .editSeries(id: id, updates: upd.toModel(), change: BackendSeriesChange(
+                    recurrence: (try? c.decode(RecurrenceDecoded.self, forKey: .recurrence))?.toModel(),
+                    weekdays: try? c.decode([Int].self, forKey: .weekdays),
+                    until: try? c.decode(String.self, forKey: .until), forever: (try? c.decode(Bool.self, forKey: .forever)) ?? false))
             } else {
                 self.decoded = .editEvent(id: id, updates: upd.toModel())
             }
         case "delete_event":
             if let id = try? c.decode(String.self, forKey: .id), !id.isEmpty {
-                self.decoded = .deleteEvent(id: id)
+                self.decoded = (try? c.decode(String.self, forKey: .scope)) == "series"
+                    ? .deleteSeries(id: id, weekdays: try? c.decode([Int].self, forKey: .weekdays)) : .deleteEvent(id: id)
             } else {
                 self.decoded = .unsupported(typeName: rawType)
             }
@@ -1387,13 +1473,23 @@ private struct RawAction: Decodable {
         let weekday: Int?
         let count: Int?
         let startDate: String?
+        let weekdays: [Int]?
+        let interval: Int?
+        let monthDay: Int?
+        let nth: Int?
+        let until: String?
 
         func toModel() -> BackendRecurrence {
             BackendRecurrence(
                 pattern: pattern ?? "daily",
                 weekday: weekday,
                 count: count,
-                startDate: startDate
+                startDate: startDate,
+                weekdays: weekdays,
+                interval: interval,
+                monthDay: monthDay,
+                nth: nth,
+                until: until
             )
         }
     }

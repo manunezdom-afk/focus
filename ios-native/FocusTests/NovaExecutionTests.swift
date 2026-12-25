@@ -307,7 +307,7 @@ final class NovaExecutionTests: XCTestCase {
         XCTAssertEqual(days.map { $0.lines.map(\.title) }, [["Reunión de equipo"], ["Fútbol", "Comprar un regalo", "Comprar pan"], ["Informe de química"], ["Clases de guitarra"], ["Llamar al banco"]])
         XCTAssertEqual(days.map { $0.lines.map(\.hours) }, [["16:30"], ["09:00", "16:00–17:30", nil], [nil], ["18:00"], [nil]])
         XCTAssertEqual(days.map { $0.lines.map(\.detail) }, [["Antes: hoy a las 15:00"], [nil, "De tus tareas", "Tarea nueva"],
-            ["Antes: viernes 17 de septiembre"], ["Cada martes · 26 veces"], ["Se elimina de tus tareas"]])
+            ["Antes: viernes 17 de septiembre"], ["Todos los martes"], ["Se elimina de tus tareas"]])
         XCTAssertEqual(days[1].lines[0].section, .entrenamiento)
     }
 
@@ -414,7 +414,8 @@ final class NovaExecutionTests: XCTestCase {
         XCTAssertEqual(store.events.count, 11)
         let labels = try XCTUnwrap(store.novaMessages.last?.actionLabels)
         XCTAssertEqual(labels.count, 2)
-        XCTAssertEqual(labels[0], "Gimnasio · todos los lunes, 07:00 · 10 próximas")
+        // Con una cantidad se dice el último día; diez lunes desde el 13 de septiembre llegan al 15 de noviembre.
+        XCTAssertEqual(labels[0], "Gimnasio · todos los lunes, 07:00 · hasta el 15 de noviembre")
         // Un evento suelto sigue siendo uno aunque el mensaje hable de una rutina.
         let other = self.store()
         other.receiveNovaResult(response([event()], requestID: UUID().uuidString), userText: "todos los días tengo clases menos el viernes, que voy al dentista a las 11")
@@ -2597,6 +2598,51 @@ extension NovaExecutionTests {
         XCTAssertEqual(Set(sent.map(\.httpBody)).count, 1)
     }
 
+    /// El servidor sabe qué se repite, y la app entiende lo que contesta sobre una serie entera.
+    func testWhatRepeatsTravelsBothWays() async throws {
+        let session = capabilitySession()
+        defer { session.invalidateAndCancel() }
+        let rule = RepeatRule(id: UUID(), every: .weekdays([3, 5], weeks: 1), model: FocusEvent(title: "Inglés", startTime: Date()),
+                              until: NovaTimeFormatter.parseISODate("2027-03-31"), filled: Date())
+        let english = FocusEvent(title: "Inglés", startTime: Date().addingTimeInterval(86_400), seriesID: rule.id)
+        let once = FocusEvent(title: "Dentista", startTime: Date().addingTimeInterval(90_000))
+        let actions = """
+        [{"type":"add_recurring_event","event":{"title":"Regar","time":"8:00 AM","date":"2027-01-04"},"recurrence":{"pattern":"monthly","weekday":1,"nth":1,"startDate":"2027-01-04"}},
+         {"type":"add_recurring_event","event":{"title":"Correr","time":"7:00 AM","date":"2027-01-05"},"recurrence":{"pattern":"weekly","weekdays":[2,4],"interval":2,"until":"2027-02-28"}},
+         {"type":"edit_event","id":"\(english.id.uuidString)","scope":"series","updates":{"time":"9:00 AM"},"weekdays":[2]},
+         {"type":"edit_event","id":"\(english.id.uuidString)","scope":"series","updates":{},"forever":true},
+         {"type":"edit_event","id":"\(once.id.uuidString)","scope":"series","updates":{},"recurrence":{"pattern":"daily"}},
+         {"type":"edit_event","id":"\(english.id.uuidString)","updates":{"time":"9:00 AM"}},
+         {"type":"delete_event","id":"\(english.id.uuidString)","scope":"series","weekdays":[4]},
+         {"type":"delete_event","id":"\(english.id.uuidString)","scope":"series"},
+         {"type":"delete_event","id":"\(english.id.uuidString)"}]
+        """
+        NovaCapabilityURLProtocol.configure(.init(), chatBody: "{\"reply\":\"Listo.\",\"mode\":\"chat_with_action\",\"actions\":\(actions),\"proposed_actions\":[]}")
+        let result = try await NovaService.send(message: "los martes a las 9", events: [english, once], tasks: [], history: [],
+            accessToken: "synthetic-only", repeats: [rule], session: session, runtimeCheck: .init())
+        let body = try XCTUnwrap(NovaCapabilityURLProtocol.requests.last { $0.httpMethod == "POST" }?.httpBody)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(sent["repeats"] as? Bool, true)
+        let events = try XCTUnwrap(sent["events"] as? [[String: Any]])
+        XCTAssertEqual(events.map { $0["repeats"] as? String }, ["los martes y jueves", nil])
+        XCTAssertEqual(events.map { $0["until"] as? String }, ["2027-03-31", nil])
+
+        XCTAssertEqual(result.actions.count, 9)
+        let first = try XCTUnwrap(NovaTimeFormatter.parseISODate("2027-01-04"))
+        guard case .addRecurringEvent(_, let monthly) = result.actions[0], case .addRecurringEvent(_, let weekly) = result.actions[1],
+              case .editSeries(_, let time, let some) = result.actions[2], case .editSeries(_, _, let always) = result.actions[3],
+              case .editSeries(_, _, let starts) = result.actions[4], case .editEvent = result.actions[5],
+              case .deleteSeries(_, let days) = result.actions[6], case .deleteSeries(_, nil) = result.actions[7],
+              case .deleteEvent = result.actions[8] else { return XCTFail("\(result.actions)") }
+        XCTAssertEqual(monthly.rule(from: first)?.fullLabel, "el primer lunes de cada mes")
+        XCTAssertEqual(weekly.rule(from: first)?.fullLabel, "los martes y jueves, semana por medio, hasta el 28 de febrero")
+        XCTAssertEqual(time.timeString, "9:00 AM")
+        XCTAssertEqual(some.weekdays, [2])
+        XCTAssertTrue(always.forever)
+        XCTAssertEqual(starts.recurrence?.every(from: first), .everyDay)
+        XCTAssertEqual(days, [4])
+    }
+
     func testAMessageTheServerIsStillWorkingOnIsAwaited() async throws {
         let session = capabilitySession()
         defer { session.invalidateAndCancel() }
@@ -2798,8 +2844,8 @@ extension NovaExecutionTests {
         store.receiveNovaResult(response([], mode: .proposal, proposed: [recurring]), userText: "Organiza dos sesiones de estudio")
         let label = try XCTUnwrap(store.novaPendingProposal?.actionLabels.first)
         XCTAssertTrue(label.contains("10:00–12:00"))
-        XCTAssertTrue(label.contains("cada día"))
-        XCTAssertTrue(label.contains("2 próximas"))
+        XCTAssertTrue(label.contains("todos los días"), label)
+        XCTAssertTrue(label.contains("hasta el 11 de septiembre"), label)
         XCTAssertTrue(store.events.isEmpty)
         store.confirmNovaProposal()
         XCTAssertEqual(store.events.count, 2)

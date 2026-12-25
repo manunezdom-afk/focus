@@ -194,4 +194,6 @@ struct FocusSyncSnapshot: Codable {
     var recoveryEventIDs: [UUID: UUID]? = nil
     var recoveryTaskIDs: [UUID: UUID]? = nil
     var novaAppliedActionIDs: Set<String>? = nil
+    /// Lo que se repite. Sin nada guardado, este iPhone todavía no miró qué series venían de antes.
+    var repeats: [RepeatRule]? = nil
 }

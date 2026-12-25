@@ -38,6 +38,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .repeats: RepeatScene(isActive: isActive, onTouch: touch)
         case .session: SessionScene(isActive: isActive, onTouch: touch)
         case .look: LookScene(isActive: isActive, onTouch: touch)
         case .quietDay: QuietDayScene(isActive: isActive, onTouch: touch)
@@ -90,6 +91,81 @@ private extension View {
             .offset(y: isHere || reduceMotion ? 0 : 18)
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
+    }
+}
+
+// MARK: - Lo que se repite
+
+/// Semana tras semana, sin un final. Se eligen los días tocándolos.
+private struct RepeatScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    /// 1 es domingo; la semana parte el lunes.
+    @State private var days = Set(1...7)
+    private static let week = [2, 3, 4, 5, 6, 7, 1], letters = ["L", "M", "M", "J", "V", "S", "D"], rows = 6
+    private static let art = ActivityArt.of("Regar las plantas", kind: EventSection.personal.rawValue)
+
+    private var label: String {
+        let label = (days.count == 7 ? RepeatRule.Every.everyDay : .weekdays(days.sorted(), weeks: 1)).label
+        return label.prefix(1).uppercased() + label.dropFirst()
+    }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            HStack(spacing: 12) {
+                ActivityArtView(art: Self.art, tint: Self.art.color(or: Theme.Colors.focusAccent), size: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Regar las plantas").font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                    Text(label).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                        .contentTransition(.opacity).lineLimit(2, reservesSpace: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .arrives(isHere, reduceMotion: reduceMotion)
+            HStack(spacing: 0) {
+                ForEach(Array(Self.week.enumerated()), id: \.element) { column, day in
+                    Button { toggle(day) } label: { line(day, column) }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Calendar.current.weekdaySymbols[day - 1])
+                        .accessibilityAddTraits(days.contains(day) ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityIdentifier("scene.repeat")
+                }
+            }
+            // Las últimas semanas se pierden de vista: sigue.
+            .mask { LinearGradient(stops: [.init(color: .black, location: 0.62), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
+        }
+        .frame(maxWidth: 320)
+        .onChange(of: isActive, initial: true) { _, active in if active { isHere = true } }
+    }
+
+    private func line(_ day: Int, _ column: Int) -> some View {
+        let isOn = days.contains(day)
+        return VStack(spacing: 13) {
+            Text(Self.letters[column]).font(.subheadline.weight(.semibold))
+                .foregroundStyle(isOn ? .white : Theme.Colors.textSecondary)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(isOn ? Theme.Colors.focusAccent : Theme.Colors.textTertiary.opacity(0.16)))
+            ForEach(0..<Self.rows, id: \.self) { row in
+                Circle().fill(isOn ? Theme.Colors.focusAccent : Theme.Colors.textTertiary.opacity(0.35))
+                    .frame(width: 13, height: 13)
+                    .scaleEffect(isHere || reduceMotion ? isOn ? 1 : 0.42 : 0.01)
+                    // Al llegar, un día después del otro; al tocarlos, de arriba abajo.
+                    .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.6).delay(0.35 + Double(row * 7 + column) * 0.035), value: isHere)
+                    .animation(reduceMotion ? nil : Animation.answer.delay(Double(row) * 0.05), value: isOn)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+
+    private func toggle(_ day: Int) {
+        // Sin ninguno no se repite nada.
+        guard days != [day] else { return onTouch() }
+        withAnimation(reduceMotion ? nil : .answer) { if days.remove(day) == nil { days.insert(day) } }
+        onTouch()
     }
 }
 

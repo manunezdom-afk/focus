@@ -156,7 +156,7 @@ final class HilanteInitiativeTests: XCTestCase {
         XCTAssertNil(plan([], events, at: date(10, 15, 30)).first { $0.kind == .tightAgenda }, "Ya empezó el primero")
     }
 
-    /// «Todos los días» se guarda como 14 fechas sueltas: antes de que se acaben, se ofrece seguir.
+    /// Fechas sueltas que vienen de otra parte (la web, otro iPhone): antes de que se acaben, se ofrece seguir siempre.
     func testAnEndingDailySeriesIsOfferedAgain() throws {
         let pills = (1...14).map { FocusEvent(title: "Pastilla", startTime: date($0, 8), isReminder: true, reminderOffsets: [0], alarm: true) }
         func ending(_ events: [FocusEvent], _ day: Int) -> [DailySeries] { DailySeries.ending(in: events, now: date(day, 9), calendar: calendar) }
@@ -167,15 +167,11 @@ final class HilanteInitiativeTests: XCTestCase {
             XCTAssertEqual(series.map(\.last.id), [pills[13].id])
             let offer = try XCTUnwrap(HilanteInitiativePlanner.candidates(tasks: [], events: [], now: date(day, 9), calendar: calendar, endingSeries: series)
                 .first { $0.kind == .series })
-            XCTAssertEqual(offer.message, "Tus avisos de «Pastilla» de las 08:00 \(when). ¿Agrego dos semanas más?")
-            XCTAssertEqual(offer.actionLabel, "Agregar 2 semanas")
+            XCTAssertEqual(offer.message, "Tus avisos de «Pastilla» de las 08:00 \(when). ¿Sigo todos los días, hasta que me digas que pare?")
+            XCTAssertEqual(offer.actionLabel, "Seguir siempre")
             XCTAssertTrue(HilanteInitiativePlanner.isStillValid(offer, tasks: [], events: [], now: date(day, 10), calendar: calendar, endingSeries: series))
             XCTAssertFalse(HilanteInitiativePlanner.isStillValid(offer, tasks: [], events: [], now: date(day, 10), calendar: calendar))
         }
-        let next = try XCTUnwrap(ending(pills, 13).first).next(after: date(13, 9), calendar: calendar)
-        XCTAssertEqual(next.map(\.startTime), (15...28).map { date($0, 8) })
-        XCTAssertTrue(next.allSatisfy { $0.isReminder == true && $0.reminderOffsets == [0] && $0.alarm == true && $0.status == .scheduled })
-        XCTAssertEqual(Set(next.map(\.id)).count, 14)
         // Una que se borró no la corta, y lo que no es de todos los días no es una serie.
         XCTAssertEqual(ending(pills.filter { $0.id != pills[5].id }, 13).count, 1)
         XCTAssertTrue(ending((1...14).filter { $0 % 2 == 0 }.map { FocusEvent(title: "Correr", startTime: date($0, 8)) }, 13).isEmpty)
@@ -184,11 +180,11 @@ final class HilanteInitiativeTests: XCTestCase {
         let weekdays = [2, 3, 4, 5, 6, 9, 10, 11, 12, 13].map { FocusEvent(title: "Clases", startTime: date($0, 8), endTime: date($0, 9)) }
         let classes = try XCTUnwrap(ending(weekdays, 12).first)
         XCTAssertTrue(classes.weekdaysOnly)
-        XCTAssertEqual(classes.next(after: date(12, 9), calendar: calendar).map(\.startTime),
-                       [16, 17, 18, 19, 20, 23, 24, 25, 26, 27].map { date($0, 8) })
+        XCTAssertTrue(try XCTUnwrap(HilanteInitiativePlanner.candidates(tasks: [], events: [], now: date(12, 9), calendar: calendar, endingSeries: [classes])
+            .first { $0.kind == .series }).message.hasSuffix("¿Sigo de lunes a viernes, hasta que me digas que pare?"))
     }
 
-    func testAcceptingAddsTwoWeeksAndDecliningIsNotAskedAgain() throws {
+    func testAcceptingKeepsItGoingAndDecliningIsNotAskedAgain() throws {
         func open(_ name: String) -> FocusDataStore {
             FocusLocalStore.useTestingDirectory(directory.appendingPathComponent(name))
             let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
@@ -200,9 +196,9 @@ final class HilanteInitiativeTests: XCTestCase {
         let offer = try XCTUnwrap(accepts.pendingHilanteInitiative)
         XCTAssertEqual(offer.kind, .series)
         XCTAssertTrue(accepts.acceptHilanteInitiative(offer.id, now: local(10, 1)))
-        XCTAssertEqual(accepts.events.count, 28)
-        XCTAssertEqual(accepts.events.last?.startTime, local(8, dayOffset: 16))
-        XCTAssertEqual(accepts.novaMessages.last?.content, "Listo. «Pastilla» de las 08:00 sigue hasta el 26 de marzo.")
+        XCTAssertEqual(accepts.events.count, 14 + 33, "Desde hoy, 35 días por delante")
+        XCTAssertNil(try XCTUnwrap(accepts.repeatRules?.first).until)
+        XCTAssertEqual(accepts.novaMessages.last?.content, "Listo. «Pastilla» de las 08:00 sigue todos los días, hasta que me digas que pare.")
         accepts.refreshHilanteInitiatives(now: local(12))
         XCTAssertNil(accepts.pendingHilanteInitiative, "Ya no está por acabarse")
 

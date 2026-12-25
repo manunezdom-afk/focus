@@ -118,8 +118,8 @@ enum HilanteInitiativePlanner {
                 : "\(verb.1) el \(weekdays[calendar.component(.weekday, from: series.last.startTime) - 1])"
             result.append(make(
                 "series-\(series.last.id.uuidString)-\(day)", .series,
-                "\(subject) «\(series.last.title)» de las \(clock(series.last.startTime, calendar)) \(when). ¿Agrego dos semanas más?",
-                proposal: .extendSeries(lastID: series.last.id), action: "Agregar 2 semanas"
+                "\(subject) «\(series.last.title)» de las \(clock(series.last.startTime, calendar)) \(when). ¿Sigo \(series.weekdaysOnly ? "de lunes a viernes" : "todos los días"), hasta que me digas que pare?",
+                proposal: .extendSeries(lastID: series.last.id), action: "Seguir siempre"
             ))
         }
 
