@@ -21,7 +21,7 @@ enum FocusDesk {
 
     /// `onlyToday`: así se cuenta en Hoy, sin nombrar otros días.
     static func decision(_ initiative: HilanteInitiative, tasks: [FocusTask], events: [FocusEvent], goals: [Goals.Progress], rest: RestedDay? = nil,
-                         onlyToday: Bool = false, now: Date, calendar: Calendar = .current) -> Decision? {
+                         standardAlerts: [Int] = EventAlertStyle.beforeAndStart.offsets, onlyToday: Bool = false, now: Date, calendar: Calendar = .current) -> Decision? {
         guard let proposal = initiative.proposal else { return nil }
         switch proposal {
         case .scheduleTask(let taskID, let start, let end):
@@ -62,8 +62,12 @@ enum FocusDesk {
                             why: list(moving.map(\.title)), action: action)
         case .remind(let eventID, let minutes):
             guard let event = events.first(where: { $0.id == eventID }) else { return nil }
-            return Decision(id: initiative.id, title: event.title, when: span(event.startTime, nil, now: now, calendar: calendar), why: "Todavía no tiene aviso.",
+            return Decision(id: initiative.id, title: event.title, when: span(event.startTime, nil, now: now, calendar: calendar), why: alertsNow(standardAlerts),
                             action: "Avisarme \(HilanteInitiativePlanner.shortSpan(minutes)) antes")
+        case .remindAlways(let eventID, let minutes):
+            guard let event = events.first(where: { $0.id == eventID }) else { return nil }
+            return Decision(id: initiative.id, title: event.title, when: span(event.startTime, nil, now: now, calendar: calendar),
+                            why: "Se repite: te avisaría siempre \(HilanteInitiativePlanner.span(minutes)) antes.", action: "Avisarme siempre")
         case .extendSeries(let lastID):
             guard let last = events.first(where: { $0.id == lastID }) else { return nil }
             let ended = calendar.startOfDay(for: last.startTime) < calendar.startOfDay(for: now)
@@ -75,6 +79,12 @@ enum FocusDesk {
             return Decision(id: initiative.id, title: title, when: time.map { span($0, nil, now: now, calendar: calendar) } ?? "Para hoy",
                             why: place.map { "Lo tienes \($0) y no en Focus." }, action: initiative.actionLabel ?? "Sumar a mis tareas")
         }
+    }
+
+    /// Con cuánto tiempo avisa hoy, para decidir si hace falta más.
+    private static func alertsNow(_ standard: [Int]) -> String {
+        guard let first = standard.max() else { return "Todavía no tiene aviso." }
+        return first == 0 ? "Por ahora te aviso a la hora." : "Por ahora te aviso \(FocusEvent.leadLabel(first)) antes."
     }
 
     /// «Mañana, de 17:00 a 18:00».

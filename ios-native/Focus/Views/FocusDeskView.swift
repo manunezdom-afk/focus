@@ -98,7 +98,8 @@ struct FocusDeskView: View {
         let coming = Array(store.birthdaysDue(now: now).filter { $0.days > 0 }.prefix(2))
         return Content(
             choices: store.isNovaTyping ? [] : store.deskProposals(now: now).compactMap { initiative in
-                FocusDesk.decision(initiative, tasks: store.tasks, events: agenda, goals: goals, rest: store.rest, now: now).map { Choice(initiative: initiative, decision: $0) }
+                FocusDesk.decision(initiative, tasks: store.tasks, events: agenda, goals: goals, rest: store.rest, standardAlerts: store.settings.eventAlerts.offsets, now: now)
+                    .map { Choice(initiative: initiative, decision: $0) }
             },
             birthdays: coming,
             notes: notes,

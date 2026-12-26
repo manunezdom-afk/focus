@@ -682,6 +682,7 @@ struct FocusListLook: ViewModifier {
             // El `id`: al elegir otro color, las luces del fondo cambian con él.
             .background { FocusAmbientBackground(intensity: glow).id(FocusLook.shared.redraw) }
             .tint(Theme.Colors.focusAccent)
+            .tapSwitches()
     }
 }
 

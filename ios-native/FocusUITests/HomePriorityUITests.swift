@@ -73,6 +73,9 @@ final class HomePriorityUITests: FocusUITestCase {
         app.launch()
         openTab("Tareas")
         createHighPriorityTask("Cerrar presupuesto")
+        // La hoja de la tarea todavía se está yendo: el primer toque caía en nada.
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: app.tabBars.buttons["Hoy"])
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed)
         for round in 1...4 {
             for tab in ["Hoy", "Focus", "Agenda", "Tareas"] {
                 app.tabBars.buttons[tab].tap()

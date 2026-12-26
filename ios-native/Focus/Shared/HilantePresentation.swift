@@ -1087,6 +1087,12 @@ enum HilantePresentationFixture {
                         _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(300), inferredDuration: true))
                     }
                 }
+                // Una clase de todos los días: Focus ofrece avisar antes, una vez para todas.
+                if mode == "daily" {
+                    let start = day.addingTimeInterval(19 * 3600)
+                    _ = store.startSeries(.everyDay, like: FocusEvent(title: "Clase de yoga", startTime: start, endTime: start.addingTimeInterval(3600), section: .entrenamiento))
+                    store.refreshHilanteInitiatives()
+                }
                 // Una costumbre de mañana en la noche: el botón más largo que Focus propone.
                 if mode == "habit" {
                     NovaResponder.testReferenceDate = day.addingTimeInterval(19.5 * 3600)

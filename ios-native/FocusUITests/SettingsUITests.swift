@@ -51,6 +51,32 @@ final class SettingsUITests: FocusUITestCase {
         shot("Cómo funciona Focus")
     }
 
+    /// Bajar por una página con el dedo sobre un interruptor no lo cambia; un toque sí. Hasta iOS 18 también lo cambiaba.
+    func testSlidingOverASwitchDoesNotChangeIt() {
+        launch()
+        openSettings("settings.alerts", in: app)
+        let reminders = app.switches["settings.reminders"].firstMatch
+        XCTAssertTrue(reminders.waitForExistence(timeout: 20), app.debugDescription)
+        shot("Avisos")
+        XCTAssertEqual(reminders.frame.height, 44, accuracy: 9, "La fila mide como siempre")
+        let before = reminders.value as? String
+        // Como quien desliza, y con el dedo quieto un momento antes. Desde iOS 26 es el interruptor del iPhone, tal cual.
+        var stills = [0.0]
+        if #unavailable(iOS 26.0) { stills.append(0.2) }
+        for still in stills {
+            for distance in [-90.0, 90] {
+                let knob = reminders.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5))
+                knob.press(forDuration: still, thenDragTo: knob.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: .default, thenHoldForDuration: 0.3)
+                Thread.sleep(forTimeInterval: 1)
+                XCTAssertEqual(reminders.value as? String, before, "Deslizar \(distance) tras \(still) s lo cambió")
+            }
+        }
+        reminders.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before ?? ""), object: reminders)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 10), .completed, "Un toque sí lo cambia")
+        shot("Avisos, después del toque")
+    }
+
     /// Lo que se cambia adentro se lee afuera, y sigue igual al volver a abrir Focus.
     func testTheRowsSayHowThingsAre() {
         launch()

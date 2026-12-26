@@ -278,6 +278,118 @@ final class RepeatRuleTests: XCTestCase {
         XCTAssertEqual(store.repeatRules?.count, 1)
     }
 
+    // MARK: Avisar antes
+
+    private func storeThatReminds() -> FocusDataStore {
+        let store = makeStore()
+        store.updateSettings { $0.notificationsEnabled = true; $0.remindersEnabled = true }
+        return store
+    }
+
+    private func reminderOffers(_ store: FocusDataStore, _ now: Date) -> [HilanteInitiative] {
+        store.deskProposals(now: now).filter { $0.kind == .eventReminder }
+    }
+
+    private func yoga(_ days: Int = 0, hour: Int = 19) -> FocusEvent {
+        FocusEvent(title: "Clase de yoga", startTime: at(hour, 0, days), endTime: at(hour + 1, 0, days))
+    }
+
+    /// «¿Te aviso 30 minutos antes?» salía todos los días por lo mismo. Ahora se responde una vez y vale para todas.
+    func testAnEarlierAlertIsAskedOnceForAll() throws {
+        let store = storeThatReminds()
+        _ = try started(.everyDay, yoga(), in: store, now: at(8))
+        // A ese día la persona le eligió otro aviso.
+        var own = try XCTUnwrap(store.events.first { calendar.isDate($0.startTime, inSameDayAs: at(12, 0, 3)) })
+        own.reminderOffsets = [5]
+        XCTAssertTrue(store.updateEvent(own))
+        store.refreshHilanteInitiatives(now: at(9))
+        let offer = try XCTUnwrap(store.pendingHilanteInitiative)
+        XCTAssertEqual(offer.message, "«Clase de yoga» es hoy a las 19:00 y se repite. ¿Te aviso siempre 30 minutos antes?")
+
+        XCTAssertTrue(store.acceptHilanteInitiative(offer.id, now: at(9, 1)))
+        XCTAssertEqual(store.novaMessages.last?.content, "Listo. Te aviso a las 18:30, 30 minutos antes de «Clase de yoga», y lo mismo cada vez que se repita.")
+        XCTAssertEqual(store.repeatRules?.map(\.model.reminderOffsets), [[30, 0]], "También las que todavía no están puestas")
+        XCTAssertEqual(Set(store.events.filter { $0.id != own.id }.map(\.reminderOffsets)), [[30, 0]])
+        XCTAssertGreaterThan(store.events.count, 30)
+        XCTAssertEqual(store.events.first { $0.id == own.id }?.reminderOffsets, [5], "Lo que eligió a mano queda")
+        XCTAssertTrue(reminderOffers(store, at(9, 0, 1)).isEmpty, "Mañana no lo pregunta otra vez")
+
+        XCTAssertTrue(store.undoChange(try XCTUnwrap(store.pendingChange)))
+        XCTAssertEqual(store.repeatRules?.map(\.model.reminderOffsets), [nil])
+        XCTAssertEqual(Set(store.events.filter { $0.id != own.id }.map(\.reminderOffsets)), [nil])
+        XCTAssertEqual(store.pendingHilanteInitiative?.id, offer.id, "Queda otra vez por decidir")
+    }
+
+    func testANoIsRememberedWhileItGoesOn() throws {
+        let store = storeThatReminds()
+        _ = try started(.everyDay, yoga(), in: store, now: at(8))
+        store.refreshHilanteInitiatives(now: at(9))
+        store.dismissHilanteInitiative(try XCTUnwrap(store.pendingHilanteInitiative).id, now: at(9, 1))
+        for day in [1, 8, 20, 33] {
+            store.refreshHilanteInitiatives(now: at(9, 0, day))
+            XCTAssertTrue(reminderOffers(store, at(9, 1, day)).isEmpty, "A los \(day) días")
+        }
+    }
+
+    /// Sin respuesta lo ofrece otra vez, y no antes de una semana.
+    func testWithoutAnAnswerItIsOfferedOnceAWeek() throws {
+        let store = storeThatReminds()
+        _ = try started(.everyDay, yoga(), in: store, now: at(8))
+        store.refreshHilanteInitiatives(now: at(9))
+        XCTAssertEqual(store.pendingHilanteInitiative?.kind, .eventReminder)
+        let again = (1...8).filter { day in
+            let asked = store.novaMessages.count
+            store.refreshHilanteInitiatives(now: at(9, 0, day))
+            return store.novaMessages.count > asked && store.pendingHilanteInitiative?.kind == .eventReminder
+        }
+        XCTAssertEqual(again.count, 1, "\(again)")
+        XCTAssertTrue(again.allSatisfy { $0 >= 7 }, "\(again)")
+    }
+
+    /// Puestas una por una, con el mismo nombre y a la misma hora: también son lo mismo.
+    func testTheSameAlertGoesToTheOnesSetOneByOne() throws {
+        let store = storeThatReminds()
+        for day in 0..<5 { XCTAssertTrue(store.addEvent(yoga(day))) }
+        let early = yoga(2, hour: 8)
+        XCTAssertTrue(store.addEvent(early))
+        let offer = try XCTUnwrap(reminderOffers(store, at(9)).first)
+        XCTAssertEqual(offer.actionLabel, "Avisarme siempre")
+        XCTAssertTrue(store.decide(offer, accepting: true, now: at(9)))
+        XCTAssertEqual(store.events.filter { $0.id != early.id }.map(\.reminderOffsets), Array(repeating: [30, 0], count: 5))
+        XCTAssertNil(store.events.first { $0.id == early.id }?.reminderOffsets, "A otra hora es otra cosa")
+        XCTAssertTrue(store.undoChange(try XCTUnwrap(store.pendingChange)))
+        XCTAssertEqual(store.events.compactMap(\.reminderOffsets), [])
+    }
+
+    /// La pregunta estaba puesta y la clase cambió de hora: decirle que sí corría toda la serie.
+    func testMovingItChangesTheQuestion() throws {
+        let store = storeThatReminds()
+        _ = try started(.everyDay, yoga(), in: store, now: at(8))
+        store.refreshHilanteInitiatives(now: at(9))
+        let old = try XCTUnwrap(store.pendingHilanteInitiative)
+        var today = try XCTUnwrap(store.events.first { calendar.isDate($0.startTime, inSameDayAs: at(12)) })
+        (today.startTime, today.endTime) = (at(17), at(18))
+        XCTAssertTrue(store.updateEvent(today))
+        XCTAssertFalse(store.acceptHilanteInitiative(old.id, now: at(9, 1)))
+        XCTAssertEqual(store.events.compactMap(\.reminderOffsets), [])
+        XCTAssertEqual(reminderOffers(store, at(9, 1)).map(\.message), ["«Clase de yoga» es hoy a las 17:00. ¿Te aviso 30 minutos antes?"])
+    }
+
+    /// Hoy la clase es a otra hora: el aviso de hoy no mueve las demás.
+    func testADayMovedByHandGetsOnlyItsOwnAlert() throws {
+        let store = storeThatReminds()
+        _ = try started(.everyDay, yoga(), in: store, now: at(8))
+        var today = try XCTUnwrap(store.events.first { calendar.isDate($0.startTime, inSameDayAs: at(12)) })
+        (today.startTime, today.endTime) = (at(17), at(18))
+        XCTAssertTrue(store.updateEvent(today))
+        let offer = try XCTUnwrap(reminderOffers(store, at(9)).first)
+        XCTAssertEqual(offer.message, "«Clase de yoga» es hoy a las 17:00. ¿Te aviso 30 minutos antes?")
+        XCTAssertTrue(store.decide(offer, accepting: true, now: at(9)))
+        XCTAssertEqual(store.events.first { $0.id == today.id }?.reminderOffsets, [30, 0])
+        XCTAssertEqual(Set(store.events.filter { $0.id != today.id }.map { calendar.component(.hour, from: $0.startTime) }), [19])
+        XCTAssertEqual(store.events.filter { $0.id != today.id }.compactMap(\.reminderOffsets), [])
+    }
+
     func testStoppingKeepsWhatWasDoneAndCanBeUndone() throws {
         let store = makeStore()
         _ = try started(.everyDay, pill(0, hour: 0), in: store)
@@ -482,6 +594,22 @@ final class RepeatRuleTests: XCTestCase {
         XCTAssertTrue(store.undoChange(try XCTUnwrap(store.pendingChange)))
         XCTAssertGreaterThan(store.events.count, 25, "Deshacer las trae de vuelta")
         XCTAssertEqual(store.repeatRules?.count, 1)
+    }
+
+    /// «Ya no me la recuerdes»: decía «queda los martes, hasta el lunes», aunque hasta ese día ya no viniera ninguna.
+    func testStoppingSaysItIsOver() throws {
+        // Una vez por semana, y falta para la próxima. Y todos los días, con la de hoy ya pasada.
+        let weekday = calendar.component(.weekday, from: at(9, 0, 3))
+        for (every, model) in [(RepeatRule.Every.weekdays([weekday], weeks: 1), yoga(3, hour: 9)), (.everyDay, yoga(hour: 0))] {
+            let store = makeStore()
+            let rule = try started(every, model, in: store, now: at(0).addingTimeInterval(-60))
+            let next = try XCTUnwrap(store.events.first { $0.startTime > Date() })
+            store.receiveNovaResult(answer([.deleteSeries(id: next.id.uuidString)]), userText: "ya no me recuerdes la clase")
+            store.confirmNovaProposal()
+            let said = store.novaMessages.last?.content ?? ""
+            XCTAssertTrue(said.contains("«Clase de yoga» ya no se repite"), "\(rule.label): \(said)")
+            XCTAssertFalse(store.events.contains { $0.startTime > Date() })
+        }
     }
 
     func testTheAssistantMakesSomethingRepeat() {

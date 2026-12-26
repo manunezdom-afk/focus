@@ -56,6 +56,12 @@ final class FocusDeskTests: XCTestCase {
         let match = FocusEvent(title: "Fútbol", startTime: at(21), endTime: at(22))
         let remind = try XCTUnwrap(decision(proposal(.remind(eventID: match.id, minutes: 30), .eventReminder), events: [match]))
         XCTAssertEqual([remind.title, remind.when, remind.action], ["Fútbol", "Hoy a las 21:00", "Avisarme 30 min antes"])
+        let whys = [[10, 0], [0], []].map { standard in
+            FocusDesk.decision(proposal(.remind(eventID: match.id, minutes: 30), .eventReminder), tasks: [], events: [match], goals: [], standardAlerts: standard, now: at(10), calendar: calendar)?.why
+        }
+        XCTAssertEqual(whys, ["Por ahora te aviso 10 minutos antes.", "Por ahora te aviso a la hora.", "Todavía no tiene aviso."])
+        let always = try XCTUnwrap(decision(proposal(.remindAlways(eventID: match.id, minutes: 60), .eventReminder), events: [match]))
+        XCTAssertEqual([always.when, always.why, always.action], ["Hoy a las 21:00", "Se repite: te avisaría siempre 1 hora antes.", "Avisarme siempre"])
 
         let pill = FocusEvent(title: "Pastilla", startTime: at(8, day: 12), isReminder: true)
         let series = try XCTUnwrap(decision(proposal(.extendSeries(lastID: pill.id), .series, action: "Agregar 2 semanas"), events: [pill]))

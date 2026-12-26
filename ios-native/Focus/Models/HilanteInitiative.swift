@@ -21,6 +21,8 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
         case scheduleTask(taskID: UUID, start: Date, end: Date)
         case moveTasks(taskIDs: [UUID], to: Date)
         case remind(eventID: UUID, minutes: Int)
+        /// El mismo aviso en esta y en todas las que vienen iguales.
+        case remindAlways(eventID: UUID, minutes: Int)
         /// Poner en la agenda algo que la persona repite cada semana.
         case addHabit(title: String, start: Date, end: Date?, section: EventSection, isReminder: Bool, reminderOffsets: [Int])
         /// Dos semanas más de una serie; `lastID` es su última fecha.
@@ -48,8 +50,17 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
         case .addConnected(_, let day, _): return calendar.isDate(day, inSameDayAs: today)
         case .extendSeries(let last):
             return events.first { $0.id == last }.map { $0.startTime < today || calendar.isDate($0.startTime, inSameDayAs: today) } ?? false
-        case .moveTasks, .remind, nil: return true
+        case .moveTasks, .remind, .remindAlways, nil: return true
         }
+    }
+
+    /// De qué se trata, sin el día en que se dijo: así termina su identificador.
+    var subject: String { String(id.dropLast("-2026-12-26".count)) }
+
+    /// El nombre de algo que la persona no quiso que le avisaran antes.
+    var declinedReminder: String? {
+        guard status == .dismissed, kind == .eventReminder, let name = message.range(of: "«.+»", options: .regularExpression) else { return nil }
+        return PersonalHabits.normalized(String(message[name]))
     }
 
     /// Estable para el mismo motivo y el mismo día: evita repetir un mensaje
@@ -84,12 +95,17 @@ enum HilanteInitiativePlanner {
     /// activos: sin ellos no tiene sentido proponer uno. `name` es cómo quiere
     /// la persona que Focus la llame; el saludo funciona igual sin nombre.
     /// `habits` es lo que la persona repite cada semana y `lead`, los minutos
-    /// de anticipación con que suele pedir sus avisos.
+    /// de anticipación con que suele pedir sus avisos. `standardAlerts` es
+    /// cuándo avisa todo lo suyo, `repeating` lo de hoy que vuelve a venir igual,
+    /// `saidLately` de qué ya se habló en estos siete días y `declinedReminders`,
+    /// lo que no quiso que le avisaran antes.
     static func candidates(
         tasks: [FocusTask], events: [FocusEvent], now: Date, calendar: Calendar = .current, canRemind: Bool = false,
         name: String? = nil, habits: [PersonalHabits.Weekly] = [], lead: Int = reminderLead,
         endingSeries: [DailySeries] = [], about: AboutMe = AboutMe([]), connected: [ConnectedItem] = [],
-        goal: Goals.Step? = nil, goalRecap: String? = nil, study: StudyPlan.Step? = nil, rest: RestedDay? = nil
+        goal: Goals.Step? = nil, goalRecap: String? = nil, study: StudyPlan.Step? = nil, rest: RestedDay? = nil,
+        standardAlerts: [Int] = EventAlertStyle.beforeAndStart.offsets, repeating: Set<UUID> = [], saidLately: Set<String> = [],
+        declinedReminders: Set<String> = []
     ) -> [HilanteInitiative] {
         let today = calendar.startOfDay(for: now), hours = about.hours(from: openingMinute, to: closingMinute)
         guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
@@ -247,18 +263,21 @@ enum HilanteInitiativePlanner {
         }
 
         if canRemind {
-            // Con margen: proponer un aviso que sonaría en minutos no ayuda.
-            let margin = TimeInterval((lead + 15) * 60)
-            for event in ahead.filter({
-                $0.effectiveSource == .local && $0.reminderOffsets == nil && $0.alarm != true
-                    && $0.startTime.timeIntervalSince(now) >= margin
-            }).prefix(3) {
-                result.append(make(
-                    "remind-\(event.id.uuidString)-\(day)", .eventReminder,
-                    "«\(event.title)» es hoy a las \(clock(event.startTime, calendar)). ¿Te aviso \(span(lead)) antes?",
-                    proposal: .remind(eventID: event.id, minutes: lead), action: "Avisarme \(shortSpan(lead)) antes"
-                ))
-            }
+            result += ahead.compactMap { event -> HilanteInitiative? in
+                let minutes = AlertTheme(title: event.title, section: event.section).lead(usual: lead)
+                // Lo mismo a la misma hora se pregunta una vez, no todos los días.
+                let subject = "remind-\(DailySeries.key(event, calendar: calendar))"
+                // Con margen: proponer un aviso que sonaría en minutos no ayuda.
+                guard helpsToAlert(event, minutes: minutes, standard: standardAlerts), event.startTime.timeIntervalSince(now) >= TimeInterval((minutes + 15) * 60),
+                      !saidLately.contains(subject), !declinedReminders.contains(PersonalHabits.normalized(event.title)) else { return nil }
+                let what = whatAndWhen(event, calendar)
+                guard repeating.contains(event.id) else {
+                    return make("\(subject)-\(day)", .eventReminder, "\(what). ¿Te aviso \(span(minutes)) antes?",
+                                proposal: .remind(eventID: event.id, minutes: minutes), action: "Avisarme \(shortSpan(minutes)) antes")
+                }
+                return make("\(subject)-\(day)", .eventReminder, "\(what) y se repite. ¿Te aviso siempre \(span(minutes)) antes?",
+                            proposal: .remindAlways(eventID: event.id, minutes: minutes), action: "Avisarme siempre")
+            }.prefix(3)
         }
 
         let blocks = commitments.filter { !$0.displayAsPointInTime && ($0.endTime ?? $0.startTime) > $0.startTime }
@@ -269,16 +288,27 @@ enum HilanteInitiativePlanner {
             let text = second.startTime < end
                 ? "«\(first.title)» y «\(second.title)» se cruzan a las \(clock(second.startTime, calendar)). Puedes ajustar uno en Agenda."
                 : "«\(first.title)» termina a las \(clock(end, calendar)) y «\(second.title)» empieza a las \(clock(second.startTime, calendar)). Si necesitas margen, puedes mover uno en Agenda."
-            result.append(make("tight-\(first.id.uuidString)-\(second.id.uuidString)-\(day)", .tightAgenda, text))
+            // Si las dos vuelven a venir igual, tampoco se dice todos los días.
+            let pair = [first, second], comesBack = pair.allSatisfy { repeating.contains($0.id) }
+            let subject = "tight-" + pair.map { comesBack ? DailySeries.key($0, calendar: calendar) : $0.id.uuidString }.joined(separator: "-")
+            if !saidLately.contains(subject) { result.append(make("\(subject)-\(day)", .tightAgenda, text)) }
             break
         }
         return result
     }
 
+    private static func whatAndWhen(_ event: FocusEvent, _ calendar: Calendar) -> String { "«\(event.title)» es hoy a las \(clock(event.startTime, calendar))" }
+
+    /// Un aviso antes de los de siempre le sirve: nadie eligió los suyos, no avisa ya con ese tiempo y hay que llegar o prepararse.
+    private static func helpsToAlert(_ event: FocusEvent, minutes: Int, standard: [Int]) -> Bool {
+        event.effectiveSource == .local && event.reminderOffsets == nil && event.alarm != true && !standard.contains { $0 >= minutes }
+            && !AlertTheme(title: event.title, section: event.section).isOnTheSpot
+    }
+
     /// Una propuesta pendiente deja de mostrarse cuando lo que la motivó cambió.
     static func isStillValid(
         _ initiative: HilanteInitiative, tasks: [FocusTask], events: [FocusEvent], now: Date, calendar: Calendar = .current,
-        endingSeries: [DailySeries] = []
+        endingSeries: [DailySeries] = [], standardAlerts: [Int] = EventAlertStyle.beforeAndStart.offsets
     ) -> Bool {
         guard initiative.status == .pending, let proposal = initiative.proposal,
               calendar.isDate(initiative.createdAt, inSameDayAs: now) else { return false }
@@ -294,10 +324,11 @@ enum HilanteInitiativePlanner {
                 taskIDs.contains(task.id) && !task.done
                     && task.dueDate.map { !calendar.isDate($0, inSameDayAs: day) } == true
             }
-        case .remind(let eventID, let minutes):
+        case .remind(let eventID, let minutes), .remindAlways(let eventID, let minutes):
             guard let event = events.first(where: { $0.id == eventID }),
                   event.status != .done, event.status != .cancelled else { return false }
-            return event.reminderOffsets == nil && event.alarm != true
+            // Si cambió de hora o de nombre, la pregunta ya no dice la verdad: se hace otra.
+            return initiative.message.hasPrefix(whatAndWhen(event, calendar)) && helpsToAlert(event, minutes: minutes, standard: standardAlerts)
                 && event.startTime.timeIntervalSince(now) > TimeInterval(minutes * 60)
         case .addHabit(let title, let start, let end, _, _, _):
             // Un rato libre deja de servir si algo lo ocupó; una costumbre es a esa hora igual.

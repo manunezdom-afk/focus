@@ -790,6 +790,8 @@ final class FocusDataStoreTests: XCTestCase {
     /// sus avisos, también mientras se pide el código. Antes aparecía la bienvenida.
     func testAnEndedSessionKeepsTheAccountOpenUntilSigningInAgain() {
         let auth = AuthStore()
+        // La que pudo dejar guardada otra prueba en este simulador.
+        auth.signOut()
         let session = SupabaseSession(accessToken: "A", refreshToken: "r", expiresAt: .distantPast,
                                       userId: UUID().uuidString, email: "qa@example.com", fullName: "")
         auth.state = .loggedIn(session)

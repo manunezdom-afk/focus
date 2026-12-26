@@ -176,7 +176,8 @@ final class HomeCommitmentUITests: FocusUITestCase {
             input.typeText(next)
             XCTAssertEqual(input.value as? String, value)
             XCTAssertLessThanOrEqual(input.frame.height, 161)
-            XCTAssertTrue(app.buttons["capture.send"].isHittable)
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: app.buttons["capture.send"])
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
             shot("Composer \(index) líneas")
         }
         input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))

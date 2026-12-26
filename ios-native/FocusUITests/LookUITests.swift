@@ -91,11 +91,12 @@ final class LookUITests: FocusUITestCase {
     }
 
     /// El aviso del iPhone al cambiar el ícono. Según la versión, sale de Focus o de la pantalla de inicio.
-    private func closeIconAlert(line: UInt = #line) {
+    private func closeIconAlert() {
         let places = [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")]
         func button() -> XCUIElement? { places.map { $0.alerts.buttons.firstMatch }.first { $0.exists } }
         let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in button() != nil }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 20), .completed, "El aviso del iPhone", line: line)
+        // Lo pone el iPhone, no Focus: iOS 26.2 cambia el ícono sin avisar.
+        guard XCTWaiter.wait(for: [shown], timeout: 12) == .completed else { return }
         button()?.tap()
     }
 

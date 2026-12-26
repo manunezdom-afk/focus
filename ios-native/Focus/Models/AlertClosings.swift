@@ -793,6 +793,24 @@ extension AlertTheme {
         }
     }
 
+    /// Se hace donde uno esté y sin prepararse: que avise media hora antes no ayuda, basta con que avise a la hora.
+    var isOnTheSpot: Bool {
+        switch self {
+        case .lovedCall, .message, .work, .send, .review, .medicine, .water, .arrange, .pay, .cleaning, .chore, .laundry, .trash, .plants, .pet, .cooking,
+             .prepare, .luggage, .screen, .reading, .writing, .meal, .rest, .meditate, .shower, .nap, .sleep, .wake, .reminder: return true
+        default: return false
+        }
+    }
+
+    /// Con cuántos minutos sirve avisar antes. Para un vuelo, media hora es tarde.
+    func lead(usual: Int) -> Int {
+        switch self {
+        case .flight: return max(usual, 180)
+        case .transit: return max(usual, 60)
+        default: return usual
+        }
+    }
+
     /// Las palabras del título, en minúsculas y sin tildes.
     private struct Said {
         let words: [String]

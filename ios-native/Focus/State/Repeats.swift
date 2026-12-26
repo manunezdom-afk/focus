@@ -283,6 +283,38 @@ extension FocusDataStore {
         return true
     }
 
+    // MARK: El mismo aviso siempre
+
+    /// Las que vienen iguales después de esta: de la misma serie o, si está puesta varias veces, con el mismo nombre y a la misma hora.
+    private func sameLater(as event: FocusEvent, calendar: Calendar) -> [FocusEvent] {
+        let time = calendar.dateComponents([.hour, .minute], from: event.startTime)
+        return events.filter {
+            $0.startTime > event.startTime && $0.status == .scheduled && $0.seriesID == event.seriesID && $0.title == event.title && $0.effectiveSource == .local
+                && calendar.dateComponents([.hour, .minute], from: $0.startTime) == time
+        }
+    }
+
+    /// Vuelve a venir igual. Lo que se cambió a mano por un día es solo de ese día.
+    func comesBack(_ event: FocusEvent, calendar: Calendar = .current) -> Bool {
+        if let rule = repeatRule(of: event), rule.occurrence(on: event.startTime, calendar: calendar).map({ event.reads(like: $0) }) != true { return false }
+        return !sameLater(as: event, calendar: calendar).isEmpty
+    }
+
+    /// Avisa así en esta y en todas las que vienen iguales. Un día al que la persona le eligió otros avisos queda como está.
+    func alertAlways(_ id: UUID, offsets: [Int], now: Date = Date(), calendar: Calendar = .current) -> SeriesChange? {
+        if repeatRules == nil { fillSeries(now: now) }
+        guard let event = events.first(where: { $0.id == id }) else { return nil }
+        func warned(_ event: FocusEvent) -> FocusEvent {
+            var event = event
+            event.reminderOffsets = offsets
+            event.reminderNotes = nil
+            return event
+        }
+        if repeatRule(of: event) != nil { return updateSeries(warned(event), now: now) }
+        let later = sameLater(as: event, calendar: calendar).filter { $0.reminderOffsets == nil && $0.alarm != true }
+        return changeSeries(repeatRules ?? [], replacing: ([event] + later).map(warned))
+    }
+
     /// Algo que estaba una sola vez empieza a repetirse desde ese día.
     @discardableResult
     func repeatEvent(_ event: FocusEvent, _ every: RepeatRule.Every, until: Date? = nil, now: Date = Date()) -> SeriesChange? {
@@ -298,9 +330,15 @@ extension FocusDataStore {
 }
 
 extension RepeatRule {
-    /// Ya pasó su último día, o se detuvo antes de empezar.
+    /// No le queda ningún día: ya pasó el último, se detuvo antes de empezar o, de aquí a ese día, no cae otra.
     func isOver(now: Date, calendar: Calendar = .current) -> Bool {
-        until.map { calendar.startOfDay(for: $0) < calendar.startOfDay(for: max(now, model.startTime)) } ?? false
+        until.map { days(from: now, through: $0, calendar: calendar).isEmpty } ?? false
+    }
+
+    /// Todavía viene otra. La de hoy, si ya pasó, no cuenta.
+    func comesAgain(after now: Date, calendar: Calendar = .current) -> Bool {
+        guard let until else { return true }
+        return days(from: now, through: until, calendar: calendar).contains { Self.moment(model.startTime, on: $0, calendar: calendar).map { $0 > now } ?? false }
     }
 }
 

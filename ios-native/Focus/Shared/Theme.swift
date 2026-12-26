@@ -493,6 +493,43 @@ private struct TapsOnly: ViewModifier {
 extension View {
     /// Para los botones de una hoja que se desliza. `.focusPress` y `FocusPrimaryButtonStyle` ya lo traen.
     func tapsOnly() -> some View { modifier(TapsOnly()) }
+
+    /// Para los interruptores de una página que se desliza. `FocusForm` y `FocusList` ya lo traen.
+    func tapSwitches() -> some View { modifier(TapSwitches()) }
+}
+
+/// Hasta iOS 18, el interruptor del iPhone cambia aunque el dedo solo lo pise al deslizar la página: bajando por Ajustes
+/// se podían apagar los avisos sin querer. Medido: 6 de 8 veces en una hoja con iOS 17.5 y 21 de 24 en Ajustes con
+/// iOS 18.6. Desde iOS 26 ya no pasa.
+private struct TapSwitches: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content } else { content.toggleStyle(TapSwitchStyle()) }
+    }
+}
+
+/// Se ve como el del iPhone, y lo cambia un toque o correrlo de lado. Para VoiceOver es el del iPhone.
+private struct TapSwitchStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(isOn: .constant(configuration.isOn)) { EmptyView() }
+                .toggleStyle(.switch).labelsHidden()
+                .animation(.default, value: configuration.isOn)
+                .allowsHitTesting(false)
+                // El dedo tiene 44 puntos de alto y la fila mide lo mismo que con el del iPhone.
+                .padding(.vertical, 7).padding(.horizontal, 8)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard isEnabled else { return }
+                    configuration.isOn.toggle()
+                    HapticManager.shared.tick()
+                }
+                .padding(.vertical, -12).padding(.horizontal, -8)
+        }
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch) }
+    }
 }
 
 private struct IconColumn: ViewModifier {

@@ -205,7 +205,7 @@ private struct SessionStart: View {
                 Text(plan).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .tint(Theme.Colors.focusAccent).tapsOnly()
+        .tint(Theme.Colors.focusAccent).tapSwitches()
         .padding(.horizontal, 16).padding(.vertical, 12)
         .focusPanel()
         .accessibilityIdentifier("session.rests")

@@ -127,6 +127,55 @@ final class HilanteInitiativeTests: XCTestCase {
         XCTAssertFalse(HilanteInitiativePlanner.isStillValid(proposal, tasks: [], events: [already], now: date(10, 16), calendar: calendar))
     }
 
+    /// Regar las plantas se hace donde uno esté: que avise media hora antes no ayuda. Y para un vuelo, media hora es tarde.
+    func testOnlyOffersAnAlertThatHelps() throws {
+        func offers(_ title: String, now: Date? = nil, lead: Int = 30, standard: [Int] = [10, 0], declined: Set<String> = []) -> [HilanteInitiative] {
+            HilanteInitiativePlanner.candidates(tasks: [], events: [block(title, date(10, 20), date(10, 21))], now: now ?? date(10, 9), calendar: calendar, canRemind: true,
+                                                lead: lead, standardAlerts: standard, declinedReminders: declined).filter { $0.kind == .eventReminder }
+        }
+        for title in ["Regar las plantas", "Pagar la luz", "Llamar a mi abuela", "Sacar la basura", "Enviar el informe", "Tomar agua", "Almuerzo", "Dormir"] {
+            XCTAssertTrue(offers(title).isEmpty, title)
+        }
+        for title in ["Jugar fútbol", "Dentista", "Buscar a Leo", "Reunión con Paula", "Clase de yoga", "Cena con Ana", "Algo mío"] {
+            XCTAssertEqual(offers(title).map(\.actionLabel), ["Avisarme 30 min antes"], title)
+        }
+        let flight = try XCTUnwrap(offers("Vuelo a La Serena").first)
+        XCTAssertEqual(flight.message, "«Vuelo a La Serena» es hoy a las 20:00. ¿Te aviso 3 horas antes?")
+        XCTAssertEqual(flight.actionLabel, "Avisarme 3 h antes")
+        XCTAssertTrue(offers("Vuelo a La Serena", now: date(10, 17)).isEmpty, "Ese aviso ya sonaría")
+        XCTAssertEqual(offers("Bus a Valparaíso").map(\.actionLabel), ["Avisarme 1 h antes"])
+
+        XCTAssertTrue(offers("Dentista", lead: 10).isEmpty, "Todo lo suyo ya avisa 10 minutos antes")
+        XCTAssertEqual(offers("Dentista", lead: 10, standard: [0]).count, 1)
+        XCTAssertEqual(offers("Dentista", lead: 10, standard: []).count, 1)
+        XCTAssertTrue(offers("Jugar Fútbol", declined: ["jugar futbol"]).isEmpty, "Ya dijo que no")
+
+        // Una que quedó esperando desde antes también se va.
+        let plants = block("Regar las plantas", date(10, 20), date(10, 21))
+        let old = HilanteInitiative(id: "remind-x", kind: .eventReminder, message: "«Regar las plantas» es hoy a las 20:00. ¿Te aviso 30 minutos antes?",
+                                    proposal: .remind(eventID: plants.id, minutes: 30), actionLabel: nil, createdAt: date(10, 9), status: .pending)
+        XCTAssertFalse(HilanteInitiativePlanner.isStillValid(old, tasks: [], events: [plants], now: date(10, 10), calendar: calendar))
+    }
+
+    /// Lo que se repite se pregunta una vez y para todas, y no todos los días.
+    func testWhatRepeatsIsNotSaidEveryDay() throws {
+        func said(_ day: Int, lately: Set<String> = [], comesBack: Bool = true) -> [HilanteInitiative] {
+            let first = block("Clase de yoga", date(day, 18), date(day, 19)), second = block("Clase de inglés", date(day, 19), date(day, 20))
+            return HilanteInitiativePlanner.candidates(tasks: [], events: [first, second], now: date(day, 9), calendar: calendar, canRemind: true,
+                                                       repeating: comesBack ? [first.id, second.id] : [], saidLately: lately)
+                .filter { [.eventReminder, .tightAgenda].contains($0.kind) }
+        }
+        let offer = try XCTUnwrap(said(10).first { $0.kind == .eventReminder })
+        XCTAssertEqual(offer.message, "«Clase de yoga» es hoy a las 18:00 y se repite. ¿Te aviso siempre 30 minutos antes?")
+        XCTAssertEqual(offer.actionLabel, "Avisarme siempre")
+        guard case .remindAlways(_, 30) = offer.proposal else { return XCTFail("\(String(describing: offer.proposal))") }
+        XCTAssertEqual(Set(said(10).map(\.kind)), [.eventReminder, .tightAgenda])
+        let lately = Set(said(10).map(\.subject))
+        XCTAssertEqual(said(11, lately: lately), [], "Mañana es lo mismo")
+        XCTAssertEqual(said(11, lately: lately, comesBack: false).map(\.kind), [.tightAgenda], "La última vez tampoco se pregunta otra vez")
+        XCTAssertEqual(Set(said(18).map(\.id)).intersection(said(10).map(\.id)), [], "Pasada una semana, vale decirlo de nuevo")
+    }
+
     func testEveningWrapAndOverdueMoveTasksToTheRightDay() throws {
         let today = [FocusTask(title: "Uno", dueDate: date(10)), FocusTask(title: "Dos", dueDate: date(10)),
                      FocusTask(title: "Tres", dueDate: date(10))]

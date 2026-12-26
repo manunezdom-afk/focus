@@ -8653,6 +8653,9 @@ final class FocusDataStore: ObservableObject {
         // Ya le dije que durmió poco y decidió: el resto del día se propone como siempre.
         let rest = known.contains(LighterDay.id(now)) ? nil : self.rest
         let week = goalProgress(about: about, now: now, calendar: calendar)
+        let repeating = twoDays.filter {
+            $0.startTime > now && $0.effectiveSource == .local && $0.isReminder != true && calendar.isDate($0.startTime, inSameDayAs: now) && comesBack($0, calendar: calendar)
+        }
         return HilanteInitiativePlanner.candidates(
             tasks: mode?.hidesTasks == true ? [] : tasksWithoutPlace, events: twoDays, now: now, calendar: calendar, canRemind: canRemind, name: personName,
             habits: settings.habitProposalsOn ? learnedHabits(now: now, calendar: calendar) : [],
@@ -8661,7 +8664,11 @@ final class FocusDataStore: ObservableObject {
             connected: connections.justRead(now: now),
             goal: rest?.isShort == true ? nil : nextGoalStep(about: about, now: now, calendar: calendar),
             goalRecap: Goals.recap(week, usesHealth: usesHealth(week), now: now, calendar: calendar),
-            study: nextStudyStep(about: about, now: now, calendar: calendar), rest: rest
+            study: nextStudyStep(about: about, now: now, calendar: calendar), rest: rest,
+            standardAlerts: settings.eventAlerts.offsets, repeating: Set(repeating.map(\.id)),
+            // Lo que se aceptó no cuenta: si vuelve, vale ofrecerlo.
+            saidLately: Set(hilanteInitiatives.filter { $0.status != .accepted && now.timeIntervalSince($0.createdAt) < 7 * 86_400 }.map(\.subject)),
+            declinedReminders: Set(hilanteInitiatives.compactMap(\.declinedReminder))
         ).filter { !known.contains($0.id) && mode?.silences($0.kind) != true }
     }
 
@@ -8701,11 +8708,12 @@ final class FocusDataStore: ObservableObject {
         var changed = false
         for index in hilanteInitiatives.indices where hilanteInitiatives[index].status == .pending {
             var possible = true
-            if case .remind = hilanteInitiatives[index].proposal { possible = canRemind }
+            if hilanteInitiatives[index].kind == .eventReminder { possible = canRemind }
             if !isStillPendingElsewhere(hilanteInitiatives[index], calendar: calendar) { possible = false }
             if mode(on: now, calendar: calendar)?.silences(hilanteInitiatives[index].kind) == true { possible = false }
             guard !possible || !HilanteInitiativePlanner.isStillValid(
-                hilanteInitiatives[index], tasks: tasks, events: twoDays, now: now, calendar: calendar, endingSeries: endingSeries
+                hilanteInitiatives[index], tasks: tasks, events: twoDays, now: now, calendar: calendar, endingSeries: endingSeries,
+                standardAlerts: settings.eventAlerts.offsets
             ) else { continue }
             hilanteInitiatives[index].status = .expired
             hilanteInitiatives[index].resolvedAt = now
@@ -8714,7 +8722,7 @@ final class FocusDataStore: ObservableObject {
             }
             changed = true
         }
-        let kept = hilanteInitiatives.filter { now.timeIntervalSince($0.createdAt) < HilanteInitiativePlanner.retention }
+        let kept = hilanteInitiatives.filter { now.timeIntervalSince($0.createdAt) < HilanteInitiativePlanner.retention || isStillDeclined($0, now: now) }
         if kept.count != hilanteInitiatives.count { hilanteInitiatives = kept; changed = true }
 
         var fresh: [HilanteInitiative] = []
@@ -8809,7 +8817,7 @@ final class FocusDataStore: ObservableObject {
         let nextDay = calendar.date(byAdding: .day, value: 1, to: now).map { eventsFor(date: $0) } ?? []
         let applies = slot.map { $0.start > now } ?? (isStillPendingElsewhere(hilanteInitiatives[index], calendar: calendar) && HilanteInitiativePlanner.isStillValid(
             hilanteInitiatives[index], tasks: tasks, events: eventsFor(date: now) + nextDay, now: now, calendar: calendar,
-            endingSeries: DailySeries.ending(in: events, now: now, calendar: calendar)
+            endingSeries: DailySeries.ending(in: events, now: now, calendar: calendar), standardAlerts: settings.eventAlerts.offsets
         ))
         guard applies else {
             finish(.expired, reply: "Esa propuesta ya no aplica porque algo cambió. Te escribo si veo otra oportunidad.")
@@ -8837,19 +8845,25 @@ final class FocusDataStore: ObservableObject {
                    reply: moved.count == 1 ? "Listo. Pasé 1 tarea a \(target)." : "Listo. Pasé \(moved.count) tareas a \(target).",
                    labels: moved.map { "\($0) · \(target)" })
             offerUndo(moved.count == 1 ? "Pasé «\(moved[0])» a \(target)" : "Pasé \(moved.count) tareas a \(target)", AcceptedProposal(id: id, tasks: before))
-        case .remind(let eventID, let minutes):
+        case .remind(let eventID, let minutes), .remindAlways(let eventID, let minutes):
             guard let original = events.first(where: { $0.id == eventID }) else { return false }
-            var event = original
-            event.reminderOffsets = settings.eventAlerts == .onRequest ? [minutes] : [minutes, 0]
+            let offsets = settings.eventAlerts == .onRequest ? [minutes] : [minutes, 0]
+            var event = original, always: SeriesChange?
+            event.reminderOffsets = offsets
             event.reminderNotes = nil
-            guard updateEvent(event) else { return false }
+            if case .remindAlways = proposal {
+                always = alertAlways(eventID, offsets: offsets, now: now, calendar: calendar)
+                guard always != nil else { return false }
+            } else {
+                guard updateEvent(event) else { return false }
+            }
             let at = HilanteInitiativePlanner.clock(event.startTime.addingTimeInterval(TimeInterval(-minutes * 60)), calendar)
             finish(.accepted,
-                   reply: canRemind ? "Listo. Te aviso a las \(at), \(HilanteInitiativePlanner.span(minutes)) antes de «\(event.title)»."
+                   reply: canRemind ? "Listo. Te aviso a las \(at), \(HilanteInitiativePlanner.span(minutes)) antes de «\(event.title)»\(always == nil ? "" : ", y lo mismo cada vez que se repita")."
                        : alertSentence(for: [event], now: now) ?? Self.cannotAlert,
                    labels: canRemind ? ["\(event.title) · aviso \(at)"] : [])
             if canRemind { alertPromise = novaMessages.last.map { ($0.id, $0.content, [event.id]) } }
-            offerUndo("Aviso puesto para «\(event.title)»", AcceptedProposal(id: id, events: [original]))
+            keepUndo("Aviso puesto para «\(event.title)»", series: always, fromAssistant: true, accepted: AcceptedProposal(id: id, events: always == nil ? [original] : []))
         case .addHabit(let title, let start, let end, let section, let isReminder, let offsets):
             // Sin duración conocida queda como algo puntual, guardado igual que
             // cuando lo crea la conversación: con cinco minutos de relleno.
@@ -8889,6 +8903,12 @@ final class FocusDataStore: ObservableObject {
         }
         if let reply { appendNovaReply(reply) }
         HapticManager.shared.tick()
+    }
+
+    /// Dijo que no a que le avisen antes de algo que sigue en su agenda: se recuerda mientras siga, para no volver a preguntarlo.
+    private func isStillDeclined(_ initiative: HilanteInitiative, now: Date) -> Bool {
+        guard let name = initiative.declinedReminder else { return false }
+        return events.contains { $0.startTime > now && $0.effectiveSource == .local && PersonalHabits.normalized($0.title) == name }
     }
 
     private func persistHilanteInitiatives() {
@@ -9258,7 +9278,7 @@ final class FocusDataStore: ObservableObject {
                 }
                 series = series?.followed(by: done) ?? done
                 outcome.didMutate = true
-                if let left = (repeatRules ?? []).first(where: { $0.id == rule.id }), !left.isOver(now: Date()) {
+                if let left = (repeatRules ?? []).first(where: { $0.id == rule.id }), left.comesAgain(after: Date()) {
                     outcome.changes.append(.other("Listo. «\(rule.model.title)» queda \(left.fullLabel)."))
                     changedSeries.append(rule.model.title)
                 } else {
@@ -13027,7 +13047,13 @@ extension FocusDataStore {
             let own = Dictionary(uniqueKeysWithValues: memories.map { ($0.id, $0) })
             memories = (FocusLocalStore.load([NovaMemory].self, forKey: .novaMemories) ?? []).compactMap { $0.updatedAt > until ? $0 : own[$0.id] }
             let before = Set(snapshot.initiatives.map(\.id))
-            hilanteInitiatives.removeAll { notice in !before.contains(notice.id) && touched.contains { notice.id.contains($0.uuidString) } }
+            hilanteInitiatives.removeAll { notice in
+                guard !before.contains(notice.id) else { return false }
+                // La de un aviso se llama por el nombre y la hora de la actividad, no por su identificador.
+                if case .remind(let event, _) = notice.proposal { return touched.contains(event) }
+                if case .remindAlways(let event, _) = notice.proposal { return touched.contains(event) }
+                return touched.contains { notice.id.contains($0.uuidString) }
+            }
             persistHilanteInitiatives()
         } else {
             hilanteInitiatives = snapshot.initiatives

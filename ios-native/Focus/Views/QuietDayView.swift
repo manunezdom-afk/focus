@@ -73,7 +73,7 @@ struct QuietDayView: View {
     private func make() -> Content {
         let agenda = store.events + store.systemEvents, goals = store.goalProgress()
         return Content(choice: store.isNovaTyping ? nil : store.quietDayProposals(now: now).lazy.filter { !QuietDay.repeats($0, listed: listed) }.compactMap { initiative in
-            FocusDesk.decision(initiative, tasks: store.tasks, events: agenda, goals: goals, onlyToday: true, now: now)
+            FocusDesk.decision(initiative, tasks: store.tasks, events: agenda, goals: goals, standardAlerts: store.settings.eventAlerts.offsets, onlyToday: true, now: now)
                 .map { FocusDeskView.Choice(initiative: initiative, decision: $0) }
         }.first)
     }

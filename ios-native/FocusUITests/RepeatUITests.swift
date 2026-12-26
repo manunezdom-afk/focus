@@ -179,6 +179,30 @@ final class RepeatUITests: FocusUITestCase {
         XCTAssertTrue(card.label.contains("1 h"), "El de antes sigue igual: \(card.label)")
     }
 
+    /// Focus ofrece avisar antes de la clase de todos los días: un «sí» vale para todas.
+    func testAnEarlierAlertIsAskedOnceForAll() {
+        launch(["--home-preview=daily"])
+        let offer = app.staticTexts["hilante.initiative.message"].firstMatch
+        XCTAssertTrue(offer.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(offer.label, "«Clase de yoga» es hoy a las 19:00 y se repite. ¿Te aviso siempre 30 minutos antes?")
+        shot("La pregunta en Hoy")
+        openTab("Focus", in: app)
+        XCTAssertTrue(app.staticTexts["Se repite: te avisaría siempre 30 minutos antes."].waitForExistence(timeout: 20), app.debugDescription)
+        shot("La pregunta en Focus")
+        tap("Avisarme siempre")
+        XCTAssertTrue(app.staticTexts["Aviso puesto para «Clase de yoga»"].waitForExistence(timeout: 20), app.debugDescription)
+        shot("Aviso puesto")
+        openTab("Agenda", in: app)
+        wait("event.new")
+        for days in [1, 9] {
+            openDay(days)
+            let class_ = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'event.edit.' AND label CONTAINS 'Clase de yoga'")).firstMatch
+            XCTAssertTrue(class_.waitForExistence(timeout: 20), app.debugDescription)
+            XCTAssertTrue(class_.label.contains("30 minutos antes"), "En \(days) días: \(class_.label)")
+        }
+        shot("Otro día, con su aviso")
+    }
+
     func testDeleteOneDayOrAllThatFollow() {
         launch()
         createDaily()
