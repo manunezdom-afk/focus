@@ -305,8 +305,11 @@ final class NovaExecutionTests: XCTestCase {
         XCTAssertEqual(days.map { $0.heading(among: days, now: now) }, ["Hoy", "Mañana", "Jueves 16 de septiembre", "Martes 21 de septiembre", "Sin fecha"])
         XCTAssertNil(days.last.flatMap { $0.heading(among: [$0], now: now) }, "Si nada tiene fecha, no hace falta decirlo")
         XCTAssertEqual(days.map { $0.lines.map(\.title) }, [["Reunión de equipo"], ["Fútbol", "Comprar un regalo", "Comprar pan"], ["Informe de química"], ["Clases de guitarra"], ["Llamar al banco"]])
-        XCTAssertEqual(days.map { $0.lines.map(\.hours) }, [["16:30"], ["09:00", "16:00–17:30", nil], [nil], ["18:00"], [nil]])
-        XCTAssertEqual(days.map { $0.lines.map(\.detail) }, [["Antes: hoy a las 15:00"], [nil, "De tus tareas", "Tarea nueva"],
+        // Con el reloj de este iPhone, que puede ser de 12 o de 24 horas.
+        func at(_ hour: Double) -> Date { day("2027-09-14").addingTimeInterval(hour * 3600) }
+        XCTAssertEqual(days.map { $0.lines.map(\.hours) }, [[NotificationCopy.clock(at(16.5))], [NotificationCopy.clock(at(9)), NotificationCopy.range(at(16), at(17.5)), nil],
+            [nil], [NotificationCopy.clock(at(18))], [nil]])
+        XCTAssertEqual(days.map { $0.lines.map(\.detail) }, [["Antes: hoy \(NotificationCopy.atClock(at(15)))"], [nil, "De tus tareas", "Tarea nueva"],
             ["Antes: viernes 17 de septiembre"], ["Todos los martes"], ["Se elimina de tus tareas"]])
         XCTAssertEqual(days[1].lines[0].section, .entrenamiento)
     }

@@ -35,7 +35,7 @@ struct ResearchView: View {
                     Button("Cerrar") { dismiss() }.accessibilityIdentifier("research.close")
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    ShareLink(item: Errands.written(errand)) { Label("Compartir", systemImage: "square.and.arrow.up") }
+                    ShareLink(item: Errands.written(errand).ownClock) { Label("Compartir", systemImage: "square.and.arrow.up") }
                         .accessibilityIdentifier("research.share")
                 }
             }
@@ -49,7 +49,7 @@ struct ResearchView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("research.title")
-            if !errand.summary.isEmpty { HilanteText(content: errand.summary) }
+            if !errand.summary.isEmpty { HilanteText(content: errand.summary.ownClock) }
         }
         .padding(.top, 8)
         .padding(.bottom, 22)
@@ -61,7 +61,7 @@ struct ResearchView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("research.section")
-            HilanteText(content: section.text)
+            HilanteText(content: section.text.ownClock)
         }
         .padding(.vertical, 22)
     }

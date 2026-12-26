@@ -209,7 +209,7 @@ struct FocusDeskView: View {
                 .iconColumn().padding(.top, 1)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text(note.text)
+                Text(note.text.ownClock)
                     .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
                     .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 4)

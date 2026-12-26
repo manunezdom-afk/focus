@@ -184,7 +184,9 @@ final class RepeatUITests: FocusUITestCase {
         launch(["--home-preview=daily"])
         let offer = app.staticTexts["hilante.initiative.message"].firstMatch
         XCTAssertTrue(offer.waitForExistence(timeout: 30), app.debugDescription)
-        XCTAssertEqual(offer.label, "«Clase de yoga» es hoy a las 19:00 y se repite. ¿Te aviso siempre 30 minutos antes?")
+        // Con el reloj del iPhone, de 24 o de 12 horas.
+        XCTAssertTrue(offer.label.hasPrefix("«Clase de yoga» es hoy a las 19:00 y se repite.") || offer.label.hasPrefix("«Clase de yoga» es hoy a las 7:00"), offer.label)
+        XCTAssertTrue(offer.label.hasSuffix(" y se repite. ¿Te aviso siempre 30 minutos antes?"), offer.label)
         shot("La pregunta en Hoy")
         openTab("Focus", in: app)
         XCTAssertTrue(app.staticTexts["Se repite: te avisaría siempre 30 minutos antes."].waitForExistence(timeout: 20), app.debugDescription)

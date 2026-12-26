@@ -946,6 +946,8 @@ final class NotificationCopyTests: XCTestCase {
     func testARangeInsideASentence() {
         func said(_ start: Date, _ end: Date, _ locale: Locale) -> String {
             NotificationCopy.fromTo(start, end, locale: locale, timeZone: zone).components(separatedBy: .whitespaces).filter { !$0.isEmpty }.joined(separator: " ")
+                // iOS 17 escribe «p. m.» y iOS 26 «p.m.».
+                .replacingOccurrences(of: ". m.", with: ".m.")
         }
         XCTAssertEqual(said(at(15), at(16), spain), "de 15:00 a 16:00")
         XCTAssertEqual(said(at(15), at(16), chile), "de 3:00 a 4:00 p.m.")

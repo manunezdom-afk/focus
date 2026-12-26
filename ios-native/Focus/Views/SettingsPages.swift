@@ -459,7 +459,7 @@ struct WritingSettings: View {
                 set: { enabled in if enabled, !aiConsentGranted { wish = .notes } else { setDayNotes(enabled) } }
             )) {
                 SettingsLabel("Durante el día", auth.isLoggedIn
-                              ? "Cómo te fue en algo, una idea para un rato libre o algo que te averiguó, entre las 10:00 y las 21:00"
+                              ? OwnClock.show("Cómo te fue en algo, una idea para un rato libre o algo que te averiguó, entre las 10:00 y las 21:00", certain: true)
                               : "Inicia sesión para que te escriba durante el día")
             }
             .disabled(isBusy || !auth.isLoggedIn)
@@ -468,7 +468,7 @@ struct WritingSettings: View {
                 get: { store.settings.proactiveAdviceOn },
                 set: { enabled in setAdvice(enabled) }
             )) {
-                SettingsLabel("Un consejo al día", "Según tus tareas y tu agenda, entre las 9:00 y las 20:00")
+                SettingsLabel("Un consejo al día", OwnClock.show("Según tus tareas y tu agenda, entre las 9:00 y las 20:00", certain: true))
             }
             .disabled(isBusy)
             .accessibilityIdentifier("settings.advice")

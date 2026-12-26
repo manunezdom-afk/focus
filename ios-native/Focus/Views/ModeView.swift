@@ -216,7 +216,7 @@ struct ModeView: View {
         switch kind {
         case .vacation:
             return [Change(symbol: "checkmark.circle", text: "Las tareas esperan en su pestaña: no te propongo ninguna, ni metas."),
-                    summary ? Change(symbol: "sun.max", text: "El resumen de la mañana llega desde las 10:00, y solo si hay algo.") : nil,
+                    summary ? Change(symbol: "sun.max", text: OwnClock.show("El resumen de la mañana llega desde las 10:00, y solo si hay algo.", certain: true)) : nil,
                     Change(symbol: "bubble.left", text: "Te escribo una vez al día como máximo, para disfrutar tus planes."), alerts].compactMap { $0 }
         case .exams:
             return [Change(symbol: "book", text: "Si falta un rato para una prueba, te lo propongo."),

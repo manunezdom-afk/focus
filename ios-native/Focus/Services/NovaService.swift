@@ -706,8 +706,7 @@ struct NovaQuotaDetails {
             let fractional = formatter.date(from: resetAt)
             formatter.formatOptions = [.withInternetDateTime]
             if let reset = fractional ?? formatter.date(from: resetAt), reset > now {
-                // Con el reloj de 12 horas la frase terminaba en «a. m..».
-                lines.append("Se restablece el \(reset.formatted(.dateTime.day().month(.wide))) a las \(DateFormatters.hourMinute.string(from: reset)).")
+                lines.append(NotificationCopy.closed("Se restablece el \(reset.formatted(.dateTime.day().month(.wide))) \(NotificationCopy.atClock(reset))"))
             }
         }
         lines.append("Puedes seguir creando tareas y eventos manualmente.")

@@ -36,7 +36,7 @@ struct AssistantStyleView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(tone.displayName).font(.body.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                 Text(tone.description).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
-                Text(tone.example)
+                Text(OwnClock.show(tone.example, certain: true))
                     .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
                     .padding(.horizontal, 12).padding(.vertical, 9)
                     .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous))

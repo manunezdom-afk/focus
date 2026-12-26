@@ -156,7 +156,7 @@ struct NoteOpinionsView: View {
                 ForEach(items) { item in
                     HStack(alignment: .center, spacing: 8) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(item.text).font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
+                            Text(item.text.ownClock).font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
                             Text([item.at.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "es"))), item.reason?.label]
                                 .compactMap { $0 }.joined(separator: " · "))
                                 .font(.caption).foregroundStyle(Theme.Colors.textSecondary)

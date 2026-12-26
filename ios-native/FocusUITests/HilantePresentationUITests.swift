@@ -815,7 +815,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         openConversation(in: app)
         let accept = app.buttons["hilante.initiative.accept"]
         XCTAssertTrue(accept.waitForExistence(timeout: 30))
-        XCTAssertEqual(accept.label, "Agendar mañana a las 20:00")
+        XCTAssertTrue(accept.label == "Agendar mañana a las 20:00" || accept.label.hasPrefix("Agendar mañana a las 8:00"), accept.label)
         // La etiqueta trae el texto entero aunque salga cortado: en un renglón mide 54.
         XCTAssertGreaterThan(accept.frame.height, 60)
         shot("propuesta para mañana")
@@ -1101,9 +1101,7 @@ final class FocusTabUITests: FocusUITestCase {
     private var starters: XCUIElementQuery {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "nova.starter."))
     }
-    private func element(_ label: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
-    }
+    private func row(_ predicate: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: predicate)).firstMatch }
     /// Un plan se lee como la agenda, por día, y un toque lo guarda.
     func testAPlanReadsLikeTheAgendaAndIsSavedWithOneTap() {
         launch("plan", extra: Self.withAgenda)
@@ -1111,8 +1109,9 @@ final class FocusTabUITests: FocusUITestCase {
         XCTAssertTrue(app.descendants(matching: .any)["nova.proposal"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Mañana"].exists)
         XCTAssertTrue(app.staticTexts["Sin fecha"].exists)
-        XCTAssertTrue(element("10:00 a 11:30, Cerrar la propuesta, De tus tareas").exists)
-        XCTAssertTrue(element("16:30 a 17:00, Reunión de equipo, Antes: hoy a las 10:30").exists)
+        // Las horas van con el reloj del iPhone, de 24 o de 12 horas.
+        XCTAssertTrue(row("label BEGINSWITH 'de 10:00 a 11:30' AND label ENDSWITH ', Cerrar la propuesta, De tus tareas'").exists, app.debugDescription)
+        XCTAssertTrue(row("(label BEGINSWITH 'de 16:30 a 17:00' OR label BEGINSWITH 'de 4:30 a 5:00') AND label CONTAINS ', Reunión de equipo, Antes: hoy a las 10:30'").exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Crear:")).firstMatch.exists)
         shot("Focus plan")
         XCTAssertTrue(app.buttons["nova.confirm"].isHittable)

@@ -697,6 +697,9 @@ struct FocusPressStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            // Medido con la letra normal en una pantalla 3x: al lado de otra cosa, lo que lleva `scaleEffect` perdía el
+            // último renglón de un nombre largo.
+            .fixedSize(horizontal: false, vertical: true)
             .opacity(configuration.isPressed ? 0.75 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.975 : 1)
             .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.75), value: configuration.isPressed)
@@ -719,6 +722,7 @@ struct FocusPrimaryButtonStyle: ButtonStyle {
         return configuration.label
             .font(.headline)
             .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(Color.white)
             .padding(.horizontal, 22)
             .padding(.vertical, 15)

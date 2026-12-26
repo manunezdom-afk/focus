@@ -231,7 +231,7 @@ enum FocusAlerts {
     /// Un mensaje de Focus: sin título, para que se lea como quien escribe.
     static func noteRequest(_ note: DayNote, owner: String) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.body = note.text
+        content.body = note.text.ownClock
         content.sound = .default
         content.threadIdentifier = "focus-day-notes"
         content.categoryIdentifier = noteCategory
@@ -242,7 +242,8 @@ enum FocusAlerts {
     /// Llega en el momento, o a `date` si no es hora de escribirle.
     static func errandRequest(_ errand: Errand, at date: Date? = nil) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        (content.title, content.body) = Errands.alert(errand)
+        let alert = Errands.alert(errand)
+        (content.title, content.body) = (alert.title, alert.body.ownClock)
         content.sound = .default
         content.threadIdentifier = "focus-errands"
         content.userInfo = ["errand": errand.id.uuidString]

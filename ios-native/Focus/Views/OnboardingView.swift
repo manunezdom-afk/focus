@@ -987,7 +987,7 @@ private struct OnboardingProposalDemo: View {
                     .foregroundStyle(Theme.Colors.novaAccent)
             }
             // Mismas palabras y formato de hora que una propuesta real.
-            Text("«Fútbol» es hoy a las 20:00. ¿Te aviso 30 minutos antes?")
+            Text("«Fútbol» es hoy a las 20:00. ¿Te aviso 30 minutos antes?".ownClock)
                 .font(.subheadline)
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .lineSpacing(2)
@@ -1027,7 +1027,7 @@ private struct OnboardingProposalDemo: View {
     private func result(_ answer: Answer) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Label(answer == .accepted
-                  ? "Listo. Te aviso a las 19:30, 30 minutos antes de «Fútbol»."
+                  ? "Listo. Te aviso a las 19:30, 30 minutos antes de «Fútbol».".ownClock
                   : "De acuerdo, lo dejo como está.",
                   systemImage: answer == .accepted ? "bell.badge" : "checkmark")
                 .font(.subheadline.weight(.semibold))

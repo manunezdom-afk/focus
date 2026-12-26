@@ -634,7 +634,7 @@ final class RepeatRuleTests: XCTestCase {
         XCTAssertEqual(all.detail, "No se repite más")
         XCTAssertEqual(some.detail, "Se quitan las de los martes")
         let later = try XCTUnwrap(store.proposalLines(for: [.editSeries(id: id, updates: updates(time: "9:30 AM"), change: .init())]).first)
-        XCTAssertEqual(later.detail, "Todos los días · Antes: a las 08:00")
+        XCTAssertEqual(later.detail, "Todos los días · Antes: \(NotificationCopy.atClock(store.events[0].startTime))")
     }
 
     // MARK: Avisos y alarmas

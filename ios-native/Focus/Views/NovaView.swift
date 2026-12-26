@@ -526,7 +526,7 @@ private struct NovaConversationEntry: View {
                     }
                     // Lo que ya dice el recibo no se repite debajo.
                     if message.actionLabels != [message.content] {
-                        let text = message.textBesideReceipt
+                        let text = message.textBesideReceipt.ownClock
                         LiveReply(content: text, isArriving: isOnScreen && LiveReplyPace.isArriving(message), onGrow: onGrow) {
                             HilanteText(content: text, words: $0)
                         }
@@ -544,7 +544,7 @@ private struct NovaConversationEntry: View {
             // Pulsación larga: copiar o reportar la respuesta (guía 1.2).
             .contextMenu {
                 Button("Copiar", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = WebLinks.spelledOut(in: message.content)
+                    UIPasteboard.general.string = WebLinks.spelledOut(in: message.content).ownClock
                 }
                 Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
                     openURL(HilanteReport.mailURL(for: message.content))
@@ -605,6 +605,10 @@ private struct ProposalPlanView: View {
     /// Lo secundario del plan, legible sobre la tarjeta en claro y en oscuro.
     static let quiet = Theme.Colors.textPrimary.opacity(0.9)
     let days: [ProposalDay]
+    /// Las horas van en una columna tan ancha como la más larga: «10:00 p. m.» ocupa el doble que «16:00».
+    private var widestHour: String? {
+        days.flatMap(\.lines).flatMap { [$0.start, $0.end].compactMap { $0 } }.map { NotificationCopy.clock($0) }.max { $0.count < $1.count }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -615,7 +619,7 @@ private struct ProposalPlanView: View {
                             .font(.footnote.weight(.semibold)).foregroundStyle(Self.quiet)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    ForEach(day.lines) { ProposalLineRow(line: $0) }
+                    ForEach(day.lines) { ProposalLineRow(line: $0, widestHour: widestHour) }
                 }
             }
         }
@@ -625,6 +629,7 @@ private struct ProposalPlanView: View {
 
 private struct ProposalLineRow: View {
     let line: ProposalLine
+    let widestHour: String?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .subheadline) private var hourWidth: CGFloat = 46
 
@@ -649,7 +654,11 @@ private struct ProposalLineRow: View {
                     if let hours = line.hours { Text(hours).foregroundStyle(tint) }
                 }
             } else {
-                leading.frame(width: hourWidth, alignment: .leading)
+                ZStack(alignment: .topLeading) {
+                    if let widestHour { Text(widestHour).monospacedDigit().fixedSize().hidden() }
+                    leading
+                }
+                .frame(minWidth: hourWidth, alignment: .leading)
                 if line.art == nil { Capsule().fill(tint).frame(width: 3) } else { drawing }
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -664,7 +673,7 @@ private struct ProposalLineRow: View {
         .font(.subheadline)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([line.hours?.replacingOccurrences(of: "–", with: " a "), line.title, line.detail].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([line.spokenHours, line.title, line.detail].compactMap { $0 }.joined(separator: ", "))
     }
 
     @ViewBuilder private var drawing: some View {
@@ -676,9 +685,9 @@ private struct ProposalLineRow: View {
     @ViewBuilder private var leading: some View {
         if let start = line.start {
             VStack(alignment: .leading, spacing: 2) {
-                Text(DateFormatters.hourMinute.string(from: start)).foregroundStyle(Theme.Colors.textPrimary)
+                Text(NotificationCopy.clock(start)).foregroundStyle(Theme.Colors.textPrimary)
                 if let end = line.end {
-                    Text(DateFormatters.hourMinute.string(from: end)).font(.footnote).foregroundStyle(ProposalPlanView.quiet)
+                    Text(NotificationCopy.clock(end)).font(.footnote).foregroundStyle(ProposalPlanView.quiet)
                 }
             }
             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
@@ -706,7 +715,7 @@ private struct NovaSavedActionsView: View {
                     if !label.hasPrefix("Recordaré"), let art = ActivityArt.recognize(label.components(separatedBy: " · ")[0]) {
                         ActivityArtView(art: art, tint: art.color(or: Theme.Colors.focusAccent), size: 20)
                     }
-                    Text(label).fontWeight(.medium).foregroundStyle(Theme.Colors.textPrimary)
+                    Text(OwnClock.label(label)).fontWeight(.medium).foregroundStyle(Theme.Colors.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }.font(.subheadline)
             }
@@ -1103,14 +1112,14 @@ struct NovaFeedbackView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Label("Propuesta por revisar", systemImage: "square.and.pencil")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
-                    if proposal.needsSummary { HilanteText(content: proposal.summary, compact: true) }
+                    if proposal.needsSummary { HilanteText(content: proposal.summary.ownClock, compact: true) }
                     if proposal.lines.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             ForEach(Array(proposal.actionLabels.enumerated()), id: \.offset) { _, label in
                                 HStack(alignment: .top, spacing: 10) {
                                     Image(systemName: "arrow.right").foregroundStyle(Theme.Colors.focusAccent)
                                         .accessibilityHidden(true)
-                                    Text(HilanteText.inline(label)).foregroundStyle(Theme.Colors.textPrimary)
+                                    Text(HilanteText.inline(OwnClock.show(label, certain: true))).foregroundStyle(Theme.Colors.textPrimary)
                                 }.font(.subheadline)
                             }
                         }
@@ -1179,7 +1188,7 @@ struct NovaFeedbackView: View {
                 if reply.actionLabels.isEmpty {
                     Text(AssistantBrand.displayName)
                         .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                    let excerpt = HilanteText.blocks(reply.content).prefix(2)
+                    let excerpt = HilanteText.blocks(reply.content.ownClock).prefix(2)
                         .map { ($0.marker.map { "\($0) " } ?? "") + $0.text }.joined(separator: "\n")
                     LiveReply(content: excerpt, isArriving: isSurfaceActive && LiveReplyPace.isArriving(reply)) { words in
                         Text(words.map { HilanteText.revealed(HilanteText.inline(excerpt), words: $0, holdsPlace: true) } ?? HilanteText.inline(excerpt))
@@ -1192,7 +1201,7 @@ struct NovaFeedbackView: View {
                     Text(reply.actionLabels.count == 1 ? "Guardado en Focus" : "Guardados en Focus")
                         .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                     ForEach(Array(reply.actionLabels.prefix(2).enumerated()), id: \.offset) { index, label in
-                        Text(label)
+                        Text(OwnClock.label(label))
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                             // Una edición dice la hora nueva y la anterior: se lee entera, también con letra muy grande.
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 5)
@@ -1204,7 +1213,7 @@ struct NovaFeedbackView: View {
                     }
                     if let notes = reply.receiptNotes {
                         // Dice si va a sonar de verdad: con cuatro líneas, en un iPhone chico se cortaba.
-                        Text(notes).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                        Text(notes.ownClock).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 6)
                             .accessibilityIdentifier("capture.result.notes")
                     }
@@ -1296,13 +1305,14 @@ struct NovaFeedbackView: View {
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.novaAccent)
             }
             if showLatestReply {
-                Text(initiative.message)
+                // La escribió Focus, siempre en 24 horas: ninguna deja duda.
+                Text(OwnClock.show(initiative.message, certain: true))
                     .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
                     .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("hilante.initiative.message")
             }
             layout {
-                Button(initiative.actionLabel ?? "Aceptar") { store.acceptHilanteInitiative(initiative.id) }
+                Button(initiative.actionLabel.map { OwnClock.show($0, certain: true) } ?? "Aceptar") { store.acceptHilanteInitiative(initiative.id) }
                     .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("hilante.initiative.accept")
                     // En una línea, «Agendar mañana a las 20:00» se cortaba justo en la hora.
                     .lineLimit(dynamicTypeSize >= .xxLarge ? nil : 3).minimumScaleFactor(0.8)
@@ -1342,7 +1352,7 @@ struct NovaFeedbackView: View {
                         .font(.caption).foregroundStyle(Theme.Colors.textSecondary).fixedSize()
                 }
             }
-            Text(note.text)
+            Text(note.text.ownClock)
                 .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
                 .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("daynote.text")
@@ -1450,7 +1460,7 @@ struct NovaFeedbackView: View {
             Label("No pude terminar", systemImage: "exclamationmark.circle")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.danger)
             HStack(alignment: .top, spacing: 10) {
-                HilanteText(content: error, compact: true)
+                HilanteText(content: error.ownClock, compact: true)
             }.font(.subheadline)
             if store.novaLastFailedInput != nil {
                 let layout = dynamicTypeSize.isAccessibilitySize

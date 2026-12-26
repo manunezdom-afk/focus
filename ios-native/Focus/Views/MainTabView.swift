@@ -267,7 +267,7 @@ private struct AssistantAnnouncements: ViewModifier {
                 guard !typing else { return announce("Preparando tu respuesta") }
                 if let error = store.novaErrorMessage { return announce(error) }
                 if store.novaPendingProposal != nil { return announce("Hay una propuesta por revisar") }
-                if let last = store.novaMessages.last, last.role == .nova { announce(last.content) }
+                if let last = store.novaMessages.last, last.role == .nova { announce(last.content.ownClock) }
             }
             .onChange(of: store.novaAccountGateText) { _, text in
                 if text != nil { announce("Para que Focus lo organice, entra con tu cuenta") }

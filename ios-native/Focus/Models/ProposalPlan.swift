@@ -20,17 +20,16 @@ struct ProposalLine: Identifiable, Equatable {
         return section.map { ActivityArt.of(title, kind: $0.rawValue) } ?? ActivityArt.recognize(title)
     }
 
-    /// «16:00» o «16:00–17:30».
-    var hours: String? {
-        guard let start else { return nil }
-        let from = DateFormatters.hourMinute.string(from: start)
-        return end.map { from + "–" + DateFormatters.hourMinute.string(from: $0) } ?? from
-    }
+    /// «16:00» o «16:00 – 17:30», con el reloj del iPhone.
+    var hours: String? { start.map { start in end.map { NotificationCopy.range(start, $0) } ?? NotificationCopy.clock(start) } }
+
+    /// Lo mismo, para VoiceOver: «de 16:00 a 17:30».
+    var spokenHours: String? { start.map { start in end.map { NotificationCopy.fromTo(start, $0) } ?? NotificationCopy.clock(start) } }
 
     /// Lo que cambia, en palabras: «Antes: mañana a las 15:00».
     static func before(_ date: Date, hasTime: Bool = true, now: Date, calendar: Calendar = .current) -> String {
         let day = ProposalDay.title(date, now: now, calendar: calendar), spoken = day.prefix(1).lowercased() + day.dropFirst()
-        return "Antes: " + spoken + (hasTime ? " a las " + DateFormatters.hourMinute.string(from: date) : "")
+        return "Antes: " + spoken + (hasTime ? " " + NotificationCopy.atClock(date, timeZone: calendar.timeZone) : "")
     }
 
     /// «Todos los martes», o «Todos los días, hasta el 10 de enero».

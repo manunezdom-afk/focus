@@ -194,7 +194,7 @@ struct ErrandsSection: View {
     }
 
     private func text(_ text: String) -> some View {
-        Text(text).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+        Text(text.ownClock).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
             .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("errand.text")
     }
@@ -233,9 +233,10 @@ struct ErrandsSection: View {
                     .iconColumn().accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(errand.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                    Text(errand.summary).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).lineLimit(stacked ? nil : 1)
+                    Text(errand.summary.ownClock).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).lineLimit(stacked ? nil : 1)
                 }
                 .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
                     .accessibilityHidden(true)
@@ -313,11 +314,11 @@ struct ErrandsSection: View {
                 let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
                 layout {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(option.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                        Text(option.title.ownClock).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                         if let when = Errands.when(option, now: now) {
                             Text(when).font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
                         }
-                        if !option.detail.isEmpty { Text(option.detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary) }
+                        if !option.detail.isEmpty { Text(option.detail.ownClock).font(.footnote).foregroundStyle(Theme.Colors.textSecondary) }
                         HStack(spacing: 4) {
                             Text(option.source.title).lineLimit(1)
                             Image(systemName: "arrow.up.right").imageScale(.small)

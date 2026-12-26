@@ -10990,9 +10990,9 @@ final class FocusDataStore: ObservableObject {
                 let own = change.weekdays.flatMap { rule.every.only(Set($0.map { $0 + 1 })) } ?? rule.every
                 after.every = change.recurrence?.every(from: next.startTime) ?? own.moved(from: event.startTime, to: next.startTime)
                 after.until = change.forever ? nil : change.until.flatMap { NovaTimeFormatter.parseISODate($0) } ?? rule.until
-                let often = after.fullLabel.prefix(1).uppercased() + after.fullLabel.dropFirst(), was = DateFormatters.hourMinute.string(from: event.startTime)
+                let often = after.fullLabel.prefix(1).uppercased() + after.fullLabel.dropFirst(), was = NotificationCopy.atClock(event.startTime)
                 return ProposalLine(id: index, kind: .change, day: next.startTime, start: next.startTime, end: next.knownEnd, title: next.title,
-                    detail: detail(often, updates.title.map { _ in "Antes: «\(event.title)»" }, was != DateFormatters.hourMinute.string(from: next.startTime) ? "Antes: a las \(was)" : nil,
+                    detail: detail(often, updates.title.map { _ in "Antes: «\(event.title)»" }, was != NotificationCopy.atClock(next.startTime) ? "Antes: \(was)" : nil,
                                    updates.subtitle, updates.location, updates.alarm.map { $0 ? alarmWord : "Sin alarma" }), section: event.section)
             case .deleteSeries(let id, let weekdays):
                 guard let event = assistantEvent(UUID(uuidString: id)) else { break }

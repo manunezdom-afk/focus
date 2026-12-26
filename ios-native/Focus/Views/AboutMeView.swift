@@ -146,7 +146,7 @@ struct AboutMeView: View {
         HStack(alignment: .center, spacing: 8) {
             Button { draft = memory.value; editing = memory } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(memory.category == .courseAlias ? "\(memory.key) → \(memory.value)" : memory.value)
+                    Text(memory.category == .courseAlias ? "\(memory.key) → \(memory.value)" : memory.value.ownClock)
                         .foregroundStyle(Theme.Colors.textPrimary).multilineTextAlignment(.leading)
                     if NovaMemoryPrivacy.isSensitive(key: memory.key, value: memory.value) {
                         Text("Solo en este iPhone").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
