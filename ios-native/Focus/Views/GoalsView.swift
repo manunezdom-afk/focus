@@ -63,6 +63,7 @@ private struct GoalSection: View {
                             Text(event.title).foregroundStyle(Theme.Colors.textPrimary)
                             Text(Self.day(event.startTime)).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                         }
+                        .fixedSize(horizontal: false, vertical: true)
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
                 .accessibilityLabel("\(event.title), \(Self.day(event.startTime)). \(isSkipped(event) ? "No lo hiciste" : "Hecho")")

@@ -733,6 +733,7 @@ struct FocusListLook: ViewModifier {
             // El `id`: al elegir otro color, las luces del fondo cambian con él.
             .background { FocusAmbientBackground(intensity: glow).id(FocusLook.shared.redraw) }
             .tint(Theme.Colors.focusAccent)
+            .labelStyle(WholeLabel())
             .tapSwitches()
     }
 }
@@ -964,6 +965,8 @@ struct TaskCheck: View {
                 .font(.title2.weight(.light))
                 .foregroundStyle(isFull ? Theme.Colors.success : Theme.Colors.focusAccent)
                 .contentTransition(.symbolEffect(.replace))
+                // Con la letra más grande de todas se salía de su espacio y tocaba el título.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .frame(width: 44, height: height)
                 .contentShape(Rectangle())
         }
@@ -993,7 +996,9 @@ struct FocusSectionTitle: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
+            // Una sola palabra se achica antes de partirse: «Próximamente», con la letra más grande de todas.
             Text(title).focusSectionTitle()
+                .lineLimit(title.contains(" ") ? nil : 1).minimumScaleFactor(title.contains(" ") ? 1 : 0.6)
             if let count {
                 Text("\(count)").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary)
                     .contentTransition(.numericText())

@@ -98,6 +98,7 @@ struct TareasView: View {
                     taskSection("Sin fecha", items: items.filter { group($0) == 3 })
                 }
             }
+            .labelStyle(WholeLabel())
             .listStyle(.insetGrouped)
             .listSectionSpacing(20)
             // El título a la misma altura que en Hoy y en Agenda.
@@ -191,6 +192,8 @@ struct TareasView: View {
                                     if !task.done { PlaceNoteLabel(taskID: task.id) }
                                 }
                                 .multilineTextAlignment(.leading)
+                                // Antes del alto mínimo: si no, con letra muy grande se cortaba la fecha.
+                                .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
@@ -222,11 +225,15 @@ struct TareasView: View {
                                         .font(.subheadline)
                                         .foregroundStyle(Theme.Colors.textSecondary)
                                         .strikethrough(subtask.isCompleted)
+                                        .multilineTextAlignment(.leading)
+                                        .labelStyle(WholeLabel(keepsIcon: true))
+                                        .padding(.vertical, 6)
                                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
-                                .padding(.leading, 52)
+                                // Con letra muy grande, desde el borde: las palabras necesitan el ancho.
+                                .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 8 : 52)
                                 .accessibilityValue(subtask.isCompleted ? "Completada" : "Pendiente")
                             }
                         }
@@ -236,13 +243,13 @@ struct TareasView: View {
                         Button(role: .destructive) {
                             store.deleteTaskWithUndo(task.id)
                         } label: { Label("Eliminar", systemImage: "trash") }
-                        .tint(.red)
-                        Button { editingTask = task } label: { Label("Editar", systemImage: "pencil") }
+                        .tint(.red).labelStyle(.automatic)
+                        Button { editingTask = task } label: { Label("Editar", systemImage: "pencil") }.labelStyle(.automatic)
                     }
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         if !task.done {
                             Button { nav.openSession(SessionDraft(title: task.title, source: .task(task.id))) } label: { Label("Concentrarme", systemImage: "timer") }
-                                .tint(Theme.Colors.actionFill)
+                                .tint(Theme.Colors.actionFill).labelStyle(.automatic)
                         }
                     }
                     .listRowInsets(EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8))

@@ -1156,7 +1156,7 @@ struct NovaFeedbackView: View {
             if showLatestReply, !store.isNovaTyping, store.novaPendingProposal == nil,
                store.novaErrorMessage == nil, let reply = store.homeReply {
                 Button { dismissReply(reply.id) } label: { Label("Ocultar", systemImage: "eye.slash") }
-                    .buttonStyle(.automatic)
+                    .buttonStyle(.automatic).labelStyle(.automatic)
                     .tint(Theme.Colors.focusAccent)
                     .accessibilityIdentifier("capture.hide")
             }
@@ -1173,7 +1173,8 @@ struct NovaFeedbackView: View {
 
     private func replyCard(_ reply: NovaMessage) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            HilanteLivingMark(phase: reply.actionLabels.isEmpty ? .resting : .ready, size: 32)
+            // Con las dos letras más grandes, la marca y la flecha dejan el ancho a las palabras: «conversación» se partía.
+            HilanteLivingMark(phase: reply.actionLabels.isEmpty ? .resting : .ready, size: 32).leavesRoomForWords()
             VStack(alignment: .leading, spacing: 6) {
                 if reply.actionLabels.isEmpty {
                     Text(AssistantBrand.displayName)
@@ -1202,15 +1203,17 @@ struct NovaFeedbackView: View {
                             .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                     }
                     if let notes = reply.receiptNotes {
-                        Text(notes).font(.caption).foregroundStyle(Theme.Colors.textSecondary).lineLimit(4)
+                        // Dice si va a sonar de verdad: con cuatro líneas, en un iPhone chico se cortaba.
+                        Text(notes).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 6)
                             .accessibilityIdentifier("capture.result.notes")
                     }
                 }
                 let isErrand = store.isErrand(reply.id)
                 Button { if isErrand { nav.openErrands() } else { nav.openNova() } } label: {
                     HStack(spacing: 4) {
-                        Text(isErrand ? "Ver lo que encontré" : "Ver la conversación")
-                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                        Text(isErrand ? "Ver lo que encontré" : "Ver la conversación").multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).leavesRoomForWords()
                     }.font(.footnote.weight(.medium)).focusTapTarget()
                 }
                 .foregroundStyle(Theme.Colors.focusAccent)

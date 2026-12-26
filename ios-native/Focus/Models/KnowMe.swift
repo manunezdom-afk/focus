@@ -81,10 +81,10 @@ enum AboutTopic: String, CaseIterable, Identifiable {
         case .lugar: return "Por ejemplo: Viña del Mar"
         case .metas: return "Por ejemplo: titularme en marzo"
         case .energia: return "Algo más, si quieres"
-        case .horario: return "Por ejemplo: clases lunes y miércoles de 10 a 13"
+        case .horario: return "Por ejemplo: clases de 10 a 13"
         case .gente: return "Su nombre"
         case .gustos: return "Otra cosa que te guste"
-        case .ritmo: return "Por ejemplo: los fines de semana, más tarde"
+        case .ritmo: return "Por ejemplo: el domingo, más tarde"
         case .cuesta: return "Dilo con tus palabras"
         case .libre: return "Por ejemplo: los jueves en la noche"
         }

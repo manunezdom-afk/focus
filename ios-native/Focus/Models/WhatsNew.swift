@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 109, note: "Los nombres largos se leen enteros en «Lo importante» y en Tareas, con cualquier tamaño de letra."),
         Release(build: 108, note: "Cuando algo cambia en la pantalla, lo anterior se va primero: los textos ya no se ven encimados."),
         Release(build: 107, note: "La respuesta aparece en su lugar, sin tapar nada. Y con la letra grande, los botones y las fechas se leen enteros."),
         Release(build: 106, note: "Si algo se repite, te pregunto una sola vez si quieres que te avise antes. Tu respuesta vale para todas las veces."),

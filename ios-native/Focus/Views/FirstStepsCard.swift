@@ -235,7 +235,7 @@ struct FirstStepsCard<ManualActions: View>: View {
                 nameFocused = false
                 store.updateSettings { $0.preferredName = "" }
             } label: {
-                Text("Prefiero que no use mi nombre").focusTapTarget()
+                Text("Prefiero que no use mi nombre").multilineTextAlignment(.leading).focusTapTarget()
             }
             .font(.footnote)
             .foregroundStyle(Theme.Colors.textSecondary)

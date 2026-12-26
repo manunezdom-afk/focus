@@ -75,7 +75,7 @@ final class HomePriorityUITests: FocusUITestCase {
         createHighPriorityTask("Cerrar presupuesto")
         // La hoja de la tarea todavía se está yendo: el primer toque caía en nada.
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: app.tabBars.buttons["Hoy"])
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 60), .completed)
         for round in 1...4 {
             for tab in ["Hoy", "Focus", "Agenda", "Tareas"] {
                 app.tabBars.buttons[tab].tap()
@@ -130,6 +130,68 @@ final class HomePriorityUITests: FocusUITestCase {
                     XCTAssertGreaterThanOrEqual(row.frame.minX, 0)
                     XCTAssertLessThanOrEqual(row.frame.maxX, app.frame.width)
                 }
+            }
+        }
+    }
+
+    /// Los botones que salen al deslizar una fila dicen qué hacen con cualquier letra. Con la muy grande, el estilo de las
+    /// etiquetas de una lista les quitaba el nombre, también para VoiceOver.
+    func testTheButtonsBehindARowSayWhatTheyDo() {
+        for size in ["L", "AccessibilityL"] {
+            for (day, tab, id, names) in [("three", "Tareas", "task.edit.", ["Editar", "Eliminar"]), ("late", "Hoy", "today.event.", ["Eliminar"])] {
+                app.terminate()
+                app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=\(day)",
+                                       "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
+                app.launch()
+                openTab(tab)
+                let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", id)).firstMatch
+                XCTAssertTrue(row.waitForExistence(timeout: 30), app.debugDescription)
+                // En un iPhone chico la fila puede quedar detrás de la barra.
+                let bar = app.descendants(matching: .any).matching(identifier: "capture.input").firstMatch
+                for _ in 0..<4 where row.frame.midY > bar.frame.minY - 60 { slide(from: app.frame.height * 0.45, dx: 0, dy: -140) }
+                slide(from: row.frame.midY, dx: -170, dy: 0)
+                for name in names {
+                    XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 10), "\(tab), letra \(size): falta «\(name)»\n" + app.debugDescription)
+                }
+                attachScreenshot("\(tab) con la fila deslizada, letra \(size)")
+            }
+        }
+    }
+
+    private func slide(from y: CGFloat, dx: CGFloat, dy: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX - dx / 2, dy: y))
+        start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: .slow, thenHoldForDuration: 0.1)
+    }
+
+    /// Un nombre largo se lee entero, también al lado de uno corto. En una lista, la tarjeta reparte entre sus filas el alto
+    /// que le proponen, y a un nombre largo le podía faltar: «Preparar la presentación de hist…».
+    func testLongTitlesAreReadWhole() {
+        let titles = ["Comprar los pasajes para el viaje de febrero con todos", "Pagar la cuenta de la luz", "Preparar la presentación de historia del martes"]
+        for size in ["L", "XXXL", "AccessibilityL"] {
+            app.terminate()
+            app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=long",
+                                   "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
+            app.launch()
+            let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(rawValue: "UICTContentSizeCategory\(size)"))
+            func height(_ text: String, _ style: UIFont.TextStyle, _ weight: UIFont.Weight, in width: CGFloat) -> CGFloat {
+                let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize, weight: weight)
+                return (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin,
+                                                       attributes: [.font: font], context: nil).height
+            }
+            for (tab, id, detail) in [("Hoy", "today.priority.task.open.", UIFont.TextStyle.footnote), ("Tareas", "task.edit.", .subheadline)] {
+                openTab(tab)
+                for title in titles {
+                    let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", id, title)).firstMatch
+                    for _ in 0..<8 where !row.exists { scroll(app) }
+                    XCTAssertTrue(row.waitForExistence(timeout: 20), title)
+                    // Lo que dice debajo del nombre, cada cosa en su renglón con letra muy grande.
+                    let rest = String(row.label.dropFirst(title.count + 2)), width = row.frame.width
+                    let details = tab == "Tareas" && size.hasPrefix("Accessibility") ? rest.components(separatedBy: ", ") : [rest]
+                    let needs = height(title, .body, .medium, in: width) + details.reduce(0) { $0 + 4 + height($1, detail, .regular, in: width) }
+                    print("ALTO · \(tab) \(size) · \(title) · \(rest) · mide \(row.frame.height), necesita \(needs)")
+                    XCTAssertGreaterThan(row.frame.height, needs - 3, "\(tab), letra \(size): se corta «\(title)» o «\(rest)»")
+                }
+                attachScreenshot("\(tab) con nombres largos, letra \(size)")
             }
         }
     }

@@ -125,7 +125,7 @@ struct NoteOpinionsView: View {
                                 HapticManager.shared.tick()
                             }
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.borderless).multilineTextAlignment(.leading)
                             .focusTapTarget()
                         }
                         .accessibilityIdentifier("opinions.quiet")
@@ -161,6 +161,7 @@ struct NoteOpinionsView: View {
                                 .compactMap { $0 }.joined(separator: " · "))
                                 .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                         }
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityElement(children: .combine)
                         Button { store.forgetOpinions([item.id]); HapticManager.shared.tick() } label: {

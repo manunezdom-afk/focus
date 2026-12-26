@@ -40,13 +40,14 @@ final class AlarmService {
     private var answered: Access?
 
     #if DEBUG
-    /// `--alarm-access=authorized|denied|notDetermined`: las pruebas de pantalla no dependen del permiso
+    /// `--alarm-access=authorized|denied|notDetermined|unavailable`: las pruebas de pantalla no dependen del permiso
     /// que tenga cada simulador.
     static var testAccess: Access? = {
         let arguments = CommandLine.arguments
         guard arguments.contains("--ui-testing") else { return nil }
         if arguments.contains("--alarm-access=authorized") { return .authorized }
         if arguments.contains("--alarm-access=notDetermined") { return .notDetermined }
+        if arguments.contains("--alarm-access=unavailable") { return .unavailable }
         return arguments.contains("--alarm-access=denied") ? .denied : nil
     }()
     #endif

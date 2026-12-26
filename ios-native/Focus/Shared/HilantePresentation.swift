@@ -1155,6 +1155,15 @@ enum HilantePresentationFixture {
                         _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(length * 3600), section: section))
                     }
                 }
+                // Nombres que ocupan dos líneas al lado de uno corto, y una tarea con pasos.
+                if mode == "long" {
+                    for title in ["Pagar la cuenta de la luz", "Preparar la presentación de historia del martes", "Comprar los pasajes para el viaje de febrero con todos"] {
+                        _ = store.addTask(FocusTask(title: title, priority: .alta, dueDate: day))
+                    }
+                    _ = store.addTask(FocusTask(title: "Llevar el auto al taller y pedir la hora de la próxima revisión", priority: .media, category: .semana,
+                                                dueDate: Calendar.current.date(byAdding: .day, value: 12, to: day),
+                                                subtasks: ["Buscar el papel de la última revisión", "Preguntar cuánto se demoran"].map { FocusSubtask(title: $0) }))
+                }
                 // Un día variado: cada cosa con su dibujo.
                 if mode == "drawings" {
                     let plans: [(String, Double, EventSection)] = [

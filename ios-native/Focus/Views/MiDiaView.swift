@@ -311,6 +311,10 @@ struct MiDiaView: View {
                 // parte de su fila (y si hay varios, todos a la vez): tocar la hora de un
                 // recordatorio lo completaba y tocar una propuesta la descartaba.
                 .buttonStyle(.borderless)
+                .labelStyle(WholeLabel())
+                // La lista le propone un alto a cada fila, y una tarjeta lo reparte entre lo que tiene adentro: a un nombre
+                // largo de «Lo importante» le podía faltar, y perdía su último renglón. Así cada fila mide lo suyo.
+                .fixedSize(horizontal: false, vertical: true)
                 // Al cambiar de alto, iOS centra lo nuevo en el alto que tenía la fila y después lo acomoda: la espera,
                 // más baja que la respuesta anterior, aparecía encima de lo que sigue, y la respuesta, más alta, encima
                 // de la fecha. Anclado arriba (`minHeight` 0 también cuando no cabe), aparece en su lugar.
@@ -676,25 +680,34 @@ struct MiDiaView: View {
 
     @ViewBuilder private var nextActivitySection: some View {
         if let next = dayEvents.first {
-        HStack {
-            TurningText(next.startTime <= homeNow ? "Ahora" : "Lo próximo")
-                .focusSectionTitle()
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            Button { nav.openCalendar(on: homeNow) } label: {
-                HStack(spacing: 4) {
-                    Text("Agenda")
-                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+        let title = TurningText(next.startTime <= homeNow ? "Ahora" : "Lo próximo").focusSectionTitle().accessibilityAddTraits(.isHeader)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                // Si no caben lado a lado, el botón va debajo: con la letra más grande de todas se partían las palabras.
+                ViewThatFits(in: .horizontal) {
+                    HStack { title.fixedSize(); Spacer(minLength: 8); agendaLink.fixedSize() }
+                    VStack(alignment: .leading, spacing: 0) { title; agendaLink }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(.subheadline.weight(.medium))
-                .focusTapTarget()
-            }.accessibilityLabel("Ver agenda")
+            } else {
+                HStack { title; Spacer(); agendaLink }
+            }
         }
         .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 0, trailing: 20))
         eventRow(next, featured: agendaLeads, isNext: true, countdown: EventCountdown(next, now: homeNow))
             .background { if !agendaLeads { FocusPanel() } }
             .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 10, trailing: 20))
         }
+    }
+
+    private var agendaLink: some View {
+        Button { nav.openCalendar(on: homeNow) } label: {
+            HStack(spacing: 4) {
+                Text("Agenda")
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).leavesRoomForWords()
+            }
+            .font(.subheadline.weight(.medium))
+            .focusTapTarget()
+        }.accessibilityLabel("Ver agenda")
     }
 
     @ViewBuilder private var laterActivitiesSection: some View {
@@ -857,7 +870,10 @@ struct MiDiaView: View {
                     Text(reason)
                         .font(.footnote)
                         .foregroundStyle(priorityToneColor(tone))
-                }.frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                }
+                // Con un nombre de dos líneas, el mismo aire hasta la línea que separa.
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -879,6 +895,7 @@ struct MiDiaView: View {
                     Text(event.title).font(.body.weight(.medium)).foregroundStyle(.primary)
                     Text(reason).font(.footnote).foregroundStyle(Theme.Colors.danger)
                 }
+                .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -985,7 +1002,7 @@ struct MiDiaView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             // Con el papel de borrar, la fila se va antes de preguntar.
             Button(role: store.repeatRule(of: event) == nil ? .destructive : nil) { delete(event) } label: { Label("Eliminar", systemImage: "trash") }
-                .buttonStyle(.automatic).tint(.red)
+                .buttonStyle(.automatic).labelStyle(.automatic).tint(.red)
         }
         .asksWhichToDelete($deletingSeries, of: event)
     }

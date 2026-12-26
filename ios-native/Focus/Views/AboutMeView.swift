@@ -152,6 +152,7 @@ struct AboutMeView: View {
                         Text("Solo en este iPhone").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 .contentShape(Rectangle())
             }

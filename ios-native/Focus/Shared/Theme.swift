@@ -628,6 +628,29 @@ private struct RoomForWords: ViewModifier {
     func body(content: Content) -> some View { if typeSize < .accessibility4 { content } }
 }
 
+/// Una etiqueta con dibujo dentro de una lista. Con la letra muy grande, el iPhone pone el dibujo dentro del primer renglón
+/// y un texto largo quedaba sin su final. Aquí el dibujo va al lado y las palabras, enteras. Con los demás tamaños es la
+/// del iPhone, sin cambios. Los botones que aparecen al deslizar una fila llevan `.labelStyle(.automatic)`: con este
+/// estilo iOS les quita el nombre.
+struct WholeLabel: LabelStyle {
+    /// El dibujo dice algo, como si un paso está hecho: se queda también con las dos letras más grandes.
+    var keepsIcon = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        if typeSize.isAccessibilitySize {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                if keepsIcon || typeSize < .accessibility4 {
+                    // El dibujo lo sigue poniendo el iPhone, junto a un texto vacío: suelto, perdía su color.
+                    Label { Text(verbatim: "\u{200B}") } icon: { configuration.icon }
+                        .labelStyle(.automatic).fixedSize().accessibilityHidden(true)
+                }
+                configuration.title.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+        } else { Label(configuration) }
+    }
+}
+
 extension View {
     /// La columna del dibujo de una fila crece con la letra, hasta donde todavía deja lugar para leer. Con un
     /// ancho fijo, el dibujo terminaba tocando el borde y el título.

@@ -117,8 +117,10 @@ final class ModesUITests: FocusUITestCase {
         }
     }
 
+    /// Hasta que se vea entero arriba de la barra de abajo: en un iPhone chico, si solo se asoma, el toque cae en la barra.
     private func openPage(until element: XCUIElement) {
-        for _ in 0..<10 where !element.exists || !element.isHittable { scroll(app) }
+        let bar = self.element("mode.start")
+        for _ in 0..<10 where !element.exists || !element.isHittable || element.frame.maxY > bar.frame.minY - 12 { scroll(app) }
         Thread.sleep(forTimeInterval: 0.6)
     }
 }
