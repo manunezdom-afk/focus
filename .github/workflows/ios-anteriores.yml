@@ -94,7 +94,7 @@ jobs:
           set -o pipefail
           informes=~/Library/Logs/DiagnosticReports
           # Si Focus se queda pegada, dónde está: visto en iOS 18.6 el 23-12-2026. Pegada es 20 s seguidos
-          # sin soltar el procesador, o 45 s sin que la prueba avance.
+          # sin soltar el procesador, o 28 s sin que la prueba avance: Xcode deja de esperar una respuesta a los 30.
           vigilar_pegadas() {
             set +e +o pipefail
             local ocupada=0 vistas=0 pid cpu quieta
@@ -107,10 +107,10 @@ jobs:
               cpu=$(ps -o %cpu= -p "$pid" | cut -d. -f1 | tr -d ' ')
               if [ "${cpu:-0}" -ge 80 ]; then ocupada=$((ocupada+1)); else ocupada=0; fi
               quieta=0; [ -f pasos.txt ] && quieta=$(( $(date +%s) - $(stat -f %m pasos.txt) ))
-              [ "$ocupada" -ge 4 ] || [ "$quieta" -ge 45 ] || continue
-              [ "$vistas" -lt 5 ] || continue
+              [ "$ocupada" -ge 4 ] || [ "$quieta" -ge 28 ] || continue
+              [ "$vistas" -lt 12 ] || continue
               ocupada=0; vistas=$((vistas+1))
-              { echo "procesador $cpu %, prueba quieta $quieta s, $(tail -1 pasos.txt | cut -c1-160)"; } > "pegada$vistas.txt"
+              { echo "$(date +%T) $(grep -E '^Test Case .*started' pasos.txt | tail -1 | sed -E "s/.* ([A-Za-z0-9_]+)\].*/\1/") · procesador $cpu %, prueba quieta $quieta s, $(tail -1 pasos.txt | cut -c1-160)"; } > "pegada$vistas.txt"
               ps -o %cpu,rss,time -p "$pid" >> "pegada$vistas.txt"
               # Qué pantalla se redibuja, si el cambio a prueba lo anota con Self._logChanges().
               xcrun simctl spawn "$UDID" log show --last 20s --info --debug --style compact --predicate 'process == "Focus" AND subsystem == "com.apple.SwiftUI"' > "cambios$vistas.txt" 2>&1 &
