@@ -925,6 +925,36 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(store.morningSummaryTime, 11 * 60 + 59)
     }
 
+    // MARK: - De una hora a otra
+
+    /// Los espacios que pone iOS alrededor de la raya y de «p. m.» cambian con el país y la versión.
+    private func plain(_ text: String) -> String { text.components(separatedBy: .whitespaces).joined() }
+
+    func testARangeSaysOnlyTheHours() {
+        func range(_ start: Date, _ end: Date, _ locale: Locale) -> String { plain(NotificationCopy.range(start, end, locale: locale, timeZone: zone)) }
+        XCTAssertEqual(range(at(15), at(16), spain), "15:00–16:00")
+        XCTAssertEqual(range(at(15), at(16), chile), "3:00–4:00p.m.")
+        XCTAssertEqual(range(at(10, 15), at(22), chile), "10:15a.m.–10:00p.m.")
+        // Una fiesta que cruza la medianoche decía «26-12-2026, 11:00 p.m. a el 27-12-2026, 1:00 a.m.».
+        XCTAssertEqual(range(at(23), at(1, dayOffset: 1), chile), "11:00p.m.–1:00a.m.")
+        XCTAssertEqual(range(at(20), at(0, dayOffset: 1), spain), "20:00–0:00")
+        // Un viaje de varios días sí dice cuándo termina.
+        XCTAssertTrue(range(at(10), at(18, dayOffset: 3), spain).hasPrefix("10:00–24dic"), range(at(10), at(18, dayOffset: 3), spain))
+        XCTAssertTrue(range(at(10), at(18, dayOffset: 3), spain).hasSuffix("18:00"))
+    }
+
+    func testARangeInsideASentence() {
+        func said(_ start: Date, _ end: Date, _ locale: Locale) -> String {
+            NotificationCopy.fromTo(start, end, locale: locale, timeZone: zone).components(separatedBy: .whitespaces).filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        XCTAssertEqual(said(at(15), at(16), spain), "de 15:00 a 16:00")
+        XCTAssertEqual(said(at(15), at(16), chile), "de 3:00 a 4:00 p.m.")
+        XCTAssertEqual(said(at(11, 30), at(12, 30), chile), "de 11:30 a.m. a 12:30 p.m.")
+        XCTAssertEqual(said(at(23), at(1, dayOffset: 1), chile), "de 11:00 p.m. a 1:00 a.m.")
+        let party = FocusEvent(title: "Fiesta", startTime: at(23), endTime: at(1, dayOffset: 1))
+        XCTAssertFalse(party.timeRangeLabel.contains("2026"), party.timeRangeLabel)
+    }
+
     // MARK: - Focus escribe primero, por el nombre
 
     func testTheGreetingOfTheDayUsesTheName() {

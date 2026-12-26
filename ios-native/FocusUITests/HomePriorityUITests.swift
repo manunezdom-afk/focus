@@ -52,6 +52,41 @@ final class HomePriorityUITests: FocusUITestCase {
         XCTAssertEqual(priorityRows.count, 3)
     }
 
+    /// Con más de lo que cabe en «Lo importante», debajo dice dónde está el resto. Con la letra grande los dos enlaces no
+    /// caben lado a lado: van uno debajo del otro, cada uno en su renglón.
+    func testWhatDoesNotFitIsOneTapAway() {
+        let tasks = app.buttons["Ver las demás tareas"], reminders = app.buttons["Revisar avisos"]
+        for size in ["AccessibilityL", "XXXL", "L"] {
+            app.terminate()
+            app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=crowded",
+                                   "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
+            app.launch()
+            let title = element("today.quiet.title")
+            XCTAssertTrue(title.waitForExistence(timeout: 30))
+            // Faltan cinco tareas y cinco avisos: lo que se terminó es la agenda, no el día.
+            XCTAssertEqual(title.label, "Ya no te queda nada en la agenda")
+            attachScreenshot("Más de lo que cabe, letra \(size)")
+            let bar = element("capture.input")
+            for _ in 0..<8 where !(reminders.exists && reminders.frame.maxY < bar.frame.minY - 70) { scroll(app) }
+            XCTAssertTrue(tasks.exists && reminders.exists, app.debugDescription)
+            let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(rawValue: "UICTContentSizeCategory\(size)"))
+            let line = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits).lineHeight
+            for link in [tasks, reminders] {
+                XCTAssertLessThan(link.frame.height, max(44, line) + 6, "Letra \(size): «\(link.label)» ocupa dos renglones")
+                XCTAssertLessThanOrEqual(link.frame.maxX, app.frame.maxX - 8)
+            }
+            XCTAssertFalse(tasks.frame.insetBy(dx: 1, dy: 1).intersects(reminders.frame.insetBy(dx: 1, dy: 1)))
+            attachScreenshot("Dónde está el resto, letra \(size)")
+        }
+        tasks.tap()
+        XCTAssertTrue(element("task.new").waitForExistence(timeout: 20))
+        openTab("Hoy")
+        XCTAssertTrue(reminders.waitForExistence(timeout: 20))
+        reminders.tap()
+        XCTAssertTrue(app.staticTexts["Agenda"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Agenda"].firstMatch.isSelected || app.tabBars.buttons["Agenda"].isSelected)
+    }
+
     /// Lo que empezó hace rato y no tiene hora de término no tapa lo que viene en tres minutos.
     func testWhatComesNextTakesThePlaceOfWhatAlreadyStarted() {
         app.terminate()

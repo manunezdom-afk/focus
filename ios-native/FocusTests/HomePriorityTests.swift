@@ -45,7 +45,8 @@ final class HomePriorityTests: XCTestCase {
         XCTAssertEqual(plan.totalTaskCount, 4)
         XCTAssertEqual(plan.hiddenTaskCount, 1)
         XCTAssertFalse(plan.items.contains { $0.taskID == someday.id || $0.taskID == futureHigh.id || $0.taskID == done.id })
-        XCTAssertEqual(plan.items.map(\.reason), ["Atrasada", "Para hoy · 17:00", "Prioridad alta"])
+        // La hora, con el reloj del iPhone: la misma que dice la tarea en Tareas.
+        XCTAssertEqual(plan.items.map(\.reason), ["Atrasada", "Para hoy · \(clock(dueAtFive))", "Prioridad alta"])
     }
 
     func testMergesOverdueReminderAndDoesNotRepeatTaskAlreadyInTodaysAgenda() throws {
@@ -241,6 +242,18 @@ final class HomePriorityTests: XCTestCase {
         XCTAssertFalse(plan.items.contains { $0.taskID == task.id })
     }
 
+    private func clock(_ date: Date) -> String { NotificationCopy.clock(date, timeZone: calendar.timeZone) }
+
+    /// «Venció a la 1:00», «Venció a las 7:00».
+    func testWhatWasDueSaysTheHourLikeTheRest() throws {
+        for (hour, now) in [(13, 15), (7, 9)] {
+            let due = try date(day: 9, hour: hour)
+            let task = FocusTask(title: "Pagar la luz", priority: .media, category: .hoy, dueDate: calendar.startOfDay(for: due), dueTime: due)
+            let plan = HomePriorityPlanner.makePlan(tasks: [task], events: [], now: try date(day: 9, hour: now), calendar: calendar)
+            XCTAssertEqual(plan.items.map(\.reason), ["Venció " + NotificationCopy.atClock(due, timeZone: calendar.timeZone)])
+        }
+    }
+
     /// Al levantarse, Hoy no parte con «Despertar · Aviso vencido» en rojo. La alarma de un remedio sí sigue hasta que se marca.
     func testAWakeUpAlarmThatAlreadyRangLeavesNothingToDo() throws {
         let morning = try date(day: 9, hour: 8)
@@ -249,7 +262,7 @@ final class HomePriorityTests: XCTestCase {
         let later = FocusEvent(title: "Despertar", startTime: try date(day: 9, hour: 9), section: .personal, isReminder: true, reminderOffsets: [0], alarm: true)
         let pill = FocusEvent(title: "Tomar el remedio", startTime: try date(day: 9, hour: 7), section: .personal, isReminder: true, reminderOffsets: [0], alarm: true)
         let plan = HomePriorityPlanner.makePlan(tasks: [], events: [wake, block, later, pill], now: morning, calendar: calendar)
-        XCTAssertEqual(plan.items.map(\.reason), ["Aviso vencido · 07:00"])
+        XCTAssertEqual(plan.items.map(\.reason), ["Aviso vencido · \(clock(try date(day: 9, hour: 7)))"])
         XCTAssertEqual(plan.items.compactMap { if case .reminder(let event) = $0.content { return event.title } else { return nil } }, ["Tomar el remedio"])
         XCTAssertEqual(HomePriorityPlanner.agenda([wake, block, later, pill], now: morning).map(\.id), [later.id], "Lo que falta por sonar sí se ve")
     }

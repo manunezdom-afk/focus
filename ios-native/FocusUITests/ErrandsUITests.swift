@@ -214,7 +214,9 @@ final class ErrandsUITests: FocusUITestCase {
         launch()
         ask("Avísame. Mira si cambia la hora del partido del sábado", from: "errand.idea.gift")
         XCTAssertTrue(element("errand.option").waitForExistence(timeout: 20))
-        wait(element("errand.option"), says: "a las 18:00")
+        // Con el reloj del iPhone: «a las 18:00» o «a las 6:00 p. m.».
+        let hour = NSPredicate(format: "label CONTAINS 'a las 18:00' OR label CONTAINS 'a las 6:00'")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hour, object: element("errand.option"))], timeout: 20), .completed, element("errand.option").label)
         reveal(element("errand.schedule"))
         shot("Encargos: lo que vigila, recién llegado")
         element("errand.schedule").tap()

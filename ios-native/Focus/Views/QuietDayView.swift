@@ -9,7 +9,7 @@ struct QuietDayHeading: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            TurningText(QuietDay.title(isOver: isOver, inSession: store.focusSession.map { $0.endedAt == nil } == true))
+            TurningText(QuietDay.title(isOver: isOver, inSession: store.focusSession.map { $0.endedAt == nil } == true, hasPriorities: hasPriorities))
                 .font(.title2.weight(.semibold)).tracking(-0.4).foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("today.quiet.title")

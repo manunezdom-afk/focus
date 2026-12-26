@@ -98,7 +98,7 @@ private struct GoalSection: View {
 
     /// «Hoy a las 18:00», «el jueves a las 18:00».
     static func day(_ date: Date, inSentence: Bool = false) -> String {
-        "\(FreeTimeView.dayName(date, inSentence: inSentence)) a las \(HilanteInitiativePlanner.clock(date, .current))"
+        "\(FreeTimeView.dayName(date, inSentence: inSentence)) \(NotificationCopy.atClock(date))"
     }
 }
 

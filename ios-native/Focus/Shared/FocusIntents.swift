@@ -114,12 +114,12 @@ enum SpokenDay {
         var parts: [String] = []
         if let current = running.last {
             let end = current.end.flatMap { $0 > now && !current.pointInTime ? ", hasta \(clock($0, calendar))" : nil } ?? ""
-            parts.append("Ahora tienes \(current.title)\(end).")
+            parts.append(closed("Ahora tienes \(current.title)\(end)"))
         }
         if !next.isEmpty {
             let names = next.prefix(limit).map { "\($0.title) a \(clock($0.start, calendar))" }
             let rest = next.count - names.count
-            parts.append("\(running.isEmpty ? "Hoy te queda" : "Después te queda")\(next.count == 1 ? "" : "n") \(list(names, rest: rest)).")
+            parts.append(closed("\(running.isEmpty ? "Hoy te queda" : "Después te queda")\(next.count == 1 ? "" : "n") \(list(names, rest: rest))"))
         }
         if !tasks.isEmpty {
             let names = tasks.prefix(3).map(\.task.title)
@@ -127,10 +127,13 @@ enum SpokenDay {
         }
         if parts.isEmpty { parts.append("No te queda nada para hoy.") }
         if next.isEmpty, let tomorrow = WidgetPlanner.firstTomorrow(snapshot, now: now, calendar: calendar) {
-            parts.append("Mañana partes con \(tomorrow.title) a \(clock(tomorrow.start, calendar)).")
+            parts.append(closed("Mañana partes con \(tomorrow.title) a \(clock(tomorrow.start, calendar))"))
         }
         return parts.joined(separator: " ")
     }
+
+    /// «p. m.» ya trae su punto.
+    private static func closed(_ text: String) -> String { text.hasSuffix(".") ? text : text + "." }
 
     private static func list(_ names: [String], rest: Int) -> String {
         if rest > 0 { return names.joined(separator: ", ") + " y \(rest) más" }

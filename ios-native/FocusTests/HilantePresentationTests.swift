@@ -276,7 +276,7 @@ final class HilantePresentationTests: XCTestCase {
         // Hablar apretando sigue terminando al soltar.
         press(blocking: 0)
         await screen.wait("Escucha con el dedo puesto") { screen.dictation.phase == .listening }
-        try await Task.sleep(for: .seconds(1.2))
+        await screen.wait("Ya es hablar apretando") { screen.dictation.isHolding }
         screen.speaker.say("con Ana")
         screen.dictation.pressed(false) {}
         XCTAssertEqual(screen.dictation.phase, .finishing, "Al soltar deja de escuchar")
@@ -860,6 +860,31 @@ final class HilantePresentationTests: XCTestCase {
         let filled = DictationPlace(in: "Hoy 👨‍👩‍👧", at: nil).filled(with: "Fútbol a las 9", settled: 6)
         XCTAssertEqual((filled.text as NSString).substring(with: filled.range), "fútbol a las 9")
         XCTAssertEqual(filled.settled, 6)
+    }
+
+    /// En un iPhone chico «Pregunta o pide un plan» pasaba a dos renglones y la barra crecía sin nada escrito.
+    @MainActor func testTheHintTakesOneLineWhenItAlmostFits() {
+        let view = HilanteTextInput.ComposerTextView(frame: CGRect(x: 0, y: 0, width: 174, height: 36), textContainer: nil)
+        view.font = .systemFont(ofSize: 17)
+        view.textContainerInset = UIEdgeInsets(top: 7, left: 0, bottom: 7, right: 0)
+        view.textContainer.lineFragmentPadding = 0
+        var height: CGFloat = 0
+        view.heightChanged = { height = $0 }
+        view.placeholderLabel.text = "Pregunta o pide un plan"
+        view.refreshLayout()
+        let one = height
+        XCTAssertEqual(view.placeholderLabel.numberOfLines, 1)
+        XCTAssertLessThan(one, 40)
+        XCTAssertLessThanOrEqual(view.placeholderLabel.frame.height, 21)
+        // Donde no cabe ni achicado, sigue en dos renglones y se lee entero.
+        view.frame.size.width = 120
+        view.refreshLayout()
+        XCTAssertEqual(view.placeholderLabel.numberOfLines, 0)
+        XCTAssertGreaterThan(height, one + 15)
+        // Con algo escrito, la barra mide lo que lo escrito.
+        view.text = "Pan"
+        view.refreshLayout()
+        XCTAssertEqual(height, one, accuracy: 1)
     }
 
     func testOnlyTheDifferentPartOfTheTextIsReplaced() {

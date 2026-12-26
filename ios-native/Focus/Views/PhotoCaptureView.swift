@@ -74,6 +74,7 @@ struct PhotoCaptureView: View {
     let photo: CapturedPhoto
     let onSend: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var image: CGImage?
     @State private var step = Step.reading
     @State private var note = ""
@@ -108,7 +109,8 @@ struct PhotoCaptureView: View {
                     }
                 case .read(let text):
                     Section {
-                        TextField("Opcional: «solo matemáticas»", text: $note, axis: .vertical)
+                        // Con letra grande el ejemplo no cabe en su renglón.
+                        TextField(dynamicTypeSize < .xxxLarge ? "Opcional: «solo matemáticas»" : "Opcional", text: $note, axis: .vertical)
                             .lineLimit(1...4)
                             .fadesAway(isTurning)
                             .accessibilityIdentifier("photo.note")

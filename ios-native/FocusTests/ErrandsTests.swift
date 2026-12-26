@@ -253,8 +253,9 @@ final class ErrandsTests: XCTestCase {
         XCTAssertEqual(list[0].attempt?.kind, .check)
         XCTAssertEqual(Errands.lookedAt(list[0], now: at(9, day: 11), calendar: calendar), "Lo estoy revisando ahora")
         XCTAssertNil(receive(.init(outcome: "same", watch: watch), in: &list, at: at(9, 1, day: 11)))
-        XCTAssertEqual(Errands.lookedAt(list[0], now: at(12, day: 11), calendar: calendar), "Sin cambios. Lo revisé hoy a las 09:01")
-        XCTAssertEqual(Errands.lookedAt(list[0], now: at(1, day: 12), calendar: calendar), "Sin cambios. Lo revisé ayer a las 09:01")
+        let looked = NotificationCopy.atClock(at(9, 1, day: 11), timeZone: calendar.timeZone)
+        XCTAssertEqual(Errands.lookedAt(list[0], now: at(12, day: 11), calendar: calendar), "Sin cambios. Lo revisé hoy " + looked)
+        XCTAssertEqual(Errands.lookedAt(list[0], now: at(1, day: 12), calendar: calendar), "Sin cambios. Lo revisé ayer " + looked)
 
         Errands.refresh(&list, now: at(9, day: 12))
         XCTAssertNil(receive(.init(outcome: "unclear"), in: &list, at: at(9, day: 12)))
@@ -353,12 +354,12 @@ final class ErrandsTests: XCTestCase {
         Errands.add("Búscame un regalo para Ana", to: &list, now: at(10))
         let cup = Errand.Option(title: "Taza [azul]", detail: "Con tapa", price: "$9.990", unsure: true, source: page("taza_(azul)"))
         receive(found([cup, option("Partido", price: nil, date: "2026-03-14", time: "18:00")]), in: &list, at: at(10, 1))
-        let said = Errands.message(list[0], now: at(10, 1), calendar: calendar)
+        let said = Errands.message(list[0], now: at(10, 1), calendar: calendar), six = NotificationCopy.atClock(at(18, day: 14), timeZone: calendar.timeZone)
         XCTAssertEqual(said, """
         Ya está tu encargo «Un regalo para Ana». Tres ideas.
 
         - [Taza azul](https://example.com/taza_%28azul%29): $9.990 (por confirmar) · Con tapa
-        - [Partido](https://example.com/Partido): El sábado a las 18:00 · Detalle de Partido
+        - [Partido](https://example.com/Partido): El sábado \(six) · Detalle de Partido
         """)
         XCTAssertFalse(WebLinks.removed(from: said).contains("https"))
         XCTAssertTrue(WebLinks.removed(from: said).contains("- Partido: El sábado"))

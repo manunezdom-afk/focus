@@ -111,10 +111,9 @@ enum HomePriorityPlanner {
         calendar: Calendar = .current,
         limit: Int = 3
     ) -> HomePriorityPlan {
+        // Con el reloj del iPhone, como las tarjetas de Hoy y como Tareas: «15:00» o «3:00 p. m.».
         // La prioridad y el texto deben usar la misma zona horaria.
-        func hourMinute(_ date: Date) -> String {
-            String(format: "%02d:%02d", calendar.component(.hour, from: date), calendar.component(.minute, from: date))
-        }
+        func clock(_ date: Date) -> String { NotificationCopy.clock(date, timeZone: calendar.timeZone) }
         let startOfToday = calendar.startOfDay(for: now)
         let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now
         let activeEvents = events.filter { $0.status != .done && $0.status != .cancelled }
@@ -126,7 +125,7 @@ enum HomePriorityPlanner {
 
         var ranked: [RankedItem] = todays.filter { $0.isReminder == true && $0.startTime < now && !$0.isWakeUp }.map { event in
             RankedItem(
-                item: .init(content: .reminder(event), reason: "Aviso vencido · \(hourMinute(event.startTime))", tone: .urgent),
+                item: .init(content: .reminder(event), reason: "Aviso vencido · \(clock(event.startTime))", tone: .urgent),
                 tier: 0,
                 date: event.startTime,
                 priority: 0,
@@ -156,7 +155,7 @@ enum HomePriorityPlanner {
                     return RankedItem(
                         item: .init(
                             content: .task(task),
-                            reason: "Venció a las \(hourMinute(dueTime))",
+                            reason: "Venció \(NotificationCopy.atClock(dueTime, timeZone: calendar.timeZone))",
                             tone: .urgent
                         ),
                         tier: 0,
@@ -165,7 +164,7 @@ enum HomePriorityPlanner {
                         title: task.title
                     )
                 }
-                let time = task.dueTime.map { " · \(hourMinute($0))" } ?? ""
+                let time = task.dueTime.map { " · \(clock($0))" } ?? ""
                 let high = task.priority == .alta ? " · prioridad alta" : ""
                 return RankedItem(
                     item: .init(content: .task(task), reason: "Para hoy\(time)\(high)", tone: .today),

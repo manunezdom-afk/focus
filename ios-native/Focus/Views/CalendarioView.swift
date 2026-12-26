@@ -455,18 +455,27 @@ private struct CalendarEventCard: View {
 
     private var isDone: Bool { event.status == .done }
 
+    private var time: some View { Text(event.timeRangeLabel).font(.subheadline.weight(.semibold).monospacedDigit()) }
+
+    @ViewBuilder private var length: some View {
+        let rule = store.repeatRule(of: event)
+        if event.durationLabel != nil || rule != nil {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let duration = event.durationLabel { Text(duration).font(.caption).foregroundStyle(Theme.Colors.textSecondary) }
+                RepeatMark(rule: rule)
+            }
+        }
+    }
+
     var body: some View {
         layout {
             ActivityArtView(art: event.art, tint: event.artColor, size: 24)
                 .opacity(isDone ? 0.5 : 1)
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(event.timeRangeLabel)
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                    if let duration = event.durationLabel {
-                        Text(duration).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-                    }
-                    RepeatMark(rule: store.repeatRule(of: event))
+                // Si no caben lado a lado, cuánto dura va debajo: la hora se partía, y con letra muy grande el punto de «a. m.» caía solo.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { time.fixedSize(); length.fixedSize() }
+                    VStack(alignment: .leading, spacing: 2) { time.fixedSize(horizontal: false, vertical: true); length }
                 }
                 Text(event.title)
                     .font(.body.weight(.medium))
@@ -931,24 +940,28 @@ private struct MonthGridView: View {
                 .accessibilityIdentifier("agenda.nextMonth")
             }
 
-            // Encabezado de días de la semana (L M M J V S D).
-            HStack(spacing: 0) {
-                ForEach(Array(["L", "M", "M", "J", "V", "S", "D"].enumerated()), id: \.offset) { _, letter in
-                    Text(letter)
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                        .frame(maxWidth: .infinity)
+            // Son siete columnas: con letra más grande los números se tocaban y el día elegido se partía en dos.
+            Group {
+                // Encabezado de días de la semana (L M M J V S D).
+                HStack(spacing: 0) {
+                    ForEach(Array(["L", "M", "M", "J", "V", "S", "D"].enumerated()), id: \.offset) { _, letter in
+                        Text(letter)
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(Theme.Colors.textTertiary)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
-            }
 
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7),
-                spacing: 4
-            ) {
-                ForEach(Array(gridDays.enumerated()), id: \.offset) { _, day in
-                    monthCell(for: day)
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7),
+                    spacing: 4
+                ) {
+                    ForEach(Array(gridDays.enumerated()), id: \.offset) { _, day in
+                        monthCell(for: day)
+                    }
                 }
             }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         }
         .padding(Theme.Spacing.md)
         .focusPanel()
@@ -971,6 +984,7 @@ private struct MonthGridView: View {
                 VStack(spacing: 2) {
                     Text("\(calendar.component(.day, from: day))")
                         .font(.subheadline.weight(selected || isToday ? .semibold : .regular))
+                        .lineLimit(1).minimumScaleFactor(0.6)
                         .foregroundStyle(selected ? .white : (isToday ? Theme.Colors.focusAccent : Theme.Colors.textPrimary))
                     DayLoad(count: count, tint: selected ? .white : Theme.Colors.focusAccent)
                 }

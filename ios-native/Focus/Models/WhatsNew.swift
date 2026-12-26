@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 110, note: "La hora sale como en tu iPhone, de 12 o 24 horas, en más lugares. Y en un iPhone chico, los botones se leen enteros."),
         Release(build: 109, note: "Los nombres largos se leen enteros en «Lo importante» y en Tareas, con cualquier tamaño de letra."),
         Release(build: 108, note: "Cuando algo cambia en la pantalla, lo anterior se va primero: los textos ya no se ven encimados."),
         Release(build: 107, note: "La respuesta aparece en su lugar, sin tapar nada. Y con la letra grande, los botones y las fechas se leen enteros."),

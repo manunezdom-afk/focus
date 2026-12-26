@@ -174,6 +174,10 @@ final class AssistantUpgradeTests: XCTestCase {
                        "Ahora tienes Reunión, hasta las 11:00. Después te quedan Fútbol a las 21:00 e Ingeniería a las 21:30. Además, tienes una tarea: Comprar pan.")
         XCTAssertEqual(spoken([event("Clases", date(11, 1, 15), date(11, 2))], tasks: ["Leer", "Hielo"], at: date(10, 22)),
                        "No te queda nada en la agenda, pero tienes 2 tareas: Hielo y Leer. Mañana partes con Clases a la 1:15.")
+        var twelve = calendar
+        twelve.locale = Locale(identifier: "es_CL")
+        let late = WidgetSnapshot(owner: "a", generatedAt: date(10, 9), events: [event("Fútbol", date(10, 21), date(10, 22))], tasks: [], name: nil)
+        XCTAssertFalse(SpokenDay.text(late, now: date(10, 9), calendar: twelve).hasSuffix(".."), "«p. m.» ya trae su punto")
         let many = (10...17).map { event("Bloque \($0)", date(10, $0), date(10, $0, 30)) }
         XCTAssertTrue(spoken(many, at: date(10, 9)).hasSuffix("Bloque 14 a las 14:00 y 3 más."), spoken(many, at: date(10, 9)))
     }

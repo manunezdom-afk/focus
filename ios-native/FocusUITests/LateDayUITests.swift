@@ -126,5 +126,7 @@ final class LateDayUITests: FocusUITestCase {
         waitUntilGone("late.apply")
         wait("today.undo")
         shot("Letra grande, listo")
+        // Con esta letra una línea mide unos cuarenta y cuatro puntos: partido en «Desha-cer» medía el doble.
+        XCTAssertLessThan(element("today.undo").frame.height, 70, app.debugDescription)
     }
 }

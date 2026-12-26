@@ -180,10 +180,11 @@ private struct BirthdayEditor: View {
                         .accessibilityIdentifier("birthday.name")
                 }
                 Section {
+                    // El mes se queda con lo que sobra: con tres columnas iguales, «septiembre» y «noviembre» se cortaban.
                     HStack(spacing: 0) {
-                        wheel("Día", $person.day) { ForEach(1...31, id: \.self) { Text("\($0)").tag($0) } }
+                        wheel("Día", $person.day, width: 64) { ForEach(1...31, id: \.self) { Text("\($0)").tag($0) } }
                         wheel("Mes", $person.month) { ForEach(1...12, id: \.self) { Text(Birthdays.monthName($0)).tag($0) } }
-                        wheel("Año", $person.year) {
+                        wheel("Año", $person.year, width: 100) {
                             Text("Sin año").tag(Int?.none)
                             ForEach((1920...thisYear).reversed(), id: \.self) { Text(String($0)).tag(Int?.some($0)) }
                         }
@@ -247,10 +248,11 @@ private struct BirthdayEditor: View {
 
     private var thisYear: Int { Calendar.current.component(.year, from: NovaResponder.referenceNow) }
 
-    private func wheel<Value: Hashable>(_ title: String, _ value: Binding<Value>, @ViewBuilder options: () -> some View) -> some View {
+    private func wheel<Value: Hashable>(_ title: String, _ value: Binding<Value>, width: CGFloat? = nil, @ViewBuilder options: () -> some View) -> some View {
         Picker(title, selection: value, content: options)
             .pickerStyle(.wheel)
-            .frame(maxWidth: .infinity)
+            .frame(width: width)
+            .frame(maxWidth: width == nil ? .infinity : nil)
             .clipped()
             .accessibilityIdentifier("birthday.\(AboutMe.fold(title))")
     }

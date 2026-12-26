@@ -415,8 +415,8 @@ enum Errands {
     static func lookedAt(_ errand: Errand, now: Date, calendar: Calendar = .current) -> String {
         if errand.attempt != nil { return "Lo estoy revisando ahora" }
         let last = lastLook(errand), wasYesterday = calendar.date(byAdding: .day, value: -1, to: now).map { calendar.isDate(last, inSameDayAs: $0) } == true
-        let when = "\(wasYesterday ? "ayer" : FocusStarterPlanner.dayName(last, now: now, calendar: calendar)) a las \(HilanteInitiativePlanner.clock(last, calendar))"
-        if errand.uncertain == true { return "No lo pude comprobar \(when). Lo vuelvo a intentar" }
+        let when = "\(wasYesterday ? "ayer" : FocusStarterPlanner.dayName(last, now: now, calendar: calendar)) \(NotificationCopy.atClock(last, timeZone: calendar.timeZone))"
+        if errand.uncertain == true { return NotificationCopy.closed("No lo pude comprobar \(when)") + " Lo vuelvo a intentar" }
         return "\(errand.outcome == .nothing ? "Todavía nada" : "Sin cambios"). Lo revisé \(when)"
     }
 
@@ -586,7 +586,7 @@ enum Errands {
             case .ready: state = "Ya está, con sus páginas en la pestaña Focus."
             case .nothing: state = "No encontré algo que sirva."
             case .cannot: state = "No se resuelve buscando en internet."
-            case .watching: state = "Lo vigilo. \(lookedAt(errand, now: now, calendar: calendar))."
+            case .watching: state = NotificationCopy.closed("Lo vigilo. \(lookedAt(errand, now: now, calendar: calendar))")
             }
             return String("\(key(errand)): \(errand.title). \(state)".prefix(200))
         }

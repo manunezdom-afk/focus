@@ -101,7 +101,7 @@ enum NotificationCopy {
 
     /// Cierra la frase con un punto, salvo que ya termine en uno: con reloj
     /// de 12 horas la hora acaba en «p. m.» y no lleva otro.
-    private static func closed(_ text: String) -> String {
+    static func closed(_ text: String) -> String {
         text.hasSuffix(".") ? text : text + "."
     }
 
@@ -280,6 +280,30 @@ enum NotificationCopy {
         let time = clock(date, locale: locale, timeZone: timeZone)
         let hour = time.prefix { $0.isNumber }
         return (hour == "1" || hour == "01" ? "a la " : "a las ") + time
+    }
+
+    /// «15:00 – 16:00», «3:00 – 4:00 p. m.»: de una hora a otra. Pasada la medianoche iOS escribía las dos fechas completas:
+    /// aquí van solo las horas, y el día en que termina si dura más de un día.
+    static func range(_ start: Date, _ end: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar.current
+        calendar.timeZone = timeZone
+        guard end > start, calendar.isDate(start, inSameDayAs: end) else {
+            var style = Date.FormatStyle.dateTime.day().month(.abbreviated)
+            style.locale = locale
+            style.timeZone = timeZone
+            let day = end.timeIntervalSince(start) >= 24 * 3600 ? end.formatted(style) + ", " : ""
+            return "\(clock(start, locale: locale, timeZone: timeZone)) – \(day)\(clock(end, locale: locale, timeZone: timeZone))"
+        }
+        var style = Date.IntervalFormatStyle.interval.hour().minute()
+        style.locale = locale
+        style.timeZone = timeZone
+        return (start..<end).formatted(style)
+    }
+
+    /// Lo mismo, dentro de una frase: «de 15:00 a 16:00», «de 3:00 a 4:00 p. m.».
+    static func fromTo(_ start: Date, _ end: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+        "de " + range(start, end, locale: locale, timeZone: timeZone).components(separatedBy: "–")
+            .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " a ")
     }
 
     private static func clean(_ text: String?) -> String? {

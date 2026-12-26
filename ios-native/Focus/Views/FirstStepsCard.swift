@@ -142,11 +142,7 @@ struct FirstStepsCard<ManualActions: View>: View {
                 }
             }
             // A todo el ancho de la tarjeta, para que «Crear evento» no se parta.
-            if isNext, step == .capture {
-                let layout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
-                layout { manualActions() }
-            }
+            if isNext, step == .capture { EvenButtons(spacing: 10) { manualActions() } }
             if isNext, step == .name { nameEntry }
         }
         .accessibilityElement(children: .contain)

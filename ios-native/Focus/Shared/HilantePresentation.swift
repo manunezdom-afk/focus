@@ -363,10 +363,13 @@ struct HilanteTextInput: UIViewRepresentable {
         var isDictating: Bool { pen?.isDrying == false }
         private var measuredHeight: CGFloat = 0
         private var updatingLayout = false
+        /// Cuánto se puede achicar el texto de ejemplo antes de pasar a dos renglones.
+        private static let leastHint: CGFloat = 0.86
         override init(frame: CGRect, textContainer: NSTextContainer?) {
             super.init(frame: frame, textContainer: textContainer)
             font = .preferredFont(forTextStyle: .body)
-            placeholderLabel.numberOfLines = 0
+            placeholderLabel.adjustsFontSizeToFitWidth = true
+            placeholderLabel.minimumScaleFactor = Self.leastHint
             placeholderLabel.textColor = .secondaryLabel
             placeholderLabel.isUserInteractionEnabled = false
             placeholderLabel.isAccessibilityElement = false
@@ -583,7 +586,11 @@ struct HilanteTextInput: UIViewRepresentable {
             let line = font?.lineHeight ?? 22
             // El cursor del dictado es más ancho: el texto de ejemplo le hace lugar.
             let indent: CGFloat = isDictating ? 9 : 0
-            let hint = placeholderLabel.sizeThatFits(CGSize(width: bounds.width - indent, height: .greatestFiniteMagnitude)).height
+            let room = bounds.width - indent
+            // En un iPhone chico «Pregunta o pide un plan» no cabía por poco, y la barra crecía a dos renglones sin nada escrito.
+            let whole = ((placeholderLabel.text ?? "") as NSString).size(withAttributes: [.font: font ?? .preferredFont(forTextStyle: .body)]).width
+            placeholderLabel.numberOfLines = whole * Self.leastHint <= room ? 1 : 0
+            let hint = placeholderLabel.numberOfLines == 1 ? line : placeholderLabel.sizeThatFits(CGSize(width: room, height: .greatestFiniteMagnitude)).height
             let natural = max(text.isEmpty ? hint + 14 : 0, sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
             let viewportHeight = window?.bounds.height ?? 700
             let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
@@ -591,7 +598,7 @@ struct HilanteTextInput: UIViewRepresentable {
             let target = min(min(cap, line * 5 + 14), max(line + 14, natural))
             let needsScroll = natural > target + 1
             if isScrollEnabled != needsScroll { isScrollEnabled = needsScroll }
-            placeholderLabel.frame = CGRect(x: indent, y: 7, width: bounds.width - indent, height: hint)
+            placeholderLabel.frame = CGRect(x: indent, y: 7, width: room, height: hint)
             if abs(measuredHeight - ceil(target)) > 0.5 {
                 measuredHeight = ceil(target)
                 heightChanged?(measuredHeight)
@@ -1088,6 +1095,15 @@ enum HilantePresentationFixture {
                 let count = ["three", "activities"].contains(mode) ? 3 : mode == "one" ? 1 : 0
                 for title in ["Cerrar la propuesta", "Revisar el presupuesto", "Preparar la reunión"].prefix(count) {
                     _ = store.addTask(FocusTask(title: title, priority: .alta, dueDate: day))
+                }
+                // Más tareas y avisos de los que caben en «Lo importante», y nada en la agenda.
+                if mode == "crowded" {
+                    for title in ["Cerrar la propuesta", "Revisar el presupuesto", "Preparar la reunión", "Comprar pan", "Lavar el auto"] {
+                        _ = store.addTask(FocusTask(title: title, priority: .alta, dueDate: day))
+                    }
+                    for (title, hour) in [("Llamar al banco", 7.0), ("Comprar medicamentos", 7.5), ("Regar las plantas", 8), ("Pagar la luz", 8.5), ("Escribirle a Ana", 9)] {
+                        _ = store.addEvent(FocusEvent(title: title, startTime: day.addingTimeInterval(hour * 3600), section: .personal, isReminder: true))
+                    }
                 }
                 if mode == "reminders" {
                     for (title, hour) in [("Llamar al banco QA", 11.0), ("Comprar medicamentos QA", 12.5)] {

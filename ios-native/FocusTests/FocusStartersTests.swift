@@ -49,19 +49,22 @@ final class FocusStartersTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(FocusStarterPlanner.know(5)).reason, "Ya sé 5 de 10 cosas de ti. Sigue con el resto.")
     }
 
+    /// «a las 17:00» o «a las 5:00 p. m.», según el reloj del iPhone donde corren las pruebas.
+    private func clock(_ date: Date) -> String { NotificationCopy.atClock(date, timeZone: calendar.timeZone) }
+
     func testTheOfferFollowsTheTimeOfDay() {
         let class9 = FocusEvent(title: "Clases", startTime: date(11, 8), endTime: date(11, 10))
         let dentist = FocusEvent(title: "Dentista", startTime: date(10, 17), endTime: date(10, 18))
         let morning = starters([], [dentist, class9], at: date(10, 9))
         XCTAssertEqual(morning.first?.id, "day")
-        XCTAssertEqual(morning.first?.reason, "Lo próximo: Dentista, a las 17:00.")
+        XCTAssertEqual(morning.first?.reason, NotificationCopy.closed("Lo próximo: Dentista, \(clock(date(10, 17)))"))
         let afternoon = starters([], [dentist, class9], at: date(10, 14))
         XCTAssertEqual(afternoon.first?.id, "now")
-        XCTAssertEqual(afternoon.first?.reason, "Tienes libre hasta las 17:00.")
+        XCTAssertEqual(afternoon.first?.reason, NotificationCopy.closed("Tienes libre hasta \(clock(date(10, 17)).dropFirst(2))"))
         XCTAssertEqual(starters([], [dentist, class9], at: date(10, 17, 20)).first?.reason, "Estás en Dentista.")
         let night = starters([], [dentist, class9], at: date(10, 21))
         XCTAssertEqual(night.first?.id, "tomorrow")
-        XCTAssertEqual(night.first?.reason, "Empiezas a las 8:00 con Clases.")
+        XCTAssertEqual(night.first?.reason, "Empiezas \(clock(date(11, 8))) con Clases.")
         // Pasada la medianoche, «hoy» es el día que empieza.
         XCTAssertEqual(starters([], [class9], at: date(11, 1)).first?.id, "day")
         // Domingo por la tarde y lunes por la mañana: primero la semana.
@@ -74,7 +77,7 @@ final class FocusStartersTests: XCTestCase {
         let found = starters([], [exam], at: date(10, 9)).first
         XCTAssertEqual(found?.id, "prepare")
         XCTAssertEqual(found?.title, "Preparar la prueba de historia")
-        XCTAssertEqual(found?.reason, "Es el viernes a las 10:00.")
+        XCTAssertEqual(found?.reason, NotificationCopy.closed("Es el viernes \(clock(date(13, 10)))"))
         XCTAssertEqual(found?.request, "Ayúdame a preparar «Prueba de historia» del viernes: ármame un plan con mis horas libres.")
         XCTAssertEqual(starters([], [exam], at: date(12, 9)).first?.request, "Ayúdame a preparar «Prueba de historia» de mañana: ármame un plan con mis horas libres.")
         let study = FocusEvent(title: "Estudiar para prueba de historia", startTime: date(12, 16), endTime: date(12, 18))
@@ -123,7 +126,7 @@ final class FocusStartersTests: XCTestCase {
         XCTAssertEqual(evening?.id, "close")
         XCTAssertEqual(evening?.reason, "Te queda una tarea.", "La atrasada. La del jueves y la que no tiene fecha no son de hoy")
         let exam = FocusEvent(title: "Prueba de historia", startTime: date(10, 15))
-        XCTAssertEqual(hoy([], [exam], date(10, 9)).first?.reason, "Es hoy a las 15:00.")
+        XCTAssertEqual(hoy([], [exam], date(10, 9)).first?.reason, NotificationCopy.closed("Es hoy \(clock(date(10, 15)))"))
         // Con otras cosas solo en los próximos días, hoy se empieza de cero.
         XCTAssertEqual(hoy([], events, date(10, 9)).map(\.id), ["day"])
         XCTAssertEqual(hoy([], unknown: AboutMe.topicCount, date(10, 9)).map(\.id), ["day", "know", "help"])

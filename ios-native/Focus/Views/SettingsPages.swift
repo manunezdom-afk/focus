@@ -19,7 +19,8 @@ struct SettingsRow: View {
         HStack(spacing: 14) {
             Image(systemName: symbol).font(.body.weight(.light))
                 .foregroundStyle(isUrgent ? Theme.Colors.warning : Theme.Colors.focusAccent)
-                .iconColumn().accessibilityHidden(true)
+                // «Cumpleaños» se partía al lado del dibujo en un iPhone chico.
+                .iconColumn().leavesRoomForWords(from: .accessibility3).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body).foregroundStyle(Theme.Colors.textPrimary)
                 if let detail {
@@ -309,7 +310,7 @@ struct AccountSettings: View {
         if auth.endedSession != nil { return "Tus cosas siguen aquí, con sus avisos. Entra otra vez para que se guarden en tu cuenta." }
         switch store.syncState {
         case .demo, .loggedOut, .idle:
-            return store.lastSyncAt.map { "Guardado en tu cuenta a las \(DateFormatters.hourMinute.string(from: $0))" } ?? "Cada vez que cambias algo"
+            return store.lastSyncAt.map { "Guardado en tu cuenta \(NotificationCopy.atClock($0))" } ?? "Cada vez que cambias algo"
         case .syncing: return "Tu agenda y tus tareas van a tu cuenta"
         case .error(let message): return message
         }
@@ -425,9 +426,7 @@ struct WritingSettings: View {
                         if changing == pace {
                             ProgressView()
                         } else {
-                            Image(systemName: pace == store.assistantPace ? "checkmark.circle.fill" : "circle")
-                                .font(.title3).foregroundStyle(pace == store.assistantPace ? Theme.Colors.focusAccent : Theme.Colors.textTertiary)
-                                .accessibilityHidden(true)
+                            ChoiceMark(isOn: pace == store.assistantPace)
                         }
                     }
                     .frame(minHeight: 32)

@@ -1194,8 +1194,8 @@ struct NovaFeedbackView: View {
                     ForEach(Array(reply.actionLabels.prefix(2).enumerated()), id: \.offset) { index, label in
                         Text(label)
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                            // Una edición dice la hora nueva y la anterior: se lee entera.
-                            .lineLimit(4)
+                            // Una edición dice la hora nueva y la anterior: se lee entera, también con letra muy grande.
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 5)
                             .accessibilityIdentifier(index == 0 ? "capture.result" : "capture.result.additional")
                     }
                     if reply.actionLabels.count > 2 {
@@ -1330,11 +1330,17 @@ struct NovaFeedbackView: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 HilanteLivingMark(phase: .ready, size: 26).accessibilityHidden(true)
-                Text("\(AssistantBrand.displayName) te escribió")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.novaAccent)
-                Spacer(minLength: 0)
-                Text(note.at, format: .dateTime.hour().minute())
-                    .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                // Con letra muy grande la hora va debajo: al lado se partía.
+                let heading = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
+                heading {
+                    Text("\(AssistantBrand.displayName) te escribió")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.novaAccent)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(note.at, format: .dateTime.hour().minute())
+                        .font(.caption).foregroundStyle(Theme.Colors.textSecondary).fixedSize()
+                }
             }
             Text(note.text)
                 .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)

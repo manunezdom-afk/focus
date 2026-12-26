@@ -23,6 +23,7 @@ enum FocusStarterPlanner {
                          calendar: Calendar = .current, limit: Int = Self.limit, isFree: Bool = false, onlyToday: Bool = false) -> [FocusStarter] {
         let today = calendar.startOfDay(for: now)
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today) ?? today }
+        func at(_ date: Date) -> String { NotificationCopy.atClock(date, timeZone: calendar.timeZone) }
         let agenda = events.filter { $0.status != .done && $0.status != .cancelled && $0.isReminder != true && ($0.endTime ?? $0.startTime) >= now }
             .sorted { $0.startTime < $1.startTime }
         let planned = Set(agenda.map(\.id)), taken = Set(agenda.flatMap(\.linkedTaskIds))
@@ -45,7 +46,7 @@ enum FocusStarterPlanner {
         if let event = soon.first(where: { needsPreparation($0.title) && !isPrepared($0, in: agenda) }) {
             let when = dayName(event.startTime, now: now, calendar: calendar)
             found.append(FocusStarter(
-                id: "prepare", title: "Preparar \(named(event.title))", reason: "Es \(when) a las \(clock(event.startTime, calendar)).",
+                id: "prepare", title: "Preparar \(named(event.title))", reason: NotificationCopy.closed("Es \(when) \(at(event.startTime))"),
                 symbol: "book", request: "Ayúdame a preparar «\(event.title)» \(of(when)): ármame un plan con mis horas libres."))
         }
 
@@ -63,14 +64,14 @@ enum FocusStarterPlanner {
             let next = agenda.first { calendar.isDate($0.startTime, inSameDayAs: now) && $0.startTime > now }
             found.append(FocusStarter(
                 id: "day", title: "Planear mi día",
-                reason: next.map { "Lo próximo: \(short($0.title)), a las \(clock($0.startTime, calendar))." } ?? (isFree ? tellDay.reason : "No tienes nada más agendado hoy."),
+                reason: next.map { NotificationCopy.closed("Lo próximo: \(short($0.title)), \(at($0.startTime))") } ?? (isFree ? tellDay.reason : "No tienes nada más agendado hoy."),
                 symbol: "sun.max", request: "Ayúdame a planear mi día: \(bare ? findTimes : "qué hago primero y a qué hora hago mis tareas.")"))
         case 12..<18:
             let current = agenda.first { $0.startTime <= now && ($0.endTime ?? $0.startTime) > now }
             let next = agenda.first { calendar.isDate($0.startTime, inSameDayAs: now) && $0.startTime > now }
             found.append(FocusStarter(
                 id: "now", title: "¿Qué hago ahora?",
-                reason: current.map { "Estás en \(short($0.title))." } ?? next.map { "Tienes libre hasta las \(clock($0.startTime, calendar))." } ?? (isFree ? "Según lo que tienes pendiente y la hora." : "No tienes nada más agendado hoy."),
+                reason: current.map { "Estás en \(short($0.title))." } ?? next.map { NotificationCopy.closed("Tienes libre hasta \(at($0.startTime).dropFirst(2))") } ?? (isFree ? "Según lo que tienes pendiente y la hora." : "No tienes nada más agendado hoy."),
                 symbol: "location.north", request: "¿Qué me conviene hacer ahora?"))
         case _ where onlyToday:
             let left = pending.filter { ($0.dueDate ?? .distantFuture) < day(1) }.count
@@ -83,7 +84,7 @@ enum FocusStarterPlanner {
             let first = agenda.first { calendar.isDate($0.startTime, inSameDayAs: day(1)) }
             found.append(FocusStarter(
                 id: "tomorrow", title: "Preparar mañana",
-                reason: first.map { "Empiezas a las \(clock($0.startTime, calendar)) con \(short($0.title))." } ?? "Aún no tienes nada agendado.",
+                reason: first.map { "Empiezas \(at($0.startTime)) con \(short($0.title))." } ?? "Aún no tienes nada agendado.",
                 symbol: "sunrise", request: "Ayúdame a preparar mañana: \(bare ? findTimes : "qué tengo, qué dejo listo hoy y cuándo hago mis tareas.")"))
         }
 
@@ -184,10 +185,6 @@ enum FocusStarterPlanner {
 
     /// «de mañana», «del viernes».
     private static func of(_ when: String) -> String { when.hasPrefix("el ") ? "d\(when)" : "de \(when)" }
-
-    private static func clock(_ date: Date, _ calendar: Calendar) -> String {
-        String(format: "%d:%02d", calendar.component(.hour, from: date), calendar.component(.minute, from: date))
-    }
 
     /// Un título largo se corta en una palabra entera.
     private static func short(_ title: String, starting lowercased: Bool = false, max: Int = 28) -> String {

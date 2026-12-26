@@ -173,7 +173,7 @@ final class FieldDictation: ObservableObject {
     /// Un toque empieza y otro termina. Mantenerlo apretado es hablar mientras se aprieta.
     private var hold: Task<Void, Never>?
     /// `false`: empezó con el dedo puesto, pero todavía puede ser un toque lento.
-    private var isHolding = false
+    private(set) var isHolding = false
     private var ignoresTap = false
 
     func pressed(_ down: Bool, start: @escaping () -> Void) {

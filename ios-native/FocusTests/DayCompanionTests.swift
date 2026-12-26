@@ -86,6 +86,7 @@ final class DayCompanionTests: XCTestCase {
         XCTAssertEqual(alert.fireDate, date(10, 14, 55))
         XCTAssertTrue(alert.body.contains("25 min en auto hasta Clínica Santa María"), alert.body)
         XCTAssertTrue(FocusAlerts.isOurs(alert.id))
+        XCTAssertFalse(alert.body.contains(".."), "«p. m.» ya trae su punto: \(alert.body)")
         XCTAssertTrue(LeaveTime.alerts([trip(dentist, minutes: 25)], events: [dentist], now: date(10, 15)).isEmpty, "La hora ya pasó")
         XCTAssertTrue(LeaveTime.alerts([trip(dentist, minutes: 3)], events: [dentist], now: date(10, 10)).isEmpty, "Está al lado")
         XCTAssertTrue(LeaveTime.alerts([trip(dentist, minutes: 25)], events: [], now: date(10, 10)).isEmpty, "La actividad se borró")

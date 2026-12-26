@@ -169,6 +169,10 @@ final class QuietDayTests: XCTestCase {
         XCTAssertEqual(QuietDay.title(isOver: false), "Hoy tienes la agenda libre")
         XCTAssertEqual(QuietDay.title(isOver: true), "Ya no te queda nada hoy")
         XCTAssertEqual(QuietDay.title(isOver: true, inSession: true), "Después no te queda nada hoy")
+        // Con algo en «Lo importante», decir que no queda nada hoy no era verdad.
+        XCTAssertEqual(QuietDay.title(isOver: true, hasPriorities: true), "Ya no te queda nada en la agenda")
+        XCTAssertEqual(QuietDay.title(isOver: true, inSession: true, hasPriorities: true), "Después no te queda nada en la agenda")
+        XCTAssertEqual(QuietDay.title(isOver: false, hasPriorities: true), "Hoy tienes la agenda libre")
         XCTAssertNil(detail())
         XCTAssertNil(detail(priorities: true), "«Lo importante» ya se ve debajo")
         XCTAssertEqual(detail(mode: .vacation), "Disfruta. Tus tareas y tus metas esperan.")

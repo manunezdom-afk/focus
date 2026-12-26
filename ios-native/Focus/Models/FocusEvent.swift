@@ -299,7 +299,7 @@ struct FocusEvent: Identifiable, Codable, Hashable {
         let start = startTime.formatted(date: .omitted, time: .shortened)
         // Recordatorios se muestran como punto en el tiempo (sin rango).
         guard !displayAsPointInTime, let endTime, endTime > startTime else { return start }
-        return (startTime..<endTime).formatted(.interval.hour().minute())
+        return NotificationCopy.range(startTime, endTime)
     }
 
     var durationLabel: String? {

@@ -11,6 +11,7 @@ struct FreeTimeView: View {
     var onCover: (Bool) -> Void = { _ in }
 
     @State private var asking: AboutTopic?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         TimelineView(.everyMinute) { _ in
@@ -30,16 +31,19 @@ struct FreeTimeView: View {
         .onChange(of: asking) { _, topic in onCover(topic != nil) }
     }
 
+    /// «95 h» no se separa en dos renglones.
+    private static func length(_ minutes: Int) -> String { FreeTime.length(minutes).replacingOccurrences(of: " h", with: "\u{00A0}h") }
+
     private func summary(_ days: [FreeTime.Day]) -> some View {
         let total = days.reduce(0) { $0 + $1.minutes }
         let longest = days.filter { !$0.isKeptFree }.flatMap(\.gaps).max { $0.minutes < $1.minutes }
         return VStack(alignment: .leading, spacing: 6) {
-            Text(total == 0 ? "Sin ratos libres esta semana" : "Tienes \(FreeTime.length(total / 60 * 60 == 0 ? total : total / 60 * 60)) libres")
+            Text(total == 0 ? "Sin ratos libres esta semana" : "Tienes \(Self.length(total / 60 * 60 == 0 ? total : total / 60 * 60)) libres")
                 .font(Theme.Typography.title1).tracking(Theme.Tracking.title1)
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("agenda.free.summary")
-            Text(longest.map { "En los próximos 7 días. Tu rato más largo: \(Self.dayName($0.start, inSentence: true)), \(FreeTime.length($0.minutes))." }
+            Text(longest.map { "En los próximos 7 días. Tu rato más largo: \(Self.dayName($0.start, inSentence: true)), \(Self.length($0.minutes))." }
                  ?? "En los próximos 7 días no queda un espacio de media hora.")
                 .font(Theme.Typography.subhead).foregroundStyle(Theme.Colors.textSecondary)
         }
@@ -75,7 +79,7 @@ struct FreeTimeView: View {
             Button { onPick(DateInterval(start: gap.start, end: min(gap.end, gap.start.addingTimeInterval(3600)))) } label: {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(clock(gap.start)) a \(clock(gap.end))")
+                        Text(NotificationCopy.range(gap.start, gap.end))
                             .font(.body.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.Colors.textPrimary)
                         Text(isWide ? "Nada agendado" : FreeTime.length(gap.minutes))
                             .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
@@ -91,22 +95,26 @@ struct FreeTimeView: View {
             .accessibilityIdentifier("agenda.free.gap")
             if let task = gap.task, let slot = gap.slot {
                 FocusDivider.row(16)
-                HStack(alignment: .center, spacing: 12) {
+                // Con letra muy grande el botón va debajo: al lado, el nombre de la tarea quedaba en una columna angosta.
+                let row = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                row {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Aquí cabe").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                        Text("Cabe \(NotificationCopy.atClock(slot.start))").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                         Text(task.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
-                    Spacer(minLength: 8)
                     Button { schedule(task, slot) } label: {
-                        Text("Agendar \(clock(slot.start))")
+                        Text("Agendar").fixedSize()
                             .font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
                             .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 44)
                             .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Agendar \(task.title) a las \(clock(slot.start))")
+                    .accessibilityLabel("Agendar \(task.title) \(NotificationCopy.atClock(slot.start))")
                     .accessibilityIdentifier("agenda.free.schedule")
                 }
                 .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 10)
@@ -138,10 +146,8 @@ struct FreeTimeView: View {
             return toast.show(.warning(store.localSaveError ?? "No pude agendarlo. Inténtalo de nuevo."))
         }
         HapticManager.shared.success()
-        toast.success("Agendada \(Self.dayName(slot.start, inSentence: true)) a las \(clock(slot.start))")
+        toast.success("Agendada \(Self.dayName(slot.start, inSentence: true)) \(NotificationCopy.atClock(slot.start))")
     }
-
-    private func clock(_ date: Date) -> String { HilanteInitiativePlanner.clock(date, .current) }
 
     /// «Hoy», «Mañana», «Jueves 25»; en una frase, «hoy», «mañana», «el jueves 25».
     static func dayName(_ date: Date, inSentence: Bool = false) -> String {

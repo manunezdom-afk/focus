@@ -74,16 +74,17 @@ struct ModeView: View {
         Section {
             ForEach(FocusMode.Kind.allCases) { option in
                 Button { choose(option) } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: option.symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent).iconColumn(26)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(option.name).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                            Text(option.summary).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                    HStack(spacing: 8) {
+                        HStack(spacing: 14) {
+                            Image(systemName: option.symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent).iconColumn(26)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(option.name).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                                Text(option.summary).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
                         }
-                        .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Image(systemName: kind == option ? "checkmark.circle.fill" : "circle").font(.title3)
-                            .foregroundStyle(kind == option ? Theme.Colors.focusAccent : Theme.Colors.textTertiary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        ChoiceMark(isOn: kind == option)
                     }
                     .padding(.vertical, 2)
                     .contentShape(Rectangle())
@@ -168,15 +169,14 @@ struct ModeView: View {
             if wanted { unwanted.insert(block.id) } else { unwanted.remove(block.id) }
             HapticManager.shared.tick()
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(block.title).foregroundStyle(Theme.Colors.textPrimary)
                     Text(when).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Image(systemName: wanted ? "checkmark.circle.fill" : "circle").font(.title3)
-                    .foregroundStyle(wanted ? Theme.Colors.focusAccent : Theme.Colors.textTertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                ChoiceMark(isOn: wanted)
             }
             .contentShape(Rectangle())
         }

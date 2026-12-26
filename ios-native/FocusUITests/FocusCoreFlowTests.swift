@@ -24,7 +24,8 @@ class FocusUITestCase: XCTestCase {
         for _ in 0..<4 {
             button.tap()
             let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: button)
-            if XCTWaiter.wait(for: [selected], timeout: 4) == .completed { return }
+            // En un Mac lento, una sola mirada tarda más que la espera.
+            if XCTWaiter.wait(for: [selected], timeout: 4) == .completed || button.isSelected { return }
         }
         XCTFail("No se abrió la pestaña \(title)", line: line)
     }
@@ -472,6 +473,28 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts["Todo en orden"].waitForExistence(timeout: 20))
         tab("Agenda")
         XCTAssertFalse(inHome("Fútbol").exists, "Los ejemplos de la bienvenida no se guardan")
+    }
+
+    /// En un iPhone chico «Crear evento» se partía en dos y quedaba más alto que «Crear tarea».
+    func testCreateTaskAndCreateEventMatch() {
+        for (place, arguments) in [("Primeros pasos", ["--first-steps"]), ("Día vacío", [])] {
+            for size in ["L", "XXL", "AccessibilityM"] {
+                app.terminate()
+                app.launchArguments = ["--ui-testing", "--reset-fixture", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size] + arguments
+                app.launch()
+                let task = app.buttons["today.empty.newTask"].firstMatch, event = app.buttons["today.empty.newEvent"].firstMatch
+                XCTAssertTrue(element("today.greeting").waitForExistence(timeout: 30))
+                for _ in 0..<4 where !event.waitForExistence(timeout: 5) { scroll(app) }
+                let first = task.frame, second = event.frame, name = "\(place), \(size)"
+                // En un iPhone chico con letra grande no caben iguales: cada uno recibe lo que piden sus palabras.
+                if size != "XXL" { XCTAssertEqual(first.width, second.width, accuracy: 1, name) }
+                // Con letra grande cada uno mide lo que su dibujo; una palabra partida son veinte puntos más.
+                XCTAssertEqual(first.height, second.height, accuracy: 4, name)
+                XCTAssertTrue((44...60).contains(second.height), "\(name): en una línea, y mide \(second.height)")
+                XCTAssertTrue(first.maxX < second.minX || first.maxY < second.minY, "\(name): \(first) \(second)")
+                screenshot("Crear, \(name)")
+            }
+        }
     }
 
     func testFirstStepsGuideManualCreationWithoutAccountAndCanBeHidden() {
@@ -1491,6 +1514,23 @@ final class FocusCoreFlowTests: FocusUITestCase {
         gap.tap()
         XCTAssertTrue(element("event.title").waitForExistence(timeout: 20))
         element("event.cancel").tap()
+    }
+
+    /// Con letra muy grande, el día elegido se partía en dos («2» arriba y «6» abajo) y su semana quedaba más alta.
+    func testTheChosenDayOfTheMonthIsAsTallAsTheRest() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=activities", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+        app.launch()
+        tab("Agenda")
+        app.segmentedControls["agenda.mode"].buttons["Mes"].tap()
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "es")
+        formatter.dateFormat = "MMMM"
+        let days = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", " de " + formatter.string(from: Date())))
+        let chosen = days.matching(NSPredicate(format: "selected == true")).firstMatch, other = days.matching(NSPredicate(format: "selected == false")).firstMatch
+        XCTAssertTrue(chosen.waitForExistence(timeout: 20))
+        XCTAssertEqual(chosen.frame.height, other.frame.height, accuracy: 4, "\(chosen.label) y \(other.label)")
+        screenshot("Mes con letra muy grande")
     }
 
     /// Las novedades llegan como mensajes, llevan a la conexión elegida y no vuelven a salir.

@@ -32,7 +32,7 @@ struct AssistantStyleView: View {
     }
 
     private func toneRow(_ tone: NovaPersonality) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(tone.displayName).font(.body.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                 Text(tone.description).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
@@ -42,17 +42,11 @@ struct AssistantStyleView: View {
                     .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            check(tone == store.settings.novaPersonality)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ChoiceMark(isOn: tone == store.settings.novaPersonality)
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
-    }
-
-    private func check(_ selected: Bool) -> some View {
-        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-            .font(.title3).foregroundStyle(selected ? Theme.Colors.focusAccent : Theme.Colors.textTertiary)
-            .accessibilityHidden(true)
     }
 
     private func pick(_ tone: NovaPersonality) {

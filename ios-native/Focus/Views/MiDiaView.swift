@@ -405,6 +405,8 @@ struct MiDiaView: View {
                     .accessibilityLabel("Crear").accessibilityIdentifier("today.new")
                 }
             }
+            // Antes que la barra: si no, también la heredaban las ideas que se deslizan sobre ella.
+            .refreshable { await refresh() }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
                     if store.canUndo {
@@ -441,7 +443,6 @@ struct MiDiaView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { edges.bar = $0; measure(viewport.size.height) }
                 .focusBottomFade()
             }
-            .refreshable { await store.fetchRemoteAndMerge(); store.refreshSystemEvents() }
             .sheet(isPresented: $showQuestions) { KnowMeView() }
             .modifier(QuietDaySheets(open: $quiet))
             .sheet(isPresented: $showNewTask) {
@@ -460,6 +461,14 @@ struct MiDiaView: View {
             }
             .redrawn(for: look)
         }
+    }
+
+    /// La rueda se ve un momento aunque no haya nada que traer: si terminaba al instante, en iOS 17 seguía girando escondida.
+    private func refresh() async {
+        async let pause: Void? = try? Task.sleep(for: .milliseconds(700))
+        await store.fetchRemoteAndMerge()
+        store.refreshSystemEvents()
+        _ = await pause
     }
 
     private func captureFocusChanged(_ focused: Bool) {
@@ -524,8 +533,7 @@ struct MiDiaView: View {
         }
         // Quien puede pedírselo a Focus no los necesita: lo escribe en la barra o toca «+».
         steadyRow(isFree && quietDay && !store.canAskFocus) {
-            let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-            layout { emptyDayActions(fill: Theme.Colors.surface.opacity(0.85)) }
+            EvenButtons { emptyDayActions(fill: Theme.Colors.surface.opacity(0.85)) }
         }
     }
 
@@ -618,9 +626,7 @@ struct MiDiaView: View {
                 .font(.subheadline.weight(.medium))
                 .accessibilityIdentifier("today.calendarPermission")
             } else {
-                let layout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-                layout { emptyDayActions(fill: Theme.Colors.surface.opacity(0.85)) }
+                EvenButtons { emptyDayActions(fill: Theme.Colors.surface.opacity(0.85)) }
             }
         }
         .multilineTextAlignment(.center)
@@ -640,7 +646,7 @@ struct MiDiaView: View {
                 Image(systemName: "checkmark.circle").accessibilityHidden(true)
                 Text("Crear tarea").fixedSize(horizontal: false, vertical: true)
             }
-                .padding(.horizontal, 14).padding(.vertical, 8)
+                .padding(.horizontal, 12).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(fill, in: Self.actionShape)
                 .overlay { Self.actionShape.strokeBorder(Theme.Colors.border.opacity(0.7), lineWidth: 0.5) }
@@ -653,7 +659,7 @@ struct MiDiaView: View {
                 Image(systemName: "calendar.badge.plus").accessibilityHidden(true)
                 Text("Crear evento").fixedSize(horizontal: false, vertical: true)
             }
-                .padding(.horizontal, 14).padding(.vertical, 8)
+                .padding(.horizontal, 12).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(fill, in: Self.actionShape)
                 .overlay { Self.actionShape.strokeBorder(Theme.Colors.border.opacity(0.7), lineWidth: 0.5) }
@@ -827,19 +833,24 @@ struct MiDiaView: View {
             }
 
             if plan.hiddenTaskCount > 0 || plan.hiddenReminderCount > 0 {
-                HStack(spacing: 16) {
-                    if plan.hiddenTaskCount > 0 {
-                        Button { nav.selectedTab = .tareas } label: { Text("Ver las demás tareas").focusTapTarget() }
-                    }
-                    if plan.hiddenReminderCount > 0 {
-                        Button { nav.openCalendar(on: homeNow) } label: { Text("Revisar avisos").focusTapTarget() }
-                    }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { whatIsHidden(in: plan).fixedSize() }
+                    VStack(alignment: .leading, spacing: 0) { whatIsHidden(in: plan) }.fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.subheadline.weight(.medium))
             } else if plan.items.isEmpty && !pendingTasks.isEmpty {
                 Button { nav.selectedTab = .tareas } label: { Text("Ver tareas").focusTapTarget() }
                     .font(.subheadline.weight(.medium))
             }
+        }
+    }
+
+    @ViewBuilder private func whatIsHidden(in plan: HomePriorityPlan) -> some View {
+        if plan.hiddenTaskCount > 0 {
+            Button { nav.selectedTab = .tareas } label: { Text("Ver las demás tareas").focusTapTarget() }
+        }
+        if plan.hiddenReminderCount > 0 {
+            Button { nav.openCalendar(on: homeNow) } label: { Text("Revisar avisos").focusTapTarget() }
         }
     }
 

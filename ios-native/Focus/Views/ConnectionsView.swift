@@ -38,6 +38,8 @@ struct ConnectionsView: View {
         HStack(spacing: 14) {
             IconBadge(symbol: connector.symbol, tint: Theme.Colors.focusAccent, size: 40)
                 .accessibilityHidden(true)
+                // «Recordatorios» se partía en dos.
+                .leavesRoomForWords(from: .accessibility3)
             VStack(alignment: .leading, spacing: 2) {
                 Text(connector.name).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                 Text(status(connector) ?? connector.summary)

@@ -621,11 +621,12 @@ private struct IconColumn: ViewModifier {
     func body(content: Content) -> some View { content.frame(width: width * max(scale, 1)) }
 }
 
-/// Con las dos letras más grandes el dibujo se va: su lugar es para que las palabras no se corten.
+/// Con las letras más grandes el dibujo se va: su lugar es para que las palabras no se corten.
 private struct RoomForWords: ViewModifier {
+    let limit: DynamicTypeSize
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    func body(content: Content) -> some View { if typeSize < .accessibility4 { content } }
+    func body(content: Content) -> some View { if typeSize < limit { content } }
 }
 
 /// Una etiqueta con dibujo dentro de una lista. Con la letra muy grande, el iPhone pone el dibujo dentro del primer renglón
@@ -658,8 +659,8 @@ extension View {
         modifier(IconColumn(width: width)).dynamicTypeSize(...DynamicTypeSize.accessibility1).leavesRoomForWords()
     }
 
-    /// Un dibujo que solo acompaña: con las dos letras más grandes no se muestra.
-    func leavesRoomForWords() -> some View { modifier(RoomForWords()) }
+    /// Un dibujo que solo acompaña: con las dos letras más grandes no se muestra, o desde antes si es ancho.
+    func leavesRoomForWords(from limit: DynamicTypeSize = .accessibility4) -> some View { modifier(RoomForWords(limit: limit)) }
 
     /// Un botón de solo texto responde en todo su alto, no solo sobre las letras.
     func focusTapTarget(minWidth: CGFloat? = nil) -> some View {

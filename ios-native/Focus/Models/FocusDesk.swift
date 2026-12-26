@@ -87,12 +87,12 @@ enum FocusDesk {
         return first == 0 ? "Por ahora te aviso a la hora." : "Por ahora te aviso \(FocusEvent.leadLabel(first)) antes."
     }
 
-    /// «Mañana, de 17:00 a 18:00».
+    /// «Mañana, de 17:00 a 18:00» o «de 5:00 a 6:00 p. m.», según el reloj del iPhone.
     static func span(_ start: Date, _ end: Date?, now: Date, calendar: Calendar) -> String {
-        let day = FocusStarterPlanner.dayName(start, now: now, calendar: calendar), from = HilanteInitiativePlanner.clock(start, calendar)
+        let day = FocusStarterPlanner.dayName(start, now: now, calendar: calendar)
         let when = day.prefix(1).uppercased() + day.dropFirst()
-        guard let end, end > start else { return "\(when) a las \(from)" }
-        return "\(when), de \(from) a \(HilanteInitiativePlanner.clock(end, calendar))"
+        guard let end, end > start else { return "\(when) \(NotificationCopy.atClock(start, timeZone: calendar.timeZone))" }
+        return "\(when), \(NotificationCopy.fromTo(start, end, timeZone: calendar.timeZone))"
     }
 
     private static func due(_ task: FocusTask, now: Date, calendar: Calendar) -> String {
@@ -107,7 +107,7 @@ enum FocusDesk {
         guard let time = task.dueTime else { return "Vence hoy" }
         let parts = calendar.dateComponents([.hour, .minute], from: time)
         guard let at = calendar.date(bySettingHour: parts.hour ?? 0, minute: parts.minute ?? 0, second: 0, of: now), at > now else { return "Vence hoy" }
-        return "Vence hoy a las \(HilanteInitiativePlanner.clock(at, calendar))"
+        return "Vence hoy \(NotificationCopy.atClock(at, timeZone: calendar.timeZone))"
     }
 
     /// «Comprar pan, Pagar la luz y 2 más».

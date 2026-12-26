@@ -134,7 +134,8 @@ enum LeaveTime {
     static let title = "Es hora de salir"
 
     static func body(_ event: FocusEvent, _ trip: Trip, calendar: Calendar = .current) -> String {
-        "\(SpokenTitle(event.title).cited) empieza \(NotificationCopy.atClock(event.startTime, timeZone: calendar.timeZone)). Son \(span(trip.minutes)) \(trip.mode.phrase) hasta \(trip.found)."
+        NotificationCopy.closed("\(SpokenTitle(event.title).cited) empieza \(NotificationCopy.atClock(event.startTime, timeZone: calendar.timeZone))")
+            + " Son \(span(trip.minutes)) \(trip.mode.phrase) hasta \(trip.found)."
     }
 
     /// El aviso de cada viaje que todavía sirve. Uno que ya pasó no suena: se ve en Hoy.

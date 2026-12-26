@@ -177,18 +177,22 @@ struct UndoBanner: View {
     var action = "Deshacer"
     let identifier: String
     let perform: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack {
+        // Con letra muy grande, si no caben lado a lado el botón va debajo: «Deshacer» se partía en dos.
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(BesideOrAbove()) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             TurningText(text)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: perform) { Text(action).focusTapTarget() }
                 .font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier(identifier)
         }
         .padding(.horizontal, 16)
+        .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 8 : 0)
         .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.Colors.border.opacity(0.65), lineWidth: 0.5) }
         .shadow(color: Theme.Colors.cardShadow, radius: 14, y: 5)
@@ -694,6 +698,49 @@ private struct BesideOrAbove: Layout {
     }
 }
 
+/// Botones del mismo peso, lado a lado y del mismo ancho mientras sus palabras quepan enteras; si no, uno debajo del otro.
+/// En un iPhone chico «Crear evento» se partía en dos y quedaba más alto que «Crear tarea».
+struct EvenButtons: Layout {
+    var spacing: CGFloat = 12
+    private static let gap: CGFloat = 8
+
+    /// El ancho de cada uno, o nada si van uno debajo del otro.
+    private func widths(_ width: CGFloat, _ buttons: Subviews) -> [CGFloat]? {
+        let own = buttons.map { $0.sizeThatFits(.unspecified).width.rounded(.up) }, count = CGFloat(max(buttons.count, 1))
+        let room = width - spacing * (count - 1), spare = room - own.reduce(0, +)
+        if own.allSatisfy({ $0 <= room / count }) { return own.map { _ in room / count } }
+        return spare >= 0 ? own.map { $0 + spare / count } : nil
+    }
+
+    private func height(_ button: LayoutSubview, _ width: CGFloat) -> CGFloat { button.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let width = proposal.width, width.isFinite else {
+            let own = subviews.map { $0.sizeThatFits(.unspecified) }
+            return CGSize(width: own.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(own.count - 1, 0)), height: own.map(\.height).max() ?? 0)
+        }
+        if let widths = widths(width, subviews) {
+            return CGSize(width: width, height: zip(subviews, widths).map { height($0, $1) }.max() ?? 0)
+        }
+        return CGSize(width: width, height: subviews.reduce(0) { $0 + height($1, width) } + Self.gap * CGFloat(max(subviews.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var place = bounds.origin
+        guard let widths = widths(bounds.width, subviews) else {
+            for button in subviews {
+                button.place(at: place, proposal: ProposedViewSize(width: bounds.width, height: nil))
+                place.y += height(button, bounds.width) + Self.gap
+            }
+            return
+        }
+        for (button, width) in zip(subviews, widths) {
+            button.place(at: place, proposal: ProposedViewSize(width: width, height: nil))
+            place.x += width + spacing
+        }
+    }
+}
+
 /// Un formulario de Focus, igual en toda la app: las filas del color de las tarjetas (en oscuro, el iPhone las pinta de
 /// un gris que no calza con el resto), el fondo de Focus y un título que no se mezcla con lo que pasa por debajo.
 struct FocusForm<Content: View>: View {
@@ -936,6 +983,19 @@ struct FocusPageIntro: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 14)
+    }
+}
+
+/// El círculo de una opción, elegida o no. Con las letras de accesibilidad crece menos que el texto: si no, le quita
+/// lugar y parte las palabras largas («Vacacio-nes»).
+struct ChoiceMark: View {
+    let isOn: Bool
+
+    var body: some View {
+        Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.title3)
+            .foregroundStyle(isOn ? Theme.Colors.focusAccent : Theme.Colors.textTertiary)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .accessibilityHidden(true)
     }
 }
 

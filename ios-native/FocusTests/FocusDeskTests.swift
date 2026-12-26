@@ -32,6 +32,10 @@ final class FocusDeskTests: XCTestCase {
         FocusDesk.decision(initiative, tasks: tasks, events: events, goals: goals, now: now ?? at(10), calendar: calendar)
     }
 
+    /// La hora sale con el reloj del iPhone donde corren las pruebas: de 12 o de 24.
+    private func clock(_ hour: Int) -> String { NotificationCopy.atClock(at(hour), timeZone: calendar.timeZone) }
+    private func hours(_ from: Int, _ to: Int) -> String { NotificationCopy.fromTo(at(from), at(to), timeZone: calendar.timeZone) }
+
     // MARK: Cómo se cuenta cada propuesta
 
     func testEachProposalSaysWhatWhenAndWhy() throws {
@@ -39,13 +43,13 @@ final class FocusDeskTests: XCTestCase {
         let bread = FocusTask(title: "Comprar pan", dueDate: at(0, day: 8)), water = FocusTask(title: "Regar", dueDate: at(0, day: 7))
         let schedule = try XCTUnwrap(decision(proposal(.scheduleTask(taskID: study.id, start: at(15), end: at(16)), .scheduleTask), tasks: [study]))
         XCTAssertEqual(schedule.title, "Estudiar")
-        XCTAssertEqual(schedule.when, "Hoy, de 15:00 a 16:00")
-        XCTAssertEqual(schedule.why, "Vence hoy a las 18:00 y ese rato lo tienes libre.")
+        XCTAssertEqual(schedule.when, "Hoy, \(hours(15, 16))")
+        XCTAssertEqual(schedule.why, "Vence hoy \(clock(18)) y ese rato lo tienes libre.")
         XCTAssertEqual(schedule.slot, DateInterval(start: at(15), end: at(16)))
         XCTAssertNil(decision(proposal(.scheduleTask(taskID: UUID(), start: at(15), end: at(16)), .scheduleTask)), "Sin la tarea no hay nada que decidir")
 
         let habit = try XCTUnwrap(decision(proposal(.addHabit(title: "Entrenar", start: at(20), end: nil, section: .entrenamiento, isReminder: false, reminderOffsets: []), .habit)))
-        XCTAssertEqual([habit.when, habit.why], ["Hoy a las 20:00", "Los martes lo haces a esta hora."])
+        XCTAssertEqual([habit.when, habit.why], ["Hoy \(clock(20))", "Los martes lo haces a esta hora."])
 
         let late = try XCTUnwrap(decision(proposal(.moveTasks(taskIDs: [pay.id], to: at(0)), .moveOverdue), tasks: [pay]))
         XCTAssertEqual([late.title, late.why, late.action], ["Pagar la luz", "Quedó atrasada.", "Pasar a hoy"])
@@ -55,13 +59,13 @@ final class FocusDeskTests: XCTestCase {
 
         let match = FocusEvent(title: "Fútbol", startTime: at(21), endTime: at(22))
         let remind = try XCTUnwrap(decision(proposal(.remind(eventID: match.id, minutes: 30), .eventReminder), events: [match]))
-        XCTAssertEqual([remind.title, remind.when, remind.action], ["Fútbol", "Hoy a las 21:00", "Avisarme 30 min antes"])
+        XCTAssertEqual([remind.title, remind.when, remind.action], ["Fútbol", "Hoy \(clock(21))", "Avisarme 30 min antes"])
         let whys = [[10, 0], [0], []].map { standard in
             FocusDesk.decision(proposal(.remind(eventID: match.id, minutes: 30), .eventReminder), tasks: [], events: [match], goals: [], standardAlerts: standard, now: at(10), calendar: calendar)?.why
         }
         XCTAssertEqual(whys, ["Por ahora te aviso 10 minutos antes.", "Por ahora te aviso a la hora.", "Todavía no tiene aviso."])
         let always = try XCTUnwrap(decision(proposal(.remindAlways(eventID: match.id, minutes: 60), .eventReminder), events: [match]))
-        XCTAssertEqual([always.when, always.why, always.action], ["Hoy a las 21:00", "Se repite: te avisaría siempre 1 hora antes.", "Avisarme siempre"])
+        XCTAssertEqual([always.when, always.why, always.action], ["Hoy \(clock(21))", "Se repite: te avisaría siempre 1 hora antes.", "Avisarme siempre"])
 
         let pill = FocusEvent(title: "Pastilla", startTime: at(8, day: 12), isReminder: true)
         let series = try XCTUnwrap(decision(proposal(.extendSeries(lastID: pill.id), .series, action: "Agregar 2 semanas"), events: [pill]))
@@ -82,7 +86,7 @@ final class FocusDeskTests: XCTestCase {
             return whys(proposal(.scheduleTask(taskID: task.id, start: at(15), end: at(16)), .scheduleTask), [task])
         }
         XCTAssertEqual(whys(due: at(0, day: 13)), ["Puedes adelantarla: ese rato lo tienes libre.", "Es para el viernes y ese rato lo tienes libre."])
-        XCTAssertEqual(whys(due: at(0), at: at(18)), Array(repeating: "Vence hoy a las 18:00 y ese rato lo tienes libre.", count: 2))
+        XCTAssertEqual(whys(due: at(0), at: at(18)), Array(repeating: "Vence hoy \(clock(18)) y ese rato lo tienes libre.", count: 2))
         XCTAssertEqual(whys(due: nil), Array(repeating: "No tiene fecha y ese rato lo tienes libre.", count: 2))
         let study = proposal(.addHabit(title: "Estudiar historia", start: at(16), end: at(17), section: .estudio, isReminder: false, reminderOffsets: []), .study,
                              message: "Tienes «Prueba de historia» el viernes. Hoy tienes libre de 16:00 a 17:00. ¿Te agendo «Estudiar historia»?")
@@ -96,7 +100,7 @@ final class FocusDeskTests: XCTestCase {
         let progress = Goals.Progress(goal: goal, done: [done], skipped: [], planned: [ahead])
         let found = try XCTUnwrap(decision(proposal(.addHabit(title: goal.block, start: at(18, day: 11), end: at(19, day: 11), section: .entrenamiento, isReminder: false, reminderOffsets: []), .goal),
                                            goals: [progress]))
-        XCTAssertEqual(found.when, "Mañana, de 18:00 a 19:00")
+        XCTAssertEqual(found.when, "Mañana, \(hours(18, 19))")
         XCTAssertEqual(found.why, "Esta semana llevas 1 de 3 y tienes 1 en la agenda.")
         XCTAssertEqual(FocusDesk.withoutQuestion("Esta semana llevas 1 de 3. ¿Agendo «Ejercicio»?"), "Esta semana llevas 1 de 3.")
     }
