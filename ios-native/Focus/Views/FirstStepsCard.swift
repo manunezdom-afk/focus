@@ -125,6 +125,8 @@ struct FirstStepsCard<ManualActions: View>: View {
                         if !done { action(for: step) }
                     }
                     .frame(minHeight: 24)
+                    // Con un mínimo a secas, un título de dos líneas ocupaba menos de lo que mide y tocaba la explicación.
+                    .fixedSize(horizontal: false, vertical: true)
                     if isNext {
                         Text(detail(step))
                             .font(.footnote)

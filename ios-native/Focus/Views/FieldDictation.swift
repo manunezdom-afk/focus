@@ -171,9 +171,9 @@ final class FieldDictation: ObservableObject {
     // MARK: El botón del micrófono
 
     /// Un toque empieza y otro termina. Mantenerlo apretado es hablar mientras se aprieta.
-    static let holdStarts: TimeInterval = 0.3, shortestHold: TimeInterval = 0.7
     private var hold: Task<Void, Never>?
-    private var heldSince: TimeInterval?
+    /// `false`: empezó con el dedo puesto, pero todavía puede ser un toque lento.
+    private var isHolding = false
     private var ignoresTap = false
 
     func pressed(_ down: Bool, start: @escaping () -> Void) {
@@ -181,20 +181,25 @@ final class FieldDictation: ObservableObject {
         hold = nil
         if down {
             ignoresTap = false
-            heldSince = nil
+            isHolding = false
             guard phase == .off else { return }
             hold = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(Self.holdStarts * 1_000_000_000))
+                try? await Task.sleep(for: .milliseconds(300))
                 guard !Task.isCancelled, let self, self.phase == .off else { return }
-                self.heldSince = ProcessInfo.processInfo.systemUptime
                 self.ignoresTap = true
                 start()
+                // Un toque lento no es hablar apretando: sigue escuchando. El rato se cuenta de a poco y no con el
+                // reloj: con el iPhone ocupado, soltar se atiende tarde y un toque corto parecía largo.
+                for _ in 0..<7 {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    guard !Task.isCancelled else { return }
+                }
+                self.isHolding = true
             }
-        } else if let since = heldSince {
-            heldSince = nil
-            // Un toque lento no es hablar apretando: sigue escuchando. Con la pregunta de los
-            // permisos en pantalla, soltar tampoco es terminar.
-            guard ProcessInfo.processInfo.systemUptime - since >= Self.shortestHold, !service.isAskingPermission else { return }
+        } else if isHolding {
+            isHolding = false
+            // Con la pregunta de los permisos en pantalla, soltar no es terminar.
+            guard !service.isAskingPermission else { return }
             // Si todavía no escuchaba, lo que dijo no alcanzó a entrar: hay que decírselo.
             let missed = phase == .opening
             stop()

@@ -234,8 +234,7 @@ private struct BirthdayEditor: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(isNew ? "Agregar" : "Cumpleaños")
-            .navigationBarTitleDisplayMode(.inline)
+            .focusSheetTitle(isNew ? "Agregar" : "Cumpleaños")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

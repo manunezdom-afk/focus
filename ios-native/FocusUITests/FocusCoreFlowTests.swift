@@ -56,8 +56,10 @@ class FocusUITestCase: XCTestCase {
         for _ in 0..<6 {
             let frame = button.frame, isBefore = frame.minX < 0
             guard isBefore || frame.maxX > width else { break }
+            // Solo lo que falta para dejarlo al medio, y sin impulso: un tirón largo lo sacaba por el otro lado, una y otra vez.
+            let missing = min(max(width / 2 - frame.midX, 100 - width), width - 100)
             let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: isBefore ? 40 : width - 40, dy: frame.midY))
-            edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: isBefore ? width - 100 : 100 - width, dy: 0)))
+            edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: missing, dy: 0)), withVelocity: .default, thenHoldForDuration: 0.2)
             Thread.sleep(forTimeInterval: 0.6)
         }
         button.tap()
@@ -470,6 +472,12 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.launch()
         XCTAssertTrue(element("today.firstSteps").waitForExistence(timeout: 20))
         XCTAssertEqual(element("today.firstSteps.capture").value as? String, "Pendiente")
+        // En un iPhone chico el título del paso ocupa dos líneas, y tocaba su explicación.
+        let step = app.staticTexts["Guarda lo primero que tengas en mente"].firstMatch
+        let why = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Crea una tarea o un evento a mano'")).firstMatch
+        XCTAssertTrue(why.waitForExistence(timeout: 20))
+        XCTAssertLessThanOrEqual(step.frame.maxY + 4, why.frame.minY, "El título del paso toca su explicación")
+        screenshot("Primeros pasos sin cuenta")
         // Sin cuenta no se ofrecen frases para el asistente: se crea a mano.
         XCTAssertFalse(element("today.firstSteps.example.0").exists)
         XCTAssertTrue(element("today.firstSteps.account.action").exists)

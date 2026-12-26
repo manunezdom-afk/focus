@@ -130,10 +130,13 @@ jobs:
               -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" test-without-building 2>&1 | tee pasos.txt \
               | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE|identifier: '"
           }
+          # El simulador no llegó a arrancar las pruebas: no corrió ninguna (visto en iOS 26.2, 26-12-2026).
+          sin_empezar() { grep -q "failed to initialize for UI testing" pasos.txt && ! grep -q "^Test Case" pasos.txt; }
           # Falló por algo que no es de Focus: este Mac no alcanzó a abrirla, o se cayó la pieza que
           # Xcode mete en la app para probarla (visto en iOS 17.5, 23-12-2026). En un iPhone no existe.
           ajeno() {
             grep -qE "error: .*(background assertion|Failed to (launch|terminate))" pasos.txt && return 0
+            sin_empezar && return 0
             grep -q "crash reports corresponding to unexpected termination" pasos.txt || return 1
             local espera codigo
             for espera in $(seq 1 30); do # el informe puede tardar varios minutos
@@ -150,6 +153,12 @@ jobs:
             [ "$vez" = 1 ] || { xcrun simctl bootstatus "$UDID" -b > /dev/null; xcrun simctl uninstall "$UDID" me.usefocus.app; }
             probar resultado.xcresult $PRUEBAS && continue
             ajeno || exit 1
+            if sin_empezar; then
+              echo "EL SIMULADOR NO ARRANCÓ: se reinicia y se prueba de nuevo"
+              xcrun simctl shutdown "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
+              probar resultado.xcresult $PRUEBAS && continue
+              ajeno && ! sin_empezar || exit 1
+            fi
             [ "$VECES" = 1 ] || continue
             # Se repite solo lo que falló, y ahora tiene que pasar.
             fallidas=$(sed -nE "s/^Test Case '-\[([A-Za-z]+)\.([A-Za-z0-9]+) ([A-Za-z0-9_]+)\]' failed.*/\1\/\2\/\3/p" pasos.txt | sort -u)

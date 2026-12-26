@@ -659,8 +659,7 @@ struct NuevoEventoSheet: View {
                 }
             }
             .scrollDismissesKeyboard(.immediately)
-            .navigationTitle(original == nil ? "Nuevo evento" : "Editar evento")
-            .navigationBarTitleDisplayMode(.inline)
+            .focusSheetTitle(original == nil ? "Nuevo evento" : "Editar evento")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancelar") { dismiss() }

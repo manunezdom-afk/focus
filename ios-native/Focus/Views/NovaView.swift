@@ -1075,7 +1075,8 @@ struct NovaFeedbackView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if store.isNovaTyping {
-                progress
+                // La respuesta llega al mismo lugar: si la espera se desvanece, los dos textos se ven encimados.
+                progress.transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(nil)))
             } else if showLatestReply, store.novaPendingProposal == nil, store.novaErrorMessage == nil,
                       let reply = store.homeReply, reply.id != store.pendingHilanteInitiative?.messageID {
                 replyCard(reply)

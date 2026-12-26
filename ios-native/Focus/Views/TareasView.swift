@@ -363,8 +363,7 @@ struct NuevaTareaSheet: View {
                 }
             }
             .scrollDismissesKeyboard(.immediately)
-            .navigationTitle(original == nil ? "Nueva tarea" : "Editar tarea")
-            .navigationBarTitleDisplayMode(.inline)
+            .focusSheetTitle(original == nil ? "Nueva tarea" : "Editar tarea")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancelar") { dismiss() }

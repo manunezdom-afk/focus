@@ -46,7 +46,8 @@ final class SessionUITests: FocusUITestCase {
         Thread.sleep(forTimeInterval: 0.8)
         let before = rests.value as? String, knob = rests.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
         for distance in [-120.0, 90] {
-            knob.press(forDuration: 0.05, thenDragTo: knob.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            // Se mueve apenas toca, como quien desliza: con el dedo quieto un momento, iOS 17 ya se lo da al interruptor.
+            knob.press(forDuration: 0, thenDragTo: knob.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: .default, thenHoldForDuration: 0.3)
             Thread.sleep(forTimeInterval: 1.2)
             XCTAssertEqual(rests.value as? String, before, "Deslizar cambió los descansos")
         }

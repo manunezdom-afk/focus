@@ -546,8 +546,7 @@ struct ErrandSheet: View {
                         .accessibilityIdentifier("errand.field")
                 } footer: { footer }
             }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .focusSheetTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

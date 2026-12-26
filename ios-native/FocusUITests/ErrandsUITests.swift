@@ -37,8 +37,11 @@ final class ErrandsUITests: FocusUITestCase {
     @discardableResult
     private func reveal(_ element: XCUIElement) -> XCUIElement {
         let bottom = app.textViews["nova.input"].frame.minY - 60, top = app.navigationBars.firstMatch.frame.maxY
-        for _ in 0..<14 where !element.exists || element.frame.maxY > bottom || element.frame.minY < top {
-            scroll(app, down: !(element.exists && element.frame.minY < top))
+        for _ in 0..<14 {
+            let frame = element.exists ? element.frame : nil
+            // Con la letra más grande hay filas más altas que lo que se ve: basta con que llenen la mitad.
+            if let frame, frame.minY >= top && frame.maxY <= bottom || min(frame.maxY, bottom) - max(frame.minY, top) > (bottom - top) / 2 { break }
+            scroll(app, down: !(frame.map { $0.minY < top } ?? false))
         }
         Thread.sleep(forTimeInterval: 0.8)
         return element

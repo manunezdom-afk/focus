@@ -246,8 +246,7 @@ struct PlacePicker: View {
             }
             .background(Theme.Colors.background)
             .tint(Theme.Colors.focusAccent)
-            .navigationTitle(heading)
-            .navigationBarTitleDisplayMode(.inline)
+            .focusSheetTitle(heading)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancelar") { dismiss() }.accessibilityIdentifier("place.cancel")

@@ -9,8 +9,9 @@ struct FocusDeskView: View {
     @ObservedObject private var memory = NovaMemoryStore.shared
     @ObservedObject private var sessions = FocusSessionCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
+    /// Lo que necesita el nombre de una página para que se entienda cuál es.
+    @ScaledMetric(relativeTo: .footnote) private var sourceRoom: CGFloat = 130
     let canAsk: Bool
     /// La respuesta llegó mientras miraba esta página.
     let showsReply: Bool
@@ -202,9 +203,7 @@ struct FocusDeskView: View {
     }
 
     private func finding(_ note: DayNote, canSchedule: Bool) -> some View {
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        let row = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
-        return HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .top, spacing: 14) {
             Image(systemName: note.source == nil ? "text.bubble" : "magnifyingglass")
                 .font(.body).foregroundStyle(Theme.Colors.focusAccent)
                 .iconColumn().padding(.top, 1)
@@ -215,13 +214,16 @@ struct FocusDeskView: View {
                     .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 4)
                     .accessibilityIdentifier("desk.note")
-                row {
-                    if let source = note.source { WebSourceLink(source: source) }
-                    if canSchedule {
-                        if !stacked { Spacer(minLength: 0) }
-                        Button { onAsk(FocusDesk.scheduleRequest(note)) } label: { Text("Agendar").deskPill() }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("desk.note.schedule")
+                // Juntos si el nombre de la página alcanza a leerse; si no, uno debajo del otro.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        if let source = note.source { WebSourceLink(source: source).frame(idealWidth: sourceRoom, maxWidth: .infinity, alignment: .leading) }
+                        else { Spacer(minLength: 0) }
+                        if canSchedule { schedule(note) }
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let source = note.source { WebSourceLink(source: source) }
+                        if canSchedule { schedule(note) }
                     }
                 }
                 NoteOpinionBar(noteID: note.id)
@@ -232,6 +234,12 @@ struct FocusDeskView: View {
         .contextMenu {
             Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) { openURL(HilanteReport.mailURL(for: note.text)) }
         }
+    }
+
+    private func schedule(_ note: DayNote) -> some View {
+        Button { onAsk(FocusDesk.scheduleRequest(note)) } label: { Text("Agendar").deskPill() }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("desk.note.schedule")
     }
 
     // MARK: Sigo de cerca

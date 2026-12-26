@@ -239,6 +239,39 @@ final class HilantePresentationTests: XCTestCase {
         }
     }
 
+    /// Con el iPhone ocupado, soltar se atiende tarde: un toque corto se tomaba por hablar apretando y cortaba el dictado.
+    @MainActor func testAQuickTapOnABusyPhoneKeepsListening() async throws {
+        let screen = try await Screen()
+        func press(blocking seconds: Double) {
+            screen.dictation.pressed(true) {
+                Task { await screen.dictate() }
+                Thread.sleep(forTimeInterval: seconds)
+            }
+        }
+        press(blocking: 0.9)
+        await screen.wait("Empieza con el dedo puesto") { screen.dictation.isActive }
+        screen.dictation.pressed(false) {}
+        screen.dictation.tapped { XCTFail("Ya había empezado") }
+        await screen.wait("Escucha") { screen.dictation.phase == .listening }
+        screen.speaker.say("Mañana a las 10 dentista")
+        XCTAssertEqual(screen.dictation.phase, .listening, "Un toque corto no lo corta")
+        screen.dictation.tapped {}
+        screen.speaker.say("Mañana a las 10 dentista", final: true)
+        XCTAssertEqual(screen.dictation.phase, .off, "Otro toque lo termina")
+        screen.expect("Mañana a las 10 dentista")
+        // Hablar apretando sigue terminando al soltar.
+        press(blocking: 0)
+        await screen.wait("Escucha con el dedo puesto") { screen.dictation.phase == .listening }
+        try await Task.sleep(for: .seconds(1.2))
+        screen.speaker.say("con Ana")
+        screen.dictation.pressed(false) {}
+        XCTAssertEqual(screen.dictation.phase, .finishing, "Al soltar deja de escuchar")
+        screen.speaker.say("con Ana", final: true)
+        XCTAssertEqual(screen.dictation.phase, .off)
+        screen.expect("Mañana a las 10 dentista, con Ana")
+        screen.close()
+    }
+
     /// Un mensaje que vuelve al campo, o el que pone un ejemplo, se sigue escribiendo por el final.
     @MainActor func testWhatFocusPutsInTheFieldIsContinuedAtItsEnd() async throws {
         for changes in [false, true] {
@@ -610,7 +643,7 @@ final class HilantePresentationTests: XCTestCase {
         func start() { screen.dictation.start(in: screen.field.text) { _ in } }
         screen.dictation.pressed(true, start: start)
         await screen.wait("Mantenerlo apretado empieza") { screen.dictation.phase == .opening }
-        try await Task.sleep(for: .seconds(FieldDictation.shortestHold + 0.1))
+        try await Task.sleep(for: .seconds(1.5))
         XCTAssertEqual(screen.dictation.phase, .opening)
         screen.dictation.pressed(false, start: start)
         screen.dictation.tapped(start: start)

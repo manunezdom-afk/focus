@@ -913,8 +913,9 @@ struct MiDiaView: View {
                 eventDetails(event, widestHour: widestHour, overdue: overdue, featured: featured, inList: inList)
                 if featured && !huge { ActivityArtView(art: event.art, tint: event.artColor, size: 36) }
             }
-            // Todo el ancho de la tarjeta: al lado del dibujo se partía en dos líneas.
-            if let countdown { EventCountdownView(countdown: countdown) }
+            // En la tarjeta grande usa todo el ancho: al lado del dibujo se partía en dos líneas. En la lista con
+            // letra grande va debajo del nombre, no del dibujo.
+            if let countdown { EventCountdownView(countdown: countdown).padding(.leading, inList || featured || huge ? 0 : 42) }
             if featured { reminderCheck(event).padding(.leading, -10) }
         }.fixedSize(horizontal: false, vertical: true)
         .padding(featured ? 22 : 12)
@@ -942,7 +943,7 @@ struct MiDiaView: View {
     private func eventDetails(_ event: FocusEvent, widestHour: Date?, overdue: Bool, featured: Bool, inList: Bool) -> some View {
         // Con letra grande, la hora al lado le quitaba el espacio al título y en un
         // iPhone chico partía las palabras: va arriba.
-        let layout = inList ? AnyLayout(HStackLayout(alignment: .top, spacing: 14)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+        let layout = inList ? AnyLayout(HStackLayout(alignment: .top, spacing: 14)) : AnyLayout(VStackLayout(alignment: .leading, spacing: featured ? 12 : 2))
         return layout {
             VStack(alignment: .leading, spacing: 4) {
                 ZStack(alignment: .leading) {

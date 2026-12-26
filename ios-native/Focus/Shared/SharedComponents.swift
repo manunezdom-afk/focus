@@ -686,6 +686,17 @@ struct FocusListLook: ViewModifier {
 }
 
 extension View {
+    /// El título de una hoja con un botón a cada lado. Si no cabe entre los dos se achica un poco: el del iPhone se corta.
+    func focusSheetTitle(_ title: String) -> some View {
+        navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(title).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
+    }
+
     /// Una hoja que no llena la pantalla. Sin este fondo, desde iOS 26 es de vidrio y las filas quedan grises.
     func focusPartialSheet(_ heights: Set<PresentationDetent>) -> some View {
         presentationDetents(heights).presentationBackground(Theme.Colors.background)

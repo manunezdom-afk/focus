@@ -85,7 +85,8 @@ final class LateDayUITests: FocusUITestCase {
         shot("Hoy, ordenado")
         XCTAssertFalse(element("today.lateDay").exists, "Ya no hay nada atrasado")
         element("today.undo").tap()
-        wait("today.lateDay")
+        // En un iPhone chico queda más abajo.
+        _ = reach("today.lateDay", until: 0.72)
         shot("Hoy, como estaba")
     }
 
