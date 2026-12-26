@@ -55,7 +55,7 @@ final class RepeatUITests: FocusUITestCase {
     private func flip(_ id: String, _ line: UInt = #line) {
         let toggle = row(id, line)
         let before = toggle.value as? String
-        (toggle.switches.firstMatch.exists ? toggle.switches.firstMatch : toggle).tap()
+        tapSwitch(toggle)
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in toggle.value as? String != before }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 15), .completed, id, line: line)
     }
@@ -189,6 +189,9 @@ final class RepeatUITests: FocusUITestCase {
         openTab("Focus", in: app)
         XCTAssertTrue(app.staticTexts["Se repite: te avisaría siempre 30 minutos antes."].waitForExistence(timeout: 20), app.debugDescription)
         shot("La pregunta en Focus")
+        // En un iPhone chico el botón queda detrás de la barra de escribir.
+        let yes = app.buttons["desk.accept"].firstMatch, bar = app.textViews["nova.input"].firstMatch
+        for _ in 0..<4 where yes.frame.maxY > bar.frame.minY - 16 { scroll(app); Thread.sleep(forTimeInterval: 0.6) }
         tap("Avisarme siempre")
         XCTAssertTrue(app.staticTexts["Aviso puesto para «Clase de yoga»"].waitForExistence(timeout: 20), app.debugDescription)
         shot("Aviso puesto")

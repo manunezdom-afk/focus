@@ -45,6 +45,14 @@ class FocusUITestCase: XCTestCase {
         at(down ? 0.52 : 0.24).press(forDuration: 0.05, thenDragTo: at(down ? 0.24 : 0.52), withVelocity: .default, thenHoldForDuration: 0.1)
     }
 
+    /// El interruptor mismo, no el medio de su fila. Hasta iOS 18 el de Focus es propio y el de adentro no tiene posición:
+    /// se toca donde se ve.
+    func tapSwitch(_ toggle: XCUIElement) {
+        let knob = toggle.switches.firstMatch
+        if knob.exists, !knob.frame.isEmpty { return knob.tap() }
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -26, dy: 0)).tap()
+    }
+
     /// En la semana de Agenda, el día que está a tantos de hoy.
     func openDay(_ days: Int, in app: XCUIApplication, line: UInt = #line) {
         let calendar = Calendar.current

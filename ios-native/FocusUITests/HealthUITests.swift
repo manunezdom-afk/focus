@@ -40,7 +40,7 @@ final class HealthUITests: FocusUITestCase {
         let toggle = app.switches["health.toggle"]
         XCTAssertEqual(toggle.value as? String, "0")
         shot("Salud, apagado")
-        toggle.switches.firstMatch.tap()
+        tapSwitch(toggle)
         let summary = element("health.summary")
         XCTAssertTrue(summary.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(summary.label.hasPrefix("Anoche dormiste siete horas y cuarto; lo tuyo son siete horas y media."), summary.label)

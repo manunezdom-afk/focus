@@ -55,7 +55,7 @@ struct QuietDayView: View {
             if let choice {
                 DecisionCard(choice: choice, surface: "today", onMove: { onMove(choice) }) { resolve(choice, accepting: $0) }
                     .id(choice.id)
-                    .transition(.opacity)
+                    .transition(.givesItsPlace)
             } else {
                 Color.clear.frame(height: 1)
             }

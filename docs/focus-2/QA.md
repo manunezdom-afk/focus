@@ -57,6 +57,21 @@ Capturas reales del simulador: [onboarding](qa/onboarding.png), [Hoy vacío](qa/
 
 Pantalla pequeña: [teclado](qa/small-nova-keyboard.png), [correo inválido](qa/small-login-error.png), [modo oscuro](qa/small-dark.png), [texto grande](qa/small-large-text.png), [voz denegada](qa/voice-denied.png), [notificaciones denegadas](qa/notifications-denied.png).
 
+### Mirar un movimiento cuadro por cuadro
+
+Una prueba que pasa no ve dos textos encimados durante un cuarto de segundo. Para verlos se graba el simulador mientras una prueba de pantalla hace el gesto (con `typeText`: escribiendo desde fuera, el teclado en pantalla no sale) y se miran los cuadros:
+
+```bash
+# En otra terminal, mientras corre la prueba. Se termina con Ctrl-C.
+xcrun simctl io <udid> recordVideo --codec h264 gesto.mov
+# Cuándo cambia algo.
+ffmpeg -i gesto.mov -vf "select='gt(scene,0.0012)',showinfo" -f null - 2>&1 | grep -oE "pts_time:[0-9.]+"
+# Todos los cuadros de ese rato en una imagen.
+ffmpeg -i gesto.mov -vf "select='between(t,24.3,25.3)',scale=170:-1,tile=12x4" -fps_mode passthrough -frames:v 1 cuadros.png
+```
+
+Con `-ss` los cuadros salen corridos: los tiempos de esas grabaciones a veces retroceden, y a veces falta un cuadro. Si algo parece salir de golpe, se confirma desde dentro de la app: un `CADisplayLink` que en cada cuadro lee la opacidad de las capas (`layer.presentation()`) dice si hubo un fundido o no. Así se supo que una hoja abierta desde una pestaña no anima lo que entra. Conviene mirar cada gesto dos veces seguidas, la segunda con algo ya en pantalla: así aparecieron los de la build 107.
+
 ## Límites comprobados y pendientes externos
 
 - La cola de sincronización y el borrado de cuenta se probaron con transportes/servidores simulados. Falta validar con cuentas de prueba autorizadas y el esquema desplegado.

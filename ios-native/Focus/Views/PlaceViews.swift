@@ -155,7 +155,7 @@ struct PlaceAlertFields: View {
                 Picker("Lugar", selection: $draft.place) {
                     ForEach(names, id: \.self) { Text($0).tag($0) }
                 }
-                .pickerStyle(.menu)
+                .readablePicker()
                 .accessibilityIdentifier("task.place.name")
                 if let known {
                     if let address = known.address {
@@ -204,8 +204,12 @@ struct PlacePicker: View {
     @EnvironmentObject private var store: FocusDataStore
     @StateObject private var finder = PlaceFinder()
     @State private var title: String
+    /// El nombre que puso Focus al elegir: si elige otro lugar, cambia con él. El que escribió la persona no se toca.
+    @State private var suggested = ""
     @State private var query: String
     @State private var chosen: PlaceFinder.Found?
+    /// Ya pasó de buscar al mapa, o al revés: la primera página llega con la hoja y las demás se animan.
+    @State private var hasTurned = false
     @State private var camera = MapCameraPosition.automatic
     /// Cuántos metros caben de arriba abajo en el mapa.
     @State private var height: Double = 700
@@ -241,10 +245,11 @@ struct PlacePicker: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let chosen { confirm(chosen) } else { search }
+            ZStack {
+                if let chosen { confirm(chosen).turnedPage("mapa", arrives: hasTurned) } else { search.turnedPage("buscar", arrives: hasTurned) }
             }
-            .background(Theme.Colors.background)
+            // Hasta abajo aunque esté el teclado: al bajarlo se veía un rato el blanco de la hoja.
+            .background { Theme.Colors.background.ignoresSafeArea() }
             .tint(Theme.Colors.focusAccent)
             .focusSheetTitle(heading)
             .toolbar {
@@ -356,7 +361,7 @@ struct PlacePicker: View {
                         .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 14))
                         .accessibilityIdentifier("place.name")
                 }
-                Button { withAnimation(.easeOut(duration: 0.2)) { chosen = nil } } label: { Text("Buscar otro").focusTapTarget() }
+                Button(action: searchAgain) { Text("Buscar otro").focusTapTarget() }
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("place.change")
             }
@@ -392,12 +397,20 @@ struct PlacePicker: View {
         .accessibilityIdentifier("place.map")
     }
 
+    private func searchAgain() {
+        // Eligió antes de que llegaran (por ejemplo, «Estoy ahí ahora»): se buscan de nuevo.
+        if finder.state == .idle { finder.search(query) }
+        hasTurned = true
+        withAnimation(.easeOut(duration: 0.2)) { chosen = nil }
+    }
+
     private func choose(_ item: PlaceFinder.Found) {
         isWriting = false
-        finder.clear()
+        finder.stop()
         camera = Self.around(item.coordinate)
-        if name == nil, cleanTitle.isEmpty { title = item.name }
+        if name == nil, cleanTitle.isEmpty || title == suggested { (title, suggested) = (item.name, item.name) }
         HapticManager.shared.tick()
+        hasTurned = true
         withAnimation(.easeOut(duration: 0.2)) { chosen = item }
     }
 

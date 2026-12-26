@@ -481,6 +481,50 @@ private struct TitleBarsFollowTheme: ViewModifier {
     }
 }
 
+extension AnyTransition {
+    /// Para lo que deja su lugar a otra cosa: llega suave y se va de inmediato. Si se desvaneciera, los dos textos
+    /// se verían encimados.
+    static var givesItsPlace: AnyTransition { .asymmetric(insertion: .opacity, removal: .opacity.animation(nil)) }
+
+    /// Una página que cambia por otra en el mismo lugar: la que estaba se va primero y la nueva llega después. Con las dos
+    /// a la vez, sus letras se cruzaban.
+    static func page(from arrival: AnyTransition = .identity) -> AnyTransition {
+        .asymmetric(insertion: arrival.combined(with: .opacity.animation(.easeOut(duration: 0.24).delay(0.1))),
+                    removal: .opacity.animation(.easeOut(duration: 0.12)))
+    }
+}
+
+/// La página que llega a una hoja donde había otra, animada con su propio estado y no con `.transition`: en una hoja con
+/// `NavigationStack` que se abre desde una pestaña, iOS 26 no anima lo que entra y la página salía de golpe.
+private struct TurnedPage: ViewModifier {
+    let shift: CGFloat
+    @State private var isHere: Bool
+
+    init(arrives: Bool, shift: CGFloat) {
+        self.shift = shift
+        _isHere = State(initialValue: !arrives)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isHere ? 1 : 0)
+            .offset(x: isHere ? 0 : shift)
+            .onAppear {
+                guard !isHere else { return }
+                withAnimation(.easeOut(duration: 0.24).delay(0.1)) { isHere = true }
+            }
+    }
+}
+
+extension View {
+    /// Lo mismo que `.transition(.page())`, para las páginas de una hoja. `arrives` es falso en la primera: llega con la hoja.
+    func turnedPage<ID: Hashable>(_ id: ID, arrives: Bool, from shift: CGFloat = 0) -> some View {
+        modifier(TurnedPage(arrives: arrives, shift: shift))
+            .id(id)
+            .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.12))))
+    }
+}
+
 /// En iOS 18, dentro de una hoja, deslizar partiendo sobre un botón también lo aprieta: al bajar en Ajustes se abría la
 /// fila de abajo del dedo (developer.apple.com/forums/thread/763436). Pasa con `ScrollView`, no con las listas, y en
 /// iOS 17 y 26 está bien. Un toque propio junto al del botón lo corrige: medido en iOS 18.6 con botones y enlaces.

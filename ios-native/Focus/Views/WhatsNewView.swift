@@ -77,9 +77,9 @@ struct WhatsNewView: View {
         NavigationStack(path: $path) {
             ZStack {
                 if greets {
-                    hello.transition(reduceMotion ? .opacity : .scale(scale: 1.12).combined(with: .opacity))
+                    hello.transition(.page())
                 } else {
-                    tour.transition(reduceMotion ? .opacity : .offset(y: 40).combined(with: .opacity))
+                    tour.transition(reduceMotion ? .opacity : .page(from: .offset(y: 40)))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

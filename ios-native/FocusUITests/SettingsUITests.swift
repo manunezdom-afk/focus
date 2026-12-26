@@ -68,6 +68,8 @@ final class SettingsUITests: FocusUITestCase {
                 let knob = reminders.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5))
                 knob.press(forDuration: still, thenDragTo: knob.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: .default, thenHoldForDuration: 0.3)
                 Thread.sleep(forTimeInterval: 1)
+                // En un iPhone chico la fila se fue de la pantalla: se vuelve a ella, por fuera de los interruptores, para mirarla.
+                for _ in 0..<4 where !reminders.exists { scroll(app, down: false); Thread.sleep(forTimeInterval: 0.6) }
                 XCTAssertEqual(reminders.value as? String, before, "Deslizar \(distance) tras \(still) s lo cambió")
             }
         }
@@ -316,6 +318,29 @@ final class SettingsUITests: FocusUITestCase {
         shot("Eliminar la cuenta pide escribirlo")
         app.alerts.buttons["Cancelar"].tap()
         XCTAssertTrue(element("settings.deleteAccount").waitForExistence(timeout: 20))
+    }
+
+    /// Con la letra muy grande un menú corta lo elegido: se elige en otra página, que vuelve sola a la que estaba.
+    func testWithTheLargestTextAChoiceOpensItsPage() {
+        launch(["--birthday-preview=9", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        openSettings(in: app)
+        for (row, title, choice, option) in [("settings.birthdays", "Cumpleaños", "birthdays.lead", "2 semanas antes"), ("settings.alerts", "Avisos", "settings.eventAlerts", "Solo si lo pido")] {
+            openRow(row, in: app)
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 20), app.debugDescription)
+            openRow(choice, in: app)
+            let wanted = app.buttons[option].firstMatch
+            XCTAssertTrue(wanted.waitForExistence(timeout: 20), app.debugDescription)
+            shot("\(title), para elegir")
+            wanted.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 20), "No volvió a \(title)\n" + app.debugDescription)
+            let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let row = self.element(choice)
+                return row.exists && (row.label + " " + (row.value as? String ?? "")).contains(option)
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 20), .completed, app.debugDescription)
+            shot("\(title), elegido")
+            backToSettings(in: app)
+        }
     }
 
     func testInDarkAndWithTheLargestText() {

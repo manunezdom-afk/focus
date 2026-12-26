@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 107, note: "Cuando me pides algo, lo que enviaste se va de la barra al instante y la respuesta aparece en su lugar, sin montarse sobre lo demás: en Hoy, en Tareas, en Agenda y en la conversación. Las páginas cambian sin que sus letras se crucen. Al elegir un lugar, «Buscar otro» te deja la lista que ya había encontrado. Y con la letra grande del iPhone, el día, la hora y el aviso de un evento se leen enteros."),
         Release(build: 106, note: "Cuando algo se repite, te pregunto una vez si quieres que te avise antes, y tu respuesta vale para siempre. Si dices que no, no insisto. Para lo que se hace en el momento, como regar las plantas o pagar una cuenta, ya no lo ofrezco. Además, al bajar por una página, pasar el dedo por encima de un interruptor no lo cambia."),
         Release(build: 105, note: "Con el iPhone ocupado, un toque corto en el micrófono ya no corta tu dictado. En la conversación, la respuesta ya no sale encima de «Preparando tu respuesta…». Y con la letra grande, los títulos y los nombres de las páginas se leen enteros."),
         Release(build: 104, note: "El camino del sol y el de la luna ya no se borran al salir de Hoy y volver, y sus horas se leen mejor. Con la letra grande del iPhone, los botones se leen enteros: «Agendar» ya no se parte en dos."),

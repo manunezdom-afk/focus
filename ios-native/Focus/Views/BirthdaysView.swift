@@ -102,7 +102,7 @@ struct BirthdaysView: View {
             Picker("Te aviso", selection: Binding(get: { store.birthdayBook.leadDays }, set: { store.setBirthdayLead($0) })) {
                 ForEach(Birthdays.leads, id: \.self) { Text(Birthdays.leadLabel($0)).tag($0) }
             }
-            .pickerStyle(.menu)
+            .readablePicker()
             .accessibilityIdentifier("birthdays.lead")
             if store.notificationsDenied, store.birthdayBook.leadDays >= 0 {
                 Button("Permitir avisos en Ajustes del iPhone") {

@@ -282,7 +282,7 @@ struct HilanteTextInput: UIViewRepresentable {
                 if !self.parent.focused {
                     // Al cerrarse, el teclado corrige la última palabra. Si el texto ya cambió
                     // por otro lado (se envió), esa corrección llega tarde y lo devolvería.
-                    view.isWriting = view.text != self.parent.text
+                    view.isWriting = self.parent.text.isEmpty || view.text != self.parent.text
                     if view.isFirstResponder { view.resignFirstResponder() }
                     view.isWriting = false
                 }
@@ -383,6 +383,18 @@ struct HilanteTextInput: UIViewRepresentable {
             isClosing = true
             defer { isClosing = false }
             return super.resignFirstResponder()
+        }
+
+        /// Lo escrito se envió: se va en ese mismo cuadro, no cuando termina de cerrarse el teclado.
+        func clear() {
+            guard !isDictating, !text.isEmpty else { return }
+            isWriting = true
+            defer { isWriting = false }
+            unmarkText()
+            finishDrying()
+            text = ""
+            undoManager?.removeAllActions()
+            refreshLayout()
         }
 
         // MARK: Tocar el texto mientras se dicta
@@ -622,6 +634,8 @@ struct HilanteLivingMark: View {
             }
         }
         .frame(width: size, height: size)
+        // Se dibuja de nuevo en cada cuadro: si su tarjeta se mueve con una animación, va con ella y no la espera en el final.
+        .geometryGroup()
         .animation(moving ? .easeOut(duration: 0.22) : nil, value: energy)
         .animation(moving ? .easeInOut(duration: 0.22) : nil, value: phase)
         .onGeometryChange(for: Bool.self) { geometry in

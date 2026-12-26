@@ -85,15 +85,6 @@ extension View {
     func settingsPage(_ title: String) -> some View { modifier(SettingsPageStyle(title: title)) }
 }
 
-/// Con la letra muy grande, el menú corta lo elegido: ahí se elige en otra página.
-private struct ReadablePicker: ViewModifier {
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    func body(content: Content) -> some View {
-        if typeSize.isAccessibilitySize { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
-    }
-}
-
 @MainActor
 private func openPhoneSettings(_ openURL: OpenURLAction) {
     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -511,7 +502,7 @@ struct WritingSettings: View {
                 )) {
                     ForEach(AdviceTopic.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                .modifier(ReadablePicker())
+                .readablePicker()
                 .accessibilityIdentifier("settings.adviceTopic")
                 Picker(selection: Binding(
                     get: { store.settings.adviceInterest },
@@ -524,7 +515,7 @@ struct WritingSettings: View {
                 } label: {
                     SettingsLabel("Prepararte para", "Una idea 45 minutos antes de empezar")
                 }
-                .modifier(ReadablePicker())
+                .readablePicker()
                 .accessibilityIdentifier("settings.adviceInterest")
             }
         } header: {
@@ -689,7 +680,7 @@ struct AlertSettings: View {
                 )) {
                     ForEach(EventAlertStyle.allCases) { Text($0.label).tag($0) }
                 }
-                .modifier(ReadablePicker())
+                .readablePicker()
                 .accessibilityIdentifier("settings.eventAlerts")
             }
         } header: {
@@ -740,17 +731,19 @@ struct AlertSettings: View {
             .disabled(changingSummary || isAsking)
             .accessibilityIdentifier("settings.morningSummary")
             if store.settings.morningSummaryOn {
-                DatePicker("Hora", selection: Binding(
-                    get: { time(store.morningSummaryTime) },
-                    set: { date in
-                        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-                        let minutes = MorningSummary.clamp((parts.hour ?? 8) * 60 + (parts.minute ?? 0))
-                        guard minutes != store.morningSummaryTime else { return }
-                        store.updateSettings { $0.morningSummaryMinutes = minutes }
-                    }
-                ), in: time(MorningSummary.allowedMinutes.lowerBound)...time(MorningSummary.allowedMinutes.upperBound),
-                   displayedComponents: .hourAndMinute)
-                .accessibilityIdentifier("settings.morningSummaryTime")
+                DateRow("Hora") {
+                    DatePicker("Hora", selection: Binding(
+                        get: { time(store.morningSummaryTime) },
+                        set: { date in
+                            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                            let minutes = MorningSummary.clamp((parts.hour ?? 8) * 60 + (parts.minute ?? 0))
+                            guard minutes != store.morningSummaryTime else { return }
+                            store.updateSettings { $0.morningSummaryMinutes = minutes }
+                        }
+                    ), in: time(MorningSummary.allowedMinutes.lowerBound)...time(MorningSummary.allowedMinutes.upperBound),
+                       displayedComponents: .hourAndMinute)
+                    .accessibilityIdentifier("settings.morningSummaryTime")
+                }
             }
         } header: {
             Text("Al empezar el día")

@@ -44,7 +44,7 @@ final class PlaceUITests: FocusUITestCase {
     /// Un interruptor de la hoja, no el medio de su fila.
     private func flip(_ id: String, _ line: UInt = #line) {
         let toggle = reach(id, until: 0.94, line), before = toggle.value as? String
-        (toggle.switches.firstMatch.exists ? toggle.switches.firstMatch : toggle).tap()
+        tapSwitch(toggle)
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in toggle.value as? String != before }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 15), .completed, id, line: line)
     }
@@ -86,6 +86,11 @@ final class PlaceUITests: FocusUITestCase {
         shot("Lo que encontró")
         element("place.result.1").tap()
         wait("place.save")
+        // «Buscar otro» vuelve a lo que ya había encontrado.
+        reach("place.change").tap()
+        wait("place.result.0")
+        element("place.result.1").tap()
+        wait("place.save")
         Thread.sleep(forTimeInterval: 1.5)
         shot("En el mapa")
         XCTAssertEqual(element("place.address").label, "Avenida Principal 1230, La Serena")
@@ -111,6 +116,23 @@ final class PlaceUITests: FocusUITestCase {
         wait("places.row.Casa")
         element("places.row.Casa").tap()
         wait("place.save")
+        element("place.cancel").tap()
+        wait("places.add")
+
+        // Uno nuevo: si se arrepiente y elige otro, el nombre cambia con él.
+        element("places.add").tap()
+        wait("place.query")
+        element("place.query").tap()
+        element("place.query").typeText("Principal")
+        wait("place.result.0")
+        element("place.result.0").tap()
+        wait("place.save")
+        XCTAssertEqual(element("place.name").value as? String, "Avenida Principal 123")
+        reach("place.change").tap()
+        wait("place.result.1")
+        element("place.result.1").tap()
+        wait("place.save")
+        XCTAssertEqual(element("place.name").value as? String, "Avenida Principal 1230")
         element("place.cancel").tap()
         wait("places.add")
     }

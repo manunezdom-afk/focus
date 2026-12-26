@@ -23,6 +23,9 @@ struct KnowMeView: View {
 
     @State private var pages: [Page] = []
     @State private var index = 0
+    @State private var goesBack = false
+    /// Ya cambió de página: la primera llega con la hoja y las demás se animan.
+    @State private var hasTurned = false
     @State private var chosen: Set<String> = []
     @State private var own = ""
     @State private var wake = Self.time(7, 30)
@@ -59,11 +62,11 @@ struct KnowMeView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            ZStack {
                 if !store.settings.novaMemoryEnabled { memoryOff }
                 else if pages.isEmpty { Color.clear }
-                else if page == .end { ending }
-                else { question.id(page) }
+                else if page == .end { ending.turnedPage(page, arrives: hasTurned) }
+                else { question.turnedPage(page, arrives: hasTurned, from: reduceMotion ? 0 : goesBack ? -40 : 40) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { FocusAmbientBackground() }
@@ -148,7 +151,6 @@ struct KnowMeView: View {
         .scrollDismissesKeyboard(.interactively)
         // El campo va fuera de lo que se desliza: dentro, iOS 26 se traba al escribir.
         .safeAreaInset(edge: .bottom, spacing: 0) { answerBar }
-        .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
     }
 
     private var title: String {
@@ -225,11 +227,15 @@ struct KnowMeView: View {
 
     private var rhythm: some View {
         VStack(spacing: 0) {
-            DatePicker("Me levanto", selection: $wake, displayedComponents: .hourAndMinute)
-                .frame(minHeight: 52).accessibilityIdentifier("know.wake")
+            DateRow("Me levanto") {
+                DatePicker("Me levanto", selection: $wake, displayedComponents: .hourAndMinute).accessibilityIdentifier("know.wake")
+            }
+            .padding(.vertical, 8).frame(minHeight: 52)
             FocusDivider()
-            DatePicker("Me duermo", selection: $sleep, displayedComponents: .hourAndMinute)
-                .frame(minHeight: 52).accessibilityIdentifier("know.sleep")
+            DateRow("Me duermo") {
+                DatePicker("Me duermo", selection: $sleep, displayedComponents: .hourAndMinute).accessibilityIdentifier("know.sleep")
+            }
+            .padding(.vertical, 8).frame(minHeight: 52)
         }
         .padding(.horizontal, 16)
         .focusPanel()
@@ -401,6 +407,7 @@ struct KnowMeView: View {
 
     private func move(to target: Int) {
         writing = false
+        (goesBack, hasTurned) = (target < index, true)
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { index = target }
         prepare()
     }

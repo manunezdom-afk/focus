@@ -713,8 +713,10 @@ struct SlotSheet: View {
                     }
                 }
                 Section("Otro momento") {
-                    DatePicker("Día y hora", selection: $chosen, in: NovaResponder.referenceNow..., displayedComponents: [.date, .hourAndMinute])
-                        .accessibilityIdentifier("desk.picker")
+                    DateRow("Día y hora") {
+                        DatePicker("Día y hora", selection: $chosen, in: NovaResponder.referenceNow..., displayedComponents: [.date, .hourAndMinute])
+                            .accessibilityIdentifier("desk.picker")
+                    }
                     Button("Agendar a esa hora") { onPick(DateInterval(start: chosen, duration: duration)) }
                         .disabled(chosen <= NovaResponder.referenceNow)
                         .accessibilityIdentifier("desk.pick")

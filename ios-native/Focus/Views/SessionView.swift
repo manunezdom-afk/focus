@@ -11,6 +11,8 @@ struct SessionSheet: View {
     let draft: SessionDraft
     /// La última que se vio: al tocar «Listo» se olvida, y la hoja no puede volver al principio mientras se cierra.
     @State private var last: FocusSession?
+    /// La primera página llega con la hoja; las que siguen se animan.
+    @State private var isOpen = false
 
     private var session: FocusSession? { store.focusSession ?? last }
 
@@ -19,12 +21,12 @@ struct SessionSheet: View {
             ZStack {
                 if let session {
                     if session.endedAt == nil {
-                        SessionRunning(session: session).transition(.opacity)
+                        SessionRunning(session: session).turnedPage("corre", arrives: isOpen)
                     } else {
-                        SessionDone(session: session, onLeave: leave).transition(.opacity)
+                        SessionDone(session: session, onLeave: leave).turnedPage("termina", arrives: isOpen)
                     }
                 } else {
-                    SessionStart(draft: draft).transition(.opacity)
+                    SessionStart(draft: draft).turnedPage("empezar", arrives: isOpen)
                 }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: session?.endedAt == nil)
@@ -40,6 +42,7 @@ struct SessionSheet: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .tint(Theme.Colors.focusAccent)
+        .onAppear { isOpen = true }
         .onChange(of: sessions.session, initial: true) { _, _ in if let session = store.focusSession { last = session } }
     }
 
@@ -106,7 +109,7 @@ private struct SessionStart: View {
         HStack(spacing: 12) {
             let art = ActivityArt.of(title, kind: "foco")
             Image(systemName: title.isEmpty ? "timer" : art.symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent).iconColumn(26).accessibilityHidden(true)
-            TextField(dynamicTypeSize.isAccessibilitySize ? "Estudiar, leer…" : "Estudiar, leer, un informe…", text: $title, axis: .vertical)
+            TextField(dynamicTypeSize >= .xxxLarge ? "Estudiar, leer…" : "Estudiar, leer, un informe…", text: $title, axis: .vertical)
                 .lineLimit(1...3)
                 .focused($isWriting)
                 .submitLabel(.done)
@@ -492,7 +495,7 @@ struct SessionCard: View {
                         }
                         VStack(alignment: .leading, spacing: 3) {
                             Text(isOver ? "Terminaste" : session.title).font(.headline).foregroundStyle(Theme.Colors.textPrimary).lineLimit(isLarge ? 4 : 2)
-                            Text(detail(timeline.date)).font(.subheadline).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary).lineLimit(isLarge ? 4 : 2)
+                            Text(detail(timeline.date)).font(.subheadline).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary).lineLimit(isLarge ? 4 : 3)
                         }
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)

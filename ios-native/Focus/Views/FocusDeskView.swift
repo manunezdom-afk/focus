@@ -157,8 +157,7 @@ struct FocusDeskView: View {
             }
             DecisionCard(choice: choices[index], surface: "desk", onMove: { movingHour = choices[index] }) { resolve(choices[index], accepting: $0) }
                 .id(choices[index].id)
-                .transition(reduceMotion ? .opacity : .asymmetric(
-                    insertion: .offset(x: 40).combined(with: .opacity), removal: .offset(x: -40).combined(with: .opacity)))
+                .transition(reduceMotion ? .opacity : .page(from: .offset(x: 40)))
         }
     }
 

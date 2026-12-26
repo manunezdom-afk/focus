@@ -643,6 +643,57 @@ struct ValueRow: View {
     }
 }
 
+/// Un día o una hora con su nombre al lado; si no caben los dos, el nombre va arriba. Con letra grande, en un iPhone chico
+/// el del sistema partía «Inicio» letra por letra.
+struct DateRow<Choice: View>: View {
+    let name: String
+    /// El nombre más largo de las filas que van juntas: así se acomodan todas de la misma forma.
+    let longest: String
+    let choice: Choice
+
+    init(_ name: String, longest: String? = nil, @ViewBuilder choice: () -> Choice) {
+        (self.name, self.longest, self.choice) = (name, longest ?? name, choice())
+    }
+
+    var body: some View {
+        BesideOrAbove {
+            Text(longest).hidden().overlay(alignment: .leading) { Text(name).frame(maxWidth: .infinity, alignment: .leading) }
+            choice.labelsHidden()
+        }
+    }
+}
+
+/// Dos cosas, una a cada lado; si no caben, la primera arriba de la otra. Son las mismas vistas de las dos formas: un
+/// calendario abierto no se cierra si cambia el ancho de lo elegido.
+private struct BesideOrAbove: Layout {
+    private static let gap: CGFloat = 12, lift: CGFloat = 6
+
+    private func areBeside(_ width: CGFloat, _ parts: Subviews) -> Bool {
+        parts.reduce(0) { $0 + $1.sizeThatFits(.unspecified).width } + Self.gap <= width
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let whole = subviews.map { $0.sizeThatFits(.unspecified) }
+        guard let width = proposal.width, width.isFinite else {
+            return CGSize(width: whole.reduce(0) { $0 + $1.width } + Self.gap, height: whole.map(\.height).max() ?? 0)
+        }
+        guard !areBeside(width, subviews) else { return CGSize(width: width, height: whole.map(\.height).max() ?? 0) }
+        return CGSize(width: width, height: subviews.reduce(0) { $0 + $1.sizeThatFits(ProposedViewSize(width: width, height: nil)).height } + Self.lift)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let name = subviews.first, let choice = subviews.last else { return }
+        if areBeside(bounds.width, subviews) {
+            name.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+            choice.place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+        } else {
+            let row = ProposedViewSize(width: bounds.width, height: nil)
+            name.place(at: bounds.origin, proposal: row)
+            choice.place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading, proposal: row)
+        }
+    }
+}
+
 /// Un formulario de Focus, igual en toda la app: las filas del color de las tarjetas (en oscuro, el iPhone las pinta de
 /// un gris que no calza con el resto), el fondo de Focus y un título que no se mezcla con lo que pasa por debajo.
 struct FocusForm<Content: View>: View {
@@ -686,7 +737,19 @@ struct FocusListLook: ViewModifier {
     }
 }
 
+/// Con la letra muy grande, el menú corta lo elegido: ahí se elige en otra página. Va dentro de un `NavigationStack`.
+private struct ReadablePicker: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        if typeSize.isAccessibilitySize { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
+    }
+}
+
 extension View {
+    /// Para todo `Picker` de una ficha o de una lista.
+    func readablePicker() -> some View { modifier(ReadablePicker()) }
+
     /// El título de una hoja con un botón a cada lado. Si no cabe entre los dos se achica un poco: el del iPhone se corta.
     func focusSheetTitle(_ title: String) -> some View {
         navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar {

@@ -169,7 +169,7 @@ private struct TodayScene: View {
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(name(chosen)).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                .contentTransition(.opacity)
+                .id(chosen).transition(.page())
                 .padding(.bottom, 4)
             ForEach(shown) { plan in
                 VStack(spacing: 0) {
@@ -185,10 +185,10 @@ private struct TodayScene: View {
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .frame(height: 44)
                 }
-                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity, removal: leaving(plan)))
+                .transition(.asymmetric(insertion: .page(), removal: leaving(plan)))
             }
             if shown.isEmpty {
-                Text("Nada todavía").font(.subheadline).foregroundStyle(Theme.Colors.textSecondary).frame(height: 44).transition(.opacity)
+                Text("Nada todavía").font(.subheadline).foregroundStyle(Theme.Colors.textSecondary).frame(height: 44).transition(.page())
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -200,7 +200,7 @@ private struct TodayScene: View {
 
     /// Lo de otro día sube hasta su lugar en la semana.
     private func leaving(_ plan: Plan) -> AnyTransition {
-        guard !isSorted, plan.day > 0 else { return .opacity }
+        guard !isSorted, !reduceMotion, plan.day > 0 else { return .page() }
         return .offset(x: CGFloat(plan.day) * 54 - 108, y: -60 - CGFloat(plan.id) * 44).combined(with: .scale(scale: 0.4)).combined(with: .opacity)
     }
 }
@@ -299,7 +299,7 @@ private struct PhraseScene: View {
                 .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
                 .id(notice.id)
-                .transition(.asymmetric(insertion: .offset(y: 26).combined(with: .scale(scale: 0.94)).combined(with: .opacity), removal: .opacity))
+                .transition(.page(from: .offset(y: 26).combined(with: .scale(scale: 0.94))))
             }
         }
         .frame(minHeight: 104)
@@ -383,7 +383,7 @@ private struct SettingsScene: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .frame(height: 28)
-                        .transition(.opacity)
+                        .transition(.page())
                     }
                 }
             }
@@ -486,7 +486,7 @@ private struct ReportScene: View {
                     Text(text).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.leading, 32).padding(.trailing, 12)
-                        .transition(.opacity)
+                        .transition(.page())
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 11)
@@ -578,18 +578,25 @@ private struct CountdownScene: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 if chosen == 0 {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(countdown.progress == nil ? "Lo próximo" : "Ahora").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                        Spacer(minLength: 8)
-                        ActivityArtView(art: Self.event.art, tint: Self.event.artColor, size: 24)
+                    Group {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(countdown.progress == nil ? "Lo próximo" : "Ahora").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                                .id(countdown.progress == nil).transition(.page())
+                            Spacer(minLength: 8)
+                            ActivityArtView(art: Self.event.art, tint: Self.event.artColor, size: 24)
+                        }
+                        Text(FocusSession.clock(Self.event.startTime)).font(.largeTitle.weight(.semibold)).tracking(-0.8).monospacedDigit().foregroundStyle(Theme.Colors.focusAccent)
+                        Text(Self.event.title).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                        EventCountdownView(countdown: countdown)
                     }
-                    Text(FocusSession.clock(Self.event.startTime)).font(.largeTitle.weight(.semibold)).tracking(-0.8).monospacedDigit().foregroundStyle(Theme.Colors.focusAccent)
-                    Text(Self.event.title).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                    EventCountdownView(countdown: countdown)
+                    .transition(.page())
                 } else {
                     let count = Self.loads[chosen]
-                    Text(DateFormatters.capitalizeFirst(Self.days[chosen].formatted(.dateTime.weekday(.wide)))).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                    Text(count == 0 ? "Un día libre" : count == 1 ? "1 actividad" : "\(count) actividades").font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(DateFormatters.capitalizeFirst(Self.days[chosen].formatted(.dateTime.weekday(.wide)))).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                        Text(count == 0 ? "Un día libre" : count == 1 ? "1 actividad" : "\(count) actividades").font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    .id(chosen).transition(.page())
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 132, alignment: .leading)
@@ -1147,7 +1154,7 @@ private struct ModesScene: View {
             }
             .multilineTextAlignment(.center)
             .id(kind)
-            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .offset(y: 12).combined(with: .opacity), removal: .offset(y: -12).combined(with: .opacity)))
+            .transition(.page(from: reduceMotion ? .identity : .offset(y: 12)))
         }
         // Tocarlo lo detiene ahí mismo: si no, a los dos segundos cambiaría lo que se eligió.
         .task(id: isActive && !isTouched) {
@@ -1458,7 +1465,7 @@ private struct TopicsScene: View {
             .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .shadow(color: .black.opacity(0.08), radius: 12, y: 6)
             .id(chosen)
-            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .offset(y: -70).combined(with: .opacity), removal: .opacity))
+            .transition(.page(from: reduceMotion ? .identity : .offset(y: -70)))
             .opacity(chosen == nil ? 0 : 1)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                 ForEach(Self.topics.indices, id: \.self) { index in
@@ -1693,7 +1700,7 @@ private struct BarScene: View {
                 ForEach(0..<3, id: \.self) { row($0) }
             }
             .id(tab)
-            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .offset(x: 34).combined(with: .opacity), removal: .offset(x: -34).combined(with: .opacity)))
+            .transition(.page(from: reduceMotion ? .identity : .offset(x: 34)))
             .padding(.horizontal, 16).padding(.vertical, 2)
             .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             field
@@ -1909,12 +1916,11 @@ private struct ToneScene: View {
                 FocusOrbits(size: 26).accessibilityHidden(true)
                 Text(tone.example).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                     .lineLimit(3, reservesSpace: true)
+                    .id(tone).transition(.page(from: reduceMotion ? .identity : .offset(y: 8)))
                 Spacer(minLength: 0)
             }
             .padding(16)
             .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .id(tone)
-            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .offset(y: 14).combined(with: .opacity), removal: .offset(y: -14).combined(with: .opacity)))
             .arrives(isHere, reduceMotion: reduceMotion)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                 ForEach(Array(NovaPersonality.allCases.enumerated()), id: \.element) { index, option in

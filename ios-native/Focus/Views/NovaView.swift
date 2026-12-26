@@ -53,11 +53,11 @@ struct NovaView: View {
                 ZStack {
                     if nav.conversing {
                         conversation(proxy)
-                            .transition(reduceMotion ? .opacity : .offset(x: 48).combined(with: .opacity))
+                            .transition(reduceMotion ? .opacity : .page(from: .offset(x: 48)))
                     } else {
                         FocusDeskView(canAsk: canAsk, showsReply: arrivedAtDesk != nil && arrivedAtDesk == store.homeReply?.id,
                                       onPick: pick, onAsk: { quickSend = $0 }, onOffering: { deskOffersStarters = $0 })
-                            .transition(reduceMotion ? .opacity : .offset(x: -48).combined(with: .opacity))
+                            .transition(reduceMotion ? .opacity : .page(from: .offset(x: -48)))
                     }
                 }
                 .animation(turning, value: nav.conversing)
@@ -954,6 +954,12 @@ struct NovaCaptureField: View {
         dictation.cancel()
         dictation.dismissMessage()
         focused = false
+        clear()
+    }
+
+    /// El campo y la pantalla se vacían a la vez: si no, lo enviado seguía un instante, cortado, junto a la espera.
+    private func clear() {
+        dictation.input?.clear()
         text = ""
     }
 
@@ -1031,7 +1037,7 @@ struct NovaCaptureField: View {
         onSend()
         #if DEBUG
         if HilantePresentationFixture.submitIfNeeded(in: store, text: value) {
-            if !keepsDraft { text = "" }
+            if !keepsDraft { clear() }
             return
         }
         #endif
@@ -1041,7 +1047,7 @@ struct NovaCaptureField: View {
             consentGeneration = store.accountGeneration
             showConsent = true
         } else if store.novaLastFailedInput != value, !keepsDraft {
-            text = ""
+            clear()
         }
     }
 }
@@ -1073,23 +1079,23 @@ struct NovaFeedbackView: View {
     private var isSurfaceActive: Bool { scenePhase == .active && nav.selectedTab == surface }
 
     var body: some View {
+        // Todas estas tarjetas se reemplazan unas a otras, y en la conversación también las tapa lo que se acaba de enviar.
         VStack(alignment: .leading, spacing: 16) {
             if store.isNovaTyping {
-                // La respuesta llega al mismo lugar: si la espera se desvanece, los dos textos se ven encimados.
-                progress.transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(nil)))
+                progress.transition(.givesItsPlace)
             } else if showLatestReply, store.novaPendingProposal == nil, store.novaErrorMessage == nil,
                       let reply = store.homeReply, reply.id != store.pendingHilanteInitiative?.messageID {
                 replyCard(reply)
                     .id(reply.id)
-                    .transition(.opacity)
+                    .transition(.givesItsPlace)
             }
             if let offer = store.cityOffer, !store.isNovaTyping, store.novaPendingProposal == nil, store.novaErrorMessage == nil,
                !showLatestReply || store.homeReply != nil {
-                CityOfferCard(offer: offer).transition(.opacity)
+                CityOfferCard(offer: offer).transition(.givesItsPlace)
             }
             if let awaiting = store.placeAwaiting, !store.isNovaTyping, store.novaPendingProposal == nil, store.novaErrorMessage == nil,
                !showLatestReply || store.homeReply != nil {
-                PlaceOfferCard(alert: awaiting.alert, need: awaiting.need).transition(.opacity)
+                PlaceOfferCard(alert: awaiting.alert, need: awaiting.need).transition(.givesItsPlace)
             }
             if let proposal = store.novaPendingProposal {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1126,12 +1132,12 @@ struct NovaFeedbackView: View {
             if tab == nil, !store.isNovaTyping, store.novaPendingProposal == nil, let initiative {
                 initiativeCard(initiative)
                     .id(initiative.id)
-                    .transition(.opacity)
+                    .transition(.givesItsPlace)
             }
             if isHoy, !store.isNovaTyping, store.novaPendingProposal == nil, initiative == nil, let note = store.noteForToday() {
                 dayNoteCard(note)
                     .id(note.id)
-                    .transition(.opacity)
+                    .transition(.givesItsPlace)
             }
             if let error = store.novaErrorMessage { errorCard(error) }
             if let pending = store.novaAccountGateText { accountGateCard(pending) }
@@ -1141,6 +1147,9 @@ struct NovaFeedbackView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.unreadDayNote?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.cityOffer)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.placeOffer)
+        // Esas animaciones son para lo que cambia adentro. El mensaje recién enviado empuja todo esto hacia abajo, y sin
+        // esto la espera bajaba deslizándose por encima de él.
+        .geometryGroup()
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if showLatestReply, !store.isNovaTyping, store.novaPendingProposal == nil,
                store.novaErrorMessage == nil, let reply = store.homeReply {

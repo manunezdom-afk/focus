@@ -590,18 +590,22 @@ struct NuevoEventoSheet: View {
                 }
 
                 Section {
-                    DatePicker("Inicio", selection: $startTime, displayedComponents: [.date, .hourAndMinute])
-                        .accessibilityIdentifier("event.start")
-                        // La duración se conserva: pasar una cena a las 18:00 no puede
-                        // dejar el término a las 10:00 y «Guardar» apagado.
-                        .onChange(of: startTime) { before, now in
-                            endTime = Self.end(endTime, whenStartMovesFrom: before, to: now)
-                        }
+                    DateRow("Inicio", longest: "Término") {
+                        DatePicker("Inicio", selection: $startTime, displayedComponents: [.date, .hourAndMinute])
+                            .accessibilityIdentifier("event.start")
+                    }
+                    // La duración se conserva: pasar una cena a las 18:00 no puede
+                    // dejar el término a las 10:00 y «Guardar» apagado.
+                    .onChange(of: startTime) { before, now in
+                        endTime = Self.end(endTime, whenStartMovesFrom: before, to: now)
+                    }
                     Toggle("Hora de término", isOn: $hasEndTime)
                         .accessibilityIdentifier("event.hasEndTime")
                     if hasEndTime {
-                        DatePicker("Término", selection: $endTime, displayedComponents: [.date, .hourAndMinute])
-                            .accessibilityIdentifier("event.end")
+                        DateRow("Término") {
+                            DatePicker("Término", selection: $endTime, displayedComponents: [.date, .hourAndMinute])
+                                .accessibilityIdentifier("event.end")
+                        }
                         if endTime <= startTime {
                             Text("El término debe ser después del inicio.")
                                 .font(.footnote)
@@ -633,6 +637,7 @@ struct NuevoEventoSheet: View {
                             Text(label).tag(Self.ownAlerts)
                         }
                     }
+                    .readablePicker()
                     .accessibilityIdentifier("event.reminder")
                     if reminderSelection != Self.noAlert {
                         Toggle("Que suene como alarma", isOn: alarmBinding)
@@ -646,6 +651,7 @@ struct NuevoEventoSheet: View {
                     Picker("Tipo", selection: Binding(get: { section }, set: { section = $0; sectionChosen = true })) {
                         ForEach(EventSection.allCases) { Text($0.displayName).tag($0) }
                     }
+                    .readablePicker()
                     .accessibilityIdentifier("event.section")
                     .onChange(of: title) { _, value in
                         guard original == nil, !sectionChosen else { return }

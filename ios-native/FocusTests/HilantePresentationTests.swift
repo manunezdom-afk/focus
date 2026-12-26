@@ -86,6 +86,20 @@ final class HilantePresentationTests: XCTestCase {
         XCTAssertEqual(field.text, "", "La corrección tardía no devuelve lo enviado")
         XCTAssertEqual(input.text, "")
 
+        // Con el botón de enviar, lo escrito se va antes de que se cierre el teclado, y tampoco vuelve.
+        field.focused = true
+        await wait("Se puede escribir de nuevo") { input.isFirstResponder }
+        input.insertText("mañana futbol y después una frase que ocupa más de una línea en el campo de escribir")
+        await wait("Llega lo escrito de nuevo") { !field.text.isEmpty }
+        input.clear(); field.text = ""; field.focused = false
+        XCTAssertEqual(input.text, "", "Se va en ese mismo momento")
+        XCTAssertFalse(input.placeholderLabel.isHidden)
+        host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+        await wait("El teclado se esconde después") { !input.isFirstResponder }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(field.text, "", "La corrección tardía tampoco devuelve lo que ya se fue")
+        XCTAssertEqual(input.text, "")
+
         // Sin enviar, esa corrección sí es lo que la persona quería escribir.
         field.focused = true
         await wait("Se puede volver a escribir") { input.isFirstResponder }

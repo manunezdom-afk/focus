@@ -339,13 +339,17 @@ struct NuevaTareaSheet: View {
                     Toggle("Fecha límite", isOn: $hasDueDate)
                         .accessibilityIdentifier("task.hasDueDate")
                     if hasDueDate {
-                        DatePicker("Día", selection: $dueDate, displayedComponents: .date)
-                            .accessibilityIdentifier("task.dueDate")
+                        DateRow("Día") {
+                            DatePicker("Día", selection: $dueDate, displayedComponents: .date)
+                                .accessibilityIdentifier("task.dueDate")
+                        }
                         Toggle("Añadir hora", isOn: $hasDueTime)
                             .accessibilityIdentifier("task.hasDueTime")
                         if hasDueTime {
-                            DatePicker("Hora límite", selection: $dueTime, displayedComponents: .hourAndMinute)
-                                .accessibilityIdentifier("task.dueTime")
+                            DateRow("Hora límite") {
+                                DatePicker("Hora límite", selection: $dueTime, displayedComponents: .hourAndMinute)
+                                    .accessibilityIdentifier("task.dueTime")
+                            }
                         }
                     }
                 } footer: {
@@ -356,6 +360,7 @@ struct NuevaTareaSheet: View {
                     Picker("Prioridad", selection: $priority) {
                         ForEach(TaskPriority.allCases) { Text($0.label).tag($0) }
                     }
+                    .readablePicker()
                     .accessibilityIdentifier("task.priority")
                     TextField("Notas (opcional)", text: $notes, axis: .vertical)
                         .lineLimit(2...6)

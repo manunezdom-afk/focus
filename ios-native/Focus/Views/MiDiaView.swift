@@ -2,6 +2,12 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
+/// Lo que se ve de una fila de Hoy: ella y el aire que la separa de las otras. Cuando crece, lo nuevo se muestra a medida
+/// que la fila se abre; si no, quedaba encima de lo que sigue mientras se corría.
+private struct RowWindow: Shape {
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: -40, dy: -10)) }
+}
+
 /// Hoy responde a una sola pregunta: qué puedo hacer ahora.
 struct MiDiaView: View {
     @ObservedObject private var look = FocusLook.shared
@@ -30,6 +36,8 @@ struct MiDiaView: View {
     /// El espacio que sobra entre lo último de Hoy y la barra de escribir.
     @State private var spareRoom: CGFloat = 0
     @State private var edges = HomeEdges()
+    /// Desde que el teclado empieza a subir hasta que terminó de bajar.
+    @State private var keyboardIsAround = false
     /// Lo escrito antes de tocar un ejemplo: el ejemplo lo reemplaza, pero se puede recuperar.
     @State private var replacedDraft: (text: String, example: String)?
     @AppStorage(FirstStepsStorage.activeKey) private var firstStepsActive = false
@@ -278,7 +286,19 @@ struct MiDiaView: View {
                         quietPresence(height: viewport.size.height, compact: showsFirstSteps || !birthdays.isEmpty)
                     }
 
-                    if isFree { QuietDayHeading(isOver: agendaIsOver, hasPriorities: !priorityPlan.items.isEmpty, now: homeNow) }
+                    // La respuesta que llena el día crece hasta donde estaba este título. La lista lo desvanecería al sacar
+                    // su fila: con una respuesta arriba la fila queda, vacía, y el título se va de inmediato.
+                    if isFree || hasFeedback {
+                        VStack(spacing: 0) {
+                            if isFree {
+                                QuietDayHeading(isOver: agendaIsOver, hasPriorities: !priorityPlan.items.isEmpty, now: homeNow)
+                                    .padding(.vertical, 10)
+                                    .transition(.givesItsPlace)
+                            }
+                        }
+                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                        .accessibilityHidden(!isFree)
+                    }
                     if agendaLeads {
                         nextActivitySection
                     }
@@ -305,6 +325,11 @@ struct MiDiaView: View {
                 // parte de su fila (y si hay varios, todos a la vez): tocar la hora de un
                 // recordatorio lo completaba y tocar una propuesta la descartaba.
                 .buttonStyle(.borderless)
+                // Al cambiar de alto, iOS centra lo nuevo en el alto que tenía la fila y después lo acomoda: la espera,
+                // más baja que la respuesta anterior, aparecía encima de lo que sigue, y la respuesta, más alta, encima
+                // de la fecha. Anclado arriba (`minHeight` 0 también cuando no cabe), aparece en su lugar.
+                .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                .clipShape(RowWindow())
                 .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -351,7 +376,7 @@ struct MiDiaView: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: hasFeedback)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: store.focusSession?.id)
             .background(alignment: .bottom) {
-                if isFree, !captureFocused, spareRoom >= QuietHorizon.least {
+                if isFree, !keyboardIsAround, spareRoom >= QuietHorizon.least {
                     QuietHorizon(now: homeNow, past: QuietDay.past(store.eventsFor(date: homeNow), now: homeNow))
                         .frame(height: min(spareRoom, QuietHorizon.most)).transition(.opacity)
                 }
@@ -410,7 +435,7 @@ struct MiDiaView: View {
                     }
                     NovaCaptureField(text: $bar.text, identifier: "capture", placeholder: "Anota o dicta algo",
                                      restoresCarriedDraft: true, focusRequests: captureFocusRequests, dictationRequests: dictationRequests,
-                                     onFocusChange: { captureFocused = $0; if $0 { nav.startedSomething() } },
+                                     onFocusChange: captureFocusChanged,
                                      onDictationChange: { dictating = $0; if $0 { nav.startedSomething() } }, isCovered: isCovered,
                                      isInCharge: nav.barTab == .miDia) {
                         bar.askedFrom = .miDia
@@ -444,6 +469,21 @@ struct MiDiaView: View {
             }
             }
             .redrawn(for: look)
+        }
+    }
+
+    private func captureFocusChanged(_ focused: Bool) {
+        captureFocused = focused
+        if focused {
+            keyboardIsAround = true
+            nav.startedSomething()
+        } else {
+            Task {
+                // El camino del sol espera a que baje el teclado: antes volvía de inmediato y cruzaba por detrás de la lista.
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !captureFocused else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { keyboardIsAround = false }
+            }
         }
     }
 

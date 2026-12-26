@@ -55,8 +55,7 @@ struct ModeView: View {
             if active != nil { ending }
         }
         // Con la letra grande del iPhone el nombre completo no cabe en la barra.
-        .navigationTitle(dynamicTypeSize.isAccessibilitySize ? "Modos" : "Vacaciones, pruebas o calma")
-        .navigationBarTitleDisplayMode(.inline)
+        .focusSheetTitle(dynamicTypeSize.isAccessibilitySize ? "Modos" : "Vacaciones, pruebas o calma")
         .safeAreaInset(edge: .bottom, spacing: 0) { if kind != nil { confirm } }
         .onChange(of: Need(kind: kind, until: until, events: store.events), initial: true) { _, _ in lookForStudy() }
     }
@@ -116,13 +115,17 @@ struct ModeView: View {
     private func dates(_ kind: FocusMode.Kind) -> some View {
         Section {
             if kind == .vacation {
-                DatePicker("Desde", selection: $from, in: range, displayedComponents: .date)
-                    .accessibilityIdentifier("mode.from")
-                    .onChange(of: from) { _, date in if until < date { until = date } }
+                DateRow("Desde") {
+                    DatePicker("Desde", selection: $from, in: range, displayedComponents: .date)
+                        .accessibilityIdentifier("mode.from")
+                }
+                .onChange(of: from) { _, date in if until < date { until = date } }
             }
-            DatePicker("Hasta", selection: $until, in: max(range.lowerBound, kind == .vacation ? min(from, range.upperBound) : range.lowerBound)...range.upperBound,
-                       displayedComponents: .date)
-                .accessibilityIdentifier("mode.until")
+            DateRow("Hasta") {
+                DatePicker("Hasta", selection: $until, in: max(range.lowerBound, kind == .vacation ? min(from, range.upperBound) : range.lowerBound)...range.upperBound,
+                           displayedComponents: .date)
+                    .accessibilityIdentifier("mode.until")
+            }
         } footer: {
             Text("Ese día incluido. Después todo vuelve a como estaba.")
         }

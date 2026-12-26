@@ -33,9 +33,10 @@ final class PlaceFinder: ObservableObject {
         }
     }
 
-    func clear() {
+    /// Deja de buscar. Lo que ya encontró queda: quien vuelve elige otro de la lista.
+    func stop() {
         task?.cancel()
-        state = .idle
+        if state == .searching { state = .idle }
     }
 
     /// Lo que hay con ese nombre o en esa dirección, primero lo más cercano a la persona.

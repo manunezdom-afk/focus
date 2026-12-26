@@ -105,6 +105,7 @@ struct DayCompanionSettings: View {
                 )) {
                     ForEach(TravelMode.allCases) { Text($0.label).tag($0) }
                 }
+                .readablePicker()
                 .accessibilityIdentifier("settings.leave.mode")
             }
             if denied {
