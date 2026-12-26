@@ -15,8 +15,8 @@ struct QuietDayHeading: View {
                 .accessibilityIdentifier("today.quiet.title")
             if let detail = QuietDay.detail(hasPriorities: hasPriorities, mode: store.mode(on: now)?.kind,
                                             isKeptFree: store.aboutMe.keepsFree(now, calendar: .current),
-                                            isBlank: store.tasks.allSatisfy(\.done) && QuietDay.upcoming(store.agendaWithSystemEvents, now: now).isEmpty,
-                                            canAsk: store.canAskFocus) {
+                                            isBlank: !isOver && store.tasks.allSatisfy(\.done), canAsk: store.canAskFocus,
+                                            recap: isOver ? QuietDay.recap(events: store.eventsFor(date: now), tasks: store.tasks, now: now) : nil) {
                 Text(detail).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
                     .accessibilityIdentifier("today.quiet.detail")
             }
@@ -29,15 +29,13 @@ struct QuietDayHeading: View {
     }
 }
 
-/// Un día libre se ve despejado, pero no en blanco: algo que decidir, si lo hay, y lo que viene en unas pocas líneas.
-/// Lo que se le puede pedir va sobre la barra de escribir y, si sobra espacio, entre los dos va el camino del sol (`QuietHorizon`).
+/// Un día libre se ve despejado, pero no en blanco: algo que decidir para hoy, si lo hay. Lo que se le puede pedir va
+/// sobre la barra de escribir y, si sobra espacio, entre los dos va el camino del sol (`QuietHorizon`).
 struct QuietDayView: View {
     @EnvironmentObject private var store: FocusDataStore
-    @EnvironmentObject private var nav: NavigationCoordinator
     @EnvironmentObject private var toast: ToastManager
     @ObservedObject private var memory = NovaMemoryStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
     let now: Date
     /// Con otra cosa por contestar arriba, no se suma esta.
     let offersChoice: Bool
@@ -49,19 +47,19 @@ struct QuietDayView: View {
 
     private struct Content: Equatable {
         var choice: FocusDeskView.Choice?
-        var coming: [FocusEvent] = []
     }
 
     var body: some View {
-        let content = content ?? make()
-        VStack(alignment: .leading, spacing: 26) {
-            if offersChoice, let choice = content.choice {
+        let choice = offersChoice ? (content ?? make()).choice : nil
+        VStack(spacing: 0) {
+            if let choice {
                 DecisionCard(choice: choice, surface: "today", onMove: { onMove(choice) }) { resolve(choice, accepting: $0) }
                     .id(choice.id)
                     .transition(.opacity)
             }
-            if !content.coming.isEmpty { coming(content.coming) }
         }
+        // Sin nada que mostrar, la fila queda solo para notar cuando lo haya: VoiceOver se detenía ahí sin decir nada.
+        .accessibilityHidden(choice == nil)
         .onChange(of: DeskKey(store, memories: memory.activeMemories, minute: Int(now.timeIntervalSince1970 / 60)), initial: true) { _, _ in
             let next = make()
             if next != self.content { self.content = next }
@@ -70,11 +68,10 @@ struct QuietDayView: View {
 
     private func make() -> Content {
         let agenda = store.events + store.systemEvents, goals = store.goalProgress()
-        let choice = store.isNovaTyping ? nil : store.quietDayProposals(now: now).lazy.filter { !QuietDay.repeats($0, listed: listed) }.compactMap { initiative in
-            FocusDesk.decision(initiative, tasks: store.tasks, events: agenda, goals: goals, now: now)
+        return Content(choice: store.isNovaTyping ? nil : store.quietDayProposals(now: now).lazy.filter { !QuietDay.repeats($0, listed: listed) }.compactMap { initiative in
+            FocusDesk.decision(initiative, tasks: store.tasks, events: agenda, goals: goals, onlyToday: true, now: now)
                 .map { FocusDeskView.Choice(initiative: initiative, decision: $0) }
-        }.first
-        return Content(choice: choice, coming: QuietDay.upcoming(store.agendaWithSystemEvents, now: now))
+        }.first)
     }
 
     private func resolve(_ choice: FocusDeskView.Choice, accepting: Bool) {
@@ -83,68 +80,28 @@ struct QuietDayView: View {
             content = make()
         }
     }
-
-    // MARK: Lo que viene
-
-    private func coming(_ events: [FocusEvent]) -> some View {
-        let day = QuietDay.sharedDay(events, now: now)
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(day ?? "Lo que viene").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("today.coming.title")
-            VStack(spacing: 0) {
-                ForEach(events) { event in
-                    if event.id != events.first?.id { FocusDivider.row(typeSize.isAccessibilitySize ? 16 : 52) }
-                    row(event, showsDay: day == nil)
-                }
-            }
-            .focusPanel()
-        }
-    }
-
-    /// Una línea por cosa: su dibujo, qué es y a qué hora.
-    private func row(_ event: FocusEvent, showsDay: Bool) -> some View {
-        let isLarge = typeSize.isAccessibilitySize
-        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 14))
-        return Button { nav.openCalendar(on: event.startTime) } label: {
-            layout {
-                if !isLarge { ActivityArtView(art: event.art, tint: event.artColor, size: 20).frame(width: 22) }
-                Text(event.title).foregroundStyle(Theme.Colors.textPrimary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(showsDay ? QuietDay.when(event, now: now) : event.startTime.formatted(.dateTime.hour().minute()))
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .fixedSize()
-            }
-            .font(.subheadline)
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Abre ese día en la agenda")
-        .accessibilityIdentifier("today.coming.\(event.id.uuidString)")
-    }
 }
 
-/// El camino del sol, de lado a lado, con el sol donde va el día; de noche, la luna. Le quita lo blanco a un día
-/// despejado sin sumar nada que leer. Al abrir Hoy, sube hasta su lugar.
+/// El camino del sol, de lado a lado, con el sol donde va el día; de noche, la luna. Abajo van las horas, y lo que ya
+/// pasó hoy queda marcado en el camino. Le quita lo blanco a un día despejado. Al abrir Hoy, sube hasta su lugar.
 struct QuietHorizon: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
     let now: Date
+    /// A qué horas fue lo que ya pasó hoy.
+    let past: [Date]
     @State private var shown = 0.0
 
     /// Con menos que esto queda apretado; con más, se separa de las sugerencias.
     static let least: CGFloat = 128
-    static let most: CGFloat = 230
+    static let most: CGFloat = 320
+
+    private static func place(_ progress: Double) -> Double { 0.08 + 0.84 * progress }
 
     var body: some View {
-        let sky = QuietDay.sky(at: now), place = 0.08 + 0.84 * sky.progress
+        let sky = QuietDay.sky(at: now), place = Self.place(sky.progress)
         GeometryReader { area in
-            let path = CGRect(x: 0, y: area.size.height * 0.42, width: area.size.width, height: area.size.height * 0.34)
+            let path = CGRect(x: 0, y: area.size.height * 0.34, width: area.size.width, height: area.size.height * 0.4)
             ZStack {
                 if contrast != .increased {
                     // La luz va con el sol.
@@ -161,6 +118,20 @@ struct QuietHorizon: View {
                     .stroke(LinearGradient(colors: [Theme.Colors.focusAccent.opacity(0), Theme.Colors.focusAccent.opacity(0.7)],
                                            startPoint: .leading, endPoint: UnitPoint(x: max(place, 0.1), y: 0.5)),
                             style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                ForEach(past.map { QuietDay.sky(at: $0) }.filter { $0.isNight == sky.isNight && $0.progress <= sky.progress }.map { Self.place($0.progress) }, id: \.self) { mark in
+                    Circle().fill(Theme.Colors.background).frame(width: 7, height: 7)
+                        .overlay { Circle().strokeBorder(Theme.Colors.focusAccent, lineWidth: 1.5) }
+                        // Aparece cuando el sol pasa por ahí.
+                        .opacity(shown >= mark ? 1 : 0)
+                        .position(SkyPath.point(mark, in: path))
+                }
+                ForEach(QuietDay.hours(isNight: sky.isNight, near: now), id: \.self) { hour in
+                    // Solo el número, con el reloj de la persona: de 12 o de 24 horas.
+                    Text(Int(FocusSession.clock(hour).prefix(while: \.isNumber)).map(String.init) ?? "").font(.caption2).monospacedDigit()
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                        .foregroundStyle(Theme.Colors.textSecondary.opacity(contrast == .increased ? 1 : 0.7))
+                        .position(x: area.size.width * Self.place(QuietDay.sky(at: hour).progress), y: path.maxY + 13)
+                }
                 Group {
                     if sky.isNight { Crescent().fill(Theme.Colors.actionGradient).frame(width: 15, height: 15) }
                     else { Circle().fill(Theme.Colors.actionGradient).frame(width: 13, height: 13) }
@@ -170,7 +141,7 @@ struct QuietHorizon: View {
             }
         }
         // Se pierde en los bordes: es parte del fondo, no otra cosa puesta encima.
-        .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.34), .init(color: .black, location: 0.78), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
+        .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.28), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
         .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.09), .init(color: .black, location: 0.91), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing) }
         .onAppear { withAnimation(reduceMotion ? nil : .easeInOut(duration: 1.3).delay(0.1)) { shown = place } }
         .onChange(of: place) { _, place in withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { shown = place } }

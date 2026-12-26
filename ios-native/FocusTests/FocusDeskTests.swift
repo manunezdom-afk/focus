@@ -66,6 +66,23 @@ final class FocusDeskTests: XCTestCase {
         XCTAssertEqual([elsewhere.when, elsewhere.why], ["Para hoy", "Lo tienes en tus Recordatorios y no en Focus."])
     }
 
+    /// En Hoy el motivo no nombra otro día; en la pestaña Focus, sí.
+    func testInHoyTheReasonDoesNotNameAnotherDay() throws {
+        func whys(_ initiative: HilanteInitiative, _ tasks: [FocusTask] = []) -> [String?] {
+            [true, false].map { FocusDesk.decision(initiative, tasks: tasks, events: [], goals: [], onlyToday: $0, now: at(10), calendar: calendar)?.why }
+        }
+        func whys(due: Date?, at time: Date? = nil) -> [String?] {
+            let task = FocusTask(title: "Renovar el pasaporte", category: .algunDia, dueDate: due, dueTime: time)
+            return whys(proposal(.scheduleTask(taskID: task.id, start: at(15), end: at(16)), .scheduleTask), [task])
+        }
+        XCTAssertEqual(whys(due: at(0, day: 13)), ["Puedes adelantarla: ese rato lo tienes libre.", "Es para el viernes y ese rato lo tienes libre."])
+        XCTAssertEqual(whys(due: at(0), at: at(18)), Array(repeating: "Vence hoy a las 18:00 y ese rato lo tienes libre.", count: 2))
+        XCTAssertEqual(whys(due: nil), Array(repeating: "No tiene fecha y ese rato lo tienes libre.", count: 2))
+        let study = proposal(.addHabit(title: "Estudiar historia", start: at(16), end: at(17), section: .estudio, isReminder: false, reminderOffsets: []), .study,
+                             message: "Tienes «Prueba de historia» el viernes. Hoy tienes libre de 16:00 a 17:00. ¿Te agendo «Estudiar historia»?")
+        XCTAssertEqual(whys(study), ["Se acerca «Prueba de historia».", "Tienes «Prueba de historia» el viernes."])
+    }
+
     func testAGoalSaysHowTheWeekIsGoing() throws {
         let goal = try XCTUnwrap(Goals.all(in: AboutMe([NovaMemory(category: .projectContext, key: "metas_ejercicio", value: "Quieres hacer ejercicio seguido")]), book: GoalBook()).first)
         let done = FocusEvent(title: "Ejercicio", startTime: at(8, day: 9), endTime: at(9, day: 9), section: .entrenamiento, status: .done)
@@ -143,11 +160,20 @@ final class FocusDeskTests: XCTestCase {
         XCTAssertEqual(near.map(\.detail), ["En 6 días, el lunes"])
         let far = FocusDesk.followed(birthdays: Birthdays.upcoming([leo], now: at(10), calendar: calendar), goals: [], topics: [], seen: [:], topicsPaused: false, now: at(10), calendar: calendar)
         XCTAssertEqual(far.map(\.detail), ["Es el 2 de septiembre"], "Aunque falte mucho, se ve que está anotado")
+        // Con su tarjeta más arriba no se repite: queda el que sigue, o la puerta a la lista.
+        func below(_ people: [Birthdays.Next]) -> [String] {
+            FocusDesk.followed(birthdays: people, shown: [ana.id], goals: [], topics: [], seen: [:], topicsPaused: false, now: at(10), calendar: calendar).map { "\($0.title): \($0.detail)" }
+        }
+        XCTAssertEqual(below(people), ["Cumpleaños de Leo: Es el 2 de septiembre"])
+        XCTAssertEqual(below(people.filter { $0.person.id == ana.id }), ["Cumpleaños: Uno anotado"])
+        XCTAssertEqual(below([]), [])
         XCTAssertEqual(FocusDesk.missing(near), [.goals, .topics])
         XCTAssertEqual(FocusDesk.missing([]), [.birthdays, .goals, .topics])
 
         XCTAssertEqual(FocusDesk.summary(decisions: 2, notes: [note(at: at(9), source: page())], follows: true).detail, "Dos decisiones y algo que te averigüé")
         XCTAssertEqual(FocusDesk.summary(decisions: 1, notes: [], follows: false).detail, "Una decisión")
+        XCTAssertEqual(FocusDesk.summary(decisions: 1, birthdays: 1, notes: [], follows: true).detail, "Una decisión y un cumpleaños que se acerca")
+        XCTAssertEqual(FocusDesk.summary(decisions: 0, birthdays: 2, notes: [], follows: true).detail, "Dos cumpleaños que se acercan")
         XCTAssertEqual(FocusDesk.summary(decisions: 0, notes: [], follows: true).title, "Todo al día")
         XCTAssertEqual(FocusDesk.summary(decisions: 0, notes: [], follows: false).title, "Trabajo para ti")
     }

@@ -45,6 +45,24 @@ class FocusUITestCase: XCTestCase {
         at(down ? 0.52 : 0.24).press(forDuration: 0.05, thenDragTo: at(down ? 0.24 : 0.52), withVelocity: .default, thenHoldForDuration: 0.1)
     }
 
+    /// En la semana de Agenda, el día que está a tantos de hoy.
+    func openDay(_ days: Int, in app: XCUIApplication, line: UInt = #line) {
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: Date()))!)
+        let button = app.descendants(matching: .any).matching(identifier: "agenda.day.\(Int(day.timeIntervalSince1970))").firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 20), app.debugDescription, line: line)
+        let width = app.windows.firstMatch.frame.width
+        // La tira muestra una semana y iOS 17 no la corre solo para llegar a un día que quedó afuera, a un lado o al otro.
+        for _ in 0..<6 {
+            let frame = button.frame, isBefore = frame.minX < 0
+            guard isBefore || frame.maxX > width else { break }
+            let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: isBefore ? 40 : width - 40, dy: frame.midY))
+            edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: isBefore ? width - 100 : 100 - width, dy: 0)))
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        button.tap()
+    }
+
     /// Abre Ajustes desde Hoy y entra a una de sus partes; sin nombre, se queda en la primera página.
     func openSettings(_ page: String? = nil, in app: XCUIApplication, line: UInt = #line) {
         let gear = app.buttons["today.settings"]
@@ -309,13 +327,18 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=one", "--birthday-preview=7"]
         app.launch()
-        // El día en que lo avisa, está arriba en Hoy.
-        XCTAssertTrue(element("today.birthday").waitForExistence(timeout: 20))
-        screenshot("Cumpleaños 1: en Hoy, una semana antes")
-        element("today.birthday.done").tap()
-        XCTAssertTrue(waitUntilGone(element("today.birthday")))
+        XCTAssertTrue(element("capture.input").waitForExistence(timeout: 30))
+        // Una semana antes se prepara en la pestaña Focus. Hoy es solo de hoy.
+        openTab("Focus", in: app)
+        XCTAssertTrue(element("desk.birthday").waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("Cumpleaños 1: en la pestaña Focus, una semana antes")
+        element("desk.birthday.done").tap()
+        XCTAssertTrue(waitUntilGone(element("desk.birthday")))
         app.buttons["Deshacer"].firstMatch.tap()
-        XCTAssertTrue(element("today.birthday").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("desk.birthday").waitForExistence(timeout: 20))
+        openTab("Hoy", in: app)
+        XCTAssertTrue(app.staticTexts["Lo importante"].waitForExistence(timeout: 20))
+        XCTAssertFalse(element("today.birthday").exists)
 
         openSettings("settings.birthdays", in: app)
         XCTAssertTrue(element("birthdays.row.Ana").waitForExistence(timeout: 20))
@@ -697,9 +720,11 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 20))
         XCTAssertFalse(element("calendarUse").exists, "Ya se contestó en la bienvenida")
 
-        // La fila de mañana queda al final de Hoy, bajo la barra para escribir.
-        app.swipeUp()
-        element("today.tomorrow").tap()
+        // Son de mañana: Hoy es solo de hoy, y están en su día, en Agenda.
+        XCTAssertFalse(app.staticTexts["Mañana"].exists)
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Dentista'")).firstMatch.exists)
+        openTab("Agenda", in: app)
+        openDay(1, in: app)
         // El link no se lee: es un botón. Y nada manda al Calendario.
         XCTAssertTrue(app.buttons["Unirse a Zoom"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["Unirse a Teams"].exists)

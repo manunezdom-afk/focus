@@ -229,7 +229,7 @@ struct AccountSettings: View {
     private var savedSection: some View {
         Section {
             if auth.isLoggedIn {
-                LabeledContent("Correo", value: auth.currentEmail ?? auth.displayName)
+                ValueRow("Correo", auth.currentEmail ?? auth.displayName)
                 SettingsLabel(syncTitle, syncDetail)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("settings.syncStatus")
@@ -591,14 +591,14 @@ struct HabitSettings: View {
                         .accessibilityIdentifier("settings.habits.empty")
                 } else {
                     ForEach(habits) { habit in
-                        LabeledContent(habit.title, value: "\(PersonalHabits.weekdayPlural(habit.weekday)) · \(time(habit.startMinutes))")
+                        ValueRow(habit.title, "\(PersonalHabits.weekdayPlural(habit.weekday)) · \(time(habit.startMinutes))")
                     }
                 }
                 if let lead = store.usualReminderLead() {
-                    LabeledContent("Tus avisos", value: "\(HilanteInitiativePlanner.span(lead)) antes")
+                    ValueRow("Tus avisos", "\(HilanteInitiativePlanner.span(lead)) antes")
                 }
                 if let start = PersonalHabits.usualDayStart(events: store.events, now: Date()) {
-                    LabeledContent("Tu día suele empezar", value: time(start))
+                    ValueRow("Tu día suele empezar", time(start))
                 }
             } header: {
                 Text("Lo que haces siempre")

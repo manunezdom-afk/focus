@@ -86,12 +86,14 @@ enum FocusAlerts {
         let lead: Int
         let beat: DateComponents
         let next: Date
+        /// Cuándo sonaría el del día que sirve de modelo.
+        var usual: Date { rule.model.startTime.addingTimeInterval(-Double(lead) * 60) }
     }
 
-    static func repeatingRequest(_ alert: Repeating, owner: String, style: NovaPersonality, name: String?) -> UNNotificationRequest {
+    static func repeatingRequest(_ alert: Repeating, owner: String, style: NovaPersonality, name: String?, closing: String? = nil) -> UNNotificationRequest {
         // El texto es el de cualquiera de las veces. Los datos se ponen al día cuando suena (`SeriesDay.current`).
         let model = alert.rule.model
-        let first = eventRequest(for: model, at: model.startTime.addingTimeInterval(-Double(alert.lead) * 60), owner: owner, style: style, name: name)
+        let first = eventRequest(for: model, at: alert.usual, owner: owner, style: style, name: name, closing: closing)
         let content = (first.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
         content.userInfo[SeriesDay.key] = alert.rule.id.uuidString
         content.userInfo[SeriesDay.leadKey] = alert.lead
@@ -120,8 +122,8 @@ enum FocusAlerts {
     }
 
     /// El aviso tal como se verá si suena en `fireDate`.
-    static func content(for payload: AlertPayload, firingAt fireDate: Date) -> UNMutableNotificationContent {
-        let text = payload.text(firingAt: fireDate)
+    static func content(for payload: AlertPayload, firingAt fireDate: Date, closing: String? = nil) -> UNMutableNotificationContent {
+        let text = payload.text(firingAt: fireDate, closing: closing)
         let content = UNMutableNotificationContent()
         content.title = text.title
         content.subtitle = text.subtitle
@@ -134,19 +136,23 @@ enum FocusAlerts {
         return content
     }
 
-    static func eventRequest(for event: FocusEvent, at fireDate: Date, owner: String, style: NovaPersonality,
-                             name: String?, endsSeries: Bool = false, offersMore: Bool = true) -> UNNotificationRequest {
+    private static func payload(for event: FocusEvent, at fireDate: Date, owner: String, style: NovaPersonality, name: String?) -> AlertPayload {
         let offset = NotificationCopy.minutes(from: fireDate, to: event.startTime)
         let note = event.reminderOffsets?.firstIndex(of: offset).flatMap { event.reminderNote(at: $0) }
         let place = event.placeLabel
-        let payload = AlertPayload(
+        return AlertPayload(
             kind: .event, id: event.id, owner: owner, title: event.title, moment: event.startTime,
             section: event.section, isReminder: event.isReminder == true, style: style,
             name: PersonalGreeting.preferred(name), note: note?.isEmpty == false ? note : nil,
             location: place?.isEmpty == false ? place : nil, isAlarm: event.alarm == true
         )
+    }
+
+    static func eventRequest(for event: FocusEvent, at fireDate: Date, owner: String, style: NovaPersonality,
+                             name: String?, closing: String? = nil, endsSeries: Bool = false, offersMore: Bool = true) -> UNNotificationRequest {
+        let payload = payload(for: event, at: fireDate, owner: owner, style: style, name: name)
         let id = eventReminderPrefix + event.id.uuidString + "-" + String(Int(fireDate.timeIntervalSince1970))
-        let content = content(for: payload, firingAt: fireDate)
+        let content = content(for: payload, firingAt: fireDate, closing: closing)
         if let series = event.seriesID { content.userInfo[SeriesDay.key] = series.uuidString }
         // Quien solo ve los avisos no se entera de que los de todos los días se acaban.
         if endsSeries, fireDate >= event.startTime {
@@ -158,8 +164,8 @@ enum FocusAlerts {
 
     /// Una de las veces que se repite una alarma, con el mismo texto que la primera.
     static func ringRequest(_ ring: Ring, for event: FocusEvent, owner: String, style: NovaPersonality,
-                            name: String?) -> UNNotificationRequest {
-        let first = eventRequest(for: event, at: ring.alarm, owner: owner, style: style, name: name)
+                            name: String?, closing: String? = nil) -> UNNotificationRequest {
+        let first = eventRequest(for: event, at: ring.alarm, owner: owner, style: style, name: name, closing: closing)
         return repeated(first.content, of: ring.alarm, as: "\(first.identifier)-\(Int(ring.fireDate.timeIntervalSince(ring.alarm)))",
                         trigger: trigger(at: ring.fireDate))
     }
@@ -178,13 +184,48 @@ enum FocusAlerts {
         let fireDate: Date
     }
 
+    private static func payload(for task: FocusTask, alert: TaskAlert, owner: String, style: NovaPersonality, name: String?) -> AlertPayload {
+        AlertPayload(kind: .task, id: task.id, owner: owner, title: task.title, moment: alert.dueAt, style: style, name: PersonalGreeting.preferred(name))
+    }
+
     static func taskRequest(for task: FocusTask, alert: TaskAlert, owner: String, style: NovaPersonality,
-                            name: String?) -> UNNotificationRequest {
-        let payload = AlertPayload(kind: .task, id: task.id, owner: owner, title: task.title, moment: alert.dueAt,
-                                   style: style, name: PersonalGreeting.preferred(name))
-        return UNNotificationRequest(identifier: TaskAlert.identifierPrefix + task.id.uuidString,
-                                     content: content(for: payload, firingAt: alert.fireDate),
-                                     trigger: trigger(at: alert.fireDate))
+                            name: String?, closing: String? = nil) -> UNNotificationRequest {
+        UNNotificationRequest(identifier: TaskAlert.identifierPrefix + task.id.uuidString,
+                              content: content(for: payload(for: task, alert: alert, owner: owner, style: style, name: name), firingAt: alert.fireDate, closing: closing),
+                              trigger: trigger(at: alert.fireDate))
+    }
+
+    // MARK: Con qué termina cada uno
+
+    /// El nombre de un aviso en `ClosingBook`: cambia con su hora, así que lo que se mueve o se repite toma otra frase.
+    static func closingKey(_ id: UUID, at date: Date) -> String { "\(id.uuidString)-\(Int(date.timeIntervalSince1970))" }
+    static func closingKey(_ alert: Repeating) -> String { closingKey(alert.rule.id, at: alert.next) + "-\(alert.lead)" }
+
+    /// Los que esperan una frase, con las que les sirven.
+    static func waiting(_ share: LocalNotificationService.Share, events: [UUID: FocusEvent], tasks: [UUID: FocusTask],
+                        style: NovaPersonality) -> [ClosingBook.Waiting] {
+        var result: [String: ClosingBook.Waiting] = [:]
+        func ask(_ key: String, _ payload: AlertPayload, from fireDate: Date, at date: Date) {
+            let lines = payload.closings(firingAt: fireDate)
+            if !lines.isEmpty { result[key] = .init(alert: key, at: date, lines: lines) }
+        }
+        func ask(_ id: UUID, at date: Date) {
+            guard let event = events[id] else { return }
+            ask(closingKey(id, at: date), payload(for: event, at: date, owner: "", style: style, name: nil), from: date, at: date)
+        }
+        for alert in share.alerts {
+            switch alert {
+            case .event(let id, let date): ask(id, at: date)
+            case .task(let due):
+                guard let task = tasks[due.taskID] else { continue }
+                ask(closingKey(due.taskID, at: due.fireDate), payload(for: task, alert: due, owner: "", style: style, name: nil), from: due.fireDate, at: due.fireDate)
+            }
+        }
+        for ring in share.rings { ask(ring.eventID, at: ring.alarm) }
+        for alert in share.repeating {
+            ask(closingKey(alert), payload(for: alert.rule.model, at: alert.usual, owner: "", style: style, name: nil), from: alert.usual, at: alert.next)
+        }
+        return result.values.sorted { ($0.at, $0.alert) < ($1.at, $1.alert) }
     }
 
     /// Un mensaje de Focus: sin título, para que se lea como quien escribe.
@@ -226,10 +267,10 @@ enum FocusAlerts {
         guard minutes > 0, var payload = AlertPayload(userInfo: info) else { return nil }
         // Un rato después, «Llegaste a tu casa» ya no viene al caso.
         if payload.arrival != nil { payload.arrival = "Te lo recuerdo de nuevo" }
-        let interval = Double(minutes) * 60
+        let interval = Double(minutes) * 60, date = now.addingTimeInterval(interval)
         return UNNotificationRequest(
             identifier: snoozePrefix + payload.id.uuidString,
-            content: self.content(for: payload, firingAt: now.addingTimeInterval(interval)),
+            content: self.content(for: payload, firingAt: date, closing: ClosingBook.pick(payload.closings(firingAt: date), for: payload.id, at: date)),
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
         )
     }
@@ -451,9 +492,10 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
 
     /// Toque en el aviso de una actividad: lleva a esa actividad.
     struct EventTap: Equatable {
-        /// Sin actividad en el resumen de la mañana.
+        /// Sin actividad en el resumen de la mañana y en el aviso de un cumpleaños.
         let eventID: UUID?
         let owner: String?
+        var isBirthday = false
     }
     @Published var pendingEventTap: EventTap?
 
@@ -621,24 +663,36 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let share = Self.share(plan, events: events, tasks: tasks, bookings: bookings, available: available, now: now)
         let endings = Set(DailySeries.all(in: events).map(\.last.id))
         let placeRequests = places.map { FocusAlerts.placeRequest($0, owner: snapshot.markOwner, style: plan.style, name: plan.name) }
+        let ringing = Dictionary(plan.events.filter { markedEvents.isDisjoint(with: $0.alertIDs) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // Cada aviso conserva su frase mientras espera: si cambiara en cada pasada, habría que volver a ponerlos todos.
+        let book = FocusLocalStore.load(ClosingBook.self, forKey: .alertClosings) ?? ClosingBook()
+        var pages = book
+        let closings = pages.hand(to: FocusAlerts.waiting(share, events: byID.merging(ringing) { first, _ in first }, tasks: tasksByID, style: plan.style), now: now)
+        if pages != book { FocusLocalStore.saveSync(pages, forKey: .alertClosings) }
         var desired: [UNNotificationRequest] = share.alerts.compactMap { alert in
             switch alert {
             case .event(let id, let fireDate):
                 return byID[id].map {
                     FocusAlerts.eventRequest(for: $0, at: fireDate, owner: snapshot.markOwner, style: plan.style, name: plan.name,
+                                             closing: closings[FocusAlerts.closingKey(id, at: fireDate)],
                                              endsSeries: endings.contains(id), offersMore: plan.offeredSeries.contains(id))
                 }
             case .task(let due):
                 return tasksByID[due.taskID].map {
-                    FocusAlerts.taskRequest(for: $0, alert: due, owner: snapshot.markOwner, style: plan.style, name: plan.name)
+                    FocusAlerts.taskRequest(for: $0, alert: due, owner: snapshot.markOwner, style: plan.style, name: plan.name,
+                                            closing: closings[FocusAlerts.closingKey(due.taskID, at: due.fireDate)])
                 }
             }
         }
-        let ringing = Dictionary(plan.events.filter { markedEvents.isDisjoint(with: $0.alertIDs) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         desired.append(contentsOf: share.rings.compactMap { ring in
-            ringing[ring.eventID].map { FocusAlerts.ringRequest(ring, for: $0, owner: snapshot.markOwner, style: plan.style, name: plan.name) }
+            ringing[ring.eventID].map {
+                FocusAlerts.ringRequest(ring, for: $0, owner: snapshot.markOwner, style: plan.style, name: plan.name,
+                                        closing: closings[FocusAlerts.closingKey(ring.eventID, at: ring.alarm)])
+            }
         })
-        desired.append(contentsOf: share.repeating.map { FocusAlerts.repeatingRequest($0, owner: snapshot.markOwner, style: plan.style, name: plan.name) })
+        desired.append(contentsOf: share.repeating.map {
+            FocusAlerts.repeatingRequest($0, owner: snapshot.markOwner, style: plan.style, name: plan.name, closing: closings[FocusAlerts.closingKey($0)])
+        })
         desired.append(contentsOf: placeRequests)
         desired.append(contentsOf: share.summaries.map { FocusAlerts.summaryRequest($0, owner: snapshot.owner) })
         desired.append(contentsOf: share.notes.map { FocusAlerts.noteRequest($0, owner: snapshot.owner) })
@@ -951,7 +1005,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             completionHandler()
             return
         }
-        let tap = EventTap(eventID: (info["eventId"] as? String).flatMap(UUID.init(uuidString:)), owner: info["owner"] as? String)
+        let tap = EventTap(eventID: (info["eventId"] as? String).flatMap(UUID.init(uuidString:)), owner: info["owner"] as? String,
+                           isBirthday: response.notification.request.identifier.hasPrefix(BirthdayAlert.identifierPrefix))
         Task { @MainActor in self.pendingEventTap = tap }
         completionHandler()
     }

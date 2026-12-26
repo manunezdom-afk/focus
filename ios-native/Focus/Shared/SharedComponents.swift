@@ -150,8 +150,9 @@ struct Toast: Identifiable, Equatable {
 final class ToastManager: ObservableObject {
     @Published var current: Toast?
 
-    /// Muestra un toast por `duration` segundos. Si ya hay uno, lo reemplaza.
-    func show(_ toast: Toast, duration: TimeInterval = 2.4) {
+    /// Muestra un toast el tiempo que toma leerlo: uno de dos frases se iba a la mitad. Si ya hay uno, lo reemplaza.
+    func show(_ toast: Toast) {
+        let duration = max(2.4, 1.2 + Double(toast.message.count) * 0.055)
         current = toast
         // Dura un par de segundos: con VoiceOver no se alcanzaba a encontrar.
         UIAccessibility.post(notification: .announcement, argument: toast.message)
@@ -196,16 +197,19 @@ struct UndoBanner: View {
 
 struct ToastBanner: View {
     let toast: Toast
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HStack(spacing: Theme.Spacing.sm) {
             Image(systemName: toast.symbol)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(toast.tint)
+                .leavesRoomForWords()
             Text(toast.message)
                 .font(Theme.Typography.subheadEmphasized)
                 .foregroundStyle(Theme.Colors.textPrimary)
-                .lineLimit(2)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 8 : 3)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
@@ -624,6 +628,21 @@ struct Apart<Content: View>: View {
 
 // MARK: - Listas y formularios
 
+/// Un dato con su nombre al lado. Con la letra grande va debajo: en iOS 17 se repartían el ancho y un correo salía en pedazos.
+struct ValueRow: View {
+    let name: String, value: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(_ name: String, _ value: String) { self.name = name; self.value = value }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) { Text(name); Text(value).foregroundStyle(Theme.Colors.textSecondary) }
+                .accessibilityElement(children: .combine)
+        } else { LabeledContent(name, value: value) }
+    }
+}
+
 /// Un formulario de Focus, igual en toda la app: las filas del color de las tarjetas (en oscuro, el iPhone las pinta de
 /// un gris que no calza con el resto), el fondo de Focus y un título que no se mezcla con lo que pasa por debajo.
 struct FocusForm<Content: View>: View {
@@ -663,6 +682,13 @@ struct FocusListLook: ViewModifier {
             // El `id`: al elegir otro color, las luces del fondo cambian con él.
             .background { FocusAmbientBackground(intensity: glow).id(FocusLook.shared.redraw) }
             .tint(Theme.Colors.focusAccent)
+    }
+}
+
+extension View {
+    /// Una hoja que no llena la pantalla. Sin este fondo, desde iOS 26 es de vidrio y las filas quedan grises.
+    func focusPartialSheet(_ heights: Set<PresentationDetent>) -> some View {
+        presentationDetents(heights).presentationBackground(Theme.Colors.background)
     }
 }
 
@@ -1716,7 +1742,7 @@ struct NovaAIConsentSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if let url = URL(string: "https://www.usefocus.me/privacidad") {
-                    Link("Más información en la Política de Privacidad", destination: url)
+                    Link("Más información en la Política de Privacidad", destination: url).tapsOnly()
                         .font(Theme.Typography.bodyBold)
                         .foregroundStyle(Theme.Colors.novaAccent)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1745,7 +1771,7 @@ struct NovaAIConsentSheet: View {
                         .padding(.vertical, 4)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).tapsOnly()
             }
             .padding(.horizontal, Theme.Spacing.xl)
             .padding(.vertical, Theme.Spacing.lg)

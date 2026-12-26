@@ -481,6 +481,20 @@ private struct TitleBarsFollowTheme: ViewModifier {
     }
 }
 
+/// En iOS 18, dentro de una hoja, deslizar partiendo sobre un botón también lo aprieta: al bajar en Ajustes se abría la
+/// fila de abajo del dedo (developer.apple.com/forums/thread/763436). Pasa con `ScrollView`, no con las listas, y en
+/// iOS 17 y 26 está bien. Un toque propio junto al del botón lo corrige: medido en iOS 18.6 con botones y enlaces.
+private struct TapsOnly: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content } else if #available(iOS 18.0, *) { content.simultaneousGesture(TapGesture()) } else { content }
+    }
+}
+
+extension View {
+    /// Para los botones de una hoja que se desliza. `.focusPress` y `FocusPrimaryButtonStyle` ya lo traen.
+    func tapsOnly() -> some View { modifier(TapsOnly()) }
+}
+
 private struct IconColumn: ViewModifier {
     let width: CGFloat
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -542,6 +556,7 @@ struct FocusPressStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.75 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.975 : 1)
             .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.75), value: configuration.isPressed)
+            .tapsOnly()
     }
 }
 
@@ -573,5 +588,6 @@ struct FocusPrimaryButtonStyle: ButtonStyle {
             .opacity(enabled ? (isPressed ? 0.9 : 1) : 0.5)
             .scaleEffect(isPressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.75), value: isPressed)
+            .tapsOnly()
     }
 }

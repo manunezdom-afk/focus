@@ -218,6 +218,6 @@ enum Goals {
               let fire = calendar.date(bySettingHour: 19, minute: 0, second: 0, of: sunday), fire > now else { return nil }
         let progress = progress(goals, events: events, book: book, now: fire, calendar: calendar)
         return ProactiveAdvice(id: ProactiveAdvice.identifierPrefix + recapID(now: now, calendar: calendar), fireDate: fire, expiresAt: week.end,
-                               title: "Así va tu semana", body: counts(progress), destination: .today, kind: .goals)
+                               title: "Así va tu semana", body: counts(progress), destination: .desk, kind: .goals)
     }
 }

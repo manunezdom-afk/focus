@@ -206,6 +206,59 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Las demás quedan'")).firstMatch.exists, "Eso es para quien actualizó")
     }
 
+    /// Hoy es solo hoy: lo de otros días se va solo a su día, y tocar un día muestra lo que tiene.
+    func testTheTodayExample() {
+        launch(["--whats-new=101", "--whats-new-until=102"])
+        XCTAssertTrue(element("news.today").waitForExistence(timeout: 30), app.debugDescription)
+        let list = element("scene.today"), days = app.buttons.matching(identifier: "scene.today.day")
+        func waitFor(_ words: String, line: UInt = #line) {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", words), object: list)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, list.label, line: line)
+        }
+        waitFor("Reunión con Ana")
+        shot("Hoy es solo hoy: llega")
+        XCTAssertEqual(days.count, 5)
+        days.element(boundBy: 0).tap()
+        waitFor("Hoy, Reunión con Ana")
+        for other in ["Dentista", "Cena con Leo"] { XCTAssertFalse(list.label.contains(other), list.label) }
+        XCTAssertTrue(list.label.contains("Gimnasio"), list.label)
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Hoy es solo hoy: ordenado")
+        days.element(boundBy: 3).tap()
+        waitFor("Cena con Leo")
+        days.element(boundBy: 2).tap()
+        waitFor("Nada todavía")
+        days.element(boundBy: 1).tap()
+        waitFor("Mañana, Dentista")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Hoy es solo hoy: mañana")
+    }
+
+    /// Avisos que no se repiten: llegan tres solos, cada toque trae otro y ninguno termina como los anteriores.
+    func testThePhraseExample() {
+        launch(["--whats-new=101", "--whats-new-until=102"])
+        turnNews(to: "news.phrases", in: app)
+        let scene = element("scene.phrases")
+        func waitFor(_ words: String, line: UInt = #line) {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", words), object: scene)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, scene.label, line: line)
+        }
+        waitFor("gimnasio")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Avisos: llegaron solos")
+        var endings = Set<String>()
+        for words in ["pagar la luz", "estudiar historia", "visitar a tu tía", "reunión con Ana", "gimnasio", "pagar la luz"] {
+            scene.tap()
+            waitFor(words)
+            XCTAssertTrue(endings.insert(scene.label.components(separatedBy: ". ").suffix(1).joined()).inserted, scene.label)
+        }
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Avisos: después de tocar")
+        element("news.try").tap()
+        XCTAssertTrue(app.navigationBars["Cómo te habla"].waitForExistence(timeout: 20), app.debugDescription)
+        shot("Avisos: probar")
+    }
+
     /// Ajustes en orden: lo revuelto se acomoda solo, cada grupo se abre al tocarlo y «Probar» abre los de verdad.
     func testTheSettingsExample() {
         launch(["--whats-new=98", "--whats-new-until=99"])

@@ -275,6 +275,7 @@ final class DayCompanionTests: XCTestCase {
         let tip = try XCTUnwrap(Goals.sundayTip(goals, events: gym, book: GoalBook(), now: date(10, 9), calendar: calendar))
         XCTAssertEqual(tip.fireDate, date(15, 19))
         XCTAssertEqual(tip.body, "Ejercicio, 2 de 3.")
+        XCTAssertEqual(tip.destination, .desk, "Cómo va la semana se ve en la pestaña Focus")
         XCTAssertNil(Goals.sundayTip(goals, events: gym, book: GoalBook(), now: date(15, 20), calendar: calendar))
         XCTAssertNil(Goals.sundayTip([], events: gym, book: GoalBook(), now: date(10, 9), calendar: calendar))
     }

@@ -54,6 +54,27 @@ struct DayNote: Identifiable, Codable, Hashable {
 
     static let identifierPrefix = "focus-note-"
 
+    /// Habla de hoy: ni la actividad ni lo que averiguó son de otro día, y el texto tampoco nombra uno. Solo esos
+    /// aparecen en Hoy; los demás esperan en la pestaña Focus, y su aviso llega igual.
+    func isAbout(_ today: Date, calendar: Calendar = .current) -> Bool {
+        [eventStart, source?.day(calendar)].compactMap { $0 }.allSatisfy { calendar.isDate($0, inSameDayAs: today) }
+            && !Self.namesAnotherDay(text, today: today, calendar: calendar)
+    }
+
+    /// «mañana», «el jueves», «el 31 de diciembre», «este fin de semana». «Esta mañana» es de hoy.
+    static func namesAnotherDay(_ text: String, today: Date, calendar: Calendar = .current) -> Bool {
+        let days = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"], weekday = calendar.component(.weekday, from: today) - 1
+        let others = days.indices.filter { $0 != weekday }.map { days[$0] }.joined(separator: "|")
+        let months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+        let date = "\(calendar.component(.day, from: today)) de \(months[calendar.component(.month, from: today) - 1])"
+        let words = AboutMe.fold(text)
+            .replacingOccurrences(of: #"\b(?:la|esta|una|cada|media) manana\b"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\\b\(date)\\b", with: " ", options: .regularExpression)
+        let weekend = weekday == 0 || weekday == 6 ? "" : "fin de semana|"
+        return words.range(of: "\\b(?:manana|ayer|anoche|\(weekend)proxima semana|semana que viene|(?:\(others))s?|\\d{1,2} de (?:\(months.joined(separator: "|"))))\\b",
+                           options: .regularExpression) != nil
+    }
+
     func stillApplies(to events: [FocusEvent]) -> Bool {
         guard let eventID else { return true }
         guard let event = events.first(where: { $0.id == eventID }) else { return false }

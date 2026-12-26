@@ -114,7 +114,7 @@ struct KnowMeView: View {
                                 Image(systemName: "chevron.left").font(.body.weight(.semibold))
                                     .frame(width: 44, height: 44, alignment: .leading).contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain).foregroundStyle(Theme.Colors.focusAccent)
+                            .buttonStyle(.plain).tapsOnly().foregroundStyle(Theme.Colors.focusAccent)
                             .accessibilityLabel("Pregunta anterior")
                             .accessibilityIdentifier("know.back")
                         }
@@ -195,7 +195,7 @@ struct KnowMeView: View {
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
-            .buttonStyle(.plain).disabled(locating)
+            .buttonStyle(.plain).tapsOnly().disabled(locating)
             .accessibilityIdentifier("know.location")
             Text(locationNote ?? "El iPhone te pide permiso. Se guarda la ciudad, no tu ubicación exacta.")
                 .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
@@ -281,7 +281,7 @@ struct KnowMeView: View {
             .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(isOn ? .clear : Theme.Colors.border, lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).tapsOnly()
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .accessibilityIdentifier(id)
     }
@@ -470,7 +470,7 @@ struct KnowMeView: View {
                         .buttonStyle(FocusPrimaryButtonStyle())
                         .accessibilityIdentifier("know.plan")
                     Button { dismiss() } label: { Text("Listo").focusQuietPill(wide: true, minHeight: 50) }
-                        .buttonStyle(.plain).foregroundStyle(Theme.Colors.textPrimary)
+                        .buttonStyle(.plain).tapsOnly().foregroundStyle(Theme.Colors.textPrimary)
                         .accessibilityIdentifier("know.done")
                 } else {
                     Button("Listo") { dismiss() }

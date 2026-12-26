@@ -6369,7 +6369,10 @@ final class FocusDataStore: ObservableObject {
 
     #if DEBUG
     /// Solo para pruebas de pantalla: como queda después de fallar varias veces.
-    func previewSyncError(_ message: String) { retryAttempt = 3; syncState = .error(message) }
+    func previewSyncError(_ message: String) {
+        retryAttempt = 3
+        if syncState != .error(message) { syncState = .error(message) }
+    }
     #endif
 
     private func scheduleRetry(generation: UUID) {
@@ -7700,6 +7703,11 @@ final class FocusDataStore: ObservableObject {
         return hilanteInitiatives.first { $0.status == .pending }
     }
 
+    /// La que se ve en Hoy. Una para otro día se decide en la pestaña Focus o en la conversación.
+    func initiativeForToday(now: Date = NovaResponder.referenceNow) -> HilanteInitiative? {
+        pendingHilanteInitiative.flatMap { $0.isAbout(now, events: events) ? $0 : nil }
+    }
+
     /// Un «sí» responde a la propuesta de Hilante solo si es lo último que quedó
     /// esperando respuesta: después de ella no hay nada que no haya escrito
     /// Hilante por iniciativa propia. Si la conversación siguió con otra
@@ -7747,6 +7755,9 @@ final class FocusDataStore: ObservableObject {
               novaMessages.contains(where: { $0.id == note.id }) else { return nil }
         return note
     }
+
+    /// El que se ve en Hoy: uno sobre otro día espera en la pestaña Focus, que lo cuenta en su número.
+    func noteForToday(now: Date = NovaResponder.referenceNow) -> DayNote? { unreadDayNote.flatMap { $0.isAbout(now) ? $0 : nil } }
 
     /// El permiso de IA incluye los mensajes del día, y la hoja lo dice: quedan
     /// encendidos sin otra pregunta. Quien ya decidió conserva su elección.
@@ -8593,10 +8604,10 @@ final class FocusDataStore: ObservableObject {
     func previewErrands(_ list: [Errand]) { errands = list }
     #endif
 
-    /// Le pide al iPhone un momento con Focus cerrado: para volver a mirar lo que vigila, y una vez por semana para poner
-    /// los días que vienen de lo que se repite. iOS decide cuándo.
+    /// Le pide al iPhone un momento con Focus cerrado: para volver a mirar lo que vigila, y una vez al día para lo que se
+    /// repite: poner los días que vienen y que su aviso no diga siempre lo mismo. iOS decide cuándo.
     func scheduleErrandLook(now: Date = Date()) {
-        let looks = [Errands.nextLook(errands), (repeatRules ?? []).isEmpty ? nil : now.addingTimeInterval(7 * 86_400)].compactMap { $0 }
+        let looks = [Errands.nextLook(errands), (repeatRules ?? []).isEmpty ? nil : now.addingTimeInterval(20 * 3_600)].compactMap { $0 }
         guard schedulesNotifications, let next = looks.min() else { return }
         let request = BGAppRefreshTaskRequest(identifier: ErrandCourier.lookIdentifier)
         request.earliestBeginDate = max(next, now.addingTimeInterval(15 * 60))
@@ -8606,6 +8617,7 @@ final class FocusDataStore: ObservableObject {
     /// Ese momento: unos 30 segundos.
     func lookAtErrandsAway() async {
         fillSeries()
+        if !(repeatRules ?? []).isEmpty { resyncAllLocalNotifications() }
         workOnErrands()
         // Si iOS corta antes, el envío sigue solo y avisa al llegar.
         while errandTask != nil, errandInHand != nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(300)) }
@@ -8666,7 +8678,7 @@ final class FocusDataStore: ObservableObject {
 
     /// Lo que Hoy ofrece en un día sin agenda: lo primero que haya para decidir o, si no hay nada, una tarea para avanzar.
     func quietDayProposals(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> [HilanteInitiative] {
-        let waiting = deskProposals(now: now, calendar: calendar)
+        let waiting = deskProposals(now: now, calendar: calendar).filter { $0.isAbout(now, events: events, calendar: calendar) }
         guard waiting.isEmpty, hilanteInitiativeEnabled, novaPendingProposal == nil, mode(on: now, calendar: calendar) == nil else { return waiting }
         return [QuietDay.idea(tasks: tasksWithoutPlace, events: agendaWithSystemEvents, about: aboutMe, seen: hilanteInitiatives, now: now, calendar: calendar)].compactMap { $0 }
     }
@@ -8715,9 +8727,11 @@ final class FocusDataStore: ObservableObject {
             let proposalsToday = hilanteInitiatives.filter {
                 $0.proposal != nil && calendar.isDate($0.createdAt, inSameDayAs: now)
             }.count
+            // Primero la que es de hoy: también se ve en Hoy. Una para mañana dejaría a Hoy sin la suya.
+            let proposals = candidates.filter { $0.proposal != nil }
             if !hilanteInitiatives.contains(where: { $0.status == .pending }),
                proposalsToday < HilanteInitiativePlanner.dailyProposalLimit,
-               let proposal = candidates.first(where: { $0.proposal != nil }) {
+               let proposal = proposals.first(where: { $0.isAbout(now, events: events, calendar: calendar) }) ?? proposals.first {
                 fresh.append(proposal)
             }
         }

@@ -246,6 +246,8 @@ struct ModeBook: Codable, Equatable {
         let title: String
         let detail: String
         let action: String
+        /// Es por lo que pasa hoy, y no por lo que viene: solo eso se ofrece en Hoy.
+        var isForToday = false
     }
 
     func offer(events: [FocusEvent], now: Date, calendar: Calendar = .current) -> Offer? {
@@ -260,7 +262,7 @@ struct ModeBook: Codable, Equatable {
             let starts = calendar.startOfDay(for: trip.start) > now
             return Offer(id: FocusMode.Kind.vacation.rawValue, mode: .suggested(.vacation, events: events, now: now, calendar: calendar),
                          title: starts ? "Se vienen tus vacaciones" : "Estás de vacaciones",
-                         detail: "¿Dejo las tareas y las metas para la vuelta?", action: "Ver qué cambia")
+                         detail: "¿Dejo las tareas y las metas para la vuelta?", action: "Ver qué cambia", isForToday: !starts)
         }
         return nil
     }

@@ -181,6 +181,8 @@ final class NavigationCoordinator: ObservableObject {
            tasks.contains(where: { $0.id == id && !$0.done }) {
             pendingAdviceTaskID = id
             selectedTab = .tareas
+        } else if tap.destination == .desk {
+            openDesk()
         } else {
             selectedTab = .miDia
         }
@@ -194,13 +196,17 @@ final class NavigationCoordinator: ObservableObject {
         selectedTab = .tareas
     }
 
-    /// Toque en el aviso de una actividad: la de otro día se ve en Agenda. La de hoy, la que ya
-    /// no existe y un recordatorio que quedó sin marcar se ven en Hoy.
+    /// Toque en el aviso de una actividad: la de otro día se ve en Agenda. La de hoy y la que ya no existe, en Hoy.
     func openEvent(_ id: UUID?, events: [FocusEvent], now: Date = Date()) {
         clearTheWay()
-        guard let event = id.flatMap(events.named), !Calendar.current.isDate(event.startTime, inSameDayAs: now),
-              event.isReminder != true || event.startTime > now else { return selectedTab = .miDia }
+        guard let event = id.flatMap(events.named), !Calendar.current.isDate(event.startTime, inSameDayAs: now) else { return selectedTab = .miDia }
         openCalendar(on: event.startTime)
+    }
+
+    /// Toque en el aviso de un cumpleaños: ese día se saluda en Hoy; antes, el regalo se prepara en la pestaña Focus.
+    func openBirthdays(_ due: [Birthdays.Next]) {
+        guard !due.isEmpty, due.allSatisfy({ $0.days > 0 }) else { return openEvent(nil, events: []) }
+        openDesk()
     }
 
     /// Ajustes o, si hace falta arreglar algo, justo la parte donde se arregla. Pedido desde las novedades, primero se
@@ -472,7 +478,9 @@ struct MainTabView: View {
         .onChange(of: notificationService.pendingEventTap, initial: true) { _, tap in
             guard let tap else { return }
             notificationService.pendingEventTap = nil
-            nav.openEvent(tap.eventID, events: tap.owner == store.widgetOwner ? store.events + store.systemEvents : [])
+            let isMine = tap.owner == store.widgetOwner
+            guard !tap.isBirthday else { return nav.openBirthdays(isMine ? store.birthdaysDue() : []) }
+            nav.openEvent(tap.eventID, events: isMine ? store.events + store.systemEvents : [])
         }
         .modifier(AssistantAnnouncements())
         .modifier(OutsideAsks(nav: nav))

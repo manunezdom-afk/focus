@@ -124,6 +124,7 @@
 		D0A763C400000000000000A1 /* ConnectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763C400000000000000A2 /* ConnectionsView.swift */; };
 		D0A762B500000000000000A1 /* FreeTimeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B500000000000000A2 /* FreeTimeView.swift */; };
 		D0A762B000000000000000A1 /* KnowMe.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B000000000000000A2 /* KnowMe.swift */; };
+		D0A7694900000000000000A1 /* AlertClosings.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7694900000000000000A2 /* AlertClosings.swift */; };
 		D0A762B700000000000000A1 /* ActivityArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B700000000000000A2 /* ActivityArt.swift */; };
 		D0A762B700000000000000A3 /* ActivityArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B700000000000000A2 /* ActivityArt.swift */; };
 		D0A762B800000000000000A1 /* ActivityArtView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B800000000000000A2 /* ActivityArtView.swift */; };
@@ -159,6 +160,7 @@
 		7C1E5A2D9B3F4E60A1D2C4B5 /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4B6 /* WidgetViews.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4B7 /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4B6 /* WidgetViews.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4B8 /* WidgetBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4B9 /* WidgetBridgeTests.swift */; };
+		D0A7695000000000000000A1 /* AlertClosingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7695000000000000000A2 /* AlertClosingsTests.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4C3 /* NotificationCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4C4 /* NotificationCopyTests.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4C7 /* PersonalHabitsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4C8 /* PersonalHabitsTests.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4A2 /* FirstStepsCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4A3 /* FirstStepsCard.swift */; };
@@ -366,6 +368,7 @@
 		D0A763C400000000000000A2 /* ConnectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionsView.swift; sourceTree = "<group>"; };
 		D0A762B500000000000000A2 /* FreeTimeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreeTimeView.swift; sourceTree = "<group>"; };
 		D0A762B000000000000000A2 /* KnowMe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnowMe.swift; sourceTree = "<group>"; };
+		D0A7694900000000000000A2 /* AlertClosings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertClosings.swift; sourceTree = "<group>"; };
 		D0A762B700000000000000A2 /* ActivityArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityArt.swift; sourceTree = "<group>"; };
 		D0A762B800000000000000A2 /* ActivityArtView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityArtView.swift; sourceTree = "<group>"; };
 		D0A762B900000000000000A2 /* VoiceWaveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceWaveView.swift; sourceTree = "<group>"; };
@@ -394,6 +397,7 @@
 		7C1E5A2D9B3F4E60A1D2C4C6 /* PersonalHabits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalHabits.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4B6 /* WidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetViews.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4B9 /* WidgetBridgeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetBridgeTests.swift; sourceTree = "<group>"; };
+		D0A7695000000000000000A2 /* AlertClosingsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AlertClosingsTests.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4C4 /* NotificationCopyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationCopyTests.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4C8 /* PersonalHabitsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PersonalHabitsTests.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4A3 /* FirstStepsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstStepsCard.swift; sourceTree = "<group>"; };
@@ -542,6 +546,7 @@
 				7C1E5A2D9B3F4E60A1D2C3B7 /* HilanteInitiativeTests.swift */,
 				7C1E5A2D9B3F4E60A1D2C4A5 /* FirstRunTests.swift */,
 				7C1E5A2D9B3F4E60A1D2C4B9 /* WidgetBridgeTests.swift */,
+				D0A7695000000000000000A2 /* AlertClosingsTests.swift */,
 				7C1E5A2D9B3F4E60A1D2C4C4 /* NotificationCopyTests.swift */,
 				7C1E5A2D9B3F4E60A1D2C4C8 /* PersonalHabitsTests.swift */,
 				7C1E5A2D9B3F4E60A1D2C3B9 /* ActivityTypeTests.swift */,
@@ -684,6 +689,7 @@
 				D0A7000154000000000000A2 /* DayNotes.swift */,
 				D0A7000156000000000000A2 /* FocusStarters.swift */,
 				D0A762B000000000000000A2 /* KnowMe.swift */,
+				D0A7694900000000000000A2 /* AlertClosings.swift */,
 				D0A762B700000000000000A2 /* ActivityArt.swift */,
 				D0A763E700000000000000A2 /* WhatsNew.swift */,
 				D0A763C000000000000000A2 /* Connections.swift */,
@@ -981,6 +987,7 @@
 				7C1E5A2D9B3F4E60A1D2C3B6 /* HilanteInitiativeTests.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4A4 /* FirstRunTests.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4B8 /* WidgetBridgeTests.swift in Sources */,
+				D0A7695000000000000000A1 /* AlertClosingsTests.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4C3 /* NotificationCopyTests.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4C7 /* PersonalHabitsTests.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C3B8 /* ActivityTypeTests.swift in Sources */,
@@ -1041,6 +1048,7 @@
 				D0A763C400000000000000A1 /* ConnectionsView.swift in Sources */,
 				D0A762B500000000000000A1 /* FreeTimeView.swift in Sources */,
 				D0A762B000000000000000A1 /* KnowMe.swift in Sources */,
+				D0A7694900000000000000A1 /* AlertClosings.swift in Sources */,
 				D0A762B700000000000000A1 /* ActivityArt.swift in Sources */,
 				D0A762B800000000000000A1 /* ActivityArtView.swift in Sources */,
 				D0A762B900000000000000A1 /* VoiceWaveView.swift in Sources */,
@@ -1364,7 +1372,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 101;
+				CURRENT_PROJECT_VERSION = 102;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1396,7 +1404,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 101;
+				CURRENT_PROJECT_VERSION = 102;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1425,7 +1433,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 101;
+				CURRENT_PROJECT_VERSION = 102;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1451,7 +1459,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 101;
+				CURRENT_PROJECT_VERSION = 102;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

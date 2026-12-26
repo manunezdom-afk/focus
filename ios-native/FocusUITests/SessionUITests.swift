@@ -33,6 +33,28 @@ final class SessionUITests: FocusUITestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, id, line: line)
     }
 
+    /// Mover la hoja partiendo sobre el interruptor no lo cambia; un toque sí. En iOS 18 también lo cambiaba.
+    func testSlidingOverTheBreaksDoesNotChangeThem() {
+        launch(["--home-preview=one"])
+        wait("today.new")
+        element("today.new").tap()
+        app.buttons["Sesión de foco"].firstMatch.tap()
+        wait("session.start")
+        element("session.length.45").tap()
+        let rests = app.switches["session.rests"].firstMatch
+        XCTAssertTrue(rests.waitForExistence(timeout: 20), app.debugDescription)
+        Thread.sleep(forTimeInterval: 0.8)
+        let before = rests.value as? String, knob = rests.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        for distance in [-120.0, 90] {
+            knob.press(forDuration: 0.05, thenDragTo: knob.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            Thread.sleep(forTimeInterval: 1.2)
+            XCTAssertEqual(rests.value as? String, before, "Deslizar cambió los descansos")
+        }
+        rests.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before ?? ""), object: rests)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 10), .completed, "Un toque sí los cambia")
+    }
+
     func testStartItFromTodayPauseItAndEndIt() {
         launch(["--home-preview=one"])
         wait("today.new")

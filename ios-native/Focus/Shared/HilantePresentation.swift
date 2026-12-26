@@ -876,7 +876,7 @@ enum HilantePresentationFixture {
     static func previewSync(in store: FocusDataStore) {
         let args = CommandLine.arguments
         guard args.contains("--ui-testing") else { return }
-        if args.contains("--home-preview=loading") { store.syncState = .syncing }
+        if args.contains("--home-preview=loading"), store.syncState != .syncing { store.syncState = .syncing }
         if args.contains("--home-preview=sync-error") {
             store.previewSyncError("QA · No hay conexión. Tus cambios locales siguen en este iPhone.")
         }
@@ -1020,11 +1020,16 @@ enum HilantePresentationFixture {
         try? await UNUserNotificationCenter.current().add(LocalNotificationService.adviceRequest(tip, owner: owner))
     }
 
+    /// En iOS 18 la lista de Hoy vuelve a aparecer cada vez que se redibuja: fijar un ajuste en cada pasada la redibujaba
+    /// otra vez, y la prueba no terminaba nunca. También devolvía el tema al del comienzo después de elegir otro.
+    private static var isSet = false
+
     static func install(in store: FocusDataStore) {
-        let args = CommandLine.arguments
+        let args = CommandLine.arguments, isFirst = !isSet
+        isSet = true
         if args.contains("--ui-testing") {
-            if args.contains("--appearance=dark") { store.settings.appearance = .dark }
-            if args.contains("--appearance=light") { store.settings.appearance = .light }
+            if isFirst, args.contains("--appearance=dark") { store.settings.appearance = .dark }
+            if isFirst, args.contains("--appearance=light") { store.settings.appearance = .light }
             if args.contains("--day-note-preview") { store.previewDayNote() }
             // `--birthday-preview=0`: hoy cumple años alguien inventado; con otro número, en esos días.
             if let flag = args.first(where: { $0.hasPrefix("--birthday-preview=") }), store.birthdayBook.people.isEmpty,
@@ -1043,7 +1048,7 @@ enum HilantePresentationFixture {
             }
             // Ya dio el permiso: lee lo de anoche al abrir.
             if health != nil, args.contains("--health-on"), store.settings.usesHealth != true { Task { await store.useHealth(true) } }
-            if args.contains("--reminders-off") { store.settings.remindersEnabled = false }
+            if isFirst, args.contains("--reminders-off") { store.settings.remindersEnabled = false }
             if let flag = args.first(where: { $0.hasPrefix("--tip-soon=") }), !tipRequested {
                 tipRequested = true
                 let seconds = Double(flag.dropFirst("--tip-soon=".count)) ?? 0
@@ -1059,12 +1064,12 @@ enum HilantePresentationFixture {
             NovaResponder.testReferenceDate = day.addingTimeInterval((hour ?? 10) * 3600)
             let mode = String(preview.split(separator: "=").last ?? "")
             previewSync(in: store)
-            if mode == "calendar-permission" {
+            if isFirst, mode == "calendar-permission" {
                 // Presentation preference in the isolated QA store only. Never
                 // request, grant or reset the device's actual calendar permission.
                 store.settings.showSystemCalendar = true
             }
-            if mode == "guest" { store.previewGuestOffer(3) }
+            if isFirst, mode == "guest" { store.previewGuestOffer(3) }
             if store.tasks.isEmpty && store.events.isEmpty && store.novaMessages.isEmpty {
                 let count = ["three", "activities"].contains(mode) ? 3 : mode == "one" ? 1 : 0
                 for title in ["Cerrar la propuesta", "Revisar el presupuesto", "Preparar la reunión"].prefix(count) {

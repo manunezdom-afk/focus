@@ -34,10 +34,11 @@ struct FocusDeskView: View {
 
     private struct Content: Equatable {
         var choices: [Choice] = []
+        var birthdays: [Birthdays.Next] = []
         var notes: [DayNote] = []
         var schedulable: Set<UUID> = []
         var followed: [FocusDesk.Followed] = []
-        var isQuiet: Bool { choices.isEmpty && notes.isEmpty }
+        var isQuiet: Bool { choices.isEmpty && birthdays.isEmpty && notes.isEmpty }
     }
 
     private var key: DeskKey { DeskKey(store, memories: memory.activeMemories, minute: minute) }
@@ -60,6 +61,7 @@ struct FocusDeskView: View {
                 if !canAsk, store.novaAccountGateText == nil { AccountInvitation() }
                 ModeOffers(surface: "desk")
                 if !content.choices.isEmpty { decide(content.choices) }
+                if !content.birthdays.isEmpty { prepare(content.birthdays) }
                 if canAsk || !store.errands.isEmpty { ErrandsSection(onAsk: onAsk).id(ErrandsSection.anchor) }
                 if !content.notes.isEmpty { findings(content) }
                 else if store.offersDayNotes, canAsk { DayNotesInvitation(surface: "desk") }
@@ -91,14 +93,17 @@ struct FocusDeskView: View {
         let now = NovaResponder.referenceNow, agenda = store.events + store.systemEvents
         let goals = store.goalProgress()
         let notes = FocusDesk.notes(store.dayNotes.notes, opinions: store.dayNotes.opinions ?? [], now: now)
+        // El de hoy se saluda en Hoy.
+        let coming = Array(store.birthdaysDue(now: now).filter { $0.days > 0 }.prefix(2))
         return Content(
             choices: store.isNovaTyping ? [] : store.deskProposals(now: now).compactMap { initiative in
                 FocusDesk.decision(initiative, tasks: store.tasks, events: agenda, goals: goals, rest: store.rest, now: now).map { Choice(initiative: initiative, decision: $0) }
             },
+            birthdays: coming,
             notes: notes,
             schedulable: Set(notes.filter { FocusDesk.canSchedule($0, events: agenda, now: now) }.map(\.id)),
             followed: FocusDesk.followed(
-                birthdays: Birthdays.upcoming(store.birthdayBook.people, now: now), goals: goals,
+                birthdays: Birthdays.upcoming(store.birthdayBook.people, now: now), shown: Set(coming.map(\.person.id)), goals: goals,
                 topics: store.settings.novaMemoryEnabled ? FollowedTopics.all(memory.activeMemories) : [],
                 seen: store.dayNotes.topicsSeen ?? [:], topicsPaused: !store.dayNotesOn, now: now))
     }
@@ -106,7 +111,7 @@ struct FocusDeskView: View {
     // MARK: El saludo
 
     private func heading(_ content: Content) -> some View {
-        let text = FocusDesk.summary(decisions: content.choices.count, errands: store.errands, notes: content.notes, follows: !content.followed.isEmpty)
+        let text = FocusDesk.summary(decisions: content.choices.count, birthdays: content.birthdays.count, errands: store.errands, notes: content.notes, follows: !content.followed.isEmpty)
         return VStack(alignment: .leading, spacing: 6) {
             Text(text.title).focusScreenTitle()
                 .accessibilityAddTraits(.isHeader)
@@ -163,6 +168,21 @@ struct FocusDeskView: View {
                 toast.show(.warning("Eso ya cambió. Abajo te dejo lo que hay ahora."))
             }
             content = make()
+        }
+    }
+
+    // MARK: Cumpleaños que vienen
+
+    private func prepare(_ birthdays: [Birthdays.Next]) -> some View {
+        VStack(spacing: 10) {
+            ForEach(birthdays, id: \.person.id) { next in
+                BirthdayCard(next: next, surface: "desk") { onAsk(Birthdays.question(next)) } onDone: {
+                    withAnimation(change) {
+                        store.settleBirthday(next, now: NovaResponder.referenceNow)
+                        content = make()
+                    }
+                }
+            }
         }
     }
 

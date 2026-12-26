@@ -63,7 +63,8 @@ final class BirthdaysTests: XCTestCase {
         XCTAssertEqual(alerts()[1].title, "El viernes 20 cumple años Ana")
         XCTAssertEqual(alerts()[1].body, "Falta una semana. Le gusta: el café. ¿Vemos qué regalarle?")
         XCTAssertEqual(alerts()[2].title, "Hoy cumple años Ana")
-        XCTAssertEqual(alerts()[2].body, "Cumple 29. Que no se te pase el saludo.")
+        XCTAssertTrue(Birthdays.greetings.contains { alerts()[2].body == "Cumple 29. " + $0 }, alerts()[2].body)
+        XCTAssertEqual(alerts()[2].body, alerts()[2].body, "El mismo cada vez que se arma la cola")
         XCTAssertEqual(Set(alerts().map(\.id)).count, 3)
         XCTAssertTrue(alerts().allSatisfy { FocusAlerts.isOurs($0.id) })
         XCTAssertEqual(Birthdays.alerts(book, now: now, opening: 11 * 60, calendar: calendar).map(\.fireDate), [date(3, 11), date(13, 11), date(20, 11)], "A quien se levanta tarde no se le despierta")
@@ -81,12 +82,10 @@ final class BirthdaysTests: XCTestCase {
         XCTAssertEqual(alerts(), [])
     }
 
-    func testWhatIsShownInToday() {
+    func testEachOneWaitsUntilItIsSettled() {
         var book = BirthdayBook(people: [person(17), person("Leo", 18), person("Eva", 10)])
         func due(_ now: Date) -> [String] { Birthdays.due(book, now: now, calendar: calendar).map(\.person.name) }
         XCTAssertEqual(due(date(10, 12)), ["Eva", "Ana"])
-        XCTAssertTrue(Birthdays.leads(next(book.people[0], at: date(10)), in: book), "El día en que lo avisa va arriba")
-        XCTAssertFalse(Birthdays.leads(next(book.people[0], at: date(12)), in: book))
         book.people[0].settled = date(11, 12)
         XCTAssertEqual(due(date(12)), ["Leo"])
         XCTAssertEqual(due(date(17, 8)), ["Ana", "Leo"], "Ese día vuelve, para el saludo")

@@ -266,7 +266,7 @@ struct WhatsNewView: View {
                     .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).tapsOnly()
                 .accessibilityIdentifier("news.\(connector.rawValue)")
             }
         }
@@ -309,7 +309,7 @@ struct WhatsNewView: View {
                     .frame(width: 32, height: 32).background(Theme.Colors.surfaceHigh, in: Circle())
                     .focusTapTarget(minWidth: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).tapsOnly()
             .accessibilityLabel("Cerrar las novedades")
             .accessibilityIdentifier("news.close")
         }
@@ -360,7 +360,7 @@ struct WhatsNewView: View {
 
     private func sideButton(_ side: Choice, wide: Bool) -> some View {
         Button(action: side.action) { Text(side.title).focusQuietPill(wide: wide) }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).tapsOnly()
             .font(.headline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
             .accessibilityIdentifier(side.id)
     }

@@ -397,8 +397,10 @@ struct FocusStartersView: View {
     var hidesStarters = false
     /// En la portada, el primer botón lleva a la conversación.
     var onConversation: (() -> Void)?
-    /// Hoy, en un día sin nada en la agenda: va primero, y las demás son menos.
+    /// En Hoy, con el día libre: va primero, y las demás son menos.
     var first: FocusStarter?
+    /// En Hoy no se ofrece nada de otro día.
+    var isToday = false
     var showsSymbols = true
     let onPick: (FocusStarter) -> Void
 
@@ -408,7 +410,7 @@ struct FocusStartersView: View {
         return [first].compactMap { $0 } + FocusStarterPlanner.starters(
             tasks: store.tasks, events: store.events + store.systemEvents,
             unknown: unknown,
-            now: NovaResponder.referenceNow, limit: first != nil ? 2 : style == .chips ? FocusStarterPlanner.limit : 3, isFree: first != nil)
+            now: NovaResponder.referenceNow, limit: first != nil ? 2 : style == .chips ? FocusStarterPlanner.limit : 3, isFree: isToday, onlyToday: isToday)
     }
 
     var body: some View {
@@ -1062,7 +1064,9 @@ struct NovaFeedbackView: View {
     /// Hoy con el día libre: lo que Focus propone se decide más abajo, en su tarjeta.
     var decidesBelow = false
 
-    private var initiative: HilanteInitiative? { decidesBelow ? nil : store.pendingHilanteInitiative }
+    private var isHoy: Bool { showLatestReply && tab == nil }
+
+    private var initiative: HilanteInitiative? { decidesBelow ? nil : isHoy ? store.initiativeForToday() : store.pendingHilanteInitiative }
 
     private var surface: MainTab { tab ?? (showLatestReply ? .miDia : .nova) }
 
@@ -1123,8 +1127,7 @@ struct NovaFeedbackView: View {
                     .id(initiative.id)
                     .transition(.opacity)
             }
-            if showLatestReply, tab == nil, !store.isNovaTyping, store.novaPendingProposal == nil, initiative == nil,
-               let note = store.unreadDayNote {
+            if isHoy, !store.isNovaTyping, store.novaPendingProposal == nil, initiative == nil, let note = store.noteForToday() {
                 dayNoteCard(note)
                     .id(note.id)
                     .transition(.opacity)
@@ -1471,6 +1474,7 @@ struct WebSourceLink: View {
                 .foregroundStyle(Theme.Colors.novaAccent)
                 .focusTapTarget()
             }
+            .tapsOnly()
             .accessibilityLabel("Fuente: \(source.title)")
             .accessibilityHint("Abre la página en el navegador")
             .accessibilityIdentifier("daynote.source")

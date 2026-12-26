@@ -3,7 +3,7 @@ import Foundation
 /// Un consejo al día sobre lo que hay en su agenda, calculado en el iPhone. Nombra la
 /// actividad, como los demás avisos: iOS ya oculta el texto si la persona lo pidió así.
 struct ProactiveAdvice: Identifiable, Equatable {
-    enum Destination: String { case today, tasks }
+    enum Destination: String { case today, tasks, desk }
     enum Kind: String { case tightAgenda, taskWindow, interest, goals }
 
     static let identifierPrefix = "focus-advice-"

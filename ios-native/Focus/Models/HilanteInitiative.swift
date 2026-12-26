@@ -40,6 +40,18 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
         return copy
     }
 
+    /// Es sobre hoy, y entonces va en Hoy. Lo de otro día se decide en la pestaña Focus. Pasar a mañana lo que quedó
+    /// de hoy es de hoy, y una serie que se acaba lo es desde su último día.
+    func isAbout(_ today: Date, events: [FocusEvent], calendar: Calendar = .current) -> Bool {
+        switch proposal {
+        case .scheduleTask(_, let start, _), .addHabit(_, let start, _, _, _, _): return calendar.isDate(start, inSameDayAs: today)
+        case .addConnected(_, let day, _): return calendar.isDate(day, inSameDayAs: today)
+        case .extendSeries(let last):
+            return events.first { $0.id == last }.map { $0.startTime < today || calendar.isDate($0.startTime, inSameDayAs: today) } ?? false
+        case .moveTasks, .remind, nil: return true
+        }
+    }
+
     /// Estable para el mismo motivo y el mismo día: evita repetir un mensaje
     /// que ya se escribió, se aceptó o se descartó.
     let id: String

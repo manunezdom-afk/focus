@@ -102,6 +102,34 @@ final class FocusStartersTests: XCTestCase {
         XCTAssertEqual(starters([done], at: date(10, 14)).first?.id, "week")
     }
 
+    /// Hoy es hoy: ahí no se ofrece preparar mañana, planear la semana ni buscar un rato para otro día.
+    func testInHoyEverythingIsAboutToday() {
+        func hoy(_ tasks: [FocusTask], _ events: [FocusEvent] = [], unknown: Int? = 0, _ now: Date) -> [FocusStarter] {
+            FocusStarterPlanner.starters(tasks: tasks, events: events, unknown: unknown, now: now, calendar: calendar, isFree: true, onlyToday: true)
+        }
+        let events = [FocusEvent(title: "Prueba de historia", startTime: date(13, 10)), FocusEvent(title: "Clases", startTime: date(11, 8), endTime: date(11, 10))]
+        let tasks = [FocusTask(title: "Informe de química", dueDate: date(12)), FocusTask(title: "Pagar la luz", dueDate: date(8)), FocusTask(title: "Regalo")]
+        for day in 8...10 {
+            for hour in 0..<24 {
+                let found = hoy(tasks, events, date(day, hour))
+                XCTAssertFalse(found.isEmpty)
+                for starter in found {
+                    let said = "\(starter.title) \(starter.reason) \(starter.request)".lowercased()
+                    XCTAssertTrue(["mañana", "semana", "jueves", "viernes", "historia", "química", "clases"].allSatisfy { !said.contains($0) }, "\(day) \(hour): \(said)")
+                }
+            }
+        }
+        let evening = hoy(tasks, events, date(10, 21)).first
+        XCTAssertEqual(evening?.id, "close")
+        XCTAssertEqual(evening?.reason, "Te queda una tarea.", "La atrasada. La del jueves y la que no tiene fecha no son de hoy")
+        let exam = FocusEvent(title: "Prueba de historia", startTime: date(10, 15))
+        XCTAssertEqual(hoy([], [exam], date(10, 9)).first?.reason, "Es hoy a las 15:00.")
+        // Con otras cosas solo en los próximos días, hoy se empieza de cero.
+        XCTAssertEqual(hoy([], events, date(10, 9)).map(\.id), ["day"])
+        XCTAssertEqual(hoy([], unknown: AboutMe.topicCount, date(10, 9)).map(\.id), ["day", "know", "help"])
+        XCTAssertEqual(hoy([], unknown: AboutMe.topicCount, date(10, 20)).map(\.id), ["know", "help"])
+    }
+
     func testNeverOffersMoreThanFourAndEveryRequestIsReadable() {
         let events = [FocusEvent(title: "Entrevista de práctica profesional en la universidad", startTime: date(12, 10)),
                       FocusEvent(title: "Clases", startTime: date(10, 16), endTime: date(10, 18))]

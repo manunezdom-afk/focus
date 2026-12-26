@@ -102,13 +102,10 @@ enum Birthdays {
             .sorted { ($0.days, $0.person.name) < ($1.days, $1.person.name) }
     }
 
-    /// Los que ya toca preparar y nadie ha dado por listos. Es lo que se ve en Hoy.
+    /// Los que ya toca preparar y nadie ha dado por listos. Antes de ese día se ven en la pestaña Focus; ese día, en Hoy.
     static func due(_ book: BirthdayBook, now: Date, calendar: Calendar = .current) -> [Next] {
         upcoming(book.people, now: now, calendar: calendar).filter { $0.days <= max(book.leadDays, 0) && !isSettled($0, calendar: calendar) }
     }
-
-    /// El día en que Focus lo avisa va arriba en Hoy; los demás días, debajo de la agenda.
-    static func leads(_ next: Next, in book: BirthdayBook) -> Bool { next.days == 0 || next.days == book.leadDays }
 
     private static func isSettled(_ next: Next, calendar: Calendar) -> Bool {
         guard let settled = next.person.settled else { return false }
@@ -155,6 +152,12 @@ enum Birthdays {
 
     // MARK: - Avisos
 
+    /// Con qué termina el aviso de ese día. A cada persona le toca una, y al año siguiente otra.
+    static let greetings = [
+        "Que no se te pase el saludo.", "Un mensaje tuyo le va a alegrar el día.", "Un saludo temprano se agradece.", "Si puedes, llama: vale más que un mensaje.",
+        "Dile algo que solo tú le dirías.", "Con un par de líneas basta.", "Busca una foto y mándasela con el saludo.", "Pregunta cómo lo va a celebrar.", "¿Te ayudo con el saludo?"
+    ]
+
     static func alerts(_ book: BirthdayBook, now: Date, opening: Int = 9 * 60, calendar: Calendar = .current) -> [BirthdayAlert] {
         guard book.leadDays >= 0 else { return [] }
         func moment(_ day: Date, _ minutes: Int) -> Date? { calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) }
@@ -171,7 +174,7 @@ enum Birthdays {
             let then = Next(person: next.person, date: next.date, days: 0, turning: next.turning)
             if !isSettled(then, calendar: calendar), let at = moment(next.date, opening), at > now {
                 alerts.append(BirthdayAlert(id: id, fireDate: at, title: headline(then, calendar: calendar),
-                                            body: (next.turning.map { "Cumple \($0). " } ?? "") + "Que no se te pase el saludo."))
+                                            body: (next.turning.map { "Cumple \($0). " } ?? "") + (ClosingBook.pick(greetings, for: next.person.id, at: next.date) ?? greetings[0])))
             }
             return alerts
         }.sorted { $0.fireDate < $1.fireDate }

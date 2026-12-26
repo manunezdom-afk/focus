@@ -44,7 +44,6 @@ struct FocusWidgetEntry: TimelineEntry {
     /// galería, que siempre se dibuja a media mañana.
     let reference: Date
     let agenda: [WidgetSnapshot.Event]
-    let tomorrow: WidgetSnapshot.Event?
     let tasks: [WidgetPlanner.TaskRow]
     let owner: String
     let name: String?
@@ -53,7 +52,6 @@ struct FocusWidgetEntry: TimelineEntry {
         self.date = date
         reference = date
         agenda = WidgetPlanner.agenda(snapshot, completions: completions, now: date, calendar: calendar)
-        tomorrow = WidgetPlanner.firstTomorrow(snapshot, now: date, calendar: calendar)
         tasks = WidgetPlanner.tasks(snapshot, completions: completions, now: date, calendar: calendar)
         owner = snapshot.owner
         name = snapshot.name
@@ -80,11 +78,8 @@ struct FocusWidgetEntry: TimelineEntry {
         return WidgetPlanner.relativeLabel(to: event.start, now: reference)
     }
 
-    /// Lo que se cuenta cuando ya no queda agenda hoy.
-    var freeDayDetail: String {
-        if let tomorrow { return "Mañana, \(WidgetFormat.time(tomorrow.start)) · \(tomorrow.title)" }
-        return openTaskCount > 0 ? "Sin actividades por delante." : "Nada más por hoy."
-    }
+    /// Lo que se cuenta cuando ya no queda agenda hoy. Lo de mañana está en Agenda, no aquí.
+    var freeDayDetail: String { openTaskCount > 0 ? "Sin actividades por delante." : "Nada más por hoy." }
 
     /// «+2 más · 3 pendientes»: lo que no cupo, en una línea.
     func overflow(shownEvents: Int, shownTasks: Int) -> String? {
@@ -582,7 +577,6 @@ private struct TodaySmall: View {
                     .foregroundStyle(palette.secondary)
                     .lineLimit(3)
                     .padding(.top, 2)
-                    .privacySensitive(entry.tomorrow != nil)
             }
             Spacer(minLength: 4)
             if let text = entry.overflow(shownEvents: min(1, entry.agenda.count), shownTasks: 0) {
@@ -617,11 +611,10 @@ private struct TodayMedium: View {
                         Text("Agenda libre")
                             .font(.headline)
                             .foregroundStyle(palette.primary)
-                        Text(entry.tomorrow == nil ? "Nada más por hoy. Toca + para anotar lo que tengas en mente." : entry.freeDayDetail)
+                        Text("Nada más por hoy. Toca + para anotar lo que tengas en mente.")
                             .font(.caption)
                             .foregroundStyle(palette.secondary)
                             .lineLimit(3)
-                            .privacySensitive(entry.tomorrow != nil)
                     }
                     Spacer(minLength: 0)
                     WidgetCaptureLink(palette: palette)
@@ -685,11 +678,10 @@ private struct TodayLarge: View {
             }
             section("Agenda")
             if split.events == 0 {
-                Text(entry.tomorrow == nil ? "Agenda libre por hoy." : "Agenda libre. \(entry.freeDayDetail)")
+                Text("Agenda libre por hoy.")
                     .font(.footnote)
                     .foregroundStyle(palette.secondary)
                     .lineLimit(2)
-                    .privacySensitive(entry.tomorrow != nil)
             } else {
                 VStack(spacing: 7) {
                     ForEach(entry.agenda.prefix(split.events)) { event in
@@ -762,7 +754,6 @@ private struct TodayRectangular: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
-                        .privacySensitive(entry.openTaskCount == 0 && entry.tomorrow != nil)
                 }
             }
             Spacer(minLength: 0)

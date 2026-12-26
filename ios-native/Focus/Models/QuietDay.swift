@@ -1,7 +1,7 @@
 import Foundation
 
-/// Hoy sin nada en la agenda: qué avanzar, qué viene en la semana y qué pedirle a Focus, para que un día
-/// libre no sea una pantalla en blanco. Se arma con lo que ya está en este iPhone; no llama a la IA.
+/// Hoy sin nada en la agenda: qué avanzar y qué pedirle a Focus, para que un día libre no sea una pantalla en
+/// blanco. Solo habla de hoy: los otros días están en Agenda. Se arma con lo que ya está en este iPhone; no llama a la IA.
 enum QuietDay {
     // MARK: Cómo está el día
 
@@ -13,14 +13,25 @@ enum QuietDay {
     }
 
     /// Solo lo que no se ve ya en la pantalla: un día libre se lee de un vistazo.
-    /// `isBlank`: tampoco hay tareas ni nada en la semana.
-    static func detail(hasPriorities: Bool, mode: FocusMode.Kind?, isKeptFree: Bool, isBlank: Bool, canAsk: Bool) -> String? {
+    /// `isBlank`: tampoco hay tareas. `recap`: lo que ya hizo, si el día terminó.
+    static func detail(hasPriorities: Bool, mode: FocusMode.Kind?, isKeptFree: Bool, isBlank: Bool, canAsk: Bool, recap: String? = nil) -> String? {
         if hasPriorities { return nil }
         if mode == .vacation { return "Disfruta. Tus tareas y tus metas esperan." }
         if mode == .calm { return "Con calma: nada te apura." }
         if isKeptFree { return "Me pediste dejarte este día libre." }
+        if let recap { return recap }
         guard canAsk else { return "Anota una idea, una tarea o un evento." }
         return isBlank ? "Cuéntame qué tienes que hacer y lo ordeno contigo." : nil
+    }
+
+    /// Lo que ya hizo hoy: «Tuviste 3 actividades y completaste 2 tareas.» Una sola cosa no alcanza para un resumen.
+    static func recap(events: [FocusEvent], tasks: [FocusTask], now: Date, calendar: Calendar = .current) -> String? {
+        let had = past(events, now: now, calendar: calendar).count
+        let done = tasks.filter { $0.done && $0.doneAt.map { calendar.isDate($0, inSameDayAs: now) } == true }.count
+        guard had + done > 1 else { return nil }
+        let parts = [had > 0 ? "tuviste \(had == 1 ? "una actividad" : "\(had) actividades")" : nil,
+                     done > 0 ? "completaste \(done == 1 ? "una tarea" : "\(done) tareas")" : nil].compactMap { $0 }.joined(separator: " y ")
+        return parts.prefix(1).uppercased() + parts.dropFirst() + "."
     }
 
     // MARK: Qué avanzar
@@ -54,43 +65,6 @@ enum QuietDay {
         return false
     }
 
-    // MARK: Lo que viene
-
-    static let glance = 3
-
-    /// Lo próximo de la semana. Lo de casi todos los días y los despertadores se dejan de lado, salvo que no haya más.
-    static func upcoming(_ events: [FocusEvent], now: Date, calendar: Calendar = .current) -> [FocusEvent] {
-        let today = calendar.startOfDay(for: now)
-        guard let from = calendar.date(byAdding: .day, value: 1, to: today), let to = calendar.date(byAdding: .day, value: 8, to: today) else { return [] }
-        let coming = events.filter { $0.status != .done && $0.status != .cancelled && $0.startTime >= from && $0.startTime < to }
-            .sorted { ($0.startTime, $0.id.uuidString) < ($1.startTime, $1.id.uuidString) }
-        let days = Dictionary(grouping: coming) { PersonalHabits.normalized($0.title) }.mapValues { Set($0.map { calendar.startOfDay(for: $0.startTime) }).count }
-        func first(_ isWanted: (FocusEvent) -> Bool) -> [FocusEvent] {
-            var named = Set<String>()
-            return Array(coming.filter { isWanted($0) && named.insert(PersonalHabits.normalized($0.title)).inserted }.prefix(glance))
-        }
-        let notable = first { $0.alarm != true && days[PersonalHabits.normalized($0.title), default: 0] < 4 }
-        return notable.isEmpty ? first { _ in true } : notable
-    }
-
-    /// «Mañana», «Lunes».
-    static func day(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
-        let name = FocusStarterPlanner.dayName(date, now: now, calendar: calendar)
-        let day = name.hasPrefix("el ") ? String(name.dropFirst(3)) : name
-        return day.prefix(1).uppercased() + day.dropFirst()
-    }
-
-    /// Si todo es del mismo día, ese día va arriba una sola vez y cada cosa muestra solo su hora.
-    static func sharedDay(_ events: [FocusEvent], now: Date, calendar: Calendar = .current) -> String? {
-        guard let first = events.first, events.allSatisfy({ calendar.isDate($0.startTime, inSameDayAs: first.startTime) }) else { return nil }
-        return day(first.startTime, now: now, calendar: calendar)
-    }
-
-    /// «Mañana · 9:00 a. m.», con la hora como la muestra el resto de Hoy.
-    static func when(_ event: FocusEvent, now: Date, calendar: Calendar = .current) -> String {
-        "\(day(event.startTime, now: now, calendar: calendar)) · \(event.startTime.formatted(.dateTime.hour().minute()))"
-    }
-
     // MARK: El camino del sol
 
     /// En qué va el día, para dibujarlo: de día el sol y de noche la luna, cada uno de 0 (recién sale) a 1.
@@ -101,14 +75,26 @@ enum QuietDay {
         return (true, (hour >= dusk ? hour - dusk : hour + 24 - dusk) / (24 - dusk + dawn))
     }
 
+    /// Las horas que se leen bajo ese camino, repartidas parejo.
+    static func hours(isNight: Bool, near now: Date, calendar: Calendar = .current) -> [Date] {
+        (isNight ? [21, 0, 3, 6] : [8, 12, 16, 20]).compactMap { calendar.date(bySettingHour: $0, minute: 0, second: 0, of: now) }
+    }
+
+    /// Las actividades de hoy que ya pasaron, a su hora: dejan su marca en el camino.
+    static func past(_ events: [FocusEvent], now: Date, calendar: Calendar = .current) -> [Date] {
+        events.filter { $0.isReminder != true && $0.alarm != true && $0.status != .cancelled && $0.startTime < now && calendar.isDate($0.startTime, inSameDayAs: now) }.map(\.startTime)
+    }
+
     // MARK: Algo distinto
 
     static let outingID = "outing"
 
     /// Un encargo para quien tiene el día libre: Focus busca en internet qué hacer cerca. `request` queda
-    /// escrito para que la persona lo cambie o lo mande; sin ciudad conocida, falta decirla.
-    static func outing(city: String?, now: Date, calendar: Calendar = .current) -> FocusStarter {
-        let day = calendar.component(.hour, from: now) < 17 ? "hoy" : "mañana"
+    /// escrito para que la persona lo cambie o lo mande; sin ciudad conocida, falta decirla. Tarde en la noche ya no
+    /// alcanza a salir.
+    static func outing(city: String?, now: Date, calendar: Calendar = .current) -> FocusStarter? {
+        let hour = calendar.component(.hour, from: now), day = hour < 17 ? "hoy" : "esta noche"
+        guard hour < 21 else { return nil }
         return FocusStarter(id: outingID, title: "Algo para hacer \(day)", reason: "Busco en internet qué hay cerca y te traigo ideas.", symbol: "map",
                             request: "Búscame algo para hacer \(day) en \(city.map { "\($0), con horario y precio" } ?? "")")
     }

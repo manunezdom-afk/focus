@@ -19,21 +19,26 @@ enum FocusDesk {
 
     static let decisionLimit = 5
 
+    /// `onlyToday`: así se cuenta en Hoy, sin nombrar otros días.
     static func decision(_ initiative: HilanteInitiative, tasks: [FocusTask], events: [FocusEvent], goals: [Goals.Progress], rest: RestedDay? = nil,
-                         now: Date, calendar: Calendar = .current) -> Decision? {
+                         onlyToday: Bool = false, now: Date, calendar: Calendar = .current) -> Decision? {
         guard let proposal = initiative.proposal else { return nil }
         switch proposal {
         case .scheduleTask(let taskID, let start, let end):
             guard let task = tasks.first(where: { $0.id == taskID }) else { return nil }
+            let isLater = task.dueDate.map { calendar.startOfDay(for: $0) > now } == true
             return Decision(id: initiative.id, title: task.title, when: span(start, end, now: now, calendar: calendar),
-                            why: "\(due(task, now: now, calendar: calendar)) y ese rato lo tienes libre.", action: "Agendar", slot: DateInterval(start: start, end: end))
+                            why: onlyToday && isLater ? "Puedes adelantarla: ese rato lo tienes libre." : "\(due(task, now: now, calendar: calendar)) y ese rato lo tienes libre.",
+                            action: "Agendar", slot: DateInterval(start: start, end: end))
         case .addHabit(let title, let start, let end, _, let isReminder, _):
             let why: String?
             if initiative.kind == .goal {
                 why = goals.first { $0.goal.block == title }.map { week($0) + "." } ?? withoutQuestion(initiative.message)
             } else if initiative.kind == .study {
                 // «Tienes «Prueba de historia» el viernes.»
-                why = initiative.message.components(separatedBy: ". ").first.map { $0 + "." }
+                let exam = initiative.message.components(separatedBy: ". ").first
+                let name = exam.flatMap { text in text.range(of: "«.+»", options: .regularExpression).map { String(text[$0]) } }
+                why = onlyToday ? name.map { "Se acerca \($0)." } : exam.map { $0 + "." }
             } else {
                 why = "\(PersonalHabits.weekdayPlural(calendar.component(.weekday, from: start))) lo haces a esta hora."
             }
@@ -186,13 +191,18 @@ enum FocusDesk {
         let detail: String
     }
 
-    static func followed(birthdays: [Birthdays.Next], goals: [Goals.Progress], topics: [FollowedTopics.Topic], seen: [String: Date],
+    /// `shown`: los cumpleaños que ya tienen su tarjeta más arriba. No se repiten.
+    static func followed(birthdays: [Birthdays.Next], shown: Set<UUID> = [], goals: [Goals.Progress], topics: [FollowedTopics.Topic], seen: [String: Date],
                          topicsPaused: Bool, now: Date, calendar: Calendar = .current) -> [Followed] {
-        let near = birthdays.filter { $0.days <= 45 }.prefix(2)
+        let others = birthdays.filter { !shown.contains($0.person.id) }, near = others.filter { $0.days <= 45 }.prefix(2)
         // Sin ninguno cerca igual se ve el próximo: la persona sabe que están anotados.
-        let people = (near.isEmpty ? birthdays.prefix(1) : near).map { next in
+        var people = (near.isEmpty ? others.prefix(1) : near).map { next in
             Followed(id: "birthday.\(next.person.id.uuidString)", page: .birthdays, symbol: Page.birthdays.symbol,
                      title: "Cumpleaños de \(next.person.who)", detail: countdown(next, calendar: calendar))
+        }
+        // Con todos arriba, queda la puerta a la lista.
+        if people.isEmpty, !birthdays.isEmpty {
+            people = [Followed(id: "birthdays", page: .birthdays, symbol: Page.birthdays.symbol, title: "Cumpleaños", detail: birthdays.count == 1 ? "Uno anotado" : "\(birthdays.count) anotados")]
         }
         let aims = goals.prefix(3).map { item in
             Followed(id: "goal.\(item.id)", page: .goals, symbol: item.isReached ? "checkmark.circle" : Page.goals.symbol, title: item.goal.block, detail: week(item))
@@ -229,12 +239,13 @@ enum FocusDesk {
     // MARK: El saludo
 
     /// «Un encargo listo, dos decisiones y algo que te averigüé».
-    static func summary(decisions: Int, errands: [Errand] = [], notes: [DayNote], follows: Bool) -> (title: String, detail: String) {
+    static func summary(decisions: Int, birthdays: Int = 0, errands: [Errand] = [], notes: [DayNote], follows: Bool) -> (title: String, detail: String) {
         var parts: [String] = []
         let open = errands.filter { !$0.closed }, ready = open.filter { $0.phase == .ready }.count
         if ready > 0 { parts.append(ready == 1 ? "un encargo listo" : "\(number(ready)) encargos listos") }
         else if open.contains(where: { [.question, .nothing, .cannot, .failed].contains($0.phase) }) { parts.append("novedades de tu encargo") }
         if decisions > 0 { parts.append(decisions == 1 ? "una decisión" : "\(number(decisions)) decisiones") }
+        if birthdays > 0 { parts.append(birthdays == 1 ? "un cumpleaños que se acerca" : "\(birthdays == 2 ? "dos" : "\(birthdays)") cumpleaños que se acercan") }
         if !notes.isEmpty { parts.append(notes.allSatisfy { $0.source != nil } ? "algo que te averigüé" : notes.count == 1 ? "un mensaje" : "\(number(notes.count)) mensajes") }
         guard !parts.isEmpty else {
             if open.contains(where: { $0.phase == .searching }) { return ("Estoy en eso", "Busco lo que me pediste. Puedes seguir con lo tuyo.") }

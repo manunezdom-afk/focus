@@ -29,22 +29,16 @@ struct AboutMeView: View {
             Section {
                 if !isInSettings {
                     NavigationLink { AssistantStyleView() } label: {
-                        LabeledContent("Cómo te habla", value: store.settings.novaPersonality.displayName)
+                        ValueRow("Cómo te habla", store.settings.novaPersonality.displayName)
                     }
                     .accessibilityIdentifier("about.style")
-                    NavigationLink { BirthdaysView() } label: {
-                        let count = store.birthdayBook.people.count
-                        LabeledContent("Cumpleaños", value: count == 0 ? "" : "\(count)")
-                    }
+                    NavigationLink { BirthdaysView() } label: { counted("Cumpleaños", store.birthdayBook.people.count) }
                     .accessibilityIdentifier("about.birthdays")
                 }
                 NavigationLink("Tus costumbres") { HabitSettings() }.accessibilityIdentifier("about.habits")
                 if store.settings.novaMemoryEnabled {
                     NavigationLink("Tus metas") { GoalsView() }.accessibilityIdentifier("about.goals")
-                    NavigationLink { TopicsView() } label: {
-                        let topics = FollowedTopics.all(memory.activeMemories)
-                        LabeledContent("Temas que sigues", value: topics.isEmpty ? "" : "\(topics.count)")
-                    }
+                    NavigationLink { TopicsView() } label: { counted("Temas que sigues", FollowedTopics.all(memory.activeMemories).count) }
                     .accessibilityIdentifier("about.topics")
                 }
             }
@@ -141,6 +135,11 @@ struct AboutMeView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 6)
         }
+    }
+
+    /// Sin nada que contar va solo el nombre: con la letra grande el número pasa abajo, y vacío dejaba un renglón en blanco.
+    @ViewBuilder private func counted(_ name: String, _ count: Int) -> some View {
+        if count == 0 { Text(name) } else { ValueRow(name, "\(count)") }
     }
 
     private func row(_ memory: NovaMemory) -> some View {

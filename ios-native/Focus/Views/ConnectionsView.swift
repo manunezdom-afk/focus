@@ -171,9 +171,9 @@ struct ConnectorView: View {
                 Label("Conectado", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(Theme.Colors.focusAccent)
                     .accessibilityIdentifier("connector.connected")
-                if let account = connections.records[connector]?.account { LabeledContent("Cuenta", value: account) }
+                if let account = connections.records[connector]?.account { ValueRow("Cuenta", account) }
                 if let found = connections.items[connector], connector != .notion {
-                    LabeledContent("Leyó", value: count(connector == .google ? connections.googleEvents.count : found.count))
+                    ValueRow("Leyó", count(connector == .google ? connections.googleEvents.count : found.count))
                         .accessibilityIdentifier("connector.count")
                 }
                 if connector != .calendar, connector != .notion {

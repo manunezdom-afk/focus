@@ -309,6 +309,51 @@ final class HilanteInitiativeTests: XCTestCase {
         XCTAssertEqual(store.pendingHilanteInitiative?.kind, .moveOverdue)
     }
 
+    /// Quien entrena todas las semanas ese día, la noche anterior.
+    private func storeBeforeTraining(with task: FocusTask? = nil, now: Date) -> FocusDataStore {
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        for week in 1...3 {
+            let start = local(20, dayOffset: 1 - 7 * week)
+            XCTAssertTrue(store.addEvent(FocusEvent(title: "Entrenar", startTime: start, endTime: start.addingTimeInterval(3600), section: .entrenamiento, status: .done)))
+        }
+        if let task { XCTAssertTrue(store.addTask(task)) }
+        store.refreshHilanteInitiatives(now: now)
+        return store
+    }
+
+    /// Hoy es hoy: lo que se propone para mañana se decide en la pestaña Focus.
+    func testAProposalForAnotherDayIsNotShownInHoy() throws {
+        let now = local(19, 30), store = storeBeforeTraining(now: now), pending = try XCTUnwrap(store.pendingHilanteInitiative)
+        XCTAssertEqual(pending.actionLabel, "Agendar mañana a las 20:00")
+        XCTAssertNil(store.initiativeForToday(now: now))
+        XCTAssertTrue(store.quietDayProposals(now: now).isEmpty)
+        XCTAssertTrue(store.deskProposals(now: now).contains { $0.id == pending.id })
+    }
+
+    /// Con algo de hoy y algo de mañana por proponer, va primero lo de hoy.
+    func testWhatIsForTodayIsProposedFirst() throws {
+        let now = local(19, 30), store = storeBeforeTraining(with: FocusTask(title: "Entregar informe", dueDate: local(0)), now: now)
+        let found = try XCTUnwrap(store.initiativeForToday(now: now))
+        XCTAssertTrue(found.message.contains("Entregar informe"), found.message)
+        XCTAssertEqual(found.id, store.pendingHilanteInitiative?.id)
+    }
+
+    func testWhichProposalsAreAboutToday() {
+        let last = FocusEvent(title: "Pastilla", startTime: local(9)), coming = FocusEvent(title: "Pastilla", startTime: local(9, dayOffset: 2))
+        func isAboutToday(_ proposal: HilanteInitiative.Proposal?) -> Bool {
+            HilanteInitiative(id: "x", kind: .habit, message: "", proposal: proposal, actionLabel: nil, createdAt: local(9), status: .pending).isAbout(local(10), events: [last, coming])
+        }
+        func habit(_ start: Date) -> HilanteInitiative.Proposal { .addHabit(title: "Entrenar", start: start, end: nil, section: .entrenamiento, isReminder: false, reminderOffsets: []) }
+        XCTAssertTrue(isAboutToday(habit(local(20))))
+        XCTAssertFalse(isAboutToday(habit(local(20, dayOffset: 1))))
+        XCTAssertTrue(isAboutToday(.scheduleTask(taskID: UUID(), start: local(20), end: local(21))))
+        XCTAssertFalse(isAboutToday(.scheduleTask(taskID: UUID(), start: local(8, dayOffset: 1), end: local(9, dayOffset: 1))))
+        XCTAssertTrue(isAboutToday(.moveTasks(taskIDs: [UUID()], to: local(0, dayOffset: 1))), "Es lo que quedó de hoy")
+        XCTAssertTrue(isAboutToday(.extendSeries(lastID: last.id)))
+        XCTAssertFalse(isAboutToday(.extendSeries(lastID: coming.id)))
+        XCTAssertTrue(isAboutToday(nil))
+    }
+
     func testDismissSpacingAndSettingKeepHilanteQuiet() throws {
         let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
         XCTAssertTrue(store.addTask(FocusTask(title: "Primero", priority: .alta, dueDate: local(0))))

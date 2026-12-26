@@ -199,9 +199,31 @@ final class DayNotesTests: XCTestCase {
         XCTAssertEqual(store.novaMessages.count, 2)
         NovaResponder.testReferenceDate = note.at.addingTimeInterval(60)
         XCTAssertEqual(store.unreadDayNote?.id, note.id)
+        XCTAssertEqual(store.noteForToday()?.id, note.id)
         XCTAssertNil(store.homeReply, "Hoy muestra el mensaje una sola vez")
         store.markDayNotesRead()
         XCTAssertNil(store.unreadDayNote)
+    }
+
+    /// Hoy muestra solo lo de hoy: un mensaje sobre otro día espera en la pestaña Focus.
+    func testAMessageAboutAnotherDayIsNotShownInHoy() {
+        // El 10 de marzo de 2026 es martes.
+        for text in ["¿Cómo te fue en la entrevista?", "Esta mañana tuviste clases temprano. ¿Cómo estuvo?", "Este martes juegas a las 21:00.",
+                     "Hoy, 10 de marzo, abren la feria del libro.", "Te queda una mañana entera para leer."] {
+            XCTAssertFalse(DayNote.namesAnotherDay(text, today: date(10, 9), calendar: calendar), text)
+        }
+        for text in ["¿Quién es Ana, con la que almuerzas el jueves?", "Mañana tienes prueba. ¿Repasamos?", "Pasado mañana es feriado.", "La feria abre el 31 de diciembre.",
+                     "El concierto es el 10 de abril.", "Este fin de semana hay feria.", "Los sábados entrenas temprano.", "La próxima semana empiezas."] {
+            XCTAssertTrue(DayNote.namesAnotherDay(text, today: date(10, 9), calendar: calendar), text)
+        }
+        func isAboutToday(event: Date? = nil, page: String? = nil) -> Bool {
+            DayNote(id: UUID(), at: date(10, 9), text: "Hay entradas a la venta.", kind: "tema", eventStart: event,
+                    source: WebSource(title: "Página", url: "https://example.com", date: page)).isAbout(date(10, 9), calendar: calendar)
+        }
+        XCTAssertTrue(isAboutToday())
+        XCTAssertTrue(isAboutToday(event: date(10, 18), page: "2026-03-10"))
+        XCTAssertFalse(isAboutToday(event: date(11, 18)))
+        XCTAssertFalse(isAboutToday(page: "2026-03-13"))
     }
 
     func testAMessageWaitsForAnOpenQuestionUnlessItsAlertWasTapped() {

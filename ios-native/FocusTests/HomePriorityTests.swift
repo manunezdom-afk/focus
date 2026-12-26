@@ -108,18 +108,18 @@ final class HomePriorityTests: XCTestCase {
         XCTAssertEqual(after.items.compactMap(\.taskID), [task.id])
     }
 
-    func testOverdueReminderAndItsLinkedTaskStillOccupyOnlyOneSlotAfterMidnight() throws {
+    /// Hoy es hoy: el aviso de ayer se ve en su día, en Agenda. Su tarea sigue por hacer.
+    func testAReminderFromYesterdayLeavesAndItsTaskStays() throws {
         let reminder = FocusEvent(title: "Llamar", startTime: try date(day: 8, hour: 16), isReminder: true)
         let task = FocusTask(title: "Llamar", priority: .alta, linkedEventId: reminder.id)
         let plan = HomePriorityPlanner.makePlan(tasks: [task], events: [reminder], now: now, calendar: calendar)
 
-        XCTAssertEqual(plan.totalReminderCount, 1)
-        XCTAssertEqual(plan.totalTaskCount, 0)
-        XCTAssertEqual(plan.items.count, 1)
+        XCTAssertEqual(plan.totalReminderCount, 0)
+        XCTAssertEqual(plan.items.map(\.taskID), [task.id])
     }
 
     /// Quien no marca sus avisos veía siempre los más viejos, y los de hoy no aparecían.
-    func testTodaysRemindersComeBeforeTheOnesLeftFromOtherDays() throws {
+    func testOnlyTheRemindersOfTodayAreImportant() throws {
         func reminder(_ title: String, _ day: Int, _ hour: Int) throws -> FocusEvent {
             FocusEvent(title: title, startTime: try date(day: day, hour: hour), isReminder: true)
         }
@@ -128,10 +128,9 @@ final class HomePriorityTests: XCTestCase {
         let pills = try (3...9).map { try reminder("Pastilla", $0, 8) }
         let plan = HomePriorityPlanner.makePlan(tasks: [], events: pills + [old, recent, today], now: now, calendar: calendar)
         let shown = plan.items.compactMap { item -> UUID? in if case .reminder(let event) = item.content { event.id } else { nil } }
-        XCTAssertEqual(shown, [pills[6].id, today.id, recent.id])
-        XCTAssertEqual(plan.totalReminderCount, 4, "De la pastilla cuenta solo la última")
-        XCTAssertEqual(plan.hiddenReminderCount, 1)
-        XCTAssertEqual(plan.hiddenReminderDay, old.startTime, "«Revisar avisos» lleva al día del que no se ve")
+        XCTAssertEqual(shown, [pills[6].id, today.id])
+        XCTAssertEqual(plan.totalReminderCount, 2)
+        XCTAssertEqual(plan.hiddenReminderCount, 0)
     }
 
     /// A las 7:27, «Estudiar» de las 7:10 seguía arriba y tapaba el fútbol de las 7:30.

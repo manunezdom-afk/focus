@@ -222,6 +222,9 @@ final class AdviceQueuePolicyTests: XCTestCase {
         nav.openAdvice(route, tasks: [task], now: now)
         XCTAssertEqual(nav.selectedTab, .miDia)
         XCTAssertNil(nav.pendingAdviceTaskID)
+        nav.openAdvice(.init(destination: .desk, taskID: nil, expiresAt: route.expiresAt, owner: "test"), tasks: [], now: now)
+        XCTAssertEqual(nav.selectedTab, .nova)
+        XCTAssertFalse(nav.conversing)
     }
 
     /// Vienen encendidos: el toque abre lo anunciado también si nadie movió el interruptor.

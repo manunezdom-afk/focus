@@ -1,6 +1,6 @@
 import XCTest
 
-/// Un día sin nada en la agenda, como lo vive una persona: despejado, con qué avanzar, qué viene y qué pedir.
+/// Un día sin nada en la agenda, como lo vive una persona: despejado, solo de hoy, con qué avanzar y qué pedir.
 /// Lo que contesta el servidor es inventado.
 final class QuietDayUITests: FocusUITestCase {
     private let app = XCUIApplication()
@@ -36,14 +36,23 @@ final class QuietDayUITests: FocusUITestCase {
         return element
     }
 
+    /// Hoy es hoy: lo de otros días no se nombra.
+    private func onlyShowsToday(_ moment: String, line: UInt = #line) {
+        var words = ["Mañana", "Dentista", "Cumpleaños de Tomás", "Reunión de equipo", "Tomar la vitamina", "Lo que viene"]
+        // Los días de la semana, menos el de hoy: el saludo lleva la fecha.
+        let days = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"], today = Calendar.current.component(.weekday, from: Date())
+        words += days.enumerated().filter { $0.offset != today - 1 }.map(\.element)
+        for word in words {
+            XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", word)).firstMatch.exists, "\(moment): \(word)", line: line)
+        }
+    }
+
     func testAnIdeaGoesToTheAgendaAndComesBack() {
         launch()
         XCTAssertEqual(element("today.quiet.title").label, "Hoy tienes la agenda libre")
         let decision = element("today.decision")
         XCTAssertTrue(decision.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(decision.label.contains("Renovar el pasaporte"), decision.label)
-        XCTAssertTrue(app.staticTexts["Lo que viene"].exists)
-        XCTAssertFalse(app.staticTexts["Tomar la vitamina"].exists, "Lo de todos los días no es noticia")
         XCTAssertFalse(app.staticTexts["Lo importante"].exists)
         shot("Un día libre")
         element("today.accept").tap()
@@ -91,12 +100,23 @@ final class QuietDayUITests: FocusUITestCase {
         shot("El encargo, en la pestaña Focus")
     }
 
-    func testWhatComesOpensItsDay() {
+    /// Con la semana llena, Hoy sigue siendo hoy. Lo de mañana está en su día, en Agenda.
+    func testNothingOfAnotherDayIsShown() {
         launch()
-        let dentist = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'today.coming.' AND label CONTAINS 'Dentista'")).firstMatch
-        reveal(dentist).tap()
+        XCTAssertTrue(element("today.decision").waitForExistence(timeout: 20))
+        onlyShowsToday("Un día libre")
+        scroll(app)
+        onlyShowsToday("Un día libre, más abajo")
+        openTab("Agenda", in: app)
+        openDay(1, in: app)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'event.edit.' AND label CONTAINS 'Dentista'")).firstMatch
             .waitForExistence(timeout: 20), app.debugDescription)
+        shot("Lo de mañana, en Agenda")
+        // En la noche, el botón más largo es para mañana: se decide en la pestaña Focus.
+        app.terminate()
+        launch(day: "habit")
+        for id in ["hilante.initiative", "today.decision"] { XCTAssertFalse(element(id).waitForExistence(timeout: 2), id) }
+        shot("En la noche, con una propuesta para mañana")
     }
 
     func testItReadsWellInDarkAndWithLargeText() {
@@ -104,18 +124,17 @@ final class QuietDayUITests: FocusUITestCase {
             app.terminate()
             launch(arguments)
             shot("Un día libre, \(name)")
-            reveal(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'today.coming.' AND label CONTAINS 'Reunión de equipo'")).firstMatch)
+            reveal(element("today.dismiss"))
             shot("Más abajo, \(name)")
         }
     }
 
-    /// Lo de hoy ya pasó: un título, tres líneas de mañana y qué pedir. Nada más.
+    /// Lo de hoy ya pasó: un título, el camino del sol y qué pedir. Nada más.
     func testADayThatIsOverStaysClear() {
         launch(day: "over")
         XCTAssertEqual(element("today.quiet.title").label, "Ya no te queda nada hoy")
         XCTAssertFalse(element("today.quiet.detail").exists)
-        XCTAssertEqual(element("today.coming.title").label, "Mañana", "El día se dice una vez")
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'today.coming.'")).count, 3)
+        onlyShowsToday("El día terminó")
         for title in ["Puedes pedirme", "Crear tarea", "Crear evento"] {
             XCTAssertFalse(app.descendants(matching: .any)[title].firstMatch.exists, title)
         }
@@ -154,7 +173,6 @@ final class QuietDayUITests: FocusUITestCase {
     func testAnEmptyWeekInvitesToTellIt() {
         launch(day: "quiet")
         XCTAssertEqual(element("today.quiet.detail").label, "Cuéntame qué tienes que hacer y lo ordeno contigo.")
-        XCTAssertFalse(element("today.coming.title").exists)
         XCTAssertTrue(element("nova.starter.outing").exists)
         shot("Una semana en blanco")
     }

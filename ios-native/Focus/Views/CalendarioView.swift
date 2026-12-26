@@ -105,13 +105,11 @@ struct CalendarioView: View {
             }
             .sheet(item: $creating) { new in
                 NuevoEventoSheet(initialDate: new.date, slot: new.slot) { save($0, isNew: true, $1) }
-                .presentationDetents([.medium, .large])
-                .presentationBackground(Theme.Colors.background)
+                .focusPartialSheet([.medium, .large])
             }
             .sheet(item: $editingEvent) { event in
                 NuevoEventoSheet(editing: event, rule: store.repeatRule(of: event)) { save($0, isNew: false, $1) }
-                .presentationDetents([.medium, .large])
-                .presentationBackground(Theme.Colors.background)
+                .focusPartialSheet([.medium, .large])
             }
             // El día que pidió desde Hoy o al tocar un aviso, también si ya estaba en Agenda:
             // en Semana si está en la tira; si no, en Mes.

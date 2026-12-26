@@ -94,6 +94,37 @@ final class SettingsUITests: FocusUITestCase {
         settingsFollow(isDark: true, "Al abrir Focus otra vez")
     }
 
+    /// Deslizar partiendo sobre un botón solo mueve la página. En iOS 18, dentro de una hoja, también lo apretaba.
+    func testSlidingOverAButtonDoesNotPressIt() {
+        launch()
+        openSettings(in: app)
+        func slide(_ row: XCUIElement, by distance: CGFloat, _ velocity: XCUIGestureVelocity, hold: TimeInterval) {
+            let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: velocity, thenHoldForDuration: hold)
+            // Lo que se abre tarda un momento en llegar.
+            Thread.sleep(forTimeInterval: 1.2)
+        }
+        for id in ["settings.personality", "settings.writing", "settings.memories"] {
+            let row = settled(id, in: app), before = row.frame
+            slide(row, by: -180, .default, hold: 0.1)
+            XCTAssertTrue(app.buttons["settings.close"].exists, "Deslizar abrió \(id)")
+            XCTAssertLessThan(row.frame.minY, before.minY - 60, "La página no bajó")
+        }
+        // El tema abre un menú, y tampoco puede abrirlo.
+        slide(settled("settings.appearance", in: app), by: 180, .default, hold: 0.1)
+        XCTAssertFalse(app.buttons["Oscuro"].exists, "Deslizar abrió el menú del tema")
+        // Un toque sí abre. Adentro, mover la hoja tampoco elige la respuesta que quedó bajo el dedo.
+        openRow("settings.memories", in: app)
+        openRow("about.start", in: app)
+        let option = app.buttons["know.option.estudio"]
+        XCTAssertTrue(option.waitForExistence(timeout: 20), app.debugDescription)
+        slide(option, by: 90, .slow, hold: 0.3)
+        XCTAssertTrue(option.exists)
+        XCTAssertFalse(option.isSelected, "Mover la hoja eligió una respuesta")
+        option.tap()
+        waitUntilSelected("know.option.estudio")
+    }
+
     /// Cerrar con una respuesta a medias pregunta qué hacer con ella, y cada salida hace lo que dice.
     func testClosingWithAnAnswerHalfWayAsksFirst() {
         launch()
@@ -151,6 +182,8 @@ final class SettingsUITests: FocusUITestCase {
         addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
         for isDark in [true, false] {
             XCUIDevice.shared.appearance = isDark ? .dark : .light
+            // Hay simuladores que siguen claros aunque se les pida (los de iOS 17.5 y 27.2 en GitHub): ahí no hay qué seguir.
+            if !isFollowing(isDark, titleAndTheme), phoneStays(isDark: isDark) { break }
             settingsFollow(isDark: isDark, isDark ? "El iPhone pasa a oscuro" : "El iPhone pasa a claro")
         }
         openRow("settings.alerts", in: app)
@@ -159,21 +192,46 @@ final class SettingsUITests: FocusUITestCase {
     }
 
     /// El título y la fila del tema: el fondo es el del tema, y las letras se leen encima.
-    private func settingsFollow(isDark: Bool, _ moment: String) {
-        follows(isDark: isDark, [app.navigationBars["Ajustes"].staticTexts["Ajustes"].firstMatch, element("settings.appearance")], moment)
+    private func settingsFollow(isDark: Bool, _ moment: String) { follows(isDark: isDark, titleAndTheme, moment) }
+
+    private var titleAndTheme: [XCUIElement] {
+        [app.navigationBars["Ajustes"].staticTexts["Ajustes"].firstMatch, element("settings.appearance")]
     }
 
     private func follows(isDark: Bool, _ parts: [XCUIElement], _ moment: String) {
-        let followed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            parts.map(self.brightness).allSatisfy { isDark ? $0.background < 0.3 && $0.words > 0.7 : $0.background > 0.85 && $0.words < 0.4 }
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [followed], timeout: 10), .completed, "\(moment): \(parts.map(brightness))")
+        XCTAssertTrue(isFollowing(isDark, parts), "\(moment): \(parts.map(brightness))")
         shot(moment)
     }
 
+    /// El iPhone no hizo caso: Configuración, que siempre lo sigue, tampoco cambió.
+    private func phoneStays(isDark: Bool) -> Bool {
+        let phone = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        phone.launch()
+        XCTAssertTrue(phone.cells.firstMatch.waitForExistence(timeout: 40), phone.debugDescription)
+        let tone = phone.screenshot().image.cgImage.map { self.tones(of: $0).background } ?? 0
+        phone.terminate()
+        app.activate()
+        XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 20), app.debugDescription)
+        return isDark ? tone > 0.5 : tone < 0.5
+    }
+
+    private func isFollowing(_ isDark: Bool, _ parts: [XCUIElement]) -> Bool {
+        let followed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            parts.map(self.brightness).allSatisfy { isDark ? $0.background < 0.3 && $0.words > 0.7 : $0.background > 0.85 && $0.words < 0.4 }
+        }, object: nil)
+        return XCTWaiter.wait(for: [followed], timeout: 10) == .completed
+    }
+
     /// El tono que más se repite en una parte de la pantalla y el que más se aleja de él, de 0 (negro) a 1 (blanco).
+    /// Se recorta de la pantalla entera: pedir la foto de una fila, o la de la app, justo cuando se vuelve a dibujar hace fallar la prueba.
     private func brightness(of element: XCUIElement) -> (background: Double, words: Double) {
-        guard element.exists, let image = element.screenshot().image.cgImage else { return (0, 0) }
+        let picture = XCUIScreen.main.screenshot().image, scale = picture.scale
+        guard let part = try? element.snapshot().frame, let screen = picture.cgImage else { return (0, 0) }
+        guard let image = screen.cropping(to: part.applying(CGAffineTransform(scaleX: scale, y: scale)).integral) else { return (0, 0) }
+        return tones(of: image)
+    }
+
+    private func tones(of image: CGImage) -> (background: Double, words: Double) {
         var pixels = [UInt8](repeating: 0, count: image.width * image.height)
         let context = CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width,
                                 space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)

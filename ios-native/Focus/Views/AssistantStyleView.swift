@@ -22,7 +22,7 @@ struct AssistantStyleView: View {
             }
             if showsPace {
                 Section {
-                    NavigationLink { WritingSettings() } label: { LabeledContent("Cuándo te escribe", value: store.assistantPace.label) }
+                    NavigationLink { WritingSettings() } label: { ValueRow("Cuándo te escribe", store.assistantPace.label) }
                         .accessibilityIdentifier("style.pace")
                 }
             }

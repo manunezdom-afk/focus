@@ -1,7 +1,7 @@
 import XCTest
 @testable import Focus
 
-/// Hoy sin nada en la agenda: qué idea se ofrece, qué se muestra de la semana y a qué no se vuelve.
+/// Hoy sin nada en la agenda: qué idea se ofrece, qué se dice y a qué no se vuelve.
 @MainActor
 final class QuietDayTests: XCTestCase {
     private var directory: URL!
@@ -133,50 +133,32 @@ final class QuietDayTests: XCTestCase {
         XCTAssertFalse(QuietDay.repeats(offer(.moveTasks(taskIDs: [task], to: start)), listed: [task]), "Mover varias es otra decisión")
     }
 
-    // MARK: Lo que viene
-
-    func testTheWeekShowsWhatIsNotFromEveryDay() {
-        var events = [("Reunión de equipo", 5, 10.5), ("Dentista", 1, 9), ("Fútbol", 2, 20), ("Fútbol", 4, 20), ("Viaje", 7, 6), ("Concierto", 9, 21)].map {
-            FocusEvent(title: $0.0, startTime: at($0.2, $0.1), endTime: at($0.2 + 1, $0.1), section: .personal)
-        }
-        events += (0...7).map { FocusEvent(title: "Tomar la vitamina", startTime: at(8, $0), section: .personal, isReminder: true) }
-        events.append(FocusEvent(title: "Despertar", startTime: at(7, 1), isReminder: true, alarm: true))
-        XCTAssertEqual(QuietDay.upcoming(events, now: at(10), calendar: calendar).map(\.title), ["Dentista", "Fútbol", "Reunión de equipo"])
-        events[1].status = .cancelled
-        XCTAssertEqual(QuietDay.upcoming(events, now: at(10), calendar: calendar).map(\.title), ["Fútbol", "Reunión de equipo", "Viaje"])
-        XCTAssertEqual(QuietDay.upcoming(Array(events.suffix(9)), now: at(10), calendar: calendar).map(\.title), ["Despertar", "Tomar la vitamina"],
-                       "Sin nada más, eso también es lo que viene")
-        XCTAssertTrue(QuietDay.upcoming([], now: at(10), calendar: calendar).isEmpty)
-    }
-
-    func testTheDayIsSaidShort() {
-        XCTAssertTrue(QuietDay.when(FocusEvent(title: "Dentista", startTime: at(9, 1)), now: at(10), calendar: calendar).hasPrefix("Mañana · "))
-        let later = QuietDay.when(FocusEvent(title: "Dentista", startTime: at(9, 3)), now: at(10), calendar: calendar)
-        XCTAssertFalse(later.hasPrefix("El "), later)
-        XCTAssertEqual(later.first?.isUppercase, true, later)
-    }
-
-    /// Todo de mañana: el día va arriba una vez. Si se mezclan días, cada cosa dice el suyo.
-    func testTheDayIsSaidOnceWhenItIsShared() {
-        let tomorrow = [FocusEvent(title: "Gimnasio", startTime: at(7, 1)), FocusEvent(title: "Cena", startTime: at(20, 1))]
-        XCTAssertEqual(QuietDay.sharedDay(tomorrow, now: at(10), calendar: calendar), "Mañana")
-        let mixed = tomorrow + [FocusEvent(title: "Dentista", startTime: at(9, 3))]
-        XCTAssertNil(QuietDay.sharedDay(mixed, now: at(10), calendar: calendar))
-        XCTAssertNil(QuietDay.sharedDay([], now: at(10), calendar: calendar))
-        let later = QuietDay.sharedDay([mixed[2]], now: at(10), calendar: calendar)
-        XCTAssertEqual(later?.first?.isUppercase, true, "\(String(describing: later))")
-        XCTAssertEqual(later?.hasPrefix("El "), false, "\(String(describing: later))")
-    }
-
     // MARK: Lo que dice
 
     func testLookingForSomethingToDo() {
         let morning = QuietDay.outing(city: "Valparaíso", now: at(10), calendar: calendar)
-        XCTAssertEqual(morning.title, "Algo para hacer hoy")
-        XCTAssertEqual(morning.request, "Búscame algo para hacer hoy en Valparaíso, con horario y precio")
+        XCTAssertEqual(morning?.title, "Algo para hacer hoy")
+        XCTAssertEqual(morning?.request, "Búscame algo para hacer hoy en Valparaíso, con horario y precio")
         let night = QuietDay.outing(city: nil, now: at(19), calendar: calendar)
-        XCTAssertEqual(night.title, "Algo para hacer mañana")
-        XCTAssertEqual(night.request, "Búscame algo para hacer mañana en ", "Sin ciudad, falta decirla")
+        XCTAssertEqual(night?.title, "Algo para hacer esta noche")
+        XCTAssertEqual(night?.request, "Búscame algo para hacer esta noche en ", "Sin ciudad, falta decirla")
+        XCTAssertNil(QuietDay.outing(city: "Valparaíso", now: at(21), calendar: calendar), "Ya no alcanza a salir")
+    }
+
+    /// Con el día terminado, lo que se hizo hoy. Una sola cosa no es un resumen.
+    func testADayThatEndedIsSummedUp() {
+        var done = FocusTask(title: "Pagar la luz"), before = FocusTask(title: "Leer"), other = FocusTask(title: "Comprar pan")
+        (done.done, done.doneAt, before.done, before.doneAt, other.done, other.doneAt) = (true, at(9), true, at(20, -1), true, at(11))
+        let breakfast = FocusEvent(title: "Desayuno", startTime: at(8), endTime: at(9))
+        let walk = FocusEvent(title: "Caminar", startTime: at(12), endTime: at(13), status: .done)
+        let rest = [FocusEvent(title: "Cena", startTime: at(20), status: .cancelled), FocusEvent(title: "Agua", startTime: at(10), isReminder: true),
+                    FocusEvent(title: "Despertar", startTime: at(7), alarm: true), FocusEvent(title: "Dentista", startTime: at(9, 1))]
+        func recap(_ events: [FocusEvent], _ tasks: [FocusTask] = []) -> String? { QuietDay.recap(events: events + rest, tasks: tasks, now: at(21), calendar: calendar) }
+        XCTAssertEqual(recap([breakfast, walk], [done, before]), "Tuviste 2 actividades y completaste una tarea.")
+        XCTAssertEqual(recap([breakfast], [done, other]), "Tuviste una actividad y completaste 2 tareas.")
+        XCTAssertEqual(recap([], [done, other]), "Completaste 2 tareas.")
+        XCTAssertNil(recap([breakfast], [before]))
+        XCTAssertNil(recap([]))
     }
 
     /// Un día libre se lee de un vistazo: solo se agrega lo que no se ve ya en la pantalla.
@@ -195,6 +177,12 @@ final class QuietDayTests: XCTestCase {
         XCTAssertEqual(detail(asks: false), "Anota una idea, una tarea o un evento.")
         XCTAssertEqual(detail(blank: true), "Cuéntame qué tienes que hacer y lo ordeno contigo.")
         XCTAssertEqual(detail(kept: true, blank: true), "Me pediste dejarte este día libre.")
+        func recap(priorities: Bool = false, mode: FocusMode.Kind? = nil) -> String? {
+            QuietDay.detail(hasPriorities: priorities, mode: mode, isKeptFree: false, isBlank: false, canAsk: true, recap: "Tuviste 2 actividades.")
+        }
+        XCTAssertEqual(recap(), "Tuviste 2 actividades.")
+        XCTAssertNil(recap(priorities: true), "Primero lo que falta")
+        XCTAssertEqual(recap(mode: .vacation), "Disfruta. Tus tareas y tus metas esperan.")
     }
 
     /// El dibujo del día vacío: el sol sale, llega arriba a mediodía y se esconde; después, la luna hasta que amanece.
@@ -205,6 +193,21 @@ final class QuietDayTests: XCTestCase {
         XCTAssertEqual(night[0], 0)
         XCTAssertEqual(night, night.sorted(), "La luna no vuelve atrás a medianoche")
         for hour in stride(from: 0.0, to: 24, by: 0.25) { XCTAssertTrue((0...1).contains(QuietDay.sky(at: at(hour), calendar: calendar).progress), "\(hour)") }
+    }
+
+    /// Bajo el camino van sus horas, repartidas parejo, y en él queda marcado lo que ya pasó hoy.
+    func testTheSkyHasItsHoursAndWhatAlreadyHappened() {
+        for (now, isNight, hours) in [(at(10), false, [8, 12, 16, 20]), (at(22), true, [21, 0, 3, 6]), (at(3), true, [21, 0, 3, 6])] {
+            let marks = QuietDay.hours(isNight: isNight, near: now, calendar: calendar)
+            XCTAssertEqual(marks.map { calendar.component(.hour, from: $0) }, hours)
+            let places = marks.map { QuietDay.sky(at: $0, calendar: calendar) }, steps = zip(places, places.dropFirst()).map { $1.progress - $0.progress }
+            XCTAssertTrue(places.allSatisfy { $0.isNight == isNight }, "\(hours)")
+            for step in steps { XCTAssertEqual(step, steps[0], accuracy: 0.001, "\(hours)") }
+        }
+        let breakfast = FocusEvent(title: "Desayuno", startTime: at(8), endTime: at(9)), class1 = FocusEvent(title: "Clase", startTime: at(11), status: .done)
+        let rest = [FocusEvent(title: "Cena", startTime: at(20)), FocusEvent(title: "Ayer", startTime: at(9, -1)), FocusEvent(title: "Agua", startTime: at(9), isReminder: true),
+                    FocusEvent(title: "Despertar", startTime: at(7), alarm: true), FocusEvent(title: "Gimnasio", startTime: at(10), status: .cancelled)]
+        XCTAssertEqual(QuietDay.past([breakfast, class1] + rest, now: at(15), calendar: calendar), [at(8), at(11)])
     }
 
     /// Ya se le dijo que hoy no tiene nada: las sugerencias no lo repiten.

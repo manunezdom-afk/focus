@@ -31,12 +31,14 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 102, features: [.today, .phrases],
+                note: "Los avisos cortos que salen arriba se leen completos, y duran lo que toma leerlos. Con la letra grande del iPhone, el nombre de tu sesión de foco ya no se corta. Y al elegir otra hora, la página tiene los colores del resto de Focus."),
         Release(build: 101, note: "Al cambiar el tema en Ajustes, todo lo que abras desde ahí ya sale con el nuevo. Y si tu sesión se cerró y en este iPhone no quedaba nada guardado, Hoy te dice cómo recuperar tu día en vez de quedarse cargando."),
         Release(build: 100, note: "Cuando el iPhone pasa de claro a oscuro, o lo cambias en Ajustes, el título de la página ya no se pierde en el fondo. Antes de cerrar sesión o desconectar algo, la pregunta sale al centro y siempre con «Cancelar». Y con la letra más grande del iPhone, los nombres tienen más lugar."),
         Release(build: 99, features: [.settings]),
         Release(build: 98, note: "Con la letra más grande del iPhone, los dibujos de la pestaña Focus ya no chocan con el texto. Y si lo que te averigüé no es una compra, como un arriendo o un viaje, te ofrezco agendar un rato para verlo."),
         Release(build: 97, features: [.report],
-                note: "Un día sin nada en la agenda se ve más despejado: lo que viene, en pocas líneas, y por dónde va el sol. Y si algo no sale, te digo qué pasó y qué puedes hacer."),
+                note: "Un día sin nada en la agenda se ve más despejado, con el camino del sol y por dónde va. Y si algo no sale, te digo qué pasó y qué puedes hacer."),
         Release(build: 96, features: [.countdown]),
         Release(build: 95, note: "Si te saltaste actualizaciones, ahora te muestro todo lo que te perdiste, cada cosa con su ejemplo. Y puedes ver las novedades de siempre, una por una, en Ajustes › Novedades.", isAside: true),
         Release(build: 94, features: [.late]),
@@ -62,11 +64,13 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .today: return "Hoy es solo hoy"
+            case .phrases: return "Avisos que no se repiten"
             case .settings: return "Ajustes, por fin en orden"
             case .report: return "Pídeme algo grande"
             case .countdown: return "Cuánto falta, de un vistazo"
@@ -91,6 +95,8 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .today: return "Lo de mañana y los días que vienen está en Agenda, cada cosa en su día. Y lo que conviene decidir o preparar con tiempo, como un cumpleaños que se acerca, está en la pestaña Focus."
+            case .phrases: return "Cada aviso termina con algo que viene al caso: no es lo mismo visitar a alguien que pagar la luz. Hay cientos de frases, y ninguna vuelve mientras quede otra que sirva. Cambian según cómo elegiste que te hable."
             case .settings: return "Ahora son cuatro grupos, y cada opción te dice cómo está sin tener que abrirla. Lo que te escribo por mi cuenta estaba repartido: quedó junto en «Cuándo te escribe»."
             case .report: return "Escribe o dicta todo lo que necesites, hasta unas cuatro páginas. Lo complejo lo piensa una IA más avanzada, y si hay que investigar, te llega la respuesta completa, por partes y con sus páginas."
             case .countdown: return "Lo que viene te dice cuánto falta, y lo que está pasando, cuánto le queda. En Agenda, los puntos muestran qué días están más cargados. Y toda la app quedó más limpia y pareja."
@@ -99,7 +105,7 @@ enum WhatsNew {
             case .repeats: return "«Todos los días» sigue hasta que me digas que pare, también en lo que ya tenías. Dime «los martes y jueves», «día por medio» o «hasta marzo». Y cuando lo cambies, elige si es solo ese día o también los que siguen."
             case .session: return "Dime «voy a estudiar 45 minutos» y llevo el tiempo, con sus descansos. Lo ves en la pantalla de bloqueo, y al terminar queda en tu agenda y suma a tu meta. También está en Hoy, en el botón +."
             case .look: return "Siete colores para la app y los widgets, y un ícono que haga juego en tu pantalla de inicio."
-            case .quietDay: return "Cuando no tienes nada en la agenda, Hoy te propone qué avanzar, te muestra lo que viene en la semana y te deja a un toque lo que puedes pedirme."
+            case .quietDay: return "Cuando no tienes nada en la agenda, Hoy te propone qué avanzar y te deja a un toque lo que puedes pedirme."
             case .modes: return "Elige un modo por unos días y cambio cuánto te escribo, a qué hora y sobre qué. Antes de tus pruebas te busco los ratos para estudiar. Está en Hoy, en el botón +, o dime «estoy de vacaciones hasta el domingo»."
             case .errands: return "Un regalo, un precio, un trámite: lo busco en internet, reviso cada página y te aviso cuando esté. También puedo avisarte si algo cambia. Está en la pestaña Focus, o me lo pides conversando."
             case .desk: return "Abre con lo que tengo para ti: lo que hay para decidir, lo que te averigüé y lo que sigo de cerca. Aceptas con un toque, y la conversación está al lado."
@@ -115,6 +121,8 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .today: return "sun.max"
+            case .phrases: return "bell"
             case .settings: return "gearshape"
             case .report: return "doc.text.magnifyingglass"
             case .countdown: return "hourglass"
@@ -140,6 +148,8 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .today: return "Toca un día"
+            case .phrases: return "Toca para ver otro"
             case .settings: return "Toca un grupo"
             case .report: return "Toca una parte"
             case .countdown: return "Toca para adelantar la hora"
@@ -166,12 +176,12 @@ enum WhatsNew {
         enum Place { case page, focusTab, session, lateDay, settings }
         var place: Place? {
             switch self {
-            case .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
+            case .phrases, .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
             case .report, .errands, .desk: return .focusTab
             case .session: return .session
             case .late: return .lateDay
             case .settings: return .settings
-            case .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
+            case .today, .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
             }
         }
     }

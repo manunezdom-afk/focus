@@ -36,6 +36,8 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .today: TodayScene(isActive: isActive, onTouch: touch)
+        case .phrases: PhraseScene(isActive: isActive, onTouch: touch)
         case .settings: SettingsScene(isActive: isActive, onTouch: touch)
         case .report: ReportScene(isActive: isActive, onTouch: touch)
         case .countdown: CountdownScene(isActive: isActive, onTouch: touch)
@@ -97,6 +99,221 @@ private extension View {
             .offset(y: isHere || reduceMotion ? 0 : 18)
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
+    }
+}
+
+// MARK: - Hoy es solo hoy
+
+/// Hoy, con cosas de otros días mezcladas: cada una se va a su día, con las piezas de Agenda, y queda lo de hoy. Tocar un
+/// día muestra lo que tiene.
+private struct TodayScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var isSorted = false
+    @State private var isTouched = false
+    @State private var chosen = 0
+    @Namespace private var week
+
+    private struct Plan: Identifiable {
+        let id: Int, day: Int
+        let event: FocusEvent
+    }
+
+    private static let today = Calendar.current.startOfDay(for: Date())
+    private static let days = (0..<5).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: today) }
+    private static let plans = [(0, "Reunión con Ana", 11.0, EventSection.reunion), (1, "Dentista", 9, .personal), (0, "Gimnasio", 19, .entrenamiento), (3, "Cena con Leo", 20.5, .personal)]
+        .enumerated().map { index, plan in
+            Plan(id: index, day: plan.0, event: FocusEvent(title: plan.1, startTime: days[plan.0].addingTimeInterval(plan.2 * 3600), section: plan.3))
+        }
+
+    private var shown: [Plan] { isSorted ? Self.plans.filter { $0.day == chosen } : Self.plans }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            HStack(spacing: 2) {
+                ForEach(Array(Self.days.enumerated()), id: \.offset) { index, date in
+                    DayPill(date: date, isSelected: index == chosen, eventsCount: isSorted || index == 0 ? Self.plans.filter { $0.day == index }.count : 0, space: week) {
+                        isTouched = true
+                        onTouch()
+                        open(index)
+                    }
+                    .accessibilityIdentifier("scene.today.day")
+                }
+            }
+            .arrives(isHere, reduceMotion: reduceMotion)
+            list.arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .task(id: isActive) {
+            guard isActive else { return }
+            isHere = true
+            // Se ordena, enseña lo de mañana y vuelve a hoy. Desde ahí es de quien toca.
+            for day in [0, 1, 0] {
+                try? await Task.sleep(for: .seconds(isSorted ? 1.9 : 1.4))
+                guard !Task.isCancelled, !isTouched else { return }
+                open(day)
+            }
+        }
+    }
+
+    private func open(_ day: Int) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86)) { (isSorted, chosen) = (true, day) }
+    }
+
+    private func name(_ day: Int) -> String {
+        day == 0 ? "Hoy" : day == 1 ? "Mañana" : DateFormatters.capitalizeFirst(Self.days[day].formatted(.dateTime.weekday(.wide)))
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(name(chosen)).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                .contentTransition(.opacity)
+                .padding(.bottom, 4)
+            ForEach(shown) { plan in
+                VStack(spacing: 0) {
+                    if plan.id != shown.first?.id { FocusDivider() }
+                    HStack(spacing: 12) {
+                        ActivityArtView(art: plan.event.art, tint: plan.event.artColor, size: 20)
+                        Text(plan.event.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                        Spacer(minLength: 8)
+                        // Mezclado se veía de qué día era; en su día, la hora.
+                        Text(isSorted || plan.day == 0 ? FocusSession.clock(plan.event.startTime) : name(plan.day))
+                            .font(.subheadline).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(height: 44)
+                }
+                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity, removal: leaving(plan)))
+            }
+            if shown.isEmpty {
+                Text("Nada todavía").font(.subheadline).foregroundStyle(Theme.Colors.textSecondary).frame(height: 44).transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .focusHighlight()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("scene.today")
+    }
+
+    /// Lo de otro día sube hasta su lugar en la semana.
+    private func leaving(_ plan: Plan) -> AnyTransition {
+        guard !isSorted, plan.day > 0 else { return .opacity }
+        return .offset(x: CGFloat(plan.day) * 54 - 108, y: -60 - CGFloat(plan.id) * 44).combined(with: .scale(scale: 0.4)).combined(with: .opacity)
+    }
+}
+
+// MARK: - Avisos que no se repiten
+
+/// Llega un aviso tras otro y su final sube a la lista: ninguno termina igual. Los escribe lo mismo que escribe los de
+/// verdad. Al tocar llega el siguiente.
+private struct PhraseScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    /// El último es el que acaba de llegar.
+    @State private var notices: [Notice] = []
+    @State private var book = ClosingBook()
+    @State private var isTouched = false
+
+    private struct Notice: Identifiable {
+        let id: Int
+        let event: FocusEvent
+        let title: String, sentence: String, closing: String
+    }
+
+    private static let plans: [(title: String, section: EventSection)] = [
+        ("Visitar a tu tía", .personal), ("Reunión con Ana", .reunion), ("Gimnasio", .entrenamiento), ("Pagar la luz", .personal), ("Estudiar historia", .estudio)
+    ]
+    private static let first = Date()
+
+    var body: some View {
+        Button {
+            isTouched = true
+            onTouch()
+            arrive()
+        } label: {
+            VStack(spacing: 14) {
+                past
+                card
+            }
+            .frame(maxWidth: 320, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(notices.last.map { "\($0.title). \($0.sentence) \($0.closing)" } ?? "Un aviso")
+        .accessibilityHint("Muestra otro aviso")
+        .accessibilityIdentifier("scene.phrases")
+        .task(id: isActive) {
+            guard isActive else { return }
+            if !reduceMotion { try? await Task.sleep(for: .milliseconds(350)) }
+            while notices.count < 3, !isTouched, !Task.isCancelled {
+                arrive()
+                if !reduceMotion { try? await Task.sleep(for: .seconds(2)) }
+            }
+        }
+    }
+
+    /// Cómo terminaron los anteriores.
+    private var past: some View {
+        VStack(spacing: 0) {
+            ForEach(notices.dropLast()) { notice in
+                let age = (notices.last?.id ?? notice.id) - notice.id
+                VStack(spacing: 0) {
+                    HStack(spacing: 10) {
+                        ActivityArtView(art: notice.event.art, tint: notice.event.artColor, size: 18)
+                        Text(notice.closing).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: 36)
+                    FocusDivider()
+                }
+                .opacity(age <= 1 ? 1 : age == 2 ? 0.6 : 0.3)
+                .transition(.asymmetric(insertion: .offset(y: 34).combined(with: .opacity), removal: .opacity))
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: 112, alignment: .bottom)
+        .clipped()
+    }
+
+    @ViewBuilder private var card: some View {
+        ZStack {
+            if let notice = notices.last {
+                HStack(alignment: .top, spacing: 12) {
+                    FocusMark(size: 30)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(notice.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                        Text(notice.sentence).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                        Text(notice.closing).font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
+                .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
+                .id(notice.id)
+                .transition(.asymmetric(insertion: .offset(y: 26).combined(with: .scale(scale: 0.94)).combined(with: .opacity), removal: .opacity))
+            }
+        }
+        .frame(minHeight: 104)
+    }
+
+    private func arrive() {
+        let index = (notices.last?.id ?? -1) + 1, plan = Self.plans[index % Self.plans.count]
+        let at = Self.first.addingTimeInterval(Double(index) * 3_600)
+        let event = FocusEvent(title: plan.title, startTime: at, endTime: at.addingTimeInterval(3_600), section: plan.section)
+        let lines = NotificationCopy.eventClosings(title: plan.title, section: plan.section, isReminder: false, fireDate: at, start: at, style: .cercana)
+        guard let closing = book.hand(to: [.init(alert: "\(index)", at: at, lines: lines)], now: at.addingTimeInterval(-60))["\(index)"] else { return }
+        let text = NotificationCopy.event(title: plan.title, section: plan.section, isReminder: false, fireDate: at, start: at, style: .cercana, closing: closing)
+        let notice = Notice(id: index, event: event, title: text.title, sentence: String(text.body.dropLast(closing.count + 1)), closing: closing)
+        withAnimation(reduceMotion ? nil : .spring(response: 0.52, dampingFraction: 0.86)) { notices = notices.suffix(3) + [notice] }
     }
 }
 

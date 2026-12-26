@@ -537,14 +537,7 @@ struct ErrandSheet: View {
         NavigationStack {
             FocusForm {
                 if case .answer(let errand) = draft.kind {
-                    Section {
-                        Text(errand.summary).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                            .accessibilityIdentifier("errand.question")
-                    }
-                    .listSectionSpacing(.compact)
+                    SheetHeading(text: errand.summary).accessibilityIdentifier("errand.question")
                 }
                 Section {
                     TextField(hint, text: $text, axis: .vertical)
@@ -563,7 +556,7 @@ struct ErrandSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .focusPartialSheet([.medium, .large])
         .onAppear { writing = true }
         .sheet(isPresented: $asksConsent, onDismiss: { if NovaAIConsent.granted { send() } }) {
             NovaAIConsentSheet(onAccept: { store.grantAIConsent(); asksConsent = false }, onDecline: { asksConsent = false })
@@ -664,6 +657,21 @@ struct FlowingLight: UIViewRepresentable {
     }
 }
 
+/// De qué se trata una hoja con lista. Con el margen de las filas: más al borde, la esquina redonda del bloque le cortaba
+/// la primera letra del último renglón.
+private struct SheetHeading: View {
+    let text: String
+
+    var body: some View {
+        Section {
+            Text(text).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .listRowBackground(Color.clear)
+        }
+        .listSectionSpacing(.compact)
+    }
+}
+
 /// Los próximos ratos libres, o el día y la hora que elija la persona.
 struct SlotSheet: View {
     let title: String
@@ -686,13 +694,7 @@ struct SlotSheet: View {
     var body: some View {
         NavigationStack {
             FocusForm {
-                Section {
-                    Text(title).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                }
-                .listSectionSpacing(.compact)
+                SheetHeading(text: title)
                 if !options.isEmpty {
                     Section("Ratos libres") {
                         ForEach(options, id: \.start) { slot in
@@ -723,7 +725,7 @@ struct SlotSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
         }
-        .presentationDetents([.fraction(0.7), .large])
+        .focusPartialSheet([.fraction(0.7), .large])
     }
 }
 

@@ -59,20 +59,22 @@ enum NotificationCopy {
     /// de actividad. Una nota que la persona escribió para ese aviso va tal
     /// cual, en lugar de esa línea.
     static func event(title: String, section: EventSection, isReminder: Bool, fireDate: Date, start: Date,
-                      note: String? = nil, location: String? = nil, style: NovaPersonality, name: String? = nil,
+                      note: String? = nil, location: String? = nil, style: NovaPersonality, name: String? = nil, closing: String? = nil,
                       calendar: Calendar = .current, locale: Locale = .current) -> Text {
         let minutesBefore = minutes(from: fireDate, to: start)
         let state = moment(minutesBefore: minutesBefore)
         let spoken = SpokenTitle(title)
         let person = style == .cercana ? PersonalGreeting.preferred(name) : nil
         let at = dayAndClock(start, from: fireDate, calendar: calendar, locale: locale)
+        let lines = eventClosings(title: title, section: section, isReminder: isReminder, fireDate: fireDate, start: start, note: note, style: style)
+        func remember(_ what: String) -> String { Self.remember(what, name: person, opening: opening(for: lines.isEmpty ? nil : closing)) }
 
         let headline: String
         var sentence: String
         switch state {
         case .far, .near, .imminent:
             headline = lead(minutesBefore)
-            sentence = remember("\(at) \(spoken.obligation)", name: person)
+            sentence = remember("\(at) \(spoken.obligation)")
         case .start where spoken.wakesUp, .late where spoken.wakesUp:
             // A quien duerme no se le recuerda que tiene que despertar: «Es hora de despertarte».
             headline = "Es hora de \(spoken.pursuit)"
@@ -82,26 +84,19 @@ enum NotificationCopy {
         case .start:
             // Nunca «Ahora» a secas: el sistema ya lo pone como hora del aviso.
             headline = isReminder ? "Ya es hora" : "Empieza ahora"
-            sentence = remember(spoken.obligation, name: person)
+            sentence = remember(spoken.obligation)
         case .late:
             headline = isReminder ? "Sigue pendiente" : "Ya empezó"
-            sentence = remember(spoken.obligation, name: person) + " " + closed(isReminder ? "Era \(at)" : "Empezó \(at)")
+            sentence = remember(spoken.obligation) + " " + closed(isReminder ? "Era \(at)" : "Empezó \(at)")
         }
-        let go = [.start, .late].contains(state)
-        var lines: [String] = []
-        if let note = clean(note) {
-            lines = [sentence, "Tu nota: \(note)"]
-        } else {
-            if !(go && spoken.wakesUp), let tip = eventTip(isReminder ? .reminder : section, go: go, style: style) { sentence += " " + tip }
-            lines = [sentence]
-        }
-        if let place = clean(location) { lines.append("Lugar: \(place)") }
-        return Text(title: headline, subtitle: "", body: lines.joined(separator: "\n"))
+        if let line = chosen(closing, from: lines) { sentence += " " + line }
+        let body = [sentence, clean(note).map { "Tu nota: \($0)" }, clean(location).map { "Lugar: \($0)" }]
+        return Text(title: headline, subtitle: "", body: body.compactMap { $0 }.joined(separator: "\n"))
     }
 
     /// «Recuerda que …» o, con nombre, «Martín, recuerda que …».
-    private static func remember(_ what: String, name: String?) -> String {
-        closed((name.map { "\($0), recuerda que " } ?? "Recuerda que ") + what)
+    private static func remember(_ what: String, name: String?, opening: String) -> String {
+        closed((name.map { "\($0), \(opening) " } ?? opening.prefix(1).uppercased() + opening.dropFirst() + " ") + what)
     }
 
     /// Cierra la frase con un punto, salvo que ya termine en uno: con reloj
@@ -147,79 +142,31 @@ enum NotificationCopy {
         }
     }
 
-    /// Una línea corta por tipo de actividad y por estilo, después de la
-    /// frase principal. `go`: ya es la hora. Sin adjetivos con género: Focus
-    /// no sabe cómo tratar a cada persona. `nil`: ese estilo no agrega nada.
-    private static func eventTip(_ section: EventSection, go: Bool, style: NovaPersonality) -> String? {
-        switch (section, style, go) {
-        case (.foco, .focus, false): return "Deja a mano lo que vas a necesitar."
-        case (.foco, .focus, true): return "Silencia lo demás."
-        case (.foco, .cercana, false): return "Ve cerrando lo que tengas abierto."
-        case (.foco, .cercana, true): return "Este rato es para ti."
-        case (.foco, .estrategica, false): return "Define qué quieres tener terminado al salir."
-        case (.foco, .estrategica, true): return "Una sola meta para este bloque: empieza por lo más difícil."
-        case (.foco, .exigente, false): return "Decide ahora qué vas a terminar."
-        case (.foco, .exigente, true): return "Empieza ya. Lo demás espera."
+    /// Con qué puede terminar el aviso de una actividad, de la primera que se dice a la última (`AlertClosings`).
+    /// Ninguna: lleva una nota de la persona, es hora de despertar, o ese estilo no agrega nada.
+    static func eventClosings(title: String, section: EventSection, isReminder: Bool, fireDate: Date, start: Date, note: String? = nil,
+                              style: NovaPersonality) -> [String] {
+        let state = moment(minutesBefore: minutes(from: fireDate, to: start))
+        guard clean(note) == nil, !([.start, .late].contains(state) && SpokenTitle(title).wakesUp) else { return [] }
+        return AlertTheme(title: title, section: section, isReminder: isReminder).closings(state, style: style)
+    }
 
-        case (.reunion, .focus, false): return "Repasa lo clave antes de entrar."
-        case (.reunion, .focus, true): return "Entra con lo clave en mente."
-        case (.reunion, .cercana, false): return "Una pasada rápida a lo importante y llegas con calma."
-        case (.reunion, .cercana, true): return "Te va a ir bien."
-        case (.reunion, .estrategica, false): return "Entra con el punto decisivo ya pensado."
-        case (.reunion, .estrategica, true): return "Abre con lo que necesitas resolver."
-        case (.reunion, .exigente, false): return "No entres sin saber qué quieres lograr."
-        case (.reunion, .exigente, true): return "Entra con todo listo."
+    /// La que le tocó o, si no le tocó ninguna que sirva ahora, la primera.
+    private static func chosen(_ closing: String?, from lines: [String]) -> String? {
+        closing.flatMap { lines.contains($0) ? $0 : nil } ?? lines.first
+    }
 
-        case (.personal, .focus, false): return "Calcula el tiempo para llegar."
-        case (.personal, .focus, true): return nil
-        case (.personal, .cercana, false): return "Ve soltando lo demás con calma."
-        case (.personal, .cercana, true): return "Ve con calma."
-        case (.personal, .estrategica, false): return "Cierra lo que tengas a medias y sal con margen."
-        case (.personal, .estrategica, true): return "Llegar a tiempo también es parte del plan."
-        case (.personal, .exigente, false): return "Sal a tiempo. No lo dejes para el último minuto."
-        case (.personal, .exigente, true): return "Es ahora."
-
-        case (.estudio, .focus, false): return "Ten a mano tus apuntes."
-        case (.estudio, .focus, true): return "Sin distracciones."
-        case (.estudio, .cercana, false): return "Prepara tus cosas con calma."
-        case (.estudio, .cercana, true): return "Paso a paso."
-        case (.estudio, .estrategica, false): return "Elige el tema que más te rinde hoy."
-        case (.estudio, .estrategica, true): return "Empieza por lo que más pesa."
-        case (.estudio, .exigente, false): return "Apuntes listos y teléfono lejos."
-        case (.estudio, .exigente, true): return "Nada de cinco minutos más. A estudiar."
-
-        case (.descanso, .focus, false): return "Ve cerrando lo que estás haciendo."
-        case (.descanso, .focus, true): return "Te toca parar."
-        case (.descanso, .cercana, false): return "Te lo ganaste."
-        case (.descanso, .cercana, true): return "Suelta todo un rato y respira."
-        case (.descanso, .estrategica, false): return "Cierra el punto en que estás para descansar de verdad."
-        case (.descanso, .estrategica, true): return "Descansar ahora te rinde después."
-        case (.descanso, .exigente, false): return "Descansar también se cumple."
-        case (.descanso, .exigente, true): return "Suelta el trabajo. Va en serio."
-
-        case (.entrenamiento, .focus, false): return "Ropa y agua a mano."
-        case (.entrenamiento, .focus, true): return "A moverte."
-        case (.entrenamiento, .cercana, false): return "Ve preparando tus cosas: te va a hacer bien."
-        case (.entrenamiento, .cercana, true): return "Hoy también cuenta."
-        case (.entrenamiento, .estrategica, false): return "Hidrátate y deja el equipo a mano."
-        case (.entrenamiento, .estrategica, true): return "La constancia suma más que la intensidad."
-        case (.entrenamiento, .exigente, false): return "Ropa lista. Hoy no se falta."
-        case (.entrenamiento, .exigente, true): return "Sin excusas. A entrenar."
-
-        case (.reminder, .focus, _): return nil
-        case (.reminder, .cercana, false): return "Te aviso con tiempo."
-        case (.reminder, .cercana, true): return "Que no se te pase."
-        case (.reminder, .estrategica, false): return "Prepara lo necesario para resolverlo de una vez."
-        case (.reminder, .estrategica, true): return "Hazlo ahora y sácalo de tu lista."
-        case (.reminder, .exigente, false): return "No lo dejes pasar."
-        case (.reminder, .exigente, true): return "Hazlo ahora, no después."
-        }
+    /// El dueño pidió «recuerda que tienes que…»: así empiezan casi todos. A veces cambia, para que no suene a grabación.
+    private static func opening(for closing: String?) -> String {
+        guard let closing else { return "recuerda que" }
+        let sum = closing.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
+        return ["recuerda que", "no olvides que", "recuerda que", "acuérdate de que", "recuerda que"][sum % 5]
     }
 
     // MARK: Pendientes con hora
 
     /// El aviso de un pendiente que está por vencer.
-    static func task(title: String, fireDate: Date, dueAt: Date, style: NovaPersonality, name: String? = nil,
+    static func task(title: String, fireDate: Date, dueAt: Date, style: NovaPersonality, name: String? = nil, closing: String? = nil,
                      calendar: Calendar = .current, locale: Locale = .current) -> Text {
         let minutesBefore = minutes(from: fireDate, to: dueAt)
         let state = moment(minutesBefore: minutesBefore)
@@ -235,22 +182,24 @@ enum NotificationCopy {
         } else {
             before = "antes de " + at
         }
+        let lines = taskClosings(title: title, fireDate: fireDate, dueAt: dueAt, style: style)
+        func remember(_ what: String) -> String { Self.remember(what, name: person, opening: opening(for: lines.isEmpty ? nil : closing)) }
 
         let headline: String
         var sentence: String
         switch (state, spoken) {
         case (.far, .action), (.near, .action), (.imminent, .action):
-            sentence = remember("\(spoken.obligation) \(before)", name: person)
+            sentence = remember("\(spoken.obligation) \(before)")
         case (.far, _), (.near, _), (.imminent, _):
-            sentence = remember("\(spoken.named) vence \(at)", name: person)
+            sentence = remember("\(spoken.named) vence \(at)")
         case (.start, .action):
-            sentence = remember(spoken.obligation, name: person) + " Se cumple el plazo."
+            sentence = remember(spoken.obligation) + " Se cumple el plazo."
         case (.start, _):
-            sentence = remember("\(spoken.named) vence ahora", name: person)
+            sentence = remember("\(spoken.named) vence ahora")
         case (.late, .action):
-            sentence = remember(spoken.obligation, name: person) + " " + closed("El plazo venció \(at)")
+            sentence = remember(spoken.obligation) + " " + closed("El plazo venció \(at)")
         case (.late, _):
-            sentence = remember("\(spoken.named) venció \(at)", name: person)
+            sentence = remember("\(spoken.named) venció \(at)")
         }
         switch state {
         case .far, .near, .imminent:
@@ -259,18 +208,13 @@ enum NotificationCopy {
         case .start: headline = "Vence ahora"
         case .late: headline = "Ya venció"
         }
-        let tip: String?
-        switch (style, [.start, .late].contains(state)) {
-        case (.focus, _): tip = nil
-        case (.cercana, false): tip = "Todavía estás a tiempo."
-        case (.cercana, true): tip = "Si no alcanzaste, dale otra fecha sin culpa."
-        case (.estrategica, false): tip = "Si no alcanzas, muévelo ahora y no después."
-        case (.estrategica, true): tip = "Decide: terminarlo ya o darle una nueva fecha."
-        case (.exigente, false): tip = "Empieza ya: todavía llegas."
-        case (.exigente, true): tip = "Termínalo hoy o ponle fecha ahora mismo."
-        }
-        if let tip { sentence += " " + tip }
+        if let line = chosen(closing, from: lines) { sentence += " " + line }
         return Text(title: headline, subtitle: "", body: sentence)
+    }
+
+    /// Con qué puede terminar el aviso de una tarea que está por vencer.
+    static func taskClosings(title: String, fireDate: Date, dueAt: Date, style: NovaPersonality) -> [String] {
+        AlertTheme.closings(due: title, moment(minutesBefore: minutes(from: fireDate, to: dueAt)), style: style)
     }
 
     // MARK: Resumen de la mañana
@@ -313,15 +257,9 @@ enum NotificationCopy {
         if day.overdue > 0 {
             lines.append(day.overdue == 1 ? "Tienes 1 tarea atrasada." : "Tienes \(day.overdue) tareas atrasadas.")
         }
-        switch (style, day.isEmpty) {
-        case (.focus, _): break
-        case (.cercana, false): lines.append("Que tengas un buen día.")
-        case (.cercana, true): lines.append("Un día para ir a tu ritmo.")
-        case (.estrategica, false): lines.append("Elige lo que no puede quedar para mañana.")
-        case (.estrategica, true): lines.append("Buen día para adelantar lo que venías postergando.")
-        case (.exigente, false): lines.append("Parte por lo que menos ganas te da.")
-        case (.exigente, true): lines.append("Día libre no es día perdido: elige una cosa y termínala.")
-        }
+        let closings = AlertTheme.closings(ofDay: style, isEmpty: day.isEmpty)
+        // Una distinta cada mañana. Con los días seguidos, vuelve recién cuando pasaron todas.
+        if !closings.isEmpty { lines.append(closings[(calendar.ordinality(of: .day, in: .era, for: date) ?? 0) % closings.count]) }
         return Text(title: PersonalGreeting.text(name: name, at: date, calendar: calendar),
                     subtitle: dateLine.prefix(1).uppercased() + dateLine.dropFirst(),
                     body: lines.joined(separator: " "))
@@ -712,16 +650,25 @@ struct AlertPayload: Equatable {
     }
 
     /// El texto que corresponde si el aviso suena en `fireDate`.
-    func text(firingAt fireDate: Date, calendar: Calendar = .current, locale: Locale = .current) -> NotificationCopy.Text {
+    func text(firingAt fireDate: Date, closing: String? = nil, calendar: Calendar = .current, locale: Locale = .current) -> NotificationCopy.Text {
         if let arrival { return NotificationCopy.place(title: title, headline: arrival) }
         switch kind {
         case .event:
             return NotificationCopy.event(title: title, section: section, isReminder: isReminder, fireDate: fireDate,
-                                          start: moment, note: note, location: location, style: style, name: name,
+                                          start: moment, note: note, location: location, style: style, name: name, closing: closing,
                                           calendar: calendar, locale: locale)
         case .task:
-            return NotificationCopy.task(title: title, fireDate: fireDate, dueAt: moment, style: style, name: name,
+            return NotificationCopy.task(title: title, fireDate: fireDate, dueAt: moment, style: style, name: name, closing: closing,
                                          calendar: calendar, locale: locale)
+        }
+    }
+
+    /// Con qué puede terminar si suena en `fireDate`.
+    func closings(firingAt fireDate: Date) -> [String] {
+        if arrival != nil { return [] }
+        switch kind {
+        case .event: return NotificationCopy.eventClosings(title: title, section: section, isReminder: isReminder, fireDate: fireDate, start: moment, note: note, style: style)
+        case .task: return NotificationCopy.taskClosings(title: title, fireDate: fireDate, dueAt: moment, style: style)
         }
     }
 }

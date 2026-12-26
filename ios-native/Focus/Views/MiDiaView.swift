@@ -100,7 +100,7 @@ struct MiDiaView: View {
 
     private var feedbackNeedsAttention: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil
-            || hasInitiative || store.novaAccountGateText != nil || store.unreadDayNote != nil
+            || hasInitiative || store.novaAccountGateText != nil || store.noteForToday(now: homeNow) != nil
             || (store.homeReply != nil && store.homeReplyPhase == .fresh)
     }
 
@@ -139,11 +139,11 @@ struct MiDiaView: View {
     }
 
     /// Con el día libre, lo que Focus propone va en la tarjeta para decidir y no arriba.
-    private var hasInitiative: Bool { !isFree && store.pendingHilanteInitiative != nil }
+    private var hasInitiative: Bool { !isFree && store.initiativeForToday(now: homeNow) != nil }
 
     private var hasFeedback: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil || store.homeReply != nil
-            || hasInitiative || store.novaAccountGateText != nil || store.unreadDayNote != nil
+            || hasInitiative || store.novaAccountGateText != nil || store.noteForToday(now: homeNow) != nil
     }
 
     private var firstSteps: FirstSteps {
@@ -247,7 +247,7 @@ struct MiDiaView: View {
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Theme.Colors.textSecondary)
                             .accessibilityIdentifier("today.date")
-                        if let mode = store.mode { ModeChip(mode: mode, surface: "today") { nav.openModes(mode) }.padding(.top, 4) }
+                        if let mode { ModeChip(mode: mode, surface: "today") { nav.openModes(mode) }.padding(.top, 4) }
                         #if DEBUG
                         HilanteQABadge()
                         #endif
@@ -263,8 +263,8 @@ struct MiDiaView: View {
                     if offersGuestData { GuestDataOffer(count: store.guestOffer) }
                     else if asksAboutCalendarUse { CalendarUseQuestion() }
                     else if offersDayNotes { DayNotesInvitation(surface: "today") }
-                    if !captureFocused && !feedbackNeedsAttention { ModeOffers(surface: "today", now: homeNow) }
-                    birthdayCards(leading: true)
+                    if !captureFocused && !feedbackNeedsAttention { ModeOffers(surface: "today", onlyToday: true, now: homeNow) }
+                    birthdayCards
 
                     if showsFirstSteps && !captureFocused {
                         FirstStepsCard(steps: firstSteps, notificationStatus: $notificationStatus,
@@ -290,39 +290,6 @@ struct MiDiaView: View {
                     if isFree { quietSections }
                     if dayEvents.count > 1 { laterActivitiesSection }
                     lateDayOffer
-                    birthdayCards(leading: false)
-                        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: homeNow) ?? homeNow
-                        let next = store.eventsFor(date: tomorrow).filter { $0.status != .cancelled && $0.status != .done }
-                        if let first = next.first, !isFree {
-                            Button { nav.openCalendar(on: tomorrow) } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "sunrise").font(.title3)
-                                        .foregroundStyle(Theme.Colors.focusAccent)
-                                        .iconColumn(28)
-                                        .accessibilityHidden(true)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("Mañana").font(.subheadline.weight(.semibold))
-                                        // Misma hora que el resto de Hoy (8:00 p. m.), no 20:00.
-                                        Text("\(first.startTime.formatted(.dateTime.hour().minute())) · \(first.title)")
-                                            .font(.subheadline)
-                                            .foregroundStyle(Theme.Colors.textSecondary)
-                                            .lineLimit(nil)
-                                            .multilineTextAlignment(.leading)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                    Spacer(minLength: 8)
-                                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                                        .foregroundStyle(Theme.Colors.textSecondary)
-                                        .accessibilityHidden(true)
-                                }
-                                .frame(minHeight: 44)
-                                .padding(.top, viewport.size.height < 650 ? 0 : 12)
-                                .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                            .accessibilityHint("Abre la agenda de mañana")
-                            .accessibilityIdentifier("today.tomorrow")
-                            .padding(.bottom, 20)
-                        }
                     if isFree {
                         Color.clear.frame(height: 1)
                             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { edges.end = $0; measure(viewport.size.height) }
@@ -381,7 +348,8 @@ struct MiDiaView: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: store.focusSession?.id)
             .background(alignment: .bottom) {
                 if isFree, !captureFocused, spareRoom >= QuietHorizon.least {
-                    QuietHorizon(now: homeNow).frame(height: min(spareRoom, QuietHorizon.most)).transition(.opacity)
+                    QuietHorizon(now: homeNow, past: QuietDay.past(store.eventsFor(date: homeNow), now: homeNow))
+                        .frame(height: min(spareRoom, QuietHorizon.most)).transition(.opacity)
                 }
             }
             .background { FocusAmbientBackground(intensity: 0.85) }
@@ -420,7 +388,7 @@ struct MiDiaView: View {
                     } else if offersStarters {
                         FocusStartersView(style: .chips, onlyKnow: !store.canAskFocus,
                                           first: store.canAskFocus ? QuietDay.outing(city: store.aboutMe.city, now: homeNow) : nil,
-                                          onPick: pick)
+                                          isToday: true, onPick: pick)
                             .padding(.horizontal, -20)
                             .transition(.opacity)
                     }
@@ -639,12 +607,12 @@ struct MiDiaView: View {
 
     /// Escribir sin que la persona haya preguntado envía sus datos a la IA: se
     /// explica y se pide antes, una sola vez. Después se cambia en Ajustes.
-    private var birthdays: [Birthdays.Next] { captureFocused ? [] : Array(store.birthdaysDue(now: homeNow).prefix(2)) }
+    /// Solo los de hoy: los que vienen se preparan en la pestaña Focus.
+    private var birthdays: [Birthdays.Next] { captureFocused ? [] : Array(store.birthdaysDue(now: homeNow).filter { $0.days == 0 }.prefix(2)) }
 
-    /// El día en que Focus lo avisa, o si no hay nada más, van arriba. Los demás días, debajo de la agenda.
-    private func birthdayCards(leading: Bool) -> some View {
-        ForEach(birthdays.filter { (quietDay || Birthdays.leads($0, in: store.birthdayBook)) == leading }, id: \.person.id) { next in
-            BirthdayCard(next: next) {
+    private var birthdayCards: some View {
+        ForEach(birthdays, id: \.person.id) { next in
+            BirthdayCard(next: next, surface: "today") {
                 nav.answer(.say(Birthdays.question(next)))
             } onDone: {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { store.settleBirthday(next, now: homeNow) }
@@ -788,7 +756,7 @@ struct MiDiaView: View {
                         Button { nav.selectedTab = .tareas } label: { Text("Ver las demás tareas").focusTapTarget() }
                     }
                     if plan.hiddenReminderCount > 0 {
-                        Button { nav.openCalendar(on: plan.hiddenReminderDay ?? Date()) } label: { Text("Revisar avisos").focusTapTarget() }
+                        Button { nav.openCalendar(on: homeNow) } label: { Text("Revisar avisos").focusTapTarget() }
                     }
                 }
                 .font(.subheadline.weight(.medium))

@@ -268,9 +268,11 @@ private struct BirthdayEditor: View {
     }
 }
 
-/// En Hoy, cuando ya toca pensar en el regalo y el día mismo.
+/// Cuando ya toca pensar en el regalo, en la pestaña Focus; el día mismo, en Hoy.
 struct BirthdayCard: View {
     let next: Birthdays.Next
+    /// «desk» o «today».
+    let surface: String
     let onAsk: () -> Void
     let onDone: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -280,7 +282,7 @@ struct BirthdayCard: View {
             Image(systemName: "gift").font(.title3).foregroundStyle(Theme.Colors.focusAccent).iconColumn(28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(Birthdays.headline(next)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityIdentifier("today.birthday")
+                    .accessibilityIdentifier("\(surface).birthday")
                 if let detail = Birthdays.detail(next) {
                     Text(detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                 }
@@ -289,12 +291,12 @@ struct BirthdayCard: View {
                 layout {
                     Button(action: onAsk) { Text(next.days == 0 ? "Escribirle un saludo" : "Ideas de regalo").focusTapTarget() }
                         .font(.subheadline.weight(.semibold))
-                        .accessibilityIdentifier("today.birthday.ask")
+                        .accessibilityIdentifier("\(surface).birthday.ask")
                     Button(action: onDone) { Text("Listo").focusTapTarget() }
                         .font(.subheadline)
                         .foregroundStyle(Theme.Colors.textSecondary)
-                        .accessibilityHint("Quita este recordatorio de Hoy")
-                        .accessibilityIdentifier("today.birthday.done")
+                        .accessibilityHint("Quita este recordatorio")
+                        .accessibilityIdentifier("\(surface).birthday.done")
                 }
                 .buttonStyle(.borderless)
             }

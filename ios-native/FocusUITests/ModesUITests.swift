@@ -1,6 +1,6 @@
 import XCTest
 
-/// Los modos, como los usa una persona: aceptar el plan para sus pruebas, irse de vacaciones desde Hoy o
+/// Los modos, como los usa una persona: aceptar en la pestaña Focus el plan para sus pruebas, irse de vacaciones desde Hoy o
 /// conversando, y volver. Lo que contesta el servidor es inventado.
 final class ModesUITests: FocusUITestCase {
     private let app = XCUIApplication()
@@ -32,9 +32,11 @@ final class ModesUITests: FocusUITestCase {
 
     func testAnExamWeekGetsItsStudyPlan() {
         launch(["--mode-preview=exams"])
-        wait(element("today.mode.offer"), says: "Tienes 3 pruebas")
-        shot("Hoy ofrece el plan")
-        element("today.mode.offer.act").tap()
+        XCTAssertFalse(element("today.mode.offer").exists, "Las pruebas son de otros días")
+        openTab("Focus", in: app)
+        wait(element("desk.mode.offer"), says: "Tienes 3 pruebas")
+        shot("La pestaña Focus ofrece el plan")
+        element("desk.mode.offer.act").tap()
         XCTAssertTrue(element("mode.block").waitForExistence(timeout: 20), app.debugDescription)
         shot("Los ratos para estudiar")
         let start = app.buttons["mode.start"]
@@ -43,15 +45,15 @@ final class ModesUITests: FocusUITestCase {
         element("mode.block").tap()
         XCTAssertNotEqual(start.label, all, "Se puede dejar uno fuera")
         start.tap()
-        wait(element("today.mode"), says: "Semana de pruebas")
-        XCTAssertFalse(element("today.mode.offer").exists)
+        wait(element("desk.mode"), says: "Semana de pruebas")
+        XCTAssertFalse(element("desk.mode.offer").exists)
         shot("En semana de pruebas")
         // «Deshacer» se va solo a los 10 segundos.
-        element("today.undo").tap()
-        waitUntilGone(element("today.mode"))
-        XCTAssertTrue(element("today.mode.offer").waitForExistence(timeout: 20), "Al deshacer vuelve a ofrecerlo")
-        element("today.mode.offer.dismiss").tap()
-        waitUntilGone(element("today.mode.offer"))
+        element("nova.undo").tap()
+        waitUntilGone(element("desk.mode"))
+        XCTAssertTrue(element("desk.mode.offer").waitForExistence(timeout: 20), "Al deshacer vuelve a ofrecerlo")
+        element("desk.mode.offer.dismiss").tap()
+        waitUntilGone(element("desk.mode.offer"))
     }
 
     func testVacationsFromTodayAndBack() {
@@ -90,9 +92,12 @@ final class ModesUITests: FocusUITestCase {
     func testTheSheetIsReadableInDarkAndWithLargeText() {
         for (name, arguments) in [("oscuro", ["--appearance=dark"]), ("letra grande", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])] {
             launch(["--mode-preview=exams"] + arguments)
-            let act = element("today.mode.offer.act")
+            openTab("Focus", in: app)
+            let act = element("desk.mode.offer.act")
             XCTAssertTrue(act.waitForExistence(timeout: 20))
             shot("Oferta, \(name)")
+            // Con letra grande en un iPhone chico, el botón parte detrás de la barra de escribir.
+            for _ in 0..<6 where act.frame.maxY > app.textViews["nova.input"].frame.minY - 12 { scroll(app) }
             act.tap()
             XCTAssertTrue(element("mode.start").waitForExistence(timeout: 20))
             shot("Hoja, \(name)")

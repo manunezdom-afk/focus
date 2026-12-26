@@ -61,20 +61,20 @@ final class NotificationCopyTests: XCTestCase {
         let now = alert(.personal, reminder: true, minutes: 0, title: "Ir a buscar a tu hermano")
         XCTAssertEqual(now.title, "Ya es hora")
         XCTAssertEqual(now.subtitle, "")
-        XCTAssertEqual(now.body, "Recuerda que tienes que ir a buscar a tu hermano.")
+        XCTAssertEqual(now.body, "Recuerda que tienes que ir a buscar a tu hermano. Avisa que ya vas en camino.")
 
         let before = alert(.personal, reminder: true, minutes: 10, title: "Ir a buscar a tu hermano")
         XCTAssertEqual(before.title, "En 10 minutos")
-        XCTAssertEqual(before.body, "Recuerda que a las 15:00 tienes que ir a buscar a tu hermano.")
+        XCTAssertEqual(before.body, "Recuerda que a las 15:00 tienes que ir a buscar a tu hermano. Avisa a qué hora pasas.")
 
         // Lo que la persona escribió sobre sí misma pasa a segunda persona.
         XCTAssertEqual(alert(.personal, reminder: true, minutes: 0, title: "Buscar a mi hermano").body,
-                       "Recuerda que tienes que buscar a tu hermano.")
+                       "Recuerda que tienes que buscar a tu hermano. Avisa que ya vas en camino.")
         XCTAssertEqual(alert(.personal, reminder: true, minutes: 0, title: "Ir a buscar a tu hermano", style: .cercana,
                              name: "Martín").body,
-                       "Martín, recuerda que tienes que ir a buscar a tu hermano. Que no se te pase.")
+                       "Martín, recuerda que tienes que ir a buscar a tu hermano. Verte llegar alegra a cualquiera.")
         XCTAssertEqual(alert(.personal, reminder: true, minutes: 0, title: "Ir a buscar a tu hermano", style: .estrategica).body,
-                       "Recuerda que tienes que ir a buscar a tu hermano. Hazlo ahora y sácalo de tu lista.")
+                       "Recuerda que tienes que ir a buscar a tu hermano. Llegar a tiempo también es parte del plan.")
     }
 
     /// A quien duerme no se le recuerda que tiene que despertar: se le dice la hora.
@@ -232,7 +232,8 @@ final class NotificationCopyTests: XCTestCase {
                        "Recuerda que tienes pausa. Suelta todo un rato y respira.")
         // Un recordatorio puntual habla como recordatorio, sea cual sea su categoría.
         XCTAssertEqual(alert(.reunion, reminder: true, minutes: 0, title: "Llamar al banco", style: .cercana).body,
-                       "Recuerda que tienes que llamar al banco. Que no se te pase.")
+                       "Recuerda que tienes que llamar al banco. Unos minutos y queda conversado.")
+        XCTAssertEqual(alert(.reunion, reminder: true, minutes: 0, title: "Algo", style: .cercana).body, "Recuerda que tienes «Algo». Que no se te pase.")
     }
 
     func testEveryKindStyleAndMomentSpeaksInNeutralSpanish() {
@@ -243,9 +244,10 @@ final class NotificationCopyTests: XCTestCase {
             for minutes in [10, 0, -10] {
                 var bodies: [String] = []
                 for style in NovaPersonality.allCases {
-                    let text = alert(section, minutes: minutes, style: style)
+                    // Un título que no dice de qué se trata: habla el tipo de actividad.
+                    let text = alert(section, minutes: minutes, title: "Algo", style: style)
                     XCTAssertFalse(text.title.isEmpty, "\(section) \(style) \(minutes)")
-                    XCTAssertFalse(text.title.contains("Reunión"), "El título del aviso ya no es el de la actividad")
+                    XCTAssertFalse(text.title.contains("Algo"), "El título del aviso ya no es el de la actividad")
                     XCTAssertTrue(text.body.hasPrefix("Recuerda que "), text.body)
                     XCTAssertTrue(text.body.hasSuffix("."), text.body)
                     let words = text.body.lowercased().components(separatedBy: CharacterSet.letters.inverted)
@@ -286,10 +288,10 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(alert(reminder: true, minutes: 0).title, "Ya es hora")
         let late = alert(minutes: -10)
         XCTAssertEqual(late.title, "Ya empezó")
-        XCTAssertEqual(late.body, "Recuerda que tienes reunión con Ana. Empezó a las 15:00. Entra con lo clave en mente.")
+        XCTAssertEqual(late.body, "Recuerda que tienes reunión con Ana. Empezó a las 15:00. Avisa que vas en camino.")
         let missed = alert(reminder: true, minutes: -10, title: "Llamar al banco")
         XCTAssertEqual(missed.title, "Sigue pendiente")
-        XCTAssertEqual(missed.body, "Recuerda que tienes que llamar al banco. Era a las 15:00.")
+        XCTAssertEqual(missed.body, "Recuerda que tienes que llamar al banco. Era a las 15:00. Si ya lo hiciste, márcalo como listo.")
 
         func when(_ date: Date, from fire: Date, locale: Locale? = nil) -> String {
             NotificationCopy.dayAndClock(date, from: fire, calendar: calendar, locale: locale ?? spain)
@@ -326,25 +328,25 @@ final class NotificationCopyTests: XCTestCase {
                                   style: style, name: name, calendar: calendar, locale: spain)
         }
         XCTAssertEqual(text(30, .focus), .init(title: "Vence en 30 minutos", subtitle: "",
-                                               body: "Recuerda que tienes que enviar informe antes de las 17:00."))
+                                               body: "Recuerda que tienes que enviar informe antes de las 17:00. Di primero lo que necesitas."))
         XCTAssertEqual(text(30, .cercana, name: "Ana").body,
                        "Ana, recuerda que tienes que enviar informe antes de las 17:00. Todavía estás a tiempo.")
         XCTAssertEqual(text(30, .cercana).body, "Recuerda que tienes que enviar informe antes de las 17:00. Todavía estás a tiempo.")
         XCTAssertEqual(text(10, .estrategica).body,
                        "Recuerda que tienes que enviar informe antes de las 17:00. Si no alcanzas, muévelo ahora y no después.")
         XCTAssertEqual(text(0, .focus), .init(title: "Vence ahora", subtitle: "",
-                                              body: "Recuerda que tienes que enviar informe. Se cumple el plazo."))
+                                              body: "Recuerda que tienes que enviar informe. Se cumple el plazo. Di primero lo que necesitas."))
         XCTAssertEqual(text(-10, .estrategica), .init(
             title: "Ya venció", subtitle: "",
             body: "Recuerda que tienes que enviar informe. El plazo venció a las 17:00. Decide: terminarlo ya o darle una nueva fecha."))
         // Un pendiente que no empieza con un verbo se nombra tal cual.
-        XCTAssertEqual(text(30, .focus, title: "Informe trimestral").body, "Recuerda que «Informe trimestral» vence a las 17:00.")
-        XCTAssertEqual(text(0, .focus, title: "Informe trimestral").body, "Recuerda que «Informe trimestral» vence ahora.")
+        XCTAssertEqual(text(30, .focus, title: "Informe trimestral").body, "Recuerda que «Informe trimestral» vence a las 17:00. Empieza por lo que más pesa.")
+        XCTAssertEqual(text(0, .focus, title: "Informe trimestral").body, "Recuerda que «Informe trimestral» vence ahora. Empieza por lo que más pesa.")
         XCTAssertEqual(text(-10, .focus, title: "Informe trimestral").body, "Recuerda que «Informe trimestral» venció a las 17:00.")
         XCTAssertEqual(text(30, .focus, title: " ").body, "Recuerda que una tarea vence a las 17:00.")
         XCTAssertEqual(NotificationCopy.task(title: "Pagar la luz", fireDate: at(23, 40), dueAt: at(0, 10, dayOffset: 1),
                                              style: .focus, calendar: calendar, locale: spain).body,
-                       "Recuerda que tienes que pagar la luz antes de mañana a las 0:10.")
+                       "Recuerda que tienes que pagar la luz antes de mañana a las 0:10. Guarda el comprobante.")
     }
 
     func testAnHourThatEndsInAPeriodDoesNotGetASecondOne() {
@@ -366,8 +368,8 @@ final class NotificationCopyTests: XCTestCase {
             XCTAssertFalse(text.contains(".."), text)
         }
         XCTAssertTrue(lateTask.hasSuffix(" Si no alcanzaste, dale otra fecha sin culpa."), lateTask)
-        XCTAssertTrue(lateEvent.hasSuffix(" Entra con lo clave en mente."), lateEvent)
-        XCTAssertTrue(summary.hasSuffix(" Que tengas un buen día."), summary)
+        XCTAssertTrue(lateEvent.hasSuffix(" Avisa que vas en camino."), lateEvent)
+        XCTAssertTrue(AlertTheme.closings(ofDay: .cercana, isEmpty: false).contains { summary.hasSuffix(" " + $0) }, summary)
     }
 
     func testOnlyOpenTasksWithDateAndTimeAheadGetOneAlert() {
@@ -419,7 +421,7 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(AlertPayload(userInfo: due.userInfo), due)
         XCTAssertEqual(due.text(firingAt: at(16, 30), calendar: calendar, locale: spain),
                        .init(title: "Vence en 30 minutos", subtitle: "",
-                             body: "Recuerda que tienes que enviar informe antes de las 17:00."))
+                             body: "Recuerda que tienes que enviar informe antes de las 17:00. Di primero lo que necesitas."))
         // Un aviso de un build anterior (solo `eventId`) o un consejo no traen nada que rehacer.
         XCTAssertNil(AlertPayload(userInfo: ["eventId": UUID().uuidString]))
         XCTAssertNil(AlertPayload(userInfo: ["dayID": "focus-advice-2026-12-21"]))
@@ -557,7 +559,8 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual((again.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval, 600)
         XCTAssertEqual((again.trigger as? UNTimeIntervalNotificationTrigger)?.repeats, false)
         XCTAssertEqual(again.content.title, "Empieza ahora")
-        XCTAssertEqual(again.content.body, "Recuerda que tienes reunión con Ana. Entra con lo clave en mente.")
+        let pool = AlertTheme.meeting.closings(.start, style: .focus)
+        XCTAssertTrue(pool.contains { again.content.body.hasSuffix(" que tienes reunión con Ana. " + $0) }, again.content.body)
         XCTAssertEqual(again.content.categoryIdentifier, FocusAlerts.eventCategory, "Se puede volver a posponer")
         XCTAssertEqual(AlertPayload(userInfo: again.content.userInfo), AlertPayload(userInfo: original.content.userInfo))
 
@@ -565,7 +568,7 @@ final class NotificationCopyTests: XCTestCase {
         let late = try XCTUnwrap(FocusAlerts.snoozedRequest(from: original.content.userInfo, minutes: 60,
                                                             now: start.addingTimeInterval(-600)))
         XCTAssertEqual(late.content.title, "Ya empezó")
-        XCTAssertTrue(late.content.body.hasPrefix("Recuerda que tienes reunión con Ana. Empezó a la"), late.content.body)
+        XCTAssertTrue(late.content.body.contains(" que tienes reunión con Ana. Empezó a la"), late.content.body)
         XCTAssertEqual(late.identifier, again.identifier, "Un solo aviso pospuesto por actividad")
 
         let advice = UNMutableNotificationContent()
@@ -719,13 +722,14 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertTrue(store.events.allSatisfy { $0.status == .done })
     }
 
-    /// El toque lleva a esa actividad: la de mañana está en Agenda, no en Hoy.
+    /// El toque lleva a esa actividad: la de mañana y el aviso de ayer están en Agenda, no en Hoy.
     func testATapOnAnActivityAlertGoesToItsDay() {
         let now = Date(), nav = NavigationCoordinator()
         let today = FocusEvent(title: "Clase", startTime: now), tomorrow = FocusEvent(title: "Dentista", startTime: now.addingTimeInterval(86_400))
         let unmarked = FocusEvent(title: "Pastilla", startTime: now.addingTimeInterval(-86_400), isReminder: true)
         for (id, tab, day) in [(tomorrow.id, MainTab.calendario, Calendar.current.startOfDay(for: tomorrow.startTime)),
-                               (today.id, .miDia, nil), (unmarked.id, .miDia, nil), (UUID(), .miDia, nil)] as [(UUID, MainTab, Date?)] {
+                               (unmarked.id, .calendario, Calendar.current.startOfDay(for: unmarked.startTime)),
+                               (today.id, .miDia, nil), (UUID(), .miDia, nil)] as [(UUID, MainTab, Date?)] {
             nav.showSettings = true
             nav.pendingCalendarDate = nil
             nav.selectedTab = .nova
@@ -733,6 +737,20 @@ final class NotificationCopyTests: XCTestCase {
             XCTAssertEqual(nav.selectedTab, tab)
             XCTAssertEqual(nav.pendingCalendarDate, day)
             XCTAssertFalse(nav.showSettings)
+        }
+    }
+
+    /// El de ese día abre Hoy; el que avisa antes, la pestaña Focus, donde está para preparar el regalo.
+    func testATapOnABirthdayAlertGoesWhereItIsShown() {
+        let nav = NavigationCoordinator()
+        func due(_ days: Int) -> Birthdays.Next { .init(person: Birthday(name: "Ana", month: 3, day: 10), date: Date(), days: days, turning: nil) }
+        for (birthdays, tab) in [([due(7)], MainTab.nova), ([due(0)], .miDia), ([due(0), due(3)], .miDia), ([], .miDia)] {
+            nav.showSettings = true
+            nav.conversing = true
+            nav.openBirthdays(birthdays)
+            XCTAssertEqual(nav.selectedTab, tab)
+            XCTAssertFalse(nav.showSettings)
+            if tab == .nova { XCTAssertFalse(nav.conversing) }
         }
     }
 
@@ -813,15 +831,20 @@ final class NotificationCopyTests: XCTestCase {
             NotificationCopy.summary(day, at: at(8), name: nil, style: style, calendar: calendar, locale: locale ?? spain).body
         }
         XCTAssertEqual(body(busy, .focus), "Hoy tienes 1 compromiso. Lo primero es «Clase» a las 13:00.")
-        XCTAssertEqual(body(busy, .cercana), "Hoy tienes 1 compromiso. Lo primero es «Clase» a las 13:00. Que tengas un buen día.")
-        XCTAssertTrue(body(busy, .estrategica).hasSuffix("Elige lo que no puede quedar para mañana."))
+        func closing(_ style: NovaPersonality, isEmpty: Bool, after start: String, in text: String) {
+            XCTAssertTrue(AlertTheme.closings(ofDay: style, isEmpty: isEmpty).contains { text == start + " " + $0 }, text)
+        }
+        closing(.cercana, isEmpty: false, after: "Hoy tienes 1 compromiso. Lo primero es «Clase» a las 13:00.", in: body(busy, .cercana))
+        closing(.estrategica, isEmpty: false, after: "Hoy tienes 1 compromiso. Lo primero es «Clase» a las 13:00.", in: body(busy, .estrategica))
         XCTAssertTrue(body(busy, .focus, locale: chile).contains("«Clase» a la 1:00"), body(busy, .focus, locale: chile))
 
         var free = NotificationCopy.DayOverview()
         XCTAssertEqual(body(free, .focus), "Hoy no tienes nada en la agenda.")
-        XCTAssertEqual(body(free, .cercana), "Hoy no tienes nada en la agenda. Un día para ir a tu ritmo.")
-        XCTAssertEqual(body(free, .estrategica),
-                       "Hoy no tienes nada en la agenda. Buen día para adelantar lo que venías postergando.")
+        closing(.cercana, isEmpty: true, after: "Hoy no tienes nada en la agenda.", in: body(free, .cercana))
+        closing(.estrategica, isEmpty: true, after: "Hoy no tienes nada en la agenda.", in: body(free, .estrategica))
+        // Cada mañana cierra distinto, hasta que pasaron todas.
+        let week = (0..<7).map { NotificationCopy.summary(free, at: at(8, dayOffset: $0), name: nil, style: .cercana, calendar: calendar, locale: spain).body }
+        XCTAssertEqual(Set(week).count, 7, "\(week)")
         free.overdue = 2
         XCTAssertEqual(body(free, .focus), "Hoy no tienes nada en la agenda. Tienes 2 tareas atrasadas.")
         var tasksOnly = NotificationCopy.DayOverview()

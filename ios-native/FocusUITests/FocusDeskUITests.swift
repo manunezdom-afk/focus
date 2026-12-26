@@ -69,7 +69,7 @@ final class FocusDeskUITests: FocusUITestCase {
         shot("Portada: lo que averiguó")
         reveal(element("desk.followed.topics"))
         shot("Portada: lo que sigue")
-        XCTAssertTrue(element("desk.followed.birthdays").label.contains("Cumpleaños de Ana"))
+        XCTAssertFalse(element("desk.followed.birthdays").label.contains("Ana"), "Su tarjeta ya está más arriba")
         XCTAssertTrue(element("desk.followed.goals").label.contains("Esta semana llevas 0 de 3"), element("desk.followed.goals").label)
         element("desk.followed.goals").tap()
         XCTAssertTrue(app.navigationBars["Tus metas"].waitForExistence(timeout: 20), app.debugDescription)

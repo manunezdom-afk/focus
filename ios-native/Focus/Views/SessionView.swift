@@ -106,7 +106,7 @@ private struct SessionStart: View {
         HStack(spacing: 12) {
             let art = ActivityArt.of(title, kind: "foco")
             Image(systemName: title.isEmpty ? "timer" : art.symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent).iconColumn(26).accessibilityHidden(true)
-            TextField("Estudiar, leer, un informe…", text: $title, axis: .vertical)
+            TextField(dynamicTypeSize.isAccessibilitySize ? "Estudiar, leer…" : "Estudiar, leer, un informe…", text: $title, axis: .vertical)
                 .lineLimit(1...3)
                 .focused($isWriting)
                 .submitLabel(.done)
@@ -119,7 +119,7 @@ private struct SessionStart: View {
                 .accessibilityIdentifier("session.title")
             if !title.isEmpty {
                 Button { title = ""; source = .free; isWriting = true } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.Colors.textTertiary).frame(width: 32, height: 44) }
-                    .buttonStyle(.plain).accessibilityLabel("Borrar")
+                    .buttonStyle(.plain).tapsOnly().accessibilityLabel("Borrar")
             }
         }
         .padding(.horizontal, 16).frame(minHeight: 56)
@@ -175,7 +175,7 @@ private struct SessionStart: View {
             Image(systemName: symbol).font(.title3.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
                 .frame(width: 56, height: 56).background(Theme.Colors.focusAccentSoft, in: Circle()).contentShape(Circle())
         }
-        .buttonStyle(.plain).buttonRepeatBehavior(.enabled)
+        .buttonStyle(.plain).buttonRepeatBehavior(.enabled).tapsOnly()
         .accessibilityLabel(label).accessibilityIdentifier(id)
     }
 
@@ -205,7 +205,7 @@ private struct SessionStart: View {
                 Text(plan).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .tint(Theme.Colors.focusAccent)
+        .tint(Theme.Colors.focusAccent).tapsOnly()
         .padding(.horizontal, 16).padding(.vertical, 12)
         .focusPanel()
         .accessibilityIdentifier("session.rests")
@@ -269,7 +269,7 @@ private struct SessionStart: View {
                 .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(isOn ? .clear : Theme.Colors.border.opacity(0.7), lineWidth: 1) }
                 .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).tapsOnly()
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .accessibilityIdentifier(id)
     }
@@ -288,8 +288,11 @@ private struct SessionRunning: View {
             ScrollView {
                 VStack(spacing: area.size.height < 560 ? 18 : 30) {
                     HStack(spacing: 10) {
-                        Image(systemName: session.symbol).foregroundStyle(Theme.Colors.focusAccent).accessibilityHidden(true)
-                        Text(session.title).foregroundStyle(Theme.Colors.textPrimary).lineLimit(2).accessibilityIdentifier("session.name")
+                        let isLarge = dynamicTypeSize.isAccessibilitySize
+                        if !isLarge { Image(systemName: session.symbol).foregroundStyle(Theme.Colors.focusAccent).accessibilityHidden(true) }
+                        Text(session.title).foregroundStyle(Theme.Colors.textPrimary).lineLimit(isLarge ? 4 : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("session.name")
                     }
                     .font(.title3.weight(.semibold)).multilineTextAlignment(.center)
                     TimelineView(.periodic(from: session.startedAt.addingTimeInterval(session.stopped), by: 1)) { timeline in
@@ -361,7 +364,7 @@ private struct SessionRunning: View {
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
             Button { change(.finish) } label: { Text("Terminar").font(.headline).foregroundStyle(Theme.Colors.textPrimary).focusQuietPill(wide: true) }
-                .buttonStyle(.plain).accessibilityIdentifier("session.finish")
+                .buttonStyle(.plain).tapsOnly().accessibilityIdentifier("session.finish")
             Button { change(session.isPaused ? .resume : .pause) } label: { Text(session.isPaused ? "Seguir" : "Pausar") }
                 .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("session.toggle")
         }
@@ -435,7 +438,7 @@ private struct SessionDone: View {
                 } label: {
                     Text(wasCut ? "Seguir donde quedé" : "10 minutos más").font(.headline).foregroundStyle(Theme.Colors.textPrimary).focusQuietPill(wide: true)
                 }
-                .buttonStyle(.plain).accessibilityIdentifier("session.again")
+                .buttonStyle(.plain).tapsOnly().accessibilityIdentifier("session.again")
                 Button(action: onLeave) { Text("Listo") }.buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("session.done")
             }
             .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 12)
@@ -459,7 +462,7 @@ private struct SessionDone: View {
             .focusPanel()
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).tapsOnly()
         .accessibilityIdentifier("session.task")
     }
 }
@@ -474,21 +477,25 @@ struct SessionCard: View {
     let onOpen: () -> Void
 
     var body: some View {
-        let isOver = session.endedAt != nil
-        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 14))
+        let isOver = session.endedAt != nil, isLarge = dynamicTypeSize.isAccessibilitySize
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 14))
         layout {
             Button(action: onOpen) {
                 TimelineView(.periodic(from: session.startedAt.addingTimeInterval(session.stopped), by: 1)) { timeline in
                     HStack(spacing: 14) {
-                        ZStack {
-                            SessionRing(parts: session.parts, fractions: session.fractions(at: timeline.date), size: 50, width: 4)
-                            Image(systemName: isOver ? "checkmark" : session.symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.Colors.focusAccent)
+                        // Con letra grande, el dibujo cortaba el nombre a la mitad de una palabra.
+                        if !isLarge {
+                            ZStack {
+                                SessionRing(parts: session.parts, fractions: session.fractions(at: timeline.date), size: 50, width: 4)
+                                Image(systemName: isOver ? "checkmark" : session.symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.Colors.focusAccent)
+                            }
                         }
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(isOver ? "Terminaste" : session.title).font(.headline).foregroundStyle(Theme.Colors.textPrimary).lineLimit(2)
-                            Text(detail(timeline.date)).font(.subheadline).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary).lineLimit(2)
+                            Text(isOver ? "Terminaste" : session.title).font(.headline).foregroundStyle(Theme.Colors.textPrimary).lineLimit(isLarge ? 4 : 2)
+                            Text(detail(timeline.date)).font(.subheadline).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary).lineLimit(isLarge ? 4 : 2)
                         }
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())

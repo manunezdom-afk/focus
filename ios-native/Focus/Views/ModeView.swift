@@ -277,12 +277,13 @@ struct ModeChip: View {
     }
 }
 
-/// Lo que Focus ofrece al ver venir unas vacaciones o varias pruebas, y al volver. En Hoy y en la pestaña Focus.
+/// Lo que Focus ofrece al ver venir unas vacaciones o varias pruebas, y al volver. En la pestaña Focus y, si ya es hoy, en Hoy.
 struct ModeOffers: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var nav: NavigationCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let surface: String
+    var onlyToday = false
     var now = NovaResponder.referenceNow
 
     var body: some View {
@@ -296,7 +297,7 @@ struct ModeOffers: View {
             } onDismiss: {
                 withAnimation(change) { store.forgetVacation() }
             }
-        } else if let offer = store.modeOffer(now: now) {
+        } else if let offer = store.modeOffer(now: now), !onlyToday || offer.isForToday {
             ModeCard(symbol: offer.mode.kind.symbol, title: offer.title, detail: offer.detail, action: offer.action, surface: surface) {
                 nav.openModes(offer.mode)
             } onDismiss: {
