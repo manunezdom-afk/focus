@@ -195,6 +195,8 @@ final class AssistantUpgradeTests: XCTestCase {
         let features = WhatsNew.releases.flatMap(\.features)
         XCTAssertEqual(Set(features).count, features.count, "Cada novedad se cuenta una vez")
         XCTAssertTrue(WhatsNew.releases.allSatisfy { !$0.features.isEmpty || $0.note != nil })
+        // Las notas se juntan en una página: seis de tres frases eran un muro de texto.
+        for release in WhatsNew.releases { XCTAssertLessThanOrEqual(release.note?.count ?? 0, 130, "La nota de la \(release.build) es muy larga") }
         // Todas tienen su ejemplo, y dice qué tocar.
         XCTAssertTrue(features.allSatisfy { !$0.hint.isEmpty && !$0.symbol.isEmpty && $0.title.count <= 40 })
     }

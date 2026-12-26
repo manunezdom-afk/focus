@@ -6,6 +6,9 @@ private enum TaskFilter: String, CaseIterable, Identifiable {
     var label: String { self == .pending ? "Por hacer" : "Completadas" }
 }
 
+/// Lo que muestra la lista: cuál es, y si tiene algo.
+private struct TaskPage: Hashable { let filter: TaskFilter, isEmpty: Bool }
+
 struct TareasView: View {
     @ObservedObject private var look = FocusLook.shared
     @EnvironmentObject private var store: FocusDataStore
@@ -18,8 +21,11 @@ struct TareasView: View {
     @State private var editingTask: FocusTask?
     @State private var expandedTaskIds: Set<UUID> = []
     @State private var height: CGFloat = 600
+    /// La página a la vista. Va un momento detrás de la elegida: la que estaba se va antes de que llegue la otra.
+    @State private var shownPage: TaskPage?
+    @State private var isTurning = false
 
-    private var filteredTasks: [FocusTask] {
+    private func tasks(in filter: TaskFilter) -> [FocusTask] {
         store.tasks.filter { $0.done == (filter == .done) }.sorted { lhs, rhs in
             if filter == .done { return (lhs.doneAt ?? .distantPast) > (rhs.doneAt ?? .distantPast) }
             let left = deadline(lhs) ?? .distantFuture
@@ -44,6 +50,8 @@ struct TareasView: View {
     }
 
     var body: some View {
+        let page = TaskPage(filter: filter, isEmpty: !store.tasks.contains { $0.done == (filter == .done) })
+        let shown = shownPage ?? page, items = shown.isEmpty ? [] : tasks(in: shown.filter)
         NavigationStack {
             List {
                 // Juntos: la esquina redonda de una sección cortaba la primera letra de la segunda línea.
@@ -69,24 +77,25 @@ struct TareasView: View {
                     }
                 }
 
-                if filteredTasks.isEmpty {
+                if shown.isEmpty {
                     EmptyStateView(
                         symbol: "checkmark.circle",
-                        title: filter == .done ? "Aún no hay tareas completadas" : "Todo en orden",
-                        message: filter == .done ? "Lo que termines queda aquí para que puedas revisarlo." : "Guarda lo que tienes en mente. Una cosa a la vez.",
-                        actionLabel: filter == .pending ? "Nueva tarea" : nil,
-                        action: filter == .pending ? { showCreate = true } : nil
+                        title: shown.filter == .done ? "Aún no hay tareas completadas" : "Todo en orden",
+                        message: shown.filter == .done ? "Lo que termines queda aquí para que puedas revisarlo." : "Guarda lo que tienes en mente. Una cosa a la vez.",
+                        actionLabel: shown.filter == .pending ? "Nueva tarea" : nil,
+                        action: shown.filter == .pending ? { showCreate = true } : nil
                     )
+                    .fadesAway(isTurning)
                     .frame(minHeight: 280)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-                } else if filter == .done {
-                    taskSection("Completadas", items: filteredTasks)
+                } else if shown.filter == .done {
+                    taskSection("Completadas", items: items)
                 } else {
-                    taskSection("Atrasadas", items: filteredTasks.filter { group($0) == 0 })
-                    taskSection("Hoy", items: filteredTasks.filter { group($0) == 1 })
-                    taskSection("Próximamente", items: filteredTasks.filter { group($0) == 2 })
-                    taskSection("Sin fecha", items: filteredTasks.filter { group($0) == 3 })
+                    taskSection("Atrasadas", items: items.filter { group($0) == 0 })
+                    taskSection("Hoy", items: items.filter { group($0) == 1 })
+                    taskSection("Próximamente", items: items.filter { group($0) == 2 })
+                    taskSection("Sin fecha", items: items.filter { group($0) == 3 })
                 }
             }
             .listStyle(.insetGrouped)
@@ -95,6 +104,9 @@ struct TareasView: View {
             .contentMargins(.top, 0, for: .scrollContent)
             .contentMargins(.horizontal, 20, for: .scrollContent)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: summary)
+            // Lo que cambió mirando otra pestaña ya está puesto al volver.
+            .onAppear { shownPage = page; isTurning = false }
+            .task(id: page) { await turn(to: page) }
             .scrollContentBackground(.hidden)
             .background { FocusAmbientBackground(intensity: 0.45) }
             .navigationTitle("")
@@ -137,6 +149,21 @@ struct TareasView: View {
             }
             .redrawn(for: look)
         }
+    }
+
+    /// De una página a otra por etapas: la lista de iOS desvanece a la vez lo que se va y lo que llega, y sus letras se cruzaban.
+    private func turn(to page: TaskPage) async {
+        guard let shownPage, shownPage != page else { return withAnimation(.easeOut(duration: 0.12)) { isTurning = false } }
+        if !reduceMotion {
+            // La última tarea ya se está yendo, al ritmo de la lista.
+            let lastOneLeaves = page.isEmpty && page.filter == shownPage.filter
+            if !lastOneLeaves { withAnimation(.easeOut(duration: 0.12)) { isTurning = true } }
+            guard (try? await Task.sleep(for: .milliseconds(lastOneLeaves ? 300 : 120))) != nil else { return }
+            isTurning = true
+        }
+        self.shownPage = page
+        guard !reduceMotion, (try? await Task.sleep(for: .milliseconds(20))) != nil else { return }
+        withAnimation(.easeOut(duration: 0.24)) { isTurning = false }
     }
 
     @ViewBuilder
@@ -204,6 +231,7 @@ struct TareasView: View {
                             }
                         }
                     }
+                    .fadesAway(isTurning)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) {
                             store.deleteTaskWithUndo(task.id)
@@ -222,10 +250,11 @@ struct TareasView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.Colors.surface.opacity(0.85).overlay(alignment: .bottom) {
                         if task.id != items.last?.id { FocusDivider.row(60) }
-                    })
+                    }.fadesAway(isTurning))
                 }
             } header: {
                 FocusSectionTitle(title: title, count: items.count)
+                    .fadesAway(isTurning)
                     .textCase(nil)
                     // Al borde de las tarjetas, igual que en Hoy.
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 10, trailing: 0))
@@ -357,11 +386,8 @@ struct NuevaTareaSheet: View {
                 }
                 PlaceAlertFields(draft: Binding(get: { place ?? knownPlace }, set: { place = $0 })) { picking = $0 }
                 Section("Detalles") {
-                    Picker("Prioridad", selection: $priority) {
-                        ForEach(TaskPriority.allCases) { Text($0.label).tag($0) }
-                    }
-                    .readablePicker()
-                    .accessibilityIdentifier("task.priority")
+                    ChoiceRow("Prioridad", TaskPriority.allCases, selection: $priority) { $0.label }
+                        .accessibilityIdentifier("task.priority")
                     TextField("Notas (opcional)", text: $notes, axis: .vertical)
                         .lineLimit(2...6)
                         .accessibilityIdentifier("task.notes")

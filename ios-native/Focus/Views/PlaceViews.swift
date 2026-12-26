@@ -152,11 +152,8 @@ struct PlaceAlertFields: View {
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("task.place.when")
-                Picker("Lugar", selection: $draft.place) {
-                    ForEach(names, id: \.self) { Text($0).tag($0) }
-                }
-                .readablePicker()
-                .accessibilityIdentifier("task.place.name")
+                ChoiceRow("Lugar", names, selection: $draft.place) { $0 }
+                    .accessibilityIdentifier("task.place.name")
                 if let known {
                     if let address = known.address {
                         Text(address).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)

@@ -62,17 +62,16 @@ struct LateDayView: View {
 
     private func heading(_ plan: LateDay) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(plan.headline)
+            TurningText(plan.headline)
                 .font(.title2.weight(.semibold)).tracking(-0.4).foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("late.headline")
-            Text(plan.detail())
+            TurningText(plan.detail())
                 .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
                 .accessibilityIdentifier("late.detail")
             if plan.hasSomethingToMove { pacePicker.padding(.top, 6) }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .contentTransition(.opacity)
     }
 
     /// Con el día vacío no hay nada que ordenar: cuenta qué va a hacer cuando haga falta.
@@ -96,24 +95,30 @@ struct LateDayView: View {
         .padding(.horizontal, 14).padding(.vertical, 14)
     }
 
+    /// El menú va encima de la pastilla, sin dibujar nada: iOS 26 muestra lo que abrió un menú con el tamaño que tenía antes
+    /// de elegir, y por un segundo y medio la frase nueva se veía recortada.
     private var pacePicker: some View {
-        Menu {
-            Section("Retomo") { ForEach(LateDay.Pace.resumes, id: \.self, content: option) }
-            Section("Correr todo lo mío") { ForEach(LateDay.Pace.pushes, id: \.self, content: option) }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "clock").accessibilityHidden(true)
-                Text(pace.label)
-                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).accessibilityHidden(true)
-            }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Theme.Colors.focusAccent)
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .frame(minHeight: 44)
-            .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        return HStack(spacing: 8) {
+            Image(systemName: "clock")
+            TurningText(pace.label)
+            Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
         }
-        .accessibilityIdentifier("late.pace")
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(Theme.Colors.focusAccent)
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .frame(minHeight: 44)
+        .background(Theme.Colors.focusAccentSoft, in: shape)
+        .geometryGroup()
+        .accessibilityHidden(true)
+        .overlay {
+            Menu {
+                Section("Retomo") { ForEach(LateDay.Pace.resumes, id: \.self, content: option) }
+                Section("Correr todo lo mío") { ForEach(LateDay.Pace.pushes, id: \.self, content: option) }
+            } label: { Color.clear.contentShape(shape) }
+                .accessibilityLabel(pace.label)
+                .accessibilityIdentifier("late.pace")
+        }
     }
 
     @ViewBuilder private func option(_ choice: LateDay.Pace) -> some View {
@@ -141,13 +146,17 @@ struct LateDayView: View {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         row(item, of: plan, widest: widest)
                             .overlay(alignment: .bottom) { if index < items.count - 1 { FocusDivider.row() } }
+                            .transition(Self.makesRoom)
                     }
                 }
                 .focusPanel()
             }
-            .transition(.opacity)
+            .transition(Self.makesRoom)
         }
     }
+
+    /// Lo que cambia de lugar se va de inmediato y llega cuando lo demás ya se corrió: las que suben pasaban sobre su nombre.
+    private static let makesRoom = AnyTransition.asymmetric(insertion: .page(), removal: .givesItsPlace)
 
     private func row(_ item: LateDay.Item, of plan: LateDay, widest: Date?) -> some View {
         let huge = dynamicTypeSize.isAccessibilitySize, isMoved = item.slot.start != item.event.startTime
@@ -164,7 +173,7 @@ struct LateDayView: View {
                 if !huge { ActivityArtView(art: item.event.art, tint: item.event.artColor) }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.event.title).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                    Text(plan.caption(item)).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).contentTransition(.opacity)
+                    TurningText(plan.caption(item)).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -199,7 +208,7 @@ struct LateDayView: View {
         Button {
             guard plan.changes > 0 else { return dismiss() }
             if store.applyLateDay(plan) { isSettled = true; dismiss() } else { toast.show(.warning("No pude guardar los cambios. Inténtalo de nuevo.")) }
-        } label: { Text(plan.changes > 0 ? "Dejar mi día así" : "Listo").contentTransition(.opacity) }
+        } label: { TurningText(plan.changes > 0 ? "Dejar mi día así" : "Listo") }
             .buttonStyle(FocusPrimaryButtonStyle())
             .accessibilityIdentifier("late.apply")
             .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8)

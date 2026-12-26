@@ -9,7 +9,7 @@ struct QuietDayHeading: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(QuietDay.title(isOver: isOver, inSession: store.focusSession.map { $0.endedAt == nil } == true))
+            TurningText(QuietDay.title(isOver: isOver, inSession: store.focusSession.map { $0.endedAt == nil } == true))
                 .font(.title2.weight(.semibold)).tracking(-0.4).foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("today.quiet.title")
@@ -17,8 +17,9 @@ struct QuietDayHeading: View {
                                             isKeptFree: store.aboutMe.keepsFree(now, calendar: .current),
                                             isBlank: !isOver && store.tasks.allSatisfy(\.done), canAsk: store.canAskFocus,
                                             recap: isOver ? QuietDay.recap(events: store.eventsFor(date: now), tasks: store.tasks, now: now) : nil) {
-                Text(detail).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                TurningText(detail).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
                     .accessibilityIdentifier("today.quiet.detail")
+                    .transition(.givesItsPlace)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -66,7 +67,8 @@ struct QuietDayView: View {
         .accessibilityHidden(choice == nil)
         .onChange(of: DeskKey(store, memories: memory.activeMemories, minute: Int(now.timeIntervalSince1970 / 60)), initial: true) { _, _ in
             let next = make()
-            if next != self.content { self.content = next }
+            guard next != self.content else { return }
+            withAnimation(reduceMotion || self.content == nil ? nil : .easeOut(duration: 0.22)) { self.content = next }
         }
     }
 
@@ -143,7 +145,7 @@ struct QuietHorizon: View {
                 // Las horas van enteras: con el fundido encima no se alcanzaban a leer.
                 ForEach(QuietDay.hours(isNight: sky.isNight, near: now), id: \.self) { hour in
                     // Solo el número, con el reloj de la persona: de 12 o de 24 horas.
-                    Text(Int(FocusSession.clock(hour).prefix(while: \.isNumber)).map(String.init) ?? "").font(.caption2).monospacedDigit()
+                    Text(Int(FocusSession.clock(hour).prefix(while: \.isNumber)).map(String.init) ?? "").font(.caption2.weight(.medium)).monospacedDigit()
                         .dynamicTypeSize(...DynamicTypeSize.xLarge)
                         .foregroundStyle(Theme.Colors.textSecondary)
                         .position(x: area.size.width * Self.place(QuietDay.sky(at: hour).progress), y: path.maxY + 13)
@@ -160,8 +162,12 @@ struct QuietHorizon: View {
 private struct SkyPath: Shape {
     var to = 1.0
     var isClosed = false
-    let path: CGRect
-    var animatableData: Double { get { to } set { to = newValue } }
+    var path: CGRect
+    /// También su lugar: al cambiar de alto, la línea saltaba y el sol quedaba fuera de ella.
+    var animatableData: AnimatablePair<Double, CGRect.AnimatableData> {
+        get { AnimatablePair(to, path.animatableData) }
+        set { to = newValue.first; path.animatableData = newValue.second }
+    }
 
     static func point(_ at: Double, in path: CGRect) -> CGPoint {
         CGPoint(x: path.minX + path.width * at, y: path.maxY - path.height * sin(.pi * at))
@@ -180,8 +186,11 @@ private struct SkyPath: Shape {
 /// Lleva algo a su punto del camino, también mientras se mueve.
 private struct OnSkyPath: ViewModifier, Animatable {
     var at: Double
-    let path: CGRect
-    var animatableData: Double { get { at } set { at = newValue } }
+    var path: CGRect
+    var animatableData: AnimatablePair<Double, CGRect.AnimatableData> {
+        get { AnimatablePair(at, path.animatableData) }
+        set { at = newValue.first; path.animatableData = newValue.second }
+    }
     func body(content: Content) -> some View { content.position(SkyPath.point(at, in: path)) }
 }
 

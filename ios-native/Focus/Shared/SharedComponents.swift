@@ -180,7 +180,7 @@ struct UndoBanner: View {
 
     var body: some View {
         HStack {
-            Text(text)
+            TurningText(text)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
@@ -737,19 +737,53 @@ struct FocusListLook: ViewModifier {
     }
 }
 
-/// Con la letra muy grande, el menú corta lo elegido: ahí se elige en otra página. Va dentro de un `NavigationStack`.
-private struct ReadablePicker: ViewModifier {
+/// Elegir una cosa entre varias, en la fila de una ficha o de una lista. Con la letra muy grande el menú del iPhone corta
+/// lo elegido: ahí va entero debajo de su nombre, y al tocarlo salen las mismas opciones. Nunca con
+/// `.pickerStyle(.navigationLink)`: en iOS 17 su página se redibujaba sin parar y la app quedaba pegada.
+struct ChoiceRow<Value: Hashable>: View {
+    private let name: String, detail: String?
+    private let values: [Value]
+    @Binding private var selection: Value
+    private let label: (Value) -> String
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    func body(content: Content) -> some View {
-        if typeSize.isAccessibilitySize { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
+    init(_ name: String, detail: String? = nil, _ values: [Value], selection: Binding<Value>, label: @escaping (Value) -> String) {
+        self.name = name
+        self.detail = detail
+        self.values = values
+        _selection = selection
+        self.label = label
+    }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            Menu { picker } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        title.foregroundStyle(Theme.Colors.textPrimary)
+                        Text(label(selection)).foregroundStyle(Theme.Colors.focusAccent)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.Colors.focusAccent)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+        } else { picker.pickerStyle(.menu) }
+    }
+
+    private var picker: some View {
+        Picker(selection: $selection) { ForEach(values, id: \.self) { Text(label($0)).tag($0) } } label: { title }
+    }
+
+    @ViewBuilder private var title: some View {
+        if let detail { SettingsLabel(name, detail) } else { Text(name) }
     }
 }
 
 extension View {
-    /// Para todo `Picker` de una ficha o de una lista.
-    func readablePicker() -> some View { modifier(ReadablePicker()) }
-
     /// El título de una hoja con un botón a cada lado. Si no cabe entre los dos se achica un poco: el del iPhone se corta.
     func focusSheetTitle(_ title: String) -> some View {
         navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar {
@@ -894,10 +928,9 @@ struct FocusPageIntro: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).focusScreenTitle()
                 .accessibilityAddTraits(.isHeader)
-            Text(subtitle)
+            TurningText(subtitle)
                 .font(.subheadline.weight(.medium)).monospacedDigit()
                 .foregroundStyle(Theme.Colors.textSecondary)
-                .contentTransition(.numericText())
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -916,12 +949,14 @@ struct TaskCheck: View {
     var body: some View {
         let isFull = isDone || isFilling
         Button {
-            guard !isFilling else { return }
             guard !isDone, !reduceMotion else { return action() }
+            guard !isFilling else { return }
             withAnimation(.spring(response: 0.28, dampingFraction: 0.7)) { isFilling = true }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(260))
                 action()
+                // La fila que se va conserva su círculo lleno: vaciándolo al tiro, se iba en azul.
+                try? await Task.sleep(for: .milliseconds(500))
                 isFilling = false
             }
         } label: {
@@ -942,9 +977,8 @@ struct EventCountdownView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text([countdown.left, countdown.until].compactMap { $0 }.joined(separator: " · "))
+            TurningText([countdown.left, countdown.until].compactMap { $0 }.joined(separator: " · "))
                 .font(.subheadline).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary)
-                .contentTransition(.numericText())
                 .accessibilityIdentifier("today.countdown")
             if let progress = countdown.progress { FocusProgressLine(progress: progress) }
         }

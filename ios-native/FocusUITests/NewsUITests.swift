@@ -390,12 +390,10 @@ final class NewsUITests: FocusUITestCase {
         let ring = element("scene.session")
         XCTAssertTrue(ring.waitForExistence(timeout: 20))
         Thread.sleep(forTimeInterval: 1)
-        // En un equipo lento la de muestra termina antes del primer toque: ese toque la empieza de nuevo.
-        for _ in 0..<4 {
-            ring.tap()
-            let stopped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Seguir'"), object: ring)
-            if XCTWaiter.wait(for: [stopped], timeout: 4) == .completed { break }
-        }
+        // En un equipo lento la de muestra, que dura 9 segundos, termina antes del primer toque, y ese toque la empieza de
+        // nuevo. El que sigue va al mismo lugar: buscar otra vez el botón tomaba más que eso.
+        let spot = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: ring.frame.midX, dy: ring.frame.midY))
+        for _ in 0..<6 where ring.label != "Seguir" { spot.tap() }
         XCTAssertEqual(ring.label, "Seguir")
         shot("Sesión: detenida")
         ring.tap()

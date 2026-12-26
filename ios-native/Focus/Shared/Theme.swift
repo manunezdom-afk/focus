@@ -507,7 +507,7 @@ private struct TurnedPage: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(isHere ? 1 : 0)
+            .fadesAway(!isHere)
             .offset(x: isHere ? 0 : shift)
             .onAppear {
                 guard !isHere else { return }
@@ -517,11 +517,49 @@ private struct TurnedPage: ViewModifier {
 }
 
 extension View {
+    /// Se apaga sin dejar su lugar. Nunca llega a cero: a la fila de una lista que parte invisible, VoiceOver no la vuelve
+    /// a encontrar aunque después se vea (medido en iOS 26.4).
+    func fadesAway(_ isAway: Bool) -> some View { opacity(isAway ? 0.001 : 1) }
+
     /// Lo mismo que `.transition(.page())`, para las páginas de una hoja. `arrives` es falso en la primera: llega con la hoja.
     func turnedPage<ID: Hashable>(_ id: ID, arrives: Bool, from shift: CGFloat = 0) -> some View {
         modifier(TurnedPage(arrives: arrives, shift: shift))
             .id(id)
             .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.12))))
+    }
+}
+
+/// Lo que cambia por otra cosa en el mismo lugar, cada vez que cambia `id`: lo que estaba se va primero y lo nuevo llega
+/// después. Lo primero que se ve no se anima: llega con su pantalla.
+struct Turning<ID: Hashable, Content: View>: View {
+    private let id: ID
+    private let content: Content
+    @State private var first: ID
+    @State private var hasTurned = false
+
+    init(_ id: ID, @ViewBuilder content: () -> Content) {
+        self.id = id
+        self.content = content()
+        _first = State(initialValue: id)
+    }
+
+    var body: some View {
+        content
+            .turnedPage(id, arrives: hasTurned || id != first)
+            .onChange(of: id) { hasTurned = true }
+    }
+}
+
+/// Una frase que cambia por otra en el mismo lugar. Dentro de una animación, SwiftUI cruza las letras de las dos y por un
+/// momento no se lee ninguna. Si solo cambia un número, rueda. Va en su propia caja: mientras una se va y la otra llega hay
+/// dos vistas, y el fondo de un botón se dibujaba en cada una.
+struct TurningText: View {
+    private let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        ZStack { Turning(text.filter { !$0.isNumber }) { Text(text).contentTransition(.numericText()) } }
     }
 }
 

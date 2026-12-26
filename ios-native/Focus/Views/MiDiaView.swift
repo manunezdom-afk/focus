@@ -286,28 +286,14 @@ struct MiDiaView: View {
                         quietPresence(height: viewport.size.height, compact: showsFirstSteps || !birthdays.isEmpty)
                     }
 
-                    // La respuesta que llena el día crece hasta donde estaba este título. La lista lo desvanecería al sacar
-                    // su fila: con una respuesta arriba la fila queda, vacía, y el título se va de inmediato.
-                    if isFree || hasFeedback {
-                        VStack(spacing: 0) {
-                            if isFree {
-                                QuietDayHeading(isOver: agendaIsOver, hasPriorities: !priorityPlan.items.isEmpty, now: homeNow)
-                                    .padding(.vertical, 10)
-                                    .transition(.givesItsPlace)
-                            }
-                        }
-                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
-                        .accessibilityHidden(!isFree)
-                    }
+                    steadyRow(isFree) { QuietDayHeading(isOver: agendaIsOver, hasPriorities: !priorityPlan.items.isEmpty, now: homeNow) }
                     if agendaLeads {
                         nextActivitySection
                     }
-                    if !priorityPlan.items.isEmpty || priorityPlan.recommendation != nil {
-                        importantSection
-                    }
+                    steadyRow(!priorityPlan.items.isEmpty || priorityPlan.recommendation != nil) { importantSection }
                     if !agendaLeads && !dayEvents.isEmpty { nextActivitySection }
                     if !feedbackNeedsAttention && hasFeedback { NovaFeedbackView(showLatestReply: true, decidesBelow: isFree) }
-                    if isFree { quietSections }
+                    quietSections
                     if dayEvents.count > 1 { laterActivitiesSection }
                     lateDayOffer
                     if isFree {
@@ -378,7 +364,7 @@ struct MiDiaView: View {
             .background(alignment: .bottom) {
                 if isFree, !keyboardIsAround, spareRoom >= QuietHorizon.least {
                     QuietHorizon(now: homeNow, past: QuietDay.past(store.eventsFor(date: homeNow), now: homeNow))
-                        .frame(height: min(spareRoom, QuietHorizon.most)).transition(.opacity)
+                        .frame(height: min(spareRoom, QuietHorizon.most)).transition(.page())
                 }
             }
             .background { FocusAmbientBackground(intensity: 0.85) }
@@ -418,13 +404,13 @@ struct MiDiaView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
                     if store.canUndo {
-                        LastChangeBanner(surface: "today")
+                        LastChangeBanner(surface: "today").transition(.page())
                     } else if offersStarters {
                         FocusStartersView(style: .chips, onlyKnow: !store.canAskFocus,
                                           first: store.canAskFocus ? QuietDay.outing(city: store.aboutMe.city, now: homeNow) : nil,
                                           isToday: true, onPick: pick)
                             .padding(.horizontal, -20)
-                            .transition(.opacity)
+                            .transition(.page())
                     }
                     if let replaced = replacedDraft, draft == replaced.example {
                         UndoBanner(text: "Cambié tu texto por el ejemplo.", action: "Recuperar", identifier: "today.recoverDraft") {
@@ -528,13 +514,28 @@ struct MiDiaView: View {
     }
 
     @ViewBuilder private var quietSections: some View {
-        let plan = priorityPlan
-        QuietDayView(now: homeNow, offersChoice: plan.recommendation == nil && !waitsForAnswer, listed: Set(plan.items.compactMap(\.taskID))) { quiet.choice = $0 }
+        if isFree {
+            let plan = priorityPlan
+            QuietDayView(now: homeNow, offersChoice: plan.recommendation == nil && !waitsForAnswer, listed: Set(plan.items.compactMap(\.taskID))) { quiet.choice = $0 }
+        }
         // Quien puede pedírselo a Focus no los necesita: lo escribe en la barra o toca «+».
-        if quietDay && !store.canAskFocus {
+        steadyRow(isFree && quietDay && !store.canAskFocus) {
             let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
             layout { emptyDayActions(fill: Theme.Colors.surface.opacity(0.85)) }
         }
+    }
+
+    /// Una fila que sigue ahí aunque no tenga qué mostrar. Lo que pierde su fila, la lista lo desvanece a su ritmo, y lo que
+    /// llega a ese lugar aparecía encima: una respuesta, o lo de un día vacío al completar lo último.
+    private func steadyRow<Content: View>(_ isFull: Bool, @ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 0) {
+            if isFull { content().padding(.vertical, 10).transition(.givesItsPlace) }
+        }
+        // Un punto de alto y todo el ancho también vacía: sin medida, la lista no la dibuja, y al llenarse aparecía de golpe
+        // y como una cortina.
+        .frame(maxWidth: .infinity, minHeight: 1, alignment: .topLeading)
+        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+        .accessibilityHidden(!isFull)
     }
 
     private func pick(_ starter: FocusStarter) {
@@ -676,7 +677,7 @@ struct MiDiaView: View {
     @ViewBuilder private var nextActivitySection: some View {
         if let next = dayEvents.first {
         HStack {
-            Text(next.startTime <= homeNow ? "Ahora" : "Lo próximo")
+            TurningText(next.startTime <= homeNow ? "Ahora" : "Lo próximo")
                 .focusSectionTitle()
                 .accessibilityAddTraits(.isHeader)
             Spacer()
@@ -690,7 +691,7 @@ struct MiDiaView: View {
             }.accessibilityLabel("Ver agenda")
         }
         .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 0, trailing: 20))
-        eventRow(next, featured: agendaLeads, countdown: EventCountdown(next, now: homeNow))
+        eventRow(next, featured: agendaLeads, isNext: true, countdown: EventCountdown(next, now: homeNow))
             .background { if !agendaLeads { FocusPanel() } }
             .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 10, trailing: 20))
         }
@@ -781,7 +782,7 @@ struct MiDiaView: View {
         let plan = priorityPlan
         return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(plan.items.isEmpty ? "Una idea para hoy" : "Lo importante")
+                TurningText(plan.items.isEmpty ? "Una idea para hoy" : "Lo importante")
                     .focusSectionTitle()
                     .accessibilityAddTraits(.isHeader)
             }
@@ -791,12 +792,21 @@ struct MiDiaView: View {
             if !plan.items.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(Array(plan.items.enumerated()), id: \.element.id) { index, item in
-                        attentionRow(item)
-                        if index < plan.items.count - 1 { FocusDivider.row(60) }
+                        VStack(spacing: 0) {
+                            attentionRow(item)
+                            if index < plan.items.count - 1 { FocusDivider.row(60) }
+                        }
+                        // La que se completa se va y las demás suben a su lugar.
+                        .transition(.givesItsPlace)
                     }
                 }
                 .padding(.vertical, 4)
+                // Las filas suben dentro de la tarjeta, que ya tiene su nuevo alto: la fila de la lista lo cambia de una
+                // vez, y una tarjeta que se achicaba de a poco se veía cortada.
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: plan.items.map(\.id))
                 .focusPanel()
+                .clipShape(RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
+                .transaction(value: plan.items.map(\.id)) { $0.animation = nil }
             }
 
             if let recommendation = plan.recommendation {
@@ -941,13 +951,14 @@ struct MiDiaView: View {
 
     private static func hour(_ date: Date) -> String { date.formatted(.dateTime.hour().minute()) }
 
-    private func eventRow(_ event: FocusEvent, widestHour: Date? = nil, overdue: Bool = false, featured: Bool = false, countdown: EventCountdown? = nil) -> some View {
+    private func eventRow(_ event: FocusEvent, widestHour: Date? = nil, overdue: Bool = false, featured: Bool = false, isNext: Bool = false,
+                          countdown: EventCountdown? = nil) -> some View {
         // En la tarjeta grande y con letra grande, el dibujo acompaña a todo lo demás; en la
         // lista va entre la hora y el nombre.
         let huge = dynamicTypeSize.isAccessibilitySize, inList = !featured && dynamicTypeSize < .xLarge
         let layout = huge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: featured ? .center : .top, spacing: 14))
-        return VStack(alignment: .leading, spacing: 0) {
+        let content = VStack(alignment: .leading, spacing: 0) {
             layout {
                 if !inList && (!featured || huge) { ActivityArtView(art: event.art, tint: event.artColor, size: 28) }
                 eventDetails(event, widestHour: widestHour, overdue: overdue, featured: featured, inList: inList)
@@ -958,6 +969,10 @@ struct MiDiaView: View {
             if let countdown { EventCountdownView(countdown: countdown).padding(.leading, inList || featured || huge ? 0 : 42) }
             if featured { reminderCheck(event).padding(.leading, -10) }
         }.fixedSize(horizontal: false, vertical: true)
+        return ZStack(alignment: .topLeading) {
+            // La tarjeta de lo próximo es siempre la misma: la actividad que termina se va antes de que llegue la que sigue.
+            if isNext { Turning(event.id) { content } } else { content }
+        }
         .padding(featured ? 22 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         // La hora, el dibujo y los bordes abren la actividad, igual que el título.

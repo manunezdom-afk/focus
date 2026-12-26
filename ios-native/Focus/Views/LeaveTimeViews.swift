@@ -99,13 +99,10 @@ struct DayCompanionSettings: View {
             .disabled(working)
             .accessibilityIdentifier("settings.leave")
             if store.settings.leaveAlertsOn {
-                Picker("Cómo te mueves", selection: Binding(
+                ChoiceRow("Cómo te mueves", TravelMode.allCases, selection: Binding(
                     get: { store.settings.travelMode ?? .driving },
                     set: { mode in store.updateSettings { $0.travelMode = mode } }
-                )) {
-                    ForEach(TravelMode.allCases) { Text($0.label).tag($0) }
-                }
-                .readablePicker()
+                )) { $0.label }
                 .accessibilityIdentifier("settings.leave.mode")
             }
             if denied {

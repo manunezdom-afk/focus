@@ -496,26 +496,16 @@ struct WritingSettings: View {
                     .accessibilityIdentifier("settings.daynotes.opinions")
             }
             if store.settings.proactiveAdviceOn {
-                Picker("Consejos sobre", selection: Binding(
+                ChoiceRow("Consejos sobre", AdviceTopic.allCases, selection: Binding(
                     get: { store.settings.adviceTopic ?? .all },
                     set: { topic in store.updateSettings { $0.adviceTopic = topic } }
-                )) {
-                    ForEach(AdviceTopic.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                .readablePicker()
+                )) { $0.label }
                 .accessibilityIdentifier("settings.adviceTopic")
-                Picker(selection: Binding(
+                ChoiceRow("Prepararte para", detail: "Una idea 45 minutos antes de empezar",
+                          [nil, EventSection.estudio, .entrenamiento, .descanso, .foco], selection: Binding(
                     get: { store.settings.adviceInterest },
                     set: { interest in store.updateSettings { $0.adviceInterest = interest } }
-                )) {
-                    Text("Nada").tag(nil as EventSection?)
-                    ForEach([EventSection.estudio, .entrenamiento, .descanso, .foco]) { section in
-                        Text(section.displayName).tag(Optional(section))
-                    }
-                } label: {
-                    SettingsLabel("Prepararte para", "Una idea 45 minutos antes de empezar")
-                }
-                .readablePicker()
+                )) { $0?.displayName ?? "Nada" }
                 .accessibilityIdentifier("settings.adviceInterest")
             }
         } header: {
@@ -674,13 +664,10 @@ struct AlertSettings: View {
             .disabled(isAsking)
             .accessibilityIdentifier("settings.reminders")
             if store.settings.remindersEnabled {
-                Picker("Cuándo", selection: Binding(
+                ChoiceRow("Cuándo", EventAlertStyle.allCases, selection: Binding(
                     get: { store.settings.eventAlerts },
                     set: { value in store.updateSettings { $0.eventAlertStyle = value } }
-                )) {
-                    ForEach(EventAlertStyle.allCases) { Text($0.label).tag($0) }
-                }
-                .readablePicker()
+                )) { $0.label }
                 .accessibilityIdentifier("settings.eventAlerts")
             }
         } header: {

@@ -14,7 +14,7 @@ enum WhatsNew {
         let build: Int
         /// Vacío si la build solo corrige algo: lo cuenta la nota.
         var features: [Feature] = []
-        /// Algo más que contar, sin su propia página.
+        /// Algo más que contar, sin su propia página. Una o dos frases: a quien se saltó varias builds se le juntan todas.
         var note: String?
         /// La nota habla de las novedades mismas: a quien tiene otras por ver no hace falta contárselo.
         var isAside = false
@@ -31,28 +31,29 @@ enum WhatsNew {
     }()
 
     private static let all = [
-        Release(build: 107, note: "Cuando me pides algo, lo que enviaste se va de la barra al instante y la respuesta aparece en su lugar, sin montarse sobre lo demás: en Hoy, en Tareas, en Agenda y en la conversación. Las páginas cambian sin que sus letras se crucen. Al elegir un lugar, «Buscar otro» te deja la lista que ya había encontrado. Y con la letra grande del iPhone, el día, la hora y el aviso de un evento se leen enteros."),
-        Release(build: 106, note: "Cuando algo se repite, te pregunto una vez si quieres que te avise antes, y tu respuesta vale para siempre. Si dices que no, no insisto. Para lo que se hace en el momento, como regar las plantas o pagar una cuenta, ya no lo ofrezco. Además, al bajar por una página, pasar el dedo por encima de un interruptor no lo cambia."),
-        Release(build: 105, note: "Con el iPhone ocupado, un toque corto en el micrófono ya no corta tu dictado. En la conversación, la respuesta ya no sale encima de «Preparando tu respuesta…». Y con la letra grande, los títulos y los nombres de las páginas se leen enteros."),
-        Release(build: 104, note: "El camino del sol y el de la luna ya no se borran al salir de Hoy y volver, y sus horas se leen mejor. Con la letra grande del iPhone, los botones se leen enteros: «Agendar» ya no se parte en dos."),
-        Release(build: 103, note: "Si tienes el día libre y es el cumpleaños de alguien, el camino del sol ya no desaparece de Hoy: quedaba un espacio en blanco."),
+        Release(build: 108, note: "Cuando algo cambia en la pantalla, lo anterior se va primero: los textos ya no se ven encimados."),
+        Release(build: 107, note: "La respuesta aparece en su lugar, sin tapar nada. Y con la letra grande, los botones y las fechas se leen enteros."),
+        Release(build: 106, note: "Si algo se repite, te pregunto una sola vez si quieres que te avise antes. Tu respuesta vale para todas las veces."),
+        Release(build: 105, note: "Un toque corto en el micrófono ya no corta tu dictado."),
+        Release(build: 104, note: "El camino del sol y el de la luna siguen en Hoy al salir y volver."),
+        Release(build: 103, note: "El camino del sol sale también en el cumpleaños de alguien."),
         Release(build: 102, features: [.today, .phrases],
-                note: "Los avisos cortos que salen arriba se leen completos, y duran lo que toma leerlos. Con la letra grande del iPhone, el nombre de tu sesión de foco ya no se corta. Y al elegir otra hora, la página tiene los colores del resto de Focus."),
-        Release(build: 101, note: "Al cambiar el tema en Ajustes, todo lo que abras desde ahí ya sale con el nuevo. Y si tu sesión se cerró y en este iPhone no quedaba nada guardado, Hoy te dice cómo recuperar tu día en vez de quedarse cargando."),
-        Release(build: 100, note: "Cuando el iPhone pasa de claro a oscuro, o lo cambias en Ajustes, el título de la página ya no se pierde en el fondo. Antes de cerrar sesión o desconectar algo, la pregunta sale al centro y siempre con «Cancelar». Y con la letra más grande del iPhone, los nombres tienen más lugar."),
+                note: "Los avisos cortos de arriba se leen completos y duran lo que toma leerlos."),
+        Release(build: 101, note: "Si tu sesión se cerró, Hoy te dice cómo recuperar tu día."),
+        Release(build: 100, note: "Antes de cerrar sesión o desconectar algo, te lo pregunto y puedes cancelar."),
         Release(build: 99, features: [.settings]),
-        Release(build: 98, note: "Con la letra más grande del iPhone, los dibujos de la pestaña Focus ya no chocan con el texto. Y si lo que te averigüé no es una compra, como un arriendo o un viaje, te ofrezco agendar un rato para verlo."),
+        Release(build: 98, note: "Si lo que te averigüé no es una compra, como un arriendo, te ofrezco agendar un rato para verlo."),
         Release(build: 97, features: [.report],
-                note: "Un día sin nada en la agenda se ve más despejado, con el camino del sol y por dónde va. Y si algo no sale, te digo qué pasó y qué puedes hacer."),
+                note: "Un día libre se ve más despejado, con el camino del sol. Y si algo no sale, te digo qué pasó y qué puedes hacer."),
         Release(build: 96, features: [.countdown]),
-        Release(build: 95, note: "Si te saltaste actualizaciones, ahora te muestro todo lo que te perdiste, cada cosa con su ejemplo. Y puedes ver las novedades de siempre, una por una, en Ajustes › Novedades.", isAside: true),
+        Release(build: 95, note: "Si te saltaste actualizaciones, te muestro todo lo que te perdiste. Queda en Ajustes › Novedades.", isAside: true),
         Release(build: 94, features: [.late]),
         Release(build: 93, features: [.places]),
         Release(build: 92, features: [.repeats]),
         Release(build: 91, features: [.session]),
-        Release(build: 90, note: "Cada vez que Focus se actualice, lo nuevo llega así: con un ejemplo que se mueve y que puedes tocar. Y saqué la voz que leía tu día.", isAside: true),
+        Release(build: 90, note: "Cada novedad llega con un ejemplo que se mueve y que puedes tocar. Y saqué la voz que leía tu día.", isAside: true),
         Release(build: 89, features: [.look]),
-        Release(build: 88, note: "La barra que se mueve mientras busco algo ya no va a tirones, y el despertador que ya sonó no queda como vencido en Hoy."),
+        Release(build: 88, note: "La barra de avance ya no va a tirones, y el despertador que ya sonó no queda como vencido."),
         Release(build: 87, features: [.quietDay]),
         Release(build: 86, features: [.modes]),
         Release(build: 85, features: [.errands]),
@@ -61,11 +62,11 @@ enum WhatsNew {
         Release(build: 82, features: [.topics]),
         Release(build: 81, features: [.opinions]),
         Release(build: 80, features: [.research]),
-        Release(build: 79, note: "Corregí las alarmas: en algunos iPhone, la primera que me pedías no quedaba puesta. Y cuando te escribo durante el día, es con algo que puedas usar, no con datos curiosos."),
+        Release(build: 79, note: "Corregí las alarmas: la primera que me pedías no siempre quedaba puesta. Y te escribo solo con algo que te sirva."),
         Release(build: 78, features: [.bar]),
-        Release(build: 77, note: "Las alarmas insisten hasta que respondes, y si falta el permiso para que suenen, te lo digo. Además, si no tienes nada en la agenda, Hoy te lo dice primero."),
+        Release(build: 77, note: "Las alarmas insisten hasta que respondes, y si falta el permiso para que suenen, te lo digo."),
         Release(build: 75, features: [.goals, .style],
-                note: "Además, si una actividad tiene lugar, te aviso a qué hora salir según el tráfico: lo activas en Hoy. Puedes mandarme la foto de una invitación o de un horario y te propongo lo que tenga fecha. En la pantalla de bloqueo ves lo que estás haciendo y qué sigue, miro el pronóstico antes de recomendarte un día, y puedes hablarme con Siri, con el botón de acción o desde el Centro de control."),
+                note: "Te aviso a qué hora salir según el tráfico, leo la foto de una invitación y miro el pronóstico. También me hablas con Siri."),
     ]
 
     enum Feature: String, Hashable, Identifiable {

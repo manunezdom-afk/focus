@@ -205,7 +205,7 @@ private struct SessionStart: View {
         Toggle(isOn: $rests) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Descansos de \(FocusSession.rest) minutos").foregroundStyle(Theme.Colors.textPrimary)
-                Text(plan).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
+                TurningText(plan).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .tint(Theme.Colors.focusAccent).tapSwitches()

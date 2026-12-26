@@ -49,11 +49,8 @@ struct RepeatSection: View {
 
     var body: some View {
         Section {
-            Picker("Repetir", selection: $choice.kind) {
-                ForEach(choice.kinds, id: \.self) { Text(choice.title($0, from: day)).tag($0) }
-            }
-            .readablePicker()
-            .accessibilityIdentifier("event.repeat")
+            ChoiceRow("Repetir", choice.kinds, selection: $choice.kind) { choice.title($0, from: day) }
+                .accessibilityIdentifier("event.repeat")
             if choice.kind != .never {
                 Toggle("Tiene un último día", isOn: hasLastDay)
                     .accessibilityIdentifier("event.repeat.ends")

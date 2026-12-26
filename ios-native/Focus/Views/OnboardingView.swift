@@ -18,7 +18,7 @@ struct OnboardingView: View {
     enum Mode { case firstRun, replay }
     enum Page: Int, CaseIterable, Hashable { case name, capture, places, initiative, calendar, city, start }
     private enum CalendarStep { case ask, connected, denied }
-    private enum CityStep: Equatable { case ask, found(String), denied, unavailable }
+    private enum CityStep: Hashable { case ask, found(String), denied, unavailable }
 
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var store: FocusDataStore
@@ -37,6 +37,9 @@ struct OnboardingView: View {
     @State private var connectingCalendar = false
     @State private var cityStep = CityStep.ask
     @State private var searchingCity = false
+    /// La página donde el iPhone acaba de contestar: ahí lo nuevo llega después de irse la pregunta.
+    @State private var answeredOn: Page?
+    @State private var isLeavingName = false
 
     private let mode: Mode
     /// Solo a quien llega por primera vez se le pregunta su nombre y su calendario.
@@ -70,30 +73,42 @@ struct OnboardingView: View {
         asks ? Page.allCases : [.capture, .places, .initiative] + (mode == .replay ? [] : [.start])
     }
 
-    private var isLastPage: Bool { settled == pages.last }
-
     var body: some View {
         GeometryReader { _ in
             // Sin contar el teclado: al cerrarse, la pantalla recién llegada cambiaba de tamaños.
             let compact = UIScreen.main.bounds.height < 700
-            VStack(spacing: 0) {
-                topBar
-                TabView(selection: $page) {
-                    ForEach(pages, id: \.self) { item in
-                        ScrollView {
-                            content(for: item, compact: compact)
-                                .frame(maxWidth: 520, alignment: .leading)
-                                .frame(maxWidth: .infinity)
-                                .padding(.horizontal, 24)
-                                .padding(.top, compact ? 6 : 18)
-                                .padding(.bottom, 20)
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    topBar
+                    TabView(selection: $page) {
+                        ForEach(pages, id: \.self) { item in
+                            VStack(spacing: 0) {
+                                ScrollViewReader { reader in
+                                    ScrollView {
+                                        content(for: item, compact: compact)
+                                            .frame(maxWidth: 520, alignment: .leading)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.horizontal, 24)
+                                            .padding(.top, compact ? 6 : 18)
+                                            .padding(.bottom, 20)
+                                    }
+                                    .scrollBounceBehavior(.basedOnSize)
+                                    // Con la letra muy grande, en un iPhone chico, el teclado dejaba el campo debajo de los botones.
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                                        guard item == .name, nameFocused else { return }
+                                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo(Page.name, anchor: .bottom) }
+                                    }
+                                }
+                                // Cada página guarda el lugar de sus botones y todas miden lo mismo: si el alto cambia a mitad
+                                // del deslizamiento, iOS lo corta y la página nueva aparece de golpe.
+                                bottomBar(on: item).hidden().accessibilityHidden(true)
+                            }
+                            .tag(item)
                         }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .tag(item)
                     }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                bottomBar
+                bottomBar(on: settled)
             }
         }
         .background(FocusAmbientBackground())
@@ -113,12 +128,16 @@ struct OnboardingView: View {
             }
         }
         .onChange(of: settled) { previous, current in
+            if current != .name { nameFocused = false }
             // También se avanza deslizando: lo escrito vale igual, y lo que borró deja de valer.
             if previous == .name {
-                let given = PersonalGreeting.preferred(name)
-                if given != PersonalGreeting.preferred(store.settings.preferredName) { store.answerWelcome { $0.preferredName = given } }
+                afterSliding {
+                    let given = PersonalGreeting.preferred(name)
+                    if given != PersonalGreeting.preferred(store.settings.preferredName) { store.answerWelcome { $0.preferredName = given } }
+                }
             }
-            if current != .name { nameFocused = false }
+            // Al volver a esa página, su respuesta ya está: no llega otra vez.
+            if answeredOn != nil { afterSliding { answeredOn = nil } }
         }
     }
 
@@ -135,12 +154,19 @@ struct OnboardingView: View {
                 Button(action: onClose) { Text("Cerrar").focusTapTarget() }
                     .font(.subheadline.weight(.medium))
                     .accessibilityIdentifier("onboarding.close")
-            } else if ![.name, .calendar, .city, .start].contains(settled) {
-                Button { go(to: asks ? .calendar : .start) } label: { Text("Saltar").focusTapTarget() }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .accessibilityHint("Pasa por alto la explicación")
-                    .accessibilityIdentifier("onboarding.skip")
+            } else {
+                ZStack {
+                    // Siempre ocupa su lugar: con la letra muy grande, al irse cambiaba el alto de la página.
+                    Text("Saltar").focusTapTarget().hidden()
+                    if ![.name, .calendar, .city, .start].contains(settled) {
+                        Button { go(to: asks ? .calendar : .start) } label: { Text("Saltar").focusTapTarget() }
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .accessibilityHint("Pasa por alto la explicación")
+                            .accessibilityIdentifier("onboarding.skip")
+                            .transition(.opacity)
+                    }
+                }
+                .font(.subheadline.weight(.medium))
             }
         }
         .frame(maxWidth: 520)
@@ -150,20 +176,64 @@ struct OnboardingView: View {
         .frame(minHeight: 56)
     }
 
-    private var bottomBar: some View {
-        VStack(spacing: 14) {
+    /// Lo que se puede contestar en una página.
+    private struct Answer {
+        let title: String, id: String
+        var isReady = true
+        let action: () -> Void
+    }
+
+    private func answers(on item: Page) -> (main: Answer, other: Answer?) {
+        switch item {
+        case .name:
+            return (Answer(title: "Continuar", id: "onboarding.name.save", isReady: PersonalGreeting.preferred(name) != nil, action: saveName),
+                    Answer(title: "Prefiero no decirlo", id: "onboarding.name.skip") {
+                        name = ""
+                        leaveName { store.answerWelcome { $0.preferredName = "" } }
+                    })
+        case .calendar: return calendarAnswers
+        case .city: return cityAnswers
+        case .start:
+            return (Answer(title: "Crear cuenta o iniciar sesión", id: "onboarding.signIn") { finish(signingIn: true) },
+                    Answer(title: "Empezar sin cuenta", id: "onboarding.start") { finish(signingIn: false) })
+        default:
+            let isLast = item == pages.last
+            return (Answer(title: isLast ? "Entendido" : "Continuar", id: isLast ? "onboarding.done" : "onboarding.next") {
+                if isLast { finishReplay() } else { advance() }
+            }, nil)
+        }
+    }
+
+    /// Los botones son siempre los mismos: al avanzar quedan en su lugar y solo cambian sus palabras. Cuando cada página
+    /// traía los suyos, las letras de los dos se cruzaban.
+    private func bottomBar(on item: Page) -> some View {
+        let answers = answers(on: item), isName = item == .name
+        return VStack(spacing: 14) {
             if pages.count > 1 { pageDots }
-            switch settled {
-            case .name: nameActions
-            case .calendar: calendarActions
-            case .city: cityActions
-            case .start: startActions
-            default:
-                Button(isLastPage ? "Entendido" : "Continuar") {
-                    if isLastPage { finishReplay() } else { advance() }
+            VStack(spacing: isName ? 4 : 10) {
+                Button(action: answers.main.action) { TurningText(answers.main.title) }
+                    .buttonStyle(FocusPrimaryButtonStyle())
+                    .disabled(!answers.main.isReady)
+                    .accessibilityIdentifier(answers.main.id)
+                    // Al subir para hacerle lugar al otro, pasa por delante de él.
+                    .zIndex(1)
+                if let other = answers.other {
+                    Button(action: other.action) {
+                        if isName {
+                            Text(other.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary).focusTapTarget()
+                        } else {
+                            TurningText(other.title)
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier(other.id)
+                    // Se va de inmediato: el de arriba baja a su lugar.
+                    .transition(.asymmetric(insertion: .page(), removal: .givesItsPlace))
                 }
-                .buttonStyle(FocusPrimaryButtonStyle())
-                .accessibilityIdentifier(isLastPage ? "onboarding.done" : "onboarding.next")
             }
         }
         .frame(maxWidth: 520)
@@ -182,30 +252,10 @@ struct OnboardingView: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: page)
+        // Sin esto suben y bajan a su propio ritmo, y los botones los tapan al moverse.
+        .geometryGroup()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Paso \((pages.firstIndex(of: page) ?? 0) + 1) de \(pages.count)")
-    }
-
-    private var startActions: some View {
-        VStack(spacing: 10) {
-            Button("Crear cuenta o iniciar sesión") { finish(signingIn: true) }
-                .buttonStyle(FocusPrimaryButtonStyle())
-                .accessibilityIdentifier("onboarding.signIn")
-            secondary("Empezar sin cuenta", "onboarding.start") { finish(signingIn: false) }
-        }
-    }
-
-    private func secondary(_ title: String, _ identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(identifier)
     }
 
     // MARK: - Su nombre
@@ -226,34 +276,39 @@ struct OnboardingView: View {
                 .strokeBorder(Theme.Colors.focusAccent.opacity(nameFocused ? 0.6 : 0.2), lineWidth: 1))
             .accessibilityLabel("Tu nombre")
             .accessibilityIdentifier("onboarding.name.field")
+            .id(Page.name)
             .task {
+                // Con la letra muy grande el teclado taparía la pregunta: primero se lee entera.
+                guard !dynamicTypeSize.isAccessibilitySize else { return }
                 // Después de que la pantalla termina de aparecer.
                 try? await Task.sleep(for: .milliseconds(500))
-                if page == .name, name.isEmpty { nameFocused = true }
+                if page == .name, name.isEmpty, !isLeavingName { nameFocused = true }
             }
     }
 
-    private var nameActions: some View {
-        VStack(spacing: 4) {
-            Button("Continuar", action: saveName)
-                .buttonStyle(FocusPrimaryButtonStyle())
-                .disabled(PersonalGreeting.preferred(name) == nil)
-                .accessibilityIdentifier("onboarding.name.save")
-            Button {
-                name = ""
-                store.answerWelcome { $0.preferredName = "" }
-                advance()
-            } label: { Text("Prefiero no decirlo").focusTapTarget() }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Theme.Colors.textSecondary)
-            .accessibilityIdentifier("onboarding.name.skip")
-        }
+    private func saveName() {
+        // Lo escrito se guarda al pasar de página.
+        if PersonalGreeting.preferred(name) != nil { leaveName() }
     }
 
-    private func saveName() {
-        guard let name = PersonalGreeting.preferred(name) else { return }
-        store.answerWelcome { $0.preferredName = name }
-        advance()
+    /// Primero baja el teclado y después pasa la página: mientras baja cambia el alto, y eso corta el deslizamiento.
+    private func leaveName(answering answer: @escaping () -> Void = {}) {
+        guard !isLeavingName else { return }
+        guard nameFocused else {
+            advance()
+            return afterSliding(answer)
+        }
+        isLeavingName = true
+        nameFocused = false
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            // Entremedio pudo pasar la página con el dedo.
+            if settled == .name { advance() }
+            afterSliding {
+                isLeavingName = false
+                answer()
+            }
+        }
     }
 
     // MARK: - Su calendario
@@ -314,28 +369,22 @@ struct OnboardingView: View {
         }
     }
 
-    @ViewBuilder private var calendarActions: some View {
-        VStack(spacing: 10) {
-            switch calendarStep {
-            case .ask:
-                Button("Traer mi calendario", action: connectCalendar)
-                    .buttonStyle(FocusPrimaryButtonStyle())
-                    .disabled(connectingCalendar)
-                    .accessibilityIdentifier("onboarding.calendar.connect")
-                secondary("Ahora no", "onboarding.calendar.skip") { go(to: .city) }
-            case .connected:
-                Button("Sí, que lo use") { answerCalendarUse(true) }
-                    .buttonStyle(FocusPrimaryButtonStyle())
-                    .accessibilityIdentifier("onboarding.calendar.allow")
-                secondary("Solo mostrarlo", "onboarding.calendar.deny") { answerCalendarUse(false) }
-            case .denied:
-                Button("Abrir Ajustes del iPhone") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                }
-                .buttonStyle(FocusPrimaryButtonStyle())
-                secondary("Seguir sin calendario", "onboarding.calendar.skip") { go(to: .city) }
-            }
+    private var calendarAnswers: (main: Answer, other: Answer?) {
+        switch calendarStep {
+        case .ask:
+            return (Answer(title: "Traer mi calendario", id: "onboarding.calendar.connect", isReady: !connectingCalendar, action: connectCalendar),
+                    Answer(title: "Ahora no", id: "onboarding.calendar.skip") { go(to: .city) })
+        case .connected:
+            return (Answer(title: "Sí, que lo use", id: "onboarding.calendar.allow") { answerCalendarUse(true) },
+                    Answer(title: "Solo mostrarlo", id: "onboarding.calendar.deny") { answerCalendarUse(false) })
+        case .denied:
+            return (Answer(title: "Abrir Ajustes del iPhone", id: "onboarding.calendar.settings", action: openSystemSettings),
+                    Answer(title: "Seguir sin calendario", id: "onboarding.calendar.skip") { go(to: .city) })
         }
+    }
+
+    private func openSystemSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
     }
 
     private func connectCalendar() {
@@ -344,14 +393,17 @@ struct OnboardingView: View {
         Task { @MainActor in
             let connected = await store.connectSystemCalendar()
             if connected { store.answerWelcome { $0.showSystemCalendar = true } }
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { calendarStep = connected ? .connected : .denied }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                answeredOn = .calendar
+                calendarStep = connected ? .connected : .denied
+            }
             connectingCalendar = false
         }
     }
 
     private func answerCalendarUse(_ allowed: Bool) {
-        store.answerWelcome { $0.assistantUsesCalendar = allowed }
         go(to: .city)
+        afterSliding { store.answerWelcome { $0.assistantUsesCalendar = allowed } }
     }
 
     // MARK: - Su ciudad
@@ -376,33 +428,28 @@ struct OnboardingView: View {
         }
     }
 
-    private var cityActions: some View {
-        VStack(spacing: 10) {
-            switch cityStep {
-            case .ask, .unavailable:
-                Button(searchingCity ? "Buscando tu ciudad…" : cityStep == .ask ? "Usar mi ubicación" : "Probar otra vez", action: findCity)
-                    .buttonStyle(FocusPrimaryButtonStyle())
-                    .disabled(searchingCity)
-                    .accessibilityIdentifier("onboarding.city.use")
-                secondary("Ahora no", "onboarding.city.skip") { go(to: .start) }
-            case .found:
-                Button("Continuar") { go(to: .start) }
-                    .buttonStyle(FocusPrimaryButtonStyle())
-                    .accessibilityIdentifier("onboarding.city.keep")
-                // Puede estar de viaje.
-                secondary("No vivo aquí", "onboarding.city.wrong") {
-                    try? NovaMemoryStore.shared.answer(.lugar, options: [], own: "")
-                    cityStep = .ask
-                    go(to: .start)
-                }
-            case .denied:
-                Button("Abrir Ajustes del iPhone") {
-                    cityStep = .ask
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                }
-                .buttonStyle(FocusPrimaryButtonStyle())
-                secondary("Seguir sin ubicación", "onboarding.city.skip") { go(to: .start) }
-            }
+    private var cityAnswers: (main: Answer, other: Answer?) {
+        switch cityStep {
+        case .ask, .unavailable:
+            return (Answer(title: searchingCity ? "Buscando tu ciudad…" : cityStep == .ask ? "Usar mi ubicación" : "Probar otra vez",
+                           id: "onboarding.city.use", isReady: !searchingCity, action: findCity),
+                    Answer(title: "Ahora no", id: "onboarding.city.skip") { go(to: .start) })
+        case .found:
+            return (Answer(title: "Continuar", id: "onboarding.city.keep") { go(to: .start) },
+                    // Puede estar de viaje.
+                    Answer(title: "No vivo aquí", id: "onboarding.city.wrong") {
+                        go(to: .start)
+                        afterSliding {
+                            try? NovaMemoryStore.shared.answer(.lugar, options: [], own: "")
+                            cityStep = .ask
+                        }
+                    })
+        case .denied:
+            return (Answer(title: "Abrir Ajustes del iPhone", id: "onboarding.city.settings") {
+                        cityStep = .ask
+                        openSystemSettings()
+                    },
+                    Answer(title: "Seguir sin ubicación", id: "onboarding.city.skip") { go(to: .start) })
         }
     }
 
@@ -413,6 +460,7 @@ struct OnboardingView: View {
             let answer = await HomeCity.shared.find()
             searchingCity = false
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                answeredOn = .city
                 switch answer {
                 case .found(let city):
                     let saved = (try? NovaMemoryStore.shared.answer(.lugar, options: [], own: city)) != nil
@@ -434,6 +482,14 @@ struct OnboardingView: View {
         // Desde la página que muestra el botón: a mitad de una deslizada se saltaba una.
         guard let index = pages.firstIndex(of: settled), index + 1 < pages.count else { return }
         go(to: pages[index + 1])
+    }
+
+    /// Un cambio a mitad del deslizamiento lo corta, y la página nueva aparece de golpe: lo contestado se guarda después.
+    private func afterSliding(_ work: @escaping () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            work()
+        }
     }
 
     private func finish(signingIn: Bool) {
@@ -460,9 +516,11 @@ struct OnboardingView: View {
                         "Así te saludará Focus en la app, en los widgets y en los avisos.", singleLine: true)
                 nameField
             case .calendar:
-                calendarContent
+                VStack(alignment: .leading, spacing: compact ? 18 : 24) { calendarContent }
+                    .turnedPage(calendarStep, arrives: answeredOn == .calendar)
             case .city:
-                cityContent
+                VStack(alignment: .leading, spacing: compact ? 18 : 24) { cityContent }
+                    .turnedPage(cityStep, arrives: answeredOn == .city)
             case .capture:
                 heading("Di lo que tienes en mente.",
                         "Escríbelo o díctalo como te salga. Focus lo convierte en actividades y tareas.", singleLine: compact)
@@ -784,7 +842,7 @@ private struct OnboardingCaptureDemo: View {
             field(item, typed: typed, stage: stage)
             HStack(spacing: 8) {
                 FocusOrbits(size: 20)
-                Text(stage == .done ? "Focus lo dejó así:" : "Focus lo está ordenando…")
+                TurningText(stage == .done ? "Focus lo dejó así:" : "Focus lo está ordenando…")
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
@@ -913,7 +971,6 @@ private struct OnboardingCaptureDemo: View {
 private struct OnboardingProposalDemo: View {
     private enum Answer { case accepted, dismissed }
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var answer: Answer?
 
@@ -938,14 +995,9 @@ private struct OnboardingProposalDemo: View {
             // Botones y respuesta comparten el mismo espacio: al responder, la
             // tarjeta no cambia de alto.
             ZStack(alignment: .topLeading) {
-                buttons
-                    .opacity(answer == nil ? 1 : 0)
-                    .allowsHitTesting(answer == nil)
-                    .accessibilityHidden(answer != nil)
-                result(answer ?? .accepted)
-                    .opacity(answer == nil ? 0 : 1)
-                    .allowsHitTesting(answer != nil)
-                    .accessibilityHidden(answer == nil)
+                buttons.hidden()
+                result(.accepted).hidden()
+                Turning(answer) { if let answer { result(answer) } else { buttons } }
             }
         }
         .padding(18)
@@ -990,7 +1042,7 @@ private struct OnboardingProposalDemo: View {
     }
 
     private func set(_ value: Answer?) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) { answer = value }
+        answer = value
         if value == .accepted { HapticManager.shared.success() }
     }
 }

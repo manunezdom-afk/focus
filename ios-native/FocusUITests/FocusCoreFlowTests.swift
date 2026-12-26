@@ -665,6 +665,50 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(waitUntilHittable(element("onboarding.start")))
     }
 
+    /// Con la letra muy grande primero se lee la pregunta entera, y al escribir el teclado no deja el campo debajo de los botones.
+    func testWithTheLargestTextTheNameIsSeenWhileWriting() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding"] + Self.largest
+        app.launch()
+        let field = element("onboarding.name.field")
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 3), "El teclado espera a que lo pidan")
+        screenshot("Bienvenida con la letra muy grande")
+        XCTAssertTrue(app.staticTexts["Hola. ¿Cómo te llamas?"].isHittable)
+        XCTAssertTrue(waitUntilStill(field), app.debugDescription)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitUntilStill(field), app.debugDescription)
+        screenshot("Bienvenida con la letra muy grande, para escribir")
+        XCTAssertLessThanOrEqual(field.frame.maxY, element("onboarding.name.save").frame.minY)
+        write("Ana", in: field)
+        element("onboarding.name.save").tap()
+        XCTAssertTrue(element("onboarding.next").waitForExistence(timeout: 20))
+    }
+
+    private static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+
+    /// Con la letra muy grande, en la hoja de un evento también se elige sin salir de ella.
+    func testWithTheLargestTextAnEventIsChosenInItsSheet() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture"] + Self.largest
+        app.launch()
+        tab("Agenda")
+        element("event.new").tap()
+        XCTAssertTrue(element("event.title").waitForExistence(timeout: 20))
+        for (row, option) in [("event.reminder", "Sin aviso"), ("event.section", "Reunión")] {
+            openRow(row, in: app)
+            let wanted = app.buttons[option].firstMatch
+            XCTAssertTrue(waitUntilHittable(wanted), app.debugDescription)
+            screenshot("Evento con la letra muy grande: \(option)")
+            wanted.tap()
+            let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.element(row).label.contains(option) }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 20), .completed, app.debugDescription)
+        }
+        XCTAssertTrue(element("event.cancel").exists, "Sigue en la hoja")
+        screenshot("Evento con la letra muy grande, elegido")
+    }
+
     /// Un gesto, una página, también cuando entre ellas cambian el teclado o los botones.
     func testEachSwipeInTheWelcomeMovesOnePage() {
         app.terminate()

@@ -31,10 +31,12 @@ struct NoteOpinionBar: View {
                             .accessibilityIdentifier("daynote.reason.\(reason.rawValue)")
                         }
                     }
+                    .transition(.page())
                 } else {
-                    Text(Self.result(opinion)).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                    TurningText(Self.result(opinion)).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("daynote.opinion")
+                        .transition(.page())
                 }
             }
         }

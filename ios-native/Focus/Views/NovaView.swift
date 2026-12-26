@@ -181,12 +181,13 @@ struct NovaView: View {
     private func bar(_ proxy: ScrollViewProxy) -> some View {
         VStack(spacing: 10) {
             if store.canUndo {
-                LastChangeBanner(surface: "nova").padding(.horizontal, 20)
+                LastChangeBanner(surface: "nova").padding(.horizontal, 20).transition(.page())
             } else if !writing && !dictating && draft.isEmpty {
                 if nav.conversing {
-                    if talkedToday && !isBusy && canAsk { FocusStartersView(style: .chips, onPick: pick) }
+                    if talkedToday && !isBusy && canAsk { FocusStartersView(style: .chips, onPick: pick).transition(.page()) }
                 } else if canAsk || !store.novaMessages.isEmpty {
                     FocusStartersView(style: .chips, hidesStarters: !canAsk || isBusy || deskOffersStarters, onConversation: { nav.conversing = true }, onPick: pick)
+                        .transition(.page())
                 }
             }
             NovaCaptureField(text: $draft, identifier: "nova", placeholder: nav.conversing ? "Pregunta o pide un plan" : "Pídeme lo que sea",
@@ -560,7 +561,6 @@ private struct NovaConversationEntry: View {
 /// Lo que escribió la persona. Si es muy largo se ve el comienzo, para que la respuesta quede cerca, y el resto a un toque.
 private struct OwnMessageText: View {
     let content: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isWhole = false
 
     private var isLong: Bool { content.utf16.count > 700 || content.utf8.reduce(0) { $1 == 10 ? $0 + 1 : $0 } > 14 }
@@ -573,8 +573,10 @@ private struct OwnMessageText: View {
                 .textSelection(.enabled)
                 .accessibilityLabel("Tú: \(content)")
             if isLong {
-                Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isWhole.toggle() } } label: {
-                    Text(isWhole ? "Ver menos" : "Ver completo").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                // De una vez: animado, el globo crecía o se achicaba vacío y el texto llegaba después.
+                Button { isWhole.toggle() } label: {
+                    Text(isWhole ? "Ver menos" : "Ver completo").contentTransition(.identity)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
                         .focusTapTarget()
                 }
                 .buttonStyle(.plain)

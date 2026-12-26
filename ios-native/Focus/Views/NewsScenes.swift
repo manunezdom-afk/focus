@@ -872,8 +872,8 @@ private struct RepeatScene: View {
                 ActivityArtView(art: Self.art, tint: Self.art.color(or: Theme.Colors.focusAccent), size: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Regar las plantas").font(.headline).foregroundStyle(Theme.Colors.textPrimary)
-                    Text(label).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
-                        .contentTransition(.opacity).lineLimit(2, reservesSpace: true)
+                    TurningText(label).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                        .lineLimit(2, reservesSpace: true)
                 }
                 Spacer(minLength: 0)
             }
@@ -1222,9 +1222,8 @@ private struct ErrandScene: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     FocusOrbits(size: 18, spread: stage == .searching ? 62 : 38)
-                    Text(chosen != nil ? "Te dejo el enlace" : stage == .done ? "Encontré tres" : "Busco y reviso cada página")
+                    TurningText(chosen != nil ? "Te dejo el enlace" : stage == .done ? "Encontré tres" : "Busco y reviso cada página")
                         .font(.footnote.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                        .contentTransition(.opacity)
                 }
                 FlowingLight(isStill: reduceMotion)
                     .frame(height: 4).background(Theme.Colors.focusAccentSoft).clipShape(Capsule())
@@ -1824,8 +1823,7 @@ private struct GoalScene: View {
                 ring
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Correr tres veces").font(.headline).foregroundStyle(Theme.Colors.textPrimary)
-                    Text(status).font(.subheadline).foregroundStyle(isComplete ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
-                        .contentTransition(.opacity)
+                    TurningText(status).font(.subheadline).foregroundStyle(isComplete ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
                         .lineLimit(2, reservesSpace: true)
                 }
                 Spacer(minLength: 0)

@@ -61,14 +61,19 @@ struct FirstStepsCard<ManualActions: View>: View {
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("Primeros pasos").focusSectionTitle()
-                .accessibilityAddTraits(.isHeader)
-            Text("\(steps.completedCount) de \(steps.steps.count)")
-                .font(.footnote.weight(.medium).monospacedDigit())
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .accessibilityLabel("\(steps.completedCount) de \(steps.steps.count) completados")
-                .accessibilityIdentifier("today.firstSteps.progress")
+        // Con la letra muy grande la cuenta va debajo: al lado, «Primeros» se partía en dos.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            layout {
+                Text("Primeros pasos").focusSectionTitle()
+                    .accessibilityAddTraits(.isHeader)
+                TurningText("\(steps.completedCount) de \(steps.steps.count)")
+                    .font(.footnote.weight(.medium).monospacedDigit())
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .accessibilityLabel("\(steps.completedCount) de \(steps.steps.count) completados")
+                    .accessibilityIdentifier("today.firstSteps.progress")
+            }
             Spacer(minLength: 8)
             Button(action: onHide) {
                 Image(systemName: "xmark")

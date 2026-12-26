@@ -320,9 +320,12 @@ final class SettingsUITests: FocusUITestCase {
         XCTAssertTrue(element("settings.deleteAccount").waitForExistence(timeout: 20))
     }
 
-    /// Con la letra muy grande un menú corta lo elegido: se elige en otra página, que vuelve sola a la que estaba.
-    func testWithTheLargestTextAChoiceOpensItsPage() {
-        launch(["--birthday-preview=9", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+    private static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+
+    /// Con la letra muy grande el menú del iPhone corta lo elegido: la fila lo dice entero y se elige sin salir de la página.
+    /// Cuando abría otra página, en iOS 17 se redibujaba sin parar y la app quedaba pegada.
+    func testWithTheLargestTextAChoiceIsReadWhole() {
+        launch(["--birthday-preview=9"] + Self.largest)
         openSettings(in: app)
         for (row, title, choice, option) in [("settings.birthdays", "Cumpleaños", "birthdays.lead", "2 semanas antes"), ("settings.alerts", "Avisos", "settings.eventAlerts", "Solo si lo pido")] {
             openRow(row, in: app)
@@ -332,14 +335,34 @@ final class SettingsUITests: FocusUITestCase {
             XCTAssertTrue(wanted.waitForExistence(timeout: 20), app.debugDescription)
             shot("\(title), para elegir")
             wanted.tap()
-            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 20), "No volvió a \(title)\n" + app.debugDescription)
-            let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                let row = self.element(choice)
-                return row.exists && (row.label + " " + (row.value as? String ?? "")).contains(option)
-            }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 20), .completed, app.debugDescription)
+            check(choice, says: option)
+            XCTAssertTrue(app.navigationBars[title].exists, "Elegir no sale de \(title)\n" + app.debugDescription)
             shot("\(title), elegido")
             backToSettings(in: app)
+        }
+    }
+
+    /// Las páginas que están dentro de otra abren y vuelven a la suya, con la letra de siempre y con una muy grande.
+    func testEveryPageInsideAPageOpens() {
+        for (name, size) in [("", []), (", letra grande", Self.largest)] {
+            launch(["--home-preview=three", "--birthday-preview=9"] + size)
+            openSettings(in: app)
+            for (page, title, inner) in [
+                ("writing", "Cuándo te escribe", [("settings.daynotes.topics", "Temas que sigues"), ("settings.habits.open", "Tus costumbres")]),
+                ("memories", "Lo que sabe de ti", [("about.habits", "Tus costumbres"), ("about.goals", "Tus metas"), ("about.topics", "Temas que sigues")]),
+                ("connections", "Conexiones", [("connections.calendar", "Tu calendario"), ("connections.notion", "Notion")])
+            ] {
+                openRow("settings.\(page)", in: app)
+                XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 20), "\(page)\(name)\n" + app.debugDescription)
+                for (id, into) in inner {
+                    openRow(id, in: app)
+                    XCTAssertTrue(app.navigationBars[into].waitForExistence(timeout: 20), "\(id)\(name) no abre «\(into)»\n" + app.debugDescription)
+                    shot("\(title) › \(into)\(name)")
+                    app.navigationBars.buttons.firstMatch.tap()
+                    XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 20), "\(id)\(name) no vuelve a «\(title)»\n" + app.debugDescription)
+                }
+                backToSettings(in: app)
+            }
         }
     }
 

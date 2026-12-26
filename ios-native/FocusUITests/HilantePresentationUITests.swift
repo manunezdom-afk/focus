@@ -1396,6 +1396,8 @@ extension XCUIApplication {
     func audit(for types: XCUIAccessibilityAuditType, _ issue: @escaping (XCUIAccessibilityAuditIssue) throws -> Bool) throws {
         do {
             try performAccessibilityAudit(for: types) { found in
+                // De una idea que apenas asoma por el borde no se ven las letras: no hay qué medir.
+                if found.auditType == .contrast, let shape = found.element?.frame, shape.intersection(self.frame).width < shape.width / 2 { return true }
                 // En iOS 17 también marca texto que cumple: se mide y solo cuenta si de
                 // verdad queda bajo 4,5, que es lo que se exige para texto normal.
                 if found.auditType == .contrast, let contrast = found.element.flatMap({ $0.measuredContrast }), contrast >= 4.5 {

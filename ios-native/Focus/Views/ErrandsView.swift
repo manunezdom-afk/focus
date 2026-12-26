@@ -120,36 +120,35 @@ struct ErrandsSection: View {
     // MARK: Cada uno
 
     @ViewBuilder private func card(_ errand: Errand, isOpen: Bool) -> some View {
+        if errand.phase == .ready, !isOpen { closedCard(errand).transition(.page()) } else {
+            // De buscar a encontrar, la tarjeta queda en su lugar y solo lo de adentro deja paso a lo nuevo.
+            frame(errand, calls: errand.phase == .ready || errand.phase == .question) { inside(errand).transition(.page()) }
+                .transition(.page())
+        }
+    }
+
+    @ViewBuilder private func inside(_ errand: Errand) -> some View {
         switch errand.phase {
-        case .ready where isOpen: ready(errand)
-        case .ready: closedCard(errand)
+        case .ready: ready(errand)
         case .searching: searching(errand)
         case .question:
-            frame(errand, calls: true) {
-                text(errand.summary)
-                Button("Responder") { write(ErrandDraft(kind: .answer(errand))) }
-                    .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("errand.answer")
-            }
+            text(errand.summary)
+            Button("Responder") { write(ErrandDraft(kind: .answer(errand))) }
+                .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("errand.answer")
         case .nothing:
-            frame(errand) {
-                text(errand.summary.isEmpty ? "Busqué y no encontré algo que sirva." : errand.summary)
-                if let problem = errand.problem { note(problem, "exclamationmark.circle") }
-                pill("Pedirlo de otra forma", "errand.again") { write(ErrandDraft(kind: .again(errand), text: errand.details ?? errand.request)) }
-            }
+            text(errand.summary.isEmpty ? "Busqué y no encontré algo que sirva." : errand.summary)
+            if let problem = errand.problem { note(problem, "exclamationmark.circle") }
+            pill("Pedirlo de otra forma", "errand.again") { write(ErrandDraft(kind: .again(errand), text: errand.details ?? errand.request)) }
         case .cannot:
-            frame(errand) {
-                text("Esto no lo puedo resolver buscando en internet, pero podemos verlo conversando.")
-                pill("Hablarlo con \(AssistantBrand.displayName)", "errand.talk") {
-                    store.closeErrand(errand.id)
-                    onAsk(errand.details ?? errand.request)
-                }
+            text("Esto no lo puedo resolver buscando en internet, pero podemos verlo conversando.")
+            pill("Hablarlo con \(AssistantBrand.displayName)", "errand.talk") {
+                store.closeErrand(errand.id)
+                onAsk(errand.details ?? errand.request)
             }
         case .failed:
-            frame(errand) {
-                text(errand.problem ?? "No pude terminarlo.")
-                pill("Reintentar", "errand.retry") { withAnimation(change) { store.repeatErrand(errand.id) } }
-            }
-        case .waiting, .watching: frame(errand) { text(errand.problem ?? "Lo retomo mañana.") }
+            text(errand.problem ?? "No pude terminarlo.")
+            pill("Reintentar", "errand.retry") { withAnimation(change) { store.repeatErrand(errand.id) } }
+        case .waiting, .watching: text(errand.problem ?? "Lo retomo mañana.")
         }
     }
 
@@ -171,7 +170,8 @@ struct ErrandsSection: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Colors.surface, in: Self.shape)
-        .overlay { if calls { Self.shape.strokeBorder(Theme.Colors.actionGradient.opacity(0.6), lineWidth: 1.2) } }
+        // Siempre está, aunque no se vea: al aparecer recién con la respuesta, tenía otro tamaño que la tarjeta que crece.
+        .overlay { Self.shape.strokeBorder(Theme.Colors.actionGradient.opacity(0.6), lineWidth: 1.2).opacity(calls ? 1 : 0) }
         .contextMenu {
             Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
                 openURL(HilanteReport.mailURL(for: WebLinks.spelledOut(in: Errands.message(errand, now: now))))
@@ -217,12 +217,10 @@ struct ErrandsSection: View {
     private func searching(_ errand: Errand) -> some View {
         let waits = store.sessionEnded ? "Entra otra vez a tu cuenta y sigo con esto."
             : store.errandsOffline ? "Sin conexión. Sigo apenas vuelva." : nil
-        return frame(errand) {
-            VStack(alignment: .leading, spacing: 12) {
-                text(waits ?? (Errands.isBig(errand) ? "Es una investigación grande: busco por partes, reviso cada página y te escribo la respuesta completa. Puede tomar un minuto."
-                    : "Busco en internet y reviso cada página. Suele tomar menos de un minuto."))
-                if waits == nil { ErrandWorkingBar() }
-            }
+        return VStack(alignment: .leading, spacing: 12) {
+            text(waits ?? (Errands.isBig(errand) ? "Es una investigación grande: busco por partes, reviso cada página y te escribo la respuesta completa. Puede tomar un minuto."
+                : "Busco en internet y reviso cada página. Suele tomar menos de un minuto."))
+            if waits == nil { ErrandWorkingBar() }
         }
     }
 
@@ -254,7 +252,7 @@ struct ErrandsSection: View {
 
     private func ready(_ errand: Errand) -> some View {
         let shown = whole.contains(errand.id) ? errand.options : Array(errand.options.prefix(Self.glance))
-        return frame(errand, calls: true) {
+        return VStack(alignment: .leading, spacing: 14) {
             if !errand.summary.isEmpty { text(errand.summary) }
             VStack(spacing: 0) {
                 if let report = errand.report {

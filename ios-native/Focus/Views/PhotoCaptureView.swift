@@ -78,6 +78,8 @@ struct PhotoCaptureView: View {
     @State private var step = Step.reading
     @State private var note = ""
     @State private var showsAll = false
+    /// «Leyendo la foto…» se va antes de que llegue lo leído: la lista los desvanecía a la vez, uno encima del otro.
+    @State private var isTurning = false
 
     private enum Step: Equatable { case reading, read(String), empty }
 
@@ -101,17 +103,20 @@ struct PhotoCaptureView: View {
                             HilanteLivingMark(phase: .processing, size: 36)
                             Text("Leyendo la foto…").foregroundStyle(Theme.Colors.textSecondary)
                         }
+                        .fadesAway(isTurning)
                         .accessibilityElement(children: .combine)
                     }
                 case .read(let text):
                     Section {
                         TextField("Opcional: «solo matemáticas»", text: $note, axis: .vertical)
                             .lineLimit(1...4)
+                            .fadesAway(isTurning)
                             .accessibilityIdentifier("photo.note")
-                    } header: { Text("¿Algo que deba saber?") }
+                    } header: { Text("¿Algo que deba saber?").fadesAway(isTurning) }
                     Section {
                         Text(text).font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
                             .lineLimit(showsAll ? nil : 6).textSelection(.enabled)
+                            .fadesAway(isTurning)
                             .accessibilityIdentifier("photo.text")
                         if !showsAll, text.count > 220 || text.filter({ $0 == "\n" }).count >= 6 {
                             Button("Ver todo") { showsAll = true }
@@ -123,6 +128,7 @@ struct PhotoCaptureView: View {
                     Section {
                         Text("No encontré texto en esta foto. Prueba con más luz, más cerca y de frente.")
                             .foregroundStyle(Theme.Colors.textPrimary)
+                            .fadesAway(isTurning)
                             .accessibilityIdentifier("photo.empty")
                     }
                 }
@@ -156,8 +162,11 @@ struct PhotoCaptureView: View {
         guard let data = await photo.load(), let found = PhotoReader.image(from: data) else { step = .empty; return }
         image = found
         let text = (try? await PhotoReader.read(found)) ?? ""
+        withAnimation(.easeOut(duration: 0.12)) { isTurning = true }
+        try? await Task.sleep(for: .milliseconds(120))
         guard !Task.isCancelled else { return }
-        withAnimation(.easeOut(duration: 0.2)) { step = text.isEmpty ? .empty : .read(text) }
+        step = text.isEmpty ? .empty : .read(text)
+        withAnimation(.easeOut(duration: 0.24)) { isTurning = false }
         UIAccessibility.post(notification: .announcement, argument: text.isEmpty ? "No encontré texto en la foto" : "Foto leída")
     }
 }

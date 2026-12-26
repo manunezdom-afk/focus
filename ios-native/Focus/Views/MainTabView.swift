@@ -304,6 +304,7 @@ private struct OutsideAsks: ViewModifier {
 }
 
 struct MainTabView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var store: FocusDataStore
     @StateObject private var nav = NavigationCoordinator()
     @StateObject private var toast = ToastManager()
@@ -490,12 +491,17 @@ struct MainTabView: View {
             nav.open(link)
         }
         .overlay(alignment: .top) {
-            if let current = toast.current {
-                ToastBanner(toast: current)
-                    .padding(.top, 8)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("feedback.toast")
+            ZStack(alignment: .top) {
+                if let current = toast.current {
+                    ToastBanner(toast: current)
+                        .padding(.top, 8)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("feedback.toast")
+                        .id(current.id)
+                        .transition(.page(from: reduceMotion ? .identity : .offset(y: -10)))
+                }
             }
+            .animation(.easeOut(duration: 0.24), value: toast.current?.id)
         }
     }
 }

@@ -45,13 +45,23 @@ final class ModesUITests: FocusUITestCase {
         element("mode.block").tap()
         XCTAssertNotEqual(start.label, all, "Se puede dejar uno fuera")
         start.tap()
-        wait(element("desk.mode"), says: "Semana de pruebas")
-        XCTAssertFalse(element("desk.mode.offer").exists)
-        shot("En semana de pruebas")
-        // «Deshacer» se va solo a los 10 segundos.
+        // «Deshacer» se va solo a los 10 segundos: en un equipo lento, mirar antes la pantalla tomaba más que eso.
+        XCTAssertTrue(element("nova.undo").waitForExistence(timeout: 20))
         element("nova.undo").tap()
         waitUntilGone(element("desk.mode"))
         XCTAssertTrue(element("desk.mode.offer").waitForExistence(timeout: 20), "Al deshacer vuelve a ofrecerlo")
+        element("desk.mode.offer.act").tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        start.tap()
+        wait(element("desk.mode"), says: "Semana de pruebas")
+        XCTAssertFalse(element("desk.mode.offer").exists)
+        shot("En semana de pruebas")
+    }
+
+    func testAnOfferCanBeTurnedDown() {
+        launch(["--mode-preview=exams"])
+        openTab("Focus", in: app)
+        XCTAssertTrue(element("desk.mode.offer.dismiss").waitForExistence(timeout: 20))
         element("desk.mode.offer.dismiss").tap()
         waitUntilGone(element("desk.mode.offer"))
     }

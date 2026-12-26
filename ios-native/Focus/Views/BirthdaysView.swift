@@ -99,11 +99,9 @@ struct BirthdaysView: View {
 
     private var alerts: some View {
         Section {
-            Picker("Te aviso", selection: Binding(get: { store.birthdayBook.leadDays }, set: { store.setBirthdayLead($0) })) {
-                ForEach(Birthdays.leads, id: \.self) { Text(Birthdays.leadLabel($0)).tag($0) }
-            }
-            .readablePicker()
-            .accessibilityIdentifier("birthdays.lead")
+            ChoiceRow("Te aviso", Birthdays.leads, selection: Binding(get: { store.birthdayBook.leadDays }, set: { store.setBirthdayLead($0) }),
+                      label: Birthdays.leadLabel)
+                .accessibilityIdentifier("birthdays.lead")
             if store.notificationsDenied, store.birthdayBook.leadDays >= 0 {
                 Button("Permitir avisos en Ajustes del iPhone") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }

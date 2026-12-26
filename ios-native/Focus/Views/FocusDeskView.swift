@@ -115,10 +115,10 @@ struct FocusDeskView: View {
     private func heading(_ content: Content) -> some View {
         let text = FocusDesk.summary(decisions: content.choices.count, birthdays: content.birthdays.count, errands: store.errands, notes: content.notes, follows: !content.followed.isEmpty)
         return VStack(alignment: .leading, spacing: 6) {
-            Text(text.title).focusScreenTitle()
+            TurningText(text.title).focusScreenTitle()
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("desk.title")
-            Text(text.detail).font(.body).foregroundStyle(Theme.Colors.textSecondary)
+            TurningText(text.detail).font(.body).foregroundStyle(Theme.Colors.textSecondary)
             if let mode = store.mode { ModeChip(mode: mode, surface: "desk") { nav.openModes(mode) }.padding(.top, 4) }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -143,7 +143,7 @@ struct FocusDeskView: View {
                 if choices.count > 1 {
                     Button { withAnimation(change) { turn = index + 1 } } label: {
                         HStack(spacing: 5) {
-                            Text("\(index + 1) de \(choices.count)")
+                            TurningText("\(index + 1) de \(choices.count)").monospacedDigit()
                             Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
                         }
                         .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)

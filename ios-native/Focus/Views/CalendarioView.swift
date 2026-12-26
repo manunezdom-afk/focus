@@ -80,6 +80,7 @@ struct CalendarioView: View {
                                     .padding(.horizontal, Theme.Spacing.xl)
                             }
                         }
+                        .transition(.page())
 
                         Spacer(minLength: Theme.Spacing.bottomBarSafety)
                     }
@@ -235,13 +236,12 @@ struct CalendarioView: View {
 
     private var dateDetailHeader: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(dayName).focusSectionTitle()
+            TurningText(dayName).focusSectionTitle()
                 .accessibilityAddTraits(.isHeader)
-            Text(dayMetadataLabel)
+            TurningText(dayMetadataLabel)
                 .font(Theme.Typography.subhead)
                 .foregroundStyle(Theme.Colors.textSecondary)
         }
-        .contentTransition(.opacity)
         .id(Self.day)
     }
 
@@ -269,50 +269,58 @@ struct CalendarioView: View {
         return "\(eventStr) · \(FreeTime.length(totalMins)) en agenda"
     }
 
-    @ViewBuilder
+    /// Lo del día que estaba se va antes de que llegue lo del nuevo: con los dos a la vez se cruzaban nombres y horas.
+    /// Entre dos días libres no cambia nada.
     private var dayContent: some View {
-        if displayEvents.isEmpty {
-            EmptyStateView(
-                symbol: "calendar",
-                title: "Día libre",
-                message: "No tienes eventos en este día. Buen momento para foco o descanso.",
-                actionLabel: "Nuevo evento",
-                action: { creating = NewEvent(date: selectedDate) }
-            )
-            .frame(minHeight: 280)
-        } else {
-            VStack(spacing: Theme.Spacing.md) {
-                ForEach(displayEvents) { event in
-                    // Los del calendario del iPhone se abren, cambian y
-                    // eliminan aquí mismo; en el Calendario siguen intactos.
-                    VStack(spacing: 0) {
-                        HStack(spacing: 0) {
-                            Button { editingEvent = event } label: { CalendarEventCard(event: event).contentShape(Rectangle()) }
-                                .buttonStyle(.focusPress)
-                                .accessibilityIdentifier("event.edit.\(event.id.uuidString)")
-
-                            Menu {
-                                Button("Editar", systemImage: "pencil") { editingEvent = event }
-                                Button(event.outsideName != nil ? "Eliminar de Focus" : "Eliminar",
-                                       systemImage: "trash", role: .destructive) { delete(event) }
-                            } label: {
-                                Image(systemName: "ellipsis").foregroundStyle(Theme.Colors.textSecondary)
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Opciones de \(event.title)")
-                            .accessibilityIdentifier("event.options.\(event.id.uuidString)")
-                        }
-                        .padding(.trailing, 4)
-                        if let link = event.link {
-                            EventLinkButton(link: link).padding([.horizontal, .bottom], 14)
-                        }
-                    }
-                    .focusPanel()
-                    .asksWhichToDelete($deletingSeries, of: event)
+        let events = displayEvents
+        return Turning(events.isEmpty ? nil : Calendar.current.startOfDay(for: selectedDate)) {
+            if events.isEmpty {
+                EmptyStateView(
+                    symbol: "calendar",
+                    title: "Día libre",
+                    message: "No tienes eventos en este día. Buen momento para foco o descanso.",
+                    actionLabel: "Nuevo evento",
+                    action: { creating = NewEvent(date: selectedDate) }
+                )
+                .frame(minHeight: 280)
+            } else {
+                // Lo que se borra deja su lugar y lo demás sube; lo que vuelve espera a que se lo hagan.
+                VStack(spacing: Theme.Spacing.md) {
+                    ForEach(events) { card($0).transition(.asymmetric(insertion: .page(), removal: .givesItsPlace)) }
                 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: events.map(\.id))
             }
         }
+    }
+
+    private func card(_ event: FocusEvent) -> some View {
+        // Los del calendario del iPhone se abren, cambian y
+        // eliminan aquí mismo; en el Calendario siguen intactos.
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Button { editingEvent = event } label: { CalendarEventCard(event: event).contentShape(Rectangle()) }
+                    .buttonStyle(.focusPress)
+                    .accessibilityIdentifier("event.edit.\(event.id.uuidString)")
+
+                Menu {
+                    Button("Editar", systemImage: "pencil") { editingEvent = event }
+                    Button(event.outsideName != nil ? "Eliminar de Focus" : "Eliminar",
+                           systemImage: "trash", role: .destructive) { delete(event) }
+                } label: {
+                    Image(systemName: "ellipsis").foregroundStyle(Theme.Colors.textSecondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Opciones de \(event.title)")
+                .accessibilityIdentifier("event.options.\(event.id.uuidString)")
+            }
+            .padding(.trailing, 4)
+            if let link = event.link {
+                EventLinkButton(link: link).padding([.horizontal, .bottom], 14)
+            }
+        }
+        .focusPanel()
+        .asksWhichToDelete($deletingSeries, of: event)
     }
 
     // MARK: - Week selector
@@ -626,19 +634,8 @@ struct NuevoEventoSheet: View {
                 if original?.outsideName == nil { RepeatSection(choice: $repeats, day: startTime) }
 
                 Section {
-                    Picker("Aviso", selection: reminderBinding) {
-                        if staysInIPhoneCalendar { Text("El de tu calendario").tag(Self.calendarAlert) }
-                        Text("Sin aviso").tag(Self.noAlert)
-                        Text("A la hora").tag(0)
-                        ForEach(Self.leads, id: \.self) { lead in
-                            Text("\(FocusEvent.leadLabel(lead)) antes y a la hora").tag(lead)
-                        }
-                        if savedReminder == Self.ownAlerts, let label = original?.alertLabel {
-                            Text(label).tag(Self.ownAlerts)
-                        }
-                    }
-                    .readablePicker()
-                    .accessibilityIdentifier("event.reminder")
+                    ChoiceRow("Aviso", reminderChoices, selection: reminderBinding, label: reminderLabel)
+                        .accessibilityIdentifier("event.reminder")
                     if reminderSelection != Self.noAlert {
                         Toggle("Que suene como alarma", isOn: alarmBinding)
                             .accessibilityIdentifier("event.alarm")
@@ -648,10 +645,7 @@ struct NuevoEventoSheet: View {
                 }
 
                 Section("Detalles") {
-                    Picker("Tipo", selection: Binding(get: { section }, set: { section = $0; sectionChosen = true })) {
-                        ForEach(EventSection.allCases) { Text($0.displayName).tag($0) }
-                    }
-                    .readablePicker()
+                    ChoiceRow("Tipo", EventSection.allCases, selection: Binding(get: { section }, set: { section = $0; sectionChosen = true })) { $0.displayName }
                     .accessibilityIdentifier("event.section")
                     .onChange(of: title) { _, value in
                         guard original == nil, !sectionChosen else { return }
@@ -729,6 +723,21 @@ struct NuevoEventoSheet: View {
     /// avisa. Decir «10 minutos antes» era prometer un aviso que no llegaba.
     private var staysInIPhoneCalendar: Bool {
         original?.outsideName != nil && !alarm && draft == original
+    }
+
+    private var reminderChoices: [Int] {
+        (staysInIPhoneCalendar ? [Self.calendarAlert] : []) + [Self.noAlert, 0] + Self.leads
+            + (savedReminder == Self.ownAlerts && original?.alertLabel != nil ? [Self.ownAlerts] : [])
+    }
+
+    private func reminderLabel(_ choice: Int) -> String {
+        switch choice {
+        case Self.calendarAlert: return "El de tu calendario"
+        case Self.noAlert: return "Sin aviso"
+        case Self.ownAlerts: return original?.alertLabel ?? ""
+        case 0: return "A la hora"
+        default: return "\(FocusEvent.leadLabel(choice)) antes y a la hora"
+        }
     }
 
     private var reminderBinding: Binding<Int> {
@@ -989,15 +998,17 @@ struct LastChangeBanner: View {
     let surface: String
 
     var body: some View {
+        if let last { UndoBanner(text: last.text, identifier: "\(surface).\(last.isDeletion ? "undoDelete" : "undo")") { check(last.undo()) } }
+    }
+
+    /// Un solo aviso para todo: con uno por cada caso, al pasar de uno a otro se cruzaban sus letras.
+    private var last: (text: String, isDeletion: Bool, undo: () -> Bool)? {
         if let receipt = store.pendingEventDeletion {
-            UndoBanner(text: receipt.event.effectiveSource == .local ? "Evento eliminado" : "Eliminado de Focus", identifier: "\(surface).undoDelete") {
-                check(store.undoEventDeletion(receipt))
-            }
-        } else if let receipt = store.pendingTaskDeletion {
-            UndoBanner(text: "Tarea eliminada", identifier: "\(surface).undoDelete") { check(store.undoTaskDeletion(receipt)) }
-        } else if let receipt = store.pendingChange {
-            UndoBanner(text: receipt.text, identifier: "\(surface).undo") { check(store.undoChange(receipt)) }
+            return (receipt.event.effectiveSource == .local ? "Evento eliminado" : "Eliminado de Focus", true, { store.undoEventDeletion(receipt) })
         }
+        if let receipt = store.pendingTaskDeletion { return ("Tarea eliminada", true, { store.undoTaskDeletion(receipt) }) }
+        if let receipt = store.pendingChange { return (receipt.text, false, { store.undoChange(receipt) }) }
+        return nil
     }
 
     private func check(_ undone: Bool) {

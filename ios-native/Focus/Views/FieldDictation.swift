@@ -609,14 +609,14 @@ struct DictationRow: View {
                         .frame(height: 26).frame(maxWidth: .infinity)
                         .accessibilityElement().accessibilityLabel(status)
                         .accessibilityAddTraits([.isStaticText, .updatesFrequently]).accessibilityIdentifier("voice.status")
-                        .transition(.opacity)
+                        .transition(.page())
                 } else {
                     Text(status)
                         .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("voice.status")
-                        .transition(.opacity)
+                        .transition(.page())
                 }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsWave)
