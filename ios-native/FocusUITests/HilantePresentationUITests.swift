@@ -880,6 +880,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
     /// Un mensaje de una página se pliega: la respuesta queda a la vista y lo que escribió, a un toque.
     func testALongMessageOfYoursIsFolded() {
         launch(["--hilante-preview=long"])
+        openConversation(in: app)
         let more = app.buttons["nova.own.whole"]
         XCTAssertTrue(more.waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertEqual(more.label, "Ver completo")

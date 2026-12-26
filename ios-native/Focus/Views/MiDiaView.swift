@@ -293,8 +293,10 @@ struct MiDiaView: View {
                     if isFree {
                         Color.clear.frame(height: 1)
                             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { edges.end = $0; measure(viewport.size.height) }
-                            // Fuera de la pantalla no hay lugar que sobre.
-                            .onDisappear { edges.end = nil; measure(viewport.size.height) }
+                            // Al ir a otra pestaña esta fila también se va, y al volver no mide otra vez si nada se movió:
+                            // por eso se cuenta si está, y lo medido se guarda.
+                            .onAppear { edges.ends += 1; measure(viewport.size.height) }
+                            .onDisappear { edges.ends = max(0, edges.ends - 1); measure(viewport.size.height) }
                             .listRowInsets(EdgeInsets())
                             .accessibilityHidden(true)
                     }
@@ -356,6 +358,11 @@ struct MiDiaView: View {
             }
             .background { FocusAmbientBackground(intensity: 0.85) }
             .onChange(of: viewport.size.height) { _, height in measure(height) }
+            // Lo que llegó mientras miraba otra pestaña pudo alargar la lista.
+            .task(id: nav.selectedTab) {
+                guard nav.selectedTab == .miDia, (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+                measure(viewport.size.height)
+            }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Hoy")
             .navigationBarTitleDisplayMode(.inline)
@@ -448,9 +455,10 @@ struct MiDiaView: View {
         edges.isWaiting = true
         DispatchQueue.main.async {
             edges.isWaiting = false
-            guard !captureFocused else { return }
-            // Los 10 puntos de aire que cada fila lleva arriba.
-            let room = edges.end.map { edges.height - edges.bar - ($0 - edges.top + 14) } ?? 0
+            // En otra pestaña tampoco: el camino queda como estaba y al volver sigue ahí.
+            guard !captureFocused, nav.selectedTab == .miDia else { return }
+            // Los 10 puntos de aire que cada fila lleva arriba. Si el final de la lista quedó más abajo, no sobra nada.
+            let room = edges.ends > 0 ? edges.height - edges.bar - (edges.end - edges.top + 14) : 0
             let rounded = max(0, (room / 4).rounded(.down) * 4)
             guard rounded != spareRoom else { return }
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { spareRoom = rounded }
@@ -578,16 +586,19 @@ struct MiDiaView: View {
         .accessibilityIdentifier("today.priority.empty")
     }
 
+    /// Con una línea es una cápsula; con dos, por la letra grande, un rectángulo redondeado.
+    private static let actionShape = RoundedRectangle(cornerRadius: 23, style: .continuous)
+
     @ViewBuilder private func emptyDayActions(fill: Color) -> some View {
         Button { showNewTask = true } label: {
             HStack(spacing: 7) {
                 Image(systemName: "checkmark.circle").accessibilityHidden(true)
                 Text("Crear tarea").fixedSize(horizontal: false, vertical: true)
             }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 14).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 46)
-                .background(fill, in: Capsule())
-                .overlay { Capsule().strokeBorder(Theme.Colors.border.opacity(0.7), lineWidth: 0.5) }
+                .background(fill, in: Self.actionShape)
+                .overlay { Self.actionShape.strokeBorder(Theme.Colors.border.opacity(0.7), lineWidth: 0.5) }
         }
         .font(.subheadline.weight(.medium))
         .buttonStyle(.focusPress)
@@ -597,10 +608,10 @@ struct MiDiaView: View {
                 Image(systemName: "calendar.badge.plus").accessibilityHidden(true)
                 Text("Crear evento").fixedSize(horizontal: false, vertical: true)
             }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 14).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 46)
-                .background(fill, in: Capsule())
-                .overlay { Capsule().strokeBorder(Theme.Colors.border.opacity(0.7), lineWidth: 0.5) }
+                .background(fill, in: Self.actionShape)
+                .overlay { Self.actionShape.strokeBorder(Theme.Colors.border.opacity(0.7), lineWidth: 0.5) }
         }
         .font(.subheadline.weight(.medium))
         .buttonStyle(.focusPress)
@@ -1034,9 +1045,9 @@ struct MiDiaView: View {
 
 /// Dónde empieza y termina lo de Hoy, para saber cuánto sobra. Es una clase para que medir no redibuje la pantalla.
 private final class HomeEdges {
-    var height: CGFloat = 0, bar: CGFloat = 0, top: CGFloat = 0
-    /// Sin lo último a la vista, no sobra nada.
-    var end: CGFloat?
+    var height: CGFloat = 0, bar: CGFloat = 0, top: CGFloat = 0, end: CGFloat = 0
+    /// Cuántas veces está puesta la fila del final: al cambiar de color, la nueva llega antes de que se vaya la anterior.
+    var ends = 0
     var isWaiting = false
 }
 

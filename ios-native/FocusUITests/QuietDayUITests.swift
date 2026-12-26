@@ -130,6 +130,25 @@ final class QuietDayUITests: FocusUITestCase {
     }
 
     /// Lo de hoy ya pasó: un título, el camino del sol y qué pedir. Nada más.
+    /// Con la letra grande, «Agendar» se partía en «Agen-dar» para caber al lado de los otros dos.
+    func testTheButtonsReadWholeWithEveryLetterSize() {
+        for size in ["L", "XL", "XXL", "XXXL", "AccessibilityM"] {
+            launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size])
+            reveal(element("today.dismiss"))
+            shot("Botones \(size)")
+            let card = app.windows.firstMatch.frame.insetBy(dx: 16, dy: 0), all = ["today.accept", "today.otherTime", "today.dismiss"].map { app.buttons[$0].frame }
+            for button in all {
+                XCTAssertGreaterThanOrEqual(button.height, 43.9, size)
+                // Dos líneas de esta letra miden más de setenta puntos.
+                XCTAssertLessThan(button.height, size == "AccessibilityM" ? 90 : 70, size)
+                XCTAssertTrue(card.minX <= button.minX && button.maxX <= card.maxX, "\(size): \(button)")
+            }
+            // En una fila o uno debajo del otro, nunca encima.
+            XCTAssertFalse(all[0].insetBy(dx: 1, dy: 1).intersects(all[1]) || all[1].insetBy(dx: 1, dy: 1).intersects(all[2]), "\(size): \(all)")
+            app.terminate()
+        }
+    }
+
     func testADayThatIsOverStaysClear() {
         launch(day: "over")
         XCTAssertEqual(element("today.quiet.title").label, "Ya no te queda nada hoy")
@@ -185,6 +204,44 @@ final class QuietDayUITests: FocusUITestCase {
             }
             shot(name)
         }
+    }
+
+    /// Al ir a otra pestaña y volver, el camino se borraba y Hoy quedaba en blanco: nada se había movido, y nadie medía otra vez.
+    func testTheSunIsStillThereAfterGoingAndComingBack() throws {
+        launch(day: "empty")
+        XCTAssertTrue(element("nova.starter.outing").waitForExistence(timeout: 20), app.debugDescription)
+        let top = element("today.quiet.detail").frame.maxY + 6, bottom = element("nova.starter.outing").frame.minY - 6
+        try XCTSkipIf(bottom - top < 160, "En este iPhone no cabe")
+        func isDrawn(_ moment: String, line: UInt = #line) {
+            // Un poco después: tampoco puede aparecer y borrarse al rato.
+            Thread.sleep(forTimeInterval: 1.6)
+            shot(moment)
+            XCTAssertLessThan(darkest(from: top, to: bottom), 0.6, "\(moment): en blanco de \(top) a \(bottom)", line: line)
+        }
+        isDrawn("Al abrir")
+        for tab in ["Tareas", "Agenda", "Focus"] {
+            openTab(tab, in: app)
+            openTab("Hoy", in: app)
+            isDrawn("De vuelta de \(tab)")
+        }
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1.5)
+        app.activate()
+        isDrawn("De vuelta de otra app")
+        openSettings("settings.look", in: app)
+        backToSettings(in: app)
+        app.buttons["settings.close"].tap()
+        XCTAssertTrue(element("nova.starter.outing").waitForExistence(timeout: 20))
+        isDrawn("De vuelta de Ajustes")
+        // Escribir lo esconde; al cerrar el teclado, vuelve.
+        app.textViews["capture.input"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20))
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.98)))
+        waitUntilGone(app.keyboards.firstMatch)
+        XCTAssertTrue(element("nova.starter.outing").waitForExistence(timeout: 20))
+        isDrawn("De vuelta de escribir")
     }
 
     /// El tono más oscuro de una franja de la pantalla, de 0 (negro) a 1 (blanco). El sol es lo único oscuro del camino.

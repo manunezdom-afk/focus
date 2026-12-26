@@ -540,7 +540,8 @@ extension View {
     /// dentro del botón: así se puede tocar entera.
     func focusQuietPill(fill: Color = Theme.Colors.surfaceHigh, wide: Bool, minHeight: CGFloat = 54) -> some View {
         let shape = RoundedRectangle(cornerRadius: FocusPrimaryButtonStyle.radius, style: .continuous)
-        return padding(.horizontal, 18)
+        // El margen de arriba y abajo se nota recién con la letra grande, cuando el texto ocupa dos líneas.
+        return padding(.horizontal, 18).padding(.vertical, 8)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: minHeight)
             .background(fill, in: shape)
             .contentShape(shape)

@@ -102,8 +102,8 @@ struct FreeTimeView: View {
                     Button { schedule(task, slot) } label: {
                         Text("Agendar \(clock(slot.start))")
                             .font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
-                            .padding(.horizontal, 14).frame(minHeight: 44)
-                            .background(Theme.Colors.focusAccentSoft, in: Capsule())
+                            .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 44)
+                            .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Agendar \(task.title) a las \(clock(slot.start))")

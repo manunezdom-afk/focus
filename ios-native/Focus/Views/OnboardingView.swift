@@ -200,6 +200,7 @@ struct OnboardingView: View {
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.Colors.textPrimary)
+                .padding(.horizontal, 14).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }

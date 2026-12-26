@@ -238,7 +238,9 @@ final class SettingsUITests: FocusUITestCase {
         context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         var times = [Int](repeating: 0, count: 256)
         for pixel in pixels { times[Int(pixel)] += 1 }
-        let background = times.indices.max { times[$0] < times[$1] } ?? 0
+        // El del medio, no el más repetido: en iOS 27 la barra de vidrio tiene muchos tonos, y las letras, uno solo.
+        var seen = 0
+        let background = times.indices.first { seen += times[$0]; return seen * 2 >= pixels.count } ?? 0
         let words = pixels.max { abs(Int($0) - background) < abs(Int($1) - background) } ?? 0
         return (Double(background) / 255, Double(words) / 255)
     }

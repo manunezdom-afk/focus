@@ -268,10 +268,10 @@ struct FocusDeskView: View {
                         NavigationLink(value: page) {
                             Label(page.invitation.title, systemImage: "plus")
                                 .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                                .padding(.horizontal, 14).frame(minHeight: 44)
-                                .background(Theme.Colors.surface, in: Capsule())
-                                .overlay(Capsule().strokeBorder(Theme.Colors.border, lineWidth: 1))
-                                .contentShape(Capsule())
+                                .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 44)
+                                .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.Colors.border, lineWidth: 1))
+                                .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Agregar \(page.invitation.title.lowercased())")
@@ -332,8 +332,7 @@ struct DecisionCard: View {
     private static let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
     var body: some View {
-        let decision = choice.decision, stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
+        let decision = choice.decision
         return VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(decision.title).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
@@ -347,25 +346,12 @@ struct DecisionCard: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("\(surface).decision")
-            layout {
-                Button(decision.action) { onResolve(true) }
-                    .buttonStyle(FocusPrimaryButtonStyle())
-                    .lineLimit(stacked ? nil : 2).minimumScaleFactor(0.8)
-                    .accessibilityIdentifier("\(surface).accept")
-                if decision.slot != nil {
-                    Button { onMove() } label: { Text("Otra hora").focusQuietPill(wide: stacked) }
-                        .buttonStyle(.plain)
-                        .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                        .accessibilityIdentifier("\(surface).otherTime")
+            // En una fila mientras las palabras quepan enteras. Con la letra grande, «Agendar» se partía en dos.
+            if dynamicTypeSize.isAccessibilitySize { buttons(decision, stacked: true) } else {
+                ViewThatFits(in: .horizontal) {
+                    buttons(decision, stacked: false)
+                    buttons(decision, stacked: true)
                 }
-                Button { onResolve(false) } label: {
-                    if stacked { Text("Ahora no").focusQuietPill(wide: true) }
-                    else { Image(systemName: "xmark").font(.footnote.weight(.semibold)).focusQuietPill(wide: false) }
-                }
-                .buttonStyle(.plain)
-                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                .accessibilityLabel("Ahora no")
-                .accessibilityIdentifier("\(surface).dismiss")
             }
         }
         .padding(18)
@@ -382,6 +368,30 @@ struct DecisionCard: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private func buttons(_ decision: FocusDesk.Decision, stacked: Bool) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            Button(decision.action) { onResolve(true) }
+                .buttonStyle(FocusPrimaryButtonStyle())
+                .lineLimit(stacked ? nil : 1)
+                .accessibilityIdentifier("\(surface).accept")
+            if decision.slot != nil {
+                Button { onMove() } label: { Text("Otra hora").focusQuietPill(wide: stacked) }
+                    .buttonStyle(.plain)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityIdentifier("\(surface).otherTime")
+            }
+            Button { onResolve(false) } label: {
+                if stacked { Text("Ahora no").focusQuietPill(wide: true) }
+                else { Image(systemName: "xmark").font(.footnote.weight(.semibold)).focusQuietPill(wide: false) }
+            }
+            .buttonStyle(.plain)
+            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+            .accessibilityLabel("Ahora no")
+            .accessibilityIdentifier("\(surface).dismiss")
+        }
     }
 }
 

@@ -107,46 +107,49 @@ struct QuietHorizon: View {
         GeometryReader { area in
             let path = CGRect(x: 0, y: area.size.height * 0.34, width: area.size.width, height: area.size.height * 0.4)
             ZStack {
-                if contrast != .increased {
-                    // La luz va con el sol.
-                    Circle()
-                        .fill(RadialGradient(colors: [Theme.Colors.ambientBlue.opacity(0.8), Theme.Colors.ambientIris.opacity(0.4), .clear],
-                                             center: .center, startRadius: 0, endRadius: area.size.height * 0.62))
-                        .frame(width: area.size.height * 1.24, height: area.size.height * 1.24)
-                        .modifier(OnSkyPath(at: shown, path: path))
-                    SkyPath(isClosed: true, path: path)
-                        .fill(LinearGradient(colors: [Theme.Colors.focusAccent.opacity(0.07), .clear], startPoint: UnitPoint(x: 0.5, y: 0.42), endPoint: .bottom))
+                ZStack {
+                    if contrast != .increased {
+                        // La luz va con el sol.
+                        Circle()
+                            .fill(RadialGradient(colors: [Theme.Colors.ambientBlue.opacity(0.8), Theme.Colors.ambientIris.opacity(0.4), .clear],
+                                                 center: .center, startRadius: 0, endRadius: area.size.height * 0.62))
+                            .frame(width: area.size.height * 1.24, height: area.size.height * 1.24)
+                            .modifier(OnSkyPath(at: shown, path: path))
+                        SkyPath(isClosed: true, path: path)
+                            .fill(LinearGradient(colors: [Theme.Colors.focusAccent.opacity(0.07), .clear], startPoint: UnitPoint(x: 0.5, y: 0.42), endPoint: .bottom))
+                    }
+                    SkyPath(path: path).stroke(Theme.Colors.focusAccent.opacity(0.2), lineWidth: 1)
+                    SkyPath(to: shown, path: path)
+                        .stroke(LinearGradient(colors: [Theme.Colors.focusAccent.opacity(0), Theme.Colors.focusAccent.opacity(0.7)],
+                                               startPoint: .leading, endPoint: UnitPoint(x: max(place, 0.1), y: 0.5)),
+                                style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    ForEach(past.map { QuietDay.sky(at: $0) }.filter { $0.isNight == sky.isNight && $0.progress <= sky.progress }.map { Self.place($0.progress) }, id: \.self) { mark in
+                        Circle().fill(Theme.Colors.background).frame(width: 7, height: 7)
+                            .overlay { Circle().strokeBorder(Theme.Colors.focusAccent, lineWidth: 1.5) }
+                            // Aparece cuando el sol pasa por ahí.
+                            .opacity(shown >= mark ? 1 : 0)
+                            .position(SkyPath.point(mark, in: path))
+                    }
+                    Group {
+                        if sky.isNight { Crescent().fill(Theme.Colors.actionGradient).frame(width: 15, height: 15) }
+                        else { Circle().fill(Theme.Colors.actionGradient).frame(width: 13, height: 13) }
+                    }
+                    .background { Circle().fill(Theme.Colors.background).overlay { Circle().fill(Theme.Colors.focusAccent.opacity(0.14)) }.frame(width: 29, height: 29) }
+                    .modifier(OnSkyPath(at: shown, path: path))
                 }
-                SkyPath(path: path).stroke(Theme.Colors.focusAccent.opacity(0.2), lineWidth: 1)
-                SkyPath(to: shown, path: path)
-                    .stroke(LinearGradient(colors: [Theme.Colors.focusAccent.opacity(0), Theme.Colors.focusAccent.opacity(0.7)],
-                                           startPoint: .leading, endPoint: UnitPoint(x: max(place, 0.1), y: 0.5)),
-                            style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                ForEach(past.map { QuietDay.sky(at: $0) }.filter { $0.isNight == sky.isNight && $0.progress <= sky.progress }.map { Self.place($0.progress) }, id: \.self) { mark in
-                    Circle().fill(Theme.Colors.background).frame(width: 7, height: 7)
-                        .overlay { Circle().strokeBorder(Theme.Colors.focusAccent, lineWidth: 1.5) }
-                        // Aparece cuando el sol pasa por ahí.
-                        .opacity(shown >= mark ? 1 : 0)
-                        .position(SkyPath.point(mark, in: path))
-                }
+                // Se pierde en los bordes: es parte del fondo, no otra cosa puesta encima.
+                .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.28), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
+                .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.09), .init(color: .black, location: 0.91), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing) }
+                // Las horas van enteras: con el fundido encima no se alcanzaban a leer.
                 ForEach(QuietDay.hours(isNight: sky.isNight, near: now), id: \.self) { hour in
                     // Solo el número, con el reloj de la persona: de 12 o de 24 horas.
                     Text(Int(FocusSession.clock(hour).prefix(while: \.isNumber)).map(String.init) ?? "").font(.caption2).monospacedDigit()
                         .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                        .foregroundStyle(Theme.Colors.textSecondary.opacity(contrast == .increased ? 1 : 0.7))
+                        .foregroundStyle(Theme.Colors.textSecondary)
                         .position(x: area.size.width * Self.place(QuietDay.sky(at: hour).progress), y: path.maxY + 13)
                 }
-                Group {
-                    if sky.isNight { Crescent().fill(Theme.Colors.actionGradient).frame(width: 15, height: 15) }
-                    else { Circle().fill(Theme.Colors.actionGradient).frame(width: 13, height: 13) }
-                }
-                .background { Circle().fill(Theme.Colors.background).overlay { Circle().fill(Theme.Colors.focusAccent.opacity(0.14)) }.frame(width: 29, height: 29) }
-                .modifier(OnSkyPath(at: shown, path: path))
             }
         }
-        // Se pierde en los bordes: es parte del fondo, no otra cosa puesta encima.
-        .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.28), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
-        .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.09), .init(color: .black, location: 0.91), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing) }
         .onAppear { withAnimation(reduceMotion ? nil : .easeInOut(duration: 1.3).delay(0.1)) { shown = place } }
         .onChange(of: place) { _, place in withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { shown = place } }
         .allowsHitTesting(false)

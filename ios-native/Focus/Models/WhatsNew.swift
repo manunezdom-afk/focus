@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 104, note: "El camino del sol y el de la luna ya no se borran al salir de Hoy y volver, y sus horas se leen mejor. Con la letra grande del iPhone, los botones se leen enteros: «Agendar» ya no se parte en dos."),
         Release(build: 103, note: "Si tienes el día libre y es el cumpleaños de alguien, el camino del sol ya no desaparece de Hoy: quedaba un espacio en blanco."),
         Release(build: 102, features: [.today, .phrases],
                 note: "Los avisos cortos que salen arriba se leen completos, y duran lo que toma leerlos. Con la letra grande del iPhone, el nombre de tu sesión de foco ya no se corta. Y al elegir otra hora, la página tiene los colores del resto de Focus."),

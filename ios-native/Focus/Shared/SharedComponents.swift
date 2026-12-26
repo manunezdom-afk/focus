@@ -1473,6 +1473,7 @@ struct EventLinkButton: View {
             Label(link.title, systemImage: link.symbol)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.Colors.focusAccent)
+                .padding(.horizontal, 12).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .contentShape(Rectangle())

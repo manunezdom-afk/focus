@@ -192,6 +192,7 @@ struct KnowMeView: View {
                     Text(locating ? "Buscando tu ciudad…" : "Usar mi ubicación")
                 }
                 .font(.body.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                .padding(.horizontal, 14).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }

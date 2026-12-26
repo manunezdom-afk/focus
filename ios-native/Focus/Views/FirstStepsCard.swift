@@ -184,7 +184,7 @@ struct FirstStepsCard<ManualActions: View>: View {
                             .foregroundStyle(Theme.Colors.textSecondary)
                             .accessibilityHidden(true)
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }

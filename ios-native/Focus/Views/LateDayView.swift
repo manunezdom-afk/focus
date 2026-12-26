@@ -108,10 +108,10 @@ struct LateDayView: View {
             }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Theme.Colors.focusAccent)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 14).padding(.vertical, 8)
             .frame(minHeight: 44)
-            .background(Theme.Colors.focusAccentSoft, in: Capsule())
-            .contentShape(Capsule())
+            .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .accessibilityIdentifier("late.pace")
     }

@@ -83,9 +83,9 @@ struct ErrandsSection: View {
                     Button { write(ErrandDraft(text: idea.start)) } label: {
                         Label(idea.title, systemImage: idea.symbol)
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                            .padding(.horizontal, 14).frame(minHeight: 44)
-                            .background(Theme.Colors.surfaceHigh, in: Capsule())
-                            .contentShape(Capsule())
+                            .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 44)
+                            .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("errand.idea.\(idea.id)")
