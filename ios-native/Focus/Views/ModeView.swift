@@ -11,6 +11,7 @@ struct ModeSheet: Identifiable, Equatable {
 struct ModeView: View {
     @EnvironmentObject private var store: FocusDataStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Para contarle qué pruebas tiene.
     let onTell: (String) -> Void
     @State private var kind: FocusMode.Kind?
@@ -53,7 +54,8 @@ struct ModeView: View {
             }
             if active != nil { ending }
         }
-        .navigationTitle("Vacaciones, pruebas o calma")
+        // Con la letra grande del iPhone el nombre completo no cabe en la barra.
+        .navigationTitle(dynamicTypeSize.isAccessibilitySize ? "Modos" : "Vacaciones, pruebas o calma")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom, spacing: 0) { if kind != nil { confirm } }
         .onChange(of: Need(kind: kind, until: until, events: store.events), initial: true) { _, _ in lookForStudy() }

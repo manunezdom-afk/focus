@@ -340,6 +340,8 @@ struct MiDiaView: View {
             }
             .task(id: firstStepsActive && !firstStepsHidden) { await refreshFirstSteps(retiringIfComplete: true) }
             .listStyle(.plain)
+            // Cada fila mide lo suyo. Con el alto mínimo de iOS, las que solo miran o miden ocupaban lugar sin mostrar nada.
+            .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: dayEvents.map(\.id))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: quietDay)

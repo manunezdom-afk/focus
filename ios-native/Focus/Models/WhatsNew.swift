@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 103, note: "Si tienes el día libre y es el cumpleaños de alguien, el camino del sol ya no desaparece de Hoy: quedaba un espacio en blanco."),
         Release(build: 102, features: [.today, .phrases],
                 note: "Los avisos cortos que salen arriba se leen completos, y duran lo que toma leerlos. Con la letra grande del iPhone, el nombre de tu sesión de foco ya no se corta. Y al elegir otra hora, la página tiene los colores del resto de Focus."),
         Release(build: 101, note: "Al cambiar el tema en Ajustes, todo lo que abras desde ahí ya sale con el nuevo. Y si tu sesión se cerró y en este iPhone no quedaba nada guardado, Hoy te dice cómo recuperar tu día en vez de quedarse cargando."),

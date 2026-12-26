@@ -56,9 +56,13 @@ struct QuietDayView: View {
                 DecisionCard(choice: choice, surface: "today", onMove: { onMove(choice) }) { resolve(choice, accepting: $0) }
                     .id(choice.id)
                     .transition(.opacity)
+            } else {
+                Color.clear.frame(height: 1)
             }
         }
-        // Sin nada que mostrar, la fila queda solo para notar cuando lo haya: VoiceOver se detenía ahí sin decir nada.
+        // Sin nada que mostrar, la fila queda solo para notar cuando lo haya: sin aire, para no quitarle lugar al camino
+        // del sol, y sin que VoiceOver se detenga ahí.
+        .listRowInsets(choice == nil ? EdgeInsets() : EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
         .accessibilityHidden(choice == nil)
         .onChange(of: DeskKey(store, memories: memory.activeMemories, minute: Int(now.timeIntervalSince1970 / 60)), initial: true) { _, _ in
             let next = make()

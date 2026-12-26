@@ -170,6 +170,34 @@ final class QuietDayUITests: FocusUITestCase {
         shot("Libre, con algo importante")
     }
 
+    /// Lo que queda libre lo llena el camino del sol, también con un cumpleaños arriba: sin él quedaba un hueco en blanco.
+    func testTheSunFillsWhatIsLeft() {
+        for (name, arguments) in [("Libre, sin nada", []), ("Libre, con un cumpleaños", ["--birthday-preview=0"])] {
+            app.terminate()
+            launch(arguments, day: "empty")
+            XCTAssertTrue(element("nova.starter.outing").waitForExistence(timeout: 20), app.debugDescription)
+            XCTAssertEqual(element("today.birthday").exists, !arguments.isEmpty)
+            let top = element("today.quiet.detail").frame.maxY + 6, bottom = element("nova.starter.outing").frame.minY - 6
+            // En un iPhone chico, la tarjeta del cumpleaños no deja lugar.
+            if bottom - top >= 160 {
+                let drawn = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.darkest(from: top, to: bottom) < 0.6 }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [drawn], timeout: 10), .completed, "\(name): en blanco de \(top) a \(bottom)")
+            }
+            shot(name)
+        }
+    }
+
+    /// El tono más oscuro de una franja de la pantalla, de 0 (negro) a 1 (blanco). El sol es lo único oscuro del camino.
+    private func darkest(from top: CGFloat, to bottom: CGFloat) -> Double {
+        let picture = XCUIScreen.main.screenshot().image, scale = picture.scale
+        guard let image = picture.cgImage?.cropping(to: CGRect(x: 0, y: top * scale, width: picture.size.width * scale, height: (bottom - top) * scale)) else { return 1 }
+        var pixels = [UInt8](repeating: 255, count: image.width * image.height)
+        CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width,
+                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?
+            .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return Double(pixels.min() ?? 255) / 255
+    }
+
     func testAnEmptyWeekInvitesToTellIt() {
         launch(day: "quiet")
         XCTAssertEqual(element("today.quiet.detail").label, "Cuéntame qué tienes que hacer y lo ordeno contigo.")
