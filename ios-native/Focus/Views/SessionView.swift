@@ -265,7 +265,9 @@ private struct SessionStart: View {
             HapticManager.shared.tick()
             action()
         } label: {
-            Text(label).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading).lineLimit(2)
+            Text(label).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                // Es el nombre de una tarea o de un evento: con letra grande, dos renglones lo dejaban a medias.
+                .lineLimit(dynamicTypeSize >= .xLarge ? nil : 3)
                 .foregroundStyle(isOn ? Color.white : Theme.Colors.textPrimary)
                 .padding(.horizontal, 15).padding(.vertical, 9).frame(minHeight: 44)
                 .background(isOn ? Theme.Colors.actionFill : Theme.Colors.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -293,7 +295,7 @@ private struct SessionRunning: View {
                     HStack(spacing: 10) {
                         let isLarge = dynamicTypeSize.isAccessibilitySize
                         if !isLarge { Image(systemName: session.symbol).foregroundStyle(Theme.Colors.focusAccent).accessibilityHidden(true) }
-                        Text(session.title).foregroundStyle(Theme.Colors.textPrimary).lineLimit(isLarge ? 4 : 2)
+                        Text(session.title).foregroundStyle(Theme.Colors.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("session.name")
                     }
@@ -461,7 +463,7 @@ private struct SessionDone: View {
                 Text(task.done ? "Tarea hecha" : "Marcarla como hecha").foregroundStyle(Theme.Colors.textPrimary)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 18).frame(minHeight: 56)
+            .padding(.horizontal, 18).padding(.vertical, 8).frame(minHeight: 56)
             .focusPanel()
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
@@ -494,8 +496,8 @@ struct SessionCard: View {
                             }
                         }
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(isOver ? "Terminaste" : session.title).font(.headline).foregroundStyle(Theme.Colors.textPrimary).lineLimit(isLarge ? 4 : 2)
-                            Text(detail(timeline.date)).font(.subheadline).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary).lineLimit(isLarge ? 4 : 3)
+                            Text(isOver ? "Terminaste" : session.title).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                            Text(detail(timeline.date)).font(.subheadline).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary)
                         }
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)

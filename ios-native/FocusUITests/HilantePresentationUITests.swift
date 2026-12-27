@@ -809,6 +809,17 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: reply)
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 10), .completed)
     }
+    /// El menú recibe el estilo de la lista donde está: con las letras de accesibilidad, iOS puede dejar sus opciones sin nombre.
+    func testLongPressMenusKeepTheirNamesWithLargeText() {
+        launch(["--hilante-preview=receipt", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        let reply = app.staticTexts["capture.result"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 30))
+        reply.press(forDuration: 1.2)
+        for name in ["Ocultar", "Reportar respuesta"] {
+            XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 15), "Falta «\(name)»\n" + app.debugDescription)
+        }
+        shot("menú de una respuesta con letra muy grande")
+    }
     /// «Agendar mañana a las 20:00» se cortaba justo en la hora. Se mira en la captura.
     func testAProposalForTomorrowShowsItsHour() {
         launch(["--home-preview=habit", "--nova-preview-flow"])

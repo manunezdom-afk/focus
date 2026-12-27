@@ -186,6 +186,8 @@ struct UndoBanner: View {
             TurningText(text)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
+                // Un renglón cabe en el alto del botón. Con más, el texto quedaba pegado al borde.
+                .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 0 : 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: perform) { Text(action).focusTapTarget() }
                 .font(.subheadline.weight(.semibold))
@@ -201,7 +203,6 @@ struct UndoBanner: View {
 
 struct ToastBanner: View {
     let toast: Toast
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HStack(spacing: Theme.Spacing.sm) {
@@ -212,7 +213,7 @@ struct ToastBanner: View {
             Text(toast.message)
                 .font(Theme.Typography.subheadEmphasized)
                 .foregroundStyle(Theme.Colors.textPrimary)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 8 : 3)
+                .lineLimit(8)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 18)
@@ -832,12 +833,13 @@ struct ChoiceRow<Value: Hashable>: View {
 }
 
 extension View {
-    /// El título de una hoja con un botón a cada lado. Si no cabe entre los dos se achica un poco: el del iPhone se corta.
+    /// El título de una hoja con un botón a cada lado. Si no cabe entre los dos se achica: el del iPhone se corta. Hasta la
+    /// mitad, porque con letra grande crecen también los botones: en un iPhone chico, con menos se leía «Nuevo even…».
     func focusSheetTitle(_ title: String) -> some View {
         navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar {
             ToolbarItem(placement: .principal) {
                 Text(title).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .lineLimit(1).minimumScaleFactor(0.5)
                     .accessibilityAddTraits(.isHeader)
             }
         }
@@ -1632,6 +1634,27 @@ struct FocusToggle: View {
     }
 }
 
+// MARK: - El lugar y el aviso de una actividad
+
+/// El lugar o el aviso de una actividad, debajo de su nombre. Los dibujos comparten columna: así las palabras parten a la
+/// misma altura en todos los renglones, en Hoy y en Agenda.
+struct ActivityNote: View {
+    private let text: String, symbol: String
+
+    init(_ text: String, _ symbol: String) {
+        self.text = text
+        self.symbol = symbol
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: symbol).iconColumn(13).accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
 // MARK: - Link de un evento
 
 /// Entra a la videollamada con un toque, como el botón del Calendario del iPhone.
@@ -1654,7 +1677,7 @@ struct EventLinkButton: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("Copiar link", systemImage: "doc.on.doc") { UIPasteboard.general.url = link.url }
+            Button("Copiar link", systemImage: "doc.on.doc") { UIPasteboard.general.url = link.url }.labelStyle(.automatic)
         }
         .accessibilityHint("Abre \(link.url.host ?? "el link")")
         .accessibilityIdentifier("event.link")

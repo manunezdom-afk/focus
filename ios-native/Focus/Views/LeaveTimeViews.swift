@@ -39,7 +39,6 @@ struct LeaveTimeRow: View {
             Text("¿Te aviso a qué hora salir?").font(.subheadline.weight(.semibold))
             Text("Con tu ubicación y el tráfico de Apple Maps.")
                 .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
             layout {
@@ -52,6 +51,8 @@ struct LeaveTimeRow: View {
             .buttonStyle(.borderless)
             .disabled(asking)
         }
+        // Los dos textos: si lo lleva uno solo, el otro pierde su último renglón en un iPhone de 375 puntos.
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -555,11 +555,41 @@ struct Turning<ID: Hashable, Content: View>: View {
 /// dos vistas, y el fondo de un botón se dibujaba en cada una.
 struct TurningText: View {
     private let text: String
+    /// Lleva partes unidas con « · »: van como en `PartsText`.
+    private let hasParts: Bool
+
+    init(_ text: String, hasParts: Bool = false) {
+        self.text = text
+        self.hasParts = hasParts
+    }
+
+    var body: some View {
+        ZStack {
+            Turning(text.filter { !$0.isNumber }) {
+                if hasParts { PartsText(text) } else { Text(text).contentTransition(.numericText()) }
+            }
+        }
+    }
+}
+
+/// «Antes a las 12:00 · 1 h», en un renglón. Si no cabe, cada parte va en el suyo y sin el punto: al partirlo el iPhone,
+/// quedaba suelto al final.
+struct PartsText: View {
+    private let text: String
 
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        ZStack { Turning(text.filter { !$0.isNumber }) { Text(text).contentTransition(.numericText()) } }
+        let parts = text.components(separatedBy: " · ")
+        ViewThatFits(in: .horizontal) {
+            Text(text).contentTransition(.numericText()).fixedSize()
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { Text($1).contentTransition(.numericText()) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+        }
     }
 }
 
@@ -631,15 +661,23 @@ private struct RoomForWords: ViewModifier {
 
 /// Una etiqueta con dibujo dentro de una lista. Con la letra muy grande, el iPhone pone el dibujo dentro del primer renglón
 /// y un texto largo quedaba sin su final. Aquí el dibujo va al lado y las palabras, enteras. Con los demás tamaños es la
-/// del iPhone, sin cambios. Los botones que aparecen al deslizar una fila llevan `.labelStyle(.automatic)`: con este
-/// estilo iOS les quita el nombre.
+/// del iPhone, sin cambios. Los botones que aparecen al deslizar una fila, y los del menú que se abre al dejarla
+/// presionada, llevan `.labelStyle(.automatic)`: con este estilo iOS les quita el nombre.
 struct WholeLabel: LabelStyle {
     /// El dibujo dice algo, como si un paso está hecho: se queda también con las dos letras más grandes.
     var keepsIcon = false
+    /// El dibujo va junto a sus palabras. En una lista, el iPhone le da una columna ancha y lo agranda: sirve en Ajustes, donde
+    /// todos los nombres parten a la misma altura, pero en una tarjeta de Hoy los botones quedaban con un hueco.
+    var isClose = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     func makeBody(configuration: Configuration) -> some View {
-        if typeSize.isAccessibilitySize {
+        if isClose {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if keepsIcon || typeSize < .accessibility4 { configuration.icon }
+                configuration.title.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+        } else if typeSize.isAccessibilitySize {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 if keepsIcon || typeSize < .accessibility4 {
                     // El dibujo lo sigue poniendo el iPhone, junto a un texto vacío: suelto, perdía su color.

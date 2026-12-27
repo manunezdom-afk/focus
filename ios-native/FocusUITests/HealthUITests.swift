@@ -26,7 +26,10 @@ final class HealthUITests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts["Un día más liviano"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Dormiste casi cinco horas.'")).firstMatch.exists)
         shot("Un día más liviano")
-        app.buttons["desk.accept"].tap()
+        // En un iPhone chico, el aviso de la cuenta deja el botón debajo de la barra: el toque caía en la pestaña Hoy.
+        let accept = app.buttons["desk.accept"], bar = app.tabBars.firstMatch.frame.minY - 90
+        for _ in 1...4 where accept.frame.maxY > bar { scroll(app) }
+        accept.tap()
         let undo = app.buttons.matching(NSPredicate(format: "label == 'Deshacer'")).firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 10))
         shot("Pasadas a mañana")

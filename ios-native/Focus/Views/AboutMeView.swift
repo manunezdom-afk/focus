@@ -101,7 +101,7 @@ struct AboutMeView: View {
             Button("Cancelar", role: .cancel) {}
         }
         .alert("Contarle algo", isPresented: $adding) {
-            TextField("Por ejemplo: tengo un perro que se llama Max", text: $draft)
+            TextField("Por ejemplo: tengo un perro", text: $draft)
             Button("Guardar") { save { try memory.addFact(draft) } }
             Button("Cancelar", role: .cancel) {}
         } message: { Text("Dilo con tus palabras. Focus lo tendrá en cuenta.") }

@@ -314,6 +314,7 @@ struct TareasView: View {
 struct NuevaTareaSheet: View {
     @EnvironmentObject private var store: FocusDataStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let original: FocusTask?
     let onSave: (FocusTask) -> Bool
     @State private var title: String
@@ -362,7 +363,7 @@ struct NuevaTareaSheet: View {
                 }
                 Section("Qué necesitas hacer") {
                     HStack(spacing: 12) {
-                        TextField("Título de la tarea", text: $title, axis: .vertical)
+                        TextField(dynamicTypeSize.isAccessibilitySize ? "Título" : "Título de la tarea", text: $title, axis: .vertical)
                             .lineLimit(1...5)
                             .titleField($title, focused: $titleFocused)
                             .accessibilityIdentifier("task.title")

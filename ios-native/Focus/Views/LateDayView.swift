@@ -169,11 +169,12 @@ struct LateDayView: View {
                 }
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(isMoved ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
-                .lineLimit(1).fixedSize(horizontal: !huge, vertical: false)
+                // Con la letra más grande y un iPhone angosto, «12:45 p. m.» se achica un poco en vez de cortarse.
+                .lineLimit(1).minimumScaleFactor(huge ? 0.6 : 1).fixedSize(horizontal: !huge, vertical: false)
                 if !huge { ActivityArtView(art: item.event.art, tint: item.event.artColor) }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.event.title).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                    TurningText(plan.caption(item)).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                    TurningText(plan.caption(item), hasParts: true).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)

@@ -483,21 +483,14 @@ private struct CalendarEventCard: View {
                 if let subtitle = event.subtitle, !subtitle.isEmpty {
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
                 }
-                if let place = event.shownPlace {
-                    Label(place, systemImage: "mappin")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if event.status == .done {
-                    Label("Completado", systemImage: "checkmark.circle").font(.caption).foregroundStyle(.secondary)
-                }
-                if let alert = event.alertLabel {
-                    Label(alert, systemImage: event.alertSymbol)
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                if let place = event.shownPlace { ActivityNote(place, "mappin") }
+                if event.status == .done { ActivityNote("Completado", "checkmark.circle") }
+                if let alert = event.alertLabel { ActivityNote(alert, event.alertSymbol) }
                 if let note = store.alarmNote(for: event) {
                     Text(note).font(.caption).foregroundStyle(Theme.Colors.warning)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(Theme.Colors.textPrimary)
@@ -513,6 +506,7 @@ private struct CalendarEventCard: View {
 
 struct NuevoEventoSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var store: FocusDataStore
     private let original: FocusEvent?
     /// Cómo se repetía al abrirla.
@@ -591,7 +585,7 @@ struct NuevoEventoSheet: View {
                 }
                 Section("Qué tienes planeado") {
                     HStack(spacing: 12) {
-                        TextField("Título del evento", text: $title, axis: .vertical)
+                        TextField(dynamicTypeSize.isAccessibilitySize ? "Título" : "Título del evento", text: $title, axis: .vertical)
                             .lineLimit(1...5)
                             .titleField($title, focused: $titleFocused)
                             .accessibilityIdentifier("event.title")

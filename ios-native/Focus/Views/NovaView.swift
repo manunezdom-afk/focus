@@ -560,8 +560,10 @@ private struct NovaConversationEntry: View {
 
 /// Lo que escribió la persona. Si es muy largo se ve el comienzo, para que la respuesta quede cerca, y el resto a un toque.
 private struct OwnMessageText: View {
-    let content: String
+    private let content: String
     @State private var isWhole = false
+
+    init(content: String) { self.content = FocusDesk.shown(content) }
 
     private var isLong: Bool { content.utf16.count > 700 || content.utf8.reduce(0) { $1 == 10 ? $0 + 1 : $0 } > 14 }
 
@@ -1138,6 +1140,7 @@ struct NovaFeedbackView: View {
                     Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
                         openURL(HilanteReport.mailURL(for: ([proposal.summary] + proposal.actionLabels).joined(separator: "\n")))
                     }
+                    .labelStyle(.automatic)
                 }
             }
             if tab == nil, !store.isNovaTyping, store.novaPendingProposal == nil, let initiative {
@@ -1204,7 +1207,7 @@ struct NovaFeedbackView: View {
                         Text(OwnClock.label(label))
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                             // Una edición dice la hora nueva y la anterior: se lee entera, también con letra muy grande.
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 5)
+                            .lineLimit(dynamicTypeSize >= .xLarge ? nil : 5)
                             .accessibilityIdentifier(index == 0 ? "capture.result" : "capture.result.additional")
                     }
                     if reply.actionLabels.count > 2 {
@@ -1214,7 +1217,7 @@ struct NovaFeedbackView: View {
                     if let notes = reply.receiptNotes {
                         // Dice si va a sonar de verdad: con cuatro líneas, en un iPhone chico se cortaba.
                         Text(notes.ownClock).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 6)
+                            .lineLimit(dynamicTypeSize >= .xLarge ? nil : 6)
                             .accessibilityIdentifier("capture.result.notes")
                     }
                 }
@@ -1236,10 +1239,13 @@ struct NovaFeedbackView: View {
         .accessibilityAction(named: "Ocultar") { dismissReply(reply.id) }
         .accessibilityAction(named: HilanteReport.actionTitle) { openURL(HilanteReport.mailURL(for: reply.content)) }
         .contextMenu {
-            Button("Ocultar", systemImage: "eye.slash") { dismissReply(reply.id) }
-            Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
-                openURL(HilanteReport.mailURL(for: reply.content))
+            Group {
+                Button("Ocultar", systemImage: "eye.slash") { dismissReply(reply.id) }
+                Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
+                    openURL(HilanteReport.mailURL(for: reply.content))
+                }
             }
+            .labelStyle(.automatic)
         }
         .onAppear { store.setHomeReplyReading(reply.id, reading: isSurfaceActive, on: surface) }
         .onDisappear { store.setHomeReplyReading(reply.id, reading: false, on: surface) }
@@ -1378,6 +1384,7 @@ struct NovaFeedbackView: View {
             Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
                 openURL(HilanteReport.mailURL(for: note.text))
             }
+            .labelStyle(.automatic)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("daynote")
@@ -1496,9 +1503,10 @@ struct WebSourceLink: View {
     var body: some View {
         if let link = source.link {
             Link(destination: link) {
-                HStack(spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "link").imageScale(.small)
-                    Text(source.title).lineLimit(1)
+                    // Entero: es lo que dice si vale la pena abrirla.
+                    Text(source.title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "arrow.up.right").imageScale(.small)
                 }
                 .font(.footnote.weight(.medium))

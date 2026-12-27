@@ -153,8 +153,17 @@ enum FocusDesk {
 
     static func notesTitle(_ notes: [DayNote]) -> String { notes.allSatisfy { $0.source != nil } ? "Te averigüé" : "Te escribí" }
 
+    private static let request = "Agenda esto que me averiguaste: «"
+
     /// Lo que se le pide a Focus al tocar «Agendar» en algo que averiguó.
-    static func scheduleRequest(_ note: DayNote) -> String { "Agenda esto que me averiguaste: «\(note.text)»" }
+    static func scheduleRequest(_ note: DayNote) -> String { "\(request)\(note.text)»" }
+
+    /// Ese pedido no lo escribió la persona: en la conversación sus horas se ven con el reloj del iPhone, como en la tarjeta
+    /// que tocó. Lo que la persona escribe se ve tal como lo escribió.
+    static func shown(_ message: String, locale: Locale = .current) -> String {
+        guard message.hasPrefix(request), message.hasSuffix("»") else { return message }
+        return "\(request)\(OwnClock.show(String(message.dropFirst(request.count).dropLast()), locale: locale))»"
+    }
 
     /// Tiene día u hora, y todavía no está en la agenda.
     static func canSchedule(_ note: DayNote, events: [FocusEvent], now: Date, calendar: Calendar = .current) -> Bool {

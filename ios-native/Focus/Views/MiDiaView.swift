@@ -311,7 +311,7 @@ struct MiDiaView: View {
                 // parte de su fila (y si hay varios, todos a la vez): tocar la hora de un
                 // recordatorio lo completaba y tocar una propuesta la descartaba.
                 .buttonStyle(.borderless)
-                .labelStyle(WholeLabel())
+                .labelStyle(WholeLabel(isClose: true))
                 // La lista le propone un alto a cada fila, y una tarjeta lo reparte entre lo que tiene adentro: a un nombre
                 // largo de «Lo importante» le podía faltar, y perdía su último renglón. Así cada fila mide lo suyo.
                 .fixedSize(horizontal: false, vertical: true)
@@ -904,7 +904,7 @@ struct MiDiaView: View {
             Button { editingEvent = event } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(event.title).font(.body.weight(.medium)).foregroundStyle(.primary)
-                    Text(reason).font(.footnote).foregroundStyle(Theme.Colors.danger)
+                    PartsText(reason).font(.footnote).foregroundStyle(Theme.Colors.danger)
                 }
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
@@ -943,14 +943,13 @@ struct MiDiaView: View {
                 Text(suggestion.detail)
                     .font(.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
                 Button {
                     nav.openNova(prompt: "Ayúdame con esta recomendación: \(suggestion.title). \(suggestion.detail)")
                 } label: { Text("Revisar con Focus").focusTapTarget() }
                 .font(.subheadline.weight(.medium))
                 .accessibilityIdentifier("today.priority.recommendation.open")
             }
+            .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button {
                 store.updateSuggestion(suggestion.id, status: .dismissed)
@@ -1048,11 +1047,12 @@ struct MiDiaView: View {
                         if let subtitle = event.subtitle, !subtitle.isEmpty {
                             Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
                         }
-                        if let place = event.shownPlace {
-                            HStack(spacing: 4) { Image(systemName: "mappin").accessibilityHidden(true); Text(place) }.font(.caption).foregroundStyle(.secondary)
-                        }
+                        if let place = event.shownPlace { ActivityNote(place, "mappin") }
                         if event.alertLabel != nil { reminderDetails(event, offsets: event.reminderOffsets ?? []) }
-                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    // El de la fila no alcanza: el lugar y el aviso ya vienen enteros, y al repartir el alto el que cedía era el nombre.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }.buttonStyle(.plain)
                 LeaveTimeRow(event: event, now: homeNow)
                 if offersSession(event) {
@@ -1108,8 +1108,7 @@ struct MiDiaView: View {
             }
             .padding(.top, 7)
         } else if let alert = event.alertLabel {
-            Label(alert, systemImage: event.alertSymbol)
-                .font(.caption).foregroundStyle(.secondary)
+            ActivityNote(alert, event.alertSymbol)
         }
         if event.alarm == true {
             if let note = store.alarmNote(for: event) {

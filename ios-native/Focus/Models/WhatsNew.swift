@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 112, note: "Con letra grande o en un iPhone chico, los nombres se leen enteros. Y en Hoy, el lugar y el aviso quedan alineados."),
         Release(build: 111, note: "Las horas que escribe Focus siguen el reloj de tu iPhone. Y en Agenda, los nombres largos se leen enteros."),
         Release(build: 110, note: "La hora sale como en tu iPhone, de 12 o 24 horas, en más lugares. Y en un iPhone chico, los botones se leen enteros."),
         Release(build: 109, note: "Los nombres largos se leen enteros en «Lo importante» y en Tareas, con cualquier tamaño de letra."),

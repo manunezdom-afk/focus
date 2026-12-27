@@ -102,7 +102,6 @@ struct FreeTimeView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Cabe \(NotificationCopy.atClock(slot.start))").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                         Text(task.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -148,6 +148,14 @@ final class FocusDeskTests: XCTestCase {
         XCTAssertTrue(can(festival, [FocusEvent(title: "Dentista", startTime: at(9, day: 14))]))
         XCTAssertFalse(can(festival, [FocusEvent(title: "Festival de jazz", startTime: at(9, day: 14))]))
         XCTAssertEqual(FocusDesk.scheduleRequest(festival), "Agenda esto que me averiguaste: «El festival de jazz es el sábado.»")
+        // Se manda y se guarda en 24 horas. Se ve con el reloj del iPhone, y lo que escribe la persona no cambia.
+        let asked = FocusDesk.scheduleRequest(note("El partido es a las 18:00.", at: at(9)))
+        XCTAssertEqual(asked, "Agenda esto que me averiguaste: «El partido es a las 18:00.»")
+        XCTAssertEqual(FocusDesk.shown(asked, locale: Locale(identifier: "es_ES")), asked)
+        let twelve = FocusDesk.shown(asked, locale: Locale(identifier: "en_US"))
+        XCTAssertTrue(twelve.hasPrefix("Agenda esto que me averiguaste: «El partido es a las 6:00"), twelve)
+        XCTAssertTrue(twelve.hasSuffix("»"), twelve)
+        XCTAssertEqual(FocusDesk.shown("fútbol a las 18:00", locale: Locale(identifier: "en_US")), "fútbol a las 18:00")
     }
 
     /// Una app anterior guardó la página sin fecha, y el servidor puede no mandarla.

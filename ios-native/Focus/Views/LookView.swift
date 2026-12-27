@@ -129,7 +129,7 @@ struct LookView: View {
                     .padding(4)
                     .overlay { if isOn { RoundedRectangle(cornerRadius: id == "look.icon" ? 17 : 26, style: .continuous).strokeBorder(Theme.Colors.focusAccent, lineWidth: 2) } }
                 Text(name).font(.caption).foregroundStyle(isOn ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
-                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .lineLimit(1).minimumScaleFactor(0.6)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())

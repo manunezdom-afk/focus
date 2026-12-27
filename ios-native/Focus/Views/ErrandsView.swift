@@ -38,10 +38,11 @@ struct ErrandsSection: View {
         let open = opened ?? cards.first { $0.phase == .ready }?.id
         VStack(alignment: .leading, spacing: 12) {
             heading
-            if cards.isEmpty && watched.isEmpty { invitation }
+            // Lo que se va lo hace primero: si se desvanece de a poco, «Sigo de cerca» sube por encima de sus letras.
+            if cards.isEmpty && watched.isEmpty { invitation.transition(.page()) }
             ForEach(cards) { errand in
                 card(errand, isOpen: errand.id == open)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .page(from: .scale(scale: 0.96)))
             }
             if !watched.isEmpty { attentive(watched) }
         }
@@ -319,8 +320,8 @@ struct ErrandsSection: View {
                             Text(when).font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
                         }
                         if !option.detail.isEmpty { Text(option.detail.ownClock).font(.footnote).foregroundStyle(Theme.Colors.textSecondary) }
-                        HStack(spacing: 4) {
-                            Text(option.source.title).lineLimit(1)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(option.source.title)
                             Image(systemName: "arrow.up.right").imageScale(.small)
                         }
                         .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.novaAccent)

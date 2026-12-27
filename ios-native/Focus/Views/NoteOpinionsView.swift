@@ -48,19 +48,13 @@ struct NoteOpinionBar: View {
     private func thumb(_ title: String, _ symbol: String, isOn: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: isOn ? symbol + ".fill" : symbol)
-                .labelStyle(CloseLabel())
+                .labelStyle(WholeLabel(keepsIcon: true, isClose: true))
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(isOn ? Theme.Colors.novaAccent : Theme.Colors.textSecondary)
                 .focusTapTarget()
         }
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .accessibilityIdentifier(id)
-    }
-
-    private struct CloseLabel: LabelStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            HStack(spacing: 6) { configuration.icon; configuration.title }
-        }
     }
 
     private func say(liked: Bool, was: NoteOpinion?) {
