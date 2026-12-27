@@ -210,6 +210,13 @@ final class QuietDayUITests: FocusUITestCase {
             Thread.sleep(forTimeInterval: 1)
             return title
         }
+        /// Desde el margen y sobre la barra: en un iPhone chico con letra grande, `swipeUp()` partía encima de ella.
+        func goDown() {
+            let window = app.windows.firstMatch
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.58))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.18)))
+            Thread.sleep(forTimeInterval: 1)
+        }
         /// La fila del título deja de existir cuando queda lejos.
         func isAway(_ title: XCUIElement, from place: CGFloat) -> Bool { !title.exists || title.frame.minY < place - 60 }
         func rests(_ title: XCUIElement, at place: CGFloat) -> Bool {
@@ -226,8 +233,7 @@ final class QuietDayUITests: FocusUITestCase {
             let title = open(tab)
             XCTAssertTrue(title.waitForExistence(timeout: 20), app.debugDescription)
             places[tab] = title.frame.minY
-            app.swipeUp()
-            Thread.sleep(forTimeInterval: 1)
+            goDown()
             XCTAssertTrue(isAway(title, from: places[tab]!), "\(tab) no bajó")
         }
         sleepAndWakeUp()
@@ -238,8 +244,7 @@ final class QuietDayUITests: FocusUITestCase {
         }
         // El mismo día no se mueve.
         let greeting = open("Hoy")
-        app.swipeUp()
-        Thread.sleep(forTimeInterval: 1)
+        goDown()
         sleepAndWakeUp()
         Thread.sleep(forTimeInterval: 1)
         XCTAssertTrue(isAway(greeting, from: places["Hoy"]!), "Hoy subió solo el mismo día")
