@@ -51,12 +51,17 @@ final class PlaceUITests: FocusUITestCase {
 
     /// Sube la hoja hasta que la fila se vea entera. En Hoy, `until` deja fuera lo que tapa la barra de escribir.
     @discardableResult private func reach(_ id: String, until: CGFloat = 0.94, _ line: UInt = #line) -> XCUIElement {
-        let window = app.windows.firstMatch
-        for _ in 0..<7 {
+        let window = app.windows.firstMatch, low = until > 0.9 ? 0.72 : 0.55, high = until > 0.9 ? 0.42 : 0.3
+        var isAhead = true, wasSeen = false
+        for _ in 0..<12 {
             // Al cerrarse el teclado la hoja se encoge y la fila puede dejar de existir justo ahora.
-            if let frame = try? element(id).snapshot().frame, frame.minY > 90, frame.maxY < app.frame.height * until { return element(id) }
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: until > 0.9 ? 0.72 : 0.55))
-                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: until > 0.9 ? 0.42 : 0.3)), withVelocity: .default, thenHoldForDuration: 0.15)
+            if let frame = try? element(id).snapshot().frame {
+                if frame.minY > 90, frame.maxY < app.frame.height * until { return element(id) }
+                isAhead = frame.minY > 90
+                wasSeen = true
+            } else if wasSeen { isAhead = false } // En un Mac lento un gesto avanza de más y la deja atrás: se vuelve de a poco.
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: isAhead ? low : high))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: isAhead ? high : high + 0.12)), withVelocity: .default, thenHoldForDuration: 0.15)
         }
         XCTAssertTrue(element(id).exists, id + "\n" + app.debugDescription, line: line)
         return element(id)
