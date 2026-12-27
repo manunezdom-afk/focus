@@ -134,7 +134,7 @@ private struct TodayScene: View {
         VStack(spacing: 18) {
             HStack(spacing: 2) {
                 ForEach(Array(Self.days.enumerated()), id: \.offset) { index, date in
-                    DayPill(date: date, isSelected: index == chosen, eventsCount: isSorted || index == 0 ? Self.plans.filter { $0.day == index }.count : 0, space: week) {
+                    DayPill(date: date, isToday: Calendar.current.isDateInToday(date), isSelected: index == chosen, eventsCount: isSorted || index == 0 ? Self.plans.filter { $0.day == index }.count : 0, space: week) {
                         isTouched = true
                         onTouch()
                         open(index)
@@ -546,7 +546,7 @@ private struct CountdownScene: View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 2) {
                 ForEach(Array(Self.days.enumerated()), id: \.offset) { index, date in
-                    DayPill(date: date, isSelected: index == chosen, eventsCount: Self.loads[index], space: week) {
+                    DayPill(date: date, isToday: Calendar.current.isDateInToday(date), isSelected: index == chosen, eventsCount: Self.loads[index], space: week) {
                         isTouched = true
                         onTouch()
                         withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.84)) { chosen = index }

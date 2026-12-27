@@ -157,7 +157,7 @@ struct FocusMode: Codable, Equatable {
         }
         func fits(_ day: String) -> Bool {
             guard day >= today, let date = Self.date(day, calendar) else { return false }
-            return calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: date).day ?? 0 <= Self.longest
+            return calendar.days(from: now, to: date) <= Self.longest
         }
         let from = said("desde"), until = said("hasta")
         guard [from, until].compactMap({ $0 }).allSatisfy(fits) else { return nil }
@@ -201,7 +201,7 @@ struct FocusMode: Codable, Equatable {
             .compactMap { event -> DateInterval? in
                 // Lo que dura todo el día termina a la medianoche del siguiente.
                 guard let end = event.knownEnd?.addingTimeInterval(-60), end > now, event.startTime < soon else { return nil }
-                let days = (calendar.dateComponents([.day], from: calendar.startOfDay(for: event.startTime), to: calendar.startOfDay(for: end)).day ?? 0) + 1
+                let days = calendar.days(from: event.startTime, to: end) + 1
                 let title = AboutMe.fold(event.title)
                 let rests = title.range(of: #"\bvacaciones\b"#, options: .regularExpression) != nil && days >= 2
                 let travels = title.range(of: #"\b(?:viaje|viajar|playa|campamento|camping|crucero|luna de miel)\b"#, options: .regularExpression) != nil && days >= 3
@@ -270,7 +270,7 @@ struct ModeBook: Codable, Equatable {
     /// Volvió, y hay tareas esperando. Sirve los primeros días.
     func waiting(_ tasks: [FocusTask], now: Date, calendar: Calendar = .current) -> Int {
         guard let ended = finished(at: now, calendar: calendar), ended.kind == .vacation, let last = FocusMode.date(ended.until, calendar),
-              (1...4).contains(calendar.dateComponents([.day], from: last, to: calendar.startOfDay(for: now)).day ?? 0) else { return 0 }
+              (1...4).contains(calendar.days(from: last, to: now)) else { return 0 }
         return tasks.filter { task in
             guard !task.done, task.parentTaskId == nil else { return false }
             return task.dueDate.map { calendar.startOfDay(for: $0) <= now } ?? false
@@ -404,7 +404,7 @@ enum StudyPlan {
         for exam in exams {
             let done = blocks(for: exam, in: events, calendar: calendar), taken = Set(done.map { calendar.startOfDay(for: $0.startTime) })
             let examDay = calendar.startOfDay(for: exam.startTime)
-            let ahead = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: examDay).day ?? 0
+            let ahead = calendar.days(from: now, to: examDay)
             // La del mismo día solo cuenta si queda un rato antes.
             let usable = free.indices.filter { free[$0].date < examDay || ahead == 0 && free[$0].date == examDay }
             var missing = wanted(ahead) - done.count

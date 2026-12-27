@@ -5,6 +5,7 @@ import SwiftUI
 /// La conversación abre siempre en lo último que se dijo.
 struct NovaView: View {
     @ObservedObject private var look = FocusLook.shared
+    @ObservedObject private var clock = DayClock.shared
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var nav: NavigationCoordinator
     @Environment(\.scenePhase) private var scenePhase
@@ -40,7 +41,7 @@ struct NovaView: View {
     private var extras: [Bool] { [isBusy, store.pendingHilanteInitiative != nil, store.asksAboutCalendarUse, store.sessionEnded, store.cityOffer != nil, store.placeOffer != nil] }
 
     private var talkedToday: Bool {
-        store.novaMessages.last.map { Calendar.current.isDate($0.timestamp, inSameDayAs: NovaResponder.referenceNow) } ?? false
+        store.novaMessages.last.map { Calendar.current.isDate($0.timestamp, inSameDayAs: clock.today) } ?? false
     }
 
     private var canAsk: Bool { store.canAskFocus }
@@ -164,6 +165,8 @@ struct NovaView: View {
         .onChange(of: store.novaMessages.last?.id) { _, _ in showNewest(proxy) }
         .onChange(of: store.isNovaTyping) { _, _ in showNewest(proxy) }
         .onChange(of: extras) { _, _ in showNewest(proxy) }
+        // Al volver otro día, el saludo del día queda a la vista. Quien subió a leer se queda donde está.
+        .onChange(of: clock.today) { _, _ in if !clock.changedInHand, edges.end <= edges.field + 40 { showNewest(proxy) } }
         .onChange(of: writing) { _, writing in if writing { showNewest(proxy) } }
         .onChange(of: dictating) { _, dictating in if dictating { showNewest(proxy) } }
         // Desde el borde izquierdo se vuelve, como en el resto del iPhone.
@@ -299,7 +302,7 @@ struct NovaView: View {
 
     private var newDay: some View {
         VStack(alignment: .leading, spacing: 16) {
-            DaySeparator(day: Calendar.current.startOfDay(for: NovaResponder.referenceNow))
+            DaySeparator(day: clock.today)
             Text(store.personName.map { "¿En qué te ayudo, \($0)?" } ?? "¿En qué te ayudo?")
                 .font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -378,12 +381,15 @@ struct ConversationDay: Identifiable, Equatable {
 
 private struct DaySeparator: View {
     let day: Date
+    /// Sin esto, con la conversación abierta desde ayer, lo de ayer seguía bajo «Hoy»: nada de lo que recibe cambia.
+    @ObservedObject private var clock = DayClock.shared
 
     var body: some View {
-        Text(ConversationDay.title(day, now: NovaResponder.referenceNow))
+        Text(ConversationDay.title(day, now: clock.today))
             .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
             .frame(maxWidth: .infinity)
             .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("nova.day")
     }
 }
 

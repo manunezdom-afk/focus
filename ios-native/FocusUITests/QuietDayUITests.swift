@@ -119,6 +119,93 @@ final class QuietDayUITests: FocusUITestCase {
         shot("En la noche, con una propuesta para mañana")
     }
 
+    /// El iPhone no cierra Focus en la noche, lo deja en pausa. Al volver en la mañana, todo parte en hoy.
+    func testComingBackAnotherDayEverythingStartsToday() {
+        let calendar = Calendar.current, start = calendar.startOfDay(for: Date())
+        func day(_ days: Int) -> XCUIElement { element("agenda.day.\(Int(calendar.date(byAdding: .day, value: days, to: start)!.timeIntervalSince1970))") }
+        func isShown(_ day: XCUIElement) -> Bool {
+            let shown = NSPredicate { _, _ in day.exists && day.isSelected && self.app.windows.firstMatch.frame.contains(day.frame) }
+            return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: shown, object: nil)], timeout: 15) == .completed || shown.evaluate(with: nil)
+        }
+        func sleepAndWakeUp() {
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.state == .runningBackgroundSuspended)
+            app.activate()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        }
+        /// El número del día que dice Hoy, bajo el saludo.
+        func homeSays(_ days: Int) -> Bool {
+            let number = String(calendar.component(.day, from: calendar.date(byAdding: .day, value: days, to: start)!))
+            let said = NSPredicate { _, _ in self.element("today.date").exists && self.element("today.date").label.filter(\.isNumber) == number }
+            return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: said, object: nil)], timeout: 15) == .completed || said.evaluate(with: nil)
+        }
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=three", "--since-yesterday"]
+        app.launch()
+        XCTAssertTrue(homeSays(-1), "Anoche, hoy era ayer")
+        openTab("Tareas", in: app)
+        XCTAssertTrue(app.staticTexts["Próximamente"].waitForExistence(timeout: 20), app.debugDescription)
+        shot("Tareas, anoche")
+        openTab("Agenda", in: app)
+        XCTAssertTrue(isShown(day(-1)), "Anoche, hoy era ayer")
+        shot("Agenda, anoche")
+        sleepAndWakeUp()
+        XCTAssertTrue(isShown(day(0)), "La agenda sigue en el día de ayer")
+        shot("Agenda, en la mañana")
+        openTab("Tareas", in: app)
+        XCTAssertTrue(app.staticTexts["3 para hoy"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Próximamente"].exists)
+        shot("Tareas, en la mañana")
+        openTab("Hoy", in: app)
+        XCTAssertTrue(homeSays(0), "Hoy sigue diciendo ayer")
+
+        // La conversación: lo de ayer deja de estar bajo «Hoy», y el saludo del día nuevo queda a la vista.
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--hilante-preview=yesterday", "--since-yesterday", "--nova-preview-flow"]
+        app.launch()
+        openConversation(in: app)
+        XCTAssertTrue(app.staticTexts["Este es el último mensaje."].waitForExistence(timeout: 20))
+        func endsWith(_ days: [String]) -> Bool {
+            let said = NSPredicate { _, _ in self.app.staticTexts.matching(identifier: "nova.day").allElementsBoundByIndex.map(\.label).suffix(days.count).elementsEqual(days) }
+            return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: said, object: nil)], timeout: 15) == .completed || said.evaluate(with: nil)
+        }
+        XCTAssertTrue(endsWith(["Hoy"]), "Anoche, lo último era de hoy")
+        sleepAndWakeUp()
+        XCTAssertTrue(endsWith(["Ayer", "Hoy"]), "Lo de anoche sigue bajo «Hoy»")
+        let greeting = app.staticTexts["¿En qué te ayudo?"], field = element("nova.input")
+        let isSeen = NSPredicate { _, _ in greeting.exists && field.exists && greeting.frame.maxY < field.frame.minY - 60 }
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isSeen, object: nil)], timeout: 15) == .completed || isSeen.evaluate(with: nil),
+                      "El saludo quedó tapado por la barra: \(greeting.frame) \(field.frame)")
+        shot("Conversación, en la mañana")
+    }
+
+    /// «Agenda ›» lleva a hoy aunque la agenda haya quedado lejos: en otro día, en otro mes o en los ratos libres.
+    func testTheAgendaLinkAlwaysLandsOnToday() {
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=activities"]
+        app.launch()
+        let link = app.buttons["Ver agenda"], mode = element("agenda.mode")
+        let today = element("agenda.day.\(Int(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970))")
+        func landsOnToday(_ moment: String, line: UInt = #line) {
+            openTab("Hoy", in: app, line: line)
+            XCTAssertTrue(link.waitForExistence(timeout: 20), app.debugDescription, line: line)
+            link.tap()
+            let arrived = NSPredicate { _, _ in today.exists && today.isSelected && self.app.windows.firstMatch.frame.contains(today.frame) }
+            let wait = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: arrived, object: nil)], timeout: 12)
+            shot(moment)
+            XCTAssertTrue(wait == .completed || arrived.evaluate(with: nil), "\(moment): hoy quedó en \(today.exists ? today.frame : .zero)", line: line)
+        }
+        openTab("Agenda", in: app)
+        openDay(11, in: app)
+        landsOnToday("Desde un día lejano")
+        mode.buttons["Mes"].tap()
+        XCTAssertTrue(element("agenda.nextMonth").waitForExistence(timeout: 20))
+        element("agenda.nextMonth").tap()
+        landsOnToday("Desde otro mes")
+        openDay(11, in: app)
+        mode.buttons["Libre"].tap()
+        XCTAssertTrue(element("agenda.free.summary").waitForExistence(timeout: 20))
+        landsOnToday("Desde los ratos libres")
+    }
+
     func testItReadsWellInDarkAndWithLargeText() {
         for (name, arguments) in [("oscuro", ["--appearance=dark"]), ("letra grande", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])] {
             app.terminate()

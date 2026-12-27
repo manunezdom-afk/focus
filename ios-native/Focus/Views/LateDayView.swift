@@ -156,7 +156,7 @@ struct LateDayView: View {
     }
 
     /// Lo que cambia de lugar se va de inmediato y llega cuando lo demás ya se corrió: las que suben pasaban sobre su nombre.
-    private static let makesRoom = AnyTransition.asymmetric(insertion: .page(), removal: .givesItsPlace)
+    private static var makesRoom: AnyTransition { .asymmetric(insertion: .page(), removal: .givesItsPlace) }
 
     private func row(_ item: LateDay.Item, of plan: LateDay, widest: Date?) -> some View {
         let huge = dynamicTypeSize.isAccessibilitySize, isMoved = item.slot.start != item.event.startTime

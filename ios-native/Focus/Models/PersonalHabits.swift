@@ -88,7 +88,7 @@ enum PersonalHabits {
             && event.startTime >= from && event.startTime < today {
             let key = normalized(event.title)
             guard !key.isEmpty else { continue }
-            let daysAgo = calendar.dateComponents([.day], from: calendar.startOfDay(for: event.startTime), to: today).day ?? 0
+            let daysAgo = calendar.days(from: event.startTime, to: today)
             guard daysAgo >= 1 else { continue }
             let weekday = calendar.component(.weekday, from: event.startTime)
             groups["\(weekday)-\(key)", default: []].append(

@@ -11,6 +11,8 @@ private struct TaskPage: Hashable { let filter: TaskFilter, isEmpty: Bool }
 
 struct TareasView: View {
     @ObservedObject private var look = FocusLook.shared
+    /// Lo que decía «Hoy» y «Mañana» seguía igual al volver al otro día.
+    @ObservedObject private var clock = DayClock.shared
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
     @EnvironmentObject private var nav: NavigationCoordinator
@@ -273,9 +275,10 @@ struct TareasView: View {
     @ViewBuilder private func details(_ task: FocusTask) -> some View {
         let isUrgent = task.priority == .alta && !task.done
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 10))
-        if task.dueLabel != nil || isUrgent {
+        let due = task.dueLabel(today: clock.today)
+        if due != nil || isUrgent {
             layout {
-                if let due = task.dueLabel {
+                if let due {
                     Text(due).foregroundStyle(group(task) == 0 && !task.done ? Theme.Colors.danger : Theme.Colors.textSecondary)
                 }
                 if isUrgent {
@@ -304,9 +307,9 @@ struct TareasView: View {
             return 3
         }
         let calendar = Calendar.current
-        if calendar.startOfDay(for: due) < calendar.startOfDay(for: Date()) { return 0 }
+        if calendar.startOfDay(for: due) < clock.today { return 0 }
         if task.dueTime != nil, let dueAt = deadline(task), dueAt < Date() { return 0 }
-        if calendar.isDateInToday(due) { return 1 }
+        if calendar.isDate(due, inSameDayAs: clock.today) { return 1 }
         return 2
     }
 }

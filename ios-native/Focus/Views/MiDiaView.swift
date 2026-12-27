@@ -330,9 +330,10 @@ struct MiDiaView: View {
                 HilantePresentationFixture.install(in: store)
                 // Solo la hora fija de las pruebas. Con la de verdad, en iOS 18 esto no terminaba nunca:
                 // cambiar la hora redibuja la lista, que vuelve a aparecer y la cambia otra vez.
-                if let fixed = NovaResponder.testReferenceDate { homeNow = fixed }
+                if NovaResponder.testReferenceDate != nil { homeNow = NovaResponder.referenceNow }
             }
             #endif
+            .onReturn { homeNow = NovaResponder.referenceNow }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     homeNow = NovaResponder.referenceNow

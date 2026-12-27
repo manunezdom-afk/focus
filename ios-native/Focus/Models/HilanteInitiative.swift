@@ -140,7 +140,7 @@ enum HilanteInitiativePlanner {
         // Va primero: si nadie la responde, los avisos de todos los días se acaban sin que se note.
         for series in endingSeries {
             let subject = series.last.isReminder == true ? "Tus avisos de" : "Tu serie de"
-            let days = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: series.last.startTime)).day ?? 0
+            let days = calendar.days(from: today, to: series.last.startTime)
             let verb = series.last.isReminder == true ? ("terminaron", "terminan") : ("terminó", "termina")
             let when = days < 0 ? "\(verb.0) ayer" : days == 0 ? "\(verb.1) hoy" : days == 1 ? "\(verb.1) mañana"
                 : "\(verb.1) el \(weekdays[calendar.component(.weekday, from: series.last.startTime) - 1])"

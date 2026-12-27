@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CalendarioView: View {
     @ObservedObject private var look = FocusLook.shared
+    @ObservedObject private var clock = DayClock.shared
     /// Semana y Mes muestran lo ocupado; Libre, cuándo hay tiempo y qué cabe. No hay un modo
     /// «Día»: repetía lo de Hoy y lo del día elegido en Semana (pedido del dueño, 23-12-2026).
     enum ViewMode: String, CaseIterable, Identifiable {
@@ -19,7 +20,9 @@ struct CalendarioView: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
     @EnvironmentObject private var nav: NavigationCoordinator
-    @State private var selectedDate: Date = Calendar.current.startOfDay(for: Date())
+    @State private var selectedDate: Date = DayClock.shared.today
+    /// Qué día era hoy la última vez que se miró.
+    @State private var seenToday = DayClock.shared.today
     @State private var viewMode: ViewMode = .week
     @State private var creating: NewEvent?
     @State private var editingEvent: FocusEvent? = nil
@@ -117,12 +120,19 @@ struct CalendarioView: View {
             .onChange(of: nav.pendingCalendarDate, initial: true) { _, pending in
                 guard let pending else { return }
                 let day = Calendar.current.startOfDay(for: pending)
-                let away = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: day).day ?? 0
                 withAnimation(.easeInOut(duration: 0.22)) {
                     selectedDate = day
-                    viewMode = dayOffsets.contains(away) ? .week : .month
+                    viewMode = dayOffsets.contains(daysAway(day)) ? .week : .month
                 }
+                // Llegó por un aviso, en la mañana: ese día manda sobre partir en hoy.
+                seenToday = clock.today
                 nav.pendingCalendarDate = nil
+            }
+            // Con Focus en pausa desde ayer, la agenda seguía en el día de ayer.
+            .onChange(of: clock.today) { _, today in
+                guard seenToday != today else { return }
+                selectedDate = clock.day(showing: selectedDate, whenTodayWas: seenToday)
+                seenToday = today
             }
             }
             .redrawn(for: look)
@@ -158,10 +168,9 @@ struct CalendarioView: View {
         guard let start = now.filter({ before[$0.key] != $0.value }).map(\.value).min() else { return }
         let day = Calendar.current.startOfDay(for: start)
         guard day != selectedDate else { return }
-        let away = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: day).day ?? 0
         withAnimation(.easeInOut(duration: 0.22)) {
             selectedDate = day
-            if viewMode == .week, !dayOffsets.contains(away) { viewMode = .month }
+            if viewMode == .week, !dayOffsets.contains(daysAway(day)) { viewMode = .month }
         }
     }
 
@@ -203,6 +212,7 @@ struct CalendarioView: View {
     private var monthMode: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             MonthGridView(
+                today: clock.today,
                 anchorDate: selectedDate,
                 eventsCount: { eventsCount(for: $0) },
                 isSelected: { Calendar.current.isDate($0, inSameDayAs: selectedDate) },
@@ -246,8 +256,8 @@ struct CalendarioView: View {
     }
 
     private var dayName: String {
-        if Calendar.current.isDateInToday(selectedDate) { return "Hoy" }
-        if Calendar.current.isDateInTomorrow(selectedDate) { return "Mañana" }
+        if daysAway(selectedDate) == 0 { return "Hoy" }
+        if daysAway(selectedDate) == 1 { return "Mañana" }
         return DateFormatters.capitalizeFirst(DateFormatters.weekdayDay.string(from: selectedDate))
     }
 
@@ -331,9 +341,10 @@ struct CalendarioView: View {
                 HStack(spacing: 2) {
                     ForEach(dayOffsets, id: \.self) { offset in
                         let cal = Calendar.current
-                        let date = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: Date())) ?? Date()
+                        let date = cal.date(byAdding: .day, value: offset, to: clock.today) ?? clock.today
                         DayPill(
                             date: date,
+                            isToday: offset == 0,
                             isSelected: cal.isDate(date, inSameDayAs: selectedDate),
                             eventsCount: eventsCount(for: date),
                             space: week
@@ -361,21 +372,19 @@ struct CalendarioView: View {
                 .padding(.vertical, -16)
             }
             .onAppear {
-                proxy.scrollTo(selectedOffset ?? 0, anchor: selectedOffset == nil ? .leading : .center)
+                let away = daysAway(selectedDate), isElsewhere = away != 0 && dayOffsets.contains(away)
+                proxy.scrollTo(isElsewhere ? away : 0, anchor: isElsewhere ? .center : .leading)
             }
-            .onChange(of: selectedDate) { _, _ in
-                guard let selectedOffset else { return }
-                withAnimation(.easeInOut(duration: 0.22)) { proxy.scrollTo(selectedOffset) }
+            // También si vuelve a hoy: con la tira en otra semana, «Hoy» quedaba sin su día a la vista.
+            .onChange(of: selectedDate) { _, day in
+                let away = daysAway(day)
+                guard dayOffsets.contains(away) else { return }
+                withAnimation(.easeInOut(duration: 0.22)) { proxy.scrollTo(away) }
             }
         }
     }
 
-    /// Cuántos días hay hasta el elegido, si no es hoy y está en la tira.
-    private var selectedOffset: Int? {
-        let calendar = Calendar.current
-        let away = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: selectedDate).day ?? 0
-        return away != 0 && dayOffsets.contains(away) ? away : nil
-    }
+    private func daysAway(_ day: Date) -> Int { Calendar.current.days(from: clock.today, to: day) }
 
     private var dayOffsets: [Int] {
         Array(-2...11)
@@ -387,6 +396,7 @@ struct CalendarioView: View {
 
 struct DayPill: View {
     let date: Date
+    let isToday: Bool
     let isSelected: Bool
     let eventsCount: Int
     /// El fondo del elegido es uno solo: se desliza de un día a otro.
@@ -396,7 +406,7 @@ struct DayPill: View {
     @ScaledMetric(relativeTo: .body) private var height = 76.0
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous), isToday = Calendar.current.isDateInToday(date)
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         Button(action: action) {
             VStack(spacing: 5) {
                 Text(DateFormatters.weekdayShort.string(from: date))
@@ -854,6 +864,7 @@ struct NuevoEventoSheet: View {
 /// Grilla mensual simple. 7 columnas (L-D), 5-6 filas. Cada celda muestra
 /// el día y un punto cobalto si hay eventos. Tap cambia `selectedDate`.
 private struct MonthGridView: View {
+    let today: Date
     let anchorDate: Date
     let eventsCount: (Date) -> Int
     let isSelected: (Date) -> Bool
@@ -969,7 +980,7 @@ private struct MonthGridView: View {
         if let day = day {
             let count = eventsCount(day)
             let selected = isSelected(day)
-            let isToday = calendar.isDateInToday(day)
+            let isToday = calendar.isDate(day, inSameDayAs: today)
             Button {
                 // El mes que se ve pasa a ser el del día tocado: sin esto se sumaba dos veces.
                 monthOffset = 0

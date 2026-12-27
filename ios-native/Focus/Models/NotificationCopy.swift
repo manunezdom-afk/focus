@@ -122,9 +122,7 @@ enum NotificationCopy {
     static func dayAndClock(_ date: Date, from fireDate: Date, calendar: Calendar = .current,
                             locale: Locale = .current) -> String {
         let time = atClock(date, locale: locale, timeZone: calendar.timeZone)
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: fireDate),
-                                           to: calendar.startOfDay(for: date)).day ?? 0
-        switch days {
+        switch calendar.days(from: fireDate, to: date) {
         case ...0: return time
         case 1: return "mañana \(time)"
         case 2...6:

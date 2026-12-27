@@ -89,10 +89,10 @@ enum Birthdays {
         for candidate in year...(year + 1) {
             guard let first = calendar.date(from: DateComponents(year: candidate, month: person.month, day: 1)),
                   let length = calendar.range(of: .day, in: .month, for: first)?.count,
-                  let date = calendar.date(from: DateComponents(year: candidate, month: person.month, day: min(person.day, length))), date >= today,
-                  let days = calendar.dateComponents([.day], from: today, to: date).day else { continue }
+                  let date = calendar.date(from: DateComponents(year: candidate, month: person.month, day: min(person.day, length))), date >= today
+            else { continue }
             let age = person.year.map { candidate - $0 }
-            return Next(person: person, date: date, days: days, turning: age.flatMap { (1...120).contains($0) ? $0 : nil })
+            return Next(person: person, date: date, days: calendar.days(from: today, to: date), turning: age.flatMap { (1...120).contains($0) ? $0 : nil })
         }
         return nil
     }

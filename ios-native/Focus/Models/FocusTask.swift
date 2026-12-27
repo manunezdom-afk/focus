@@ -104,18 +104,13 @@ struct FocusTask: Identifiable, Codable, Hashable {
     }
 
     /// "Hoy", "Mañana 09:00", o nil si no tiene fecha.
-    var dueLabel: String? {
+    func dueLabel(today: Date) -> String? {
         guard let dueDate else { return nil }
-        let cal = Calendar.current
-        let isToday = cal.isDateInToday(dueDate)
-        let isTomorrow = cal.isDateInTomorrow(dueDate)
         let dayPart: String
-        if isToday {
-            dayPart = "Hoy"
-        } else if isTomorrow {
-            dayPart = "Mañana"
-        } else {
-            dayPart = DateFormatters.shortDayMonth.string(from: dueDate)
+        switch Calendar.current.days(from: today, to: dueDate) {
+        case 0: dayPart = "Hoy"
+        case 1: dayPart = "Mañana"
+        default: dayPart = DateFormatters.shortDayMonth.string(from: dueDate)
         }
         guard let dueTime else { return dayPart }
         return "\(dayPart) · \(dueTime.formatted(date: .omitted, time: .shortened))"

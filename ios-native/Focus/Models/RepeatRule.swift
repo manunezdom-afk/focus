@@ -96,10 +96,9 @@ struct RepeatRule: Codable, Equatable, Identifiable {
         let first = calendar.startOfDay(for: model.startTime), from = max(calendar.startOfDay(for: start), first)
         let to = min(calendar.startOfDay(for: end), until.map { calendar.startOfDay(for: $0) } ?? .distantFuture)
         guard from <= to else { return [] }
-        func gap(_ from: Date, _ to: Date) -> Int { calendar.dateComponents([.day], from: from, to: to).day ?? 0 }
         // El día en que se adelanta el reloj puede empezar a la 1.
         func day(_ offset: Int) -> Date? { calendar.date(byAdding: .day, value: offset, to: from).map { calendar.startOfDay(for: $0) } }
-        let passed = gap(first, from), count = min(gap(from, to), 800)
+        let passed = calendar.days(from: first, to: from), count = min(calendar.days(from: from, to: to), 800)
         switch every {
         case .days(let step):
             let step = max(1, step)
@@ -158,7 +157,7 @@ struct RepeatRule: Codable, Equatable, Identifiable {
     /// `nil` si no sabe repetirlo así («cada 15 días», el 31 de cada mes).
     func beats(lead: Int, calendar: Calendar = .current) -> [DateComponents]? {
         let alert = model.startTime.addingTimeInterval(-Double(lead) * 60)
-        let before = calendar.dateComponents([.day], from: calendar.startOfDay(for: alert), to: calendar.startOfDay(for: model.startTime)).day ?? 0
+        let before = calendar.days(from: alert, to: model.startTime)
         let time = calendar.dateComponents([.hour, .minute], from: alert)
         func at(weekday: Int? = nil, day: Int? = nil) -> DateComponents {
             DateComponents(day: day, hour: time.hour, minute: time.minute, second: 0, weekday: weekday)
@@ -321,7 +320,7 @@ enum LooseSeries {
             // Seis semanas seguidas o más del mismo día: «todos los martes».
             let days = Dictionary(grouping: group.filter { $0.startTime >= recent }) { calendar.component(.weekday, from: $0.startTime) }.filter { _, dates in
                 let sorted = dates.map { calendar.startOfDay(for: $0.startTime) }.sorted()
-                return sorted.count >= 6 && zip(sorted, sorted.dropFirst()).allSatisfy { calendar.dateComponents([.day], from: $0, to: $1).day == 7 }
+                return sorted.count >= 6 && zip(sorted, sorted.dropFirst()).allSatisfy { calendar.days(from: $0, to: $1) == 7 }
             }
             guard let last = days.values.joined().max(by: { $0.startTime < $1.startTime }), !unwanted.contains(last.id) else { continue }
             add(last, .weekdays(days.keys.sorted(), weeks: 1), days.values.flatMap { $0 })

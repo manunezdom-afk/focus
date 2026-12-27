@@ -22,7 +22,7 @@ struct FocusDeskView: View {
     /// Se arma al cambiar algo, no con cada letra que se escribe en la barra.
     @State private var content: Content?
     @State private var turn = 0
-    @State private var minute = 0
+    @State private var minute = Self.thisMinute
     @State private var movingHour: Choice?
 
     static let top = "desk.top"
@@ -42,6 +42,7 @@ struct FocusDeskView: View {
         var isQuiet: Bool { choices.isEmpty && birthdays.isEmpty && notes.isEmpty }
     }
 
+    private static var thisMinute: Int { Int(NovaResponder.referenceNow.timeIntervalSince1970 / 60) }
     private var key: DeskKey { DeskKey(store, memories: memory.activeMemories, minute: minute) }
 
     private var showsFeedback: Bool {
@@ -80,11 +81,14 @@ struct FocusDeskView: View {
             if next != self.content { self.content = next }
         }
         .onChange(of: content.isQuiet, initial: true) { _, quiet in onOffering(quiet) }
+        // Lo que se propone depende de la hora: se vuelve a mirar al llegar a la pestaña y a cada minuto. Volver después de
+        // un rato mostraba primero lo de antes, con ratos que ya habían pasado.
+        .onAppear { minute = Self.thisMinute }
+        .onReturn { minute = Self.thisMinute }
         .task {
-            // Lo que se propone depende de la hora: al pasar, se vuelve a mirar.
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
-                minute += 1
+                minute = Self.thisMinute
             }
         }
         .modifier(OtherTimeSheet(choice: $movingHour) { choice, slot in resolve(choice, accepting: true, at: slot) })

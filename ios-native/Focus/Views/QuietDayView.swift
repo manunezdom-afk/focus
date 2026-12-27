@@ -68,7 +68,7 @@ struct QuietDayView: View {
         .onChange(of: DeskKey(store, memories: memory.activeMemories, minute: Int(now.timeIntervalSince1970 / 60)), initial: true) { _, _ in
             let next = make()
             guard next != self.content else { return }
-            withAnimation(reduceMotion || self.content == nil ? nil : .easeOut(duration: 0.22)) { self.content = next }
+            withAnimation(reduceMotion || Returning.isOn || self.content == nil ? nil : .easeOut(duration: 0.22)) { self.content = next }
         }
     }
 

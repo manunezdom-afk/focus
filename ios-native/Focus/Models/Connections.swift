@@ -252,7 +252,7 @@ struct ConnectedQuestion {
         guard item.isTask else { return score }
         if let due = item.date, namesMonth(of: due, calendar) { score += 5 }
         // Lo que venció hace meses y nadie marcó no es urgente: es ruido. Solo va si lo nombran.
-        let near = item.date.map { calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: $0)).day ?? 0 }
+        let near = item.date.map { calendar.days(from: now, to: $0) }
         let asked = asksForPlans || mentions.contains(item.source)
         switch near {
         case .some(0): score += asked ? 4 : 1
@@ -277,7 +277,7 @@ struct ConnectedQuestion {
     /// Días que separan una fecha de hoy, sin importar para qué lado.
     static func distance(_ date: Date?, _ now: Date, _ calendar: Calendar) -> Int {
         guard let date else { return .max }
-        return abs(calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? .max)
+        return abs(calendar.days(from: now, to: date))
     }
 
     /// «¿Y la segunda?», «resúmelo»: sigue hablando de lo mismo. Un «gracias» o un pedido nuevo, no.

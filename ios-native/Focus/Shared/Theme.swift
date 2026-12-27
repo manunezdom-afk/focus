@@ -487,9 +487,9 @@ extension AnyTransition {
     static var givesItsPlace: AnyTransition { .asymmetric(insertion: .opacity, removal: .opacity.animation(nil)) }
 
     /// Una página que cambia por otra en el mismo lugar: la que estaba se va primero y la nueva llega después. Con las dos
-    /// a la vez, sus letras se cruzaban.
+    /// a la vez, sus letras se cruzaban. Al volver a la app, la nueva ya está puesta.
     static func page(from arrival: AnyTransition = .identity) -> AnyTransition {
-        .asymmetric(insertion: arrival.combined(with: .opacity.animation(.easeOut(duration: 0.24).delay(0.1))),
+        .asymmetric(insertion: Returning.isOn ? .identity : arrival.combined(with: .opacity.animation(.easeOut(duration: 0.24).delay(0.1))),
                     removal: .opacity.animation(.easeOut(duration: 0.12)))
     }
 }
@@ -523,30 +523,44 @@ extension View {
 
     /// Lo mismo que `.transition(.page())`, para las páginas de una hoja. `arrives` es falso en la primera: llega con la hoja.
     func turnedPage<ID: Hashable>(_ id: ID, arrives: Bool, from shift: CGFloat = 0) -> some View {
-        modifier(TurnedPage(arrives: arrives, shift: shift))
+        modifier(TurnedPage(arrives: arrives && !Returning.isOn, shift: shift))
             .id(id)
             .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.12))))
     }
 }
 
 /// Lo que cambia por otra cosa en el mismo lugar, cada vez que cambia `id`: lo que estaba se va primero y lo nuevo llega
-/// después. Lo primero que se ve no se anima: llega con su pantalla.
+/// después. Lo primero que se ve no se anima: llega con su pantalla. Al volver a la app tampoco: se escribe en la misma
+/// página. Con una nueva, iOS dejaba la vieja encima hasta terminar de abrirse.
 struct Turning<ID: Hashable, Content: View>: View {
     private let id: ID
     private let content: Content
-    @State private var first: ID
-    @State private var hasTurned = false
+    @State private var pages: Pages
+
+    /// Cuántas veces dio vuelta la página. Se cuenta al dibujar y con la misma `id` da siempre lo mismo.
+    private final class Pages {
+        private var last: ID
+        private var count = 0
+
+        init(_ first: ID) { last = first }
+
+        func number(for id: ID) -> Int {
+            guard id != last else { return count }
+            last = id
+            if !Returning.isOn { count += 1 }
+            return count
+        }
+    }
 
     init(_ id: ID, @ViewBuilder content: () -> Content) {
         self.id = id
         self.content = content()
-        _first = State(initialValue: id)
+        _pages = State(initialValue: Pages(id))
     }
 
     var body: some View {
-        content
-            .turnedPage(id, arrives: hasTurned || id != first)
-            .onChange(of: id) { hasTurned = true }
+        let page = pages.number(for: id)
+        content.turnedPage(page, arrives: page > 0)
     }
 }
 

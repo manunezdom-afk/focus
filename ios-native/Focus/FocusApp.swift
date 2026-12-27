@@ -167,6 +167,8 @@ struct FocusApp: App {
             }
             // Un toque en un widget: el sistema entrega el enlace solo a Focus.
             .onOpenURL { DeepLinkInbox.shared.receive($0) }
+            // Una respuesta de anoche ya no está en Hoy al abrir.
+            .onReturn { dataStore.refreshHomeReply() }
             // Al reactivarse la app, renovar el token si está por expirar.
             // Antes el refresh solo corría en AuthStore.init() → una sesión
             // viva > TTL del token quedaba con token muerto y Nova caía al

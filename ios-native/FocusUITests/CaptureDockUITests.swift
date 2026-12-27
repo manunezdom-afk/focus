@@ -76,6 +76,22 @@ final class CaptureDockUITests: FocusUITestCase {
         screenshot("Agenda, respuesta cerrada")
     }
 
+    /// Lo mismo desde un día del final de la tira: además de decir «Hoy», el día elegido queda a la vista.
+    func testAskingFromAFarAwayDayBringsTheDayIntoView() {
+        launch(["--home-preview=activities"])
+        tab("Agenda")
+        openDay(11, in: app)
+        input.tap()
+        input.typeText("Hoy tengo fútbol a las 21:00")
+        element("capture.send").tap()
+        XCTAssertTrue(element("capture.result").waitForExistence(timeout: 30), app.debugDescription)
+        let today = day(0), screen = app.windows.firstMatch.frame
+        let arrived = NSPredicate { _, _ in today.isSelected && screen.contains(today.frame) }
+        let wait = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: arrived, object: nil)], timeout: 12)
+        screenshot("Agenda, de un día lejano a hoy")
+        XCTAssertTrue(wait == .completed || arrived.evaluate(with: nil), "Hoy quedó en \(today.frame)")
+    }
+
     func testAskingFromTasksAnswersThereAndTheDraftFollowsTheTabs() {
         launch(["--home-preview=three", "--appearance=dark"])
         tab("Tareas")

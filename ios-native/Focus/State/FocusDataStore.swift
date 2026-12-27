@@ -459,6 +459,8 @@ enum NovaResponder {
     /// suites en la tarde flipaba horas a PM y las volvía flaky. Fijar este
     /// reloj a una hora de mañana las hace deterministas. Resetear tras usar.
     nonisolated(unsafe) static var testReferenceDate: Date?
+    /// QA: como si Focus siguiera abierto desde ayer, hasta que se sale y se vuelve.
+    nonisolated(unsafe) static var testDelay: TimeInterval = CommandLine.arguments.contains("--since-yesterday") ? -86_400 : 0
     nonisolated(unsafe) static var testTimeZone: TimeZone?
     #endif
 
@@ -468,7 +470,7 @@ enum NovaResponder {
     /// simulador. Producción RELEASE nunca ve el override.
     static var referenceNow: Date {
         #if DEBUG
-        return testReferenceDate ?? Date()
+        return (testReferenceDate ?? Date()).addingTimeInterval(testDelay)
         #else
         return Date()
         #endif
@@ -1771,9 +1773,7 @@ enum NovaResponder {
             if lower.contains("hoy") {
                 // Compute offset: cuántos días entre lastDate y hoy.
                 if let lastDate = context.lastDate {
-                    let cal = Calendar.current
-                    let comps = cal.dateComponents([.day], from: cal.startOfDay(for: lastDate), to: cal.startOfDay(for: Date()))
-                    let offset = comps.day ?? 0
+                    let offset = Calendar.current.days(from: lastDate, to: Date())
                     if offset != 0 {
                         return .correctLastEvent(modifier: .shiftDays(offset: offset))
                     }
@@ -8252,7 +8252,7 @@ final class FocusDataStore: ObservableObject {
     /// Las pruebas que vienen hasta ese día y los ratos que faltan para estudiarlas.
     func studyPlan(until day: Date, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> (exams: [FocusEvent], blocks: [StudyPlan.Block]) {
         let agenda = agendaWithSystemEvents, about = aboutMe
-        let ahead = max(calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: day)).day ?? 0, 0)
+        let ahead = max(calendar.days(from: now, to: day), 0)
         let exams = StudyPlan.exams(in: agenda, now: now, days: ahead, calendar: calendar)
         guard !exams.isEmpty else { return ([], []) }
         let days = FreeTime.days(events: agenda, tasks: [], about: about, now: now, calendar: calendar, count: min(ahead + 1, 15))
@@ -11577,8 +11577,7 @@ final class FocusDataStore: ObservableObject {
                 guard let dueDate else { return .hoy }
                 let cal = Calendar.current
                 if cal.isDateInToday(dueDate) { return .hoy }
-                if let diff = cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: dueDate)).day,
-                   diff >= 1 && diff <= 7 { return .semana }
+                if (1...7).contains(cal.days(from: Date(), to: dueDate)) { return .semana }
                 return .algunDia
             }()
             let dateOnly = dueDate.map { Calendar.current.startOfDay(for: $0) }

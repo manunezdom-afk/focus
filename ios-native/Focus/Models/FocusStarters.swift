@@ -174,7 +174,7 @@ enum FocusStarterPlanner {
 
     /// «hoy», «mañana», «el viernes» o «el 3 de enero».
     static func dayName(_ date: Date, now: Date, calendar: Calendar) -> String {
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+        let days = calendar.days(from: now, to: date)
         if days == 0 { return "hoy" }
         if days == 1 { return "mañana" }
         let names = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
