@@ -80,7 +80,16 @@ class FocusUITestCase: XCTestCase {
         XCTAssertTrue(gear.waitForExistence(timeout: 30), "Falta el engranaje", line: line)
         gear.tap()
         XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 20), "No se abrió Ajustes", line: line)
-        if let page { openRow(page, in: app, line: line) }
+        guard let page else { return }
+        openRow(page, in: app, line: line)
+        // Recién encendido, el simulador a veces pierde un toque, y la prueba seguía buscando en la página equivocada.
+        let close = app.buttons["settings.close"], row = app.buttons[page]
+        var waits = 0
+        while waits < 16, close.exists { waits += 1; Thread.sleep(forTimeInterval: 0.25) }
+        if waits == 16, close.exists, row.isHittable {
+            NSLog("BARRA toque perdido en %@", page)
+            row.tap()
+        }
     }
 
     /// Toca una fila de Ajustes, a la vista entera y quieta: con la lista en movimiento un toque solo la detiene.
@@ -230,6 +239,16 @@ final class FocusCoreFlowTests: FocusUITestCase {
         let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"),
                                                  object: element)
         return XCTWaiter.wait(for: [hittable], timeout: timeout) == .completed
+    }
+
+    /// El teclado de la bienvenida sube solo, medio segundo después: un toque apuntado antes de eso caía en una tecla.
+    private func skipName(line: UInt = #line) {
+        let skip = element("onboarding.name.skip")
+        XCTAssertTrue(skip.waitForExistence(timeout: 20), line: line)
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        var last = skip.frame
+        for _ in 1...20 { Thread.sleep(forTimeInterval: 0.25); if skip.frame == last { break }; last = skip.frame }
+        skip.tap()
     }
 
     private func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval = 20) -> Bool {
@@ -640,8 +659,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding", "--city-preview=Valdivia, Chile"]
         app.launch()
-        XCTAssertTrue(element("onboarding.name.skip").waitForExistence(timeout: 20))
-        element("onboarding.name.skip").tap()
+        skipName()
         XCTAssertTrue(waitUntilHittable(element("onboarding.skip")))
         element("onboarding.skip").tap()
         XCTAssertTrue(waitUntilHittable(element("onboarding.calendar.skip")))
@@ -674,8 +692,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
 
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding", "--city-preview=denied"]
         app.launch()
-        XCTAssertTrue(element("onboarding.name.skip").waitForExistence(timeout: 20))
-        element("onboarding.name.skip").tap()
+        skipName()
         XCTAssertTrue(waitUntilHittable(element("onboarding.skip")))
         element("onboarding.skip").tap()
         XCTAssertTrue(waitUntilHittable(element("onboarding.calendar.skip")))
@@ -761,8 +778,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding"]
         app.launch()
-        XCTAssertTrue(element("onboarding.name.skip").waitForExistence(timeout: 20))
-        element("onboarding.name.skip").tap()
+        skipName()
         // «Saltar» pasa por alto la explicación, no la oferta del calendario.
         XCTAssertTrue(waitUntilHittable(element("onboarding.skip")))
         element("onboarding.skip").tap()
@@ -787,8 +803,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--onboarding", "--calendar-preview"]
         app.launch()
-        XCTAssertTrue(element("onboarding.name.skip").waitForExistence(timeout: 20))
-        element("onboarding.name.skip").tap()
+        skipName()
         XCTAssertTrue(waitUntilHittable(element("onboarding.skip")))
         element("onboarding.skip").tap()
         XCTAssertTrue(waitUntilHittable(element("onboarding.calendar.connect")))

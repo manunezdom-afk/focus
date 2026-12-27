@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 114, note: "Cada día nuevo, las pestañas parten desde arriba y el saludo de la conversación queda a la vista."),
         Release(build: 113, note: "Al abrir Focus en un día nuevo, la agenda, las tareas y la conversación parten en hoy."),
         Release(build: 112, note: "Con letra grande o en un iPhone chico, los nombres se leen enteros. Y en Hoy, el lugar y el aviso quedan alineados."),
         Release(build: 111, note: "Las horas que escribe Focus siguen el reloj de tu iPhone. Y en Agenda, los nombres largos se leen enteros."),

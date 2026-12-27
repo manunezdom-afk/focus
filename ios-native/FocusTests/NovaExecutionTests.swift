@@ -314,6 +314,34 @@ final class NovaExecutionTests: XCTestCase {
         XCTAssertEqual(days[1].lines[0].section, .entrenamiento)
     }
 
+    /// Un plan que quedó por revisar en la noche: en la mañana, su «mañana» ya es hoy.
+    func testAPlanLeftOvernightSaysTheDayItIs() throws {
+        let store = store(), today = NovaTimeFormatter.parseISODate("2027-09-15")!, at = today.addingTimeInterval(15 * 3600)
+        NovaResponder.testReferenceDate = today.addingTimeInterval(-2 * 3600)
+        let meeting = FocusEvent(title: "Reunión de equipo", startTime: at, endTime: at.addingTimeInterval(3600), section: .reunion)
+        XCTAssertTrue(store.addEvent(meeting))
+        store.receiveNovaResult(response([], mode: .proposal, proposed: [.editEvent(id: meeting.id.uuidString, updates: BackendEventUpdates(title: nil,
+            timeString: "16:30", endTimeString: nil, dateString: nil, location: nil, reminderOffsets: nil, reminderNotes: nil))]), userText: "Muéveme la reunión")
+        func line() -> ProposalLine? { store.novaPendingProposal?.lines.first }
+        XCTAssertEqual(line()?.detail, "Antes: mañana \(NotificationCopy.atClock(at))")
+
+        NovaResponder.testReferenceDate = today.addingTimeInterval(8 * 3600)
+        store.refreshProposalDays()
+        XCTAssertEqual(line()?.detail, "Antes: hoy \(NotificationCopy.atClock(at))")
+        XCTAssertEqual(store.events.first?.startTime, at, "Leerlo de nuevo no cambia nada")
+        store.confirmNovaProposal()
+        XCTAssertNil(store.novaPendingProposal)
+        XCTAssertEqual(store.events.first?.startTime, today.addingTimeInterval(16.5 * 3600), "Se aplica igual que anoche")
+
+        // Lo que mientras tanto se borró en la web se sigue nombrando igual.
+        let bank = FocusTask(title: "Llamar al banco", dueDate: today)
+        XCTAssertTrue(store.addTask(bank))
+        store.receiveNovaResult(response([.deleteTask(id: bank.id.uuidString)], requestID: "bank"), userText: "Borra lo del banco")
+        store.tasks = []
+        store.refreshProposalDays()
+        XCTAssertEqual(line()?.title, "Llamar al banco")
+    }
+
     func testDestructiveResponseNeedsConfirmationAndUsesActualItemLabel() {
         let store = store()
         store.receiveNovaResult(response([event()]), userText: "dentista a las 11")

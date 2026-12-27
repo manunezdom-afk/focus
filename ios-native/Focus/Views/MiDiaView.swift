@@ -334,6 +334,7 @@ struct MiDiaView: View {
             }
             #endif
             .onReturn { homeNow = NovaResponder.referenceNow }
+            .startsNewDays(at: Self.top, in: proxy)
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     homeNow = NovaResponder.referenceNow

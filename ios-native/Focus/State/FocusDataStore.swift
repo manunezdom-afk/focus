@@ -7728,10 +7728,11 @@ final class FocusDataStore: ObservableObject {
         return !hilanteInitiatives.contains { $0.messageID == last.id }
     }
 
-    func refreshHilanteInitiativesIfAutomatic() {
+    /// `returning`: al volver a Focus, antes de que se dibuje. Solo lo que se ve; pedir mensajes nuevos espera a `active`.
+    func refreshHilanteInitiativesIfAutomatic(returning: Bool = false) {
         guard Self.hilanteInitiativeRunsAutomatically else { return }
         repairGenericEventSectionsOnce()
-        refreshDayNotes()
+        if !returning { refreshDayNotes() } else if dayNotesOn { writeDueDayNotes(returning: true) }
         refreshHilanteInitiatives()
     }
 
@@ -7804,20 +7805,23 @@ final class FocusDataStore: ObservableObject {
 
     /// Pasa a la conversación los mensajes cuya hora ya llegó. Si hay una pregunta
     /// o una propuesta esperando respuesta, espera, salvo que la persona haya
-    /// tocado el aviso: entonces quiere contestar a ese mensaje.
-    func writeDueDayNotes(now: Date = NovaResponder.referenceNow, opening opened: UUID? = nil) {
+    /// tocado el aviso: entonces quiere contestar a ese mensaje. Al volver (`returning`) todavía no se sabe si tocó uno: se
+    /// escribe solo lo que va al final. Descartar uno viejo, o ponerlo entre lo ya dicho, espera a saberlo.
+    func writeDueDayNotes(now: Date = NovaResponder.referenceNow, opening opened: UUID? = nil, returning: Bool = false) {
         guard opened != nil || (!isNovaTyping && novaPendingProposal == nil && !chatAwaitsAnAnswer(now: now)) else { return }
         var book = dayNotes, conversation = novaMessages
         for note in dayNotes.notes where note.status == .scheduled && (note.at <= now || note.id == opened) {
             guard let index = book.notes.firstIndex(where: { $0.id == note.id }) else { continue }
-            guard note.id == opened || (note.stillApplies(to: events) && now.timeIntervalSince(note.at) < 36 * 3600) else {
+            let applies = note.id == opened || (note.stillApplies(to: events) && now.timeIntervalSince(note.at) < 36 * 3600)
+            let position = note.id == opened ? conversation.endIndex
+                : conversation.firstIndex { $0.timestamp > note.at } ?? conversation.endIndex
+            if returning, !applies || position < conversation.endIndex { continue }
+            guard applies else {
                 book.notes.remove(at: index)
                 continue
             }
             book.notes[index].status = .unread
             guard !conversation.contains(where: { $0.id == note.id }) else { continue }
-            let position = note.id == opened ? conversation.endIndex
-                : conversation.firstIndex { $0.timestamp > note.at } ?? conversation.endIndex
             conversation.insert(NovaMessage(id: note.id, role: .nova, content: note.text, timestamp: note.at, source: note.source), at: position)
         }
         guard book != dayNotes else { return }
@@ -11022,6 +11026,16 @@ final class FocusDataStore: ObservableObject {
             }
             return ProposalLine(id: index, kind: .other, title: novaActionLabel(action))
         }
+    }
+
+    /// Un plan que quedó por revisar anoche se lee con los días de hoy: su «hoy» ya es ayer. Lo que mientras tanto se borró
+    /// en otra parte se sigue nombrando igual; al aplicar se avisa que cambió.
+    func refreshProposalDays() {
+        guard let proposal = novaPendingProposal, !proposal.lines.isEmpty else { return }
+        let deletions = proposal.localDeletionActions
+        let actions = proposal.actions.isEmpty ? deletions.keys.sorted().compactMap { deletions[$0] } : proposal.actions
+        let lines = zip(proposal.lines, proposalLines(for: actions)).map { $0.title == $1.title ? $1 : $0 }
+        if lines != proposal.lines { novaPendingProposal?.lines = lines }
     }
 
     private func reviewedEvents(for actions: [BackendAction]) -> [FocusEvent] {

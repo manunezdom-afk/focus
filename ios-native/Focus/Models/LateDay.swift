@@ -299,7 +299,7 @@ extension LateDay {
     }
 
     /// Bajo el nombre de cada una.
-    func caption(_ item: Item) -> String {
+    func caption(_ item: Item, calendar: Calendar = .current) -> String {
         // «1 h 30 min» no se parte entre dos líneas.
         let length = item.event.knownEnd == nil ? "" : " · " + FreeTime.length(item.minutes).replacingOccurrences(of: " ", with: "\u{00A0}")
         let at = FocusSession.at(item.event.startTime)
@@ -307,7 +307,7 @@ extension LateDay {
         case .moves(let slot): return (slot.start < midnight ? "Antes a \(at)" : "Era hoy a \(at)") + length
         case .stays: return (item.isBehind ? "En curso" : item.isFixed ? "A su hora" : "Sigue igual") + length
         case .repeats(let day):
-            return "\(day < midnight.addingTimeInterval(86_400) ? "Mañana" : "El " + DateFormatters.weekdayDay.string(from: day).lowercased()) te toca otra vez"
+            return "\(calendar.isDate(day, inSameDayAs: midnight) ? "Mañana" : "El " + DateFormatters.weekdayDay.string(from: day).lowercased()) te toca otra vez"
         case .homeless: return "No encontré un rato esta semana"
         case .left: return "Era a \(at)"
         case .done: return "Hecha"

@@ -240,6 +240,41 @@ final class DayNotesTests: XCTestCase {
         XCTAssertEqual(store.dayNotes.notes[0].status, .read)
     }
 
+    private func storeWithAMessage(at time: Date) -> FocusDataStore {
+        let store = makeStore()
+        store.updateSettings { $0.dayNotesEnabled = true }
+        store.receiveDayNotes([DayNoteDraft(moment: "m1", kind: "dato", text: "La feria del libro abre a las 10:00.", eventId: nil)],
+                              moments: [.init(id: "m1", at: time)], now: date(10, 8), calendar: calendar)
+        return store
+    }
+
+    /// Al volver a Focus, el mensaje de la mañana está desde el primer dibujo.
+    func testComingBackTheMessageIsAlreadyThere() {
+        let store = storeWithAMessage(at: date(10, 11))
+        store.writeDueDayNotes(now: date(10, 11, 30), returning: true)
+        XCTAssertEqual(store.dayNotes.notes.map(\.status), [.unread])
+        XCTAssertEqual(store.novaMessages.map(\.id), store.dayNotes.notes.map(\.id))
+    }
+
+    /// Uno de hace dos días ya no se escribe solo. Quien toca justo ese aviso lo quiere leer igual.
+    func testComingBackAnOldMessageWaitsForItsAlert() {
+        let store = storeWithAMessage(at: date(10, 11))
+        store.writeDueDayNotes(now: date(12, 11), returning: true)
+        XCTAssertTrue(store.novaMessages.isEmpty)
+        store.openDayNote(store.dayNotes.notes[0].id)
+        XCTAssertEqual(store.novaMessages.map(\.id), store.dayNotes.notes.map(\.id))
+        XCTAssertEqual(store.dayNotes.notes[0].status, .read)
+    }
+
+    func testComingBackAMessageIsNotTuckedBetweenOthers() {
+        let store = storeWithAMessage(at: date(10, 11))
+        store.novaMessages = [NovaMessage(role: .user, content: "Gracias", timestamp: date(10, 11, 5))]
+        store.writeDueDayNotes(now: date(10, 11, 30), returning: true)
+        XCTAssertEqual(store.novaMessages.count, 1)
+        store.openDayNote(store.dayNotes.notes[0].id)
+        XCTAssertEqual(store.novaMessages.last?.id, store.dayNotes.notes[0].id, "Al tocar su aviso queda al final")
+    }
+
     func testAMessageAboutAnActivityThatMovedIsNotWritten() throws {
         let store = makeStore()
         store.updateSettings { $0.dayNotesEnabled = true }

@@ -49,6 +49,7 @@ struct CalendarioView: View {
     }
 
     private static let day = "agenda.day"
+    private static let top = "agenda.top"
     @Namespace private var week
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -67,6 +68,7 @@ struct CalendarioView: View {
                                 .accessibilityIdentifier("agenda.saveError")
                         }
                         FocusPageIntro(title: "Agenda", subtitle: viewMode == .free ? "Tu tiempo libre" : monthYearLabel)
+                            .id(Self.top)
                             .padding(.horizontal, Theme.Spacing.xl)
 
                         modePicker
@@ -134,6 +136,7 @@ struct CalendarioView: View {
                 selectedDate = clock.day(showing: selectedDate, whenTodayWas: seenToday)
                 seenToday = today
             }
+            .startsNewDays(at: Self.top, in: proxy)
             }
             .redrawn(for: look)
         }

@@ -73,6 +73,32 @@ extension View {
     }
 }
 
+/// Un día nuevo parte arriba, en el saludo o el título: quien había bajado en la noche abría Focus en la mitad de la lista.
+/// Al volver el mismo día, o si cambió con Focus en la mano, cada lista queda donde la dejó.
+private struct NewDayOnTop<ID: Hashable>: ViewModifier {
+    @ObservedObject private var clock = DayClock.shared
+    let top: ID, proxy: ScrollViewProxy
+
+    func body(content: Content) -> some View {
+        content.onChange(of: clock.today) { _, _ in
+            guard !clock.changedInHand else { return }
+            goUp()
+            // Lo del día nuevo todavía no tiene su tamaño: se repite ya medido.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(60))
+                goUp()
+            }
+        }
+    }
+
+    /// Anclado abajo, lo primero de la lista queda en su lugar de siempre, con el aire que lleva encima.
+    private func goUp() { proxy.scrollTo(top, anchor: .bottom) }
+}
+
+extension View {
+    func startsNewDays(at top: some Hashable, in proxy: ScrollViewProxy) -> some View { modifier(NewDayOnTop(top: top, proxy: proxy)) }
+}
+
 extension Calendar {
     /// Cuántos días hay de una fecha a otra, sin mirar la hora. Contar días de 24 horas fallaba donde la hora cambia a
     /// medianoche, como en Chile: ese domingo parte a la 1, y el lunes quedaba a «0 días», o sea, «hoy».

@@ -67,6 +67,7 @@ struct NovaView: View {
                 .onChange(of: nav.novaOpenings) { _, _ in
                     if !nav.conversing { withAnimation(turning) { proxy.scrollTo(FocusDeskView.top, anchor: .top) } }
                 }
+                .startsNewDays(at: FocusDeskView.top, in: proxy)
                 .onChange(of: nav.errandOpenings, initial: true) { _, openings in
                     guard openings > 0 else { return }
                     (path, showMemory, showQuestions) = ([], false, false)
@@ -165,8 +166,10 @@ struct NovaView: View {
         .onChange(of: store.novaMessages.last?.id) { _, _ in showNewest(proxy) }
         .onChange(of: store.isNovaTyping) { _, _ in showNewest(proxy) }
         .onChange(of: extras) { _, _ in showNewest(proxy) }
-        // Al volver otro día, el saludo del día queda a la vista. Quien subió a leer se queda donde está.
-        .onChange(of: clock.today) { _, _ in if !clock.changedInHand, edges.end <= edges.field + 40 { showNewest(proxy) } }
+        // Al volver otro día, el saludo del día queda a la vista. Quien subió a leer se queda donde está: eso se mira
+        // al salir, porque al volver el saludo nuevo ya corrió el final.
+        .onChange(of: scenePhase) { _, phase in if phase == .background { edges.leftAtEnd = edges.isAtEnd } }
+        .onChange(of: clock.today) { _, _ in if !clock.changedInHand, edges.leftAtEnd { showNewest(proxy) } }
         .onChange(of: writing) { _, writing in if writing { showNewest(proxy) } }
         .onChange(of: dictating) { _, dictating in if dictating { showNewest(proxy) } }
         // Desde el borde izquierdo se vuelve, como en el resto del iPhone.
@@ -208,7 +211,7 @@ struct NovaView: View {
         // El campo crece hacia arriba con cada renglón y tapaba lo que se está
         // respondiendo. Quien subió a leer se queda donde está.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
-            let wasAtEnd = edges.end <= edges.field + 40
+            let wasAtEnd = edges.isAtEnd
             edges.field = top
             if nav.conversing, wasAtEnd, writing || dictating { showNewest(proxy) }
         }
@@ -272,7 +275,12 @@ struct NovaView: View {
 
     /// Dónde termina la conversación y dónde empieza el campo. Cambian con cada cuadro al
     /// deslizar y nada se dibuja con ellos: por eso no son estado.
-    private final class Edges { var end = CGFloat.zero, field = CGFloat.infinity }
+    private final class Edges {
+        var end = CGFloat.zero, field = CGFloat.infinity
+        /// Si se estaba viendo lo último cuando la persona salió de Focus.
+        var leftAtEnd = true
+        var isAtEnd: Bool { end <= field + 40 }
+    }
 
     private func showNewest(_ proxy: ScrollViewProxy) {
         proxy.scrollTo(Self.end, anchor: .bottom)
@@ -613,6 +621,7 @@ private struct ProposalPlanView: View {
     /// Lo secundario del plan, legible sobre la tarjeta en claro y en oscuro.
     static let quiet = Theme.Colors.textPrimary.opacity(0.9)
     let days: [ProposalDay]
+    let today: Date
     /// Las horas van en una columna tan ancha como la más larga: «10:00 p. m.» ocupa el doble que «16:00».
     private var widestHour: String? {
         days.flatMap(\.lines).flatMap { [$0.start, $0.end].compactMap { $0 } }.map { NotificationCopy.clock($0) }.max { $0.count < $1.count }
@@ -622,7 +631,7 @@ private struct ProposalPlanView: View {
         VStack(alignment: .leading, spacing: 18) {
             ForEach(days) { day in
                 VStack(alignment: .leading, spacing: 12) {
-                    if let heading = day.heading(among: days, now: NovaResponder.referenceNow) {
+                    if let heading = day.heading(among: days, now: today) {
                         Text(heading)
                             .font(.footnote.weight(.semibold)).foregroundStyle(Self.quiet)
                             .accessibilityAddTraits(.isHeader)
@@ -1074,6 +1083,8 @@ struct NovaCaptureField: View {
 /// Mismo estado de progreso, propuesta y recuperación en ambas superficies.
 struct NovaFeedbackView: View {
     @EnvironmentObject private var store: FocusDataStore
+    /// Una propuesta o un mensaje de ayer se va solo, y un plan dice «hoy» del día que es.
+    @ObservedObject private var clock = DayClock.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -1132,7 +1143,7 @@ struct NovaFeedbackView: View {
                             }
                         }
                     } else {
-                        ProposalPlanView(days: ProposalDay.group(proposal.lines))
+                        ProposalPlanView(days: ProposalDay.group(proposal.lines), today: clock.today)
                     }
                     proposalControls
                 }

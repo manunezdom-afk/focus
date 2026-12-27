@@ -167,8 +167,14 @@ struct FocusApp: App {
             }
             // Un toque en un widget: el sistema entrega el enlace solo a Focus.
             .onOpenURL { DeepLinkInbox.shared.receive($0) }
-            // Una respuesta de anoche ya no está en Hoy al abrir.
-            .onReturn { dataStore.refreshHomeReply() }
+            // Lo que cambió con Focus en pausa ya se ve al abrir: lo marcado en un widget, el mensaje de la mañana, la propuesta
+            // de hoy. Al esperar a `active`, lo de anoche se alcanzaba a ver y lo nuevo llegaba después, empujando lo demás.
+            .onReturn {
+                dataStore.applyOutsideMarks()
+                dataStore.refreshHomeReply()
+                dataStore.refreshHilanteInitiativesIfAutomatic(returning: true)
+            }
+            .onReceive(DayClock.shared.$today.dropFirst()) { _ in dataStore.refreshProposalDays() }
             // Al reactivarse la app, renovar el token si está por expirar.
             // Antes el refresh solo corría en AuthStore.init() → una sesión
             // viva > TTL del token quedaba con token muerto y Nova caía al

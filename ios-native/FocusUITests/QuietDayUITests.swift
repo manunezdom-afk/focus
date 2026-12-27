@@ -176,6 +176,98 @@ final class QuietDayUITests: FocusUITestCase {
         XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isSeen, object: nil)], timeout: 15) == .completed || isSeen.evaluate(with: nil),
                       "El saludo quedó tapado por la barra: \(greeting.frame) \(field.frame)")
         shot("Conversación, en la mañana")
+
+        // Quien subió a leer lo de antes vuelve a donde estaba.
+        app.terminate()
+        app.launch()
+        openConversation(in: app)
+        let newest = app.staticTexts["Este es el último mensaje."]
+        XCTAssertTrue(newest.waitForExistence(timeout: 20))
+        app.swipeDown(velocity: .fast)
+        let isBelow = NSPredicate { _, _ in newest.exists && field.exists && newest.frame.minY > field.frame.maxY }
+        func staysBelow() -> Bool {
+            XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isBelow, object: nil)], timeout: 15) == .completed || isBelow.evaluate(with: nil)
+        }
+        XCTAssertTrue(staysBelow(), "No subió: \(newest.frame) \(field.frame)")
+        sleepAndWakeUp()
+        XCTAssertTrue(endsWith(["Ayer", "Hoy"]), "Lo de anoche sigue bajo «Hoy»")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(staysBelow(), "La conversación bajó sola: \(newest.frame) \(field.frame)")
+        shot("Conversación, leyendo lo de antes")
+    }
+
+    /// Quien bajó en la noche encuentra cada pestaña desde arriba en la mañana. Al volver el mismo día, como la dejó.
+    func testANewDayStartsOnTop() {
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--desk-preview", "--home-preview=three", "--since-yesterday",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+        app.launch()
+        let tabs = [("Hoy", "today.greeting"), ("Tareas", "page.title"), ("Agenda", "page.title"), ("Focus", "desk.title")]
+        var places: [String: CGFloat] = [:]
+        func open(_ tab: String) -> XCUIElement {
+            // Tocar la pestaña que ya está abierta la lleva arriba: eso no es lo que se prueba.
+            if !app.tabBars.buttons[tab].isSelected { app.tabBars.buttons[tab].tap() }
+            let title = element(tabs.first { $0.0 == tab }?.1 ?? "")
+            Thread.sleep(forTimeInterval: 1)
+            return title
+        }
+        /// La fila del título deja de existir cuando queda lejos.
+        func isAway(_ title: XCUIElement, from place: CGFloat) -> Bool { !title.exists || title.frame.minY < place - 60 }
+        func rests(_ title: XCUIElement, at place: CGFloat) -> Bool {
+            let there = NSPredicate { _, _ in title.exists && abs(title.frame.minY - place) < 2 }
+            return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: there, object: nil)], timeout: 15) == .completed || there.evaluate(with: nil)
+        }
+        func sleepAndWakeUp() {
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.state == .runningBackgroundSuspended)
+            app.activate()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        }
+        for (tab, _) in tabs {
+            let title = open(tab)
+            XCTAssertTrue(title.waitForExistence(timeout: 20), app.debugDescription)
+            places[tab] = title.frame.minY
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertTrue(isAway(title, from: places[tab]!), "\(tab) no bajó")
+        }
+        sleepAndWakeUp()
+        for (tab, _) in tabs.reversed() {
+            let title = open(tab)
+            XCTAssertTrue(rests(title, at: places[tab]!), "\(tab) sigue donde quedó anoche: \(title.exists ? title.frame.minY : -1), no \(places[tab]!)")
+            shot("\(tab), en la mañana, desde arriba")
+        }
+        // El mismo día no se mueve.
+        let greeting = open("Hoy")
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        sleepAndWakeUp()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(isAway(greeting, from: places["Hoy"]!), "Hoy subió solo el mismo día")
+    }
+
+    /// Un plan que quedó por revisar en la noche dice, en la mañana, los días que son: lo de «Mañana» ya es de hoy.
+    func testAPlanLeftOvernightSaysTheDayItIs() {
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--nova-preview-flow", "--home-preview=activities", "--hilante-preview=plan", "--since-yesterday"]
+        app.launch()
+        openConversation(in: app)
+        let plan = element("nova.proposal")
+        XCTAssertTrue(plan.waitForExistence(timeout: 20), app.debugDescription)
+        func meeting(_ day: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", ", Reunión de equipo, Antes: \(day) a las 10:30")).firstMatch
+        }
+        XCTAssertTrue(plan.staticTexts["Mañana"].exists, app.debugDescription)
+        XCTAssertTrue(meeting("mañana").exists, app.debugDescription)
+        XCTAssertFalse(plan.staticTexts["Hoy"].exists)
+        shot("Plan, anoche")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(plan.staticTexts["Hoy"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(meeting("hoy").exists, app.debugDescription)
+        XCTAssertFalse(meeting("mañana").exists)
+        shot("Plan, en la mañana")
+        app.buttons["nova.confirm"].tap()
+        XCTAssertTrue(app.staticTexts["Guardados en Focus"].waitForExistence(timeout: 20), app.debugDescription)
     }
 
     /// «Agenda ›» lleva a hoy aunque la agenda haya quedado lejos: en otro día, en otro mes o en los ratos libres.

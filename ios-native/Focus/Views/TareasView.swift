@@ -26,6 +26,7 @@ struct TareasView: View {
     /// La página a la vista. Va un momento detrás de la elegida: la que estaba se va antes de que llegue la otra.
     @State private var shownPage: TaskPage?
     @State private var isTurning = false
+    private static let top = "tasks.top"
 
     private func tasks(in filter: TaskFilter) -> [FocusTask] {
         store.tasks.filter { $0.done == (filter == .done) }.sorted { lhs, rhs in
@@ -55,10 +56,12 @@ struct TareasView: View {
         let page = TaskPage(filter: filter, isEmpty: !store.tasks.contains { $0.done == (filter == .done) })
         let shown = shownPage ?? page, items = shown.isEmpty ? [] : tasks(in: shown.filter)
         NavigationStack {
+            ScrollViewReader { proxy in
             List {
                 // Juntos: la esquina redonda de una sección cortaba la primera letra de la segunda línea.
                 Section {
                     FocusPageIntro(title: "Tareas", subtitle: summary)
+                        .id(Self.top)
                         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 18, trailing: 0))
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -128,6 +131,7 @@ struct TareasView: View {
                             onSend: { filter = .pending })
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .startsNewDays(at: Self.top, in: proxy)
             .task(id: nav.pendingAdviceTaskID) {
                 guard let id = nav.pendingAdviceTaskID else { return }
                 nav.pendingAdviceTaskID = nil
@@ -149,6 +153,7 @@ struct TareasView: View {
                     if saved { toast.success("Tarea actualizada") }
                     return saved
                 }
+            }
             }
             .redrawn(for: look)
         }

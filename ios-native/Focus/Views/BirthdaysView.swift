@@ -5,6 +5,7 @@ import SwiftUI
 /// «Cumpleaños»: de quién no quiere olvidarse. Focus avisa antes, con tiempo para el regalo, y ese día.
 struct BirthdaysView: View {
     @EnvironmentObject private var store: FocusDataStore
+    @ObservedObject private var clock = DayClock.shared
     @Environment(\.openURL) private var openURL
     @State private var editing: Birthday?
     @State private var choosing = false
@@ -13,7 +14,7 @@ struct BirthdaysView: View {
     @State private var removed: Birthday?
 
     var body: some View {
-        let coming = Birthdays.upcoming(store.birthdayBook.people, now: NovaResponder.referenceNow)
+        let coming = Birthdays.upcoming(store.birthdayBook.people, now: clock.today)
         FocusList {
             if coming.isEmpty, removed == nil { intro } else { people(coming) }
             adding

@@ -978,6 +978,7 @@ struct FocusPageIntro: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).focusScreenTitle()
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("page.title")
             TurningText(subtitle)
                 .font(.subheadline.weight(.medium)).monospacedDigit()
                 .foregroundStyle(Theme.Colors.textSecondary)
