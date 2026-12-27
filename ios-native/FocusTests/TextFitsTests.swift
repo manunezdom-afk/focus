@@ -31,7 +31,8 @@ final class TextFitsTests: XCTestCase {
 
     /// Si iOS dejara de avisar, las demás pruebas pasarían sin mirar nada.
     func testACutTextIsNoticed() async throws {
-        let long = "Reunión de apoderados del colegio en la sala grande"
+        // Larga: con la letra más chica y el iPhone más ancho, una más corta cabe entera.
+        let long = "Reunión de apoderados del colegio en la sala grande del segundo piso, con la profesora de Leo"
         let cut = try await cuts("Ejemplo") { List { Text(long).lineLimit(1) } }
         XCTAssertEqual(cut.count, Self.widths.count * Self.sizes.count)
         XCTAssertTrue(cut.first?.contains(long) == true, "Tiene que decir cuál: \(cut.first ?? "nada")")
