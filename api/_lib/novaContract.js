@@ -760,6 +760,10 @@ function sameId(id, known) {
 }
 /** Nombra algún día: «hoy», «el jueves», «el 28», «la otra semana». */
 const mentionsDay = text => /\b(?:hoy|manana|pasado|ayer|dias?|fecha|semanas?|mes|finde|feriado|navidad|ano nuevo|lunes|martes|miercoles|jueves|viernes|sabado|domingo|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b|\b(?:el|al|dia)\s+\d{1,2}\b/.test(norm(text))
+/** «Hoy me toca trabajar tres cosas: …»: el día se dice una vez y vale para todas. */
+const owesToday = text => /\bhoy(?: dia| mismo)?,? (?:(?:me|nos) (?:toca|faltan?|quedan?)|tengo que|tenemos que|hay que|debo|debemos|necesito|necesitamos)\b/.test(norm(text)) && !mentionsDay(norm(text).replace(/\bhoy(?: dia)?\b/g, ' '))
+/** «Otra vez», «una segunda»: quiere una más aunque se llame igual. */
+const oneMore = /\b(?:otr[oa]s?|de nuevo|segund[oa])\b/
 /** Dice o supone que es para hoy: «esta noche», «más rato», «cuando llegue», «urgente». */
 const meansToday = text => /\b(?:hoy|ahora|ahorita|ya|noche|tarde|madrugada|manana|mediodia|rato|ratito|luego|despues|antes|temprano|tempranito|pronto|urge|urgente|urgencia|apenas|cuando|tiro|altiro|al (?:llegar|salir|volver)|minutos?|horas?|almuerzo|almorzar|cena|cenar|desayuno|desayunar)\b/.test(norm(text))
 function groundedTarget(id, items, scope, discussed, dateContext = null) {
@@ -1396,6 +1400,15 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     const dated = action?.type === 'edit_task' && action.time && !action.dateISO && tasks.find(task => task.id === action.targetTaskId && !task.done)
     const day = dated && (validCivilDate(dated.date) ? dated.date : planDay)
     if (day) wanted[index] = { ...action, dateISO: day }
+  }
+  if (!plan && mode !== 'proposal') {
+    const undated = wanted.every(action => action?.type !== 'create_task' || !action.dateISO && !action.time)
+    for (const [index, action] of wanted.entries()) if (action?.type === 'create_task') {
+      if (undated && dateContext?.todayISO && owesToday(asked)) wanted[index] = { ...action, dateISO: dateContext.todayISO }
+      // «Hoy tengo que llamar al contador», que ya estaba en la lista sin día: es esa misma, no otra.
+      const waiting = wanted[index].dateISO && !action.time && !oneMore.test(norm(asked)) ? tasks.filter(task => !task.done && !task.date && activityNorm(task.label) === activityNorm(action.title || '')) : []
+      if (waiting.length === 1) wanted[index] = { ...wanted[index], type: 'edit_task', targetTaskId: waiting[0].id, title: '', priority: null }
+    }
   }
   // Contó qué tiene que hacer para que se lo repartan: como pendientes sueltos no hay plan.
   // Tampoco si le dice a qué hora va cada cosa y en la agenda quedaría sin hora.
@@ -2144,10 +2157,12 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       // Nadie dijo que fuera para hoy: con esa fecha puesta por la IA, mañana la tarea amanecía «Atrasada».
       if (a.type === 'create_task' && !planning && !advice && !isPhoto(userMessage) && a.dateISO && a.dateISO === dateContext?.todayISO
         && ![userMessage, ...history.slice(-3).map(item => item?.content || '')].some(text => mentionsDay(text) || meansToday(text))) a = { ...a, dateISO: null }
-      const listed = a.type === 'create_task' && a.dateISO && !planning && !/\b(?:otr[oa]s?|de nuevo|segund[oa])\b/.test(norm(own))
-        ? tasks.find(task => !task.done && task.date === a.dateISO && activityNorm(task.label) === activityNorm(withoutSpacing(String(a.title)))) : null
+      // Sin día, basta con que ya esté entre sus tareas: «necesito terminar el informe», que era para el jueves.
+      const listed = a.type === 'create_task' && !planning && !oneMore.test(norm(own))
+        ? tasks.filter(task => !task.done && (!a.dateISO || task.date === a.dateISO) && activityNorm(task.label) === activityNorm(withoutSpacing(String(a.title))))
+          .sort((one, two) => String(one.date || '9').localeCompare(String(two.date || '9')))[0] : null
       // …y si ahora dice «todos los meses», se anotan los que siguen.
-      const later = listed ? spacedDates(own, listed.date) : null
+      const later = listed && a.dateISO ? spacedDates(own, listed.date) : null
       if (later) { repeatOn(later, newTask(listed.label, listed.priority)); continue }
       if (hasExplicitEditIntent(own) && /\btarea\b/.test(norm(own)) && doubt('task_edit_as_creation')) continue
       // «No quiero ir al dentista pero tengo que comprar pasta»: solo cuenta si lo
@@ -2179,7 +2194,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         if (!advice && !datedFact && !createIntent(scope) && !justNames(scope, incoming) && doubt('missing_create_intent')) continue
         if (a.time && doubt('task_with_invented_time')) continue
         const reminderScope = incoming.length === 1 ? scopeNorm : source
-        if (/\b(?:avis\w*|recuerd\w*|acuerd\w*)\b/.test(reminderScope)
+        // «Hoy me avisaron que tengo que renovar la licencia» no pide un aviso.
+        if (/\b(?:avis(?!aron\b)\w*|recuerd\w*|acuerd\w*)\b/.test(reminderScope)
           && /\b(?:manana|hoy|lunes|martes|miercoles|jueves|viernes|sabado|domingo|primera hora|tempranito|noche|tarde)\b/.test(reminderScope)
           && !/\btarea\b/.test(reminderScope)) {
           reject('reminder_needs_time'); continue
