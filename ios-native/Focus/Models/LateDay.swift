@@ -201,6 +201,8 @@ struct LateDay: Equatable {
     static func hasItsHour(_ event: FocusEvent) -> Bool {
         let text = AboutMe.fold([event.title, event.subtitle ?? ""].joined(separator: " ")).trimmingCharacters(in: .whitespaces)
         func says(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+        // «Llegar a la reunión» se corre con la reunión, no sola.
+        if DayMoment(event.title, end: event.knownEnd)?.standsAlone == false { return true }
         // Una jornada entera no es un rato que se pueda correr.
         if event.link?.service != nil || says(withSomeone) || says(shift) || event.lastsUntil.timeIntervalSince(event.startTime) >= 5 * 3600 { return true }
         // Estudiar para la prueba no es la prueba, y almorzar en casa no espera a nadie.

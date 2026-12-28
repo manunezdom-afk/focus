@@ -1580,6 +1580,14 @@ enum NovaActionNormalizer {
 
     // MARK: - Reminder offsets ("X minutos antes")
 
+    /// «Tengo que llegar media hora antes» dice a qué hora estar, no con cuánto tiempo avisar. «Avísame media hora antes», sí.
+    static func arrivesEarly(_ text: String) -> Bool {
+        let said = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+        func says(_ pattern: String) -> Bool { said.range(of: pattern, options: .regularExpression) != nil }
+        return says(#"\b(?:llegar|llegando|lleg(?:o|ue|uemos|amos|are|aremos)|estar|estare|presentar(?:me|se|nos)|salir|salgo|salimos|saldre|irme|irnos|cit(?:o|an|aron))\b.{0,60}?\b(?:antes|anticipacion|antelacion)\b"#)
+            && !says(#"\b(?:avis|recuerd|acuerd|record|notific|alarma|despiert|despert)"#)
+    }
+
     /// Extrae los minutos de offset que el usuario dijo en frases tipo:
     ///   - "acuérdame 5 minutos antes" → 5
     ///   - "recuérdame cinco min antes" → 5

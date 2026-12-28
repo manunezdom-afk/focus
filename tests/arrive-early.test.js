@@ -90,6 +90,14 @@ test('adónde tiene que llegar, si lo dijo, y con un nombre que suene bien', asy
   // Ya dijo a qué hora tiene que estar: no se le resta nada más.
   assert.equal(await last('mañana tengo que estar en el hospital a las 8, una hora antes de la operación', 'Estar en el hospital', '08:00'), 'event Estar en el hospital 8:00 AM')
 })
+test('el lugar va con la llegada, para saber a qué hora salir; a la salida, no', async () => {
+  const places = async message => (await say(message, [at('Control', days.mañana, '16:00', { place: 'Clínica del Parque' })])).actions.map(({ event }) => [event.title, event.time, event.location].filter(Boolean).join(' '))
+  assert.deepEqual(await places('mañana tengo control a las 4 en la Clínica del Parque, tengo que llegar media hora antes'),
+    ['Control 4:00 PM Clínica del Parque', 'Llegar al control 3:30 PM Clínica del Parque'])
+  // A esa hora se sale: con el lugar, la app avisaría que hay que salir antes todavía.
+  assert.deepEqual(await places('mañana tengo control a las 4 en la Clínica del Parque, tengo que salir media hora antes'),
+    ['Control 4:00 PM Clínica del Parque', 'Salir al control 3:30 PM'])
+})
 test('si se repite, la llegada también', async () => {
   const out = await say('todos los lunes tengo clase de piano a las 5 de la tarde y tengo que llegar 10 minutos antes', [at('Clase de piano', days.lunes, '17:00')], { repeats: true })
   assert.deepEqual(out.actions.map(({ type, event, recurrence }) => [type, event.title, event.time, recurrence?.pattern]),

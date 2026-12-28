@@ -76,10 +76,27 @@ enum LeaveTime {
             guard event.status != .done, event.status != .cancelled,
                   event.startTime > now, event.startTime.timeIntervalSince(now) <= window,
                   event.link?.service == nil, let place = event.placeLabel else { return false }
-            return isOnTheMap(place)
+            return isOnTheMap(place) && !isDeparture(event, among: events) && !isAlreadyThere(for: event, among: events)
         }
         .sorted { ($0.startTime, $0.id.uuidString) < ($1.startTime, $1.id.uuidString) }
         .prefix(limit))
+    }
+
+    /// Va a estar ahí desde antes: «Llegar a la clínica» a las 3:30 y la hora a las 4, o dos clases seguidas en el mismo lugar.
+    static func isAlreadyThere(for event: FocusEvent, among events: [FocusEvent]) -> Bool {
+        events.contains { other in
+            other.id != event.id && other.isReminder != true && other.status != .cancelled && other.placeLabel == event.placeLabel
+                && other.startTime < event.startTime && (other.knownEnd ?? other.startTime.addingTimeInterval(3 * 3600)) >= event.startTime
+                && !(other.knownEnd == nil && words(other.title).first == "salir")
+        }
+    }
+
+    /// «Salir al dentista», con el dentista después en el mismo lugar: a esa hora se sale, no se llega.
+    static func isDeparture(_ event: FocusEvent, among events: [FocusEvent]) -> Bool {
+        words(event.title).first == "salir" && event.knownEnd == nil && events.contains { other in
+            other.id != event.id && other.status != .cancelled && other.placeLabel == event.placeLabel
+                && other.startTime > event.startTime && other.startTime.timeIntervalSince(event.startTime) <= 3 * 3600
+        }
     }
 
     /// Si justo antes está en otra parte, sale desde ahí y no desde donde está ahora.
@@ -134,8 +151,10 @@ enum LeaveTime {
     static let title = "Es hora de salir"
 
     static func body(_ event: FocusEvent, _ trip: Trip, calendar: Calendar = .current) -> String {
-        NotificationCopy.closed("\(SpokenTitle(event.title).cited) empieza \(NotificationCopy.atClock(event.startTime, timeZone: calendar.timeZone))")
-            + " Son \(span(trip.minutes)) \(trip.mode.phrase) hasta \(trip.found)."
+        let title = SpokenTitle(event.title), at = NotificationCopy.atClock(event.startTime, timeZone: calendar.timeZone), what: String
+        // «Llegar a la reunión» no empieza: «Tienes que llegar a la reunión a las 3:30».
+        if case .action = title { what = "T" + title.obligation.dropFirst() } else { what = "\(title.cited) empieza" }
+        return NotificationCopy.closed("\(what) \(at)") + " Son \(span(trip.minutes)) \(trip.mode.phrase) hasta \(trip.found)."
     }
 
     /// El aviso de cada viaje que todavía sirve. Uno que ya pasó no suena: se ve en Hoy.

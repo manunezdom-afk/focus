@@ -64,6 +64,11 @@ final class DayNotesTests: XCTestCase {
             XCTAssertFalse(moment.at > date(10, 9, 40) && moment.at < date(10, 12, 40))
             XCTAssertGreaterThanOrEqual(abs(moment.at.timeIntervalSince(date(10, 15, 40))), 15 * 60)
         }
+        // De llegar a la casa no hay nada que contar; de salir a correr, sí.
+        for (title, isTold) in [("Llegar a la casa", false), ("Salir a correr", true)] {
+            let own = FocusEvent(title: title, startTime: date(10, 17), endTime: date(10, 17, 5), inferredDuration: true)
+            XCTAssertEqual(moments([own], notes: [written(date(8, 12))], at: date(10, 8)).contains { $0.afterEventID == own.id }, isTold, title)
+        }
         // Lo que hace todas las semanas no es noticia.
         let gym = [-14, -7, 0].map { FocusEvent(title: "Gimnasio", startTime: date(17 + $0, 11), endTime: date(17 + $0, 12)) }
         XCTAssertTrue(moments(gym, notes: [written(date(8, 12))], at: date(17, 8)).allSatisfy { $0.afterEventID == nil })

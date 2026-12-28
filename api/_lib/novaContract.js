@@ -748,7 +748,9 @@ function arrivalAt(event, arrival, events, context, repeats = false) {
   const time = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
   if (repeats && at < 0 || date < context?.todayISO || date === context?.todayISO && time <= context.currentTime24) return null
   if (events.some(other => other?.date === date && startMinutes(other) === minute && sameActivity(other.title, arrival.title))) return null
-  return { title: arrival.title.slice(0, 120), date, time: to12h(time), endTime: null, section: event.section || 'evening', icon: 'event', ...(event.location ? { location: event.location } : {}) }
+  // «Salir a la reunión» no lleva el lugar: a esa hora se sale, y la app calcularía el viaje como si hubiera que estar allá.
+  const place = /^salir\b/i.test(arrival.title) ? null : event.location
+  return { title: arrival.title.slice(0, 120), date, time: to12h(time), endTime: null, section: event.section || 'evening', icon: 'event', ...(place ? { location: place } : {}) }
 }
 /** La IA copia identificadores de 36 letras y a veces cambia una. Si el comienzo o el final son de uno solo, es ese. */
 function sameId(id, known) {

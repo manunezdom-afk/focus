@@ -58,7 +58,7 @@ final class DayActivityService {
                 // El aviso de la actividad ya suena a esa hora: esto aparece en silencio.
                 // `ActivityStyle` dice estar desde iOS 16.1, pero en iOS 17 no existe: por eso ActivityKit se
                 // enlaza como opcional (`-weak_framework`). Sin eso, Focus no abre en iOS 17.
-                let start = date < state.now.start ? "Empieza \(NotificationCopy.atClock(state.now.start))" : "Empieza ahora"
+                let start = date < state.now.start ? DayActivityText.when(state.now, .upcoming) : DayMoment(state.now) == nil ? "Empieza ahora" : "Ya es hora"
                 let alert = AlertConfiguration(title: "\(state.now.title)", body: "\(start)", sound: .named("silencio.wav"))
                 if let new = try? Live.request(attributes: .init(owner: request.owner), content: content, pushType: nil, style: .standard, alertConfiguration: alert, start: date) {
                     kept.insert(new.id)

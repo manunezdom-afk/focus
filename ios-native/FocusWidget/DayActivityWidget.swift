@@ -93,13 +93,22 @@ private struct DayActivityFooter: View {
                     .tint(WidgetPalette(.fullColor).color(of: state.now))
                     .accessibilityHidden(true)
             }
-            if let next = state.next {
-                (Text("Sigue: ").foregroundColor(.secondary) + Text(next.title) + Text(" · \(DayActivityText.clock(next.start))").foregroundColor(.secondary))
-                    .font(.footnote)
-                    .lineLimit(1)
+            if phase == .upcoming, let before = state.before {
+                line("Antes: ", before)
+            } else if let next = state.next {
+                line("Sigue: ", next)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Si el nombre no cabe, se corta el nombre: la hora se lee siempre.
+    private func line(_ word: String, _ event: WidgetSnapshot.Event) -> some View {
+        HStack(spacing: 0) {
+            (Text(word).foregroundColor(.secondary) + Text(event.title)).lineLimit(1)
+            Text(" · \(DayActivityText.clock(event.start))").foregroundStyle(.secondary).lineLimit(1).fixedSize()
+        }
+        .font(.footnote)
     }
 }
 

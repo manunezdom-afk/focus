@@ -357,6 +357,9 @@ final class HomePriorityTests: XCTestCase {
         XCTAssertEqual(left(open, minutes: 0).left, "Empieza ahora")
         XCTAssertEqual(left(open, minutes: 12).left, "Empezó hace 12 min")
         XCTAssertNil(left(open, minutes: 12).progress)
+        // «Llegar a la reunión · Empezó hace 12 min» se leía como que la reunión ya había empezado.
+        let arrive = FocusEvent(title: "Llegar a la reunión de ventas", startTime: starts, endTime: starts.addingTimeInterval(300), section: .reunion, inferredDuration: true)
+        XCTAssertEqual([-20, -0.5, 0, 12].map { left(arrive, minutes: $0).left }, ["En 20 min", "Ya es hora", "Ya es hora", "Hace 12 min"])
         let pill = FocusEvent(title: "Tomar la pastilla", startTime: starts, endTime: ends, section: .reminder, isReminder: true)
         XCTAssertNil(left(pill, minutes: -5).until, "Un recordatorio es un momento, no un rato")
     }

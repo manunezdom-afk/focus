@@ -93,6 +93,23 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(alert(.entrenamiento, minutes: 0, title: "Levantar pesas").title, "Empieza ahora")
     }
 
+    /// A las 3:30, «Empieza ahora» se leía como que ya empezaba la reunión de las 4.
+    func testArrivingDoesNotSayThatSomethingStarts() {
+        for title in ["Llegar a la reunión de ventas", "Estar en el aeropuerto", "Salir al dentista"] {
+            XCTAssertEqual(alert(.reunion, minutes: 0, title: title).title, "Ya es hora", title)
+            let late = alert(.reunion, minutes: -10, title: title)
+            XCTAssertEqual(late.title, "Sigue pendiente", title)
+            XCTAssertTrue(late.body.contains("Era a las 15:00"), late.body)
+        }
+        XCTAssertEqual(alert(.reunion, minutes: 0, title: "Reunión de ventas").title, "Empieza ahora")
+        // Todavía falta para entrar: le sirve repasar, no anotar los acuerdos.
+        func closes(_ title: String, with lines: [String]) -> Bool { let body = alert(.reunion, minutes: 0, title: title).body; return lines.contains { body.hasSuffix($0) } }
+        XCTAssertTrue(closes("Llegar a la reunión de ventas", with: AlertTheme.meeting.bank.before))
+        XCTAssertTrue(closes("Reunión de ventas", with: AlertTheme.meeting.bank.now))
+        XCTAssertTrue(closes("Salir a buscar a Leo", with: AlertTheme.pickup.bank.now), "Eso empieza al salir")
+        XCTAssertTrue(alert(.reunion, minutes: 10, title: "Llegar a la reunión de ventas").body.hasPrefix("Recuerda que a las 15:00 tienes que llegar a la reunión de ventas."))
+    }
+
     func testTitlesBecomeSomethingThatCanBeSaid() {
         let expected: [(String, String)] = [
             ("Ir a buscar a tu hermano", "tienes que ir a buscar a tu hermano"),

@@ -16,16 +16,19 @@ struct EventCountdown: Equatable {
             return
         }
         until = end.map { "hasta \(FocusSession.at($0))" }
+        // «Llegar a la reunión» no empieza: es la hora de estar ahí.
+        let isMoment = DayMoment(event.title, end: event.knownEnd) != nil
         guard event.startTime <= now else {
             let minutes = Self.minutes(from: now, to: event.startTime)
             // Con mucho por delante, los minutos no le sirven a nadie.
-            left = minutes < 2 ? "Ya empieza" : minutes < 240 ? "En \(FreeTime.length(minutes))" : "En unas \(Int((Double(minutes) / 60).rounded())) horas"
+            left = minutes < 2 ? (isMoment ? "Ya es hora" : "Ya empieza") : minutes < 240 ? "En \(FreeTime.length(minutes))" : "En unas \(Int((Double(minutes) / 60).rounded())) horas"
             progress = nil
             return
         }
         guard let end else {
             let minutes = Self.minutes(from: event.startTime, to: now)
-            left = minutes < 1 ? "Empieza ahora" : "Empezó hace \(FreeTime.length(minutes))"
+            if isMoment { left = minutes < 1 ? "Ya es hora" : "Hace \(FreeTime.length(minutes))" }
+            else { left = minutes < 1 ? "Empieza ahora" : "Empezó hace \(FreeTime.length(minutes))" }
             progress = nil
             return
         }

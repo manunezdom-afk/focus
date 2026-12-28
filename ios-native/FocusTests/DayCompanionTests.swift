@@ -47,8 +47,30 @@ final class DayCompanionTests: XCTestCase {
         let past = event("Desayuno", date(10, 8), place: "Café Literario")
         let done = event("Médico", date(10, 11), place: "Clínica Alemana", status: .done)
         XCTAssertEqual(LeaveTime.upcoming([later, call, dentist, past, done], now: now).map(\.title), ["Dentista"])
-        let many = (0..<5).map { event("Vuelta \($0)", date(10, 12 + $0), place: "Parque Araucano") }
+        let many = (0..<5).map { event("Vuelta \($0)", date(10, 12 + 2 * $0), place: "Parque Araucano") }
         XCTAssertEqual(LeaveTime.upcoming(many, now: now).count, LeaveTime.limit)
+    }
+
+    /// Hay que salir una sola vez: para llegar.
+    func testNoSecondTripToAPlaceWhereYouAlreadyAre() {
+        let place = "Clínica Santa María", now = date(10, 10)
+        let arrive = event("Llegar al control", date(10, 15, 30), minutes: nil, place: place), checkup = event("Control", date(10, 16), place: place)
+        XCTAssertEqual(LeaveTime.upcoming([checkup, arrive], now: now).map(\.title), ["Llegar al control"])
+        XCTAssertEqual(LeaveTime.upcoming([event("Examen", date(10, 15), place: place), checkup], now: now).map(\.title), ["Examen"], "Uno detrás del otro")
+        XCTAssertEqual(LeaveTime.upcoming([event("Examen", date(10, 11), place: place), checkup], now: now).count, 2, "Entre medio volvió")
+        // «Salir al control» ya es la hora de salir: el viaje es el del control.
+        let leave = event("Salir al control", date(10, 15, 15), minutes: nil, place: place)
+        XCTAssertEqual(LeaveTime.upcoming([checkup, leave], now: now).map(\.title), ["Control"])
+        XCTAssertEqual(LeaveTime.upcoming([event("Salir a comer con Ana", date(10, 20), minutes: nil, place: "Mestizo Vitacura")], now: now).count, 1, "Comer afuera sí tiene viaje")
+    }
+
+    func testTheAlertToLeaveSaysWhatYouHaveToDo() {
+        let arrive = event("Llegar al control", date(10, 15, 30), minutes: nil, place: "Clínica Santa María")
+        let body = LeaveTime.body(arrive, trip(arrive, minutes: 25), calendar: calendar)
+        XCTAssertTrue(body.hasPrefix("Tienes que llegar al control a las "), body)
+        XCTAssertTrue(body.contains("Son 25 min en auto hasta Clínica Santa María"), body)
+        let dentist = event("Dentista", date(10, 16), place: "Clínica Santa María")
+        XCTAssertTrue(LeaveTime.body(dentist, trip(dentist, minutes: 25), calendar: calendar).contains(" empieza a las "))
     }
 
     func testItLeavesFromThePreviousActivityWhenThatEndsJustBefore() {
@@ -164,6 +186,68 @@ final class DayCompanionTests: XCTestCase {
         // Una sesión de foco manda mientras dura.
         XCTAssertEqual(try plan([lesson], date(10, 16), quiet: date(10, 16, 50)).appears, date(10, 16, 50))
         XCTAssertEqual(try plan([lesson], date(10, 16), quiet: date(10, 16, 15)).appears, date(10, 16, 30))
+    }
+
+    /// Con «Llegar a la reunión» a las 3:30, lo que quiere saber es cuánto falta para la reunión de las 4.
+    func testArrivingBeforeBelongsToWhatFollows() throws {
+        let arrive = event("Llegar a la reunión de ventas", date(10, 15, 30), minutes: nil), meeting = event("Reunión de ventas", date(10, 16), minutes: 120, section: .reunion)
+        let dinner = event("Cena", date(10, 20))
+        func plan(_ events: [FocusEvent], _ now: Date) -> (live: DayActivityAttributes.ContentState?, later: DayActivityAttributes.ContentState?) { DayActivityPlan.states(WidgetFeed.activity(events), now: now) }
+        let day = [arrive, meeting, dinner], later = try XCTUnwrap(plan(day, date(10, 9)).later)
+        XCTAssertEqual([later.now.title, later.before?.title, later.next?.title], ["Reunión de ventas", "Llegar a la reunión de ventas", "Cena"])
+        XCTAssertEqual(DayActivityPlan.appears(later, after: nil), date(10, 15), "Media hora antes de tener que estar")
+        XCTAssertEqual(DayActivityPlan.staleDate(later, now: date(10, 15)), date(10, 16), "Cambia sola al empezar la reunión")
+        // Con Focus abierto: desde una hora antes de llegar, y sin repetir la llegada cuando ya pasó.
+        XCTAssertEqual([plan(day, date(10, 14, 45)).live?.now.title, plan(day, date(10, 14, 45)).live?.before?.title], ["Reunión de ventas", "Llegar a la reunión de ventas"])
+        XCTAssertEqual([plan(day, date(10, 15, 40)).live?.now.title, plan(day, date(10, 15, 40)).live?.before?.title], ["Reunión de ventas", nil])
+        // En medio del trabajo, lo que sigue es la llegada.
+        let work = event("Trabajo", date(10, 9), minutes: 420, section: .foco), working = plan([work] + day, date(10, 12))
+        XCTAssertEqual([working.live?.now.title, working.live?.next?.title], ["Trabajo", "Llegar a la reunión de ventas"])
+        XCTAssertEqual(plan([work] + day, date(10, 15)).live?.now.title, "Reunión de ventas", "Hay que irse antes de que termine")
+        XCTAssertEqual(DayActivityPlan.appears(try XCTUnwrap(working.later), after: working.live), date(10, 15), "Con Focus cerrado, a la misma hora")
+        XCTAssertEqual(DayActivityPlan.appears(try XCTUnwrap(working.later), after: working.live, quietUntil: date(10, 15, 45)), date(10, 15, 45), "Una sesión de foco manda")
+        // Si termina justo a la hora de llegar, espera a que termine.
+        let short = plan([event("Trabajo", date(10, 9), minutes: 390)] + day, date(10, 12))
+        XCTAssertEqual(DayActivityPlan.appears(try XCTUnwrap(short.later), after: short.live), date(10, 15, 30))
+        // El aeropuerto es del vuelo, y la cuenta sigue después de llegar.
+        let airport = event("Estar en el aeropuerto", date(10, 17), minutes: nil), flight = event("Vuelo a La Serena", date(10, 19), minutes: nil)
+        XCTAssertEqual(try XCTUnwrap(plan([airport, flight], date(10, 9)).later).before?.title, "Estar en el aeropuerto")
+        XCTAssertEqual(plan([airport, flight], date(10, 17, 10)).live?.now.title, "Vuelo a La Serena")
+        // Con otras palabras, si falta poco. Con el mismo nombre, también horas antes.
+        for (first, second, hour, gap) in [("Salir a la clínica", "Dentista", 15, 30), ("Llegar al colegio", "Clase de historia", 8, 15), ("Estar lista", "Cena con Ana", 19, 60),
+                                           ("Salir de la casa", "Entrevista", 9, 45), ("Llegar al concierto", "Concierto de Leo", 19, 120), ("Llegar al dentista", "Ir al dentista", 10, 90)] {
+            let start = date(10, hour), both = [event(first, start, minutes: nil), event(second, start.addingTimeInterval(TimeInterval(gap * 60)))]
+            XCTAssertEqual([plan(both, date(10, 6)).later?.now.title, plan(both, date(10, 6)).later?.before?.title], [second, first])
+        }
+    }
+
+    /// Salir a correr o llegar a la casa no es de lo que viene después: tiene su propia tarjeta, con sus palabras.
+    func testAMomentOfItsOwnKeepsItsCard() throws {
+        let cases = [("Llegar a la casa", "para llegar"), ("Salir a correr", "para salir"), ("Salir a buscar a Leo", "para salir"), ("Salir con Diego", "para salir")]
+        for (title, purpose) in cases {
+            let own = event(title, date(10, 18), minutes: nil), dinner = event("Cena con Ana", date(10, 18, 45))
+            let state = try XCTUnwrap(DayActivityPlan.states(WidgetFeed.activity([own, dinner]), now: date(10, 9)).later)
+            XCTAssertEqual([state.now.title, state.next?.title, state.before?.title], [title, "Cena con Ana", nil])
+            XCTAssertEqual(DayActivityText.counting(state.now, .upcoming), purpose, title)
+            XCTAssertFalse(DayActivityText.when(state.now, .upcoming).contains("mpieza"), title)
+        }
+        // Ni la llegada al trabajo es de una reunión de más tarde, ni la salida al aeropuerto es del vuelo de la noche.
+        for (first, second, gap) in [("Llegar a la oficina", "Reunión en la oficina", 150), ("Salir al aeropuerto", "Vuelo a La Serena", 150)] {
+            let both = [event(first, date(10, 9), minutes: nil), event(second, date(10, 9).addingTimeInterval(TimeInterval(gap * 60)))]
+            XCTAssertEqual(DayActivityPlan.states(WidgetFeed.activity(both), now: date(10, 6)).later?.now.title, first)
+        }
+        // Con término conocido, o con otro nombre, es una actividad como cualquiera.
+        XCTAssertNil(DayMoment(WidgetFeed.activity([event("Salir con Ana", date(10, 18), minutes: 90)])[0]))
+        XCTAssertNil(DayMoment(WidgetFeed.activity([event("Estar con mi abuela", date(10, 18), minutes: nil)])[0]))
+        XCTAssertEqual(DayMoment(WidgetFeed.activity([event("Estar lista", date(10, 18), minutes: nil)])[0])?.purpose, "para estar lista")
+    }
+
+    /// Lo que puso una build anterior en la pantalla de bloqueo se sigue leyendo.
+    func testAnOlderCardIsStillRead() throws {
+        let state = DayActivityAttributes.ContentState(now: WidgetFeed.activity([event("Clase", date(10, 10))])[0])
+        var stored = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        stored["before"] = nil
+        XCTAssertEqual(try JSONDecoder().decode(DayActivityAttributes.ContentState.self, from: JSONSerialization.data(withJSONObject: stored)), state)
     }
 
     /// Una clase en medio de la tarde de trabajo: media hora antes, lo que importa es la clase.

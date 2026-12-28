@@ -79,6 +79,10 @@ class FocusUITestCase: XCTestCase {
         let gear = app.buttons["today.settings"]
         XCTAssertTrue(gear.waitForExistence(timeout: 30), "Falta el engranaje", line: line)
         gear.tap()
+        if !app.buttons["settings.close"].waitForExistence(timeout: 8), gear.isHittable {
+            NSLog("BARRA toque perdido en today.settings")
+            gear.tap()
+        }
         XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 20), "No se abrió Ajustes", line: line)
         guard let page else { return }
         openRow(page, in: app, line: line)

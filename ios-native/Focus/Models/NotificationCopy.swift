@@ -68,6 +68,8 @@ enum NotificationCopy {
         let at = dayAndClock(start, from: fireDate, calendar: calendar, locale: locale)
         let lines = eventClosings(title: title, section: section, isReminder: isReminder, fireDate: fireDate, start: start, note: note, style: style)
         func remember(_ what: String) -> String { Self.remember(what, name: person, opening: opening(for: lines.isEmpty ? nil : closing)) }
+        // «Empieza ahora», a la hora de llegar a la reunión, se leía como que ya empezaba la reunión.
+        let isMoment = isReminder || DayMoment(title) != nil
 
         let headline: String
         var sentence: String
@@ -83,11 +85,11 @@ enum NotificationCopy {
             sentence = closed(person.map { "\($0), \(time)" } ?? time.prefix(1).uppercased() + time.dropFirst())
         case .start:
             // Nunca «Ahora» a secas: el sistema ya lo pone como hora del aviso.
-            headline = isReminder ? "Ya es hora" : "Empieza ahora"
+            headline = isMoment ? "Ya es hora" : "Empieza ahora"
             sentence = remember(spoken.obligation)
         case .late:
-            headline = isReminder ? "Sigue pendiente" : "Ya empezó"
-            sentence = remember(spoken.obligation) + " " + closed(isReminder ? "Era \(at)" : "Empezó \(at)")
+            headline = isMoment ? "Sigue pendiente" : "Ya empezó"
+            sentence = remember(spoken.obligation) + " " + closed(isMoment ? "Era \(at)" : "Empezó \(at)")
         }
         if let line = chosen(closing, from: lines) { sentence += " " + line }
         let body = [sentence, clean(note).map { "Tu nota: \($0)" }, clean(location).map { "Lugar: \($0)" }]
@@ -146,7 +148,9 @@ enum NotificationCopy {
                               style: NovaPersonality) -> [String] {
         let state = moment(minutesBefore: minutes(from: fireDate, to: start))
         guard clean(note) == nil, !([.start, .late].contains(state) && SpokenTitle(title).wakesUp) else { return [] }
-        return AlertTheme(title: title, section: section, isReminder: isReminder).closings(state, style: style)
+        // A la hora de llegar a la reunión todavía falta para que empiece: le sirve lo de antes, no «Anota los acuerdos».
+        let isOnTheWay = state == .start && DayMoment(title)?.standsAlone == false
+        return AlertTheme(title: title, section: section, isReminder: isReminder).closings(isOnTheWay ? .imminent : state, style: style)
     }
 
     /// La que le tocó o, si no le tocó ninguna que sirva ahora, la primera.

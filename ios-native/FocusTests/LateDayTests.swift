@@ -157,6 +157,10 @@ final class LateDayTests: XCTestCase {
         }
         XCTAssertTrue(LateDay.hasItsHour(event("Bodega", 9, 18, .foco)), "Una jornada entera no se corre")
         XCTAssertTrue(LateDay.hasItsHour(event("Presupuesto", 17, 18, .reunion)))
+        // Una llegada se corre con lo suyo, no sola.
+        func open(_ title: String) -> FocusEvent { var value = event(title, 17, 18); value.inferredDuration = true; return value }
+        XCTAssertTrue(LateDay.hasItsHour(open("Llegar al taller de Leo")))
+        XCTAssertFalse(LateDay.hasItsHour(open("Salir a correr")))
     }
 
     func testWhenItIsOffered() {

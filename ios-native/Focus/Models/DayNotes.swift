@@ -232,7 +232,9 @@ enum DayNotePlanner {
             }
             // Lo que se repite cada semana no es noticia; lo de una sola vez, sí.
             let ended = active.compactMap { event -> (at: Date, after: UUID?)? in
-                guard event.isReminder != true, event.effectiveSource == .local, !isRoutine(event, in: active) else { return nil }
+                // De haber llegado a la casa no hay nada que contar.
+                guard event.isReminder != true, event.effectiveSource == .local, !isRoutine(event, in: active),
+                      DayMoment(event.title, end: event.knownEnd)?.isJustAnHour != true else { return nil }
                 let end = event.lastsUntil
                 guard calendar.isDate(end, inSameDayAs: day), (9 * 60 + 30...20 * 60 + 45).contains(minutes(end, calendar)) else { return nil }
                 let at = end.addingTimeInterval(afterEvent)

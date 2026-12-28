@@ -10067,7 +10067,7 @@ final class FocusDataStore: ObservableObject {
         if let fromBackend = payload.reminderOffsets {
             resolvedOffsets = fromBackend
             resolvedNotes = payload.reminderNotes
-        } else if !isMultiEventBatch,
+        } else if !isMultiEventBatch, !NovaActionNormalizer.arrivesEarly(userText),
                   let extracted = NovaActionNormalizer.extractReminderOffsetAndNote(from: userText) {
             resolvedOffsets = [extracted.offsetMinutes]
             if let note = extracted.note, !note.isEmpty {
