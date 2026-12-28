@@ -1,0 +1,74 @@
+// Quien pregunta cómo se usa la app recibe los nombres que de verdad se leen en su iPhone, no una ruta inventada.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { guideFor, guideNote } from '../api/_lib/guideAsk.js'
+import { buildDateContext } from '../api/_lib/dateContext.js'
+import { prepareNovaRoute, selectNovaRoutes } from '../api/_lib/novaRuntime.js'
+import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
+import { NOW } from './helpers/novaPerfect.js'
+
+const BUILD = 118
+const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
+const QUESTIONS = {
+  '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
+  '¿puedo compartir mi agenda con mi hermana?': /Copiar en/,
+  '¿Cómo hago para que no me escribas tanto?': /Cuándo te escribe/,
+  '¿Cómo apago los mensajes que me mandas durante el día?': /Durante el día/,
+  '¿Dónde cambio el color de la app?': /Color e ícono/,
+  '¿hay forma de poner la app en modo oscuro?': /Tema/,
+  '¿Cómo pongo el widget en la pantalla de inicio?': /Agregar widget/,
+  '¿Cómo saco la cuenta regresiva de la pantalla de bloqueo?': /Mostrar lo de ahora/,
+  '¿Dónde veo las tareas que no tienen fecha?': /Sin fecha/,
+  '¿Cómo hago para que siempre me avises media hora antes?': /Avisos/,
+  'no me llegan los avisos': /Permitir notificaciones/,
+  'no me suena la alarma': /Que suene como alarma/,
+  '¿Cómo borro una actividad que ya no quiero?': /Eliminar/,
+  '¿cómo hago que una clase se repita todas las semanas?': /Repetir/,
+  '¿Dónde veo lo que sabes de mí?': /Lo que sabe de ti/,
+  '¿Dónde pongo mis metas?': /Tus metas/,
+  '¿cómo borro mi cuenta?': /Eliminar cuenta/,
+  '¿Se puede usar Focus en el computador?': /usefocus\.me\/app/,
+  '¿tienes app para el reloj?': /No hay app/,
+  '¿Cómo te hablo con Siri?': /Oye Siri/,
+  '¿cómo te mando una foto?': /cámara/,
+  'la letra es muy chica, ¿cómo la agrando?': /Tamaño del texto/,
+  'No entiendo mucho cómo funciona esta app, ¿me explicas?': /Cómo funciona Focus/,
+  '¿para qué sirve esta app?': /En simple/,
+}
+
+test('cada pregunta sobre la app trae lo que hay de verdad', () => {
+  for (const [message, expected] of Object.entries(QUESTIONS)) assert.match(about(message), expected, message)
+  assert.doesNotMatch(about('¿Cómo saco la cuenta regresiva de la pantalla de bloqueo?'), /Eliminar cuenta/)
+})
+test('lo demás sigue como estaba: ni la vida ni los pedidos preguntan por la app', () => {
+  for (const message of ['¿puedo mover la reunión a las 5?', '¿puedes recordarme comprar pan?', '¿cómo hago una tortilla?', '¿dónde queda el teatro?', '¿cómo va mi semana?', 'avísame media hora antes',
+    'mañana tengo reunión a las 4', '¿qué tengo hoy?', 'borra la reunión de mañana', 'no puedo ir a la reunión del jueves', '¿cómo le digo a mi jefe que no puedo ir?', '¿cómo saco una mancha de vino?',
+    'no entiendo la materia de la prueba', '¿cómo bajo de peso?', '¿dónde es mi reunión de mañana?', 'explícame la fotosíntesis', '¿puedo dejar la tarea para mañana?', 'no encuentro mis llaves']) assert.equal(guideNote(message, BUILD), '', message)
+})
+test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una versión no tiene se dice', () => {
+  const copying = '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?'
+  for (const build of [null, undefined, 98]) assert.equal(guideNote(copying, build), '')
+  assert.doesNotMatch(about(copying, 101), /Copiar en/)
+  assert.match(about(copying, 101), /próxima actualización/)
+})
+test('los nombres entre «» son los que se leen en la app', () => {
+  const files = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(new URL(`${entry.name}/`, directory)) : entry.name.endsWith('.swift') ? [new URL(entry.name, directory)] : [])
+  const app = files(new URL('../ios-native/Focus/', import.meta.url)).map(file => readFileSync(file, 'utf8')).join('\n')
+  // Del propio iPhone, o ejemplos de lo que la persona puede decir.
+  const others = new Set(['+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'yoga todos los martes a las 7'])
+  const names = new Set(Object.keys(QUESTIONS).concat('¿cuándo es el cumpleaños de Ana y dónde lo veo?', '¿cómo te digo un lugar?', '¿cómo te pido vacaciones?', '¿cómo hago una sesión de foco?', '¿dónde veo la privacidad?', '¿dónde veo las novedades?', '¿dónde veo la agenda?', '¿cómo hago para que hables más formal?')
+    .flatMap(message => guideFor(message, BUILD)).flatMap(line => [...line.matchAll(/«([^»]+)»/g)].map(match => match[1])))
+  assert.ok(names.size > 40, String(names.size))
+  for (const name of names) assert.ok(others.has(name) || app.includes(`"${name}`) || app.includes(`«${name}»`), name)
+})
+test('va junto al mensaje, y no mientras hay una propuesta por confirmar', () => {
+  const route = (message, extra = {}) => {
+    const body = { ...sanitizeNovaRequest({ message, events: [], tasks: [], clientNow: NOW, clientTimezone: 'America/Santiago' }).body, iosBuild: BUILD, ...extra }
+    return prepareNovaRoute(body, buildDateContext(NOW, 'America/Santiago'), selectNovaRoutes(body)[0]).reminder
+  }
+  assert.match(route('¿Dónde cambio el color de la app?'), /«Color e ícono»/)
+  assert.doesNotMatch(route('¿qué tengo hoy?'), /esta app/)
+  const pendingProposal = { mode: 'proposal', actions: [{ type: 'add_event', event: { id: 'e1', title: 'Dentista', date: '2026-12-23', time: '16:00' } }] }
+  assert.doesNotMatch(route('¿cómo cambio la hora de la actividad?', { pendingProposal }), /esta app/)
+})
