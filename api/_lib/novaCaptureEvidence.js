@@ -67,9 +67,10 @@ export const saysClock = (text, time) => {
 /** Tramos dichos («de nueve a once», «desde las 8:30 hasta las 10», «entre 9 y 10»), en minutos de la esfera. */
 export function clockRanges(text) {
   const minuteWords = '(?:[:.]([0-5]\\d)|\\s+y\\s+(media|cuarto))?', period = '(?:\\s*(?:am|pm|hrs?)\\b|\\s+de la (?:manana|tarde|noche|madrugada))?'
-  const range = new RegExp(`\\b(?:de|desde|entre)\\s+(?:las?\\s+)?(${hourWord})${minuteWords}${period}\\s+(?:a|y|hasta)\\s+(?:las?\\s+)?(${hourWord})${minuteWords}(?![\\w:])`, 'g')
+  // «Reunión a las 16 a 18» también es un tramo; «a las 4 a dos cuadras», no.
+  const range = new RegExp(`\\b(?:(?:de|desde|entre)\\s+(?:las?\\s+)?(${hourWord})${minuteWords}${period}\\s+(?:a|y|hasta)|a\\s+las?\\s+(${hourWord})${minuteWords}${period}\\s+a)\\s+(?:las?\\s+)?(${hourWord})${minuteWords}(?![\\w:]|\\s+(?:cuadras?|metros?|mts?|km|kilometros?|minutos?|mins?|horas?|pasos?|estaciones?)\\b)`, 'g')
   const at = (hour, digits, word) => (hourOf(hour) % 12) * 60 + Number(digits || (word === 'media' ? 30 : word ? 15 : 0))
-  return [...norm(text).matchAll(range)].map(m => ({ from: at(m[1], m[2], m[3]), to: at(m[4], m[5], m[6]) }))
+  return [...norm(text).matchAll(range)].map(m => ({ from: m[1] ? at(m[1], m[2], m[3]) : at(m[4], m[5], m[6]), to: at(m[7], m[8], m[9]) }))
 }
 /** «De nueve a once estudio»: también dijo la hora en que empieza. */
 export const saysStart = (text, time) => {

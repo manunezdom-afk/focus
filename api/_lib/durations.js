@@ -77,6 +77,8 @@ export function userMentionedExplicitDuration(text) {
   const patterns = [
     // "de X a Y" / "desde las X hasta las Y" / "entre X y Y"
     new RegExp(`\\b(?:de|desde|entre)\\s+(?:la?s?\\s+)?${hour}${period}\\s+(?:a|y|hasta)\\s+(?:la?s?\\s+)?${hour}(?![\\w:])`),
+    // "reunión a las 16 a 18", pero no "a las 4 a dos cuadras"
+    new RegExp(`\\ba\\s+las?\\s+${hour}${period}\\s+a\\s+(?:la?s?\\s+)?${hour}(?![\\w:]|\\s+(?:cuadras?|metros?|mts?|km|kil[oó]metros?|pasos?|estaciones?)\\b)`),
     // "hasta las X"
     new RegExp(`\\bhasta\\s+(?:como\\s+)?(?:a\\s+)?(?:la?s?\\s+)?${hour}(?![\\w:])`),
     // "salgo a las X" / "termina a las X" / "se acaba a las X"

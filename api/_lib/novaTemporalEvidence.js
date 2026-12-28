@@ -13,13 +13,15 @@ function amount(value) {
   return value.split(/\s+y\s+/).reduce((sum, part) => sum + numbers[part], 0)
 }
 
+/** «Con 20 minutos de anticipación» es 20 minutos antes. */
+const ahead = text => norm(text).replace(/\bde (?:anticipacion|antelacion)\b/g, 'antes')
 /**
  * Margins said as «15 minutos antes»: minutes before an anchor that only the
  * caller can supply (a saved activity). They are never offsets from now.
  */
 export function beforeOffsets(text) {
   const pattern = new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\s+antes\\b`, 'g')
-  return [...norm(text).matchAll(pattern)].map(match => {
+  return [...ahead(text).matchAll(pattern)].map(match => {
     const hours = /^(?:h|hora|hr)/.test(match[2])
     return amount(match[1]) * (hours ? 60 : 1) + (match[3] === 'media' ? 30 : match[3] === 'cuarto' ? 15 : 0)
   }).filter(minutes => Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1440)
@@ -31,7 +33,7 @@ export function beforeOffsets(text) {
  * antes» son dos cosas distintas y no se juntan.
  */
 export function noticeOffsets(text, offset) {
-  const value = norm(text).replace(/\b(?:el dia|la noche) (?:antes|anterior)\b/g, '1 dia antes')
+  const value = ahead(text).replace(/\b(?:el dia|la noche) (?:antes|anterior)\b/g, '1 dia antes')
   const found = [...value.matchAll(new RegExp(`\\b(${quantity})\\s*(${unit}|dias?|semanas?)(?:\\s+y\\s+(media|cuarto))?\\b`, 'g'))]
   const groups = []
   found.forEach((match, index) => {

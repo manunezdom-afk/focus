@@ -20,6 +20,7 @@ import { isSessionKey, sessionMemory, withoutTwin } from './sessionAsk.js'
 import { endSaid, firstDay, ofThose, onDays, repeatSaid, ruleChanges, saidRule } from './repeats.js'
 import { isPlaceKey, placeMemory, withoutPlaceTwins } from './placeAsk.js'
 import { asksLate, isLateKey, lateMemory, withoutLateMoves } from './lateAsk.js'
+import { settleArrival } from './arrival.js'
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, whichTaskQuestion, leaksInstructions } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
   'edit_event', 'delete_event', 'edit_task', 'complete_task', 'delete_task',
@@ -739,6 +740,16 @@ function newEvent(a, { reminder, own, ends }) {
   else if (a.alert === 'none') event.reminderOffsets = []
   return event
 }
+/** Llegar, o salir, unos minutos antes de esa actividad. Si esa hora ya pasó o ya está anotado, nada. */
+function arrivalAt(event, arrival, events, context, repeats = false) {
+  const starts = arrival ? startMinutes(event) : null
+  if (starts === null || !validCivilDate(event?.date)) return null
+  const at = starts - arrival.minutes, date = at < 0 ? addCivilDays(event.date, -1) : event.date, minute = (at + 1440) % 1440
+  const time = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
+  if (repeats && at < 0 || date < context?.todayISO || date === context?.todayISO && time <= context.currentTime24) return null
+  if (events.some(other => other?.date === date && startMinutes(other) === minute && sameActivity(other.title, arrival.title))) return null
+  return { title: arrival.title.slice(0, 120), date, time: to12h(time), endTime: null, section: event.section || 'evening', icon: 'event', ...(event.location ? { location: event.location } : {}) }
+}
 /** La IA copia identificadores de 36 letras y a veces cambia una. Si el comienzo o el final son de uno solo, es ese. */
 function sameId(id, known) {
   if (known.has(id) || typeof id !== 'string') return id
@@ -1417,6 +1428,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     wanted.splice(0, wanted.length, ...wanted.filter(action => !alsoNotice(action)).map(action => action === main ? { ...main, alsoNotices } : action))
     payload = { ...payload, needsClarification: false, clarificationQuestion: null }
   }
+  // «Reunión a las 4, tengo que llegar media hora antes»: la reunión va a su hora y la llegada se agrega al final.
+  if (!pendingProposal && !pendingReview) wanted.splice(0, wanted.length, ...settleArrival(wanted, { message: String(userMessage), events: events.filter(event => event && !event.done && !event.completed && !event.cancelled), discussed: discussedEventIds || [], starts: startMinutes, same: sameActivity }))
   // Lo que se repite con su regla cambia entero de una vez, o los días que nombró.
   const ruled = forever && !pendingProposal ? ruleChanges(wanted, { scope: activeIntentText(userMessage, history), history, events, context: dateContext, phraseOf }) : { wanted, rules: new Map(), series: null }
   const series = pendingProposal ? null : ruled.series || (ruled.rules.size ? null : wholeSeries(ruled.wanted, { message: String(userMessage), scope: activeIntentText(userMessage, history), history, events, context: dateContext }))
@@ -1785,7 +1798,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       && !saysADay([scope, userMessage, ...history.filter(item => item?.role === 'user').slice(-2).map(item => item.content)].join(' '))) {
       const later = !['salud', 'estudio', 'universidad'].includes(a.category) && !/\b(?:trabaj\w*|clases?|turno|colegio|oficina|desayun\w*)\b/.test(norm(own)) && !explicitClockEvidence(userMessage) ? laterToday(a.time, dateContext) : null
       const ago = clockMinutes(dateContext.currentTime24) - clockMinutes(a.time)
-      nextDay = later ? `Si es hoy a las ${later}, dímelo y lo cambio.` : ago >= 0 && ago <= 180 ? `Quedó para mañana porque las ${a.time.padStart(5, '0')} de hoy ya pasaron.` : null
+      // «Al dentista hay que llegar 10 minutos antes»: el día es el del dentista.
+      nextDay = a.early || beforeSavedEvent(a, scope, events, discussedEventIds) ? null : later ? `Si es hoy a las ${later}, dímelo y lo cambio.` : ago >= 0 && ago <= 180 ? `Quedó para mañana porque las ${a.time.padStart(5, '0')} de hoy ya pasaron.` : null
     }
     // «A las 9 tengo clase, una reunión con Ana y ensayo»: esa hora es de la clase, no de las tres.
     if (a.type === 'create_event' && !planning && validClockTime(a.time) && actions.some(({ event }) => event && event.icon !== 'alarm' && event.date === a.dateISO
@@ -2148,7 +2162,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       // paso también. Va como propuesta: la persona lo ve antes de guardarlo.
       const named = action => groundedNewTitle(action.title, evidence, [])
       const step = planning && incoming.length >= 5 && incoming.filter(named).length * 4 >= incoming.length * 3
-      if (((!planning && (informational(scope) || conversational(scope))) || !step && !groundedNewTitle(a.title, evidence, planning ? [] : memories) && !sameRoot(a.title, own) && !wakesUp(a, scopeNorm)) && doubt('unrequested_creation')) continue
+      if (((!planning && (informational(scope) || conversational(scope))) || !step && !groundedNewTitle(a.title, evidence, planning ? [] : memories) && !sameRoot(a.title, own) && !wakesUp(a, scopeNorm) && !a.early) && doubt('unrequested_creation')) continue
       if (a.type === 'create_task') {
         // Ya está entre sus pendientes ese día: no va dos veces.
         if (listed) { saved ||= listed; repeated++; continue }
@@ -2172,7 +2186,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       } else {
         if (!a.dateISO || !a.time) { reject('missing_event_schedule'); continue }
         const timed = relative || anyTimeSignal(scope.replace(/\balas?\s*(?=\d)/gi, 'a las '))
-          || a.time.padStart(5, '0') === offeredClock || beforeSavedEvent(a, scope, events, discussedEventIds)
+          || a.time.padStart(5, '0') === offeredClock || a.early || beforeSavedEvent(a, scope, events, discussedEventIds)
           || !!advice || repeatedStart(scope, dateContext).length > 0 || /\ba esta (?:misma )?hora\b/.test(scopeNorm) && a.time.padStart(5, '0') === dateContext?.currentTime24
         // «Dale, pero a las 9»: la hora la puso la persona.
         if (advice?.concrete && !adviceSays(advice, a.dateISO, a.time, dateContext) && !(saysClock(userMessage, a.time)
@@ -2231,6 +2245,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
           // Lo nuevo (cuánto dura, un aviso, una alarma, un detalle) se le agrega a la que está.
           const updates = { ...(event.endTime && event.endTime !== already.endTime ? { endTime: event.endTime } : {}), ...(event.subtitle && !already.subtitle ? { subtitle: event.subtitle } : {}), ...(event.location && !already.location ? { location: event.location } : {}),
             ...(event.reminderOffsets ? { reminderOffsets: event.reminderOffsets } : {}), ...(event.alarm ? { alarm: true } : {}) }
+          const arrival = Object.keys(updates).length ? null : arrivalAt(already, a.arrival, events, dateContext)
+          if (arrival) { actions.push({ type: 'add_event', event: arrival, ...(id ? { actionId: `${id}:${index}` } : {}) }); continue }
           if (!Object.keys(updates).length) { repeated++; continue }
           action = { type: 'edit_event', id: already.id, updates }
         }
@@ -2249,6 +2265,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     fingerprints.add(fingerprint)
     if (id) action.actionId = `${id}:${index}`
     actions.push(action)
+    // Va después de lo que se repite, que se calcula con la primera. La hora sale de la que quedó, ya corregida.
+    const arrival = a.arrival && arrivalAt(action.event || events.find(event => event.id === action.id), a.arrival, events, dateContext, !!action.recurrence)
+    if (arrival) nextDates.push(action.recurrence ? { type: 'add_recurring_event', event: arrival, recurrence: action.recurrence } : { type: 'add_event', event: arrival })
     const item = action.type === 'add_task' ? action.task : action.type === 'add_event' ? action.event : null, key = action.task ? 'label' : 'title'
     // «El 5 de cada mes el arriendo y el 10 la tarjeta»: las dos son cada mes.
     const monthly = several && /\b(?:cada mes|todos los meses)\b/.test(scopeNorm) && /\bel (?:dia )?\d{1,2}\b(?! de (?!cada))/.test(norm(own)) ? 'cada mes' : own
