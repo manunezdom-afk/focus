@@ -26,6 +26,9 @@ on:
       parche:
         description: Un cambio para probar sin subirlo a main (git diff | gzip | base64)
         default: ''
+      sdk:
+        description: 'En iOS 27: el SDK con que se arma la app que recibe la gente (vacío: el de ese Mac)'
+        default: '26.5'
 permissions:
   contents: read
 jobs:
@@ -86,6 +89,12 @@ jobs:
           xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios \
             "OTHER_SWIFT_FLAGS=$tolerancia" -testLanguage es -testRegion CL build-for-testing > compilar.txt 2>&1 || { grep -E "error:|FAILED" compilar.txt | sort -u | head -40; exit 1; }
+      # Ese Mac solo trae Xcode 27, y según el SDK iOS le da a la app otro aspecto y otra conducta.
+      - name: Como la recibe la gente
+        if: startsWith(matrix.ios, '27') && inputs.sdk != ''
+        env:
+          SDK: ${{ inputs.sdk }}
+        run: scripts/marca-sdk.sh build-ios/Build/Products/Debug-iphonesimulator/Focus.app "$SDK"
       # El simulador da ocho veces más pila que un iPhone: la build 96 pasó todo y no abría en uno de verdad.
       - name: Pila de un iPhone
         run: python3 scripts/pila-de-iphone.py build-ios/Build/Products
