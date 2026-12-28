@@ -405,11 +405,11 @@ final class HilantePresentationTests: XCTestCase {
             screen.speaker.say("Mañana tengo fútbol")
             screen.expect("Mañana tengo fútbol")
             screen.input.touched(at: CGPoint(x: start ? 3 : screen.input.bounds.width - 3, y: screen.input.bounds.height / 2))
-            try await Task.sleep(for: .milliseconds(700))
             if start {
-                XCTAssertNotEqual(screen.dictation.phase, .listening, "Deja de escuchar")
-                XCTAssertEqual(screen.input.selectedRange, NSRange(location: 0, length: 0), "Donde se tocó")
+                await screen.wait("Deja de escuchar") { screen.dictation.phase != .listening }
+                await screen.wait("Donde se tocó") { screen.input.selectedRange == NSRange(location: 0, length: 0) }
             } else {
+                try await Task.sleep(for: .milliseconds(700))
                 XCTAssertEqual(screen.dictation.phase, .listening, "Al final, donde ya está el cursor, se sigue escuchando")
             }
             screen.close()

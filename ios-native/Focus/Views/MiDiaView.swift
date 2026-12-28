@@ -44,6 +44,8 @@ struct MiDiaView: View {
     @State private var isFolding = false
     /// Cuántas veces se abrió o cerró una línea.
     @State private var foldTurns = 0
+    /// Lo que la persona abrió con un toque, para que se vea entero.
+    @State private var openedID: String?
     /// El espacio que sobra entre lo último de Hoy y la barra de escribir.
     @State private var spareRoom: CGFloat = 0
     @State private var edges = HomeEdges()
@@ -258,6 +260,7 @@ struct MiDiaView: View {
                 // En el mismo cambio: aparte y sin movimiento, la fila saltaba de cerrada a abierta.
                 isFolding = true
                 foldTurns += 1
+                openedID = isOpen ? nil : id
             }
             Task {
                 try? await Task.sleep(for: .milliseconds(700))
@@ -265,6 +268,8 @@ struct MiDiaView: View {
             }
         }
     }
+
+    private func wasOpened(_ offer: TodayOffer?) -> Bool { offer.map { id(of: $0) == openedID } ?? false }
 
     /// En un día sin nada va abierta: hay lugar. Con cosas en el día, en una línea.
     private func offerRow(_ offer: TodayOffer?) -> some View {
@@ -348,6 +353,7 @@ struct MiDiaView: View {
                     steadyRow(!priorityPlan.items.isEmpty) { importantSection }
                     if !agendaLeads && !dayEvents.isEmpty { nextActivitySection }
                     offerRow(offer?.changesTheDay == true ? offer : nil)
+                        .modifier(StaysInSight(id: "today.offer.day", isOpened: offer?.changesTheDay == true && wasOpened(offer), edges: edges, proxy: proxy))
                     if dayEvents.count > 1 { laterActivitiesSection }
                     // Quien puede pedírselo a Focus no los necesita: lo escribe en la barra o toca «+».
                     steadyRow(isFree && quietDay && !store.canAskFocus && !firstStepsOfferCreation) {
@@ -355,6 +361,7 @@ struct MiDiaView: View {
                     }
                     if !feedbackNeedsAttention && hasFeedback { NovaFeedbackView(showLatestReply: true) }
                     offerRow(offer?.changesTheDay == true ? nil : offer)
+                        .modifier(StaysInSight(id: "today.offer", isOpened: offer?.changesTheDay == false && wasOpened(offer), edges: edges, proxy: proxy))
                     // La lista solo mueve sus filas de a poco cuando entra o sale una: si no, al abrir o cerrar una línea, lo de
                     // abajo saltaba a su lugar y quedaba encima.
                     Color.clear.frame(height: 1).listRowInsets(EdgeInsets()).accessibilityHidden(true).id("folds.\(foldTurns)")
@@ -379,8 +386,9 @@ struct MiDiaView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 // Al cambiar de alto, iOS centra lo nuevo en el alto que tenía la fila y después lo acomoda: la espera,
                 // más baja que la respuesta anterior, aparecía encima de lo que sigue, y la respuesta, más alta, encima
-                // de la fecha. Anclado arriba (`minHeight` 0 también cuando no cabe), aparece en su lugar.
-                .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                // de la fecha. Anclado arriba (`minHeight` 0 también cuando no cabe), aparece en su lugar. Con el ancho, lo mismo que
+                // `fillsWidth`: ninguna fila pide un píxel más del que la lista le da.
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                 .clipShape(RowWindow(isFolding: isFolding))
                 .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
                 .listRowBackground(Color.clear)
@@ -849,6 +857,7 @@ struct MiDiaView: View {
                 }
             }
             .padding(.vertical, 4)
+            .fillsWidth()
             // Las filas suben dentro de la tarjeta, que ya tiene su nuevo alto: la fila de la lista lo cambia de una
             // vez, y una tarjeta que se achicaba de a poco se veía cortada.
             .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: plan.items.map(\.id))
@@ -987,7 +996,7 @@ struct MiDiaView: View {
             if isNext { Turning(event.id) { content } } else { content }
         }
         .padding(featured ? 22 : 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .fillsWidth()
         // La hora, el dibujo y los bordes abren la actividad, igual que el título.
         .contentShape(Rectangle())
         .onTapGesture { editingEvent = event }
@@ -1161,6 +1170,38 @@ private struct KeepsFolds: ViewModifier {
         content
             .onChange(of: arrivesOpen, initial: true) { _, id in if let id, folds[id] == nil { folds[id] = true } }
             .onChange(of: day) { _, _ in folds = [:] }
+    }
+}
+
+/// Lo que la persona abre en Hoy queda a la vista, también si después crece: en un iPhone chico, o con la letra grande, sus
+/// botones quedaban detrás de la barra de escribir. Lo que llega solo no mueve la pantalla.
+private struct StaysInSight: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let id: String
+    let isOpened: Bool
+    let edges: HomeEdges
+    let proxy: ScrollViewProxy
+    @State private var height: CGFloat = 0
+    @State private var moving: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
+                let grew = new > height + 1
+                height = new
+                guard isOpened, grew else { return }
+                moving?.cancel()
+                moving = Task {
+                    // Primero termina de abrirse: con las dos cosas a la vez, la lista se saltaba una.
+                    guard (try? await Task.sleep(for: .milliseconds(380))) != nil else { return }
+                    // Si es más alta que la pantalla, se lee desde el comienzo.
+                    let fits = height < edges.height - edges.bar
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.32)) { proxy.scrollTo(id, anchor: fits ? nil : .top) }
+                }
+            }
+            .id(id)
+            // Los de `steadyRow` no atraviesan este modificador: sin esto, la fila vacía ocupaba lugar.
+            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
     }
 }
 

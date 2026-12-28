@@ -128,7 +128,9 @@ class FocusUITestCase: XCTestCase {
     @discardableResult
     func openLine(_ id: String, in app: XCUIApplication, line: UInt = #line) -> XCUIElement {
         let heading = app.buttons["\(id).line"]
-        XCTAssertTrue(heading.waitForExistence(timeout: 20), "Falta \(id)\n" + app.debugDescription, line: line)
+        // Con la letra más grande puede estar más abajo de lo que la lista alcanzó a dibujar: no existe hasta que se baja.
+        if !heading.waitForExistence(timeout: 12) { for _ in 0..<10 where !heading.exists { scroll(app); Thread.sleep(forTimeInterval: 0.5) } }
+        XCTAssertTrue(heading.waitForExistence(timeout: 8), "Falta \(id)\n" + app.debugDescription, line: line)
         // En un iPhone chico puede quedar detrás de la barra de escribir.
         for _ in 0..<6 where heading.exists && heading.frame.maxY > app.textViews["capture.input"].frame.minY - 20 { scroll(app); Thread.sleep(forTimeInterval: 0.5) }
         for _ in 0..<3 where heading.value as? String != "Abierto" {
@@ -147,9 +149,20 @@ class FocusUITestCase: XCTestCase {
         XCTAssertTrue(door.waitForExistence(timeout: 20), "Falta \(page)\n" + app.debugDescription, line: line)
         for _ in 0..<8 where door.frame.maxY > app.textViews["nova.input"].frame.minY - 60 { scroll(app) }
         Thread.sleep(forTimeInterval: 0.6)
-        door.tap()
+        // Con la letra muy grande es más alta que lo que se deslizó y su medio puede quedar bajo la barra de arriba: se toca lo que se ve.
+        let top = max(door.frame.minY, 120), bottom = min(door.frame.maxY, app.textViews["nova.input"].frame.minY - 60)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: door.frame.midX, dy: (top + bottom) / 2)).tap()
         XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 20), app.debugDescription, line: line)
         // La portada sigue a la vista mientras la página entra.
+        Thread.sleep(forTimeInterval: 0.6)
+    }
+
+    /// La pestaña Focus pregunta de a una cosa: pasa a la siguiente hasta ver esa.
+    func showCard(_ id: String, in app: XCUIApplication, line: UInt = #line) {
+        let card = app.descendants(matching: .any).matching(identifier: id).firstMatch, next = app.buttons["desk.next"]
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "desk.title").firstMatch.waitForExistence(timeout: 20), line: line)
+        for _ in 0..<6 where !card.waitForExistence(timeout: 3) && next.exists { next.tap() }
+        XCTAssertTrue(card.exists, "Falta \(id)\n" + app.debugDescription, line: line)
         Thread.sleep(forTimeInterval: 0.6)
     }
 
@@ -175,9 +188,8 @@ class FocusUITestCase: XCTestCase {
 
     /// La pestaña Focus abre en lo que tiene para la persona; la conversación está a un toque.
     func openConversation(in app: XCUIApplication, line: UInt = #line) {
-        let tab = app.tabBars.buttons["Focus"], back = app.buttons["nova.back"], chat = app.buttons["desk.conversation"]
-        XCTAssertTrue(tab.waitForExistence(timeout: 20), line: line)
-        tab.tap()
+        let back = app.buttons["nova.back"], chat = app.buttons["desk.conversation"]
+        openTab("Focus", in: app, line: line)
         // La página que se va sigue en pantalla mientras cambia.
         Thread.sleep(forTimeInterval: 0.8)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in back.exists || chat.exists }, object: nil)
@@ -326,6 +338,55 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertFalse(text.waitForExistence(timeout: 2))
     }
 
+    /// Lo que se abre en Hoy queda a la vista, también si después crece. En un iPhone chico, o con la letra grande, sus botones
+    /// quedaban detrás de la barra de escribir.
+    func testWhatIsOpenedInTodayStaysInSight() {
+        for (line, button, arguments) in [("daynote", "daynote.reply", ["--day-note-preview"]),
+                                          ("today.mode.offer", "today.mode.offer.act", ["--mode-preview=back", "--nova-preview-flow"])] {
+            for size in ["L", "XXXL"] {
+                app.terminate()
+                app.launchArguments = ["--ui-testing", "--reset-fixture", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size] + arguments
+                app.launch()
+                openLine(line, in: app)
+                let bar = element("capture.input")
+                func isInSight(_ id: String) -> Bool {
+                    let end = Date().addingTimeInterval(12)
+                    repeat {
+                        let thing = element(id)
+                        if thing.exists, thing.frame.maxY < bar.frame.minY - 12 { return true }
+                        Thread.sleep(forTimeInterval: 0.4)
+                    } while Date() < end
+                    return false
+                }
+                XCTAssertTrue(isInSight(button), "\(line), \(size): sus botones quedan sobre la barra")
+                Thread.sleep(forTimeInterval: 0.6)
+                screenshot("A la vista, \(line) \(size): abierto")
+                guard line == "daynote" else { continue }
+                element("daynote.less").tap()
+                XCTAssertTrue(element("daynote.reason.long").waitForExistence(timeout: 20))
+                XCTAssertTrue(isInSight(button), "\(size): también después de crecer")
+                Thread.sleep(forTimeInterval: 0.6)
+                // La tarjeta mide lo que tiene: con las opciones justas en un renglón le sobraba uno.
+                XCTAssertLessThan(element(line).frame.maxY - element(button).frame.maxY, 16, "\(size): le sobra abajo")
+                screenshot("A la vista, \(line) \(size): creció")
+            }
+            // Con la letra más grande puede ser más alta que la pantalla: entonces se lee desde el comienzo.
+            app.terminate()
+            app.launchArguments = ["--ui-testing", "--reset-fixture", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"] + arguments
+            app.launch()
+            let heading = openLine(line, in: app), top = app.navigationBars.firstMatch.frame.maxY
+            func isPlaced() -> Bool {
+                let start = heading.frame.minY - top
+                return start > -8 && (start < 40 || element(button).frame.maxY < element("capture.input").frame.minY - 12)
+            }
+            let end = Date().addingTimeInterval(12)
+            while !isPlaced(), Date() < end { Thread.sleep(forTimeInterval: 0.4) }
+            XCTAssertTrue(isPlaced(), "\(line): desde el comienzo, o entera. Empieza en \(heading.frame.minY) y la barra termina en \(top)")
+            Thread.sleep(forTimeInterval: 0.6)
+            screenshot("A la vista, \(line) AccessibilityXL: abierto")
+        }
+    }
+
     /// «Más así» y «Menos así»: se dice con un toque, se cuenta qué cambia y queda en Ajustes.
     func testThePersonTeachesFocusWhichMessagesHelp() {
         app.terminate()
@@ -406,12 +467,12 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 30))
         // Una semana antes se prepara en la pestaña Focus. Hoy es solo de hoy.
         openTab("Focus", in: app)
-        XCTAssertTrue(element("desk.birthday").waitForExistence(timeout: 20), app.debugDescription)
+        showCard("desk.birthday", in: app)
         screenshot("Cumpleaños 1: en la pestaña Focus, una semana antes")
         element("desk.birthday.done").tap()
         XCTAssertTrue(waitUntilGone(element("desk.birthday")))
         app.buttons["Deshacer"].firstMatch.tap()
-        XCTAssertTrue(element("desk.birthday").waitForExistence(timeout: 20))
+        showCard("desk.birthday", in: app)
         openTab("Hoy", in: app)
         XCTAssertTrue(app.staticTexts["Lo importante"].waitForExistence(timeout: 20))
         XCTAssertFalse(element("today.birthday").exists)

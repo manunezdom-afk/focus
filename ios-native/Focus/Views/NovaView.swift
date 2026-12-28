@@ -182,8 +182,10 @@ struct NovaView: View {
             } else if !writing && !dictating && draft.isEmpty {
                 if nav.conversing {
                     if talkedToday && !isBusy && canAsk { FocusStartersView(style: .chips, onPick: pick).transition(.page()) }
-                } else if canAsk || !store.novaMessages.isEmpty {
-                    FocusStartersView(style: .chips, hidesStarters: !canAsk || isBusy || !deskIsQuiet, onConversation: { nav.conversing = true }, onPick: pick)
+                } else {
+                    // Sin cuenta se ofrece lo que no la necesita: conocerte.
+                    FocusStartersView(style: .chips, onlyKnow: !canAsk, hidesStarters: isBusy || (canAsk ? !deskIsQuiet : store.sessionEnded),
+                                      onConversation: canAsk || !store.novaMessages.isEmpty ? { nav.conversing = true } : nil, onPick: pick)
                         .transition(.page())
                 }
             }
@@ -427,7 +429,7 @@ struct FocusStartersView: View {
 
     var body: some View {
         switch style {
-        case _ where starters.isEmpty && onConversation == nil: EmptyView()
+        case _ where onConversation == nil && (hidesStarters || starters.isEmpty): EmptyView()
         case .cards:
             VStack(spacing: 0) {
                 ForEach(Array(starters.enumerated()), id: \.element.id) { index, starter in
@@ -601,7 +603,7 @@ private struct OwnMessageText: View {
 }
 
 /// Lo que pasa por debajo del título no se mezcla con él. Al principio no hay nada debajo, y en iOS 27
-/// la franja se veía igual.
+/// la franja se veía igual. Va en todo lo que se desliza bajo una barra: sin él, en iOS 27 el texto se leía entre los botones.
 struct ReadableTitleBar: ViewModifier {
     @State private var isOverContent = false
 

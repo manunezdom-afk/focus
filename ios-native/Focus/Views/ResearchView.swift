@@ -28,6 +28,7 @@ struct ResearchView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 28)
             }
+            .modifier(ReadableTitleBar())
             .background(Theme.Colors.background)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

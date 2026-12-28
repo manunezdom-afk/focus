@@ -189,9 +189,10 @@ final class NewsUITests: FocusUITestCase {
         app.launch()
         let see = element("today.firstSteps.tour.action")
         XCTAssertTrue(element("today.firstSteps").waitForExistence(timeout: 30))
-        element("today.firstSteps.all").tap()
-        // Es el último de la lista: hay que sacarlo de debajo de la barra de escribir, que flota encima.
-        let bar = app.textViews["capture.input"].frame.minY - 30
+        // La barra de escribir flota encima: en un iPhone chico hay que sacar de debajo el botón y, después, el último paso.
+        let bar = app.textViews["capture.input"].frame.minY - 30, all = element("today.firstSteps.all")
+        for _ in 1...4 where all.frame.maxY > bar { scroll(app); Thread.sleep(forTimeInterval: 0.6) }
+        all.tap()
         for _ in 1...6 where !(see.exists && see.isHittable && see.frame.maxY < bar) { scroll(app) }
         XCTAssertLessThan(see.frame.maxY, bar)
         shot("Primeros pasos: ver todo")
@@ -473,9 +474,14 @@ final class NewsUITests: FocusUITestCase {
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", words), object: scene)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, scene.label, line: line)
         }
-        waitFor("para empezar")
-        XCTAssertTrue(scene.label.contains("Empieza a las"), scene.label)
+        // En un Mac lento, cuando se alcanza a mirar ya empezó: se vuelve tocando, y desde ahí la hora la adelanta quien toca.
+        let before = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'para empezar' AND label CONTAINS 'Empieza a las'"), object: scene)
+        let isEarly = XCTWaiter.wait(for: [before], timeout: 3) == .completed
+        func skipTwo() { for _ in 0..<2 { scene.tap(); Thread.sleep(forTimeInterval: 0.8) } }
+        if !isEarly { skipTwo() }
+        waitFor("Empieza a las")
         shot("Cuánto falta: antes")
+        if !isEarly { skipTwo() }
         // Llega sola a la hora en que empieza.
         waitFor("Empezó a las")
         XCTAssertTrue(scene.label.contains("hasta las"), scene.label)

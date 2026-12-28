@@ -169,6 +169,7 @@
 		7C1E5A2D9B3F4E60A1D2C4B8 /* WidgetBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4B9 /* WidgetBridgeTests.swift */; };
 		D0A7695000000000000000A1 /* AlertClosingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7695000000000000000A2 /* AlertClosingsTests.swift */; };
 		D0A7695500000000000000A1 /* DayClockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7695500000000000000A2 /* DayClockTests.swift */; };
+		D0A7696400000000000000A1 /* RowHeightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7696400000000000000A2 /* RowHeightTests.swift */; };
 		D0A7695300000000000000A1 /* TextFitsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7695300000000000000A2 /* TextFitsTests.swift */; };
 		D0A7695200000000000000A1 /* OwnClockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7695200000000000000A2 /* OwnClockTests.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4C3 /* NotificationCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4C4 /* NotificationCopyTests.swift */; };
@@ -419,6 +420,7 @@
 		7C1E5A2D9B3F4E60A1D2C4B9 /* WidgetBridgeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetBridgeTests.swift; sourceTree = "<group>"; };
 		D0A7695000000000000000A2 /* AlertClosingsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AlertClosingsTests.swift; sourceTree = "<group>"; };
 		D0A7695500000000000000A2 /* DayClockTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DayClockTests.swift; sourceTree = "<group>"; };
+		D0A7696400000000000000A2 /* RowHeightTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RowHeightTests.swift; sourceTree = "<group>"; };
 		D0A7695300000000000000A2 /* TextFitsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TextFitsTests.swift; sourceTree = "<group>"; };
 		D0A7695200000000000000A2 /* OwnClockTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OwnClockTests.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4C4 /* NotificationCopyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationCopyTests.swift; sourceTree = "<group>"; };
@@ -577,6 +579,7 @@
 				7C1E5A2D9B3F4E60A1D2C4B9 /* WidgetBridgeTests.swift */,
 				D0A7695000000000000000A2 /* AlertClosingsTests.swift */,
 				D0A7695500000000000000A2 /* DayClockTests.swift */,
+				D0A7696400000000000000A2 /* RowHeightTests.swift */,
 				D0A7695300000000000000A2 /* TextFitsTests.swift */,
 				D0A7695200000000000000A2 /* OwnClockTests.swift */,
 				7C1E5A2D9B3F4E60A1D2C4C4 /* NotificationCopyTests.swift */,
@@ -1031,6 +1034,7 @@
 				7C1E5A2D9B3F4E60A1D2C4B8 /* WidgetBridgeTests.swift in Sources */,
 				D0A7695000000000000000A1 /* AlertClosingsTests.swift in Sources */,
 				D0A7695500000000000000A1 /* DayClockTests.swift in Sources */,
+				D0A7696400000000000000A1 /* RowHeightTests.swift in Sources */,
 				D0A7695300000000000000A1 /* TextFitsTests.swift in Sources */,
 				D0A7695200000000000000A1 /* OwnClockTests.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4C3 /* NotificationCopyTests.swift in Sources */,
@@ -1424,7 +1428,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 116;
+				CURRENT_PROJECT_VERSION = 117;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1456,7 +1460,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 116;
+				CURRENT_PROJECT_VERSION = 117;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1485,7 +1489,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 116;
+				CURRENT_PROJECT_VERSION = 117;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1511,7 +1515,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 116;
+				CURRENT_PROJECT_VERSION = 117;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

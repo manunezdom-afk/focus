@@ -38,6 +38,7 @@ struct LateDayView: View {
                 .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
                 .animation(reduceMotion ? nil : .snappy(duration: 0.38), value: plan)
             }
+            .modifier(ReadableTitleBar())
             .background { FocusAmbientBackground(intensity: 0.55) }
             .safeAreaInset(edge: .bottom, spacing: 0) { confirm(plan) }
             .navigationTitle("Se me atrasó todo")

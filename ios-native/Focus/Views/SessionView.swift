@@ -93,6 +93,7 @@ private struct SessionStart: View {
             }
             .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 20)
         }
+        .modifier(ReadableTitleBar())
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Sesión de foco")
         .safeAreaInset(edge: .bottom, spacing: 0) { confirm }
@@ -311,6 +312,7 @@ private struct SessionRunning: View {
                 .frame(maxWidth: .infinity, minHeight: area.size.height)
                 .padding(.horizontal, 24)
             }
+            .modifier(ReadableTitleBar())
             .scrollBounceBehavior(.basedOnSize)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
@@ -433,6 +435,7 @@ private struct SessionDone: View {
                 .frame(maxWidth: .infinity, minHeight: area.size.height)
                 .padding(.horizontal, 24)
             }
+            .modifier(ReadableTitleBar())
             .scrollBounceBehavior(.basedOnSize)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {

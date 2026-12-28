@@ -36,8 +36,9 @@ final class ErrandsUITests: FocusUITestCase {
 
     /// Lo que se ve de la página: entre su título y las pestañas, o el aviso con «Deshacer» si está.
     private var bounds: (top: CGFloat, bottom: CGFloat) {
-        let undo = ["errands.undo", "errands.undoDelete"].map { app.buttons[$0] }.first { $0.exists }
-        return (app.navigationBars.firstMatch.frame.maxY, (undo?.frame.minY ?? app.tabBars.firstMatch.frame.minY) - 12)
+        // El aviso dura diez segundos: puede irse entre que se mira si está y se mide.
+        let undo = ["errands.undo", "errands.undoDelete"].compactMap { app.buttons[$0].exists ? try? app.buttons[$0].snapshot().frame.minY : nil }.first
+        return (app.navigationBars.firstMatch.frame.maxY, (undo ?? app.tabBars.firstMatch.frame.minY) - 12)
     }
 
     /// Baja o sube hasta que algo quede a la vista.

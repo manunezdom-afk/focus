@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 117, note: "Si me cuentas lo que tienes que hacer, lo anoto y no repito lo que ya estaba. Y lo que abres en Hoy queda a la vista."),
         Release(build: 116, note: "Si dices que tienes que llegar antes, la actividad queda a su hora y la pantalla de bloqueo cuenta hasta que empieza."),
         Release(build: 115, features: [.simple, .lockScreen, .copies],
                 note: "En Hoy salen solo las tareas de hoy: las que no tienen fecha están en Tareas. Y sale lo que dura todo el día, como un feriado."),

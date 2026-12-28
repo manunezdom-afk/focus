@@ -42,7 +42,7 @@ struct OfferPanel<Mark: View, Content: View>: View {
                     .transition(.page())
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .fillsWidth()
         .background { if isFramed { FocusPanel() } }
         // La fila toma su alto final de una vez y la tarjeta llega de a poco: lo de adentro se veía abajo, fuera de ella.
         .clipShape(RoundedRectangle(cornerRadius: isFramed ? FocusPanel.radius : 0, style: .continuous))
@@ -59,7 +59,7 @@ struct OfferPanel<Mark: View, Content: View>: View {
                 row {
                     TurningText(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                         .lineLimit(isOpen ? nil : preview)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fillsWidth()
                     if let aside {
                         TurningText(aside).font(.caption.monospacedDigit()).foregroundStyle(Theme.Colors.textSecondary).fixedSize()
                     }
@@ -67,12 +67,13 @@ struct OfferPanel<Mark: View, Content: View>: View {
                 if let detail {
                     TurningText(detail).font(.subheadline).foregroundStyle(detailColor).lineSpacing(1)
                         .lineLimit(isOpen ? nil : preview)
+                        .fillsWidth()
                         .transition(.page())
                 }
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .fillsWidth()
             // Con una sola línea, el nombre queda a la altura del dibujo.
             .padding(.top, 2)
             if let fold {
@@ -99,7 +100,7 @@ struct OfferColumn<Content: View>: View {
             Color.clear.frame(height: 0).iconColumn(28)
             VStack(alignment: .leading, spacing: 0, content: content)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .fillsWidth()
         }
     }
 }

@@ -714,6 +714,10 @@ extension View {
     /// Un dibujo que solo acompaña: con las dos letras más grandes no se muestra, o desde antes si es ancho.
     func leavesRoomForWords(from limit: DynamicTypeSize = .accessibility4) -> some View { modifier(RoomForWords(limit: limit)) }
 
+    /// Ocupa el ancho que le dan, ni un píxel más. Un texto de varios renglones puede pedir uno de más, y una lista le hace caso y
+    /// vuelve a medir: la fila crecía hasta dos puntos, y lo que iba justo cambiaba de renglón después de medido.
+    func fillsWidth() -> some View { frame(minWidth: 0, maxWidth: .infinity, alignment: .leading) }
+
     /// Un botón de solo texto responde en todo su alto, no solo sobre las letras.
     func focusTapTarget(minWidth: CGFloat? = nil) -> some View {
         frame(minWidth: minWidth, minHeight: 44).contentShape(Rectangle())

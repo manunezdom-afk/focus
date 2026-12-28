@@ -71,6 +71,7 @@ struct LoginView: View {
                 .padding(.top, keyboardIsFocused ? 8 : 20)
                 .padding(.bottom, 24)
             }
+            .modifier(ReadableTitleBar())
             .scrollDismissesKeyboard(.interactively)
             .background(FocusAmbientBackground(intensity: 0.8))
             .navigationBarTitleDisplayMode(.inline)

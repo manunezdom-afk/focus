@@ -668,13 +668,19 @@ struct DateRow<Choice: View>: View {
     }
 }
 
+extension ProposedViewSize {
+    /// El ancho con que se midió algo, para acomodarlo con el mismo. El lugar que le toca puede diferir en una fracción de punto,
+    /// y en el límite justo se medía de una forma y se ponía de otra: sobraba, o faltaba, un renglón.
+    func measuredWidth(in bounds: CGRect) -> CGFloat { width.flatMap { $0.isFinite ? $0 : nil } ?? bounds.width }
+}
+
 /// Dos cosas, una a cada lado; si no caben, la primera arriba de la otra. Son las mismas vistas de las dos formas: un
 /// calendario abierto no se cierra si cambia el ancho de lo elegido.
 struct BesideOrAbove: Layout {
     private static let gap: CGFloat = 12, lift: CGFloat = 6
 
     private func areBeside(_ width: CGFloat, _ parts: Subviews) -> Bool {
-        parts.reduce(0) { $0 + $1.sizeThatFits(.unspecified).width } + Self.gap <= width
+        parts.reduce(0) { $0 + $1.sizeThatFits(.unspecified).width } + Self.gap <= width + 0.5
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -688,7 +694,7 @@ struct BesideOrAbove: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let name = subviews.first, let choice = subviews.last else { return }
-        if areBeside(bounds.width, subviews) {
+        if areBeside(proposal.measuredWidth(in: bounds), subviews) {
             name.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
             choice.place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
         } else {
@@ -718,7 +724,7 @@ struct EvenButtons: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let width = proposal.width, width.isFinite else {
             let own = subviews.map { $0.sizeThatFits(.unspecified) }
-            return CGSize(width: own.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(own.count - 1, 0)), height: own.map(\.height).max() ?? 0)
+            return CGSize(width: own.reduce(0) { $0 + $1.width.rounded(.up) } + spacing * CGFloat(max(own.count - 1, 0)), height: own.map(\.height).max() ?? 0)
         }
         if let widths = widths(width, subviews) {
             return CGSize(width: width, height: zip(subviews, widths).map { height($0, $1) }.max() ?? 0)
@@ -728,10 +734,11 @@ struct EvenButtons: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var place = bounds.origin
-        guard let widths = widths(bounds.width, subviews) else {
+        let whole = proposal.measuredWidth(in: bounds)
+        guard let widths = widths(whole, subviews) else {
             for button in subviews {
-                button.place(at: place, proposal: ProposedViewSize(width: bounds.width, height: nil))
-                place.y += height(button, bounds.width) + Self.gap
+                button.place(at: place, proposal: ProposedViewSize(width: whole, height: nil))
+                place.y += height(button, whole) + Self.gap
             }
             return
         }

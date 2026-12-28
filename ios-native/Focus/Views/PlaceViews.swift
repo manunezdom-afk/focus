@@ -364,6 +364,7 @@ struct PlacePicker: View {
             }
             .padding(16)
         }
+        .modifier(ReadableTitleBar())
     }
 
     private var map: some View {

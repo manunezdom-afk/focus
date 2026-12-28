@@ -148,6 +148,7 @@ struct KnowMeView: View {
             .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .modifier(ReadableTitleBar())
         .scrollDismissesKeyboard(.interactively)
         // El campo va fuera de lo que se desliza: dentro, iOS 26 se traba al escribir.
         .safeAreaInset(edge: .bottom, spacing: 0) { answerBar }
@@ -471,6 +472,7 @@ struct KnowMeView: View {
             .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .modifier(ReadableTitleBar())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 if let onAsk, about.known[.metas] != nil {
@@ -526,7 +528,8 @@ struct ChipFlow: Layout {
         var rows: [(indices: [Int], height: CGFloat)] = [], used = CGFloat.zero
         for index in subviews.indices {
             let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if rows.isEmpty || used + spacing + size.width > width {
+            // Justo en el límite, una diferencia que no se ve no manda a nadie al renglón siguiente.
+            if rows.isEmpty || used + spacing + size.width > width + 0.5 {
                 rows.append(([index], size.height))
                 used = size.width
             } else {
@@ -545,11 +548,12 @@ struct ChipFlow: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
-        for row in rows(bounds.width, subviews) {
+        let width = proposal.measuredWidth(in: bounds)
+        for row in rows(width, subviews) {
             var x = bounds.minX
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height))
+                let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: min(size.width, width), height: size.height))
                 x += size.width + spacing
             }
             y += row.height + spacing
