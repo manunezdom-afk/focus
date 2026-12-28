@@ -103,6 +103,26 @@ struct FocusTask: Identifiable, Codable, Hashable {
         self.parentTaskId = parentTaskId
     }
 
+    /// De hoy es lo que tiene fecha de hoy o de antes. Lo que nadie fechó vive en Tareas: antes quedaba en Hoy todos los días,
+    /// como si la persona lo hubiera elegido.
+    func isForToday(_ now: Date, calendar: Calendar = .current) -> Bool {
+        dueDate.map { calendar.startOfDay(for: $0) <= now } ?? false
+    }
+
+    /// Su hora, puesta en su día.
+    func dueAt(calendar: Calendar = .current) -> Date? {
+        guard let dueDate, let dueTime else { return nil }
+        let parts = calendar.dateComponents([.hour, .minute], from: dueTime)
+        return calendar.date(bySettingHour: parts.hour ?? 0, minute: parts.minute ?? 0, second: 0, of: dueDate)
+    }
+
+    /// Pasa a ese día y conserva su hora. La hora se guarda con su fecha: con la de antes, lo que se pasaba a hoy nacía vencido.
+    mutating func move(to day: Date, calendar: Calendar = .current) {
+        dueDate = calendar.startOfDay(for: day)
+        dueTime = dueAt(calendar: calendar)
+        category = calendar.isDateInToday(day) ? .hoy : .semana
+    }
+
     /// "Hoy", "Mañana 09:00", o nil si no tiene fecha.
     func dueLabel(today: Date) -> String? {
         guard let dueDate else { return nil }

@@ -390,15 +390,20 @@ final class ConnectionsStore: ObservableObject {
     // MARK: - Para el asistente
 
     /// Lo que acompaña a un mensaje. Espera poco: sin respuesta a tiempo, dice qué no se pudo leer.
-    func context(for message: String, previous: String? = nil, calendarShared: Bool = false,
+    /// `allDay`: lo que dura todo el día en su calendario. Lo que tiene hora ya va con los eventos.
+    func context(for message: String, previous: String? = nil, calendarShared: Bool = false, allDay: [ConnectedItem] = [],
                  patience: TimeInterval = 4, calendar: Calendar = .current) async -> ConnectedContext {
         var context = ConnectedContext(available: Connector.available.map(\.rawValue))
         let connected = Connector.allCases.filter(isConnected)
+        let question = ConnectedQuestion(message, previous: previous)
         guard !connected.isEmpty else {
-            if calendarShared { context.sources = [Connector.calendar.rawValue] }
+            if calendarShared {
+                context.sources = [Connector.calendar.rawValue]
+                context.items = ConnectedContext.describe(ConnectedContext.pick(allDay, for: question, now: clock(), calendar: calendar), calendar: calendar)
+            }
             return context
         }
-        let started = owner, question = ConnectedQuestion(message, previous: previous)
+        let started = owner
         let deadline = Date().addingTimeInterval(patience)
         for connector in connected where isReady(connector) && connector != .notion && isStale(connector) { read(connector) }
         for connector in connected where items[connector] == nil || question.couldUse(connector) {
@@ -408,7 +413,7 @@ final class ConnectionsStore: ObservableObject {
         if isReady(.notion), question.mentions.contains(.notion) { pages = await searchNotion(question, patience: patience + 4) }
         guard owner == started else { return ConnectedContext(available: context.available) }
 
-        var pool: [ConnectedItem] = []
+        var pool = calendarShared ? allDay : []
         for connector in connected where isConnected(connector) {
             if connector == .notion {
                 if !needsReconnect(.notion), question.mentions.contains(.notion), pages == nil { context.unavailable.append(connector.rawValue) }

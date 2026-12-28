@@ -201,7 +201,10 @@ final class DayNotesTests: XCTestCase {
         XCTAssertEqual(store.unreadDayNote?.id, note.id)
         XCTAssertEqual(store.noteForToday()?.id, note.id)
         XCTAssertNil(store.homeReply, "Hoy muestra el mensaje una sola vez")
-        store.markDayNotesRead()
+        XCTAssertEqual(store.newDayNote?.id, note.id)
+        store.deskSight = .desk
+        XCTAssertNotNil(store.unreadDayNote, "En la portada se ve solo el comienzo")
+        store.deskSight = .findings
         XCTAssertNil(store.unreadDayNote)
     }
 
@@ -317,8 +320,13 @@ final class DayNotesTests: XCTestCase {
         let note = try arrive(at: date(9, 11), in: store)
         XCTAssertTrue(store.isDayNote(note.id))
         XCTAssertFalse(store.isDayNote(UUID()))
+        NovaResponder.testReferenceDate = date(9, 12)
+        XCTAssertEqual(store.newDayNote?.id, note.id)
         store.judgeDayNote(note.id, liked: false, reason: .topic, now: date(9, 12), calendar: calendar)
         XCTAssertEqual(store.opinion(on: note.id)?.reason, .topic)
+        // Sigue en Hoy hasta que lo oculte, pero el número de la pestaña ya no lo cuenta: lo leyó, y de la portada salió.
+        XCTAssertEqual(store.unreadDayNote?.id, note.id)
+        XCTAssertNil(store.newDayNote)
         // Cambió de opinión: vale la última, y lo que le gusta no lleva motivo.
         store.judgeDayNote(note.id, liked: true, reason: .topic, now: date(9, 12, 5), calendar: calendar)
         XCTAssertEqual(store.dayNotes.opinions?.count, 1)

@@ -8,8 +8,9 @@ enum QuietDay {
     /// `isOver`: hoy tuvo algo y ya pasó.
     /// `inSession`: se está concentrando ahora mismo, y lo suyo ya está arriba.
     /// `hasPriorities`: debajo hay tareas o avisos de hoy. Lo que se terminó es la agenda, no el día.
-    static func title(isOver: Bool, inSession: Bool = false, hasPriorities: Bool = false) -> String {
-        guard isOver || inSession else { return "Hoy tienes la agenda libre" }
+    /// `hasAllDay`: hay algo que dura todo el día, como un retiro o un feriado. Ya se lee arriba.
+    static func title(isOver: Bool, hasAllDay: Bool = false, inSession: Bool = false, hasPriorities: Bool = false) -> String {
+        guard isOver || inSession else { return hasAllDay ? "Hoy no tienes nada con hora" : "Hoy tienes la agenda libre" }
         return (inSession ? "Después" : "Ya") + " no te queda nada " + (hasPriorities ? "en la agenda" : "hoy")
     }
 

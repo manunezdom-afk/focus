@@ -96,7 +96,7 @@ final class WidgetBridgeTests: XCTestCase {
         let data = snapshot(tasks: [
             task("Para la semana"),
             task("Mañana", due: at(0, dayOffset: 1)),
-            task("Elegido para hoy", today: true),
+            task("Al llegar a la casa", today: true),
             task("Prioridad alta", priority: 0),
             task("Hoy sin hora", due: day),
             task("Hoy a las 18", due: day, dueAt: at(18)),
@@ -107,11 +107,13 @@ final class WidgetBridgeTests: XCTestCase {
         let rows = WidgetPlanner.tasks(data, completions: [], now: now, calendar: calendar)
 
         XCTAssertEqual(rows.map(\.task.title),
-                       ["De ayer", "Hoy a las 10", "Hoy a las 18", "Hoy sin hora", "Prioridad alta", "Elegido para hoy"])
+                       ["De ayer", "Hoy a las 10", "Hoy a las 18", "Hoy sin hora", "Prioridad alta", "Al llegar a la casa"])
         XCTAssertEqual(rows.map(\.status), [
             .overdue, .overdueSince(at(10)), .today(at(18)), .today(nil), .important, .chosen,
         ])
         XCTAssertEqual(rows.map(\.isOverdue), [true, true, false, false, false, false])
+        // Lo que se dejó para «cuando llegue» es del día en que se pidió: si no se abre Focus, mañana ya no está.
+        XCTAssertFalse(WidgetPlanner.tasks(data, completions: [], now: at(9, dayOffset: 1), calendar: calendar).contains { $0.task.title == "Al llegar a la casa" })
     }
 
     func testATaskAlreadyOnTheAgendaIsNotRepeated() {
@@ -297,26 +299,29 @@ final class WidgetBridgeTests: XCTestCase {
         var duplicate = FocusEvent(title: "Reunión", startTime: at(15), endTime: at(16), section: .reunion, source: .apple)
         duplicate.externalCalendarColorHex = "34C759"
 
-        let subtaskParent = FocusTask(title: "Proyecto", dueDate: day)
+        let subtaskParent = FocusTask(title: "Proyecto", dueDate: day), placed = FocusTask(title: "Sacar la ropa", category: .algunDia)
         let tasks = [
             subtaskParent,
             FocusTask(title: "Subtarea", dueDate: day, parentTaskId: subtaskParent.id),
             FocusTask(title: "Ya hecha", done: true, dueDate: day),
             FocusTask(title: "Algún día", category: .algunDia),
+            FocusTask(title: "Sin fecha", category: .hoy),
+            placed,
             FocusTask(title: "Importante", priority: .alta, category: .algunDia),
             FocusTask(title: "Con hora", dueDate: day, dueTime: at(18, 30, dayOffset: -3)),
             FocusTask(title: "Muy lejos", dueDate: at(0, dayOffset: 20)),
         ]
 
         let feed = WidgetFeed.snapshot(events: [kept, done, cancelled, yesterday, farAway, reminder],
-                                       systemEvents: [fromCalendar, duplicate], tasks: tasks, owner: "yo",
+                                       systemEvents: [fromCalendar, duplicate], tasks: tasks, placed: [placed.id], owner: "yo",
                                        name: "  Martín  ", now: now, calendar: calendar)
 
         XCTAssertEqual(feed.events.map(\.title), ["Reunión", "Dentista", "Tomar remedio"])
         XCTAssertEqual(feed.events.map(\.kind), ["reunion", "personal", "reminder"])
         XCTAssertEqual(feed.events.map(\.pointInTime), [false, false, true])
         XCTAssertEqual(feed.events.map(\.tint), [nil, "FF3B30", nil])
-        XCTAssertEqual(Set(feed.tasks.map(\.title)), ["Proyecto", "Importante", "Con hora"])
+        XCTAssertEqual(Set(feed.tasks.map(\.title)), ["Proyecto", "Importante", "Con hora", "Sacar la ropa"])
+        XCTAssertEqual(feed.tasks.filter(\.today).map(\.title), ["Sacar la ropa"], "Lo que nadie fechó no llega a los widgets")
         // La hora del pendiente siempre cae en su día de vencimiento.
         XCTAssertEqual(feed.tasks.first { $0.title == "Con hora" }?.dueAt, at(18, 30))
         XCTAssertEqual(feed.tasks.first { $0.title == "Importante" }?.priority, 0)

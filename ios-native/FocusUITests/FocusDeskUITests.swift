@@ -1,7 +1,7 @@
 import XCTest
 
-/// La portada de la pestaña Focus: decidir con un toque, ver lo que averiguó, seguir algo de cerca y
-/// pasar a la conversación sin perder lo escrito.
+/// La portada de la pestaña Focus: decidir con un toque, una cosa a la vez, abrir lo que averiguó o lo que sigue de cerca y pasar
+/// a la conversación sin perder lo escrito.
 final class FocusDeskUITests: FocusUITestCase {
     private let app = XCUIApplication()
 
@@ -27,12 +27,6 @@ final class FocusDeskUITests: FocusUITestCase {
     private func wait(_ element: XCUIElement, says text: String) -> Bool {
         let found = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: element)
         return XCTWaiter.wait(for: [found], timeout: 20) == .completed
-    }
-
-    /// Baja hasta que algo quede sobre la barra de escribir.
-    private func reveal(_ element: XCUIElement) {
-        for _ in 0..<14 where !element.exists || !element.isHittable || element.frame.maxY > app.textViews["nova.input"].frame.minY - 60 { scroll(app) }
-        Thread.sleep(forTimeInterval: 0.8)
     }
 
     func testDecidingWithOneTapAndUndoingIt() {
@@ -62,26 +56,55 @@ final class FocusDeskUITests: FocusUITestCase {
         XCTAssertFalse(element("desk.decision").label.contains("Estudiar para la prueba"))
     }
 
+    /// Todo lo que tiene para la persona se ve de una vez, y lo que hay para decidir pasa de a una.
+    func testEverythingFitsAndOneThingIsAskedAtATime() {
+        launch(Self.full)
+        let chat = app.buttons["desk.conversation"], doors = ["errands", "findings", "birthdays", "goals", "topics"]
+        XCTAssertTrue(element("desk.door.topics").waitForExistence(timeout: 20), app.debugDescription)
+        for page in doors { XCTAssertEqual(app.buttons.matching(identifier: "desk.door.\(page)").count, 1, page) }
+        // En un iPhone chico hay que bajar un poco. Uno de 852 puntos tiene 19 menos de lugar que el de 874.
+        let height = app.windows.firstMatch.frame.height
+        if height > 800 {
+            XCTAssertLessThanOrEqual(element("desk.door.topics").frame.maxY + min(max(height - 852, 0), 19), chat.frame.minY, "La portada no cabe en la pantalla")
+        }
+        shot("Portada: de un vistazo")
+        let next = element("desk.next"), count = Int(next.label.components(separatedBy: " ").last ?? "") ?? 0
+        XCTAssertGreaterThan(count, 1, next.label)
+        var seen: Set<String> = []
+        for index in 1...count {
+            XCTAssertTrue(wait(next, says: "Propuesta \(index) de \(count)"), next.label)
+            let cards = ["desk.decision", "desk.birthday", "desk.mode.offer", "desk.daynotes"].filter { element($0).exists }
+            XCTAssertEqual(cards.count, 1, "Una a la vez: \(cards)")
+            seen.insert(cards.first.map { $0 == "desk.decision" ? element($0).label : $0 } ?? "")
+            next.tap()
+            // La que se va termina de irse.
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        XCTAssertEqual(seen.count, count, "\(seen)")
+        XCTAssertTrue(seen.contains("desk.birthday"), "\(seen)")
+        XCTAssertTrue(wait(next, says: "Propuesta 1 de \(count)"), "Después de la última vuelve la primera")
+    }
+
     func testWhatItFoundAndWhatItFollows() {
         launch(Self.full)
-        reveal(element("desk.note.schedule"))
-        XCTAssertTrue(element("daynote.source").exists, "Siempre con su página")
-        shot("Portada: lo que averiguó")
-        reveal(element("desk.followed.topics"))
-        shot("Portada: lo que sigue")
-        XCTAssertFalse(element("desk.followed.birthdays").label.contains("Ana"), "Su tarjeta ya está más arriba")
-        XCTAssertTrue(element("desk.followed.goals").label.contains("Esta semana llevas 0 de 3"), element("desk.followed.goals").label)
-        element("desk.followed.goals").tap()
-        XCTAssertTrue(app.navigationBars["Tus metas"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(element("desk.door.birthdays").label.contains("Ana"), "Su tarjeta ya está más arriba")
+        XCTAssertTrue(element("desk.door.goals").label.contains(" 0 de 3"), element("desk.door.goals").label)
+        openDoor("goals", titled: "Tus metas", in: app)
         XCTAssertFalse(app.textViews["nova.input"].isHittable, "La barra se queda en la portada")
+        shot("Portada: las metas, en su página")
         app.tabBars.buttons["Focus"].tap()
         XCTAssertTrue(element("desk.title").waitForExistence(timeout: 20), "Tocar la pestaña vuelve al principio")
 
+        openDoor("findings", titled: "Te averigüé", in: app)
+        XCTAssertTrue(element("desk.note").exists)
+        XCTAssertTrue(element("daynote.source").exists, "Siempre con su página")
+        shot("Portada: lo que averiguó")
         // Agendar lo que averiguó es pedírselo a Focus, en la conversación.
-        reveal(element("desk.note.schedule"))
         element("desk.note.schedule").tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tú: Agenda esto que me averiguaste'")).firstMatch.waitForExistence(timeout: 20))
         shot("Agendar lo averiguado")
+        app.buttons["nova.back"].tap()
+        XCTAssertTrue(element("desk.title").waitForExistence(timeout: 20), "De la conversación se vuelve a la portada")
     }
 
     func testWritingFromTheDeskOpensTheConversationAndComingBackIsOneTap() {
@@ -131,8 +154,10 @@ final class FocusDeskUITests: FocusUITestCase {
     func testAnEmptyDeskSaysWhatItDoesAndInvites() {
         launch(["--nova-preview-flow"])
         XCTAssertEqual(element("desk.title").label, "Trabajo para ti")
-        for page in ["birthdays", "goals", "topics"] { XCTAssertTrue(element("desk.add.\(page)").exists, page) }
-        // Las sugerencias están en la página: la barra no las repite.
+        for page in ["errands", "birthdays", "goals", "topics"] { XCTAssertTrue(element("desk.door.\(page)").exists, page) }
+        XCTAssertFalse(element("desk.door.findings").exists, "Todavía no averigua nada")
+        XCTAssertFalse(element("desk.next").exists)
+        // Sin nada que decidir, sobre la barra van ideas para pedir.
         XCTAssertTrue(app.buttons["nova.starter.week"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.buttons.matching(identifier: "nova.starter.week").count, 1)
         shot("Portada sin nada todavía")

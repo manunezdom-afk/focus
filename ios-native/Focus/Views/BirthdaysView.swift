@@ -273,39 +273,20 @@ struct BirthdayCard: View {
     let next: Birthdays.Next
     /// «desk» o «today».
     let surface: String
+    var fold: Fold?
+    var isFramed = true
     let onAsk: () -> Void
     let onDone: () -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "gift").font(.title3).foregroundStyle(Theme.Colors.focusAccent).iconColumn(28).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(Birthdays.headline(next)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityIdentifier("\(surface).birthday")
-                if let detail = Birthdays.detail(next) {
-                    Text(detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
-                }
-                let layout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 18))
-                layout {
-                    Button(action: onAsk) { Text(next.days == 0 ? "Escribirle un saludo" : "Ideas de regalo").focusTapTarget() }
-                        .font(.subheadline.weight(.semibold))
-                        .accessibilityIdentifier("\(surface).birthday.ask")
-                    Button(action: onDone) { Text("Listo").focusTapTarget() }
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .accessibilityHint("Quita este recordatorio")
-                        .accessibilityIdentifier("\(surface).birthday.done")
-                }
-                .buttonStyle(.borderless)
+        OfferPanel(title: Birthdays.headline(next), detail: fold?.isOpen == false ? nil : Birthdays.detail(next), identifier: "\(surface).birthday", fold: fold, isFramed: isFramed) {
+            Image(systemName: "gift")
+        } content: {
+            OfferColumn {
+                OfferActions(main: .init(title: next.days == 0 ? "Escribirle un saludo" : "Ideas de regalo", identifier: "\(surface).birthday.ask", act: onAsk),
+                             other: .init(title: "Listo", identifier: "\(surface).birthday.done", hint: "Quita este recordatorio", act: onDone))
             }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .focusPanel()
     }
 }
 

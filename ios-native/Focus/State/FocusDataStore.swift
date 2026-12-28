@@ -5082,7 +5082,21 @@ final class BackgroundTime {
 
 @MainActor
 final class FocusDataStore: ObservableObject {
-    @Published var events: [FocusEvent] { didSet { refreshHomeReply() } }
+    @Published var events: [FocusEvent] {
+        didSet {
+            refreshHomeReply()
+            if calendarCopies.target != nil, events != oldValue { copyToCalendar() }
+        }
+    }
+    /// Lo de Focus en un calendario del iPhone, si la persona eligió uno. Solo en este iPhone (`CalendarCopies.swift`).
+    @Published private(set) var calendarCopies = CalendarCopies()
+    @Published private(set) var calendarCopyProblem: CalendarCopies.Problem?
+    @Published private(set) var isCopyingToCalendar = false
+    private var calendarCopyTask: Task<Void, Never>?
+    /// Sube con cada elección: lo que se estaba copiando para la anterior ya no cuenta.
+    private var calendarChoice = 0
+    /// Un cambio suele venir con otros: se espera un momento y se escriben juntos.
+    static var calendarCopyPause: TimeInterval = 1
     /// Eventos del calendario del iPhone (EventKit, `source: .apple`).
     /// También los de Google Calendar, si la persona lo conectó (`source: .google`).
     /// Array SEPARADO de `events` a propósito: `SupabaseSyncService` lee
@@ -5090,6 +5104,9 @@ final class FocusDataStore: ObservableObject {
     /// Solo se mergean en la capa de lectura (`eventsFor(date:)`). No se
     /// persisten — se re-fetchean del sistema en cada launch/refresh.
     @Published private(set) var systemEvents: [FocusEvent] = [] { didSet { refreshHomeReply() } }
+    /// Lo que dura todo el día en el calendario del iPhone: un feriado, «Retiro de equipo». Va aparte: no tiene hora, así
+    /// que no avisa ni ocupa un rato libre.
+    @Published private(set) var allDayEvents: [FocusEvent] = []
     /// Eventos del iPhone que el usuario eliminó en Focus. Focus deja de
     /// mostrarlos y de tenerlos en cuenta; el Calendario del iPhone no se
     /// toca. Se guardan por cuenta y nunca pasan por el sync.
@@ -5110,6 +5127,7 @@ final class FocusDataStore: ObservableObject {
     @Published var lateDayAsked: LateDayStart?
     #if DEBUG
     private var systemEventsFixture: [FocusEvent]?
+    private var allDayFixture: [FocusEvent] = []
     /// Pruebas con la cuenta real: avisa de cada escritura local antes de guardarla.
     var onLocalWrite: ((UUID) -> Void)?
     #endif
@@ -5137,9 +5155,14 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var errands: [Errand] = []
     /// Falta señal para seguir con ellos: se intenta solo.
     @Published private(set) var errandsOffline = false
-    /// Qué parte de la pestaña Focus está a la vista: lo que llega ahí ya se está viendo.
-    enum ErrandSight { case away, desk, chat }
-    var errandSight = ErrandSight.away { didSet { if errandSight != .away { markErrandsSeen() } } }
+    /// Qué se está viendo de la pestaña Focus. La portada solo dice que algo llegó: se da por visto en su página o en la conversación.
+    enum DeskSight { case away, desk, errands, findings, chat }
+    var deskSight = DeskSight.away {
+        didSet {
+            if [.errands, .chat].contains(deskSight) { markErrandsSeen() }
+            if [.findings, .chat].contains(deskSight) { markDayNotesRead() }
+        }
+    }
     private var errandTask: Task<Void, Never>?
     /// El intento que va en camino. Sin él, la tarea solo espera para insistir.
     private var errandInHand: UUID?
@@ -5157,18 +5180,28 @@ final class FocusDataStore: ObservableObject {
     @Published var novaMessages: [NovaMessage] {
         didSet {
             guard !restoringHomeReply else { return }
+            let isNew = novaMessages.last.map { last in !oldValue.contains { $0.id == last.id } } ?? false
+            // Arriba en Hoy va lo que contesta a la persona. Lo que Focus escribe por su cuenta tiene su lugar debajo del
+            // día, y no le quita la respuesta que está leyendo.
+            if isNew, let last = novaMessages.last, isUnasked(last) { return }
             // Removing a pending user turn or reloading history cannot republish an old reply.
-            if let reply = novaMessages.last, reply.role == .nova,
-               !oldValue.contains(where: { $0.id == reply.id }),
+            if isNew, let reply = novaMessages.last, reply.role == .nova,
                novaErrorMessage == nil, novaPendingProposal == nil,
-               // Un mensaje del día tiene su propia tarjeta en Hoy, y el encargo que llega con la pestaña Focus abierta ya se ve ahí.
-               !dayNotes.notes.contains(where: { $0.id == reply.id }), !(errandSight == .desk && isErrand(reply.id)) {
+               // El encargo que llega con la pestaña Focus abierta ya se ve ahí.
+               [.away, .chat].contains(deskSight) || !isErrand(reply.id) {
                 publishHomeReply(reply)
             } else if novaMessages.last?.id != oldValue.last?.id {
                 hideHomeReply(reason: .superseded)
             }
         }
     }
+    /// La respuesta a un botón, que solo queda en la conversación: el cambio ya se ve donde se tocó, con «Deshacer».
+    private var replyToAButton: UUID?
+
+    private func isUnasked(_ message: NovaMessage) -> Bool {
+        message.id == replyToAButton || dayNotes.notes.contains { $0.id == message.id } || hilanteInitiatives.contains { $0.messageID == message.id }
+    }
+
     @Published private(set) var homeReplyState: HomeReplyState?
     @Published private(set) var homeReplyPhase: HomeReplyPhase = .hidden
     private var restoringHomeReply = true
@@ -5389,6 +5422,7 @@ final class FocusDataStore: ObservableObject {
         self.modeBook = FocusLocalStore.load(ModeBook.self, forKey: .mode) ?? ModeBook()
         self.placeBook = Self.storedPlaces()
         self.errands = FocusLocalStore.load([Errand].self, forKey: .errands) ?? []
+        self.calendarCopies = FocusLocalStore.load(CalendarCopies.self, forKey: .calendarCopies) ?? CalendarCopies()
         self.settings = FocusLocalStore.load(AppSettings.self, forKey: .settings)
             ?? .defaults
 
@@ -5434,11 +5468,15 @@ final class FocusDataStore: ObservableObject {
         #if DEBUG
         if let systemEventsFixture {
             systemEvents = visibleSystemEvents(joined(connections.googleEvents, systemEventsFixture))
+            allDayEvents = visibleSystemEvents(allDayFixture)
             return
         }
         #endif
-        let google = connections.googleEvents, usesPhone = showsPhoneCalendar
+        let codes = calendarCopies.codes(events), usesPhone = showsPhoneCalendar
+        let google = connections.googleEvents.filter { CalendarCopies.code(in: $0.notes).map(codes.contains) != true }
+        copyToCalendar()
         guard usesPhone || !google.isEmpty else {
+            allDayEvents = []
             if !systemEvents.isEmpty {
                 systemEvents = []
                 if notificationsFollowAgenda { resyncAllLocalNotifications() }
@@ -5457,8 +5495,10 @@ final class FocusDataStore: ObservableObject {
             hiddenSystemEvents = remembered
             FocusLocalStore.save(remembered, forKey: .hiddenSystemEvents)
         }
-        let phone = usesPhone ? SystemCalendarService.shared.events(from: windowStart, to: windowEnd, owner: activeAccountID) : []
-        let refreshed = visibleSystemEvents(joined(google.filter { $0.startTime >= windowStart && $0.startTime < windowEnd }, phone))
+        let phone = usesPhone ? SystemCalendarService.shared.events(from: windowStart, to: windowEnd, owner: activeAccountID, hiding: codes) : (timed: [], allDay: [])
+        let wholeDays = visibleSystemEvents(phone.allDay)
+        if wholeDays != allDayEvents { allDayEvents = wholeDays }
+        let refreshed = visibleSystemEvents(joined(google.filter { $0.startTime >= windowStart && $0.startTime < windowEnd }, phone.timed))
         if refreshed != systemEvents {
             systemEvents = refreshed
             if notificationsFollowAgenda { resyncAllLocalNotifications() }
@@ -5488,8 +5528,33 @@ final class FocusDataStore: ObservableObject {
         }
     }
 
+    /// Lo de ese día que dura todo el día.
+    func allDay(on day: Date, calendar: Calendar = .current) -> [FocusEvent] {
+        let start = calendar.startOfDay(for: day)
+        guard !allDayEvents.isEmpty, let next = calendar.date(byAdding: .day, value: 1, to: start) else { return [] }
+        return allDayEvents.filter { $0.startTime < next && ($0.endTime ?? $0.startTime) > start || calendar.isDate($0.startTime, inSameDayAs: start) }
+    }
+
+    /// Para el asistente: el resto de su calendario ya va con los eventos, y esto no tiene hora.
+    func allDayItems(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> [ConnectedItem] {
+        guard settings.assistantUsesCalendar == true else { return [] }
+        let today = calendar.startOfDay(for: now)
+        return allDayEvents.compactMap { event in
+            let last = calendar.startOfDay(for: (event.endTime ?? event.startTime).addingTimeInterval(-1)), first = max(event.startTime, today)
+            guard last >= today || calendar.isDate(event.startTime, inSameDayAs: today) else { return nil }
+            // Hasta qué día, y no cuántos: al planear la semana, la IA ponía cosas en el segundo.
+            let until = last.formatted(Date.FormatStyle(locale: Locale(identifier: "es"), calendar: calendar, timeZone: calendar.timeZone).weekday(.wide).day().month(.wide)).replacingOccurrences(of: ",", with: "")
+            // Su fecha va desde hoy: lo que ya venía de antes se dice, para que no cuente que recién empieza.
+            let whole = event.startTime < today ? "Ya empezó y dura todo el día" : "Dura todo el día", isLast = calendar.isDate(first, inSameDayAs: last)
+            return ConnectedItem(id: event.id.uuidString, source: .calendar, title: event.title,
+                                 text: whole + (!isLast ? ", hasta el \(until)" : event.startTime < today ? ", hasta hoy" : ""), date: first)
+        }
+    }
+
     /// El calendario del iPhone se ve en Focus.
-    var showsPhoneCalendar: Bool { settings.systemCalendarOn && SystemCalendarService.shared.isAuthorized }
+    var showsPhoneCalendar: Bool { settings.systemCalendarOn && canReadCalendar }
+    /// El iPhone le da permiso a Focus.
+    var canReadCalendar: Bool { SystemCalendarService.shared.isAuthorized || previewsCalendar }
 
     /// Pide el permiso si falta y trae los eventos. Devuelve si quedó conectado.
     func connectSystemCalendar() async -> Bool {
@@ -5497,6 +5562,7 @@ final class FocusDataStore: ObservableObject {
         if CommandLine.arguments.contains("--ui-testing"), CommandLine.arguments.contains("--calendar-preview") {
             updateSettings { $0.showSystemCalendar = true }
             previewSystemCalendar()
+            previewShelves()
             return true
         }
         #endif
@@ -5507,6 +5573,83 @@ final class FocusDataStore: ObservableObject {
         return granted
     }
 
+    // MARK: Lo de Focus en el calendario
+
+    /// Pone al día lo que está allá. Repetirlo no cuesta: sin cambios no toca el calendario.
+    func copyToCalendar(now: Date = Date()) {
+        guard calendarCopies.target != nil else { return }
+        let before = calendarCopyTask
+        before?.cancel()
+        guard showsPhoneCalendar else { return }
+        let generation = accountGeneration, choice = calendarChoice, time = BackgroundTime("copiar-al-calendario")
+        calendarCopyTask = Task { [weak self] in
+            defer { time.end() }
+            try? await Task.sleep(for: .seconds(Self.calendarCopyPause))
+            // El anterior pudo quedar escribiendo. Sin esperarlo no se sabe qué dejó allá, y lo que la persona borrara
+            // mientras tanto quedaba copiado para siempre.
+            await before?.value
+            guard !Task.isCancelled, let self, self.accountGeneration == generation, self.calendarChoice == choice, self.showsPhoneCalendar else { return }
+            let copies = self.calendarCopies
+            guard copies.target != nil, !copies.plan(self.events, now: now).isEmpty else { return self.calendarCopyProblem = nil }
+            self.isCopyingToCalendar = true
+            let result = await CalendarCopier.shared.update(copies, with: self.events, now: now)
+            // Mientras escribía pudo cambiar la cuenta o el calendario: eso ya se ocupa de lo suyo.
+            guard self.accountGeneration == generation, self.calendarChoice == choice else { return }
+            self.isCopyingToCalendar = false
+            self.keep(result)
+        }
+    }
+
+    private func keep(_ result: Result<CalendarCopies, CalendarCopies.Problem>) {
+        switch result {
+        case .success(let copies):
+            calendarCopyProblem = nil
+            guard copies.written != calendarCopies.written else { return }
+            // Solo lo que quedó allá: mientras tanto pudo pedir que diga «Ocupado».
+            calendarCopies.written = copies.written
+            FocusLocalStore.save(calendarCopies, forKey: .calendarCopies)
+        case .failure(let problem): calendarCopyProblem = problem
+        }
+    }
+
+    /// Elige dónde se copia, o que ya no se copie. `removing`: quita de donde estaba lo que Focus puso.
+    func copyEvents(to target: CalendarCopies.Target?, hidesDetails: Bool = false, removing: Bool = false, now: Date = Date()) {
+        let before = calendarCopies
+        calendarCopyTask?.cancel()
+        calendarChoice += 1
+        (calendarCopies, calendarCopyProblem, isCopyingToCalendar) = (CalendarCopies(target: target, hidesDetails: hidesDetails), nil, false)
+        FocusLocalStore.save(calendarCopies, forKey: .calendarCopies)
+        guard removing, before.target != nil else { return copyToCalendar(now: now) }
+        let time = BackgroundTime("quitar-del-calendario"), events = events
+        Task { [weak self] in
+            defer { time.end() }
+            _ = await CalendarCopier.shared.remove(before, of: events, now: now)
+            self?.copyToCalendar(now: now)
+        }
+    }
+
+    func hideDetailsInCalendar(_ hides: Bool) {
+        guard calendarCopies.hidesDetails != hides else { return }
+        calendarCopies.hidesDetails = hides
+        FocusLocalStore.save(calendarCopies, forKey: .calendarCopies)
+        copyToCalendar()
+    }
+
+    /// Los calendarios donde se puede copiar.
+    var calendarsToCopyTo: [CalendarCopies.Target] {
+        #if DEBUG
+        if CalendarCopier.testShelf != nil { return ListShelf.targets }
+        #endif
+        return SystemCalendarService.shared.writableCalendars()
+    }
+
+    #if DEBUG
+    /// Las pruebas tienen su calendario: no hace falta el permiso del iPhone.
+    private var previewsCalendar: Bool { CalendarCopier.testShelf != nil }
+    #else
+    private var previewsCalendar: Bool { false }
+    #endif
+
     /// El calendario se ve en Focus y falta saber si el asistente también lo usa.
     var asksAboutCalendarUse: Bool {
         settings.assistantUsesCalendar == nil && systemEvents.contains { $0.effectiveSource == .apple } && (syncCredentials != nil || systemCalendarIsPreview)
@@ -5514,6 +5657,15 @@ final class FocusDataStore: ObservableObject {
 
     #if DEBUG
     private var systemCalendarIsPreview: Bool { systemEventsFixture != nil }
+
+    /// Los calendarios de mentira donde se puede copiar.
+    func previewShelves() {
+        let shelves = Dictionary(uniqueKeysWithValues: ListShelf.targets.map { ($0.id, ListShelf()) })
+        CalendarCopier.testShelf = { id in
+            guard let shelf = shelves[id] else { throw CalendarCopies.Problem.noCalendar }
+            return shelf
+        }
+    }
 
     /// QA (`--ui-testing --calendar-preview`): el calendario de alguien con
     /// videollamadas, sin permiso ni EventKit.
@@ -5524,12 +5676,15 @@ final class FocusDataStore: ObservableObject {
                        endTime: day.addingTimeInterval((from + hours) * 3_600), section: .reunion, location: place,
                        source: .apple, externalEventId: title)
         }
+        func whole(_ title: String, _ day: Date) -> FocusEvent {
+            FocusEvent(title: title, startTime: day, endTime: day.addingTimeInterval(86_399), section: .personal, source: .apple, externalEventId: title)
+        }
         receiveSystemEventsForTesting([
             event("Reunión de equipo", 11, 1.5, place: "Reunión de Microsoft Teams",
                   notes: "Unirse: https://teams.microsoft.com/l/meetup-join/19%3ameeting_QA/0"),
             event("Inicio de proyecto", 15, 0.5, place: "https://us06web.zoom.us/j/81100000000?pwd=QA-ejemplo.1"),
             event("Dentista", 18, 1, place: "Av. Providencia 123")
-        ])
+        ], allDay: [whole("Retiro de equipo", day)] + (CommandLine.arguments.contains("--all-day-today") ? [whole("Feriado", day.addingTimeInterval(-86_400))] : []))
     }
     #else
     private var systemCalendarIsPreview: Bool { false }
@@ -5550,7 +5705,7 @@ final class FocusDataStore: ObservableObject {
         let hidden = HiddenSystemEvent(id: event.id, key: event.calendarDuplicateKey,
                                        endsAt: event.endTime ?? event.startTime)
         guard commitHiddenSystemEvents(hiddenSystemEvents + [hidden]) else { return false }
-        systemEvents = visibleSystemEvents(systemEvents)
+        (systemEvents, allDayEvents) = (visibleSystemEvents(systemEvents), visibleSystemEvents(allDayEvents))
         if notificationsFollowAgenda { resyncAllLocalNotifications() }
         syncWidgetSnapshot()
         return true
@@ -5568,8 +5723,8 @@ final class FocusDataStore: ObservableObject {
     #if DEBUG
     /// Solo pruebas: entrega lo que devolvería el calendario del iPhone, sin
     /// pedir permiso ni leer EventKit.
-    func receiveSystemEventsForTesting(_ fetched: [FocusEvent]) {
-        systemEventsFixture = fetched
+    func receiveSystemEventsForTesting(_ fetched: [FocusEvent], allDay: [FocusEvent] = []) {
+        (systemEventsFixture, allDayFixture) = (fetched, allDay)
         refreshSystemEvents()
     }
     #endif
@@ -6055,6 +6210,9 @@ final class FocusDataStore: ObservableObject {
         restoringHomeReply = true
         homeReplyDeadlineTask?.cancel()
         let snapshot = FocusLocalStore.load(FocusSyncSnapshot.self, forKey: .syncSnapshot)
+        calendarCopyTask?.cancel()
+        // Antes que las actividades: lo de una cuenta no puede llegar al calendario que eligió otra.
+        (calendarCopies, calendarCopyProblem, isCopyingToCalendar) = (FocusLocalStore.load(CalendarCopies.self, forKey: .calendarCopies) ?? CalendarCopies(), nil, false)
         events = Self.keepingNoAlert(snapshot?.events ?? [])
         tasks = snapshot?.tasks ?? []
         outbox = snapshot?.outbox ?? FocusSyncOutbox()
@@ -6092,7 +6250,7 @@ final class FocusDataStore: ObservableObject {
         lastSyncAt = nil
         localSaveError = nil
         notificationPermissionDenied = false
-        systemEvents = []
+        (systemEvents, allDayEvents) = ([], [])
         hiddenSystemEvents = FocusLocalStore.load([HiddenSystemEvent].self, forKey: .hiddenSystemEvents) ?? []
         refreshSystemEvents()
         restoreHomeReply()
@@ -6509,7 +6667,7 @@ final class FocusDataStore: ObservableObject {
     func syncWidgetSnapshot() {
         followAgenda()
         guard Self.sharesWithWidgets else { return }
-        let snapshot = WidgetFeed.snapshot(events: events, systemEvents: systemEvents, tasks: tasks,
+        let snapshot = WidgetFeed.snapshot(events: events, systemEvents: systemEvents, tasks: tasks, placed: Set(placedToday().keys),
                                            owner: widgetOwner, name: personName, now: Date())
         if WidgetBridge.save(snapshot, to: WidgetBridge.defaults) {
             WidgetCenter.shared.reloadAllTimelines()
@@ -6808,7 +6966,7 @@ final class FocusDataStore: ObservableObject {
     func deleteEvent(_ id: UUID) -> Bool {
         guard events.contains(where: { $0.id == id && $0.effectiveSource == .local }) else {
             // Uno del calendario del iPhone solo deja de verse en Focus.
-            return systemEvents.first { $0.id == id }.map(hideSystemEvent) ?? false
+            return (systemEvents + allDayEvents).first { $0.id == id }.map(hideSystemEvent) ?? false
         }
         let removed = events.first { $0.id == id }
         guard commitLocalMutation({
@@ -6840,7 +6998,7 @@ final class FocusDataStore: ObservableObject {
     @discardableResult
     func deleteEventWithUndo(_ id: UUID) -> EventDeletionReceipt? {
         guard let removed = events.first(where: { $0.id == id && $0.effectiveSource == .local })
-            ?? systemEvents.first(where: { $0.id == id }), deleteEvent(id) else { return nil }
+            ?? (systemEvents + allDayEvents).first(where: { $0.id == id }), deleteEvent(id) else { return nil }
 
         // Hoy y Agenda comparten una única acción. Cambiar de pestaña no
         // reinicia el plazo ni permite recuperar un borrado anterior.
@@ -6934,7 +7092,7 @@ final class FocusDataStore: ObservableObject {
         guard let original = systemEvents.first(where: { $0.id == event.id }) else { return false }
         guard event != original else { return true }
         var own = event
-        own.source = .local
+        (own.source, own.awaitsReply) = (.local, nil)
         guard hideSystemEvent(original) else { return false }
         guard addEvent(own) else {
             let reason = localSaveError
@@ -7165,7 +7323,7 @@ final class FocusDataStore: ObservableObject {
         found += tasks.filter(\.done).compactMap { task in task.doneAt.map { PastEvent(title: task.title, start: $0, source: .focus) } }
         var apps: [PastEvent.Source] = [.focus], unavailable: [PastEvent.Source] = []
         let usesPhone = showsPhoneCalendar && settings.assistantUsesCalendar == true
-        async let phone = usesPhone ? SystemCalendarService.shared.pastEvents(from: since, to: now) : nil
+        async let phone = usesPhone ? SystemCalendarService.shared.pastEvents(from: since, to: now, hiding: calendarCopies.codes(events)) : nil
         async let google = connections.googlePast(since: since)
         if let phone = await phone { apps.append(.calendar); found += phone }
         if let google = await google { apps.append(.google); found += google } else if connections.isConnected(.google) { unavailable.append(.google) }
@@ -7246,7 +7404,19 @@ final class FocusDataStore: ObservableObject {
     }
 
     var pendingTodayTasks: [FocusTask] {
-        tasks.filter { $0.category == .hoy && !$0.done }
+        let now = Date()
+        return tasks.filter { !$0.done && $0.isForToday(now) }
+    }
+
+    /// Con un gesto, la tarea pasa a hoy o a mañana. Unos segundos después todavía se puede volver atrás.
+    @discardableResult
+    func planTask(_ id: UUID, on day: Date, now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        guard let before = tasks.first(where: { $0.id == id }), !before.done else { return false }
+        var task = before
+        task.move(to: day, calendar: calendar)
+        guard updateTask(task) else { return false }
+        keepUndo("«\(task.title)» quedó para \(calendar.isDate(day, inSameDayAs: now) ? "hoy" : "mañana")", accepted: AcceptedProposal(id: "", tasks: [before]))
+        return true
     }
 
     @discardableResult
@@ -7370,7 +7540,8 @@ final class FocusDataStore: ObservableObject {
         let hidden = receipt.events.filter { $0.effectiveSource != .local }
         let shown = hidden.filter { restoreSystemEvent($0) }
         // El recibo de arriba dice que ya no está: sin esto, el asistente seguiría creyéndolo.
-        if receipt.fromAssistant { appendNovaReply("Listo, lo dejé como estaba.") }
+        // Y si está a la vista, se cambia por este.
+        if receipt.fromAssistant { appendNovaReply("Listo, lo dejé como estaba.", isShownInHoy: homeReply != nil) }
         HapticManager.shared.tick()
         return shown.count == hidden.count
     }
@@ -7673,7 +7844,8 @@ final class FocusDataStore: ObservableObject {
                 title: sug.suggestedAction,
                 notes: sug.detail,
                 priority: sug.priority == .high ? .alta : .media,
-                category: .hoy
+                category: .hoy,
+                dueDate: Calendar.current.startOfDay(for: Date())
             )
             addTask(task)
             suggestions[idx].relatedTaskId = task.id
@@ -7757,6 +7929,10 @@ final class FocusDataStore: ObservableObject {
         return note
     }
 
+    /// El que cuenta la pestaña Focus en su número. Quien ya dijo si le sirve lo leyó, aunque siga en Hoy: con «menos así» sale
+    /// de la portada, y el número quedaba llamando a algo que ya no está.
+    var newDayNote: DayNote? { unreadDayNote.flatMap { opinion(on: $0.id) == nil ? $0 : nil } }
+
     /// El que se ve en Hoy: uno sobre otro día espera en la pestaña Focus, que lo cuenta en su número.
     func noteForToday(now: Date = NovaResponder.referenceNow) -> DayNote? { unreadDayNote.flatMap { $0.isAbout(now) ? $0 : nil } }
 
@@ -7829,12 +8005,36 @@ final class FocusDataStore: ObservableObject {
         guard conversation.count != novaMessages.count else { return }
         novaMessages = conversation
         persistNovaMessages()
+        if [.findings, .chat].contains(deskSight) { markDayNotesRead() }
     }
 
     /// Toque en el aviso: el mensaje queda al final de la conversación.
     func openDayNote(_ id: UUID) {
         writeDueDayNotes(opening: id)
         markDayNotesRead()
+    }
+
+    /// Dos cosas de hoy que se cruzan, mientras siga siendo cierto. Si se repiten igual se dice una vez por semana, y lo que la
+    /// persona ocultó no vuelve.
+    func clashToday(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> TodayClash? {
+        let agenda = eventsFor(date: now)
+        guard hilanteInitiativeEnabled, mode(on: now, calendar: calendar)?.silences(.tightAgenda) != true,
+              let clash = HilanteInitiativePlanner.clash(in: agenda, now: now, repeating: comingBack(in: agenda, now: now, calendar: calendar), onlyCrossed: true, calendar: calendar)
+        else { return nil }
+        let id = clash.id(on: now, calendar)
+        if let said = hilanteInitiatives.first(where: { $0.id == id }) { if said.status == .dismissed { return nil } }
+        else if hilanteInitiatives.contains(where: { $0.subject == clash.subject && now.timeIntervalSince($0.createdAt) < 7 * 86_400 }) { return nil }
+        return TodayClash(id: id, detail: "«\(clash.first.title)» y «\(clash.second.title)», \(NotificationCopy.atClock(clash.second.startTime, timeZone: calendar.timeZone))")
+    }
+
+    /// Tampoco se dice después en la conversación.
+    func hideClash(_ clash: TodayClash, now: Date = NovaResponder.referenceNow) {
+        if let index = hilanteInitiatives.firstIndex(where: { $0.id == clash.id }) {
+            (hilanteInitiatives[index].status, hilanteInitiatives[index].resolvedAt) = (.dismissed, now)
+        } else {
+            hilanteInitiatives.insert(HilanteInitiative(id: clash.id, kind: .tightAgenda, message: clash.detail, createdAt: now, status: .dismissed, resolvedAt: now), at: 0)
+        }
+        persistHilanteInitiatives()
     }
 
     func markDayNotesRead() {
@@ -8450,7 +8650,7 @@ final class FocusDataStore: ObservableObject {
 
     func markErrandsSeen() {
         // En la conversación se ve lo que ya se contó ahí.
-        let unseen = errands.filter { !$0.seen && (errandSight != .chat || $0.messageID != nil) }, ids = Set(unseen.map(\.id))
+        let unseen = errands.filter { !$0.seen && (deskSight != .chat || $0.messageID != nil) }, ids = Set(unseen.map(\.id))
         guard !unseen.isEmpty, updateErrands({ list in for index in list.indices where ids.contains(list[index].id) { list[index].seen = true } }) else { return }
         withdrawErrandAlerts(unseen)
         if let shown = homeReplyState?.messageID, unseen.contains(where: { $0.messageID == shown }) { dismissHomeReply(shown) }
@@ -8573,9 +8773,9 @@ final class FocusDataStore: ObservableObject {
         ErrandCourier.discardMail(for: attempt)
         tellErrands(now: now)
         guard let news, !news.seen else { return true }
-        if errandSight != .away { markErrandsSeen() }
-        // Con la conversación ocupada en otra cosa todavía no se contó: ahí también avisa.
-        if errands.contains(where: { $0.id == id && $0.seen }) {
+        if [.errands, .chat].contains(deskSight) { markErrandsSeen() }
+        // Con la conversación ocupada en otra cosa todavía no se contó: ahí también avisa. En la portada ya se ve.
+        if deskSight == .desk || errands.contains(where: { $0.id == id && $0.seen }) {
             let said = Errands.alert(news)
             UIAccessibility.post(notification: .announcement, argument: "\(said.title). \(said.body)")
         } else if schedulesNotifications, !announced { announceErrand(news, Errands.alertTime(news, now: now, hours: aboutMe.hours(from: 9 * 60, to: 22 * 60))) }
@@ -8650,6 +8850,13 @@ final class FocusDataStore: ObservableObject {
         return agenda + nextDay.filter { day in !agenda.contains { $0.id == day.id } }
     }
 
+    /// Lo que queda de hoy y vuelve a venir igual.
+    private func comingBack(in events: [FocusEvent], now: Date, calendar: Calendar) -> Set<UUID> {
+        Set(events.filter {
+            $0.startTime > now && $0.effectiveSource == .local && $0.isReminder != true && calendar.isDate($0.startTime, inSameDayAs: now) && comesBack($0, calendar: calendar)
+        }.map(\.id))
+    }
+
     /// Todo lo que Focus ve para proponer o contar ahora y que todavía no ha dicho.
     private func initiativeCandidates(events twoDays: [FocusEvent], endingSeries: [DailySeries], about: AboutMe, now: Date, calendar: Calendar) -> [HilanteInitiative] {
         let known = Set(hilanteInitiatives.map(\.id)).union(HilanteInitiativePlanner.declinedTheNightBefore(hilanteInitiatives))
@@ -8657,9 +8864,6 @@ final class FocusDataStore: ObservableObject {
         // Ya le dije que durmió poco y decidió: el resto del día se propone como siempre.
         let rest = known.contains(LighterDay.id(now)) ? nil : self.rest
         let week = goalProgress(about: about, now: now, calendar: calendar)
-        let repeating = twoDays.filter {
-            $0.startTime > now && $0.effectiveSource == .local && $0.isReminder != true && calendar.isDate($0.startTime, inSameDayAs: now) && comesBack($0, calendar: calendar)
-        }
         return HilanteInitiativePlanner.candidates(
             tasks: mode?.hidesTasks == true ? [] : tasksWithoutPlace, events: twoDays, now: now, calendar: calendar, canRemind: canRemind, name: personName,
             habits: settings.habitProposalsOn ? learnedHabits(now: now, calendar: calendar) : [],
@@ -8669,7 +8873,7 @@ final class FocusDataStore: ObservableObject {
             goal: rest?.isShort == true ? nil : nextGoalStep(about: about, now: now, calendar: calendar),
             goalRecap: Goals.recap(week, usesHealth: usesHealth(week), now: now, calendar: calendar),
             study: nextStudyStep(about: about, now: now, calendar: calendar), rest: rest,
-            standardAlerts: settings.eventAlerts.offsets, repeating: Set(repeating.map(\.id)),
+            standardAlerts: settings.eventAlerts.offsets, repeating: comingBack(in: twoDays, now: now, calendar: calendar),
             // Lo que se aceptó no cuenta: si vuelve, vale ofrecerlo.
             saidLately: Set(hilanteInitiatives.filter { $0.status != .accepted && now.timeIntervalSince($0.createdAt) < 7 * 86_400 }.map(\.subject)),
             declinedReminders: Set(hilanteInitiatives.compactMap(\.declinedReminder))
@@ -8797,16 +9001,16 @@ final class FocusDataStore: ObservableObject {
     private var canRemind: Bool { settings.notificationsEnabled && settings.remindersEnabled && !notificationsDenied }
 
     /// Aplica la propuesta con las mismas operaciones que usa la app a mano. Con `slot`, a la hora que
-    /// eligió la persona, aunque a esa hora ya tenga algo.
+    /// eligió la persona, aunque a esa hora ya tenga algo. `written`: dijo que sí escribiendo, y espera que le contesten.
     @discardableResult
-    func acceptHilanteInitiative(_ id: String, at slot: DateInterval? = nil, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> Bool {
+    func acceptHilanteInitiative(_ id: String, at slot: DateInterval? = nil, written: Bool = false, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> Bool {
         guard let index = hilanteInitiatives.firstIndex(where: { $0.id == id && $0.status == .pending }),
               var proposal = hilanteInitiatives[index].proposal else { return false }
         func finish(_ status: HilanteInitiative.Status, reply: String, labels: [String] = []) {
             hilanteInitiatives[index].status = status
             hilanteInitiatives[index].resolvedAt = now
             persistHilanteInitiatives()
-            appendNovaReply(reply, actionLabels: labels)
+            appendNovaReply(reply, actionLabels: labels, isShownInHoy: written)
         }
         func offerUndo(_ text: String, _ change: AcceptedProposal) { keepUndo(text, fromAssistant: true, accepted: change) }
         if let slot {
@@ -8840,7 +9044,7 @@ final class FocusDataStore: ObservableObject {
             for taskID in taskIDs {
                 guard let original = tasks.first(where: { $0.id == taskID }), !original.done else { continue }
                 var task = original
-                task.dueDate = calendar.startOfDay(for: day)
+                task.move(to: day, calendar: calendar)
                 if updateTask(task) { moved.append(task.title); before.append(original) }
             }
             guard !moved.isEmpty else { return false }
@@ -9640,7 +9844,8 @@ final class FocusDataStore: ObservableObject {
         switch change {
         case .event(let event): return savedEventLabel(event)
         case .series(let first, let rule): return "\(first.title) · \(rule.label), \(eventHours(first)) · \(rule.end)"
-        case .task(let task): return task.title + (task.dueDate.map { " · \(DateFormatters.shortDayMonth.string(from: $0))" } ?? "")
+        // Sin fecha no sale en Hoy: se dice, para que nadie la busque ahí.
+        case .task(let task): return task.title + " · " + (task.dueDate.map(DateFormatters.shortDayMonth.string(from:)) ?? "sin fecha")
         case .memory(let value): return "Recordaré esto: «\(value)»."
         case .other(let text): return text
         }
@@ -10473,8 +10678,10 @@ final class FocusDataStore: ObservableObject {
         if novaErrorMessage == nil { FocusLocalStore.clear(.novaPendingRequest) }
     }
 
-    func appendNovaReply(_ reply: String, actionLabels: [String] = [], failed: Bool? = nil) {
-        novaMessages.append(NovaMessage(role: .nova, content: reply, actionLabels: actionLabels, failed: failed))
+    func appendNovaReply(_ reply: String, actionLabels: [String] = [], failed: Bool? = nil, isShownInHoy: Bool = true) {
+        let message = NovaMessage(role: .nova, content: reply, actionLabels: actionLabels, failed: failed)
+        if !isShownInHoy { replyToAButton = message.id }
+        novaMessages.append(message)
         persistNovaMessages()
     }
 
@@ -10526,7 +10733,7 @@ final class FocusDataStore: ObservableObject {
             novaLastFailedInput = nil
             novaMessages.append(NovaMessage(role: .user, content: trimmed))
             persistNovaMessages()
-            if accepts { acceptHilanteInitiative(initiative.id) }
+            if accepts { acceptHilanteInitiative(initiative.id, written: true) }
             else { dismissHilanteInitiative(initiative.id, reply: "De acuerdo, lo dejo como está.") }
             return
         }
@@ -10661,7 +10868,7 @@ final class FocusDataStore: ObservableObject {
             async let earlier = pendingProposalContext == nil && pendingReviewContext == nil ? self.pastContext(for: trimmed, before: said) : nil
             let connected = await connections.context(
                 for: trimmed, previous: said.first,
-                calendarShared: self.settings.systemCalendarOn && self.settings.assistantUsesCalendar == true)
+                calendarShared: self.settings.systemCalendarOn && self.settings.assistantUsesCalendar == true, allDay: self.allDayItems())
             let past = await earlier
             guard !Task.isCancelled, self.accountGeneration == generation, self.novaRequestID == requestID else { return }
             do {
@@ -11225,7 +11432,7 @@ final class FocusDataStore: ObservableObject {
             .filter { $0.startTime >= todayStart && $0.startTime < todayEnd }
             .sorted { $0.startTime < $1.startTime }
 
-        let pending = tasks.filter { $0.category == .hoy && !$0.done }
+        let pending = pendingTodayTasks
 
         // Caso 1: día completamente vacío.
         if todayEvents.isEmpty && pending.isEmpty {
@@ -11588,7 +11795,7 @@ final class FocusDataStore: ObservableObject {
                 return "¿A qué hora agendo «\(title)»? Dime la hora y lo dejo como bloque en tu día."
             }
             let category: TaskCategory = {
-                guard let dueDate else { return .hoy }
+                guard let dueDate else { return .algunDia }
                 let cal = Calendar.current
                 if cal.isDateInToday(dueDate) { return .hoy }
                 if (1...7).contains(cal.days(from: Date(), to: dueDate)) { return .semana }
@@ -11668,13 +11875,13 @@ final class FocusDataStore: ObservableObject {
 
         case .convertLastToTask:
             let title = novaContext.lastTitle ?? "Nueva tarea"
-            let task = FocusTask(title: title, priority: .media, category: .hoy)
+            let task = FocusTask(title: title, priority: .media, category: .algunDia)
             guard addTask(task) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
             if let eventId = novaContext.lastEventId {
                 guard deleteEvent(eventId) else { return "No pude guardar este cambio. Inténtalo de nuevo." }
             }
             updateNovaContext(from: userText, title: title, kind: .task, taskId: task.id)
-            return "Lo paso a tareas. «\(title)» quedó en tus tareas de hoy."
+            return "Lo pasé a Tareas. «\(title)» quedó sin fecha."
 
         case .deleteLastItem:
             if let eventId = novaContext.lastEventId,
@@ -11979,7 +12186,7 @@ final class FocusDataStore: ObservableObject {
                 case .splitTodayTomorrow: goesTomorrow = idx >= splitAt
                 }
                 let category: TaskCategory = goesTomorrow ? .semana : .hoy
-                let dueDate: Date? = goesTomorrow ? tomorrowDate : nil
+                let dueDate: Date? = goesTomorrow ? tomorrowDate : cal.startOfDay(for: Date())
                 let task = FocusTask(
                     title: action.title,
                     notes: action.notes,
@@ -12246,6 +12453,9 @@ final class FocusDataStore: ObservableObject {
         connections.disconnectAll()
         FocusLocalStore.clearAll()
         NovaMemoryStore.shared.clearAll()
+        // Lo que ya está en el calendario queda ahí: borrar los datos de Focus no borra la agenda de la persona.
+        calendarCopyTask?.cancel()
+        (calendarCopies, calendarCopyProblem, isCopyingToCalendar) = (CalendarCopies(), nil, false)
         events = []
         tasks = []
         outbox = FocusSyncOutbox()
@@ -12277,7 +12487,7 @@ final class FocusDataStore: ObservableObject {
         homeReplyPhase = .hidden
         settings = .defaults
         novaContext = NovaContext()
-        systemEvents = []
+        (systemEvents, allDayEvents) = ([], [])
         hiddenSystemEvents = []
         restoringHomeReply = false
         dismissedDemoEventTitles = []

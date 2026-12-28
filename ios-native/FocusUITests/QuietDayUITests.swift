@@ -47,6 +47,42 @@ final class QuietDayUITests: FocusUITestCase {
         }
     }
 
+    /// Lo que no tiene fecha queda en Tareas. Deslizándolo hacia la derecha pasa a hoy, y se puede deshacer.
+    func testATaskWithoutADateIsPassedToToday() {
+        launch()
+        let title = "Ordenar las fotos del viaje"
+        func isInToday() -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'today.priority.task.open.' AND label CONTAINS %@", title)).firstMatch }
+        XCTAssertFalse(isInToday().exists, "Sin fecha no es de hoy")
+        openTab("Tareas", in: app)
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'task.edit.' AND label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Sin fecha"].firstMatch.exists, app.debugDescription)
+        func slide(_ distance: CGFloat) {
+            let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+            start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        slide(130)
+        let today = app.buttons["Pasar a hoy"].firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["Concentrarme"].firstMatch.exists)
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Una tarea sin fecha, deslizada")
+        today.tap()
+        let undo = element("tasks.undo")
+        XCTAssertTrue(undo.waitForExistence(timeout: 20), app.debugDescription)
+        app.buttons["Deshacer"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Sin fecha"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        // El gesto completo hace lo mismo.
+        Thread.sleep(forTimeInterval: 0.8)
+        slide(app.frame.width * 0.8)
+        waitUntilGone(app.staticTexts["Sin fecha"].firstMatch)
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("La tarea, en Hoy de Tareas")
+        openTab("Hoy", in: app)
+        XCTAssertTrue(isInToday().waitForExistence(timeout: 20), app.debugDescription)
+        shot("La tarea, en Hoy")
+    }
+
     func testAnIdeaGoesToTheAgendaAndComesBack() {
         launch()
         XCTAssertEqual(element("today.quiet.title").label, "Hoy tienes la agenda libre")
@@ -63,7 +99,7 @@ final class QuietDayUITests: FocusUITestCase {
         element("today.undo").tap()
         XCTAssertTrue(element("today.quiet.title").waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(decision.waitForExistence(timeout: 20), "Vuelve a su lugar, con la misma tarjeta")
-        XCTAssertFalse(element("hilante.initiative").exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "today.accept").count, 1, "Una sola vez")
         shot("De vuelta al día libre")
     }
 
@@ -82,9 +118,13 @@ final class QuietDayUITests: FocusUITestCase {
 
     func testAskingForSomethingToDoBecomesAnErrand() {
         launch()
-        // Va sobre la barra: se ve sin bajar.
-        let outing = element("nova.starter.outing")
-        XCTAssertTrue(outing.waitForExistence(timeout: 20))
+        // Con algo que decidir, sobre la barra no va nada más: una cosa a la vez.
+        let outing = element("nova.starter.outing"), dismiss = element("today.dismiss")
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 20))
+        XCTAssertFalse(outing.exists)
+        for _ in 0..<6 where dismiss.waitForExistence(timeout: 3) { dismiss.tap(); Thread.sleep(forTimeInterval: 0.8) }
+        // «Deshacer» ocupa ese lugar unos segundos. Las ideas van sobre la barra: se ven sin bajar.
+        XCTAssertTrue(outing.waitForExistence(timeout: 40), app.debugDescription)
         Thread.sleep(forTimeInterval: 0.8)
         outing.tap()
         let field = element("errand.field")
@@ -115,8 +155,32 @@ final class QuietDayUITests: FocusUITestCase {
         // En la noche, el botón más largo es para mañana: se decide en la pestaña Focus.
         app.terminate()
         launch(day: "habit")
-        for id in ["hilante.initiative", "today.decision"] { XCTAssertFalse(element(id).waitForExistence(timeout: 2), id) }
+        for id in ["today.proposal.line", "today.decision"] { XCTAssertFalse(element(id).waitForExistence(timeout: 2), id) }
         shot("En la noche, con una propuesta para mañana")
+    }
+
+    /// Un feriado o un retiro del calendario del iPhone no ocupa horas: va en una línea, en su día.
+    func testWhatLastsAllDayIsSeenInItsDay() {
+        launch(["--calendar-preview", "--all-day-today"], day: "empty")
+        let holiday = element("today.allDay")
+        XCTAssertTrue(holiday.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(holiday.label, "Todo el día: Feriado")
+        XCTAssertEqual(element("today.quiet.title").label, "Hoy no tienes nada con hora")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Retiro de equipo'")).firstMatch.exists, "Es de mañana")
+        shot("Hoy, un feriado")
+        holiday.tap()
+        let there = element("agenda.allDay")
+        XCTAssertTrue(there.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Nada con hora"].waitForExistence(timeout: 20), app.debugDescription)
+        // En un iPhone chico hay que bajar un poco.
+        if app.windows.firstMatch.frame.height > 800 {
+            let isWhole = NSPredicate { _, _ in self.app.buttons["Nuevo evento"].firstMatch.frame.maxY <= self.element("capture.input").frame.minY }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isWhole, object: nil)], timeout: 15), .completed, "El botón queda detrás de la barra")
+        }
+        shot("Agenda, un feriado")
+        openDay(1, in: app)
+        XCTAssertTrue(app.staticTexts["Todo el día: Retiro de equipo"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        shot("Agenda, un retiro y tres reuniones")
     }
 
     /// El iPhone no cierra Focus en la noche, lo deja en pausa. Al volver en la mañana, todo parte en hoy.

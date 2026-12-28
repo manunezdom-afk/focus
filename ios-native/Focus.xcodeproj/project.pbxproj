@@ -76,6 +76,7 @@
 		D0A763DB00000000000000A1 /* DayActivityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763DB00000000000000A2 /* DayActivityService.swift */; };
 		D0A7693600000000000000A1 /* PlaceFinder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7693600000000000000A2 /* PlaceFinder.swift */; };
 		D0A763D000000000000000A1 /* HomeCity.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D000000000000000A2 /* HomeCity.swift */; };
+		D0A7696100000000000000A1 /* CalendarCopier.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7696100000000000000A2 /* CalendarCopier.swift */; };
 		FA00000000000000000000E2 /* SystemCalendarService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA00000000000000000000E3 /* SystemCalendarService.swift */; };
 		D0A763C200000000000000A1 /* ConnectorReaders.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763C200000000000000A2 /* ConnectorReaders.swift */; };
 		D0A7680100000000000000A1 /* GoogleCalendarReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7680100000000000000A2 /* GoogleCalendarReader.swift */; };
@@ -90,6 +91,8 @@
 		D0A7694000000000000000A1 /* LateDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7694000000000000000A2 /* LateDay.swift */; };
 		D0A7693400000000000000A1 /* PlaceAlert.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7693400000000000000A2 /* PlaceAlert.swift */; };
 		D0A7692900000000000000A1 /* RepeatRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7692900000000000000A2 /* RepeatRule.swift */; };
+		D0A7696000000000000000A1 /* CalendarCopies.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7696000000000000000A2 /* CalendarCopies.swift */; };
+		D0A7695600000000000000A1 /* TodayOffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7695600000000000000A2 /* TodayOffer.swift */; };
 		D0A7691600000000000000A1 /* QuietDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691600000000000000A2 /* QuietDay.swift */; };
 		D0A7691100000000000000A1 /* RestedDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691100000000000000A2 /* RestedDay.swift */; };
 		D0A763F900000000000000A1 /* FocusMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F900000000000000A2 /* FocusMode.swift */; };
@@ -110,6 +113,8 @@
 		D0A763D300000000000000A1 /* PhotoCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D300000000000000A2 /* PhotoCaptureView.swift */; };
 		D0A762B200000000000000A1 /* AboutMeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B200000000000000A2 /* AboutMeView.swift */; };
 		D0A763ED00000000000000A1 /* BirthdaysView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763ED00000000000000A2 /* BirthdaysView.swift */; };
+		D0A7695700000000000000A1 /* OfferPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7695700000000000000A2 /* OfferPanel.swift */; };
+		D0A7695800000000000000A1 /* TodayOfferView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7695800000000000000A2 /* TodayOfferView.swift */; };
 		D0A7691700000000000000A1 /* QuietDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691700000000000000A2 /* QuietDayView.swift */; };
 		D0A7690600000000000000A1 /* LookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7690600000000000000A2 /* LookView.swift */; };
 		D0A7691300000000000000A1 /* HealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691300000000000000A2 /* HealthView.swift */; };
@@ -174,6 +179,9 @@
 		F10000000000000000000002 /* HomePriorityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000012 /* HomePriorityTests.swift */; };
 		85CE857CFE4E4182AD1F391B /* ProactiveAdviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1655FC5A977C4AC581E2494A /* ProactiveAdviceTests.swift */; };
 		D0A763F100000000000000A1 /* FocusDeskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F100000000000000A2 /* FocusDeskTests.swift */; };
+		D0A7696300000000000000A1 /* PhoneCalendarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7696300000000000000A2 /* PhoneCalendarTests.swift */; };
+		D0A7696200000000000000A1 /* CalendarCopiesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7696200000000000000A2 /* CalendarCopiesTests.swift */; };
+		D0A7695900000000000000A1 /* TodayOfferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7695900000000000000A2 /* TodayOfferTests.swift */; };
 		D0A7691800000000000000A1 /* QuietDayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691800000000000000A2 /* QuietDayTests.swift */; };
 		D0A7694300000000000000A1 /* LateDayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7694300000000000000A2 /* LateDayTests.swift */; };
 		D0A7693800000000000000A1 /* PlaceAlertTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7693800000000000000A2 /* PlaceAlertTests.swift */; };
@@ -322,6 +330,7 @@
 		D0A763DB00000000000000A2 /* DayActivityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayActivityService.swift; sourceTree = "<group>"; };
 		D0A7693600000000000000A2 /* PlaceFinder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceFinder.swift; sourceTree = "<group>"; };
 		D0A763D000000000000000A2 /* HomeCity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCity.swift; sourceTree = "<group>"; };
+		D0A7696100000000000000A2 /* CalendarCopier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarCopier.swift; sourceTree = "<group>"; };
 		FA00000000000000000000E3 /* SystemCalendarService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemCalendarService.swift; sourceTree = "<group>"; };
 		D0A763C200000000000000A2 /* ConnectorReaders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectorReaders.swift; sourceTree = "<group>"; };
 		D0A7680100000000000000A2 /* GoogleCalendarReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleCalendarReader.swift; sourceTree = "<group>"; };
@@ -339,6 +348,8 @@
 		D0A7694000000000000000A2 /* LateDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LateDay.swift; sourceTree = "<group>"; };
 		D0A7693400000000000000A2 /* PlaceAlert.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceAlert.swift; sourceTree = "<group>"; };
 		D0A7692900000000000000A2 /* RepeatRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepeatRule.swift; sourceTree = "<group>"; };
+		D0A7696000000000000000A2 /* CalendarCopies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarCopies.swift; sourceTree = "<group>"; };
+		D0A7695600000000000000A2 /* TodayOffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayOffer.swift; sourceTree = "<group>"; };
 		D0A7691600000000000000A2 /* QuietDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietDay.swift; sourceTree = "<group>"; };
 		D0A7691100000000000000A2 /* RestedDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestedDay.swift; sourceTree = "<group>"; };
 		D0A763F900000000000000A2 /* FocusMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusMode.swift; sourceTree = "<group>"; };
@@ -359,6 +370,8 @@
 		D0A763D300000000000000A2 /* PhotoCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCaptureView.swift; sourceTree = "<group>"; };
 		D0A762B200000000000000A2 /* AboutMeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutMeView.swift; sourceTree = "<group>"; };
 		D0A763ED00000000000000A2 /* BirthdaysView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BirthdaysView.swift; sourceTree = "<group>"; };
+		D0A7695700000000000000A2 /* OfferPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfferPanel.swift; sourceTree = "<group>"; };
+		D0A7695800000000000000A2 /* TodayOfferView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayOfferView.swift; sourceTree = "<group>"; };
 		D0A7691700000000000000A2 /* QuietDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietDayView.swift; sourceTree = "<group>"; };
 		D0A7690600000000000000A2 /* LookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookView.swift; sourceTree = "<group>"; };
 		D0A7691300000000000000A2 /* HealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthView.swift; sourceTree = "<group>"; };
@@ -416,6 +429,9 @@
 		F10000000000000000000012 /* HomePriorityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomePriorityTests.swift; sourceTree = "<group>"; };
 		1655FC5A977C4AC581E2494A /* ProactiveAdviceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProactiveAdviceTests.swift; sourceTree = "<group>"; };
 		D0A763F100000000000000A2 /* FocusDeskTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FocusDeskTests.swift; sourceTree = "<group>"; };
+		D0A7696300000000000000A2 /* PhoneCalendarTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhoneCalendarTests.swift; sourceTree = "<group>"; };
+		D0A7696200000000000000A2 /* CalendarCopiesTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CalendarCopiesTests.swift; sourceTree = "<group>"; };
+		D0A7695900000000000000A2 /* TodayOfferTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TodayOfferTests.swift; sourceTree = "<group>"; };
 		D0A7691800000000000000A2 /* QuietDayTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuietDayTests.swift; sourceTree = "<group>"; };
 		D0A7694300000000000000A2 /* LateDayTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LateDayTests.swift; sourceTree = "<group>"; };
 		D0A7693800000000000000A2 /* PlaceAlertTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlaceAlertTests.swift; sourceTree = "<group>"; };
@@ -532,6 +548,9 @@
 				F10000000000000000000012 /* HomePriorityTests.swift */,
 				1655FC5A977C4AC581E2494A /* ProactiveAdviceTests.swift */,
 				D0A763F100000000000000A2 /* FocusDeskTests.swift */,
+				D0A7696300000000000000A2 /* PhoneCalendarTests.swift */,
+				D0A7696200000000000000A2 /* CalendarCopiesTests.swift */,
+				D0A7695900000000000000A2 /* TodayOfferTests.swift */,
 				D0A7691800000000000000A2 /* QuietDayTests.swift */,
 				D0A7694300000000000000A2 /* LateDayTests.swift */,
 				D0A7693800000000000000A2 /* PlaceAlertTests.swift */,
@@ -636,6 +655,8 @@
 				D0A763D300000000000000A2 /* PhotoCaptureView.swift */,
 				D0A762B200000000000000A2 /* AboutMeView.swift */,
 				D0A763ED00000000000000A2 /* BirthdaysView.swift */,
+				D0A7695700000000000000A2 /* OfferPanel.swift */,
+				D0A7695800000000000000A2 /* TodayOfferView.swift */,
 				D0A7691700000000000000A2 /* QuietDayView.swift */,
 				D0A7690600000000000000A2 /* LookView.swift */,
 				D0A7691300000000000000A2 /* HealthView.swift */,
@@ -692,6 +713,8 @@
 				D0A7694000000000000000A2 /* LateDay.swift */,
 				D0A7693400000000000000A2 /* PlaceAlert.swift */,
 				D0A7692900000000000000A2 /* RepeatRule.swift */,
+				D0A7696000000000000000A2 /* CalendarCopies.swift */,
+				D0A7695600000000000000A2 /* TodayOffer.swift */,
 				D0A7691600000000000000A2 /* QuietDay.swift */,
 				D0A7691100000000000000A2 /* RestedDay.swift */,
 				D0A763F900000000000000A2 /* FocusMode.swift */,
@@ -742,6 +765,7 @@
 				D0A763DB00000000000000A2 /* DayActivityService.swift */,
 				D0A7693600000000000000A2 /* PlaceFinder.swift */,
 				D0A763D000000000000000A2 /* HomeCity.swift */,
+				D0A7696100000000000000A2 /* CalendarCopier.swift */,
 				FA00000000000000000000E3 /* SystemCalendarService.swift */,
 				D0A763C200000000000000A2 /* ConnectorReaders.swift */,
 				D0A7680100000000000000A2 /* GoogleCalendarReader.swift */,
@@ -978,6 +1002,9 @@
 				F10000000000000000000002 /* HomePriorityTests.swift in Sources */,
 				85CE857CFE4E4182AD1F391B /* ProactiveAdviceTests.swift in Sources */,
 				D0A763F100000000000000A1 /* FocusDeskTests.swift in Sources */,
+				D0A7696300000000000000A1 /* PhoneCalendarTests.swift in Sources */,
+				D0A7696200000000000000A1 /* CalendarCopiesTests.swift in Sources */,
+				D0A7695900000000000000A1 /* TodayOfferTests.swift in Sources */,
 				D0A7691800000000000000A1 /* QuietDayTests.swift in Sources */,
 				D0A7694300000000000000A1 /* LateDayTests.swift in Sources */,
 				D0A7693800000000000000A1 /* PlaceAlertTests.swift in Sources */,
@@ -1031,6 +1058,8 @@
 				D0A7694000000000000000A1 /* LateDay.swift in Sources */,
 				D0A7693400000000000000A1 /* PlaceAlert.swift in Sources */,
 				D0A7692900000000000000A1 /* RepeatRule.swift in Sources */,
+				D0A7696000000000000000A1 /* CalendarCopies.swift in Sources */,
+				D0A7695600000000000000A1 /* TodayOffer.swift in Sources */,
 				D0A7691600000000000000A1 /* QuietDay.swift in Sources */,
 				D0A7691100000000000000A1 /* RestedDay.swift in Sources */,
 				D0A763F900000000000000A1 /* FocusMode.swift in Sources */,
@@ -1051,6 +1080,8 @@
 				D0A763D300000000000000A1 /* PhotoCaptureView.swift in Sources */,
 				D0A762B200000000000000A1 /* AboutMeView.swift in Sources */,
 				D0A763ED00000000000000A1 /* BirthdaysView.swift in Sources */,
+				D0A7695700000000000000A1 /* OfferPanel.swift in Sources */,
+				D0A7695800000000000000A1 /* TodayOfferView.swift in Sources */,
 				D0A7691700000000000000A1 /* QuietDayView.swift in Sources */,
 				D0A7690600000000000000A1 /* LookView.swift in Sources */,
 				D0A7691300000000000000A1 /* HealthView.swift in Sources */,
@@ -1107,6 +1138,7 @@
 				D0A763DB00000000000000A1 /* DayActivityService.swift in Sources */,
 				D0A7693600000000000000A1 /* PlaceFinder.swift in Sources */,
 				D0A763D000000000000000A1 /* HomeCity.swift in Sources */,
+				D0A7696100000000000000A1 /* CalendarCopier.swift in Sources */,
 				FA00000000000000000000E2 /* SystemCalendarService.swift in Sources */,
 				D0A763C200000000000000A1 /* ConnectorReaders.swift in Sources */,
 				D0A7680100000000000000A1 /* GoogleCalendarReader.swift in Sources */,
@@ -1392,7 +1424,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 114;
+				CURRENT_PROJECT_VERSION = 115;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1424,7 +1456,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 114;
+				CURRENT_PROJECT_VERSION = 115;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1453,7 +1485,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 114;
+				CURRENT_PROJECT_VERSION = 115;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1479,7 +1511,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 114;
+				CURRENT_PROJECT_VERSION = 115;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

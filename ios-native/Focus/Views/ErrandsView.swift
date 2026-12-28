@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// «Encargos» en la pestaña Focus: lo que la persona dejó para averiguar, lo que ya está y lo que Focus vigila.
-struct ErrandsSection: View {
+/// «Encargos», desde la pestaña Focus: lo que la persona dejó para averiguar, lo que ya está y lo que Focus vigila.
+struct ErrandsPage: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -18,7 +18,6 @@ struct ErrandsSection: View {
     /// Las que muestran todas sus opciones.
     @State private var whole: Set<UUID> = []
 
-    static let anchor = "desk.errands"
     private static let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
     /// Las opciones que se ven sin pedir más.
     private static let glance = 4
@@ -36,37 +35,39 @@ struct ErrandsSection: View {
     var body: some View {
         let cards = Errands.cards(store.errands), watched = Errands.watched(store.errands)
         let open = opened ?? cards.first { $0.phase == .ready }?.id
-        VStack(alignment: .leading, spacing: 12) {
-            heading
-            // Lo que se va lo hace primero: si se desvanece de a poco, «Sigo de cerca» sube por encima de sus letras.
-            if cards.isEmpty && watched.isEmpty { invitation.transition(.page()) }
-            ForEach(cards) { errand in
-                card(errand, isOpen: errand.id == open)
-                    .transition(reduceMotion ? .opacity : .page(from: .scale(scale: 0.96)))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                // Lo que se va lo hace primero: si se desvanece de a poco, lo de abajo sube por encima de sus letras.
+                if cards.isEmpty && watched.isEmpty { invitation.transition(.page()) }
+                ForEach(cards) { errand in
+                    card(errand, isOpen: errand.id == open)
+                        .transition(reduceMotion ? .opacity : .page(from: .scale(scale: 0.96)))
+                }
+                if !watched.isEmpty { attentive(watched) }
             }
-            if !watched.isEmpty { attentive(watched) }
+            .animation(change, value: store.errands)
+            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 28)
         }
-        .animation(change, value: store.errands)
+        .modifier(ReadableTitleBar())
+        .background { FocusAmbientBackground() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ZStack {
+                if store.canUndo { LastChangeBanner(surface: "errands").padding(.horizontal, 20).padding(.vertical, 8).transition(.page()) }
+            }
+            .animation(change, value: store.canUndo)
+        }
+        .navigationTitle("Encargos")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { write(ErrandDraft()) } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Nuevo encargo")
+                    .accessibilityIdentifier("errand.new")
+            }
+        }
         .sheet(item: $draft) { draft in ErrandSheet(draft: draft) { send($0, from: draft) } }
         .sheet(item: $booking) { booking in bookingSheet(booking) }
         .sheet(item: $reading) { errand in if let report = errand.report { ResearchView(errand: errand, report: report) } }
-    }
-
-    private var heading: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Encargos").focusSectionTitle()
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            if !store.errands.isEmpty {
-                Button { write(ErrandDraft()) } label: {
-                    Image(systemName: "plus").font(.body.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
-                        .focusTapTarget(minWidth: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Nuevo encargo")
-                .accessibilityIdentifier("errand.new")
-            }
-        }
     }
 
     // MARK: Pedirlo

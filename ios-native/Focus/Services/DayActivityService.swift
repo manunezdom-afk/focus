@@ -2,7 +2,7 @@ import ActivityKit
 import Foundation
 
 /// Pone, actualiza y quita la actividad de la pantalla de bloqueo. Solo puede empezar con Focus
-/// abierto; desde iOS 26, además queda programada la siguiente y aparece sola a su hora.
+/// abierto; desde iOS 26, además queda programada la siguiente y aparece sola media hora antes.
 @MainActor
 final class DayActivityService {
     static let shared = DayActivityService()
@@ -50,18 +50,20 @@ final class DayActivityService {
             }
         }
         if #available(iOS 26.0, *), let state = plan.later {
-            let key = Self.key(state.now)
-            if let current = running.first(where: { Self.isPending($0) && $0.content.state == state }) {
+            let key = Self.key(state.now), date = DayActivityPlan.appears(state, after: plan.live, quietUntil: request.quietUntil)
+            if let current = running.first(where: { Self.isPending($0) && $0.content.state == state }), Self.planned[current.id] == date {
                 kept.insert(current.id)
             } else {
-                let content = ActivityContent(state: state, staleDate: state.now.end ?? state.now.start.addingTimeInterval(3600), relevanceScore: 100)
+                let content = ActivityContent(state: state, staleDate: DayActivityPlan.staleDate(state, now: date), relevanceScore: 100)
                 // El aviso de la actividad ya suena a esa hora: esto aparece en silencio.
                 // `ActivityStyle` dice estar desde iOS 16.1, pero en iOS 17 no existe: por eso ActivityKit se
                 // enlaza como opcional (`-weak_framework`). Sin eso, Focus no abre en iOS 17.
-                let alert = AlertConfiguration(title: "\(state.now.title)", body: "Empieza ahora", sound: .named("silencio.wav"))
-                if let new = try? Live.request(attributes: .init(owner: request.owner), content: content, pushType: nil, style: .standard, alertConfiguration: alert, start: state.now.start) {
+                let start = date < state.now.start ? "Empieza \(NotificationCopy.atClock(state.now.start))" : "Empieza ahora"
+                let alert = AlertConfiguration(title: "\(state.now.title)", body: "\(start)", sound: .named("silencio.wav"))
+                if let new = try? Live.request(attributes: .init(owner: request.owner), content: content, pushType: nil, style: .standard, alertConfiguration: alert, start: date) {
                     kept.insert(new.id)
                     shown[key] = state.now.start
+                    Self.planned = [new.id: date]
                 }
             }
         }
@@ -77,6 +79,12 @@ final class DayActivityService {
 
     /// Si la mueven de hora es otra: puede volver a salir aunque hoy ya la hubieran quitado.
     private static func key(_ event: WidgetSnapshot.Event) -> String { "\(event.id.uuidString)|\(Int(event.start.timeIntervalSince1970))" }
+
+    /// Para cuándo quedó la programada: el iPhone no lo dice, y cambia si se mueve lo que va antes.
+    private static var planned: [String: Date] {
+        get { UserDefaults.standard.dictionary(forKey: "focus.v2.dayActivityPlanned") as? [String: Date] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "focus.v2.dayActivityPlanned") }
+    }
 
     private static let shownKey = "focus.v2.dayActivityShown"
     private static var shown: [String: Date] {

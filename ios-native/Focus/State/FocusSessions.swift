@@ -137,7 +137,7 @@ extension FocusDataStore {
         Date(timeIntervalSinceReferenceDate: (date.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
     }
 
-    /// Lo que se le ofrece al abrir la hoja: lo que ya tiene a esta hora, sus metas y lo de hoy.
+    /// Lo que se le ofrece al abrir la hoja: lo que ya tiene a esta hora, sus metas y sus tareas, primero las de hoy.
     func sessionIdeas(now: Date = Date()) -> [SessionDraft] {
         var ideas: [SessionDraft] = [], seen = Set<String>()
         func add(_ title: String, _ source: SessionDraft.Source) {
@@ -151,9 +151,9 @@ extension FocusDataStore {
             add(item.goal.block.replacingOccurrences(of: "Avanzar: ", with: ""), .free)
         }
         let calendar = Calendar.current
-        let today = tasks.filter { !$0.done && $0.parentTaskId == nil && ($0.category == .hoy || $0.dueDate.map { calendar.startOfDay(for: $0) <= now } == true) }
-            .sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
-        for task in today.prefix(3) { add(task.title, .task(task.id)) }
+        let mine = tasks.filter { !$0.done && $0.parentTaskId == nil && ($0.dueDate == nil || $0.isForToday(now, calendar: calendar)) }
+            .sorted { ($0.dueDate ?? .distantFuture, $0.priority == .alta ? 0 : 1) < ($1.dueDate ?? .distantFuture, $1.priority == .alta ? 0 : 1) }
+        for task in mine.prefix(3) { add(task.title, .task(task.id)) }
         return Array(ideas.prefix(5))
     }
 }

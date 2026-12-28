@@ -36,6 +36,9 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .simple: SimpleScene(isActive: isActive, onTouch: touch)
+        case .lockScreen: LockScene(isActive: isActive, onTouch: touch)
+        case .copies: CopiesScene(isActive: isActive, onTouch: touch)
         case .today: TodayScene(isActive: isActive, onTouch: touch)
         case .phrases: PhraseScene(isActive: isActive, onTouch: touch)
         case .settings: SettingsScene(isActive: isActive, onTouch: touch)
@@ -102,10 +105,350 @@ private extension View {
     }
 }
 
+// MARK: - Una cosa a la vez
+
+/// Hoy con todo lo que Focus tenía para decir a la vez: cada cosa espera su turno y queda una línea. Tocarla la abre, y al
+/// contestar llega la que sigue.
+private struct SimpleScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var isSimple = false
+    @State private var isOpen = false
+    @State private var turn = 0
+    private static let event = FocusEvent(title: "Gimnasio", startTime: Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: Date()) ?? Date(), section: .entrenamiento)
+    private static let offers: [(symbol: String, title: String, detail: String, yes: String)] = [
+        ("bell.badge", "¿Te aviso media hora antes?", "Así alcanzas a llegar al gimnasio.", "Sí, avísame"),
+        ("gift", "Leo cumple años el jueves", "Te puedo buscar ideas para el regalo.", "Dame ideas"),
+        ("checklist", "¿Pagas hoy la luz?", "Vence mañana y tienes un rato libre.", "Agéndalo"),
+    ]
+
+    private var shown: [Int] { isSimple ? [turn] : Array(Self.offers.indices) }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                ActivityArtView(art: Self.event.art, tint: Self.event.artColor, size: 22)
+                Text(Self.event.title).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                Spacer(minLength: 8)
+                Text(FocusSession.clock(Self.event.startTime)).font(.headline).monospacedDigit().foregroundStyle(Theme.Colors.focusAccent)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .padding(.horizontal, 16).frame(height: 60)
+            .focusHighlight()
+            .arrives(isHere, reduceMotion: reduceMotion)
+            ZStack(alignment: .top) {
+                VStack(spacing: 8) {
+                    ForEach(shown, id: \.self) { index in
+                        offer(index).transition(.asymmetric(insertion: .page(), removal: reduceMotion ? .opacity : .scale(scale: 0.86, anchor: .top).combined(with: .opacity)))
+                    }
+                }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .task(id: isActive) {
+            guard isActive else { return }
+            isHere = true
+            guard !isSimple else { return }
+            try? await Task.sleep(for: .seconds(reduceMotion ? 0 : 1.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86)) { isSimple = true }
+        }
+    }
+
+    private func offer(_ index: Int) -> some View {
+        let offer = Self.offers[index], opened = isOpen && isSimple
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                onTouch()
+                change { if isSimple { isOpen.toggle() } else { (isSimple, turn, isOpen) = (true, index, true) } }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: offer.symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent).frame(width: 24)
+                    Text(offer.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
+                        .rotationEffect(.degrees(opened ? 180 : 0))
+                }
+                .padding(.horizontal, 14).frame(height: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(offer.title)
+            .accessibilityValue(opened ? "Abierto" : "Cerrado")
+            .accessibilityIdentifier("scene.simple")
+            if opened {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(offer.detail).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                    HStack(spacing: 8) {
+                        answer(offer.yes, isMain: true)
+                        answer("Ahora no", isMain: false)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding([.horizontal, .bottom], 14)
+                .transition(.page())
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .geometryGroup()
+    }
+
+    private func answer(_ title: String, isMain: Bool) -> some View {
+        Button {
+            onTouch()
+            HapticManager.shared.success()
+            change { (turn, isOpen) = ((turn + 1) % Self.offers.count, false) }
+        } label: {
+            Text(title).font(.subheadline.weight(isMain ? .semibold : .medium)).foregroundStyle(isMain ? AnyShapeStyle(.white) : AnyShapeStyle(Theme.Colors.textSecondary))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(isMain ? AnyShapeStyle(Theme.Colors.actionGradient) : AnyShapeStyle(Theme.Colors.surfaceHigh), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(isMain ? "scene.simple.yes" : "scene.simple.no")
+    }
+
+    private func change(_ change: () -> Void) { withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86), change) }
+}
+
+// MARK: - Lo mismo en otro calendario
+
+/// Una actividad de Focus y su copia en el calendario del trabajo. Al tocarla cambia de hora, y la copia la sigue. Tocar el del
+/// trabajo la deja en «Ocupado».
+private struct CopiesScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var isCopied = false
+    @State private var isTouched = false
+    @State private var step = 0
+    /// Dónde va la copia: llega un momento después.
+    @State private var copyStep = 0
+    @State private var hidesName = false
+    @State private var following: Task<Void, Never>?
+    private static let first = 15, steps = 3
+    private static let row: CGFloat = 44
+    private static let event = FocusEvent(title: "Dentista", startTime: Date(), section: .personal)
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            mine.arrives(isHere, reduceMotion: reduceMotion)
+            theirs.arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 312)
+        .task(id: isActive) {
+            guard isActive else { return }
+            isHere = true
+            guard !isCopied else { return }
+            try? await Task.sleep(for: .seconds(reduceMotion ? 0 : 1.1))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.55, dampingFraction: 0.82)) { isCopied = true }
+            guard !reduceMotion else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled, !isTouched else { return }
+            move()
+        }
+    }
+
+    private func title(_ text: String, _ symbol: String) -> some View {
+        Label(text, systemImage: symbol).font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary).labelStyle(.titleAndIcon).lineLimit(1)
+    }
+
+    private var mine: some View {
+        Button {
+            isTouched = true
+            onTouch()
+            move()
+        } label: {
+            VStack(alignment: .leading, spacing: 14) {
+                title("Focus", "sun.max")
+                VStack(alignment: .leading, spacing: 6) {
+                    ActivityArtView(art: Self.event.art, tint: Self.event.artColor, size: 24)
+                    Text(exampleClock(Self.first + step)).font(.title3.weight(.semibold)).monospacedDigit().contentTransition(.numericText())
+                        .foregroundStyle(Theme.Colors.focusAccent).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(Self.event.title).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 28 + Self.row * 4)
+            .padding(14)
+            .focusHighlight()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.focusPress)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Cambia la hora")
+        .accessibilityIdentifier("scene.copies")
+    }
+
+    private var theirs: some View {
+        Button {
+            isTouched = true
+            onTouch()
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { hidesName.toggle() }
+        } label: {
+            VStack(alignment: .leading, spacing: 14) {
+                title("Trabajo", "briefcase")
+                ZStack(alignment: .topLeading) {
+                    ForEach(0..<4, id: \.self) { line in FocusDivider().offset(y: CGFloat(line) * Self.row) }
+                    block("Comité", exampleClock(Self.first - 1), Theme.Colors.textTertiary)
+                    if isCopied {
+                        block(hidesName ? "Ocupado" : Self.event.title, exampleClock(Self.first + copyStep), Theme.Colors.focusAccent)
+                            .offset(y: CGFloat(copyStep + 1) * Self.row)
+                            .transition(reduceMotion ? .opacity : .offset(x: -150).combined(with: .opacity))
+                    }
+                }
+                .frame(height: Self.row * 4, alignment: .top)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.focusPress)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Cambia entre su nombre y «Ocupado»")
+        .accessibilityIdentifier("scene.copies.busy")
+    }
+
+    private func block(_ name: String, _ hour: String, _ tint: Color) -> some View {
+        HStack(spacing: 7) {
+            Capsule().fill(tint).frame(width: 3)
+            VStack(alignment: .leading, spacing: 1) {
+                TurningText(name).font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                Text(hour).font(.caption2).monospacedDigit().contentTransition(.numericText()).foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 5).padding(.horizontal, 6)
+        .frame(height: Self.row - 6)
+        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .padding(.vertical, 3)
+    }
+
+    /// Cambia en Focus, y allá un momento después.
+    private func move() {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.84)) { step = (step + 1) % Self.steps }
+        following?.cancel()
+        following = Task {
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 450))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.8)) { (copyStep, isCopied) = (step, true) }
+        }
+    }
+}
+
+// MARK: - Cuánto falta para empezar
+
+/// La pantalla de bloqueo media hora antes, con las mismas palabras que la de verdad: cuenta lo que falta para empezar y, al
+/// empezar, dice hasta qué hora va. Cada toque adelanta la hora.
+private struct LockScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var isTouched = false
+    @State private var moment = 0
+    /// Desde cuándo se ve esta hora: el reloj de la tarjeta corre de verdad.
+    @State private var since = Date()
+    /// Minutos desde que empieza.
+    private static let moments: [Double] = [-25, -10, 0, 40]
+    private static let event: FocusEvent = {
+        let start = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: Date()) ?? Date()
+        return FocusEvent(title: "Clase de inglés", startTime: start, endTime: start.addingTimeInterval(90 * 60), section: .estudio)
+    }()
+    private static let end = event.startTime.addingTimeInterval(90 * 60)
+    private static let shown = WidgetSnapshot.Event(id: event.id, title: event.title, start: event.startTime, end: end, kind: event.section.rawValue, pointInTime: false)
+
+    private var now: Date { Self.event.startTime.addingTimeInterval(Self.moments[moment] * 60) }
+    private var phase: DayActivityPlan.Phase { DayActivityPlan.phase(of: Self.shown, at: now) }
+    /// La de un iPhone bloqueado: «5:50», sin «p. m.». Pedida así al sistema, vuelve con un cero delante.
+    private var bigClock: String {
+        let whole = now.formatted(.dateTime.hour().minute().attributed)
+        return whole.runs.filter { $0.dateField != .amPM }.map { String(whole[$0.range].characters) }.joined().trimmingCharacters(in: .whitespaces)
+    }
+
+    var body: some View {
+        Button {
+            isTouched = true
+            onTouch()
+            advance()
+        } label: {
+            VStack(spacing: 26) {
+                VStack(spacing: 0) {
+                    Text(DateFormatters.capitalizeFirst(now.formatted(.dateTime.weekday(.wide).day().month(.wide)))).font(.footnote.weight(.semibold))
+                    Text(bigClock).font(.system(size: 60, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
+                }
+                .foregroundStyle(Theme.Colors.textPrimary.opacity(0.8))
+                .arrives(isHere, reduceMotion: reduceMotion)
+                card.arrives(isHere, 1, reduceMotion: reduceMotion)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.focusPress)
+        .frame(maxWidth: 312)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Adelanta la hora")
+        .accessibilityIdentifier("scene.lock")
+        .task(id: isActive) {
+            guard isActive else { return }
+            isHere = true
+            // Pasa el rato hasta que empieza. Desde ahí es de quien toca.
+            while moment < 2 {
+                try? await Task.sleep(for: .seconds(1.9))
+                guard !Task.isCancelled, !isTouched else { return }
+                advance()
+            }
+        }
+    }
+
+    private var card: some View {
+        let left = (phase == .upcoming ? Self.event.startTime : Self.end).timeIntervalSince(now)
+        return VStack(spacing: 14) {
+            HStack(spacing: 10) {
+                ActivityArtView(art: Self.event.art, tint: Self.event.artColor, size: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Self.event.title).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                    TurningText(DayActivityText.when(Self.shown, phase)).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .trailing, spacing: 1) {
+                    ZStack(alignment: .trailing) {
+                        Text(timerInterval: since...since.addingTimeInterval(left), countsDown: true).monospacedDigit().multilineTextAlignment(.trailing)
+                            .font(.title2.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                            .id(moment).transition(.page())
+                    }
+                    TurningText(DayActivityText.counting(Self.shown, phase) ?? "").font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
+                }
+                .frame(width: 92, alignment: .trailing)
+            }
+            .lineLimit(1).minimumScaleFactor(0.7)
+            // Su lugar está desde antes: al empezar, la tarjeta no crece.
+            FocusProgressLine(progress: now.timeIntervalSince(Self.event.startTime) / Self.end.timeIntervalSince(Self.event.startTime)).opacity(phase == .ongoing ? 1 : 0.35)
+        }
+        .padding(16)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private func advance() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.45)) {
+            moment = (moment + 1) % Self.moments.count
+            since = Date()
+        }
+    }
+}
+
 // MARK: - Hoy es solo hoy
 
-/// Hoy, con cosas de otros días mezcladas: cada una se va a su día, con las piezas de Agenda, y queda lo de hoy. Tocar un
-/// día muestra lo que tiene.
+/// Hoy, con cosas de otros días mezcladas: cada una se va a su día, con las piezas de Agenda, la tarea sin fecha se va a
+/// Tareas, y queda lo de hoy. Tocar un día muestra lo que tiene.
 private struct TodayScene: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isActive: Bool
@@ -117,15 +460,16 @@ private struct TodayScene: View {
     @Namespace private var week
 
     private struct Plan: Identifiable {
+        /// `day` -1: sin fecha.
         let id: Int, day: Int
         let event: FocusEvent
     }
 
     private static let today = Calendar.current.startOfDay(for: Date())
     private static let days = (0..<5).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: today) }
-    private static let plans = [(0, "Reunión con Ana", 11.0, EventSection.reunion), (1, "Dentista", 9, .personal), (0, "Gimnasio", 19, .entrenamiento), (3, "Cena con Leo", 20.5, .personal)]
+    private static let plans = [(0, "Clase de piano", 10.0, EventSection.estudio), (1, "Dentista", 9, .personal), (-1, "Ordenar las fotos", 12, .personal), (0, "Gimnasio", 19, .entrenamiento)]
         .enumerated().map { index, plan in
-            Plan(id: index, day: plan.0, event: FocusEvent(title: plan.1, startTime: days[plan.0].addingTimeInterval(plan.2 * 3600), section: plan.3))
+            Plan(id: index, day: plan.0, event: FocusEvent(title: plan.1, startTime: days[max(0, plan.0)].addingTimeInterval(plan.2 * 3600), section: plan.3))
         }
 
     private var shown: [Plan] { isSorted ? Self.plans.filter { $0.day == chosen } : Self.plans }
@@ -163,7 +507,7 @@ private struct TodayScene: View {
     }
 
     private func name(_ day: Int) -> String {
-        day == 0 ? "Hoy" : day == 1 ? "Mañana" : DateFormatters.capitalizeFirst(Self.days[day].formatted(.dateTime.weekday(.wide)))
+        day < 0 ? "Sin fecha" : day == 0 ? "Hoy" : day == 1 ? "Mañana" : DateFormatters.capitalizeFirst(Self.days[day].formatted(.dateTime.weekday(.wide)))
     }
 
     private var list: some View {
@@ -198,8 +542,9 @@ private struct TodayScene: View {
         .accessibilityIdentifier("scene.today")
     }
 
-    /// Lo de otro día sube hasta su lugar en la semana.
+    /// Lo de otro día sube hasta su lugar en la semana. Lo que no tiene fecha baja: su pestaña está abajo.
     private func leaving(_ plan: Plan) -> AnyTransition {
+        if !isSorted, !reduceMotion, plan.day < 0 { return .offset(y: 120).combined(with: .scale(scale: 0.6)).combined(with: .opacity) }
         guard !isSorted, !reduceMotion, plan.day > 0 else { return .page() }
         return .offset(x: CGFloat(plan.day) * 54 - 108, y: -60 - CGFloat(plan.id) * 44).combined(with: .scale(scale: 0.4)).combined(with: .opacity)
     }

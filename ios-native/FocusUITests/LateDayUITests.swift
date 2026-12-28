@@ -35,13 +35,18 @@ final class LateDayUITests: FocusUITestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed, "\(words) no está en «\(element(id).exists ? element(id).label : "nada")»", line: line)
     }
 
-    /// Sube hasta que se vea entero, sobre la barra o el botón de abajo.
+    /// Sube hasta que se vea entero, sobre la barra o el botón de abajo. Con letra grande es alto y se lo puede pasar: ahí
+    /// vuelve de a poco.
     private func reach(_ id: String, until bottom: Double = 0.78, _ line: UInt = #line) -> XCUIElement {
-        for _ in 0..<8 {
+        let window = app.windows.firstMatch
+        for _ in 0..<12 {
             let row = element(id)
             // La lista se reacomoda al cambiar el modo: la fila puede dejar de existir justo ahora.
-            if let frame = try? row.snapshot().frame, frame.minY > 90, frame.maxY < app.frame.height * bottom { return row }
-            scroll(app)
+            guard let frame = try? row.snapshot().frame, frame.height > 0 else { scroll(app); continue }
+            if frame.minY > 90, frame.maxY < app.frame.height * bottom { return row }
+            guard frame.minY <= 90 else { scroll(app); continue }
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                                                                                      withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         XCTAssertTrue(element(id).exists, id + "\n" + app.debugDescription, line: line)
         return element(id)

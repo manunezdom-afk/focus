@@ -1076,7 +1076,11 @@ enum HilantePresentationFixture {
                 Task { await deliverTip(in: store, after: seconds) }
             }
             // Con la bienvenida, el calendario llega cuando la persona lo pide.
-            if args.contains("--calendar-preview"), !args.contains("--onboarding"), store.systemEvents.isEmpty { store.previewSystemCalendar() }
+            if args.contains("--calendar-preview"), !args.contains("--onboarding"), store.systemEvents.isEmpty {
+                store.updateSettings { $0.showSystemCalendar = true }
+                store.previewSystemCalendar()
+                store.previewShelves()
+            }
         }
         if args.contains("--ui-testing"), let preview = args.first(where: { $0.hasPrefix("--home-preview=") }) {
             let day = Calendar.current.startOfDay(for: Date())
@@ -1167,6 +1171,13 @@ enum HilantePresentationFixture {
                         ("Escribir el informe", 16, 2, .foco), ("Leer", 21, 1, .personal),
                     ]
                     for (title, hour, length, section) in plans {
+                        let start = day.addingTimeInterval(hour * 3600)
+                        _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(length * 3600), section: section))
+                    }
+                }
+                // Dos cosas que se cruzan, y una jornada entera que no cuenta.
+                if mode == "clash" {
+                    for (title, hour, length, section) in [("Trabajo", 9.0, 9.0, EventSection.foco), ("Clase de yoga", 18.5, 1, .entrenamiento), ("Cena con Diego", 19, 2, .personal)] {
                         let start = day.addingTimeInterval(hour * 3600)
                         _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(length * 3600), section: section))
                     }

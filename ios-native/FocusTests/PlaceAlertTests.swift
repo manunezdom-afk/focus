@@ -212,6 +212,22 @@ final class PlaceAlertTests: XCTestCase {
         XCTAssertNil(store.placeNote(task.id))
     }
 
+    /// «Cuando llegue a la casa» es hoy, y también lo es el día en que llega. Los demás días espera en Tareas.
+    func testItIsInTodayTheDayItIsAskedAndTheDayItHappens() throws {
+        let store = makeStore(), calendar = Calendar.current, now = Date()
+        let task = try add("Sacar la ropa", to: store), always = try add("Revisar el correo", to: store, PlaceDraft(isOn: true, place: "Casa", always: true))
+        XCTAssertEqual(store.placedToday(now: now), [task.id: "Al llegar a tu casa"])
+        XCTAssertNil(store.placedToday(now: now)[always.id], "La de cada vez no es de un día")
+        let later = try XCTUnwrap(calendar.date(byAdding: .day, value: 3, to: now))
+        XCTAssertTrue(store.placedToday(now: later).isEmpty)
+        var book = store.placeBook
+        let index = try XCTUnwrap(book.alerts.firstIndex { $0.taskID == task.id })
+        book.alerts[index].firedAt = later
+        XCTAssertTrue(store.savePlaces(book))
+        XCTAssertEqual(store.placedToday(now: later), [task.id: "Llegaste a tu casa"], "Justo cuando llega es cuando le sirve")
+        XCTAssertTrue(store.placedToday(now: now).isEmpty)
+    }
+
     func testItSaysWhatIsMissing() throws {
         let store = makeStore(), task = try add("Sacar la ropa", to: store)
         XCTAssertEqual(store.placeNote(task.id)?.text, "Al llegar a tu casa · Falta dónde queda")

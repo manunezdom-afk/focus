@@ -255,8 +255,14 @@ struct TareasView: View {
                     }
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         if !task.done {
-                            Button { nav.openSession(SessionDraft(title: task.title, source: .task(task.id))) } label: { Label("Concentrarme", systemImage: "timer") }
-                                .tint(Theme.Colors.actionFill).labelStyle(.automatic)
+                            // El gesto completo hace lo primero: a lo que no es de hoy, pasarlo a hoy.
+                            if isForToday(task) {
+                                concentrate(on: task).tint(Theme.Colors.actionFill)
+                                plan(task, to: clock.tomorrow, Label("Mañana", systemImage: "sunrise")).accessibilityLabel("Dejar para mañana").tint(Color(uiColor: .systemGray))
+                            } else {
+                                plan(task, to: clock.today, Label("Hoy", systemImage: "sun.max")).accessibilityLabel("Pasar a hoy").tint(Theme.Colors.actionFill)
+                                concentrate(on: task).tint(Color(uiColor: .systemGray))
+                            }
                         }
                     }
                     .listRowInsets(EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8))
@@ -305,11 +311,20 @@ struct TareasView: View {
         return Calendar.current.date(bySettingHour: parts.hour ?? 0, minute: parts.minute ?? 0, second: 0, of: date)
     }
 
+    /// Con fecha de hoy, aunque su hora ya haya pasado.
+    private func isForToday(_ task: FocusTask) -> Bool { task.dueDate.map { Calendar.current.isDate($0, inSameDayAs: clock.today) } ?? false }
+
+    private func plan(_ task: FocusTask, to day: Date, _ label: Label<Text, Image>) -> some View {
+        Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { _ = store.planTask(task.id, on: day) } } label: { label }.labelStyle(.automatic)
+    }
+
+    private func concentrate(on task: FocusTask) -> some View {
+        Button { nav.openSession(SessionDraft(title: task.title, source: .task(task.id))) } label: { Label("Concentrarme", systemImage: "timer") }.labelStyle(.automatic)
+    }
+
     private func group(_ task: FocusTask) -> Int {
         guard let due = task.dueDate else {
-            if task.category == .hoy { return 1 }
-            if task.category == .semana { return 2 }
-            return 3
+            return task.category == .semana ? 2 : 3
         }
         let calendar = Calendar.current
         if calendar.startOfDay(for: due) < clock.today { return 0 }

@@ -5,15 +5,17 @@ struct QuietDayHeading: View {
     @EnvironmentObject private var store: FocusDataStore
     let isOver: Bool
     let hasPriorities: Bool
+    /// Debajo van los primeros pasos, que ya dicen qué hacer.
+    let isGuided: Bool
     let now: Date
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            TurningText(QuietDay.title(isOver: isOver, inSession: store.focusSession.map { $0.endedAt == nil } == true, hasPriorities: hasPriorities))
+            TurningText(QuietDay.title(isOver: isOver, hasAllDay: !store.allDay(on: now).isEmpty, inSession: store.focusSession.map { $0.endedAt == nil } == true, hasPriorities: hasPriorities))
                 .font(.title2.weight(.semibold)).tracking(-0.4).foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("today.quiet.title")
-            if let detail = QuietDay.detail(hasPriorities: hasPriorities, mode: store.mode(on: now)?.kind,
+            if !isGuided, let detail = QuietDay.detail(hasPriorities: hasPriorities, mode: store.mode(on: now)?.kind,
                                             isKeptFree: store.aboutMe.keepsFree(now, calendar: .current),
                                             isBlank: !isOver && store.tasks.allSatisfy(\.done), canAsk: store.canAskFocus,
                                             recap: isOver ? QuietDay.recap(events: store.eventsFor(date: now), tasks: store.tasks, now: now) : nil) {
@@ -27,64 +29,6 @@ struct QuietDayHeading: View {
         .padding(.top, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(hasPriorities ? "today.agenda.empty" : "today.priority.empty")
-    }
-}
-
-/// Un día libre se ve despejado, pero no en blanco: algo que decidir para hoy, si lo hay. Lo que se le puede pedir va
-/// sobre la barra de escribir y, si sobra espacio, entre los dos va el camino del sol (`QuietHorizon`).
-struct QuietDayView: View {
-    @EnvironmentObject private var store: FocusDataStore
-    @EnvironmentObject private var toast: ToastManager
-    @ObservedObject private var memory = NovaMemoryStore.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let now: Date
-    /// Con otra cosa por contestar arriba, no se suma esta.
-    let offersChoice: Bool
-    /// Las tareas que ya están en «Lo importante».
-    let listed: Set<UUID>
-    let onMove: (FocusDeskView.Choice) -> Void
-    /// Se arma al cambiar algo, no con cada letra que se escribe en la barra.
-    @State private var content: Content?
-
-    private struct Content: Equatable {
-        var choice: FocusDeskView.Choice?
-    }
-
-    var body: some View {
-        let choice = offersChoice ? (content ?? make()).choice : nil
-        VStack(spacing: 0) {
-            if let choice {
-                DecisionCard(choice: choice, surface: "today", onMove: { onMove(choice) }) { resolve(choice, accepting: $0) }
-                    .id(choice.id)
-                    .transition(.givesItsPlace)
-            } else {
-                Color.clear.frame(height: 1)
-            }
-        }
-        // Sin nada que mostrar, la fila queda solo para notar cuando lo haya: sin aire, para no quitarle lugar al camino
-        // del sol, y sin que VoiceOver se detenga ahí.
-        .listRowInsets(choice == nil ? EdgeInsets() : EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
-        .accessibilityHidden(choice == nil)
-        .onChange(of: DeskKey(store, memories: memory.activeMemories, minute: Int(now.timeIntervalSince1970 / 60)), initial: true) { _, _ in
-            let next = make()
-            guard next != self.content else { return }
-            withAnimation(reduceMotion || Returning.isOn || self.content == nil ? nil : .easeOut(duration: 0.22)) { self.content = next }
-        }
-    }
-
-    private func make() -> Content {
-        let agenda = store.events + store.systemEvents, goals = store.goalProgress()
-        return Content(choice: store.isNovaTyping ? nil : store.quietDayProposals(now: now).lazy.filter { !QuietDay.repeats($0, listed: listed) }.compactMap { initiative in
-            FocusDesk.decision(initiative, tasks: store.tasks, events: agenda, goals: goals, standardAlerts: store.settings.eventAlerts.offsets, onlyToday: true, now: now)
-                .map { FocusDeskView.Choice(initiative: initiative, decision: $0) }
-        }.first)
-    }
-
-    private func resolve(_ choice: FocusDeskView.Choice, accepting: Bool) {
-        withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.88)) {
-            if !store.decide(choice.initiative, accepting: accepting, now: now) { toast.show(.warning("Eso ya cambió. Te dejo lo que hay ahora.")) }
-            content = make()
-        }
     }
 }
 

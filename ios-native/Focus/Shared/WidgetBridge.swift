@@ -154,7 +154,7 @@ struct WidgetSnapshot: Codable, Equatable {
         var dueAt: Date?
         /// 0 alta, 1 media, 2 baja.
         var priority: Int
-        /// Guardado para «Hoy» sin fecha.
+        /// Sin fecha, pero espera un lugar y se pidió ese día: «cuando llegue a la casa». Vale solo ese día.
         var today: Bool
         /// Actividad de la agenda que ya lo representa.
         var linkedEvent: UUID?
@@ -263,7 +263,7 @@ enum WidgetPlanner {
             case today(Date?)
             /// Sin fecha, prioridad alta.
             case important
-            /// Sin fecha, guardado para hoy.
+            /// Sin fecha, y espera un lugar desde hoy.
             case chosen
         }
 
@@ -310,7 +310,7 @@ enum WidgetPlanner {
 
     /// Los pendientes de hoy, con el mismo criterio y orden que «Lo importante»
     /// de la pestaña Hoy: atrasados, los que vencen hoy, los de prioridad alta
-    /// y los guardados para hoy. Uno recién marcado en el widget sigue visible,
+    /// y los que esperan un lugar. Uno recién marcado en el widget sigue visible,
     /// tachado, durante `undoWindow`; después desaparece aunque la app no se
     /// haya abierto.
     static func tasks(_ snapshot: WidgetSnapshot, completions: [WidgetCompletion], now: Date,
@@ -339,7 +339,8 @@ enum WidgetPlanner {
                 return ranked(.today(task.dueAt), tier: 1, date: task.dueAt ?? dayEnd)
             }
             if task.priority == 0 { return ranked(.important, tier: 2, date: .distantFuture) }
-            guard task.today else { return nil }
+            // Lo dejó así una app anterior, o es de otro día: ya no es de hoy.
+            guard task.today, calendar.isDate(snapshot.generatedAt, inSameDayAs: now) else { return nil }
             return ranked(.chosen, tier: 3, date: .distantFuture)
         }
         return ranked.sorted { a, b in

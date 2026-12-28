@@ -189,6 +189,7 @@ final class NewsUITests: FocusUITestCase {
         app.launch()
         let see = element("today.firstSteps.tour.action")
         XCTAssertTrue(element("today.firstSteps").waitForExistence(timeout: 30))
+        element("today.firstSteps.all").tap()
         // Es el último de la lista: hay que sacarlo de debajo de la barra de escribir, que flota encima.
         let bar = app.textViews["capture.input"].frame.minY - 30
         for _ in 1...6 where !(see.exists && see.isHittable && see.frame.maxY < bar) { scroll(app) }
@@ -215,17 +216,15 @@ final class NewsUITests: FocusUITestCase {
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", words), object: list)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, list.label, line: line)
         }
-        waitFor("Reunión con Ana")
+        waitFor("Clase de piano")
         shot("Hoy es solo hoy: llega")
         XCTAssertEqual(days.count, 5)
         days.element(boundBy: 0).tap()
-        waitFor("Hoy, Reunión con Ana")
-        for other in ["Dentista", "Cena con Leo"] { XCTAssertFalse(list.label.contains(other), list.label) }
+        waitFor("Hoy, Clase de piano")
+        for other in ["Dentista", "Ordenar las fotos"] { XCTAssertFalse(list.label.contains(other), list.label) }
         XCTAssertTrue(list.label.contains("Gimnasio"), list.label)
         Thread.sleep(forTimeInterval: 0.8)
         shot("Hoy es solo hoy: ordenado")
-        days.element(boundBy: 3).tap()
-        waitFor("Cena con Leo")
         days.element(boundBy: 2).tap()
         waitFor("Nada todavía")
         days.element(boundBy: 1).tap()
@@ -434,7 +433,94 @@ final class NewsUITests: FocusUITestCase {
         app.navigationBars.buttons.firstMatch.tap()
         turnNews(to: "news.errands", in: app)
         element("news.try").tap()
-        XCTAssertTrue(element("desk.title").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Encargos"].waitForExistence(timeout: 20), app.debugDescription)
+    }
+
+    /// Una cosa a la vez: cuatro avisos se ordenan en una línea, un toque la abre y al contestar pasa la siguiente.
+    func testTheSimpleExample() {
+        launch(["--whats-new=114", "--whats-new-until=115"])
+        XCTAssertTrue(element("news.simple").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(app.buttons.matching(identifier: "news.try").count, 0, "Ya está puesto: no hay nada que probar")
+        let lines = app.buttons.matching(identifier: "scene.simple"), line = lines.firstMatch
+        let one = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 1"), object: lines)
+        XCTAssertEqual(XCTWaiter.wait(for: [one], timeout: 20), .completed, app.debugDescription)
+        XCTAssertEqual(line.value as? String, "Cerrado")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Una cosa a la vez: ordenado")
+        var titles: Set<String> = []
+        for (index, answer) in ["scene.simple.yes", "scene.simple.no", "scene.simple.yes"].enumerated() {
+            XCTAssertTrue(titles.insert(line.label).inserted, "Pasa la siguiente: \(line.label)")
+            line.tap()
+            let button = app.buttons[answer]
+            XCTAssertTrue(button.waitForExistence(timeout: 20), app.debugDescription)
+            Thread.sleep(forTimeInterval: 0.6)
+            if index == 0 { shot("Una cosa a la vez: abierta") }
+            button.tap()
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: button)
+            XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 20), .completed)
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        shot("Una cosa a la vez: contestadas")
+    }
+
+    /// La pantalla de bloqueo cuenta lo que falta para empezar y, al empezar, dice hasta cuándo va.
+    func testTheLockScreenExample() {
+        launch(["--whats-new=114", "--whats-new-until=115"])
+        turnNews(to: "news.lockScreen", in: app)
+        XCTAssertEqual(app.buttons.matching(identifier: "news.try").count, 0, "Aparece sola: no hay nada que probar")
+        let scene = element("scene.lock")
+        func waitFor(_ words: String, line: UInt = #line) {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", words), object: scene)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, scene.label, line: line)
+        }
+        waitFor("para empezar")
+        XCTAssertTrue(scene.label.contains("Empieza a las"), scene.label)
+        shot("Cuánto falta: antes")
+        // Llega sola a la hora en que empieza.
+        waitFor("Empezó a las")
+        XCTAssertTrue(scene.label.contains("hasta las"), scene.label)
+        XCTAssertFalse(scene.label.contains("para empezar"), scene.label)
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Cuánto falta: empezó")
+        scene.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertTrue(scene.label.contains("Empezó a las"), scene.label)
+        scene.tap()
+        waitFor("para empezar")
+    }
+
+    /// Lo de Focus, también en el calendario del trabajo: al mover la hora, la copia la sigue. «Probar» lleva a elegirlo.
+    func testTheCopiesExample() {
+        launch(["--whats-new=114", "--whats-new-until=115", "--calendar-preview"])
+        turnNews(to: "news.copies", in: app)
+        let mine = element("scene.copies"), copy = element("scene.copies.busy")
+        let arrives = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Dentista'"), object: copy)
+        XCTAssertEqual(XCTWaiter.wait(for: [arrives], timeout: 20), .completed, copy.label)
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("En tu otro calendario: copiada")
+        let before = copy.label
+        mine.tap()
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: copy)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 20), .completed, "La copia sigue a la actividad")
+        copy.tap()
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Ocupado' AND NOT label CONTAINS 'Dentista'"), object: copy)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 20), .completed, copy.label)
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("En tu otro calendario: ocupado")
+        element("news.try").tap()
+        XCTAssertTrue(app.navigationBars["Tu calendario"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(settled("calendar.copy.place", in: app).exists)
+        shot("En tu otro calendario: probar")
+    }
+
+    /// A quien se saltó muchas le salen las últimas notas, no todas juntas: las demás quedan en Ajustes.
+    func testTheNotesAreShort() {
+        launch(["--whats-new=101", "--whats-new-until=115"])
+        turnNews(to: "news.more", in: app)
+        XCTAssertTrue(app.staticTexts["Lo demás está en Ajustes › Novedades."].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'En Hoy salen solo las tareas de hoy'")).firstMatch.exists, "La más nueva, primero")
+        Thread.sleep(forTimeInterval: 1)
+        shot("Y además, corta")
     }
 
     /// Una actualización que solo corrige cosas también se cuenta, y deja ver las anteriores.

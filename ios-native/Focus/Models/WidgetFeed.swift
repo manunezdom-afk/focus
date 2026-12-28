@@ -9,7 +9,8 @@ enum WidgetFeed {
     static let maxEvents = 80
     static let maxTasks = 80
 
-    static func snapshot(events: [FocusEvent], systemEvents: [FocusEvent] = [], tasks: [FocusTask], owner: String,
+    /// `placed`: las que esperan un lugar y se pidieron hoy, como en «Lo importante».
+    static func snapshot(events: [FocusEvent], systemEvents: [FocusEvent] = [], tasks: [FocusTask], placed: Set<UUID> = [], owner: String,
                          name: String?, now: Date, calendar: Calendar = .current) -> WidgetSnapshot {
         let dayStart = calendar.startOfDay(for: now)
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? now.addingTimeInterval(86_400)
@@ -41,13 +42,13 @@ enum WidgetFeed {
             guard !task.done, task.parentTaskId == nil else { return nil }
             if let due = task.dueDate {
                 guard due < horizon else { return nil }
-            } else if task.priority != .alta, task.category != .hoy {
+            } else if task.priority != .alta, !placed.contains(task.id) {
                 return nil
             }
             let dueAt = task.dueDate.flatMap { day in task.dueTime.flatMap { moment(of: $0, on: day, calendar) } }
             let item = WidgetSnapshot.Task(
                 id: task.id, title: task.title, due: task.dueDate, dueAt: dueAt, priority: rank(task.priority),
-                today: task.category == .hoy, linkedEvent: task.linkedEventId
+                today: task.dueDate == nil && placed.contains(task.id), linkedEvent: task.linkedEventId
             )
             // Si hubiera que recortar, primero se queda lo que ya cuenta hoy.
             let group = task.dueDate.map { $0 < tomorrow ? 0 : 2 } ?? 1

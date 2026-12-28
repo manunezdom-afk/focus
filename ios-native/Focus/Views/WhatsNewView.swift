@@ -8,8 +8,8 @@ struct WhatsNewView: View {
 
     enum Page: Hashable {
         case feature(Feature)
-        /// Lo que se corrigió.
-        case more([String])
+        /// Lo que se corrigió: lo último, y si hay más.
+        case more([String], others: Bool)
         case connect([Connector])
 
         var title: String {
@@ -64,7 +64,7 @@ struct WhatsNewView: View {
     static func pages(seen: Int, connectors: [Connector] = []) -> [Page] {
         let notes = WhatsNew.notes(since: seen)
         return WhatsNew.features(since: seen).map(Page.feature)
-            + (notes.isEmpty ? [] : [.more(notes)])
+            + (notes.isEmpty ? [] : [.more(Array(notes.prefix(WhatsNew.mostNotes)), others: notes.count > WhatsNew.mostNotes)])
             + (connectors.isEmpty ? [] : [.connect(connectors)])
     }
 
@@ -95,6 +95,7 @@ struct WhatsNewView: View {
                 case .feature(.modes): ModeView(start: store.mode, onTell: nav.write)
                 case .feature(.look): LookView()
                 case .feature(.places): PlacesView()
+                case .feature(.copies): ConnectorView(connector: .calendar)
                 case .feature: AssistantStyleView()
                 }
             }
@@ -178,12 +179,12 @@ struct WhatsNewView: View {
                 case .feature(let feature):
                     stage { NewsScene(feature: feature, isActive: page == current && path.isEmpty) }
                     words(feature.title, feature.detail, id: "news.\(feature.rawValue)")
-                case .more(let notes):
+                case .more(let notes, let others):
                     if isAlone {
                         stage { NewsDeck(features: WhatsNew.features) }
-                        words("Focus se actualizó", notes.joined(separator: "\n\n"), id: "news.notes")
+                        words("Focus se actualizó", (notes + (others ? [Self.elsewhere] : [])).joined(separator: "\n\n"), id: "news.notes")
                     } else {
-                        more(notes)
+                        more(notes, others: others)
                     }
                 case .connect(let connectors):
                     connect(connectors)
@@ -230,8 +231,10 @@ struct WhatsNewView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private static let elsewhere = "Lo demás está en Ajustes › Novedades."
+
     @ViewBuilder
-    private func more(_ notes: [String]) -> some View {
+    private func more(_ notes: [String], others: Bool) -> some View {
         Text("Y además").font(.title.weight(.semibold)).tracking(-0.6).foregroundStyle(Theme.Colors.textPrimary)
             .padding(.top, 14)
             .accessibilityAddTraits(.isHeader)
@@ -243,11 +246,14 @@ struct WhatsNewView: View {
             }
             .padding(.horizontal, 4)
         }
+        if others {
+            Text(Self.elsewhere).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+        }
     }
 
     @ViewBuilder
     private func connect(_ connectors: [Connector]) -> some View {
-        words("Conéctame con tus apps", "Tú eliges cuáles: solo leo, nunca cambio nada ahí.", id: "news.connect").padding(.top, 14)
+        words("Conéctame con tus apps", "Tú eliges cuáles. No cambio nada de lo que tienes ahí.", id: "news.connect").padding(.top, 14)
         VStack(spacing: 10) {
             ForEach(connectors) { connector in
                 Button { path = [.one(connector)] } label: {

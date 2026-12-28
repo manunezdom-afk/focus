@@ -1,10 +1,10 @@
 # Conexiones con otras apps (builds 63 y 68)
 
-Ajustes → Conexiones. Focus **solo lee**: nunca crea, cambia ni borra nada en la otra app.
+Ajustes → Conexiones. Focus **lee**: nunca cambia ni borra lo que la persona tiene en la otra app. Solo en el calendario del iPhone puede agregar algo, y solo si la persona elige uno: [sus actividades de Focus](#lo-de-focus-en-otro-calendario).
 
 | Conexión | Cómo entra | Qué lee | Estado |
 |---|---|---|---|
-| Calendario (iPhone, Google, Outlook, iCloud) | Permiso del iPhone; las cuentas se agregan en Ajustes del iPhone | Eventos cercanos | Activa |
+| Calendario (iPhone, Google, Outlook, iCloud) | Permiso del iPhone; las cuentas se agregan en Ajustes del iPhone | Eventos cercanos, lo que dura todo el día y las invitaciones | Activa |
 | Google Calendar, directo | Página de Google, permisos `calendar.events.readonly` y `calendar.calendarlist.readonly` | Eventos de ayer a 45 días más; hasta 4 años atrás si preguntan por algo que ya pasó | Escrita y **oculta** hasta tener el cliente de Google |
 | Recordatorios | Permiso del iPhone | Lo que está sin completar | Activa |
 | Todoist | Página de Todoist, permiso `data:read` | Tareas sin completar | Activa |
@@ -34,6 +34,23 @@ Ajustes → Conexiones. Focus **solo lee**: nunca crea, cambia ni borra nada en 
 - Los correos con códigos o cambios de contraseña no se envían al asistente.
 - Lo que se crea a partir de otra app es una propuesta que la persona confirma.
 - No mostrar filas de «Próximamente»: App Review las rechaza (2.1).
+
+## Lo de Focus en otro calendario
+
+Desde el build 115. Para quien también lleva otro calendario, como el del trabajo: lo elige en Ajustes › Conexiones › Tu calendario › Copiar en, y sus actividades de Focus quedan ahí. Viene apagado.
+
+- **Un solo sentido.** Manda lo que dice Focus: crear, mover o borrar una actividad hace lo mismo con su copia. Lo que se cambie allá no vuelve.
+- **Qué se copia.** Las actividades desde hoy, con título, horas, lugar, notas y enlace, o solo «Ocupado». No van las tareas, los recordatorios, las alarmas para despertar ni lo que ya viene de otro calendario. Las copias no llevan aviso: el aviso lo da Focus.
+- **Qué no se toca.** Cada copia lleva su código al pie de las notas («Copiado desde Focus · 1A2B3C4D»). Focus nunca cambia ni borra un evento sin su código, ni una copia a la que alguien le sumó invitados. Si la actividad ya estaba anotada allá con el mismo nombre y hora, no la repite.
+- **Si la persona borra una copia allá,** no vuelve a aparecer hasta que esa actividad cambie en Focus.
+- **Al dejar de copiar** se pregunta si también se quita lo que ya está allá. Al borrar los datos o la app, las copias quedan.
+- **Límites.** Se copia con Focus abierto o recién cambiada la actividad, y cada iPhone elige el suyo. Lo sube a internet el propio iPhone, con la cuenta de ese calendario.
+
+Las reglas están en `CalendarCopies.swift` y lo que escribe en el calendario, en `CalendarCopier.swift`. `PhoneCalendarTests` lo prueba con el calendario de un simulador; no se prueba en el de una persona.
+
+**Lo que dura todo el día.** Un feriado, un viaje o un retiro sale en una línea en Hoy y en Agenda. Si la persona dejó que el asistente use su calendario, le llega cuando pregunta por sus días o pide un plan, con la fecha en que empieza y hasta cuándo dura: lo nombra y lo tiene en cuenta, sin volver a crearlo.
+
+**Invitaciones.** Las que llegan al calendario del iPhone aparecen solas en Focus. Las que faltan por contestar dicen «Invitación sin responder»; las rechazadas y lo cancelado no salen. Apple no deja contestarlas desde otra app.
 
 ## Preguntas por lo que ya pasó (build 68)
 

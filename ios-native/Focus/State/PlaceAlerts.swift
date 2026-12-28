@@ -42,6 +42,13 @@ extension FocusDataStore {
         }
     }
 
+    /// Las que esperan un lugar y son de hoy: las que se pidieron hoy («cuando llegue a la casa») y las que acaban de avisar, porque
+    /// llegó. Otro día, si no pasó, siguen en Tareas. Con lo que dice cada una en Hoy.
+    func placedToday(now: Date = Date(), calendar: Calendar = .current) -> [UUID: String] {
+        let mine = placeBook.alerts.filter { !$0.always && calendar.isDate($0.firedAt ?? $0.createdAt, inSameDayAs: now) }
+        return Dictionary(mine.map { ($0.taskID, $0.firedAt == nil ? $0.label : $0.headline) }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// Pone, cambia o quita (`nil`) el lugar en que avisa una tarea.
     @discardableResult
     func setPlaceAlert(_ draft: PlaceDraft?, for taskID: UUID, now: Date = Date()) -> Bool {
@@ -102,7 +109,7 @@ extension FocusDataStore {
         let title = Self.sessionTitle(ask.title), same = PersonalHabits.normalized(title)
         // «Mejor cuando llegue al trabajo»: es la misma cosa en otro lugar, no otra.
         let known = tasks.first { !$0.done && $0.parentTaskId == nil && PersonalHabits.normalized($0.title) == same }
-        let task = known ?? FocusTask(title: title, category: ask.always ? .algunDia : .hoy)
+        let task = known ?? FocusTask(title: title, category: .algunDia)
         guard known != nil || addTask(task) else { return nil }
         guard setPlaceAlert(PlaceDraft(isOn: true, place: ask.place, leaving: ask.leaving, always: ask.always), for: task.id, now: now),
               let alert = placeBook.alert(of: task.id) else { return nil }

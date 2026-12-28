@@ -13,7 +13,7 @@ struct ConnectionsView: View {
                     Text("Mientras más ve, más te ayuda.")
                         .font(.headline)
                         .foregroundStyle(Theme.Colors.textPrimary)
-                    Text("Conecta las apps que ya usas y Focus las tendrá en cuenta cuando le escribas. Solo lee: nunca cambia nada en ellas.")
+                    Text("Conecta las apps que ya usas y Focus las tendrá en cuenta cuando le escribas. No cambia nada de lo que tienes en ellas.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.Colors.textSecondary)
                 }
@@ -44,7 +44,7 @@ struct ConnectionsView: View {
                 Text(connector.name).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                 Text(status(connector) ?? connector.summary)
                     .font(.footnote)
-                    .foregroundStyle(connections.needsReconnect(connector) ? Theme.Colors.warning : Theme.Colors.textSecondary)
+                    .foregroundStyle(connections.needsReconnect(connector) || cannotCopy(connector) ? Theme.Colors.warning : Theme.Colors.textSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -62,9 +62,14 @@ struct ConnectionsView: View {
         connector == .calendar ? store.showsPhoneCalendar : connections.isConnected(connector)
     }
 
+    private func cannotCopy(_ connector: Connector) -> Bool { connector == .calendar && store.calendarCopies.target != nil && store.calendarCopyProblem != nil }
+
     private func status(_ connector: Connector) -> String? {
         if connections.needsReconnect(connector) { return "Hay que conectar de nuevo" }
         guard isOn(connector) else { return nil }
+        if connector == .calendar, let target = store.calendarCopies.target {
+            return cannotCopy(connector) ? "No se pudo copiar en \(target.name)" : "Conectado · copia lo tuyo en \(target.name)"
+        }
         if connector == .calendar, store.settings.assistantUsesCalendar != true { return "Conectado, pero el asistente no lo usa" }
         guard let account = connections.records[connector]?.account else { return "Conectado" }
         return "Conectado · \(account)"
@@ -84,6 +89,10 @@ struct ConnectorView: View {
     @State private var deniedByPhone = false
     @State private var asksToDisconnect = false
     @State private var requestingCalendar = false
+    @State private var calendars: [CalendarCopies.Target] = []
+    /// El calendario que eligió para copiar, mientras dice cómo.
+    @State private var choosing: CalendarCopies.Target?
+    @State private var asksAboutCopies = false
 
     private var isOn: Bool {
         connector == .calendar ? store.showsPhoneCalendar : connections.isConnected(connector)
@@ -96,6 +105,7 @@ struct ConnectorView: View {
         FocusList {
             header
             if isOn { state } else { offer }
+            if connector == .calendar, isOn { copying }
             if connector == .calendar { calendarGuide }
             details
             examples
@@ -111,6 +121,78 @@ struct ConnectorView: View {
             Button("Desconectar", role: .destructive, action: disconnect)
             Button("Cancelar", role: .cancel) {}
         } message: { Text(disconnectNote) }
+        .alert("¿Cómo se copian tus actividades?", isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }), presenting: choosing) { target in
+            Button("Con sus nombres") { copy(to: target, hidesDetails: false) }
+            Button("Solo como «Ocupado»") { copy(to: target, hidesDetails: true) }
+            Button("Cancelar", role: .cancel) {}
+        } message: { _ in Text("Si otras personas ven ese calendario, también verán lo que copies.") }
+        .alert("¿Quitar también lo que ya se copió?", isPresented: $asksAboutCopies) {
+            Button("Quitarlo de ese calendario", role: .destructive) { stopCopying(removing: true) }
+            Button("Dejarlo ahí") { stopCopying(removing: false) }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Son copias: en Focus no cambia nada.") }
+        .onAppear(perform: readCalendars)
+        .onReturn { readCalendars() }
+        .onChange(of: isOn) { _, _ in readCalendars() }
+    }
+
+    // MARK: - Copiar lo de Focus
+
+    /// Para quien también tiene que llevar otro calendario, como el del trabajo: con elegirlo, lo de Focus queda ahí.
+    private var copying: some View {
+        let copies = store.calendarCopies
+        // El elegido sale siempre, aunque ya no esté en el iPhone.
+        let gone = copies.target.map { target in calendars.contains { $0.id == target.id } ? [] : [target] } ?? []
+        return Section {
+            ChoiceRow("Copiar en", [nil] + (calendars + gone).map(Optional.some), selection: Binding(get: { copies.target }, set: choose)) { $0?.name ?? "Ninguno" }
+                .accessibilityIdentifier("calendar.copy.place")
+            if copies.target != nil {
+                Toggle("Que solo se lea «Ocupado»", isOn: Binding(get: { copies.hidesDetails }, set: { store.hideDetailsInCalendar($0) }))
+                    .accessibilityIdentifier("calendar.copy.busy")
+                if let problem = store.calendarCopyProblem {
+                    Label(problem.text, systemImage: "exclamationmark.triangle")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Colors.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("calendar.copy.problem")
+                    if problem == .notSaved { Button("Intentar de nuevo") { store.copyToCalendar() } }
+                } else {
+                    ValueRow("Copiadas", copied(copies)).accessibilityIdentifier("calendar.copy.count")
+                }
+            }
+        } header: {
+            Text("Lo de Focus en tu calendario")
+        } footer: {
+            Text(copies.target == nil ? "Si también llevas otro calendario, como el del trabajo, elígelo: lo que anotes en Focus quedará ahí. Lo que ya tiene no se toca."
+                 : "Se copian tus actividades desde hoy, sin tus tareas ni recordatorios. Cámbialas en Focus: lo que muevas allá no vuelve.")
+        }
+    }
+
+    private func copied(_ copies: CalendarCopies) -> String {
+        let today = Calendar.current.startOfDay(for: Date()), count = copies.written.filter { $0.start >= today }.count
+        if store.isCopyingToCalendar { return "Copiando…" }
+        return count == 0 ? "Todavía ninguna" : count == 1 ? "1 actividad" : "\(count) actividades"
+    }
+
+    private func readCalendars() {
+        guard connector == .calendar, isOn else { return }
+        calendars = store.calendarsToCopyTo
+    }
+
+    private func choose(_ target: CalendarCopies.Target?) {
+        guard target?.id != store.calendarCopies.target?.id else { return }
+        if let target { choosing = target } else if store.calendarCopies.written.isEmpty { stopCopying(removing: false) } else { asksAboutCopies = true }
+    }
+
+    /// Lo que estaba en otro calendario se muda con la elección.
+    private func copy(to target: CalendarCopies.Target, hidesDetails: Bool) {
+        store.copyEvents(to: target, hidesDetails: hidesDetails, removing: true)
+        HapticManager.shared.success()
+    }
+
+    private func stopCopying(removing: Bool) {
+        store.copyEvents(to: nil, removing: removing)
+        HapticManager.shared.tick()
     }
 
     // MARK: - Partes
@@ -132,7 +214,7 @@ struct ConnectorView: View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 Label(connector.reads, systemImage: "eye")
-                Label("Focus no crea, cambia ni borra nada ahí.", systemImage: "lock")
+                Label(connector == .calendar ? "Focus no cambia ni borra nada de lo que ya tienes ahí." : "Focus no crea, cambia ni borra nada ahí.", systemImage: "lock")
                 Label(connector.sharing, systemImage: "arrow.up.forward")
             }
             .font(.subheadline)
@@ -190,6 +272,8 @@ struct ConnectorView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        } footer: {
+            if connector == .calendar { Text("Lo que agregues en el Calendario y las invitaciones que te manden aparecen solos en Focus.") }
         }
         if connector == .calendar {
             Section {
@@ -263,7 +347,9 @@ struct ConnectorView: View {
 
     private var disconnectNote: String {
         switch connector {
-        case .calendar: return "Tus eventos del iPhone dejan de verse en Focus. El Calendario no cambia."
+        case .calendar:
+            return "Tus eventos del iPhone dejan de verse en Focus" + (store.calendarCopies.target == nil ? ". El Calendario no cambia."
+                : ", y lo de Focus deja de copiarse ahí. Lo que ya está en el Calendario no cambia.")
         case .google: return "Tus eventos de Google dejan de verse en Focus. Allá no se borra nada."
         case .reminders: return "Focus deja de leer tus recordatorios. No se borra ninguno."
         default: return "Focus borra su llave de este iPhone y deja de leer \(connector.name). Ahí no se borra nada."
@@ -315,6 +401,8 @@ struct ConnectorView: View {
                 // El permiso para la IA termina aquí: si vuelve a mostrarlo, se le pregunta otra vez.
                 if $0.assistantUsesCalendar == true { $0.assistantUsesCalendar = nil }
             }
+            // Sin verlo no hay cómo saber qué se copia: volver a conectarlo no lo enciende solo.
+            if store.calendarCopies.target != nil { store.copyEvents(to: nil) }
             store.refreshSystemEvents()
         } else { connections.disconnect(connector) }
         HapticManager.shared.tick()
@@ -330,5 +418,15 @@ struct ConnectorView: View {
         #else
         return false
         #endif
+    }
+}
+
+extension CalendarCopies.Problem {
+    var text: String {
+        switch self {
+        case .noAccess: return "Focus ya no tiene permiso para usar tu calendario."
+        case .noCalendar: return "Ese calendario ya no está o no deja agregar eventos. Elige otro."
+        case .notSaved: return "No se pudo copiar. Se intentará de nuevo al abrir Focus."
+        }
     }
 }

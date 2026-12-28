@@ -45,7 +45,7 @@ struct CalendarioView: View {
     }
 
     private func eventsCount(for date: Date) -> Int {
-        store.eventsFor(date: date).filter { $0.status != .cancelled }.count
+        store.eventsFor(date: date).filter { $0.status != .cancelled }.count + store.allDay(on: date).count
     }
 
     private static let day = "agenda.day"
@@ -269,8 +269,8 @@ struct CalendarioView: View {
 
     /// Cantidad y duración total de los eventos del día.
     private var dayMetadataLabel: String {
-        let events = displayEvents
-        if events.isEmpty { return "Sin eventos agendados." }
+        let events = displayEvents, whole = store.allDay(on: selectedDate).count
+        if events.isEmpty { return whole == 0 ? "Sin eventos agendados." : whole == 1 ? "1 evento, todo el día" : "\(whole) eventos, todo el día" }
         let eventStr = Self.tally(events.count)
 
         let totalMins = events.reduce(0) { acc, e in
@@ -285,17 +285,20 @@ struct CalendarioView: View {
     /// Lo del día que estaba se va antes de que llegue lo del nuevo: con los dos a la vez se cruzaban nombres y horas.
     /// Entre dos días libres no cambia nada.
     private var dayContent: some View {
-        let events = displayEvents
-        return Turning(events.isEmpty ? nil : Calendar.current.startOfDay(for: selectedDate)) {
+        let events = displayEvents, whole = store.allDay(on: selectedDate)
+        return Turning(events.isEmpty && whole.isEmpty ? nil : Calendar.current.startOfDay(for: selectedDate)) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            ForEach(whole) { wholeDay($0).transition(.asymmetric(insertion: .page(), removal: .givesItsPlace)) }
             if events.isEmpty {
                 EmptyStateView(
                     symbol: "calendar",
-                    title: "Día libre",
-                    message: "No tienes eventos en este día. Buen momento para foco o descanso.",
+                    title: whole.isEmpty ? "Día libre" : "Nada con hora",
+                    message: whole.isEmpty ? "No tienes eventos en este día. Buen momento para foco o descanso." : nil,
                     actionLabel: "Nuevo evento",
                     action: { creating = NewEvent(date: selectedDate) }
                 )
-                .frame(minHeight: 280)
+                // Con algo de todo el día arriba, el botón igual queda a la vista.
+                .frame(minHeight: whole.isEmpty ? 280 : nil)
             } else {
                 // Lo que se borra deja su lugar y lo demás sube; lo que vuelve espera a que se lo hagan.
                 VStack(spacing: Theme.Spacing.md) {
@@ -303,7 +306,24 @@ struct CalendarioView: View {
                 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: events.map(\.id))
             }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: whole.map(\.id))
         }
+    }
+
+    /// Lo que dura todo el día, en una línea. Se puede sacar de Focus, como cualquier evento del calendario.
+    private func wholeDay(_ event: FocusEvent) -> some View {
+        HStack(spacing: 0) {
+            AllDayLine(events: [event]).frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                Button("Eliminar de Focus", systemImage: "trash", role: .destructive) { delete(event) }
+            } label: {
+                Image(systemName: "ellipsis").foregroundStyle(Theme.Colors.textSecondary).frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Opciones de \(event.title)")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("agenda.allDay")
     }
 
     private func card(_ event: FocusEvent) -> some View {
@@ -497,6 +517,7 @@ private struct CalendarEventCard: View {
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
                 }
                 if let place = event.shownPlace { ActivityNote(place, "mappin") }
+                if event.awaitsReply == true { ActivityNote("Invitación sin responder", "envelope") }
                 if event.status == .done { ActivityNote("Completado", "checkmark.circle") }
                 if let alert = event.alertLabel { ActivityNote(alert, event.alertSymbol) }
                 if let note = store.alarmNote(for: event) {

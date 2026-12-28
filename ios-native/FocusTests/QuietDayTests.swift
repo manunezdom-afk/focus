@@ -62,7 +62,7 @@ final class QuietDayTests: XCTestCase {
     }
 
     func testItSaysWhenATaskWithoutADateIsFor() throws {
-        for (category, why) in [(TaskCategory.hoy, "La elegiste para hoy"), (.semana, "Es para esta semana"), (.algunDia, "No tiene fecha")] {
+        for (category, why) in [(TaskCategory.hoy, "No tiene fecha"), (.semana, "Es para esta semana"), (.algunDia, "No tiene fecha")] {
             let task = FocusTask(title: "Ordenar las fotos", category: category)
             let decision = FocusDesk.decision(try XCTUnwrap(idea([task])), tasks: [task], events: [], goals: [], now: at(10), calendar: calendar)
             XCTAssertEqual(decision?.why, "\(why) y ese rato lo tienes libre.")

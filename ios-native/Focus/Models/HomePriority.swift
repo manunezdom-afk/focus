@@ -103,9 +103,11 @@ enum HomePriorityPlanner {
         }
     }
 
+    /// `placed`: las que esperan un lugar y son de hoy, con lo que esperan («Al llegar a tu casa»).
     static func makePlan(
         tasks: [FocusTask],
         events: [FocusEvent],
+        placed: [UUID: String] = [:],
         suggestions: [NovaSuggestion] = [],
         now: Date = Date(),
         calendar: Calendar = .current,
@@ -151,26 +153,27 @@ enum HomePriorityPlanner {
                         title: task.title
                     )
                 }
-                if let dueTime = task.dueTime, dueTime < now {
+                let dueAt = task.dueAt(calendar: calendar)
+                if let dueAt, dueAt < now {
                     return RankedItem(
                         item: .init(
                             content: .task(task),
-                            reason: "Venció \(NotificationCopy.atClock(dueTime, timeZone: calendar.timeZone))",
+                            reason: "Venció \(NotificationCopy.atClock(dueAt, timeZone: calendar.timeZone))",
                             tone: .urgent
                         ),
                         tier: 0,
-                        date: dueTime,
+                        date: dueAt,
                         priority: priority,
                         title: task.title
                     )
                 }
-                let time = task.dueTime.map { " · \(clock($0))" } ?? ""
+                let time = dueAt.map { " · \(clock($0))" } ?? ""
                 let high = task.priority == .alta ? " · prioridad alta" : ""
                 return RankedItem(
                     item: .init(content: .task(task), reason: "Para hoy\(time)\(high)", tone: .today),
                     tier: 1,
                     // La fecha sin hora da margen hasta el fin del día.
-                    date: task.dueTime ?? startOfTomorrow,
+                    date: dueAt ?? startOfTomorrow,
                     priority: priority,
                     title: task.title
                 )
@@ -185,9 +188,10 @@ enum HomePriorityPlanner {
                     title: task.title
                 )
             }
-            guard task.category == .hoy else { return nil }
+            // Sin fecha no es de hoy, salvo lo que espera un lugar: «cuando llegue a la casa» es hoy.
+            guard let place = placed[task.id] else { return nil }
             return RankedItem(
-                item: .init(content: .task(task), reason: "Elegida para hoy", tone: .today),
+                item: .init(content: .task(task), reason: place, tone: .today),
                 tier: 3,
                 date: .distantFuture,
                 priority: priority,

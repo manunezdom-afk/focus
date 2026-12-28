@@ -121,7 +121,7 @@ struct DayCompanionSettings: View {
                 get: { store.settings.liveActivityOn },
                 set: { enabled in store.updateSettings { $0.liveActivityEnabled = enabled } }
             )) {
-                SettingsLabel("Mostrar lo de ahora", "Qué estás haciendo, cuánto queda y qué sigue")
+                SettingsLabel("Mostrar lo de ahora", "Cuánto falta para lo próximo, cuánto queda y qué sigue")
             }
             .accessibilityIdentifier("settings.liveActivity")
         } header: {
@@ -132,7 +132,7 @@ struct DayCompanionSettings: View {
     }
 
     private static var startHint: String {
-        if #available(iOS 26.0, *) { return "Aparece desde una hora antes si abres Focus; si no, la próxima actividad aparece sola al empezar." }
+        if #available(iOS 26.0, *) { return "Aparece sola media hora antes de tu próxima actividad. Si abres Focus, desde una hora antes." }
         return "Aparece al abrir Focus desde una hora antes."
     }
 }

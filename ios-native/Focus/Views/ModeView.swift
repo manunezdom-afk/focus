@@ -283,72 +283,59 @@ struct ModeChip: View {
 }
 
 /// Lo que Focus ofrece al ver venir unas vacaciones o varias pruebas, y al volver. En la pestaña Focus y, si ya es hoy, en Hoy.
-struct ModeOffers: View {
-    @EnvironmentObject private var store: FocusDataStore
-    @EnvironmentObject private var nav: NavigationCoordinator
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let surface: String
-    var onlyToday = false
-    var now = NovaResponder.referenceNow
+enum ModeHint: Equatable {
+    /// Volvió de vacaciones, y tantas tareas esperaron.
+    case back(Int)
+    case offer(ModeBook.Offer)
 
-    var body: some View {
+    @MainActor static func current(_ store: FocusDataStore, onlyToday: Bool = false, now: Date = NovaResponder.referenceNow) -> ModeHint? {
         let waiting = store.tasksAfterVacation(now: now)
-        if waiting > 0 {
-            ModeCard(symbol: "sun.horizon", title: "Volviste de vacaciones",
-                     detail: waiting == 1 ? "Hay una tarea que te esperó. ¿Le busco un rato esta semana?" : "Hay \(waiting) tareas que te esperaron. ¿Las reparto en esta semana?",
-                     action: waiting == 1 ? "Buscarle un rato" : "Repartirlas", surface: surface) {
-                store.forgetVacation()
-                nav.answer(.say("Volví de vacaciones. Reparte en esta semana mis tareas atrasadas"))
-            } onDismiss: {
-                withAnimation(change) { store.forgetVacation() }
-            }
-        } else if let offer = store.modeOffer(now: now), !onlyToday || offer.isForToday {
-            ModeCard(symbol: offer.mode.kind.symbol, title: offer.title, detail: offer.detail, action: offer.action, surface: surface) {
-                nav.openModes(offer.mode)
-            } onDismiss: {
-                withAnimation(change) { store.declineMode(offer, now: now) }
-            }
-        }
+        if waiting > 0 { return .back(waiting) }
+        return store.modeOffer(now: now).flatMap { !onlyToday || $0.isForToday ? .offer($0) : nil }
     }
 
-    private var change: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.25) }
+    var id: String {
+        switch self {
+        case .back: return "back"
+        case .offer(let offer): return offer.id
+        }
+    }
 }
 
 struct ModeCard: View {
-    let symbol: String
-    let title: String
-    let detail: String
-    let action: String
+    @EnvironmentObject private var store: FocusDataStore
+    @EnvironmentObject private var nav: NavigationCoordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let hint: ModeHint
     let surface: String
-    let onAct: () -> Void
-    let onDismiss: () -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var fold: Fold?
+    var isFramed = true
+    var now = NovaResponder.referenceNow
 
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 18))
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(Theme.Colors.focusAccent).iconColumn(28).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityIdentifier("\(surface).mode.offer")
-                Text(detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
-                layout {
-                    Button(action: onAct) { Text(action).focusTapTarget() }
-                        .font(.subheadline.weight(.semibold))
-                        .accessibilityIdentifier("\(surface).mode.offer.act")
-                    Button(action: onDismiss) { Text("Ahora no").focusTapTarget() }
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .accessibilityIdentifier("\(surface).mode.offer.dismiss")
-                }
-                .buttonStyle(.borderless)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+        switch hint {
+        case .back(let waiting):
+            card("sun.horizon", "Volviste de vacaciones",
+                 waiting == 1 ? "Hay una tarea que te esperó. ¿Le busco un rato esta semana?" : "Hay \(waiting) tareas que te esperaron. ¿Las reparto en esta semana?",
+                 action: waiting == 1 ? "Buscarle un rato" : "Repartirlas") {
+                store.forgetVacation()
+                nav.answer(.say("Volví de vacaciones. Reparte en esta semana mis tareas atrasadas"))
+            } onDismiss: { store.forgetVacation() }
+        case .offer(let offer):
+            card(offer.mode.kind.symbol, offer.title, offer.detail, action: offer.action) { nav.openModes(offer.mode) } onDismiss: { store.declineMode(offer, now: now) }
         }
-        // Los botones ya traen su propio aire abajo.
-        .padding([.top, .horizontal], 16).padding(.bottom, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .focusPanel()
+    }
+
+    private func card(_ symbol: String, _ title: String, _ detail: String, action: String, onAct: @escaping () -> Void, onDismiss: @escaping () -> Void) -> some View {
+        OfferPanel(title: title, detail: detail, identifier: "\(surface).mode.offer", fold: fold, isFramed: isFramed) {
+            Image(systemName: symbol)
+        } content: {
+            OfferColumn {
+                OfferActions(main: .init(title: action, identifier: "\(surface).mode.offer.act", act: onAct),
+                             other: .init(title: "Ahora no", identifier: "\(surface).mode.offer.dismiss") {
+                                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { onDismiss() }
+                             })
+            }
+        }
     }
 }

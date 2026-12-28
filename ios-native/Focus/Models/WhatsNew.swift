@@ -31,6 +31,8 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 115, features: [.simple, .lockScreen, .copies],
+                note: "En Hoy salen solo las tareas de hoy: las que no tienen fecha están en Tareas. Y sale lo que dura todo el día, como un feriado."),
         Release(build: 114, note: "Cada día nuevo, las pestañas parten desde arriba y el saludo de la conversación queda a la vista."),
         Release(build: 113, note: "Al abrir Focus en un día nuevo, la agenda, las tareas y la conversación parten en hoy."),
         Release(build: 112, note: "Con letra grande o en un iPhone chico, los nombres se leen enteros. Y en Hoy, el lugar y el aviso quedan alineados."),
@@ -76,11 +78,14 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .simple: return "Una cosa a la vez"
+            case .lockScreen: return "Cuánto falta para empezar"
+            case .copies: return "Lo mismo en tu otro calendario"
             case .today: return "Hoy es solo hoy"
             case .phrases: return "Avisos que no se repiten"
             case .settings: return "Ajustes, por fin en orden"
@@ -107,7 +112,10 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
-            case .today: return "Lo de mañana y los días que vienen está en Agenda, cada cosa en su día. Y lo que conviene decidir o preparar con tiempo, como un cumpleaños que se acerca, está en la pestaña Focus."
+            case .simple: return "Hoy muestra tu día y, abajo, una sola cosa mía: tócala si te interesa. En la pestaña Focus te pregunto de a una, y lo demás sigue ahí, cada cosa en su página."
+            case .lockScreen: return Self.lockScreenDetail
+            case .copies: return "Si también llevas el calendario del trabajo, copio ahí tus actividades, con su nombre o solo como «Ocupado». Lo que ya tienes ahí no lo toco."
+            case .today: return "Lo de otros días está en Agenda, y las tareas sin fecha, en Tareas: desliza una hacia la derecha y pasa a hoy. Lo que conviene preparar con tiempo, como un cumpleaños, está en la pestaña Focus."
             case .phrases: return "Cada aviso termina con algo que viene al caso: no es lo mismo visitar a alguien que pagar la luz. Hay cientos de frases, y ninguna vuelve mientras quede otra que sirva. Cambian según cómo elegiste que te hable."
             case .settings: return "Ahora son cuatro grupos, y cada opción te dice cómo está sin tener que abrirla. Lo que te escribo por mi cuenta estaba repartido: quedó junto en «Cuándo te escribe»."
             case .report: return "Escribe o dicta todo lo que necesites, hasta unas cuatro páginas. Lo complejo lo piensa una IA más avanzada, y si hay que investigar, te llega la respuesta completa, por partes y con sus páginas."
@@ -131,8 +139,19 @@ enum WhatsNew {
             }
         }
 
+        /// Antes de iOS 26 el iPhone no deja programarla: aparece solo si Focus se abrió hace poco.
+        private static var lockScreenDetail: String {
+            if #available(iOS 26.0, *) {
+                return "Media hora antes de tu próxima actividad, la pantalla de bloqueo cuenta lo que falta, aunque no abras Focus. Cuando empieza, te dice hasta qué hora va."
+            }
+            return "Si abres Focus en la hora anterior a una actividad, la pantalla de bloqueo cuenta lo que falta. Cuando empieza, te dice hasta qué hora va."
+        }
+
         var symbol: String {
             switch self {
+            case .simple: return "1.circle"
+            case .lockScreen: return "lock"
+            case .copies: return "calendar.badge.plus"
             case .today: return "sun.max"
             case .phrases: return "bell"
             case .settings: return "gearshape"
@@ -160,6 +179,9 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .simple: return "Toca la línea"
+            case .lockScreen: return "Toca para adelantar la hora"
+            case .copies: return "Toca para moverla"
             case .today: return "Toca un día"
             case .phrases: return "Toca para ver otro"
             case .settings: return "Toca un grupo"
@@ -188,12 +210,12 @@ enum WhatsNew {
         enum Place { case page, focusTab, session, lateDay, settings }
         var place: Place? {
             switch self {
-            case .phrases, .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
+            case .copies, .phrases, .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
             case .report, .errands, .desk: return .focusTab
             case .session: return .session
             case .late: return .lateDay
             case .settings: return .settings
-            case .today, .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
+            case .simple, .lockScreen, .today, .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
             }
         }
     }
@@ -214,6 +236,10 @@ enum WhatsNew {
         let isAlone = features(since: seen).isEmpty
         return releases.filter { $0.build > seen && (isAlone || !$0.isAside) }.compactMap(\.note)
     }
+
+    /// En la página «Y además» van las últimas. A quien se saltó diez builds le salía un muro de texto; el resto queda en
+    /// Ajustes › Novedades.
+    static let mostNotes = 3
 
     static func isPending(seen: Int) -> Bool { seen < current }
 

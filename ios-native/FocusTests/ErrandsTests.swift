@@ -454,9 +454,9 @@ final class ErrandsTests: XCTestCase {
         var ready = Errand(request: "x", title: "Un regalo", createdAt: at(10), outcome: .found), going = Errand(request: "y", title: "Otro", createdAt: at(10))
         ready.options = [option("a")]
         going.attempt = .init(id: UUID(), kind: .find, since: at(10))
-        func title(_ errands: [Errand], decisions: Int = 0) -> String { FocusDesk.summary(decisions: decisions, errands: errands, notes: [], follows: false).detail }
+        func title(_ errands: [Errand], cards: Int = 0) -> String? { FocusDesk.summary(cards: cards, errands: errands, notes: [], follows: false).detail }
         XCTAssertEqual(title([ready]), "Un encargo listo")
-        XCTAssertEqual(title([ready, going], decisions: 2), "Un encargo listo y dos decisiones")
+        XCTAssertNil(title([ready, going], cards: 2), "Lo que hay que decidir está justo debajo")
         XCTAssertEqual(title([going]), "Busco lo que me pediste. Puedes seguir con lo tuyo.")
         var question = going
         (question.attempt, question.outcome) = (nil, .question)
@@ -464,7 +464,7 @@ final class ErrandsTests: XCTestCase {
         ready.closed = true
         XCTAssertNotEqual(title([ready]), "Un encargo listo")
         let note = DayNote(id: UUID(), at: at(9), text: "Hola", kind: "idea", status: .unread)
-        XCTAssertEqual(FocusDesk.summary(decisions: 1, errands: [question], notes: [note], follows: false).detail, "Novedades de tu encargo, una decisión y un mensaje")
+        XCTAssertEqual(FocusDesk.summary(cards: 0, errands: [question], notes: [note], follows: false).detail, "Novedades de tu encargo y un mensaje")
     }
 
     // MARK: Guardarlos
@@ -555,7 +555,9 @@ final class ErrandsTests: XCTestCase {
         let message = try XCTUnwrap(store.novaMessages.last)
         XCTAssertTrue(store.isErrand(message.id))
         XCTAssertTrue(message.content.contains("[cafetera](https://example.com/cafetera)"))
-        store.errandSight = .desk
+        store.deskSight = .desk
+        XCTAssertEqual(store.unseenErrands, 1, "La portada solo dice que llegó")
+        store.deskSight = .errands
         XCTAssertEqual(store.unseenErrands, 0)
 
         XCTAssertTrue(store.scheduleErrand(store.errands[0].options[0], of: store.errands[0], at: DateInterval(start: Date().addingTimeInterval(86_400), duration: 1800)))

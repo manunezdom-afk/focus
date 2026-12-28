@@ -48,8 +48,7 @@ final class NavigationCoordinator: ObservableObject {
             if selectedTab == .nova {
                 // Tocar la pestaña que ya está abierta vuelve al principio, como en cualquier app. Al
                 // volver de otra se sigue donde estaba, salvo que haya pasado un buen rato.
-                if oldValue == .nova { focusRetaps += 1 }
-                if oldValue == .nova || leftFocusAt.map({ Date().timeIntervalSince($0) > Self.conversationStaysOpen }) == true { conversing = false }
+                if oldValue == .nova || leftFocusAt.map({ Date().timeIntervalSince($0) > Self.conversationStaysOpen }) == true { (conversing, deskPath) = (false, []) }
                 novaOpenings += 1
             } else if oldValue == .nova { leftFocusAt = Date() }
             if [.miDia, .tareas, .calendario].contains(selectedTab) { barTab = selectedTab }
@@ -90,10 +89,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published private(set) var novaOpenings = 0
     /// En la pestaña Focus: se ve la conversación. Si no, lo que Focus tiene para la persona.
     @Published var conversing = false
-    /// Sube al tocar la pestaña Focus cuando ya estaba abierta: cierra lo que se abrió desde ella.
-    @Published private(set) var focusRetaps = 0
-    /// Sube al tocar el aviso de un encargo: la portada baja hasta ellos.
-    @Published private(set) var errandOpenings = 0
+    /// Lo abierto desde la portada de la pestaña Focus: encargos, lo que averiguó, cumpleaños, metas o temas.
+    @Published var deskPath: [FocusDesk.Page] = []
     private var leftFocusAt: Date?
     private static let conversationStaysOpen: TimeInterval = 15 * 60
 
@@ -166,7 +163,7 @@ final class NavigationCoordinator: ObservableObject {
 
     func openErrands() {
         openDesk()
-        errandOpenings += 1
+        deskPath = [.errands]
     }
 
     func openCalendar(on date: Date) {
@@ -316,9 +313,14 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var newsSeen = 0
 
-    private var errandSight: FocusDataStore.ErrandSight {
+    private var deskSight: FocusDataStore.DeskSight {
         guard nav.selectedTab == .nova, scenePhase == .active, !nav.showSettings, !nav.showNews else { return .away }
-        return nav.conversing ? .chat : .desk
+        if nav.conversing { return .chat }
+        switch nav.deskPath.last {
+        case .errands: return .errands
+        case .findings: return .findings
+        default: return .desk
+        }
     }
 
     /// Lo nuevo de la actualización, una sola vez y sin interrumpir a quien venía a otra cosa.
@@ -375,7 +377,7 @@ struct MainTabView: View {
                     .accessibilityIdentifier("tab.agenda")
                 NovaView()
                     .tabItem { Label { Text(AssistantBrand.displayName) } icon: { Image("OrbitalMark") } }
-                    .badge((store.unreadDayNote == nil ? 0 : 1) + store.unseenErrands)
+                    .badge((store.newDayNote == nil ? 0 : 1) + store.unseenErrands)
                     .tag(MainTab.nova)
                     .accessibilityIdentifier("tab.nova")
             }
@@ -466,15 +468,11 @@ struct MainTabView: View {
             notificationService.pendingErrandTap = nil
             nav.openErrands()
         }
-        .onChange(of: errandSight, initial: true) { _, sight in store.errandSight = sight }
+        .onChange(of: deskSight, initial: true) { _, sight in store.deskSight = sight }
         .onChange(of: nav.selectedTab) { _, tab in
             guard tab == .nova else { return }
-            store.markDayNotesRead()
             // Focus está respondiendo, o algo falló: eso es lo que viene a ver.
             if store.isNovaTyping || store.novaErrorMessage != nil || store.novaAccountGateText != nil { nav.conversing = true }
-        }
-        .onChange(of: store.unreadDayNote?.id) { _, id in
-            if id != nil, nav.selectedTab == .nova { store.markDayNotesRead() }
         }
         .onChange(of: notificationService.pendingEventTap, initial: true) { _, tap in
             guard let tap else { return }

@@ -280,21 +280,42 @@ enum HilanteInitiativePlanner {
             }.prefix(3)
         }
 
-        let blocks = commitments.filter { !$0.displayAsPointInTime && ($0.endTime ?? $0.startTime) > $0.startTime }
-        for (first, second) in zip(blocks, blocks.dropFirst()) {
-            guard let end = first.endTime, first.startTime > now,
-                  calendar.isDate(first.startTime, inSameDayAs: now),
-                  second.startTime.timeIntervalSince(end) <= 10 * 60 else { continue }
-            let text = second.startTime < end
-                ? "«\(first.title)» y «\(second.title)» se cruzan a las \(clock(second.startTime, calendar)). Puedes ajustar uno en Agenda."
-                : "«\(first.title)» termina a las \(clock(end, calendar)) y «\(second.title)» empieza a las \(clock(second.startTime, calendar)). Si necesitas margen, puedes mover uno en Agenda."
-            // Si las dos vuelven a venir igual, tampoco se dice todos los días.
-            let pair = [first, second], comesBack = pair.allSatisfy { repeating.contains($0.id) }
-            let subject = "tight-" + pair.map { comesBack ? DailySeries.key($0, calendar: calendar) : $0.id.uuidString }.joined(separator: "-")
-            if !saidLately.contains(subject) { result.append(make("\(subject)-\(day)", .tightAgenda, text)) }
-            break
+        if let clash = clash(in: events, now: now, repeating: repeating, calendar: calendar), !saidLately.contains(clash.subject) {
+            let hour = clock(clash.second.startTime, calendar)
+            result.append(make(clash.id(on: today, calendar), .tightAgenda, clash.isCrossed
+                ? "«\(clash.first.title)» y «\(clash.second.title)» se cruzan a las \(hour). Puedes ajustar uno en Agenda."
+                : "«\(clash.first.title)» termina a las \(clock(clash.first.endTime ?? clash.second.startTime, calendar)) y «\(clash.second.title)» empieza a las \(hour). Si necesitas margen, puedes mover uno en Agenda."))
         }
         return result
+    }
+
+    /// Dos cosas seguidas de hoy que se cruzan o quedan sin margen.
+    struct Clash {
+        let subject: String
+        let first: FocusEvent, second: FocusEvent
+        var isCrossed: Bool { first.endTime.map { second.startTime < $0 } ?? false }
+
+        func id(on day: Date, _ calendar: Calendar) -> String { "\(subject)-\(dayKey(day, calendar))" }
+    }
+
+    /// Las primeras que todavía no parten.
+    static func clash(in events: [FocusEvent], now: Date, repeating: Set<UUID> = [], onlyCrossed: Bool = false, calendar: Calendar = .current) -> Clash? {
+        let today = calendar.startOfDay(for: now)
+        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) else { return nil }
+        let blocks = activeAgenda(events, from: today, to: tomorrow).filter {
+            guard $0.isReminder != true, !$0.displayAsPointInTime, let end = $0.endTime else { return false }
+            // Dentro de una jornada entera, como el trabajo, caben otras cosas.
+            return end > $0.startTime && end.timeIntervalSince($0.startTime) < 5 * 3600
+        }
+        for (first, second) in zip(blocks, blocks.dropFirst()) {
+            guard let end = first.endTime, first.startTime > now, calendar.isDate(first.startTime, inSameDayAs: now),
+                  second.startTime.timeIntervalSince(end) <= 10 * 60 else { continue }
+            // Si las dos vuelven a venir igual, no se dice todos los días.
+            let pair = [first, second], comesBack = pair.allSatisfy { repeating.contains($0.id) }
+            let clash = Clash(subject: "tight-" + pair.map { comesBack ? DailySeries.key($0, calendar: calendar) : $0.id.uuidString }.joined(separator: "-"), first: first, second: second)
+            if clash.isCrossed || !onlyCrossed { return clash }
+        }
+        return nil
     }
 
     private static func whatAndWhen(_ event: FocusEvent, _ calendar: Calendar) -> String { "«\(event.title)» es hoy a las \(clock(event.startTime, calendar))" }

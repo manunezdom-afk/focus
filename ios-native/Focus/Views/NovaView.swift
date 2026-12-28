@@ -18,11 +18,9 @@ struct NovaView: View {
     @State private var shown = Self.page
     @State private var showMemory = false
     @State private var showQuestions = false
-    /// Cumpleaños, metas o temas, abiertos desde la portada.
-    @State private var path: [FocusDesk.Page] = []
     /// La respuesta que llegó mientras miraba la portada: ahí se muestra.
     @State private var arrivedAtDesk: UUID?
-    @State private var deskOffersStarters = false
+    @State private var deskIsQuiet = false
 
     /// Los mensajes que se dibujan de una vez: así el final siempre está en su lugar.
     private static let page = 30
@@ -49,7 +47,7 @@ struct NovaView: View {
     private var turning: Animation? { reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.92) }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: $nav.deskPath) {
             ScrollViewReader { proxy in
                 ZStack {
                     if nav.conversing {
@@ -57,7 +55,7 @@ struct NovaView: View {
                             .transition(reduceMotion ? .opacity : .page(from: .offset(x: 48)))
                     } else {
                         FocusDeskView(canAsk: canAsk, showsReply: arrivedAtDesk != nil && arrivedAtDesk == store.homeReply?.id,
-                                      onPick: pick, onAsk: { quickSend = $0 }, onOffering: { deskOffersStarters = $0 })
+                                      onAsk: { quickSend = $0 }, onQuiet: { deskIsQuiet = $0 })
                             .transition(reduceMotion ? .opacity : .page(from: .offset(x: -48)))
                     }
                 }
@@ -68,15 +66,7 @@ struct NovaView: View {
                     if !nav.conversing { withAnimation(turning) { proxy.scrollTo(FocusDeskView.top, anchor: .top) } }
                 }
                 .startsNewDays(at: FocusDeskView.top, in: proxy)
-                .onChange(of: nav.errandOpenings, initial: true) { _, openings in
-                    guard openings > 0 else { return }
-                    (path, showMemory, showQuestions) = ([], false, false)
-                    // La portada recién aparece: se baja cuando ya está en su lugar.
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(450))
-                        if !nav.conversing { withAnimation(turning) { proxy.scrollTo(ErrandsSection.anchor, anchor: .top) } }
-                    }
-                }
+                .onChange(of: nav.deskPath) { _, path in if !path.isEmpty { (showMemory, showQuestions) = (false, false) } }
             }
             .background { FocusAmbientBackground() }
             .navigationTitle(AssistantBrand.displayName)
@@ -86,6 +76,8 @@ struct NovaView: View {
             .navigationDestination(for: FocusDesk.Page.self) { page in
                 Group {
                     switch page {
+                    case .errands: ErrandsPage(onAsk: leave)
+                    case .findings: FindingsPage(canAsk: canAsk, onAsk: leave)
                     case .birthdays: BirthdaysView()
                     case .goals: GoalsView()
                     case .topics: TopicsView()
@@ -110,9 +102,8 @@ struct NovaView: View {
                 ask(request)
             }
             .onChange(of: nav.conversing) { _, conversing in
-                if conversing { arrivedAtDesk = nil; path = [] }
+                if conversing { arrivedAtDesk = nil; nav.deskPath = [] }
             }
-            .onChange(of: nav.focusRetaps) { _, _ in path = [] }
             .onChange(of: store.isNovaTyping) { was, typing in
                 guard was, !typing, !nav.conversing, nav.selectedTab == .nova, let last = store.novaMessages.last, last.role == .nova else { return }
                 arrivedAtDesk = last.id
@@ -192,13 +183,13 @@ struct NovaView: View {
                 if nav.conversing {
                     if talkedToday && !isBusy && canAsk { FocusStartersView(style: .chips, onPick: pick).transition(.page()) }
                 } else if canAsk || !store.novaMessages.isEmpty {
-                    FocusStartersView(style: .chips, hidesStarters: !canAsk || isBusy || deskOffersStarters, onConversation: { nav.conversing = true }, onPick: pick)
+                    FocusStartersView(style: .chips, hidesStarters: !canAsk || isBusy || !deskIsQuiet, onConversation: { nav.conversing = true }, onPick: pick)
                         .transition(.page())
                 }
             }
             NovaCaptureField(text: $draft, identifier: "nova", placeholder: nav.conversing ? "Pregunta o pide un plan" : "Pídeme lo que sea",
                              onFocusChange: { writing = $0 }, onDictationChange: { dictating = $0 },
-                             isCovered: nav.showSettings || showMemory || showQuestions || !path.isEmpty, quickSend: $quickSend) {
+                             isCovered: nav.showSettings || showMemory || showQuestions || !nav.deskPath.isEmpty, quickSend: $quickSend) {
                 nav.bar.askedFrom = .nova
                 nav.conversing = true
             }
@@ -269,6 +260,12 @@ struct NovaView: View {
             try? await Task.sleep(for: .milliseconds(500))
             quickSend = request
         }
+    }
+
+    /// Desde una de sus páginas: vuelve a la portada y lo manda.
+    private func leave(asking request: String) {
+        nav.deskPath = []
+        ask(request)
     }
 
     private static let end = "bottom"
@@ -1094,15 +1091,11 @@ struct NovaFeedbackView: View {
     @Environment(\.focusSignIn) private var focusSignIn
     @State private var progressStartedAt = Date()
     var showLatestReply: Bool
-    /// Tareas o Agenda: solo la respuesta a lo que se pidió ahí. Lo que Focus propone o escribe
-    /// por su cuenta queda en Hoy.
+    /// En Tareas, Agenda o la portada de Focus: solo la respuesta a lo que se pidió ahí.
     var tab: MainTab?
-    /// Hoy con el día libre: lo que Focus propone se decide más abajo, en su tarjeta.
-    var decidesBelow = false
 
-    private var isHoy: Bool { showLatestReply && tab == nil }
-
-    private var initiative: HilanteInitiative? { decidesBelow ? nil : isHoy ? store.initiativeForToday() : store.pendingHilanteInitiative }
+    /// Lo que Focus propone se decide en la conversación, donde ya está escrito. En Hoy tiene su lugar debajo del día.
+    private var initiative: HilanteInitiative? { showLatestReply || tab != nil ? nil : store.pendingHilanteInitiative }
 
     private var surface: MainTab { tab ?? (showLatestReply ? .miDia : .nova) }
 
@@ -1114,7 +1107,7 @@ struct NovaFeedbackView: View {
             if store.isNovaTyping {
                 progress.transition(.givesItsPlace)
             } else if showLatestReply, store.novaPendingProposal == nil, store.novaErrorMessage == nil,
-                      let reply = store.homeReply, reply.id != store.pendingHilanteInitiative?.messageID {
+                      let reply = store.homeReply {
                 replyCard(reply)
                     .id(reply.id)
                     .transition(.givesItsPlace)
@@ -1160,14 +1153,9 @@ struct NovaFeedbackView: View {
                     .labelStyle(.automatic)
                 }
             }
-            if tab == nil, !store.isNovaTyping, store.novaPendingProposal == nil, let initiative {
+            if !store.isNovaTyping, store.novaPendingProposal == nil, let initiative {
                 initiativeCard(initiative)
                     .id(initiative.id)
-                    .transition(.givesItsPlace)
-            }
-            if isHoy, !store.isNovaTyping, store.novaPendingProposal == nil, initiative == nil, let note = store.noteForToday() {
-                dayNoteCard(note)
-                    .id(note.id)
                     .transition(.givesItsPlace)
             }
             if let error = store.novaErrorMessage { errorCard(error) }
@@ -1175,7 +1163,6 @@ struct NovaFeedbackView: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.homeReply?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: initiative?.id)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.unreadDayNote?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.cityOffer)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.placeOffer)
         // Esas animaciones son para lo que cambia adentro. El mensaje recién enviado empuja todo esto hacia abajo, y sin
@@ -1316,8 +1303,7 @@ struct NovaFeedbackView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Lo que Hilante escribió por iniciativa propia. En la conversación el
-    /// texto ya está en el historial, así que ahí solo se muestran los botones.
+    /// Lo que Focus propuso por su cuenta. El texto ya está en el historial: aquí van solo los botones.
     private func initiativeCard(_ initiative: HilanteInitiative) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
@@ -1326,13 +1312,6 @@ struct NovaFeedbackView: View {
                 HilanteLivingMark(phase: .ready, size: 26).accessibilityHidden(true)
                 Text("\(AssistantBrand.displayName) te propone")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.novaAccent)
-            }
-            if showLatestReply {
-                // La escribió Focus, siempre en 24 horas: ninguna deja duda.
-                Text(OwnClock.show(initiative.message, certain: true))
-                    .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
-                    .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("hilante.initiative.message")
             }
             layout {
                 Button(initiative.actionLabel.map { OwnClock.show($0, certain: true) } ?? "Aceptar") { store.acceptHilanteInitiative(initiative.id) }
@@ -1353,58 +1332,6 @@ struct NovaFeedbackView: View {
             .strokeBorder(Theme.Colors.novaAccent.opacity(0.22), lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hilante.initiative")
-    }
-
-    /// Un mensaje que Focus escribió por su cuenta, a la vista en Hoy hasta que
-    /// la persona lo abre o lo oculta. En la conversación ya está en su lugar.
-    private func dayNoteCard(_ note: DayNote) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                HilanteLivingMark(phase: .ready, size: 26).accessibilityHidden(true)
-                // Con letra muy grande la hora va debajo: al lado se partía.
-                let heading = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
-                heading {
-                    Text("\(AssistantBrand.displayName) te escribió")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.novaAccent)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(note.at, format: .dateTime.hour().minute())
-                        .font(.caption).foregroundStyle(Theme.Colors.textSecondary).fixedSize()
-                }
-            }
-            Text(note.text.ownClock)
-                .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
-                .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("daynote.text")
-            VStack(alignment: .leading, spacing: 0) {
-                if let source = note.source { WebSourceLink(source: source) }
-                NoteOpinionBar(noteID: note.id)
-            }
-            layout {
-                Button("Responder") { nav.openNova() }
-                    .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("daynote.reply")
-                Button { store.markDayNotesRead() } label: {
-                    Text("Ocultar").focusQuietPill(wide: dynamicTypeSize.isAccessibilitySize)
-                }
-                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                .accessibilityIdentifier("daynote.hide")
-            }
-        }
-        .padding(16)
-        .background(Theme.Colors.novaAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .strokeBorder(Theme.Colors.novaAccent.opacity(0.22), lineWidth: 1))
-        .contextMenu {
-            Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
-                openURL(HilanteReport.mailURL(for: note.text))
-            }
-            .labelStyle(.automatic)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("daynote")
     }
 
     private var proposalControls: some View {

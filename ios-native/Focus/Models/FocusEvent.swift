@@ -135,6 +135,8 @@ struct FocusEvent: Identifiable, Codable, Hashable {
     var alarm: Bool? = nil
     /// La regla que la puso, si se repite. También vive solo en el iPhone.
     var seriesID: UUID? = nil
+    /// Una invitación del calendario del iPhone que falta responder. Se lee cada vez: no se guarda.
+    var awaitsReply: Bool? = nil
 
     /// Minutos antes del inicio en que avisa: los elegidos para esta actividad
     /// (una lista vacía es «sin aviso») o, si nadie eligió, los de siempre.

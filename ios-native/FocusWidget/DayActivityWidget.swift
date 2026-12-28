@@ -17,9 +17,8 @@ struct DayActivityWidget: Widget {
                     DayActivityIcon(event: event, size: 36).padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    DayActivityClock(event: event, phase: phase)
-                        .font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                        .frame(maxWidth: 96, minHeight: 36, alignment: .trailing).padding(.trailing, 4)
+                    DayActivityCount(event: event, phase: phase)
+                        .frame(maxWidth: 104, minHeight: 36, alignment: .trailing).padding(.trailing, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -37,24 +36,21 @@ struct DayActivityWidget: Widget {
             } compactLeading: {
                 DayActivityIcon(event: event, size: nil)
             } compactTrailing: {
-                DayActivityClock(event: event, phase: phase).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: 46)
+                // Ahí no caben palabras: los números son siempre lo que falta para empezar, y ya empezada avanza un anillo.
+                if phase == .ongoing, let end = event.end, end > event.start {
+                    ProgressView(timerInterval: event.start...end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                        .progressViewStyle(.circular)
+                        .tint(WidgetPalette(.fullColor).color(of: event))
+                        .frame(width: 20, height: 20)
+                        .accessibilityLabel(DayActivityText.counting(event, phase) ?? "")
+                } else {
+                    DayActivityClock(event: event, phase: phase).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: 46)
+                }
             } minimal: {
                 DayActivityIcon(event: event, size: nil)
             }
             .widgetURL(WidgetBridge.Link.today.url)
             .keylineTint(WidgetPalette.blue)
-        }
-    }
-}
-
-enum DayActivityText {
-    static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
-
-    static func when(_ event: WidgetSnapshot.Event, _ phase: DayActivityPlan.Phase) -> String {
-        switch phase {
-        case .upcoming: return "Empieza a las \(clock(event.start))"
-        case .ongoing: return event.end.map { "Hasta las \(clock($0))" } ?? "Desde las \(clock(event.start))"
-        case .finished: return event.end.map { "Terminó a las \(clock($0))" } ?? "Terminó"
         }
     }
 }
@@ -74,11 +70,8 @@ struct DayActivityCard: View {
                     Text(DayActivityText.when(state.now, phase)).font(.subheadline).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if phase != .finished, phase == .upcoming || state.now.end != nil {
-                    VStack(alignment: .trailing, spacing: 1) {
-                        DayActivityClock(event: state.now, phase: phase).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                        Text(phase == .upcoming ? "para empezar" : "restantes").font(.caption2).foregroundStyle(.secondary)
-                    }.frame(maxWidth: 104, alignment: .trailing)
+                if DayActivityText.counting(state.now, phase) != nil {
+                    DayActivityCount(event: state.now, phase: phase).frame(maxWidth: 104, alignment: .trailing)
                 }
             }
             DayActivityFooter(state: state, phase: phase)
@@ -107,6 +100,21 @@ private struct DayActivityFooter: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// El reloj, y debajo hasta cuándo cuenta.
+private struct DayActivityCount: View {
+    let event: WidgetSnapshot.Event
+    let phase: DayActivityPlan.Phase
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 1) {
+            DayActivityClock(event: event, phase: phase).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+            if let counting = DayActivityText.counting(event, phase) {
+                Text(counting).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            }
+        }
     }
 }
 

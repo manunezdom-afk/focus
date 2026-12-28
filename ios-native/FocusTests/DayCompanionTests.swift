@@ -143,6 +143,54 @@ final class DayCompanionTests: XCTestCase {
         XCTAssertEqual([now.live, now.next, now.later], [nil, nil, nil])
     }
 
+    /// Contaba lo que quedaba para el final, y lo que sirve antes es cuánto falta para empezar.
+    func testItAppearsHalfAnHourBeforeToCountDownToTheStart() throws {
+        let lesson = event("Clase de pintura", date(10, 17), minutes: 90, section: .estudio)
+        func plan(_ events: [FocusEvent], _ now: Date, quiet: Date? = nil) throws -> (state: DayActivityAttributes.ContentState, appears: Date) {
+            let states = DayActivityPlan.states(WidgetFeed.activity(events), quietUntil: quiet, now: now), later = try XCTUnwrap(states.later)
+            return (later, DayActivityPlan.appears(later, after: states.live, quietUntil: quiet))
+        }
+        let alone = try plan([lesson], date(10, 14))
+        XCTAssertEqual(alone.appears, date(10, 16, 30))
+        XCTAssertEqual(DayActivityPlan.phase(of: alone.state.now, at: alone.appears), .upcoming)
+        XCTAssertEqual(DayActivityPlan.staleDate(alone.state, now: alone.appears), date(10, 17), "Al empezar se redibuja sola")
+        XCTAssertEqual(DayActivityText.counting(alone.state.now, .upcoming), "para empezar")
+
+        // Lo que termina justo antes se queda hasta que termina.
+        XCTAssertEqual(try plan([event("Trabajo", date(10, 15), minutes: 105), lesson], date(10, 15, 30)).appears, date(10, 16, 45))
+        XCTAssertEqual(try plan([event("Trabajo", date(10, 15), minutes: 120), lesson], date(10, 15, 30)).appears, date(10, 17), "Una detrás de la otra: al empezar")
+        // Si ya va a estar en otra cosa más larga, media hora antes igual.
+        XCTAssertEqual(try plan([event("Trabajo", date(10, 15), minutes: 300), lesson], date(10, 15, 30)).appears, date(10, 16, 30))
+        // Una sesión de foco manda mientras dura.
+        XCTAssertEqual(try plan([lesson], date(10, 16), quiet: date(10, 16, 50)).appears, date(10, 16, 50))
+        XCTAssertEqual(try plan([lesson], date(10, 16), quiet: date(10, 16, 15)).appears, date(10, 16, 30))
+    }
+
+    /// Una clase en medio de la tarde de trabajo: media hora antes, lo que importa es la clase.
+    func testWhatStartsWithinSomethingLongerTakesItsPlace() {
+        let day = [event("Trabajo", date(10, 15), minutes: 300, section: .foco), event("Clase", date(10, 17), minutes: 90, section: .estudio)]
+        XCTAssertEqual(shown(day, date(10, 16)).live, "Trabajo")
+        XCTAssertEqual(shown(day, date(10, 16, 30)).live, "Clase")
+        XCTAssertEqual(shown(day, date(10, 17, 30)).live, "Clase")
+        // Si lo de ahora termina antes, sigue hasta el final: lo próximo se lee en «Sigue».
+        let apart = [event("Trabajo", date(10, 15), minutes: 100), event("Clase", date(10, 17), minutes: 90)]
+        XCTAssertEqual([shown(apart, date(10, 16, 35)).live, shown(apart, date(10, 16, 35)).next, shown(apart, date(10, 16, 45)).live], ["Trabajo", "Clase", "Clase"])
+    }
+
+    /// Cada hora lleva su palabra: no se confunde lo que falta para empezar con lo que queda.
+    func testEachHourSaysWhatItIs() {
+        let one = Calendar.current.date(bySettingHour: 13, minute: 0, second: 0, of: Date())!, noon = one.addingTimeInterval(-45 * 60)
+        let lunch = WidgetSnapshot.Event(id: UUID(), title: "Almuerzo", start: noon, end: one, kind: "personal", pointInTime: false)
+        let end = DayActivityText.clock(one), isTwelve = end.hasPrefix("1:")
+        XCTAssertEqual(DayActivityText.when(lunch, .upcoming), "Empieza a las \(DayActivityText.clock(noon))")
+        XCTAssertEqual(DayActivityText.when(lunch, .ongoing), "Empezó a las \(DayActivityText.clock(noon))")
+        XCTAssertEqual(DayActivityText.counting(lunch, .ongoing), "hasta \(isTwelve ? "la" : "las") \(end)")
+        XCTAssertEqual(DayActivityText.when(lunch, .finished), "Terminó a \(isTwelve ? "la" : "las") \(end)")
+        XCTAssertNil(DayActivityText.counting(lunch, .finished))
+        let open = WidgetSnapshot.Event(id: UUID(), title: "Buscar a mi hermano", start: noon, end: nil, kind: "personal", pointInTime: false)
+        XCTAssertNil(DayActivityText.counting(open, .ongoing), "Sin término conocido no hay hasta cuándo")
+    }
+
     func testWhatIsDoneOrTooLongDoesNotGoToTheLockScreen() {
         XCTAssertNil(shown([event("Clase", date(10, 10), status: .done)], date(10, 10, 10)).live)
         XCTAssertNil(shown([event("Viaje", date(10, 8), minutes: 900)], date(10, 10)).live)

@@ -13,6 +13,7 @@ final class ErrandsUITests: FocusUITestCase {
         XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
         openTab("Focus", in: app)
         XCTAssertTrue(element("desk.title").waitForExistence(timeout: 20))
+        openDoor("errands", titled: "Encargos", in: app)
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
@@ -33,10 +34,16 @@ final class ErrandsUITests: FocusUITestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, app.debugDescription, line: line)
     }
 
-    /// Baja o sube hasta que algo quede entre el título y la barra de escribir.
+    /// Lo que se ve de la página: entre su título y las pestañas, o el aviso con «Deshacer» si está.
+    private var bounds: (top: CGFloat, bottom: CGFloat) {
+        let undo = ["errands.undo", "errands.undoDelete"].map { app.buttons[$0] }.first { $0.exists }
+        return (app.navigationBars.firstMatch.frame.maxY, (undo?.frame.minY ?? app.tabBars.firstMatch.frame.minY) - 12)
+    }
+
+    /// Baja o sube hasta que algo quede a la vista.
     @discardableResult
     private func reveal(_ element: XCUIElement) -> XCUIElement {
-        let bottom = app.textViews["nova.input"].frame.minY - 60, top = app.navigationBars.firstMatch.frame.maxY
+        let (top, bottom) = bounds
         for _ in 0..<14 {
             let frame = element.exists ? element.frame : nil
             // Con la letra más grande hay filas más altas que lo que se ve: basta con que llenen la mitad.
@@ -48,17 +55,17 @@ final class ErrandsUITests: FocusUITestCase {
     }
 
     /// Con la letra más grande, en un iPhone chico, una fila no cabe entera: se toca donde se ve, no en su centro,
-    /// que queda detrás de la barra de escribir.
+    /// que queda detrás de las pestañas.
     private func tapWhereItShows(_ element: XCUIElement) {
-        let frame = reveal(element).frame
-        let bottom = app.textViews["nova.input"].frame.minY - 60, top = app.navigationBars.firstMatch.frame.maxY
+        let frame = reveal(element).frame, (top, bottom) = bounds
         let y = (max(frame.minY, top) + min(frame.maxY, bottom)) / 2
         element.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.width / 2, dy: y - frame.minY)).tap()
     }
 
     /// Lo escribe en la hoja y lo manda. La primera vez Focus pide permiso para usar la IA.
     private func ask(_ text: String, from button: String = "errand.new") {
-        reveal(element(button)).tap()
+        // «+» va arriba, junto al título.
+        (button == "errand.new" ? element(button) : reveal(element(button))).tap()
         let field = element("errand.field")
         XCTAssertTrue(field.waitForExistence(timeout: 20), app.debugDescription)
         field.typeText(text)
@@ -70,10 +77,10 @@ final class ErrandsUITests: FocusUITestCase {
 
     func testAnErrandArrivesAndGoesToTheAgenda() {
         // En un Mac lento, con menos llegaba antes de mirar cómo se ve mientras busca.
-        launch(["--nova-preview-flow", "--nova-preview-delay=12", "--ask-ai-consent"])
+        launch(["--nova-preview-flow", "--nova-preview-delay=25", "--ask-ai-consent"])
         reveal(element("errand.invitation"))
         shot("Encargos: por dónde empezar")
-        XCTAssertFalse(element("errand.new").exists, "Sin nada pedido, las ideas ya son la puerta")
+        XCTAssertTrue(element("errand.new").isHittable, "También se puede pedir sin una idea")
         element("errand.idea.gift").tap()
         XCTAssertTrue(element("errand.field").waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["errand.send"].isEnabled, "La frase empezada todavía no dice nada")
@@ -85,17 +92,22 @@ final class ErrandsUITests: FocusUITestCase {
         shot("Encargos: el permiso la primera vez")
         accept.tap()
         wait(element("errand.title"), says: "Un regalo para Ana, hasta $20.000")
-        XCTAssertEqual(element("desk.title").label, "Estoy en eso")
         shot("Encargos: buscando")
+        // La portada también lo cuenta, en una línea.
+        backToDesk(in: app)
+        XCTAssertEqual(element("desk.title").label, "Estoy en eso")
+        XCTAssertTrue(element("desk.door.errands").label.contains("Buscando: Un regalo para Ana"), element("desk.door.errands").label)
+        shot("Encargos: buscando, en la portada")
+        openDoor("errands", titled: "Encargos", in: app)
 
-        XCTAssertTrue(element("errand.option").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("errand.option").waitForExistence(timeout: 60))
         XCTAssertEqual(count("errand.option"), 3)
         wait(element("errand.option"), says: "$14.990")
         reveal(element("errand.more"))
         shot("Encargos: listo")
         element("errand.more").tap()
         let fourth = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in count("errand.option") == 4 }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [fourth], timeout: 20), .completed, app.debugDescription)
+        XCTAssertEqual(XCTWaiter.wait(for: [fourth], timeout: 60), .completed, app.debugDescription)
         XCTAssertTrue(element("errand.option").label.contains("Taza térmica"), "Lo nuevo va primero")
 
         reveal(element("errand.schedule")).tap()
@@ -106,17 +118,17 @@ final class ErrandsUITests: FocusUITestCase {
         XCTAssertTrue(element("desk.slot").waitForExistence(timeout: 20))
         shot("Encargos: cuándo")
         element("desk.slot").tap()
-        XCTAssertTrue(element("nova.undo").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("errands.undo").waitForExistence(timeout: 20))
         let booked = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'En tu agenda'")).firstMatch
         XCTAssertTrue(booked.waitForExistence(timeout: 20), app.debugDescription)
         // «Deshacer» se va solo a los 10 segundos: con el Mac cargado, buscar el texto en la pantalla tomaba más que eso.
         shot("Encargos: agendado")
-        element("nova.undo").tap()
+        element("errands.undo").tap()
         waitUntilGone(booked)
 
         reveal(element("errand.close")).tap()
         waitUntilGone(element("errand.card"))
-        element("nova.undo").tap()
+        element("errands.undo").tap()
         XCTAssertTrue(element("errand.card").waitForExistence(timeout: 20), "Deshacer lo devuelve")
     }
 
@@ -203,6 +215,8 @@ final class ErrandsUITests: FocusUITestCase {
         XCTAssertTrue(element("errand.option").waitForExistence(timeout: 20))
         XCTAssertTrue(element("errand.title").label.contains("Un gimnasio con piscina"))
 
+        backToDesk(in: app)
+        XCTAssertTrue(element("desk.door.errands").label.contains("Listo: Un gimnasio con piscina"), element("desk.door.errands").label)
         app.buttons["desk.conversation"].tap()
         let told = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Ya está tu encargo'")).firstMatch
         XCTAssertTrue(told.waitForExistence(timeout: 20), app.debugDescription)
@@ -220,7 +234,7 @@ final class ErrandsUITests: FocusUITestCase {
         reveal(element("errand.schedule"))
         shot("Encargos: lo que vigila, recién llegado")
         element("errand.schedule").tap()
-        XCTAssertTrue(element("nova.undo").waitForExistence(timeout: 20), "Con día y hora va directo a la agenda")
+        XCTAssertTrue(element("errands.undo").waitForExistence(timeout: 20), "Con día y hora va directo a la agenda")
 
         reveal(element("errand.close")).tap()
         XCTAssertTrue(element("errand.watch").waitForExistence(timeout: 20))
@@ -264,10 +278,10 @@ final class ErrandsUITests: FocusUITestCase {
             launch(["--errand-preview", "--nova-preview-flow", "--nova-preview-delay=600", "--appearance=\(appearance)"])
             reveal(element("errand.more"))
             shot("Encargos \(appearance)")
-            let bar = app.navigationBars.firstMatch, chat = app.buttons["desk.conversation"].frame.minY - 20
+            let bar = app.navigationBars.firstMatch, chat = bounds.bottom
             try app.audit(for: [.contrast, .sufficientElementDescription]) { issue in
                 if let element = issue.element {
-                    // Lo que va pasando por debajo del título o de la barra de escribir no se está leyendo.
+                    // Lo que va pasando por debajo del título o de las pestañas no se está leyendo.
                     if element.frame.minY < bar.frame.maxY, !bar.staticTexts[element.label].exists { return true }
                     if element.frame.maxY > chat { return true }
                 }

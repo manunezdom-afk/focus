@@ -182,11 +182,16 @@ final class RepeatUITests: FocusUITestCase {
     /// Focus ofrece avisar antes de la clase de todos los días: un «sí» vale para todas.
     func testAnEarlierAlertIsAskedOnceForAll() {
         launch(["--home-preview=daily"])
-        let offer = app.staticTexts["hilante.initiative.message"].firstMatch
+        let offer = app.buttons["today.proposal.line"]
         XCTAssertTrue(offer.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(offer.label.contains("Avisarte siempre 30 min antes de «Clase de yoga»"), offer.label)
+        shot("La pregunta en Hoy, en una línea")
+        openLine("today.proposal", in: app)
+        let asked = app.descendants(matching: .any).matching(identifier: "today.decision").firstMatch
         // Con el reloj del iPhone, de 24 o de 12 horas.
-        XCTAssertTrue(offer.label.hasPrefix("«Clase de yoga» es hoy a las 19:00 y se repite.") || offer.label.hasPrefix("«Clase de yoga» es hoy a las 7:00"), offer.label)
-        XCTAssertTrue(offer.label.hasSuffix(" y se repite. ¿Te aviso siempre 30 minutos antes?"), offer.label)
+        XCTAssertTrue(asked.label.contains("Hoy a las 19:00") || asked.label.contains("Hoy a las 7:00"), asked.label)
+        XCTAssertTrue(asked.label.contains("Se repite: te avisaría siempre 30 minutos antes."), asked.label)
+        XCTAssertTrue(app.buttons["today.accept"].exists)
         shot("La pregunta en Hoy")
         openTab("Focus", in: app)
         XCTAssertTrue(app.staticTexts["Se repite: te avisaría siempre 30 minutos antes."].waitForExistence(timeout: 20), app.debugDescription)

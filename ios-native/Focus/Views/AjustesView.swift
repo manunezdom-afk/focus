@@ -333,6 +333,7 @@ struct AjustesView: View {
 
     private var connected: Now {
         if let expired = Connector.available.first(where: connections.needsReconnect) { return ("Hay que conectar \(expired.name) de nuevo", true) }
+        if store.calendarCopies.target != nil, store.calendarCopyProblem != nil { return ("No se pudo copiar en tu calendario", true) }
         let names = Connector.available.filter { $0 == .calendar ? store.showsPhoneCalendar : connections.isConnected($0) }.map(\.name)
         return (names.isEmpty ? "Trae tu calendario y otras apps" : Self.list(names), false)
     }
@@ -348,7 +349,7 @@ struct AjustesView: View {
     @MainActor
     private func refreshPermissions() async {
         notificationStatus = await LocalNotificationService.shared.currentStatus()
-        if store.settings.systemCalendarOn && !SystemCalendarService.shared.isAuthorized {
+        if store.settings.systemCalendarOn && !store.canReadCalendar {
             store.updateSettings { $0.showSystemCalendar = false }
             store.refreshSystemEvents()
         }

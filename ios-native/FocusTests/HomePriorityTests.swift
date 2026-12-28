@@ -31,19 +31,19 @@ final class HomePriorityTests: XCTestCase {
         let overdue = FocusTask(title: "Atrasada", priority: .baja, category: .semana, dueDate: yesterday)
         let dueToday = FocusTask(title: "Entrega de hoy", priority: .media, category: .hoy, dueDate: today, dueTime: dueAtFive)
         let high = FocusTask(title: "Llamada importante", priority: .alta, category: .algunDia)
-        let chosenToday = FocusTask(title: "Ordenar notas", priority: .media, category: .hoy)
+        let withoutDay = FocusTask(title: "Ordenar notas", priority: .media, category: .hoy)
         let someday = FocusTask(title: "Leer algún día", priority: .media, category: .algunDia)
         let futureHigh = FocusTask(title: "Importante pero futura", priority: .alta, category: .semana, dueDate: tomorrow)
         let done = FocusTask(title: "Ya hecha", done: true, priority: .alta, category: .hoy)
 
         let plan = HomePriorityPlanner.makePlan(
-            tasks: [someday, chosenToday, high, dueToday, overdue, futureHigh, done],
+            tasks: [someday, withoutDay, high, dueToday, overdue, futureHigh, done],
             events: [], now: now, calendar: calendar, limit: 3
         )
 
         XCTAssertEqual(taskTitles(in: plan), ["Atrasada", "Entrega de hoy", "Llamada importante"])
-        XCTAssertEqual(plan.totalTaskCount, 4)
-        XCTAssertEqual(plan.hiddenTaskCount, 1)
+        XCTAssertEqual(plan.totalTaskCount, 3)
+        XCTAssertEqual(plan.hiddenTaskCount, 0, "Lo que nadie fechó no espera escondido en Hoy: está en Tareas")
         XCTAssertFalse(plan.items.contains { $0.taskID == someday.id || $0.taskID == futureHigh.id || $0.taskID == done.id })
         // La hora, con el reloj del iPhone: la misma que dice la tarea en Tareas.
         XCTAssertEqual(plan.items.map(\.reason), ["Atrasada", "Para hoy · \(clock(dueAtFive))", "Prioridad alta"])
@@ -213,8 +213,9 @@ final class HomePriorityTests: XCTestCase {
     }
 
     func testVisibleMembershipUsesTheSameThreeItemsAsHome() throws {
+        let today = try date(day: 9)
         let tasks = (0..<5).map { index in
-            FocusTask(title: "Pendiente \(index)", priority: .media, category: .hoy)
+            FocusTask(title: "Pendiente \(index)", priority: .media, category: .hoy, dueDate: today)
         }
         let plan = HomePriorityPlanner.makePlan(tasks: tasks, events: [], now: now, calendar: calendar)
         let ids = HomePriorityPlanner.visibleTaskIDs(tasks, now: now, timezone: calendar.timeZone)
@@ -240,6 +241,65 @@ final class HomePriorityTests: XCTestCase {
         XCTAssertEqual(persisted?.done, true)
         let plan = HomePriorityPlanner.makePlan(tasks: restored.tasks, events: restored.events, now: now, calendar: calendar)
         XCTAssertFalse(plan.items.contains { $0.taskID == task.id })
+    }
+
+    /// «Me siguen saliendo en Hoy mis tareas»: una tarea sin fecha quedaba ahí para siempre, como «Elegida para hoy».
+    func testATaskWithoutADateLivesInTasksAndNotInToday() throws {
+        let today = try date(day: 9)
+        let mine = [FocusTask(title: "Pintar la reja"), FocusTask(title: "Regar las plantas", category: .hoy), FocusTask(title: "Renovar el pasaporte", category: .semana),
+                    FocusTask(title: "Comprar pan", dueDate: today), FocusTask(title: "Pagar la luz", dueDate: try date(day: 7)), FocusTask(title: "Taller", dueDate: try date(day: 10))]
+        for day in [9, 9 + 5] {
+            let plan = HomePriorityPlanner.makePlan(tasks: mine, events: [], now: try date(day: day, hour: 10), calendar: calendar, limit: 10)
+            XCTAssertEqual(Set(taskTitles(in: plan)), day == 9 ? ["Comprar pan", "Pagar la luz"] : ["Comprar pan", "Pagar la luz", "Taller"], "Ningún otro día vuelve lo que no tiene fecha")
+        }
+        XCTAssertEqual(mine.map { $0.isForToday(now, calendar: calendar) }, [false, false, false, true, true, false])
+    }
+
+    /// Lo que espera un lugar sí es de hoy, y dice cuál.
+    func testWhatWaitsForAPlaceSaysWhich() throws {
+        let clothes = FocusTask(title: "Sacar la ropa", category: .algunDia), other = FocusTask(title: "Ordenar", category: .algunDia)
+        let plan = HomePriorityPlanner.makePlan(tasks: [other, clothes], events: [], placed: [clothes.id: "Al llegar a tu casa"], now: now, calendar: calendar)
+        XCTAssertEqual(plan.items.map(\.taskID), [clothes.id])
+        XCTAssertEqual(plan.items.map(\.reason), ["Al llegar a tu casa"])
+    }
+
+    /// La hora se guarda con su fecha: con la de antes, lo que se pasaba a hoy nacía «Venció a las 18:00».
+    func testATaskMovedToAnotherDayTakesItsHourWithIt() throws {
+        var task = FocusTask(title: "Llamar", dueDate: try date(day: 7), dueTime: try date(day: 7, hour: 18))
+        XCTAssertEqual(HomePriorityPlanner.makePlan(tasks: [task], events: [], now: now, calendar: calendar).items.map(\.reason), ["Atrasada"])
+        task.move(to: now, calendar: calendar)
+        XCTAssertEqual(task.dueDate, try date(day: 9))
+        XCTAssertEqual(task.dueTime, try date(day: 9, hour: 18))
+        XCTAssertEqual(HomePriorityPlanner.makePlan(tasks: [task], events: [], now: now, calendar: calendar).items.map(\.reason), ["Para hoy · \(clock(try date(day: 9, hour: 18)))"])
+        // Las que quedaron con la fecha vieja en la hora también se leen bien.
+        task.dueTime = try date(day: 3, hour: 18)
+        XCTAssertEqual(HomePriorityPlanner.makePlan(tasks: [task], events: [], now: now, calendar: calendar).items.map(\.tone), [.today])
+        task = FocusTask(title: "Sin hora")
+        task.move(to: try date(day: 10, hour: 15), calendar: calendar)
+        XCTAssertEqual([task.dueDate, task.dueTime], [try date(day: 10), nil])
+    }
+
+    /// Con un gesto pasa a hoy o a mañana, y se puede volver atrás.
+    func testAGestureMovesATaskAndItCanBeUndone() throws {
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        store.events = []; store.tasks = []
+        store.settings.notificationsEnabled = false
+        let real = Calendar.current, today = real.startOfDay(for: Date()), tomorrow = try XCTUnwrap(real.date(byAdding: .day, value: 1, to: today))
+        let task = FocusTask(title: "Ordenar las fotos", category: .algunDia)
+        XCTAssertTrue(store.addTask(task))
+        XCTAssertTrue(store.pendingTodayTasks.isEmpty)
+
+        XCTAssertTrue(store.planTask(task.id, on: today))
+        XCTAssertEqual(store.pendingTodayTasks.map(\.id), [task.id])
+        XCTAssertEqual(store.pendingChange?.text, "«Ordenar las fotos» quedó para hoy")
+        XCTAssertTrue(store.planTask(task.id, on: tomorrow))
+        XCTAssertEqual(store.tasks.first?.dueDate, tomorrow)
+        XCTAssertEqual(store.pendingChange?.text, "«Ordenar las fotos» quedó para mañana")
+        XCTAssertTrue(store.undoChange(try XCTUnwrap(store.pendingChange)))
+        XCTAssertEqual(store.tasks.first?.dueDate, today, "Vuelve a como estaba justo antes")
+
+        XCTAssertTrue(store.toggleTask(task.id))
+        XCTAssertFalse(store.planTask(task.id, on: tomorrow), "Lo hecho no se mueve")
     }
 
     private func clock(_ date: Date) -> String { NotificationCopy.clock(date, timeZone: calendar.timeZone) }

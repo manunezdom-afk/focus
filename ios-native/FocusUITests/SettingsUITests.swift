@@ -51,6 +51,52 @@ final class SettingsUITests: FocusUITestCase {
         shot("Cómo funciona Focus")
     }
 
+    /// Quien también lleva el calendario del trabajo: lo de Focus queda ahí, con su nombre o solo como «Ocupado», y se puede dejar.
+    func testWhatIsInFocusIsCopiedToAnotherCalendar() {
+        launch(["--calendar-preview", "--home-preview=activities"])
+        openSettings("settings.connections", in: app)
+        openRow("connections.calendar", in: app)
+        XCTAssertTrue(app.navigationBars["Tu calendario"].waitForExistence(timeout: 20), app.debugDescription)
+        func choose(_ option: String) {
+            openRow("calendar.copy.place", in: app)
+            let wanted = app.buttons[option].firstMatch
+            XCTAssertTrue(wanted.waitForExistence(timeout: 20), app.debugDescription)
+            wanted.tap()
+        }
+        func answer(_ option: String, to question: String) {
+            let alert = app.alerts[question]
+            XCTAssertTrue(alert.waitForExistence(timeout: 20), app.debugDescription)
+            shot(question.filter { $0.isLetter || $0 == " " })
+            alert.buttons[option].tap()
+        }
+        XCTAssertFalse(element("calendar.copy.busy").exists, "Apagado hasta que la persona elige")
+        choose("Trabajo · Outlook")
+        answer("Cancelar", to: "¿Cómo se copian tus actividades?")
+        XCTAssertFalse(element("calendar.copy.busy").exists)
+        choose("Trabajo · Outlook")
+        answer("Con sus nombres", to: "¿Cómo se copian tus actividades?")
+        check("calendar.copy.count", says: "1 actividad")
+        shot("Copiando en el del trabajo")
+        let busy = app.switches["calendar.copy.busy"].firstMatch
+        XCTAssertEqual(busy.value as? String, "0")
+        settled("calendar.copy.busy", in: app)
+        tapSwitch(busy)
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: busy)
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 20), .completed, "Solo se lee «Ocupado»")
+        check("calendar.copy.count", says: "1 actividad")
+        app.navigationBars.buttons.firstMatch.tap()
+        check("connections.calendar", says: "copia lo tuyo en Trabajo · Outlook")
+        shot("Conexiones, copiando")
+
+        openRow("connections.calendar", in: app)
+        choose("Ninguno")
+        answer("Quitarlo de ese calendario", to: "¿Quitar también lo que ya se copió?")
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: busy)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, app.debugDescription)
+        check("calendar.copy.place", says: "Copiar en")
+        shot("Sin copiar")
+    }
+
     /// Bajar por una página con el dedo sobre un interruptor no lo cambia; un toque sí. Hasta iOS 18 también lo cambiaba.
     func testSlidingOverASwitchDoesNotChangeIt() {
         launch()

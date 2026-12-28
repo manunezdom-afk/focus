@@ -55,10 +55,41 @@ final class TextFitsTests: XCTestCase {
     func testFocusReadsWhole() async throws {
         let store = crowdedDay()
         try await assertWhole("Focus", store) { NovaView() }
+        try await assertWhole("Encargos", store) { NavigationStack { ErrandsPage(onAsk: { _ in }) } }
         try await assertWhole("Nuevo encargo", store) { ErrandSheet(draft: ErrandDraft()) { _ in } }
         try await assertWhole("Se me atrasó todo", store) { LateDayView(start: LateDayStart()) }
         try await assertWhole("Sesión de foco", store) { SessionSheet(draft: SessionDraft()) }
         try await assertWhole("Vacaciones, pruebas o calma", store) { NavigationStack { ModeView(start: nil, onTell: { _ in }) } }
+    }
+
+    /// Lo que lleva cada página de la pestaña Focus, con encargos y mensajes largos.
+    func testWhatFocusBringsReadsWhole() async throws {
+        let store = crowdedDay(), now = NovaResponder.referenceNow
+        var gift = Errand(request: "Un regalo", title: "Un regalo para el cumpleaños de Valentina, que no pase de $20.000", createdAt: now.addingTimeInterval(-900))
+        (gift.outcome, gift.summary, gift.answeredAt) = (.found, "Tres ideas para alguien que disfruta el café, todas bajo tu tope y con envío a La Serena.", now)
+        gift.options = [Errand.Option(title: "Cafetera italiana de acero para seis tazas, con filtro de repuesto", detail: "Sirve en cualquier cocina y no usa cápsulas.",
+                                      price: "$14.990", source: WebSource(title: "Tienda de café y accesorios del centro", url: "https://example.com/cafetera"))]
+        let going = Errand(request: "El pasaporte", title: "Qué necesito para renovar el pasaporte antes de febrero", createdAt: now,
+                           attempt: .init(id: UUID(), kind: .find, since: now))
+        store.previewErrands([gift, going])
+        store.previewDeskNote(DayNote(id: UUID(), at: now, text: "La selección femenina juega el sábado a las 18:00 en Rancagua. Las entradas ya están a la venta.", kind: "tema",
+                                      source: WebSource(title: "Federación de Fútbol, calendario de partidos", url: "https://example.com/partidos")))
+        try await assertWhole("Encargos con respuesta", store) { NavigationStack { ErrandsPage(onAsk: { _ in }) } }
+        try await assertWhole("Te averigüé", store) { NavigationStack { FindingsPage(canAsk: true, onAsk: { _ in }) } }
+    }
+
+    /// El calendario donde queda lo de Focus, con uno de nombre largo.
+    func testCopyingToACalendarReadsWhole() async throws {
+        let store = crowdedDay()
+        store.settings.showSystemCalendar = true
+        store.previewShelves()
+        defer { CalendarCopier.testShelf = nil }
+        try await assertWhole("Calendario sin elegir", store) { AjustesView(start: .calendar) }
+        store.copyEvents(to: ListShelf.targets.last)
+        for _ in 0..<60 where store.calendarCopies.written.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(store.calendarCopies.written.isEmpty)
+        try await assertWhole("Calendario elegido", store) { AjustesView(start: .calendar) }
+        try await assertWhole("Conexiones, copiando", store) { AjustesView(start: .connections) }
     }
 
     func testCreatingAndEditingReadWhole() async throws {

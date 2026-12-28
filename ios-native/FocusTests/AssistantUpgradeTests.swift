@@ -216,7 +216,7 @@ final class AssistantUpgradeTests: XCTestCase {
             XCTAssertEqual(Array(pages.prefix(shown.count)), shown.map(WhatsNewView.Page.feature), "Ninguna se queda sin su página: \(build)")
             let notes = WhatsNew.releases.filter { $0.build > build && !$0.isAside }.compactMap(\.note)
             XCTAssertEqual(WhatsNew.notes(since: build), notes, "\(build)")
-            XCTAssertEqual(Array(pages.dropFirst(shown.count)), notes.isEmpty ? [] : [.more(notes)], "Lo que se corrigió va junto, al final: \(build)")
+            XCTAssertEqual(Array(pages.dropFirst(shown.count)), notes.isEmpty ? [] : [.more(Array(notes.prefix(3)), others: notes.count > 3)], "Lo que se corrigió va junto, al final, y solo lo último: \(build)")
         }
         // La 76 es la que tienen los que prueban: guardó las novedades de la 63.
         XCTAssertEqual(WhatsNew.features(since: 63), WhatsNew.features)

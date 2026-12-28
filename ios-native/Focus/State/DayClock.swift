@@ -12,6 +12,7 @@ final class DayClock: ObservableObject {
     }()
 
     @Published private(set) var today: Date
+    var tomorrow: Date { Calendar.current.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400) }
     /// Cambió con Focus en la mano, a medianoche: el día que la persona está mirando no se le mueve.
     private(set) var changedInHand = false
     private var news: Set<AnyCancellable> = []

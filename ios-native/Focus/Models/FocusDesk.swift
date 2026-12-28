@@ -10,6 +10,8 @@ enum FocusDesk {
         /// El de la propuesta.
         let id: String
         let title: String
+        /// Lo mismo en pocas palabras, para completar «Focus te propone».
+        let brief: String
         var when: String?
         var why: String?
         let action: String
@@ -27,7 +29,7 @@ enum FocusDesk {
         case .scheduleTask(let taskID, let start, let end):
             guard let task = tasks.first(where: { $0.id == taskID }) else { return nil }
             let isLater = task.dueDate.map { calendar.startOfDay(for: $0) > now } == true
-            return Decision(id: initiative.id, title: task.title, when: span(start, end, now: now, calendar: calendar),
+            return Decision(id: initiative.id, title: task.title, brief: "Agendar «\(task.title)» \(at(start, now: now, calendar: calendar))", when: span(start, end, now: now, calendar: calendar),
                             why: onlyToday && isLater ? "Puedes adelantarla: ese rato lo tienes libre." : "\(due(task, now: now, calendar: calendar)) y ese rato lo tienes libre.",
                             action: "Agendar", slot: DateInterval(start: start, end: end))
         case .addHabit(let title, let start, let end, _, let isReminder, _):
@@ -42,43 +44,53 @@ enum FocusDesk {
             } else {
                 why = "\(PersonalHabits.weekdayPlural(calendar.component(.weekday, from: start))) lo haces a esta hora."
             }
-            return Decision(id: initiative.id, title: title, when: span(start, isReminder ? nil : end, now: now, calendar: calendar), why: why, action: "Agendar",
+            return Decision(id: initiative.id, title: title, brief: "Agendar «\(title)» \(at(start, now: now, calendar: calendar))",
+                            when: span(start, isReminder ? nil : end, now: now, calendar: calendar), why: why, action: "Agendar",
                             slot: DateInterval(start: start, end: max(end ?? start, start)))
         case .moveTasks(let taskIDs, let day):
             let moving = taskIDs.compactMap { id in tasks.first { $0.id == id && !$0.done } }
             guard let first = moving.first else { return nil }
             let late = initiative.kind == .moveOverdue
-            let action = "Pasar a \(calendar.isDate(day, inSameDayAs: now) ? "hoy" : "mañana")"
+            let to = calendar.isDate(day, inSameDayAs: now) ? "hoy" : "mañana", action = "Pasar a \(to)"
+            let brief = "Pasar \(moving.count == 1 ? "«\(first.title)»" : "\(moving.count) tareas") a \(to)"
             if initiative.kind == .rest {
                 // «Dormiste casi cinco horas. Comprar pan y Pagar la luz pueden esperar.»
-                return Decision(id: initiative.id, title: "Un día más liviano",
+                return Decision(id: initiative.id, title: "Un día más liviano", brief: brief,
                                 why: [rest?.reason, "\(list(moving.map(\.title))) \(moving.count == 1 ? "puede" : "pueden") esperar."].compactMap { $0 }.joined(separator: " "),
                                 action: action)
             }
             guard moving.count > 1 else {
-                return Decision(id: initiative.id, title: first.title, why: late ? "Quedó atrasada." : "Quedó sin hacer hoy.", action: action)
+                return Decision(id: initiative.id, title: first.title, brief: brief, why: late ? "Quedó atrasada." : "Quedó sin hacer hoy.", action: action)
             }
-            return Decision(id: initiative.id, title: late ? "\(moving.count) tareas atrasadas" : "\(moving.count) tareas de hoy sin hacer",
+            return Decision(id: initiative.id, title: late ? "\(moving.count) tareas atrasadas" : "\(moving.count) tareas de hoy sin hacer", brief: brief,
                             why: list(moving.map(\.title)), action: action)
         case .remind(let eventID, let minutes):
             guard let event = events.first(where: { $0.id == eventID }) else { return nil }
-            return Decision(id: initiative.id, title: event.title, when: span(event.startTime, nil, now: now, calendar: calendar), why: alertsNow(standardAlerts),
+            return Decision(id: initiative.id, title: event.title, brief: "Avisarte \(HilanteInitiativePlanner.shortSpan(minutes)) antes de «\(event.title)»",
+                            when: span(event.startTime, nil, now: now, calendar: calendar), why: alertsNow(standardAlerts),
                             action: "Avisarme \(HilanteInitiativePlanner.shortSpan(minutes)) antes")
         case .remindAlways(let eventID, let minutes):
             guard let event = events.first(where: { $0.id == eventID }) else { return nil }
-            return Decision(id: initiative.id, title: event.title, when: span(event.startTime, nil, now: now, calendar: calendar),
+            return Decision(id: initiative.id, title: event.title, brief: "Avisarte siempre \(HilanteInitiativePlanner.shortSpan(minutes)) antes de «\(event.title)»",
+                            when: span(event.startTime, nil, now: now, calendar: calendar),
                             why: "Se repite: te avisaría siempre \(HilanteInitiativePlanner.span(minutes)) antes.", action: "Avisarme siempre")
         case .extendSeries(let lastID):
             guard let last = events.first(where: { $0.id == lastID }) else { return nil }
             let ended = calendar.startOfDay(for: last.startTime) < calendar.startOfDay(for: now)
-            return Decision(id: initiative.id, title: last.title,
+            return Decision(id: initiative.id, title: last.title, brief: "Seguir con «\(last.title)» todos los días",
                             when: "\(ended ? "Terminó" : "Termina") \(ended ? "ayer" : FocusStarterPlanner.dayName(last.startTime, now: now, calendar: calendar))",
                             why: "Es algo de todos los días. ¿Sigo hasta que me digas que pare?", action: initiative.actionLabel ?? "Seguir siempre")
         case .addConnected(let title, _, let time):
             let place = initiative.message.components(separatedBy: " tienes «").first.map { $0.prefix(1).lowercased() + $0.dropFirst() }
-            return Decision(id: initiative.id, title: title, when: time.map { span($0, nil, now: now, calendar: calendar) } ?? "Para hoy",
+            return Decision(id: initiative.id, title: title, brief: "Sumar «\(title)» a tus tareas", when: time.map { span($0, nil, now: now, calendar: calendar) } ?? "Para hoy",
                             why: place.map { "Lo tienes \($0) y no en Focus." }, action: initiative.actionLabel ?? "Sumar a mis tareas")
         }
+    }
+
+    /// «a las 17:00», y con su día si no es hoy.
+    private static func at(_ start: Date, now: Date, calendar: Calendar) -> String {
+        let clock = NotificationCopy.atClock(start, timeZone: calendar.timeZone)
+        return calendar.isDate(start, inSameDayAs: now) ? clock : "\(FocusStarterPlanner.dayName(start, now: now, calendar: calendar)) \(clock)"
     }
 
     /// Con cuánto tiempo avisa hoy, para decidir si hace falta más.
@@ -96,13 +108,7 @@ enum FocusDesk {
     }
 
     private static func due(_ task: FocusTask, now: Date, calendar: Calendar) -> String {
-        guard let day = task.dueDate else {
-            switch task.category {
-            case .hoy: return "La elegiste para hoy"
-            case .semana: return "Es para esta semana"
-            case .algunDia: return "No tiene fecha"
-            }
-        }
+        guard let day = task.dueDate else { return task.category == .semana ? "Es para esta semana" : "No tiene fecha" }
         if calendar.startOfDay(for: day) > now { return "Es para \(FocusStarterPlanner.dayName(day, now: now, calendar: calendar))" }
         guard let time = task.dueTime else { return "Vence hoy" }
         let parts = calendar.dateComponents([.hour, .minute], from: time)
@@ -178,74 +184,73 @@ enum FocusDesk {
         return !words.isDisjoint(with: AboutMe.fold(text).split(whereSeparator: { !$0.isLetter }))
     }
 
-    // MARK: Sigo de cerca
+    // MARK: Lo que Focus lleva
 
+    /// Las páginas de la pestaña Focus. En la portada hay una línea por cada una.
     enum Page: String, Hashable, CaseIterable, Identifiable {
-        case birthdays, goals, topics
+        case errands, findings, birthdays, goals, topics
         var id: String { rawValue }
 
         var symbol: String {
             switch self {
+            case .errands: return "magnifyingglass"
+            case .findings: return "text.bubble"
             case .birthdays: return "gift"
             case .goals: return "flag"
             case .topics: return "star"
             }
         }
-
-        /// Para quien todavía no tiene ninguno.
-        var invitation: (title: String, detail: String) {
-            switch self {
-            case .birthdays: return ("Un cumpleaños", "Te aviso antes, con ideas para el regalo.")
-            case .goals: return ("Una meta", "Te propongo ratos y llevo la cuenta.")
-            case .topics: return ("Un tema", "Tu equipo, un artista: te cuento si viene algo.")
-            }
-        }
     }
 
-    struct Followed: Identifiable, Equatable {
-        let id: String
+    /// Una línea de la portada: siempre el mismo nombre, y cómo va. Si todavía no hay nada, para qué sirve.
+    struct Door: Identifiable, Equatable {
         let page: Page
-        let symbol: String
         let title: String
         let detail: String
+        /// Llegó algo que no ha visto, o tiene que contestar.
+        var calls = false
+        var isWorking = false
+        var id: Page { page }
     }
 
     /// `shown`: los cumpleaños que ya tienen su tarjeta más arriba. No se repiten.
-    static func followed(birthdays: [Birthdays.Next], shown: Set<UUID> = [], goals: [Goals.Progress], topics: [FollowedTopics.Topic], seen: [String: Date],
-                         topicsPaused: Bool, now: Date, calendar: Calendar = .current) -> [Followed] {
-        let others = birthdays.filter { !shown.contains($0.person.id) }, near = others.filter { $0.days <= 45 }.prefix(2)
-        // Sin ninguno cerca igual se ve el próximo: la persona sabe que están anotados.
-        var people = (near.isEmpty ? others.prefix(1) : near).map { next in
-            Followed(id: "birthday.\(next.person.id.uuidString)", page: .birthdays, symbol: Page.birthdays.symbol,
-                     title: "Cumpleaños de \(next.person.who)", detail: countdown(next, calendar: calendar))
-        }
-        // Con todos arriba, queda la puerta a la lista.
-        if people.isEmpty, !birthdays.isEmpty {
-            people = [Followed(id: "birthdays", page: .birthdays, symbol: Page.birthdays.symbol, title: "Cumpleaños", detail: birthdays.count == 1 ? "Uno anotado" : "\(birthdays.count) anotados")]
-        }
-        let aims = goals.prefix(3).map { item in
-            Followed(id: "goal.\(item.id)", page: .goals, symbol: item.isReached ? "checkmark.circle" : Page.goals.symbol, title: item.goal.block, detail: week(item))
-        }
-        let followed = topics.prefix(3).map { topic in
-            Followed(id: "topic.\(topic.id.uuidString)", page: .topics, symbol: topic.kind.symbol, title: topic.name,
-                     detail: topicsPaused ? "En pausa: los mensajes del día están apagados" : FollowedTopics.status(topic, seen: seen, now: now, calendar: calendar))
-        }
-        return people + aims + followed
+    static func doors(errands: [Errand], canAsk: Bool, notes: [DayNote], isUnread: Bool = false, birthdays: [Birthdays.Next], shown: Set<UUID> = [], goals: [Goals.Progress],
+                      topics: [String], topicsPaused: Bool, calendar: Calendar = .current) -> [Door] {
+        var doors: [Door] = []
+        if canAsk || !errands.isEmpty { doors.append(door(to: errands)) }
+        if let last = notes.first { doors.append(Door(page: .findings, title: notesTitle(notes), detail: last.text, calls: isUnread)) }
+        let next = birthdays.first { !shown.contains($0.person.id) }
+        doors.append(Door(page: .birthdays, title: "Cumpleaños",
+                          detail: next.map { countdown($0, calendar: calendar) } ?? (birthdays.isEmpty ? "Te aviso antes, con ideas para el regalo."
+                              : birthdays.count == 1 ? "Uno anotado" : "\(birthdays.count) anotados")))
+        doors.append(Door(page: .goals, title: "Metas", detail: goals.isEmpty ? "Te propongo ratos y llevo la cuenta."
+            : list(goals.map { "\($0.goal.block) \($0.done.count) de \($0.goal.perWeek)" })))
+        doors.append(Door(page: .topics, title: "Temas", detail: topics.isEmpty ? "Sigo a tu equipo o artista y te cuento."
+            : topicsPaused ? "En pausa" : list(topics)))
+        return doors
     }
 
-    /// Lo que todavía no sigue.
-    static func missing(_ followed: [Followed]) -> [Page] {
-        let there = Set(followed.map(\.page))
-        return Page.allCases.filter { !there.contains($0) }
+    /// Primero lo que espera a la persona; después, lo que va en camino.
+    private static func door(to errands: [Errand]) -> Door {
+        func door(_ detail: String, calls: Bool = false, isWorking: Bool = false) -> Door {
+            Door(page: .errands, title: "Encargos", detail: detail, calls: calls, isWorking: isWorking)
+        }
+        let cards = Errands.cards(errands), isNew = cards.contains { !$0.seen }
+        func titles(_ phases: Set<Errand.Phase>) -> [String] { cards.filter { phases.contains($0.phase) }.map(\.title) }
+        let ready = titles([.ready]), moving = titles([.searching]), watched = Errands.watched(errands)
+        if let asked = titles([.question]).first { return door("Me falta un dato: \(asked)", calls: true) }
+        if !ready.isEmpty { return door(ready.count == 1 ? "Listo: \(ready[0])" : "\(ready.count) listos", calls: isNew) }
+        if let other = titles([.nothing, .cannot, .failed]).first { return door("Novedades: \(other)", calls: isNew) }
+        if !moving.isEmpty { return door(moving.count == 1 ? "Buscando: \(moving[0])" : "Buscando \(moving.count) cosas", isWorking: true) }
+        if let later = titles([.waiting]).first { return door("Lo retomo mañana: \(later)") }
+        guard let first = watched.first else { return door("Lo busco en internet y te aviso.") }
+        return door(watched.count == 1 ? "Atento a: \(first.title)" : "Atento a \(watched.count) cosas")
     }
 
+    /// «Ana, en 6 días».
     private static func countdown(_ next: Birthdays.Next, calendar: Calendar) -> String {
-        switch next.days {
-        case 0: return "Es hoy"
-        case 1: return "Es mañana"
-        case 2...30: return "En \(next.days) días, \(Birthdays.when(next, calendar: calendar))"
-        default: return "Es \(Birthdays.when(next, calendar: calendar))"
-        }
+        let who = next.person.who, when = (2...30).contains(next.days) ? "en \(next.days) días" : Birthdays.when(next, calendar: calendar)
+        return "\(who.prefix(1).uppercased() + who.dropFirst()), \(when)"
     }
 
     /// «Esta semana llevas 2 de 3 y tienes 1 en la agenda».
@@ -257,22 +262,18 @@ enum FocusDesk {
 
     // MARK: El saludo
 
-    /// «Un encargo listo, dos decisiones y algo que te averigüé».
-    static func summary(decisions: Int, birthdays: Int = 0, errands: [Errand] = [], notes: [DayNote], follows: Bool) -> (title: String, detail: String) {
+    /// Con algo por decidir basta el título: lo demás está a la vista. Si no, «Un encargo listo y algo que te averigüé».
+    static func summary(cards: Int, errands: [Errand] = [], notes: [DayNote], follows: Bool) -> (title: String, detail: String?) {
+        let ours = "Esto tengo para ti", open = errands.filter { !$0.closed }, ready = open.filter { $0.phase == .ready }.count
+        if cards > 0 { return (ours, nil) }
         var parts: [String] = []
-        let open = errands.filter { !$0.closed }, ready = open.filter { $0.phase == .ready }.count
         if ready > 0 { parts.append(ready == 1 ? "un encargo listo" : "\(number(ready)) encargos listos") }
         else if open.contains(where: { [.question, .nothing, .cannot, .failed].contains($0.phase) }) { parts.append("novedades de tu encargo") }
-        if decisions > 0 { parts.append(decisions == 1 ? "una decisión" : "\(number(decisions)) decisiones") }
-        if birthdays > 0 { parts.append(birthdays == 1 ? "un cumpleaños que se acerca" : "\(birthdays == 2 ? "dos" : "\(birthdays)") cumpleaños que se acercan") }
         if !notes.isEmpty { parts.append(notes.allSatisfy { $0.source != nil } ? "algo que te averigüé" : notes.count == 1 ? "un mensaje" : "\(number(notes.count)) mensajes") }
-        guard !parts.isEmpty else {
-            if open.contains(where: { $0.phase == .searching }) { return ("Estoy en eso", "Busco lo que me pediste. Puedes seguir con lo tuyo.") }
-            return follows ? ("Todo al día", "Cuando vea algo que te sirva, te lo dejo aquí.")
-                : ("Trabajo para ti", "Te propongo qué hacer y cuándo, averiguo lo que te sirve y sigo de cerca lo que me pidas.")
-        }
-        let text = parts.count > 2 ? "\(parts.dropLast().joined(separator: ", ")) y \(parts[parts.count - 1])" : parts.joined(separator: " y ")
-        return ("Esto tengo para ti", text.prefix(1).uppercased() + text.dropFirst())
+        let text = parts.joined(separator: " y ")
+        if !text.isEmpty { return (ours, text.prefix(1).uppercased() + text.dropFirst()) }
+        if open.contains(where: { $0.phase == .searching }) { return ("Estoy en eso", "Busco lo que me pediste. Puedes seguir con lo tuyo.") }
+        return follows ? ("Todo al día", "Cuando vea algo que te sirva, te lo dejo aquí.") : ("Trabajo para ti", "Averiguo, te propongo y te aviso. Tú decides.")
     }
 
     private static func number(_ value: Int) -> String {

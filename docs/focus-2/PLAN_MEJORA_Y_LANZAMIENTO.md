@@ -122,7 +122,7 @@ Público definido en `README.md`: estudiantes y jóvenes profesionales con mucha
 2. **Recordatorios en las tareas.** Hoy una tarea con fecha no avisa (`RELEASE.md`: "una fecha límite de tarea no programa automáticamente un aviso"). Es lo primero que espera un usuario de una agenda. Hay que agregar un aviso opcional al poner hora a una tarea.
 3. **Siri, Atajos y el botón de Acción (App Intents).** "Oye Siri, dile a Hilante…" y un control en el Centro de Control y en la pantalla bloqueada para capturar en un toque. Es la ventaja de ser una app nativa frente a la competencia web.
 4. **Medir el primer minuto.** Cuánto tarda alguien desde que abre la app hasta guardar su primer pendiente. Usar la telemetría local que ya existe y fijar una meta de menos de 60 segundos.
-5. **Escribir en el calendario del iPhone.** Hoy solo se lee. Muchos usuarios quieren que lo que crea Hilante aparezca también en Calendario. Va para la 1.1, porque requiere un permiso nuevo.
+5. **Escribir en el calendario del iPhone** (hecho en el build 115). Muchos usuarios quieren que lo que crea Focus aparezca también en su calendario: ahora eligen en cuál se copia. No hizo falta otro permiso.
 6. **Consejos proactivos (build 40).** Medir si los usuarios los abren o los desactivan antes de agregar más.
 
 **Sin prisa:** Kairos, Spark, Google/Outlook e importación de fotos en iOS. `README.md` ya los pospone, y no conviene anunciarlos en la ficha.
@@ -142,7 +142,7 @@ Público definido en `README.md`: estudiantes y jóvenes profesionales con mucha
 | **Semanas 2–3** | Reportar respuesta; cuenta de revisión; quitar GoogleSignIn; alinear nombres de la web; crear la app en App Store Connect con el nombre de la sección 4; privacidad, edad, notas y capturas | Build candidato en TestFlight |
 | **Semana 3** | TestFlight externo con 10–20 personas del público objetivo (revisión beta de Apple incluida) | Errores reales y primeras opiniones |
 | **Semana 4** | Enviar a revisión. Si rechazan, responder en el Centro de Resoluciones citando la regla | Focus publicado |
-| **1.1 (enero–febrero)** | Recordatorios en tareas; Siri y App Intents; escribir en Calendario; suscripción Plus | Retención y primeros ingresos |
+| **1.1 (enero–febrero)** | Recordatorios en tareas; Siri y App Intents; suscripción Plus | Retención y primeros ingresos |
 
 ---
 

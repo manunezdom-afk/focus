@@ -1,7 +1,7 @@
 import Foundation
 
-/// Otra app de la persona que Focus puede leer para ayudarla mejor. Focus solo lee: nunca
-/// crea, cambia ni borra nada ahí.
+/// Otra app de la persona que Focus puede leer para ayudarla mejor. Focus solo lee: nunca crea, cambia ni borra nada ahí.
+/// La excepción es el calendario del iPhone: si la persona elige uno, Focus copia ahí lo suyo (`CalendarCopies`).
 enum Connector: String, Codable, CaseIterable, Identifiable, Hashable {
     /// Los calendarios que ya están en el iPhone, con sus cuentas de Google, Outlook o iCloud.
     case calendar
@@ -133,6 +133,8 @@ struct ConnectedItem: Identifiable, Hashable {
 
     /// Un correo y una página tienen fecha, pero no vencen.
     var isTask: Bool { source == .reminders || source == .todoist }
+    /// Su fecha es de un día por venir. Del calendario llega aquí solo lo que dura todo el día.
+    var isAhead: Bool { isTask || source == .calendar }
 }
 
 /// Lo que se le manda al asistente con un mensaje: solo lo que viene al caso.
@@ -173,7 +175,7 @@ struct ConnectedContext: Encodable, Equatable {
             if a != b {
                 // Lo que llegó, de lo más nuevo a lo más viejo. Lo que vence, desde hoy hacia los dos lados:
                 // si no, una lista de atrasados deja fuera lo de hoy.
-                guard left.item.isTask || right.item.isTask else { return (a ?? .distantPast) > (b ?? .distantPast) }
+                guard left.item.isAhead || right.item.isAhead else { return (a ?? .distantPast) > (b ?? .distantPast) }
                 let near = ConnectedQuestion.distance(a, now, calendar), far = ConnectedQuestion.distance(b, now, calendar)
                 return near != far ? near < far : (a ?? .distantFuture) < (b ?? .distantFuture)
             }
@@ -249,7 +251,8 @@ struct ConnectedQuestion {
             if title.contains(where: { Self.alike($0, word) }) { score += 6 } else if rest.contains(where: { Self.alike($0, word) }) { score += 3 }
         }
         if mentions.contains(item.source) { score += 5 }
-        guard item.isTask else { return score }
+        // Un feriado o un retiro va solo si pregunta por sus días: no acompaña a cada mensaje.
+        guard item.isTask || item.source == .calendar && (asksForPlans || mentions.contains(.calendar)) else { return score }
         if let due = item.date, namesMonth(of: due, calendar) { score += 5 }
         // Lo que venció hace meses y nadie marcó no es urgente: es ruido. Solo va si lo nombran.
         let near = item.date.map { calendar.days(from: now, to: $0) }
@@ -294,7 +297,8 @@ struct ConnectedQuestion {
     /// Si vale la pena esperar a que se lea esta app antes de contestar.
     func couldUse(_ connector: Connector) -> Bool {
         if mentions.contains(connector) { return true }
-        guard mentions.isEmpty else { return false }
+        // «¿Qué tengo mañana en el calendario?» también espera a las tareas: nombrarlo no deja fuera a las demás.
+        guard mentions.subtracting([.calendar]).isEmpty else { return false }
         return connector == .gmail || connector == .google ? false : asksForPlans
     }
 
@@ -333,6 +337,7 @@ struct ConnectedQuestion {
         if has("todoist") { found.insert(.todoist) }
         if has("notion|mis (?:apuntes|notas|paginas|documentos)|(?:anote|escribi|apunte) (?:en|sobre)") { found.insert(.notion) }
         if has("gmail|correos?|e-?mails?|bandeja de entrada") { found.insert(.gmail) }
+        if has("calendario|feriados?|festivos?") { found.insert(.calendar) }
         return found
     }
 

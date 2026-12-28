@@ -120,6 +120,42 @@ class FocusUITestCase: XCTestCase {
         XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 20), "No volvió a Ajustes", line: line)
     }
 
+    /// Lo que Focus ofrece o cuenta en Hoy parte cerrado en una línea: la abre y espera a que se vea lo de adentro.
+    @discardableResult
+    func openLine(_ id: String, in app: XCUIApplication, line: UInt = #line) -> XCUIElement {
+        let heading = app.buttons["\(id).line"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 20), "Falta \(id)\n" + app.debugDescription, line: line)
+        // En un iPhone chico puede quedar detrás de la barra de escribir.
+        for _ in 0..<6 where heading.exists && heading.frame.maxY > app.textViews["capture.input"].frame.minY - 20 { scroll(app); Thread.sleep(forTimeInterval: 0.5) }
+        for _ in 0..<3 where heading.value as? String != "Abierto" {
+            heading.tap()
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Abierto'"), object: heading)], timeout: 8)
+        }
+        XCTAssertEqual(heading.value as? String, "Abierto", id, line: line)
+        // Un toque mientras la lista todavía se mueve solo la detiene.
+        Thread.sleep(forTimeInterval: 0.6)
+        return heading
+    }
+
+    /// Desde la portada de Focus, la página de una de las cosas que lleva: «errands», «findings», «birthdays», «goals» o «topics».
+    func openDoor(_ page: String, titled title: String, in app: XCUIApplication, line: UInt = #line) {
+        let door = app.buttons["desk.door.\(page)"]
+        XCTAssertTrue(door.waitForExistence(timeout: 20), "Falta \(page)\n" + app.debugDescription, line: line)
+        for _ in 0..<8 where door.frame.maxY > app.textViews["nova.input"].frame.minY - 60 { scroll(app) }
+        Thread.sleep(forTimeInterval: 0.6)
+        door.tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 20), app.debugDescription, line: line)
+        // La portada sigue a la vista mientras la página entra.
+        Thread.sleep(forTimeInterval: 0.6)
+    }
+
+    /// Vuelve de una de esas páginas a la portada.
+    func backToDesk(in app: XCUIApplication, line: UInt = #line) {
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "desk.title").firstMatch.waitForExistence(timeout: 20), "No volvió a la portada", line: line)
+        Thread.sleep(forTimeInterval: 0.6)
+    }
+
     /// Pasa las páginas de las novedades hasta que aparece algo.
     func turnNews(to id: String, in app: XCUIApplication, line: UInt = #line) {
         let wanted = app.descendants(matching: .any).matching(identifier: id).firstMatch, next = app.buttons["news.next"]
@@ -267,9 +303,14 @@ final class FocusCoreFlowTests: FocusUITestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--day-note-preview"]
         app.launch()
-        let text = app.staticTexts["daynote.text"]
+        // En Hoy parte en una línea, con el comienzo a la vista: no tapa el día.
+        let text = app.buttons["daynote.line"]
         XCTAssertTrue(text.waitForExistence(timeout: 15))
+        XCTAssertTrue(text.label.contains("Focus te escribió"), text.label)
+        XCTAssertFalse(app.buttons["daynote.reply"].exists)
         XCTAssertFalse(app.staticTexts["capture.result"].exists)
+        screenshot("Mensaje de Focus en Hoy, en una línea")
+        openLine("daynote", in: app)
         // Lo que averiguó en internet va con su página, en Hoy y en la conversación.
         XCTAssertTrue(element("daynote.source").exists)
         screenshot("Mensaje con su fuente en Hoy")
@@ -286,6 +327,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--day-note-preview"]
         app.launch()
+        openLine("daynote", in: app)
         let less = element("daynote.less")
         XCTAssertTrue(less.waitForExistence(timeout: 20))
         screenshot("Opinar 1: el mensaje en Hoy")
@@ -412,9 +454,10 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=empty", "--birthday-preview=0", "--nova-preview-flow"]
         app.launch()
-        XCTAssertTrue(element("today.birthday").waitForExistence(timeout: 20))
-        XCTAssertTrue(element("today.birthday").label.hasPrefix("Hoy cumple años Ana"))
+        XCTAssertTrue(element("today.birthday.line").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("today.birthday.line").label.hasPrefix("Hoy cumple años Ana"), element("today.birthday.line").label)
         screenshot("Cumpleaños 5: el mismo día, sin nada en la agenda")
+        openLine("today.birthday", in: app)
         element("today.birthday.ask").tap()
         let asked = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ayúdame a escribirle un saludo de cumpleaños a Ana, mi hermana'")).firstMatch
         XCTAssertTrue(asked.waitForExistence(timeout: 20), app.debugDescription)
@@ -482,16 +525,32 @@ final class FocusCoreFlowTests: FocusUITestCase {
         // Hoy recibe con los primeros pasos, sin datos de ejemplo guardados.
         XCTAssertTrue(element("today.firstSteps").waitForExistence(timeout: 20))
         XCTAssertTrue(element("today.greeting").label.hasSuffix(", Valentina"))
-        XCTAssertEqual(element("today.firstSteps.name").value as? String, "Hecho")
-        XCTAssertEqual(element("today.firstSteps.calendar").value as? String, "Pendiente")
+        // Se ve solo el que sigue. Lo que ya contestó en la bienvenida cuenta como hecho.
+        XCTAssertFalse(element("today.firstSteps.name").exists)
+        XCTAssertFalse(element("today.firstSteps.calendar").exists)
         XCTAssertTrue(element("today.empty.newTask").exists)
         XCTAssertTrue(element("today.empty.newEvent").exists)
         XCTAssertFalse(app.buttons["today.advice.enable"].exists)
         screenshot("Hoy con primeros pasos")
+        showAllSteps()
+        XCTAssertEqual(element("today.firstSteps.name").value as? String, "Hecho")
+        XCTAssertEqual(element("today.firstSteps.calendar").value as? String, "Pendiente")
+        screenshot("Hoy con todos los primeros pasos")
         tab("Tareas")
         XCTAssertTrue(app.staticTexts["Todo en orden"].waitForExistence(timeout: 20))
         tab("Agenda")
         XCTAssertFalse(inHome("Fútbol").exists, "Los ejemplos de la bienvenida no se guardan")
+    }
+
+    /// De los primeros pasos se ve el que sigue: los demás, a un toque.
+    private func showAllSteps(line: UInt = #line) {
+        let all = element("today.firstSteps.all")
+        XCTAssertTrue(all.waitForExistence(timeout: 20), app.debugDescription, line: line)
+        bringAboveTheBar(all)
+        all.tap()
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Ver solo el que sigue'"), object: all)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 20), .completed, line: line)
+        Thread.sleep(forTimeInterval: 0.6)
     }
 
     /// En un iPhone chico «Crear evento» se partía en dos y quedaba más alto que «Crear tarea».
@@ -530,8 +589,12 @@ final class FocusCoreFlowTests: FocusUITestCase {
         screenshot("Primeros pasos sin cuenta")
         // Sin cuenta no se ofrecen frases para el asistente: se crea a mano.
         XCTAssertFalse(element("today.firstSteps.example.0").exists)
-        XCTAssertTrue(element("today.firstSteps.account.action").exists)
+        XCTAssertFalse(element("today.firstSteps.account.action").exists, "Uno a la vez")
         XCTAssertEqual(app.buttons.matching(identifier: "today.empty.newTask").count, 1, "Los botones no se repiten debajo")
+        showAllSteps()
+        XCTAssertTrue(element("today.firstSteps.account.action").exists)
+        screenshot("Primeros pasos sin cuenta, todos")
+        bringAboveTheBar(element("today.empty.newTask"))
         element("today.empty.newTask").tap()
         let field = element("task.title")
         XCTAssertTrue(field.waitForExistence(timeout: 20))
@@ -558,8 +621,10 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.launch()
         let example = element("today.firstSteps.example.0")
         XCTAssertTrue(example.waitForExistence(timeout: 20))
-        XCTAssertFalse(element("today.firstSteps.account.action").exists, "Con cuenta, crearla no es un paso")
         screenshot("Primeros pasos con cuenta")
+        showAllSteps()
+        XCTAssertFalse(element("today.firstSteps.account.action").exists, "Con cuenta, crearla no es un paso")
+        bringAboveTheBar(example)
         example.tap()
         let input = element("capture.input")
         let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Mañana tengo fútbol a las 8 de la noche"),
@@ -1069,6 +1134,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--first-steps=account"]
         app.launch()
         XCTAssertTrue(element("today.firstSteps").waitForExistence(timeout: 20))
+        showAllSteps()
         let connect = element("today.firstSteps.calendar.action")
         XCTAssertTrue(connect.waitForExistence(timeout: 20))
         bringAboveTheBar(connect)

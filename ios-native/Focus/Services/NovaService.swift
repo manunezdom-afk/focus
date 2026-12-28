@@ -973,7 +973,8 @@ private struct BackendTaskDTO: Encodable {
         self.id = task.id.uuidString
         self.label = task.title
         self.priority = task.priority.backendLabel
-        self.category = task.category.backendLabel
+        // Sin fecha no es de hoy: el asistente contaba como «de hoy» lo que nadie había fechado.
+        self.category = (task.dueDate == nil && task.category == .hoy ? TaskCategory.algunDia : task.category).backendLabel
         self.done = task.done
         self.date = task.dueDate.map(NovaTimeFormatter.formatISODate)
         self.time = task.dueTime.map(NovaTimeFormatter.formatHourMinute)

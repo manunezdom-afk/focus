@@ -670,7 +670,7 @@ struct DateRow<Choice: View>: View {
 
 /// Dos cosas, una a cada lado; si no caben, la primera arriba de la otra. Son las mismas vistas de las dos formas: un
 /// calendario abierto no se cierra si cambia el ancho de lo elegido.
-private struct BesideOrAbove: Layout {
+struct BesideOrAbove: Layout {
     private static let gap: CGFloat = 12, lift: CGFloat = 6
 
     private func areBeside(_ width: CGFloat, _ parts: Subviews) -> Bool {
@@ -795,6 +795,7 @@ struct ChoiceRow<Value: Hashable>: View {
     @Binding private var selection: Value
     private let label: (Value) -> String
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var isTall = false
 
     init(_ name: String, detail: String? = nil, _ values: [Value], selection: Binding<Value>, label: @escaping (Value) -> String) {
         self.name = name
@@ -820,7 +821,12 @@ struct ChoiceRow<Value: Hashable>: View {
                 }
                 .contentShape(Rectangle())
             }
-        } else { picker.pickerStyle(.menu) }
+        } else {
+            picker.pickerStyle(.menu)
+                .onGeometryChange(for: Bool.self) { $0.size.height > 52 } action: { isTall = $0 }
+                // Un valor largo no cabe al lado: el iPhone lo pone debajo y deja el nombre pegado al borde.
+                .padding(.vertical, isTall ? 8 : 0)
+        }
     }
 
     private var picker: some View {
@@ -856,7 +862,7 @@ extension View {
 struct EmptyStateView: View {
     let symbol: String
     let title: String
-    let message: String
+    var message: String? = nil
     var actionLabel: String? = nil
     var action: (() -> Void)? = nil
     /// Keeps an optional Nova symbol while using the same native button style.
@@ -873,9 +879,11 @@ struct EmptyStateView: View {
                 Text(title)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Theme.Colors.textPrimary)
-                Text(message)
-                    .font(.body)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                if let message {
+                    Text(message)
+                        .font(.body)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
             }
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
@@ -1656,6 +1664,30 @@ struct ActivityNote: View {
     }
 }
 
+/// Lo que dura todo el día: una línea, sin tarjeta. `isShort` (en Hoy): si hay más de una, cuántas más.
+struct AllDayLine: View {
+    let events: [FocusEvent]
+    var isShort = false
+
+    /// «Todo el día: Retiro de equipo y 2 más».
+    static func text(_ events: [FocusEvent]) -> String {
+        guard let first = events.first else { return "" }
+        return "Todo el día: \(first.title)" + (events.count > 1 ? " y \(events.count - 1) más" : "")
+    }
+
+    var body: some View {
+        if isShort { line(Self.text(events)) } else { ForEach(events) { line("Todo el día: \($0.title)") } }
+    }
+
+    private func line(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "sun.horizon").font(.footnote).foregroundStyle(Theme.Colors.focusAccent).leavesRoomForWords().accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary).multilineTextAlignment(.leading)
+    }
+}
+
 // MARK: - Link de un evento
 
 /// Entra a la videollamada con un toque, como el botón del Calendario del iPhone.
@@ -1691,43 +1723,22 @@ struct EventLinkButton: View {
 /// explica y se pregunta una vez. Después se cambia en Ajustes.
 struct CalendarUseQuestion: View {
     @EnvironmentObject private var store: FocusDataStore
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var fold: Fold?
 
-    static let title = "¿El asistente también usa tu calendario?"
+    static let title = "¿El asistente usa tu calendario?"
     static let detail = "Ya ves los eventos de tu iPhone en Focus. Si lo permites, puedes pedirle «mueve la reunión de las 11» o preguntarle a qué hora te desocupas."
     static let footnote = "Cuando le escribes, el título, el día y la hora de tus próximos eventos se envían a OpenAI; si preguntas por algo que ya pasó, también los de eventos anteriores que sirvan para responderte. Tu Calendario del iPhone no se modifica."
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(Self.title, systemImage: "calendar")
-                .font(.subheadline.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-            Text(Self.detail)
-                .font(.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(Self.footnote)
-                .font(.footnote)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
-            layout {
-                Button { store.updateSettings { $0.assistantUsesCalendar = true } } label: { Text("Sí, que lo use").focusTapTarget() }
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityIdentifier("calendarUse.allow")
-                Button { store.updateSettings { $0.assistantUsesCalendar = false } } label: { Text("Solo mostrarlo").focusTapTarget() }
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .accessibilityIdentifier("calendarUse.deny")
+        OfferPanel(title: Self.title, detail: Self.detail, identifier: "calendarUse", fold: fold) {
+            Image(systemName: "calendar")
+        } content: {
+            OfferColumn {
+                Text(Self.footnote).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                OfferActions(main: .init(title: "Sí, que lo use", identifier: "calendarUse.allow") { store.updateSettings { $0.assistantUsesCalendar = true } },
+                             other: .init(title: "Solo mostrarlo", identifier: "calendarUse.deny") { store.updateSettings { $0.assistantUsesCalendar = false } })
             }
-            .buttonStyle(.borderless)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .focusPanel()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("calendarUse")
     }
 }
 
@@ -1815,51 +1826,33 @@ struct GuestDataOffer: View {
     let count: Int
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     static func title(_ count: Int) -> String {
         count == 1 ? "Hay 1 cosa guardada en este iPhone" : "Hay \(count) cosas guardadas en este iPhone"
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(Self.title(count), systemImage: "tray.and.arrow.down")
-                .font(.subheadline.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-            Text(count == 1 ? "Se anotó sin entrar a ninguna cuenta. ¿La añades a la tuya?"
-                 : "Se anotaron sin entrar a ninguna cuenta. ¿Las añades a la tuya?")
-                .font(.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
-            layout {
-                Button {
-                    let one = count == 1
-                    if store.importGuestDataIntoCurrentAccount(onlyOffered: true) {
-                        toast.show(.success(one ? "Ya está en tu cuenta. Mírala en Tareas o en Agenda."
-                                            : "Ya están en tu cuenta. Míralas en Tareas y en Agenda."))
-                    } else {
-                        toast.show(.warning(store.localSaveError ?? "No pude añadirlas. Inténtalo de nuevo."))
-                    }
-                } label: { Text("Añadir a mi cuenta").focusTapTarget() }
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityIdentifier("today.guest.add")
-                Button {
-                    store.declineGuestOffer()
-                    toast.show(.info("Quedan en Ajustes › Tu cuenta"))
-                } label: { Text("Ahora no").focusTapTarget() }
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .accessibilityIdentifier("today.guest.dismiss")
+        OfferPanel(title: Self.title(count),
+                   detail: count == 1 ? "Se anotó sin entrar a ninguna cuenta. ¿La añades a la tuya?" : "Se anotaron sin entrar a ninguna cuenta. ¿Las añades a la tuya?",
+                   identifier: "today.guest") {
+            Image(systemName: "tray.and.arrow.down")
+        } content: {
+            OfferColumn {
+                OfferActions(main: .init(title: "Añadir a mi cuenta", identifier: "today.guest.add", act: add),
+                             other: .init(title: "Ahora no", identifier: "today.guest.dismiss") {
+                                 store.declineGuestOffer()
+                                 toast.show(.info("Quedan en Ajustes › Tu cuenta"))
+                             })
             }
-            .buttonStyle(.borderless)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .focusPanel()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("today.guest")
+    }
+
+    private func add() {
+        let one = count == 1
+        guard store.importGuestDataIntoCurrentAccount(onlyOffered: true) else {
+            return toast.show(.warning(store.localSaveError ?? "No pude añadirlas. Inténtalo de nuevo."))
+        }
+        toast.show(.success(one ? "Ya está en tu cuenta. Mírala en Tareas o en Agenda." : "Ya están en tu cuenta. Míralas en Tareas y en Agenda."))
     }
 }
 

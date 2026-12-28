@@ -8,6 +8,8 @@ import UIKit
 /// cuenta configurada en Ajustes de iOS) dentro de Mi Día y Calendario y nunca
 /// escribe en ellos. Si la persona cambia uno en Focus, pasa a ser un evento de
 /// Focus (`FocusDataStore.updateEvent`) y el original deja de mostrarse aquí.
+/// Lo único que Focus escribe en un calendario son sus propias copias, y lo hace
+/// `CalendarCopier`.
 ///
 /// Contrato de seguridad con el sync: `SupabaseSyncService` lee
 /// `store.events`; los eventos del sistema viven en `store.systemEvents` —
@@ -63,39 +65,65 @@ final class SystemCalendarService {
     }
 
     /// Eventos del sistema en la ventana [start, end), mapeados a
-    /// `FocusEvent` con `source: .apple`. Excluye:
-    /// - all-day (el timeline de Focus es horario; un all-day como bloque
-    ///   00:00–24:00 taparía el día entero),
-    /// - calendarios de cumpleaños (ruido que iOS ya muestra a su manera).
+    /// `FocusEvent` con `source: .apple`. Van aparte los que duran todo el día: el
+    /// timeline de Focus es horario, y un bloque 00:00–24:00 lo taparía entero.
+    /// No salen los calendarios de cumpleaños (ruido que iOS ya muestra a su
+    /// manera), lo cancelado ni las invitaciones que la persona rechazó.
     ///
     /// `owner`: la cuenta abierta. Un evento que se cambia en Focus conserva su
     /// id, y en la nube ese id no puede repetirse entre dos cuentas.
-    func events(from start: Date, to end: Date, owner: UUID?) -> [FocusEvent] {
-        guard isAuthorized else { return [] }
+    /// `hiding`: los códigos de lo que Focus copió ahí. Ya se ve como suyo.
+    func events(from start: Date, to end: Date, owner: UUID?, hiding copies: Set<String> = []) -> (timed: [FocusEvent], allDay: [FocusEvent]) {
+        guard isAuthorized else { return ([], []) }
         let predicate = eventStore.predicateForEvents(
             withStart: start, end: end, calendars: nil
         )
         // La misma actividad puede venir de dos calendarios (dos cuentas, o
         // una copia suscrita): se muestra una sola vez.
         var seen = Set<String>()
-        return eventStore.events(matching: predicate)
-            .filter { !$0.isAllDay && $0.calendar?.type != .birthday }
-            .compactMap { Self.mapToFocusEvent($0, owner: owner) }
-            .filter { seen.insert($0.calendarDuplicateKey).inserted }
+        let found = eventStore.events(matching: predicate)
+            .filter { $0.calendar?.type != .birthday && !Self.isOff($0) && !Self.isCopy($0, among: copies) }
+        func mapped(allDay: Bool) -> [FocusEvent] {
+            found.filter { $0.isAllDay == allDay }.compactMap { Self.mapToFocusEvent($0, owner: owner) }.filter { seen.insert($0.calendarDuplicateKey).inserted }
+        }
+        return (mapped(allDay: false), mapped(allDay: true))
     }
+
+    private static func answer(_ event: EKEvent) -> EKParticipantStatus? {
+        event.hasAttendees ? event.attendees?.first(where: \.isCurrentUser)?.participantStatus : nil
+    }
+
+    /// Lo cancelaron, o dijo que no iba.
+    private static func isOff(_ event: EKEvent) -> Bool { event.status == .canceled || answer(event) == .declined }
 
     /// Lo que ya pasó, para «¿cuándo fue la última vez que…?». Incluye lo que dura todo el día. Se lee
     /// aparte: varios años de calendario toman un momento y la app no se puede detener.
-    func pastEvents(from start: Date, to end: Date) async -> [PastEvent] {
+    func pastEvents(from start: Date, to end: Date, hiding copies: Set<String> = []) async -> [PastEvent] {
         guard isAuthorized else { return [] }
         return await Task.detached(priority: .userInitiated) {
             let store = EKEventStore()
             return store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil)).compactMap { event in
                 let title = (event.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !title.isEmpty, let begins = event.startDate, begins < end, event.calendar?.type != .birthday else { return nil }
+                guard !title.isEmpty, let begins = event.startDate, begins < end, event.calendar?.type != .birthday, !Self.isCopy(event, among: copies) else { return nil }
                 return PastEvent(title: title, detail: event.location, start: begins, hasTime: !event.isAllDay, source: .calendar)
             }
         }.value
+    }
+
+    nonisolated private static func isCopy(_ event: EKEvent, among copies: Set<String>) -> Bool {
+        !copies.isEmpty && event.hasNotes && CalendarCopies.code(in: event.notes).map(copies.contains) == true
+    }
+
+    /// Dónde se puede copiar: los calendarios que dejan agregar eventos. Con más de una cuenta se dice de cuál es cada uno.
+    func writableCalendars() -> [CalendarCopies.Target] {
+        guard isAuthorized else { return [] }
+        let calendars = eventStore.calendars(for: .event).filter { $0.allowsContentModifications && $0.type != .birthday && $0.type != .subscription }
+        let hasSeveralAccounts = Set(calendars.compactMap { $0.source?.sourceIdentifier }).count > 1
+        return calendars.map { calendar in
+            let account = hasSeveralAccounts ? calendar.source?.title ?? "" : ""
+            return CalendarCopies.Target(id: calendar.calendarIdentifier, name: [calendar.title, account].filter { !$0.isEmpty }.joined(separator: " · "))
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     // MARK: - Mapeo
@@ -129,6 +157,7 @@ final class SystemCalendarService {
             externalEventId: occurrence,
             url: ek.url?.absoluteString
         )
+        if answer(ek) == .pending { mapped.awaitsReply = true }
         if let color = ek.calendar?.cgColor {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             if UIColor(cgColor: color).getRed(&r, green: &g, blue: &b, alpha: &a), a > 0.1 {

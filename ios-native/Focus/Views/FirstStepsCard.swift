@@ -2,9 +2,8 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-/// Lista de primeros pasos en Hoy. Enseña haciendo: cada paso es una acción
-/// real de un toque y se tacha cuando de verdad ocurrió. Lo que la persona ya
-/// contestó en la bienvenida (su nombre, su calendario) aparece tachado.
+/// Los primeros pasos, en Hoy. Enseña haciendo: cada paso es una acción real de un toque y se tacha cuando de verdad ocurrió. Lo
+/// que la persona ya contestó en la bienvenida (su nombre, su calendario) cuenta como hecho. Se ve el que toca; los demás, a un toque.
 struct FirstStepsCard<ManualActions: View>: View {
     @EnvironmentObject private var store: FocusDataStore
     @Environment(\.focusSignIn) private var focusSignIn
@@ -24,90 +23,73 @@ struct FirstStepsCard<ManualActions: View>: View {
     /// Abre todo lo que hace Focus, con sus ejemplos.
     var onTour: () -> Void
     var onHide: () -> Void
-    /// «Crear tarea» y «Crear evento» de Hoy: mientras el primer paso está
-    /// pendiente viven dentro de la lista y no repetidos debajo.
+    let fold: Fold
+    /// «Crear tarea» y «Crear evento» de Hoy: quien no tiene cuenta los encuentra en el primer paso, y no repetidos debajo.
     @ViewBuilder var manualActions: () -> ManualActions
 
+    @State private var showsAll = false
     @State private var working: FirstSteps.Step?
     @State private var showCalendarDenied = false
     @State private var nameDraft = ""
     @FocusState private var nameFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            header
-            if steps.isComplete {
-                completion
-            } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(Array(steps.steps.enumerated()), id: \.element) { index, step in
-                        row(step, number: index + 1)
+        OfferPanel(title: steps.isComplete ? "Ya tienes lo esencial" : "Primeros pasos", detail: fold.isOpen ? nil : steps.next.map(title),
+                   aside: steps.isComplete ? nil : "\(steps.completedCount) de \(steps.steps.count)", identifier: "today.firstSteps", fold: fold) {
+            Image(systemName: steps.isComplete ? "checkmark.circle" : "checklist")
+        } content: {
+            VStack(alignment: .leading, spacing: 14) {
+                FocusDivider()
+                if steps.isComplete {
+                    Text("Escribe o dicta lo que tengas en mente cuando quieras. Focus se encarga de ponerlo en su lugar.")
+                        .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                } else {
+                    ForEach(Array(steps.steps.enumerated()).filter { showsAll || $0.element == steps.next }, id: \.element) { index, step in
+                        row(step, number: index + 1).transition(.asymmetric(insertion: .page(), removal: .givesItsPlace))
                     }
                 }
+                ways
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .focusPanel()
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: steps)
+        .geometryGroup()
         .alert("Permite el acceso al calendario", isPresented: $showCalendarDenied) {
             Button("Abrir Ajustes del iPhone", action: openSystemSettings)
             Button("Ahora no", role: .cancel) {}
         } message: {
-            Text("Focus solo lee los eventos de tu calendario para mostrarlos junto a los tuyos.")
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("today.firstSteps")
-    }
-
-    private var header: some View {
-        // Con la letra muy grande la cuenta va debajo: al lado, «Primeros» se partía en dos.
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
-        return HStack(alignment: .firstTextBaseline, spacing: 10) {
-            layout {
-                Text("Primeros pasos").focusSectionTitle()
-                    .accessibilityAddTraits(.isHeader)
-                TurningText("\(steps.completedCount) de \(steps.steps.count)")
-                    .font(.footnote.weight(.medium).monospacedDigit())
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .accessibilityLabel("\(steps.completedCount) de \(steps.steps.count) completados")
-                    .accessibilityIdentifier("today.firstSteps.progress")
-            }
-            Spacer(minLength: 8)
-            Button(action: onHide) {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .frame(width: 44, height: 32, alignment: .trailing)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Ocultar primeros pasos")
-            .accessibilityHint("Puedes verlos otra vez desde Ajustes, en Cómo funciona Focus")
-            .accessibilityIdentifier("today.firstSteps.hide")
+            Text("Focus muestra los eventos de tu calendario junto a los tuyos. No los modifica.")
         }
     }
 
-    private var completion: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Ya tienes lo esencial.", systemImage: "checkmark.circle.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.Colors.success)
-            Text("Escribe o dicta lo que tengas en mente cuando quieras. Focus se encarga de ponerlo en su lugar.")
-                .font(.footnote)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(action: onHide) { Text("Listo").focusTapTarget(minWidth: 44) }
-                .font(.subheadline.weight(.semibold))
-                .accessibilityIdentifier("today.firstSteps.finish")
+    /// Los demás pasos y dejar de verlos, o «Listo» cuando ya están todos.
+    private var ways: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 18))
+        return layout {
+            if steps.isComplete {
+                Button(action: onHide) { Text("Listo").focusTapTarget(minWidth: 44) }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("today.firstSteps.finish")
+            } else {
+                Button { withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.92)) { showsAll.toggle() } } label: {
+                    TurningText(showsAll ? "Ver solo el que sigue" : "Ver los demás pasos").multilineTextAlignment(.leading).focusTapTarget()
+                }
+                .font(.subheadline.weight(.medium))
+                .accessibilityIdentifier("today.firstSteps.all")
+                Button(action: onHide) { Text("Ocultar").focusTapTarget() }
+                    .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                    .accessibilityHint("Puedes verlos otra vez desde Ajustes, en Cómo funciona Focus")
+                    .accessibilityIdentifier("today.firstSteps.hide")
+            }
         }
+        .buttonStyle(.borderless)
+        // El aire hasta el texto de arriba ya lo trae el botón.
+        .padding(.top, -10)
     }
 
     // MARK: - Filas
 
-    /// Solo el siguiente paso se despliega con su explicación; los demás
-    /// quedan en una línea con su botón, para que la lista quepa en pantalla.
+    /// Solo el que sigue lleva su explicación; los demás van en una línea con su botón.
     private func row(_ step: FirstSteps.Step, number: Int) -> some View {
         let done = steps.isDone(step)
         let isNext = steps.next == step
@@ -141,8 +123,8 @@ struct FirstStepsCard<ManualActions: View>: View {
                     }
                 }
             }
-            // A todo el ancho de la tarjeta, para que «Crear evento» no se parta.
-            if isNext, step == .capture { EvenButtons(spacing: 10) { manualActions() } }
+            // A todo el ancho de la tarjeta, para que «Crear evento» no se parta. Con cuenta basta con escribirlo o dictarlo.
+            if isNext, step == .capture, !hasAccount { EvenButtons(spacing: 10) { manualActions() } }
             if isNext, step == .name { nameEntry }
         }
         .accessibilityElement(children: .contain)
