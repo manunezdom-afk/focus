@@ -35,6 +35,21 @@ const QUESTIONS = {
   'la letra es muy chica, ¿cómo la agrando?': /Tamaño del texto/,
   'No entiendo mucho cómo funciona esta app, ¿me explicas?': /Cómo funciona Focus/,
   '¿para qué sirve esta app?': /En simple/,
+  'no sé usar esto': /En simple/,
+  '¿cómo sé si me vas a avisar?': /10 minutos antes y a la hora/,
+  '¿por qué no me avisaste de la reunión?': /Avisos/,
+  'porque me mandas tantos mensajes': /Cuándo te escribe/,
+  '¿qué es eso de Encargos?': /en internet/,
+  '¿para qué sirve la pestaña Focus?': /para que decida/,
+  '¿qué significa «Lo importante»?': /prioridad alta/,
+  '¿por qué no aparece en Hoy la tarea de comprar pintura?': /Sin fecha/,
+  '¿dónde queda lo que te digo?': /Lo conversado/,
+  '¿quién puede ver lo que te escribo?': /Privacidad/,
+  '¿es seguro contarte cosas?': /Privacidad/,
+  'me aparecen muchas cosas en la pantalla, me satura, ¿cómo lo dejo más simple?': /una sola cosa/,
+  'la app me marea': /una sola cosa/,
+  '¿funciona sin internet?': /a mano/,
+  '¿qué es eso que sale en la pantalla bloqueada?': /Mostrar lo de ahora/,
 }
 
 test('cada pregunta sobre la app trae lo que hay de verdad', () => {
@@ -44,19 +59,22 @@ test('cada pregunta sobre la app trae lo que hay de verdad', () => {
 test('lo demás sigue como estaba: ni la vida ni los pedidos preguntan por la app', () => {
   for (const message of ['¿puedo mover la reunión a las 5?', '¿puedes recordarme comprar pan?', '¿cómo hago una tortilla?', '¿dónde queda el teatro?', '¿cómo va mi semana?', 'avísame media hora antes',
     'mañana tengo reunión a las 4', '¿qué tengo hoy?', 'borra la reunión de mañana', 'no puedo ir a la reunión del jueves', '¿cómo le digo a mi jefe que no puedo ir?', '¿cómo saco una mancha de vino?',
-    'no entiendo la materia de la prueba', '¿cómo bajo de peso?', '¿dónde es mi reunión de mañana?', 'explícame la fotosíntesis', '¿puedo dejar la tarea para mañana?', 'no encuentro mis llaves']) assert.equal(guideNote(message, BUILD), '', message)
+    'no entiendo la materia de la prueba', '¿cómo bajo de peso?', '¿dónde es mi reunión de mañana?', 'explícame la fotosíntesis', '¿puedo dejar la tarea para mañana?', 'no encuentro mis llaves',
+    'cuando llegue a la casa avísame que saque la ropa', 'me satura el trabajo', '¿alguien cumple años mañana?', 'no puedo ir porque tengo reunión, avísale a Ana', '¿quién viene a la reunión?', 'tengo demasiadas cosas que hacer',
+    '¿por qué me siento cansado?', 'quiero una vida más simple']) assert.equal(guideNote(message, BUILD), '', message)
 })
 test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una versión no tiene se dice', () => {
   const copying = '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?'
   for (const build of [null, undefined, 98]) assert.equal(guideNote(copying, build), '')
   assert.doesNotMatch(about(copying, 101), /Copiar en/)
   assert.match(about(copying, 101), /próxima actualización/)
+  assert.doesNotMatch(about('la app me marea', 101), /una sola cosa/)
 })
 test('los nombres entre «» son los que se leen en la app', () => {
   const files = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(new URL(`${entry.name}/`, directory)) : entry.name.endsWith('.swift') ? [new URL(entry.name, directory)] : [])
   const app = files(new URL('../ios-native/Focus/', import.meta.url)).map(file => readFileSync(file, 'utf8')).join('\n')
   // Del propio iPhone, o ejemplos de lo que la persona puede decir.
-  const others = new Set(['+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'yoga todos los martes a las 7'])
+  const others = new Set(['+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'yoga todos los martes a las 7', 'me pides algo, lo busco y te aviso'])
   const names = new Set(Object.keys(QUESTIONS).concat('¿cuándo es el cumpleaños de Ana y dónde lo veo?', '¿cómo te digo un lugar?', '¿cómo te pido vacaciones?', '¿cómo hago una sesión de foco?', '¿dónde veo la privacidad?', '¿dónde veo las novedades?', '¿dónde veo la agenda?', '¿cómo hago para que hables más formal?')
     .flatMap(message => guideFor(message, BUILD)).flatMap(line => [...line.matchAll(/«([^»]+)»/g)].map(match => match[1])))
   assert.ok(names.size > 40, String(names.size))
