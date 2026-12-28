@@ -21,22 +21,24 @@ const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f
 const clean = (value, limit) => typeof value === 'string' ? value.replace(/\(?\[[^\]]*\]\([^)]*\)\)?/g, '').replace(/[*_`#]+/g, '').replace(/\s+/g, ' ').trim().slice(0, limit) : ''
 export const format = (name, properties) => ({ format: { type: 'json_schema', name, strict: true, schema: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties } } })
 
-const CHOOSE = `Antes de escribirle a la persona, elige UNA cosa que valga la pena averiguar en internet para ella: lo que buscaría si tuviera tiempo y le serviría para hacer o decidir algo en los próximos días.
+const CHOOSE = `Antes de escribirle a la persona, elige UNA cosa que valga la pena averiguar en internet para ella: un HECHO que no puede saber sin buscarlo y que cambia lo que va a hacer o decidir en los próximos días.
 
 En este orden:
-1. Algo que tiene por delante en agenda o tareas y que saldría mejor sabiendo más: un plan paso a paso, una técnica, cómo lo hace alguien con experiencia.
-2. Un paso concreto hacia lo que quiere lograr.
-3. Algo que pasa pronto en su ciudad y calza con un gusto suyo. Solo si sabes dónde vive.
+1. Lo que le falta saber de algo que tiene por delante en agenda o tareas: los requisitos, el costo o el plazo de un trámite, si abre ese día, si hay que reservar, cuánto cuesta y dónde se consigue.
+2. Algo que pasa pronto en su ciudad y calza con un gusto o una meta suya: un concierto, una feria, una función, una carrera, un taller. Solo si sabes dónde vive.
+3. Una fecha de afuera que le toca por lo que hace o quiere lograr: una inscripción, una convocatoria, un cierre.
 
+- NO averigües cómo hacer algo: ni planes, rutinas, técnicas, métodos, ejercicios, plantillas ni recomendaciones. Le parece obvio y no se manda, aunque tenga que ver con lo suyo.
 - Escríbela como una búsqueda concreta, con ciudad y fechas si importan.
-- PRIVACIDAD: la búsqueda no lleva nombres de personas, empresas donde trabaja, direcciones ni nada que la identifique o cuente su vida. «plan de 10 km para principiantes», no «plan para Ana, que trabaja en…».
+- PRIVACIDAD: la búsqueda no lleva nombres de personas, empresas donde trabaja, direcciones ni nada que la identifique o cuente su vida. «carreras de 10 km en enero en Valparaíso, inscripción y precio», no «carrera para Ana, que trabaja en…».
 - Nada de salud, lesiones, dinero, religión, política ni sexualidad.
-- No repitas el tema de algo en yaLeEscribiste. Si hay leSirvieron, busca ese tipo de ayuda; nada parecido a noLeSirvieron, y jamás un tema que no le interesa.
-- Busca lo que ella todavía no sabe: nada que cualquiera ya haría (tomar agua, llegar temprano, dormir bien, llevar ropa cómoda). Curiosidades, noticias y datos sueltos no sirven. Si no hay nada que de verdad le ayude, devuelve null.
+- No repitas el tema de algo en yaLeEscribiste. Nada parecido a noLeSirvieron, y jamás un tema que no le interesa.
+- Curiosidades, noticias y datos sueltos no sirven. Si nada de lo suyo depende de un hecho de afuera, devuelve null: es lo normal, no lo fuerces.
 - Lo que en loQueSabes dice «Tema que sigues» se averigua aparte: no elijas nada sobre eso.`
-const SEARCH = `Averigua en internet lo que se pide y devuelve hasta 3 hallazgos que alguien pueda usar hoy mismo sin abrir la página.
+const SEARCH = `Averigua en internet lo que se pide y devuelve hasta 3 hallazgos que alguien pueda usar sin abrir la página.
 
-- Cada hallazgo es concreto: qué hacer y cuánto, o qué pasa, qué día, a qué hora, dónde y si hay que pagar. Una o dos frases, sin rodeos, advertencias generales ni consejos que cualquiera ya conoce.
+- Cada hallazgo es un hecho que no se sabe sin buscarlo: algo que pasa, abre, cierra, cuesta, se exige o se consigue, con su nombre propio, y qué día, a qué hora, dónde y cuánto cuesta. Una o dos frases, sin rodeos ni advertencias generales.
+- En tipo va «hecho», o «consejo» si explica cómo hacer algo (un plan, una técnica, un método, una recomendación general). Los consejos no se usan: no los busques.
 - Solo lo que dice la página que citas. En url pon la dirección exacta de esa página y en sitio su nombre corto («Parque Cultural de Valparaíso»). Sin enlaces ni citas dentro del texto.
 - Si algo tiene fecha, comprueba que todavía no pasa. Sin fecha clara, descártalo.
 - Si pasa un día a una hora, no escribas en hallazgo ni el día ni la hora: van en fecha (AAAA-MM-DD) y en hora (HH:MM, 24 horas) tal como salen en la página, y en zona la zona horaria IANA de esa hora: la que diga la página («ET» es America/New_York) o, si no la dice, la del país para el que está escrita (realmadrid.com, Europe/Madrid). No conviertas nada. Si no hay hora, hora y zona van en null y el día se queda en hallazgo.
@@ -124,7 +126,8 @@ export const namesSomeone = (question, body) => peopleNamed(question, body).leng
 
 export function groundedFindings(data, topics = [], tz = 'UTC') {
   const { hallazgos } = JSON.parse(extractResponsesText(data))
-  return groundedIn(data, (Array.isArray(hallazgos) ? hallazgos : []).map(item => {
+  // Cómo hacer algo no es una noticia para ella: se descarta aunque la página sea buena.
+  return groundedIn(data, (Array.isArray(hallazgos) ? hallazgos : []).filter(item => item?.tipo !== 'consejo').map(item => {
     const when = herTime(item || {}, tz)
     const url = link(item?.url), site = clean(item?.sitio, 60)
     return { text: neutralizeSpanish(clean(item?.hallazgo, 500)), site: site && siteName(site, url), url, ...(when ? { when } : {}), ...(topics[item?.pregunta - 1] ? { topic: topics[item.pregunta - 1] } : {}) }
@@ -174,8 +177,8 @@ export async function researchDay({ body, context, country, systemPrompt, model,
       const lines = asks.map(item => item.topic ? followed(item.topic) : item.text)
       const found = spend(await send(16000, { max_output_tokens: 2200, max_tool_calls: MAX_SEARCHES + asks.length - 1, tool_choice: 'required', include: ['web_search_call.action.sources'],
         tools: [{ type: 'web_search', search_context_size: 'low', user_location: { type: 'approximate', ...(country ? { country } : {}), timezone: context.tz } }],
-        text: format('focus_day_findings', { hallazgos: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['pregunta', 'hallazgo', 'fecha', 'hora', 'zona', 'sitio', 'url'],
-          properties: { pregunta: { type: 'integer', enum: lines.map((_, index) => index + 1) }, hallazgo: { type: 'string' }, ...Object.fromEntries(['fecha', 'hora', 'zona'].map(name => [name, { type: ['string', 'null'] }])), sitio: { type: 'string' }, url: { type: 'string' } } } } }),
+        text: format('focus_day_findings', { hallazgos: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['pregunta', 'tipo', 'hallazgo', 'fecha', 'hora', 'zona', 'sitio', 'url'],
+          properties: { pregunta: { type: 'integer', enum: lines.map((_, index) => index + 1) }, tipo: { type: 'string', enum: ['hecho', 'consejo'] }, hallazgo: { type: 'string' }, ...Object.fromEntries(['fecha', 'hora', 'zona'].map(name => [name, { type: ['string', 'null'] }])), sitio: { type: 'string' }, url: { type: 'string' } } } } }),
         input: [{ role: 'developer', content: SEARCH }, { role: 'user', content: `Hoy es ${today}${country ? `, en ${countryName(country)}` : ''}. ${lines.length > 1 ? lines.map((text, index) => `${index + 1}. ${text}`).join('\n') : lines[0]}` }] }))
       asked = false
       findings = await withSureTimes(groundedFindings(found, asks.map(item => item.topic), context.tz), found, context.tz, confirm)

@@ -96,7 +96,10 @@ const canRemember = (memory, message) => {
 // Las dos expresiones de NovaService: anunciar un cambio y preguntar por uno hecho.
 const announces = /^(?:(?:listo[,.!]?|ya|hecho[,.!]?|te|lo|la)\s*)*(?:he\s+)?(?:cre[eé]|guard[eé]|agend[eé]|program[eé]|borr[eé]|elimin[eé]|actualic[eé]|complet[eé]|marqu[eé]|mov[ií]|a[nñ]ad[ií]|anot[eé]|dej[eé]|creado|guardado|agendado|eliminado|actualizado)(?![\p{L}\p{N}_])/iu
 const asksWhatWasDone = text => /\b(?:guard|agend|anot|cre|borr|elimin|cambi|mov|hic|pus|dej|registr|program|agreg|complet|record)(?:aste|iste)\b|\bqued(?:o|aron)\b|\besta(?:n)? (?:guardad|agendad|anotad|list)/.test(fold(text))
-export function clientText(text, message, recap = false) {
+// «Complete the sentence» es un ejercicio de inglés, pero la app lo leía como «completé» y botaba la frase.
+const drill = /(^|[.!?\n]\s*)complete(?=\s*:|\s+(?:the|each|these|this|with|using|in)\b)/gi
+export function clientText(raw, message, recap = false) {
+  const text = typeof raw === 'string' ? raw.replace(drill, '$1Fill in') : raw
   if (!text || recap && asksWhatWasDone(message)) return text
   const parts = String(text).match(/[^.!?\n]+(?:[.!?]+|\n|$)\s*/g) || []
   const kept = parts.filter(part => !announces.test(part.trim()))

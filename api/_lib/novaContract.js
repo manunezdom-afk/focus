@@ -14,7 +14,7 @@ import { connectedLoans, citesApp, sameThing, takenFrom } from './novaConnected.
 import { namedPlace } from './place.js'
 import { forgetsFirst, isTopicKey, topicIntent, topicValue, whichTopicChanges } from './topics.js'
 import { birthdayMemory, isBirthdayKey, mentionsBirthday } from './birthdays.js'
-import { dropsErrand, errandMemory, isErrandKey } from './errandAsk.js'
+import { dropsErrand, errandMemory, isErrandKey, owedErrand } from './errandAsk.js'
 import { endsMode, isModeKey, modeMemory } from './modeAsk.js'
 import { isSessionKey, sessionMemory, withoutTwin } from './sessionAsk.js'
 import { endSaid, firstDay, ofThose, onDays, repeatSaid, ruleChanges, saidRule } from './repeats.js'
@@ -109,10 +109,11 @@ const detailAddsWords = (title, detail) => {
 }
 const plainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const bounded = (value, max, allowEmpty = false) => typeof value === 'string' && value.length <= max && (allowEmpty || value.trim().length > 0)
-const pastClaim = /\b(?:guard[eé]|agend[eé]|cre[eé]|borr[eé]|elimin[eé]|mov[ií]|actualic[eé]|registr[eé]|complet[eé]|he (?:creado|guardado|borrado)|te (?:lo )?recordar[eé]|te (?:voy a |lo voy a )?recordar|te avisar[eé]|voy a avisarte)\b/i
+const pastClaim = /\b(?:guard[eé]|agend[eé]|cre[eé]|borr[eé]|elimin[eé]|mov[ií]|actualic[eé]|registr[eé]|he (?:creado|guardado|borrado|completado)|te (?:lo )?recordar[eé]|te (?:voy a |lo voy a )?recordar|te avisar[eé]|voy a avisarte)\b/i
 // «¿Quieres que lo agende?» ofrece; «lo agendé» afirma. Sin tildes se ven iguales.
 const offers = text => String(text || '').replace(/¿[^?]*\?/g, ' ').replace(/\b(?:que|para que|y)\s+(?:(?:te|me|se|lo|la|los|las)\s+)*(?:guarde|agende|cree|borre|elimine|actualice|registre|complete)\b/gi, ' ')
-export const claimsDone = text => pastClaim.test(norm(offers(text)))
+// «Complete: I have lived here…» es un ejercicio de inglés: ese verbo solo cuenta con su tilde.
+export const claimsDone = text => pastClaim.test(norm(offers(text))) || /\bcompleté(?!\p{L})/iu.test(offers(text))
 /** «Te avisaré a las 10:50», de algo que ya está en la agenda, no promete un cambio: eso avisa solo. Con los avisos apagados, solo «no te avisaré». */
 const besidesAlerts = (text, told) => norm(text).replace(new RegExp(`${told === 'on' || /apagad|activ|encend|enciend|permit/.test(norm(text)) ? '' : 'no '}\\b(?:te (?:l[oa] )?(?:avisare|recordare)|voy a (?:avisar|recordar)te(?:l[oa])?|te (?:l[oa] )?(?:voy a )?(?:avisar|recordar))\\b`, 'g'), ' ')
 const sentences = text => String(text || '').match(/[^.!?\n]+(?:[.!?]+|\n|$)\s*/g) || []
@@ -1298,7 +1299,7 @@ function spanFrom(time, text) {
 }
 /** Single, provider-independent gate. Returns a plan; persistence happens in Focus. */
 export function validateNovaPlan({ payload, userMessage = '', history = [], events = [], tasks = [],
-  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, tellsAlerts = null, connected = null } = {}) {
+  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, errands = false, tellsAlerts = null, connected = null } = {}) {
   const id = requestId || reqId || null
   const issues = []
   const doubts = new Set()
@@ -1329,6 +1330,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   // Lo leído en una foto se revisa siempre antes de guardar.
   if (isPhoto(userMessage) && payload.mode === 'chat_with_action' && payload.actions.every(action => /^create_/.test(action?.type))) payload = { ...payload, mode: 'proposal' }
   if (isPhoto(userMessage) && !pendingReview && !pendingProposal) payload = { ...payload, actions: photoActions(payload.actions) }
+  // Dice que lo busca, o aceptó que lo buscara, y no viene el encargo: se deja en camino igual.
+  const owed = errands && !isPhoto(userMessage) && !pendingProposal && !pendingReview && !payload.actions.some(action => isErrandKey(action?.memoryKey))
+    ? owedErrand({ message: userMessage, history, reply: payload.userConfirmationText, memories: known }) : null
+  if (owed) payload = { ...payload, mode: 'chat_with_action', needsClarification: false, clarificationQuestion: null, userConfirmationText: '', actions: [...payload.actions, owed] }
   if (sessions) payload = { ...payload, actions: withoutTwin(payload.actions) }
   if (places) payload = { ...payload, actions: withoutPlaceTwins(payload.actions) }
   const isLate = late && !pendingProposal && !pendingReview && !building && asksLate(userMessage, history)

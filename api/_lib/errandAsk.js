@@ -1,5 +1,7 @@
 // Cómo se deja un encargo conversando. La app lo guarda en su lista (Errands.swift), lo trabaja aparte
 // (errand.js) y avisa cuando está: aquí solo se entiende que lo pidió. Viaja con la clave «encargo_…».
+import { acceptedOffer, offerErrand, saysYes } from './offerAsk.js'
+
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 export const isErrandKey = key => /^encargo[_ ]/.test(norm(key))
 
@@ -11,13 +13,13 @@ const asks = new RegExp([
   String.raw`\b(?:cuanto (?:cuestan?|valen?|salen?|estan?)|donde (?:puedo |podria |conviene )?(?:compr(?:o|ar)|hay|venden|arriend[ao]n?|encuentro)|(?:los|las|el|la) mas barat[oa]s?|precios?|a que hora (?:abren?|cierran?)|(?:esta|estan) abiert[oa]s?)\b`,
   String.raw`\b(?:avis(?:a|ame|ar|arme|es)|dime|cuentame) (?:cuando|si|apenas|en cuanto)(?: \S+){0,6} (?:cambi|baj|sub|abr|sal|public|liber|suspend|cancel|agot|haya|vuelv|lleg)\w*\b`,
 ].join('|'))
-const accepts = /^\s*(?:si|sip|dale|ya|bueno|ok(?:ay)?|obvio|claro|porfa(?:vor)?|por favor|hazlo|busca(?:lo)?|me parece|perfecto)\b/
 /** «Tengo que ir a buscar a mi hermano», «lo paso a buscar a las 6»: es ir por alguien, no averiguar algo. */
 const withoutPickups = text => norm(text).replace(/\b(?:voy|vas|va|vamos|van|ir|iba|ire|fui|fue|pas(?:o|as|a|ar|amos|an|e|are)|salgo|salir|vengo|viene|vienen|venir|vengan|vaya|vayan)(?:me|lo|la|los|las)? (?:\w+ )?a (?:buscar|recoger)\w*/g, ' ')
 /** Focus le ofreció buscarlo y dijo que sí. */
 const accepted = (message, history) => {
   const last = history?.at?.(-1)
-  return last?.role === 'assistant' && /\b(?:busque|averigue|compare|cotice|te (?:lo |los |las )?busco|buscarte|averiguarte)\b[^?]*\?/.test(norm(last.content)) && String(message).length <= 160 && accepts.test(norm(message))
+  return saysYes(message) && last?.role === 'assistant' && (!!acceptedOffer(message, history)?.searches
+    || /\b(?:busque|averigue|compare|cotice|te (?:lo |los |las )?busco|buscarte|averiguarte)\b[^?]*\?/.test(norm(last.content)))
 }
 /** Lo último que escribió Focus es el dato que le falta para un encargo (`Errands.message`). */
 const awaitsAnswer = history => { const last = history?.at?.(-1); return last?.role === 'assistant' && /^\s*para seguir con tu encargo .{0,160}me falta un dato:/s.test(norm(last.content)) }
@@ -28,6 +30,20 @@ const completes = (message, history) => {
     && !/^\s*(?:si|no|dale|ya|ok(?:ay)?|bueno|gracias|no,? gracias)\W*$/.test(norm(message))
 }
 export const asksErrand = (message, history = []) => asks.test(withoutPickups(message)) || accepted(message, history) || awaitsAnswer(history) || completes(message, history)
+/** Focus acaba de decir que se encarga. */
+const promises = /\b(?:me encargo|(?:ya )?(?:l[oa]s? |te l[oa]s? )?(?:busco|averiguo|investigo)|voy a (?:buscar|averiguar|investigar|comparar|cotizar)\w*|(?:estoy|empiezo a|empece a) (?:busca|averigua|investiga)\w+|te aviso (?:cuando|apenas|en cuanto|con lo que))\b/
+/**
+ * «Me encargo de buscarlas y te aviso», sin el encargo, deja a la persona esperando algo que nadie está haciendo. Pasaba al
+ * contestar «sí» a lo que Focus ofreció. Se deja en camino con lo que aceptó, o con lo que pidió tal como lo dijo.
+ */
+export function owedErrand({ message, history = [], reply = '', memories = [] }) {
+  const value = offerErrand(message, history)
+    || (promises.test(norm(reply)) && !memories.some(line => isErrandKey(line)) && asks.test(withoutPickups(message)) ? String(message).replace(/\s+/g, ' ').trim() : null)
+  if (!value) return null
+  const topic = norm(value).match(/[a-z0-9ñ]{4,}/g)?.filter(word => !/^(?:busca\w*|averigu\w*|investig\w*|para|quiero|primera?|tienes|pendiente)$/.test(word)).slice(0, 3).join('_') || 'nuevo'
+  return { type: 'save_memory', title: '', subtitle: null, dateText: '', dateISO: null, time: null, durationMinutes: 0, category: 'otro', reminderOffsetMinutes: null, linkedToPreviousEvent: false,
+    confidence: 'high', sourceText: String(message), targetEventId: null, targetTaskId: null, done: null, priority: null, memoryKey: `encargo_${topic}`, memoryValue: value, memoryCategory: 'preference' }
+}
 /** «Cancela el encargo», «ya no busques el regalo», «deja de vigilar el partido». */
 export const dropsErrand = message => /\b(?:cancela|quita|borra|elimina|olvida|saca|deja de (?:buscar|vigilar|revisar|mirar|averiguar|avisarme)|ya no (?:busques|vigiles|revises|averigues|me avises|hace falta|quiero)|no (?:busques|sigas buscando|me avises))\b/.test(norm(message))
 
