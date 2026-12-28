@@ -5,6 +5,7 @@ import { validTimezone } from './dateContext.js'
 import { sanitizePendingProposal } from './novaPendingProposal.js'
 import { sanitizeConnected } from './novaConnected.js'
 import { sanitizePast } from './novaPast.js'
+import { sanitizeAlerts } from './alertsAsk.js'
 
 // One request budget shared by every provider. Only bounded, expected fields
 // reach a prompt; diagnostics never contain the user's input or provider body.
@@ -88,6 +89,8 @@ export function sanitizeNovaRequest(raw) {
     // Calendar capture does not need the address book or behavioral profile.
     contacts: [], profile: null, behavior: null, location: null,
   }
+  // En la web los avisos se configuran de otra forma: solo se cuenta lo de la app.
+  if (raw.alarms === true) result.alerts = sanitizeAlerts(raw)
   const connected = sanitizeConnected(links)
   if (connected) result.connected = connected
   const past = sanitizePast(before)

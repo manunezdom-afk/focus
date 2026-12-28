@@ -27,6 +27,7 @@ import { asksLate, lateForOneNote, lateNote } from './lateAsk.js'
 import { arrivalNote } from './arrival.js'
 import { choresNote } from './choresAsk.js'
 import { guideNote } from './guideAsk.js'
+import { alertsNote, alertsTold } from './alertsAsk.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
@@ -183,7 +184,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (body.places && !building && placeNote(body.message, live) || (body.sessions && !building ? sessionNote(body.message, known, live) : ''))
       + (route.complex ? NOVA_COMPLEX : '')
       + (isLate ? lateNote(body.message, live) : photo || building || body.pendingProposal || body.pendingReview ? '' : lateForOneNote(body.message) + arrivalNote(body.message) + (planningNow || knowing ? '' : choresNote(body.message)))
-      + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild))
+      + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE : '')
@@ -368,7 +369,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, ...(body.connected ? { connected: body.connected } : {}) }
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, tellsAlerts: alertsTold(body), ...(body.connected ? { connected: body.connected } : {}) }
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
       // muestra como propuesta, y nada se guarda sin que la persona la acepte.

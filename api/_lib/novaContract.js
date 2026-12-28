@@ -113,6 +113,8 @@ const pastClaim = /\b(?:guard[eé]|agend[eé]|cre[eé]|borr[eé]|elimin[eé]|mov
 // «¿Quieres que lo agende?» ofrece; «lo agendé» afirma. Sin tildes se ven iguales.
 const offers = text => String(text || '').replace(/¿[^?]*\?/g, ' ').replace(/\b(?:que|para que|y)\s+(?:(?:te|me|se|lo|la|los|las)\s+)*(?:guarde|agende|cree|borre|elimine|actualice|registre|complete)\b/gi, ' ')
 export const claimsDone = text => pastClaim.test(norm(offers(text)))
+/** «Te avisaré a las 10:50», de algo que ya está en la agenda, no promete un cambio: eso avisa solo. Con los avisos apagados, solo «no te avisaré». */
+const besidesAlerts = (text, told) => norm(text).replace(new RegExp(`${told === 'on' || /apagad|activ|encend|enciend|permit/.test(norm(text)) ? '' : 'no '}\\b(?:te (?:l[oa] )?(?:avisare|recordare)|voy a (?:avisar|recordar)te(?:l[oa])?|te (?:l[oa] )?(?:voy a )?(?:avisar|recordar))\\b`, 'g'), ' ')
 const sentences = text => String(text || '').match(/[^.!?\n]+(?:[.!?]+|\n|$)\s*/g) || []
 /** Lo que el modelo dice además del recibo, sin las frases que repiten «ya lo guardé». */
 const besidesReceipt = text => sentences(text).filter(part => !claimsDone(part)
@@ -1296,7 +1298,7 @@ function spanFrom(time, text) {
 }
 /** Single, provider-independent gate. Returns a plan; persistence happens in Focus. */
 export function validateNovaPlan({ payload, userMessage = '', history = [], events = [], tasks = [],
-  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, connected = null } = {}) {
+  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, tellsAlerts = null, connected = null } = {}) {
   const id = requestId || reqId || null
   const issues = []
   const doubts = new Set()
@@ -2465,6 +2467,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   // «Parte con 20 minutos… ¿Te lo agendo hoy a las 18:00?»: el consejo va con su pregunta.
   else if (needsClarification) reply = question === implicitQuestion && !claimsDone(reply) ? reply : question
   else if (unsaved) reply = besidesReceipt(reply) || 'Eso ya lo tengo presente.'
+  else if (tellsAlerts && reply && (events.length || tasks.length) && !claimsDone(besidesAlerts(reply, tellsAlerts))) { /* Dice a qué horas avisa lo que ya tiene. */ }
   else if (asksWhatWasDone(userMessage) && reply && backedRecap(reply, { history, events, tasks, memories: known })) { /* Cuenta lo que ya consta. */ }
   else if (!reply || claimsDone(reply) || /^listo[.!]?$/i.test(reply)) {
     // Dice que guardó algo y no trae el cambio: se reintenta; si insiste, queda
