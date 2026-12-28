@@ -63,6 +63,8 @@ export function coversReview(labels, actions, { events = [], tasks = [], message
     return true
   })
 }
+/** En qué parte de Tareas va, según su fecha. Sin fecha no es «de hoy»: así quedaba en Hoy todos los días, como si la persona la hubiera elegido. */
+export const taskShelf = (date, today) => !date ? 'algún día' : today && date > today ? 'semana' : 'hoy'
 export const inReview = (action, labels, events, tasks) => {
   const key = actionKey(action, events, tasks)
   return !!key && labels.some(label => { const item = labelKey(label); return item?.kind === key.kind && item.name === key.name })
@@ -73,7 +75,7 @@ export function draftsFromLabels(labels, { events = [], tasks = [], date = null 
   const hour = event => { const [, h, m, half] = String(event.time || '').match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?/i) || []; return h ? `${String(Number(h) % (half ? 12 : 24) + (/pm/i.test(half || '') ? 12 : 0)).padStart(2, '0')}:${m}` : '' }
   const drafts = labels.map(label => {
     const text = String(label), task = text.match(/^Añadir tarea: (.+)$/)?.[1]
-    if (task) return { type: 'add_task', task: { label: task, priority: 'Media', category: 'hoy', linkedEventId: null, parentTaskId: null, date } }
+    if (task) return { type: 'add_task', task: { label: task, priority: 'Media', category: taskShelf(date), linkedEventId: null, parentTaskId: null, date } }
     const [, title, day, time, endTime] = text.match(/^Crear: (.+) · (\d{4}-\d{2}-\d{2}) · (\d{1,2}:\d{2}(?: [AP]M)?)(?:–(\d{1,2}:\d{2}(?: [AP]M)?))?$/) || []
     if (title) return { type: 'add_event', event: { title, date: day, time, endTime: endTime || null } }
     const [, gone, number, clock] = text.match(/^Eliminar: (.+) · (\d{1,2}) [^·]+ · (\d{2}:\d{2})$/) || []

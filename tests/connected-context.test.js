@@ -84,6 +84,18 @@ test('lo conectado va como dato, rotulado, con sus reglas cortas al final', () =
   assert.ok(connectedRoom(sanitizeConnected(link([clinic]).connected)) < 1300)
 })
 
+test('lo que dura todo el día en el calendario se cuenta, y en un plan no se vuelve a crear', () => {
+  const away = { id: 'C1', source: 'calendar', title: 'Retiro de equipo', text: 'Dura todo el día, hasta el viernes 25 de diciembre', date: days.mañana }
+  const asked = prepared('¿qué tengo mañana?', link([away])), [seen] = JSON.parse(asked.systemPrompt.match(/"connected":(\[.*?\])/)[1])
+  assert.deepEqual([seen.app, seen.title, seen.due], ['Calendario', 'Retiro de equipo', undefined]); assert.ok(seen.day.startsWith(days.mañana))
+  assert.match(asked.reminder, /dura todo el día/)
+  // «Lo que vence» se reparte en el plan como evento. Un retiro no vence: ya está en su calendario.
+  const plan = prepared('planea mi semana', link([away]))
+  assert.match(plan.reminder, /Nunca lo crees ni lo repitas/); assert.doesNotMatch(plan.reminder, /lo que vence en connected/)
+  assert.match(prepared('planea mi semana', link([away, report])).reminder, /lo que vence en connected/)
+  assert.doesNotMatch(prepared('planea mi semana', link([report])).reminder, /dura todo el día/)
+})
+
 test('«agenda lo del correo de la clínica»: propuesta con título, día y hora del correo', async () => {
   const say = 'Agenda lo del correo de la clínica'
   const out = await from(say, event('Hora en Clínica Sur', days.jueves, '10:00', say, { category: 'salud' }), [clinic, flight], {}, 'En tu Gmail, Clínica Sur te espera el jueves a las 10:00. ¿La agendo?')

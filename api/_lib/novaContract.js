@@ -1,5 +1,5 @@
 import { isPhoto, photoActions, weeklyInPhoto } from './photoNote.js'
-import { NOVA_MAX_ACTIONS, coversReview, inReview, permitsProposalDecision, sanitizePendingReview } from './novaPendingReview.js'
+import { NOVA_MAX_ACTIONS, coversReview, inReview, permitsProposalDecision, sanitizePendingReview, taskShelf } from './novaPendingReview.js'
 import { createHash } from 'node:crypto'
 import { hasExplicitEditIntent, hasExplicitDeleteIntent } from './calendarIntent.js'
 import { userMentionedExplicitDuration, userAskedToBlockTime } from './durations.js'
@@ -747,6 +747,8 @@ function sameId(id, known) {
 }
 /** Nombra algún día: «hoy», «el jueves», «el 28», «la otra semana». */
 const mentionsDay = text => /\b(?:hoy|manana|pasado|ayer|dias?|fecha|semanas?|mes|finde|feriado|navidad|ano nuevo|lunes|martes|miercoles|jueves|viernes|sabado|domingo|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b|\b(?:el|al|dia)\s+\d{1,2}\b/.test(norm(text))
+/** Dice o supone que es para hoy: «esta noche», «más rato», «cuando llegue», «urgente». */
+const meansToday = text => /\b(?:hoy|ahora|ahorita|ya|noche|tarde|madrugada|manana|mediodia|rato|ratito|luego|despues|antes|temprano|tempranito|pronto|urge|urgente|urgencia|apenas|cuando|tiro|altiro|al (?:llegar|salir|volver)|minutos?|horas?|almuerzo|almorzar|cena|cenar|desayuno|desayunar)\b/.test(norm(text))
 function groundedTarget(id, items, scope, discussed, dateContext = null) {
   const item = items.find(candidate => candidate.id === id)
   if (!item) return false
@@ -1595,9 +1597,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     return Object.defineProperty({ ...every, ...(weekdays ? onDays(weekdays) : {}), startDate, ...(end?.until ? { until: end.until } : end?.count ? { count: end.count } : {}) }, 'said', { value: saidRule(rule), enumerable: false })
   }
   const alreadyListed = (label, date) => [...tasks.filter(task => !task.done), ...actions.map(action => action.task)].some(task => task?.date === date && activityNorm(task.label) === activityNorm(label))
+  const newTask = (label, priority, date = null) => ({ type: 'add_task', task: { label, priority: priority || 'Media', category: taskShelf(date, dateContext?.todayISO), linkedEventId: null, parentTaskId: null, date: date || null } })
   const repeatOn = (dates, action) => {
     for (const date of dates.slice(1)) if (!action.task || !alreadyListed(action.task.label, date)) {
-      nextDates.push(action.task ? { type: 'add_task', task: { ...action.task, date } } : { type: 'add_event', event: { ...action.event, date } })
+      nextDates.push(action.task ? newTask(action.task.label, action.task.priority, date) : { type: 'add_event', event: { ...action.event, date } })
     }
     spaced = dates
   }
@@ -1618,7 +1621,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     }
     // Las tareas de la propuesta van aparte: el ajuste mira solo los horarios.
     if (pending && a.type === 'create_task' && inReview(a, pendingReview?.actionLabels || [], events, tasks)) {
-      keptTasks.push({ type: 'add_task', task: { label: a.title.trim(), priority: a.priority || 'Media', category: 'hoy', linkedEventId: null, parentTaskId: null, date: a.dateISO || null } }); continue
+      keptTasks.push(newTask(a.title.trim(), a.priority, a.dateISO)); continue
     }
     if (revised && /^delete_/.test(a.type) && inReview(a, pendingReview.actionLabels, events, tasks)) {
       destructive = true
@@ -1695,7 +1698,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       if (a.type === 'create_task') {
         const same = tasks.find(task => !task.done && sameActivity(task.label, a.title))
         if (same) { saved ||= same; repeated++; continue }
-        action = { type: 'add_task', task: { label: a.title.trim(), priority: a.priority || 'Media', category: 'hoy', linkedEventId: null, parentTaskId: null, date: a.dateISO || null } }
+        action = newTask(a.title.trim(), a.priority, a.dateISO)
       } else {
         if (!a.dateISO) { reject('missing_event_schedule'); guardQuestion = '¿Qué día es?'; continue }
         // Nadie dijo la hora, ni la persona ni el correo: se pregunta.
@@ -2008,7 +2011,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         const original = tasks.find(task => task.id === targetTask)
         // «Pagar el arriendo el 5» → «todos los meses»: se anotan los que siguen.
         const later = !a.time && !a.priority ? spacedDates(own, original.date) : null
-        if (later) { repeatOn(later, { type: 'add_task', task: { label: original.label, priority: original.priority || 'Media', category: 'hoy', linkedEventId: null, parentTaskId: null } }); continue }
+        if (later) { repeatOn(later, newTask(original.label, original.priority)); continue }
         if (!placed && !borrowed && !asks(hasExplicitEditIntent) && !explicitTaskTimeEdit && !saysDay && !saysHour && !saysWeight && !((a.time || a.title) && discussedTasks.includes(targetTask)) && doubt('missing_edit_intent')) continue
         if (a.time && !expectedDate && !validCivilDate(original.date)) { reject('missing_task_date'); continue }
         if (a.dateISO && !placed && !borrowed && !expectedDate && !saysDay && a.dateISO !== original.date && doubt('task_date_changed_without_request')) continue
@@ -2122,11 +2125,14 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
             : { ...a, time: null }
       }
       if (a.type === 'create_event' && !planning && a.dateISO && !a.time && !relative && !userMentionedExplicitDuration(own) && chore.test(norm(a.title))) a = { ...a, type: 'create_task', durationMinutes: 0 }
+      // Nadie dijo que fuera para hoy: con esa fecha puesta por la IA, mañana la tarea amanecía «Atrasada».
+      if (a.type === 'create_task' && !planning && !advice && !isPhoto(userMessage) && a.dateISO && a.dateISO === dateContext?.todayISO
+        && ![userMessage, ...history.slice(-3).map(item => item?.content || '')].some(text => mentionsDay(text) || meansToday(text))) a = { ...a, dateISO: null }
       const listed = a.type === 'create_task' && a.dateISO && !planning && !/\b(?:otr[oa]s?|de nuevo|segund[oa])\b/.test(norm(own))
         ? tasks.find(task => !task.done && task.date === a.dateISO && activityNorm(task.label) === activityNorm(withoutSpacing(String(a.title)))) : null
       // …y si ahora dice «todos los meses», se anotan los que siguen.
       const later = listed ? spacedDates(own, listed.date) : null
-      if (later) { repeatOn(later, { type: 'add_task', task: { label: listed.label, priority: listed.priority || 'Media', category: 'hoy', linkedEventId: null, parentTaskId: null } }); continue }
+      if (later) { repeatOn(later, newTask(listed.label, listed.priority)); continue }
       if (hasExplicitEditIntent(own) && /\btarea\b/.test(norm(own)) && doubt('task_edit_as_creation')) continue
       // «No quiero ir al dentista pero tengo que comprar pasta»: solo cuenta si lo
       // negado es esta misma actividad.
@@ -2162,8 +2168,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
           && !/\btarea\b/.test(reminderScope)) {
           reject('reminder_needs_time'); continue
         }
-        action = { type: 'add_task', task: { label: a.title.trim(), priority: a.priority || 'Media', category: 'hoy',
-          linkedEventId: null, parentTaskId: null, date: a.dateISO || null } }
+        action = newTask(a.title.trim(), a.priority, a.dateISO)
       } else {
         if (!a.dateISO || !a.time) { reject('missing_event_schedule'); continue }
         const timed = relative || anyTimeSignal(scope.replace(/\balas?\s*(?=\d)/gi, 'a las '))
@@ -2325,7 +2330,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       // Al darle la hora pasó a la agenda: no queda además como pendiente.
       if (actions.some(action => action.event && sameActivity(action.event.title, label))) continue
       const kept = keptTasks.find(action => activityNorm(action.task.label) === activityNorm(label))
-        || { type: 'add_task', task: { label, priority: 'Media', category: 'hoy', linkedEventId: null, parentTaskId: null, date: day.size === 1 ? [...day][0] : null } }
+        || newTask(label, null, day.size === 1 ? [...day][0] : null)
       actions.push({ ...kept, ...(id ? { actionId: `${id}:t${actions.length}` } : {}) })
     }
   }
