@@ -6,8 +6,8 @@ import { beforeOffsets, temporalClauses } from './novaTemporalEvidence.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 // «Estar estudiando dos horas antes» es otra actividad, y «avísame para llegar 10 minutos antes», un aviso.
-const arriving = String.raw`(?:llegar|llegando|lleg(?:o|ue|uemos|amos|ara|aramos)|estar(?! \w+(?:ando|iendo|yendo)\b)|presentar(?:me|se|nos))`
-const leaving = String.raw`(?:salir|salgo|salga|salimos|salgamos|irme|irnos|me voy|nos vamos|(?:me tengo|nos tenemos) que ir)`
+const arriving = String.raw`(?:llegar|llegando|lleg(?:o|ue|uemos|amos|ara|aramos|are|aremos)|estar(?:e|emos)?(?! (?:\w+(?:ando|iendo|yendo)|ocupad[oa]s?|libres?|disponibles?|pendientes?|atent[oa]s?)\b)|presentar(?:me|se|nos)|(?:me|nos) cit(?:o|an|aron))`
+const leaving = String.raw`(?:salir|salgo|salga|salimos|salgamos|saldre|saldremos|irme|irnos|me voy|nos vamos|(?:me tengo|nos tenemos) que ir)`
 const duty = String.raw`(?:(?:tengo|tenemos|tendre|tendremos|hay|habra) que|debo|debemos|deberia|quiero|queremos|necesito|necesitamos|me gustaria|prefiero)`
 const alerts = /\b(?:avis|recuerd|acuerd|record|notific|alarma|despiert|despert)/
 // «Media hora antes de las 9» ya dice la hora: no hay nada que restar.
@@ -25,17 +25,21 @@ export function arrivesEarly(message) {
     if (minutes.length !== 1 || /[?¿]/.test(clause)) return []
     for (const { verb, first, after } of ends ? doing.slice(0, 1) : doing) {
       const said = first.exec(clause), later = after.exec(clause)
-      const parts = said && !alerts.test(said[1]) ? [said[1], said[2]] : later && !alerts.test(clause.slice(0, later.index)) ? [later[1]] : null
-      if (parts) return [{ verb, minutes: minutes[0], clause, where: parts.map(destination).find(Boolean) || null, ready: clause.match(/\bestar (list[oa]s?)\b/)?.[1] }]
+      // «Tengo que estar a las 8, una hora antes de la operación»: la hora que dijo ya es la de llegar.
+      if (said && clockMentions(said[1]).length) return []
+      const parts = said && !alerts.test(said[1]) && !alerts.test(said[2].split(/[,.;]/)[0]) ? [said[1], said[2]] : later && !alerts.test(clause.slice(0, later.index)) ? [later[1]] : null
+      if (parts) return [{ verb, minutes: minutes[0], clause, where: parts.map(part => destination(part, message)).find(Boolean) || null, ready: clause.match(/\bestar (list[oa]s?)\b/)?.[1] }]
     }
     return []
   })
   return found.length === 1 ? found[0] : null
 }
 /** «En el aeropuerto», «a la clínica»: adónde tiene que llegar, si lo dijo. */
-function destination(text) {
-  const place = text.match(/^\s*(?:(?:ahi|alla|aca|como|ya) )*((?:al?|en|hasta) (?:(?:el|la|los|las|mi) )?[a-z]{3,}(?: del? (?:(?:la|el) )?[a-z]{3,})?)/)?.[1]
-  if (!place || clockMentions(place).length || /\b(?:hora|tiempo|punto|menos|minimo|antes|media)\b|^a [a-z]+[aei]r\b/.test(place)) return null
+function destination(text, message) {
+  const [, place, article, bare] = text.match(/^\s*(?:(?:ahi|alla|aca|como|ya) )*((?:al|(?:a|en|hasta)(?: (el|la|los|las|mi|tu|su))?) ([a-z]{3,})(?: del? (?:(?:la|el) )?[a-z]{3,})?)/) || []
+  if (!place || clockMentions(place).length || /\b(?:hora|tiempo|punto|menos|minimo|antes|media)\b/.test(place)) return null
+  // «Llegar en ayunas», «en metro» o «a pie» no es un lugar; «a Valdivia» y «a clases», sí.
+  if (!article && !place.startsWith('al ') && !/^(?:casa|clases?|urgencias|recepcion|porteria)$/.test(bare) && !(String(message).match(/\p{Lu}\p{L}+/gu) || []).some(word => norm(word) === bare)) return null
   return place.replace(/^(?:en|hasta) el /, 'al ').replace(/^(?:en|hasta) /, 'a ')
 }
 
@@ -44,13 +48,13 @@ const he = /^(?:dentista|doctor|medico|kinesiologo|psicologo|oculista|gimnasio|p
 /** «Llegar a la reunión de ventas», «Salir al dentista»: cuando la IA no le puso nombre. */
 function titleFor({ verb, where, ready }, title, message) {
   if (ready) return `Estar ${ready}`
-  const own = String(title).trim(), key = norm(own), going = own.match(/^Ir (al? .+)/i)?.[1]
+  const own = String(title).trim(), key = norm(own), going = own.match(/^(?:Ir|Hora) (al? .+)/i)?.[1]
   if (going) return `${verb} ${going}`
   // Con sus tildes, tal como lo escribió la persona.
   const written = String(message).match(/\p{L}+/gu) || [], words = (where || '').split(' ')
   if (where && !words.some(word => word.length > 3 && key.includes(word))) return `${verb} ${words.map(word => word.length > 3 && written.find(other => norm(other) === word) || word).join(' ')}`
   const lower = own.charAt(0).toLowerCase() + own.slice(1)
-  return she.test(key) ? `${verb} a la ${lower}` : he.test(key) ? `${verb} al ${lower}` : `${verb} a ${String(message).includes(lower) ? lower : own}`
+  return she.test(key) ? `${verb} a la ${lower}` : he.test(key) ? `${verb} al ${lower}` : `${verb} a ${String(message).includes(own.split(' ')[0]) ? own : lower}`
 }
 
 const minutesOf = time => { const part = /^(\d{1,2}):(\d{2})$/.exec(time || ''); return part ? Number(part[1]) * 60 + Number(part[2]) : null }
@@ -72,8 +76,9 @@ export function settleArrival(actions, { message, events = [], discussed = [], s
   const { minutes, verb, where, clause: arrives } = said, at = action => minutesOf(action.time)
   const spoken = hour => saysClock(message, clock(hour)) || clockRanges(message).some(range => range.from === hour % 720)
   // «Hay que estar 15 minutos antes», después de guardar la reunión: la reunión no se mueve.
+  const moves = /\b(?:cambi|muev|mover|adelant|atras|corr[ea]|reprogram|modific)/.test(norm(message))
   actions = actions.map(action => {
-    const event = action?.type === 'edit_event' && events.find(({ id }) => id === action.targetEventId)
+    const event = !moves && action?.type === 'edit_event' && events.find(({ id }) => id === action.targetEventId)
     if (!event?.date || starts(event) === null || at(action) === null || action.dateISO && action.dateISO !== event.date || starts(event) - at(action) !== minutes || spoken(at(action))) return action
     return { ...action, type: 'create_event', targetEventId: null, title: titleFor(said, event.title, message), dateISO: event.date, durationMinutes: null, reminderOffsetMinutes: null, subtitle: null }
   })
@@ -90,13 +95,15 @@ export function settleArrival(actions, { message, events = [], discussed = [], s
     if (events.some(event => event?.date === action.dateISO && !same(event.title, action.title) && shares(event.title, message))) return false
     return !shares(action.title, arrives) || temporalClauses(message).some(clause => saysClock(clause, clock(own)) && shares(action.title, clause))
   })
+  // Ya está anotada, a la hora que dijo.
+  if (timed.some(action => /^(?:llegar|estar|presentar\w*|salir)\b/.test(norm(action.title)) && spoken(at(action)))) return actions
   const arrivals = timed.filter(action => !moved.includes(action) && heading.test(norm(action.title)) && !spoken(at(action)))
   if (arrivals.length > 1) return actions
   const [arrival] = arrivals, rest = timed.filter(action => action !== arrival)
   const follows = action => { const gap = (Date.parse(action.dateISO) - Date.parse(arrival.dateISO)) / 60_000 + at(action) - at(arrival); return gap === minutes || gap > 0 && gap < 1440 && shares(action.title, arrival.title) }
   // «Mañana almuerzo con Leo, y al partido tengo que llegar antes»: el almuerzo no es lo que hay que alcanzar.
   const elsewhere = !!where && events.some(event => shares(event?.title, where)) && !shares(rest[0]?.title, where)
-  const main = moved.length === 1 ? moved[0] : arrival ? rest.find(follows) : rest.length === 1 && rest[0].type === 'create_event' && !elsewhere ? rest[0] : null
+  const main = moved.length === 1 ? moved[0] : arrival ? rest.find(follows) : rest.length === 1 && rest[0].type === 'create_event' && rest[0].alert !== 'alarm' && !elsewhere ? rest[0] : null
   if (!main) return actions.map(action => action === arrival ? { ...action, title: named(action.title, verb), early: early(action) } : action)
   const back = moved.includes(main) ? minutes : 0, length = main.durationMinutes || 0
   const settled = { ...main, time: clock(at(main) + back),

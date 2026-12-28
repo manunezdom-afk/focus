@@ -80,6 +80,16 @@ test('una hora de llegada que ya pasó no se anota, ni se corre a otro día', ()
     payload: wirePlan([at('Reunión de ventas', today, '16:00', { sourceText: message })]) })
   assert.deepEqual(shown(out), [`event Reunión de ventas ${today} 4:00 PM`])
 })
+test('adónde tiene que llegar, si lo dijo, y con un nombre que suene bien', async () => {
+  const last = async (message, title, time) => shown(await say(message, [at(title, days.mañana, time)])).at(-1).replace(` ${days.mañana}`, '')
+  assert.equal(await last('mañana tengo curso a las 9, tengo que llegar a Valdivia una hora antes', 'Curso', '09:00'), 'event Llegar a Valdivia 8:00 AM')
+  assert.equal(await last('mañana examen de sangre a las 8, llegar en ayunas 15 minutos antes', 'Examen de sangre', '08:00'), 'event Llegar al examen de sangre 7:45 AM')
+  assert.equal(await last('mañana a las 8 y media tengo hora al médico, llegar 20 minutos antes', 'Hora al médico', '08:30'), 'event Llegar al médico 8:10 AM')
+  assert.equal(await last('mañana me junto con Diego a las 11 y quiero llegar 10 minutos antes', 'Juntarse con Diego', '11:00'), 'event Llegar a juntarse con Diego 10:50 AM')
+  assert.equal(await last('mañana tengo reunión a las 11 y quiero estar lista 10 minutos antes', 'Reunión', '11:00'), 'event Estar lista 10:50 AM')
+  // Ya dijo a qué hora tiene que estar: no se le resta nada más.
+  assert.equal(await last('mañana tengo que estar en el hospital a las 8, una hora antes de la operación', 'Estar en el hospital', '08:00'), 'event Estar en el hospital 8:00 AM')
+})
 test('si se repite, la llegada también', async () => {
   const out = await say('todos los lunes tengo clase de piano a las 5 de la tarde y tengo que llegar 10 minutos antes', [at('Clase de piano', days.lunes, '17:00')], { repeats: true })
   assert.deepEqual(out.actions.map(({ type, event, recurrence }) => [type, event.title, event.time, recurrence?.pattern]),
@@ -87,10 +97,12 @@ test('si se repite, la llegada también', async () => {
 })
 test('reconoce cuándo lo dijo', () => {
   for (const [said, verb, minutes] of [['tengo que llegar media hora antes', 'Llegar', 30], ['hay que estar ahí 15 minutos antes', 'Llegar', 15], ['nos piden llegar una hora antes', 'Llegar', 60], ['media hora antes tengo que estar allá', 'Llegar', 30],
-    ['me pidieron que llegara con 20 minutos de anticipación', 'Llegar', 20], ['partido a las 8, salgo una hora antes', 'Salir', 60], ['dentista a las 4, me tengo que ir 20 minutos antes', 'Salir', 20], ['quiero llegar una hora y media antes', 'Llegar', 90]]) {
+    ['me pidieron que llegara con 20 minutos de anticipación', 'Llegar', 20], ['el examen es a las 9 pero nos citaron media hora antes', 'Llegar', 30], ['llegaré un cuarto de hora antes', 'Llegar', 15], ['Ceremonia 19:00 hrs. Se ruega llegar 30 minutos antes.', 'Llegar', 30], ['partido a las 8, salgo una hora antes', 'Salir', 60], ['dentista a las 4, me tengo que ir 20 minutos antes', 'Salir', 20], ['quiero llegar una hora y media antes', 'Llegar', 90]]) {
     assert.deepEqual([arrivesEarly(said)?.verb, arrivesEarly(said)?.minutes], [verb, minutes], said); assert.match(arrivalNote(said), /DOS create_event/)
   }
   for (const said of ['avísame media hora antes', 'avísame para llegar 10 minutos antes', 'trabajo de 9 a 6 pero tengo que salir media hora antes', 'tengo que llegar media hora antes de las 9', 'quiero estar estudiando dos horas antes',
+    // La hora que dijo ya es la de llegar.
+    'tengo que estar en el hospital a las 8, una hora antes de la operación', 'llego a la casa a las 6 y media hora antes avísame', 'voy a estar ocupado una hora antes de la reunión', 'mueve la reunión media hora antes que tengo que llegar a la casa',
     'la reunión empieza media hora antes', '¿tengo que llegar media hora antes?', 'tengo que llegar a la casa a las 6', 'recuérdame media hora antes tomar agua']) assert.equal(arrivalNote(said), '', said)
 })
 test('«a las 16 a 18» también dice cuándo termina; «a dos cuadras», no', async () => {

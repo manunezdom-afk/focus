@@ -13,8 +13,8 @@ function amount(value) {
   return value.split(/\s+y\s+/).reduce((sum, part) => sum + numbers[part], 0)
 }
 
-/** «Con 20 minutos de anticipación» es 20 minutos antes. */
-const ahead = text => norm(text).replace(/\bde (?:anticipacion|antelacion)\b/g, 'antes')
+/** «Con 20 minutos de anticipación» es 20 minutos antes, y «un cuarto de hora», 15 minutos. */
+const ahead = text => norm(text).replace(/\bde (?:anticipacion|antelacion)\b/g, 'antes').replace(/\btres cuartos de hora\b/g, '45 minutos').replace(/\b(?:un )?cuarto de hora\b/g, '15 minutos')
 /**
  * Margins said as «15 minutos antes»: minutes before an anchor that only the
  * caller can supply (a saved activity). They are never offsets from now.
