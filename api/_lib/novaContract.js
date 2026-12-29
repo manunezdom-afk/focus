@@ -411,7 +411,8 @@ function preparationLimits(text, dateContext) {
 }
 /** El día exacto, ya calculado: sola, la IA agendaba el estudio después de la prueba. */
 export const deadlineNote = (text, dateContext) => preparationLimits(text, dateContext).map(({ said, until }) => ` «${said}» va a más tardar el ${until}, mejor antes.`).join('')
-function planningIssues(schedules, events, scope, dateContext) {
+/** `settled`: días que ya tenía la propuesta en pantalla; un ajuste a una sola cosa no los discute. */
+function planningIssues(schedules, events, scope, dateContext, settled = null) {
   const issues = new Set(), limits = preparationLimits(scope, dateContext)
   const text = activityNorm(scope), windows = explicitPlanningWindows(text)
   if (windows.ambiguous) issues.add('ambiguous_planned_constraint')
@@ -427,7 +428,7 @@ function planningIssues(schedules, events, scope, dateContext) {
   for (const item of schedules) {
     const from = clockMinutes(item.time), to = from + item.duration
     if (from == null || to > 1440) { issues.add('invalid_planned_interval'); continue }
-    if (day && item.date !== day && !namesDay(scope, item.date, dateContext) && !beforeDeadline(scope, item.date, dateContext)) issues.add('planned_date_conflict')
+    if (day && item.date !== day && !settled?.has(item.date) && !namesDay(scope, item.date, dateContext) && !beforeDeadline(scope, item.date, dateContext)) issues.add('planned_date_conflict')
     if (limits.some(({ stem, until }) => item.date > until && norm(item.title).includes(stem))) issues.add('planned_date_conflict')
     for (const match of text.matchAll(/\bno\s+([^.;,]{0,80}?)\b(antes|despues)\s+(?:de\s+)?(?:las?\s*)?(\d{1,2})(?::(\d{2}))?(?:\s*(am|pm))?/g)) {
       let hour = Number(match[3])
@@ -2500,7 +2501,11 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   }
   // Si la persona dio cada hora, pensarlo otra vez no quita el choque: se le avisa.
   const dictated = incoming.every(a => !a?.time || validClockTime(a.time) && saysStart(phraseOf(a.sourceText, scope)?.phrase || '', a.time))
-  if (planning) planningIssues(plannedSchedules, events, offNow.length ? '' : scope, dateContext).forEach(code => dictated && code === 'planned_schedule_conflict' ? doubts.add(code) : unsure(code))
+  // «El pan mejor para mañana»: cambia el pan. Lo demás de la propuesta sigue en el día que tenía.
+  const movedTo = pending || revised ? expectedCivilDate(String(userMessage), dateContext) : null
+  const settled = movedTo && actions.some(action => [action.event?.date, action.updates?.date, action.task?.date].includes(movedTo))
+    ? new Set([...(pendingReview?.actionLabels || []).flatMap(label => label.match(/\d{4}-\d{2}-\d{2}/g) || []), ...(pending ? pendingProposalSchedules(pending, events).map(block => block.date) : [])]) : null
+  if (planning) planningIssues(plannedSchedules, events, offNow.length ? '' : scope, dateContext, settled).forEach(code => dictated && code === 'planned_schedule_conflict' ? doubts.add(code) : unsure(code))
   // El ajuste vino a medias: faltan cosas de la propuesta en pantalla.
   if (offNow.length && !pending && !revised && actions.length) unsure('pending_proposal_incomplete_replacement')
   // «El sábado no puedo»: nada queda ese día, tampoco en los ajustes que siguen.

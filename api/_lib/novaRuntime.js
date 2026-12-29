@@ -26,6 +26,7 @@ import { sessionNote } from './sessionAsk.js'
 import { nearestOnly, repeatNote } from './repeats.js'
 import { missingNote, movedAlready, movedNote, noticeNote } from './pointedAt.js'
 import { shortIds, withLongIds, withShortIds } from './shortIds.js'
+import { keepsPart, onlyNew, onlyPart, partActions, partNote, partOfReview, startsOver } from './partOfReview.js'
 import { thisOneNote, weekNote, weekSaid } from './weekSaid.js'
 import { placeNote } from './placeAsk.js'
 import { asksLate, lateForOneNote, lateNote } from './lateAsk.js'
@@ -197,6 +198,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext) + noticeNote(intent, body.events) + weekNote(body.message, live, dateContext.todayISO) + thisOneNote(body.message, body.events, dateContext.todayISO) + missingNote(body.message, body.events, body.tasks)
         + (yesNote(body.accepts) || movedNote(movedAlready(body.message, live, body.events)) || lapsedNote(body.message, body, dateContext, live) || (following || acceptedAdvice(body.message, live) ? '' : offerNote(body.message, live) || nowNote(body.message, body, dateContext, live))))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
+      + (body.part ? partNote(body.part) : '')
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE : '')
   // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.
@@ -262,11 +264,16 @@ const conversational = new Set(['unrequested_creation', 'missing_create_intent',
 const needsConversation = (result, body) => result?.validation?.ok === false && body.history.length > 0 && !body.pendingProposal && !body.pendingReview
   && result.validation.issues.length > 0 && result.validation.issues.every(issue => conversational.has(issue))
 /** One production chat provider; every explicit attempt requires an atomic lease. */
-export async function executeNovaRequest({ admin, userId, requestId, body: received, plan,
+export async function executeNovaRequest({ admin, userId, requestId, body: arrived, plan,
   callProviders = { openai: callOpenAINova }, track = trackAIUsageEvent, forecast = null } = {}) {
   const started = Date.now()
   if (!paidAICallsEnabled() || !process.env.OPENAI_API_KEY?.trim()) return unavailable(requestId)
-  const dateContext = buildDateContext(received.clientNow, received.clientTimezone)
+  const dateContext = buildDateContext(arrived.clientNow, arrived.clientTimezone)
+  // «Dale, pero solo lo del café»: lo que eligió es desde ahora la propuesta en pantalla. «Descarta eso y agéndame el
+  // dentista» empieza de nuevo. La web solo acepta cambios en una propuesta que puede ajustar.
+  const openID = arrived.pendingReview?.id || arrived.pendingProposal?.id || null, replaceable = !!openID && !!(arrived.iosBuild || arrived.pendingProposal)
+  const choice = replaceable && arrived.pendingReview ? partOfReview(arrived.message, arrived.pendingReview.actionLabels) : null, fresh = replaceable && !choice ? startsOver(arrived.message, arrived.history) : null
+  const received = choice ? { ...arrived, ...keepsPart(arrived, choice) } : fresh ? { ...arrived, message: fresh, pendingReview: null, pendingProposal: null } : arrived
   const alerted = acceptedAlert(received), before = { ...received, history: settleOldDays([...received.history, ...alerted], dateContext) }
   // «Sí» a «¿Te lo paso al miércoles?» es lo mismo que pedirlo.
   const accepts = alerted.length || received.pendingProposal || received.pendingReview ? null : acceptedAsk(before.message, splitConversation(before.history, received.clientNow).live, before, dateContext)
@@ -377,6 +384,10 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
         cut = true
       }
       payload = withLongIds(payload, route.ids)
+      // Ya se sabe con qué se queda: si la IA solo dice «aplicar» o «descartar», no hay que preguntarle de nuevo.
+      if (body.part && !payload.actions?.length && ['confirmation', 'proposal_discard'].includes(payload.mode) && partActions(body, dateContext.todayISO)) payload = { ...payload, mode: 'chat_only', needsClarification: false, clarificationQuestion: null, userConfirmationText: 'De acuerdo.' }
+      // Lo que devuelve reemplaza a la propuesta: vale el día que ya tenía, aunque el mensaje no lo repita.
+      else if (body.part && payload.actions?.length && payload.mode === 'chat_with_action') payload = { ...payload, mode: 'proposal' }
       // Los bloques que ya están en la propuesta abierta no se piden de nuevo: al
       // contestar se juntan con lo que esta persona acaba de agregar.
       if (body.pendingProposal && payload.actions?.length > 1 && !activePendingProposal(body.message, body.pendingProposal, body.events)) {
@@ -468,6 +479,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
     }
   }
   if (response.httpStatus === 200) response.body = clientSafeAnswer(response.body, body)
+  if (response.httpStatus === 200 && (body.part || fresh)) response.body = body.part ? onlyPart(response.body, body, dateContext.todayISO) : onlyNew(response.body, openID)
   if (response.httpStatus === 200 && routes[0].wantsCity && ['chat_only', 'clarification'].includes(response.body.mode)) response.body.wants_city = true
   if (trackingOK && response.httpStatus === 200 && (response.body.actions.length || response.body.proposed_actions.length)) {
     const quota = await consumeNovaQuota({ admin, userId, requestId, leaseId, actionType: ACTION_TYPES.NOVA_SMART_ACTION, plan })

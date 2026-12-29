@@ -116,6 +116,6 @@ export function settleArrival(actions, { message, events = [], discussed = [], s
   return actions.filter(action => !arrival || action !== arrival).map(action => action === main ? settled : action)
 }
 
-const ASKS = ' Tiene que LLEGAR (estar, salir) antes de que empiece: son DOS create_event. La actividad va a SU hora, la que dijo, sin restarle nada; y otra, sin duración, a la hora en que tiene que llegar («Llegar a la reunión», «Estar en el aeropuerto»; «Salir a…» solo si lo que dijo es que sale antes). Si la actividad ya está en events, crea solo la segunda. No lo pongas como aviso.'
+const ASKS = ' Tiene que LLEGAR (estar, salir) antes de que empiece: son DOS create_event. La actividad va a SU hora, la que dijo, sin restarle nada; y otra, sin duración, a la hora en que tiene que llegar («Llegar a la reunión», «Estar en el aeropuerto»; «Salir a…» solo si lo que dijo es que sale antes). Si la actividad ya está en events, crea solo la segunda, sin ofrecerla. No lo pongas como aviso. Cuánto demora el camino no lo sabes: no inventes a qué hora salir; pregunta cuánto se demora.'
 /** Va justo antes del mensaje, solo si viene al caso. */
 export const arrivalNote = message => arrivesEarly(message) ? ASKS : ''

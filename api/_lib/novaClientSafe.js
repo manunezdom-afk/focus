@@ -141,8 +141,11 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
   const nameOf = action => action.event ? fold(action.event.title) : action.task ? `tarea ${fold(action.task.label)}` : action.id
   const named = new Set(actions.filter(action => action.event || action.task || action.id).map(nameOf))
   const waiting = drafts.filter(action => !named.has(nameOf(action)))
-    .map(action => action.event ? { type: 'add_event', event: { section: 'evening', icon: 'event', ...action.event } } : action)
-  const together = [...waiting, ...actions].slice(0, NOVA_MAX_ACTIONS)
+    .map(action => action.event ? { ...action, event: { section: 'evening', icon: 'event', ...action.event } } : action)
+  // «El café mejor a las 7», y en pantalla iba al miércoles: cambia la hora y sigue siendo el miércoles.
+  const had = new Map(drafts.filter(action => action.updates).map(action => [`${action.type} ${action.id}`, action.updates]))
+  const adjusted = actions.map(action => { const before = action.updates && had.get(`${action.type} ${action.id}`); return before ? { ...action, updates: { ...before, ...action.updates } } : action })
+  const together = [...waiting, ...adjusted].slice(0, NOVA_MAX_ACTIONS)
   const outside = waiting.length + actions.length - together.length
   const id = String(received.find(action => action.actionId)?.actionId || '').split(':')[0]
   return { ...body, reply: 'Revisa estos cambios antes de aplicarlos.', mode: 'proposal', actions: [], execution_pending: true, replacesProposalId: open,

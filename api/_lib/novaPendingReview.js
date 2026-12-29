@@ -1,3 +1,4 @@
+import { endSaid, onDays, repeatSaid, weekdaysOf } from './repeats.js'
 /**
  * Cuántos cambios caben en un mensaje. Un dictado de dos minutos trae unos 25; con
  * 12 se rechazaba el mensaje entero. iOS y la web usan el mismo número.
@@ -34,7 +35,7 @@ export function permitsProposalDecision(message, decision) {
 }
 
 const fold = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim()
-const labelKey = label => {
+export const labelKey = label => {
   const text = String(label), name = text.match(/^(?:Crear|Añadir tarea|Eliminar|Completar|Volver a pendiente): (.+?)(?: · |$)|^Editar (.+?): /)
   const kind = /^(?:Crear|Añadir tarea):/.test(text) ? 'crear' : /^Eliminar:/.test(text) ? 'eliminar' : 'cambiar'
   return name ? { kind, name: fold(name[1] || name[2]) } : null
@@ -69,22 +70,57 @@ export const inReview = (action, labels, events, tasks) => {
   const key = actionKey(action, events, tasks)
   return !!key && labels.some(label => { const item = labelKey(label); return item?.kind === key.kind && item.name === key.name })
 }
+/** «Editar Café con Leo: 2026-12-30 · inicio 6:00 PM», vuelto a su cambio. Null si trae algo que no se lee, o si hay varias con ese nombre. */
+function editFromLabel(text, events, tasks, today) {
+  const called = title => String(title || '') && text.startsWith(`Editar ${title}: `), rest = title => text.slice(`Editar ${title}: `.length).split(' · ').filter(Boolean)
+  const single = (list, title) => { const names = [...new Set(list.map(title))].sort((a, b) => b.length - a.length); return names.length ? list.filter(item => title(item) === names[0]) : [] }
+  const [event, ...more] = single(events.filter(item => called(item?.title) && !item.done && (!today || !item.date || item.date >= today)), item => item.title)
+  const [task, ...others] = single(tasks.filter(item => called(item?.label) && !item.done), item => item.label)
+  if (event && !more.length && !(task && task.label.length >= event.title.length)) {
+    const updates = {}
+    for (const part of rest(event.title)) {
+      const [, start] = part.match(/^inicio (\d{1,2}:\d{2}(?: ?[AP]M)?)$/i) || [], [, end] = part.match(/^término (\d{1,2}:\d{2}(?: ?[AP]M)?)$/i) || []
+      if (start) updates.time = start; else if (end) updates.endTime = end; else if (/^\d{4}-\d{2}-\d{2}$/.test(part)) updates.date = part; else return null
+    }
+    return Object.keys(updates).length ? { type: 'edit_event', id: event.id, updates } : null
+  }
+  if (!task || others.length || event) return null
+  const updates = {}
+  for (const part of rest(task.label)) if (/^\d{4}-\d{2}-\d{2}$/.test(part)) updates.date = part; else if (/^\d{1,2}:\d{2}(?: ?[AP]M)?$/i.test(part)) updates.time = part; else if (/^(?:Alta|Media|Baja)$/.test(part)) updates.priority = part; else return null
+  return Object.keys(updates).length ? { type: 'edit_task', id: task.id, updates } : null
+}
 /** Las etiquetas vueltas a sus cambios, para sumarles lo nuevo. Null si alguna no se puede. */
-export function draftsFromLabels(labels, { events = [], tasks = [], date = null } = {}) {
+export function draftsFromLabels(labels, { events = [], tasks = [], date = null, today = null } = {}) {
   const only = list => list.length === 1 ? list[0] : null
   const hour = event => { const [, h, m, half] = String(event.time || '').match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?/i) || []; return h ? `${String(Number(h) % (half ? 12 : 24) + (/pm/i.test(half || '') ? 12 : 0)).padStart(2, '0')}:${m}` : '' }
   const drafts = labels.map(label => {
-    const text = String(label), task = text.match(/^Añadir tarea: (.+)$/)?.[1]
-    if (task) return { type: 'add_task', task: { label: task, priority: 'Media', category: taskShelf(date), linkedEventId: null, parentTaskId: null, date } }
+    // Las builds nuevas agregan el día y la hora de la tarea; en las anteriores viene solo el nombre.
+    const text = String(label), [, task, on, at] = text.match(/^Añadir tarea: (.+?)(?: · (\d{4}-\d{2}-\d{2}))?(?: · (\d{1,2}:\d{2}(?: [AP]M)?))?$/) || []
+    if (task) return { type: 'add_task', task: { label: task, priority: 'Media', category: taskShelf(on || date, today), linkedEventId: null, parentTaskId: null, date: on || date, ...(at ? { time: at } : {}) } }
+    // «Crear: Gimnasio · 2026-12-29 · 7:00 PM · los martes y jueves · desde 2026-12-29».
+    const [, often, first, begins, finishes, rule, from] = text.match(/^Crear: (.+?) · (\d{4}-\d{2}-\d{2}) · (\d{1,2}:\d{2}(?: [AP]M)?)(?:–(\d{1,2}:\d{2}(?: [AP]M)?))? · (.+) · desde (\d{4}-\d{2}-\d{2})$/) || []
+    if (often) {
+      const every = repeatSaid(rule, from), end = endSaid(rule, from)
+      if (!every || end?.unclear) return null
+      const { weekdays, ...rest } = every
+      return { type: 'add_recurring_event', event: { title: often, date: first, time: begins, endTime: finishes || null }, recurrence: { ...rest, ...(weekdays ? onDays(weekdays) : {}), startDate: from, ...(end?.until ? { until: end.until } : {}) } }
+    }
     const [, title, day, time, endTime] = text.match(/^Crear: (.+) · (\d{4}-\d{2}-\d{2}) · (\d{1,2}:\d{2}(?: [AP]M)?)(?:–(\d{1,2}:\d{2}(?: [AP]M)?))?$/) || []
     if (title) return { type: 'add_event', event: { title, date: day, time, endTime: endTime || null } }
     const [, gone, number, clock] = text.match(/^Eliminar: (.+) · (\d{1,2}) [^·]+ · (\d{2}:\d{2})$/) || []
+    // «Eliminar: Gimnasio · todas las que vienen · 19:00», «· las de martes y jueves · 19:00».
+    const [, whole, which, always] = text.match(/^Eliminar: (.+) · (todas las que vienen|las de [^·]+) · (\d{2}:\d{2})$/) || []
+    if (whole) {
+      const event = events.filter(item => item.repeats && fold(item.title) === fold(whole) && hour(item) === always && (!today || item.date >= today)).sort((a, b) => a.date < b.date ? -1 : 1)[0], weekdays = which.startsWith('las de') ? weekdaysOf(which) : null
+      return event ? { type: 'delete_event', id: event.id, scope: 'series', ...(weekdays ? { weekdays } : {}) } : null
+    }
     if (gone) {
       const event = only(events.filter(item => fold(item.title) === fold(gone) && Number(String(item.date).slice(8)) === Number(number) && hour(item) === clock))
       return event ? { type: 'delete_event', id: event.id } : null
     }
-    const [, placed, on] = text.match(/^Editar (.+): (\d{4}-\d{2}-\d{2})$/) || [], pendingTask = placed ? only(tasks.filter(item => fold(item.label) === fold(placed))) : null
-    if (pendingTask) return { type: 'edit_task', id: pendingTask.id, updates: { date: on } }
+    if (/^Editar /.test(text)) return editFromLabel(text, events, tasks, today)
+    const done = text.match(/^(Completar|Volver a pendiente): (.+)$/), finished = done ? only(tasks.filter(item => fold(item.label) === fold(done[2]))) : null
+    if (finished) return { type: 'complete_task', id: finished.id, done: done[1] === 'Completar' }
     const listed = text.match(/^Eliminar: (.+)$/)?.[1], match = listed ? only(tasks.filter(item => fold(item.label) === fold(listed))) : null
     return match ? { type: 'delete_task', id: match.id } : null
   })

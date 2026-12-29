@@ -17,6 +17,8 @@ export async function ask(message, plan, extra = {}) {
   let calls = 0
   try {
     const { body } = sanitizeNovaRequest({ message, events, tasks, clientNow: NOW, clientTimezone: 'America/Santiago', ...extra })
+    // Como en focus-assistant.js: la build no viene en el pedido, se lee de quién lo manda.
+    if (extra.iosBuild) body.iosBuild = extra.iosBuild
     const out = await executeNovaRequest({ admin, userId: 'synthetic-user', requestId: 'req-1', body, plan: 'free', track: async () => ({ ok: true }),
       callProviders: { openai: async () => { calls++; return { status: 'completed', output_text: JSON.stringify(Array.isArray(plan) ? plan[Math.min(calls, plan.length) - 1] : plan), usage } } } })
     return { ...out.body, calls }
