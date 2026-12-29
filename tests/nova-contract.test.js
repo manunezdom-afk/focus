@@ -71,7 +71,7 @@ test('negating deletion does not forbid an explicitly requested edit', () => {
 })
 test('completion boolean cannot contradict complete versus pending intent', () => {
   none(check([wireAction({type:'complete_task',targetTaskId:'t1',done:false,sourceText:'completa comprar pan'})], 'completa comprar pan', {tasks:[{id:'t1'}]}))
-  const out = check([wireAction({type:'complete_task',targetTaskId:'t1',done:false,sourceText:'marca comprar pan pendiente'})], 'marca comprar pan pendiente', {tasks:[{id:'t1'}]})
+  const out = check([wireAction({type:'complete_task',targetTaskId:'t1',done:false,sourceText:'marca comprar pan pendiente'})], 'marca comprar pan pendiente', {tasks:[{id:'t1',label:'Comprar pan',done:true}]})
   assert.equal(out.actions[0].done,false)
 })
 test('common spacing and one-letter typo can preserve a literal intent without changing title meaning', () => {

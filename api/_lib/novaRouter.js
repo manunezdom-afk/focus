@@ -204,9 +204,11 @@ export function asksToldHour(message, question) {
   })
 }
 /** «No, el café mejor a las 7», y pregunta «¿Quieres mover el café a las 19:00?»: es justo lo que pidió. Con un choque o dos opciones, sí hace falta. */
-export function asksWhatTheySaid(message, reply, open = false) {
+export function asksWhatTheySaid(text, reply, open = false) {
+  // «Entonces me avisas mañana a las 4, ¿cierto?» lo pide; no pregunta nada.
+  const message = String(text || '').replace(/[,\s]*¿?\s*(?:cierto|verdad|no|ya|ok|okay|s[ií]|dale|bien|correcto|entendido|porfa)\s*\?+\s*$/i, '')
   const question = (String(reply || '').match(/¿[^¿?]*\?/g) || []).at(-1) || '', plain1 = normalize(question)
-  if (/[?¿]/.test(String(message || '')) || !open && !/\b(?:quieres|prefieres|confirmas)\b/.test(plain1) || / o |\b(?:choca|encima|aunque|ya tienes|todos|todas|solo)\b/.test(plain1) || !open && /\btambien\b/.test(plain1)) return false
+  if (/[?¿]/.test(message) || !open && !/\b(?:quieres|prefieres|confirmas)\b/.test(plain1) || / o |\b(?:choca|encima|aunque|ya tienes|todos|todas|solo)\b/.test(plain1) || !open && /\btambien\b/.test(plain1)) return false
   const said = clockMentions(message).map(clock => clock % 720)
   // Con una propuesta en pantalla: «Entendido, el café queda a las 19:00. ¿Confirmas?», y no la ajustó.
   return said.length > 0 && clockMentions(open ? reply : question).some(clock => said.includes(clock % 720))

@@ -165,7 +165,7 @@ const before = '(?:(?:el|un) dia (?:antes|anterior|previo)|la vispera|la (?:noch
 const elsewhere = new RegExp(`[.;!?\\n]| que | para (?!las? \\d)|, (?!y |el |a las )| y (?!el (?:dia|mismo|${weekday}|\\d)|(?:a )?la (?:noche|tarde|manana|vispera|una\\b)|a las |media\\b|cuarto\\b|\\d|un |una |otra? )`)
 const filler = new RegExp(`\\b(?:ya|bacan|entonces|ok|okay|vale|dale|oye|si|mejor|solo|solamente|pero|bueno|listo|hola|perfect[oa]|genial|ahi|tu|igual|eso|asi|y|po|porfa|por favor|en punto|${weekday}|hoy|pasado|manana|el|este|dia|de la (?:manana|tarde|noche|madrugada))\\b|\\b(?:a|tipo|como a|cerca de|a eso de)? ?(?:las? )?(?:\\d{1,2}(?::\\d{2})?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?: y (?:media|cuarto))?(?: ?(?:am|pm|hrs?))?\\b`, 'g')
 /** «Mañana a las 3 me avisas»: la hora va antes y es solo eso. «Tengo dentista a las 5 me avisas» habla de la hora del dentista. */
-const hourFirst = lead => { const part = lead.split(/[.;,!?¿¡\n]| que | pero /).at(-1); return clockMentions(part).length === 1 && !/[a-z]{3}/.test(part.replace(filler, ' ')) ? part : null }
+const hourFirst = lead => { const part = lead.split(/[.;,!?¿¡\n]| que | pero /).at(-1); return clockMentions(part).length === 1 && !/[a-z]{3}/.test(part.replace(/\b(?:un rato |un poco )?antes (?:del? |que )(?:el |la |los |las |mi |ir al? |salir )?[a-z]+(?: con [a-z]+)?\b/g, ' ').replace(filler, ' ')) ? part : null }
 /** Cada aviso con su día (`null`: el de la actividad) y su hora, y la frase en que lo pide. */
 function noticesSaid(text) {
   const value = norm(text)
@@ -233,8 +233,10 @@ export function settleNotices(actions, { text, events = [], context, same }) {
   const warn = (item, offset) => warned.set(item, [...(warned.get(item) || []), offset])
   const asWarning = (action, saved, offsets) => ({ ...action, type: 'edit_event', targetEventId: saved.id, title: '', subtitle: null, place: null, dateISO: null, time: null, durationMinutes: 0, category: null, alert: null, reminderOffsetMinutes: offsets[0], ...(offsets.length > 1 ? { alsoNotices: offsets.slice(1) } : {}) })
   // «Recuérdame el lunes a las 9 llamar a Juan» es otra vez; «lo de llamar a Juan, avísame el lunes a las 9», un aviso de la que está.
-  const ofSaved = (action, fits) => /^(?:me |nos )?(?:avis|notifi)/.test(asked.verb) || /\b(?:lo|la|el|eso) del? /.test(asked.rest) || !asked.phrase.includes(norm(action.title).split(' ').at(-1))
-    ? events.find(event => isLive(event) && isDate(event.date) && minutesOf(event.time) !== null && same(event.title, action.title) && fits(event) && !actions.some(other => other?.targetEventId === event.id)) : null
+  // «Otro aviso para revisar lo del vuelo» es otra cosa por hacer: el vuelo queda como estaba.
+  const ownTask = (action, event) => { const verb = norm(action.title).match(/^[a-z]{3,}(?:ar|er|ir)(?=(?:l[aeo]s?|me|te|se)?\b)/)?.[0]; return !!verb && !norm(event.title).includes(verb.slice(0, -2)) }
+  const ofSaved = (action, fits) => /^(?:me |nos )?(?:avis|notifi)/.test(asked.verb) || /^(?:me |nos )?(?:recuerd|acuerd)[a-z]* (?:de )?(?:lo|eso) (?:del?|con) /.test(asked.phrase) || /\b(?:lo|la|el|eso) del? /.test(asked.rest) || !asked.phrase.includes(norm(action.title).split(' ').at(-1))
+    ? events.find(event => isLive(event) && isDate(event.date) && minutesOf(event.time) !== null && same(event.title, action.title) && !ownTask(action, event) && fits(event) && !actions.some(other => other?.targetEventId === event.id)) : null
   /**
    * «Avísame más ratito» → «a las 9 y media», a las ocho de la noche y de la pastilla de las 21:00: la de hoy suena a las 21:30. Se
    * leía como las 9 de la mañana, y quedaba un aviso once horas antes, todos los días. Una cita no se corre por pedir un aviso.

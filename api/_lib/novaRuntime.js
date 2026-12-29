@@ -1,7 +1,7 @@
 import { sanitizePendingReview } from './novaPendingReview.js'
 import { addCivilDays, buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText, salvageNovaPlan } from './openaiNova.js'
-import { NOVA_DOUBTS, activeIntentText, clockMinutes, conversationReply, eitherHalf, expandNovaPlan, namesDay, tellsPast, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
+import { NOVA_DOUBTS, activeIntentText, clockMinutes, conversationReply, eitherHalf, expandNovaPlan, namesDay, tellsPast, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, afterSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
 import { boundNovaInput, looseTokens, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
 import { NOVA_BLOCKS, NOVA_PREPARES, preparesFor, acceptedAdvice, takenHours, addsToPlan, asksBlocks, daysAhead, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
@@ -133,7 +133,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   const temporalHints = relativeDepartureSchedule(body.message, dateContext)
     || relativeDepartureSchedule(activeIntentText(body.message, body.history), dateContext)
     // Varias actividades: una hora ya calculada por cada «en N horas más».
-    || (list => list.length ? list : null)([...relativeSchedules(body.message, dateContext), ...anchoredSchedules(body.message, body.events, dateContext), ...repeatedStart(body.message, dateContext)])
+    || (list => list.length ? list : null)([...relativeSchedules(body.message, dateContext), ...anchoredSchedules(body.message, body.events, dateContext), ...afterSchedules(body.message, body.events, dateContext), ...repeatedStart(body.message, dateContext)])
   const known = [...body.userMemories, ...body.memories.map(memory => memory.content)]
   const intent = activeIntentText(body.message, body.history)
   const times = clockMentions(intent).length + relativeOffsets(intent).length

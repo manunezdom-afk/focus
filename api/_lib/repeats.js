@@ -1,6 +1,7 @@
 // Lo que se repite: cada cuánto y hasta cuándo, tal como lo dijo la persona. Sin un último día sigue
 // siempre: la app guarda la regla (RepeatRule.swift) y va poniendo las fechas. Las versiones anteriores
 // a la 92 no la conocen y siguen recibiendo una cantidad de veces (`repeats` en novaContract.js).
+import { hasExplicitEditIntent } from './calendarIntent.js'
 import { addCivilDays } from './dateContext.js'
 import { clockMentions, explicitClockEvidence } from './novaCaptureEvidence.js'
 import { lastSaid } from './lastSaid.js'
@@ -168,7 +169,7 @@ export function endSaid(text, from, todayISO = from) {
   const times = value.match(new RegExp(`\\b(?:por|durante|solo|solamente|en total|son) (?:las |los )?(?:proxim[oa]s )?(${number}) (?:veces|sesiones|clases|repeticiones)\\b(?! (?:al|por|a la|cada|en el|diari))`))
     || value.match(new RegExp(`\\b(${number}) (?:veces|sesiones|clases) (?:en total|nomas|no mas|solamente|y (?:listo|ya))\\b`))
   if (times && valueOf(times[1]) > 1) return { count: Math.min(valueOf(times[1]), 400) }
-  const span = value.match(new RegExp(`\\b(?:(?:por|durante|x)(?: el| la| los| las| lo que queda de(?:l| la)?)?|(?:los|las)(?= (?:proxim|siguient)))(?: (?:proxim[oa]s?|siguientes?))? (${number})? ?(dia|semana|mes|ano)(?:e?s)?\\b(?! (?:si|por medio))`))
+  const span = value.match(new RegExp(`\\b(?:(?:por|durante|x)(?: el| la| los| las| lo que queda de(?:l| la)?)?|(?:los|las)(?= (?:proxim|siguient)))(?: (?:proxim[oa]s?|siguientes?))? (${number})? ?(dia|semana|mes|ano(?! nuevo))(?:e?s)?\\b(?! (?:si|por medio))`))
   if (span && (span[1] || /\b(?:proxim|siguient)/.test(span[0]))) {
     const size = span[1] ? valueOf(span[1]) : 1
     if (span[2] === 'dia') return ends(addCivilDays(from, size - 1))
@@ -386,6 +387,8 @@ const equal = (a, b) => a.length === b.length && a.every(item => b.includes(item
 
 const everyWord = /\b(?:tod[oa]s|siempre|de ahora en adelante|de aqui en adelante|desde|a partir|la serie)\b|\b(?:cambi|borr|elimin|cancel|muev|pon|pas|quit|corr|adelant|atras|saca)[a-z]*l[oa]s\b/
 const oneDay = /\b(?:hoy|manana|pasado|lunes|martes|miercoles|jueves|viernes|sabado|domingo|fecha|feriado|navidad|ano nuevo)\b|\b(?:el|dia) \d{1,2}\b(?! ?:)/
+/** «El del lunes 4», «la de mañana»: habla de un día, y no de todos. */
+export const namesOneDay = text => { const said = norm(text).replace(ofThose, ' ').replace(/\b(?:la|esta|por la|en la|de la) manana\b/g, ' '); return oneDay.test(said) && !everyWord.test(said) && !new RegExp(`\\b(?:los|cada) (?:dias )?(?:${list})\\b`).test(said) }
 /** «Hoy», «mañana», «el jueves», «el 24»: ¿nombra esa fecha? */
 const namesDate = (said, date, today) => date === today && /\bhoy\b/.test(said) || date === addCivilDays(today, 2) && /\bpasado manana\b/.test(said)
   || date === addCivilDays(today, 1) && /(?<!\b(?:la|esta|pasado) )\bmanana\b/.test(said) || new RegExp(`\\b${WEEKDAYS[weekdayOf(date)]}\\b`).test(said) || new RegExp(`\\b(?:el|dia|del) ${Number(date.slice(8))}\\b(?! ?:)`).test(said)
@@ -396,7 +399,9 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf }) {
   if (!mine.length) return null
   // Borra las de antes y crea la de los lunes: todo el mensaje habla de lo mismo.
   const alone = all.every(item => item?.targetEventId ? ruleKey(events.find(event => event?.id === item.targetEventId) || {}) === ruleKey(target) : /^create_(?:event|reminder)$/.test(item?.type || '') && norm(item.title).trim() === norm(target.title).trim())
-  const own = all.length > group.length && !alone ? phraseOf(action.sourceText, scope)?.phrase || scope : scope
+  // «Adelanta el del lunes 4, y el extra déjalo para el viernes 8»: el primero habla de un solo día, aunque todo sea del ensayo.
+  const cited = !deleting && alone && all.length > group.length && norm(scope).includes(norm(action.sourceText).trim()) && hasExplicitEditIntent(action.sourceText) && namesOneDay(action.sourceText)
+  const own = cited ? action.sourceText : all.length > group.length && !alone ? phraseOf(action.sourceText, scope)?.phrase || scope : scope
   const said = norm(own).replace(/\s+/g, ' '), current = weekdaysOf(target.repeats), name = norm(target.title).trim()
   const last = norm(lastSaid(history)), asked = (last.match(/¿[^¿?]*\?/g) || []).at(-1) || ''
   // «¿Quito solo la de hoy?», «ya, quítala»: es esa, no la rutina entera.
@@ -413,7 +418,7 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf }) {
   const only = (list, removes) => list.length ? { only: list, all: mine, removes, fresh } : { asks: true, action: { ...action, targetEventId: lead.id }, others }
 
   // Hasta cuándo. «No me lo recuerdes hasta el lunes» es una pausa; «solo hasta el lunes», el final.
-  const ending = sayingUntil(said), ends = /\bhasta\b|\b(?:por|durante|x) (?:los |las )?(?:proxim[oa]s )?(?:\d{1,3}|una?|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince)? ?(?:dia|semana|mes|ano)|\bpara siempre\b|\bindefinid|\bsin (?:fin|termino)\b|\bveces\b|\b(?:termin(?!al(?:es)?\b)|acab)\w* (?:el|en) /.test(ending)
+  const ending = sayingUntil(said), ends = /\bhasta\b|\b(?:por|durante|x) (?:los |las )?(?:proxim[oa]s )?(?:\d{1,3}|una?|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince)? ?(?:dia|semana|mes|ano(?! nuevo))|\bpara siempre\b|\bindefinid|\bsin (?:fin|termino)\b|\bveces\b|\b(?:termin(?!al(?:es)?\b)|acab)\w* (?:el|en) /.test(ending)
   const end = ends ? endSaid(ending.replace(/\b(?:que )?(?:termin(?!al(?:es)?\b)|acab)\w* (?=(?:el|en) )/g, 'hasta ').replace(/\bhasta en /g, 'hasta '), today, today) : null
   const declines = /\b(?:no|sin) (?:me |lo |la |nos |te )?(?:record\w*|recuerd\w*|avis\w*|pong\w*|despiert\w*|voy|vamos|ire|tomo|hago|tengo|hay)\b/.test(said)
   // «Pausa la pastilla hasta el lunes»: esos días no, y después sigue igual.
