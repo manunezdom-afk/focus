@@ -1639,7 +1639,7 @@ private struct DeskScene: View {
     @State private var answers: [Bool] = []
     private static let cards: [(symbol: String, text: String)] = [
         ("book", "Tienes prueba el jueves. ¿Agendo estudiar hoy a las \(exampleClock(17))?"),
-        ("bell.badge", "El dentista es a las \(exampleClock(19)). ¿Te aviso 30 minutos antes?"),
+        ("bell.badge", "A las \(exampleClock(19)) tienes dentista. ¿Te aviso 30 minutos antes?"),
         ("arrow.turn.up.right", "Hoy no alcanzas a lavar el auto. ¿Lo paso a mañana?"),
     ]
 
@@ -1853,7 +1853,7 @@ private struct OpinionScene: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 FocusOrbits(size: 24).accessibilityHidden(true)
-                Text("Tienes libre el jueves a las \(exampleClock(16)). ¿Te agendo renovar el pasaporte?")
+                Text("El jueves a las \(exampleClock(16)) tienes libre. ¿Te agendo renovar el pasaporte?")
                     .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
@@ -1907,7 +1907,7 @@ private struct ResearchScene: View {
     @State private var found = false
     private static let finds = [
         (text: "La feria del libro cierra hoy a las \(exampleClock(21)) y tienes la tarde libre.", source: "La feria", page: 2),
-        (text: "Mañana cortan calles por la maratón. Sal 20 minutos antes a tu reunión.", source: "La maratón", page: 0),
+        (text: "Mañana cortan calles por la maratón. ¿Te aviso antes para llegar a tu reunión?", source: "La maratón", page: 0),
         (text: "Ya puedes hacer el check-in de tu vuelo del viernes.", source: "La aerolínea", page: 1),
     ]
     private static let width: CGFloat = 78, gap: CGFloat = 14, lines: [CGFloat] = [0.55, 0.95, 0.8, 0.9, 0.5]
@@ -2257,7 +2257,7 @@ private struct ToneScene: View {
         VStack(spacing: 20) {
             HStack(alignment: .top, spacing: 12) {
                 FocusOrbits(size: 26).accessibilityHidden(true)
-                Text(tone.example).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                Text(OwnClock.show(tone.example, certain: true)).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                     .lineLimit(3, reservesSpace: true)
                     .id(tone).transition(.page(from: reduceMotion ? .identity : .offset(y: 8)))
                 Spacer(minLength: 0)

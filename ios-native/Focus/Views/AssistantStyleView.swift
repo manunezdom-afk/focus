@@ -13,7 +13,7 @@ struct AssistantStyleView: View {
                     Button { pick(tone) } label: { toneRow(tone) }
                         .buttonStyle(.plain)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(tone.displayName). \(tone.description) Por ejemplo: \(tone.example)")
+                        .accessibilityLabel("\(tone.displayName). \(tone.description) Por ejemplo: \(OwnClock.show(tone.example, certain: true))")
                         .accessibilityAddTraits(tone == store.settings.novaPersonality ? [.isButton, .isSelected] : .isButton)
                         .accessibilityIdentifier("style.tone.\(tone.rawValue)")
                 }
