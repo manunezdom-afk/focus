@@ -342,6 +342,8 @@ const justNames = (text, incoming) => {
 // explicit capture requests mislabeled chat_only; keep advice in the chat flow.
 const captureRequest = text => !conversational(text) && !negatedShortTask(text) && (/^(?:por favor[, ]+)?(?:necesito|tengo que|debo|quiero|anota|agend\w*|crea\w*|agrega\w*|ponme|recuerd\w*|acuerd\w*|avis\w*|pendiente|tarea|no olvidar|[a-z]{3,}(?:ar|er|ir))\b/.test(norm(text)) || shortTaskIntent(text))
 const informational = text => /^(?:que (?:tengo|hay|sabes|recuerdas)|cuales|como (?:voy|estan)|muestrame|dime (?:que|mis)|ordena|organiza|resume|resumen)\b/.test(norm(text))
+/** «Separar un rato para las cajas» se llama «Las cajas»: apartar el tiempo no es la actividad. «Reservar una hora para el dentista» sí lo es. */
+const setsAside = /^(?:(?:separar|apartar|bloquear)(?:me|te)? (?:una?|unas|dos|tres|\d+) (?:rat(?:it)?o|espacio|hueco|bloque|horas?|minutos|tarde|mañana)|(?:separar|apartar|bloquear|reservar)(?:me|te)? (?:un )?(?:rat(?:it)?o|espacio|hueco|bloque|tiempo)) para (?=\S.{2})/i
 const genericTitle = /^(?:evento|recordatorio|tarea|horas?|hoy|ma[nñ]ana|\d{1,2}(?::\d{2})?)$/i
 const reminderInstruction = /\b(?:acu[eé]rdame|acu[eé]rdate|recu[eé]rdame|recordame|av[ií]same|que\s+no\s+se\s+me\s+olvide|no\s+me\s+dejes\s+olvidar)\b/i
 // «Ordenar la pieza» es una tarea; «ordéname la tarde» o «un día bien ordenado», un plan.
@@ -1729,6 +1731,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     }
     if (a.subtitle != null && !bounded(a.subtitle, 300, true)) { reject('invalid_subtitle'); continue }
     // Un lugar que no dijo, o que no está en un mapa, sobra: la actividad se guarda igual.
+    if (/^create_/.test(a.type) && setsAside.test(a.title || '')) { const own = a.title.replace(setsAside, ''); a = { ...a, title: own.charAt(0).toUpperCase() + own.slice(1) } }
     a = { ...a, place: namedPlace(a.place, [userMessage, scope, ...history.slice(-4).map(item => item?.content)].join(' ')) }
     if (reminderInstruction.test(a.title) || reminderInstruction.test(a.subtitle || '')) {
       reject('instruction_leaked_into_content'); continue

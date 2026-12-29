@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { acceptedAsk } from '../api/_lib/yesAsk.js'
+import { acceptedAsk, yesNote } from '../api/_lib/yesAsk.js'
 import { lapsedOffer } from '../api/_lib/nowAsk.js'
 import { claimsDone } from '../api/_lib/novaContract.js'
 import { buildDateContext } from '../api/_lib/dateContext.js'
@@ -62,6 +62,14 @@ test('the first yes saves it, with nothing more to confirm', async () => {
   // Sin una hora, la elige Focus: la persona la ve antes de guardar.
   const block = await say('El jueves es la reunión con Juan Pablo. ¿Te bloqueo una hora mañana en la tarde para prepararla?', { type: 'create_event', title: 'Preparar la reunión con Juan Pablo', dateISO: days.mañana, time: '15:00', durationMinutes: 60, category: 'estudio', sourceText: 'Bloquea una hora mañana en la tarde para prepararla' })
   assert.deepEqual([block.mode, block.actions.length, block.proposed_actions.map(({ event }) => event.time)], ['proposal', 0, ['3:00 PM']])
+  // Y se llama como lo que va a hacer, no «Bloquear una hora para…». Pedir hora en el dentista sí es la actividad.
+  const named = async (title, said) => (await ask(said, wirePlan([wireAction({ type: 'create_event', title, dateISO: days.mañana, time: '15:00', durationMinutes: 60, category: 'estudio', sourceText: said })], { userConfirmationText: '' }))).actions.map(({ event }) => event.title)
+  assert.deepEqual(await named('Separar un rato para las cajas', 'sepárame un rato mañana a las 15:00 para las cajas'), ['Las cajas'])
+  assert.deepEqual(await named('Bloquear una hora para ordenar las fotos', 'bloquea una hora mañana a las 15:00 para ordenar las fotos'), ['Ordenar las fotos'])
+  assert.deepEqual(await named('Reservar una hora para el dentista', 'mañana a las 15:00 tengo que reservar una hora para el dentista'), ['Reservar una hora para el dentista'])
+  // La IA sabe que la hora la elige Focus: preguntarla sería devolverle el trabajo.
+  assert.match(yesNote(asks('El sábado es la mudanza. ¿Te separo un rato mañana para las cajas?')), /elige una hora libre de ese día/)
+  assert.equal(yesNote(asks('¿Te separo un rato mañana a las 18:00?')), ''); assert.equal(yesNote(null), '')
 })
 
 test('«a las 6:15», offered in the afternoon, is tomorrow and not an hour that already passed', () => {

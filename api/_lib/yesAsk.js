@@ -40,6 +40,9 @@ function named(text, { events = [], tasks = [] }, today) {
   return new Set(found.map(item => norm(item.title))).size === 1 ? found[0] : null
 }
 
+/** «¿Te separo un rato mañana?»: aceptó sin que nadie dijera la hora. Preguntársela sería devolverle el trabajo. */
+export const yesNote = accepts => accepts?.vague ? ' Está aceptando un rato que TÚ le ofreciste sin decir la hora. No se la preguntes: elige una hora libre de ese día mirando su agenda (de día, sin chocar con nada) y manda el bloque con mode=proposal; ella lo ve antes de guardarlo. De título, lo que va a hacer, con las palabras de la conversación.' : ''
+
 /** El pedido que acepta con un «sí», o null: `message` como lo habría escrito, `id` de lo que cambia y `evidence`, lo que decía la oferta.
  *  Lo revisa el contrato como lo que contesta a un aviso (`answeredAlert`). */
 export function acceptedAsk(message, history = [], { events = [], tasks = [] } = {}, dateContext = {}) {
