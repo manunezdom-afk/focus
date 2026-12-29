@@ -1707,7 +1707,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     // «Se atrasó 20 minutos»: la cuenta la hace el servidor, no el modelo.
     // «Y también una hora antes», leído como aviso, no mueve la actividad.
     const notice = a.type === 'edit_event' && a.reminderOffsetMinutes != null && !a.time && !/\b(?:atras|retras|corr|posterg|aplaz|pospon|pospus|adelant)\w*/.test(scopeNorm)
-    const shift = a.type === 'edit_event' && !notice && !several && !planning && !clockMentions(scope).length ? shiftMinutes(scope) : null
+    const shift = a.type === 'edit_event' && !notice && !several && !planning && !clockMentions(scope).length ? shiftMinutes(answering?.later && a.targetEventId === answering.id ? `se atraso ${scope}` : scope) : null
     if (shift !== null) {
       const from = clockMinutes(String(events.find(event => event?.id === a.targetEventId)?.time || '').split(/\s+-\s+/)[0]), to = from + shift
       if (from !== null && to >= 0 && to < 1440) a = { ...a, dateISO: null, time: `${String(Math.floor(to / 60)).padStart(2, '0')}:${String(to % 60).padStart(2, '0')}`, durationMinutes: 0 }
@@ -2026,9 +2026,11 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       // Repartir los pendientes en un plan los cambia de día sin nombrarlos.
       const placed = planning && placesTask(a)
       const reopening = a.type === 'complete_task' && a.done === false
+      // Le contesta al aviso de esa tarea: «no alcanzo», «listo».
+      const answered = !!answering?.id && targetTask === answering.id && a.type !== 'delete_task' && !planning
       if (a.type === 'delete_task' && everything && !bulkTaskIds.has(targetTask)
         && (kept(tasks.find(task => task.id === targetTask).label) || !groundedTaskTarget(targetTask, tasks, own, [], false))) continue
-      if (!placed && !(a.type === 'delete_task' && bulkTaskIds.has(targetTask)) && !groundedTaskTarget(targetTask, tasks, own, discussedTasks, reopening) && !groundedTaskTarget(targetTask, tasks, scope, discussedTasks, reopening)
+      if (!placed && !answered && !(a.type === 'delete_task' && bulkTaskIds.has(targetTask)) && !groundedTaskTarget(targetTask, tasks, own, discussedTasks, reopening) && !groundedTaskTarget(targetTask, tasks, scope, discussedTasks, reopening)
         && !meansLastDiscussed(targetTask, tasks, own, recentTasks, incoming, a.type, dateContext)
         && !(tasks.every(task => !task.label) && groundedTarget(targetTask, tasks, scope, []))) {
         const found = matchingTasks(tasks, scope, reopening), said = found.find(task => task.id === targetTask)?.words || []
@@ -2048,7 +2050,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         if (typeof a.done !== 'boolean') { reject('missing_completion_intent'); continue }
         const finished = /\b(?:complet|termin|hice|hecho|hecha|list[oa]|pendiente|desmarca|marca)|\bya (?:est[aá]|qued[oó])(?![a-záéíóú])/i.test(scope)
           || saysFinished(scope, tasks.find(task => task.id === targetTask)?.label)
-        if (!finished && doubt('missing_completion_intent')) continue
+        if (!finished && !answered && doubt('missing_completion_intent')) continue
         const requestedDone = !/\b(?:pendiente|desmarca|reabr|sin completar|no completad)/.test(norm(own))
         if (a.done !== requestedDone && doubt('completion_state_conflict')) continue
         action = { type: 'complete_task', id: targetTask, done: a.done }
@@ -2063,9 +2065,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         // «Pagar el arriendo el 5» → «todos los meses»: se anotan los que siguen.
         const later = !a.time && !a.priority ? spacedDates(own, original.date) : null
         if (later) { repeatOn(later, newTask(original.label, original.priority)); continue }
-        if (!placed && !borrowed && !asks(hasExplicitEditIntent) && !explicitTaskTimeEdit && !saysDay && !saysHour && !saysWeight && !((a.time || a.title) && discussedTasks.includes(targetTask)) && doubt('missing_edit_intent')) continue
+        if (!placed && !borrowed && !answered && !asks(hasExplicitEditIntent) && !explicitTaskTimeEdit && !saysDay && !saysHour && !saysWeight && !((a.time || a.title) && discussedTasks.includes(targetTask)) && doubt('missing_edit_intent')) continue
         if (a.time && !expectedDate && !validCivilDate(original.date)) { reject('missing_task_date'); continue }
-        if (a.dateISO && !placed && !borrowed && !expectedDate && !saysDay && a.dateISO !== original.date && doubt('task_date_changed_without_request')) continue
+        if (a.dateISO && !placed && !borrowed && !answered && !expectedDate && !saysDay && a.dateISO !== original.date && doubt('task_date_changed_without_request')) continue
         const updates = {}
         if (a.title && a.title !== original.label && bounded(a.title, 120)) {
           // «Ponle que lleve el carnet»: el mismo pendiente con un detalle que dijo la persona.

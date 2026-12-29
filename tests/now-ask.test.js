@@ -87,6 +87,23 @@ test('mueve, alarga o crea según lo que ofrecía, sin pedirle que lo nombre', a
   const up = await ask('a las 6', edit('a las 6', { targetEventId: 'siesta', dateISO: days.hoy, time: '18:00' }), { events: [nap], ...alert(nap, 'Dime a qué hora y te despierto.') })
   assert.equal(up.actions.length, 0)
 })
+test('«40 minutos» corre lo que se atrasó y alarga lo que se alargó', async () => {
+  const flight = { id: 'x', title: 'Vuelo a La Serena', date: days.hoy, time: '10:40 AM' }, talk = { id: 'x', title: 'Reunión de ventas', date: days.hoy, time: '9:00 AM', endTime: '10:05 AM' }
+  const said = (event, text) => ask('40 minutos', wirePlan([wireAction({ type: 'edit_event', targetEventId: 'x', title: '', durationMinutes: 40, sourceText: '40 minutos' })]), { events: [event], ...alert(event, text) })
+  assert.equal((await said(flight, 'Si se atrasa, dime cuánto y lo ajusto.')).actions[0].updates.time, '11:20 AM')
+  assert.equal((await said(talk, 'Si se alarga, dime cuánto y lo ajusto.')).actions[0].updates.endTime, '10:45 AM')
+})
+test('al aviso de una tarea también: «listo» la termina y «mejor el jueves» la cambia de día', async () => {
+  const send = { id: 't-envio', label: 'Enviar el resumen', done: false, date: days.hoy, time: '10:05 AM', priority: 'Media', category: 'hoy' }, all = { tasks: [{ id: 't-banco', label: 'Llamar al banco', done: false }, send], ...alert({ id: 't-envio', title: 'Enviar el resumen' }, 'Si necesitas más plazo, dime y lo muevo.') }
+  assert.match(note('listo', all), /márcala con complete_task, targetTaskId=t-envio, done=true/)
+  assert.match(note('no alcanzo', all), /muévelo con edit_task a las 11:30 de hoy/)
+  const over = await ask('listo', wirePlan([wireAction({ type: 'complete_task', targetTaskId: 't-envio', title: '', done: true, sourceText: 'listo' })]), all)
+  assert.deepEqual(over.actions.map(action => [action.type, action.id]), [['complete_task', 't-envio']])
+  const later = await ask('mejor el jueves', wirePlan([wireAction({ type: 'edit_task', targetTaskId: 't-envio', title: '', dateISO: days.jueves, sourceText: 'mejor el jueves' })]), all)
+  assert.deepEqual(later.actions.map(action => [action.type, action.updates.date]), [['edit_task', days.jueves]])
+  // Sin ese aviso, un «listo» suelto no termina nada.
+  assert.equal(note('listo', { tasks: [send] }), '')
+})
 test('un «sí» acepta lo que ofreció el aviso, como si lo hubiera ofrecido en la conversación', () => {
   const pass = { id: 'p', title: 'Renovar el pasaporte', date: days.hoy, time: '10:05 AM' }, said = (message, text, history = []) => acceptedAlert({ ...body({ message, events: [pass], ...alert(pass, text) }), history })
   assert.deepEqual(said('sí', 'Recuerda que tienes que renovar el pasaporte. Si quieres, averiguo qué papeles piden.'),
