@@ -60,6 +60,8 @@ struct TodayOfferView: View {
     let now: Date
     let onMove: (FocusDeskView.Choice) -> Void
     let onResolve: (FocusDeskView.Choice, Bool) -> Void
+    /// Lo dice la persona, con un toque: la respuesta sale ahí mismo.
+    let onSay: (String) -> Void
 
     var body: some View {
         switch offer {
@@ -75,7 +77,7 @@ struct TodayOfferView: View {
                     }
                 }
             }
-        case .note: if let note = store.noteForToday(now: now) { NoteCard(note: note, fold: fold) }
+        case .note: if let note = store.noteForToday(now: now) { NoteCard(note: note, fold: fold, onSay: onSay) }
         case .decision:
             if let choice = board.choice { DecisionCard(choice: choice, surface: "today", fold: fold, onMove: { onMove(choice) }) { onResolve(choice, $0) } }
         case .firstSteps: EmptyView()
@@ -107,8 +109,11 @@ private struct NoteCard: View {
     @Environment(\.openURL) private var openURL
     let note: DayNote
     let fold: Fold?
+    let onSay: (String) -> Void
 
     var body: some View {
+        // Lo que ofrece se acepta aquí. Con otras palabras, en la barra de abajo: es lo último que se dijo.
+        let canAccept = store.canAccept(note.id)
         OfferPanel(title: "\(AssistantBrand.displayName) te escribió", detail: note.text.ownClock, detailColor: Theme.Colors.textPrimary,
                    aside: note.at.formatted(.dateTime.hour().minute()), identifier: "daynote", fold: fold) {
             FocusMark(size: 26)
@@ -116,8 +121,9 @@ private struct NoteCard: View {
             OfferColumn {
                 if let source = note.source { WebSourceLink(source: source) }
                 NoteOpinionBar(noteID: note.id)
-                OfferActions(main: .init(title: "Responder", identifier: "daynote.reply") { nav.openNova() },
-                             other: .init(title: "Ocultar", identifier: "daynote.hide") { store.markDayNotesRead() })
+                OfferActions(main: canAccept ? .init(title: DayNote.yes, identifier: "daynote.yes") { onSay(DayNote.yes) }
+                                             : .init(title: "Responder", identifier: "daynote.reply") { nav.openNova() },
+                             other: .init(title: canAccept ? "Ahora no" : "Ocultar", identifier: "daynote.hide") { store.markDayNotesRead() })
             }
         }
         .contextMenu {

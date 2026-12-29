@@ -774,10 +774,18 @@ enum HilantePresentationFixture {
             if let mode = mode(text) { return store.receiveNovaResult(mode, userText: text) }
             if let session = session(text) { return store.receiveNovaResult(session, userText: text) }
             if let arrival = arrival(text) ?? late(text) { return store.receiveNovaResult(arrival, userText: text) }
+            if text == DayNote.yes { return store.receiveNovaResult(accepted, userText: text) }
             if args.contains("--nova-preview-city") { return store.receiveNovaResult(place(in: store), userText: text) }
             store.receiveNovaResult(result(mode: .chatWithAction, soon: soon), userText: soon == nil ? "Hoy tengo fútbol a las 21:00" : text)
         }
         return true
+    }
+
+    /// Lo que contesta el servidor al «Sí, hazlo» de `--day-note-preview=offer`.
+    private static var accepted: NovaService.Result {
+        result(mode: .chatWithAction, soon: BackendEventCreate(title: "Regar las plantas", timeString: "16:30", endTimeString: "17:00",
+            dateString: NovaTimeFormatter.formatISODate(from: NovaResponder.referenceNow), section: nil, icon: "event", reminderOffsets: nil,
+            reminderNotes: nil, location: nil, notes: nil, subtitle: nil))
     }
 
     /// Lo que contesta el servidor a la invitación de `--photo-preview`.
@@ -1051,7 +1059,12 @@ enum HilantePresentationFixture {
         if args.contains("--ui-testing") {
             if isFirst, args.contains("--appearance=dark") { store.settings.appearance = .dark }
             if isFirst, args.contains("--appearance=light") { store.settings.appearance = .light }
-            if args.contains("--day-note-preview") { store.previewDayNote() }
+            if let flag = args.first(where: { $0.hasPrefix("--day-note-preview") && !$0.hasPrefix("--day-note-preview-") }) { store.previewDayNote(offers: flag.hasSuffix("=offer")) }
+            // Como si tocara «Sí, hazlo» en su aviso.
+            if args.contains("--day-note-yes"), let note = store.dayNotes.notes.last {
+                LocalNotificationService.shared.pendingNoteTap = .init(action: FocusAlerts.yesAction,
+                    info: ["note": note.id.uuidString, "owner": FocusLocalStore.scopedStorageKey(for: "advice")])
+            }
             // `--birthday-preview=0`: hoy cumple años alguien inventado; con otro número, en esos días.
             if let flag = args.first(where: { $0.hasPrefix("--birthday-preview=") }), store.birthdayBook.people.isEmpty,
                let days = Int(flag.dropFirst("--birthday-preview=".count)), let day = Calendar.current.date(byAdding: .day, value: days, to: Date()) {

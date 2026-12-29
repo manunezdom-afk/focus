@@ -46,6 +46,8 @@ struct MiDiaView: View {
     @State private var foldTurns = 0
     /// Lo que la persona abrió con un toque, para que se vea entero.
     @State private var openedID: String?
+    /// Lo que la persona dice con un toque: sale por la barra, sin tocar lo que tenga escrito.
+    @State private var quickSend: String?
     /// El espacio que sobra entre lo último de Hoy y la barra de escribir.
     @State private var spareRoom: CGFloat = 0
     @State private var edges = HomeEdges()
@@ -284,7 +286,7 @@ struct MiDiaView: View {
                 } else if let offer {
                     let id = id(of: offer), isCard = quietDay && isFree && offer == .decision
                     TodayOfferView(offer: offer, board: today, idea: priorityPlan.recommendation, fold: isCard ? nil : fold(id, isOpen: quietDay && offer == .idea), now: homeNow,
-                                   onMove: { quiet.choice = $0 }, onResolve: resolve)
+                                   onMove: { quiet.choice = $0 }, onResolve: resolve, onSay: { store.markDayNotesRead(); quickSend = $0 })
                         .id(isCard ? id : id + ".line")
                         .transition(.givesItsPlace)
                 }
@@ -499,7 +501,7 @@ struct MiDiaView: View {
                                      restoresCarriedDraft: true, focusRequests: captureFocusRequests, dictationRequests: dictationRequests,
                                      onFocusChange: captureFocusChanged,
                                      onDictationChange: { dictating = $0; if $0 { nav.startedSomething() } }, isCovered: isCovered,
-                                     isInCharge: nav.barTab == .miDia) {
+                                     isInCharge: nav.barTab == .miDia, quickSend: $quickSend) {
                         bar.askedFrom = .miDia
                         // La respuesta aparece arriba: con la lista desplazada, enviar parecía no hacer nada.
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) { proxy.scrollTo(Self.top, anchor: .top) }

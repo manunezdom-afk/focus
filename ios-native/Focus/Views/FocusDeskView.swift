@@ -315,12 +315,11 @@ struct FindingsPage: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
                         if let source = note.source { WebSourceLink(source: source).frame(idealWidth: sourceRoom, maxWidth: .infinity, alignment: .leading) }
-                        else { Spacer(minLength: 0) }
-                        if canSchedule { schedule(note) }
+                        answer(note, canSchedule: canSchedule)
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         if let source = note.source { WebSourceLink(source: source) }
-                        if canSchedule { schedule(note) }
+                        answer(note, canSchedule: canSchedule)
                     }
                 }
                 NoteOpinionBar(noteID: note.id)
@@ -333,10 +332,16 @@ struct FindingsPage: View {
         }
     }
 
-    private func schedule(_ note: DayNote) -> some View {
-        Button { onAsk(FocusDesk.scheduleRequest(note)) } label: { Text("Agendar").deskPill() }
+    /// Lo que se hace con ese mensaje de un toque: agendar lo que averiguó o aceptar lo que ofrece.
+    @ViewBuilder private func answer(_ note: DayNote, canSchedule: Bool) -> some View {
+        if canSchedule { pill("Agendar", "desk.note.schedule") { onAsk(FocusDesk.scheduleRequest(note)) } }
+        else if canAsk, store.canAccept(note.id) { pill(DayNote.yes, "desk.note.yes") { onAsk(DayNote.yes) } }
+    }
+
+    private func pill(_ title: String, _ identifier: String, act: @escaping () -> Void) -> some View {
+        Button(action: act) { Text(title).deskPill() }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("desk.note.schedule")
+            .accessibilityIdentifier(identifier)
     }
 }
 

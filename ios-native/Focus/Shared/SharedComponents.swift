@@ -633,7 +633,8 @@ struct Apart<Content: View>: View {
 
 // MARK: - Listas y formularios
 
-/// Un dato con su nombre al lado. Con la letra grande va debajo: en iOS 17 se repartían el ancho y un correo salía en pedazos.
+/// Un dato con su nombre al lado. Si no caben en una línea, o con la letra grande, va debajo: hasta iOS 18 se repartían el
+/// ancho, y «Hasta un mensaje al día» o un correo salían en pedazos.
 struct ValueRow: View {
     let name: String, value: String
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -644,8 +645,16 @@ struct ValueRow: View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 4) { Text(name); Text(value).foregroundStyle(Theme.Colors.textSecondary) }
                 .accessibilityElement(children: .combine)
-        } else { LabeledContent(name, value: value) }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { Text(name); Spacer(minLength: 0); told }.lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) { Text(name); told }.fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
+
+    private var told: some View { Text(value).foregroundStyle(Theme.Colors.textSecondary) }
 }
 
 /// Un día o una hora con su nombre al lado; si no caben los dos, el nombre va arriba. Con letra grande, en un iPhone chico

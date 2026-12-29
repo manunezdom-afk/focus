@@ -78,6 +78,29 @@ struct DayNote: Identifiable, Codable, Hashable {
                            options: .regularExpression) != nil
     }
 
+    /// Lo que se contesta con un toque a lo que ofrece.
+    static let yes = "Sí, hazlo"
+
+    /// Termina ofreciendo algo que se acepta con un sí: «¿Te lo agendo?», «¿Quieres que te arme una lista?». «¿Cómo te fue?» y
+    /// «¿Hoy o mañana?» piden palabras.
+    var isAnOffer: Bool {
+        guard text.hasSuffix("?"), let start = text.lastIndex(of: "¿") else { return false }
+        let asked = text[start...].lowercased()
+        return !asked.contains(" o ") && asked.range(of: #"^¿\s*(?:(?:quieres|prefieres|te gustaría|te interesa|te sirve|te parece) (?:que|si)|(?:te|lo|la|los|las)(?: l[oa]s?)? \p{L}{2,}o)\b"#,
+                                                     options: .regularExpression) != nil
+    }
+
+    /// Hablaba de más tarde ese mismo día y esa hora ya pasó: «¿te lo agendo hoy a las 11:30?», leído en la tarde. Las horas que
+    /// escribe Focus son de 24.
+    func hasLapsed(at now: Date, calendar: Calendar = .current) -> Bool {
+        guard isAbout(at, calendar: calendar) else { return false }
+        let ahead = text.matches(of: /(?<h>[01]?\d|2[0-3]):(?<m>[0-5]\d)/).compactMap { found -> Date? in
+            guard let hour = Int(found.h), let minute = Int(found.m) else { return nil }
+            return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: at)
+        }.filter { $0 > at }
+        return !ahead.isEmpty && ahead.allSatisfy { $0 <= now }
+    }
+
     func stillApplies(to events: [FocusEvent]) -> Bool {
         guard let eventID else { return true }
         guard let event = events.first(where: { $0.id == eventID }) else { return false }

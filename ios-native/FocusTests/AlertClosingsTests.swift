@@ -44,7 +44,7 @@ final class AlertClosingsTests: XCTestCase {
     func testNoAlertExplainsHowToDoTheActivity() {
         let teaches = ["calienta", "estira", "hidrát", "toma agua", "come algo", "liviano", "postura", "en la cancha", "de a poco y", "en voz alta", "escucha primero", "habla más", "apuntes y",
                        "temporizador", "pausa corta", "repite lo", "sin mirar los apuntes", "di primero", "ejercicios", "suelta los hombros", "borrador", "más difícil", "destraba", "te rinde hoy",
-                       "con responsables", "pregunta pensada", "por escrito", "a la vez", "pon música y se", "vez en cuando hace bien", "siempre ayuda", "rinde el doble"]
+                       "con responsables", "pregunta pensada", "por escrito", "a la vez", "pon música y se", "vez en cuando hace bien", "siempre ayuda", "rinde el doble", "respira"]
         let said = NovaPersonality.allCases.flatMap { lines($0) + AlertTheme.closings(ofDay: $0, isEmpty: true) + AlertTheme.closings(ofDay: $0, isEmpty: false) }
         for line in Set(said) { XCTAssertFalse(teaches.contains { line.lowercased().contains($0) }, line) }
         // Lo que ofrece es algo que Focus hace: se le contesta y queda hecho.

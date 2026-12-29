@@ -6,7 +6,7 @@ const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f
 /** La primera versión con los Ajustes de ahora: antes las páginas se llamaban de otra forma. */
 const FIRST = 99
 
-const does = '(?:hag|hac|pong|pon|cambi|sac|quit|borr|elimin|apag|prend|enciend|activ|desactiv|conect|desconect|agreg|anad|ve|edit|muev|mov|us|funciona|configur|compart|sincroni|instal|actualiz|habl|mand|envi|dict|repit|repet|deshac|deshag|recuper|logr|consig|eleg|elij|aument|agrand|achic|silenci|paus|cierr|cerr|inici|entr|dej|orden|empiez|empez|comienz|import|export|imprim|invit|contact|report|busc|crear|traig|traer|pas[oa])\\w*'
+const does = '(?:hag|hac|pong|pon|cambi|sac|quit|borr|elimin|apag|prend|enciend|activ|desactiv|conect|desconect|agreg|anad|ve|edit|muev|mov|us|funciona|configur|compart|sincroni|instal|actualiz|habl|mand|envi|dict|repit|repet|deshac|deshag|recuper|logr|consig|eleg|elij|aument|agrand|achic|silenci|paus|cierr|cerr|inici|entr|dej|orden|empiez|empez|comienz|import|export|imprim|invit|contact|report|busc|crear|traig|traer|pas[oa]|acept|rechaz)\\w*'
 const SCREEN = '(?:app|aplicacion|pantalla|focus|inicio)', LOADED = '(?:satur|abrum|maread|marea|confus|confund|complicad|enredad|recargad|muchas cosas|demasiad)'
 /** Pregunta cómo o dónde, o no lo logra. */
 const HOW = new RegExp(`\\b(?:como (?:(?:se|te|me|lo|la|le|los|las|puedo|podria|puede|debo|hago para|hago que|hacer para|hacer que) )*${does}|(?:a|de|en)? ?donde\\b|no (?:entiendo|encuentro|veo|puedo|logro|se (?:como|donde|usar|ocupar)|me deja)|como se (?:si|cuando|que)\\b|${SCREEN}\\b.*\\b${LOADED}|${LOADED}.*\\b${SCREEN}\\b|no (?:me |te |se )?(?:lleg|suen|aparec|sal[eg]|funcion|sincroniz|avis|escuch)\\w*|para que sirve|que (?:puedes|sabes|puede|se puede) hacer|explica\\w*|ensename|ayudame a (?:usar|entender))`)
@@ -38,6 +38,9 @@ const LINES = [
     'Alarma, que suena aunque el iPhone esté en silencio (desde iOS 26): tocar la actividad › «Aviso» › «Que suene como alarma», o pedírtela: «despiértame a las 7»'],
   [/\bmensajes?\b|\bescrib(?:as|es|a|an|ir|irme)\b|\bmolest\w*|\bconsejos?\b|\bpropuestas?\b|\bsugerencias?\b|\bhables? tanto\b/,
     WRITES('Un aviso sobre tu día'), { what: true, since: 119, before: WRITES('Un consejo al día') }],
+  [/\bacept\w*\b.*\b(?:propon\w*|propuestas?|ofrec\w*|sugier\w*|sugerencias?)\b|\bte digo que si\b|\bboton\b.*\bhazlo\b|\b(?:hazlo|ofrec\w*|propon\w*|propus\w*)\b.*\bboton\b/,
+    'Lo que le ofreces en un mensaje se acepta con «Sí, hazlo»: en Hoy, en la conversación, en la pestaña Focus o en el mismo aviso. Contestarte «sí» es igual. Si la hora ya pasó, el botón no está: que te lo pida y le propones otra',
+    { what: true, since: 120, before: 'Lo que le ofreces en un mensaje se acepta contestándote «sí» en la conversación' }],
   [/\btono\b|\bcomo (?:me )?(?:hablas|respondes)\b|\b(?:hables|respondas|contestes)\b|\bmas (?:cercan|seri|formal|direct|carinos|firme)\w*/, 'Cómo hablas: Ajustes › «Cómo te habla»: «Directo», «Cercano», «Exigente» o «Estratégico»'],
   [/\bcolou?r(?:es)?\b|\bicono\b|\bapariencia\b|\bmorad[oa]\b/, 'Color de la app y su ícono: Ajustes › «Color e ícono»'],
   [/\b(?:oscur|noctur)\w*|\bmodo (?:clar|noche|dia)\w*|\bfondo (?:blanc|negr|clar)\w*|\btema (?:clar|oscur|de la app)\w*/, 'Claro u oscuro: Ajustes › «Tema»'],

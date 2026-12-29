@@ -330,7 +330,7 @@ extension AlertTheme {
             before: ["Ten a mano los datos de la cuenta.", "Mira hasta qué hora se puede."],
             beforeWarm: ["Se paga y se olvida."],
             now: ["Guarda el comprobante.", "Si falta otra cuenta, dímela y la anoto."],
-            nowWarm: ["En dos minutos queda listo.", "Una cuenta menos en la cabeza.", "Págalo y respira."])
+            nowWarm: ["En dos minutos queda listo.", "Una cuenta menos en la cabeza."])
         case .bring: return Bank(
             before: ["Déjalo junto a la puerta para no olvidarlo.", "Revisa hasta qué hora atienden.", "Confirma que haya alguien para recibirte."],
             beforeWarm: ["Un viaje corto y queda resuelto."],
@@ -489,7 +489,7 @@ extension AlertTheme {
             before: ["Ve cerrando lo que estás haciendo."],
             beforeWarm: ["Te lo ganaste.", "Ya te toca parar un rato."],
             now: ["Te toca parar."],
-            nowWarm: ["Suelta todo un rato y respira.", "Descansar también es avanzar.", "Sin culpa: este rato es tuyo.", "Lo demás puede esperar."])
+            nowWarm: ["Suelta todo un rato.", "Descansar también es avanzar.", "Sin culpa: este rato es tuyo.", "Lo demás puede esperar."])
         case .meditate: return Bank(
             beforeWarm: ["Un rato para bajar el ritmo."],
             nowWarm: ["Este rato es para ti.", "Lo demás espera."])
@@ -528,9 +528,9 @@ extension AlertTheme {
             nowWarm: ["Este rato es para ti.", "Lo demás puede esperar.", "Con empezar ya tienes la mitad.", "Dale diez minutos y te enganchas."])
         case .personal: return Bank(
             before: ["Revisa que no te falte nada.", "Si hay que salir, mira cuánto demora el camino.", "Ve cerrando lo que tengas a medias.", "Si algo cambió, dímelo y lo muevo."],
-            beforeWarm: ["Con un poco de margen todo sale mejor.", "Queda un rato para terminar lo que haces.", "Ve soltando lo demás.", "Ya casi: respira y sigue."],
+            beforeWarm: ["Con un poco de margen todo sale mejor.", "Queda un rato para terminar lo que haces.", "Ve soltando lo demás.", "Ojalá te vaya muy bien."],
             now: ["Si algo cambió, dímelo y lo muevo.", "Deja lo demás para después.", "Ahora le toca a esto."],
-            nowWarm: ["Que te vaya bien.", "Lo demás puede esperar.", "Que salga todo bien.", "Respira, y a lo que vas.", "Aquí estoy si necesitas mover algo.",
+            nowWarm: ["Que te vaya bien.", "Lo demás puede esperar.", "Que salga todo bien.", "Aquí estoy si necesitas mover algo.",
                       "Hoy le toca a esto.", "Ojalá salga mejor de lo que esperas.", "Cuéntame después cómo te fue."])
         case .reminder: return Bank(
             before: ["Déjalo a la vista para no olvidarlo.", "Si puedes hacerlo ahora, mejor."],
@@ -704,7 +704,7 @@ extension AlertTheme {
         "Ve cerrando lo que tengas a medias.", "Ten el enlace abierto.", "Algo rico para tomar y a lo tuyo.", "Algo rico para tomar y a estudiar.", "Hoy se juega.",
         "Ojalá hoy quede funcionando.", "Seguro ya te está mirando.", "Pon música y a cocinar.", "Hoy lo dejas listo y después lo agradeces.",
         "Ojalá hoy todo quede claro.", "Ya te toca parar un rato.", "Ve cerrando lo que estás haciendo.", "Te lo ganaste.", "Ya te toca descansar.",
-        "Ve cerrando lo que tengas abierto.", "Queda un rato para terminar lo que haces.", "Ve soltando lo demás.", "Ya casi: respira y sigue.",
+        "Ve cerrando lo que tengas abierto.", "Queda un rato para terminar lo que haces.", "Ve soltando lo demás.",
         "Apuntes listos y teléfono lejos.", "Ropa lista. Hoy no se falta.", "Que no llegue a mañana.",
         "Cierra lo que tengas a medias y sal con margen.", "Nada de dejarlo para mañana."
     ]

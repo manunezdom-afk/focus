@@ -503,6 +503,100 @@ final class DayNotesTests: XCTestCase {
         return try XCTUnwrap(store.dayNotes.notes.first { $0.at == time })
     }
 
+    // MARK: - Aceptar lo que ofrece
+
+    func testOnlyAnOfferIsAcceptedWithAYes() {
+        func note(_ text: String) -> DayNote { DayNote(id: UUID(), at: date(10, 11), text: text, kind: "idea") }
+        for text in ["Tienes libre el martes a las 18:30 para nadar. ¿Te lo agendo?", "Hay un hueco hoy a las 16:30, ¿te lo agendo?",
+                     "El miércoles entregas la maqueta. ¿Quieres que te arme aquí una lista de lo que falta?", "¿Te preparo unas preguntas para practicar?",
+                     "La feria del libro es el sábado. ¿La agendo?", "Quieres correr 10 km. ¿Te gustaría que busque carreras cerca?"] {
+            XCTAssertTrue(note(text).isAnOffer, text)
+            XCTAssertEqual(FocusAlerts.noteRequest(note(text), owner: "cuenta").content.categoryIdentifier, FocusAlerts.offerCategory, "También desde el aviso")
+        }
+        for text in ["¿Cómo te fue en la clase?", "¿En qué ciudad vives? Así puedo proponerte panoramas.", "¿Te gustó la película?", "¿Te quedó algo pendiente?",
+                     "¿Qué te gustaría que te prepare?", "¿Te lo agendo hoy o mañana?", "Mañana es feriado.", "¿Quieres contarme cómo estuvo?"] {
+            XCTAssertFalse(note(text).isAnOffer, text)
+            XCTAssertEqual(FocusAlerts.noteRequest(note(text), owner: "cuenta").content.categoryIdentifier, FocusAlerts.noteCategory)
+        }
+    }
+
+    /// «¿Te lo agendo hoy a las 16:30?», leído en la noche, ya no sirve: ni en Hoy ni con su botón.
+    func testAnOfferLastsUntilTheHourItNames() {
+        func lapsed(_ text: String, _ hour: Int, _ minute: Int = 0) -> Bool {
+            DayNote(id: UUID(), at: date(10, 11), text: text, kind: "idea").hasLapsed(at: date(10, hour, minute), calendar: calendar)
+        }
+        XCTAssertFalse(lapsed("Hay un hueco hoy a las 16:30 para leer, ¿te lo agendo?", 16, 29))
+        XCTAssertTrue(lapsed("Hay un hueco hoy a las 16:30 para leer, ¿te lo agendo?", 16, 30))
+        XCTAssertFalse(lapsed("Hoy la feria abre de 12:00 a 18:00.", 15))
+        XCTAssertTrue(lapsed("Hoy la feria abre de 12:00 a 18:00.", 18))
+        // Lo que ya había pasado al escribirlo, lo de otro día y lo que no nombra una hora no se vencen.
+        for text in ["Tu clase terminó a las 10:30. ¿Cómo te fue?", "Mañana tienes libre a las 18:30. ¿Te lo agendo?", "¿En qué ciudad vives?"] { XCTAssertFalse(lapsed(text, 21), text) }
+    }
+
+    func testAYesAnswersTheOfferOnlyWhileItIsTheLastThingSaid() {
+        let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        NovaResponder.testReferenceDate = noon
+        let store = makeStore()
+        store.syncCredentials = .init(accessToken: "token", userId: account)
+        let offer = DayNote(id: UUID(), at: noon.addingTimeInterval(-60), text: "Hay un hueco hoy a las 16:30 para leer, ¿te lo agendo?", kind: "idea")
+        store.previewDeskNote(offer)
+        XCTAssertEqual(store.novaMessages.map(\.id), [offer.id])
+        XCTAssertTrue(store.canAccept(offer.id))
+        XCTAssertEqual(store.noteForToday(now: noon)?.id, offer.id)
+        // Pasada su hora sale de Hoy y se queda sin botón. A su aviso todavía se le puede contestar: el servidor propone otra hora.
+        NovaResponder.testReferenceDate = noon.addingTimeInterval(5 * 3600)
+        XCTAssertFalse(store.canAccept(offer.id))
+        XCTAssertNil(store.noteForToday(now: NovaResponder.referenceNow))
+        XCTAssertNil(store.newDayNote, "Tampoco la cuenta el número de la pestaña")
+        XCTAssertTrue(store.awaitsAYes(offer.id))
+        NovaResponder.testReferenceDate = noon
+        // Si ya hablaron de otra cosa, el «sí» contestaría a eso.
+        store.novaMessages.append(NovaMessage(role: .nova, content: "¿A qué hora es la cena?", timestamp: noon))
+        XCTAssertFalse(store.awaitsAYes(offer.id))
+        store.novaMessages.removeLast()
+        // Sin cuenta no hay quien lo haga.
+        store.syncCredentials = nil
+        XCTAssertFalse(store.canAccept(offer.id))
+        XCTAssertTrue(store.awaitsAYes(offer.id), "Con Focus cerrado, el toque en su aviso llega antes que la cuenta")
+    }
+
+    func testAcceptingAnOfferKeepsTheEndItSaid() throws {
+        let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        NovaResponder.testReferenceDate = noon
+        func accept(_ offer: String, saying yes: String = DayNote.yes) throws -> FocusEvent {
+            let store = makeStore()
+            store.events = []
+            store.novaMessages = [NovaMessage(role: .nova, content: offer, timestamp: noon), NovaMessage(role: .user, content: yes, timestamp: noon)]
+            let talk = BackendAction.addEvent(BackendEventCreate(title: "Charla de astronomía", timeString: "17:00", endTimeString: "18:30",
+                dateString: NovaTimeFormatter.formatISODate(from: noon), section: nil, icon: "event", reminderOffsets: nil, reminderNotes: nil, location: nil, notes: nil, subtitle: nil))
+            store.receiveNovaResult(NovaService.Result(reply: "Preparado.", actions: [talk], smartActionsBlocked: false, smartActionsMessage: nil,
+                confidence: 1, shouldAskUser: false, mode: .chatWithAction, proposedActions: [], requestId: UUID().uuidString), userText: yes)
+            return try XCTUnwrap(store.events.first)
+        }
+        for yes in [DayNote.yes, "sí", "dale", "ya, dale", "Bueno", "claro", "agéndala", "ok, gracias"] {
+            let agreed = try accept("Hoy hay una charla de 17:00 a 18:30. ¿Te la agendo?", saying: yes)
+            XCTAssertNotEqual(agreed.inferredDuration, true, yes)
+            XCTAssertEqual(agreed.endTime, agreed.startTime.addingTimeInterval(90 * 60), yes)
+        }
+        // Si la oferta no decía cuándo termina, el que agregue la IA no vale: queda sin término.
+        XCTAssertEqual(try accept("Hoy hay una charla a las 17:00. ¿Te la agendo y te aviso 30 minutos antes?").inferredDuration, true)
+        // Y si pidió otra cosa, lo que Focus había dicho antes no cuenta.
+        XCTAssertEqual(try accept("Hoy tienes taller de 17:00 a 18:30. ¿Algo más?", saying: "charla de astronomía hoy a las 5").inferredDuration, true)
+    }
+
+    func testOnlyTheAlertItselfAndItsYesOpenFocus() {
+        let note = DayNote(id: UUID(), at: date(10, 11), text: "Hay un hueco hoy a las 16:30, ¿te lo agendo?", kind: "idea")
+        let info = FocusAlerts.noteRequest(note, owner: "cuenta").content.userInfo
+        func tap(_ action: String, _ info: [AnyHashable: Any]) -> LocalNotificationService.NoteTap? { .init(action: action, info: info) }
+        XCTAssertEqual(tap(UNNotificationDefaultActionIdentifier, info)?.accepts, false)
+        XCTAssertEqual(tap(FocusAlerts.yesAction, info)?.accepts, true)
+        XCTAssertEqual(tap(FocusAlerts.yesAction, info)?.noteID, note.id)
+        XCTAssertEqual(tap(FocusAlerts.yesAction, info)?.owner, "cuenta")
+        XCTAssertNil(tap(UNNotificationDismissActionIdentifier, info))
+        XCTAssertNil(tap(FocusAlerts.moreLikeThisAction, info))
+        XCTAssertNil(tap(UNNotificationDefaultActionIdentifier, ["eventId": UUID().uuidString, "owner": "cuenta"]), "El de una actividad abre la actividad")
+    }
+
     // MARK: - Aviso
 
     func testTheAlertReadsLikeAMessageAndBelongsToTheQueue() {

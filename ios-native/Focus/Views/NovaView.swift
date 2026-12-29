@@ -122,7 +122,8 @@ struct NovaView: View {
                     DaySeparator(day: day.id)
                     ForEach(day.messages) { message in
                         NovaConversationEntry(message: message, isOnScreen: nav.selectedTab == .nova && scenePhase == .active,
-                                              canBeJudged: message.role == .nova && store.isDayNote(message.id)) {
+                                              canBeJudged: message.role == .nova && store.isDayNote(message.id),
+                                              onYes: store.canAccept(message.id) ? { quickSend = DayNote.yes } : nil) {
                             // Sigue a lo que se va escribiendo, salvo que haya subido a leer.
                             if edges.end <= edges.field + 80 { proxy.scrollTo(Self.end, anchor: .bottom) }
                         }
@@ -513,6 +514,8 @@ private struct NovaConversationEntry: View {
     var isOnScreen = false
     /// Lo escribió Focus por su cuenta: la persona puede decir si le sirve.
     var canBeJudged = false
+    /// Ofrece algo y todavía se puede aceptar.
+    var onYes: (() -> Void)?
     var onGrow: () -> Void = {}
     @Environment(\.openURL) private var openURL
 
@@ -546,6 +549,11 @@ private struct NovaConversationEntry: View {
                     }
                     if message.source != nil || canBeJudged {
                         VStack(alignment: .leading, spacing: 0) {
+                            if let onYes {
+                                Button(action: onYes) { Text(DayNote.yes).deskPill() }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("daynote.yes")
+                            }
                             if let source = message.source { WebSourceLink(source: source) }
                             if canBeJudged { NoteOpinionBar(noteID: message.id) }
                         }

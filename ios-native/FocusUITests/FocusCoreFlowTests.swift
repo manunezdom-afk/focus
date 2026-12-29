@@ -338,6 +338,70 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertFalse(text.waitForExistence(timeout: 2))
     }
 
+    /// Lo que Focus ofrece se acepta con un toque, en Hoy y en la conversación, sin escribir «sí».
+    func testWhatFocusOffersIsAcceptedWithOneTap() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--day-note-preview=offer", "--home-preview=one", "--nova-preview-flow", "--nova-preview-delay=0.5"]
+        app.launch()
+        openLine("daynote", in: app)
+        XCTAssertFalse(app.buttons["daynote.reply"].exists)
+        screenshot("Aceptar en Hoy, antes")
+        app.buttons["daynote.yes"].tap()
+        // La respuesta sale ahí mismo, y el mensaje ya no está: se contestó.
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Regar las plantas")).firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(app.tabBars.buttons["Hoy"].isSelected)
+        XCTAssertFalse(app.buttons["daynote.line"].exists)
+        screenshot("Aceptar en Hoy, después")
+        app.terminate()
+        app.launch()
+        openConversation(in: app)
+        let yes = app.buttons["daynote.yes"]
+        XCTAssertTrue(waitUntilHittable(yes), app.debugDescription)
+        screenshot("Aceptar en la conversación, antes")
+        yes.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Regar las plantas")).firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(yes.exists, "Ya contestado, el botón sobra")
+        Thread.sleep(forTimeInterval: 0.8)
+        screenshot("Aceptar en la conversación, después")
+        app.terminate()
+        // En su página de la pestaña Focus.
+        app.launchArguments.removeAll { $0.hasPrefix("--home-preview") }
+        app.launch()
+        openTab("Focus", in: app)
+        openDoor("findings", titled: "Te escribí", in: app)
+        let there = app.buttons["desk.note.yes"]
+        XCTAssertTrue(waitUntilHittable(there), app.debugDescription)
+        there.tap()
+        XCTAssertTrue(app.buttons["nova.back"].waitForExistence(timeout: 20), "Se ve lo que contesta\n" + app.debugDescription)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Regar las plantas")).firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        app.terminate()
+        // Y desde su aviso: Focus se abre en la conversación, ya contestado.
+        app.launchArguments.append("--day-note-yes")
+        app.launch()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Regar las plantas")).firstMatch.waitForExistence(timeout: 40), app.debugDescription)
+        XCTAssertTrue(app.buttons["nova.back"].exists, app.debugDescription)
+        screenshot("Aceptar desde el aviso")
+    }
+
+    /// Con la letra más grande los dos botones se alcanzan, sin que los tape la barra.
+    func testWhatFocusOffersIsAcceptedWithTheLargestText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--day-note-preview=offer", "--home-preview=one", "--nova-preview-flow", "--nova-preview-delay=0.5",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+        app.launch()
+        openLine("daynote", in: app)
+        let yes = app.buttons["daynote.yes"], later = app.buttons["daynote.hide"], bar = app.descendants(matching: .any).matching(identifier: "capture.input").firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 20), app.debugDescription)
+        for _ in 0..<8 where later.frame.maxY > bar.frame.minY - 20 { scroll(app); Thread.sleep(forTimeInterval: 0.6) }
+        screenshot("Aceptar con la letra grande")
+        XCTAssertTrue(waitUntilHittable(yes), app.debugDescription)
+        XCTAssertEqual(yes.label, "Sí, hazlo")
+        XCTAssertEqual(later.label, "Ahora no")
+        yes.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Regar las plantas")).firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        screenshot("Aceptar con la letra grande, después")
+    }
+
     /// Lo que se abre en Hoy queda a la vista, también si después crece. En un iPhone chico, o con la letra grande, sus botones
     /// quedaban detrás de la barra de escribir.
     func testWhatIsOpenedInTodayStaysInSight() {

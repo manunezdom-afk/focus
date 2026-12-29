@@ -9,13 +9,16 @@ import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 119
+const BUILD = 120
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
   '¿puedo compartir mi agenda con mi hermana?': /Copiar en/,
   '¿Cómo hago para que no me escribas tanto?': /Cuándo te escribe/,
   '¿Cómo apago los mensajes que me mandas durante el día?': /Durante el día/,
+  '¿cómo acepto lo que me propones?': /«Sí, hazlo»/,
+  '¿para qué es el botón Sí, hazlo?': /«Sí, hazlo»/,
+  'me ofreciste agendar algo y no me salió el botón, ¿por qué?': /Si la hora ya pasó/,
   '¿por qué me mandas consejos tan obvios?': /Un aviso sobre tu día.*Ya no le mandas consejos/,
   '¿Dónde cambio el color de la app?': /Color e ícono/,
   '¿hay forma de poner la app en modo oscuro?': /Tema/,
@@ -52,7 +55,7 @@ const QUESTIONS = {
   'la app me marea': /una sola cosa/,
   '¿funciona sin internet?': /a mano/,
   '¿qué es eso que sale en la pantalla bloqueada?': /Mostrar lo de ahora/,
-  '¿qué versión tengo?': /Tiene la build 119/,
+  '¿qué versión tengo?': /Tiene la build 120/,
   '¿qué hay de nuevo?': /Novedades/,
   '¿qué cambió en la actualización?': /Novedades/,
   '¿cuánto cuesta Focus?': /es gratis/,

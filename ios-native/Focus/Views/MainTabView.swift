@@ -462,6 +462,9 @@ struct MainTabView: View {
             store.openDayNote(tap.noteID)
             nav.clearTheWay()
             nav.openNova()
+            // Si ya hablaron de otra cosa, solo se abre. Con Focus cerrado el toque llega antes que la cuenta: el «sí» espera ahí
+            // hasta que pueda salir.
+            if tap.accepts, store.awaitsAYes(tap.noteID) { FocusAskInbox.shared.receive(.say(DayNote.yes)) }
         }
         .onChange(of: notificationService.pendingErrandTap, initial: true) { _, errand in
             guard errand != nil else { return }

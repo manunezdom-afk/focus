@@ -246,7 +246,7 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(alert(.entrenamiento, title: "Entrenar piernas", style: .focus).body,
                        "Recuerda que a las 15:00 tienes que entrenar piernas. Deja lista tu música.")
         XCTAssertEqual(alert(.descanso, minutes: 0, title: "Pausa", style: .cercana).body,
-                       "Recuerda que tienes pausa. Suelta todo un rato y respira.")
+                       "Recuerda que tienes pausa. Suelta todo un rato.")
         // Un recordatorio puntual habla como recordatorio, sea cual sea su categoría.
         XCTAssertEqual(alert(.reunion, reminder: true, minutes: 0, title: "Llamar al banco", style: .cercana).body,
                        "Recuerda que tienes que llamar al banco. Unos minutos y queda conversado.")
@@ -452,12 +452,13 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(categories[FocusAlerts.taskCategory], ["Hecho", "Posponer 10 min", "Posponer 1 hora"])
         XCTAssertEqual(categories[FocusAlerts.alarmCategory], ["Detener", "Posponer 10 min"])
         XCTAssertEqual(categories[FocusAlerts.noteCategory], ["Más así", "Menos así"])
+        XCTAssertEqual(categories[FocusAlerts.offerCategory], ["Sí, hazlo", "Más así", "Menos así"])
         XCTAssertEqual(FocusAlerts.snoozeMinutes(for: FocusAlerts.snoozeAction), 10)
         XCTAssertEqual(FocusAlerts.snoozeMinutes(for: FocusAlerts.snoozeLongAction), 60)
         XCTAssertNil(FocusAlerts.snoozeMinutes(for: FocusAlerts.doneAction))
         XCTAssertNil(FocusAlerts.snoozeMinutes(for: UNNotificationDefaultActionIdentifier))
         for action in FocusAlerts.categories().flatMap(\.actions) {
-            XCTAssertFalse(action.options.contains(.foreground), "Ningún botón abre Focus")
+            XCTAssertEqual(action.options.contains(.foreground), action.identifier == FocusAlerts.yesAction, "Solo el «sí» a lo que ofrece abre Focus, donde se lee la respuesta")
         }
     }
 

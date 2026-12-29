@@ -7920,9 +7920,9 @@ final class FocusDataStore: ObservableObject {
             && novaMessages.contains { $0.role == .user }
     }
 
-    /// El último mensaje que Focus escribió hoy y que todavía no se ha visto.
+    /// El último mensaje que Focus escribió hoy y que todavía no se ha visto. Lo que ya no sirve queda solo en la conversación.
     var unreadDayNote: DayNote? {
-        guard dayNotesOn, let note = dayNotes.notes.filter({ $0.status == .unread }).max(by: { $0.at < $1.at }),
+        guard dayNotesOn, let note = dayNotes.notes.filter({ $0.status == .unread && !$0.hasLapsed(at: NovaResponder.referenceNow) }).max(by: { $0.at < $1.at }),
               Calendar.current.isDate(note.at, inSameDayAs: NovaResponder.referenceNow),
               novaMessages.contains(where: { $0.id == note.id }) else { return nil }
         return note
@@ -8045,6 +8045,18 @@ final class FocusDataStore: ObservableObject {
     // MARK: «Más así» y «Menos así»
 
     func opinion(on noteID: UUID) -> NoteOpinion? { dayNotes.opinion(on: noteID) }
+
+    /// Un «sí» contesta a ese mensaje: ofrecía algo y es lo último que se dijo. Si ya hablaron de otra cosa, contestaría a eso.
+    func awaitsAYes(_ noteID: UUID) -> Bool {
+        !isNovaTyping && novaPendingProposal == nil && novaMessages.last?.id == noteID
+            && dayNotes.notes.contains { $0.id == noteID && $0.isAnOffer }
+    }
+
+    /// Lo que ofrece se acepta con un toque mientras sirva: ese día, y antes de la hora que nombra.
+    func canAccept(_ noteID: UUID, now: Date = NovaResponder.referenceNow) -> Bool {
+        guard canAskFocus, awaitsAYes(noteID), let note = dayNotes.notes.first(where: { $0.id == noteID }) else { return false }
+        return Calendar.current.isDate(note.at, inSameDayAs: now) && !note.hasLapsed(at: now)
+    }
 
     /// Solo los mensajes que Focus escribió por su cuenta llevan esos botones.
     func isDayNote(_ messageID: UUID) -> Bool { dayNotes.notes.contains { $0.id == messageID } }
@@ -8184,9 +8196,13 @@ final class FocusDataStore: ObservableObject {
     }
 
     #if DEBUG
-    /// QA (`--ui-testing --day-note-preview`): un mensaje recién llegado, sin red ni IA.
-    func previewDayNote() {
+    /// QA (`--ui-testing --day-note-preview`): un mensaje recién llegado, sin red ni IA. Con `=offer`, uno que ofrece algo.
+    func previewDayNote(offers: Bool = false) {
         guard dayNotes.notes.isEmpty else { return }
+        guard !offers else {
+            return previewDeskNote(DayNote(id: UUID(), at: NovaResponder.referenceNow.addingTimeInterval(-60),
+                                           text: "Tienes pendiente regar las plantas. Hay un hueco hoy a las 16:30, ¿te lo agendo?", kind: "idea"))
+        }
         let note = DayNote(id: UUID(), at: NovaResponder.referenceNow.addingTimeInterval(-60),
                            text: "Hoy las canchas de la costanera abren recién a las 19:00 por mantención. Si tu partido es antes, confirma que la tuya esté disponible.", kind: "hallazgo",
                            source: WebSource(title: "Canchas de la costanera", url: "https://example.com/canchas"))
@@ -9781,7 +9797,8 @@ final class FocusDataStore: ObservableObject {
     /// Un solo cambio, en una frase.
     private static func receiptSentence(_ change: NovaApplyOutcome.Change, moment: (Date) -> String) -> String {
         switch change {
-        case .event(let event): return "Listo, \(event.title) \(moment(event.startTime))."
+        // El servidor reconoce este recibo por cómo empieza («Listo,») y por el nombre.
+        case .event(let event): return "Listo, «\(event.title)» quedó \(moment(event.startTime))."
         case .series(let first, let rule):
             return "Listo. Te dejé «\(first.title)» \(rule.label) a las \(DateFormatters.hourMinute.string(from: first.startTime)), \(rule.end)."
         case .task(let task): return "Tarea «\(task.title)» agregada."
@@ -11089,7 +11106,7 @@ final class FocusDataStore: ObservableObject {
             if let message = novaMessages.last { FocusLocalStore.save(NovaOffer(messageID: message.id, request: proposalRequest), forKey: .novaOffer) }
             return
         }
-        executeNovaActions(actions, userText: userText, actionIDs: actionIDs, leftOut: validation.leftOut)
+        executeNovaActions(actions, userText: userText, actionIDs: actionIDs, reviewedTiming: acceptsSaidEnd(userText), leftOut: validation.leftOut)
         if novaErrorMessage == nil { FocusLocalStore.clear(.novaPendingRequest) }
         if novaErrorMessage == nil, let aside { appendNovaReply(aside) }
     }
@@ -11264,6 +11281,15 @@ final class FocusDataStore: ObservableObject {
             default: return nil
             }
         }
+    }
+
+    /// «Hay una charla de 17:00 a 18:30, ¿te la agendo?» → «sí»: el término lo dijo Focus y la persona lo aceptó.
+    private func acceptsSaidEnd(_ text: String) -> Bool {
+        let yes = #"(?i)^\W*(?:s[ií]p?o?|ya|dale|ok(?:ay|ey)?|vale|claro|buen[oa]|perfect[oa]|genial|excelente|hazlo|(?:ag[eé]nda|an[oó]ta|gu[aá]rda|p[oó]n|d[eé]ja)(?:me)?l[oa]s?|me (?:gusta|sirve|tinca|parece|acomoda)|por ?fa(?:vor)?)\b"#
+        guard text.count <= 60, text.range(of: yes, options: .regularExpression) != nil, let offer = novaMessages.last(where: { $0.role == .nova }) else { return false }
+        // «Te aviso 30 minutos antes» no dice cuánto dura.
+        let said = offer.content.replacingOccurrences(of: #"(?i)\S+\s+(?:min(?:utos?)?|horas?)\s+antes\b"#, with: "", options: .regularExpression)
+        return NovaActionNormalizer.userMentionedExplicitEndTime(in: said)
     }
 
     private func executeNovaActions(_ actions: [BackendAction], userText: String, actionIDs: [String] = [],

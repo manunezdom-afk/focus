@@ -478,8 +478,8 @@ final class NewsUITests: FocusUITestCase {
         let before = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'para empezar' AND label CONTAINS 'Empieza a las'"), object: scene)
         let isEarly = XCTWaiter.wait(for: [before], timeout: 3) == .completed
         func skipTwo() { for _ in 0..<2 { scene.tap(); Thread.sleep(forTimeInterval: 0.8) } }
-        if !isEarly { skipTwo() }
-        waitFor("Empieza a las")
+        // Si ya se vio antes de empezar, no se mira otra vez: avanza sola mientras tanto.
+        if !isEarly { skipTwo(); waitFor("Empieza a las") }
         shot("Cuánto falta: antes")
         if !isEarly { skipTwo() }
         // Llega sola a la hora en que empieza.

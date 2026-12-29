@@ -31,6 +31,8 @@ enum FocusAlerts {
     static let placeCategory = "focus.place"
     static let alarmCategory = "focus.alarm"
     static let noteCategory = "focus.note"
+    /// Un mensaje que ofrece algo.
+    static let offerCategory = "focus.note.offer"
 
     /// Cuántas veces seguidas suena una alarma que llega como notificación: unos 4 minutos.
     /// El sonido dura 28 segundos, y el iPhone no acepta uno de más de 30.
@@ -48,6 +50,7 @@ enum FocusAlerts {
     static let stopAction = "focus.action.stop"
     static let moreLikeThisAction = "focus.action.more"
     static let lessLikeThisAction = "focus.action.less"
+    static let yesAction = "focus.action.yes"
 
     static func snoozeMinutes(for action: String) -> Int? {
         switch action {
@@ -57,7 +60,7 @@ enum FocusAlerts {
         }
     }
 
-    /// Los botones de cada tipo de aviso. Ninguno abre Focus.
+    /// Los botones de cada tipo de aviso. El único que abre Focus es el «sí» a lo que ofrece: ahí se lee lo que contesta.
     static func categories() -> Set<UNNotificationCategory> {
         func action(_ id: String, _ title: String, _ symbol: String) -> UNNotificationAction {
             UNNotificationAction(identifier: id, title: title, options: [],
@@ -65,6 +68,8 @@ enum FocusAlerts {
         }
         let soon = action(snoozeAction, "Posponer 10 min", "clock")
         let later = action(snoozeLongAction, "Posponer 1 hora", "clock.arrow.circlepath")
+        let opinions = [action(moreLikeThisAction, "Más así", "hand.thumbsup"), action(lessLikeThisAction, "Menos así", "hand.thumbsdown")]
+        let yes = UNNotificationAction(identifier: yesAction, title: DayNote.yes, options: .foreground, icon: UNNotificationActionIcon(systemImageName: "checkmark"))
         return [
             UNNotificationCategory(identifier: eventCategory, actions: [soon], intentIdentifiers: []),
             // Quitar el aviso también la detiene: Focus tiene que enterarse.
@@ -75,8 +80,8 @@ enum FocusAlerts {
             UNNotificationCategory(identifier: taskCategory,
                                    actions: [action(doneAction, "Hecho", "checkmark.circle"), soon, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: placeCategory, actions: [soon, later], intentIdentifiers: []),
-            UNNotificationCategory(identifier: noteCategory, actions: [action(moreLikeThisAction, "Más así", "hand.thumbsup"),
-                                                                       action(lessLikeThisAction, "Menos así", "hand.thumbsdown")], intentIdentifiers: []),
+            UNNotificationCategory(identifier: noteCategory, actions: opinions, intentIdentifiers: []),
+            UNNotificationCategory(identifier: offerCategory, actions: [yes] + opinions, intentIdentifiers: []),
         ]
     }
 
@@ -234,7 +239,7 @@ enum FocusAlerts {
         content.body = note.text.ownClock
         content.sound = .default
         content.threadIdentifier = "focus-day-notes"
-        content.categoryIdentifier = noteCategory
+        content.categoryIdentifier = note.isAnOffer ? offerCategory : noteCategory
         content.userInfo = ["note": note.id.uuidString, "owner": owner]
         return UNNotificationRequest(identifier: DayNote.identifierPrefix + note.id.uuidString, content: content, trigger: trigger(at: note.at))
     }
@@ -504,6 +509,15 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     struct NoteTap: Equatable {
         let noteID: UUID
         let owner: String
+        /// Tocó «Sí, hazlo».
+        var accepts = false
+
+        /// Solo tocar el aviso o su «Sí, hazlo» abren Focus.
+        init?(action: String, info: [AnyHashable: Any]) {
+            guard [UNNotificationDefaultActionIdentifier, FocusAlerts.yesAction].contains(action),
+                  let id = (info["note"] as? String).flatMap(UUID.init(uuidString:)), let owner = info["owner"] as? String else { return nil }
+            (noteID, self.owner, accepts) = (id, owner, action == FocusAlerts.yesAction)
+        }
     }
     @Published var pendingNoteTap: NoteTap?
     /// Toque en el aviso de un encargo: abre la pestaña Focus.
@@ -990,6 +1004,11 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             completionHandler()
             return
         }
+        if let tap = NoteTap(action: response.actionIdentifier, info: info) {
+            Task { @MainActor in self.pendingNoteTap = tap }
+            completionHandler()
+            return
+        }
         // Solo respondemos al action default (tap del banner). Dismiss
         // y otras acciones del system no deberían navegar.
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else {
@@ -1002,13 +1021,6 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
                 let tap = AdviceTap(destination: destination, taskID: (info["task"] as? String).flatMap(UUID.init(uuidString:)),
                                     expiresAt: Date(timeIntervalSince1970: expiry), owner: owner)
                 Task { @MainActor in self.pendingAdviceTap = tap }
-            }
-            completionHandler()
-            return
-        }
-        if response.notification.request.identifier.hasPrefix(DayNote.identifierPrefix) {
-            if let id = (info["note"] as? String).flatMap(UUID.init(uuidString:)), let owner = info["owner"] as? String {
-                Task { @MainActor in self.pendingNoteTap = NoteTap(noteID: id, owner: owner) }
             }
             completionHandler()
             return
