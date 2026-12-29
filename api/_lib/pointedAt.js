@@ -17,6 +17,27 @@ const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Da
 const weekday = `(?:${WEEKDAYS.join('|')})`
 const dayName = `(?:hoy|pasado manana|manana|(?:el |este |proximo )?${weekday}(?: que viene| \\d{1,2})?|(?:el |dia )?\\d{1,2}(?! ?:))`
 const hour = '(?:\\d{1,2}(?::[0-5]\\d)?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?: y (?:media|cuarto))?(?: ?(?:am|pm|hrs?|horas)\\b| de la (?:manana|tarde|noche|madrugada))?'
+/**
+ * «Después me pongo con el logo del miércoles a las 12»: esa es la entrega del logo que ya está ahí, y no otra cosa a la
+ * misma hora. Devuelve la que nombró.
+ */
+export function namesSaved(action, text, events, context) {
+  const at = minutesOf(action?.time), said = norm(text), wordsOf = title => norm(title).match(/[a-z0-9]{4,}/g) || []
+  if (at === null || !isDate(action?.dateISO)) return null
+  return events.find(event => isLive(event) && event.date === action.dateISO && minutesOf(event.time) === at
+    && wordsOf(event.title).some(word => wordsOf(action.title).includes(word) && [...said.matchAll(new RegExp(`\\b(?:el|la|los|las|lo) (?:de(?:l| la)? )?(?:[a-z0-9]+ ){0,2}?${word}[a-z]* (?:[a-z0-9]+ ){0,2}?del? (${dayName})`, 'g'))]
+      .some(match => isThatDay(match[1], event.date, context?.todayISO)))) || null
+}
+/** «A las 8 igual», y lo que se acaba de anotar era a las 8 de la mañana: es la misma mitad del día. */
+export function sameHalf(time, text, history = []) {
+  const said = norm(text), at = minutesOf(time)
+  if (at === null || !/\b(?:igual|tambien|mism[oa]s?|lo mismo)\b/.test(said) || /\b(?:de|en|por) la (?:manana|tarde|noche|madrugada)\b|\b(?:mediodia|medianoche)\b|\d ?[ap]\.? ?m\b/.test(said)) return null
+  for (const item of history.slice(-4).reverse()) {
+    const clock = explicitClockEvidence(item?.content, { clock24: item?.role === 'assistant' }), other = minutesOf(clock)
+    if (other !== null && other % 720 === at % 720) return other === at ? null : clock
+  }
+  return null
+}
 /** ¿«Mañana», «el jueves» o «el 31» es esa fecha? De hoy a una semana. */
 function isThatDay(said, date, today) {
   if (!said || !isDate(date) || !isDate(today) || date < today) return false
@@ -263,6 +284,8 @@ export function missingNote(message, events = [], tasks = []) {
   // «Cambié la clave del correo» cuenta algo que hizo; no pide nada.
   const said = norm(String(message || '').normalize('NFC').replace(/(?<!\p{L})\p{L}+[éí](?!\p{L})/gu, '·'))
   if (!changes.some(pattern => pattern.test(said))) return ''
+  // «Necesito embalar, avisar al conserje y cambiar la cuenta de la luz»: es algo por hacer, no un cambio en su agenda.
+  if (/\b(?:tengo que|necesito|hay que|debo|falta|recuerd[ae]me|acuerd[ae]me|anota\w*)\b[^.;?!]{0,200}\b(?:borrar|eliminar|cancelar|anular|quitar|cambiar|mover)\b/.test(said)) return ''
   const words = title => norm(title).match(/[a-z0-9ñ]{4,}/g) || []
   const named = [...events.map(event => event?.title), ...tasks.map(task => task?.label)].some(title => { const own = words(title); return own.length > 0 && own.every(word => said.includes(word.slice(0, 5))) })
   return named ? '' : ' Si nombra algo que no está en events ni en tasks (ni con otro nombre parecido), dile que no lo ves en su agenda; no lo des por hecho ni digas que lo dejaste igual.'

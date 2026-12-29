@@ -247,9 +247,10 @@ test('doce elementos largos y veinte mensajes caben sin botar la conversación n
   assert.ok(novaInputUpperBound({ systemPrompt: linked.systemPrompt, message: `¿y mañana?${linked.reminder}`, history: linked.history, schema: NOVA_OPENAI_SCHEMA.schema }) <= linked.maxInputTokens)
   // Con el tope apretado se van primero los correos, no el hilo, y no se dice que no hay nada.
   const { body } = sanitizeNovaRequest({ message: '¿y mañana?', history, events, tasks, clientNow: NOW, clientTimezone: 'America/Santiago', ...link(many) })
-  // La nota que acompaña al mensaje trae su propio espacio: aquí se descuenta para que quede justo.
-  const [route] = selectNovaRoutes(body), tight = prepareNovaRoute(body, buildDateContext(NOW, 'America/Santiago'), { ...route, maxInputTokens: plain.inputTokens + 20 - looseTokens(plain.reminder) })
-  assert.equal(tight.history.length, plain.history.length); assert.doesNotMatch(tight.systemPrompt, /"app":"Gmail"/); assert.doesNotMatch(tight.reminder, /no llegó nada|connected/)
+  // La nota que acompaña al mensaje trae su propio espacio: aquí se descuenta para que quede justo con diez turnos.
+  const ten = prepared('¿y mañana?', { history: history.slice(-10) })
+  const [route] = selectNovaRoutes(body), tight = prepareNovaRoute(body, buildDateContext(NOW, 'America/Santiago'), { ...route, maxInputTokens: ten.inputTokens + 20 - looseTokens(ten.reminder) })
+  assert.equal(tight.history.length, 10); assert.doesNotMatch(tight.systemPrompt, /"app":"Gmail"/); assert.doesNotMatch(tight.reminder, /no llegó nada|connected/)
 })
 
 test('reintentar el mismo mensaje con otros correos sigue siendo el mismo mensaje', async t => {

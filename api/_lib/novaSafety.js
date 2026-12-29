@@ -144,7 +144,8 @@ export function novaInputTokenLimit(fallback = 12000) {
 // UTF-8 bytes provide a deliberately conservative token bound for budget
 // reservations. Message framing and schema also count. Never trim user intent.
 // Las instrucciones y el esquema son texto nuestro y fijo: medidos con el modelo
-// real ocupan 3,3 bytes por token. La agenda, la conversación y lo que la persona
+// real ocupan 3,9 bytes por token, y se cuentan a 3. A 2 parecían el doble de lo que
+// son, y a la agenda le quedaba lugar para cinco actividades. La agenda, la conversación y lo que la persona
 // escribe o dicta, unos 2,6: contar el ASCII a 2 y el resto a 1 sigue sobrando. A un
 // token por byte se perdía el hilo y un dictado de dos minutos no cabía.
 export const looseTokens = value => {
@@ -153,7 +154,7 @@ export const looseTokens = value => {
 }
 export function novaInputUpperBound({ systemPrompt = '', message = '', history = [], schema } = {}) {
   const { instructions, context } = splitNovaSystemPrompt(systemPrompt)
-  const fixed = context ? Math.ceil(Buffer.byteLength(instructions + (schema ? JSON.stringify(schema) : ''), 'utf8') / 2)
+  const fixed = context ? Math.ceil(Buffer.byteLength(instructions + (schema ? JSON.stringify(schema) : ''), 'utf8') / 3)
     : Buffer.byteLength(instructions + (schema ? JSON.stringify(schema) : ''), 'utf8')
   return fixed + looseTokens(context + JSON.stringify(history)) + looseTokens(message) + 256
 }

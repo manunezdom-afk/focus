@@ -1,7 +1,7 @@
 import { sanitizePendingReview } from './novaPendingReview.js'
 import { addCivilDays, buildDateContext } from './dateContext.js'
 import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractResponsesText, salvageNovaPlan } from './openaiNova.js'
-import { NOVA_DOUBTS, activeIntentText, conversationReply, eitherHalf, expandNovaPlan, namesDay, tellsPast, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
+import { NOVA_DOUBTS, activeIntentText, clockMinutes, conversationReply, eitherHalf, expandNovaPlan, namesDay, tellsPast, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
 import { boundNovaInput, looseTokens, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
 import { NOVA_BLOCKS, NOVA_PREPARES, preparesFor, acceptedAdvice, addsToPlan, asksBlocks, daysAhead, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
@@ -25,6 +25,8 @@ import { modeNote } from './modeAsk.js'
 import { sessionNote } from './sessionAsk.js'
 import { nearestOnly, repeatNote } from './repeats.js'
 import { missingNote, movedAlready, movedNote, noticeNote } from './pointedAt.js'
+import { shortIds, withLongIds, withShortIds } from './shortIds.js'
+import { thisOneNote, weekNote, weekSaid } from './weekSaid.js'
 import { placeNote } from './placeAsk.js'
 import { asksLate, lateForOneNote, lateNote } from './lateAsk.js'
 import { acceptedAlert, answeredAlert, endsAt, keepsPromise, lapsedNote, nowNote } from './nowAsk.js'
@@ -80,9 +82,13 @@ const normalize = text => String(text || '').normalize('NFD').replace(/[\u0300-\
 function relevantContext(body, dateContext, route) {
   const text = normalize(body.message)
   const terms = text.match(/[a-z0-9]{3,}/g) || []
-  const planning = route.decision?.signals.planning
+  const planning = route.decision?.signals.planning, week = weekSaid(body.message, body.history, dateContext.todayISO)?.days
   const discussedTasks = recentlyEditedTaskIds(body.message, body.history, body.tasks)
+  // «La caminata del viernes» es «Caminar» el viernes: vale la raíz de la palabra, y vale el día.
+  const roots = new Set(terms.filter(term => term.length > 5).map(term => term.slice(0, 5)))
   const score = (item, title) => terms.filter(term => normalize(title).includes(term)).length * 100
+    + (normalize(title).match(/[a-z0-9]{6,}/g) || []).filter(word => roots.has(word.slice(0, 5)) && !terms.includes(word)).length * 60
+    + (item.date && namesDay(body.message, item.date, dateContext) ? 50 : 0) + (week && item.date >= week.lunes && item.date <= week.domingo ? 40 : 0)
     + (body.discussedEventIds.includes(item.id) ? 1000 : 0)
     + (discussedTasks.includes(item.id) ? 1000 : 0)
     + (item.date === dateContext.todayISO ? 10 : item.date === dateContext.tomorrow ? 8 : 0)
@@ -188,7 +194,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (body.places && !building && placeNote(body.message, live) || (body.sessions && !building ? sessionNote(body.message, known, live) : ''))
       + (route.complex ? NOVA_COMPLEX : '')
       + (isLate ? lateNote(body.message, live) : photo || building || body.pendingProposal || body.pendingReview ? '' : lateForOneNote(body.message) + arrivalNote(body.message) + (planningNow || knowing ? '' : choresNote(body.message)))
-      + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext) + noticeNote(intent, body.events) + missingNote(body.message, body.events, body.tasks)
+      + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext) + noticeNote(intent, body.events) + weekNote(body.message, live, dateContext.todayISO) + thisOneNote(body.message, body.events, dateContext.todayISO) + missingNote(body.message, body.events, body.tasks)
         + (yesNote(body.accepts) || movedNote(movedAlready(body.message, live, body.events)) || lapsedNote(body.message, body, dateContext, live) || (following || acceptedAdvice(body.message, live) ? '' : offerNote(body.message, live) || nowNote(body.message, body, dateContext, live))))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
@@ -202,12 +208,15 @@ export function prepareNovaRoute(body, dateContext, route) {
   // de la persona y a la conversación.
   const ceiling = Math.max(route.maxInputTokens, Math.min(NOVA_CHAT_LIMITS.input, novaTierRoute('sol').maxInputTokens))
   let maxInputTokens = Math.min(ceiling, route.maxInputTokens + looseTokens(base))
+  // Elegidas por lo que importan para este mensaje, y leídas en el orden del calendario.
+  const ids = shortIds(body), startOf = item => clockMinutes(String(item.time || '').split(/\s+-\s+/)[0]) ?? 0
+  const inOrder = list => [...list].sort((a, b) => String(a.date || '9').localeCompare(String(b.date || '9')) || startOf(a) - startOf(b))
   while (true) {
-    const reminder = base + (linked && !(linked.items.length && !links.length) ? connectedNote(body.message, linked, { items: links, planning: planningNow, ahead }) : '') + pastNote(past)
-    const systemPrompt = buildOpenAISystemPrompt({ ...dateContext, ...context, ...around, weather, connected: connectedContext(links, dateContext), past: pastContext(past, dateContext), temporalHints, severalActivities, alarms: body.alarms, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
+    const reminder = withShortIds(base + (linked && !(linked.items.length && !links.length) ? connectedNote(body.message, linked, { items: links, planning: planningNow, ahead }) : '') + pastNote(past), ids)
+    const systemPrompt = withShortIds(buildOpenAISystemPrompt({ ...dateContext, ...context, events: inOrder(context.events), ...around, weather, connected: connectedContext(links, dateContext), past: pastContext(past, dateContext), temporalHints, severalActivities, alarms: body.alarms, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
       pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true,
       // El tono por defecto ya es el del prompt: solo se agrega el que la persona cambió en Ajustes.
-      personality: normalizeNovaPersonality(body.novaPersonality) === DEFAULT_NOVA_PERSONALITY ? '' : buildPersonalityBlock(body.novaPersonality) })
+      personality: normalizeNovaPersonality(body.novaPersonality) === DEFAULT_NOVA_PERSONALITY ? '' : buildPersonalityBlock(body.novaPersonality) }), ids)
     try {
       const history = boundNovaInput({ systemPrompt, message: body.message + reminder, history: live,
         schema: NOVA_OPENAI_SCHEMA.schema, maxInputTokens })
@@ -219,7 +228,7 @@ export function prepareNovaRoute(body, dateContext, route) {
         if (context.events.length > 5) { context.events.pop(); continue }
       }
       // Elegir día y lugar pide pensar un poco: sin eso mandaba a Santiago a una playa de Tenerife.
-      return { ...route, ...(wishing && route.reasoningEffort === 'none' ? { reasoningEffort: 'low', timeoutMs: Math.max(18000, route.timeoutMs) } : {}), maxInputTokens, systemPrompt, history, reminder, building, adding, wantsCity, knowing: knowing && { stage: knowing, history: live }, memories: evidence,
+      return { ...route, ...(wishing && route.reasoningEffort === 'none' ? { reasoningEffort: 'low', timeoutMs: Math.max(18000, route.timeoutMs) } : {}), maxInputTokens, systemPrompt, history, reminder, ids, building, adding, wantsCity, knowing: knowing && { stage: knowing, history: live }, memories: evidence,
         inputTokens: novaInputUpperBound({ systemPrompt, message: body.message + reminder, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
@@ -367,6 +376,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
         if (!payload) throw failure
         cut = true
       }
+      payload = withLongIds(payload, route.ids)
       // Los bloques que ya están en la propuesta abierta no se piden de nuevo: al
       // contestar se juntan con lo que esta persona acaba de agregar.
       if (body.pendingProposal && payload.actions?.length > 1 && !activePendingProposal(body.message, body.pendingProposal, body.events)) {

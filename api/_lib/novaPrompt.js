@@ -64,10 +64,10 @@ export function buildNovaSystemPrompt({ tz = 'UTC', todayISO, tomorrow, dayAfter
   const sharedRequest = pendingReview && pendingProposal && pendingReview.id === pendingProposal.id
     && pendingReview.originalRequest === pendingProposal.originalRequest
   const review = sharedRequest ? { id: pendingReview.id, actionLabels: pendingReview.actionLabels } : pendingReview
-  // El día ya con nombre y sin campos vacíos: menos que leer y nada que calcular.
+  // El día ya con nombre y sin campos vacíos ni lo que solo usa la app: menos que leer y nada que calcular.
   const withDay = item => {
     const day = dayLabel(item?.date, { todayISO, tomorrow, dayAfter })
-    return { ...Object.fromEntries(Object.entries(item || {}).filter(([, value]) => value !== '' && value !== null && !(Array.isArray(value) && !value.length))), ...(day ? { day } : {}) }
+    return { ...Object.fromEntries(Object.entries(item || {}).filter(([key, value]) => key !== 'section' && value !== '' && value !== null && !(Array.isArray(value) && !value.length))), ...(day ? { day } : {}) }
   }
   const context = { timezone: tz, today: todayISO, now: currentTime24, tomorrow, dayAfter, weekDates, ...(country ? { country } : {}), ...(season ? { season } : {}), ...(dates && Object.keys(dates).length ? { dates } : {}), ...(weather ? { weather } : {}),
     events: events.slice(0, 40).map(withDay), tasks: tasks.slice(0, 30).map(withDay), memories: memories.slice(0, 30),

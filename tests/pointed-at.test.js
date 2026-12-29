@@ -252,3 +252,41 @@ test('«parto con el boceto ahora» cuenta lo que va a hacer: no lo anota otra v
   const asked = await talk('anótame a las 6 enviar el boceto, parto ahora con otra cosa', wirePlan([event('Enviar el boceto', HOY, '18:00', 'anótame a las 6 enviar el boceto')]), { history: [] })
   assert.deepEqual(all(asked).map(action => action.event.time), ['6:00 PM'])
 })
+
+test('lo que la IA repite tal como está no se pregunta ni se cuenta como un cambio', async () => {
+  const events = [e('tacos', 'Noche de tacos', VIE, '9:00 PM')]
+  const history = [['user', 'oye mejor déjala a las 9 pm y recuérdame comprar las cosas el jueves 31'], ['assistant', 'Actualicé «Noche de tacos»: el viernes 1 a las 21:00 (antes, el viernes 1 a las 20:00).'], ['assistant', '¿A qué hora es «Comprar las cosas», el jueves 31?']]
+  const answer = 'tipo 5 de la tarde estaría bien', buys = reminder('Comprar las cosas', JUE, '17:00', answer, { alert: 'notification' })
+  for (const source of [answer, 'oye mejor déjala a las 9 pm']) {
+    const out = await talk(answer, wirePlan([edit('tacos', source, { time: '21:00' }), buys]), { events, history })
+    assert.equal(out.calls, 1); assert.deepEqual(all(out).map(action => [action.type, action.event?.time]), [['add_event', '5:00 PM']]); assert.doesNotMatch(told(out), /tacos/)
+  }
+  // Y si repite el pedido sin la hora que le acaba de decir, se la pone.
+  const forgets = await talk(answer, wirePlan([wireAction({ type: 'create_task', title: 'Comprar las cosas', dateISO: JUE, time: null, sourceText: 'recuérdame comprar las cosas el jueves 31' })]), { events, history })
+  assert.deepEqual(all(forgets).map(action => [action.event?.date, action.event?.time]), [[JUE, '5:00 PM']])
+})
+
+test('«me pongo con el logo del miércoles a las 12» es la entrega que ya está ahí', async () => {
+  const events = [e('logo', 'Entrega logo café', MIE, '12:00 PM')], tasks = [{ id: 't-boceto', label: 'Enviar boceto a Rocío', date: MAN, done: false }]
+  const text = 'ya bacán, parto con el boceto ahora y después me pongo con el logo del miércoles a las 12'
+  const plan = wirePlan([wireAction({ type: 'edit_task', title: '', targetTaskId: 't-boceto', time: '17:05', priority: 'Alta', sourceText: 'parto con el boceto ahora' }), event('Trabajar en el logo', MIE, '12:00', 'después me pongo con el logo del miércoles a las 12')])
+  const out = await talk(text, plan, { events, tasks })
+  assert.equal(all(out).length, 0); assert.match(told(out), /Enviar boceto a Rocío/)
+  // Si lo pide, se anota aparte.
+  const asked = await talk('agéndame trabajar en el logo el miércoles a las 10', wirePlan([event('Trabajar en el logo', MIE, '10:00', 'agéndame trabajar en el logo el miércoles a las 10')]), { events })
+  assert.equal(asked.actions[0]?.event.title, 'Trabajar en el logo')
+})
+
+test('«a las 8 igual» es la misma mitad del día que lo anterior', async () => {
+  const history = [['user', 'la basura a las 8 de la mañana'], ['assistant', 'Listo. «Sacar la basura» queda los martes y los viernes a las 08:00, hasta que me digas que pare.']]
+  const text = '¿y regar las plantas mañana? a las 8 igual', out = await talk(text, wirePlan([event('Regar las plantas', MAN, '20:00', text)]), { history })
+  assert.equal(all(out)[0]?.event.time, '8:00 AM')
+  const night = '¿y regar las plantas mañana? a las 8 de la noche igual', late = await talk(night, wirePlan([event('Regar las plantas', MAN, '20:00', night)]), { history })
+  assert.equal(all(late)[0]?.event.time, '8:00 PM')
+})
+
+test('el recibo y la pregunta llegan en dos mensajes, y no se pierde lo que había pedido', async () => {
+  const history = [['user', 'mueve el dentista a las 6 y recuérdame pasar al banco el jueves'], ['assistant', 'Actualicé «Dentista»: mañana a las 18:00 (antes, mañana a las 17:00).'], ['assistant', '¿A qué hora es «Pasar al banco», el jueves 31?'], ['user', 'en la mañana'], ['assistant', '¿A qué hora de la mañana?']]
+  const out = await talk('a las 10', wirePlan([reminder('Pasar al banco', JUE, '10:00', 'a las 10')]), { events: [e('d', 'Dentista', MAN, '6:00 PM')], history })
+  assert.deepEqual(out.actions.map(action => [action.event.title, action.event.date, action.event.time]), [['Pasar al banco', JUE, '10:00 AM']])
+})

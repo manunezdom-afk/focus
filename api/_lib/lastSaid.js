@@ -11,5 +11,12 @@ export function lastTurn(history = []) {
   return history.slice(from, last + 1).map(item => String(item.content || ''))
 }
 export const lastSaid = history => lastTurn(history).join('\n')
+/** Dónde está el mensaje de la persona al que contestó ese turno; -1 si Focus escribió por su cuenta. */
+export function answeredTo(history = [], end = history.length - 1) {
+  if (history[end]?.role !== 'assistant') return -1
+  let from = end
+  while (history[from - 1]?.role === 'assistant' && !(history[end].at - history[from - 1].at > TOGETHER)) from--
+  return history[from - 1]?.role === 'user' ? from - 1 : -1
+}
 /** El recibo de lo que acaba de guardar, si lo último que hizo fue guardar algo. */
 export const lastReceipt = history => lastTurn(history).find(text => /^(?:listo[,.]|(?:actualice|tarea|complete|elimine) «)/.test(norm(text))) || ''

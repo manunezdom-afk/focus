@@ -127,7 +127,8 @@ export function competingEvents(targetId, events, scope, { todayISO, tomorrow, c
   const dayNames = event => {
     if (!event.date) return []
     const [, month, day] = civil(event.date)
-    return [event.date, `${day} de ${MONTHS[month - 1]}`, `(?:el |dia )${day}(?!\\s*(?::|hrs?\\b|horas?\\b))`,
+    // «El ensayo del sábado 16»: el nombre del día y el número, juntos.
+    return [event.date, `${WEEKDAYS[weekdayOf(...civil(event.date).map((part, index) => index === 1 ? part - 1 : part))]} ${day}(?!\\d)`, `${day} de ${MONTHS[month - 1]}`, `(?:el |dia )${day}(?!\\s*(?::|hrs?\\b|horas?\\b))`,
       ...(event.date === todayISO ? ['hoy'] : []), ...(event.date === tomorrow ? ['manana'] : [])]
   }
   const weekday = event => { if (!event.date) return []; const [year, month, day] = civil(event.date); return [WEEKDAYS[weekdayOf(year, month - 1, day)]] }
@@ -142,7 +143,11 @@ export function competingEvents(targetId, events, scope, { todayISO, tomorrow, c
   // «La del martes», dicho un martes, es la del martes que viene.
   const byDay = names => only(event => names(dayNames(event))) || only(event => names([...dayNames(event), ...weekday(event)]))
     || only(event => event.date !== todayISO && names(weekday(event)))
-  const chosen = byDay(owned) || only(clock) || byDay(loose)
+  // «La clase del jueves», y hay una todos los jueves: es la de este jueves, la primera que viene.
+  const thisDay = event => owned(weekday(event)) || weekday(event).some(day => new RegExp(`(?<!\\b(?:a|al|para|hasta) )\\beste ${day}\\b`).test(text))
+  const nearest = () => { const [first] = rivals.filter(event => thisDay(event) && event.date > todayISO).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : start(a) - start(b))
+    return first && rivals.filter(event => event.date === first.date && thisDay(event)).length === 1 ? first : null }
+  const chosen = byDay(owned) || only(clock) || byDay(loose) || nearest()
   return chosen === target ? [] : rivals
 }
 /** Entre varios con el mismo nombre, la frase señala justo a este (o es el único que queda por venir). */

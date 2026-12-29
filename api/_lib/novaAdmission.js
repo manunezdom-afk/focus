@@ -92,9 +92,9 @@ export function reserveAttemptCost(route, inputTokens = route?.inputTokens ?? no
   if (!pricing || pricing.provider !== route.provider) throw Object.assign(new Error('pricing_unavailable'), { code: 'pricing_unavailable' })
   // Reserve the largest documented cache-write price even when the static
   // prefix hits cache, so caching cannot make the reservation optimistic.
-  // La cota de entrada cuenta bytes y sale al doble de lo que cobra el proveedor (medido: 5.700 a 6.500 de unos 12.000).
-  // Con un modelo caro, apartar ese doble dejaba sin cupo pedidos que sí cabían.
-  const counted = route.deep ? Math.ceil(inputTokens * 0.65) : inputTokens
+  // La cota de entrada cuenta bytes y sale más alta que lo que cobra el proveedor (medido: entre un 60 y un 76 %).
+  // Con un modelo caro, apartar esa diferencia dejaba sin cupo pedidos que sí cabían.
+  const counted = route.deep ? Math.ceil(inputTokens * 0.8) : inputTokens
   return Math.ceil((counted * Math.max(pricing.input, pricing.cacheWrite || 0,
     pricing.cacheWrite5m || 0, pricing.cacheWrite1h || 0) + route.maxOutputTokens * pricing.output) / 1000) / 1000
 }
