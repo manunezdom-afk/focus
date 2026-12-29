@@ -6,11 +6,19 @@ const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f
 const list = value => Array.isArray(value) ? value : []
 const minutes = value => list(value).filter(lead => Number.isInteger(lead) && lead >= 0 && lead <= 10080).slice(0, 5)
 
+/** El último aviso que le sonó, con lo que decía (desde la 119): ver `nowAsk.js`. Pasadas dos horas ya no se le contesta. */
+function heard(last, clientNow) {
+  const text = value => String(value || '').replace(/\s+/g, ' ').trim()
+  const minutesAgo = (Number(clientNow) - Number(last?.at)) / 60_000
+  return last && text(last.title) && text(last.text) && minutesAgo >= -1 && minutesAgo <= 120
+    ? { id: String(last.id || '').slice(0, 64), title: text(last.title).slice(0, 160), text: text(last.text).slice(0, 320), minutesAgo: Math.max(0, Math.round(minutesAgo)) } : null
+}
+
 /** Cómo avisa su iPhone. Las versiones hasta la 117 no lo mandan: se cuenta lo que trae Focus de fábrica (`isKnown` es si lo mandó). */
 export function sanitizeAlerts(raw) {
   const own = raw.alerts && typeof raw.alerts === 'object' && !Array.isArray(raw.alerts) ? raw.alerts : null
   const ids = pick => list(raw.events).slice(0, 80).filter(event => event && pick(event)).map(event => String(event.id || '').slice(0, 64)).filter(Boolean)
-  return { on: own?.on !== false, denied: own?.denied === true, standard: own ? minutes(own.standard) : [10, 0], isKnown: !!own,
+  return { on: own?.on !== false, denied: own?.denied === true, standard: own ? minutes(own.standard) : [10, 0], isKnown: !!own, last: heard(own?.last, raw.clientNow),
     // Una lista vacía es «sin aviso»; que no venga es «lo de siempre».
     none: ids(event => Array.isArray(event.reminderOffsets) && !event.reminderOffsets.length && event.alarm !== true && event.reminder !== true),
     reminders: ids(event => event.reminder === true),

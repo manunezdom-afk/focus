@@ -1043,6 +1043,18 @@ const beforeDeadline = (text, dateISO, context) => {
   const day = limit && expectedCivilDate(limit, context)
   return !!day && dateISO <= day
 }
+/**
+ * «Mandarle el presupuesto a Diego el jueves», y la IA escribe el viernes: vale el día que dijo la persona, en la semana que
+ * eligió la IA. Solo si nombró ese único día y nada más que lo mueva («el día antes», «hasta el jueves», «el jueves 7»).
+ */
+const DAY = '(lunes|martes|miercoles|jueves|viernes|sabado|domingo)'
+function weekdaySaid(text, dateISO, context) {
+  const value = norm(text).replace(/\b(?:la|esta) manana\b/g, ' '), [day, ...others] = [...value.matchAll(new RegExp(`\\b${DAY}s?\\b`, 'g'))].map(match => match[1])
+  if (!day || others.length || !new RegExp(`\\b(?:el|este|al|proximo)\\s+(?:proximo\\s+|mismo\\s+)?${day}\\b(?!\\s+\\d)`).test(value)) return null
+  if (/\b(?:antes|despues|previ[oa]s?|anterior|siguiente|vispera|hasta|desde|cada|tod[oa]s|hoy|ayer|manana|pasado|dias?|fecha|quincena|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b|\d{1,2}[/-]\d{1,2}/.test(value)) return null
+  const near = [0, -1, 1, -2, 2, -3, 3].map(days => addCivilDays(dateISO, days)).find(date => weekdayName(date) === day)
+  return near > context.todayISO ? near : addCivilDays(near, 7)
+}
 export const namesDay = (text, dateISO, context) => new RegExp(`\\b${weekdayName(dateISO)}\\b`).test(norm(text)) || expectedCivilDate(text, context) === dateISO
   // «Prepara mañana y qué dejo listo hoy»: nombró los dos.
   || dateISO === context?.todayISO && /\bhoy\b/.test(norm(text)) || dateISO === context?.tomorrow && /(?<!\b(?:la|esta) )\bmanana\b/.test(norm(text))
@@ -1299,7 +1311,7 @@ function spanFrom(time, text) {
 }
 /** Single, provider-independent gate. Returns a plan; persistence happens in Focus. */
 export function validateNovaPlan({ payload, userMessage = '', history = [], events = [], tasks = [],
-  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, errands = false, tellsAlerts = null, connected = null } = {}) {
+  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, errands = false, tellsAlerts = null, endsAt = null, connected = null } = {}) {
   const id = requestId || reqId || null
   const issues = []
   const doubts = new Set()
@@ -1844,6 +1856,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       if (a.time && explicitTime && a.time.padStart(5, '0') !== explicitTime && doubt('explicit_time_conflict')) continue
       if (capture && !closing && a.dateISO && a.dateISO !== (smallHours && capture.dateISO === dateContext.todayISO ? a.dateISO : capture.dateISO) && doubt('date_changed_intent')) continue
     }
+    if (!planning && !advice && !pending && !revised && a.dateISO && !expectedDate && !borrowed && !before && !offNow.length && !(a.time && a.time.padStart(5, '0') < '06:00')) a = { ...a, dateISO: weekdaySaid(own, a.dateISO, dateContext) || a.dateISO }
     // «Mañana no, el jueves a las once»: nombró los dos y la IA eligió uno.
     if (a.dateISO && expectedDate && a.dateISO !== expectedDate && !offNow.length && !borrowed && !new RegExp(`\\b${weekdayName(a.dateISO)}\\b`).test(norm(dayText))
       && !(planning && (namesDay(userMessage, a.dateISO, dateContext) || beforeDeadline(userMessage, a.dateISO, dateContext))) && doubt('date_changed_intent')) continue
@@ -2211,7 +2224,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       } else {
         if (!a.dateISO || !a.time) { reject('missing_event_schedule'); continue }
         const timed = relative || anyTimeSignal(scope.replace(/\balas?\s*(?=\d)/gi, 'a las '))
-          || a.time.padStart(5, '0') === offeredClock || a.early || beforeSavedEvent(a, scope, events, discussedEventIds)
+          || [offeredClock, endsAt].includes(a.time.padStart(5, '0')) || a.early || beforeSavedEvent(a, scope, events, discussedEventIds)
           || !!advice || repeatedStart(scope, dateContext).length > 0 || /\ba esta (?:misma )?hora\b/.test(scopeNorm) && a.time.padStart(5, '0') === dateContext?.currentTime24
         // «Dale, pero a las 9»: la hora la puso la persona.
         if (advice?.concrete && !adviceSays(advice, a.dateISO, a.time, dateContext) && !(saysClock(userMessage, a.time)
