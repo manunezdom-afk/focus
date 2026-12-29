@@ -6,6 +6,7 @@ import { clockMentions } from './novaCaptureEvidence.js'
 import { dayHours } from './knowMe.js'
 import { daysSaid } from './birthdays.js'
 import { daysNamed } from './dayAsked.js'
+import { lastTurn } from './lastSaid.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const weekdays = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
@@ -222,12 +223,14 @@ export function acceptedAdvice(message, history = []) {
   const clocks = adviceClocks(text)
   return { text, thread: history.slice(-12).map(item => item?.content || '').join('\n'), concrete: clocks.length > 0, clocks }
 }
-/** «Y el viernes también», «lo mismo el jueves»: repite lo último, otro día y a esa hora. */
+/** «Y el viernes también», «lo mismo el jueves», «otra el lunes», «repítelo mañana»: repite lo último, otro día y a esa hora. */
+const AGAIN = /\b(?:tambien|lo mismo|igual|la misma hora|otr[oa](?! (?:cosa|tema|hora|dia|vez|pregunta|semana)\b)|un[oa] mas|repit[ae]\w*|repet\w*|duplic\w*|copi[ae]\w*|replic\w*)\b/
 export function repeatsLast(message, history = []) {
   const said = norm(message).trim(), last = history.at(-1)
   if (said.length > 60 || /[?¿]|\b(?:no|nunca|borra\w*|elimina\w*|cancela\w*)\b/.test(said) || last?.role !== 'assistant'
-    || !/\b(?:tambien|lo mismo|igual|la misma hora)\b/.test(said) || !/\b(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(said)) return null
-  const clocks = adviceClocks(last.content)
+    || !AGAIN.test(said) || !/\b(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(said)) return null
+  // El recibo y lo que Focus agrega llegan en dos mensajes.
+  const clocks = adviceClocks(lastTurn(history).join('\n'))
   return clocks.length ? { text: message, thread: history.slice(-12).map(item => item?.content || '').join('\n'), concrete: true, clocks } : null
 }
 /** Conversación en curso: lo que se entiende por ella puede proponerse, nunca ejecutarse solo. */

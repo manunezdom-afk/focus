@@ -11,16 +11,16 @@ export const tasks = [{ id: 't-banco', label: 'Llamar al banco', done: false }, 
 const admin = { rpc: async name => ({ data: { focus_ai_admit: { status: 'admitted', lease_id: 'l', budget_level: 'normal' }, focus_ai_begin_attempt: { status: 'started', budget_level: 'normal' },
   focus_ai_settle_attempt: { status: 'settled' }, focus_ai_consume: { status: 'ok' }, focus_ai_finish: { status: 'completed' } }[name] }) }
 const usage = { input_tokens: 900, output_tokens: 90, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } }
-/** `plan` es lo que contesta la IA; con una lista, una respuesta por intento. */
+/** `plan` es lo que contesta la IA; con una lista, una respuesta por intento. `sent`: lo último que recibió. */
 export async function ask(message, plan, extra = {}) {
   const saved = process.env.OPENAI_API_KEY; process.env.OPENAI_API_KEY = 'offline-test'
-  let calls = 0
+  let calls = 0, sent = null
   try {
     const { body } = sanitizeNovaRequest({ message, events, tasks, clientNow: NOW, clientTimezone: 'America/Santiago', ...extra })
     // Como en focus-assistant.js: la build no viene en el pedido, se lee de quién lo manda.
     if (extra.iosBuild) body.iosBuild = extra.iosBuild
     const out = await executeNovaRequest({ admin, userId: 'synthetic-user', requestId: 'req-1', body, plan: 'free', track: async () => ({ ok: true }),
-      callProviders: { openai: async () => { calls++; return { status: 'completed', output_text: JSON.stringify(Array.isArray(plan) ? plan[Math.min(calls, plan.length) - 1] : plan), usage } } } })
-    return { ...out.body, calls }
+      callProviders: { openai: async options => { calls++; sent = options; return { status: 'completed', output_text: JSON.stringify(Array.isArray(plan) ? plan[Math.min(calls, plan.length) - 1] : plan), usage } } } })
+    return { ...out.body, calls, sent }
   } finally { saved === undefined ? delete process.env.OPENAI_API_KEY : process.env.OPENAI_API_KEY = saved }
 }

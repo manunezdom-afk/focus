@@ -82,9 +82,9 @@ const EDIT_VERB_PATTERNS = [
   /\bera\s+\S+\s+no\s+\S+/i, // "era pierna no espalda"
   // «Ya, dejo el presupuesto para mañana después de la reunión», «paso el dentista al jueves»: así se decide un cambio.
   // «Deja eso para el viernes», «pasa el yoga al jueves». «Deja una tarea para el viernes» es otra cosa: la crea.
-  /\b(?:dej(?:o|amos|emos|ar[eé])|deja(?!\s+(?:una?|tareas?|notas?|avisos?|recordatorios?|de|que)\b)(?![^.,;!?\n]{0,60}\bcomo\s+(?:tarea|pendiente|recordatorio|evento|actividad)\b))\b[^.,;!?\n]{1,60}?\b(?:para|pa)\s+(?:(?:el|la|las?)\s+)?(?:pr[oó]xim[oa]\s+|otr[oa]\s+)?(?:hoy|ma[nñ]ana|pasado|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|semana|finde|fin\s+de\s+semana|mes|tarde|noche|\d{1,2}|despu[eé]s|antes|m[aá]s\s+(?:tarde|rato|adelante))/i,
+  /\b(?:dej(?:o|amos|emos|ar[eé])|deja(?!\s+(?:una?|tareas?|notas?|avisos?|recordatorios?|de|que)\b)(?![^.,;!?\n]{0,60}\bcomo\s+(?:tarea|pendiente|recordatorio|evento|actividad)\b))\b[^.,;!?\n]{1,60}?\b(?:para|pa)\s+(?:(?:el|la|las?)\s+)?(?:pr[oó]xim[oa]\s+|otr[oa]\s+)?(?:hoy|ma[nñ]ana|pasado|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|semana|finde|fin\s+de\s+semana|mes|tarde|noche|\d{1,2}|despu[eé]s|antes|m[aá]s\s+(?:tarde|rato|adelante)|es[ea]\s+(?:mism[oa]\s+)?(?:d[ií]a|fecha|hora)|entonces\b)/i,
   /\b(?:l[oa]s?)\s+dej(?:o|amos|emos|ar[eé])\s+(?:para|pa)\b/i,
-  /\b(?:pas(?:o|amos|emos|ar?)|p[aá]same)\s+(?!a\b)[^.,;!?\n]{1,60}?\b(?:al|(?:para|pa)\s+(?:el|la)|(?:para|pa))\s+(?:pr[oó]ximo\s+|otro\s+)?(?:hoy|ma[nñ]ana|pasado|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|pr[oó]xima\s+semana|otra\s+semana)/i,
+  /\b(?:pas(?:o|amos|emos|ar?)|p[aá]same)\s+(?!a\b)[^.,;!?\n]{1,60}?\b(?:(?:al|(?:para|pa)\s+(?:el|la)|(?:para|pa))\s+(?:pr[oó]ximo\s+|otro\s+)?(?:hoy|ma[nñ]ana|pasado|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|pr[oó]xima\s+semana|otra\s+semana)|(?:a|para|pa)\s+(?:es[ea]\s+(?:mism[oa]\s+)?(?:d[ií]a|fecha|hora)|entonces\b))/i,
 ];
 
 // Verbos/locuciones que expresan intención de BORRAR (no solo editar). Un

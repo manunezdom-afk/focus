@@ -53,6 +53,9 @@ export function saysDate(text, dateISO, { context = {}, events = [], history = [
   // «Pagar la luz antes del 5»: el 4, o un poco antes.
   const [, limit] = value.match(/\bantes del (?:dia )?(\d{1,2})\b(?! ?(?::|hrs?\b|horas?\b|am\b|pm\b))/) || []
   if (limit && gap(today, dateISO) >= 0 && [1, 2, 3].some(days => Number(addCivilDays(dateISO, days).slice(8)) === Number(limit))) return true
+  // «Para año nuevo», «en navidad». «Por año nuevo» es el motivo, y no para cuándo.
+  const feast = { '01-01': 'ano nuevo', '12-24': 'noche ?buena', '12-25': 'navidad', '12-31': 'noche ?vieja|fin de ano|(?:vispera|noche) de ano nuevo|ultimo dia del ano' }[dateISO.slice(5)]
+  if (feast && new RegExp(`\\b(?:para|pa|en|a|al|el|la|dia de) (?:${feast})\\b`).test(value)) return true
   if (named.length) return false
   const day = Number(dateISO.slice(8)), month = Number(dateISO.slice(5, 7)), thisMonth = Number(today.slice(5, 7)), next = thisMonth % 12 + 1, soon = month === thisMonth || month === next
   if (/\b(?:(?:la|esta|para la) )?(?:otra|proxima|siguiente) semana\b|\bsemana (?:que viene|siguiente|proxima|entrante)\b/.test(value)) {
@@ -66,5 +69,7 @@ export function saysDate(text, dateISO, { context = {}, events = [], history = [
   if (which) return MONTHS.indexOf(which) + 1 === month && inPart
   return /\b(?:proximo|otro|siguiente) mes\b|\bmes (?:que viene|siguiente|proximo|entrante)\b/.test(value) && month === next
 }
+/** «Pásalo al primero», «el 1ro a las 10», cuando la IA leyó el día 1: escrito con número, como el resto de las fechas. */
+export const withFirst = text => String(text || '').replace(/(?<![\p{L}\d])((?:d[ií]a|el|al|del|pal)(?:\s+d[ií]a)?)\s+(?:primero|uno|1\s?(?:ro|ero|er|°|º))(?![\p{L}\d])(?!\s+(?:que|la|el|los|las|lo|de\s+(?!enero|febrero|marzo|abril|mayo|junio|julio|agosto|sep?tiembre|octubre|noviembre|diciembre))(?!\p{L}))/giu, '$1 1')
 /** «Pasa el taller al día del dentista»: el dentista dice cuándo, y no cuál. */
 export const withoutDayOf = text => String(text || '').replace(new RegExp(`(?<!\\p{L})(?:(?:mismo )?d[ií]a(?: (?:antes|despu[eé]s|anterior|siguiente|previo))?|(?:noche|tarde) (?:antes|despu[eé]s|anterior|siguiente|previa)|v[ií]spera) (?:del?|al?|que)(?!\\p{L})(?! (?:hoy|ma[ñn]ana|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|\\d)(?!\\p{L}))[^.,;!?¿¡\\n]*`, 'giu'), ' ')

@@ -35,6 +35,7 @@ import { MARKS_EVENTS, doneNote, recalledEvents, recalledNote } from './doneAsk.
 import { hourLaterNote } from './hourLater.js'
 import { asksForIt } from './askedToo.js'
 import { wholeDayNote } from './wholeDay.js'
+import { wholeHours } from './wholeHours.js'
 import { shortIds, withLongIds, withShortIds } from './shortIds.js'
 import { keepsPart, onlyNew, onlyPart, partActions, partNote, partOfReview, startsOver } from './partOfReview.js'
 import { thisOneNote, weekNote, weekSaid } from './weekSaid.js'
@@ -306,7 +307,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
   // Algo ya hecho que ahora quiere para otra hora, o borrar, vuelve a la vista de la IA.
   const recalled = asked.iosBuild >= MARKS_EVENTS && !asked.pendingProposal && !asked.pendingReview ? recalledEvents(asked.message, { ...asked, context: dateContext }) : []
   const settled = recalled.length ? { ...asked, recalled, events: [...asked.events, ...recalled], doneEvents: asked.doneEvents.filter(event => !recalled.includes(event)) } : asked
-  const body = { ...settled, ...relevantDiscussed(settled, dateContext) }
+  // «Yoga martes y jueves 7 pm»: la hora se lee entera para entender el mensaje; la IA lo recibe tal como se escribió.
+  const asWritten = settled.message, body = { ...settled, message: wholeHours(asWritten), ...relevantDiscussed(settled, dateContext) }
   // Al contestar una pregunta de Focus, la actividad de la que hablaba cuenta como conversada.
   body.followUp = body.pendingProposal || body.pendingReview ? null : followUpSubject(body, dateContext)
   if (body.followUp?.event && !body.discussedEventIds.includes(body.followUp.event.id)) body.discussedEventIds = [body.followUp.event.id, ...body.discussedEventIds].slice(0, 5)
@@ -397,7 +399,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
     const attemptStarted = Date.now(); attempts++
     try {
       data = await callProviders.openai({ model: route.model, apiKey: process.env.OPENAI_API_KEY.trim(), reqId: requestId,
-        message: body.message, history: route.history, reminder: route.reminder + (skipped.length ? skippedHoursNote(skipped) : '') + missed, systemPrompt: route.systemPrompt,
+        message: asWritten, history: route.history, reminder: route.reminder + (skipped.length ? skippedHoursNote(skipped) : '') + missed, systemPrompt: route.systemPrompt,
         maxOutputTokens: route.maxOutputTokens, maxInputTokens: route.maxInputTokens,
         reasoningEffort: route.reasoningEffort, timeoutMs: route.timeoutMs,
         signal: AbortSignal.any([signal, AbortSignal.timeout(route.timeoutMs)]) })

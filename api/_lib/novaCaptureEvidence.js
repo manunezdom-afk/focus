@@ -67,7 +67,7 @@ export function clockMentions(text) {
   // «a las 20 para las 10» es 9:40: ese primer «las» no nombra las 20 horas.
   const value = norm(text).replace(/\blas?\s+((?:cuarto|cinco|diez|quince|veinte|veinticinco|5|10|15|20|25)\s+(?:minutos\s+)?(?:para|pa)\s+las?\s)/g, '$1'), found = []
   const minutesOf = (mm, extra) => Number(mm || (extra === 'media' ? 30 : extra === 'cuarto' ? 15 : /^\d+$/.test(extra || '') ? extra : 0))
-  const pattern = new RegExp(`(?:\\b(cuarto|cinco|diez|quince|veinte|veinticinco|5|10|15|20|25)\\s+(?:minutos\\s+)?(?:para|pa)\\s+)?(\\blas?\\s+|\\btipo\\s+)?\\b(${hourWord})(?:[:.]([0-5]\\d))?(?:\\s+y\\s+(media|cuarto|\\d{1,2}(?!\\s*(?:horas?|minutos?))))?\\s*(am\\b|pm\\b|hrs?\\b|de la (?:manana|madrugada|tarde|noche)\\b)?`, 'g')
+  const pattern = new RegExp(`(?:\\b(cuarto|cinco|diez|quince|veinte|veinticinco|5|10|15|20|25)\\s+(?:minutos\\s+)?(?:para|pa)\\s+)?(\\blas?\\s+|\\btipo\\s+)?\\b(${hourWord})(?:[:.]([0-5]\\d))?(?:\\s+y\\s+(media|cuarto|\\d{1,2}(?!\\s*(?:horas?|minutos?))))?\\s*(am\\b|pm\\b|hrs?\\b|de la (?:manana|madrugada|tarde|noche)\\b|del (?:medio ?)?dia\\b)?`, 'g')
   for (const match of value.matchAll(pattern)) {
     // «Guitarra 7 y media», «el lunes a primera hora, 8 y media»: también es una hora. «En 2 y media horas», «dura 1 y media» o «de 8 a 3 y media», no.
     const isBare = /^(?:media|cuarto)$/.test(match[5] || '') && !/(?:^|[^a-z])(?:de|desde|entre|a|hasta|en|por|durante|cada|unas?|unos|como|casi|dura|duran|dure|son|mas|menos|otras?|x|y)\s*$/.test(value.slice(0, match.index))

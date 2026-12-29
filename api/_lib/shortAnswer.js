@@ -5,9 +5,9 @@ const NUMBERS = { una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'], DAYS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
 const word = Object.keys(NUMBERS).join('|')
 // Lo que se dice antes de contestar, y lo que puede venir después: «mmm, tipo 5 porfa». «5 minutos» y «2 personas» no son una hora.
-const lead = '^(\\W*(?:(?:m{2,}|e+h+|a+h+|bueno|ok|ya|dale|s[ií]|no s[eé]|creo(?: que)?|mejor|puede ser|ser[ií]a|p[oó]n(?:le|lo|la)?|que sea|digamos|perd[oó]n)[\\s,.]+){0,3})'
+const lead = '^(\\W*(?:(?:m{2,}|e+h+|a+h+|bueno|ok|ya|dale|s[ií]|no s[eé]|no|creo(?: que)?|mejor|puede ser|ser[ií]a|p[oó]n(?:le|lo|la)?|que sea|digamos|perd[oó]n)[\\s,.]+){0,3})'
 const about = '(?:(?:tipo|tip[ií]n|como|onda|aprox(?:imadamente)?|cerca de|alrededor de|m[aá]s o menos|masomenos|por ah[ií](?: por)?|a eso de|sobre)\\s+)?'
-const after = '(?=\\s*(?:$|[,;!?\\n]|\\.(?!\\d)|(?:porfa(?:vor|s)?|por favor|gracias|nom[aá]s|po|en punto|est[aá] bien|estar[ií]a bien|me acomoda|(?:de|en) la (?:ma[nñ]ana|tarde|noche|madrugada)|del d[ií]a|[ap]\\.?\\s?m\\.?|pero|y(?!\\s+(?:media|cuarto|pico|\\d|diez|cinco|quince|veint|treinta|cuarenta|cincuenta)))(?![\\p{L}\\d])))'
+const after = '(?=\\s*(?:$|[,;!?\\n]|\\.(?!\\d)|(?:porfa(?:vor|s)?|por favor|gracias|nom[aá]s|mejor|po|en punto|est[aá] bien|estar[ií]a bien|me acomoda|(?:de|en) la (?:ma[nñ]ana|tarde|noche|madrugada)|del d[ií]a|[ap]\\.?\\s?m\\.?|pero|y(?!\\s+(?:media|cuarto|pico|\\d|diez|cinco|quince|veint|treinta|cuarenta|cincuenta)))(?![\\p{L}\\d])))'
 const start = (body, more = '') => new RegExp(`${lead}${body}${more ? after.replace('(?:$|', `(?:$|${more}|`) : after}`, 'iu'), withHour = 'a las?\\s|en la\\s|\\d{1,2}[:.]\\d\\d'
 const minutes = '(\\s*(?::|\\.)\\s*[0-5]\\d|\\s+y\\s+(?:media|cuarto|pico|[0-5]?\\d|cinco|diez|quince|veinte|veinticinco|treinta|cuarenta|cincuenta))?'
 const HOUR = start(`${about}(?:las?\\s+)?(\\d{1,2}|${word})${minutes}(\\s*(?:hrs?|hs|h)\\.?|\\s+horas|\\s+o'?\\s?clock)?`), DIGITS = start(`${about}(?:las?\\s+)?([01]?\\d|2[0-3])([0-5]\\d)(?:\\s*(?:hrs?|hs|h|horas))?`)
