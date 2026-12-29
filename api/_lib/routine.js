@@ -7,7 +7,8 @@ import { draftsFromLabels } from './novaPendingReview.js'
 import { startsOver } from './partOfReview.js'
 import { asksDay, daysNamed } from './dayAsked.js'
 import { dayWords } from './pointedAt.js'
-import { endSaid, exceptions, onDays, repeatSaid, saidRule, startAt, startSaid, weekdayOf, wire, withoutDays } from './repeats.js'
+import { daysCited, daysPointed, endSaid, exceptions, movedDay, onDays, repeatSaid, saidRule, spanDays, startAt, startSaid, weekdayOf, wire, withoutDays } from './repeats.js'
+import { rangeSaid } from './dateRange.js'
 
 // «Me despierto», «juego», «me acuesto», «almuerzo»: la misma palabra que «Despertar», «Jugar», «Acostarme» y «Almorzar».
 const STEMS = [[/despiert/g, 'despert'], [/\bacuest/g, 'acost'], [/\bjueg/g, 'jug'], [/\balmuerz/g, 'almorz'], [/\bduerm/g, 'dorm'], [/\b(?:lee|leo|leyendo|lectura)\b/g, 'leer'], [/\blevanto\b/g, 'levantar'], [/\briegu?/g, 'reg']]
@@ -58,13 +59,18 @@ const WHEN = new RegExp(`\\b(?:${day}|${MONTHS}|manana|mananas|tarde|tardes|noch
 const emptyOf = text => !/[a-z]{4,}/.test(text.replace(WHEN, ' ').replace(/\d+/g, ' '))
 const usable = end => !!end && !end.unclear && !end.forever
 /** «Que pilates termine en marzo» es «hasta marzo». */
+/** «Yoga todos los días del 4 al 15»: parte el 4 y termina el 15. */
+const spanIn = (text, today) => { const found = rangeSaid(text, today); return found && !found.habit ? found : null }
 const lastDay = (text, from, today) => endSaid(norm(text).replace(/\b(?:que )?(?:termin(?!al(?:es)?\b)|acab)\w* (?=(?:el|en|a) )/g, 'hasta ').replace(/\bhasta en /g, 'hasta '), from, today)
 /** Las horas en que empieza, sin decir si es de día o de noche: «de 8 a 3 y media» empieza a las 8. */
 const NUMBERED = /\d|\b(?:una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|mediodia|medianoche)\b/
 const startsAt = value => { const text = value.replace(/\b(?:no|en vez de|en lugar de) a las? [\w:]+(?: y (?:media|cuarto))?/g, ' '); if (!NUMBERED.test(text)) return []; const ranges = clockRanges(text), ends = ranges.map(range => range.to % 720); return [...new Set([...ranges.map(range => range.from % 720), ...clockMentions(text).map(minute => minute % 720).filter(minute => !ends.includes(minute))])] }
 
 /** Cuándo dice un trozo que es: `rule` si lo dice claro, `lone` si nombra un solo día, `out` los días que no. */
-const REMOVES_ON = new RegExp(`\\b(?:quit|sac(?!o\\b)|elimin|borr)[a-z]*\\b[^,;]*?\\blos ((?:${day}|fines de semana)(?:(?: y| e| ni|,)(?: los)? ${day})*)`)
+const TAKES_OFF = '(?<!\\bno (?:me |te |se |nos |l[oa]s? )*)\\b(?:(?:quit|sac(?!o\\b)|elimin|borr|cancel|suspend|suspenc|anul|descart|olvid|paus|congel)[a-z]*|dej(?:a|e|es|en|ar|emos) de)\\b'
+const REMOVES_ON = new RegExp(`${TAKES_OFF}[^,;]*?\\b(?:los (?:dias )?((?:${day}|fines de semana)(?:(?: y| e| ni|,)(?: los| de los)? ${day})*)|de (${day}) a (${day})\\b(?! \\d))`)
+/** «Pausa el yoga de los lunes» descansa, y falta hasta cuándo: lo pregunta `ruleChange`. */
+const RESTS = /\b(?:paus|congel|suspend)[a-z]*\b/
 const daysNamedIn = text => [...new Set([...text.matchAll(new RegExp(day, 'g'))].map(match => DAYS.indexOf(match[0].replace(/^(sabado|domingo)s$/, '$1'))).concat(/fines de semana/.test(text) ? [0, 6] : []))]
 /** «Desde el lunes 4», «hasta el viernes 29»: cuándo parte o termina, y no qué días es. */
 const SINCE = new RegExp(`\\b(?:part\\w*|desde|empez\\w*|empiez\\w*|empiec\\w*|comenz\\w*|comienz\\w*|comienc\\w*|arranc\\w*|arranqu\\w*|a partir|hasta) (?:de |del )?(?:el |este |proximo )*${day}(?: \\d{1,2})?`, 'g')
@@ -73,7 +79,10 @@ function rhythm(text, date) {
   if (!TIMELY.test(text) || HEDGES.test(text)) return { rule: null, lone: null, out: [] }
   const value = text.replace(CLASH, ' ').replace(SINCE, ' ')
   const drop = value.match(REMOVES_ON)
-  if (drop && !/\b(?:solo|solamente|nomas|menos|excepto|salvo)\b/.test(value)) return { rule: null, lone: null, out: daysNamedIn(drop[1]) }
+  // «Cancela el yoga excepto los lunes»: lo que nombra es lo que se queda, y lo cuenta `ruleChange`.
+  if (new RegExp(TAKES_OFF).test(value) && /\b(?:menos|excepto|salvo|sin contar)\b/.test(value)) return { rule: null, lone: null, out: [] }
+  // «Cancela el yoga de los lunes» dejaba solo los lunes: son los que salen, y no los que quedan.
+  if (drop && !/\b(?:solo|solamente|nomas|menos|excepto|salvo)\b/.test(value)) return { rule: null, lone: null, out: RESTS.test(drop[0]) ? [] : drop[1] ? daysNamedIn(drop[1]) : spanDays(drop[0]) }
   const { always: out, sure } = exceptions(value), rule = repeatSaid(value, date, { plain: 'any' })
   if (rule || sure) return { rule: rule || null, lone: null, out: rule ? [] : out }
   const alone = [...value.matchAll(new RegExp(`\\b(${day})\\b(?! (?:\\d|que viene|proximo))`, 'g'))].map(match => DAYS.indexOf(match[1].replace(/^(sabado|domingo)s$/, '$1')))
@@ -233,8 +242,9 @@ export function routineActions(actions, { message, history = [], text = '', also
     const rule0 = chosen?.rule || (!cued ? (habits && loose && own.some(piece => HABITUAL.test(piece.text)) ? loose : null) : some ? (week.length > 1 ? ruleOn(week) : told()) : loose || (week.length > 1 ? ruleOn(week) : told())) || action.fromOpen?.rule || null
     if (!rule0) { done.set(slot, null); result.push(action); continue }
     const rule = withoutDays(rule0, apart(action.title, at)) || rule0
-    const from = own.filter(piece => piece.start && !piece.start.whole).map(piece => startSaid(piece.start.text, today)).filter(date => date && date > today).at(-1) || starts || (cued ? earliest : today)
-    const end = own.filter(piece => piece.end && !piece.end.whole).map(piece => endSaid(piece.end.text, from, today)).filter(usable).at(-1) || whole, ends = end?.until ? { until: end.until } : end?.count ? { count: end.count } : action.fromOpen?.until ? { until: action.fromOpen.until } : {}
+    const span = own.map(piece => spanIn(piece.text, today)).filter(Boolean).at(-1)
+    const from = own.filter(piece => piece.start && !piece.start.whole).map(piece => startSaid(piece.start.text, today)).filter(date => date && date > today).at(-1) || span?.from || starts || (cued ? earliest : today)
+    const end = (span ? { until: span.to } : null) || own.filter(piece => piece.end && !piece.end.whole).map(piece => endSaid(piece.end.text, from, today)).filter(usable).at(-1) || whole, ends = end?.until ? { until: end.until } : end?.count ? { count: end.count } : action.fromOpen?.until ? { until: action.fromOpen.until } : {}
     const place = (repeats, time) => firstFrom(repeats, from <= today ? clock(time) > (context.currentTime24 || '00:00') ? today : addCivilDays(today, 1) : from)
     done.set(slot, rule)
     const startDate = place(rule, at)
@@ -316,6 +326,9 @@ export function monthOff(message, events = [], context = null, history = []) {
     const named = live.filter(series => own.includes(series) || together.includes(series)), at = MONTHS.split('|').indexOf(match[1]) + 1, first = `${at <= now ? year + 1 : year}-${String(at).padStart(2, '0')}-01`, last = addCivilDays(first, -1)
     // «En julio tengo vacaciones, agéndame el vuelo el 5» no habla de lo que se repite.
     if (!named.length && !/\b(?:rutinas?|clases?|talleres?|tod[oa]s?|series?|eso|esas?|esos|nada)\b/.test(sentence)) continue
+    // «Cancela el yoga de los lunes de enero» no es todo el yoga: esos se sacan uno por uno.
+    const some = daysPointed(sentence)
+    if (some.length && (named.length ? named : live).every(item => { const all = daysOf(item.rule); return all && some.some(one => all.includes(one)) && !all.every(one => some.includes(one)) })) continue
     const series = (named.length ? named : live).filter(item => item.list[0].date < first && !(item.until && item.until < first)), names = [...new Set(series.map(item => `«${item.title}»`))]
     if (!names.length) continue
     const list = names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`, day1 = `${Number(last.slice(8))} de ${MONTHS.split('|')[Number(last.slice(5, 7)) - 1]}`
@@ -479,12 +492,18 @@ export function routineEdits(actions, { message: last, history = [], events = []
     const same = earlier.findLast(other => other.clocks.some(at => piece.clocks.includes(at)) && equalRules(other.rule || other.lone, piece.rule || piece.lone))
     if (same) Object.assign(piece, { title: same.title }, piece.start ? { start: { ...piece.start, whole: false } } : {}, piece.end ? { end: { ...piece.end, whole: false } } : {})
   }
+  // «El yoga de los lunes me cansa, mejor quítalo» dejaba solo los lunes: ahí los días dicen cuál es, y no cada cuánto pasa a ser.
+  for (const piece of parts) if (piece.title && piece.rule && !piece.rule.loose && !piece.clocks.length) {
+    const current = live.filter(series => keyOf(series.title) === keyOf(piece.title)).flatMap(series => daysOf(series.rule) || [])
+    if (daysCited(piece.text) || movedDay(piece.text, current)) Object.assign(piece, { rule: null, lone: null, cites: true })
+  }
   const own1 = key => parts.filter(piece => piece.title && keyOf(piece.title) === key), own = title => own1(keyOf(title))
   const isThat = (action, series) => /^create_(?:event|reminder)$/.test(action?.type || '') && keyOf(action.title) === keyOf(series.title) && (minutesOf(action.time) === null || minutesOf(action.time) === series.at)
   const targets = (action, groups) => /^(?:edit|delete)_event$/.test(action?.type || '') && groups.some(series => [...series.list, ...series.moved].some(event => event.id === action.targetEventId)), again = actions.filter(action => live.some(series => isThat(action, series)))
 
   // Desde cuándo.
-  const begin = parts.findLast(piece => piece.start && (STARTS.test(piece.start.text) || /\bdesde\b/.test(piece.start.text)) && !/\b(?:(?:borr|elimin|quit|sac|cancel|paus|suspend|deten)[a-z]*|deja de|no(?! (?:mas|solo|antes)\b))\b/.test(piece.start.text) && startSaid(piece.start.text, today)), start = begin ? startSaid(begin.start.text, today) : null
+  // «Desde el lunes el yoga es a las 8» cambia desde ahí, y las de antes siguen a su hora. «Que parta el lunes», en cambio, saca las de antes.
+  const begin = parts.findLast(piece => piece.start && (STARTS.test(piece.start.text) || /\bdesde\b/.test(piece.start.text)) && !/\b(?:(?:borr|elimin|quit|sac|cancel|paus|suspend|deten)[a-z]*|deja de|no(?! (?:mas|solo|antes)\b))\b/.test(piece.start.text) && startSaid(piece.start.text, today)), start = begin ? startSaid(begin.start.text, today) : null, fromThen = !!begin?.title && !STARTER.test(begin.start.text) && !/\brutina\b/.test(begin.text)
   const scope = !start ? [] : begin.title && !/\brutina\b/.test(begin.text) && !begin.start?.whole ? live.filter(series => series.title === begin.title) : shown
   // Antes de esa fecha sobran; y si se adelanta, faltan. El inglés de los martes ya parte el martes 5.
   const early = series => series.rule && series.list[0].date > start && firstFrom(series.rule, start) < series.list[0].date
@@ -494,12 +513,14 @@ export function routineEdits(actions, { message: last, history = [], events = []
   const plans = [], titles = [...new Set(live.map(series => keyOf(series.title)))], talked = titles.filter(key => parts.some(piece => piece.title && keyOf(piece.title) === key && (piece.rule || piece.lone || piece.out.length || piece.clocks.length || piece.end))).length
   for (const key of titles) {
     let mine = own(live.find(series => keyOf(series.title) === key).title)
-    const groups = live.filter(series => keyOf(series.title) === key), title = groups[0].title, wrote = actions.filter(action => targets(action, groups)), moving = moves.some(series => groups.includes(series))
+    const groups = live.filter(series => keyOf(series.title) === key), title = groups[0].title, wrote = actions.filter(action => targets(action, groups)), moving = !fromThen && moves.some(series => groups.includes(series))
     // Le cambia además el aviso, el lugar o el nombre: va en lo de la IA.
     if (!mine.length || wrote.some(action => adds(action, eventOf(action.targetEventId)))) continue
     // «Solo el de este lunes», «el del sábado 2»: es de una fecha, y lo lee la IA.
     const dated = piece => ONE_DATE.test(piece.text.replace(/\bno solo (?:el|la|los|las|este|esta|en)\b.*$/, ' ').replace(SINCE, ' '))
     if (!moving && mine.some(dated)) { if (!mine.some(piece => !dated(piece) && (piece.rule && !piece.rule.loose || piece.out.length || piece.end))) continue; mine = mine.filter(piece => !dated(piece)) }
+    // «Cancela el yoga de los lunes», y la IA borró alguno: lo que sale lo cuenta `ruleChanges`, y se confirma antes de sacarlo.
+    if (!moving && !pending && groups.length === 1 && daysOf(groups[0].rule) && wrote.length && wrote.every(action => action.type === 'delete_event') && !actions.some(action => creates(action) && keyOf(action.title) === key) && mine.every(piece => !piece.clocks.length && !piece.rule && !piece.lone)) continue
     const { slots, edits, added, covers } = reshape(groups, mine, mine.some(piece => piece.rule && !piece.rule.loose) || mine.filter(piece => piece.lone && piece.clocks.length).length > 1)
     // «La guitarra que no quede los días de inglés».
     const clash = mine.flatMap(piece => { const told = piece.text.match(CLASH)?.[0] || '', other = told ? names.find(item => keyOf(item.title) !== key && hits(item, told)) : null
@@ -519,9 +540,10 @@ export function routineEdits(actions, { message: last, history = [], events = []
     // «El remedio todos los días a las 22», y ya está así: no hay a cuál preguntarle.
     const said1 = slots.length ? slots : [...new Set(mine.flatMap(piece => piece.clocks))].map(at => ({ clocks: [at], soft: true })), atThat = slot => slot.clocks.length ? groups.find(series => slot.clocks.includes(series.at % 720)) : null
     const stands = !edits.length && !added.length && !out.length && said1.length > 0 && groups.length > 1 && said1.every(slot => atThat(slot) && (slot.soft || equalRules(slot.rule, atThat(slot).rule))) ? said1.map(atThat) : null
-    plans.push({ title, groups, wrote, stands, covers: covers || out.length > 0 || !!stands, edits: simple ? [] : edits, added: simple ? [] : added, until: !simple && until && until >= today && groups.some(series => series.until !== until) ? until : null, simple })
+    plans.push({ title, groups, wrote, stands, changed: edits.map(change => change.series), covers: covers || out.length > 0 || !!stands, edits: simple ? [] : edits, added: simple ? [] : added, until: !simple && until && until >= today && groups.some(series => series.until !== until) ? until : null, simple })
   }
-  const active = plans.filter(plan => plan.edits.length || plan.added.length || plan.until)
+  const active = plans.filter(plan => plan.edits.length || plan.added.length || plan.until), since1 = fromThen ? moves.filter(series => plans.some(plan => plan.changed.includes(series))) : []
+  since1.forEach(series => moves.splice(moves.indexOf(series), 1))
   const differs = (piece, groups) => piece.rule && !piece.rule.loose && !groups.some(series => equalRules(piece.rule, series.rule)) || piece.clocks.some(at => !groups.some(series => series.at % 720 === at)) || piece.out.some(day => groups.some(series => daysOf(series.rule)?.includes(day)))
   const missed = titles.filter(key => own1(key).some(piece => differs(piece, live.filter(series => keyOf(series.title) === key))) && !plans.some(plan => keyOf(plan.title) === key && (plan.edits.length || plan.added.length || plan.until || plan.stands || plan.covers || plan.simple)) && !actions.some(action => targets(action, live.filter(series => keyOf(series.title) === key)) || creates(action) && keyOf(action.title) === key)).map(key => live.find(series => keyOf(series.title) === key).title)
   // Una línea de la propuesta que ya no saldría, y que ahora no nombró: no se pierde callado.
@@ -553,14 +575,14 @@ export function routineEdits(actions, { message: last, history = [], events = []
   for (const plan of active) {
     for (const series of plan.groups) {
       series.list.forEach(event => touched.add(event.id))
-      const kept = moves.includes(series) && !early(series) ? series.list.filter(event => event.date >= start) : series.list, mine = plan.edits.filter(change => change.series === series), end = plan.until && plan.until !== series.until ? { until: plan.until } : {}
+      const kept = since1.includes(series) || moves.includes(series) && !early(series) ? series.list.filter(event => event.date >= start) : series.list, mine = plan.edits.filter(change => change.series === series), end = plan.until && plan.until !== series.until ? { until: plan.until } : {}
       const apart = mine.filter(change => change.days), rest = mine.filter(change => !change.days)
       for (const change of apart) { changes.push({ type: 'edit_event', id: firstOn(kept, change.days).id, updates: { time: twelve(change.at) }, scope: 'series', weekdays: change.days, ...end }); told.push([series.title, ruleOn(change.days), change.at, true]) }
       const rule = rest.find(change => change.rule)?.rule, moved = rest.find(change => change.at !== undefined)?.at, at = moved === series.at ? undefined : moved, left = rest.find(change => change.rule)?.left
       if (rule || at !== undefined) {
         const already = changes.find(change => change.scope === 'series' && change.recurrence && series.list.some(event => event.id === change.id))
         if (already && at === undefined) Object.assign(already, end)
-        else changes.push({ type: 'edit_event', id: firstOn(kept, left?.length ? left : daysOf(rule || series.rule)).id, updates: at !== undefined ? { time: twelve(at) } : {}, scope: 'series', ...(rule ? { recurrence: routineWire(rule) } : {}), ...end })
+        else changes.push({ type: 'edit_event', id: (since1.includes(series) ? kept[0] : firstOn(kept, left?.length ? left : daysOf(rule || series.rule))).id, updates: at !== undefined ? { time: twelve(at) } : {}, scope: 'series', ...(rule ? { recurrence: routineWire(rule) } : {}), ...end })
         told.push([series.title, rule || series.rule, at ?? series.at])
       } else if (end.until && !(apart.length && apart.flatMap(change => change.days).length === daysOf(series.rule)?.length)) changes.push({ type: 'edit_event', id: firstOn(kept, daysOf(series.rule)?.filter(day => !apart.some(change => change.days.includes(day)))).id, updates: {}, scope: 'series', until: plan.until })
     }
@@ -586,6 +608,10 @@ export function routineEdits(actions, { message: last, history = [], events = []
   for (const action of actions) { const event = action?.type === 'delete_event' && touched.has(action.targetEventId) ? eventOf(action.targetEventId) : null
     if (event && named1.includes(event.date) && REMOVES.test(norm(last)) && state.some(item => keyOf(item.title) === keyOf(event.title) && item.at === startAt(event) && occurs(item, event.date)) && !changes.some(change => change.type === 'delete_event' && change.id === event.id)) changes.push({ type: 'delete_event', id: event.id }) }
   if (changes.length > 24) return null
+  // La IA escribió una hora que sí dijo y aquí no aparece: no se leyó todo, y callarlo la perdía.
+  const hoursSaid = clockMentions(norm(last)).map(at => at % 720)
+  if (actions.some(action => action?.type === 'edit_event' && touched.has(action.targetEventId) && minutesOf(action.time) !== null && hoursSaid.includes(minutesOf(action.time) % 720) && !state.some(item => keyOf(item.title) === keyOf(eventOf(action.targetEventId)?.title) && item.at % 720 === minutesOf(action.time) % 720)
+    && !parts.some(piece => piece.title && keyOf(piece.title) === keyOf(eventOf(action.targetEventId)?.title) && piece.clocks.length))) return null
   const seen = afterEdits(state, before, events, { message: last, history, context }), swaps = before.flatMap(item => state.filter(one => one.series === item.series && one.changed && one.at !== item.at && one.days?.length === item.days?.length).map(one => [clock(item.at), clock(one.at)])).filter(([was]) => !state.some(one => clock(one.at) === was))
   // De lo que escribió la IA queda lo que contesta: con la hora nueva, y sin volver a contar cruces ni un día que ya cambió.
   const say = (told, others) => {

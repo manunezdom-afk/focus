@@ -4,6 +4,8 @@
 import { addCivilDays } from './dateContext.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { nextWeek, weekSaid } from './weekSaid.js'
+import { daysBetween, rangeSaid } from './dateRange.js'
+import { lastsUntil } from './wholeDay.js'
 import { hasExplicitEditIntent } from './calendarIntent.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ')
@@ -81,11 +83,15 @@ const asksTasks = message => { const text = norm(message); return text.length <=
 
 const NEXT_WEEK = /\b(?:proxima|otra|siguiente) semana\b|(?<!\bfin de )\bsemana (?:que viene|siguiente|proxima|entrante|que entra)\b/, THIS_WEEK = /\b(?:esta|la|mi|toda la|de la) semana\b|\b(?:estos|los proximos) dias\b/
 const range = (from, to) => { const all = []; for (let date = from; date <= to && all.length < 40; date = addCivilDays(date, 1)) all.push(date); return all }
+/** «Del 9 al 16», «de hoy al viernes»: todos los días de en medio. Se contaban solo las dos puntas, y lo demás no se decía. */
+export const betweenDays = (message, history = [], today = null, asks = false) => { const said = today && rangeSaid(message, today, { week: weekSaid(message, history, today)?.days }); return said && (asks || !said.habit) ? daysBetween(said, 124) : [] }
 /** De qué fechas habla: unos días, una semana, un mes, o sus tareas en general. */
 export function spanAsked(message, history = [], today = null) {
   if (!today || !asksDay(message, history)) return today && asksTasks(message) ? { kind: 'tasks', dates: [] } : null
   const text = norm(message).replace(/\bfin de semana\b/g, 'finde'), hasWeekday = new RegExp(`\\b(?:${dayNames})s?\\b`).test(text), days = daysNamed(message, history, today), length = spanDays(text)
   if (length) return { kind: length > 15 ? 'month' : 'week', dates: range(today, addCivilDays(today, length - 1)) }
+  const between = betweenDays(message, history, today, true)
+  if (between.length) return { kind: between.length <= 3 ? 'days' : between.length <= 15 ? 'week' : 'month', dates: between }
   if (!hasWeekday && !/\bfinde\b/.test(text) && NEXT_WEEK.test(text)) { const week = Object.values(nextWeek(today)); return { kind: 'week', dates: week.sort() } }
   if (!hasWeekday && !/\bfinde\b/.test(text) && THIS_WEEK.test(text)) return { kind: 'week', dates: range(today, addCivilDays(today, /\bdias\b/.test(text) ? 6 : weekdayOf(today) % 6 ? 7 - weekdayOf(today) : weekdayOf(today) ? 8 : 7)) }
   if (days.length) return days.length <= 3 ? { kind: 'days', dates: days } : null
@@ -110,8 +116,10 @@ export function onDay(date, events = [], tasks = [], today = null) {
   const there = events.filter(event => isOpen(event) && event.date === date), series = new Map()
   for (const event of events) if (isOpen(event) && event.repeats) { const key = `${norm(event.title)}|${event.time}|${event.repeats}`; if (!series.has(key) || series.get(key).date < event.date) series.set(key, event) }
   const later = [...series.values()].filter(last => last.date < date && (!last.until || last.until >= date) && falls(last.repeats, date))
-  return { events: [...there, ...later].sort((a, b) => (minutes(a.time) ?? 0) - (minutes(b.time) ?? 0)), tasks: tasks.filter(task => isOpen(task) && isDate(task.date) && (task.date === date || date === today && task.date < today)) }
+  return { events: [...there, ...later].sort((a, b) => (minutes(a.time) ?? 0) - (minutes(b.time) ?? 0)), tasks: tasks.filter(task => isOpen(task) && isDate(task.date) && (task.date === date || date === today && task.date < today || goesOn(task, date))) }
 }
+/** «Hotel, hasta el sábado 16»: el 12 sigue, y no está atrasada. */
+const goesOn = (task, date) => task.date < date && lastsUntil(task) >= date
 const quoted = title => `«${String(title).slice(0, 60)}»`
 /** Cuándo termina, contado desde su día: de 22:00 a 4:00, a los 1.680 minutos. `null` si no se sabe. */
 const endOf = event => { const from = minutes(event.time), end = minutes(event.endTime); return from === null || end === null || end === from ? null : end > from ? end : end + 1440 }
@@ -132,19 +140,20 @@ export function dayNote(message, { events = [], tasks = [], connected = null, hi
   const today = context?.todayISO
   if (!today || !span) return ''
   const named = date => `${date === today ? 'hoy ' : date === addCivilDays(today, 1) ? 'mañana ' : ''}${LABELS[weekdayOf(date)]} ${date}`
-  const due = (task, date = null) => `${quoted(task.label)}${minutes(task.time) === null ? '' : ` a las ${clock(minutes(task.time))}`}${date && task.date < date ? ' (atrasada)' : ''}`
+  const due = (task, date = null) => `${quoted(task.label)}${minutes(task.time) === null ? '' : ` a las ${clock(minutes(task.time))}`}${!date || task.date >= date ? '' : goesOn(task, date) ? ' (sigue ese día)' : ' (atrasada)'}`
   if (span.kind === 'tasks') {
     const open = tasks.filter(isOpen), dated = open.filter(task => isDate(task.date)).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0), byDay = new Map()
     for (const task of dated) byDay.set(task.date, [...(byDay.get(task.date) || []), task])
     const undated = open.filter(task => !isDate(task.date))
     if (!open.length) return ' Pregunta por sus tareas, y no tiene ninguna pendiente.'
-    return ` Pregunta por sus tareas. Tiene ${open.length}${open.length >= 45 ? ' o más' : ''}, y son todas estas: ${[...byDay].map(([date, list]) => `${date < today ? `atrasada desde el ${LABELS[weekdayOf(date)]} ${date}` : named(date)}: ${list.map(task => due(task)).join(', ')}`).concat(undated.length ? [`sin fecha: ${undated.map(task => due(task)).join(', ')}`] : []).join('; ')}. No te saltes ninguna de las que pide ni les cambies el día.`
+    return ` Pregunta por sus tareas. Tiene ${open.length}${open.length >= 45 ? ' o más' : ''}, y son todas estas: ${[...byDay].map(([date, list]) => `${date < today ? `${list.every(task => goesOn(task, today)) ? 'en curso' : 'atrasada'} desde el ${LABELS[weekdayOf(date)]} ${date}` : named(date)}: ${list.map(task => due(task)).join(', ')}`).concat(undated.length ? [`sin fecha: ${undated.map(task => due(task)).join(', ')}`] : []).join('; ')}. No te saltes ninguna de las que pide ni les cambies el día.`
   }
   // La app manda 120 días de lo suyo; con más de 80 actividades, las más próximas.
   const lone = events.filter(event => isDate(event.date) && !event.repeats).map(event => event.date).sort(), horizon = events.length >= 80 && lone.length ? lone.at(-1) : addCivilDays(today, 120)
   const seen = span.dates.filter(date => date <= horizon), beyond = span.dates.length - seen.length, now = minutes(context.currentTime24) ?? 0
   const allDay = date => (connected?.items || []).filter(item => item?.date === date && /^(?:calendar|google)$/.test(item.source || '') && item.title).map(item => `${quoted(item.title)} (todo el día)`)
-  const found = seen.map(date => ({ date, ...onDay(date, events, tasks, today) })), total = found.reduce((sum, day) => sum + day.events.length, 0), owed = found.reduce((sum, day) => sum + day.tasks.length, 0)
+  // Lo que dura varios días se dice una vez, en el primero.
+  const found = seen.map(date => ({ date, ...onDay(date, events, tasks, today) })).map((day, index, all) => ({ ...day, tasks: day.tasks.filter(task => !index || !goesOn(task, day.date) || !all.slice(0, index).some(before => before.tasks.includes(task))) })), total = found.reduce((sum, day) => sum + day.events.length, 0), owed = found.reduce((sum, day) => sum + day.tasks.length, 0)
   const isOver = (event, date) => date === today && minutes(event.time) !== null && (endOf(event) ?? minutes(event.time) + 15) <= now
   // Lo que empezó anoche y sigue: es de ayer, y está pasando ahora.
   const still = events.filter(event => isOpen(event) && event.date === addCivilDays(today, -1) && endOf(event) > 1440 + now).map(event => `${quoted(event.title)}, desde anoche a las ${clock(minutes(event.time))} y hasta las ${clock(minutes(event.endTime))}`)

@@ -11,6 +11,7 @@ import { pastRoom } from './novaPast.js'
 import { asksAdvice, asksBlocks, buildingPlan, wantsPlan } from './novaAdvice.js'
 import { asksErrand } from './errandAsk.js'
 import { pointsByMoment } from './pointedAt.js'
+import { askedToo } from './askedToo.js'
 
 // The complexity labels (luna, terra, sol) are for analytics and context room. The
 // advanced model is chosen apart, in `needsDeepModel`.
@@ -225,7 +226,8 @@ export function missedNote(body, result, dateContext) {
   if (!body?.pendingReview && result?.validation?.issues?.includes('invalid_proposal_decision')) return ' No hay ninguna propuesta en pantalla que aplicar ni descartar: lo que pide («borra…», «cancela…», «ya no…») es un cambio de su agenda o de sus tareas. Devuélvelo como acción.'
   if (!((result?.actions?.length || 0) + (result?.proposed_actions?.length || 0))) return result?.shouldAskUser && bareRanges(body?.message).length && asksToldHour(body.message, result.reply)
     ? ' La hora que ibas a preguntar ya viene en el mensaje («5 a 7» es desde las 5 hasta las 7): devuélvelo hecho, con su hora y su término.' : ''
-  const missed = forgottenOne(body, result, dateContext)
+  const missed = forgottenOne(body, result, dateContext), named = missed ? null : askedToo(body.message, body, result)
+  if (named) return ` También pide ${named.does === 'drop' ? 'quitar' : 'cambiar'} «${named.title.slice(0, 60)}», y faltó: devuélvelo junto con todo lo demás. Si no dijo para cuándo, pregúntalo en clarificationQuestion y haz lo demás igual.`
   return missed ? ` También pide cambiar «${String(missed.title).slice(0, 60)}», que está guardado a esa hora, y faltó: devuélvelo junto con todo lo demás.`
     : asksToldHour(body?.message, result.follow_up_question) ? ' La hora de una de esas cosas ya viene en el mensaje («al mediodía» es a las 12:00): devuélvela con su hora, junto con todo lo demás, y pregunta solo por la que de verdad falta.' : ''
 }
@@ -266,7 +268,7 @@ export function shouldEscalateNova({ error, result, route, nextRoute, body, date
     // Contó muchas cosas con hora y una de esas horas no quedó en nada: puede habérsela saltado.
     if (made >= 3 && skippedClocks(body, result).length) return true
     // Hizo una parte y de lo otro no dijo nada, o preguntó por una hora que ya estaba dicha.
-    if (made && (forgottenOne(body, result, dateContext) || asksToldHour(body?.message, result.follow_up_question))) return true
+    if (made && (forgottenOne(body, result, dateContext) || askedToo(body?.message, body, result) || asksToldHour(body?.message, result.follow_up_question))) return true
     // «Déjala a las 9», y contesta cómo cambiarla a mano.
     if (!made && saidTimes && hasExplicitEditIntent(body?.message) && /\b(?:abr[ei]\w*|toca\w*|entra|anda a|ve a)\b/.test(normalize(result.reply))) return true
     // «Entendí: el partido es a las 14:00 y sigues a las 12:00», y no lo anotó.

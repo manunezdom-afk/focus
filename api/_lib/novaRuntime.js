@@ -28,11 +28,13 @@ import { sessionNote } from './sessionAsk.js'
 import { nearestOnly, repeatNote } from './repeats.js'
 import { littleBeforeNote, missingNote, movedAlready, movedNote, noticeNote } from './pointedAt.js'
 import { otherDayNote, planFixNote } from './otherDay.js'
-import { belongsTo, dayNote, daysNamed, spanAsked } from './dayAsked.js'
+import { belongsTo, betweenDays, dayNote, daysNamed, spanAsked } from './dayAsked.js'
 import { acceptedReading } from './otherReading.js'
 import { asSaidAtNight, beforeSleeping, lastNightNote, nightNote, tellsAlarmDay, tellsWhichDay } from './lateNight.js'
 import { MARKS_EVENTS, doneNote, recalledEvents, recalledNote } from './doneAsk.js'
 import { hourLaterNote } from './hourLater.js'
+import { asksForIt } from './askedToo.js'
+import { wholeDayNote } from './wholeDay.js'
 import { shortIds, withLongIds, withShortIds } from './shortIds.js'
 import { keepsPart, onlyNew, onlyPart, partActions, partNote, partOfReview, startsOver } from './partOfReview.js'
 import { thisOneNote, weekNote, weekSaid } from './weekSaid.js'
@@ -94,7 +96,7 @@ function relevantContext(body, dateContext, route) {
   const terms = text.match(/[a-z0-9]{3,}/g) || []
   const planning = route.decision?.signals.planning, week = weekSaid(body.message, body.history, dateContext.todayISO)?.days
   // «El 13», «el 6 de enero», «el fin de semana»: con la agenda llena, lo de esa fecha se quedaba fuera. «Los jueves» son todos.
-  const named = daysNamed(body.message, body.history, dateContext.todayISO), onDay = date => named.length ? named.includes(date) : namesDay(body.message, date, dateContext)
+  const named = [...daysNamed(body.message, body.history, dateContext.todayISO), ...betweenDays(body.message, body.history, dateContext.todayISO)], onDay = date => named.length ? named.includes(date) : namesDay(body.message, date, dateContext)
   const discussedTasks = recentlyEditedTaskIds(body.message, body.history, body.tasks)
   // «La caminata del viernes» es «Caminar» el viernes: vale la raíz de la palabra, y vale el día.
   const roots = new Set(terms.filter(term => term.length > 5).map(term => term.slice(0, 5)))
@@ -169,7 +171,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   const adding = !!(body.pendingProposal || body.pendingReview) && addsToPlan(body.message)
     && [(body.pendingReview || body.pendingProposal).originalRequest || '', ...body.history.slice(-6).filter(item => item.role === 'user').map(item => item.content)].some(asksPlan)
   if (building || ahead) context.events = stillAhead(context.events, dateContext)
-  let slots = (adding || !body.pendingReview) && (adding || building || knowing && knowing !== 'ends' || !times && (asksAdvice(body.message) || wishes(body.message) || isAdvising(body.history) || following) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message, known, [...new Set([...(planning ? daysAhead(body.message, dateContext.todayISO) : dates.map(item => item.date).filter(date => date <= addCivilDays(dateContext.todayISO, 28)).slice(0, 4)), ...daysNamed(body.message, body.history, dateContext.todayISO).slice(0, 3)])].sort()) : null
+  let slots = (adding || !body.pendingReview) && (adding || building || knowing && knowing !== 'ends' || !times && (asksAdvice(body.message) || wishes(body.message) || isAdvising(body.history) || following) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message, known, [...new Set([...(planning ? daysAhead(body.message, dateContext.todayISO) : dates.map(item => item.date).filter(date => date <= addCivilDays(dateContext.todayISO, 28)).slice(0, 4)), ...daysNamed(body.message, body.history, dateContext.todayISO).slice(0, 3), ...betweenDays(body.message, body.history, dateContext.todayISO).slice(0, 7)])].sort()) : null
   // Un mensaje cualquiera no las necesita, salvo que hable de un día que es feriado.
   const onHoliday = dates.filter(item => item.holiday && names(item.date))
   // Para recomendar una salida no sirven Navidad, que es en familia, ni una fecha en que ya tiene algo grande. Si la nombró, sí.
@@ -211,7 +213,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       // «Cuando llegue a la casa voy a estudiar 45 minutos» no empieza ahora.
       + (body.places && !building && placeNote(body.message, live) || (body.sessions && !building ? sessionNote(body.message, known, live) : ''))
       + (route.complex ? NOVA_COMPLEX : '')
-      + (isLate ? lateNote(body.message, live) : photo || building || body.pendingProposal || body.pendingReview ? '' : lateForOneNote(body.message) + arrivalNote(body.message) + (planningNow || knowing ? '' : choresNote(body.message) + hourLaterNote(body.message, live)))
+      + (isLate ? lateNote(body.message, live) : photo || building || body.pendingProposal || body.pendingReview ? '' : lateForOneNote(body.message) + arrivalNote(body.message) + (planningNow || knowing ? '' : choresNote(body.message) + (hourLaterNote(body.message, live) || wholeDayNote(body.message, live, dateContext))))
       + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext) + noticeNote(intent, body.events) + littleBeforeNote(body.message) + aboutThenNote(body.message) + onceNote(body.message, body, dateContext) + weekNote(body.message, live, dateContext.todayISO) + dayNote(body.message, { ...body, history: live }, dateContext) + doneNote(body.message, body.doneEvents, dateContext) + recalledNote(body.recalled, body.message, dateContext) + thisOneNote(body.message, body.events, dateContext.todayISO) + (missingNote(body.message, body.events, body.tasks) || otherDayNote(body.message, body.events, body.tasks, dateContext)) + fixesPlan
         + (yesNote(body.accepts) || movedNote(movedAlready(body.message, live, body.events)) || lapsedNote(body.message, body, dateContext, live) || (following || acceptedAdvice(body.message, live) ? '' : offerNote(body.message, live) || nowNote(body.message, body, dateContext, live))))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
@@ -517,6 +519,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
     }
   }
   if (response.httpStatus === 200) response.body = clientSafeAnswer(response.body, body)
+  // Lo que pidió por su nombre y ninguna lectura recogió: se pregunta, no se pierde callado.
+  if (response.httpStatus === 200 && !body.pendingProposal && !body.pendingReview && !body.part) response.body = asksForIt(response.body, body.message, body)
   if (response.httpStatus === 200 && body.repeats && !body.pendingProposal) response.body = withMonthOff(response.body, body, dateContext)
   if (response.httpStatus === 200 && (body.part || fresh)) response.body = body.part ? onlyPart(response.body, body, dateContext.todayISO) : onlyNew(response.body, openID)
   if (response.httpStatus === 200) response.body = tellsAlarmDay(body.saidTomorrow ? tellsWhichDay(response.body, body, dateContext) : response.body, dateContext)

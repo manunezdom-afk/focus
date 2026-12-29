@@ -6,6 +6,8 @@ import { addCivilDays } from './dateContext.js'
 import { clockMentions, explicitClockEvidence } from './novaCaptureEvidence.js'
 import { lastSaid } from './lastSaid.js'
 import { withoutLeft } from './pointedAt.js'
+import { rangeSaid } from './dateRange.js'
+import { daysNamed } from './dayAsked.js'
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
@@ -108,15 +110,21 @@ const between = (from, to) => Array.from({ length: (to - from + 7) % 7 + 1 }, (_
 // «Menos los domingos», «excepto lunes y jueves», «sin martes ni jueves», «pero no los miércoles», «los domingos no».
 const some = `(?:${day}|fin(?:es)? de semana|findes?)`, joined = '(?:\\s*,\\s*|\\s+(?:y|e|o|ni)\\s+)', someList = `${some}(?:${joined}(?:(?:el|los|en|de|dias?|sin|ni)\\s+)*${some})*`
 const lead = '(?:\\s*,)?\\s*(?:\\b(?:pero|y|aunque|solo que)\\s+)?', article = '(?:(?:el|los|las|en|de|dias?|para)\\s+)*'
-const EXCEPT = new RegExp(`${lead}\\b(menos|excepto|salvo|quitando|sacando|saltando(?:me|nos)?|sin(?: contar)?|a excepcion de(?:l)?|(?:nunca|jamas)(?= (?:en )?(?:los|las|de noche)\\b)|(?<!\\bsi )no(?: solo| solamente| unicamente)?)\\s+${article}(${someList})\\b`, 'g')
+const EXCEPT = new RegExp(`${lead}\\b(menos|excepto|salvo|quitando|sacando|saltando(?:me|nos)?|sin(?: contar)?|a excepcion de(?:l)?|(?:nunca|jamas)(?= (?:en )?(?:los|las|de noche)\\b)|(?<!\\bsi )no(?: solo| solamente| unicamente)?)\\s+${article}(${day} a ${day}|${someList})\\b`, 'g')
 const NOT_THEN = new RegExp(`${lead}\\b(?:los|el)\\s+(${some}(?:(?:\\s*,\\s*|\\s+(?:y|e|ni)\\s+(?:los\\s+)?)${some})*)\\s+(?:ya )?(no|tampoco|nunca|descanso|libres?)\\b(?!\\s+(?:solo|solamente))`, 'g')
 // «El jardín no lo riegues los domingos», «no tengo clases los viernes», «que nunca sea los lunes». «No olvides que los lunes…» no quita nada.
-const NOT_DONE = new RegExp(`${lead}\\b(?:que )?(?:no|nunca|jamas)\\s+((?:(?!(?:que|si|se que|porque|como|cuando|y|o|pero|mas|sin|solo|solamente|unicamente|olvid[a-z]*|dej(?:es|ar|e)|falt[a-z]*|pas[ae]|pierd[a-z]*|import[a-z]*|hasta|a|al)\\b)[a-z]+\\s+){1,5}?)(?:en\\s+)?(?:para\\s+)?los\\s+(?:dias\\s+)?(${someList})\\b`, 'g')
+const NOT_DONE = new RegExp(`${lead}\\b(?:que )?(?:ya no mas|no|nunca|jamas)\\s+((?:(?:voy|vamos|va|van|vas|ir|iba|vuelv[oa]|volver|puedo ir|quiero ir) a\\s+|(?!(?:que|si|se que|porque|como|cuando|y|o|pero|mas|sin|solo|solamente|unicamente|olvid[a-z]*|dej(?:es|ar|e)|falt[a-z]*|pas[ae]|pierd[a-z]*|import[a-z]*|hasta|a|al)\\b)[a-z]+\\s+){1,5}?)(?:en\\s+)?(?:para\\s+)?los\\s+(?:dias\\s+)?(${someList})\\b`, 'g')
 // «Que la guitarra no caiga martes ni jueves», sin «los».
 const NOT_ON = new RegExp(`${lead}\\b(?:que )?(?:no|nunca)\\s+(?:me |se |le )?(?:cai|caig|qued|toqu|sea|vay|top)[a-z]*\\s+(?:(?:en|el|los)\\s+)*(${some}(?:${joined}(?:(?:el|los|en|ni)\\s+)*${some})+)\\b`, 'g')
 // «Guitarra era día por medio, no todos los lunes»: corrige lo que decía, y no saca los lunes.
-const NOT_EVERY = new RegExp(`${lead}\\bno (?:es |era |son |eran |sea |sean |seria )?tod[oa]s (?:los|las) ${some}`, 'g')
-const inSome = text => [...new Set([...daysIn(text), ...(/\bfin(?:es)? de semana|\bfindes?/.test(text) ? [0, 6] : [])])]
+const NOT_EVERY = new RegExp(`${lead}\\bno (?:(?:quiero|quisiera|me gusta|queria) que )?(?:es |era |son |eran |sea |sean |seria |fuera |vaya )?(?:tod[oa]s (?:los|las) ${some}|de ${day} a ${day}\\b)`, 'g')
+// «No quiero yoga de lunes a miércoles», «de lunes a miércoles no hay yoga»: salen esos días, y no son los únicos que quedan.
+const NOT_SPAN = new RegExp(`${lead}\\b(?:(?:que )?(?:no|nunca|jamas)\\s+((?:(?!(?:que|si|se que|porque|como|cuando|y|o|pero|sin|solo|solamente|unicamente|olvid[a-z]*|dej(?:es|ar|e)|falt[a-z]*|pas[ae]|pierd[a-z]*|import[a-z]*|hasta|es|era|son|eran|sea|sean|seria)\\b)[a-z]+\\s+){1,7}?)de (${day}) a (${day})|de (${day}) a (${day})\\s+(?:ya )?(?:no|tampoco|nunca)(?!\\s+(?:solo|solamente|es|era|son|sea)\\b))\\b(?! \\d)`, 'g')
+/** «No canceles el yoga de los lunes», «no lo muevas los lunes»: esos quedan como están. */
+const NOT_TOUCH = /\b(?:cancel|borr|quit|saqu|sac|elimin|toqu|toc|muev|mov|cambi|suspend|anul|descart|salt)[a-z]*\b/
+const inSome = text => { const span = text.match(new RegExp(`^(${day}) a (${day})$`)); return span ? between(daysIn(span[1])[0], daysIn(span[2])[0]) : [...new Set([...daysIn(text), ...(/\bfin(?:es)? de semana|\bfindes?/.test(text) ? [0, 6] : [])])] }
+/** «De lunes a miércoles», sin fecha: los días de todas las semanas que nombra. */
+export const spanDays = said => [...said.matchAll(new RegExp(`\\bde (${day}) a (${day})\\b(?! \\d)`, 'g'))].flatMap(match => between(daysIn(match[1])[0], daysIn(match[2])[0]))
 /**
  * Lo que se repite sin sus excepciones, y los días que quedan fuera. `apart`: esos días van a otra hora («menos los lunes, a las 10»).
  * `always`: los que dijo de todas las semanas; «el jueves no tengo inglés» es de este jueves.
@@ -136,8 +144,12 @@ export function exceptions(value) {
     return ' '
   }).replace(NOT_ON, (whole, named) => { inSome(named).forEach(item => keep(whole, item)); sure = true; return ' ' }).replace(NOT_DONE, (whole, verb, named, at, text) => {
     // «No los corras los lunes nomás»: también los demás.
-    if (/^\s+(?:nomas|no mas|solamente|solo|unicamente|nada mas)\b/.test(text.slice(at + whole.length))) return ' '
+    if (NOT_TOUCH.test(verb) || /^\s+(?:nomas|no mas|solamente|solo|unicamente|nada mas)\b/.test(text.slice(at + whole.length))) return ' '
     inSome(named).forEach(item => keep(whole, item)); sure = true
+    return ' '
+  }).replace(NOT_SPAN, (whole, verb, from1, to1, from2, to2, at, text) => {
+    if (NOT_TOUCH.test(verb || '') || /^\s+(?:nomas|no mas|solamente|solo|unicamente|nada mas)\b/.test(text.slice(at + whole.length))) return ' '
+    inSome(`${from1 || from2} a ${to1 || to2}`).forEach(item => keep(whole, item)); sure = true
     return ' '
   }).replace(NOT_THEN, (whole, named, word) => { inSome(named).forEach(item => keep(whole, item)); sure ||= !/^(?:descanso|libre)/.test(word); return ' ' })
   return { rest: rest.replace(/\s+/g, ' ').trim(), days: [...days], always: [...always], apart: [...apart], sure }
@@ -302,6 +314,16 @@ export function startSaid(text, todayISO) {
   return null
 }
 
+/** ¿A esa regla le toca ese día? «Día por medio» o «cada 3 días» dependen de cuándo partió: ahí, siempre. */
+export function fallsOn(rule, date) {
+  const at = weekdayOf(date)
+  if (rule.pattern === 'weekdays') return at > 0 && at < 6
+  if (rule.pattern === 'weekly') return rule.weekdays.includes(at)
+  if (rule.pattern !== 'monthly') return true
+  const [year, index, day] = date.split('-').map(Number), last = Number(lastOf(year, index - 1).slice(8))
+  if (rule.nth) return at === rule.weekday && (rule.nth < 0 ? day + 7 > last : Math.ceil(day / 7) === rule.nth)
+  return day === Math.min(rule.monthDay, last)
+}
 /**
  * El primer día que le toca: el próximo que calza, hoy si la hora todavía no pasa. Si dijo desde cuándo, desde ahí.
  * `whole`: el mensaje entero. «Correr los martes, leer en la noche… Parto el lunes 4» lo dice una vez para todo.
@@ -313,15 +335,7 @@ export function firstDay(rule, { date, time, text, context, whole = '' }) {
   const own = saysStart.test(norm(text).replace(/\b(?:desde|a partir de) (?:ahora|hoy|ya)\b|\bde (?:ahora|hoy|aqui) en adelante\b/g, ' '))
   const later = !own && whole && whole !== text ? startSaid(whole, today) : null, started = own || !!later && later <= date
   const from = own ? date : started ? later : String(time || '').padStart(5, '0') > context.currentTime24 ? today : addCivilDays(today, 1)
-  const falls = item => {
-    const at = weekdayOf(item)
-    if (rule.pattern === 'weekdays') return at > 0 && at < 6
-    if (rule.pattern === 'weekly') return rule.weekdays.includes(at)
-    if (rule.pattern !== 'monthly') return true
-    const [year, index, day] = item.split('-').map(Number), last = Number(lastOf(year, index - 1).slice(8))
-    if (rule.nth) return at === rule.weekday && (rule.nth < 0 ? day + 7 > last : Math.ceil(day / 7) === rule.nth)
-    return day === Math.min(rule.monthDay, last)
-  }
+  const falls = item => fallsOn(rule, item)
   // «Cada 3 meses» o «semana por medio» parten el día que se dijo.
   if (rule.pattern === 'days' || rule.interval > 1) return Array.from({ length: 62 }, (_, offset) => addCivilDays(date, offset)).find(falls) || date
   return Array.from({ length: 62 }, (_, offset) => addCivilDays(from, offset)).find(falls) || date
@@ -391,14 +405,35 @@ export function askHours(waiting, named = false) {
   if (names.length === 1) return `¿A qué hora te recuerdo ${names[0]}?`
   return `¿A qué hora te recuerdo ${names.slice(0, -1).join(', ')} y ${names.at(-1)}?`
 }
+const BECOMES = /\b(?:solo|solamente|unicamente|nomas|noma|no mas|nada mas|dej[aeo]\w*(?! de\b)|qued\w*|sean?|seria\w*|era|eran|es|son|va|van|vaya\w*|ahora|pon\w*|quier\w*|quer\w*|repit\w*|repet\w*|falt\w*|corri[jg]\w*|agend\w*|anot\w*|agreg\w*)\b/
+const WHICH = new RegExp(`\\b(?:de (?:todos )?(?:los|cada) (?:dias )?(${list})|de (${day}) a (${day}))\\b(?! \\d{1,2}\\b(?! ?(?::|am|pm|hrs)))`)
+/**
+ * «El yoga de los lunes me cansa», «las clases de lunes a miércoles pásalas a las 8»: dice cuáles son, y no que pasen a ser solo esos días.
+ * «Deja el yoga de lunes a miércoles» y «yoga de lunes a miércoles nomás», en cambio, son la regla nueva. `{ days, text }` o `null`.
+ */
+export function daysCited(said) {
+  const found = said.match(WHICH)
+  if (!found) return null
+  const before = said.slice(0, found.index), after = said.slice(found.index + found[0].length)
+  const becomes = BECOMES.test(found[1] ? before.replace(/\b(?:quier\w*|quer\w*|ahora)\b/g, ' ') : before) || /^\W*(?:mejor|nomas|noma|no mas|nada mas|solo|solamente|unicamente|y (?:listo|ya|nada mas))\b/.test(after)
+  return becomes || !/\b(?:el|la|los|las|mi|mis|al|del|es[ea]|est[ea]|es[oa]s|est[oa]s)\b/.test(before) ? null : { days: found[1] ? daysIn(found[1]) : spanDays(found[0]), text: found[0] }
+}
+/** «Mueve el yoga de lunes a miércoles»: de un día a otro, y no tres días. Solo si estaba el primero y no el segundo. */
+export function movedDay(said, current) {
+  const found = said.match(new RegExp(`\\b(?:muev|mov|pas(?:a|e|o)(?:r|l|m|\\b)|cambi|corr(?:e|a|o)|traslad)[a-z]*\\b[^.;,]*?\\bde (${day}) a (${day})\\b(?! \\d)`)), from = found && daysIn(found[1])[0], into = found && daysIn(found[2])[0]
+  return found && current?.includes(from) && !current.includes(into) ? [...current.filter(item => item !== from), into].sort((a, b) => a - b) : null
+}
 /** «De los jueves a los viernes», «los viernes en vez de los jueves»: unos días por otros, y los demás siguen. */
 function swapped(said, current) {
-  const to = said.match(new RegExp(`\\bde los (${list}) (?:a|para|por) los (${list})\\b`)), instead = '(?:en (?:vez|lugar) de|no)'
+  const oneByOne = movedDay(said, current)
+  if (oneByOne) return { days: oneByOne, from: current.filter(item => !oneByOne.includes(item)), into: oneByOne.filter(item => !current.includes(item)) }
+  // «El yoga de los lunes pásalo a los martes»: los demás días siguen.
+  const to = said.match(new RegExp(`\\bde los (${list})(?: (?:a|para|por)|,?(?: y)?(?: (?:mejor|ahora|me|nos|se|l[oa]s?))* (?:pas|muev|mov|cambi|corr|dej|pon)[a-z]*(?: mejor)?(?: (?:a|para|por|en))?) los (${list})\\b`)), instead = '(?:en (?:vez|lugar) de|no)'
   const after = to ? null : said.match(new RegExp(`\\blos (${list}),? (?:y )?${instead} (?:los )?(${list})\\b`)), before = to || after ? null : said.match(new RegExp(`\\b${instead} (?:los )?(${list}),? (?:[a-zñ]+ ){0,5}los (${list})\\b`))
   const [from, into] = to ? [to[1], to[2]] : after ? [after[2], after[1]] : before ? [before[1], before[2]] : []
   if (!from || !current) return null
   const old = daysIn(from), fresh = daysIn(into)
-  return old.every(item => current.includes(item)) && !old.some(item => fresh.includes(item)) ? [...new Set([...current.filter(item => !old.includes(item)), ...fresh])].sort((a, b) => a - b) : null
+  return old.every(item => current.includes(item)) && !old.some(item => fresh.includes(item)) ? { days: [...new Set([...current.filter(item => !old.includes(item)), ...fresh])].sort((a, b) => a - b), from: old, into: fresh } : null
 }
 /** «Los martes a las 9 y los viernes a las 8»: la hora que le puso a cada día. «El martes a las 9 y el viernes a las 8» son dos fechas. */
 export function hoursPerDay(said) {
@@ -463,6 +498,23 @@ export const namesOneDay = text => { const said = norm(text).replace(ofThose, ' 
 /** «Hoy», «mañana», «el jueves», «el 24»: ¿nombra esa fecha? */
 const namesDate = (said, date, today) => date === today && /\bhoy\b/.test(said) || date === addCivilDays(today, 2) && /\bpasado manana\b/.test(said)
   || date === addCivilDays(today, 1) && /(?<!\b(?:la|esta|pasado) )\bmanana\b/.test(said) || new RegExp(`\\b${WEEKDAYS[weekdayOf(date)]}\\b(?: ${Number(date.slice(8))}\\b|(?! \\d{1,2}\\b(?! ?(?::|am|pm|hrs|de la|y (?:media|cuarto)))))`).test(said) || new RegExp(`\\b(?:el|dia|del) ${Number(date.slice(8))}\\b(?! ?:)`).test(said)
+/** «…excepto los lunes», «…menos el miércoles 6»: lo que se queda como está. */
+const SPARES = new RegExp(`,?\\s*\\b(?:menos|excepto|salvo|sin contar|a excepcion de)\\s+(?:(?:el|la|los|las|del?|en|dias?)\\s+)*(${day} a ${day}|${someList}|hoy|(?:pasado )?manana|\\d{1,2})(?: \\d{1,2})?(?: de ${month})?\\b(?! ?(?::|am|pm|hrs|minut|hora))`)
+/** «…, el de los miércoles déjalo», «…y los viernes sigue igual»: tampoco se toca. */
+const STAYS = new RegExp(`,?\\s*(?:\\b(?:y|pero)\\s+)?\\b(?:(?:el|la|l[oa]s) (?:de )?)?(?:los|de) (?:${list}|${day} a ${day})\\s+(?:(?:me |se |que )?(?:dej[ae]l[oa]s?|qued[ae]n?|sig[au]en?|sigue|manten[a-z]*|conserv[a-z]*))\\b(?: (?:igual|como estan?|asi|ahi|nomas))*(?! (?:a las?|solo|para|en)\\b)`, 'g')
+/** Los días de la semana que nombra en general: «los lunes», «de lunes a miércoles». */
+export const daysPointed = text => [...new Set([...norm(text).matchAll(new RegExp(`\\b(?:los|cada|todos los)(?: dias)? (${list}|fines de semana|findes)\\b`, 'g'))].flatMap(match => inSome(match[1])).concat(spanDays(norm(text))))].sort((a, b) => a - b)
+/** «Cancela el yoga del 4 al 8»: esas fechas, y no la rutina entera. `{ from, to }` o `null`. */
+const spanIn = (said, today, near) => { const found = rangeSaid(said, today, { near }); return found && !found.habit ? found : null }
+/** «Voy a estar de viaje del 4 al 8, cancela el yoga y el inglés»: las fechas las dijo para las dos. */
+const AWAY = /\b(?:es[oa]s (?:dias|fechas|semanas?)|durante|mientras|entonces|viaj\w*|vacacion\w*|fuera|voy a estar|vamos a estar|estare|estaremos|estoy)\b/
+/** «El jueves y el viernes no voy a yoga», «mañana y pasado»: los días de esa lista, y no solo el primero que escribió la IA. */
+const dayRef = `(?:pasado manana|pasado|manana|hoy|(?:${day})(?: \\d{1,2})?|\\d{1,2})(?: de (?:${MONTHS.join('|')}))?`
+const DAY_LIST = new RegExp(`(?<![a-z0-9])(?:el |del )?${dayRef}(?:(?:\\s*,\\s*(?:y |e |ni )?|\\s+(?:y|e|ni)\\s+)(?:tambien |tampoco )?(?:el |del |el del |la del |la de |el de )?${dayRef})+(?![a-z0-9:/])`)
+function daysListed(said, today) {
+  const text = said.replace(/\b(?:la|esta|por la|en la|de la) manana\b/g, ' ').match(DAY_LIST)?.[0]
+  return text && !/^\d/.test(text) ? daysNamed(text.replace(/\bpasado\b(?! manana)/g, 'pasado manana'), [], today).filter(date => date >= today) : []
+}
 /** Qué cambia de algo que se repite: `change` con la regla entera, o vacío si es solo la de un día. */
 function ruleChange(group, all, { scope, history, events, context, phraseOf, wordsOf }) {
   const [{ action, target }] = group, deleting = action.type === 'delete_event', today = context.todayISO
@@ -472,8 +524,12 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf, wor
   const alone = all.every(item => item?.targetEventId ? ruleKey(events.find(event => event?.id === item.targetEventId) || {}) === ruleKey(target) : /^create_(?:event|reminder)$/.test(item?.type || '') && norm(item.title).trim() === norm(target.title).trim())
   // «Adelanta el del lunes 4, y el extra déjalo para el viernes 8»: el primero habla de un solo día, aunque todo sea del ensayo.
   const cited = !deleting && alone && all.length > group.length && norm(scope).includes(norm(action.sourceText).trim()) && hasExplicitEditIntent(action.sourceText) && namesOneDay(action.sourceText)
-  const own = cited ? action.sourceText : all.length > group.length && !alone ? wordsOf?.(target.title) || phraseOf(action.sourceText, scope)?.phrase || scope : scope
-  const said = withoutLeft(own), current = weekdaysOf(target.repeats), name = norm(target.title).trim()
+  // «Los lunes a las 8 y los martes no hay»: cada una habla de sus días.
+  const pointedOwn = daysPointed(action.sourceText), byDays = !cited && alone && all.length > group.length && pointedOwn.length > 0 && norm(scope).replace(/\s+/g, ' ').includes(norm(action.sourceText).replace(/\s+/g, ' ').trim())
+    && all.some(item => { const other = daysPointed(item?.sourceText); return item !== action && other.length > 0 && !equal(other, pointedOwn) })
+  const own = cited || byDays ? action.sourceText : all.length > group.length && !alone ? wordsOf?.(target.title) || phraseOf(action.sourceText, scope)?.phrase || scope : scope
+  const whole1 = withoutLeft(own).replace(deleting ? STAYS : /$^/, ' '), spare = whole1.match(SPARES), said = spare ? whole1.replace(SPARES, ' ').replace(/\s+/g, ' ') : whole1, spareDays = spare && /\b(?:los|en|de|fines|findes)\b|^[a-z]+ a [a-z]+$|,| y | ni /.test(spare[0].replace(/\b(?:menos|excepto|salvo|sin contar|a excepcion de)\b/, '')) && !new RegExp(`\\b(?:el|del) (?:${day}|\\d)`).test(spare[0]) ? inSome(spare[1]) : []
+  const spares = event => !!spare && (spareDays.length ? spareDays.includes(weekdayOf(event.date)) : namesDate(spare[0], event.date, today)), current = weekdaysOf(target.repeats), name = norm(target.title).trim()
   const last = norm(lastSaid(history)), asked = (last.match(/¿[^¿?]*\?/g) || []).at(-1) || ''
   // «¿Quito solo la de hoy?», «ya, quítala»: es esa, no la rutina entera.
   // «Sigue en tu agenda hoy a las 21:00. ¿Lo quito?», «sí»: también. Con «todos los días» en lo que dijo Focus, no.
@@ -485,8 +541,10 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf, wor
   const from = /\b(?:desde|a partir)\b/.test(said), told = from ? startSaid(said, today) : null, since = told || (from ? action.dateISO && action.dateISO >= today ? action.dateISO : target.date : null)
   const lead = (since && mine.find(event => event.date >= since)) || mine[0]
   const others = new Set(mine.filter(event => event !== lead).map(event => event.id))
+  // «Desde febrero el yoga es a las 8», y solo se ven dos semanas: cambiarlo desde hoy no es lo que pidió.
+  if (told && told > mine.at(-1).date && mine.length > 7) return { beyond: { from: told, to: null, seen: mine.at(-1).date }, action: { ...action, targetEventId: lead.id }, others }
   const found = (change, rest = {}) => ({ action: { ...action, type: 'edit_event', ...(deleting && !rest.reaches ? { type: 'delete_event' } : {}), targetEventId: lead.id, dateISO: null, ...(rest.reaches ? rest.fields : {}) }, change: { scope: 'series', ...change }, others, fresh, since: told && lead !== mine[0] ? lead.date : null, ...rest })
-  const only = (list, removes) => list.length ? { only: list, all: mine, removes, fresh } : { asks: true, action: { ...action, targetEventId: lead.id }, others }
+  const only = (all, removes) => { const list = all.filter(event => !spares(event)); return list.length ? { only: list, all: mine, removes, fresh } : { asks: true, action: { ...action, targetEventId: lead.id }, others } }
 
   // Hasta cuándo. «No me lo recuerdes hasta el lunes» es una pausa; «solo hasta el lunes», el final.
   const ending = sayingUntil(said), ends = /\bhasta\b|\b(?:por|durante|x) (?:los |las )?(?:proxim[oa]s )?(?:\d{1,3}|una?|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince)? ?(?:dia|semana|mes|ano(?! nuevo))|\bpara siempre\b|\bindefinid|\bsin (?:fin|termino)\b|\bveces\b|\b(?:termin(?!al(?:es)?\b)|acab)\w* (?:el|en) /.test(ending)
@@ -494,15 +552,49 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf, wor
   const end = ends ? endSaid(ending.replace(/\b(?:que )?(?:termin(?!al(?:es)?\b)|acab)\w* (?=(?:el|en) )/g, 'hasta ').replace(/\bhasta en /g, 'hasta '), mine[0].date, today) : null
   const declines = /\b(?:no|sin) (?:me |lo |la |nos |te )?(?:record\w*|recuerd\w*|avis\w*|pong\w*|despiert\w*|voy|vamos|ire|tomo|hago|tengo|hay)\b/.test(said)
   // «Pausa la pastilla hasta el lunes»: esos días no, y después sigue igual.
-  const holds = /\b(?:paus\w*|suspend\w*|congel\w*)\b/.test(said), pauses = deleting || declines || holds
+  const holds = /\b(?:paus\w*|suspend\w*|congel\w*)\b/.test(said), takesOff = /(?<!\bno (?:me |te |se |l[oa]s? )*)\b(?:cancel|anul|quit|sac(?!o\b)|elimin|borr)[a-z]*\b/.test(said) && !action.time, pauses = deleting || declines || holds || takesOff
   const until = end?.until || (end?.count ? mine[Math.min(end.count, mine.length) - 1].date : null)
+  // Los días que nombró para decir cuáles: los que se quitan, o los que cambian. Los demás siguen igual.
+  const which = daysCited(said), pointed = [...said.matchAll(new RegExp(`\\b(?:los|cada|todos los)(?: dias)? (${list}|fines de semana|findes)\\b`, 'g'))].flatMap(match => inSome(match[1])).concat(deleting ? spanDays(said) : which?.days || [])
+  // «Cancela el yoga excepto los lunes»: salen los demás.
+  if (!pointed.length && spareDays.length && current) pointed.push(...current.filter(item => !spareDays.includes(item)))
+  const ofThem = list => pointed.length ? list.filter(event => pointed.includes(weekdayOf(event.date))) : list, onlyThose = /\b(?:solo|solamente|unicamente|nada mas)(?: [a-z]+){0,4}? de los /.test(said)
+  // «Del 4 al 8 no puedo ir a yoga ni a inglés»: el rango no es de una sola de las dos.
+  const everyones = text => { const range = all.length > 1 ? spanIn(norm(text), today, null) : null; return !!range && !all.some(item => norm(item?.sourceText).replace(/\s+/g, ' ').includes(range.text)) }
+  // «Cancela el yoga del 4 al 8» proponía borrar todos los yogas, y «del 4 al 8 el yoga es a las 8» los cambiaba todos. Son esas fechas.
+  const span = /\bdesde\b[^.;]*\b(?:tod[oa]s|cada|siempre)\b/.test(said) ? null : spanIn(said, today, action.dateISO || target.date) || (!oneDay.test(said) && (AWAY.test(norm(scope)) || everyones(scope)) ? spanIn(norm(scope), today, null) : null)
+  if (span && (pauses || action.time || action.durationMinutes || action.alert || action.place)) {
+    const those = ofThem(mine.filter(event => event.date >= span.from && event.date <= span.to)), seen = mine.at(-1).date
+    // La app manda las próximas 14 fechas: de más allá no se puede quitar nada todavía, y se dice.
+    if (those.length) return { ...only(those, pauses), ...(span.to > seen && mine.length > 7 ? { short: { seen, to: span.to } } : {}) }
+    return { [span.from > seen ? 'beyond' : 'none']: { ...span, seen }, action: { ...action, targetEventId: lead.id }, others }
+  }
+  // «Los próximos dos lunes», «las próximas tres clases»: esas.
+  const nextOnes = said.match(new RegExp(`\\b(?:(?:proxim[oa]s|siguientes) (${number})|(${number}) (?:proxim[oa]s|siguientes))(?: (${day}))?(?! (?:dias?|semanas?|mes(?:es)?|horas?|minutos?)\\b)`))
+  if (nextOnes && (pauses || action.time)) return only((nextOnes[3] ? mine.filter(event => daysIn(nextOnes[3]).includes(weekdayOf(event.date))) : mine).slice(0, valueOf(nextOnes[1] || nextOnes[2])), pauses)
+  // «Cancela el yoga de los lunes de enero»: los de ese mes, y los demás siguen.
+  const inMonth = pauses && pointed.length && !until ? said.match(new RegExp(`\\b(?:de|en|durante|por|todo) (${month})\\b`)) : null
+  if (inMonth && !/\b(?:el|del|dia) \d{1,2}\b/.test(said)) {
+    const index = monthIndex(inMonth[1]), [year, now] = today.split('-').map(Number), last = lastOf(index + 1 < now ? year + 1 : year, index), first = `${last.slice(0, 7)}-01`, those = ofThem(mine.filter(event => event.date >= first && event.date <= last)), seen = mine.at(-1).date
+    if (those.length) return { ...only(those, true), ...(last > seen && mine.length > 7 ? { short: { seen, to: last } } : {}) }
+    if (first > seen) return { beyond: { from: first, to: last, seen }, action: { ...action, targetEventId: lead.id }, others }
+  }
+  // «Cancela el yoga por una semana», «pausa la pastilla por dos semanas»: descansa ese tiempo y sigue; no es que termine ahí.
+  if (until && pauses && !/\bhasta\b/.test(said) && !/\b(?:solo|solamente|nomas|no mas|ultim[oa]|quedan?|que dure|dejal[oa]s?)\b/.test(said) && /\b(?:por|durante|x) /.test(said)) {
+    const rest = ofThem(mine.filter(event => event.date <= until && !(since && event.date < since)))
+    return { ...only(rest, true), ...(rest.length && until > mine.at(-1).date && mine.length > 7 ? { short: { seen: mine.at(-1).date, to: until } } : {}) }
+  }
   const others2 = deleting ? newDays(said, current) : null
   if (others2) return found({ recurrence: wire({ pattern: 'weekly', weekdays: others2 }), ...(until ? { until } : {}) }, { reaches: true, fields: { time: null, durationMinutes: 0 } })
-  const pattern = deleting ? null : repeatSaid(said.replace(ofThose, ' '), target.date, { plain: true }), next = pattern && (pattern.pattern === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : pattern.pattern === 'weekdays' ? [1, 2, 3, 4, 5] : pattern.interval > 1 ? null : pattern.weekdays)
+  const pattern = deleting ? null : repeatSaid(onlyThose ? said : said.replace(ofThose, ' ').replace(which?.text || ' ', ' '), target.date, { plain: true }), next = pattern && (pattern.pattern === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : pattern.pattern === 'weekdays' ? [1, 2, 3, 4, 5] : pattern.interval > 1 ? null : pattern.weekdays)
   const renewed = !!pattern && !(next && current ? equal(next, current) : norm(saidRule(pattern)) === norm(target.repeats))
+  // «Pausa el yoga hasta febrero»: vuelve cuando parte febrero.
+  const resumes = until && pauses && new RegExp(`\\bhasta (?:el mes de |que (?:llegue|sea|empiece) )?${month}\\b`).test(said) ? `${until.slice(0, 7)}-01` : until
   if (until && pauses && /\bhasta\b/.test(said) && !/\b(?:solo|solamente|nomas|no mas|ultim[oa])\b/.test(said)) {
-    const rest = mine.filter(event => event.date < until)
-    return rest.length === mine.length && mine.length > 7 ? only([]) : only(rest, true)
+    const rest = ofThem(mine.filter(event => event.date < resumes))
+    // «Pausa el yoga de los lunes hasta febrero»: los que se alcanzan a ver, y se dice cuáles faltan.
+    if (rest.length && resumes > addCivilDays(mine.at(-1).date, 1) && mine.length > 7) return { ...only(rest, true), short: { seen: mine.at(-1).date, to: addCivilDays(resumes, -1) } }
+    return only(rest, true)
   }
   if (holds && !until) return { asksPause: true, action: { ...action, targetEventId: lead.id }, others }
   if (end?.unclear && !pauses) return { asksEnd: true, action: { ...action, targetEventId: lead.id }, others }
@@ -510,8 +602,10 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf, wor
   if (until || end?.forever) return found({ ...(until ? { until } : { forever: true }), ...(renewed ? { recurrence: wire(pattern) } : {}) }, { reaches: true, fields })
   // «Esta semana no», «la próxima semana a las 9»: solo esas.
   const sunday = addCivilDays(today, (7 - weekdayOf(today)) % 7)
-  if (/\besta semana\b/.test(said)) return only(mine.filter(event => event.date <= sunday), deleting)
-  if (!from && /\b(?:la )?(?:proxima semana|otra semana|semana (?:que viene|proxima|siguiente))\b/.test(said)) return only(mine.filter(event => event.date > sunday && event.date <= addCivilDays(sunday, 7)), deleting)
+  // «Esta semana no voy a yoga el jueves», «cancela el de esta semana de lunes a miércoles»: de esa semana, los que nombró.
+  const named = list => { const own = list.filter(event => namesDate(said.replace(/\b(?:esta|la) semana\b/g, ' '), event.date, today)); return own.length ? own : ofThem(list) }
+  if (/\besta semana\b/.test(said)) return only(named(mine.filter(event => event.date <= sunday)), deleting)
+  if (!from && /\b(?:la )?(?:proxima semana|otra semana|semana (?:que viene|proxima|siguiente))\b/.test(said)) return only(named(mine.filter(event => event.date > sunday && event.date <= addCivilDays(sunday, 7))), deleting)
 
   // «Los martes a las 9 y los viernes a las 8»: cada día con su hora. El que ya estaba a esa hora no se toca.
   const sole = all.every(item => ruleKey(events.find(event => event?.id === item?.targetEventId) || {}) === ruleKey(target))
@@ -528,14 +622,18 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf, wor
   }
 
   const swap = deleting ? null : swapped(said, current)
-  if (swap) return found({ recurrence: wire({ pattern: 'weekly', weekdays: swap }) }, { reaches: true, fields: { time: fields.time, durationMinutes: action.durationMinutes } })
+  // «Me cambiaron el inglés de los martes a los miércoles a las 7»: el de los jueves sigue a su hora.
+  if (swap && fields.time && swap.from.length < current.length && !swap.into.some(item => current.includes(item))) {
+    const first = mine.find(event => swap.from.includes(weekdayOf(event.date))) || lead
+    return { action: { ...action, ...fields, targetEventId: first.id, dateISO: null, durationMinutes: action.durationMinutes }, change: { scope: 'series', weekdays: swap.from, recurrence: wire({ pattern: 'weekly', weekdays: swap.into }) }, others: new Set(mine.filter(event => event !== first).map(event => event.id)), fresh, stops: true, reaches: true }
+  }
+  if (swap) return found({ recurrence: wire({ pattern: 'weekly', weekdays: swap.days }) }, { reaches: true, fields: { time: fields.time, durationMinutes: action.durationMinutes } })
 
   const moved = !from && !deleting && action.dateISO && action.dateISO !== target.date && current?.length === 1 && Math.abs(Date.parse(action.dateISO) - Date.parse(target.date)) <= 6 * 864e5
-  const pointed = [...said.matchAll(new RegExp(`\\b(?:los|cada|todos los)(?: dias)? (${list})\\b`, 'g'))].flatMap(match => daysIn(match[1]))
   // «Déjala a las 9 mejor, martes y viernes»: sus mismos días, dichos sin «los».
   const days = [...new Set(pointed.length || !current ? pointed : plainDays(said).find(list => list.every(item => current.includes(item))) || [])].sort((a, b) => a - b)
   const renews = /\b(?:ahora|solo|solamente|nomas|mejor|en vez|en lugar|que sea|se repita|repetir\w*|repit\w*)\b/.test(said) && !said.match(ofThose)
-  if (days.length && current && days.every(day => current.includes(day)) && days.length < current.length && (deleting || (action.time || action.title || action.alert || action.place) && !(renews && !action.time))) {
+  if (days.length && current && days.every(day => current.includes(day)) && days.length < current.length && (deleting || (action.time || action.title || action.alert || action.place || action.subtitle || action.reminderOffsetMinutes != null || action.durationMinutes > 0) && !(renews && !action.time))) {
     // «Los martes a las 8», de algo de lunes a viernes: los otros días quedan igual.
     const first = mine.find(event => days.includes(weekdayOf(event.date)) && (!since || event.date >= since)) || lead
     return { action: { ...action, targetEventId: first.id, dateISO: null }, change: { scope: 'series', weekdays: days }, others: new Set(mine.filter(event => event !== first).map(event => event.id)), fresh, stops: true, since: told && first.date > (mine.find(event => days.includes(weekdayOf(event.date))) || first).date ? first.date : null }
@@ -543,6 +641,7 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf, wor
   if (renewed)
     return found({ recurrence: wire(pattern) }, { reaches: true, fields: { time: fields.time, durationMinutes: action.durationMinutes } })
 
+  if (deleting && spare && !spareDays.length && mine.some(spares)) return only(mine, true)
   const stops = deleting && stopsForGood(own), whole = everyWord.test(said) || stops || days.length > 0 && !!current && equal(days, current) || !!pattern
     || group.length > 1 && group.length >= Math.min(mine.length, 3)
   // «Todavía no me la tomo, avísame más ratito»: posterga la de hoy, y la rutina sigue igual.
@@ -554,6 +653,8 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf, wor
     const absent = !offered && !putOff ? said.match(new RegExp(`\\b(?:el|la) del? (${list}) (\\d{1,2})\\b(?! ?(?::|am|pm|hrs|de la))`)) : null
     if (absent && !mine.some(event => namesDate(`${absent[1]} ${absent[2]}`, event.date, today))) return { absent: `${absent[1].replace('miercoles', 'miércoles').replace('sabado', 'sábado')} ${absent[2]}`, action: { ...action, targetEventId: lead.id }, others }
     // «El jueves no»: el próximo, aunque la IA haya apuntado a otro o haya varios jueves.
+    const listed = offered || putOff || !deleting && action.dateISO && action.dateISO !== target.date ? [] : daysListed(said.replace(ofThose, ' '), today).map(date => mine.find(event => event.date === date)).filter(Boolean)
+    if (listed.length > group.length) return only([...new Set([...listed, ...group.map(item => item.target).filter(event => listed.includes(event))])].sort((a, b) => a.date < b.date ? -1 : 1), deleting || declines)
     const day = offered || said, pick = item => putOff || namesDate(day, item.date, today) ? item : mine.find(event => namesDate(day, event.date, today)) || (/\bproxim[oa]\b/.test(said) ? mine[0] : item)
     return { singles: group.map(item => {
       const event = group.length > 1 ? item.target : pick(item.target)
@@ -605,10 +706,11 @@ export function ruleChanges(listed, info) {
     if (change.only) {
       // Unas pocas fechas: se cambian una por una y la regla sigue igual.
       const [first, ...others] = change.only, action = { ...group[0].action, ...(change.removes ? { type: 'delete_event' } : {}), targetEventId: first.id, dateISO: null }
-      if (wanted.length === group.length) { series = { action, others, moved: 0, only: true, stops: change.removes }; return [] }
+      if (wanted.length === group.length) { series = { action, others, moved: 0, only: true, stops: change.removes, short: change.short }; return [] }
       return change.only.map(event => {
-        rules.set(event.id, { change: {}, others: new Set(change.all.filter(other => other !== event).map(other => other.id)), fresh: change.fresh, stops: change.removes })
-        return { ...action, targetEventId: event.id }
+        rules.set(event.id, { change: {}, others: new Set(change.all.filter(other => other !== event).map(other => other.id)), fresh: change.fresh, stops: change.removes, short: change.short })
+        // Las fechas ya dicen cuáles son: no hay a cuál preguntarle.
+        return { ...action, targetEventId: event.id, inRange: true }
       })
     }
     rules.set(change.action.targetEventId, change)
