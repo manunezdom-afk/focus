@@ -41,7 +41,7 @@ function named(text, { events = [], tasks = [] }, today) {
 }
 
 /** «¿Te separo un rato mañana?»: aceptó sin que nadie dijera la hora. Preguntársela sería devolverle el trabajo. */
-export const yesNote = accepts => accepts?.vague ? ' Está aceptando un rato que TÚ le ofreciste sin decir la hora. No se la preguntes: elige una hora libre de ese día mirando su agenda (de día, sin chocar con nada) y manda el bloque con mode=proposal; ella lo ve antes de guardarlo. De título, lo que va a hacer, con las palabras de la conversación.' : ''
+export const yesNote = accepts => accepts?.vague ? ` Está aceptando el rato que TÚ le ofreciste sin decir la hora («${accepts.offer}»). No se la preguntes: elige una hora libre de ese día mirando su agenda (de día, sin chocar con nada) y manda el bloque con mode=proposal; ella lo ve antes de guardarlo. Es para lo que decías ahí, no para otro pendiente. El título dice qué hace en ese rato: si la actividad es otro día, prepararla o avanzarla, no su nombre.` : ''
 
 /** El pedido que acepta con un «sí», o null: `message` como lo habría escrito, `id` de lo que cambia y `evidence`, lo que decía la oferta.
  *  Lo revisa el contrato como lo que contesta a un aviso (`answeredAlert`). */
@@ -66,7 +66,7 @@ export function acceptedAsk(message, history = [], { events = [], tasks = [] } =
     // El día o la hora que dijo antes de preguntar: «Mañana sales temprano», «Hay un hueco hoy a las 16:30».
     const hour = rest.match(HOUR) ? '' : it && !rest.match(DAY) ? only(before, HOUR) : '', day = !about && (hour || rest.match(HOUR)) && !rest.match(DAY) ? only(before, DAY) || only(own, DAY) : ''
     const words = [ask, it ? about ? `«${about.title}»` : 'eso' : '', day.toLowerCase(), rest, about ? '' : hour].filter(Boolean).join(' ')
-    return { message: `${String(message).trim().replace(/[\s.!¡]+$/, '')}. ${words.charAt(0).toUpperCase()}${words.slice(1)}.`, id: about?.id || null, creates: true, evidence: own ? `${own}\n${text}` : text,
+    return { message: `${String(message).trim().replace(/[\s.!¡]+$/, '')}. ${words.charAt(0).toUpperCase()}${words.slice(1)}.`, id: about?.id || null, creates: true, offer: text.slice(-300), evidence: own ? `${own}\n${text}` : text,
       // «¿Te bloqueo una hora mañana en la tarde?»: la hora la elige Focus y ella la ve antes de guardar.
       vague: !about && ['aparta', 'separa', 'bloquea', 'reserva'].includes(ask) && !words.match(HOUR) }
   }
