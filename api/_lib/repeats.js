@@ -46,6 +46,17 @@ export function ownStretches(title, titles, text) {
   return groups.flatMap((group, index) => !group.own ? [] : [...(first ? [value.slice(groups[index - 1]?.end ?? 0, group.end)] : []), ...(!first || index === groups.length - 1 ? [value.slice(group.at, groups[index + 1]?.at)] : [])])
 }
 
+/**
+ * Las otras cosas de las que se habló, aunque la IA conteste solo por una: «regar las plantas» en «quiero regar las plantas
+ * todos los lunes y sacar la basura los martes», y lo que Focus nombró entre «». Sin ellas, la basura se quedaba con los lunes.
+ */
+export function otherNames(title, text, history = []) {
+  const roots = name => (norm(name).match(/[a-z0-9]{4,}/g) || []).map(word => word.slice(0, 6)), mine = roots(title)
+  const said = norm(text).match(/\b[a-z]{3,}(?:ar|er|ir)\b(?: (?:a|al|la|el|las|los|mi|mis|un|una|unos|unas))* [a-z]{4,}/g) || []
+  const quoted = history.filter(item => item?.role === 'assistant').slice(-4).flatMap(item => [...String(item.content || '').matchAll(/«([^»]{2,80})»/g)].map(match => match[1]))
+  return [...new Set([...said, ...quoted])].filter(name => !roots(name).some(word => mine.includes(word)))
+}
+
 const becomes = /\b(?:es|son|era|eran|va|van|iba|iban|queda|quedan|quedaba|(?:tiene|tenia|debe|debia|deberia) (?:que )?ser|sea|sean|seria|repite|toca|tocaba)\b/
 /**
  * «La basura era martes y viernes», de algo que anotó una sola vez: ahora se repite. La IA a veces borra la que está y crea
@@ -277,6 +288,18 @@ export function saidRule(rule) {
   }
   const names = [...rule.weekdays].sort((a, b) => (a + 6) % 7 - (b + 6) % 7).map(day => plural[day]), all = names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names.at(-1)}` : names[0]
   return rule.interval > 1 ? `los ${all}, ${rule.interval === 2 ? 'semana por medio' : `cada ${rule.interval} semanas`}` : names.length > 1 ? `los ${all}` : `todos los ${all}`
+}
+/** «¿A qué hora te recuerdo «Regar las plantas» todos los lunes y «Sacar la basura» los martes y los viernes?»: todo lo que quedó sin hora, no solo lo primero. */
+export function askHours(waiting) {
+  const each = []
+  for (const { title, rule } of waiting) {
+    const same = each.find(item => norm(item.title).trim() === norm(title).trim())
+    if (!same) each.push({ title: title.trim(), rule: { ...rule } })
+    else if (same.rule.weekdays && rule.weekdays && same.rule.interval === rule.interval) same.rule.weekdays = [...new Set([...same.rule.weekdays, ...rule.weekdays])]
+  }
+  if (each.length === 1) return `¿A qué hora te lo recuerdo ${saidRule(each[0].rule)}?`
+  const names = each.slice(0, 5).map(({ title, rule }) => `«${title.slice(0, 60)}» ${saidRule(rule)}`)
+  return `¿A qué hora te recuerdo ${names.slice(0, -1).join(', ')} y ${names.at(-1)}?`
 }
 /** «De los jueves a los viernes», «los viernes en vez de los jueves»: unos días por otros, y los demás siguen. */
 function swapped(said, current) {

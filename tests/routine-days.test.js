@@ -6,7 +6,7 @@ import { ask } from './helpers/novaPerfect.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
 import { hoursPerDay, isRoutine, ownStretches, plainDays, repeatSaid } from '../api/_lib/repeats.js'
 
-const HOY = '2026-12-28', MAN = '2026-12-29', JUE = '2026-12-31', VIE = '2027-01-01'
+const HOY = '2026-12-28', MAN = '2026-12-29', JUE = '2026-12-31', VIE = '2027-01-01', LUN = '2027-01-04'
 const clientNow = Date.parse('2026-12-28T17:05:00-03:00') // lunes
 const said = lines => lines.map(([role, content], index) => ({ role, content, at: clientNow - (lines.length - index) * 40000 }))
 const talk = (message, plan, { events = [], history = [], ...extra } = {}) => ask(message, plan, { clientNow, events, tasks: [], history: said(history), repeats: true, ...extra })
@@ -94,4 +94,33 @@ test('«martes a las 9 y viernes a las 8»: solo cambia el día que cambia', asy
     const out = await talk(text, wirePlan(actions), { events })
     assert.deepEqual(changed(out), [{ type: 'edit_event', id: friday.id, updates: { time: '8:00 PM' }, scope: 'series', weekdays: [5] }], text)
   }
+})
+
+test('la pregunta de la hora nombra todo lo que quedó sin ella, y la respuesta vale para cada una con sus días', async () => {
+  const text = 'hola, quiero dejar anotado regar las plantas todos los lunes y sacar la basura los martes y viernes', chore = (title, dateISO, sourceText) => wireAction({ type: 'create_task', title, dateISO, sourceText })
+  const first = await talk(text, wirePlan([chore('Regar las plantas', LUN, 'regar las plantas todos los lunes'), chore('Sacar la basura', MAN, 'sacar la basura los martes'), chore('Sacar la basura', VIE, 'sacar la basura los viernes')]))
+  const question = '¿A qué hora te recuerdo «Regar las plantas» todos los lunes y «Sacar la basura» los martes y viernes?'
+  assert.deepEqual([all(first).length, first.reply], [0, question])
+  const history = [['user', text], ['assistant', question]], at8 = (title, dateISO) => wireAction({ type: 'create_reminder', title, dateISO, time: '08:00', sourceText: 'a las 8 de la mañana po' })
+  const both = await talk('a las 8 de la mañana po', wirePlan([at8('Regar las plantas', LUN), at8('Sacar la basura', MAN), at8('Sacar la basura', VIE)]), { history })
+  assert.deepEqual(all(both).map(action => [action.type, action.event.title, action.recurrence?.weekdays, action.recurrence?.startDate]),
+    [['add_recurring_event', 'Regar las plantas', [1], LUN], ['add_recurring_event', 'Sacar la basura', [2, 5], MAN]])
+  // Aunque la IA conteste solo por una, partida en dos días.
+  const one = await talk('a las 8 de la mañana po', wirePlan([at8('Sacar la basura', MAN), at8('Sacar la basura', VIE)]), { history })
+  assert.deepEqual(all(one).map(action => [action.type, action.recurrence?.weekdays]), [['add_recurring_event', [2, 5]]])
+})
+
+test('los días que dijo varios mensajes antes siguen valiendo cuando llega la hora', async () => {
+  const history = [['user', 'quiero dejar anotado regar las plantas todos los lunes y sacar la basura los martes y viernes'], ['assistant', '¿A qué hora te recuerdo «Regar las plantas» todos los lunes y «Sacar la basura» los martes y viernes?'],
+    ['user', 'la basura a las 8 de la mañana po'], ['assistant', 'Listo. «Sacar la basura» queda los martes y los viernes a las 08:00, hasta que me digas que pare.']]
+  const events = [MAN, VIE].map((date, index) => ({ id: `b${index}`, title: 'Sacar la basura', date, time: '8:00 AM', repeats: 'los martes y los viernes' })), text = '¿y las plantas a qué hora las dejo entonces? a las 8 igual po'
+  const water = dateISO => wireAction({ type: 'create_event', title: 'Regar las plantas', dateISO, time: '08:00', sourceText: 'a las 8 igual po' })
+  // La IA mandó cuatro lunes sueltos, o un martes y un lunes.
+  for (const dates of [[LUN, '2027-01-11', '2027-01-18', '2027-01-25'], [MAN, LUN]]) {
+    const out = await talk(text, wirePlan(dates.map(water)), { events, history })
+    assert.deepEqual(all(out).map(action => [action.type, action.recurrence?.weekdays, action.recurrence?.startDate]), [['add_recurring_event', [1], LUN]], dates.join())
+  }
+  // Si ahora dice un día, es ese; y contar que lo hace siempre no lo pide.
+  const once = await talk('las plantas mañana a las 8 de la mañana', wirePlan([wireAction({ type: 'create_event', title: 'Regar las plantas', dateISO: MAN, time: '08:00', sourceText: 'las plantas mañana a las 8 de la mañana' })]), { events, history })
+  assert.deepEqual(all(once).map(action => [action.type, action.event.date]), [['add_event', MAN]])
 })

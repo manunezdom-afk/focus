@@ -7,7 +7,7 @@ import { wireAction, wirePlan } from './helpers/novaFixtures.js'
 import { atToldMoments, missingNote, movedAlready, movesWith, noticeNote, pointsByDay, pointsByMoment, settleNotices } from '../api/_lib/pointedAt.js'
 import { claimsDone } from '../api/_lib/novaContract.js'
 import { spokenSpot } from '../api/_lib/place.js'
-import { asksBlocks } from '../api/_lib/novaAdvice.js'
+import { asksBlocks, preparesFor } from '../api/_lib/novaAdvice.js'
 import { clockMentions, explicitClockEvidence } from '../api/_lib/novaCaptureEvidence.js'
 
 const HOY = '2026-12-28', MAN = '2026-12-29', MIE = '2026-12-30', JUE = '2026-12-31', VIE = '2027-01-01'
@@ -138,7 +138,7 @@ test('«quedó a la misma hora», y sí se había movido: lo explica y no lo mue
 })
 
 test('«déjame bloques para hoy y mañana»: las horas las propone Focus', () => {
-  for (const text of ['me puedes dejar bloques para hoy y mañana?', 'necesito estudiar para la prueba del jueves a las 10, me podis dejar bloques pa hoy y mañana?', 'ponme bloques de estudio para el finde', 'hazme unos ratos para leer esta semana']) assert.equal(asksBlocks(text), true, text)
+  for (const text of ['me puedes dejar bloques para hoy y mañana?', 'necesito estudiar para la prueba del jueves a las 10, me podis dejar bloques pa hoy y mañana?', 'ponme bloques de estudio para el finde', 'hazme unos ratos para leer esta semana', 'necesito dejar bloques pa estudiar historia antes de la prueba del jueves a las 10']) assert.equal(asksBlocks(text), true, text)
   for (const text of ['déjame bloques a las 5 y a las 7', 'borra los bloques de mañana', 'tengo bloques de estudio mañana?', 'no me dejes bloques en la noche', 'déjame un recordatorio para el jueves']) assert.equal(asksBlocks(text), false, text)
 })
 
@@ -221,4 +221,34 @@ test('«quiero estar una hora antes ahí»: la hora sale de lo único que hay a 
   // Si a esa distancia no hay nada, la hora la puso la IA: se pregunta.
   const none = await talk(text, plan, { events: [e('bus', 'Viaje a Valdivia', JUE, '9:30 AM')], history })
   assert.equal(all(none).length, 0)
+})
+
+test('lo que hay que hacer antes de un día grande no se deja para ese día', () => {
+  for (const text of ['me cambio de depa este sábado y necesito ordenar todo: embalar, pedir el flete, avisarle al conserje y cambiar la cuenta de la luz', 'el viernes es el cumpleaños de Ana y tengo que comprar el regalo, reservar la torta y avisarle a todos',
+    'viajo el jueves y me falta hacer la maleta, pagar el hotel y dejar las llaves donde mi vecina', 'el próximo sábado hacemos un asado, tengo que invitar a la gente, comprar la carne y limpiar la parrilla']) assert.equal(preparesFor(text), true, text)
+  // Un solo encargo, algo con su hora, el día mismo o cosas de un día cualquiera.
+  for (const text of ['el sábado es el matrimonio de Leo a las 6, recuérdame comprar el regalo', 'el jueves tengo que comprar pan y pagar la luz', 'quiero hacer una fiesta el sábado y dejar la casa limpia', '¿qué necesito para viajar el jueves?', 'necesito ordenar mi semana y planificar el viaje del jueves',
+    'viajo el jueves, tengo que pagar el hotel a las 5 y hacer la maleta a las 9']) assert.equal(preparesFor(text), false, text)
+})
+
+test('«embalo el jueves» y «el embalaje» son la tarea «Embalar»', async () => {
+  const tasks = [{ id: 'emb', label: 'Embalar', done: false, date: VIE }, { id: 'luz', label: 'Cambiar la cuenta de la luz', done: false, date: VIE }]
+  const task = (targetTaskId, dateISO, sourceText) => wireAction({ type: 'edit_task', title: '', targetTaskId, dateISO, sourceText })
+  const first = await talk('al final mejor embalo el jueves', wirePlan([task('emb', JUE, 'mejor embalo el jueves')]), { tasks })
+  assert.deepEqual([first.calls, first.actions.map(action => [action.type, action.id, action.updates.date])], [1, [['edit_task', 'emb', JUE]]])
+  const both = await talk('lo de la cuenta de la luz lo hago mañana y el embalaje el jueves', wirePlan([task('luz', MAN, 'lo de la cuenta de la luz lo hago mañana'), task('emb', JUE, 'el embalaje el jueves')]), { tasks })
+  assert.deepEqual(both.actions.map(action => [action.id, action.updates.date]), [['luz', MAN], ['emb', JUE]])
+  // «Llamé a Juan» no es «Llamar al banco»: el verbo solo basta cuando el nombre es ese verbo y nada más.
+  const other = await talk('completa lo de llamar a Juan', wirePlan([wireAction({ type: 'complete_task', title: '', targetTaskId: 'banco', sourceText: 'completa lo de llamar a Juan' })]), { tasks: [{ id: 'banco', label: 'Contactar al banco', done: false }] })
+  assert.equal(all(other).length, 0)
+})
+
+test('«parto con el boceto ahora» cuenta lo que va a hacer: no lo anota otra vez', async () => {
+  const tasks = [{ id: 'boceto', label: 'Enviar boceto a Diego', done: false, date: MAN }], text = 'ya bacán, parto con el boceto ahora'
+  const history = [['user', 'me lo dejas como prioridad?'], ['assistant', 'Actualicé «Enviar boceto a Diego».']]
+  const out = await talk(text, wirePlan([event('Enviar boceto a Diego', HOY, '17:07', 'parto con el boceto ahora')]), { tasks, history })
+  assert.deepEqual([all(out).length, told(out)], [0, 'Dale. Cuando termines, dime y marco «Enviar boceto a Diego».'])
+  // Si pide que se lo anote, sí.
+  const asked = await talk('anótame a las 6 enviar el boceto, parto ahora con otra cosa', wirePlan([event('Enviar el boceto', HOY, '18:00', 'anótame a las 6 enviar el boceto')]), { history: [] })
+  assert.deepEqual(all(asked).map(action => action.event.time), ['6:00 PM'])
 })

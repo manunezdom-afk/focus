@@ -225,9 +225,22 @@ const planRequest = new RegExp(`\\b${planVerb}\\s+(?:bien\\s+)?(?:(?:el|la|lo|lo
  */
 export const asksPlan = text => norm(text).split(/[.!?¿¡;\n]|,(?!\d)/).some(part => planRequest.test(part) && !/\b(?:tengo que|debo|recuerd\w*|acuerd\w*|anota\w*|no (?:quiero|me))\b/.test(part.split(planRequest)[0]))
 const blocksRequest = /\b(?:dej|pon|arm|ha[czg]|agend|reserv|separ|bloque|met|cre|propon|dam|dar|necesit|quier|organi[zc]|repart|distribu)\w*\b.{0,30}\b(?:bloques|bloquecitos|ratos|ratitos|espacios|huecos)\b/
+// «Antes de la prueba del jueves a las 10»: esa hora es de la prueba y no de los bloques.
+const theirGoal = /\bantes del? .*$|\bpara (?:el|la|los|las|mi|mis|un|una) (?:prueba|examen|control|certamen|solemne|entrega|presentacion|exposicion|disertacion|defensa|entrevista|reunion)\b.*$/
 /** «¿Me dejas bloques para hoy y mañana?»: las horas las propone Focus. «Déjame bloques a las 5 y a las 7» ya las trae. */
-export const asksBlocks = text => norm(text).split(/[.!?¿¡;\n]|,(?!\d)/).some(part => blocksRequest.test(part) && !clockMentions(part).length && !/\b(?:no (?:quiero|me|necesito)|borr\w*|elimin\w*|quit\w*|sac\w*|tengo)\b/.test(part))
+export const asksBlocks = text => norm(text).split(/[.!?¿¡;\n]|,(?!\d)/).some(part => blocksRequest.test(part) && !clockMentions(part.replace(theirGoal, ' ')).length && !/\b(?:no (?:quiero|me|necesito)|borr\w*|elimin\w*|quit\w*|sac\w*|tengo)\b/.test(part))
 export const NOVA_BLOCKS = ' Pide bloques de tiempo: elige tú las horas entre los huecos de freeSlots (una hora cada uno si no dijo cuánto, en los días que nombró) y propónselos: mode=proposal con un create_event por bloque. No le preguntes cuánto ni a qué hora: lo ajusta al verlos.'
+const bigDay = /\b(?:me (?:cambio|mudo|caso|voy de viaje)|nos (?:cambiamos|mudamos|casamos)|mudanza|viaj[oe]|cambio de (?:casa|depa\w*)|matrimonio|cumple\w*|fiesta|asado|bautizo|evento|feria|presentacion|entrega|exposicion|paseo|campamento)\b/
+const theDay = /\b(?:(?:este|el|proximo) (?:proximo )?(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)|el \d{1,2}|pasado manana|(?:este|el) (?:finde|fin de semana)|en \w+ dias|(?:la )?(?:proxima semana|semana que viene))\b/
+/** «Me cambio el sábado y tengo que embalar, pedir el flete y avisarle al conserje»: eso va antes, y la IA lo dejaba todo para el sábado. */
+export function preparesFor(text) {
+  const value = norm(text), list = value.match(/\b(?:necesito|tengo que|tenemos que|hay que|me falta\w*|quiero|debo)\b(.*)$/s)?.[1] || ''
+  // «Hacer la maleta» y «dejar las llaves» son cosas; «ordenar todo», «hacer una fiesta» o «ir al matrimonio», el día mismo.
+  const things = [...list.matchAll(/\b([a-z]{3,}(?:ar|er|ir)(?:l[eoa]s?|me)?)\b(?=(.{0,24}))/g)].filter(([, verb, rest]) => !/^(?:poder|estar|tener|ayer|lugar|mujer|celular|militar|familiar|escolar|querer|deber)$/.test(verb)
+    && !(/^(?:hacer|dejar|preparar|ordenar|organizar|planear|planificar)$/.test(verb) && !/^ (?:la|el|las|los|mi|mis|una?|unos|unas) /.test(rest)) && !bigDay.test(rest.split(/,| y /)[0]))
+  return bigDay.test(value) && theDay.test(value) && !clockMentions(list).length && things.length >= 2 && !/[?¿].*\b(?:que|cuando|cual)\b/.test(value)
+}
+export const NOVA_PREPARES = ' Lo que enumera es para llegar listo a ese día: va ANTES, no ese mismo día. Repártelo en los días que quedan hasta la víspera, primero lo que depende de otras personas (pedir, avisar, reservar, comprar), y deja sin fecha solo lo que dijo que puede esperar. mode=proposal, con un create_task por cosa y su dateISO.'
 /** «Hazme un plan con fechas», «¿me armas el plan?»: también un plan, aunque no nombre el día ni la semana. */
 export const wantsPlan = text => asksPlan(text) || norm(text).split(/[.!?¿¡;\n]|,(?!\d)/).some(part => /\b(?:haz(?:me|nos)?|hac(?:er|erme|es)|arm(?:a|ame|as|ar|arme)|prepar(?:a|ame|as|ar|arme)|dame|necesito|quiero|propon(?:me|es)?|crea(?:me|r|s)?)\b.{0,30}\bplan(?:es)?\b/.test(part) && !/\bno (?:quiero|me|necesito)\b/.test(part))
 /** «Organízame la semana: tengo que estudiar y comprar un regalo»: pide el plan y ya dice qué va en él. */
