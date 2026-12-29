@@ -6,7 +6,7 @@ import { boundNovaInput, looseTokens, novaInputUpperBound, paidAICallsEnabled } 
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
 import { NOVA_BLOCKS, NOVA_PREPARES, preparesFor, acceptedAdvice, takenHours, addsToPlan, asksBlocks, daysAhead, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
 import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_COMPLEX, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_LOCATED, NOVA_PLACE, NOVA_TAKES, NOVA_WEATHER, NOVA_WHERE, NOVA_THAT_IS_ALL, NOVA_TOLD, closedNote, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
-import { clockMentions } from './novaCaptureEvidence.js'
+import { clockMentions, saysClock } from './novaCaptureEvidence.js'
 import { gettingToKnow, knowMeNote, tellsHome } from './knowMe.js'
 import { countryName, countryOf, datesContext, saturdays, seasonOf, specialDates } from './specialDates.js'
 import { followUpNote, followUpSubject } from './novaFollowUp.js'
@@ -14,6 +14,7 @@ import { isPhoto, PHOTO_NOTE } from './photoNote.js'
 import { asksWeather, placeNamed, weatherContext } from './weather.js'
 import { DEFAULT_NOVA_PERSONALITY, buildPersonalityBlock, normalizeNovaPersonality } from './personality.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
+import { aboutThenNote, onceNote } from './trueText.js'
 import { connectedContext, connectedNote } from './novaConnected.js'
 import { pastContext, pastNote } from './novaPast.js'
 import { followNote } from './topics.js'
@@ -41,7 +42,7 @@ import { arrivalNote } from './arrival.js'
 import { choresNote } from './choresAsk.js'
 import { guideNote } from './guideAsk.js'
 import { alertsNote, alertsTold } from './alertsAsk.js'
-import { activePendingProposal } from './novaPendingProposal.js'
+import { activePendingProposal, laterNote, pendingChanges, pendingClockMinutes, pendingProposalSchedules, readjusts } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
@@ -209,10 +210,10 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (body.places && !building && placeNote(body.message, live) || (body.sessions && !building ? sessionNote(body.message, known, live) : ''))
       + (route.complex ? NOVA_COMPLEX : '')
       + (isLate ? lateNote(body.message, live) : photo || building || body.pendingProposal || body.pendingReview ? '' : lateForOneNote(body.message) + arrivalNote(body.message) + (planningNow || knowing ? '' : choresNote(body.message) + hourLaterNote(body.message, live)))
-      + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext) + noticeNote(intent, body.events) + littleBeforeNote(body.message) + weekNote(body.message, live, dateContext.todayISO) + dayNote(body.message, { ...body, history: live }, dateContext) + doneNote(body.message, body.doneEvents, dateContext) + recalledNote(body.recalled, body.message, dateContext) + thisOneNote(body.message, body.events, dateContext.todayISO) + (missingNote(body.message, body.events, body.tasks) || otherDayNote(body.message, body.events, body.tasks, dateContext)) + fixesPlan
+      + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext) + noticeNote(intent, body.events) + littleBeforeNote(body.message) + aboutThenNote(body.message) + onceNote(body.message, body, dateContext) + weekNote(body.message, live, dateContext.todayISO) + dayNote(body.message, { ...body, history: live }, dateContext) + doneNote(body.message, body.doneEvents, dateContext) + recalledNote(body.recalled, body.message, dateContext) + thisOneNote(body.message, body.events, dateContext.todayISO) + (missingNote(body.message, body.events, body.tasks) || otherDayNote(body.message, body.events, body.tasks, dateContext)) + fixesPlan
         + (yesNote(body.accepts) || movedNote(movedAlready(body.message, live, body.events)) || lapsedNote(body.message, body, dateContext, live) || (following || acceptedAdvice(body.message, live) ? '' : offerNote(body.message, live) || nowNote(body.message, body, dateContext, live))))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
-      + (body.part ? partNote(body.part) : '') + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '') + (photo ? '' : lastNightNote(body, dateContext))
+      + (body.part ? partNote(body.part) : body.pendingProposal ? laterNote(body.message) : '') + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '') + (photo ? '' : lastNightNote(body, dateContext))
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE + (takenHours(body.message, live) ? NOVA_TAKES : '') : '')
   // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.
@@ -288,8 +289,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
   // «Dale, pero solo lo del café»: lo que eligió es desde ahora la propuesta en pantalla. «Descarta eso y agéndame el
   // dentista» empieza de nuevo. La web solo acepta cambios en una propuesta que puede ajustar.
   const openID = arrived.pendingReview?.id || arrived.pendingProposal?.id || null, replaceable = !!openID && !!(arrived.iosBuild || arrived.pendingProposal)
-  const choice = replaceable && arrived.pendingReview ? partOfReview(arrived.message, arrived.pendingReview.actionLabels) : null, fresh = replaceable && !choice ? startsOver(arrived.message, arrived.history) : null
-  const received = choice ? { ...arrived, ...keepsPart(arrived, choice) } : fresh ? { ...arrived, message: fresh, pendingReview: null, pendingProposal: null } : arrived
+  const choice = replaceable && arrived.pendingReview ? partOfReview(arrived.message, arrived.pendingReview.actionLabels, dateContext) : null, fresh = replaceable && !choice ? startsOver(arrived.message, arrived.history) : null
+  const received = choice ? { ...arrived, ...keepsPart(arrived, choice, dateContext) } : fresh ? { ...arrived, message: fresh, pendingReview: null, pendingProposal: null } : arrived
   const alerted = acceptedAlert(received), before = { ...received, history: settleOldDays(asSaidAtNight([...received.history, ...alerted], dateContext.tz), dateContext) }
   // «Sí» a «¿Te lo paso al miércoles?» es lo mismo que pedirlo.
   // «Mañana» a «si es mañana a las 09:30, dímelo y lo cambio», también: se lee el mensaje como lo escribió, antes de pasar «mañana» a «hoy».
@@ -412,9 +413,17 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
       else if (body.part && payload.actions?.length && payload.mode === 'chat_with_action') payload = { ...payload, mode: 'proposal' }
       // Los bloques que ya están en la propuesta abierta no se piden de nuevo: al
       // contestar se juntan con lo que esta persona acaba de agregar.
-      if (body.pendingProposal && payload.actions?.length > 1 && !activePendingProposal(body.message, body.pendingProposal, body.events)) {
+      if (body.pendingProposal && payload.actions?.length > 1 && !activePendingProposal(body.message, body.pendingProposal, body.events) && !readjusts(body.message, body.pendingProposal, payload, body.events)) {
         const waiting = new Set([...body.pendingProposal.actions.map(action => action.event?.title), ...(body.pendingProposal.tasks || [])].filter(Boolean).map(normalize))
-        const added = payload.actions.filter(action => !waiting.has(normalize(action.title)) || !/^create_/.test(action.type))
+        // «Aplica los bloques, con el de mate del jueves a las 18»: ese cambió, y es lo que pidió. Se botaba con los demás.
+        const changed = action => {
+          const own = pendingProposalSchedules(body.pendingProposal, body.events).filter(block => normalize(block.title) === normalize(action.title)), there = own.filter(block => block.date === action.dateISO)
+          if (!own.length || !action.dateISO || !action.time) return false
+          const same = there.find(block => pendingClockMinutes(block.time) === pendingClockMinutes(action.time))
+          return same ? action.durationMinutes > 0 && same.duration > 0 && action.durationMinutes !== same.duration && pendingChanges(body.message).duration
+            : saysClock(body.message, action.time) || !there.length && namesDay(body.message, action.dateISO, dateContext)
+        }
+        const added = payload.actions.filter(action => !waiting.has(normalize(action.title)) || !/^create_/.test(action.type) || changed(action))
         if (added.length) payload = { ...payload, actions: added }
       }
       const turns = body.pendingProposal || body.pendingReview || route.building ? null : splitConversation(body.history, body.clientNow).live

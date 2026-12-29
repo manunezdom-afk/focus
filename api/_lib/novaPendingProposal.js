@@ -1,4 +1,5 @@
 import { NOVA_MAX_ACTIONS, REQUEST_LENGTH } from './novaPendingReview.js'
+import { clockMentions, clockRanges } from './novaCaptureEvidence.js'
 // Draft calendar blocks are data awaiting review. They are never merged into
 // saved events and cannot supply authority for execution or destructive work.
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -75,7 +76,9 @@ export function daysOff(message) {
 export function pendingChanges(message) {
   const current = norm(message)
   return { day: new RegExp(`(?<!\\b(?:la|esta)\\s)\\b${dayName}\\b`).test(current),
-    duration: /\b(?:\d{1,3}|un|una|dos|tres|cuatro|cinco|seis|media|quince|treinta|cuarenta|cincuenta)\s+(?:horas?|minutos?|min|hrs?)\b(?!\s+(?:mas\s+tarde|mas\s+temprano|antes|despues))/.test(current) }
+    duration: /\b(?:\d{1,3}|un|una|dos|tres|cuatro|cinco|seis|media|quince|treinta|cuarenta|cincuenta)\s+(?:horas?|minutos?|min|hrs?)\b(?!\s+(?:mas\s+tarde|mas\s+temprano|antes|despues))/.test(current)
+      // «El primero de hora y media», «más cortos», «que sean de 6 a 7 y media».
+      || /\bhoras? y (?:media|cuarto)\b(?! (?:mas (?:tarde|temprano)|antes|despues))|\bmas (?:cort|larg)[oa]s?\b|\b(?:el doble|la mitad)\b/.test(current) || clockRanges(current).length > 0 }
 }
 export function activePendingProposal(message, raw, events = []) {
   const pending = sanitizePendingProposal(raw, events)
@@ -109,13 +112,129 @@ export function pendingProposalSchedules(pending, events = []) {
   })
 }
 
+const weekdayOf = date => ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'][new Date(`${date}T12:00:00Z`).getUTCDay()]
+const another = /\b(?:otr[oa]s?|adicional(?:es)?|un[oa]s? mas|mas (?:bloques?|sesion(?:es)?|clases?|veces))\b/
+/**
+ * Llega el cambio de una parte de la propuesta: «el de mate del jueves a las 18» corre ese bloque, y los otros dos de mate
+ * no se tocan. Dice, bloque por bloque, cuál de los cambios lo reemplaza; null si sigue como estaba.
+ */
+export function replacedBy(blocks, changes, message = '', context = {}) {
+  const near = { [context?.todayISO]: 'hoy', [context?.tomorrow]: 'manana' }, saysDay = date => new RegExp(`\\b(?:${weekdayOf(date)}s?${near[date] ? `|${near[date]}` : ''})\\b`).test(said.replace(/\b(?:la|esta) manana\b/g, ' '))
+  const by = blocks.map(() => null), said = norm(message), name = item => item.id ? `#${item.id}` : norm(item.title)
+  const waiting = change => blocks.map((block, index) => ({ block, index })).filter(({ block, index }) => by[index] === null && name(block) === name(change))
+  const clock = item => pendingClockMinutes(item.time) ?? 0
+  // Primero los que quedan iguales y los del mismo día; después, los que se corrieron a otro.
+  const passes = [
+    (change, open) => open.find(({ block }) => block.date === change.date && clock(block) === clock(change)),
+    (change, open) => open.filter(({ block }) => block.id || block.date === change.date).sort((a, b) => Math.abs(clock(a.block) - clock(change)) - Math.abs(clock(b.block) - clock(change)))[0],
+    (change, open) => {
+      const named = open.filter(({ block }) => saysDay(block.date))
+      // «Agrega otro el viernes» suma uno: no corre los que ya estaban.
+      if (!named.length && another.test(said)) return null
+      return named[0] || open.sort((a, b) => Math.abs(Date.parse(a.block.date) - Date.parse(change.date)) - Math.abs(Date.parse(b.block.date) - Date.parse(change.date)))[0]
+    }]
+  const done = new Set()
+  for (const pass of passes) changes.forEach((change, at) => {
+    if (done.has(at)) return
+    const open = waiting(change), found = open.length ? pass(change, open) : null
+    if (found) { by[found.index] = at; done.add(at) }
+  })
+  return by
+}
+/** «El del jueves más tarde», sin decir a qué hora: la elige Focus, como las demás del plan. A veces la IA lo sacaba, o preguntaba. */
+export const laterNote = message => { const said = norm(message), way = said.match(/\bmas (tarde|temprano)\b/)?.[1]
+  return way && said.length <= 90 && !/[?¿]/.test(message) && !clockMentions(message).length ? ` «Más ${way}», sin decir la hora: elige tú una hora libre ese mismo día, ${way === 'tarde' ? 'una o dos horas después' : 'una o dos horas antes'} de la que tenía, y devuelve la propuesta entera con ese cambio. No preguntes la hora ni saques ese bloque.` : '' }
+/** «El del jueves», «los de mañana», «el del 2», «los del fin de semana»: si una fecha es de las que nombra. Null si no nombra ninguna. */
+export function daysMeant(text, context = {}) {
+  const tests = []
+  let said = norm(text).replace(/\b(?:(?:en|de|por) )?(?:la|esta) manana\b/g, ' ')
+  const take = (pattern, test) => { said = said.replace(pattern, (...found) => { tests.push(test(...found)); return ' ' }) }
+  take(/\bpasado manana\b/g, () => date => date === context?.dayAfter)
+  take(/\bmanana\b/g, () => date => date === context?.tomorrow)
+  take(/\bhoy\b/g, () => date => date === context?.todayISO)
+  take(/\b(?:fin(?:es)? de semana|findes?)\b/g, () => date => ['sabado', 'domingo'].includes(weekdayOf(date)))
+  take(/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)s?(?: (\d{1,2})\b(?!:))?/g, (_, name, number) => date => weekdayOf(date) === name && (!number || Number(date.slice(8)) === Number(number)))
+  take(/\b(?:el|del) (?:dia )?(\d{1,2})\b(?!\s*(?::|am\b|pm\b|hrs?\b|horas?\b|min|de la ))/g, (_, number) => date => Number(date.slice(8)) === Number(number))
+  return tests.length ? date => !!date && tests.some(test => test(date)) : null
+}
+const wordsOf = title => norm(title).match(/[a-z0-9ñ]{4,}/g) || []
+/** Los bloques que nombra: por su nombre, aunque lo abrevie («los de mate»), por su día («el del jueves») o por los dos. */
+function pointedBlocks(blocks, message, context) {
+  const said = wordsOf(message), titles = [...new Set(blocks.map(block => norm(block.title)))]
+  const own = title => { const rest = new Set(titles.filter(other => other !== title).flatMap(wordsOf)), words = wordsOf(title).filter(word => !rest.has(word)); return words.length ? words : wordsOf(title) }
+  const called = titles.length < 2 ? [] : titles.filter(title => own(title).some(word => said.some(other => word.startsWith(other) || other.startsWith(word.slice(0, Math.max(4, word.length - 2)))))), on = daysMeant(message, context)
+  if (!called.length && !on) return []
+  return blocks.filter(block => (!called.length || called.includes(norm(block.title))) && (!on || on(block.date)))
+}
+const adds = /\b(?:agreg\w*|anad\w*|sum\w*|pon(?:er|le|les|me|lo|la)?|anot\w*|inclu\w*|met\w*|tambien|ademas|avis\w*|recuerd\w*|recordator\w*|acuerd\w*|despiert\w*|alarma|agend\w*)\b/
+const ONLY = /\b(?:solo|solamente|unicamente|nomas|no mas|nada mas)\b/, DROPS = /\b(?:quit\w*|sac(?:a|as|o|ar|ame|alo|ala|alos|alas)|elimin\w*|borr\w*|sin|menos|excepto|salvo|ya no|tampoco|a?fuera|sobran?|no (?:va|van|puedo|podre|quiero|voy|necesito|alcanzo|tengo|corre|corresponde|cuenta|hay|habra|hace falta|se puede|me (?:sirve|acomoda|tinca|da|queda|conviene)|l[oa]s? (?:quiero|necesito|hagas?|pongas?|dejes?|voy)))\b/
+const CLAUSES = /[.,;:()\n]+|\b(?:pero|aunque)\b|\by (?=(?:no|sin|lo demas|el resto|l[oa]s demas|(?:quit|sac|saqu|elimin|borr|dej|pas|muev|mov|cambi|pon|agreg|sum|haz|corr|adelant|atras)[a-z]*)\b)/
+const MOVES = /\b(?:pas[ae]|muev|mov|cambi|corr|adelant|atras|dej|pon|reparte)\w*|\bmas (?:tarde|temprano|cort|larg)|\b(?:antes|despues|mejor|hora|igual)\b|[?¿]/
+/**
+ * Los bloques que la persona pidió sacar, leídos frase por frase. «El viernes descanso» tampoco los pide de otra forma: habla de
+ * ese día y no dice ninguna hora ni adónde pasarlo. Vacío si no pide sacar ninguno, o no dice cuál.
+ */
+export function wantedOut(blocks, message, context) {
+  const wanted = new Set()
+  for (const clause of norm(message).split(CLAUSES).filter(Boolean)) {
+    const drops = DROPS.test(clause), named = drops || ONLY.test(clause) ? pointedBlocks(blocks, clause, context) : []
+    if (named.length) for (const block of blocks) if (named.includes(block) === drops) wanted.add(block)
+  }
+  const said = norm(message)
+  if (!wanted.size && !MOVES.test(said) && !adds.test(said) && !clockMentions(said).length && !pendingChanges(said).duration) for (const block of pointedBlocks(blocks, message, context)) wanted.add(block)
+  return wanted.size < blocks.length ? wanted : new Set()
+}
+/** «Saca el de mate del jueves», «deja solo los de mate», «pasa el del sábado a las 10 y saca el del domingo»: falta exactamente lo que pidió sacar. */
+function trimsRight(before, after, message, context) {
+  const by = replacedBy(before, after, message, context), gone = before.filter((_, index) => by[index] === null), asked = pendingChanges(message)
+  if (!gone.length || gone.length === before.length || new Set(by.filter(at => at !== null)).size !== after.length) return false
+  if (before.some((block, index) => by[index] !== null && (block.duration !== after[by[index]].duration && !asked.duration || block.date !== after[by[index]].date && !asked.day))) return false
+  const wanted = wantedOut(before, message, context)
+  return wanted.size === gone.length && gone.every(block => wanted.has(block))
+}
+export const trims = /\b(?:quit\w*|sac(?:a|as|o|ar|ame|alo|ala|alos|alas|aria)|elimin\w*|borr\w*|sin|menos|excepto|salvo|solo|solamente|unicamente|nomas|nada mas|cancel\w*|descart\w*|olvid\w*|ya no|tampoco|a?fuera|sobran?|no (?:va|van|puedo|podre|quiero|voy|necesito|alcanzo|tengo|corre|corresponde|cuenta|hay|habra|hace falta|se puede|me (?:sirve|acomoda|tinca|da|queda|conviene)|l[oa]s? (?:quiero|necesito|hagas?|pongas?|dejes?|voy))|en (?:vez|lugar) de|reemplaz\w*|junt\w*)\b/
+const removes = /\b(?:quit|saqu|sac|elimin|retir|descart)\w*|\bdej\w+ fuera\b|\bqueda\w* fuera\b/
+/**
+ * Los bloques que la IA no repitió al ajustar otro: siguen en la propuesta. Si pidió sacar uno, falta solo ese. Si pidió menos
+ * sin decir cuáles, o la IA cuenta que sacó algo (`told`), decide la IA.
+ */
+export function leftOut(blocks, changes, message = '', context = {}, told = '') {
+  if (daysOff(message).length) return []
+  const by = replacedBy(blocks, changes, message, context), name = item => item.id ? `#${item.id}` : norm(item.title), out = wantedOut(blocks, message, context)
+  if (out.size) return blocks.map((block, index) => index).filter(index => by[index] === null && !out.has(blocks[index]))
+  if (trims.test(norm(message)) || removes.test(norm(told))) return []
+  // «Haz los de mate de 45 minutos»: los de biología ni los nombra, y siguen igual. Los de mate los reparte la IA.
+  if (pendingChanges(message).duration) return blocks.map((block, index) => index).filter(index => !changes.some(change => name(change) === name(blocks[index])))
+  const total = (list, key) => list.filter(item => name(item) === key).reduce((sum, item) => sum + (item.duration || 0), 0)
+  // Dos bloques juntados en uno más largo suman lo mismo: no falta ninguno.
+  return blocks.map((block, index) => index).filter(index => by[index] === null && !(blocks[index].duration > 0 && total(changes, name(blocks[index])) >= total(blocks, name(blocks[index]))))
+}
+
+/**
+ * La IA leyó la propuesta abierta y la devolvió con cambios («haz los de mate de 45 minutos», «deja solo los del finde»): es un
+ * ajuste aunque no lo diga con las palabras de `activePendingProposal`. Antes se leía como algo nuevo y se preguntaba la hora,
+ * que estaba en pantalla. Si dice una hora, ya se sabe cuál cambió.
+ */
+export function readjusts(message, raw, plan, events = []) {
+  const said = norm(message), pending = raw && plan?.mode === 'proposal' && !plan.needsClarification ? sanitizePendingProposal(raw, events) : null
+  if (!pending || /\b(?:otra cosa|nuevo tema|olvida|guarda|aplica|confirmo|recuerda que|aprende que)\b/.test(said)) return null
+  const open = new Set(pending.actions.map(action => norm(action.event?.title)).filter(Boolean)), made = (plan.actions || []).filter(action => /^create_/.test(action?.type || ''))
+  const again = made.filter(action => open.has(norm(action.title)) && action.dateISO && action.time)
+  if (!again.length || again.length < (plan.actions || []).length && !adds.test(said)) return null
+  return trims.test(said) || pendingChanges(message).duration || !clockMentions(message).length ? pending : null
+}
+
 // A refinement replaces the entire pending calendar batch. Do not silently
 // drop a block, add a new objective, convert an edit into a duplicate, or alter
 // allocations while satisfying a new cutoff. Unsupported changes ask again.
-export function pendingReplacementIssues(pending, actions, events = [], asked = { day: false, duration: false }, message = '') {
+export function pendingReplacementIssues(pending, actions, events = [], asked = { day: false, duration: false }, message = '', context = {}) {
   if (actions.some(action => !['add_event', 'edit_event'].includes(action.type))) return ['pending_proposal_non_calendar_action']
   const expected = pendingProposalSchedules(pending, events)
   const actual = pendingProposalSchedules({ actions }, events)
+  if (trimsRight(expected, actual, message, context)) return []
+  // Pidió sacar ese, y volvió igual: no lo sacó.
+  const out = wantedOut(expected, message, context)
+  if (out.size && actual.some(other => [...out].some(block => !block.id && norm(block.title) === norm(other.title) && block.date === other.date && pendingClockMinutes(block.time) === pendingClockMinutes(other.time)))) return ['pending_proposal_incomplete_replacement']
   const totals = schedules => {
     const groups = new Map()
     for (const block of schedules) {
@@ -128,11 +247,18 @@ export function pendingReplacementIssues(pending, actions, events = [], asked = 
     return groups
   }
   const before = totals(expected), after = totals(actual), said = norm(message)
+  // «Mañana más temprano», y el de hoy aparece mañana: nadie pidió correr ese. Con «pásalo» o «al jueves», sí.
+  if (asked.day && !/\b(?:pas[ae]\w*|muev\w*|mov\w*|cambi\w*|corr\w*|llev\w*|dej\w*|pon\w*|reparte\w*|junt\w*|mejor|al|para|pa|en vez|no)\b/.test(said)) {
+    const by = replacedBy(expected, actual, message, context)
+    if (expected.some((block, index) => by[index] !== null && block.date !== actual[by[index]].date && expected.some(other => other.date === actual[by[index]].date))) return ['pending_proposal_date_changed']
+  }
   // «Saca el baño»: lo que pidió sacar no tiene que volver.
   if (/\b(?:quita|saca|elimina|borra|sin|menos|excepto)\w*\b/.test(said)) for (const key of [...before.keys()]) {
     if (!after.has(key) && after.size && key.split(/[:\s]+/).slice(1).some(word => word.length > 3 && said.includes(word))) before.delete(key)
   }
-  if (before.size !== after.size || [...before.keys()].some(key => !after.has(key))) return ['pending_proposal_incomplete_replacement']
+  // «…y agrega un recordatorio el domingo»: lo nuevo va junto con lo que ya estaba.
+  const extra = [...after.keys()].some(key => !before.has(key)) && !adds.test(said)
+  if (extra || [...before.keys()].some(key => !after.has(key))) return ['pending_proposal_incomplete_replacement']
   if (!asked.duration && [...before].some(([key, value]) => value.duration !== after.get(key).duration ||
       (key.startsWith('edit:') || value.duration === 0) && value.count !== after.get(key).count)) return ['pending_proposal_duration_changed']
   if (!asked.day && [...before].some(([key, value]) => value.dates.size !== after.get(key).dates.size ||

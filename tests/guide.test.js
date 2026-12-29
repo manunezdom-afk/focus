@@ -30,6 +30,7 @@ const QUESTIONS = {
   'no me suena la alarma': /Que suene como alarma/,
   '¿Cómo borro una actividad que ya no quiero?': /Eliminar/,
   '¿cómo hago que una clase se repita todas las semanas?': /Repetir/,
+  'si algo se repite, ¿cómo lo borro?': /Eliminar este y los que siguen/,
   '¿Dónde veo lo que sabes de mí?': /Lo que sabe de ti/,
   '¿Dónde pongo mis metas?': /Tus metas/,
   '¿cómo borro mi cuenta?': /Eliminar cuenta/,
@@ -116,7 +117,7 @@ test('los nombres entre «» son los que se leen en la app', () => {
   const files = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(new URL(`${entry.name}/`, directory)) : entry.name.endsWith('.swift') ? [new URL(entry.name, directory)] : [])
   const app = files(new URL('../ios-native/Focus/', import.meta.url)).map(file => readFileSync(file, 'utf8')).join('\n')
   // Del propio iPhone, o ejemplos de lo que la persona puede decir.
-  const others = new Set(['+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'ya llamé al banco', 'yoga todos los martes a las 7', 'de 10 de la noche a 4 de la mañana', 'me pides algo, lo busco y te aviso', '¿cuándo fue la última vez que…?'])
+  const others = new Set(['+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'ya llamé al banco', 'yoga todos los martes a las 7', 'quita el yoga de los martes', 'de 10 de la noche a 4 de la mañana', 'me pides algo, lo busco y te aviso', '¿cuándo fue la última vez que…?'])
   const names = new Set(Object.keys(QUESTIONS).concat('¿cuándo es el cumpleaños de Ana y dónde lo veo?', '¿cómo te digo un lugar?', '¿cómo te pido vacaciones?', '¿cómo hago una sesión de foco?', '¿dónde veo la privacidad?', '¿dónde veo las novedades?', '¿dónde veo la agenda?', '¿cómo hago para que hables más formal?')
     .flatMap(message => guideFor(message, BUILD)).flatMap(line => [...line.matchAll(/«([^»]+)»/g)].map(match => match[1])))
   assert.ok(names.size > 40, String(names.size))

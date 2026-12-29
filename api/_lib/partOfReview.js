@@ -3,7 +3,8 @@
 // como una propuesta nueva que reemplaza a la abierta. Antes le preguntaba «¿quieres aplicar o descartar?» una y otra vez.
 import { clockMentions, explicitClockEvidence } from './novaCaptureEvidence.js'
 import { draftsFromLabels, labelKey, proposalFromReview } from './novaPendingReview.js'
-import { sanitizePendingProposal } from './novaPendingProposal.js'
+import { daysMeant, sanitizePendingProposal } from './novaPendingProposal.js'
+import { dayWords } from './pointedAt.js'
 import { answeredTo } from './lastSaid.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
@@ -39,6 +40,7 @@ export function startsOver(message, history = []) {
   return index >= 0 && restarts(history[index].content) ? String(message) : null
 }
 
+const choosing = /\b(?:(?:primer|segund|tercer|cuart|ultim)[oa]?s?|dos|tres|2|3|el|la|lo|las|los|un[oa]?|es[aeo]|est[aeo]|y|de|a|con|si|ya|ok|dale|bueno|mejor|quiero|prefiero|me quedo|qued\w*|aplic\w*|agend\w*|guard\w*|confirm\w*|anot\w*|agreg\w*|haz|nomas|no mas|nada mas|por ?favor|porfa|gracias|opcion|parte|line\w*|propuesta|cambios?)\b|\W+/g
 const ordinals = [/\b(?:el|la|lo) primer[oa]?\b/, /\b(?:el|la|lo) segund[oa]\b/, /\b(?:el|la|lo) tercer[oa]?\b/, /\b(?:el|la|lo) cuart[oa]\b/]
 /** Qué líneas nombra este trozo, y dónde. */
 function namedIn(clause, items) {
@@ -49,40 +51,62 @@ function namedIn(clause, items) {
     return hits.length ? [{ index, at: Math.min(...hits.map(hit => hit.index)), end: Math.max(...hits.map(hit => hit.index + hit[0].length)), item }] : []
   }).sort((a, b) => a.at - b.at)
 }
+const single = /\b(?:el|la|ese|esa|un|una)(?: (?!los\b|las\b)[a-z]+)?(?: (?:de|del|con))?(?: (?:el|la))?\s*$/
+/**
+ * «Saca el de matemáticas del jueves», y hay tres de matemáticas: solo el del jueves. Salían los tres. Si no dice cuál, o ese
+ * día no hay ninguno, devuelve null y lo lee la IA.
+ */
+function whichOnes(hits, clause, context) {
+  const byName = hits.filter(hit => !hit.ordinal), gone = new Set()
+  const groups = [...new Set(byName.map(hit => hit.item.name))].map(name => byName.filter(hit => hit.item.name === name)).sort((a, b) => a[0].at - b[0].at)
+  for (const [index, group] of groups.entries()) {
+    if (group.length < 2) continue
+    const own = clause.slice(group[0].at, groups[index + 1]?.[0].at), on = daysMeant(own, context) || (groups.length < 2 ? daysMeant(clause, context) : null), hour = clocks(own)
+    const chosen = on ? group.filter(hit => on(hit.item.date)) : group.filter(hit => hour.some(clock => hit.item.clocks.includes(clock)))
+    if (!chosen.length && (on || single.test(clause.slice(0, group[0].at)))) return null
+    if (chosen.length) for (const hit of group) if (!chosen.includes(hit)) gone.add(hit)
+  }
+  return hits.filter(hit => !gone.has(hit))
+}
 /** Lo que rodea al nombre lo deja fuera: «sin el pan», «no borres la clase», «el pan no», «la clase déjala como está». */
 function leaves(clause, { at, end, item }) {
   const before = clause.slice(0, at)
   return denied.test(before) || dropped.test(before) || item.kind === 'crear' && erased.test(before) || afterwards.test(clause.slice(end))
 }
 const clocks = text => clockMentions(text.replace(/\bl[oa]s (?:dos|tres|2|3) primer[oa]s\b|\bl[oa]s primer[oa]s (?:dos|tres|2|3)\b/g, ' ')).map(clock => clock % 720)
+const clocksOf = label => [...String(label).matchAll(/(\d{1,2}):(\d{2})/g)].map(match => (Number(match[1]) % 12 * 60 + Number(match[2])) % 720)
 /** Trae una hora distinta de la que tenía: «solo cambia el café a las 7» ajusta esa línea y no saca las demás. */
-const retimed = (clause, label) => { const had = [...String(label).matchAll(/(\d{1,2}):(\d{2})/g)].map(match => (Number(match[1]) % 12 * 60 + Number(match[2])) % 720); return clocks(clause).some(clock => !had.includes(clock)) }
+const retimed = (clause, label) => { const had = clocksOf(label).slice(0, 1); return clocks(clause).some(clock => !had.includes(clock)) }
 
 /** Con qué líneas se queda y cuáles deja fuera, o null si no está eligiendo una parte: ahí la lee la IA, como siempre. */
-export function partOfReview(message, labels = []) {
+export function partOfReview(message, labels = [], context = {}) {
   const over = restarts(message), said = norm(over || message).replace(/\bno (?:te |se te )?olvid\w+(?: de)?\b/g, ' ')
-  if (labels.length < 2 || said.length > 240 || /[?¿]/.test(said) || /\botr[oa] (?:hora|dia|fecha)\b(?!\W*$)|\bmas (?:tarde|temprano)\b/.test(said)) return null
+  if (labels.length < 2 || said.length > 240 || /[?¿]/.test(said) || /\botr[oa] (?:hora|dia|fecha)\b(?!\W*$)|\bmas (?:tarde|temprano)\b/.test(said)
+    // «Química primero y historia después»: pide otro orden, no dejar historia para otro día.
+    || /\bprimero\b.*\b(?:despues|luego)\b|\b(?:despues|luego)\b.*\bprimero\b|\bantes (?:que|de)\b|\bdespues de\b/.test(said)) return null
   const keys = labels.map(label => labelKey(label) || { kind: 'otro', name: norm(String(label).replace(/^[^:]{1,24}: /, '').split(' · ')[0]).replace(/[^a-z0-9ñ ]+/g, ' ') })
   const items = keys.map((key, index) => {
     const words = wordsOf(key.name), rest = new Set(keys.flatMap((other, place) => other.name === key.name ? [] : wordsOf(other.name))), own = words.filter(word => !rest.has(word))
-    return { ...key, own: own.length ? own : words }
+    return { ...key, own: own.length ? own : words, date: String(labels[index]).match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0] || null, clocks: clocksOf(labels[index]).slice(0, 1) }
   })
   const clauses = said.split(new RegExp(`[.,;:!()\\n]+|\\b(?:pero|aunque)\\b|\\b(?:y|ni) (?=(?:no|sin|lo demas|el resto|lo otro|l[oa]s demas|l[oa]s otr[oa]s|despues|luego|solo|tambien|${verb})\\b)`)).map(part => part.trim()).filter(Boolean)
   const kept = new Set(), left = new Set()
   let chooses = !!over, restOut = !!over, retimes = false, last = null
   for (const clause of clauses) {
-    const named = namedIn(clause, items)
+    const named = whichOnes(namedIn(clause, items), clause, context)
+    if (!named) return null
     let previous = null
     for (const hit of named) {
-      // «Sin yoga ni pan», «el café y el pan no»: van juntos.
-      const joined = previous && new RegExp(`^${article}? ?(?:y|e|o|ni)${article} ?$`).test(clause.slice(previous.end, hit.at)) && previous.out
+      // «Sin yoga ni pan», «el café y el pan no», «saca el de historia del sábado y el de química del jueves»: van juntos.
+      const between = previous ? clause.slice(previous.end, hit.at).replace(/ (?:de |del |el )?(?:hoy|pasado manana|manana|(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)s?(?: \d{1,2})?|fin de semana|finde|\d{1,2})\b/g, '') : ''
+      const joined = previous && new RegExp(`^${article}? ?(?:y|e|o|ni)${article} ?$`).test(between) && previous.out
       const out = leaves(clause, hit) || !!joined
       ;(out ? left : kept).add(hit.index); previous = last = { ...hit, out }
     }
     // «El café no me sirve a esa hora, pásalo a las 7», «yoga no, mejor pilates»: lo cambia, no lo saca.
     if (!named.length && last?.out && (clocks(clause).length || day.test(clause) && !others.test(clause) || /^(?:mejor|sino|prefiero|en vez|cambi\w*|que sea)\b/.test(clause))) return null
-    // «La primera», «aplica las dos primeras»: también es elegir.
-    if ((only.test(clause) || named.some(hit => hit.ordinal) && !/\b(?:muev|cambi|pas|corr|pon)\w*\b/.test(clause)) && named.some(hit => kept.has(hit.index))) { chooses = true; retimes ||= named.some(hit => retimed(clause, labels[hit.index])) }
+    // «La primera», «aplica las dos primeras»: también es elegir. «Que el primero sea a las 18» cambia ese, y no bota los demás.
+    if ((only.test(clause) || named.some(hit => hit.ordinal) && !clause.replace(choosing, ' ').trim()) && named.some(hit => kept.has(hit.index))) { chooses = true; retimes ||= named.some(hit => retimed(clause, labels[hit.index])) }
     if (others.test(clause) && refuses.test(clause) && !/\b(?:igual|tal cual|esta(?:n)? bien)\b/.test(clause)) restOut = true
     // «No borres nada todavía»: los borrados quedan fuera.
     if (!named.length && !others.test(clause) && /\bno (?:borr|elimin)\w*\b/.test(clause)) items.forEach((item, index) => { if (item.kind === 'eliminar') left.add(index) })
@@ -95,19 +119,25 @@ export function partOfReview(message, labels = []) {
 }
 const nameOf = label => String(label).match(/^(?:Crear|Crear tarea|Añadir tarea|Eliminar|Eliminar tarea|Completar|Volver a pendiente|Reabrir): (.+?)(?: · |$)|^Editar (.+?): |^Actualizar(?: tarea)?: (.+?)(?: · |$)/)?.slice(1).find(Boolean) || String(label)
 /** El pedido como si en pantalla estuviera solo lo que eligió. */
-export function keepsPart(body, part) {
+export function keepsPart(body, part, context = {}) {
   const { pendingReview, pendingProposal, events } = body, pick = list => list.filter((_, index) => part.keep.includes(index)), names = indexes => indexes.map(index => pendingReview.actionLabels[index])
   const review = { ...pendingReview, actionLabels: pick(pendingReview.actionLabels) }
   const proposal = pendingProposal?.actions.length === pendingReview.actionLabels.length ? { ...pendingProposal, actions: pick(pendingProposal.actions) } : sanitizePendingProposal(proposalFromReview(review), events)
-  return { pendingReview: review, pendingProposal: proposal, part: { kept: review.actionLabels.map(nameOf), left: names(part.left).map(nameOf), out: names(part.left) } }
+  // Con dos del mismo nombre, uno dentro y otro fuera, se dice de qué día es cada uno.
+  const kept = names(part.keep), left = names(part.left), day = label => { const date = String(label).match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0]; return date ? dayWords(date, context).replace(/^el /, 'l ').replace(/^(?!l )/, ' ') : '' }
+  const told = (list, others) => [...new Set(list.map(nameOf))].map(name => {
+    const own = list.filter(label => nameOf(label) === name)
+    return others.some(other => nameOf(other) === name) && own.every(day) ? `«${name.slice(0, 60)}» ${own.map(label => `de${day(label)}`).join(', ').replace(/, (?=[^,]*$)/, ' y ')}` : name
+  })
+  return { pendingReview: review, pendingProposal: proposal, part: { kept: kept.map(nameOf), left: left.map(nameOf), out: left, told: { kept: told(kept, left), left: told(left, kept) } } }
 }
-const quoted = names => { const list = [...new Set(names)].map(name => `«${String(name).slice(0, 60)}»`); return list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} y ${list.at(-1)}` }
+const quoted = names => { const list = [...new Set(names)].map(name => String(name).startsWith('«') ? String(name) : `«${String(name).slice(0, 60)}»`); return list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} y ${list.at(-1)}` }
 /** Lo que se lee encima de la propuesta nueva. */
 export const partText = (part, added = []) => {
-  const more = added.length ? `, y se suma ${quoted(added)}` : ''
-  return new Set(part.kept).size <= new Set(part.left).size || new Set(part.kept).size === 1 ? `Va solo ${quoted(part.kept)}${more}. Lo demás queda como está.` : `Sin ${quoted(part.left)}${more}. Lo demás sigue igual.`
+  const more = added.length ? `, y se suma ${quoted(added)}` : '', kept = part.told?.kept || part.kept, left = part.told?.left || part.left
+  return part.kept.length <= part.left.length || new Set(part.kept).size === 1 ? `Va solo ${quoted(kept)}${more}. Lo demás queda como está.` : `Sin ${quoted(left)}${more}. Lo demás sigue igual.`
 }
-export const partNote = part => ` De la propuesta se queda solo con lo que está en pendingReview; dejó fuera ${quoted(part.left)}: no lo repitas ni preguntes por eso. Responde mode=proposal con esas acciones completas (targetEventId o targetTaskId, día y hora), más lo nuevo que pida.`
+export const partNote = part => ` De la propuesta se queda solo con lo que está en pendingReview; dejó fuera ${quoted(part.told?.left || part.left)}: no lo repitas ni preguntes por eso. Responde mode=proposal con esas acciones completas (targetEventId o targetTaskId, día y hora), más lo nuevo que pida.`
 /** Las acciones de lo que eligió, sacadas de lo que se veía en pantalla. */
 export const partActions = (body, today) => body.pendingProposal && !body.pendingProposal.tasks?.length && body.pendingProposal.actions.length === body.pendingReview.actionLabels.length
   ? body.pendingProposal.actions.map(action => action.event ? { ...action, event: { section: 'evening', icon: 'event', ...action.event } } : action)
@@ -140,7 +170,11 @@ export function onlyPart(answer, body, today) {
   // El día y la hora que ya tenía su línea, salvo lo que ahora cambia.
   const lines = partActions(body, today) || [], whole = given.map(action => { const line = action.updates && lines.find(item => item.updates && same(item, action)); return line ? { ...action, updates: { ...line.updates, ...action.updates } } : action })
   const moved = whole.length ? null : retimeOnly(lines, body.message)
-  const actions = whole.length ? whole : moved || lines, question = moved ? null : newQuestion(answer)
+  // De lo que eligió, lo que la IA no repitió sigue ahí; si cambió uno de día, ese ya viene con su mismo nombre.
+  const key = action => action.id || norm(action.event?.title || action.task?.label), free = whole.filter(action => !lines.some(line => same(line, action))).map(key)
+  const lost = whole.length ? lines.filter(line => !whole.some(action => same(line, action))).filter(line => { const at = free.indexOf(key(line)); if (at >= 0) free.splice(at, 1); return at < 0 }) : []
+  const place = action => { const at = lines.findIndex(line => same(line, action)); return at < 0 ? lines.length : at }
+  const actions = whole.length ? lost.length ? [...whole, ...lost].sort((a, b) => place(a) - place(b)) : whole : moved || lines, question = moved || lost.length ? null : newQuestion(answer)
   if (!actions.length) return { ...answer, proposalDecision: undefined, actions: [], proposed_actions: [], execution_pending: false, mode: 'clarification', shouldAskUser: true, follow_up_question: null, reply: `No alcanzo a separar ${quoted(part.kept)} de lo demás. Descarta la propuesta y pídeme solo eso.` }
   const added = whole.filter(action => !lines.some(line => same(line, action))).map(action => action.event?.title || action.task?.label).filter(name => name && !part.kept.some(kept => norm(kept) === norm(name)))
   return proposes(answer, pendingReview.id, actions, [partText(part, added), question].filter(Boolean).join(' '))

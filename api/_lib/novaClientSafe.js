@@ -6,6 +6,8 @@ import { draftsFromLabels } from './novaPendingReview.js'
 import { NOVA_MAX_ACTIONS } from './novaPendingReview.js'
 import { isTopicKey } from './topics.js'
 import { isErrandKey } from './errandAsk.js'
+import { buildDateContext } from './dateContext.js'
+import { replacedBy, trims, wantedOut } from './novaPendingProposal.js'
 const fold = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const orphan = new Set(['jugar', 'comer', 'cenar', 'almorzar', 'dormir', 'salir', 'volver', 'estudiar', 'trabajar', 'leer', 'escribir',
   'llamar', 'comprar', 'pagar', 'responder', 'preparar', 'revisar', 'limpiar'])
@@ -42,6 +44,7 @@ const minutes = value => {
   const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i)
   return match ? (match[3] ? Number(match[1]) % 12 + (/pm/i.test(match[3]) ? 12 : 0) : Number(match[1])) * 60 + Number(match[2]) : null
 }
+const twelve = total => { const at = (total + 1440) % 1440, hour = Math.floor(at / 60); return `${hour % 12 || 12}:${String(at % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}` }
 /** El número de build de la app de iPhone que llama, o null si es otra cosa. */
 export const iosBuild = userAgent => Number(/^Focus\/(\d+)(?:\.\d+)* CFNetwork\//.exec(String(userAgent || ''))?.[1]) || null
 /**
@@ -110,7 +113,7 @@ export function clientText(raw, message, recap = false) {
  * Última parada antes de contestar. `pending` es la propuesta que la persona tiene
  * abierta: la app solo acepta cambios nuevos si vienen junto con ella.
  */
-export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null, events = [], tasks = [], quietApp = false, iosBuild = null } = {}) {
+export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null, events = [], tasks = [], quietApp = false, iosBuild = null, clientNow = null, clientTimezone = null } = {}) {
   if (body.proposalDecision) return body
   const recap = body.mode === 'chat_only'
   const received = [...body.actions || [], ...body.proposed_actions || []]
@@ -144,16 +147,34 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
     reply: 'Tienes una propuesta sin responder. Pulsa Aplicar o descártala, y seguimos con esto.' }
   const nameOf = action => action.event ? fold(action.event.title) : action.task ? `tarea ${fold(action.task.label)}` : action.id
   const named = new Set(actions.filter(action => action.event || action.task || action.id).map(nameOf))
-  const waiting = drafts.filter(action => !named.has(nameOf(action)))
+  // Los bloques sueltos se comparan uno por uno: «el de mate del jueves a las 18» corre ese, y los otros dos de mate se
+  // iban con él. Lo que se repite, las tareas y los cambios, por su nombre.
+  const single = action => action.type === 'add_event', fresh = actions.filter(single), blocks = drafts.filter(single), context = clientNow ? buildDateContext(clientNow, clientTimezone) : {}
+  const out = wantedOut(blocks.map(action => action.event), message, context), byName = !out.size && trims.test(fold(message))
+  const by = byName ? [] : replacedBy(blocks.map(action => action.event), fresh.map(action => action.event), message, context)
+  const others = new Set(actions.filter(action => !single(action) && (action.event || action.task || action.id)).map(nameOf))
+  const newer = draft => { const at = single(draft) ? by[blocks.indexOf(draft)] : null; return Number.isInteger(at) ? fresh[at] : null }
+  const waiting = drafts.filter(action => !newer(action) && !out.has(action.event) && !(single(action) && !byName ? others : named).has(nameOf(action)))
     .map(action => action.event ? { ...action, event: { section: 'evening', icon: 'event', ...action.event } } : action)
+  // El bloque que se corre dura lo mismo que antes.
+  const lasting = drafts.map(draft => [newer(draft), draft.event]).filter(([action, before]) => action && !action.event.endTime && before?.endTime && minutes(before.time) !== null && minutes(before.endTime) !== null)
+  const until = action => { const before = lasting.find(([other]) => other === action)?.[1]; return before ? twelve(minutes(action.event.time) + (minutes(before.endTime) - minutes(before.time) + 1440) % 1440) : null }
+  // «Agrega uno de inglés el lunes a las 17»: dura lo mismo que los demás, si todos duran igual.
+  const lengths = blocks.map(({ event }) => event.endTime && minutes(event.time) !== null && minutes(event.endTime) !== null ? (minutes(event.endTime) - minutes(event.time) + 1440) % 1440 : 0)
+  const another = blocks.length > 1 && lengths[0] > 0 && new Set(lengths).size === 1 && /\b(?:un[oa]?|otr[oa])(?: (?:bloque|sesion|clase|rato|repaso|turno))? (?:mas )?(?:de|para)\b|\b(?:un[oa]? mas|otr[oa] (?:bloque|sesion|clase|repaso|turno))\b/.test(fold(message))
+  const alike = action => another && !action.event.endTime && action.event.icon !== 'alarm' && minutes(action.event.time) !== null ? twelve((minutes(action.event.time) + lengths[0]) % 1440) : null
   // «El café mejor a las 7», y en pantalla iba al miércoles: cambia la hora y sigue siendo el miércoles.
   const had = new Map(drafts.filter(action => action.updates).map(action => [`${action.type} ${action.id}`, action.updates]))
-  const adjusted = actions.map(action => { const before = action.updates && had.get(`${action.type} ${action.id}`); return before ? { ...action, updates: { ...before, ...action.updates } } : action })
-  const together = [...waiting, ...adjusted].slice(0, NOVA_MAX_ACTIONS)
+  const adjusted = actions.map(action => { const before = action.updates && had.get(`${action.type} ${action.id}`), end = single(action) ? until(action) || alike(action) : null
+    return before ? { ...action, updates: { ...before, ...action.updates } } : end ? { ...action, event: { ...action.event, endTime: end } } : action })
+  // Cada uno en su lugar, por día y hora.
+  const when = action => action.event && !action.recurrence ? `${action.event.date} ${String(minutes(action.event.time) ?? 0).padStart(4, '0')}` : null
+  const together = [...waiting, ...adjusted].slice(0, NOVA_MAX_ACTIONS), moved = drafts.some(newer)
+  if (moved && together.every(when)) together.sort((a, b) => when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0)
   const outside = waiting.length + actions.length - together.length
   const id = String(received.find(action => action.actionId)?.actionId || '').split(':')[0]
   return { ...body, reply: 'Revisa estos cambios antes de aplicarlos.', mode: 'proposal', actions: [], execution_pending: true, replacesProposalId: open,
     proposed_actions: together.map((action, index) => id ? { ...action, actionId: `${id}:${index}` } : action),
     follow_up_question: outside ? `Lo sumé a la propuesta que tenías abierta, pero ${outside === 1 ? 'quedó 1 cambio' : `quedaron ${outside} cambios`} fuera. Aplícala y repíteme lo que falta.`
-      : followUp || (waiting.length ? 'Lo sumé a la propuesta que tenías abierta.' : null) }
+      : followUp || (moved && waiting.length ? `Ajusté eso${actions.length > drafts.filter(newer).length ? ' y sumé lo nuevo' : ''} en la propuesta; lo demás sigue igual.` : waiting.length ? 'Lo sumé a la propuesta que tenías abierta.' : null) }
 }
