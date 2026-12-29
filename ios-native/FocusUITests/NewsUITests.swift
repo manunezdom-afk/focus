@@ -437,6 +437,31 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.navigationBars["Encargos"].waitForExistence(timeout: 20), app.debugDescription)
     }
 
+    /// «Ya llamé al banco»: la actividad se tacha sola; las otras, al tocarlas.
+    func testTheDoneExample() {
+        launch(["--whats-new=120", "--whats-new-until=121"])
+        XCTAssertTrue(element("news.done").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(app.buttons.matching(identifier: "news.try").count, 0, "Ya está puesto: no hay nada que probar")
+        let rows = app.buttons.matching(identifier: "scene.done")
+        func wait(_ index: Int, _ value: String) {
+            let told = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", value), object: rows.element(boundBy: index))
+            XCTAssertEqual(XCTWaiter.wait(for: [told], timeout: 20), .completed, app.debugDescription)
+        }
+        // La primera la cuenta sola.
+        wait(0, "Completada")
+        Thread.sleep(forTimeInterval: 0.9)
+        shot("Lo que ya hiciste: contado")
+        rows.element(boundBy: 2).tap()
+        wait(2, "Completada")
+        Thread.sleep(forTimeInterval: 0.9)
+        shot("Lo que ya hiciste: otra")
+        // Otro toque la devuelve, y las demás quedan como estaban.
+        rows.element(boundBy: 0).tap()
+        wait(0, "A las")
+        XCTAssertEqual(rows.element(boundBy: 2).value as? String, "Completada")
+        shot("Lo que ya hiciste: devuelta")
+    }
+
     /// Una cosa a la vez: cuatro avisos se ordenan en una línea, un toque la abre y al contestar pasa la siguiente.
     func testTheSimpleExample() {
         launch(["--whats-new=114", "--whats-new-until=115"])

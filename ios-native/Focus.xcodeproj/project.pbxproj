@@ -182,6 +182,7 @@
 		D0A763F100000000000000A1 /* FocusDeskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F100000000000000A2 /* FocusDeskTests.swift */; };
 		D0A7696300000000000000A1 /* PhoneCalendarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7696300000000000000A2 /* PhoneCalendarTests.swift */; };
 		D0A7696200000000000000A1 /* CalendarCopiesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7696200000000000000A2 /* CalendarCopiesTests.swift */; };
+		D0A7696500000000000000A1 /* AlreadyDoneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7696500000000000000A2 /* AlreadyDoneTests.swift */; };
 		D0A7695900000000000000A1 /* TodayOfferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7695900000000000000A2 /* TodayOfferTests.swift */; };
 		D0A7691800000000000000A1 /* QuietDayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691800000000000000A2 /* QuietDayTests.swift */; };
 		D0A7694300000000000000A1 /* LateDayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7694300000000000000A2 /* LateDayTests.swift */; };
@@ -433,6 +434,7 @@
 		D0A763F100000000000000A2 /* FocusDeskTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FocusDeskTests.swift; sourceTree = "<group>"; };
 		D0A7696300000000000000A2 /* PhoneCalendarTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhoneCalendarTests.swift; sourceTree = "<group>"; };
 		D0A7696200000000000000A2 /* CalendarCopiesTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CalendarCopiesTests.swift; sourceTree = "<group>"; };
+		D0A7696500000000000000A2 /* AlreadyDoneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AlreadyDoneTests.swift; sourceTree = "<group>"; };
 		D0A7695900000000000000A2 /* TodayOfferTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TodayOfferTests.swift; sourceTree = "<group>"; };
 		D0A7691800000000000000A2 /* QuietDayTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuietDayTests.swift; sourceTree = "<group>"; };
 		D0A7694300000000000000A2 /* LateDayTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LateDayTests.swift; sourceTree = "<group>"; };
@@ -552,6 +554,7 @@
 				D0A763F100000000000000A2 /* FocusDeskTests.swift */,
 				D0A7696300000000000000A2 /* PhoneCalendarTests.swift */,
 				D0A7696200000000000000A2 /* CalendarCopiesTests.swift */,
+				D0A7696500000000000000A2 /* AlreadyDoneTests.swift */,
 				D0A7695900000000000000A2 /* TodayOfferTests.swift */,
 				D0A7691800000000000000A2 /* QuietDayTests.swift */,
 				D0A7694300000000000000A2 /* LateDayTests.swift */,
@@ -1007,6 +1010,7 @@
 				D0A763F100000000000000A1 /* FocusDeskTests.swift in Sources */,
 				D0A7696300000000000000A1 /* PhoneCalendarTests.swift in Sources */,
 				D0A7696200000000000000A1 /* CalendarCopiesTests.swift in Sources */,
+				D0A7696500000000000000A1 /* AlreadyDoneTests.swift in Sources */,
 				D0A7695900000000000000A1 /* TodayOfferTests.swift in Sources */,
 				D0A7691800000000000000A1 /* QuietDayTests.swift in Sources */,
 				D0A7694300000000000000A1 /* LateDayTests.swift in Sources */,
@@ -1428,7 +1432,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 120;
+				CURRENT_PROJECT_VERSION = 121;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1460,7 +1464,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 120;
+				CURRENT_PROJECT_VERSION = 121;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1489,7 +1493,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 120;
+				CURRENT_PROJECT_VERSION = 121;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1515,7 +1519,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 120;
+				CURRENT_PROJECT_VERSION = 121;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

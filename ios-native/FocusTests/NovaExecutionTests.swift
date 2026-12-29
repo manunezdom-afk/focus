@@ -267,10 +267,10 @@ final class NovaExecutionTests: XCTestCase {
         let move = BackendEventUpdates(title: nil, timeString: nil, endTimeString: nil, dateString: "2027-09-16", location: nil, reminderOffsets: nil, reminderNotes: nil)
         store.receiveNovaResult(response([.editEvent(id: event.id.uuidString, updates: move)], requestID: "move"), userText: "mueve lo del regalo al jueves 16")
         XCTAssertEqual(try task(gift).dueDate, day("2027-09-16"), "Se mueve de día con su bloque")
-        // Un aviso no reserva un rato: el pendiente sigue suelto.
+        // Un aviso también es su pendiente: al completar uno se completa el otro.
         store.receiveNovaResult(response([block("Llamar al banco", "2027-09-14", icon: "alarm")], requestID: "bank"), userText: "recuérdame llamar al banco el martes a las 3")
-        XCTAssertNil(try task(bank).linkedEventId)
-        XCTAssertNil(try task(bank).dueDate)
+        XCTAssertEqual(try task(bank).linkedEventId, store.events.first { $0.title == "Llamar al banco" }?.id)
+        XCTAssertEqual(try task(bank).dueDate, day("2027-09-14"))
         FocusLocalStore.flush()
         XCTAssertEqual(FocusDataStore(restoreAccount: false, schedulesNotifications: false).tasks.first { $0.id == gift.id }?.dueDate, day("2027-09-16"))
     }
@@ -2975,6 +2975,27 @@ extension NovaExecutionTests {
         XCTAssertEqual(actions.first?["type"] as? String, "add_event")
         XCTAssertNil(actions.first?["reviewedEvent"])
         XCTAssertNil(actions.first?["actionId"])
+    }
+
+    /// Lo ya hecho viaja aparte, sin ocupar el lugar de lo que falta, y «ya la saqué» llega como una acción que se entiende.
+    func testWhatIsAlreadyDoneTravelsApartAndComesBackAsAnAction() async throws {
+        let trash = FocusEvent(title: "Sacar la basura", startTime: Date(timeIntervalSince1970: 1_798_026_000), status: .done, isReminder: true)
+        NovaCapabilityURLProtocol.configure(.init(), chatBody: "{\"reply\":\"\",\"mode\":\"chat_with_action\",\"actions\":[{\"type\":\"complete_event\",\"id\":\"\(trash.id.uuidString)\",\"done\":false,\"actionId\":\"a1\"}],\"proposed_actions\":[]}")
+        let session = capabilitySession()
+        defer { session.invalidateAndCancel() }
+        let result = try await NovaService.send(message: "no, al final no la saqué", events: [], tasks: [], history: [],
+            accessToken: "synthetic-only", doneEvents: [trash], session: session)
+        guard case .completeEvent(let id, let done)? = result.actions.first else { return XCTFail("\(result.actions)") }
+        XCTAssertEqual(id, trash.id.uuidString); XCTAssertFalse(done)
+        func body() throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(NovaCapabilityURLProtocol.requests.last?.httpBody)) as? [String: Any])
+        }
+        let sent = try body()
+        XCTAssertEqual((sent["events"] as? [Any])?.count, 0)
+        let told = try XCTUnwrap((sent["doneEvents"] as? [[String: Any]])?.first)
+        XCTAssertEqual(Set(told.keys), ["id", "title", "date", "time"]); XCTAssertEqual(told["title"] as? String, "Sacar la basura")
+        _ = try await NovaService.send(message: "Hola", events: [], tasks: [], history: [], accessToken: "synthetic-only", session: session)
+        XCTAssertNil(try body()["doneEvents"], "Sin nada hecho, ni se menciona")
     }
 
     func testRefinementRetainsPendingPlanUntilVerifiedReplacementAndApproval() async throws {

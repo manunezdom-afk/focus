@@ -52,7 +52,7 @@ enum NovaActionValidator {
                     : .rejected("es información sensible y solo la recuerdo si me lo pides directamente")
             case .unsupported:
                 outcome = .rejected("todavía no puedo hacerlo")
-            case .editEvent, .editSeries, .editTask, .completeTask, .deleteEvent, .deleteSeries, .toggleTask, .deleteTask, .remember, .forgetMemory:
+            case .editEvent, .editSeries, .editTask, .completeTask, .completeEvent, .deleteEvent, .deleteSeries, .toggleTask, .deleteTask, .remember, .forgetMemory:
                 // Los cambios sobre algo que ya existe se comprueban contra la
                 // agenda al aplicarlos.
                 outcome = .safe(action)
@@ -291,7 +291,7 @@ enum NovaActionValidator {
             case .unsupported:
                 demoted.append(action)
 
-            case .editEvent, .editSeries, .editTask, .completeTask, .deleteEvent, .deleteSeries, .toggleTask, .deleteTask,
+            case .editEvent, .editSeries, .editTask, .completeTask, .completeEvent, .deleteEvent, .deleteSeries, .toggleTask, .deleteTask,
                  .remember, .saveMemory, .forgetMemory:
                 safe.append(action)
             }

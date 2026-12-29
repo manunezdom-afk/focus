@@ -640,6 +640,10 @@ struct MiDiaView: View {
         if store.deleteEventWithUndo(event.id) == nil { toast.show(.warning("No pude guardar el borrado. Inténtalo de nuevo.")) }
     }
 
+    private func complete(_ event: FocusEvent) {
+        if !store.completeEvent(event) { toast.show(.warning("No pude guardar el cambio. Inténtalo de nuevo.")) }
+    }
+
     /// Lee el permiso de notificaciones para la lista de primeros pasos. Al
     /// abrir la app (o al activar la lista), una que ya está completa se retira
     /// sola: «Ya tienes lo esencial» solo se ve en la sesión en que se logró.
@@ -951,7 +955,7 @@ struct MiDiaView: View {
             .buttonStyle(.plain)
             if event.effectiveSource == .local {
                 Button {
-                    store.completeReminder(event)
+                    complete(event)
                 } label: {
                     Image(systemName: "checkmark.circle")
                         .font(.title2.weight(.light))
@@ -1011,6 +1015,13 @@ struct MiDiaView: View {
             Button(role: store.repeatRule(of: event) == nil ? .destructive : nil) { delete(event) } label: { Label("Eliminar", systemImage: "trash") }
                 .buttonStyle(.automatic).labelStyle(.automatic).tint(.red)
         }
+        // Lo que ya hizo sale de Hoy y deja de avisar, sin tener que borrarlo.
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if event.effectiveSource == .local {
+                Button { complete(event) } label: { Label("Completar", systemImage: "checkmark") }
+                    .buttonStyle(.automatic).labelStyle(.automatic).tint(Theme.Colors.actionFill)
+            }
+        }
         .asksWhichToDelete($deletingSeries, of: event)
     }
 
@@ -1069,7 +1080,7 @@ struct MiDiaView: View {
 
     @ViewBuilder private func reminderCheck(_ event: FocusEvent) -> some View {
         if event.isReminder == true && event.effectiveSource == .local {
-            Button { store.completeReminder(event) } label: {
+            Button { complete(event) } label: {
                 Image(systemName: "checkmark.circle").font(.title2.weight(.light)).frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Completar recordatorio \(event.title)")

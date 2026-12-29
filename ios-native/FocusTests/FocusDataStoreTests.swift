@@ -175,7 +175,7 @@ final class FocusDataStoreTests: XCTestCase {
         }
         let other = FocusEvent(title: "Regar las plantas", startTime: pills[0].startTime, isReminder: true)
         for event in pills + [other] { store.addEvent(event) }
-        XCTAssertTrue(store.completeReminder(pills[2]))
+        XCTAssertTrue(store.completeEvent(pills[2]))
         XCTAssertEqual(Set(store.events.filter { $0.status == .done }.map(\.id)), Set(pills.prefix(3).map(\.id)))
     }
 
@@ -186,7 +186,7 @@ final class FocusDataStoreTests: XCTestCase {
         let noon = try XCTUnwrap(calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
         let pills = [-2, -1].map { FocusEvent(title: "Pastilla", startTime: calendar.date(byAdding: .day, value: $0, to: noon)!, isReminder: true) }
         for pill in pills { store.addEvent(pill) }
-        XCTAssertTrue(store.completeReminder(pills[1]))
+        XCTAssertTrue(store.completeEvent(pills[1]))
         let receipt = try XCTUnwrap(store.pendingChange)
         XCTAssertEqual(receipt.text, "Completaste «Pastilla»")
         XCTAssertTrue(store.undoChange(receipt))

@@ -326,6 +326,11 @@ struct CalendarioView: View {
         .accessibilityIdentifier("agenda.allDay")
     }
 
+    private func mark(_ event: FocusEvent, done: Bool) {
+        let saved = withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { done ? store.completeEvent(event) : store.reopenEvent(event) }
+        if !saved { toast.show(.warning("No pude guardar el cambio. Inténtalo de nuevo.")) }
+    }
+
     private func card(_ event: FocusEvent) -> some View {
         // Los del calendario del iPhone se abren, cambian y
         // eliminan aquí mismo; en el Calendario siguen intactos.
@@ -337,6 +342,10 @@ struct CalendarioView: View {
 
                 Menu {
                     Button("Editar", systemImage: "pencil") { editingEvent = event }
+                    if event.effectiveSource == .local {
+                        if event.status == .done { Button("Volver a pendiente", systemImage: "arrow.uturn.backward") { mark(event, done: false) } }
+                        else { Button("Completar", systemImage: "checkmark.circle") { mark(event, done: true) } }
+                    }
                     Button(event.outsideName != nil ? "Eliminar de Focus" : "Eliminar",
                            systemImage: "trash", role: .destructive) { delete(event) }
                 } label: {

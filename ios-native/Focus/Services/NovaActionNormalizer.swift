@@ -1304,7 +1304,7 @@ enum NovaActionNormalizer {
             // «hasta las X»
             "\\bhasta\\s+(?:como\\s+)?(?:a\\s+)?(?:la?s?\\s+)?\(hour)(?![\\w:])",
             // «salgo a las X», «termina a las X», «se acaba a las X»
-            "\\b(?:salgo|sale|salimos|termin\\w*|acab\\w*)\\s+(?:como\\s+)?a\\s+las?\\s+\(hour)(?![\\w:])",
+            "\\b(?:salgo|sale|salimos|termin(?!al(?:es)?\\b)\\w*|acab\\w*)\\s+(?:como\\s+)?a\\s+las?\\s+\(hour)(?![\\w:])",
             // «por 2 horas», «durante 30 min», «una clase de 2 horas», «1h», «90 min»
             #"\b\d{1,3}\s*(?:h|hs|hrs|min|minutos?|horas?)\b"#,
             // «por una hora», «media hora», «dos horitas», «hora y media»

@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .done: DoneScene(isActive: isActive, onTouch: touch)
         case .simple: SimpleScene(isActive: isActive, onTouch: touch)
         case .lockScreen: LockScene(isActive: isActive, onTouch: touch)
         case .copies: CopiesScene(isActive: isActive, onTouch: touch)
@@ -102,6 +103,93 @@ private extension View {
             .offset(y: isHere || reduceMotion ? 0 : 18)
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
+    }
+}
+
+// MARK: - Lo que ya hiciste
+
+/// «Ya llamé al banco»: la actividad se tacha y deja de avisar. Las otras se completan al tocarlas, y otro toque las devuelve.
+private struct DoneScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    /// Lo último que contó.
+    @State private var said: Int?
+    @State private var done: Set<Int> = []
+
+    private static let plans = [("Llamar al banco", 12.0, "Ya llamé al banco"), ("Regar las plantas", 18, "Listo, regué las plantas"), ("Sacar la basura", 20, "Ya saqué la basura")]
+        .map { (event: FocusEvent(title: $0.0, startTime: Calendar.current.startOfDay(for: Date()).addingTimeInterval($0.1 * 3600), section: .personal), words: $0.2) }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ZStack(alignment: .trailing) {
+                if let said {
+                    Text(Self.plans[said].words)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                        .padding(.horizontal, 16).frame(height: 42)
+                        .background(Theme.Colors.actionGradient, in: Capsule())
+                        .id(said).transition(.page())
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 42, maxHeight: 42, alignment: .trailing)
+            .accessibilityHidden(true)
+            VStack(spacing: 0) {
+                ForEach(Array(Self.plans.enumerated()), id: \.offset) { index, plan in
+                    if index > 0 { FocusDivider() }
+                    row(plan.event, index)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            .focusHighlight()
+            .arrives(isHere, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .task(id: isActive) {
+            guard isActive else { return }
+            isHere = true
+            guard said == nil else { return }
+            try? await Task.sleep(for: .seconds(1.3))
+            guard !Task.isCancelled, said == nil else { return }
+            tell(0)
+        }
+    }
+
+    /// Primero lo dice, y enseguida queda tachada.
+    private func tell(_ index: Int) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { said = index }
+        withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86).delay(0.35)) { _ = done.insert(index) }
+    }
+
+    private func row(_ event: FocusEvent, _ index: Int) -> some View {
+        let isDone = done.contains(index)
+        return Button {
+            onTouch()
+            guard isDone else { return tell(index) }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { _ = done.remove(index); if said == index { said = done.max() } }
+        } label: {
+            HStack(spacing: 12) {
+                ActivityArtView(art: event.art, tint: event.artColor, size: 22).opacity(isDone ? 0.5 : 1)
+                Text(event.title).font(.subheadline.weight(.medium)).foregroundStyle(isDone ? Theme.Colors.textSecondary : Theme.Colors.textPrimary)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Theme.Colors.textSecondary).frame(height: 1.2).scaleEffect(x: isDone ? 1 : 0, anchor: .leading)
+                    }
+                Spacer(minLength: 8)
+                ZStack(alignment: .trailing) {
+                    Text(FocusSession.clock(event.startTime)).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary).opacity(isDone ? 0 : 1)
+                    Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Theme.Colors.focusAccent)
+                        .scaleEffect(isDone || reduceMotion ? 1 : 0.4).opacity(isDone ? 1 : 0)
+                }
+                .font(.subheadline)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .frame(height: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(event.title)
+        .accessibilityValue(isDone ? "Completada" : "A las \(FocusSession.clock(event.startTime))")
+        .accessibilityIdentifier("scene.done")
     }
 }
 

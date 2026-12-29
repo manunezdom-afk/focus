@@ -173,7 +173,7 @@ final class HomePriorityUITests: FocusUITestCase {
     /// etiquetas de una lista les quitaba el nombre, también para VoiceOver.
     func testTheButtonsBehindARowSayWhatTheyDo() {
         for size in ["L", "AccessibilityL"] {
-            for (day, tab, id, names) in [("three", "Tareas", "task.edit.", ["Editar", "Eliminar"]), ("late", "Hoy", "today.event.", ["Eliminar"])] {
+            for (day, tab, id, names) in [("three", "Tareas", "task.edit.", ["Editar", "Eliminar"]), ("late", "Hoy", "today.event.", ["Eliminar"]), ("late", "Hoy", "today.event.", ["Completar"])] {
                 app.terminate()
                 app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=\(day)",
                                        "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
@@ -184,13 +184,62 @@ final class HomePriorityUITests: FocusUITestCase {
                 // En un iPhone chico la fila puede quedar detrás de la barra.
                 let bar = app.descendants(matching: .any).matching(identifier: "capture.input").firstMatch
                 for _ in 0..<4 where row.frame.midY > bar.frame.minY - 60 { slide(from: app.frame.height * 0.45, dx: 0, dy: -140) }
-                slide(from: row.frame.midY, dx: -170, dy: 0)
+                // Hacia la izquierda se elimina, y hacia la derecha se completa.
+                slide(from: row.frame.midY, dx: names == ["Completar"] ? 170 : -170, dy: 0)
                 for name in names {
                     XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 10), "\(tab), letra \(size): falta «\(name)»\n" + app.debugDescription)
                 }
-                attachScreenshot("\(tab) con la fila deslizada, letra \(size)")
+                attachScreenshot("\(tab) con la fila deslizada, \(names[0]), letra \(size)")
             }
         }
+    }
+
+    /// Lo que ya se hizo sale de Hoy sin borrarse: queda en Agenda como completado, vuelve con «Deshacer» o desde su menú.
+    func testWhatIsAlreadyDoneLeavesTodayAndStaysInTheAgenda() throws {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=late"]
+        app.launch()
+        openTab("Hoy")
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'today.event.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        let bar = app.descendants(matching: .any).matching(identifier: "capture.input").firstMatch
+        let id = rows.firstMatch.identifier, row = app.descendants(matching: .any).matching(identifier: id).firstMatch, uuid = String(id.dropFirst("today.event.".count))
+        for _ in 0..<4 where row.frame.midY > bar.frame.minY - 60 { slide(from: app.frame.height * 0.45, dx: 0, dy: -140) }
+        let button = app.buttons["Completar"].firstMatch, undo = app.descendants(matching: .any).matching(identifier: "today.undo").firstMatch
+        func complete() {
+            slide(from: row.frame.midY, dx: 170, dy: 0)
+            // En un Mac cargado el gesto puede quedar en nada: se repite solo mientras no haya completado.
+            if !button.waitForExistence(timeout: 6), row.exists, !undo.exists { slide(from: row.frame.midY, dx: 170, dy: 0) }
+            XCTAssertTrue(button.waitForExistence(timeout: 20), app.debugDescription)
+            button.tap()
+            XCTAssertTrue(undo.waitForExistence(timeout: 20), app.debugDescription)
+        }
+        complete()
+        undo.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "«Deshacer» la devuelve")
+        Thread.sleep(forTimeInterval: 0.8)
+        complete()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: row)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed)
+        attachScreenshot("Hoy sin lo que ya se hizo")
+        openTab("Agenda")
+        let card = app.buttons["event.edit.\(uuid)"].firstMatch, options = app.buttons["event.options.\(uuid)"].firstMatch
+        for _ in 0..<5 where !(card.exists && options.isHittable) || options.frame.maxY > bar.frame.minY - 12 { slide(from: app.frame.height * 0.45, dx: 0, dy: -140) }
+        XCTAssertTrue(card.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(card.label.contains("Completado"), card.label)
+        attachScreenshot("Agenda con lo completado")
+        options.tap()
+        let back = app.buttons["Volver a pendiente"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 20), app.debugDescription)
+        attachScreenshot("Menú de lo completado")
+        back.tap()
+        let pending = XCTNSPredicateExpectation(predicate: NSPredicate(format: "NOT (label CONTAINS 'Completado')"), object: card)
+        XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 20), .completed, card.label)
+        options.tap()
+        XCTAssertTrue(app.buttons["Completar"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        app.buttons["Completar"].firstMatch.tap()
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Completado'"), object: card)
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 20), .completed, card.label)
     }
 
     private func slide(from y: CGFloat, dx: CGFloat, dy: CGFloat) {

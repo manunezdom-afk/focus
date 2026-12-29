@@ -190,6 +190,8 @@ enum NovaService {
         var canLocate = false
         var repeats: [RepeatRule] = []
         var alerts: AlertsContext? = nil
+        /// Lo de estos días que ya dio por hecho. Va aparte: no ocupa el lugar de lo que falta.
+        var doneEvents: [FocusEvent] = []
     }
 
     /// Cómo avisa este iPhone: sin esto, a «¿me vas a avisar de la reunión?» el asistente contestaba que no tenía aviso.
@@ -219,7 +221,7 @@ enum NovaService {
                        discussedEventIds: request.discussedEventIds, userMemories: request.userMemories,
                        requestID: request.requestID, pendingProposal: request.pendingProposal, pendingReview: request.pendingReview,
                        connected: request.connected, past: request.past, canLocate: request.canLocate, repeats: request.repeats,
-                       alerts: request.alerts)
+                       alerts: request.alerts, doneEvents: request.doneEvents)
     }
 
     /// Prospective model text cannot act as an execution receipt. Reject an
@@ -258,6 +260,7 @@ enum NovaService {
         canLocate: Bool = false,
         repeats: [RepeatRule] = [],
         alerts: AlertsContext? = nil,
+        doneEvents: [FocusEvent] = [],
         session: URLSession = .shared,
         runtimeCheck: RuntimeCheck = .shared
     ) async throws -> Result {
@@ -293,7 +296,8 @@ enum NovaService {
             clientTimezone: timezone.identifier,
             discussedEventIds: discussedEventIds.map { $0.uuidString },
             userMemories: userMemories.isEmpty ? nil : userMemories,
-            pendingProposal: pendingProposal, pendingReview: pendingReview, connected: connected, past: past, canLocate: canLocate, alerts: alerts
+            pendingProposal: pendingProposal, pendingReview: pendingReview, connected: connected, past: past, canLocate: canLocate, alerts: alerts,
+            doneEvents: doneEvents.isEmpty ? nil : doneEvents.map(BackendDoneEventDTO.init)
         )
 
         do {
@@ -890,6 +894,7 @@ private struct BackendRequestPayload: Encodable {
     /// No sabe dónde vive la persona y puede ofrecerle usar su ubicación.
     let canLocate: Bool
     let alerts: NovaService.AlertsContext?
+    let doneEvents: [BackendDoneEventDTO]?
     /// Esta versión sabe poner alarmas (`AlarmService`): el asistente puede pedirlas.
     let alarms = true
     /// Y sabe seguir temas por la persona (`FollowedTopics`).
@@ -926,6 +931,7 @@ private struct BackendRequestPayload: Encodable {
         case past
         case canLocate
         case alerts
+        case doneEvents
         case alarms
         case topics
         case birthdays
@@ -947,6 +953,19 @@ private struct BackendHistoryEntry: Encodable {
         role = entry.role.rawValue
         content = entry.content
         at = entry.at.map { Int($0.timeIntervalSince1970 * 1000) }
+    }
+}
+
+/// Algo de la agenda que la persona ya dio por hecho.
+private struct BackendDoneEventDTO: Encodable {
+    let id: String
+    let title: String
+    let date: String
+    let time: String
+
+    init(_ event: FocusEvent) {
+        (id, title) = (event.id.uuidString, event.title)
+        (date, time) = (NovaTimeFormatter.formatISODate(from: event.startTime), NovaTimeFormatter.formatHourMinute(from: event.startTime))
     }
 }
 
@@ -1132,6 +1151,8 @@ enum BackendAction {
     /// Toggle de tarea (marca/desmarca como hecha).
     case toggleTask(id: String)
     case completeTask(id: String, done: Bool)
+    /// «Ya saqué la basura», cuando eso está en la agenda y no en las tareas.
+    case completeEvent(id: String, done: Bool)
     case editTask(id: String, updates: BackendTaskUpdates)
     /// Borrar tarea.
     case deleteTask(id: String)
@@ -1365,10 +1386,10 @@ private struct RawAction: Decodable {
             } else {
                 self.decoded = .unsupported(typeName: rawType)
             }
-        case "complete_task":
+        case "complete_task", "complete_event":
             if let id = try? c.decode(String.self, forKey: .id), !id.isEmpty,
                let done = try? c.decode(Bool.self, forKey: .done) {
-                self.decoded = .completeTask(id: id, done: done)
+                self.decoded = rawType == "complete_event" ? .completeEvent(id: id, done: done) : .completeTask(id: id, done: done)
             } else { self.decoded = .unsupported(typeName: rawType) }
         case "edit_task":
             if let id = try? c.decode(String.self, forKey: .id), !id.isEmpty,

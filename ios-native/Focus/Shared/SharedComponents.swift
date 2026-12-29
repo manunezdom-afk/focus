@@ -45,6 +45,24 @@ enum DateFormatters {
         return f
     }()
 
+    private static func written(_ format: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "es_ES")
+        f.dateFormat = format
+        return f
+    }
+    private static let farDay = written("EEEE d 'de' MMMM"), farYear = written("EEEE d 'de' MMMM 'de' yyyy")
+
+    /// «hoy», «mañana», «el jueves 31»; a más de seis días, también su mes: «el lunes 11 de enero», y el año si no es el que
+    /// viene. «El lunes 15» podía ser de cualquier mes. Igual que `dayWords` del servidor (`api/_lib/pointedAt.js`).
+    static func dayWords(_ date: Date, today: Date = Date(), calendar: Calendar = .current) -> String {
+        let away = calendar.days(from: today, to: date)
+        if away == 0 { return "hoy" }
+        if away == 1 { return "mañana" }
+        let format = abs(away) <= 6 ? weekdayDay : away > 330 || away < -180 ? farYear : farDay
+        return "el " + format.string(from: date).lowercased()
+    }
+
     /// "11 may" / "23 dic"
     static let shortDayMonth: DateFormatter = {
         let f = DateFormatter()
