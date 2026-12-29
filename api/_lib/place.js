@@ -18,6 +18,18 @@ export const isOnTheMap = place => {
   return !SOMEONES.test(norm(place).trim()) && (own.some(word => /[a-z]{2,}/.test(word)) || isName(place) && !/\b(?:meet|teams|zoom)\b/.test(norm(place)))
 }
 
+const article = '(?:el |la |los |las |mi |tu |su |un |una )?'
+/** «En mi casa», «en la sala 4»: no está en un mapa, pero es lo que dijo. Va como detalle de la actividad, nunca como su lugar. */
+export function spokenSpot(place, said) {
+  const clean = typeof place === 'string' ? place.normalize('NFC').replace(/\s+/g, ' ').trim() : ''
+  const bare = norm(clean).replace(new RegExp(`^(?:en )?${article}`), '')
+  if (!bare || clean.length > 60 || isOnTheMap(clean) || /^(?:online|virtual|internet|linea)$/.test(bare)) return null
+  const heard = norm(said).replace(/\s+/g, ' ').match(new RegExp(`\\ben (${article})${bare.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`))
+  if (!heard) return null
+  const tail = clean.slice(-bare.length)
+  return `En ${heard[1]}${String(said).includes(tail) ? tail : tail.charAt(0).toLowerCase() + tail.slice(1)}`
+}
+
 /** El lugar que nombró, o null: uno que la IA supuso no se guarda, y uno que no está en un mapa tampoco. */
 export function namedPlace(place, said) {
   const clean = typeof place === 'string' ? place.replace(/\s+/g, ' ').trim() : ''

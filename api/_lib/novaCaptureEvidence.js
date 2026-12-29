@@ -18,7 +18,7 @@ function withPeriod(hour, period) {
  */
 export function explicitClockEvidence(text, { clock24 = false } = {}) {
   const value = norm(text)
-  const pattern = new RegExp(`\\b(a las?\\s+)?(${hourWord})(?::([0-5]\\d))?\\s*(am|pm|de la manana|de la madrugada|de la tarde|de la noche)?\\b`, 'g')
+  const pattern = new RegExp(`\\b((?:a las?|tipo|(?:cerca|alrededor|eso) de las?|pasad[oa]s las?|(?:sobre|como) las?)\\s+)?(${hourWord})(?::([0-5]\\d))?\\s*(am|pm|de la manana|de la madrugada|de la tarde|de la noche)?\\b`, 'g')
   const clocks = []
   for (const match of value.matchAll(pattern)) {
     if (!match[1] && !match[3] && !match[4]) continue
@@ -91,7 +91,7 @@ export const saysEnd = (text, time, duration) => {
  */
 export function contradictsClock(clause, time) {
   const value = norm(clause)
-  if (/\b(?:antes|despues de|hasta|desde|entre|termin\w*|dura\w*|minut\w*|mins?|horas?|horitas?|hrs?|menos|para las?|pa las?)\b/.test(value)) return false
+  if (/\b(?:antes|despues de|hasta|desde|entre|termin(?!al(?:es)?\b)\w*|dura\w*|minut\w*|mins?|horas?|horitas?|hrs?|menos|para las?|pa las?)\b/.test(value)) return false
   const rest = new RegExp(`\\b(?:las?|tipo)\\s+${hourWord}(?:[:.][0-5]\\d)?(?:\\s+y\\s+(?:media|cuarto))?(?!\\s*(?:y\\b|con\\s+\\d|en\\s+\\d|o\\b|a\\s+las?\\b|pico|\\d|(?:cinco|diez|quince|veinte|veinticinco|treinta|cuarenta|cincuenta)\\b))`)
   return rest.test(value) && clockMentions(clause).length === 1 && !saysClock(clause, time)
 }

@@ -4,7 +4,7 @@ import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractRes
 import { NOVA_DOUBTS, activeIntentText, conversationReply, eitherHalf, expandNovaPlan, namesDay, tellsPast, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
 import { boundNovaInput, looseTokens, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
-import { acceptedAdvice, addsToPlan, daysAhead, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
+import { NOVA_BLOCKS, acceptedAdvice, addsToPlan, asksBlocks, daysAhead, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
 import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_COMPLEX, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_LOCATED, NOVA_PLACE, NOVA_WEATHER, NOVA_WHERE, NOVA_THAT_IS_ALL, NOVA_TOLD, closedNote, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { gettingToKnow, knowMeNote, tellsHome } from './knowMe.js'
@@ -24,6 +24,7 @@ import { acceptedAsk, yesNote } from './yesAsk.js'
 import { modeNote } from './modeAsk.js'
 import { sessionNote } from './sessionAsk.js'
 import { nearestOnly, repeatNote } from './repeats.js'
+import { missingNote, movedAlready, movedNote, noticeNote } from './pointedAt.js'
 import { placeNote } from './placeAsk.js'
 import { asksLate, lateForOneNote, lateNote } from './lateAsk.js'
 import { acceptedAlert, answeredAlert, endsAt, keepsPromise, lapsedNote, nowNote } from './nowAsk.js'
@@ -175,7 +176,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   const base = photo ? PHOTO_NOTE : knowing ? knowMeNote(knowing, { memories: known, history: live }) : body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
     : (body.history.length ? NOVA_REMINDER + (ahead ? NOVA_AHEAD : '') : '')
       + (planningNow ? (pendingElsewhere || body.tasks.some(task => !task.done) ? NOVA_PLAN : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : ''))
-      + (either ? eitherHalfNote(either) : '') + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')
+      + (planningNow || knowing || photo || !asksBlocks(body.message) ? '' : NOVA_BLOCKS) + (either ? eitherHalfNote(either) : '') + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')
       + (prefers.length ? ` Una hora sin AM/PM de eso mismo va como prefiere: ${prefers.map(text => `«${text}»`).join(' ')}.` : '')
       + (following ? followUpNote(following, dateContext) : '')
       + (onHoliday.length && !wishing ? NOVA_HOLIDAY : '') + (closed.length ? closedNote(closed.map(item => `${dayLabel(item.date, dateContext)} ${item.date}`)) : '')
@@ -187,8 +188,8 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (body.places && !building && placeNote(body.message, live) || (body.sessions && !building ? sessionNote(body.message, known, live) : ''))
       + (route.complex ? NOVA_COMPLEX : '')
       + (isLate ? lateNote(body.message, live) : photo || building || body.pendingProposal || body.pendingReview ? '' : lateForOneNote(body.message) + arrivalNote(body.message) + (planningNow || knowing ? '' : choresNote(body.message)))
-      + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext)
-        + (yesNote(body.accepts) || lapsedNote(body.message, body, dateContext, live) || (following || acceptedAdvice(body.message, live) ? '' : offerNote(body.message, live) || nowNote(body.message, body, dateContext, live))))
+      + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext) + noticeNote(intent, body.events) + missingNote(body.message, body.events, body.tasks)
+        + (yesNote(body.accepts) || movedNote(movedAlready(body.message, live, body.events)) || lapsedNote(body.message, body, dateContext, live) || (following || acceptedAdvice(body.message, live) ? '' : offerNote(body.message, live) || nowNote(body.message, body, dateContext, live))))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE : '')

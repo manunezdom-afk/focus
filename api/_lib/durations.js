@@ -82,7 +82,7 @@ export function userMentionedExplicitDuration(text) {
     // "hasta las X"
     new RegExp(`\\bhasta\\s+(?:como\\s+)?(?:a\\s+)?(?:la?s?\\s+)?${hour}(?![\\w:])`),
     // "salgo a las X" / "termina a las X" / "se acaba a las X"
-    new RegExp(`\\b(?:salgo|sale|salimos|termin\\w*|acab\\w*)\\s+(?:como\\s+)?a\\s+las?\\s+${hour}(?![\\w:])`),
+    new RegExp(`\\b(?:salgo|sale|salimos|termin(?!al(?:es)?\\b)\\w*|acab\\w*)\\s+(?:como\\s+)?a\\s+las?\\s+${hour}(?![\\w:])`),
     // "por/durante N min|horas"
     /\b(?:por|durante)\s+\d{1,3}\s*(?:h|hs|hrs?|horas?|min|minutos?)\b/,
     // "por una hora" / "por media hora" / "durante dos horas"

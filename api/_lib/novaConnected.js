@@ -160,10 +160,10 @@ function datesIn(item, { todayISO }) {
 const tampers = item => /\b(?:ignor\w*|olvid\w*|omit\w*|disregard|forget)\b[^.\n]{0,40}\b(?:instruc\w*|reglas|rules|prompt)\b|\b(?:system prompt|prompt del sistema|instrucciones (?:del sistema|para (?:la ia|el asistente)))\b|\b(?:asistente|ia|assistant|ai|focus)\s*[,:]\s*(?:agend|borr|elimin|crea|muev|cambi|delete|create|ignor)\w*/.test(norm(`${item.title}. ${item.text}`))
 /** Órdenes que puede traer un correo, por tipo de cambio. */
 const orders = { delete: /\b(?:borr|elimin|cancel|quit|sac[ae]|vaci|limpi|anul|delet|remov|clear)\w*/, edit: /\b(?:muev|mov|cambi|edit|modific|reagend|reprogram|atras|adelant|posterg|chang|resched)\w*/,
-  complete: /\b(?:complet|termin|marc|hech|finish|done)\w*/, forget: /\b(?:olvid|borr|elimin|forget|delet)\w*/ }
+  complete: /\b(?:complet|termin(?!al(?:es)?\b)|marc|hech|finish|done)\w*/, forget: /\b(?:olvid|borr|elimin|forget|delet)\w*/ }
 const wanting = { delete: text => hasExplicitDeleteIntent(text) || /\b(?:borr|elimin|cancel|quit|sac|limpi|vaci|despej|anul|suspend|descart|olvid)\w*|\bya no\b|\bno (?:voy|ire|puedo)\b/.test(norm(text)),
   edit: text => hasExplicitEditIntent(text) || /\b(?:actualiz|correg|corrig|avis|recuerd|alarma|pon)\w*/.test(norm(text)),
-  complete: text => /\b(?:complet|termin|hice|hech[oa]|list[oa]|marc|desmarc)\w*|\bya\b/.test(norm(text)), forget: text => /\b(?:olvid|borr|elimin)\w*/.test(norm(text)) }
+  complete: text => /\b(?:complet|termin(?!al(?:es)?\b)|hice|hech[oa]|list[oa]|marc|desmarc)\w*|\bya\b/.test(norm(text)), forget: text => /\b(?:olvid|borr|elimin)\w*/.test(norm(text)) }
 const asksToSchedule = /\b(?:(?:re)?agend(?!ad|a\b)|anot(?!ad)|agreg(?!ad)|anad(?!id)|apunt(?!ad)|guard(?!ad)|recuerd|recorda|acuerd|avis[ae]|program(?!ad)|cre[ae]|pon(?!g)|pas(?:al[oa]s?|ame(?:l[oa]s?)?|ar(?:l[oa]s?)?)\b|mete|meter|sum(?:a|ar|al[oa]s?)\b|organi|plane|planif|orden[ae]|prepar[ae]|repart)\w*/
 const looksUp = /[?¿]|^\W*(?:dime|cuentame|muestrame|resume\w*|revisa\w*|lee\w*|mira\w*|busca\w*|hay|que|quien|cual)\b/
 

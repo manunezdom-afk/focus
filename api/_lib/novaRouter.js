@@ -7,7 +7,7 @@ import { looseTokens, novaInputTokenLimit, novaOutputTokenLimit } from './novaSa
 import { activePendingProposal } from './novaPendingProposal.js'
 import { connectedRoom } from './novaConnected.js'
 import { pastRoom } from './novaPast.js'
-import { asksAdvice, buildingPlan, wantsPlan } from './novaAdvice.js'
+import { asksAdvice, asksBlocks, buildingPlan, wantsPlan } from './novaAdvice.js'
 import { asksErrand } from './errandAsk.js'
 
 // The complexity labels (luna, terra, sol) are for analytics and context room. The
@@ -57,7 +57,7 @@ export function analyzeNovaRequest(body = {}) {
   // Original planning complexity is a routing signal only. Message, history
   // and execution authority remain unchanged in the runtime and validator.
   const originalDecision = pending ? analyzeNovaRequest({ ...body, message: pending.originalRequest, history: [], pendingProposal: null }) : null
-  const planning = !!pending || /\b(?:organiz\w*|orden\w*|planific\w*|reorganiz\w*|distribu\w*|prioriz\w*|armame (?:el|un) (?:dia|plan))\b/.test(text)
+  const planning = !!pending || /\b(?:organiz\w*|orden\w*|planific\w*|reorganiz\w*|distribu\w*|prioriz\w*|armame (?:el|un) (?:dia|plan))\b/.test(text) || asksBlocks(body.message)
   const week = originalDecision?.signals.week || /\b(?:toda la semana|esta semana|proxima semana|semanal|cada dia|lunes a viernes)\b/.test(text)
   const constraints = Math.max(originalDecision?.signals.constraints || 0,
     matches(text, /\b(?:no (?:quiero|puedo|antes|despues)|sin (?:quitar|mover|sacrificar)|al menos|como maximo|minimo|maximo|antes de|despues de|excepto|deja\w*[^,;.]{0,30}libre|prioriza\w*|considerando)\b/g))

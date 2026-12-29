@@ -224,6 +224,10 @@ const planRequest = new RegExp(`\\b${planVerb}\\s+(?:bien\\s+)?(?:(?:el|la|lo|lo
  * quiero estudiar de noche, ¿me armas el plan?» el «no quiero» es de otra cosa.
  */
 export const asksPlan = text => norm(text).split(/[.!?¿¡;\n]|,(?!\d)/).some(part => planRequest.test(part) && !/\b(?:tengo que|debo|recuerd\w*|acuerd\w*|anota\w*|no (?:quiero|me))\b/.test(part.split(planRequest)[0]))
+const blocksRequest = /\b(?:dej|pon|arm|ha[czg]|agend|reserv|separ|bloque|met|cre|propon|dam|dar|necesit|quier|organi[zc]|repart|distribu)\w*\b.{0,30}\b(?:bloques|bloquecitos|ratos|ratitos|espacios|huecos)\b/
+/** «¿Me dejas bloques para hoy y mañana?»: las horas las propone Focus. «Déjame bloques a las 5 y a las 7» ya las trae. */
+export const asksBlocks = text => norm(text).split(/[.!?¿¡;\n]|,(?!\d)/).some(part => blocksRequest.test(part) && !clockMentions(part).length && !/\b(?:no (?:quiero|me|necesito)|borr\w*|elimin\w*|quit\w*|sac\w*|tengo)\b/.test(part))
+export const NOVA_BLOCKS = ' Pide bloques de tiempo: elige tú las horas entre los huecos de freeSlots (una hora cada uno si no dijo cuánto, en los días que nombró) y propónselos: mode=proposal con un create_event por bloque. No le preguntes cuánto ni a qué hora: lo ajusta al verlos.'
 /** «Hazme un plan con fechas», «¿me armas el plan?»: también un plan, aunque no nombre el día ni la semana. */
 export const wantsPlan = text => asksPlan(text) || norm(text).split(/[.!?¿¡;\n]|,(?!\d)/).some(part => /\b(?:haz(?:me|nos)?|hac(?:er|erme|es)|arm(?:a|ame|as|ar|arme)|prepar(?:a|ame|as|ar|arme)|dame|necesito|quiero|propon(?:me|es)?|crea(?:me|r|s)?)\b.{0,30}\bplan(?:es)?\b/.test(part) && !/\bno (?:quiero|me|necesito)\b/.test(part))
 /** «Organízame la semana: tengo que estudiar y comprar un regalo»: pide el plan y ya dice qué va en él. */

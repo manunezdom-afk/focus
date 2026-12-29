@@ -19,7 +19,7 @@ const doing = [['Llegar', arriving], ['Salir', leaving]].map(([verb, pattern]) =
 /** Qué tiene que hacer antes y con cuántos minutos. `null` si no lo dijo, o si son varias llegadas distintas. */
 export function arrivesEarly(message) {
   // «Trabajo de 9 a 6, pero salgo media hora antes» es irse del trabajo, no ir hacia él.
-  const ends = clockRanges(message).length > 0 || /\b(?:hasta|termin\w*|acab\w*)\b/.test(norm(message))
+  const ends = clockRanges(message).length > 0 || /\b(?:hasta|termin(?!al(?:es)?\b)\w*|acab\w*)\b/.test(norm(message))
   const found = temporalClauses(message).flatMap(clause => {
     const minutes = beforeOffsets(clause)
     if (minutes.length !== 1 || /[?¿]/.test(clause)) return []

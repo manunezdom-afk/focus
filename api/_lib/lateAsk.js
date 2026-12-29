@@ -3,6 +3,7 @@
 // Viaja con la clave «dia_atrasado»: «ahora», «en 30» o «+40».
 import { clockMentions } from './novaCaptureEvidence.js'
 import { spoken, lengthsSaid, untilClock } from './sessionAsk.js'
+import { pointsByMoment } from './pointedAt.js'
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 export const isLateKey = key => /^dia[_ ]?atrasado\b/.test(norm(key))
 /** Más que esto ya no es hoy. */
@@ -61,7 +62,7 @@ export function latePace(message, now = null) {
     // «Voy a estudiar 45 minutos y reordena lo que queda»: esos minutos son de estudiar.
     if (/(?:tarde|atras|retras|corr[aeo]|corri|muev|mov|aplaz|posterg|pospon|empuj|pasa)/.test(before) || /^ (?:mas )?(?:tarde|de atraso|de retraso|atras|retras)/.test(after)) return `+${minutes}`
   }
-  if (now && clockMentions(message).length === 1 && /\b(?:hasta|desocup\w*|termin\w*|retom\w*|salgo|vuelvo|llego|libre|puedo|parto|empiezo|sigo) (?:recien )?(?:como )?(?:a |tipo )?las? /.test(text)) {
+  if (now && clockMentions(message).length === 1 && /\b(?:hasta|desocup\w*|termin(?!al(?:es)?\b)\w*|retom\w*|salgo|vuelvo|llego|libre|puedo|parto|empiezo|sigo) (?:recien )?(?:como )?(?:a |tipo )?las? /.test(text)) {
     const minutes = untilClock(message, now)
     if (minutes > 0) return `en ${minutes}`
   }
@@ -75,7 +76,7 @@ export function lateMemory(action, { message, history = [], now = null }) {
 }
 
 /** El iPhone acomoda el día y la persona lo acepta: lo que la IA movió por su cuenta sobra. Lo que ella nombró, va. */
-export function withoutLateMoves(actions, { message, events = [], tasks = [] }) {
+export function withoutLateMoves(actions, { message, events = [], tasks = [], context = null }) {
   const late = action => action?.type === 'save_memory' && isLateKey(action.memoryKey)
   if (!actions.some(late)) return actions
   const words = text => norm(text).split(/[^a-z0-9ñ]+/).filter(word => word.length > 3).map(word => word.slice(0, 6)), said = new Set(words(message))
@@ -83,7 +84,8 @@ export function withoutLateMoves(actions, { message, events = [], tasks = [] }) 
   const kept = actions.filter(action => {
     if (!/^(?:create|edit|delete|complete)_/.test(action?.type || '')) return true
     const id = action.targetEventId || action.targetTaskId, target = id && [...events, ...tasks].find(item => item?.id === id)
-    return named(target ? target.title || target.label : action.title)
+    // «Corre todo una hora y lo de las 8 déjalo para mañana»: lo nombró por su hora.
+    return named(target ? target.title || target.label : action.title) || !!target && !!context && pointsByMoment(target, message, events, context)
   })
   // El día se ordena con lo demás ya hecho.
   return [...kept.filter(action => !late(action)), ...kept.filter(late)]

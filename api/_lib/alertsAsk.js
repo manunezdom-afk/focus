@@ -30,7 +30,7 @@ const NOUN = '(?:avisos?|alarmas?|alertas?|recordatorios?|notificacion(?:es)?)'
 /** Pregunta por un aviso, o pide que le avise de algo sin decir cuándo. */
 const ASKS = new RegExp(`\\b(?:me (?:l[oa]s? )?(?:vas a|va a|iras a) (?:avis|record|son)ar|vas a (?:avis|record)ar(?:me)?|me avis(?:as|aras)|cuanto (?:tiempo )?antes (?:me )?avis\\w*|(?:a que hora|cuando) (?:me )?(?:vas a |va a )?(?:avis|suen|son)\\w*|(?:tengo|tienes?|tienen|hay|quedo|quedaron|esta|estan|que|cuales?|cuantos?) (?:(?:son|algun|alguna|los?|las?|un|una|mis|con|puest[oa]s?|mas) )*${NOUN}|puest[oa]s? (?:el|la|un|una|algun|alguna|los|las) ${NOUN}|avisame (?:de|del|lo de|antes de|por)|quiero que me avises (?:de|del|lo de|antes de))\\b`)
 /** Con cuándo ya es un pedido completo, y al llegar a un lugar avisa el iPhone. */
-const SAID = /\b(?:\d+|un|una|dos|tres|cinco|diez|quince|veinte|treinta|cuarenta|media|cuarto de) (?:min\w*|h|hrs?|horas?|dias?|semanas?)\b|\bavis\w* (?:si|cuando|apenas|al|en cuanto)\b|\b(?:cuando|al) (?:lleg|sal|vuelv|entr|termin)\w*/
+const SAID = /\b(?:\d+|un|una|dos|tres|cinco|diez|quince|veinte|treinta|cuarenta|media|cuarto de) (?:min\w*|h|hrs?|horas?|dias?|semanas?)\b|\bavis\w* (?:si|cuando|apenas|al|en cuanto)\b|\b(?:cuando|al) (?:lleg|sal|vuelv|entr|termin(?!al(?:es)?\b))\w*/
 export const asksAlerts = message => {
   const text = norm(message)
   return text.length <= 300 && ASKS.test(text) && !SAID.test(text) && !clockMentions(message).length

@@ -36,7 +36,7 @@ export const asksMode = message => {
 
 /** Con uno puesto: «ya volví de vacaciones», «saca el modo calma», «ya puedes escribirme». */
 export const endsMode = message => new RegExp([
-  String.raw`\b(?:termin|quit|sac|desactiv|apag|cancel|sal|cort|elimin|deja)\w* (?:\S+ ){0,3}?(?:modo|vacaciones|${exams})\b`,
+  String.raw`\b(?:termin(?!al(?:es)?\b)|quit|sac|desactiv|apag|cancel|sal|cort|elimin|deja)\w* (?:\S+ ){0,3}?(?:modo|vacaciones|${exams})\b`,
   String.raw`\b(?:ya )?(?:volvi|volvimos|llegue|llegamos|regrese|regresamos|termine|terminamos) (?:\S+ ){0,3}?(?:de |del |las |mis |con )*(?:vacaciones|viaje|${exams})\b`,
   String.raw`\b(?:se )?(?:me )?(?:acab|termin)(?:o|aron|e) (?:\S+ ){0,3}?(?:vacaciones|${exams})\b`,
   String.raw`\b(?:ya|ahora si) (?:me )?puedes (?:volver a )?(?:escribirme|escribir|hablarme|proponerme|molestarme)\b`,
@@ -61,7 +61,7 @@ export function modeMemory(action, { message, history = [], todayISO }) {
   return { key: `modo_${kind}`, value: [from && `desde ${from}`, until && `hasta ${until}`].filter(Boolean).join(' ') || 'sin fecha', category: 'preference' }
 }
 const leaves = /\b(?:salgo|salimos|parto|partimos|me voy|nos vamos|empiezo|empiezan|empieza|empezamos|entro|comienzo|comienzan|parten|desde)\b/
-const ends = /\b(?:hasta|vuelv\w*|regres\w*|termin\w*|al (?:\d|lunes|martes|miercoles|jueves|viernes|sabado|domingo)|dias?|semanas?|mes|quincena|finde|fin de semana)\b/
+const ends = /\b(?:hasta|vuelv\w*|regres\w*|termin(?!al(?:es)?\b)\w*|al (?:\d|lunes|martes|miercoles|jueves|viernes|sabado|domingo)|dias?|semanas?|mes|quincena|finde|fin de semana)\b/
 
 const START = ' Si cuenta que está o estará de vacaciones o en semana de pruebas, si quiere que por unos días no le escribas, o si pide uno de esos modos→mode=chat_with_action con UN save_memory: memoryKey=modo_vacaciones, modo_pruebas o modo_calma (no escribirle); memoryValue=«hasta AAAA-MM-DD», con el último día incluido, o «desde AAAA-MM-DD hasta AAAA-MM-DD» si parte otro día; si solo dijo cuándo parte («mañana salgo»), «desde AAAA-MM-DD»; sin ninguna fecha, «sin fecha». No le preguntes hasta cuándo. userConfirmationText="": Focus ya dice qué cambia. Las pruebas o planes con día que nombre van además como evento, cada uno. Si solo pregunta algo sobre sus vacaciones, contéstale como siempre.'
 const END = ' Si pide terminar el modo que tiene puesto (memories modo_…), o cuenta que ya volvió o que ya se acabó→mode=chat_with_action con forget_memory y su memoryKey exacta, sin pedir que confirme; userConfirmationText="".'
