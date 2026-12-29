@@ -129,7 +129,9 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
   }
   // Verla cortada a las 23:59 sin explicación parece un error.
   const cut = received.some(action => { const to = minutes(action.event?.endTime ?? action.updates?.endTime); return to > 30 && pastMidnight(startOf(action), to) })
-  const followUp = clientText(body.follow_up_question, message) || (cut ? 'Por ahora una actividad llega hasta las 23:59 de su día.' : null)
+  const told = clientText(body.follow_up_question, message), short = cut && !/23:59/.test(told || '') ? 'Por ahora una actividad llega hasta las 23:59 de su día.' : null
+  // Con una pregunta al final, el aviso va antes: lo último que se lee es lo que hay que contestar.
+  const followUp = (/\?\s*$/.test(told || '') ? [short, told] : [told, short]).filter(Boolean).join(' ') || null
   if (!actions.length) return { ...body, actions: [], proposed_actions: [], execution_pending: false, mode: 'chat_only', shouldAskUser: false,
     reply: followUp || 'Es un dato delicado, así que solo lo recuerdo si me lo pides. Escribe «recuerda que…» y lo tendré presente.', follow_up_question: null }
   const proposed = body.mode === 'proposal'

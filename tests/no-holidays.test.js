@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ask } from './helpers/novaPerfect.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
-import { newOffHolidays, offHolidays, skipsHolidays } from '../api/_lib/holidayAsk.js'
+import { newOffHolidays, offHolidays, questionBesides, skipsHolidays, withoutFalseHoliday } from '../api/_lib/holidayAsk.js'
 
 const HOY = '2026-12-28', clientNow = Date.parse('2026-12-28T17:05:00-03:00') // lunes
 const context = { todayISO: HOY, tomorrow: '2026-12-29', tz: 'America/Santiago' }
@@ -16,7 +16,7 @@ const act = (type, sourceText, rest = {}) => wireAction({ type, title: '', targe
 
 test('cuándo pide que algo que se repite no sea en feriado', () => {
   for (const text of ['saca todos los feriados futuros de la repetición', 'que no se hagan en feriados', 'los feriados no hay ensayo', 'no tengo clases los feriados', 'inglés todos los lunes menos los feriados', 'cuando sea feriado no va la clase', '¿me puedes sacar los feriados de inglés?', 'yoga los viernes, excepto festivos']) assert.equal(skipsHolidays(text), true, text)
-  for (const text of ['el lunes es feriado, saca la clase', '¿los feriados hay clases?', '¿qué feriados vienen?', 'trabajo los feriados también', '¿el viernes es feriado?', 'este viernes es feriado así que no hay reunión', '¿cuándo caen los feriados de abril?']) assert.equal(skipsHolidays(text), false, text)
+  for (const text of ['el lunes es feriado, saca la clase', '¿los feriados hay clases?', '¿qué feriados vienen?', 'trabajo los feriados también', '¿el viernes es feriado?', 'este viernes es feriado así que no hay reunión', '¿cuándo caen los feriados de abril?', 'ya, entonces no hay feriados que sacar por ahora']) assert.equal(skipsHolidays(text), false, text)
 })
 
 test('propone sacar justo las fechas que caen en feriado, y no la rutina entera', async () => {
@@ -40,4 +40,20 @@ test('con dos rutinas y sin decir cuál, decide la IA; una nueva «menos los fer
   assert.match(newOffHolidays('yoga todos los martes menos los feriados', { pattern: 'weekly', weekdays: [2], startDate: '2026-12-29' }, { context }), /no hay ninguno que caiga ese día/); assert.equal(newOffHolidays('yoga todos los viernes', { pattern: 'weekly', weekdays: [5] }, { context }), null)
   const text = 'yoga todos los viernes a las 6 de la tarde menos los feriados', out = await talk(text, [act('create_event', text, { title: 'Yoga', dateISO: '2027-01-01', time: '18:00' })], [])
   assert.deepEqual(out.actions.map(action => [action.type, action.recurrence.weekdays]), [['add_recurring_event', [5]]]); assert.match(out.follow_up_question, /Quedó puesta también el viernes 1/)
+})
+
+test('lo demás que pide se sigue preguntando, y no se repite lo mismo dos veces', async () => {
+  const text = 'necesito ajustar mis ensayos: que se salten los feriados, adelantar uno por Año Nuevo y agregar un ensayo extra', question = '¿Qué ensayo quieres adelantar por Año Nuevo, a qué día y hora, y cuándo quieres el ensayo extra? Además, ¿qué feriados debo excluir?'
+  const out = await ask(text, wirePlan([], { mode: 'clarification', needsClarification: true, clarificationQuestion: question }), { clientNow, events: rehearsals, tasks: [], history: [], repeats: true, iosBuild: 121 })
+  assert.match(out.reply, /^Ninguna de las próximas fechas de «Ensayo».+ ¿Qué ensayo quieres adelantar por Año Nuevo, a qué día y hora, y cuándo quieres el ensayo extra\?$/)
+  assert.equal(questionBesides(text, '¿Qué feriados debo saltar, y para cuándo quieres el ensayo extra?'), '¿Para cuándo quieres el ensayo extra?'); assert.equal(questionBesides('los feriados no hay ensayo', '¿Quieres que elimine esas fechas?'), null)
+  assert.equal(offHolidays('y sin feriados, ¿cómo quedan mis ensayos?', { told: out.reply, events: rehearsals, context }), null)
+})
+
+test('«el jueves 31 es feriado», y no lo es: no se dice, o se contesta con la fecha buena', () => {
+  const said = (text, asked = false) => withoutFalseHoliday(text, { context, asked })
+  assert.equal(said('El ensayo quedó. Ojo: el jueves 31 es feriado por Año Nuevo.'), 'El ensayo quedó.'); assert.equal(said('Sí, el jueves 31 es feriado por Año Nuevo.', true), 'No: el jueves 31 no es feriado; el feriado es el viernes 1 (Año Nuevo).')
+  for (const text of ['Ojo: el viernes 1 es feriado por Año Nuevo.', 'El jueves 31 no es feriado, pero el viernes 1 sí.', 'El 31 de diciembre es feriado bancario.', '¿El jueves 31 es feriado para ti?']) assert.equal(said(text), text)
+  // Sin la lista de su país no se corrige nada.
+  assert.equal(withoutFalseHoliday('El jueves 31 es feriado.', { context: { ...context, tz: 'Asia/Tokyo' } }), 'El jueves 31 es feriado.')
 })

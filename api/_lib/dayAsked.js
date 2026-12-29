@@ -4,6 +4,7 @@
 import { addCivilDays } from './dateContext.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { nextWeek, weekSaid } from './weekSaid.js'
+import { hasExplicitEditIntent } from './calendarIntent.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ')
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
@@ -50,16 +51,25 @@ export function daysNamed(message, history = [], today = null) {
 
 const things = '(?:cosas?|actividad(?:es)?|eventos?|tareas?|reunion(?:es)?|compromisos?|planes?|pendientes?)'
 const looks = new RegExp(`\\b(?:que|cuales|cuant[oa]s?) (?:mas |otr[oa]s? )?(?:${things} )?(?:tengo|tenemos|tendre|tendria|hay|habra|me (?:toca|tocan|queda|quedan|espera|esperan|falta|faltan|viene)|viene|hago|hare|voy a hacer|esta(?:n)? (?:anotad|agendad)[oa]s?)\\b|\\bcuant[oa]s [a-zñ]{4,} (?:tengo|tenemos|hay|me quedan)\\b`
-  + '|\\bcomo (?:me )?(?:viene|va|esta|pinta|se ve|se viene|anda|quedo|queda|tengo|estoy)\\b|\\b(?:mi|la) (?:agenda|horario|jornada)\\b|\\bresumen\\b'
+  + '|\\bcomo (?:me )?(?:vienen?|van?|esta|estan|pintan?|se ven?|se vienen?|anda|andan|quedo|quedan?|quedaron|quedaran?|tengo|estoy)\\b|\\b(?:mi|la) (?:agenda|horario|jornada)\\b|\\bresumen\\b'
   + `|\\b(?:tengo|hay|queda|tenemos|tendre) (?:algo|algun[oa]?s?|${things}|tiempo|libre|un (?:rato|hueco|espacio))\\b|\\b(?:estoy|ando|estare|estaria|tengo) (?:(?:muy|algo) )?(?:libre|ocupad[oa]|desocupad[oa]|tranquil[oa])\\b`
-  + `|\\b(?:muestra|dime|lee|cuenta|repasa|resume|lista)(?:me|nos)?\\b.*\\b(?:que (?:tengo|hay)|agenda|dia|semana|mes|${things})\\b`)
+  + `|\\b(?:muestra|dime|lee|cuentas?|repasa|resume|lista)(?:me|nos)?\\b.*\\b(?:que (?:tengo|hay)|agenda|dias?|semanas?|mes|quincena|${things})\\b`)
+/** «… y después me cuentas cómo quedaron las próximas dos semanas»: lo pregunta en medio del mensaje. */
+const tellMe = /\b(?:(?:me|nos) (?:cuentas?|dices?|muestras?|resumes?|lees|repasas)|(?:cuenta|di|muestra|resume|lee|repasa)(?:me|nos))\b[^.;?!]{0,45}\b(?:semanas?|dias|quincena|agenda)\b/
+const amounts = { dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, quince: 15 }
+/** «Las próximas dos semanas», «los próximos 10 días», «esta quincena»: cuántos días. «En dos semanas más» es una fecha. */
+const spanDays = text => {
+  const match = text.match(/\b(?:(?:las|estas|mis) (?:proximas |siguientes )?|(?:proximas|siguientes) )(dos|tres|cuatro|[2-4]) (?:proximas |siguientes )?semanas\b|\b(?:(?:los|estos) (?:proximos |siguientes )?|(?:proximos|siguientes) )(tres|cuatro|cinco|seis|siete|ocho|nueve|diez|quince|[3-9]|1\d|2\d|30) (?:proximos |siguientes )?dias\b|\b(?:la|esta|mi) (?:proxima )?quincena\b/)
+  return !match ? 0 : match[1] ? (amounts[match[1]] || Number(match[1])) * 7 : match[2] ? amounts[match[2]] || Number(match[2]) : 15
+}
 const follows = new RegExp(`^\\W*(?:ya |ok |oye )?(?:y|o) (?:(?:que|q) (?:tengo|hay|tal) )?(?:(?:para |en )?(?:el|la|este|esta) )?(?:hoy|manana|pasado|dia|\\d{1,2}|(?:proxima |otra )?semana|fin de semana|finde|(?:en |para )?(?:${monthNames})|${dayNames})\\b[^.;]{0,50}$`)
 /** «¿Tengo dentista mañana?», «¿el sábado hay fútbol?»: una sola frase, que termina preguntando. */
 const oneThing = new RegExp(`^\\W*(?:(?:y|oye|a ver|ya)[, ]+)*(?:(?:(?:el|este|para el) )?(?:hoy|manana|pasado manana|${dayNames})(?: \\d{1,2})? )?(?:tengo|hay|tenemos) [^,.;:?¿]{2,70}\\?+\\s*$`)
 /** Pregunta qué hay un día, una semana o un mes. «Recuérdame que tengo dentista el jueves» no pregunta nada. */
 export function asksDay(message, history = []) {
   const text = norm(message), asks = /[?¿]/.test(message) || /(?<!\p{L})qué(?!\p{L})/iu.test(String(message).normalize('NFC')) || /^\W*(?:(?:oye|ya|ok|hola|focus|a ver)[, ]+)*(?:que|q|como|cual|cuant|muestra|dime|lee|cuenta|repasa|resume|lista|tengo (?:algo|algun))/.test(text)
-  if (text.length > 300) return false
+  if (text.length > 400) return false
+  if (tellMe.test(text)) return true
   // «Y el jueves», sin preguntar, puede ser la respuesta a «¿qué días?».
   return asks && looks.test(text) || oneThing.test(text) || follows.test(text) && (/[?¿]/.test(message) || followsUp(history))
 }
@@ -74,7 +84,8 @@ const range = (from, to) => { const all = []; for (let date = from; date <= to &
 /** De qué fechas habla: unos días, una semana, un mes, o sus tareas en general. */
 export function spanAsked(message, history = [], today = null) {
   if (!today || !asksDay(message, history)) return today && asksTasks(message) ? { kind: 'tasks', dates: [] } : null
-  const text = norm(message).replace(/\bfin de semana\b/g, 'finde'), hasWeekday = new RegExp(`\\b(?:${dayNames})s?\\b`).test(text), days = daysNamed(message, history, today)
+  const text = norm(message).replace(/\bfin de semana\b/g, 'finde'), hasWeekday = new RegExp(`\\b(?:${dayNames})s?\\b`).test(text), days = daysNamed(message, history, today), length = spanDays(text)
+  if (length) return { kind: length > 15 ? 'month' : 'week', dates: range(today, addCivilDays(today, length - 1)) }
   if (!hasWeekday && !/\bfinde\b/.test(text) && NEXT_WEEK.test(text)) { const week = Object.values(nextWeek(today)); return { kind: 'week', dates: week.sort() } }
   if (!hasWeekday && !/\bfinde\b/.test(text) && THIS_WEEK.test(text)) return { kind: 'week', dates: range(today, addCivilDays(today, /\bdias\b/.test(text) ? 6 : weekdayOf(today) % 6 ? 7 - weekdayOf(today) : weekdayOf(today) ? 8 : 7)) }
   if (days.length) return days.length <= 3 ? { kind: 'days', dates: days } : null
@@ -133,7 +144,7 @@ export function dayNote(message, { events = [], tasks = [], connected = null, hi
   const allDay = date => (connected?.items || []).filter(item => item?.date === date && /^(?:calendar|google)$/.test(item.source || '') && item.title).map(item => `${quoted(item.title)} (todo el día)`)
   const found = seen.map(date => ({ date, ...onDay(date, events, tasks, today) })), total = found.reduce((sum, day) => sum + day.events.length, 0), owed = found.reduce((sum, day) => sum + day.tasks.length, 0)
   const isOver = (event, date) => date === today && minutes(event.time) !== null && (minutes(event.endTime) ?? minutes(event.time) + 15) <= now
-  const parts = [], asksGaps = span.kind === 'days' && /\b(?:junt|choc|choq|cruz|topa|encima|entre|alcanz|rato|cuanto (?:tiempo|falta))/.test(norm(message))
+  const empty1 = [], parts = [], asksGaps = span.kind === 'days' && /\b(?:junt|choc|choq|cruz|topa|encima|entre|alcanz|rato|cuanto (?:tiempo|falta))/.test(norm(message))
   if (span.kind === 'month') {
     // En un mes, lo de siempre se dice una vez.
     const groups = new Map()
@@ -144,17 +155,21 @@ export function dayNote(message, { events = [], tasks = [], connected = null, hi
     if (alone.length) parts.push(`una sola vez: ${cut(alone.map(day => `${named(day.date)}: ${day.list.join(', ')}`), 25)}`)
     if (!parts.length) parts.push('nada en esas fechas')
   } else for (const { date, events: list, tasks: owedThen } of found) {
+    // En dos semanas, los días sin nada se dicen juntos, al final.
+    if (seen.length > 8 && !list.length && !owedThen.length && !allDay(date).length) { empty1.push(named(date)); continue }
     const over = list.filter(event => isOver(event, date)), left = [...allDay(date), ...list.filter(event => !over.includes(event)).map(shown)]
     parts.push(`${named(date)}: ${left.length ? cut(left, 14) : over.length ? 'ya no queda ninguna actividad' : 'ninguna actividad'}${over.length ? ` (ya pasó: ${cut(over.map(shown), 8)})` : ''}; ${owedThen.length ? `tareas: ${cut(owedThen.map(task => due(task, date)), 14)}` : 'ninguna tarea'}${asksGaps && gaps(list).length ? `; ${gaps(list).join(', ')}` : ''}`)
   }
+  if (empty1.length) parts.push(`sin nada: ${empty1.join(', ')}`)
   if (beyond) parts.push(seen.length ? `después del ${horizon} puede haber más, que aquí no llega` : 'aquí no llega tu agenda hasta esa fecha: no sabes qué hay; dile que lo mire en Agenda')
   const noun = norm(message).match(/\bcuant[oa]s (?:mas )?([a-zñ]{4,})/)?.[1], root = noun && !new RegExp(`^${things}$`).test(noun) || /^reunion/.test(noun || '') ? noun.slice(0, Math.max(4, noun.length - 3)) : null
   const counted = root ? found.flatMap(({ date, events: list }) => list.filter(event => norm(event.title).includes(root)).map(event => `${LABELS[weekdayOf(date)]} ${Number(date.slice(8))} ${shown(event)}`)) : []
-  const which = { days: span.dates.length > 1 ? 'esos días' : 'ese día', week: 'esa semana', month: 'esas fechas' }[span.kind]
+  const which = { days: span.dates.length > 1 ? 'esos días' : 'ese día', week: span.dates.length > 8 ? 'esas fechas' : 'esa semana', month: 'esas fechas' }[span.kind]
   const all = `contado de su agenda completa: ${parts.join('. ')}.${span.kind === 'days' && !noun ? '' : ` Son ${total} actividades y ${owed} tareas.`}${counted.length ? ` Con «${noun}»: ${counted.length} (${cut(counted, 20)}).` : ''}`
   // «¿Y el jueves?», después de ofrecerle una hora, pregunta si cabe ahí y no qué tiene.
   const offered = /\?\s*$/.test(history.findLast(item => item?.role === 'assistant')?.content || '')
-  return looks.test(norm(message)) || followsUp(history) || !offered ? ` Pregunta por ${which}. Esto es todo lo que tiene, ${all} Contesta con eso, sin saltarte nada y sin ponerle cosas de otra fecha.${span.kind === 'month' ? ' Lo que se repite dilo junto, una sola vez.' : ''}`
+  const changes = hasExplicitEditIntent(message) ? ' Si en este mismo mensaje pide cambiar algo, cuéntalo ya cambiado.' : ''
+  return looks.test(norm(message)) || followsUp(history) || !offered ? ` Pregunta por ${which}. Esto es todo lo que tiene, ${all} Contesta con eso, sin saltarte nada y sin ponerle cosas de otra fecha.${changes}${span.kind === 'month' ? ' Lo que se repite dilo junto, una sola vez.' : ''}`
     : ` Nombra ${which}. Lo que tiene ahí, ${all} Lo demás de events y tasks es de otras fechas.`
 }
 /** Con las fechas contadas aparte, a la IA le basta con lo de esas fechas y con lo que nombra: con lo demás a la vista mezclaba los días. */

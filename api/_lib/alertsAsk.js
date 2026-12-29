@@ -65,6 +65,18 @@ export function alreadyAlerts(offsets, event, alerts, { only = false } = {}) {
   const asked = [...new Set(offsets)], now = alerts ? alerts.outside.includes(event?.id) ? [] : offsetsNow(event, alerts) : event?.reminderOffsets || []
   return asked.length > 0 && now.length > 0 && asked.every(offset => now.includes(offset)) && (now.length === asked.length || !only && asked.length === 1 && asked[0] === 0)
 }
+/**
+ * «Te aviso a las 18:50 y a las 19:00» → «no, con el de las 18:50 estoy bien»: se queda solo con ese aviso. La IA lo entendía, y
+ * se le contestaba «no me quedó claro qué quieres que anote». `null`: no habla de eso, o no se sabe de cuál.
+ */
+export function onlyThatNotice(message, said, { events = [], alerts = null, context = {} }) {
+  const text = norm(message), clocks = clockMentions(text)
+  if (!alerts || text.length > 90 || clocks.length !== 1 || !/\bte aviso\b/.test(norm(said)) || !/\b(?:estoy bien|esta bien|basta|bastaria|nomas|no mas|solo|solamente|me quedo|dejal[oa]|alcanza|suficiente)\b/.test(text)) return null
+  const found = events.filter(event => event?.id && !event.done && !event.completed && !event.cancelled && at(event.time) !== null && String(said).includes(`«${String(event.title).slice(0, 60)}»`))
+    .flatMap(event => { const times = (alertTimes(event, alerts, context) || []).map(at).filter(time => time !== null), one = times.find(time => time % 720 === clocks[0] % 720)
+      return times.length > 1 && one !== undefined ? [{ id: event.id, offset: at(event.time) - one }] : [] })
+  return found.length === 1 ? found[0] : null
+}
 /** Lo que falta por sonar de una actividad: «10:50 y 11:00». */
 export function alertTimes(event, alerts, { todayISO, currentTime24 } = {}) {
   const start = at(event.time)

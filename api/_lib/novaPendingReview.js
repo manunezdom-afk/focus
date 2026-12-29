@@ -24,6 +24,9 @@ const yes = '(?:si|sip|sipo|ya|dale|ok|okay|vale|claro|listo|bueno|buenisimo|exc
 const order = '(?:(?:aplica|agenda|anota|guarda|crea|programa|pon)(?:me)?(?:l[oa]s?| la propuesta)(?: (?:todo|todos|todas|ambos|ambas))?)'
 const accepts = new RegExp(`^(?:(?:bueno|buena|excelente|me (?:gusta|tinca|sirve|parece(?: bien)?)) )*(?:${yes}|${order})(?: (?:${yes}|${order}|po|por ?fa|porfis|por favor|gracias|entonces|altiro|asi))*$`)
 // Authorization check AFTER model interpretation; never a route around OpenAI.
+/** «Ya, aplícalo nomás», «confírmalo»: cuando no queda nada por revisar, es que ya lo aplicó con el botón. */
+export const asksToApply = text => /^\W*(?:(?:ya|ok|okay|dale|si|bueno|perfecto|listo|bacan|entonces|genial)[,. ]+)*(?:aplical[oa]s?|aplica(?:r|me)?(?= (?:eso|los? cambios?|la propuesta|todo))|confirmal[oa]s?|confirmo|confirmado)\b/.test(String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())
+
 export function permitsProposalDecision(message, decision) {
   const text = String(message).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/[¡!¿?.,;]/g, '').trim().replace(/\s+/g, ' ')

@@ -24,7 +24,7 @@ import { acceptedAsk, yesNote } from './yesAsk.js'
 import { modeNote } from './modeAsk.js'
 import { sessionNote } from './sessionAsk.js'
 import { nearestOnly, repeatNote } from './repeats.js'
-import { missingNote, movedAlready, movedNote, noticeNote } from './pointedAt.js'
+import { littleBeforeNote, missingNote, movedAlready, movedNote, noticeNote } from './pointedAt.js'
 import { otherDayNote, planFixNote } from './otherDay.js'
 import { belongsTo, dayNote, daysNamed, spanAsked } from './dayAsked.js'
 import { asSaidAtNight, beforeSleeping, nightNote, tellsAlarmDay, tellsWhichDay } from './lateNight.js'
@@ -208,7 +208,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (body.places && !building && placeNote(body.message, live) || (body.sessions && !building ? sessionNote(body.message, known, live) : ''))
       + (route.complex ? NOVA_COMPLEX : '')
       + (isLate ? lateNote(body.message, live) : photo || building || body.pendingProposal || body.pendingReview ? '' : lateForOneNote(body.message) + arrivalNote(body.message) + (planningNow || knowing ? '' : choresNote(body.message) + hourLaterNote(body.message, live)))
-      + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext) + noticeNote(intent, body.events) + weekNote(body.message, live, dateContext.todayISO) + dayNote(body.message, { ...body, history: live }, dateContext) + doneNote(body.message, body.doneEvents, dateContext) + recalledNote(body.recalled, body.message, dateContext) + thisOneNote(body.message, body.events, dateContext.todayISO) + (missingNote(body.message, body.events, body.tasks) || otherDayNote(body.message, body.events, body.tasks, dateContext)) + fixesPlan
+      + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext) + noticeNote(intent, body.events) + littleBeforeNote(body.message) + weekNote(body.message, live, dateContext.todayISO) + dayNote(body.message, { ...body, history: live }, dateContext) + doneNote(body.message, body.doneEvents, dateContext) + recalledNote(body.recalled, body.message, dateContext) + thisOneNote(body.message, body.events, dateContext.todayISO) + (missingNote(body.message, body.events, body.tasks) || otherDayNote(body.message, body.events, body.tasks, dateContext)) + fixesPlan
         + (yesNote(body.accepts) || movedNote(movedAlready(body.message, live, body.events)) || lapsedNote(body.message, body, dateContext, live) || (following || acceptedAdvice(body.message, live) ? '' : offerNote(body.message, live) || nowNote(body.message, body, dateContext, live))))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
       + (body.part ? partNote(body.part) : '') + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '')

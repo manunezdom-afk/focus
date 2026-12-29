@@ -5,6 +5,7 @@ import { hasExplicitEditIntent } from './calendarIntent.js'
 import { addCivilDays } from './dateContext.js'
 import { clockMentions, explicitClockEvidence } from './novaCaptureEvidence.js'
 import { lastSaid } from './lastSaid.js'
+import { withoutLeft } from './pointedAt.js'
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
@@ -391,7 +392,7 @@ const oneDay = /\b(?:hoy|manana|pasado|lunes|martes|miercoles|jueves|viernes|sab
 export const namesOneDay = text => { const said = norm(text).replace(ofThose, ' ').replace(/\b(?:la|esta|por la|en la|de la) manana\b/g, ' '); return oneDay.test(said) && !everyWord.test(said) && !new RegExp(`\\b(?:los|cada) (?:dias )?(?:${list})\\b`).test(said) }
 /** «Hoy», «mañana», «el jueves», «el 24»: ¿nombra esa fecha? */
 const namesDate = (said, date, today) => date === today && /\bhoy\b/.test(said) || date === addCivilDays(today, 2) && /\bpasado manana\b/.test(said)
-  || date === addCivilDays(today, 1) && /(?<!\b(?:la|esta|pasado) )\bmanana\b/.test(said) || new RegExp(`\\b${WEEKDAYS[weekdayOf(date)]}\\b`).test(said) || new RegExp(`\\b(?:el|dia|del) ${Number(date.slice(8))}\\b(?! ?:)`).test(said)
+  || date === addCivilDays(today, 1) && /(?<!\b(?:la|esta|pasado) )\bmanana\b/.test(said) || new RegExp(`\\b${WEEKDAYS[weekdayOf(date)]}\\b(?: ${Number(date.slice(8))}\\b|(?! \\d{1,2}\\b(?! ?(?::|am|pm|hrs|de la|y (?:media|cuarto)))))`).test(said) || new RegExp(`\\b(?:el|dia|del) ${Number(date.slice(8))}\\b(?! ?:)`).test(said)
 /** Qué cambia de algo que se repite: `change` con la regla entera, o vacío si es solo la de un día. */
 function ruleChange(group, all, { scope, history, events, context, phraseOf }) {
   const [{ action, target }] = group, deleting = action.type === 'delete_event', today = context.todayISO
@@ -402,7 +403,7 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf }) {
   // «Adelanta el del lunes 4, y el extra déjalo para el viernes 8»: el primero habla de un solo día, aunque todo sea del ensayo.
   const cited = !deleting && alone && all.length > group.length && norm(scope).includes(norm(action.sourceText).trim()) && hasExplicitEditIntent(action.sourceText) && namesOneDay(action.sourceText)
   const own = cited ? action.sourceText : all.length > group.length && !alone ? phraseOf(action.sourceText, scope)?.phrase || scope : scope
-  const said = norm(own).replace(/\s+/g, ' '), current = weekdaysOf(target.repeats), name = norm(target.title).trim()
+  const said = withoutLeft(own), current = weekdaysOf(target.repeats), name = norm(target.title).trim()
   const last = norm(lastSaid(history)), asked = (last.match(/¿[^¿?]*\?/g) || []).at(-1) || ''
   // «¿Quito solo la de hoy?», «ya, quítala»: es esa, no la rutina entera.
   // «Sigue en tu agenda hoy a las 21:00. ¿Lo quito?», «sí»: también. Con «todos los días» en lo que dijo Focus, no.
@@ -478,6 +479,9 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf }) {
   const single = !!putOff || !!offered || /\b(?:solo|solamente|unicamente|est[ea]|es[ea]|proxim[oa])\b/.test(said) || oneDay.test(said.replace(ofThose, ' ').replace(/\b(?:la|esta|por la|en la|de la) manana\b/g, ' '))
   if (whole || fresh && (!single || moved)) return { ...found({}, { stops }), ...(moved ? { action: { ...action, targetEventId: target.id }, others: new Set(mine.filter(event => event !== target).map(event => event.id)) } : {}) }
   if (single) {
+    // «Solo el del lunes 4», y el lunes 4 no hay ninguno: se dice, en vez de cambiar otro.
+    const absent = !offered && !putOff ? said.match(new RegExp(`\\b(?:el|la) del? (${list}) (\\d{1,2})\\b(?! ?(?::|am|pm|hrs|de la))`)) : null
+    if (absent && !mine.some(event => namesDate(`${absent[1]} ${absent[2]}`, event.date, today))) return { absent: `${absent[1].replace('miercoles', 'miércoles').replace('sabado', 'sábado')} ${absent[2]}`, action: { ...action, targetEventId: lead.id }, others }
     // «El jueves no»: el próximo, aunque la IA haya apuntado a otro o haya varios jueves.
     const day = offered || said, pick = item => putOff || namesDate(day, item.date, today) ? item : mine.find(event => namesDate(day, event.date, today)) || (/\bproxim[oa]\b/.test(said) ? mine[0] : item)
     return { singles: group.map(item => {

@@ -226,6 +226,26 @@ function noticeOffsetsFor({ said }, date, start, { todayISO: today, currentTime2
   return offsets.length && offsets.every(offset => offset !== null) ? [...new Set(offsets)].sort((a, b) => b - a) : null
 }
 
+/** «Otro aviso para revisar lo del vuelo», «llegar al partido media hora antes»: es otra cosa por hacer, y lo que está queda como estaba. */
+const ownTask = (action, event) => { const verb = norm(action.title).match(/^[a-z]{3,}(?:ar|er|ir)(?=(?:l[aeo]s?|me|te|se)?\b)/)?.[0]; return !!verb && !norm(event.title).includes(verb.slice(0, -2)) }
+/** Un aviso de algo que ya está, en vez de otra actividad con el mismo nombre. */
+const asWarning = (action, saved, offsets) => ({ ...action, type: 'edit_event', targetEventId: saved.id, title: '', subtitle: null, place: null, dateISO: null, time: null, durationMinutes: 0, category: null, alert: null, reminderOffsetMinutes: offsets[0], ...(offsets.length > 1 ? { alsoNotices: offsets.slice(1) } : {}) })
+/**
+ * «Avísame 20 minutos antes de la clase», «un ratito antes»: es un aviso de la que ya está. La IA a veces lo escribe como otra
+ * actividad con el mismo nombre, a la hora de la clase o a la del aviso: quedaban dos, o el aviso se perdía.
+ */
+export function noticesBefore(actions, { text, events = [], context, same }) {
+  const message = norm(text), today = context?.todayISO
+  if (!today || !isRelative(message) || !new RegExp(`(?<![a-z])${notice}(?![a-z])`).test(message)) return actions
+  const asked = beforeOffsets(message), instant = (date, time) => daysBetween(today, date) * 1440 + minutesOf(time)
+  return actions.map(action => {
+    if (!/^create_(?:event|reminder)$/.test(action?.type || '') || action.alert === 'alarm' || !isDate(action.dateISO) || minutesOf(action.time) === null) return action
+    const own = action.reminderOffsetMinutes > 0 ? action.reminderOffsetMinutes : null, at = instant(action.dateISO, action.time)
+    const near = events.filter(event => isLive(event) && isDate(event.date) && minutesOf(event.time) !== null && same(event.title, action.title) && !ownTask(action, event))
+      .map(event => ({ event, gap: instant(event.date, event.time) - at })).filter(({ gap }) => gap === 0 ? own !== null : gap > 0 && (asked.includes(gap) || gap <= 60 && leadTime.test(message)))
+    return near.length === 1 && !actions.some(other => other?.targetEventId === near[0].event.id) ? asWarning(action, near[0].event, [near[0].gap || own]) : action
+  })
+}
 /**
  * «El jueves a las 7 salgo al terminal, avísame el miércoles a las 6»: es un aviso de esa salida. La IA lo anota como otra
  * actividad con el mismo nombre, y si ya estaba guardada le inventa «30 minutos antes». `same` dice si dos títulos son lo mismo.
@@ -240,10 +260,7 @@ export function settleNotices(actions, { text, events = [], context, same }) {
   const later = (action, item) => { const gap = instant(item) - instant(action); return gap > 0 && gap <= 10080 }
   const extra = new Set(), warned = new Map()
   const warn = (item, offset) => warned.set(item, [...(warned.get(item) || []), offset])
-  const asWarning = (action, saved, offsets) => ({ ...action, type: 'edit_event', targetEventId: saved.id, title: '', subtitle: null, place: null, dateISO: null, time: null, durationMinutes: 0, category: null, alert: null, reminderOffsetMinutes: offsets[0], ...(offsets.length > 1 ? { alsoNotices: offsets.slice(1) } : {}) })
   // «Recuérdame el lunes a las 9 llamar a Juan» es otra vez; «lo de llamar a Juan, avísame el lunes a las 9», un aviso de la que está.
-  // «Otro aviso para revisar lo del vuelo» es otra cosa por hacer: el vuelo queda como estaba.
-  const ownTask = (action, event) => { const verb = norm(action.title).match(/^[a-z]{3,}(?:ar|er|ir)(?=(?:l[aeo]s?|me|te|se)?\b)/)?.[0]; return !!verb && !norm(event.title).includes(verb.slice(0, -2)) }
   const ofSaved = (action, fits) => /^(?:me |nos )?(?:avis|notifi)/.test(asked.verb) || /^(?:me |nos )?(?:recuerd|acuerd)[a-z]* (?:de )?(?:lo|eso) (?:del?|con) /.test(asked.phrase) || /\b(?:lo|la|el|eso) del? /.test(asked.rest) || !asked.phrase.includes(norm(action.title).split(' ').at(-1))
     ? events.find(event => isLive(event) && isDate(event.date) && minutesOf(event.time) !== null && same(event.title, action.title) && !ownTask(action, event) && fits(event) && !actions.some(other => other?.targetEventId === event.id)) : null
   /**
@@ -254,6 +271,9 @@ export function settleNotices(actions, { text, events = [], context, same }) {
   const tonight = action => {
     if (asked.said.length !== 1 || asked.isSoft || hint.day && hint.day !== 'hoy' || now === null || !/^(?:create_(?:event|reminder)|edit_event)$/.test(action?.type || '')) return null
     const aimed = action.type === 'edit_event' ? events.find(item => item?.id === action.targetEventId) : null, title = aimed?.title || action.title
+    // «A las 21:00 recuérdame confirmar el hotel, y a las 21:15 salir»: ese aviso es del hotel, y no de la salida.
+    const about = asked.phrase.slice(asked.verb.length).replace(filler, ' ').match(/[a-z]{4,}/g)?.filter(word => !/^(?:para|cuando|antes|sobre|tengo|como|luego|despues|rato|ratito|tarde|noche)$/.test(word)) || []
+    if (about.length && !about.some(word => norm(title).includes(word.slice(0, 5))) && actions.some(other => other !== action && about.some(word => norm(other?.title || events.find(item => item?.id === other?.targetEventId)?.title).includes(word.slice(0, 5))))) return null
     // La IA también lo escribe como «30 minutos antes».
     if (!title || action.type === 'edit_event' && !(action.time ? minutesOf(action.time) % 720 === hint.clock % 720 : (action.reminderOffsetMinutes != null || action.alert === 'notification') && !action.dateISO)) return null
     const event = events.find(item => isLive(item) && item.date === today && minutesOf(item.time) !== null && same(item.title, title)), next = (hint.exact ? [minutesOf(hint.exact)] : [hint.clock % 720, hint.clock % 720 + 720]).find(half => half > now)
@@ -316,6 +336,16 @@ export function noticeNote(message, events = []) {
   const asked = noticesSaid(message)
   return asked && asked.said.some(({ day }) => day) && (clockMentions(asked.rest).length > 0 || /\b(?:tipo|como a|a eso de|cerca de|a las?) \d/.test(asked.rest) || /^(?:me |nos )?avis/.test(asked.verb) && events.length > 0) ? NOTICE : ''
 }
+
+const leftDay = `(hoy|pasado manana|manana|(?:proximo )?${weekday}(?: \\d{1,2})?|\\d{1,2}(?! ?:))`
+const left = () => new RegExp(`\\b(?:el|la|lo|los|las) (?:de |del )(?:el |este )?${leftDay}\\b[^.;,!?]{0,16}?\\b(?:(?:dejal[oa]s?|dejame(?:l[oa]s?)?|mantenl[oa]s?|que (?:quede|siga)|queda)\\b[^.;,!?]{0,14}?\\b(?:igual|como esta(?:ba)?|asi|tal cual|tranquil[oa]|donde esta(?:ba)?)\\b|no (?:me )?l[oa]s? (?:toques|cambies|muevas|borres|saques)\\b)`, 'g')
+/** «Solo el del lunes 4, el de hoy déjalo igual»: ese día no se toca, aunque la IA apunte ahí. */
+export const leavesAlone = (message, event, today) => !!event?.date && !!today && [...norm(message).matchAll(left())].some(([, named]) => isThatDay(named, event.date, today))
+/** Lo que pide cambiar, sin lo que deja como está. */
+export const withoutLeft = text => norm(text).replace(left(), ' ').replace(/\s+/g, ' ')
+/** «Avísame un ratito antes»: son 15 minutos. La IA lo ponía o preguntaba «¿con cuántos minutos?», según el día. */
+export const littleBeforeNote = message => new RegExp(`(?<![a-z])${notice}(?![a-z])`).test(norm(message)) && /\b(?:un )?(?:rato|ratito|poco|poquito) antes\b/.test(norm(message)) && !beforeOffsets(message).length
+  ? ' «Un rato antes» son 15 minutos: ponlo así (reminderOffsetMinutes 15 en lo que ya está guardado), sin preguntar cuántos, y dile a qué hora le avisas.' : ''
 
 const unmoved = /\b(?:quedo|quedaron|sigue|siguio|esta|aparece|salio|dejaste)\b[^.;!?]{0,30}\b(?:misma hora|donde mismo|como (?:estaba|antes)|sin (?:cambiar|mover|correr))\b|\bno (?:se|lo|la|me lo|me la) (?:movi|corri|cambi|actualiz|atras|adelant)[a-z]*\b|\b(?:quedo|sigue) igual\b/
 /**
