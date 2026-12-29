@@ -202,8 +202,21 @@ export function asksToldHour(message, question) {
     return own.length > 0 && clockMentions(part).length > 0 && own.filter(word => asked.has(word)).length >= Math.min(2, own.length)
   })
 }
+/** «No, el café mejor a las 7», y pregunta «¿Quieres mover el café a las 19:00?»: es justo lo que pidió. Con un choque o dos opciones, sí hace falta. */
+export function asksWhatTheySaid(message, reply, open = false) {
+  const question = (String(reply || '').match(/¿[^¿?]*\?/g) || []).at(-1) || '', plain1 = normalize(question)
+  if (/[?¿]/.test(String(message || '')) || !open && !/\b(?:quieres|prefieres|confirmas)\b/.test(plain1) || / o |\b(?:choca|encima|aunque|ya tienes|todos|todas|solo)\b/.test(plain1) || !open && /\btambien\b/.test(plain1)) return false
+  const said = clockMentions(message).map(clock => clock % 720)
+  // Con una propuesta en pantalla: «Entendido, el café queda a las 19:00. ¿Confirmas?», y no la ajustó.
+  return said.length > 0 && clockMentions(open ? reply : question).some(clock => said.includes(clock % 720))
+}
+const asksBack = (body, result) => {
+  const open = !!(body?.pendingReview || body?.pendingProposal), idle = !((result?.actions?.length || 0) + (result?.proposed_actions?.length || 0)) && !result?.proposalDecision
+  return idle && (result?.shouldAskUser || open && result?.mode === 'chat_only') && asksWhatTheySaid(body?.message, result.reply, open)
+}
 /** Al leerlo otra vez se le dice qué faltó: sin eso volvía a saltarse lo mismo. */
 export function missedNote(body, result, dateContext) {
+  if (asksBack(body, result)) return ' Lo que ibas a preguntar («¿quieres que…?») es justo lo que está pidiendo: devuélvelo hecho, sin volver a preguntarlo.'
   if (!((result?.actions?.length || 0) + (result?.proposed_actions?.length || 0))) return ''
   const missed = forgottenOne(body, result, dateContext)
   return missed ? ` También pide cambiar «${String(missed.title).slice(0, 60)}», que está guardado a esa hora, y faltó: devuélvelo junto con todo lo demás.`
@@ -225,6 +238,7 @@ export function shouldEscalateNova({ error, result, route, nextRoute, body, date
     // Dictó una lista con sus horas y volvió solo una pregunta: se lee otra vez.
     if (saidTimes >= 3 && !body?.pendingProposal && !body?.pendingReview && !/[?¿]/.test(body?.message || '')) return true
     if (/\bhora\b/.test(normalize(result.reply)) && relativeOffsets(body.message).length) return true
+    if (asksBack(body, result)) return true
     // A model may over-ask a clearly supplied hour. Retry only when the exact
     // missing field it asks for is explicit in this request/active continuation.
     const scope = normalize(activeIntentText(body.message, body.history || []))
@@ -239,6 +253,7 @@ export function shouldEscalateNova({ error, result, route, nextRoute, body, date
       && !/\b(?:hoy|manana|ayer|lunes|martes|miercoles|jueves|viernes|sabado|domingo|semana|mes|dia)\b/.test(normalize(body.message))) return true
     return /\ba que hora\b/.test(normalize(result.reply)) && /\b(?:[012]?\d:[0-5]\d|a las?\s*\d{1,2}\s*(?:am\b|pm\b|a\.\s*m|p\.\s*m))/.test(scope)
   }
+  if (result && asksBack(body, result)) return true
   if (result && !body?.pendingProposal && !body?.pendingReview && !/[?¿]/.test(body?.message || '')) {
     const made = (result.actions?.length || 0) + (result.proposed_actions?.length || 0)
     // Contó muchas cosas con hora y una de esas horas no quedó en nada: puede habérsela saltado.

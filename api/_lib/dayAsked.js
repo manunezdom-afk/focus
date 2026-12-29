@@ -2,6 +2,7 @@
 // app. Con la agenda llena la IA recibía solo una parte: contestaba «no tienes nada» de un día con cuatro actividades, o le
 // ponía al miércoles una tarea de otro miércoles.
 import { addCivilDays } from './dateContext.js'
+import { clockMentions } from './novaCaptureEvidence.js'
 import { nextWeek, weekSaid } from './weekSaid.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ')
@@ -13,7 +14,7 @@ const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '')
 const monthNames = MONTHS.join('|').replace('septiembre', 'sept?iembre'), dayNames = WEEKDAYS.join('|')
 const firstDate = (today, days, test) => { for (let offset = 0; offset <= days; offset++) { const date = addCivilDays(today, offset); if (test(date)) return date } return null }
 /** Un número que es la hora o una cantidad, y no el día: «el 6 pm», «los 3 días». */
-const notADay = `(?![\\d:/.-])(?!\\s*(?:hrs?\\b|horas?\\b|min|am\\b|pm\\b|[ap]\\.? ?m\\b|de la (?:tarde|noche)|y media|y cuarto|en punto|veces|dias|semanas|meses|personas|km|kilos?|cuadras|por ciento|%))`
+const notADay = `(?![\\d:/-]|\\.\\d)(?!\\s*(?:hrs?\\b|horas?\\b|min|am\\b|pm\\b|[ap]\\.? ?m\\b|de la (?:tarde|noche)|y media|y cuarto|en punto|veces|dias|semanas|meses|personas|km|kilos?|cuadras|por ciento|%))`
 
 /** Las fechas que nombra, de hoy en adelante: «hoy», «el jueves», «el 13», «el 6 de enero», «el lunes de la próxima semana», «el fin de semana». */
 export function daysNamed(message, history = [], today = null) {
@@ -158,3 +159,12 @@ export function dayNote(message, { events = [], tasks = [], connected = null, hi
 }
 /** Con las fechas contadas aparte, a la IA le basta con lo de esas fechas y con lo que nombra: con lo demás a la vista mezclaba los días. */
 export const belongsTo = (span, item) => span.kind === 'tasks' || span.dates.includes(item.date)
+
+/** «La compro el 30 entonces, ¿cierto?», y contesta «Sí, está anotada para el jueves 31»: ese «sí» dice lo contrario de lo que sigue. */
+export function withoutFalseYes(reply, message, today) {
+  const text = String(reply || ''), rest = text.replace(/^\s*s[ií],\s*/i, '')
+  if (rest === text || !/[?¿]/.test(String(message || '')) || /^(?:y|pero|aunque|porque|ya que|salvo|solo que)\b/i.test(rest)) return text
+  const first = rest.match(/^[^!?\n]*?(?:[.!?](?!\d)|\n|$)/)?.[0] || rest, differs = (asked, told) => asked.length === 1 && told.length > 0 && !told.includes(asked[0])
+  const half = list => [...new Set(list.map(clock => clock % 720))]
+  return differs(daysNamed(message, [], today), daysNamed(first, [], today)) || differs(half(clockMentions(message)), half(clockMentions(first))) ? rest.charAt(0).toUpperCase() + rest.slice(1) : text
+}

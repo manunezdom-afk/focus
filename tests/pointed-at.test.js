@@ -130,7 +130,8 @@ test('«quedó a la misma hora», y sí se había movido: lo explica y no lo mue
   const history = [['user', 'Aplicar'], ['assistant', 'Listo. Hice 2 cambios.\n• Actualicé «Buscar el repuesto»: hoy a las 18:30 (antes, hoy a las 17:30)\n• Actualicé «Clase de guitarra»: hoy a las 19:30 (antes, hoy a las 18:30)']]
   const events = [e('repuesto', 'Buscar el repuesto', HOY, '6:30 PM'), e('guitarra', 'Clase de guitarra', HOY, '7:30 PM')], text = 'oye pero buscar el repuesto quedó a la misma hora, la idea era correrlo una hora también po'
   const why = '«Buscar el repuesto» sí se movió: pasó de las 17:30 a las 18:30. ¿Lo quieres a otra hora?'
-  for (const plan of [wirePlan([edit('repuesto', 'la idea era correrlo una hora también', { time: '19:30' })]), wirePlan([], { userConfirmationText: 'Tienes razón: se me pasó mover «Buscar el repuesto». Ahora está a las 18:30.' })]) {
+  for (const plan of [wirePlan([edit('repuesto', 'la idea era correrlo una hora también', { time: '19:30' })]), wirePlan([], { userConfirmationText: 'Tienes razón: se me pasó mover «Buscar el repuesto». Ahora está a las 18:30.' }),
+    ...['¿A qué hora quieres dejar «Buscar el repuesto»?', '¿Quieres mover «Buscar el repuesto» a las 19:30, una hora después de su hora actual?'].map(clarificationQuestion => wirePlan([], { mode: 'clarification', needsClarification: true, clarificationQuestion, userConfirmationText: '' }))]) {
     const out = await talk(text, plan, { events, history }); assert.deepEqual(all(out), []); assert.equal(out.reply, why)
   }
   // Con otra hora dicha es un cambio nuevo.

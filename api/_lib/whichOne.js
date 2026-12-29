@@ -37,6 +37,26 @@ export function alreadyPlaced(action, events) {
 }
 
 const leaving = /^(?:salir|salida|llegar|llegada|ir|irme|irnos|partir|partida|estar|taxi|uber|traslado)\b/, trip = /\b(?:viaje|vuelo|bus|avion|tren|ferry|barco|pasajes?|crucero)\b/
+const isTrip = event => trip.test(norm(event?.title)) && !leaving.test(norm(event?.title))
+/** «Me cambiaron el bus»: hay un solo viaje en su agenda, y es ese. */
+export const isTheTrip = (event, text, events) => isTrip(event) && /\b(?:viaje|vuelo|bus|micro|avion|tren|ferry|barco|pasajes?)\b/.test(norm(text)) && events.filter(other => isLive(other) && isTrip(other)).length === 1
+/** «Me cambiaron el bus pa las 10:30, ¿puedes cambiar la hora de salir?»: la salida se corre lo mismo que el viaje de ese día. */
+export function leavesWith(target, text, events, clocks) {
+  const from = minutesOf(target?.time), said = norm(text)
+  if (from === null || clocks.length !== 1 || !leaving.test(norm(target.title)) || !/\b(?:cambi|atras|adelant|retras|corr|pas|reprogram|movi)[a-z]*\b/.test(said)) return null
+  const trips = events.filter(event => isLive(event) && event.id !== target.id && event.date === target.date && minutesOf(event.time) > from && isTheTrip(event, text, events))
+  if (trips.length !== 1) return null
+  const was = minutesOf(trips[0].time), now = [clocks[0] % 720, clocks[0] % 720 + 720].sort((a, b) => Math.abs(a - was) - Math.abs(b - was))[0], to = from + now - was
+  return now !== was && to >= 0 && to < 1440 ? clockOf(to) : null
+}
+/** Movió el bus: la salida de ese día, corrida lo mismo. `asked` si el mensaje también pide moverla. */
+export function departureOf(action, text, events) {
+  const bus = action?.type === 'edit_event' ? events.find(event => event?.id === action.targetEventId) : null, was = minutesOf(bus?.time), now = minutesOf(action?.time)
+  if (!bus || !isTrip(bus) || was === null || now === null || was === now || action.dateISO && action.dateISO !== bus.date) return null
+  const before = events.filter(event => isLive(event) && event.date === bus.date && leaving.test(norm(event.title)) && minutesOf(event.time) !== null && minutesOf(event.time) < was)
+  const to = before.length === 1 ? minutesOf(before[0].time) + now - was : -1, said = norm(text)
+  return to < 0 || to >= 1440 ? null : { event: before[0], time: clockOf(to), asked: /\b(?:sal(?:ir|ida|go|imos)|partida)\b/.test(said) && /\b(?:cambi|muev|mov|corr|ajust|atras|adelant|pas)[a-z]*\b[^.;]{0,30}\b(?:sal(?:ir|ida|go|imos)|partida)\b/.test(said) }
+}
 /** «Tipo 7», y el bus sale a las 8 de la mañana: esa salida es a las 7 de la mañana, no de la tarde. `null`: queda como está. */
 export function beforeTrip(action, title, events) {
   const at = minutesOf(action?.time)

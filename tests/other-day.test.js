@@ -80,7 +80,9 @@ test('«déjala a las 10 y avísame tempranito» avisa a las 8 y lo dice, aunque
   const events = [e('auto', 'Revisar el auto', MAN, '9:00 AM')], text = 'era a las diez, no a las nueve; déjala a esa hora y avísame tempranito mañana'
   const history = [['user', 'a las nueve está bien'], ['assistant', 'Actualicé «Revisar el auto»: mañana a las 09:00 (antes, mañana a las 10:00)']]
   const change = edit('auto', 'era a las diez, no a las nueve; déjala a esa hora', { time: '10:00' }), when = { needsClarification: true, clarificationQuestion: '¿A qué hora quieres que te avise mañana?' }
-  for (const plan of [wirePlan([change]), wirePlan([change], { mode: 'clarification', ...when }), wirePlan([change, event('Revisar el auto', MAN, null, 'avísame tempranito mañana', { type: 'create_reminder' })], when)]) {
+  for (const plan of [wirePlan([change]), wirePlan([change], { mode: 'clarification', ...when }), wirePlan([change, event('Revisar el auto', MAN, null, 'avísame tempranito mañana', { type: 'create_reminder' })], when),
+    // El aviso vino como otro recordatorio con su hora y el mismo nombre: es el de la que se movió.
+    wirePlan([change, event('Revisar el auto', MAN, '08:00', 'avísame tempranito mañana', { type: 'create_reminder' })])]) {
     const out = await talk(text, plan, { events, history })
     assert.deepEqual(out.actions.map(action => [action.id, action.updates.time, action.updates.reminderOffsets]), [['auto', '10:00 AM', [120]]])
     assert.match(told(out), /Te aviso mañana a las 08:00\./); assert.doesNotMatch(told(out), /¿A qué hora/)

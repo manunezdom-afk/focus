@@ -177,7 +177,7 @@ export function endSaid(text, from, todayISO = from) {
     return ends(addCivilDays(`${last.slice(0, 8)}${String(Math.min(d, Number(last.slice(8)))).padStart(2, '0')}`, -1))
   }
   // «Hasta las 6» es a qué hora termina, no el último día.
-  const until = value.match(/\bhasta (?!(?:como )?(?:a )?las? \d|la una\b|el mediodia|la medianoche)(?:el |la |los |este |esta )?(.{2,60})/)?.[1]
+  const until = value.match(/\bhasta (?!(?:como )?(?:a )?las? \d|la una\b|el mediodia|la medianoche)(?:el |la |los |este |esta )?(.{1,60})/)?.[1]
   if (until) {
     const whole = until.match(new RegExp(`^(?:dia )?(?:${day},? )?(\\d{1,2}) de (${month})(?: (?:de|del) (\\d{4}))?\\b`)), slash = until.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?\b/)
     const [date, index, own] = whole ? [Number(whole[1]), monthIndex(whole[2]), whole[3]] : slash ? [Number(slash[1]), Number(slash[2]) - 1, slash[3]] : []
@@ -219,7 +219,7 @@ const saysStart = /\b(?:desde|a partir|part(?:e|ir|iendo|imos|o)|empez\w*|empiez
 /** «Parto el lunes 4 de enero», «empezamos en febrero», «desde la próxima semana»: el primer día. */
 export function startSaid(text, todayISO) {
   const value = norm(asked(text)).replace(/\s+/g, ' '), [year, thisMonth] = todayISO.split('-').map(Number)
-  const starts = [...value.matchAll(/\b(?:desde|a partir del?|(?:part|empez|comenz|arranc)(?:ar|ir)?(?:e|ia|iamos|emos|amos|imos|o)?|(?:empiez|comienz)[oa])\s+(?:(?:ya|todo|recien|con todo) )?(?:desde |a partir del? )?(?=(.{2,60}))/g)].map(match => match[1])
+  const starts = [...value.matchAll(/\b(?:desde|a partir del?|(?:part|empez|comenz|arranc)(?:ar|ir)?(?:e|ia|iamos|emos|amos|imos|o)?|(?:empiez|comienz)[oa])\s+(?:(?:ya|todo|recien|con todo) )?(?:desde |a partir del? )?(?=(.{1,60}))/g)].map(match => match[1])
   for (const rest of starts) {
     const named = rest.match(new RegExp(`^(?:en |el mes de |el 1(?:ero|ro)? de |principios de |a principios de )?(${month})\\b`))
     if (named) { const at = monthIndex(named[1]); return iso(at + 1 < thisMonth ? year + 1 : year, at, 1) }
@@ -367,6 +367,15 @@ export function unsaidEnd(message, { events = [], history = [] } = {}, today = n
   const shown = named.length ? named : live.filter(event => last.includes(norm(event.title).trim()))
   return shown.length && new Set(shown.map(ruleKey)).size === 1 && shown[0].until !== until ? shown[0] : null
 }
+/** «La basura déjala los martes a las 9 y los viernes a las 8», y la IA pregunta justo eso: está todo dicho. La que nombra, si es una. */
+export function unsaidHours(message, events = [], today = null) {
+  const said = norm(message).replace(/\s+/g, ' ').trim(), hours = today && !/[?¿]/.test(said) ? hoursPerDay(said) : new Map()
+  if (hours.size < 2) return null
+  const words = event => { const list = wordsOf(event.title); return list.length > 1 && /(?:ar|er|ir)$/.test(list[0]) ? list.slice(1) : list }
+  const named = events.filter(event => event?.repeats && event.date >= today && words(event).length && words(event).every(word => said.includes(word.slice(0, 6)))).sort((a, b) => a.date < b.date ? -1 : 1)
+  const current = named.length && new Set(named.map(ruleKey)).size === 1 ? weekdaysOf(named[0].repeats) : null
+  return current && [...hours.keys()].every(item => current.includes(item)) ? named[0] : null
+}
 /** «Solo los lunes desde el 5, borra las de martes y jueves»: no se termina, cambia de días. */
 function newDays(said, current) {
   const named = current && said.match(new RegExp(`\\b(?:solo|solamente|qued(?:e|en|a|an|aria|arian)|pas(?:e|en|a|an|ar)|ahora|cambia(?:n|las?|los?)?|dej(?:a|al[oa]s?)|sean?|van?)(?: (?:solo|a|para|en))* los (${list})\\b`))?.[1]
@@ -389,7 +398,12 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf }) {
   const alone = all.every(item => item?.targetEventId ? ruleKey(events.find(event => event?.id === item.targetEventId) || {}) === ruleKey(target) : /^create_(?:event|reminder)$/.test(item?.type || '') && norm(item.title).trim() === norm(target.title).trim())
   const own = all.length > group.length && !alone ? phraseOf(action.sourceText, scope)?.phrase || scope : scope
   const said = norm(own).replace(/\s+/g, ' '), current = weekdaysOf(target.repeats), name = norm(target.title).trim()
-  const last = norm(lastSaid(history))
+  const last = norm(lastSaid(history)), asked = (last.match(/¿[^¿?]*\?/g) || []).at(-1) || ''
+  // «¿Quito solo la de hoy?», «ya, quítala»: es esa, no la rutina entera.
+  // «Sigue en tu agenda hoy a las 21:00. ¿Lo quito?», «sí»: también. Con «todos los días» en lo que dijo Focus, no.
+  const thatOne = /\b(?:lo|la) (?:quit|borr|elimin|sac|cancel|muev|cambi|pas|corr)[a-z]*\b|\b(?:quitar|borrar|eliminar|sacar|cancelar|mover|cambiar|pasar|correr)l[oa]\b/.test(asked) && !new RegExp(`\\b(?:tod[oa]s|cada|siempre|serie|se repite|los ${list})\\b`).test(last)
+    && new Set(mine.filter(event => namesDate(last, event.date, today)).map(event => event.date)).size === 1
+  const offered = oneDay.test(said) || /\btod[oa]s\b/.test(asked) ? '' : new RegExp(`\\b(?:la|el) (?:de (?:hoy|manana)|del? ${list})\\b|\\bsolo es[ao]s?\\b`).test(asked) ? asked : thatOne ? last : ''
   const fresh = last.split('\n').some(line => line.includes(name) && /hasta que me digas que pare|, hasta el \d|\(\d+ proximas\)/.test(line))
   // «Desde el 5»: la fecha que dijo, y no la primera que calza con los días nuevos.
   const from = /\b(?:desde|a partir)\b/.test(said), told = from ? startSaid(said, today) : null, since = told || (from ? action.dateISO && action.dateISO >= today ? action.dateISO : target.date : null)
@@ -454,11 +468,11 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf }) {
 
   const stops = deleting && stopsForGood(own), whole = everyWord.test(said) || stops || days.length > 0 && !!current && equal(days, current) || !!pattern
     || group.length > 1 && group.length >= Math.min(mine.length, 3)
-  const single = /\b(?:solo|solamente|unicamente|est[ea]|es[ea]|proxim[oa])\b/.test(said) || oneDay.test(said.replace(ofThose, ' ').replace(/\b(?:la|esta|por la|en la|de la) manana\b/g, ' '))
+  const single = !!offered || /\b(?:solo|solamente|unicamente|est[ea]|es[ea]|proxim[oa])\b/.test(said) || oneDay.test(said.replace(ofThose, ' ').replace(/\b(?:la|esta|por la|en la|de la) manana\b/g, ' '))
   if (whole || fresh && (!single || moved)) return { ...found({}, { stops }), ...(moved ? { action: { ...action, targetEventId: target.id }, others: new Set(mine.filter(event => event !== target).map(event => event.id)) } : {}) }
   if (single) {
     // «El jueves no»: el próximo, aunque la IA haya apuntado a otro o haya varios jueves.
-    const pick = item => namesDate(said, item.date, today) ? item : mine.find(event => namesDate(said, event.date, today)) || (/\bproxim[oa]\b/.test(said) ? mine[0] : item)
+    const day = offered || said, pick = item => namesDate(day, item.date, today) ? item : mine.find(event => namesDate(day, event.date, today)) || (/\bproxim[oa]\b/.test(said) ? mine[0] : item)
     return { singles: group.map(item => {
       const event = group.length > 1 ? item.target : pick(item.target)
       return { action: { ...item.action, targetEventId: event.id }, change: {}, others: new Set(mine.filter(other => other !== event).map(other => other.id)), fresh, stops: deleting && declines }

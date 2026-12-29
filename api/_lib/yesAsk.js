@@ -63,6 +63,8 @@ export function acceptedAsk(message, history = [], { events = [], tasks = [] } =
     if (ask === 'empieza') rest = rest.replace(/\bsesi[oó]n\b(?! (?:de (?!\d)|para))/i, 'sesión de foco')
     const isAlert = ask === 'avísame' && /\bantes$/.test(norm(rest)), about = it || isAlert ? item : null
     if (isAlert && item) rest += ` de «${item.title}»`
+    // «¿Quito solo la de hoy?»: cuál es, con su nombre.
+    if (!it && item && /^(?:solo )?(?:la|el) del? /.test(norm(rest))) rest += `: «${item.title}»`
     // El día o la hora que dijo antes de preguntar: «Mañana sales temprano», «Hay un hueco hoy a las 16:30».
     const hour = rest.match(HOUR) ? '' : it && !rest.match(DAY) ? only(before, HOUR) : '', day = !about && (hour || rest.match(HOUR)) && !rest.match(DAY) ? only(before, DAY) || only(own, DAY) : ''
     const words = [ask, it ? about ? `«${about.title}»` : 'eso' : '', day.toLowerCase(), rest, about ? '' : hour].filter(Boolean).join(' ')

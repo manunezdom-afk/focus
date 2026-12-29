@@ -17,7 +17,7 @@ const e = (id, title, date, time, rest = {}) => ({ id, title, date, time, ...res
 
 test('qué fechas nombra', () => {
   const table = [['qué tengo el 13?', '2027-01-13'], ['¿y el jueves?', '2026-12-31'], ['mañana en la mañana', '2026-12-29'], ['pasado mañana', '2026-12-30'], ['el 6 de enero', '2027-01-06'], ['el primero de enero', '2027-01-01'], ['el 15/1', '2027-01-15'], ['el sábado 16', '2027-01-16'], ['hoy lunes', HOY], ['el lunes', '2027-01-04'], ['este lunes', HOY],
-    ['el próximo martes', '2027-01-05'], ['el miércoles de la próxima semana', '2027-01-06'], ['el fin de semana', '2027-01-02,2027-01-03'], ['el 31', '2026-12-31'], ['el 2027-02-10', '2027-02-10'],
+    ['el próximo martes', '2027-01-05'], ['el miércoles de la próxima semana', '2027-01-06'], ['el fin de semana', '2027-01-02,2027-01-03'], ['el 31', '2026-12-31'], ['qué tengo el jueves 31.', '2026-12-31'], ['dime lo del 13.', '2027-01-13'], ['el 2027-02-10', '2027-02-10'],
     // Una hora, una cantidad, lo de siempre o lo que cada uno entiende distinto no es una fecha.
     ['a las 6', ''], ['el 6 pm', ''], ['los jueves', ''], ['todos los martes', ''], ['los 3 días', ''], ['el próximo fin de semana', ''], ['la próxima semana', ''], ['en la mañana', '']]
   for (const [text, want] of table) assert.equal(daysNamed(text, [], HOY).join(), want, text)

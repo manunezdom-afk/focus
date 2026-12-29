@@ -242,19 +242,24 @@ export function settleNotices(actions, { text, events = [], context, same }) {
     }
     const main = actions.find(other => other !== action && timed(other) && !isNotice(other) && same(other.title, action.title) && later(action, other))
     if (main) { extra.add(action); warn(main, instant(main) - instant(action)); return action }
+    // «Déjala a las 10 y avísame tempranito»: la hora la cambió, y el aviso vino como otra cosa con el mismo nombre.
+    const moved = actions.map(other => ({ other, event: other?.type === 'edit_event' ? events.find(item => item?.id === other.targetEventId) : null }))
+      .find(({ other, event }) => event && same(event.title, action.title) && isDate(other.dateISO || event.date) && minutesOf(other.time || event.time) !== null
+        && later(action, { date: other.dateISO || event.date, time: other.time || event.time }))
+    if (moved) { extra.add(action); warn(moved.other, instant({ date: moved.other.dateISO || moved.event.date, time: moved.other.time || moved.event.time }) - instant(action)); return action }
     const saved = ofSaved(action, event => later(action, event))
     return saved ? asWarning(action, saved, [instant(saved) - instant(action)]) : action
   }).filter(action => !extra.has(action))
   settled = settled.map(action => {
     const offsets = warned.get(action)
     // Un recordatorio suena además a su hora.
-    if (offsets) return { ...action, reminderOffsetMinutes: offsets[0], alsoNotices: [...offsets.slice(1), ...(action.type === 'create_reminder' ? [0] : [])] }
+    if (offsets) return { ...action, reminderOffsetMinutes: offsets[0], alsoNotices: [...offsets.slice(1), ...(action.type === 'create_reminder' ? [0] : [])], byClock: action.time || events.find(event => event?.id === action.targetEventId)?.time, ...(asked.isSoft && action.type === 'edit_event' ? { tellsNotice: true } : {}) }
     if (action?.reminderOffsetMinutes == null || action.reminderOffsetMinutes === 0) return action
     const saved = action.type === 'edit_event' ? events.find(event => event?.id === action.targetEventId) : null
     const on = action.dateISO || saved?.date, at = minutesOf(action.time || saved?.time)
     if (!saved && !timed(action) || !isDate(on) || at === null || isNotice(action)) return action
     const said = noticeOffsetsFor(asked, on, at, today)
-    return said ? { ...action, reminderOffsetMinutes: said[0], alsoNotices: said.slice(1), ...(asked.isSoft ? { tellsNotice: true } : {}) } : action
+    return said ? { ...action, reminderOffsetMinutes: said[0], alsoNotices: said.slice(1), byClock: action.time || saved?.time, ...(asked.isSoft ? { tellsNotice: true } : {}) } : action
   })
   // «Déjala a las 10 y avísame tempranito»: la IA cambió la hora, y del aviso solo habló o lo dejó a la hora misma.
   // Ese aviso sin hora a veces viene aparte, con el mismo nombre.
@@ -265,7 +270,7 @@ export function settleNotices(actions, { text, events = [], context, same }) {
     && !touched.some(action => isNotice(action) || action.reminderOffsetMinutes > 0 || !['notification', null, undefined].includes(action.alert))) {
     const saved = events.find(event => event?.id === one.targetEventId), on = one.dateISO || saved?.date, at = minutesOf(one.time || saved?.time)
     const said = isDate(on) && at !== null ? noticeOffsetsFor(asked, on, at, today) : null
-    if (said) settled = [{ ...one, alert: null, reminderOffsetMinutes: said[0], alsoNotices: said.slice(1), ...(asked.isSoft ? { tellsNotice: true } : {}) }]
+    if (said) settled = [{ ...one, alert: null, reminderOffsetMinutes: said[0], alsoNotices: said.slice(1), byClock: one.time || saved?.time, ...(asked.isSoft ? { tellsNotice: true } : {}) }]
   }
   return settled
 }

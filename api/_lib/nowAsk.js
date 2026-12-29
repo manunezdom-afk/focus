@@ -7,6 +7,7 @@ import { addCivilDays, buildDateContext } from './dateContext.js'
 import { daysSaid } from './birthdays.js'
 import { dayLabel } from './novaAdvice.js'
 import { clockMentions } from './novaCaptureEvidence.js'
+import { tellsDone } from './doneAsk.js'
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const at = value => {
   const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i)
@@ -23,6 +24,8 @@ const SMALL_TALK = /^\W*(?:hola|holi|hey|buen[oa]s?(?: (?:dias?|tardes?|noches?)
 
 /** «Listo», a un aviso de una tarea, la termina. */
 const DONE = /^\W*(?:list[oa]|hech[oa]|ya|ya (?:esta|la hice|lo hice|quedo|termine)|terminad[oa]|termine)\W*$/
+/** «Ya la saqué», «listo, ya me la tomé»: lo hizo, sin nombrarlo ni contar nada más. */
+const didIt = (message, title) => tellsDone(message, title) && /^\W*(?:(?:si|ya|list[oa]|recien|oye),? )*(?:(?:me|te|se|nos|le|les|la|lo|las|los) )*(?:[a-z]{2,}(?:e|i|imos|amos)|puse|traje|hice|fui(?: a [a-z]+r)?|vi|di)(?: (?:ya|recien|hace (?:un )?rat(?:o|ito)))?\W*$/.test(norm(message))
 /** Un aviso que termina ofreciendo algo. */
 const OFFERS = /\b(?:si quieres|dime|dimel[oa]|te propongo|te ayudo)\b/
 
@@ -51,13 +54,13 @@ export function nowNote(message, body, dateContext, live = []) {
   const text = norm(message).trim()
   const heard = body.alerts?.last || null
   // «Sí» a «Si quieres, te ayudo a prepararla» sí dice algo.
-  if (!text || text.length > LONGEST || SMALL_TALK.test(text) && !(heard && (OFFERS.test(norm(heard.text)) && saysYes(message) || DONE.test(text)))) return ''
-  const near = aroundNow(body, dateContext).filter(item => !heard || item.id === heard.id), now = at(dateContext.currentTime24), done = heard && DONE.test(text)
+  if (!text || text.length > LONGEST || SMALL_TALK.test(text) && !(heard && (OFFERS.test(norm(heard.text)) && saysYes(message) || (DONE.test(text) || didIt(message, heard.title))))) return ''
+  const near = aroundNow(body, dateContext).filter(item => !heard || item.id === heard.id), now = at(dateContext.currentTime24), done = heard && (DONE.test(text) || didIt(message, heard.title))
   if (!heard && !near.length || isTalking(live, body.clientNow, near, now, heard)) return ''
   const when = item => item.isOn ? `empezó a las ${clock(item.start)} y termina a las ${clock(item.end)}`
     : item.ago < 0 ? `empieza a las ${clock(item.start)}, en ${-item.ago} min` : item.end ? `terminó a las ${clock(item.end)}, hace ${item.ago} min` : `era a las ${clock(item.start)}, hace ${item.ago} min`
   const rows = near.map(item => `«${item.title}» (${item.isTask ? 'tarea, ' : ''}id=${item.id}; ${when(item)})`).join('; ')
-  if (done) return ` Hace ${heard.minutesAgo} min le sonó este aviso tuyo de «${heard.title}». Te dice que ya lo hizo: ${near[0]?.isTask ? `márcala con complete_task, targetTaskId=${heard.id}, done=true` : 'actions=[]'}, y contéstale en una frase corta.`
+  if (done) return ` Hace ${heard.minutesAgo} min le sonó este aviso tuyo de «${heard.title}». Te dice que ya lo hizo: ${near[0]?.isTask ? `márcala con complete_task, targetTaskId=${heard.id}, done=true` : `márcala con complete_task, targetEventId=${heard.id}, targetTaskId=null, done=true`}, y contéstale en una frase corta.`
   return (heard ? ` Hace ${heard.minutesAgo} min le sonó este aviso tuyo de «${heard.title}»: «${heard.text}».${rows ? ` En su agenda: ${rows}.` : ''} Si su mensaje no dice de qué habla, te está contestando a ese aviso: cumple ahora lo que ofreciste ahí, sin preguntar a qué se refiere.`
     : ` Ahora mismo en su agenda: ${rows}. Focus se lo acaba de avisar. Si su mensaje no dice de qué habla, habla de eso: entiéndelo así y no le preguntes a qué se refiere${near.length > 1 ? '; si puede ser de cualquiera de las dos, pregunta de cuál nombrándolas' : ''}.`)
     + ` Si no puede, no alcanza o no le contestan, muévelo con ${near[0]?.isTask ? 'edit_task' : 'edit_event'} ${free(near, body, dateContext)}, y dile a qué hora quedó. Si solo dice un día («mejor mañana»), a ese día a la misma hora.` + ' Si no va a ir o se canceló, actions=[] y pregúntale si lo quitas o lo pasas a otro día. Si dice cuánto se alargó, cambia su término. Si da el día y la hora de lo que sigue (volver, la próxima dosis, la hora que pidió, cuándo se juntan), crea una actividad nueva con el nombre de lo que es y con quién («Oculista», no «Volver» ni «Pedir hora»). Si nombra algo que falta o que quedó pendiente, anótalo con create_task; si dice que no quedó nada, no anotes nada. Si pide ideas o preguntas, dáselas ya sobre eso. Si se trabó o pide ayuda, haz tú una parte (escribe el comienzo) o pregúntale lo que te falta para hacerla; no le digas cómo hacerlo. Si solo cuenta algo («fue larga», «estuvo buena»), actions=[] y contesta a eso en una frase natural y del mismo ánimo (un «más o menos» no es una buena noticia), sin consejos ni mencionar la agenda.'

@@ -121,6 +121,9 @@ export function draftsFromLabels(labels, { events = [], tasks = [], date = null,
     if (/^Editar /.test(text)) return editFromLabel(text, events, tasks, today)
     const done = text.match(/^(Completar|Volver a pendiente): (.+)$/), finished = done ? only(tasks.filter(item => fold(item.label) === fold(done[2]))) : null
     if (finished) return { type: 'complete_task', id: finished.id, done: done[1] === 'Completar' }
+    // «Completar: Yoga»: la app 121 también marca lo que está en la agenda; la más próxima con ese nombre.
+    const marked = done ? events.filter(item => fold(item.title) === fold(done[2]) && (!today || item.date >= today)).sort((a, b) => a.date < b.date ? -1 : 1)[0] : null
+    if (marked) return { type: 'complete_event', id: marked.id, done: done[1] === 'Completar' }
     const listed = text.match(/^Eliminar: (.+)$/)?.[1], match = listed ? only(tasks.filter(item => fold(item.label) === fold(listed))) : null
     return match ? { type: 'delete_task', id: match.id } : null
   })
