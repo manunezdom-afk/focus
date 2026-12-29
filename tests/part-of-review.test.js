@@ -27,7 +27,9 @@ test('qué parte elige, dicho de muchas formas', () => {
     ['el pan déjalo para después', [yoga, coffee]], ['descarta eso y mueve el café a las 7', [coffee]], ['solo el café pero a las 7', [coffee]],
     // No eligen una parte: los sigue leyendo la IA.
     ...['dale', 'no', 'descártalo', 'solo cambia el café a las 7', 'el café mejor a las 7', '¿el pan es para hoy?', 'agrega también llamar a Ana', 'solo eso', 'ya, nada más', 'el café a las 7, lo demás igual', 'mueve el café al jueves no al miércoles',
-      'el café no me sirve a esa hora, pásalo a las 7', 'yoga no, mejor pilates', 'no olvides el café', 'el café no es con Leo, es con Ana', 'el café déjalo para el jueves', 'borra yoga', 'el café más tarde', 'aplica todo'].map(text => [text, null])
+      'el café no me sirve a esa hora, pásalo a las 7', 'yoga no, mejor pilates', 'no olvides el café', 'el café no es con Leo, es con Ana', 'el café déjalo para el jueves', 'borra yoga', 'el café más tarde', 'aplica todo', 'a todos esos cambios, aplica nomás: el café y el pan',
+      // Pide que se repita, y ninguna línea lo decía: es otro pedido.
+      'descarta. Deja la clase de yoga todos los lunes a las 5 hasta el 30 de junio'].map(text => [text, null])
   ]
   for (const [message, keep] of table) assert.deepEqual(partOfReview(message, labels)?.keep ?? null, keep, message)
   assert.equal(partOfReview('solo la primera', labels.slice(0, 1)), null)

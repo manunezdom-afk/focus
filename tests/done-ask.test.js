@@ -24,7 +24,7 @@ const pill = [e('pas1', 'Tomar la pastilla', HOY, '9:00 PM', { repeats: 'todos l
 
 test('cuándo cuenta que ya lo hizo', () => {
   for (const text of ['ya saqué la basura', 'ya saque la basura', 'ya me tomé la pastilla', 'listo ya llamé al banco', 'fui a yoga', 'terminé el informe', 'acabo de pagar el arriendo', 'ya está pagado el arriendo', 'hoy ya entrené', 'márcalo como hecho', 'listo, ya lo hice', 'hice los bloques del martes y el miércoles', 'llegué del dentista recién', 'ya salí de la reunión']) assert.equal(tellsDone(text), true, text)
-  for (const text of ['ya no voy a yoga', 'ya voy saliendo', 'todavía no saco la basura', 'no alcancé a ir al banco', '¿ya saqué la basura?', 'ya casi termino', 'ya viene mi hermano', 'ya tengo hora con el dentista el jueves a las 5', 'recuérdame sacar la basura', 'avísame cuando ya haya pagado', 'ya, agéndalo', 'ya, el jueves a las 8', 'ya que estás, anota pan', 'la pastilla es hasta que termine la caja',
+  for (const text of ['ya no voy a yoga', 'ya voy saliendo', 'todavía no saco la basura', 'no alcancé a ir al banco', '¿ya saqué la basura?', 'ya casi termino', 'ya viene mi hermano', 'ya tengo hora con el dentista el jueves a las 5', 'recuérdame sacar la basura', 'avísame cuando ya haya pagado', 'ya, agéndalo', 'ya, el jueves a las 8', 'ya que estás, anota pan', 'la pastilla es hasta que termine la caja', 'el yoga de los sábados a las 9 y que pilates termine en marzo', 'que el taller acabe el 30 de junio',
     // Recién empieza: no la termina.
     'ya llegué a yoga', 'ya entré a la reunión', 'ya empecé a estudiar', 'ya partí al dentista']) assert.equal(tellsDone(text), false, text)
 })

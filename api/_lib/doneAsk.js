@@ -20,7 +20,7 @@ const starting = /\b(?:llegue|llegamos|entre|entramos|empece|empezamos|comence|c
  *  «ya salí» a «Salir al aeropuerto» sí lo cumple. */
 export const tellsDone = (message, title = '') => {
   const said = norm(message).replace(/\s+/g, ' '), verb = (norm(title).match(/^[a-z]{3,}(?:ar|er|ir)\b/) || [''])[0].slice(0, 4), began = said.match(starting)?.[0]
-  return said.length <= 240 && !notYet.test(said) && isPast.test(said) && !(began && !(verb && began.startsWith(verb.slice(0, 3))))
+  return said.length <= 240 && !notYet.test(said) && isPast.test(said.replace(/\bque (?:(?!ya\b)[a-z]+ ){0,5}(?:termine|acabe|complete)\b(?= (?:en|el|a|al|antes|despues|hasta)\b)/g, ' ')) && !(began && !(verb && began.startsWith(verb.slice(0, 3))))
 }
 
 /** Lo que cuenta, sin lo que pregunta: «ya regué las plantas, ¿qué me falta?» también lo da por hecho. «Ya la saqué, ¿cierto?» pregunta. */

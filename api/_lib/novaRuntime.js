@@ -15,6 +15,7 @@ import { asksWeather, placeNamed, weatherContext } from './weather.js'
 import { DEFAULT_NOVA_PERSONALITY, buildPersonalityBlock, normalizeNovaPersonality } from './personality.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
 import { aboutThenNote, onceNote } from './trueText.js'
+import { monthOffNote, routineNote, withMonthOff } from './routine.js'
 import { connectedContext, connectedNote } from './novaConnected.js'
 import { pastContext, pastNote } from './novaPast.js'
 import { followNote } from './topics.js'
@@ -215,6 +216,7 @@ export function prepareNovaRoute(body, dateContext, route) {
         + (yesNote(body.accepts) || movedNote(movedAlready(body.message, live, body.events)) || lapsedNote(body.message, body, dateContext, live) || (following || acceptedAdvice(body.message, live) ? '' : offerNote(body.message, live) || nowNote(body.message, body, dateContext, live))))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
       + (building || planningNow || body.pendingProposal || body.pendingReview || asksBlocks(body.message) ? testsNote(testsKnown({ message: body.message, history: live, events: body.events }, dateContext)) : '')
+      + (body.repeats && !photo && !knowing && !body.part ? routineNote(body.message, live, dateContext) + monthOffNote(body.message, body.events, dateContext, body.history) : '')
       + (body.part ? partNote(body.part) : body.pendingProposal ? laterNote(body.message) : '') + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '') + (photo ? '' : lastNightNote(body, dateContext))
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE + (takenHours(body.message, live) ? NOVA_TAKES : '') : '')
@@ -515,6 +517,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
     }
   }
   if (response.httpStatus === 200) response.body = clientSafeAnswer(response.body, body)
+  if (response.httpStatus === 200 && body.repeats && !body.pendingProposal) response.body = withMonthOff(response.body, body, dateContext)
   if (response.httpStatus === 200 && (body.part || fresh)) response.body = body.part ? onlyPart(response.body, body, dateContext.todayISO) : onlyNew(response.body, openID)
   if (response.httpStatus === 200) response.body = tellsAlarmDay(body.saidTomorrow ? tellsWhichDay(response.body, body, dateContext) : response.body, dateContext)
   if (response.httpStatus === 200 && routes[0].wantsCity && ['chat_only', 'clarification'].includes(response.body.mode)) response.body.wants_city = true

@@ -109,7 +109,8 @@ test('«déjala a las 9» se hace: no se explica cómo hacerlo a mano', async ()
   const text = 'ya y pa cambiar la hora de sacar la basura déjala a las 9 mejor martes y viernes', events = [e('b1', 'Sacar la basura', MAN, '8:00 PM', { repeats: 'los martes y viernes' }), e('b2', 'Sacar la basura', VIE, '8:00 PM', { repeats: 'los martes y viernes' })]
   const tells = wirePlan([], { mode: 'chat_only', userConfirmationText: 'Para cambiarla, abre la agenda y busca «Sacar la basura». ¿Quieres mover la de los martes, la de los viernes o ambas?' })
   const out = await talk(text, [tells, wirePlan([act('edit_event', { sourceText: text, targetEventId: 'b1', time: '21:00' })])], { events })
-  assert.equal(out.calls, 2); assert.deepEqual(out.actions.map(action => [action.id, action.updates.time, action.scope]), [['b1', '9:00 PM', 'series']])
+  // Focus sabe leerlo sin preguntarle otra vez a la IA.
+  assert.equal(out.calls, 1); assert.deepEqual(out.actions.map(action => [action.id, action.updates.time, action.scope]), [['b1', '9:00 PM', 'series']])
 })
 
 test('«déjala como está» no cambia nada, aunque la IA repita su hora y su duración', async () => {

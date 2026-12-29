@@ -81,6 +81,11 @@ const retimed = (clause, label) => { const had = clocksOf(label).slice(0, 1); re
 /** Con qué líneas se queda y cuáles deja fuera, o null si no está eligiendo una parte: ahí la lee la IA, como siempre. */
 export function partOfReview(message, labels = [], context = {}) {
   const over = restarts(message), said = norm(over || message).replace(/\bno (?:te |se te )?olvid\w+(?: de)?\b/g, ' ')
+  // «Descarta. Deja natación todos los lunes hasta el 30 de junio»: es otro pedido, y no una parte de la propuesta.
+  const often = said.match(/\b(?:los|cada|todos los) (?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)\b|\btodos los dias\b|\bde lunes a\b|\bdia por medio\b/)?.[0]
+  if (often && !labels.some(label => norm(label).includes(often.split(' ').at(-1).slice(0, 5)))) return null
+  // «A todos esos cambios, aplica nomás»: es la propuesta entera.
+  if (!over && /\btod[oa]s? (?:es[oa]s?|est[oa]s?|l[oa]s) (?:cambios?|lineas?)\b/.test(said) && !/\b(?:menos|excepto|salvo|pero|no quiero)\b/.test(said)) return null
   if (labels.length < 2 || said.length > 240 || /[?¿]/.test(said) || /\botr[oa] (?:hora|dia|fecha)\b(?!\W*$)|\bmas (?:tarde|temprano)\b/.test(said)
     // «Química primero y historia después»: pide otro orden, no dejar historia para otro día.
     || /\bprimero\b.*\b(?:despues|luego)\b|\b(?:despues|luego)\b.*\bprimero\b|\bantes (?:que|de)\b|\bdespues de\b/.test(said)) return null
