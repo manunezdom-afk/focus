@@ -16,11 +16,23 @@ const isPast = new RegExp(`\\b(?:ya|listo|lista|recien)[ ,]+${pronouns}(?:${gene
 const notYet = /[?¿]|\b(?:hasta que|cuando|apenas|para que|antes de que|una vez que|ojala|espero que)\b|\b(?:todavia|aun) no\b|\bno (?:he|pude|pudimos|alcance|alcanzamos|fui|fuimos|hice|tuve|lo|la|voy|ire)\b|\bya (?:no|voy|vamos|casi|mismo|que|estoy|estamos|viene|vienen|sale|salen|empieza|tengo|quiero|puedo)\b|\bcasi\b/
 /** «Ya llegué a yoga», «ya empecé a estudiar»: recién comienza. «Llegué del dentista» sí terminó. */
 const starting = /\b(?:llegue|llegamos|entre|entramos|empece|empezamos|comence|comenzamos|parti|partimos|sali|salimos|me sente|nos sentamos)\b(?! (?:recien |hace \w+ )?(?:del?|bien|mal)\b)/
+/**
+ * «Ya, que sea los miércoles», «ya, este jueves», «ya, avísame a las 8», «listo, dale»: ese «ya» es una muletilla, y ninguna de esas palabras
+ * es algo que se hizo. Una orden lleva la tilde antes del final («avísame»); lo hecho, al final («compré»).
+ */
+const NOT_DONE = new Set(('que porque aunque este ese donde adonde desde entre durante siempre tarde noche doce once trece catorce quince siete nueve veinte grande asi casi ahi alli aqui nadie clase cine viaje parque baile informe cafe jose bebe chile dale vale dele deme sale puede hace tiene viene quiere debe parece sigue pide dice hombre padre madre nombre parte base ambos dime dame ponme ponle hazme hazle tenme diles dile').split(' '))
+const STRONG_PAST = /^(?:hice|puse|traje|tuve|estuve|anduve|pude|supe|quise|vine|dije|di|vi|fui)$/
+const asDone = message => String(message || '').normalize('NFC').toLowerCase().replace(/(?<!\p{L})((?:ya|list[oa]|reci[eé]n)[ ,]+(?:(?:me|te|se|nos|le|les|la|lo|las|los) )*)(\p{L}+)/gu, (whole, lead, word) => {
+  const plain = norm(word)
+  if (!/[ei]$/.test(plain) || STRONG_PAST.test(plain)) return whole
+  const order = /[áéíóú]\p{L}*[^éí]$/u.test(word) || /(?:avisa|recuerda|acuerda|agenda|anota|deja|cambia|pasa|manda|guarda|borra|mueve|quita|saca|crea|agrega|programa|despierta|muestra|cuenta|explica|busca|ayuda|corre|elimina|cancela|escribe|apunta)(?:me|le|les|te|nos)$/.test(plain)
+  return NOT_DONE.has(plain) || order || /^ya\s*,/.test(lead) && !/[éí]$/.test(word) ? `${whole}_` : whole
+})
 /** Cuenta que algo ya está hecho. «Ya no voy», «ya voy», «todavía no» o una pregunta, no. `title` es lo que acaba de sonarle:
  *  «ya salí» a «Salir al aeropuerto» sí lo cumple. */
 export const tellsDone = (message, title = '') => {
-  const said = norm(message).replace(/\s+/g, ' '), verb = (norm(title).match(/^[a-z]{3,}(?:ar|er|ir)\b/) || [''])[0].slice(0, 4), began = said.match(starting)?.[0]
-  return said.length <= 240 && !notYet.test(said) && isPast.test(said.replace(/\bque (?:(?!ya\b)[a-z]+ ){0,5}(?:termine|acabe|complete)\b(?= (?:en|el|a|al|antes|despues|hasta)\b)/g, ' ')) && !(began && !(verb && began.startsWith(verb.slice(0, 3))))
+  const said = norm(message).replace(/\s+/g, ' '), told = norm(asDone(message)).replace(/\s+/g, ' '), verb = (norm(title).match(/^[a-z]{3,}(?:ar|er|ir)\b/) || [''])[0].slice(0, 4), began = said.match(starting)?.[0]
+  return said.length <= 240 && !notYet.test(said) && isPast.test(told.replace(/\bque (?:(?!ya\b)[a-z]+ ){0,5}(?:termine|acabe|complete)\b(?= (?:en|el|a|al|antes|despues|hasta)\b)/g, ' ')) && !(began && !(verb && began.startsWith(verb.slice(0, 3))))
 }
 
 /** Lo que cuenta, sin lo que pregunta: «ya regué las plantas, ¿qué me falta?» también lo da por hecho. «Ya la saqué, ¿cierto?» pregunta. */

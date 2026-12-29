@@ -2,6 +2,8 @@
 // No interpretan la intención ni corrigen el plan: solo detectan cuándo lo que
 // dijo la persona es imposible, contradictorio o ambiguo, para preguntar o
 // dejar el cambio como propuesta en vez de guardarlo en silencio.
+import { withoutDayOf } from './saidDay.js'
+
 const norm = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
 const WEEKDAY_LABELS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
@@ -70,6 +72,21 @@ export function usesSupersededClock(text, time) {
 
 const FILLER = new Set(['para', 'con', 'los', 'las', 'del', 'mis', 'una', 'uno', 'por', 'que'])
 const words = value => norm(value).replace(/\bgym\b/g, 'gimnasio').match(/[a-z0-9]{3,}/g)?.filter(word => !FILLER.has(word)) || []
+/**
+ * «Una hora más», «la otra semana», «al otro día», «y media», «más tarde»: dicen cuándo o cuánto. Con «Hora al doctor», «Semana de pruebas»
+ * o «Media maratón» en la agenda, «corre el yoga una hora» preguntaba cuál de las dos.
+ */
+const UNIT = '(?:horas?|dias?|semanas?|mes(?:es)?|tardes?|noches?|ratos?|ratitos?|minutos?)'
+const COUNTED = new RegExp(`\\b(?:(?:\\d+|un[oa]?s?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|quince|veinte|treinta|medi[oa]|mism[oa]s?|otr[oa]s?|proxim[oa]s?|siguientes?|pasad[oa]|es[oa]s?|est[ea]s?|tod[oa]s?(?: (?:el|la|los|las))?|cada|que|primera|ultima) ){1,4}${UNIT}(?: y (?:media|cuarto|\\d+))?\\b|\\b${UNIT} (?:y media|mas|menos|antes|despues|que viene|siguientes?|proxim[oa]|entrante|anterior)\\b`, 'g')
+export const withoutSpans = value => norm(value).replace(COUNTED, ' ')
+  .replace(/\b(?:mas|muy|tan) (?:tarde|temprano)\b|\b(?:de|en|por|a) la (?:tarde|noche|manana|semana|hora)\b|\by (?:media|cuarto)\b|\bfin(?:es)? de(?: la)? semana\b|\b(?:al|del|en el) dia\b/g, ' ')
+// «¿Puedes mover el yoga?» no nombra «Mover el auto»: el verbo es la orden. Y «que sea el viernes» no nombra «Viernes de pizza», ni «mejor a
+// las 8», «Mejor película». Esas palabras solo cuentan si el nombre no tiene nada más.
+const ORDERS = new Set(['mover', 'cambiar', 'cambio', 'cambios', 'pasar', 'poner', 'dejar', 'sacar', 'quitar', 'borrar', 'eliminar', 'cancelar', 'correr', 'adelantar', 'atrasar', 'agendar', 'anotar', 'recordar', 'avisar', 'agregar', 'terminar', 'empezar', 'hacer', 'tener', 'ver', 'estar', 'llegar', 'salir', 'quedar', 'volver', 'seguir', 'pedir',
+  'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo', ...MONTHS, 'hoy', 'manana', 'pasado', 'ano',
+  'mejor', 'todo', 'toda', 'todos', 'todas', 'otra', 'otro', 'otras', 'otros', 'listo', 'lista', 'nuevo', 'nueva', 'antes', 'despues', 'primera', 'primer', 'primero', 'segunda', 'segundo', 'ultima', 'ultimo', 'mas', 'muy', 'sin', 'solo', 'este', 'esta', 'ese', 'esa', 'eso', 'como', 'cuando', 'donde', 'hasta', 'desde', 'sobre', 'cada', 'algo', 'nada', 'vez', 'cosa', 'cosas', 'aviso', 'avisos', 'alarma', 'recordatorio', 'tarea', 'evento'])
+/** Las palabras de un nombre que de verdad lo dicen. */
+export const telling = list => { const strong = list.filter(word => !ORDERS.has(word)); return strong.length ? strong : list }
 const isLive = event => event?.id && !event.done && !event.completed && !event.cancelled
 const startOf = event => String(event.time || '').split(/\s+-\s+/)[0]
 /** «5:00 PM» o «17:00», en minutos desde medianoche. */
@@ -108,14 +125,15 @@ export function competingEvents(targetId, events, scope, { todayISO, tomorrow, c
   const target = events.find(event => event.id === targetId)
   if (!target || !target.title || soleId === targetId) return []
   // «Déjala después de buscar a los niños»: eso dice cuándo, y no cuál. Solo si a esta la nombró fuera de ahí.
-  const without = String(scope || '').replace(/(?<!\p{L})(?:antes|despu[eé]s|luego) (?:de|del|que)(?!\p{L})[^.,;!?¿¡\n]*/giu, ' ')
-  const apart = new Set(words(without)), named = words(target.title).some(word => apart.has(word)) || nicknamed(target.title, apart) > 0
+  // Y «pasa el taller al día del dentista», lo mismo.
+  const without = withoutDayOf(scope).replace(/(?<!\p{L})(?:antes|despu[eé]s|luego) (?:de|del|que)(?!\p{L})[^.,;!?¿¡\n]*/giu, ' ')
+  const apart = new Set(words(withoutSpans(without))), named = words(target.title).some(word => apart.has(word)) || nicknamed(target.title, apart) > 0
   if (named) scope = without
   // La pregunta de antes (`before`: «¿qué tengo el jueves?») dice de qué día habla. Lo que nombraba solo cuenta si ahora no
   // nombra ninguna: con «el miércoles tengo reunión y busco a los niños, ¿alcanzo?», «mueve la reunión» preguntaba cuál.
-  const both = before ? `${before} ${scope}` : String(scope || ''), alone = new Set(words(scope))
-  const text = norm(both), said = before && !words(target.title).some(word => alone.has(word)) && !nicknamed(target.title, alone) ? new Set(words(both)) : alone
-  const exact = event => words(event.title).filter(word => said.has(word)).length
+  const both = before ? `${before} ${scope}` : String(scope || ''), alone = new Set(words(withoutSpans(scope)))
+  const text = norm(both), said = before && !words(target.title).some(word => alone.has(word)) && !nicknamed(target.title, alone) ? new Set(words(withoutSpans(both))) : alone
+  const exact = event => { const own = words(event.title); return telling(own).some(word => said.has(word)) ? own.filter(word => said.has(word)).length : 0 }
   const score = event => exact(event) + nicknamed(event.title, said)
   const best = score(target)
   if (!best) return []

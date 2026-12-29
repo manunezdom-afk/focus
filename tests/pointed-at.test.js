@@ -200,9 +200,9 @@ test('una tarea que queda como estaba se dice, sin preguntar ni negar que existe
     const out = await talk(said2, wirePlan([change('gasfiter', said2, rest)]), { tasks: [plumber, pack] })
     assert.equal(out.calls, 1, said2); assert.deepEqual(all(out), []); assert.equal(out.reply, '«Llamar al gásfiter» ya está entre tus tareas.')
   }
-  // Con fecha, «para después» sí la cambia: la IA lo piensa otra vez y pregunta para cuándo.
+  // Con fecha, «para después» sí la cambia: se pregunta para cuándo, sin volver a pensarlo.
   const dated = await talk('lo del gásfiter déjamelo pa después', [wirePlan([change('gasfiter', 'lo del gásfiter déjamelo pa después')]), wirePlan([], { mode: 'clarification', needsClarification: true, clarificationQuestion: '¿Para qué día dejo «Llamar al gásfiter»?' })], { tasks: [{ ...plumber, date: MAN }] })
-  assert.equal(dated.calls, 2); assert.equal(dated.reply, '¿Para qué día dejo «Llamar al gásfiter»?')
+  assert.equal(dated.calls, 1); assert.equal(dated.reply, '¿Para qué día dejo «Llamar al gásfiter»?')
 })
 
 test('la hora del aviso, puesta por la IA en el día de la actividad, sigue siendo un aviso', async () => {

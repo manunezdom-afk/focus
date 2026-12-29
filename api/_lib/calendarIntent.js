@@ -53,6 +53,10 @@ const EDIT_VERB_PATTERNS = [
   // ("cámbiale" ya lo cubre /c[aá]mbi[a-záéíóú]*/ de arriba.)
   /\bp[oó]nle\b/i,
   /\bp[oó]nmel[oa]\b/i,
+  // «La de pedir hora déjamela antes», «¿me lo pasas para el martes?», «¿me la dejái pal jueves?»
+  /\bd[eé]jamel[oa]s?\b/i,
+  /\bme l[oa]s? (?:dejas|pones|cambias|pasas|mueves|corres|adelantas|atrasas)\b/i,
+  /\b(?:pas[aá]i|dej[aá]i|pon[ií]s|mov[ií]s|reagend[aá]i|adelant[aá]i|atras[aá]i|corr[ií]s)\b/i,
   /\bagr[eé]gale\b/i,
   /\bañ[aá]dele\b/i,
   /\bqu[ií]tale\b/i,
