@@ -26,6 +26,7 @@ test('a yes to something Focus offers to save is the same as asking for it', () 
     ['Quieres leer más. Hay un hueco hoy a las 20:00, ¿te lo pongo?', 'Pon eso hoy a las 20:00.'],
     ['Falta terminar el informe. ¿Partimos una sesión de 25 minutos?', 'Empieza una sesión de foco de 25 minutos.'],
     ['El jueves entregas la maqueta. ¿Te armo un espacio mañana a las 20:00?', 'Aparta un espacio mañana a las 20:00.'],
+    ['Mañana tienes la tarde libre. ¿Te bloqueo de 18:00 a 19:30 para la maqueta?', 'Bloquea mañana de 18:00 a 19:30 para la maqueta.'],
   ]) { const found = asks(offer); assert.deepEqual([found?.message, found?.id], [`Sí, hazlo. ${said}`, id], offer) }
   // El día que dijo la persona también cuenta, y con «dale» o «sí porfa» es lo mismo.
   assert.equal(asks('¿Te pongo una alarma a las 6:15?', 'dale', 'mañana tengo que salir a las 7').message, 'dale. Pon mañana una alarma a las 6:15.')
@@ -69,7 +70,8 @@ test('the first yes saves it, with nothing more to confirm', async () => {
   assert.deepEqual(await named('Reservar una hora para el dentista', 'mañana a las 15:00 tengo que reservar una hora para el dentista'), ['Reservar una hora para el dentista'])
   // La IA sabe que la hora la elige Focus: preguntarla sería devolverle el trabajo.
   assert.match(yesNote(asks('El sábado es la mudanza. ¿Te separo un rato mañana para las cajas?')), /elige una hora libre de ese día/)
-  assert.equal(yesNote(asks('¿Te separo un rato mañana a las 18:00?')), ''); assert.equal(yesNote(null), '')
+  for (const timed of ['¿Te separo un rato mañana a las 18:00?', '¿Te bloqueo mañana de 18:00 a 19:30 para la maqueta?']) assert.equal(yesNote(asks(timed)), '', timed)
+  assert.equal(yesNote(null), '')
 })
 
 test('«a las 6:15», offered in the afternoon, is tomorrow and not an hour that already passed', () => {

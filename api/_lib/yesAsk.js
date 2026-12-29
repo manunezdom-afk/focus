@@ -22,7 +22,7 @@ const ASKS = [
 ].map(([ask, says, inf]) => [ask, new RegExp(`^¿\\s*(?:(?:y|entonces|mejor) )?(?:(?:quieres|prefieres|te gustaria|te interesa|te sirve|te parece) (?:que|si) )?(?:te |nos )?(?:(l[oa]s?) )?(?:${says})\\b`),
   new RegExp(`^¿\\s*(?:quieres|prefieres|te gustaria) (?:${inf})(?:te|me)?(l[oa]s?)?\\b`)])
 
-const HOUR = /\ba las? \d{1,2}(?::\d{2})?(?: de la (?:mañana|tarde|noche))?/gi
+const HOUR = /\b(?:(?:de|desde|entre)(?: las?)? \d{1,2}(?::\d{2})? (?:a|y|hasta)(?: las?)? \d{1,2}(?::\d{2})?|a las? \d{1,2}(?::\d{2})?)(?: de la (?:mañana|tarde|noche))?/gi
 const DAY = /\b(?:pasado mañana|hoy|esta (?:tarde|noche)|(?<!la |esta )mañana|el (?:pr[oó]ximo )?(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)(?: \d{1,2}(?: de \p{L}+)?)?|el \d{1,2} de \p{L}+)(?!\p{L})/giu
 const SMALL = new Set(['con', 'del', 'los', 'las', 'una', 'por', 'para', 'que', 'mis', 'sus'])
 const only = (text, words) => { const found = [...new Set((text.match(words) || []).map(norm))]; return found.length === 1 ? text.match(words)[0] : '' }
