@@ -6,15 +6,15 @@ const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f
 /** La primera versión con los Ajustes de ahora: antes las páginas se llamaban de otra forma. */
 const FIRST = 99
 
-const does = '(?:hag|hac|pong|pon|cambi|sac|quit|borr|elimin|apag|prend|enciend|activ|desactiv|conect|desconect|agreg|anad|ve|edit|muev|mov|us|funciona|configur|compart|sincroni|instal|actualiz|habl|mand|envi|dict|repit|repet|deshac|deshag|recuper|logr|consig|eleg|elij|aument|agrand|achic|silenci|paus|cierr|cerr|inici|entr|dej|orden)\\w*'
+const does = '(?:hag|hac|pong|pon|cambi|sac|quit|borr|elimin|apag|prend|enciend|activ|desactiv|conect|desconect|agreg|anad|ve|edit|muev|mov|us|funciona|configur|compart|sincroni|instal|actualiz|habl|mand|envi|dict|repit|repet|deshac|deshag|recuper|logr|consig|eleg|elij|aument|agrand|achic|silenci|paus|cierr|cerr|inici|entr|dej|orden|empiez|empez|comienz|import|export|imprim|invit|contact|report|busc|crear|traig|traer|pas[oa])\\w*'
 const SCREEN = '(?:app|aplicacion|pantalla|focus|inicio)', LOADED = '(?:satur|abrum|maread|marea|confus|confund|complicad|enredad|recargad|muchas cosas|demasiad)'
 /** Pregunta cómo o dónde, o no lo logra. */
-const HOW = new RegExp(`\\b(?:como (?:(?:se|te|me|lo|la|le|los|las|puedo|podria|puede|debo|hago para|hago que|hacer para|hacer que) )*${does}|(?:a|de|en)? ?donde\\b|no (?:entiendo|encuentro|veo|puedo|logro|se (?:como|donde|usar|ocupar)|me deja)|como se (?:si|cuando|que)\\b|${SCREEN}\\b.*\\b${LOADED}|${LOADED}.*\\b${SCREEN}\\b|no (?:me |te |se )?(?:lleg|suen|aparec|sal[eg]|funcion|sincroniz|avis)\\w*|para que sirve|que (?:puedes|sabes|puede|se puede) hacer|explica\\w*|ensename|ayudame a (?:usar|entender))`)
+const HOW = new RegExp(`\\b(?:como (?:(?:se|te|me|lo|la|le|los|las|puedo|podria|puede|debo|hago para|hago que|hacer para|hacer que) )*${does}|(?:a|de|en)? ?donde\\b|no (?:entiendo|encuentro|veo|puedo|logro|se (?:como|donde|usar|ocupar)|me deja)|como se (?:si|cuando|que)\\b|${SCREEN}\\b.*\\b${LOADED}|${LOADED}.*\\b${SCREEN}\\b|no (?:me |te |se )?(?:lleg|suen|aparec|sal[eg]|funcion|sincroniz|avis|escuch)\\w*|para que sirve|que (?:puedes|sabes|puede|se puede) hacer|explica\\w*|ensename|ayudame a (?:usar|entender))`)
 /** Pregunta si se puede. «¿Puedo mover la reunión?» también es un pedido: solo cuenta para lo que la IA no hace por ella. */
-const CAN = /\b(?:se pued[ea]n?|puedo|podria|es posible|hay (?:alguna )?(?:forma|manera|opcion)|existe|tienes? (?:app|version|widget)|funciona (?:en|con|sin))\b/
+const CAN = /\b(?:se pued[ea]n?|puedo|podria|es posible|hay (?:alguna |una )?(?:forma|manera|opcion|version|app)|existe|tienes? (?:app|version|widget)|funciona (?:en|con|sin))\b/
 
-/** Pregunta qué es, por qué o quién: solo para las líneas que lo contestan. */
-const WHAT = /\b(?:que (?:es|son|significan?|quiere decir)|para que (?:es|son|sirven?)|por que|quien(?:es)?|alguien|es segur[oa]|cuando (?:me )?(?:vas a avisar|avisas))\b|^\W*porque\b/
+/** Pregunta qué es, por qué, quién, cuánto o qué versión: solo para las líneas que lo contestan. */
+const WHAT = /\b(?:que (?:es|son|significan?|quiere decir|version|cambio|(?:hay|trae|tiene|viene) (?:de )?nuevo)|cuanto (?:cuesta|vale|sale)|cuant[oa]s (?:mensajes|preguntas|cosas)|(?:es|eres) grat\w+|hay que pagar|se paga|(?:tienes?|hay) (?:un |algun )?limites?|(?:se )?pierd[eo]n?|para que (?:es|son|sirven?)|por que|quien(?:es)?|alguien|es segur[oa]|cuando (?:me )?(?:vas a avisar|avisas))\b|^\W*porque\b/
 
 /** El segundo interruptor cambió de nombre en la 119: Focus ya no da consejos cuando escribe primero. */
 const WRITES = daily => `Cuánto le escribes sin que te hable: Ajustes › «Cuándo te escribe» › «Cuánto», desde «Solo cuando le hablo» hasta «Hasta tres al día»; ahí también se apagan «Durante el día» y «${daily}». Ya no le mandas consejos: le preguntas algo, le ofreces ayuda o le cuentas un hecho que averiguaste. No es lo mismo que contestar más corto`
@@ -49,7 +49,7 @@ const LINES = [
   [/\b(?:borr|elimin|quit|cambi|edit|muev|mov|mod|corri|correg)\w*.*\b(?:actividad|evento|reunion|cita|clase|tarea|hora|dia|aviso)\w*|\bdeshac\w*|\bdeshag\w*|\brecuper\w*/,
     'A mano: tocar la actividad o la tarea abre todo (día, hora, aviso, «Repetir») y se guarda con «Guardar». Para borrarla, deslizarla hacia la izquierda en Hoy o en Tareas › «Eliminar»; en Agenda, los tres puntos. «Deshacer» sale abajo unos segundos. También puede decírtelo y lo haces tú', { how: true }],
   [/\brepit\w*|\brepet\w*|\btodas las semanas\b/, 'Que algo se repita: tocarlo › «Repetir», o decírtelo («yoga todos los martes a las 7»)', { how: true }],
-  [/\bagenda\b|\b(?:el|del) mes\b|\bvista\b/, 'En Agenda, arriba, se elige «Semana», «Mes» o «Libre» (sus ratos libres)', { how: true }],
+  [/\bagenda\b|\b(?:el|del) mes\b|\bvista\b|\bratos? libres?\b/, 'En Agenda, arriba, se elige «Semana», «Mes» o «Libre» (sus ratos libres)', { how: true }],
   [/\bcalendarios?\b|\bgoogle\b|\boutlook\b|\bicloud\b|\bexchange\b|\bteams\b|\bsincroni\w*|\bcompart\w*/,
     'Para ver aquí lo de su calendario: Ajustes › «Conexiones» › «Tu calendario»; Google y Outlook aparecen si esa cuenta está en el Calendario del iPhone. Para que lo que anota en Focus quede en otro calendario (el del trabajo, uno compartido): ahí mismo, «Copiar en», y se elige cuál. Se copian sus actividades, no sus tareas; lo que cambie en Focus cambia allá, y no al revés',
     { since: 115, before: 'Para ver aquí lo de su calendario: Ajustes › «Conexiones» › «Tu calendario»; Google y Outlook aparecen si esa cuenta está en el Calendario del iPhone. Copiar lo de Focus en otro calendario viene en la próxima actualización de la app' }],
@@ -58,21 +58,49 @@ const LINES = [
   [/\btemas? (?:que|de)\b|\bseguir a (?:mi|un)\b|\bequipo\b/, 'Temas que sigues en internet (su equipo, un artista): Ajustes › «Cuándo te escribe» › «Temas que sigues»'],
   [/\bcumple\w*/, 'Cumpleaños: Ajustes › «Cumpleaños», o decírtelo'],
   [/\blugar(?:es)?\b|\bubicacion\b|\bal (?:llegar|salir)\b/, 'Avisos al llegar o al salir de un lugar: decírtelo («cuando llegue a la casa, recuérdame…»). Los lugares quedan en Ajustes › «Tus lugares»'],
-  [/\b(?:mi|la|una|otra) cuenta\b(?! regresiva)|\b(?:cerrar|iniciar|cierro|inicio) sesion\b|\bmi nombre\b|\bme llam\w+\b|\bdarme de baja\b/,
+  [/\b(?:mi|la|una|otra) cuenta\b(?! (?:regresiva|corriente|bancaria|del? (?:la |el )?(?:luz|agua|gas|banco|telefono|celular|internet|restaurante)))|\b(?:cerrar|iniciar|cierro|inicio) sesion\b|\bmi nombre\b|\bme llam\w+\b|\bdarme de baja\b/,
     'Su nombre, su cuenta, «Cerrar sesión» y «Eliminar cuenta» (borra todo y no se puede deshacer): Ajustes › arriba, donde sale su nombre'],
-  [/\bcomputador\w*|\bcompu\b|\bpc\b|\bmac\b|\bordenador\b|\bnotebook\b|\blaptop\b|\bnavegador\b|\bweb\b|\bandroid\b/,
-    'En el computador, o en un teléfono Android: usefocus.me/app en el navegador, con la misma cuenta. Ahí están su agenda y sus tareas; esta conversación y lo que sabes de la persona quedan en el iPhone'],
+  [/\bcomputador\w*|\bcompu\b|\bpc\b|\bmac\b|\bordenador\b|\bnotebook\b|\blaptop\b|\bnavegador\b|\bweb\b|\bandroid\b|\bipad\b|\btablet\b/,
+    'La app es para iPhone. En el computador, en un iPad o en un teléfono Android: usefocus.me/app en el navegador, con la misma cuenta. Ahí están su agenda y sus tareas; esta conversación y lo que sabes de la persona quedan en el iPhone'],
   [/\breloj\b|\bapple watch\b|\bwatch\b/, 'No hay app para el Apple Watch; los avisos del iPhone llegan igual al reloj'],
   [/\bsiri\b|\bboton de accion\b|\bcentro de control\b|\batajos?\b/,
     'Con Siri: «Oye Siri, dile a Focus», «Oye Siri, qué tengo hoy en Focus» u «Oye Siri, hablar con Focus». El botón de acción se explica en Ajustes › «Siri y botón de acción»'],
   [/\bdict\w*|\bmicrofono\b|\bpor voz\b|\bfotos?\b|\bcamara\b|\bimagen(?:es)?\b/, 'En la barra de abajo: el micrófono para dictarte, y la cámara para que leas una foto de un horario, una invitación o una lista'],
   [/\bconcentr\w*|\bsesion(?:es)? de foco\b|\bpomodoro\b|\btemporizador\b|\bcronometro\b/, 'Un rato para concentrarse, con reloj: Hoy › «+» › «Sesión de foco»'],
-  [/\bvacacion\w*|\bmodo (?:pruebas|examen\w*|calma|vacaciones)\b/, 'Para que escribas distinto por unos días: Ajustes › «Vacaciones, pruebas o calma»'],
+  [/\bvacacion\w*|\bmodo (?:pruebas|examen\w*|calma|vacaciones)\b|\b(?:los|unos|esos|que) modos\b/, 'Modos, para que escribas distinto por unos días: Ajustes › «Vacaciones, pruebas o calma»', { what: true }],
   [/\bprivacidad\b|\bprivad[oa]\b|\bmis datos\b|\binteligencia artificial\b|\bes segur[oa]\b|\b(?:quien(?:es)?|alguien|otros|otras personas) (?:mas )?(?:pued\w* (?:ver|leer|mirar|saber|entrar)|ven?|leen?|miran?)\b/,
     'Lo que te escribe va a OpenAI para que puedas responder, con lo que haga falta de su agenda. La conversación y lo que sabes de la persona se guardan en su iPhone; con una cuenta, su agenda y sus tareas quedan además en ella. Nadie más que use Focus lo ve. Se apaga, y se lee completo, en Ajustes › «Privacidad»', { what: true }],
   [/\bsin (?:internet|conexion|datos|senal|wifi|red)\b|\bmodo avion\b|\boffline\b/, 'Sin internet se puede ver, anotar y cambiar todo a mano, y los avisos llegan igual; para contestar, tú necesitas internet'],
   [/\bletras?\b|\btamano\b|\bmas grande\b/, 'El tamaño de la letra es el del iPhone: Ajustes del iPhone › Pantalla y brillo › Tamaño del texto'],
-  [/\bnovedades\b|\bactualiz\w*|\bversion\b/, 'Lo nuevo de cada versión: Ajustes › «Novedades»; el número está en Ajustes › «Versión»'],
+  [/\bnovedades\b|\bactualiz\w*|\bversion\b(?! (?:para|web|de (?:android|ipad|computador|mac)))(?=\W*$|.*\b(?:tengo|uso|app|focus|instalad\w*|nueva|ultima)\b)|\bque (?:hay|trae|tiene|viene) (?:de )?nuevo\b(?=\W*$|.*\b(?:app|focus)\b)/,
+    'Tiene la build {build}; se lee en Ajustes › «Versión». Lo nuevo de cada una: Ajustes › «Novedades». Se actualiza donde la instaló, en TestFlight o en App Store', { what: true }],
+  [/\b(?:como\b.*\b(?:agreg|anad|crear|anot|pong|pon|met|ingres)|donde (?:agreg|anot))\w*\b.*\b(?:actividad|evento|reunion|cita|clase|tarea|pendiente|recordatorio)(?:e?s)?\b/,
+    'Para anotar: decírtelo o escribirlo en la barra de abajo. A mano: Hoy › «+» › «Nueva tarea» o «Nuevo evento»', { how: true }],
+  [/\b(?:agreg|anad|pong|pon|met|escrib|guard|ve)\w*\b.*\b(?:notas?|links?|enlaces?|url)\b/, 'Una nota, un lugar o un link: tocar la actividad › «Ubicación o link» y «Notas»; una tarea también tiene «Notas»', { how: true }],
+  [/\bsubtareas?\b|\bpasos\b.*\btarea\b|\btarea\b.*\bpasos\b/, 'A una tarea no se le agregan pasos: cada uno se anota como tarea, o van en sus «Notas»'],
+  [/\bcolou?r(?:es)?\b.*\b(?:actividad|evento|reunion|clase|cita)\w*/, 'El color de una actividad sale del tipo que es (trabajo, estudio…): se cambia al elegir otro en ella, en «Tipo»', { how: true }],
+  [/\b(?:evento|actividad|reunion|cita|clase|cosa)\w*\b.*\b(?:viej|pasad|antigu|anterior|de antes|ya (?:paso|fue))\w*/,
+    'Lo que ya pasó sigue en Agenda, hacia atrás en «Semana» o en «Mes». También puede preguntarte «¿cuándo fue la última vez que…?»', { how: true }],
+  [/\bresumen (?:de la manana|del dia|diario)\b|\b(?:el|del|tu) resumen\b(?=\W*$)/,
+    'Resumen de la mañana, una notificación sin sonido que le cuenta su día: se enciende, se apaga y se le pone hora en Ajustes › «Avisos» › «Resumen de la mañana»', { how: true, what: true }],
+  [/\bmicrofono\b.*\bno\b|\bno\b.*\bmicrofono\b|\bno me (?:escuchas|oyes|escuchaste)\b/,
+    'Si el micrófono no escucha, lo más probable es que falte el permiso: al tocarlo sale «Abrir Ajustes del iPhone», y ahí se encienden Micrófono y Reconocimiento de voz', { what: true }],
+  [/\binvit(?:o|ar\w*|amos)\b.*\b(?:reunion|evento|actividad|cita|alguien|gente|personas|agenda|focus|app)\b|\bmand\w* (?:una |la )?invitacion\w*/,
+    'Focus no manda invitaciones ni comparte una sola actividad: se invita desde el Calendario del iPhone o el del trabajo, y si está conectado en Ajustes › «Conexiones», aparece aquí'],
+  [/\b(?:export|imprim)\w*\b.*\b(?:agenda|datos|calendario|semana|mes|dia|tareas|app|focus|conversacion|todo)\b|\bexport\w*\W*$/, 'No se exporta ni se imprime desde la app. Para tener su agenda en otra parte: Ajustes › «Conexiones» › «Tu calendario» › «Copiar en»',
+    { since: 115, before: 'No se exporta ni se imprime desde la app' }],
+  [/\b(?:borr|elimin|limpi|vaci)\w*\b.*\b(?:conversacion|chat|historial|mensajes)\b/, 'La conversación no se puede borrar; está solo en su iPhone. Lo que sabes de la persona sí: Ajustes › «Lo que sabe de ti»'],
+  [/\bsin que (?:(?:lo|la|las|los|me|te) )?(?:anot|guard|agend)\w*/, 'Una pregunta no se anota. Si algo quedó sin querer: «Deshacer», o decírtelo', { how: true }],
+  [/\b(?:focus|app|aplicacion|esto)\b.*\b(?:grat\w+|cuesta|vale|pag(?:o|a|ar)|suscripcion)\b|\b(?:grat\w+|cuesta|vale|pag(?:o|a|ar)|suscripcion)\b.*\b(?:focus|app|aplicacion)\b|^\W*(?:es|eres) grat\w+\W*$/,
+    'Focus es gratis, también con cuenta; dentro de la app no se paga nada', { what: true }],
+  [/\blimites?\b.*\b(?:mensajes?|preguntas|uso|diario|dia|asistente|ia|focus|app)\b|\b(?:llegue|llegaste|alcance|pase)\b.*\blimite\b|\b(?:tienes?|hay) (?:un |algun )?limites?\b(?=\W*$)|\bcuant[oa]s (?:mensajes|preguntas|cosas)\b.*\b(?:mandar\w*|pedir\w*|preguntar\w*|escribir\w*|al dia|tengo al)\b|\bcuant[oa]s mensajes\b/,
+    'Con la cuenta gratis son 30 mensajes al día contigo, 5 fotos y 4 encargos. Al llegar, le sale a qué hora vuelven; mientras tanto se anota a mano y los avisos llegan igual', { what: true }],
+  [/\bcambi\w*\b.*\b(?:correo|mail|email)\b|\b(?:correo|mail|email)\b.*\bcuenta\b/, 'El correo de su cuenta se lee en Ajustes › arriba, donde sale su nombre. No se puede cambiar: con otro correo se abre otra cuenta, vacía', { how: true }],
+  [/\bcontrasena\b|\bcodigo\b.*\b(?:lleg|entr|correo)\w*|\b(?:lleg|entr)\w*\b.*\bcodigo\b/, 'No hay contraseña: se entra con un código que llega al correo. Si no llega, mirar en spam o pedir otro', { what: true }],
+  [/\b(?:otro|nuevo|cambi\w* (?:de|el)) (?:iphone|telefono|celular)\b/, 'En otro iPhone se entra con la misma cuenta y ahí están su agenda y sus tareas. La conversación y lo que sabes de la persona quedan en el de antes', { what: true }],
+  [/\bidioma\b|\b(?:app|focus)\b.*\ben (?:ingles|portugues|frances)\b/, 'La app está solo en español', { how: true }],
+  [/\bsoporte\b|\breport(?:o|ar|e)\b.*\b(?:error|errores|falla|fallas|problema|bug|respuesta|algo|app|focus)\b|\bquien(?:es)? (?:hizo|hace|hicieron|creo|crearon)\b.*\b(?:focus|app|aplicacion|esto)\b|\bcontact\w*\b.*\b(?:focus|ustedes|alguien)\b/,
+    'Para avisar de un error, dar una idea o escribirle a quien hace Focus: usefocus.me/soporte. Una respuesta tuya que salió mal: mantenerla presionada › «Reportar respuesta»', { what: true }],
 ]
 
 /** Lo que hay de verdad en la app sobre lo que pregunta. En la web todo está en otra parte: ahí no se agrega. */
@@ -80,7 +108,7 @@ export const guideFor = (message, build) => {
   const text = norm(message), how = HOW.test(text), can = how || CAN.test(text), what = WHAT.test(text)
   if (!(build >= FIRST) || text.length > 400 || !can && !what) return []
   return LINES.filter(([on, , only]) => (how || can && !only?.how || what && only?.what) && on.test(text))
-    .map(([, line, only]) => only?.since > build ? only.before : line).slice(0, 5)
+    .map(([, line, only]) => (only?.since > build ? only.before : line).replace('{build}', build)).slice(0, 5)
 }
 
 /** Va justo antes del mensaje, solo si viene al caso. */

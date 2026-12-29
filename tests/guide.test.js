@@ -6,6 +6,7 @@ import { guideFor, guideNote } from '../api/_lib/guideAsk.js'
 import { buildDateContext } from '../api/_lib/dateContext.js'
 import { prepareNovaRoute, selectNovaRoutes } from '../api/_lib/novaRuntime.js'
 import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
+import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
 const BUILD = 119
@@ -51,6 +52,35 @@ const QUESTIONS = {
   'la app me marea': /una sola cosa/,
   '¿funciona sin internet?': /a mano/,
   '¿qué es eso que sale en la pantalla bloqueada?': /Mostrar lo de ahora/,
+  '¿qué versión tengo?': /Tiene la build 119/,
+  '¿qué hay de nuevo?': /Novedades/,
+  '¿qué cambió en la actualización?': /Novedades/,
+  '¿cuánto cuesta Focus?': /es gratis/,
+  '¿es gratis?': /es gratis/,
+  '¿cuántas cosas puedo pedirte al día?': /30 mensajes/,
+  '¿por qué dice que llegué al límite?': /a qué hora vuelven/,
+  '¿hay versión para Android?': /usefocus\.me\/app/,
+  '¿puedo usar Focus en el iPad?': /usefocus\.me\/app/,
+  '¿cómo agrego una actividad?': /Nuevo evento/,
+  '¿cómo pongo el link de una reunión?': /Ubicación o link/,
+  '¿puedo poner subtareas?': /sus «Notas»/,
+  '¿cómo cambio el color de una actividad?': /«Tipo»/,
+  '¿cómo busco un evento viejo?': /hacia atrás/,
+  '¿cómo activo el resumen de la mañana?': /Resumen de la mañana/,
+  '¿cómo empiezo una sesión de foco?': /Sesión de foco/,
+  '¿qué son los modos?': /Vacaciones, pruebas o calma/,
+  '¿por qué no me escucha el micrófono?': /Abrir Ajustes del iPhone/,
+  '¿cómo veo mis ratos libres?': /«Libre»/,
+  '¿cómo invito a alguien a una reunión?': /no manda invitaciones/,
+  '¿cómo importo mi calendario de Google?': /Tu calendario/,
+  '¿cómo exporto mis datos?': /No se exporta/,
+  '¿cómo borro la conversación?': /no se puede borrar/,
+  '¿cómo te hago una pregunta sin que anotes nada?': /no se anota/,
+  '¿cómo cambio mi correo?': /otra cuenta/,
+  'no me llega el código': /mirar en spam/,
+  '¿cómo paso mis cosas a otro iPhone?': /la misma cuenta/,
+  '¿cómo cambio el idioma?': /solo en español/,
+  '¿cómo reporto un error?': /usefocus\.me\/soporte/,
 }
 
 test('cada pregunta sobre la app trae lo que hay de verdad', () => {
@@ -62,7 +92,13 @@ test('lo demás sigue como estaba: ni la vida ni los pedidos preguntan por la ap
     'mañana tengo reunión a las 4', '¿qué tengo hoy?', 'borra la reunión de mañana', 'no puedo ir a la reunión del jueves', '¿cómo le digo a mi jefe que no puedo ir?', '¿cómo saco una mancha de vino?',
     'no entiendo la materia de la prueba', '¿cómo bajo de peso?', '¿dónde es mi reunión de mañana?', 'explícame la fotosíntesis', '¿puedo dejar la tarea para mañana?', 'no encuentro mis llaves',
     'cuando llegue a la casa avísame que saque la ropa', 'me satura el trabajo', '¿alguien cumple años mañana?', 'no puedo ir porque tengo reunión, avísale a Ana', '¿quién viene a la reunión?', 'tengo demasiadas cosas que hacer',
-    '¿por qué me siento cansado?', 'quiero una vida más simple']) assert.equal(guideNote(message, BUILD), '', message)
+    '¿por qué me siento cansado?', 'quiero una vida más simple', '¿qué hay de nuevo en el cine?', '¿cuántas cosas me quedan para hoy?', '¿cómo invito a Ana a la cena?', '¿dónde pago la cuenta del agua?',
+    '¿cómo hago el resumen para mañana?', '¿dónde pongo la reunión con Ana, el martes o el jueves?', '¿cómo pongo límites en el trabajo?', '¿cuál es la fecha límite del informe?', '¿qué versión de la canción es mejor?',
+    '¿es gratis el museo?', '¿cómo reporto un robo?', '¿cuántas reuniones tengo mañana?', '¿puedo imprimir el certificado en la casa?', 'no me escucha mi jefe en la reunión', '¿cómo empiezo el informe?']) assert.equal(guideNote(message, BUILD), '', message)
+})
+test('los números del límite son los de la cuenta gratis', () => {
+  const { nova_message, photo_analysis, errand } = __test__.LIMITS.free
+  assert.ok(about('¿tienes límite de mensajes?').includes(`${nova_message.daily} mensajes al día contigo, ${photo_analysis.daily} fotos y ${errand.daily} encargos`))
 })
 test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una versión no tiene se dice', () => {
   const copying = '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?'
@@ -76,7 +112,7 @@ test('los nombres entre «» son los que se leen en la app', () => {
   const files = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(new URL(`${entry.name}/`, directory)) : entry.name.endsWith('.swift') ? [new URL(entry.name, directory)] : [])
   const app = files(new URL('../ios-native/Focus/', import.meta.url)).map(file => readFileSync(file, 'utf8')).join('\n')
   // Del propio iPhone, o ejemplos de lo que la persona puede decir.
-  const others = new Set(['+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'yoga todos los martes a las 7', 'me pides algo, lo busco y te aviso'])
+  const others = new Set(['+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'yoga todos los martes a las 7', 'me pides algo, lo busco y te aviso', '¿cuándo fue la última vez que…?'])
   const names = new Set(Object.keys(QUESTIONS).concat('¿cuándo es el cumpleaños de Ana y dónde lo veo?', '¿cómo te digo un lugar?', '¿cómo te pido vacaciones?', '¿cómo hago una sesión de foco?', '¿dónde veo la privacidad?', '¿dónde veo las novedades?', '¿dónde veo la agenda?', '¿cómo hago para que hables más formal?')
     .flatMap(message => guideFor(message, BUILD)).flatMap(line => [...line.matchAll(/«([^»]+)»/g)].map(match => match[1])))
   assert.ok(names.size > 40, String(names.size))
