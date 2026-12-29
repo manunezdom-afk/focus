@@ -9,8 +9,10 @@ const NO = /^\W*(?:(?:ya|bueno|ok(?:ay|ey)?|claro|gracias|si)\W+)?(?:que |pero )
 export const saysYes = message => { const said = norm(message).trim(); return said.length > 0 && said.length <= 160 && YES.test(said) && !NO.test(said) }
 
 /** Agendar, avisar o anotar tienen su propio camino: esos los guarda la app. */
-const saved = /\b(?:agend|avis|anot|recuerd|recorda|guard|muev|mov[ae]|borr|elimin|cre[eo]\b|program|cambi|dej[eo]\b|reserv|marc|complet)\w*/
-const offers = /\b(?:quieres|te gustaria|te sirve|prefieres) que\b|\bte (?:l[oa]s? )?[a-z]{2,}o\b|\bl[oa]s? (?:hago|hagamos|busco)\b/
+const saved = /\b(?:(?:re)?agend|avis|anot|apunt|recuerd|recorda|guard|muev|mov[ae]|borr|elimin|quit|cre[eo]\b|program|cambi|dej[eo]\b(?! (?:aqui |ya )?(?:escrit|redactad|armad|preparad|hech|list[oa]s? un))|reserv|marc|complet|alarm|despiert|agreg|anad|sum[eo]\b|pas[eo] (?:a|al|para)\b|apart|separ|bloque|corr[eo]\b|sesion|activ[eo]\b|repit)\w*|\b(?:espacio|hueco|rato|bloque)\b/
+/** Lo que se entrega escrito, ahí mismo. Con «¿Te lo pongo a las 19:00?» la IA lo daba por hecho y no guardaba nada. */
+const makes = /\b(?:escri[bt]|redact|prepar|resum|expli[cq]|propon|sug(?:ier|er)|muestr|cuent[eo]\b|orden[eo]|organi[cz]|repart|planifi|ayud|arm[aeo]|hag[ao]|hagamos|doy|de (?:un|algun|ideas|opciones)|dej[eo]|pas[eo]|mand[eo]|compart|hic[ie]|traduz|calcul|elij|escoj)\w*/
+const offers = /\b(?:quieres|te gustaria|te sirve|prefieres) que\b|\bte (?:l[oa]s? )?(?:[a-z]{2,}o|doy)\b|\bl[oa]s? (?:hago|hagamos|busco|armo|armamos)\b|^¿\s*(?:armo|preparo|escribo|redacto|hago) /
 const searches = /\b(?:bus(?:c|qu)|averigu|compar|coti[cz]|investig)\w*/
 /** «¿Qué te gustaría que te prepare?» no se contesta con un sí. */
 const open = /^¿\s*(?:(?:a|de|en|para|por|con) )?(?:que|cual(?:es)?|como|cuando|donde|quien(?:es)?|cuant[oa]s?)\b/
@@ -23,7 +25,7 @@ export function offered(history = []) {
   if (last?.role !== 'assistant') return null
   const text = String(last.content || '').replace(/\s+/g, ' ').trim(), asked = (text.match(/¿[^¿?]*\?/g) || []).at(-1)
   if (!asked || !text.endsWith(asked) || open.test(norm(asked)) || !offers.test(norm(asked)) || saved.test(norm(asked)) || ownTime.test(norm(asked))) return null
-  return { text: text.slice(-300), asked, searches: searches.test(norm(text)), first: history.at(-2)?.role !== 'user' }
+  return { text: text.slice(-300), asked, searches: searches.test(norm(text)), makes: makes.test(norm(asked)), first: history.at(-2)?.role !== 'user' }
 }
 /** El ofrecimiento que acaba de aceptar, o null. */
 export const acceptedOffer = (message, history = []) => saysYes(message) ? offered(history) : null
@@ -34,8 +36,8 @@ const planning = /\b(?:plan|organi[cz]|reparta|repart[oa]|orden[eo])\w*/
 /** Va justo antes del mensaje. Lo de buscar en internet lo dice `errandNote`: tarda, y la app avisa cuando está. */
 export function offerNote(message, history = []) {
   const offer = acceptedOffer(message, history)
-  if (!offer || offer.searches || !offer.first && planning.test(norm(offer.asked))) return ''
-  return ` Está aceptando lo que TÚ le ofreciste («${offer.text}»): entrégalo AHORA, completo y listo para usar, en userConfirmationText con mode=chat_only. Va solo eso, sin consejos ni recomendaciones aparte; un mensaje para otra persona, tal como lo mandaría ella hoy. No le preguntes de nuevo si lo quiere ni cómo lo prefiere: elige tú lo más razonable con lo que sabes de ella y, al final, dile en media frase que lo puedes cambiar. Si era organizar una salida, propón ese día con horas (cuándo salir, qué hacer allá, cuándo volver) y termina con «¿Te lo agendo?».`
+  if (!offer || offer.searches || !offer.makes || !offer.first && planning.test(norm(offer.asked))) return ''
+  return ` Está aceptando lo que TÚ le ofreciste («${offer.text}»): entrégalo AHORA, completo y listo para usar, en userConfirmationText con mode=chat_only. Va solo eso, sin consejos ni recomendaciones aparte; un mensaje para otra persona, como lo escribiría ella y con el día de cada cosa: si es mañana, dice «mañana». No le preguntes de nuevo si lo quiere ni cómo lo prefiere: elige tú lo más razonable con lo que sabes de ella y, al final, dile en media frase que lo puedes cambiar. Si era organizar una salida, propón ese día con horas (cuándo salir, qué hacer allá, cuándo volver) y termina con «¿Te lo agendo?».`
 }
 
 /** El encargo que quedaría sin hacer, en palabras que se puedan leer en su lista: «Quieres correr 10 km. ¿Quieres que busque

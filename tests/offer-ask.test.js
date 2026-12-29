@@ -23,6 +23,10 @@ test('what Focus offered is delivered when the person says yes, without asking a
   // Lo que se busca en internet va como encargo; lo que se agenda, avisa o anota lo guarda la app; y sin un sí no hay nada que entregar.
   for (const [said, offer] of [['sí', RACES], ['sí', 'Hay un hueco hoy a las 11:30, ¿te lo agendo?'], ['sí', '¿Te aviso media hora antes?'], ['sí', '¿Te busco un hueco libre para el gimnasio?'],
     ['sí', '¿Qué te gustaría que te prepare?'], ['sí', '¿Cómo te fue en la entrevista?'], ['no gracias', PRACTICE], ['mañana tengo fútbol a las 8', PRACTICE]]) assert.equal(offerNote(said, wrote(offer)), '', `${said} ← ${offer}`)
+  // Lo que se guarda en la app nunca se «entrega»: la IA contestaba «Alarma programada» sin haberla puesto.
+  for (const offer of ['¿Te pongo una alarma a las 6:30?', '¿Te agrego una tarea para comprar el regalo?', '¿Te lo pongo hoy a las 19:00?', '¿Te lo paso al miércoles?', '¿Te aparto un rato mañana a las 18:00?', '¿Te bloqueo una hora mañana?', '¿Quieres que te despierte a las 8?',
+    '¿Te la corro para las 21:30?', '¿Te armo un espacio mañana a las 20:00?', '¿Te la apunto para el jueves?', '¿La sumo a tus tareas?', '¿Te lo reagendo?', '¿Partimos una sesión de 25 minutos?']) assert.equal(offerNote('Sí, hazlo', wrote(`El miércoles entregas la maqueta. ${offer}`)), '', offer)
+  for (const offer of ['¿Te dejo escrito un saludo?', '¿Te dejo escrita aquí la lista?', '¿Te doy ideas de regalo?', '¿Armo una lista de lo que falta?', '¿Te redacto un mensaje para confirmarla?', '¿Te paso ideas de menú?']) assert.match(offerNote('Sí, hazlo', wrote(`Mañana es la reunión. ${offer}`)), /entrégalo AHORA.*si es mañana, dice «mañana»/, offer)
   // Un plan en mitad de una charla se arma con las reglas de los planes.
   assert.equal(offerNote('sí', after('¿Quieres que te arme un plan para la semana?')), '')
   assert.notEqual(offerNote('sí', after(PRACTICE)), '')
