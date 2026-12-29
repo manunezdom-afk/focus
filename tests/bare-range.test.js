@@ -6,6 +6,7 @@ import { ask } from './helpers/novaPerfect.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
 import { bareRanges, clockRanges, explicitClockEvidence } from '../api/_lib/novaCaptureEvidence.js'
 import { userMentionedExplicitDuration } from '../api/_lib/durations.js'
+import { asksToldHour, missedNote, shouldEscalateNova } from '../api/_lib/novaRouter.js'
 
 const clientNow = Date.parse('2026-12-28T18:00:00-03:00') // lunes
 const talk = (message, rest) => ask(message, wirePlan([wireAction({ type: 'create_event', sourceText: message, targetEventId: null, targetTaskId: null, ...rest })]), { clientNow, events: [], tasks: [], history: [], repeats: true, late: true, iosBuild: 121 })
@@ -32,4 +33,13 @@ test('una fecha con su hora, una cuenta o un marcador no son un rango', async ()
   // Sin término dicho, no se inventa.
   const out = await talk('dentista el lunes 4 a las 5', { title: 'Dentista', dateISO: '2027-01-04', time: '17:00', durationMinutes: 60 })
   assert.deepEqual(out.actions.map(({ event }) => [event.time, event.endTime]), [['5:00 PM', null]])
+})
+
+test('si la IA pregunta la hora de «clase 5 a 7», se lee otra vez', () => {
+  const body = { message: 'mañana clase 5 a 7', history: [], events: [], tasks: [] }, asks = reply => ({ shouldAskUser: true, reply, actions: [], proposed_actions: [], validation: { ok: true, issues: [] } }), again = result => shouldEscalateNova({ result, route: {}, nextRoute: {}, body, dateContext: { todayISO: '2026-12-28' } })
+  assert.equal(asksToldHour(body.message, '¿A qué hora empieza la clase mañana?'), true); assert.equal(again(asks('¿A qué hora empieza la clase mañana?')), true)
+  assert.match(missedNote(body, asks('¿A qué hora empieza la clase mañana?')), /ya viene en el mensaje/)
+  // Sin una hora dicha, la pregunta hace falta.
+  const open = { ...body, message: 'mañana leo capítulos 5 a 7 en clase' }
+  assert.equal(asksToldHour(open.message, '¿A qué hora es la clase?'), false); assert.equal(missedNote(open, asks('¿A qué hora es la clase?')), '')
 })

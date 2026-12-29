@@ -1,7 +1,7 @@
 // Pasada la medianoche y antes de dormir, «mañana» es el día que viene al despertar, que por calendario ya empezó. A las 00:40,
 // «mañana despiértame a las 8» quedaba para el día subsiguiente: la alarma no sonaba cuando la persona la esperaba.
 import { addCivilDays, buildDateContext } from './dateContext.js'
-import { names } from './doneAsk.js'
+import { leftUndone, names } from './doneAsk.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const NAMES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
@@ -13,11 +13,39 @@ const TOMORROW = new RegExp(`(?<![\\wáéíóúñ])(?<!(?:\\bla|\\buna|\\bcada|\
 // «El martes a las 10», cuando el martes acaba de empezar. «Los martes», «el martes 5» o «el próximo martes» dicen otra cosa.
 const THIS_DAY = new RegExp(`(?<![\\wáéíóúñ])(?<!(?:pr[oó]ximo|otro|siguiente|cada) )(?:(para|pa) )?(?:el|este) (${days})(?![\\wáéíóúñ])(?! *(?:\\d|,? *(?:y|o|e|al?) +(?:el +)?(?:${days})|que viene|pr[oó]xim|siguiente|subsiguiente|de la (?:otra|pr[oó]xima|semana)))`, 'gi')
 
+// «Hoy no alcancé a ir al banco», «¿qué hice hoy?», a las 00:30: contado en pasado, «hoy» es el día que acaba de terminar. Con lo del
+// calendario, «hoy fui al dentista» marcaba como hecho el de esa tarde.
+const WENT = /^(?:fui|fuimos|hice|hicimos|tuve|tuvimos|estuve|estuvimos|estuvo|pude|pudimos|anduve|vine|puse|quise|dije|traje|fue|sali|comi|corri|alcance|logre|termine|complete|llegue|trabaje|estudie|entrene|avance)$/
+const wentBy = word => WENT.test(norm(word)) || /[éíó]$/.test(word) && !/(?:[aeidr]r[éí]|^(?:así|aquí|allí|ahí|sí|mí|qué|porqué|café|bebé|josé|comité|esté))$/.test(word)
+const BY_ITSELF = /^(?:hice|hicimos|fui|fuimos|fue|tuve|tuvimos|estuve|estuvo|pude|pudimos|alcance|logre|avance|termine|complete|falto|quedo|salio|paso)$/
+const LITTLE = /^(?:ya|no|me|nos|te|se|le|les|lo|la|los|las|si|recien|tampoco|tambien|casi|solo|al|final|por|fin|igual|nunca|yo|el|mi|mis|un|una|unos|unas)$/
+const spokenDays = days.split('|').map(day => norm(day.replace(/\[(.).\]/g, '$1')))
+function justEnded(text, today) {
+  const source = String(text).normalize('NFC')
+  return source.replace(/[^,.;:!?¿¡\n]+[?]?/g, clause => {
+    const words = [...clause.matchAll(/[\p{L}\p{N}:]+/gu)], asks = /[?]$/.test(clause) || /^\W*(?:que|cuant[oa]s?|como|cual(?:es)?|donde|con quien|a que hora)\b/.test(norm(clause))
+    const at = words.findIndex(({ 0: word }) => norm(word) === 'hoy')
+    if (at < 0 || words.filter(({ 0: word }) => norm(word) === 'hoy').length > 1) return clause
+    const plain = words.map(({ 0: word }) => norm(word)), before = plain[at - 1] || '', after = plain[at + 1] || ''
+    // «Para hoy» y «que hoy termine» son lo que viene; «hoy martes» dice cuál es. «Todo lo de hoy» sí es lo de ese día.
+    const whole = before === 'de' && /^(?:lo|tareas|cosas|pendientes)$/.test(plain[at - 2] || '')
+    if (/^(?:para|pa|desde|hasta|que|ojala)$/.test(before) || before === 'de' && !whole || after === norm(weekday(today)) || /^\d+$/.test(after)) return clause
+    let next = at + 1
+    if (/^(?:a|en)$/.test(plain[next] || '') && /^las?$/.test(plain[next + 1] || '')) { next += 3; while (/^(?:y|media|cuarto|de|en|por|la|manana|tarde|noche|\d+|am|pm)$/.test(plain[next] || '')) next++ }
+    const first = plain.slice(next).findIndex((word, index, rest) => !LITTLE.test(word) && !(index > 0 && /^(?:el|la|los|las|mi|mis|un|una)$/.test(rest[index - 1])) && !/^(?:con|de|del)$/.test(word) && !/^(?:con|de|del)$/.test(rest[index - 1] || ''))
+    const told = first >= 0 && next + first - at <= 9 && wentBy(words[next + first][0])
+      || words.slice(0, at).some(({ 0: word }) => asks ? wentBy(word) || /^(?:falto|quedo|salio|paso)$/.test(norm(word)) && plain.includes('me') : BY_ITSELF.test(norm(word)) && (wentBy(word)))
+    if (!told) return clause
+    const { index, 0: said } = words[at]
+    return `${clause.slice(0, index)}${said[0] === 'H' ? 'Ayer' : 'ayer'}${clause.slice(index + said.length)}`
+  })
+}
 /** Lo mismo que escribió, con el día de calendario del que habla. */
 function byCalendar(text, today, { keeps = () => false } = {}) {
-  let changed = false, tomorrow = false
+  const past = justEnded(text, today)
+  let changed = past !== String(text).normalize('NFC'), tomorrow = false
   const swap = (word) => { changed = true; return word }
-  const out = String(text).replace(TOMORROW, (whole, after, tail = '', name, dated, number, at, all) => {
+  const out = past.replace(TOMORROW, (whole, after, tail = '', name, dated, number, at, all) => {
     const far = after ? 2 : 1, real = addCivilDays(today, far - 1), said = addCivilDays(today, far), day = Number(dated || number)
     // «Mañana miércoles», «mañana 30»: dijo cuál es.
     if (name ? norm(name) !== norm(weekday(real)) : number && day === Number(said.slice(8))) return whole
@@ -53,6 +81,8 @@ export function asSaidAtNight(history = [], tz) {
 }
 
 /** El mensaje de ahora, si es de madrugada y habla de «mañana». `null`: se lee como está. */
+// Con el verbo entero: «pastilla» empieza como «pasar», y «¿qué me queda para mañana?» se leía como cambiarla de día.
+const MOVES = '(?:pas(?:a|e|en|o|amos|emos|ar)|muev[a-z]*?|mov[a-z]*?|corr(?:e|er|amos|emos|o)|atras[a-z]*?|posterg[a-z]*?|aplaz[a-z]*?|cambi[a-z]*?)(?:me|te|nos)?'
 export function beforeSleeping({ message, history = [], events = [], tasks = [] }, context) {
   if (!isLate(context)) return null
   const today = context.todayISO, now = context.currentTime24
@@ -67,8 +97,8 @@ export function beforeSleeping({ message, history = [], events = [], tasks = [] 
   const on = day => [...events, ...tasks].filter(item => item?.date === day && !item.done), said = norm(message), named = day => on(day).some(item => names(item.title || item.label, said))
   // «El dentista pásalo para mañana», y ya es hoy: «mañana» es el día siguiente. Igual «no, para mañana», cuando Focus acaba de decir «quedó hoy».
   const answered = tonight.slice(tonight.findLastIndex(item => item.role === 'user') + 1).map(item => norm(item.content)).join(' '), justToday = /\bhoy\b/.test(answered) && on(today).some(item => answered.includes(`«${norm(item.title || item.label)}»`))
-  const elsewhere = before => /\b(?:pas|muev|mov|corr|atras|posterg|aplaz|cambi)[a-z]*\b[^.;]*\b(?:para|pa|a|al) *(?:el )?$/.test(norm(before)) && named(today)
-    || justToday && /(?:\b(?:pas|muev|mov|corr|atras|posterg|aplaz|cambi|dej|pon)[a-z]*l[oa]s?\b|\b(?:mejor|era|eran|sino|en vez|no)\b)[^.;]*$/.test(norm(before))
+  const elsewhere = before => new RegExp(`\\b${MOVES}(?:l[oa]s?)?\\b[^.;]*\\b(?:para|pa|a|al) *(?:el )?$`).test(norm(before)) && named(today)
+    || justToday && new RegExp(`\\b(?:${MOVES}|dej[a-z]*?|pon(?:er|ga|me)?)l[oa]s?\\b[^.;]*$`).test(norm(before)) || justToday && /(?:\b(?:mejor|era|eran|sino|en vez|no)\b)[^.;]*$/.test(norm(before))
   const { text, changed, tomorrow } = byCalendar(message, today, { keeps: (before, day) => elsewhere(before) || /\bde +$/i.test(before) && (named(day) ? !named(today) : !named(today) && on(day).length > 0 && !on(today).length) })
   return changed ? { message: text, saidTomorrow: tomorrow } : null
 }
@@ -87,6 +117,20 @@ export function lastNightEvents(events = [], context) {
     const from = minutes(event.time), to = minutes(event.endTime)
     return from !== null && !(to !== null && to < from && now < to)
   })
+}
+/** Habla de anoche, o cuenta que no lo hizo. Si no, «el ensayo» es el que viene. */
+export const speaksOfLastNight = (message, event, context) => new RegExp(`\\b(?:anoche|ayer|recien|hace (?:un )?rato|${norm(weekday(addCivilDays(context.todayISO, -1)))})\\b`).test(norm(message)) || leftUndone(event, message)
+/**
+ * «Cancela el ensayo» o «el ensayo pásalo a las 8», a las 00:30: el de anoche ya pasó, y habla del que viene. Si no hay otro, moverlo
+ * a una hora es la próxima vez que den, y no anoche.
+ */
+export function asUpcoming(action, message, { events = [], context }) {
+  const past = /^(?:edit|delete)_event$/.test(action?.type || '') ? lastNightEvents(events, context).find(event => event.id === action.targetEventId) : null
+  if (!past || speaksOfLastNight(message, past, context)) return action
+  const same = event => norm(event?.title).trim() === norm(past.title).trim(), dateISO = action.dateISO === past.date ? null : action.dateISO
+  const [next] = events.filter(event => event?.id && event.date >= context.todayISO && !event.done && !event.completed && !event.cancelled && same(event)).sort((a, b) => a.date === b.date ? (minutes(a.time) ?? 0) - (minutes(b.time) ?? 0) : a.date < b.date ? -1 : 1)
+  if (next) return { ...action, targetEventId: next.id, dateISO }
+  return action.type === 'edit_event' && action.time && !dateISO ? { ...action, dateISO: (minutes(action.time) ?? 0) > minutes(context.currentTime24) ? context.todayISO : context.tomorrow } : action
 }
 /** Quién no se ha acostado todavía habla de eso como de «hoy»: la IA tiene que saber que es de ayer, y qué quedó sin marcar. */
 export function lastNightNote({ message = '', events = [], tasks = [], alerts = null }, context) {

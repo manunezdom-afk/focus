@@ -3,7 +3,7 @@ import { NOVA_DOUBTS, activeIntentText, relativeMotionMinutes } from './novaCont
 import { competingEvents } from './novaPlanGuards.js'
 import { hasExplicitEditIntent } from './calendarIntent.js'
 import { beforeOffsets, relativeOffsets } from './novaTemporalEvidence.js'
-import { clockMentions } from './novaCaptureEvidence.js'
+import { bareRanges, clockMentions } from './novaCaptureEvidence.js'
 import { looseTokens, novaInputTokenLimit, novaOutputTokenLimit } from './novaSafety.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 import { connectedRoom } from './novaConnected.js'
@@ -200,7 +200,7 @@ export function asksToldHour(message, question) {
   const words = text => (normalize(text).match(/[a-zñ]{4,}/g) || []).filter(word => !plain.test(word)), asked = new Set(words(question))
   return String(message || '').split(/[.;\n]+|,(?!\d)| y (?=(?:el|la|los|las|mi|un|una|al|a la)\b)/).some(part => {
     const own = [...new Set(words(part))]
-    return own.length > 0 && clockMentions(part).length > 0 && own.filter(word => asked.has(word)).length >= Math.min(2, own.length)
+    return own.length > 0 && (clockMentions(part).length > 0 || bareRanges(part).length > 0) && own.filter(word => asked.has(word)).length >= Math.min(2, own.length)
   })
 }
 /** «No, el café mejor a las 7», y pregunta «¿Quieres mover el café a las 19:00?»: es justo lo que pidió. Con un choque o dos opciones, sí hace falta. */
@@ -213,15 +213,18 @@ export function asksWhatTheySaid(text, reply, open = false) {
   // Con una propuesta en pantalla: «Entendido, el café queda a las 19:00. ¿Confirmas?», y no la ajustó.
   return said.length > 0 && clockMentions(open ? reply : question).some(clock => said.includes(clock % 720))
 }
+// «No tengo un aviso a las 16:00; si quieres, puedo añadirlo», o solo «no hay un aviso a esa hora», a quien acaba de pedirlo.
+const offersIt = reply => /\bno (?:hay|tengo|tienes|veo|existe|te(?:ngo)? avis)\b[^.?]*\b(?:avisos?|recordatorios?|alarmas?)\b/.test(normalize(reply)) || /\bsi quieres,? (?:puedo|l[oa]|te)\b[^.?]*\b(?:anad|agreg|pon|anot|agend|cre|guard|mov|muev|cambi|program|dej)/.test(normalize(reply))
 const asksBack = (body, result) => {
-  const open = !!(body?.pendingReview || body?.pendingProposal), idle = !((result?.actions?.length || 0) + (result?.proposed_actions?.length || 0)) && !result?.proposalDecision
-  return idle && (result?.shouldAskUser || open && result?.mode === 'chat_only') && asksWhatTheySaid(body?.message, result.reply, open)
+  const open = !!(body?.pendingReview || body?.pendingProposal) || result?.mode === 'chat_only' && offersIt(result.reply), idle = !((result?.actions?.length || 0) + (result?.proposed_actions?.length || 0)) && !result?.proposalDecision
+  return idle && (result?.shouldAskUser || result?.mode === 'chat_only') && asksWhatTheySaid(body?.message, result.reply, open)
 }
 /** Al leerlo otra vez se le dice qué faltó: sin eso volvía a saltarse lo mismo. */
 export function missedNote(body, result, dateContext) {
   if (asksBack(body, result)) return ' Lo que ibas a preguntar («¿quieres que…?») es justo lo que está pidiendo: devuélvelo hecho, sin volver a preguntarlo.'
   if (!body?.pendingReview && result?.validation?.issues?.includes('invalid_proposal_decision')) return ' No hay ninguna propuesta en pantalla que aplicar ni descartar: lo que pide («borra…», «cancela…», «ya no…») es un cambio de su agenda o de sus tareas. Devuélvelo como acción.'
-  if (!((result?.actions?.length || 0) + (result?.proposed_actions?.length || 0))) return ''
+  if (!((result?.actions?.length || 0) + (result?.proposed_actions?.length || 0))) return result?.shouldAskUser && bareRanges(body?.message).length && asksToldHour(body.message, result.reply)
+    ? ' La hora que ibas a preguntar ya viene en el mensaje («5 a 7» es desde las 5 hasta las 7): devuélvelo hecho, con su hora y su término.' : ''
   const missed = forgottenOne(body, result, dateContext)
   return missed ? ` También pide cambiar «${String(missed.title).slice(0, 60)}», que está guardado a esa hora, y faltó: devuélvelo junto con todo lo demás.`
     : asksToldHour(body?.message, result.follow_up_question) ? ' La hora de una de esas cosas ya viene en el mensaje («al mediodía» es a las 12:00): devuélvela con su hora, junto con todo lo demás, y pregunta solo por la que de verdad falta.' : ''
@@ -230,7 +233,7 @@ export function missedNote(body, result, dateContext) {
 export function shouldEscalateNova({ error, result, route, nextRoute, body, dateContext = null }) {
   if (!nextRoute) return false
   if ((error?.status >= 400 && error.status < 500) || error?.code === 'provider_refusal') return false
-  const saidTimes = clockMentions(body?.message).length + relativeOffsets(body?.message).length
+  const saidTimes = clockMentions(body?.message).length + relativeOffsets(body?.message).length + bareRanges(body?.message).length
   // «Cancela la reunión de hoy» leído como «descarta la propuesta», sin ninguna propuesta: se lee otra vez.
   const misread = issue => issue === 'invalid_proposal_decision' && !body?.pendingReview
   if (result?.validation?.ok === false) return result.validation.issues.length > 0

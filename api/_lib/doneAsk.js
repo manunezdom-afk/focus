@@ -28,6 +28,9 @@ export const plainly = message => {
   const text = String(message || ''), rest = text.replace(/[^,.;:!?\n]*\?+/g, asked => /^[\s¿]*(?:(?:o|y) )?(?:no|si|cierto|verdad|correcto|o que|te acuerdas|ya|eh|ok)[\s?]*$/i.test(norm(asked)) ? asked : ' ')
   return /[?¿]/.test(rest) ? text : rest.replace(/\s+/g, ' ').trim()
 }
+/** Además de contar lo que hizo, pregunta algo de su agenda: «…, ¿qué me queda para mañana?». */
+export const asksBesides = message => /\?/.test(message) && plainly(message) !== String(message).replace(/\s+/g, ' ').trim()
+  || /(?:^|[,.;:] *|\b(?:y|ahora|entonces) )(?:que|cual(?:es)?|cuant[oa]s?|a que hora|cuando) (?:mas |otras? )?(?:cosas? )?(?:me |te |nos )?(?:queda|falta|toca|tengo|hay|sigue|viene|hago|es|son)\b/.test(norm(message))
 /** «Me tomé la pastilla», «salí con Ana»: la tilde dice que ya pasó. «Iré», «compraré» es lo que viene. */
 const simplePast = text => (String(text || '').toLowerCase().normalize('NFC').match(/\p{L}{2,}[éí](?!\p{L})/gu) || []).some(word => !/(?:[aei]ré|^(?:así|aquí|allí|ahí|también|qué|porqué|café|bebé|josé|comité))$/.test(word))
 const marking = /\b(?:marc|marq|complet|tach|termin(?!al)|hech[oa]|list[oa]s?\b|realiz|cumpl|ya (?:esta|quedo))/
@@ -49,12 +52,14 @@ const plain = title => norm(title).replace(/\s+/g, ' ').trim()
 
 /** Entre las 00:00 y las 05:00 lo de anoche todavía es «hoy» para quien no se ha acostado. */
 const lastNight = context => (start({ time: context?.currentTime24 }) ?? 720) < 300 ? addCivilDays(context.todayISO, -1) : null
-/** De madrugada, lo que se repite y toca recién en más de cuatro horas no es lo que acaba de hacer: hizo lo de anoche. */
-const isTonights = (event, context) => !!lastNight(context) && event.date === context.todayISO && !!event.repeats && (start(event) ?? 0) - start({ time: context.currentTime24 }) > 240
+const isChore = event => isVerb((norm(event?.title).match(/[a-z]+/) || [''])[0])
+/** De madrugada, lo que toca recién en más de cuatro horas no es lo que acaba de hacer. Un encargo suelto sí se puede hacer antes. */
+const isTonights = (event, context) => !!lastNight(context) && event.date === context.todayISO && (!!event.repeats || !isChore(event)) && (start(event) ?? 0) - start({ time: context.currentTime24 }) > 240
 
 /**
  * Lo que dio por hecho: `{ event }`; `{ next }` si se repite y hoy no tocaba; `{ asks }` si es una cita de otro día, que puede
- * no ser la misma («ya fui al dentista», y queda un control en enero). `null`: no es nada de la agenda.
+ * no ser la misma («ya fui al dentista», y queda un control en enero); `{ none }` si habla de una de ayer que no está. `null`: no
+ * es nada de la agenda.
  * `refers` dice si habla de esa sin nombrarla.
  */
 export function doneEvent(action, { message, history = [], events = [], context, heard = null, refers = () => false }) {
@@ -75,14 +80,16 @@ export function doneEvent(action, { message, history = [], events = [], context,
   // «Ya me tomé la pastilla, ¿qué me queda para mañana?»: ese «mañana» es de la pregunta. Completaba la de mañana.
   const days = daysSaid(donePart(said) || plainly(action?.sourceText?.trim() || message), history, today), there = same.filter(event => days.includes(event.date))
   if (there.length) return { event: own && there.includes(own) ? own : there[0] }
+  // «Ayer fui al dentista», y el de la agenda es el de hoy a las 17:00: es otra cita. Un encargo sí queda hecho antes de su día.
+  if (days.length && days.every(day => day < today) && !(isChore(one) && !same[0].repeats)) return one.repeats ? { next: same.find(event => event.date >= today) || same[0] } : { none: true }
   const rang = same.find(event => event.id === heard)
   if (rang) return { event: rang }
   const [closest] = same.filter(event => event.date === today).sort((a, b) => Math.abs((start(a) ?? now) - now) - Math.abs((start(b) ?? now) - now)), past = same.findLast(event => event.date === night)
   // A las 00:30, «ya me tomé la pastilla» marcaba la de las 21:00 de ese día que recién empezaba, y esa noche ya no avisaba.
   if (past && (!closest || (start(closest) ?? now) - now > 240)) return { event: past }
-  if (closest) return isTonights(closest, context) ? { next: closest } : { event: closest }
+  if (closest) return !isTonights(closest, context) ? { event: closest } : closest.repeats ? { next: closest } : { asks: closest }
   // Un encargo se puede hacer antes: «ya pagué el arriendo», que tocaba el 5.
-  const [first] = same, chore = isVerb((norm(first.title).match(/[a-z]+/) || [''])[0])
+  const [first] = same, chore = isChore(first)
   if (chore && (!first.repeats || first.date === addCivilDays(today, 1) || /\bmes\b/.test(norm(first.repeats)) && first.date <= addCivilDays(today, 10))) return { event: first }
   return first.repeats ? { next: first } : { asks: first }
 }
@@ -147,8 +154,13 @@ const unmade = (event, said) => {
   const verb = (norm(event.title).match(/[a-z]+/) || [''])[0], own = isVerb(verb) ? `|${root(verb)}(?:e|i|imos|amos|ado|ido|o)` : ''
   return unfinished.test(said) || new RegExp(`\\bno (?:he |hemos )?${pronouns}(?:he |hemos )?(?:${generic}|alcance|alcanzamos|pude|pudimos|ido|hecho|podido|alcanzado${own})\\b`).test(said)
 }
+/** Cuenta que eso no lo hizo: «no llamé a mi mamá». */
+export const leftUndone = (event, message) => unmade(event, norm(message).replace(/\s+/g, ' ').trim())
 /** «Era la de ayer», cuando Focus acaba de decir «marqué la de hoy». */
 const wasBefore = /^\W*(?:(?:ah|no|perdon|oye|si|ya|es que)[, ]+)*(?:(?:era|fue|es|hablaba de|me referia a|digo|decia|la que me tome (?:era|fue)) )?(?:la|el|lo) de (?:ayer|anoche)\b[^.;?¿]{0,30}$/
+/** «Sí» o «ayer», a «si hablabas de la de ayer, dime». */
+const saysBefore = (said, history) => wasBefore.test(said) || /\bsi hablabas de la de ayer, dime\b/.test(norm(lastSaid(history)))
+  && /^\W*(?:(?:si|sip|sii+|ah|no|ya|claro|exacto|eso|correcto|perdon|esa|era|es|la|el|lo|de|porfa|gracias|ayer|anoche)\W*)+$/.test(said) && (/\b(?:ayer|anoche)\b/.test(said) || /^\W*(?:si|sip|sii+|ya|claro|exacto|eso|correcto)\b/.test(said))
 /** Lo que Focus acaba de completar, según su recibo. */
 const lastCompleted = (history, doneEvents) => { const receipt = norm(lastSaid(history)); return doneEvents.filter(event => receipt.includes(`complete «${norm(event.title)}»`)) }
 /** Los días que dice, también «ayer». */
@@ -166,7 +178,7 @@ export function undoneEvents(message, { history = [], doneEvents = [], events = 
   const recent = history.slice(-8).filter(item => item?.role === 'assistant').map(item => norm(item.content)).join('\n'), last = lastCompleted(history, doneEvents)
   // «Todavía no me la tomo», dos mensajes después: la que completó hace un rato y se dice con ese verbo.
   const marked = last.length ? last : doneEvents.filter(event => recent.includes(`complete «${norm(event.title)}»`) && own(event))
-  if (wasBefore.test(said)) return last.filter(event => event.date === today)
+  if (saysBefore(said, history)) return last.filter(event => event.date === today)
   const named = doneEvents.filter(event => names(event.title, said)), pool = (named.length ? named : said.length <= 70 ? marked : []).filter(event => unmade(event, said) && atThat(event))
   const titles = [...new Set(pool.map(event => plain(event.title)))], days = daysSaid(message, history, today)
   // Completó varias y no dice cuál.
@@ -249,6 +261,13 @@ export function withoutFalseDone(text, { items = [], ready = [] }) {
   const kept = parts.filter(part => !(claimed.test(norm(part)) && !/[?¿]|\b(?:cuando|apenas|si |no )/.test(norm(part)) && about(part, items) && !about(part, ready)))
   return kept.length === parts.length ? String(text || '') : kept.join('').trim()
 }
+/** Se marcó la de anoche, y la IA da por tomada también la que viene: «La de las 21:00 ya la tomaste; puedo marcarla si quieres». */
+export function withoutTonight(text, { marked = [], events = [], context }) {
+  const today = context?.todayISO, again = today ? marked.filter(event => event?.date < today).flatMap(event => events.filter(other => other?.date === today && !other.done && plain(other.title) === plain(event.title))) : []
+  if (!again.length) return String(text || '')
+  return (String(text || '').match(/[^.!?\n]+(?:[.!?]+|\n|$)\s*/g) || []).filter(part => !(again.some(event => names(event.title, norm(part)))
+    && /\b(?:tomaste|hiciste|completaste|cumpliste|marcar[a-z]*|(?:hech|tomad|marcad|completad|list)[oa]s?)\b/.test(norm(part)))).join('').trim()
+}
 /** Contó a las ocho de la mañana algo que tocaba a las nueve de la noche: el recibo no dice cuál marcó, y esa noche ya no avisa. */
 export function doneEarly(actions, events, context, alerts = null) {
   const now = start({ time: context?.currentTime24 }), done = now === null ? [] : actions.filter(action => action.type === 'complete_event' && action.done !== false).map(action => events.find(event => event?.id === action.id)).filter(event => event?.repeats && event.date === context.todayISO && start(event) - now >= 180)
@@ -260,6 +279,12 @@ const moment = (event, context) => `${dayWords(event.date, context)}${start(even
 const title = event => `«${String(event.title).slice(0, 60)}»`
 export const nextOne = (event, context) => `¡Bien! ${title(event)} vuelve ${moment(event, context)}.`
 export const asksWhich = (event, context) => `¡Bien! ¿Marco como hecha ${title(event)}, ${moment(event, context)}, o es otra?`
+/** «Sí, esa», a «¿marco como hecha «Dentista», el lunes 18, o es otra?»: es esa. Volvía a preguntar lo mismo. */
+export function confirmsWhich(message, { history = [], events = [], context }) {
+  if (!/^\W*(?:(?:si|sip|sii+|ya|dale|claro|exacto|eso|correcto|esa|ese|esa misma|es|era|marcala|marcalo|porfa|gracias)\W*)+$/.test(norm(message))) return null
+  const asked = lastSaid(history)
+  return events.find(event => event?.id && !event.done && !event.completed && !event.cancelled && asked.includes(asksWhich(event, context))) || null
+}
 const whichDay = (event, context) => dayWords(event.date, context).replace(/^(?=hoy|mañana)/, 'de ').replace(/^el /, 'del ')
 /** Para una app que todavía no sabe marcarla: la verdad, y lo que sí se puede hacer. De algo que se repite, solo esa vez. */
 export function stillThere(events, context, alerts = null) {

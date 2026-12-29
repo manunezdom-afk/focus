@@ -7,7 +7,7 @@ import { ask } from './helpers/novaPerfect.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
 import { afterSchedules } from '../api/_lib/novaContract.js'
 import { endSaid, namesOneDay } from '../api/_lib/repeats.js'
-import { asksWhatTheySaid } from '../api/_lib/novaRouter.js'
+import { asksWhatTheySaid, shouldEscalateNova } from '../api/_lib/novaRouter.js'
 import { spanAsked, dayNote } from '../api/_lib/dayAsked.js'
 import { leavesAlone, withoutLeft } from '../api/_lib/pointedAt.js'
 import { asksToApply } from '../api/_lib/novaPendingReview.js'
@@ -116,6 +116,10 @@ test('«déjalo nomás pendiente», y ya lo estaba: no «vuelve» a estar pendie
 test('«…, ¿cierto?» al final de un pedido no lo vuelve una pregunta', () => {
   const back = '¿Quieres que te avise mañana a las 16:00 sobre la junta?'
   assert.equal(asksWhatTheySaid('entonces me avisas mañana a las 4 de la tarde cierto?', back), true); assert.equal(asksWhatTheySaid('¿me avisas mañana a las 4 o a las 5?', back), false)
+  // Contestó que no lo había, o lo ofreció: es lo que acaba de pedir. A una pregunta de verdad sí se le contesta.
+  const says = (message, reply) => shouldEscalateNova({ result: { mode: 'chat_only', shouldAskUser: false, reply, actions: [], proposed_actions: [], validation: { ok: true, issues: [] } }, route: {}, nextRoute: {}, body: { message, history: [], events: [], tasks: [] } })
+  for (const reply of ['No tengo un aviso agendado para las 16:00; si quieres, puedo añadirlo.', 'No. La junta quedó para mañana a las 17:00, así que no hay un aviso a las 16:00 configurado.', 'No: la junta es a las 17:00. ¿Quieres que te avise a las 16:00, una hora antes?']) assert.equal(says('ya, entonces me avisas mañana a las 4 de la tarde cierto?', reply), true, reply)
+  assert.equal(says('¿tengo algún aviso mañana a las 4?', 'No, no hay ningún aviso a las 16:00.'), false); assert.equal(says('gracias', 'No hay avisos a las 16:00.'), false)
 })
 
 test('«avísame 30 minutos antes de la clase de hoy a las 7»: la hora es de la clase, y el aviso va media hora antes', async () => {

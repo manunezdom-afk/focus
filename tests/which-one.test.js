@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ask } from './helpers/novaPerfect.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
-import { alreadyPlaced, beforeTrip, landsOn, namedByHour } from '../api/_lib/whichOne.js'
+import { alreadyPlaced, beforeTrip, landsOn, namedByHour, leavesAsIs, onlyAsked } from '../api/_lib/whichOne.js'
 import { alwaysDays, alwaysToo } from '../api/_lib/repeats.js'
 import { hasExplicitEditIntent } from '../api/_lib/calendarIntent.js'
 import { clientEventTitle, clientSafeAnswer } from '../api/_lib/novaClientSafe.js'
@@ -136,4 +136,26 @@ test('«era para el miércoles» mueve lo que acaba de guardar, y no deja otra i
 
 test('«déjalos», «ponlos», «córrelos»: también es cambiar', () => {
   for (const text of ['pagar la luz y leer el contrato déjalos mañana tipo 6', 'ponlos a las 5', 'córrelos para el jueves']) assert.equal(hasExplicitEditIntent(text), true, text)
+})
+
+test('la hora que contesta es de lo que Focus preguntó, y no de lo otro de la charla', async () => {
+  const tacos = { id: 'tacos', title: 'Noche de tacos', date: '2027-01-01', time: '9:00 PM' }, asked = '¿A qué hora es «Comprar las cosas», el jueves 31?', message = 'tipo 5 de la tarde estaría bien'
+  const history = [['user', 'déjala a las 9 pm y recuérdame comprar las cosas el jueves 31'], ['assistant', 'Actualicé «Noche de tacos»: el viernes 1 a las 21:00 (antes, el viernes 1 a las 20:00).'], ['assistant', asked]]
+  const buy = wireAction({ type: 'create_reminder', title: 'Comprar las cosas', dateISO: '2026-12-31', time: '17:00', sourceText: message }), dinner = extra => wireAction({ type: 'edit_event', title: '', targetEventId: 'tacos', sourceText: message, ...extra })
+  // Con su hora, o con un aviso de 28 horas antes: las dos veces era la hora de la compra.
+  for (const extra of [{ time: '17:00' }, { reminderOffsetMinutes: 1680 }]) {
+    const out = await talk(message, wirePlan([dinner(extra), buy]), { events: [tacos], history })
+    assert.deepEqual(out.actions.map(({ type, event }) => [type, event?.title, event?.time]), [['add_event', 'Comprar las cosas', '5:00 PM']])
+  }
+  // Si la nombra, dice «las dos» o pide cambiarla, se respeta.
+  const keeps = (text, edits = false) => onlyAsked([dinner({ time: '17:00' }), buy], { message: text, asked, events: [tacos], named: (title, said) => said.includes('tacos'), edits }).length
+  assert.deepEqual([keeps('a las 5, y los tacos también'), keeps('las dos a las 5'), keeps('a las 5, y la noche de tacos a las 5'), keeps('a las 5 y muévela a las 5', true), keeps('a las 5')], [2, 2, 2, 2, 1])
+})
+
+test('«déjala como está por ahora»: la hora que contaba no mueve nada', async () => {
+  const events = [e('r', 'Reunión de curso', MIE, '3:00 PM', { endTime: '4:00 PM' }), e('n', 'Buscar a los niños', MIE, '4:00 PM')], text = 'ya, pero la reunión termina a las 4 y tengo que salir a esa misma hora, déjala como está por ahora y veamos si alcanzo'
+  const out = await talk(text, wirePlan([edit('r', text, { time: '16:00' })], { userConfirmationText: 'Dejé la reunión a las 16:00.' }), { events, history: [['user', 'el miércoles tengo reunión a las 3'], ['assistant', 'Quedan pegados.']] })
+  assert.equal(all(out).length, 0); assert.match(out.reply, /^Queda como está: «Reunión de curso», .* a las 15:00\.$/)
+  for (const yes of ['déjala como está', 'dejémosla así como está', 'la dejo como está por ahora', 'que quede como está nomás']) assert.equal(leavesAsIs(yes), true, yes)
+  for (const no of ['déjala como está, pero a las 5', 'déjala como estaba', 'el de hoy déjalo como está, solo cambia el del lunes', 'déjala así a las 6', 'deja la reunión como está y mueve el dentista a las 5', 'déjala como está y recuérdame comprar pan', 'déjala a las 9', 'así está bien']) assert.equal(leavesAsIs(no), false, no)
 })

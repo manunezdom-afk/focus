@@ -27,6 +27,7 @@ import { nearestOnly, repeatNote } from './repeats.js'
 import { littleBeforeNote, missingNote, movedAlready, movedNote, noticeNote } from './pointedAt.js'
 import { otherDayNote, planFixNote } from './otherDay.js'
 import { belongsTo, dayNote, daysNamed, spanAsked } from './dayAsked.js'
+import { acceptedReading } from './otherReading.js'
 import { asSaidAtNight, beforeSleeping, lastNightNote, nightNote, tellsAlarmDay, tellsWhichDay } from './lateNight.js'
 import { MARKS_EVENTS, doneNote, recalledEvents, recalledNote } from './doneAsk.js'
 import { hourLaterNote } from './hourLater.js'
@@ -291,7 +292,9 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
   const received = choice ? { ...arrived, ...keepsPart(arrived, choice) } : fresh ? { ...arrived, message: fresh, pendingReview: null, pendingProposal: null } : arrived
   const alerted = acceptedAlert(received), before = { ...received, history: settleOldDays(asSaidAtNight([...received.history, ...alerted], dateContext.tz), dateContext) }
   // «Sí» a «¿Te lo paso al miércoles?» es lo mismo que pedirlo.
-  const accepts = alerted.length || received.pendingProposal || received.pendingReview ? null : acceptedAsk(before.message, splitConversation(before.history, received.clientNow).live, before, dateContext)
+  // «Mañana» a «si es mañana a las 09:30, dímelo y lo cambio», también: se lee el mensaje como lo escribió, antes de pasar «mañana» a «hoy».
+  const nowLive = alerted.length || received.pendingProposal || received.pendingReview ? null : splitConversation(before.history, received.clientNow).live
+  const accepts = nowLive && (acceptedReading(sent.message, nowLive, before, dateContext) || acceptedAsk(before.message, nowLive, before, dateContext))
   const asked = accepts ? { ...before, message: accepts.message, accepts } : before
   // Algo ya hecho que ahora quiere para otra hora, o borrar, vuelve a la vista de la IA.
   const recalled = asked.iosBuild >= MARKS_EVENTS && !asked.pendingProposal && !asked.pendingReview ? recalledEvents(asked.message, { ...asked, context: dateContext }) : []

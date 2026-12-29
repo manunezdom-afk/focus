@@ -8,6 +8,22 @@ const isLive = event => !!event?.id && !event.done && !event.completed && !event
 const clockOf = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 const hour = '(?:\\d{1,2}(?::[0-5]\\d)?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?: y (?:media|cuarto))?(?: ?(?:am|pm|hrs?|horas)\\b| de la (?:manana|tarde|noche|madrugada))?'
 
+/** «La reunión termina a la 1 y salgo a esa hora, déjala como está por ahora»: nada se mueve, esa hora era de lo que contaba. «Como estaba» es volver atrás, y eso sí cambia. */
+export function leavesAsIs(message) {
+  const said = norm(message), part = said.match(/\b(?:dej(?:a|e|ame|emos)l[oa]s?|l[oa]s? dej(?:o|amos)|que (?:quede|siga)) (?:por ahora )?(?:tal |asi )?(?:como|donde) estan?\b([^.;]*)/)
+  return !!part && !clockMentions(part[1]).length && !/\bpero\b/.test(part[1]) && !/\b(?:solo|el resto|l[oa]s? (?:demas|otr[oa]s?))\b/.test(said)
+    && !/\b(?:muev|mover|pas[ae]l|pas[ae] (?:el|la|lo)\b|cambi|corr[ae]l|atras|adelant|posterg|borr|elimin|quit|agreg|agend|anot|recuerd|acuerd|avis|pon(?:me|l|e|g)|crea|suma)/.test(said.replace(part[0].slice(0, part[0].length - part[1].length), ' '))
+}
+/**
+ * «¿A qué hora es «Comprar las cosas», el jueves 31?» → «tipo 5 de la tarde estaría bien»: es la hora de eso. A veces la IA movía
+ * también, con las mismas palabras, la otra actividad de la que venían hablando.
+ */
+export function onlyAsked(actions, { message, asked = '', events = [], named = () => false, edits = false }) {
+  const titles = [...norm(asked).matchAll(/a que hora[^?«]*«([^«»]+)»[^?]*\?/g)].map(([, title]) => title)
+  if (!titles.length || actions.length < 2 || edits || /\b(?:tambien|ambas|ambos|las dos|los dos|todo|todas|igual)\b/.test(norm(message))) return actions
+  const titleOf = action => action?.targetEventId ? events.find(event => event?.id === action.targetEventId)?.title : action?.title, isIt = action => titles.includes(norm(titleOf(action)))
+  return actions.some(isIt) ? actions.filter(action => isIt(action) || !(action?.type === 'edit_event' && titleOf(action) && !named(titleOf(action), norm(message)))) : actions
+}
 /** «Borra la de las 20:15», «déjala a las 20:00, no a las 20:15»: entre las iguales de ese día, la hora dice cuál. `null`: no lo dice. */
 export function namedByHour(action, text, events) {
   const target = /^(?:edit|delete)_event$/.test(action?.type || '') ? events.find(event => event?.id === action.targetEventId) : null
