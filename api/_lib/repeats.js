@@ -57,6 +57,23 @@ export function otherNames(title, text, history = []) {
   return [...new Set([...said, ...quoted])].filter(name => !roots(name).some(word => mine.includes(word)))
 }
 
+// «Como siempre» o «a la hora de siempre» dicen cómo, no cada cuánto; «siempre me cuesta» y «casi siempre» no son un horario.
+const ALWAYS = '(?<!\\b(?:como|de|donde|para|que|cuando|desde|casi|no) )siempre(?! (?:que|y cuando|hay|se me|me (?:cuesta|olvid|pasa|atras|demor|falta|da)[a-z]*)\\b)'
+/** «El lunes siempre busco a los niños»: los días que cuenta como fijos. */
+export const alwaysDays = text => [...norm(text).replace(/\s+/g, ' ').matchAll(new RegExp(`(?<![a-z]|\\beste )(${list})\\b[^.;,!?\\n]{0,60}?${ALWAYS}|${ALWAYS}[^.;,!?\\n]{0,40}?\\b(?:el|los) (${list})\\b`, 'g'))].map(match => daysIn(match[1] || match[2]))
+/**
+ * «El lunes siempre busco a los niños a las 4 y el miércoles a la 1»: ese «siempre» vale para los dos días, cada uno a su hora.
+ * Devuelve la frase del segundo dicha como de todas las semanas. Solo si después del día viene la hora y nada más.
+ */
+export function alwaysToo(text, scope, weekday) {
+  const own = norm(text).replace(/\s+/g, ' ').trim(), clock = '(?: (?:a las?|tipo|como a las?|a eso de las?) [a-z0-9:]+(?: y (?:media|cuarto))?(?: ?(?:am|pm|hrs?)\\b| de la (?:manana|tarde|noche))?)?'
+  if (own.length < 5) return null
+  for (const [, rest] of norm(scope).replace(/\s+/g, ' ').matchAll(new RegExp(`(?<![a-z]|\\beste )(?:${list})\\b[^.;,!?\\n]{0,60}?${ALWAYS}([^.;,!?\\n]*)`, 'g')))
+    for (const [, days, at] of rest.matchAll(new RegExp(` y (?:el |los )?(${list})(${clock})(?= y |\\s*$)`, 'g')))
+      if (daysIn(days).includes(weekday) && new RegExp(`(?<![a-z])${days}${at.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9:])`).test(own)) return `los ${days}${at}`
+  return null
+}
+
 const becomes = /\b(?:es|son|era|eran|va|van|iba|iban|queda|quedan|quedaba|(?:tiene|tenia|debe|debia|deberia) (?:que )?ser|sea|sean|seria|repite|toca|tocaba)\b/
 /**
  * «La basura era martes y viernes», de algo que anotó una sola vez: ahora se repite. La IA a veces borra la que está y crea
@@ -101,6 +118,7 @@ export function repeatSaid(text, dateISO, { strict = false, plain = false } = {}
   }
   const lists = [...value.matchAll(new RegExp(`\\b(?:todos los(?: dias)?|cada(?: dia)?|los(?: dias)?|todas las semanas (?:el|los)|cada semana (?:el|los))\\s+(${list})\\b`, 'g'))].map(match => daysIn(match[1]))
   if (!lists.length && plain) lists.push(...plainDays(value).filter(days => plain === 'any' || isRoutine(days)))
+  if (!lists.length) lists.push(...alwaysDays(value))
   const named = lists.find(days => days.includes(own)) || lists[0] || null
   const range = value.match(new RegExp(`\\bde (${day}) a (${day})\\b`)) || [value.match(new RegExp(`(?<![a-z]|\\b(?:el|del|al|este) )(${day}) a (${day})\\b`))].find(match => match && between(daysIn(match[1])[0], daysIn(match[2])[0]).length > 2)
   const monthly = (rest, interval = 1) => ({ pattern: 'monthly', ...rest, ...(interval > 1 ? { interval } : {}) })

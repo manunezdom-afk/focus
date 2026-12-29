@@ -73,6 +73,10 @@ const EDIT_VERB_PATTERNS = [
   /\bno,?\s+era\b/i,
   /\bera\s+(a las?\s|mañana|manana|hoy|el\s|para\s)/i,
   /\bera\s+\S+\s+no\s+\S+/i, // "era pierna no espalda"
+  // «Ya, dejo el presupuesto para mañana después de la reunión», «paso el dentista al jueves»: así se decide un cambio.
+  /\bdej(?:o|amos|emos|ar[eé])\b[^.,;!?\n]{1,60}?\b(?:para|pa)\s+(?:(?:el|la|las?)\s+)?(?:pr[oó]xim[oa]\s+|otr[oa]\s+)?(?:hoy|ma[nñ]ana|pasado|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|semana|finde|fin\s+de\s+semana|mes|tarde|noche|\d{1,2}|despu[eé]s|antes|m[aá]s\s+(?:tarde|rato|adelante))/i,
+  /\b(?:l[oa]s?)\s+dej(?:o|amos|emos|ar[eé])\s+(?:para|pa)\b/i,
+  /\bpas(?:o|amos|emos)\s+(?!a\b)[^.,;!?\n]{1,60}?\b(?:al|(?:para|pa)\s+(?:el|la)|(?:para|pa))\s+(?:pr[oó]ximo\s+|otro\s+)?(?:hoy|ma[nñ]ana|pasado|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|pr[oó]xima\s+semana|otra\s+semana)/i,
 ];
 
 // Verbos/locuciones que expresan intención de BORRAR (no solo editar). Un

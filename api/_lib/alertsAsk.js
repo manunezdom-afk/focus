@@ -35,8 +35,11 @@ export const asksAlerts = message => {
   const text = norm(message)
   return text.length <= 300 && ASKS.test(text) && !SAID.test(text) && !clockMentions(message).length
 }
+/** «¿Me pones un aviso pa no olvidarlo?», sin decir cuándo. «Tempranito» o «en la mañana» ya lo dicen. */
+const WANTS = /\b(?:pon(?:es|me|le|er|erme)?|dej(?:as|ame|a)|cre(?:as|ame|a)|haz(?:me)?|haces|hacer|quiero|necesito) (?:(?:un|una|algun) )?(?:avis(?:o|ito)|alerta|recordatorio|notificacion)\b/
+const LATER = /\b(?:temprano|tempranito|primera hora|(?:en|por|a) la (?:manana|tarde|noche)|vispera|antes)\b/
 /** También «¿y del partido?», si lo anterior que escribió fue preguntar por un aviso. */
-const asksHere = ({ message, history = [] }) => asksAlerts(message) || /^\W*y\b/.test(norm(message)) && norm(message).length <= 60 && !SAID.test(norm(message)) && !clockMentions(message).length
+const asksHere = ({ message, history = [], events = [], tasks = [] }) => asksAlerts(message) || wantsKnown(message, [...events, ...tasks]) || /^\W*y\b/.test(norm(message)) && norm(message).length <= 60 && !SAID.test(norm(message)) && !clockMentions(message).length
   && asksAlerts([...history].reverse().find(entry => entry.role === 'user' && entry.content !== message)?.content)
 
 const clock = total => `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
@@ -45,6 +48,12 @@ const at = value => {
   return match ? (match[3] ? Number(match[1]) % 12 + (/pm/i.test(match[3]) ? 12 : 0) : Number(match[1])) * 60 + Number(match[2]) : null
 }
 const lead = value => value % 1440 === 0 && value ? `${value / 1440} día${value === 1440 ? '' : 's'} antes` : value % 60 === 0 && value ? `${value / 60} h antes` : `${value} min antes`
+
+/** La hora a la que avisa una tarea que tiene la suya: media hora antes, o lo más cerca que todavía se pueda. */
+export function taskAlert(task, { todayISO, currentTime24 } = {}) {
+  const due = at(task?.time), now = at(currentTime24) ?? 0, lead = due === null ? undefined : [30, 10, 0].find(value => value <= due && (task.date > todayISO || due - value > now))
+  return lead === undefined ? null : clock(due - lead)
+}
 
 // «Llamar a Ana», sin término: puede ser un recordatorio, que suena solo a su hora. Ante la duda no se promete el de antes.
 const ACTION = /^(?:\w+[aei]r)(?:me|te|se|le|les|lo|la|los|las|nos)?\b/
@@ -63,25 +72,35 @@ const FILLER = /^(?:para|tengo|tienes?|hay|esta|este|esa|ese|algo|algun\w*|antes
 const wordsOf = text => (norm(text).match(/[a-z0-9]{3,}/g) || []).filter(word => !FILLER.test(word) && !/^(?:del?|las?|los|una?s?|con|por|que|mis?|vas|voy|sus?|hoy)$/.test(word))
 /** «la reunión» nombra «Reunión con Ana»; «los partidos», «Partido». */
 const names = (message, title) => { const said = wordsOf(message); return wordsOf(title).some(word => said.some(other => word === other || Math.min(word.length, other.length) > 3 && (word.startsWith(other) || other.startsWith(word)))) }
+/** Nombra esa cosa y no solo su verbo: «comprar pan» no es «Comprar el regalo». */
+const namesIt = (message, title) => { const own = wordsOf(title), things = own.filter(word => !/(?:ar|er|ir)$/.test(word)), said = wordsOf(message)
+  return (things.length ? things : own).some(word => said.some(other => word === other || Math.min(word.length, other.length) > 3 && (word.startsWith(other) || other.startsWith(word)))) }
 const REQUEST = /\bavisame\b|\bquiero que me avises\b/
+/** Pide un aviso de algo que ya está anotado y con hora. Si es de algo nuevo, es un recordatorio y lo anota la IA. */
+function wantsKnown(message, items) {
+  const text = norm(message)
+  return text.length <= 300 && WANTS.test(text) && !SAID.test(text) && !LATER.test(text) && !clockMentions(message).length
+    && items.some(item => !item?.done && at(item?.time) !== null && namesIt(message, item.title || item.label))
+}
 
 /**
  * Va justo antes del mensaje, solo si viene al caso. Qué avisa, a qué hora y qué falta ponerle se decide aquí: con la regla
  * general sola, a «avísame del almuerzo», que tenía el aviso quitado, la IA contestaba que ya le avisaba.
  */
 export function alertsNote(message, body, dateContext) {
-  if (!body.alerts || !asksHere({ message, history: body.history })) return ''
+  if (!body.alerts || !asksHere({ message, history: body.history, events: body.events, tasks: body.tasks })) return ''
   const { alerts } = body, { todayISO } = dateContext, now = at(dateContext.currentTime24) ?? 0
   const tasks = body.tasks.filter(task => !task.done).map(({ label, ...task }) => ({ ...task, title: label, isTask: true }))
   const ahead = [...body.events, ...tasks].filter(item => at(item.time) !== null && (item.date > todayISO || item.date === todayISO && at(item.time) > now))
     .sort((a, b) => a.date.localeCompare(b.date) || at(a.time) - at(b.time))
   const timesOf = item => !item.isTask ? alertTimes(item, alerts, dateContext)
-    : [clock(at(item.time) - [30, 10, 0].find(value => value <= at(item.time) && (item.date > todayISO || at(item.time) - value > now)))]
+    : [taskAlert(item, dateContext)].filter(Boolean)
   const row = item => {
     const times = timesOf(item)
     return `«${item.title}» (${item.isTask ? 'tarea, ' : ''}${dayLabel(item.date, dateContext)} ${item.date}, ${clock(at(item.time))}): ${times === null ? 'está en su calendario del iPhone; Focus no la avisa' : times.length ? `${item.alarm ? 'suena como alarma a las ' : ''}${times.join(' y ')}` : 'sin aviso'}`
   }
-  const named = ahead.filter(item => names(message, item.title)), asked = REQUEST.test(norm(message)) ? named : []
+  const wants = wantsKnown(message, ahead)
+  const named = ahead.filter(item => (wants ? namesIt : names)(message, item.title)), asked = wants || REQUEST.test(norm(message)) ? named : []
   if (!alerts.on) {
     const rings = ahead.filter(item => item.alarm).slice(0, 4)
     return ` Sus avisos están apagados: Focus no le avisa de lo que tiene${rings.length ? `, salvo sus alarmas: ${rings.map(row).join('; ')}` : ''}. ${alerts.denied ? 'Se permiten en Ajustes del iPhone › Notificaciones › Focus' : 'Se encienden en Ajustes › «Avisos» › «Avisarme de lo que tengo»'}. Contéstale eso, corto, con actions=[]; no le preguntes cuándo ni cambies nada: al encenderlos avisan solos.`

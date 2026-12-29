@@ -9,6 +9,7 @@ import { connectedRoom } from './novaConnected.js'
 import { pastRoom } from './novaPast.js'
 import { asksAdvice, asksBlocks, buildingPlan, wantsPlan } from './novaAdvice.js'
 import { asksErrand } from './errandAsk.js'
+import { pointsByMoment } from './pointedAt.js'
 
 // The complexity labels (luna, terra, sol) are for analytics and context room. The
 // advanced model is chosen apart, in `needsDeepModel`.
@@ -183,6 +184,31 @@ export function skippedClocks(body, result) {
   }))
   return said.filter(clock => !used.has(clock))
 }
+const changes = /\b(?:dej[ae]|pas[ae]|muev|mov|cambi|corr[ea]|borr|cancel|saca|quit|elimin|posterg|atras|adelant)[a-z]*\b/
+/** «Corre todo una hora y lo de las 8 déjalo para mañana»: a lo de las 8 lo señaló por su hora, y ninguna acción lo toca. */
+export function forgottenOne(body, result, dateContext) {
+  if (!dateContext?.todayISO || !changes.test(normalize(body?.message))) return null
+  const touched = new Set([...(result?.actions || []), ...(result?.proposed_actions || [])].map(action => action.id).filter(Boolean)), events = body.events || []
+  return String(body.message).split(/[.;\n]+|,(?!\d)| y (?=(?:lo|el|la|eso|ese|esa) (?:de|que)\b)/).filter(part => changes.test(normalize(part)))
+    .flatMap(part => events.filter(event => pointsByMoment(event, part, events, dateContext))).find(event => !touched.has(event.id)) || null
+}
+const plain = /^(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|manana|tarde|noche|mediodia|medianoche|proxim[oa]|semana|para|hasta|desde|quiero|tengo|agenda\w*|anota\w*|recuerda\w*)$/
+/** Pregunta la hora de algo que ya venía con la suya: «el almuerzo con mi hermana el sábado al mediodía». */
+export function asksToldHour(message, question) {
+  if (!/\bque hora\b/.test(normalize(question))) return false
+  const words = text => (normalize(text).match(/[a-zñ]{4,}/g) || []).filter(word => !plain.test(word)), asked = new Set(words(question))
+  return String(message || '').split(/[.;\n]+|,(?!\d)| y (?=(?:el|la|los|las|mi|un|una|al|a la)\b)/).some(part => {
+    const own = [...new Set(words(part))]
+    return own.length > 0 && clockMentions(part).length > 0 && own.filter(word => asked.has(word)).length >= Math.min(2, own.length)
+  })
+}
+/** Al leerlo otra vez se le dice qué faltó: sin eso volvía a saltarse lo mismo. */
+export function missedNote(body, result, dateContext) {
+  if (!((result?.actions?.length || 0) + (result?.proposed_actions?.length || 0))) return ''
+  const missed = forgottenOne(body, result, dateContext)
+  return missed ? ` También pide cambiar «${String(missed.title).slice(0, 60)}», que está guardado a esa hora, y faltó: devuélvelo junto con todo lo demás.`
+    : asksToldHour(body?.message, result.follow_up_question) ? ' La hora de una de esas cosas ya viene en el mensaje («al mediodía» es a las 12:00): devuélvela con su hora, junto con todo lo demás, y pregunta solo por la que de verdad falta.' : ''
+}
 /** Missing data, negation and civil-date errors stay clarifications. Un identificador que no existe es un error de copia de la IA. */
 export function shouldEscalateNova({ error, result, route, nextRoute, body, dateContext = null }) {
   if (!nextRoute) return false
@@ -217,6 +243,8 @@ export function shouldEscalateNova({ error, result, route, nextRoute, body, date
     const made = (result.actions?.length || 0) + (result.proposed_actions?.length || 0)
     // Contó muchas cosas con hora y una de esas horas no quedó en nada: puede habérsela saltado.
     if (made >= 3 && skippedClocks(body, result).length) return true
+    // Hizo una parte y de lo otro no dijo nada, o preguntó por una hora que ya estaba dicha.
+    if (made && (forgottenOne(body, result, dateContext) || asksToldHour(body?.message, result.follow_up_question))) return true
     // «Entendí: el partido es a las 14:00 y sigues a las 12:00», y no lo anotó.
     if (!made && saidTimes >= 2) return true
     // «¿Quieres que anote comprar pan, leche y huevos?» a quien acaba de pedirlo.

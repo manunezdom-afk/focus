@@ -99,3 +99,12 @@ test('al sumar algo, lo que se repite en la propuesta sigue repitiéndose', () =
   const out = clientSafeAnswer(body, { message: 'agrega dentista el jueves a las 10', events, pendingReview: { id: 'lote', originalRequest: 'x', actionLabels: ['Crear: Inglés · 2026-12-29 · 7:00 PM · los martes y jueves · desde 2026-12-29'] } })
   assert.deepEqual(out.proposed_actions.map(action => [action.type, action.event.title, action.recurrence?.weekdays]), [['add_recurring_event', 'Inglés', [2, 4]], ['add_event', 'Dentista', undefined]])
 })
+
+test('«solo el café pero a las 7», y la IA lo vuelve a preguntar: queda a las 7, la hora más cercana a la que tenía', async () => {
+  const again = wirePlan([], { mode: 'clarification', needsClarification: true, clarificationQuestion: '¿Quieres mover el café con Leo al miércoles a las 19:00 y dejar sin cambios la clase de yoga?' })
+  for (const [text, time] of [['solo el café pero a las 7', '7:00 PM'], ['solo el café pero a las 7 de la mañana', '7:00 AM'], ['solo lo del café con Leo', '6:00 PM']]) {
+    const out = await open(text, again)
+    assert.equal(out.mode, 'proposal'); assert.deepEqual(out.proposed_actions.map(action => [action.id, action.updates.date, action.updates.time]), [['cafe', '2026-12-30', time]], text)
+  }
+  assert.doesNotMatch((await open('solo el café pero a las 7', again)).follow_up_question, /\?/)
+})

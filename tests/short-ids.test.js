@@ -20,7 +20,7 @@ test('una semana con cinco cosas por día llega entera, con la conversación, y 
   const events = Array.from({ length: 7 }, (_, day) => names.map((title, index) => ({ id: id(day * 5 + index + 1), title, date: addCivilDays(HOY, day), time: `${index + 1}:30 PM`, section: 'evening', location: 'Edificio Las Araucarias, piso 4' }))).flat()
   const tasks = Array.from({ length: 12 }, (_, index) => ({ id: id(100 + index), label: `Preparar la carpeta número ${index + 1}`, date: addCivilDays(HOY, index % 6), done: false }))
   const history = Array.from({ length: 10 }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', content: index % 2 ? 'Listo, quedó en tu agenda como me dijiste, con su hora y su lugar.' : 'ya, y además tengo que ver lo de la otra semana porque se me junta todo', at: NOW - (10 - index) * 60000 }))
-  const route = sees('¿qué tengo el viernes?', { events: [...events].reverse(), tasks, history }), context = read(route)
+  const route = sees('mueve la clase de guitarra del viernes a las 6', { events: [...events].reverse(), tasks, history }), context = read(route)
   assert.equal(route.history.length, 10); assert.equal(context.tasks.length, 12); assert.equal(context.events.length, 35)
   assert.deepEqual(context.events.map(item => item.date), [...context.events.map(item => item.date)].sort())
   assert.ok(route.inputTokens <= route.maxInputTokens)

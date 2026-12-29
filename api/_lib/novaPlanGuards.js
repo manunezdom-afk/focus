@@ -104,10 +104,17 @@ export const saysNickname = (title, text) => nicknamed(title, new Set(words(text
  * Lo que calza solo por el apodo, o cuando el elegido venía en una lista recién
  * guardada (`recent`), compite únicamente si está más cerca que el elegido.
  */
-export function competingEvents(targetId, events, scope, { todayISO, tomorrow, currentTime24, soleId = null, recent = false, time = null } = {}) {
+export function competingEvents(targetId, events, scope, { todayISO, tomorrow, currentTime24, soleId = null, recent = false, time = null, before = '' } = {}) {
   const target = events.find(event => event.id === targetId)
   if (!target || !target.title || soleId === targetId) return []
-  const text = norm(scope), said = new Set(words(scope))
+  // «Déjala después de buscar a los niños»: eso dice cuándo, y no cuál. Solo si a esta la nombró fuera de ahí.
+  const without = String(scope || '').replace(/(?<!\p{L})(?:antes|despu[eé]s|luego) (?:de|del|que)(?!\p{L})[^.,;!?¿¡\n]*/giu, ' ')
+  const apart = new Set(words(without)), named = words(target.title).some(word => apart.has(word)) || nicknamed(target.title, apart) > 0
+  if (named) scope = without
+  // La pregunta de antes (`before`: «¿qué tengo el jueves?») dice de qué día habla. Lo que nombraba solo cuenta si ahora no
+  // nombra ninguna: con «el miércoles tengo reunión y busco a los niños, ¿alcanzo?», «mueve la reunión» preguntaba cuál.
+  const both = before ? `${before} ${scope}` : String(scope || ''), alone = new Set(words(scope))
+  const text = norm(both), said = before && !words(target.title).some(word => alone.has(word)) && !nicknamed(target.title, alone) ? new Set(words(both)) : alone
   const exact = event => words(event.title).filter(word => said.has(word)).length
   const score = event => exact(event) + nicknamed(event.title, said)
   const best = score(target)
@@ -133,21 +140,25 @@ export function competingEvents(targetId, events, scope, { todayISO, tomorrow, c
   }
   const weekday = event => { if (!event.date) return []; const [year, month, day] = civil(event.date); return [WEEKDAYS[weekdayOf(year, month - 1, day)]] }
   const only = test => { const hit = rivals.filter(test); return hit.length === 1 ? hit[0] : null }
-  const clock = event => {
-    const at = start(event), hour = Math.floor(at / 60), rest = at % 60
-    return at !== null && new RegExp(`\\bde\\s+las?\\s+(?:${hour}|${hour % 12 || 12})(?!\\d)${rest ? `:${String(rest).padStart(2, '0')}` : ''}`).test(text)
+  const pick = text => {
+    const clock = event => {
+      const at = start(event), hour = Math.floor(at / 60), rest = at % 60
+      return at !== null && new RegExp(`\\bde\\s+las?\\s+(?:${hour}|${hour % 12 || 12})(?!\\d)${rest ? `:${String(rest).padStart(2, '0')}` : ''}`).test(text)
+    }
+    // «del sábado» señala el evento; «al viernes» solo es el destino.
+    const owned = names => names.some(name => new RegExp(`\\b(?:de|del|de\\s+el)\\s+${name.replace('(?:el |dia )', '(?:dia )?')}\\b`).test(text))
+    const loose = names => names.some(name => new RegExp(`(?<!\\b(?:al|para|para\\s+el|hasta|hasta\\s+el|a)\\s+)\\b${name}\\b`).test(text))
+    // «La del martes», dicho un martes, es la del martes que viene.
+    const byDay = names => only(event => names(dayNames(event))) || only(event => names([...dayNames(event), ...weekday(event)]))
+      || only(event => event.date !== todayISO && names(weekday(event)))
+    // «La clase del jueves», y hay una todos los jueves: es la de este jueves, la primera que viene.
+    const thisDay = event => owned(weekday(event)) || weekday(event).some(day => new RegExp(`(?<!\\b(?:a|al|para|hasta) )\\beste ${day}\\b`).test(text))
+    const nearest = () => { const [first] = rivals.filter(event => thisDay(event) && event.date > todayISO).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : start(a) - start(b))
+      return first && rivals.filter(event => event.date === first.date && thisDay(event)).length === 1 ? first : null }
+    return byDay(owned) || only(clock) || byDay(loose) || nearest()
   }
-  // «del sábado» señala el evento; «al viernes» solo es el destino.
-  const owned = names => names.some(name => new RegExp(`\\b(?:de|del|de\\s+el)\\s+${name.replace('(?:el |dia )', '(?:dia )?')}\\b`).test(text))
-  const loose = names => names.some(name => new RegExp(`(?<!\\b(?:al|para|para\\s+el|hasta|hasta\\s+el|a)\\s+)\\b${name}\\b`).test(text))
-  // «La del martes», dicho un martes, es la del martes que viene.
-  const byDay = names => only(event => names(dayNames(event))) || only(event => names([...dayNames(event), ...weekday(event)]))
-    || only(event => event.date !== todayISO && names(weekday(event)))
-  // «La clase del jueves», y hay una todos los jueves: es la de este jueves, la primera que viene.
-  const thisDay = event => owned(weekday(event)) || weekday(event).some(day => new RegExp(`(?<!\\b(?:a|al|para|hasta) )\\beste ${day}\\b`).test(text))
-  const nearest = () => { const [first] = rivals.filter(event => thisDay(event) && event.date > todayISO).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : start(a) - start(b))
-    return first && rivals.filter(event => event.date === first.date && thisDay(event)).length === 1 ? first : null }
-  const chosen = byDay(owned) || only(clock) || byDay(loose) || nearest()
+  // Primero lo que dice ahora; la pregunta de antes, solo si con eso no alcanza.
+  const chosen = (before ? pick(norm(scope)) : null) || pick(text)
   return chosen === target ? [] : rivals
 }
 /** Entre varios con el mismo nombre, la frase señala justo a este (o es el único que queda por venir). */

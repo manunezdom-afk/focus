@@ -132,10 +132,19 @@ export function daysAhead(message, todayISO, limit = 42) {
   for (const { day, month } of daysSaid(message, todayISO)) last = Math.max(last, next.findIndex(date => Number(date.slice(8)) === day && Number(date.slice(5, 7)) === month))
   return next.slice(7, last + 1)
 }
-/** Huecos de al menos 30 minutos entre las 8:00 y las 22:00, o las horas de la persona, en los próximos 7 días y en `later`. */
+const COUNTS = { un: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6 }
+/** «¿Cuándo tengo un rato libre de dos horas?»: los más cortos no le sirven. */
+export function roomAsked(message) {
+  const text = norm(message)
+  if (!/\b(?:libres?|huec\w+|espacio|rat(?:o|ito)|tiempo|disponib\w*|caben?)\b/.test(text)) return 30
+  const hours = text.match(/(?<!\b(?:en|hace|dentro de|cada|las?) )\b(?:(un par) de|(\d{1,2}|un|una|dos|tres|cuatro|cinco|seis)) horas?( y media)?\b/), minutes = text.match(/(?<!\b(?:en|hace|dentro de|cada) )\b(\d{2,3}) ?min(?:utos?)?\b/)
+  const asked = hours ? (hours[1] ? 2 : COUNTS[hours[2]] || Number(hours[2])) * 60 + (hours[3] ? 30 : 0) : minutes ? Number(minutes[1]) : /\bhora y media\b/.test(text) ? 90 : 30
+  return Math.min(480, Math.max(30, asked))
+}
+/** Huecos de al menos 30 minutos (o lo que pida) entre las 8:00 y las 22:00, o las horas de la persona, en los próximos 7 días y en `later`. */
 export function freeSlots(events = [], context = {}, message = '', memories = [], later = []) {
   if (!context.todayISO || !context.currentTime24) return null
-  const slots = {}, [dayStart, dayEnd] = dayWindow(message, memories)
+  const slots = {}, [dayStart, dayEnd] = dayWindow(message, memories), least = roomAsked(message)
   const week = [0, 1, 2, 3, 4, 5, 6].map(offset => addCivilDays(context.todayISO, offset))
   for (const date of [...week, ...later.filter(date => date > week[6])]) {
     const now = date > context.todayISO ? dayStart : Math.max(dayStart, Math.ceil(minutesOf(context.currentTime24) / 15) * 15)
@@ -144,11 +153,11 @@ export function freeSlots(events = [], context = {}, message = '', memories = []
     let cursor = now, total = 0
     for (const { from, to } of [...busy, { from: dayEnd, to: dayEnd }]) {
       const end = Math.min(from, dayEnd)
-      if (end - cursor >= 30) { free.push(`${clock(cursor)}-${clock(end)}`); total += end - cursor }
+      if (end - cursor >= least) { free.push(`${clock(cursor)}-${clock(end)}`); total += end - cursor }
       cursor = Math.max(cursor, Math.ceil(to / 15) * 15)
     }
     const hours = Math.floor(total / 60), rest = total % 60
-    slots[`${dayLabel(date, context)} ${date}`] = free.length ? `${free.join(', ')} (${hours}h${rest ? ` ${rest}min` : ''} libres)` : 'sin huecos'
+    slots[`${dayLabel(date, context)} ${date}`] = free.length ? `${free.join(', ')} (${hours}h${rest ? ` ${rest}min` : ''} libres)` : least > 30 ? `sin un rato seguido de ${least % 60 ? `${least} minutos` : `${least / 60} hora${least > 60 ? 's' : ''}`}` : 'sin huecos'
   }
   return slots
 }

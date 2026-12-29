@@ -1,7 +1,7 @@
 // «Dale, pero solo lo del café», «todo menos la clase de yoga», «descarta eso y agéndame el dentista»: con una propuesta en
 // pantalla, se queda con una parte o empieza de nuevo. La app aplica o descarta el lote entero, así que lo que eligió vuelve
 // como una propuesta nueva que reemplaza a la abierta. Antes le preguntaba «¿quieres aplicar o descartar?» una y otra vez.
-import { clockMentions } from './novaCaptureEvidence.js'
+import { clockMentions, explicitClockEvidence } from './novaCaptureEvidence.js'
 import { draftsFromLabels, labelKey, proposalFromReview } from './novaPendingReview.js'
 import { sanitizePendingProposal } from './novaPendingProposal.js'
 import { answeredTo } from './lastSaid.js'
@@ -121,6 +121,16 @@ const proposes = (answer, id, actions, text) => {
   return { ...rest, mode: 'proposal', reply: 'Revisa estos cambios antes de aplicarlos.', actions: [], proposed_actions: actions.map((action, index) => request ? { ...action, actionId: `${request}:${index}` } : action),
     execution_pending: true, shouldAskUser: false, confidence: Math.max(0.9, Number(answer.confidence) || 0), replacesProposalId: id, follow_up_question: text, validation: { ok: true, issues: [] } }
 }
+const minutesOf = value => { const at = String(value || '').match(/^(\d{1,2}):(\d{2})\s*([ap])?/i); return at ? (at[3] ? Number(at[1]) % 12 + (/p/i.test(at[3]) ? 12 : 0) : Number(at[1])) * 60 + Number(at[2]) : null }
+const clock12 = minutes => `${Math.floor(minutes / 60) % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${minutes < 720 ? 'AM' : 'PM'}`
+/** «Solo el café pero a las 7», y la IA volvió a preguntarlo en vez de cambiarlo: la hora nueva es la más cercana a la que tenía. */
+function retimeOnly(lines, message) {
+  const said = clockMentions(message), line = lines.length === 1 ? lines[0] : null, part = line?.updates || line?.event, was = minutesOf(part?.time)
+  if (said.length !== 1 || was === null || was % 720 === said[0] % 720) return null
+  const exact = minutesOf(explicitClockEvidence(message)), at = exact ?? [said[0] % 720, said[0] % 720 + 720].sort((a, b) => Math.abs(a - was) - Math.abs(b - was))[0]
+  const ends = minutesOf(part.endTime), changed = { ...part, time: clock12(at), ...(ends > was && at + ends - was < 1440 ? { endTime: clock12(at + ends - was) } : {}) }
+  return [{ ...line, ...(line.updates ? { updates: changed } : { event: changed }) }]
+}
 /** La respuesta final: siempre una propuesta con lo que eligió, aunque la IA lo haya leído como aplicar o descartar todo. */
 export function onlyPart(answer, body, today) {
   const { part, pendingReview, events = [], tasks = [] } = body
@@ -128,7 +138,8 @@ export function onlyPart(answer, body, today) {
   const given = [...answer.actions || [], ...answer.proposed_actions || []].filter(action => !out.some(gone => same(action, gone)))
   // El día y la hora que ya tenía su línea, salvo lo que ahora cambia.
   const lines = partActions(body, today) || [], whole = given.map(action => { const line = action.updates && lines.find(item => item.updates && same(item, action)); return line ? { ...action, updates: { ...line.updates, ...action.updates } } : action })
-  const actions = whole.length ? whole : lines, question = newQuestion(answer)
+  const moved = whole.length ? null : retimeOnly(lines, body.message)
+  const actions = whole.length ? whole : moved || lines, question = moved ? null : newQuestion(answer)
   if (!actions.length) return { ...answer, proposalDecision: undefined, actions: [], proposed_actions: [], execution_pending: false, mode: 'clarification', shouldAskUser: true, follow_up_question: null, reply: `No alcanzo a separar ${quoted(part.kept)} de lo demás. Descarta la propuesta y pídeme solo eso.` }
   const added = whole.filter(action => !lines.some(line => same(line, action))).map(action => action.event?.title || action.task?.label).filter(name => name && !part.kept.some(kept => norm(kept) === norm(name)))
   return proposes(answer, pendingReview.id, actions, [partText(part, added), question].filter(Boolean).join(' '))

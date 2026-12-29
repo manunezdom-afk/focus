@@ -17,7 +17,7 @@ function shorten(text, max) {
   return (cut || text.slice(0, max)).trim()
 }
 /** «No olvidar pagar la luz» → «Pagar la luz»; «Cena a las 9» → «Cena». */
-export function clientEventTitle(raw) {
+export function clientEventTitle(raw, most = 60) {
   const original = String(raw || '').replace(/\s+/g, ' ').trim()
   let title = original
     .replace(/\s*(?:[,(–-]\s*)?(?:\ba\s+las?\s+)?\b\d{1,2}:\d{2}(?:\s*(?:hrs?|[ap]\.?\s?m\.?))?\)?/gi, ' ')
@@ -35,7 +35,7 @@ export function clientEventTitle(raw) {
       i++
     }
   }
-  title = shorten(words.join(' '), 60)
+  title = shorten(words.join(' '), most)
   return title ? title[0].toUpperCase() + title.slice(1) : original
 }
 const minutes = value => {
@@ -57,10 +57,10 @@ function missingAlerts(event, message, alone) {
 // La app no guarda un término al día siguiente: llega hasta las 23:59.
 const pastMidnight = (from, to) => from !== null && to !== null && to <= from
 const sameDayEnd = (from, endTime) => !pastMidnight(from, minutes(endTime)) ? endTime : from < 1439 ? '11:59 PM' : null
-function clientEvent(event, alertsFor) {
+function clientEvent(event, alertsFor, most) {
   const from = minutes(event.time)
   const alerts = alertsFor && from !== null && event.reminderOffsets == null ? alertsFor(event) : null
-  return { ...event, title: clientEventTitle(event.title), ...('endTime' in event ? { endTime: sameDayEnd(from, event.endTime) } : {}),
+  return { ...event, title: clientEventTitle(event.title, most), ...('endTime' in event ? { endTime: sameDayEnd(from, event.endTime) } : {}),
     ...(alerts ? { reminderOffsets: alerts } : {}) }
 }
 /** Un cambio con un término de la madrugada: la app lo rechazaba entero. */
@@ -110,15 +110,17 @@ export function clientText(raw, message, recap = false) {
  * Última parada antes de contestar. `pending` es la propuesta que la persona tiene
  * abierta: la app solo acepta cambios nuevos si vienen junto con ella.
  */
-export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null, events = [], tasks = [], quietApp = false } = {}) {
+export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null, events = [], tasks = [], quietApp = false, iosBuild = null } = {}) {
   if (body.proposalDecision) return body
   const recap = body.mode === 'chat_only'
   const received = [...body.actions || [], ...body.proposed_actions || []]
   const alone = received.filter(action => action.event).length === 1
+  // «Dejar lista la opción vegetariana, marinar la carne y cortar las papas» perdía las papas: desde la 55 cabe entero.
+  const most = iosBuild >= 55 ? 100 : 60
   const alertsFor = quietApp ? event => missingAlerts(event, message, alone) : null
   const startOf = action => minutes(action.event?.time ?? action.updates?.time ?? String(events.find(event => event?.id === action.id)?.time || '').split(/\s+-\s+/)[0])
   const actions = received.filter(action => action.type !== 'save_memory' || canRemember(action.memory, message)).map(action =>
-    ['add_event', 'add_recurring_event'].includes(action.type) ? { ...action, event: clientEvent(action.event, alertsFor) }
+    ['add_event', 'add_recurring_event'].includes(action.type) ? { ...action, event: clientEvent(action.event, alertsFor, most) }
       : action.type === 'edit_event' ? { ...action, updates: clientUpdates(action.updates, startOf(action)) }
       : action.type === 'add_task' ? { ...action, task: { ...action.task, label: shorten(action.task.label, 80) } } : action)
   if (!received.length) {

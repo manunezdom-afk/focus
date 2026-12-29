@@ -25,6 +25,8 @@ import { modeNote } from './modeAsk.js'
 import { sessionNote } from './sessionAsk.js'
 import { nearestOnly, repeatNote } from './repeats.js'
 import { missingNote, movedAlready, movedNote, noticeNote } from './pointedAt.js'
+import { otherDayNote, planFixNote } from './otherDay.js'
+import { belongsTo, dayNote, daysNamed, spanAsked } from './dayAsked.js'
 import { shortIds, withLongIds, withShortIds } from './shortIds.js'
 import { keepsPart, onlyNew, onlyPart, partActions, partNote, partOfReview, startsOver } from './partOfReview.js'
 import { thisOneNote, weekNote, weekSaid } from './weekSaid.js'
@@ -39,7 +41,7 @@ import { activePendingProposal } from './novaPendingProposal.js'
 import { ACTION_TYPES, messageForLimit, messageLimitDetails } from './usageLimits.js'
 import { trackAIUsageEvent } from './aiUsageTracking.js'
 import { calculateAICost, getModelPricing } from './aiPricing.js'
-import { NOVA_CHAT_LIMITS, NOVA_CHAT_MODEL, NOVA_DEEP_MODEL, NOVA_WAIT, deepNovaRoutes, novaTierRoute, selectNovaRoutes, shouldEscalateNova, skippedClocks } from './novaRouter.js'
+import { NOVA_CHAT_LIMITS, NOVA_CHAT_MODEL, NOVA_DEEP_MODEL, NOVA_WAIT, deepNovaRoutes, missedNote, novaTierRoute, selectNovaRoutes, shouldEscalateNova, skippedClocks } from './novaRouter.js'
 import { admitNovaRequest, finishNovaRequest, consumeNovaQuota, reserveAttemptCost, reserveRequestCost, reserveWithinCap, affordableRoute, roomForMore, routeWithin, withLessReserved,
   beginNovaAttempt, settleNovaAttempt, recoverNovaReplay } from './novaAdmission.js'
 export { selectNovaRoutes } from './novaRouter.js'
@@ -84,17 +86,24 @@ function relevantContext(body, dateContext, route) {
   const text = normalize(body.message)
   const terms = text.match(/[a-z0-9]{3,}/g) || []
   const planning = route.decision?.signals.planning, week = weekSaid(body.message, body.history, dateContext.todayISO)?.days
+  // «El 13», «el 6 de enero», «el fin de semana»: con la agenda llena, lo de esa fecha se quedaba fuera. «Los jueves» son todos.
+  const named = daysNamed(body.message, body.history, dateContext.todayISO), onDay = date => named.length ? named.includes(date) : namesDay(body.message, date, dateContext)
   const discussedTasks = recentlyEditedTaskIds(body.message, body.history, body.tasks)
   // «La caminata del viernes» es «Caminar» el viernes: vale la raíz de la palabra, y vale el día.
   const roots = new Set(terms.filter(term => term.length > 5).map(term => term.slice(0, 5)))
   const score = (item, title) => terms.filter(term => normalize(title).includes(term)).length * 100
     + (normalize(title).match(/[a-z0-9]{6,}/g) || []).filter(word => roots.has(word.slice(0, 5)) && !terms.includes(word)).length * 60
-    + (item.date && namesDay(body.message, item.date, dateContext) ? 50 : 0) + (week && item.date >= week.lunes && item.date <= week.domingo ? 40 : 0)
+    + (item.date && onDay(item.date) ? 50 : 0) + (week && item.date >= week.lunes && item.date <= week.domingo ? 40 : 0)
     + (body.discussedEventIds.includes(item.id) ? 1000 : 0)
     + (discussedTasks.includes(item.id) ? 1000 : 0)
     + (item.date === dateContext.todayISO ? 10 : item.date === dateContext.tomorrow ? 8 : 0)
-  const events = nearestOnly([...body.events].sort((a,b) => score(b,b.title)-score(a,a.title))).slice(0, route.events)
-  const tasks = [...body.tasks].sort((a,b) => score(b,b.label)-score(a,a.label)).slice(0, route.tasks)
+  // «¿Qué tengo el jueves?»: esas fechas van contadas aparte (dayNote). Con mucho anotado, de lo demás va solo lo que nombra
+  // o de lo que venía hablando: con todo a la vista, a un miércoles le ponía las cosas de otro.
+  const crowded = body.events.length > 12 || body.tasks.length > 10
+  const asked = !crowded || body.pendingProposal || body.pendingReview ? null : spanAsked(body.message, body.history, dateContext.todayISO)
+  const matters = (item, title) => !asked || belongsTo(asked, item) || score(item, title) - (item.date === dateContext.todayISO ? 10 : item.date === dateContext.tomorrow ? 8 : 0) >= 60
+  const events = nearestOnly([...body.events].filter(item => matters(item, item.title)).sort((a,b) => score(b,b.title)-score(a,a.title))).slice(0, route.events)
+  const tasks = [...body.tasks].filter(item => matters(item, item.label)).sort((a,b) => score(b,b.label)-score(a,a.label)).slice(0, route.tasks)
   // Lo que Focus sabe de la persona va siempre, primero lo relacionado con el
   // mensaje: «¿qué guardaste?» o «quiero ir al gimnasio» no repiten sus palabras.
   const known = [...new Set([...body.userMemories, ...body.memories.map(memory => memory.content)])]
@@ -153,7 +162,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   const adding = !!(body.pendingProposal || body.pendingReview) && addsToPlan(body.message)
     && [(body.pendingReview || body.pendingProposal).originalRequest || '', ...body.history.slice(-6).filter(item => item.role === 'user').map(item => item.content)].some(asksPlan)
   if (building || ahead) context.events = stillAhead(context.events, dateContext)
-  let slots = (adding || !body.pendingReview) && (adding || building || knowing && knowing !== 'ends' || !times && (asksAdvice(body.message) || wishes(body.message) || isAdvising(body.history) || following) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message, known, planning ? daysAhead(body.message, dateContext.todayISO) : dates.map(item => item.date).filter(date => date <= addCivilDays(dateContext.todayISO, 28)).slice(0, 4)) : null
+  let slots = (adding || !body.pendingReview) && (adding || building || knowing && knowing !== 'ends' || !times && (asksAdvice(body.message) || wishes(body.message) || isAdvising(body.history) || following) || route.decision?.signals.planning || acceptedAdvice(body.message, body.history)) ? freeSlots(body.events, dateContext, body.message, known, [...new Set([...(planning ? daysAhead(body.message, dateContext.todayISO) : dates.map(item => item.date).filter(date => date <= addCivilDays(dateContext.todayISO, 28)).slice(0, 4)), ...daysNamed(body.message, body.history, dateContext.todayISO).slice(0, 3)])].sort()) : null
   // Un mensaje cualquiera no las necesita, salvo que hable de un día que es feriado.
   const onHoliday = dates.filter(item => item.holiday && names(item.date))
   // Para recomendar una salida no sirven Navidad, que es en familia, ni una fecha en que ya tiene algo grande. Si la nombró, sí.
@@ -179,6 +188,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   // Lo pendiente de Todoist o Recordatorios también es algo que repartir en un plan.
   const pendingElsewhere = !!body.connected?.items.some(item => ['todoist', 'reminders'].includes(item.source))
   // Mientras cuenta de su vida, lo de otras apps sobra, salvo que pregunte por eso.
+  const fixesPlan = photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : planFixNote(body.message, live)
   const linked = knowing && !connectedNote(body.message, body.connected, { items: [] }) ? null : body.connected, links = [...(linked?.items || [])]
   const base = photo ? PHOTO_NOTE : knowing ? knowMeNote(knowing, { memories: known, history: live }) : body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
     : (body.history.length ? NOVA_REMINDER + (ahead ? NOVA_AHEAD : '') : '')
@@ -195,7 +205,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (body.places && !building && placeNote(body.message, live) || (body.sessions && !building ? sessionNote(body.message, known, live) : ''))
       + (route.complex ? NOVA_COMPLEX : '')
       + (isLate ? lateNote(body.message, live) : photo || building || body.pendingProposal || body.pendingReview ? '' : lateForOneNote(body.message) + arrivalNote(body.message) + (planningNow || knowing ? '' : choresNote(body.message)))
-      + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext) + noticeNote(intent, body.events) + weekNote(body.message, live, dateContext.todayISO) + thisOneNote(body.message, body.events, dateContext.todayISO) + missingNote(body.message, body.events, body.tasks)
+      + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext) + noticeNote(intent, body.events) + weekNote(body.message, live, dateContext.todayISO) + dayNote(body.message, { ...body, history: live }, dateContext) + thisOneNote(body.message, body.events, dateContext.todayISO) + (missingNote(body.message, body.events, body.tasks) || otherDayNote(body.message, body.events, body.tasks, dateContext)) + fixesPlan
         + (yesNote(body.accepts) || movedNote(movedAlready(body.message, live, body.events)) || lapsedNote(body.message, body, dateContext, live) || (following || acceptedAdvice(body.message, live) ? '' : offerNote(body.message, live) || nowNote(body.message, body, dateContext, live))))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
       + (body.part ? partNote(body.part) : '')
@@ -230,7 +240,7 @@ export function prepareNovaRoute(body, dateContext, route) {
         if (context.events.length > 5) { context.events.pop(); continue }
       }
       // Elegir día y lugar pide pensar un poco: sin eso mandaba a Santiago a una playa de Tenerife.
-      return { ...route, ...(wishing && route.reasoningEffort === 'none' ? { reasoningEffort: 'low', timeoutMs: Math.max(18000, route.timeoutMs) } : {}), maxInputTokens, systemPrompt, history, reminder, ids, building, adding, wantsCity, knowing: knowing && { stage: knowing, history: live }, memories: evidence,
+      return { ...route, ...(wishing && route.reasoningEffort === 'none' ? { reasoningEffort: 'low', timeoutMs: Math.max(18000, route.timeoutMs) } : {}), maxInputTokens, systemPrompt, history, reminder, ids, building, adding, fixesPlan: !!fixesPlan, wantsCity, knowing: knowing && { stage: knowing, history: live }, memories: evidence,
         inputTokens: novaInputUpperBound({ systemPrompt, message: body.message + reminder, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
@@ -346,6 +356,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: arriv
     if (index > 0 && route.complex && waits - (Date.now() - started) < 24000) route = { ...route, reasoningEffort: 'none' }
     let attemptReserve = reserveAttemptCost(route)
     const skipped = index > 0 && response.httpStatus === 200 ? skippedClocks(body, response.body) : []
+    const missed = index > 0 && response.httpStatus === 200 ? missedNote(body, response.body, dateContext) : ''
     // Con un mensaje largo el segundo intento cabe solo si el primero costó poco. Para
     // mirar otra vez algo que se saltó, pide el espacio que ocupó la primera respuesta.
     if (index > 0 && Math.round((actualUSD + attemptReserve) * 1e9) / 1e9 > reserveUSD) {
@@ -368,7 +379,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: arriv
     const attemptStarted = Date.now(); attempts++
     try {
       data = await callProviders.openai({ model: route.model, apiKey: process.env.OPENAI_API_KEY.trim(), reqId: requestId,
-        message: body.message, history: route.history, reminder: route.reminder + (skipped.length ? skippedHoursNote(skipped) : ''), systemPrompt: route.systemPrompt,
+        message: body.message, history: route.history, reminder: route.reminder + (skipped.length ? skippedHoursNote(skipped) : '') + missed, systemPrompt: route.systemPrompt,
         maxOutputTokens: route.maxOutputTokens, maxInputTokens: route.maxInputTokens,
         reasoningEffort: route.reasoningEffort, timeoutMs: route.timeoutMs,
         signal: AbortSignal.any([signal, AbortSignal.timeout(route.timeoutMs)]) })
@@ -400,7 +411,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: arriv
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, errands: body.errands, tellsAlerts: alertsTold(body), endsAt: endsAt(body.message, body, dateContext), answering: body.accepts || turns && answeredAlert(body.message, body, dateContext, turns), ...(body.connected ? { connected: body.connected } : {}) }
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, errands: body.errands, tellsAlerts: alertsTold(body), alerts: body.alerts || null, fixesPlan: route.fixesPlan, endsAt: endsAt(body.message, body, dateContext), answering: body.accepts || turns && answeredAlert(body.message, body, dateContext, turns), ...(body.connected ? { connected: body.connected } : {}) }
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
       // muestra como propuesta, y nada se guarda sin que la persona la acepte.

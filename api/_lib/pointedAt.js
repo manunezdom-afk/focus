@@ -165,17 +165,21 @@ const before = '(?:(?:el|un) dia (?:antes|anterior|previo)|la vispera|la (?:noch
 function noticesSaid(text) {
   const value = norm(text)
   for (const match of value.matchAll(new RegExp(`(?<![a-z])${notice}(?![a-z])`, 'g'))) {
+    // «No me avises a las 8» no pide ninguno.
+    if (/\b(?:no|sin|ni) $/.test(value.slice(0, match.index))) continue
     // Lo que viene después de «que» o de otra orden es otra cosa: «avísame el miércoles a las 6 que el jueves salgo a las 7».
     const rest = value.slice(match.index + match[0].length).split(/[.;!?\n]| que | para (?!las? \d)|, (?!y |el |a las )| y (?!el |la |a las |media\b|cuarto\b|\d|un |otra? )/)[0].slice(0, 110)
-    const parts = rest.split(/,? y (?!media\b|cuarto\b)|, /).map(part => ({ clocks: clockMentions(part), part })).filter(({ clocks }) => clocks.length)
+    // «Avísame tempranito»: a las 8, y se le dice, para que lo cambie si quiere otra.
+    const parts = rest.split(/,? y (?!media\b|cuarto\b)|, /).map(part => clockMentions(part).length || !/\b(?:tempranito|temprano|a primera hora)\b/.test(part) ? { clocks: clockMentions(part), part } : { clocks: [480], part: `${part} a las 8 de la manana`, isSoft: true })
+      .filter(({ clocks }) => clocks.length)
     if (!parts.length || parts.some(({ clocks }) => clocks.length > 1)) continue
     let day = null
-    const said = parts.map(({ part, clocks }) => {
+    const said = parts.map(({ part, clocks, isSoft }) => {
       const bare = part.replace(/\b(?:de|en|por) la manana\b/g, ' ')
       day = bare.match(new RegExp(`\\b(?:${before}|hoy|pasado manana|manana|(?:el |este )?${weekday}(?: \\d{1,2})?|el \\d{1,2}(?! ?:))\\b`))?.[0] || day
-      return { day, clock: clocks[0], exact: explicitClockEvidence(part.trim()) }
+      return { day, clock: clocks[0], exact: explicitClockEvidence(part.trim()), ...(isSoft ? { isSoft } : {}) }
     })
-    return { said, phrase: value.slice(match.index, match.index + match[0].length) + rest, verb: match[0], rest: `${value.slice(0, match.index)} ${value.slice(match.index + match[0].length + rest.length)}` }
+    return { said, isSoft: said.some(item => item.isSoft), phrase: value.slice(match.index, match.index + match[0].length) + rest, verb: match[0], rest: `${value.slice(0, match.index)} ${value.slice(match.index + match[0].length + rest.length)}` }
   }
   return null
 }
@@ -188,13 +192,14 @@ function noticeDay(day, date, today) {
 }
 /** Minutos antes de la actividad, de mayor a menor. `null`: no pidió un aviso a una hora, o no cae antes. */
 function noticeOffsetsFor({ said }, date, start, today, own = null) {
-  const offsets = said.map(({ day, clock, exact }) => {
+  const offsets = said.map(({ day, clock, exact, isSoft }) => {
     const on = noticeDay(day, date, today)
     if (!on || on < today) return null
     const halves = exact ? [minutesOf(exact)] : [clock % 720, clock % 720 + 720], room = daysBetween(on, date) * 1440 + start
     const evening = /noche|tarde/.test(day || ''), usual = clock % 720 < 420 || evening ? 1 : 0
     const at = halves.length === 1 ? halves[0] : own !== null && halves.includes(own) ? own : halves[usual] < room ? halves[usual] : halves[0]
-    return room - at > 0 && room - at <= 10080 ? room - at : null
+    // Algo a las 8 o antes: «temprano» es una hora antes.
+    return room - at > 0 && room - at <= 10080 ? room - at : isSoft && on === date && room > 60 ? 60 : null
   })
   return offsets.length && offsets.every(Boolean) ? [...new Set(offsets)].sort((a, b) => b - a) : null
 }
@@ -242,8 +247,19 @@ export function settleNotices(actions, { text, events = [], context, same }) {
     const on = action.dateISO || saved?.date, at = minutesOf(action.time || saved?.time)
     if (!saved && !timed(action) || !isDate(on) || at === null || isNotice(action)) return action
     const said = noticeOffsetsFor(asked, on, at, today)
-    return said ? { ...action, reminderOffsetMinutes: said[0], alsoNotices: said.slice(1) } : action
+    return said ? { ...action, reminderOffsetMinutes: said[0], alsoNotices: said.slice(1), ...(asked.isSoft ? { tellsNotice: true } : {}) } : action
   })
+  // «Déjala a las 10 y avísame tempranito»: la IA cambió la hora, y del aviso solo habló o lo dejó a la hora misma.
+  // Ese aviso sin hora a veces viene aparte, con el mismo nombre.
+  const loose = action => /^create_(?:event|reminder)$/.test(action?.type || '') && !action.time && settled.some(other => other !== action && other?.type === 'edit_event' && same(events.find(event => event?.id === other.targetEventId)?.title || '', action.title || ''))
+  if (settled.some(loose)) settled = settled.filter(action => !loose(action))
+  const touched = settled.filter(action => /^(?:edit|create)_event$/.test(action?.type || '')), one = touched.find(action => action.time) || touched[0]
+  if (one && settled.length === touched.length && touched.every(action => action === one || one.targetEventId && action.targetEventId === one.targetEventId && !action.time && !action.dateISO)
+    && !touched.some(action => isNotice(action) || action.reminderOffsetMinutes > 0 || !['notification', null, undefined].includes(action.alert))) {
+    const saved = events.find(event => event?.id === one.targetEventId), on = one.dateISO || saved?.date, at = minutesOf(one.time || saved?.time)
+    const said = isDate(on) && at !== null ? noticeOffsetsFor(asked, on, at, today) : null
+    if (said) settled = [{ ...one, alert: null, reminderOffsetMinutes: said[0], alsoNotices: said.slice(1), ...(asked.isSoft ? { tellsNotice: true } : {}) }]
+  }
   return settled
 }
 const NOTICE = ' «Avísame el miércoles a las 6» es un aviso de algo que pasa otro día, no otra actividad: anota la actividad a SU día y hora y, además, un create_reminder con el MISMO título al día y la hora del aviso; el servidor los junta. Si ya está en events, basta ese create_reminder.'
