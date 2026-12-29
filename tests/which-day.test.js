@@ -113,3 +113,18 @@ test('«…, ¿cierto?» al final de un pedido no lo vuelve una pregunta', () =>
   const back = '¿Quieres que te avise mañana a las 16:00 sobre la junta?'
   assert.equal(asksWhatTheySaid('entonces me avisas mañana a las 4 de la tarde cierto?', back), true); assert.equal(asksWhatTheySaid('¿me avisas mañana a las 4 o a las 5?', back), false)
 })
+
+test('«avísame 30 minutos antes de la clase de hoy a las 7»: la hora es de la clase, y el aviso va media hora antes', async () => {
+  const events = [e('clase', 'Clase online', HOY, '7:00 PM', { endTime: '8:30 PM' }), e('reu', 'Reunión de equipo', MAN, '3:00 PM', { endTime: '4:00 PM' }), e('den', 'Dentista', MIE, '11:00 AM')]
+  for (const [text, id, minutes] of [['Avísame 30 minutos antes de la clase online de hoy a las 7 porfa', 'clase', 30], ['me avisas un rato antes de la clase de hoy a las 7', 'clase', 15], ['recuérdame la clase de hoy a las 7, 30 minutos antes', 'clase', 30],
+    ['avísame con 30 minutos de anticipación de la clase de hoy a las 7', 'clase', 30], ['avísame una hora antes de la reunión de mañana a las 3', 'reu', 60], ['avísame dos horas antes del dentista del miércoles a las 11', 'den', 120], ['avísame un día antes del dentista del miércoles a las 11', 'den', 1440]]) {
+    const out = await talk(text, wirePlan([act('edit_event', text, { targetEventId: id, reminderOffsetMinutes: minutes, alert: 'notification' })]), { events })
+    // Contestaba «ya está en tu agenda, te aviso a las 18:50 y a las 19:00», y no cambiaba el aviso.
+    assert.deepEqual(out.actions.map(action => [action.type, action.id, action.updates.reminderOffsets]), [['edit_event', id, [minutes]]], text)
+  }
+  // «Avísame a las 9» de algo de las 21:00 sigue siendo a su hora, y a una hora del día también.
+  const pill = [e('p', 'Tomar la pastilla', HOY, '9:00 PM')], at = await talk('avísame a las 9 de la pastilla', wirePlan([act('edit_event', 'avísame a las 9 de la pastilla', { targetEventId: 'p', reminderOffsetMinutes: 0, alert: 'notification' })]), { events: pill })
+  assert.deepEqual(all(at).flatMap(action => action.updates?.reminderOffsets || []).filter(offset => offset > 60), [])
+  const day = await talk('avísame el miércoles a las 8 del dentista', wirePlan([act('edit_event', 'avísame el miércoles a las 8 del dentista', { targetEventId: 'den', reminderOffsetMinutes: 60, alert: 'notification' })]), { events })
+  assert.deepEqual(all(day).map(action => action.updates.reminderOffsets), [[180]])
+})

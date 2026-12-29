@@ -3,6 +3,7 @@
 // lo que dijo y se hacen las cuentas, para no botar una respuesta buena ni guardar una cosa por otra.
 import { addCivilDays } from './dateContext.js'
 import { clockMentions, explicitClockEvidence } from './novaCaptureEvidence.js'
+import { beforeOffsets } from './novaTemporalEvidence.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ')
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
@@ -166,6 +167,13 @@ const elsewhere = new RegExp(`[.;!?\\n]| que | para (?!las? \\d)|, (?!y |el |a l
 const filler = new RegExp(`\\b(?:ya|bacan|entonces|ok|okay|vale|dale|oye|si|mejor|solo|solamente|pero|bueno|listo|hola|perfect[oa]|genial|ahi|tu|igual|eso|asi|y|po|porfa|por favor|en punto|${weekday}|hoy|pasado|manana|el|este|dia|de la (?:manana|tarde|noche|madrugada))\\b|\\b(?:a|tipo|como a|cerca de|a eso de)? ?(?:las? )?(?:\\d{1,2}(?::\\d{2})?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?: y (?:media|cuarto))?(?: ?(?:am|pm|hrs?))?\\b`, 'g')
 /** «Mañana a las 3 me avisas»: la hora va antes y es solo eso. «Tengo dentista a las 5 me avisas» habla de la hora del dentista. */
 const hourFirst = lead => { const part = lead.split(/[.;,!?¿¡\n]| que | pero /).at(-1); return clockMentions(part).length === 1 && !/[a-z]{3}/.test(part.replace(/\b(?:un rato |un poco )?antes (?:del? |que )(?:el |la |los |las |mi |ir al? |salir )?[a-z]+(?: con [a-z]+)?\b/g, ' ').replace(filler, ' ')) ? part : null }
+/**
+ * «Avísame 30 minutos antes de la clase de hoy a las 7», «recuérdame la clase de las 7, media hora antes»: la hora es de la
+ * clase, y el aviso va media hora antes. «Avísame el miércoles a las 6 y también 30 minutos antes» sí es a esa hora.
+ */
+const leadTime = /\b(?:un |una )?(?:rato|ratito|poco|poquito) antes\b|\bde (?:anticipacion|antelacion)\b/
+const isRelative = text => leadTime.test(text) || beforeOffsets(text).length > 0
+const itsOwnHour = (part, sentence) => isRelative(part) || isRelative(sentence) && /[a-z]{3}/.test(part.replace(filler, ' ').replace(/\b(?:del?|la|las|los|con|una?|tambien)\b/g, ' '))
 /** Cada aviso con su día (`null`: el de la actividad) y su hora, y la frase en que lo pide. */
 function noticesSaid(text) {
   const value = norm(text)
@@ -180,6 +188,7 @@ function noticesSaid(text) {
     const lead = parts.length || !/^(?:me |nos )?(?:avis|recuerd|acuerd|notifi)/.test(match[0]) ? null : hourFirst(value.slice(0, match.index))
     if (lead) parts.push({ clocks: clockMentions(lead), part: lead })
     if (!parts.length || parts.some(({ clocks }) => clocks.length > 1)) continue
+    if (parts.some(({ part }) => itsOwnHour(part, value.slice(match.index).split(/[.;!?\n]/)[0]))) continue
     let day = null
     const said = parts.map(({ part, clocks, isSoft }) => {
       const bare = part.replace(/\b(?:de|en|por) la manana\b/g, ' ')
