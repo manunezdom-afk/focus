@@ -61,6 +61,12 @@ const aDay = '(?:hoy|manana|pasado manana|(?:el |este )?(?:lunes|martes|miercole
 // «Ya me tomé la pastilla y mañana almuerzo donde mi mamá»: ese día es del almuerzo. Marcaba la pastilla de mañana.
 const another = new RegExp(`\\s+y\\s+(?=${aDay}\\s+[a-z])|\\s+(?=${aDay}\\s+(?:tengo|tenemos|hay|voy|vamos|toca|almuerzo|almorzamos|ceno|cenamos|debo|quiero|necesito|viene|vienen|es|hago|salgo|me|te|nos|despiert|avis|recuerd|acuerd|anot|agend|pon)[a-z]*\\b)`)
 const donePart = said => said.split(another).flatMap(part => part.split(/[.,;:]+|\b(?:asi que|pero|entonces|ahora|y (?:hoy |ahora )?(?:solo )?me (?:queda|falta)n?|solo me (?:queda|falta)n?)\b/)).filter(part => isPast.test(part)).join(' , ')
+/** «No me avises del yoga y ya compré el pan»: lo hecho es el pan. ¿Da por hecha otra cosa (`others`), y esta la nombra aparte? */
+export function doneElsewhere(message, title, others = []) {
+  const parts = String(message || '').split(/[.,;:\n]+|(?<!\p{L})(?:y|pero|entonces|as[ií] que)(?!\p{L})/iu).map(part => ({ said: norm(part).replace(/\s+/g, ' ').trim(), done: tellsDone(part) || closes(norm(part).replace(/\s+/g, ' ').trim()) })).filter(({ said }) => said)
+  const has = (name, done) => parts.some(part => part.done === done && names(name, part.said))
+  return !!title && has(title, false) && !has(title, true) && others.some(name => name && has(name, true))
+}
 const start = event => { const [, hour, minute, half] = /(\d{1,2}):(\d{2})\s*([AP]M)?/i.exec(event?.time || '') || []; return hour === undefined ? null : (Number(hour) % 12 + (half ? /p/i.test(half) ? 12 : 0 : Number(hour) >= 12 ? 12 : 0)) * 60 + Number(minute) }
 const clock = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 const plain = title => norm(title).replace(/\s+/g, ' ').trim()

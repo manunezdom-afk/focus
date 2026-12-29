@@ -56,7 +56,7 @@ const setting = (name, fallback, ceiling) => {
 export function analyzeNovaRequest(body = {}) {
   const current = normalize(body.message)
   const text = normalize(activeIntentText(body.message, body.history || []))
-  const pending = activePendingProposal(body.message, body.pendingProposal, body.events)
+  const pending = activePendingProposal(body.message, body.pendingProposal, body.events, body.tasks)
   // Original planning complexity is a routing signal only. Message, history
   // and execution authority remain unchanged in the runtime and validator.
   const originalDecision = pending ? analyzeNovaRequest({ ...body, message: pending.originalRequest, history: [], pendingProposal: null }) : null

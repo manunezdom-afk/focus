@@ -77,7 +77,7 @@ const words = value => norm(value).replace(/\bgym\b/g, 'gimnasio').match(/[a-z0-
  * o «Media maratón» en la agenda, «corre el yoga una hora» preguntaba cuál de las dos.
  */
 const UNIT = '(?:horas?|dias?|semanas?|mes(?:es)?|tardes?|noches?|ratos?|ratitos?|minutos?)'
-const COUNTED = new RegExp(`\\b(?:(?:\\d+|un[oa]?s?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|quince|veinte|treinta|medi[oa]|mism[oa]s?|otr[oa]s?|proxim[oa]s?|siguientes?|pasad[oa]|es[oa]s?|est[ea]s?|tod[oa]s?(?: (?:el|la|los|las))?|cada|que|primera|ultima) ){1,4}${UNIT}(?: y (?:media|cuarto|\\d+))?\\b|\\b${UNIT} (?:y media|mas|menos|antes|despues|que viene|siguientes?|proxim[oa]|entrante|anterior)\\b`, 'g')
+export const COUNTED = new RegExp(`\\b(?:(?:\\d+|un[oa]?s?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|quince|veinte|treinta|medi[oa]|mism[oa]s?|otr[oa]s?|proxim[oa]s?|siguientes?|pasad[oa]|es[oa]s?|est[ea]s?|tod[oa]s?(?: (?:el|la|los|las))?|cada|que|primera|ultima) ){1,4}${UNIT}(?: y (?:media|cuarto|\\d+))?\\b|\\b${UNIT} (?:y media|mas|menos|antes|despues|que viene|siguientes?|proxim[oa]|entrante|anterior)\\b`, 'g')
 export const withoutSpans = value => norm(value).replace(COUNTED, ' ')
   .replace(/\b(?:mas|muy|tan) (?:tarde|temprano)\b|\b(?:de|en|por|a) la (?:tarde|noche|manana|semana|hora)\b|\by (?:media|cuarto)\b|\bfin(?:es)? de(?: la)? semana\b|\b(?:al|del|en el) dia\b/g, ' ')
 // «¿Puedes mover el yoga?» no nombra «Mover el auto»: el verbo es la orden. Y «que sea el viernes» no nombra «Viernes de pizza», ni «mejor a
@@ -87,6 +87,9 @@ const ORDERS = new Set(['mover', 'cambiar', 'cambio', 'cambios', 'pasar', 'poner
   'mejor', 'todo', 'toda', 'todos', 'todas', 'otra', 'otro', 'otras', 'otros', 'listo', 'lista', 'nuevo', 'nueva', 'antes', 'despues', 'primera', 'primer', 'primero', 'segunda', 'segundo', 'ultima', 'ultimo', 'mas', 'muy', 'sin', 'solo', 'este', 'esta', 'ese', 'esa', 'eso', 'como', 'cuando', 'donde', 'hasta', 'desde', 'sobre', 'cada', 'algo', 'nada', 'vez', 'cosa', 'cosas', 'aviso', 'avisos', 'alarma', 'recordatorio', 'tarea', 'evento'])
 /** Las palabras de un nombre que de verdad lo dicen. */
 export const telling = list => { const strong = list.filter(word => !ORDERS.has(word)); return strong.length ? strong : list }
+export const nameWords = title => telling(words(title))
+/** ¿La frase nombra esto? */
+export const namedIn = (title, text) => { const said = new Set(words(withoutSpans(text))); return telling(words(title)).some(word => said.has(word)) }
 const isLive = event => event?.id && !event.done && !event.completed && !event.cancelled
 const startOf = event => String(event.time || '').split(/\s+-\s+/)[0]
 /** «5:00 PM» o «17:00», en minutos desde medianoche. */

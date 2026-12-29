@@ -419,7 +419,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
       else if (body.part && payload.actions?.length && payload.mode === 'chat_with_action') payload = { ...payload, mode: 'proposal' }
       // Los bloques que ya están en la propuesta abierta no se piden de nuevo: al
       // contestar se juntan con lo que esta persona acaba de agregar.
-      if (body.pendingProposal && payload.actions?.length > 1 && !activePendingProposal(body.message, body.pendingProposal, body.events) && !readjusts(body.message, body.pendingProposal, payload, body.events)) {
+      if (body.pendingProposal && payload.actions?.length > 1 && !activePendingProposal(body.message, body.pendingProposal, body.events, body.tasks) && !readjusts(body.message, body.pendingProposal, payload, body.events)) {
         const waiting = new Set([...body.pendingProposal.actions.map(action => action.event?.title), ...(body.pendingProposal.tasks || [])].filter(Boolean).map(normalize))
         // «Aplica los bloques, con el de mate del jueves a las 18»: ese cambió, y es lo que pidió. Se botaba con los demás.
         const changed = action => {

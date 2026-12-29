@@ -163,10 +163,11 @@ export function movesWith(target, time, text, events) {
 const notice = '(?:(?:me |nos )?(?:avis|recuerd|recorda|acuerd|acorda|notifi)[a-z]*|(?:un |el |ponme un |ponle un )?(?:aviso|recordatorio))'
 const before = '(?:(?:el|un) dia (?:antes|anterior|previo)|la vispera|la (?:noche|tarde|manana) (?:antes|anterior)|(?:dos|tres|\\d) dias antes)'
 // Otra cosa que dice después de pedir el aviso: «a las 3 me avisas y la junta queda a las 4».
-const elsewhere = new RegExp(`[.;!?\\n]| que | para (?!las? \\d)|, (?!y |el |a las )| y (?!el (?:dia|mismo|${weekday}|\\d)|(?:a )?la (?:noche|tarde|manana|vispera|una\\b)|a las |media\\b|cuarto\\b|\\d|un |una |otra? )`)
+const elsewhere = new RegExp(`[.;!?\\n]| que | pero (?!a (?:las?|eso)\\b|tipo |como |mejor |el (?:dia|mismo|${weekday}|\\d)|(?:a )?la (?:noche|tarde|manana|vispera)|(?:(?:pasado )?manana|hoy)(?: (?:a|tipo|como a) (?:las? )?[a-z0-9:]+(?: y (?:media|cuarto))?(?: de la [a-z]+)?)? ?(?:$|[.,;!?]))| para (?!las? \\d)|, (?!y |el (?:dia|mismo|${weekday}|\\d)|a las )| y (?!el (?:dia|mismo|${weekday}|\\d)|(?:a )?la (?:noche|tarde|manana|vispera|una\\b)|a las |media\\b|cuarto\\b|\\d|un |una |otra? )`)
 const filler = new RegExp(`\\b(?:ya|bacan|entonces|ok|okay|vale|dale|oye|si|mejor|solo|solamente|pero|bueno|listo|hola|perfect[oa]|genial|ahi|tu|igual|eso|asi|y|po|porfa|por favor|en punto|${weekday}|hoy|pasado|manana|el|este|dia|de la (?:manana|tarde|noche|madrugada))\\b|\\b(?:a|tipo|como a|cerca de|a eso de)? ?(?:las? )?(?:\\d{1,2}(?::\\d{2})?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?: y (?:media|cuarto))?(?: ?(?:am|pm|hrs?))?\\b`, 'g')
 /** «Mañana a las 3 me avisas»: la hora va antes y es solo eso. «Tengo dentista a las 5 me avisas» habla de la hora del dentista. */
-const hourFirst = lead => { const part = lead.split(/[.;,!?¿¡\n]| que | pero /).at(-1); return clockMentions(part).length === 1 && !/[a-z]{3}/.test(part.replace(/\b(?:un rato |un poco )?antes (?:del? |que )(?:el |la |los |las |mi |ir al? |salir )?[a-z]+(?: con [a-z]+)?\b/g, ' ').replace(filler, ' ')) ? part : null }
+// «Déjalo el jueves a las 9 y avísame una hora antes»: esas 9 son de la actividad.
+const hourFirst = lead => { if (/\b(?:y|e) $/.test(lead)) return null; const part = lead.split(/[.;,!?¿¡\n]| que | pero /).at(-1); return clockMentions(part).length === 1 && !/[a-z]{3}/.test(part.replace(/\b(?:un rato |un poco )?antes (?:del? |que )(?:el |la |los |las |mi |ir al? |salir )?[a-z]+(?: con [a-z]+)?\b/g, ' ').replace(filler, ' ')) ? part : null }
 /**
  * «Avísame 30 minutos antes de la clase de hoy a las 7», «recuérdame la clase de las 7, media hora antes»: la hora es de la
  * clase, y el aviso va media hora antes. «Avísame el miércoles a las 6 y también 30 minutos antes» sí es a esa hora.
@@ -183,8 +184,8 @@ const noticeDays = `\\b(?:${before}|hoy|pasado manana|manana|(?:el |este )?${wee
 /** «Mañana me avisas a las 3»: ese día es del aviso. En «tengo dentista mañana, avísame a las 8» es del dentista. */
 const dayFirst = lead => { const part = lead.split(/[.;,!?¿¡\n]| que | pero | y /).at(-1); return clockMentions(part).length || /[a-z]{3}/.test(part.replace(new RegExp(before, 'g'), ' ').replace(filler, ' ')) ? null : part.match(new RegExp(noticeDays))?.[0] || null }
 /** Cada aviso con su día (`null`: el de la actividad) y su hora, y la frase en que lo pide. `events`: lo guardado, para no confundir su hora con la del aviso. */
-function noticesSaid(text, events = []) {
-  const value = norm(text)
+function allNoticesSaid(text, events = []) {
+  const value = norm(text), found = []
   for (const match of value.matchAll(new RegExp(`(?<![a-z])${notice}(?![a-z])`, 'g'))) {
     // «No me avises a las 8» no pide ninguno.
     if (/\b(?:no|sin|ni) $/.test(value.slice(0, match.index))) continue
@@ -193,7 +194,7 @@ function noticesSaid(text, events = []) {
     // «Avísame tempranito»: a las 8, y se le dice, para que lo cambie si quiere otra.
     const parts = rest.split(/,? y (?!media\b|cuarto\b)|, /).map(part => clockMentions(part).length || !/\b(?:tempranito|temprano|a primera hora)\b/.test(part) ? { clocks: clockMentions(part), part } : { clocks: [480], part: `${part} a las 8 de la manana`, isSoft: true })
       .filter(({ clocks }) => clocks.length)
-    const lead = parts.length || !/^(?:me |nos )?(?:avis|recuerd|acuerd|notifi)/.test(match[0]) ? null : hourFirst(value.slice(0, match.index))
+    const lead = parts.length || isRelative(rest) || !/^(?:me |nos )?(?:avis|recuerd|acuerd|notifi)/.test(match[0]) ? null : hourFirst(value.slice(0, match.index))
     if (lead) parts.push({ clocks: clockMentions(lead), part: lead })
     if (!parts.length || parts.some(({ clocks }) => clocks.length > 1)) continue
     if (parts.some(({ part }) => itsOwnHour(part, value.slice(match.index).split(/[.;!?\n]/)[0], events))) continue
@@ -203,12 +204,17 @@ function noticesSaid(text, events = []) {
       day = bare.match(new RegExp(noticeDays))?.[0] || day
       // «A las 9 en la mañana» también dice cuál de las dos.
       const morning = /\b(?:en|por) la manana\b/.test(part) && clocks[0] % 720 >= 240 ? `${String(Math.floor(clocks[0] % 720 / 60)).padStart(2, '0')}:${String(clocks[0] % 60).padStart(2, '0')}` : null
-      return { day, clock: clocks[0], exact: explicitClockEvidence(part.trim()) || morning, ...(isSoft ? { isSoft } : {}) }
+      return { day, part, clock: clocks[0], exact: explicitClockEvidence(part.trim()) || morning, ...(isSoft ? { isSoft } : {}) }
     })
-    return { said, isSoft: said.some(item => item.isSoft), phrase: value.slice(match.index, match.index + match[0].length) + rest, verb: match[0], rest: `${value.slice(0, match.index)} ${value.slice(match.index + match[0].length + rest.length)}` }
+    found.push({ said, isSoft: said.some(item => item.isSoft), phrase: value.slice(match.index, match.index + match[0].length) + rest, verb: match[0], rest: `${value.slice(0, match.index)} ${value.slice(match.index + match[0].length + rest.length)}` })
   }
-  return null
+  return found
 }
+const noticesSaid = (text, events) => allNoticesSaid(text, events)[0] || null
+/** Lo que nombra una frase de aviso, sin el verbo, la hora ni el día: «recuérdame a las 6 llamar a mi hermana» → llamar, hermana. */
+const thingsIn = part => (part.replace(filler, ' ').match(/[a-z]{3,}/g) || []).filter(word => !/^(?:para|cuando|antes|sobre|tengo|como|luego|despues|rato|ratito|tarde|noche|que|los|las|del|una|uno|con|por|mis|tambien|otra|otro|vez|lo|me|mi)$/.test(word))
+/** «Avísame una hora antes de la cena y recuérdame a las 6 llamar a mi hermana»: ese aviso no es de la cena. */
+const namesIt = (part, title) => { const own = norm(title).match(/[a-z]{3,}/g) || []; return thingsIn(part).some(word => own.some(theirs => theirs === word || theirs.length > 4 && word.length > 4 && theirs.slice(0, 5) === word.slice(0, 5))) }
 /** El día de ese aviso, para algo que es el `date`. */
 function noticeDay(day, date, today) {
   if (!day) return date
@@ -258,15 +264,20 @@ export function noticesBefore(actions, { text, events = [], context, same }) {
  * «El jueves a las 7 salgo al terminal, avísame el miércoles a las 6»: es un aviso de esa salida. La IA lo anota como otra
  * actividad con el mismo nombre, y si ya estaba guardada le inventa «30 minutos antes». `same` dice si dos títulos son lo mismo.
  */
-export function settleNotices(actions, { text, events = [], context, same }) {
-  const asked = noticesSaid(text, events), today = context?.todayISO
-  if (!asked || !today) return actions
+export function settleNotices(actions, options) {
+  return options.context?.todayISO ? allNoticesSaid(options.text, options.events || []).slice(0, 12).reduce((list, asked) => settleNotice(list, asked, options), actions) : actions
+}
+function settleNotice(actions, asked, { text, events = [], context, same }) {
+  const today = context.todayISO, called = action => action?.title?.trim() || events.find(item => item?.id === action?.targetEventId)?.title || ''
+  // Si nombra otra cosa del plan, y no esta, no es de esta.
+  const theirs = (part, action) => !namesIt(part, called(action)) && actions.some(other => other !== action && called(other) !== called(action) && namesIt(part, called(other)))
+  const mine = action => { const said = asked.said.filter(item => !theirs(item.part, action)); return said.length && !theirs(asked.phrase.slice(asked.verb.length), action) ? { ...asked, said } : null }
   // «… y también 30 minutos antes», dicho con todas sus letras: ese no se cambia por el de la hora, se suman.
   const besides = action => action.reminderOffsetMinutes > 0 && beforeOffsets(norm(text)).includes(action.reminderOffsetMinutes) ? [action.reminderOffsetMinutes] : []
   const timed = action => /^create_(?:event|reminder)$/.test(action?.type || '') && isDate(action.dateISO) && minutesOf(action.time) !== null
   const instant = item => daysBetween(today, item.dateISO || item.date) * 1440 + minutesOf(item.time)
   // La hora de esta es la del aviso, y no la de la actividad.
-  const isNotice = action => timed(action) && asked.said.some(({ day, clock }) => minutesOf(action.time) % 720 === clock % 720 && (!day || new RegExp(before).test(day) || isThatDay(day, action.dateISO, today)))
+  const isNotice = action => timed(action) && (mine(action)?.said || []).some(({ day, clock }) => minutesOf(action.time) % 720 === clock % 720 && (!day || new RegExp(before).test(day) || isThatDay(day, action.dateISO, today)))
   const later = (action, item) => { const gap = instant(item) - instant(action); return gap > 0 && gap <= 10080 }
   const extra = new Set(), warned = new Map()
   const warn = (item, offset) => warned.set(item, [...(warned.get(item) || []), offset])
@@ -294,14 +305,16 @@ export function settleNotices(actions, { text, events = [], context, same }) {
       ? { ...action, type: 'edit_event', targetEventId: event.id, title: '', subtitle: null, place: null, dateISO: null, time: `${String(Math.floor(next / 60)).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}`, durationMinutes: 0, category: null, alert: null, reminderOffsetMinutes: null, onlyToday: true } : null
   }
   let settled = actions.map(action => {
+    const own = mine(action)
+    if (!own) return action
     const later1 = tonight(action)
     if (later1) return later1
     if (!isNotice(action)) {
       // La IA puso la hora del aviso en el día de la actividad: «el miércoles a las 6» quedaba el jueves a las 6.
-      if (!timed(action) || !asked.said.some(({ day, clock }) => day && minutesOf(action.time) % 720 === clock % 720)) return action
+      if (!timed(action) || !own.said.some(({ day, clock }) => day && minutesOf(action.time) % 720 === clock % 720)) return action
       const beside = item => (item.dateISO || item.date) === action.dateISO && minutesOf(item.time) % 720 !== minutesOf(action.time) % 720
       const main = actions.find(other => other !== action && timed(other) && same(other.title, action.title) && beside(other)), item = main || ofSaved(action, beside)
-      const offsets = item && noticeOffsetsFor(asked, action.dateISO, minutesOf(item.time), context)
+      const offsets = item && noticeOffsetsFor(own, action.dateISO, minutesOf(item.time), context)
       if (!offsets) return action
       if (main) { extra.add(action); offsets.forEach(offset => warn(main, offset)); return action }
       return asWarning(action, item, offsets)
@@ -320,11 +333,12 @@ export function settleNotices(actions, { text, events = [], context, same }) {
     const offsets = warned.get(action)
     // Un recordatorio suena además a su hora.
     if (offsets) return { ...action, reminderOffsetMinutes: offsets[0], alsoNotices: [...offsets.slice(1), ...besides(action), ...(action.type === 'create_reminder' ? [0] : [])], byClock: action.time || events.find(event => event?.id === action.targetEventId)?.time, ...(asked.isSoft && action.type === 'edit_event' ? { tellsNotice: true } : {}) }
-    if (action?.reminderOffsetMinutes == null || action.reminderOffsetMinutes === 0) return action
+    const own = mine(action)
+    if (!own || action?.reminderOffsetMinutes == null || action.reminderOffsetMinutes === 0) return action
     const saved = action.type === 'edit_event' ? events.find(event => event?.id === action.targetEventId) : null
     const on = action.dateISO || saved?.date, at = minutesOf(action.time || saved?.time)
     if (!saved && !timed(action) || !isDate(on) || at === null || isNotice(action)) return action
-    const said = noticeOffsetsFor(asked, on, at, context)
+    const said = noticeOffsetsFor(own, on, at, context)
     return said ? { ...action, reminderOffsetMinutes: said[0], alsoNotices: [...said.slice(1), ...besides(action)], byClock: action.time || saved?.time, ...(asked.isSoft ? { tellsNotice: true } : {}) } : action
   })
   // «Déjala a las 10 y avísame tempranito»: la IA cambió la hora, y del aviso solo habló o lo dejó a la hora misma.
@@ -332,10 +346,10 @@ export function settleNotices(actions, { text, events = [], context, same }) {
   const loose = action => /^create_(?:event|reminder)$/.test(action?.type || '') && !action.time && settled.some(other => other !== action && other?.type === 'edit_event' && same(events.find(event => event?.id === other.targetEventId)?.title || '', action.title || ''))
   if (settled.some(loose)) settled = settled.filter(action => !loose(action))
   const touched = settled.filter(action => /^(?:edit|create)_event$/.test(action?.type || '')), one = touched.find(action => action.time) || touched[0]
-  if (one && settled.length === touched.length && touched.every(action => action === one || one.targetEventId && action.targetEventId === one.targetEventId && !action.time && !action.dateISO)
+  if (one && mine(one) && settled.length === touched.length && touched.every(action => action === one || one.targetEventId && action.targetEventId === one.targetEventId && !action.time && !action.dateISO)
     && !touched.some(action => isNotice(action) || action.reminderOffsetMinutes > 0 || !['notification', null, undefined].includes(action.alert))) {
     const saved = events.find(event => event?.id === one.targetEventId), on = one.dateISO || saved?.date, at = minutesOf(one.time || saved?.time)
-    const said = isDate(on) && at !== null ? noticeOffsetsFor(asked, on, at, context) : null
+    const said = isDate(on) && at !== null ? noticeOffsetsFor(mine(one), on, at, context) : null
     if (said) settled = [{ ...one, alert: null, reminderOffsetMinutes: said[0], alsoNotices: said.slice(1), byClock: one.time || saved?.time, ...(asked.isSoft ? { tellsNotice: true } : {}) }]
   }
   return settled

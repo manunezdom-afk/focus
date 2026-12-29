@@ -34,13 +34,16 @@ export function weekSaid(message, history = [], today = null) {
 /** «El próximo martes», dicho un lunes, no es mañana. */
 const skipsTomorrow = (text, date, today) => date === addCivilDays(today, 1) && new RegExp(`\\bproximo ${WEEKDAYS[weekdayOf(date)]}\\b`).test(norm(text))
 /** El día de esa semana, si la IA lo puso en esta. `phrase` es lo que dijo de esa actividad. */
-export function inWeekSaid(date, phrase, { message, history, today }) {
+export function inWeekSaid(date, phrase, { message, history, today, type = 'create_event', others = [] }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !today || date <= today) return date
   const name = WEEKDAYS[weekdayOf(date)], own = norm(phrase), named = daysIn(own)
   if (named.length !== 1 || named[0] !== name || EXACT.test(own)) return date
   const week = weekSaid(message, history, today), at = week?.now ? norm(message).search(NEXT) : -1, where = norm(message).indexOf(own)
   // «El jueves dentista y la otra semana el lunes reunión»: el jueves es de esta.
-  const meant = !!week && (!week.now || NEXT.test(own) || where >= 0 && at < where)
+  // «Reagenda el dentista para la próxima semana, el jueves a las 9, y tengo que pagar la luz el viernes»: esa semana es del dentista, y
+  // del viernes vale lo que leyó la IA. «La próxima semana tengo dentista el jueves y reunión el viernes» sí es para las dos.
+  const taken = others.some(other => NEXT.test(norm(other.sourceText)) && norm(message).includes(norm(other.sourceText)) && !norm(other.sourceText).includes(own) && !(/^create_/.test(other.type) && /^create_/.test(type)))
+  const meant = !!week && (!week.now || NEXT.test(own) || where >= 0 && at < where && !taken)
   // También cuando se fue una semana más allá.
   if (meant && week.days[name] !== date && Math.abs(Date.parse(week.days[name]) - Date.parse(date)) === 7 * 864e5) return week.days[name]
   return !week && skipsTomorrow(own, date, today) ? addCivilDays(date, 7) : date

@@ -1,3 +1,4 @@
+import { namedIn } from './novaPlanGuards.js'
 import { NOVA_MAX_ACTIONS, REQUEST_LENGTH } from './novaPendingReview.js'
 import { clockMentions, clockRanges } from './novaCaptureEvidence.js'
 // Draft calendar blocks are data awaiting review. They are never merged into
@@ -80,7 +81,7 @@ export function pendingChanges(message) {
       // «El primero de hora y media», «más cortos», «que sean de 6 a 7 y media».
       || /\bhoras? y (?:media|cuarto)\b(?! (?:mas (?:tarde|temprano)|antes|despues))|\bmas (?:cort|larg)[oa]s?\b|\b(?:el doble|la mitad)\b/.test(current) || clockRanges(current).length > 0 }
 }
-export function activePendingProposal(message, raw, events = []) {
+export function activePendingProposal(message, raw, events = [], tasks = []) {
   const pending = sanitizePendingProposal(raw, events)
   if (!pending) return null
   const original = norm(pending.originalRequest), current = norm(message)
@@ -93,6 +94,9 @@ export function activePendingProposal(message, raw, events = []) {
   // A new objective, consent, deletion, or memory statement never inherits
   // an old planning request. Only an explicit scheduling refinement does.
   if (/\b(?:otra cosa|nuevo tema|olvida|borra|elimina|cancela|guarda|aplica|confirmo|recuerda que|aprende que)\b/.test(current)) return null
+  // «La reunión con Ana mejor a las 4», y lo propuesto es estudiar: habla de algo que ya está guardado. Se suma, no ajusta la propuesta.
+  const open = pending.actions.map(action => action.event?.title || events.find(event => event?.id === action.id)?.title || '')
+  if (!open.some(title => namedIn(title, message)) && [...events, ...tasks].some(item => item?.id && !item.done && namedIn(item.title || item.label || '', message) && !open.some(title => norm(title) === norm(item.title || item.label)))) return null
   const refinement = daysOff(message).length > 0 || /\b(?:ajusta\w*|refina\w*|reorganiza\w*|redistribuye\w*)\b/.test(current) ||
     /\b(?:mejor|mueve|muevelo|cambia|cambialo|adelanta\w*|atrasa\w*)\b/.test(current) && /\b(?:las?|am|pm|antes|despues|manana|hoy|tarde|horario|plan|propuesta|bloque)\b|\d{1,2}:\d{2}/.test(current) ||
     /\b(?:no|nunca)\b[^.!?]{0,80}\b(?:antes|despues)\s+(?:de\s+)?(?:las?\s+)?\d{1,2}\b/.test(current) ||
