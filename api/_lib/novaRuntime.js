@@ -492,8 +492,10 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
   }
   // Ningún intento quedó libre de dudas: vale lo que la IA entendió. Si faltó algo
   // imposible de completar, se guarda lo claro y se pregunta solo por eso.
-  if (trackingOK && (response.httpStatus !== 200 || response.body.validation?.ok === false)) {
-    const best = size(partial?.plan) >= size(trusted?.plan) && partial ? partial : trusted
+  // «Tienes como idea caminar a las 8 y leer antes de dormir, pero aún no están agendadas»: lo pidió, y el primer intento sí lo anotaba.
+  const unsaved = !!partial && response.httpStatus === 200 && response.body.mode === 'chat_only' && !size(response.body) && /\b(?:aun|todavia) no (?:esta|estan|queda|quedan|quedaron|l[oa]s? (?:he |tengo |deje |)?(?:agend|anot|guard|program))\w*/.test(normalize(response.body.reply || ''))
+  if (trackingOK && (response.httpStatus !== 200 || response.body.validation?.ok === false || unsaved)) {
+    const best = unsaved || size(partial?.plan) >= size(trusted?.plan) && partial ? partial : trusted
     if (best) response = { httpStatus: 200, body: { ...best.plan, processing: { route: 'remote_ai', model: best.route.model,
       reason: best.route.routeReason, provider: providerEvidence(best.data), durationMs: Date.now() - best.startedAt, estimatedCostUSD: actualUSD } } }
     // Ni cambio ni propuesta, pero sí una respuesta útil: se conversa.

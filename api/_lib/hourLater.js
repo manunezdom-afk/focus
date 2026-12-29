@@ -4,6 +4,8 @@ const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f
 const unknown = /\b(?:no (?:se|sabemos|tengo|me acuerdo|recuerdo|estoy segur[oa])\b[^.;!?]{0,25}\b(?:hora|horario|cuando|dia)|(?:todavia|aun) no (?:l[oa] )?(?:se|sabemos|tengo|me (?:l[oa] )?(?:dicen|confirman|avisan|pasan|han (?:dicho|confirmado|avisado)))|(?:despues|luego|mas rato|al rato|manana|mas tarde|ahi) te (?:l[oa] )?(?:digo|confirmo|aviso|cuento|paso)|la hora (?:te )?(?:la )?(?:te la )?(?:digo|confirmo|paso|aviso|veo)|(?:hora|dia) (?:por confirmar|pendiente|por definir)|sin (?:una )?hora|falta (?:que me confirmen )?la hora)\b/
 const keeps = /\b(?:dej[ae]l[oa]s?|dejame|queda|qued[ae]n|anot\w*|apunt\w*|agend\w*|pon|ponl[oa]|ponme|guard\w*|pendiente)\b/
 const refuses = /\b(?:no (?:l[oa]s? )?(?:anotes|apuntes|agendes|pongas|guardes)|mejor no|olvidal[oa]|dejal[oa] (?:asi|ahi))\b/
+/** «El regreso es el domingo en la noche, todavía sin hora»: dicho así, preguntarla sobra. */
+export const stillNoHour = message => /\b(?:todavia|aun|por ahora) sin (?:la )?hora\b|\bsin hora (?:todavia|aun|por ahora|definida)\b|\b(?:todavia|aun) no (?:se|sabemos|tengo|tenemos) (?:la |a que )hora\b/.test(norm(message))
 /** No sabe la hora (o el día) y quiere que quede: contesta la pregunta de Focus, o lo dice al pedirlo. */
 export function hourLater(message, history = []) {
   const said = norm(message), last = history.at(-1)
