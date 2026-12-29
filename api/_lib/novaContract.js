@@ -110,10 +110,13 @@ const detailAddsWords = (title, detail) => {
 const plainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const bounded = (value, max, allowEmpty = false) => typeof value === 'string' && value.length <= max && (allowEmpty || value.trim().length > 0)
 const pastClaim = /\b(?:guard[eé]|agend[eé]|cre[eé]|borr[eé]|elimin[eé]|mov[ií]|actualic[eé]|registr[eé]|he (?:creado|guardado|borrado|completado)|te (?:lo )?recordar[eé]|te (?:voy a |lo voy a )?recordar|te avisar[eé]|voy a avisarte)\b/i
+// «Alarma programada para mañana a las 6:30», «Te la apunto para el jueves»: también dicen que ya quedó. «Dime la hora y te lo anoto»
+// y «¿Quedó algo por hacer? Te lo anoto», no: falta que conteste.
+const doneNow = /(?:^|[.!\n]\s*)(?:(?:listo|perfecto|dale|ok|ya|bueno|genial|hecho|si|claro)[,.!]* )*(?:(?:alarma|recordatorio|aviso|tarea|evento|sesion|bloque) (?:programad|agendad|guardad|anotad|cread|pues?t|activad|agregad|reservad)[oa]s?\b(?!:)|te (?:l[oa]s? )?(?:apunto|anoto|agendo|agrego|programo|bloqueo|reservo|aparto)\b(?![^.!\n]*\b(?:si|cuando|apenas|en cuanto)\b))/
 // «¿Quieres que lo agende?» ofrece; «lo agendé» afirma. Sin tildes se ven iguales.
 const offers = text => String(text || '').replace(/¿[^?]*\?/g, ' ').replace(/\b(?:que|para que|y)\s+(?:(?:te|me|se|lo|la|los|las)\s+)*(?:guarde|agende|cree|borre|elimine|actualice|registre|complete)\b/gi, ' ')
 // «Complete: I have lived here…» es un ejercicio de inglés: ese verbo solo cuenta con su tilde.
-export const claimsDone = text => pastClaim.test(norm(offers(text))) || /\bcompleté(?!\p{L})/iu.test(offers(text))
+export const claimsDone = text => pastClaim.test(norm(offers(text))) || doneNow.test(norm(String(text || '').replace(/¿[^?]*\?/g, '¿'))) || /\bcompleté(?!\p{L})/iu.test(offers(text))
 /** «Te avisaré a las 10:50», de algo que ya está en la agenda, no promete un cambio: eso avisa solo. Con los avisos apagados, solo «no te avisaré». */
 const besidesAlerts = (text, told) => norm(text).replace(new RegExp(`${told === 'on' || /apagad|activ|encend|enciend|permit/.test(norm(text)) ? '' : 'no '}\\b(?:te (?:l[oa] )?(?:avisare|recordare)|voy a (?:avisar|recordar)te(?:l[oa])?|te (?:l[oa] )?(?:voy a )?(?:avisar|recordar))\\b`, 'g'), ' ')
 const sentences = text => String(text || '').match(/[^.!?\n]+(?:[.!?]+|\n|$)\s*/g) || []
@@ -1053,6 +1056,8 @@ function weekdaySaid(text, dateISO, context) {
   if (!day || others.length || !new RegExp(`\\b(?:el|este|al|proximo)\\s+(?:proximo\\s+|mismo\\s+)?${day}\\b(?!\\s+\\d)`).test(value)) return null
   if (/\b(?:antes|despues|previ[oa]s?|anterior|siguiente|vispera|hasta|desde|cada|tod[oa]s|hoy|ayer|manana|pasado|dias?|fecha|quincena|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b|\d{1,2}[/-]\d{1,2}/.test(value)) return null
   const near = [0, -1, 1, -2, 2, -3, 3].map(days => addCivilDays(dateISO, days)).find(date => weekdayName(date) === day)
+  // Con la fecha perdida (la IA escribió enero de 2028), «el jueves» es el que viene. «El lunes que vuelvo de vacaciones» puede estar a semanas.
+  if (near > addCivilDays(context.todayISO, 60)) return [1, 2, 3, 4, 5, 6, 7].map(days => addCivilDays(context.todayISO, days)).find(date => weekdayName(date) === day)
   return near > context.todayISO ? near : addCivilDays(near, 7)
 }
 export const namesDay = (text, dateISO, context) => new RegExp(`\\b${weekdayName(dateISO)}\\b`).test(norm(text)) || expectedCivilDate(text, context) === dateISO
@@ -1291,6 +1296,10 @@ export function conversationReply(payload, dateContext) {
 function contradictsPlan(text, actions) {
   // Dice a qué hora va cada cosa y solo quedarían pendientes sin hora.
   if (actions.length && actions.every(action => /_task$/.test(action.type)) && clockMentions(text).length > 1) return true
+  // «Queda para el viernes 1 de enero», y quedó el jueves: manda lo guardado.
+  const [only, ...rest] = actions, date = !rest.length && [only?.event?.date, only?.updates?.date, only?.updates?.dueDate, only?.task?.dueDate].find(validCivilDate)
+  if (date && norm(String(text).replace(/¿[^?]*\?/g, ' ')).split(/[;.,\n]/).some(clause => /\b(?:qued|dej|pas[eo]|mov|cambi|agend|anot|para el)\w*/.test(clause)
+    && new RegExp(`\\b${DAY}\\b`).test(clause) && !clause.includes(weekdayName(date)))) return true
   const blocks = actions.filter(action => action.type === 'add_event' && action.event?.time).map(({ event }) => ({
     words: namedWords(event.title).filter(word => word.length > 3).map(word => word.slice(0, 5)),
     clocks: [clockMinutes(event.time), clockMinutes(event.endTime)] }))
@@ -1522,6 +1531,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const accepted = pending || pendingReview || confirmedPendingOffer(userMessage, history)
     || affirmsOpenRequest(userMessage, history) && explicitClockEvidence(history.at(-1).content, { clock24: true })
       && !tamperedQuestion(String(history.at(-1).content).trim()) ? null : acceptedAdvice(userMessage, history) || repeatsLast(userMessage, history)
+        || (answering?.vague ? { text: answering.evidence, thread: answering.evidence, concrete: false, clocks: [] } : null)
         || (inConversation ? talkingAbout(userMessage, history) : null)
   // «Dale» a algo que Focus escribió ayer: «hoy a las 18:00» ya no es hoy. Se
   // muestra como propuesta para que la persona vea el día antes de guardar.
@@ -1771,7 +1781,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     const source = norm(a.sourceText)
     const shortConfirmation = source === norm(userMessage) && scope !== userMessage && affirmsOpenRequest(userMessage, history)
     if ((!source || (source.length < 3 && !/^[ap]m$/.test(source) && !shortConfirmation && !advice)) && doubt('missing_intent_evidence')) continue
-    const quoted = scopeNorm.includes(source) || advice && creating && quoteMatch(a.sourceText, `${advice.thread}\n${scope}`) ? 'literal' : quoteMatch(a.sourceText, scope)
+    const quoted = scopeNorm.includes(source) || (advice || answering?.creates) && creating && quoteMatch(a.sourceText, `${advice?.thread || answering.evidence}\n${scope}`) ? 'literal' : quoteMatch(a.sourceText, scope)
     if ((!quoted || quoted === 'reordered' && !creating) && doubt('missing_intent_evidence')) continue
     // Una cita desordenada prueba que la actividad se pidió, pero no qué hora o
     // día le corresponde: esos datos se comprueban contra el mensaje completo.
@@ -2079,6 +2089,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
           updates.label = a.title.trim()
         }
         if (a.dateISO) updates.date = a.dateISO
+        // «Ponla hoy a las 19:00» con solo la hora: sin día, el iPhone no puede guardarla (y con el de ayer quedaría atrasada).
+        else if (a.time && expectedDate && (!validCivilDate(original.date) || original.date < dateContext.todayISO && expectedDate >= dateContext.todayISO)) updates.date = expectedDate
         if (a.time) updates.time = a.time.padStart(5, '0')
         if (a.priority && ['Alta', 'Media', 'Baja'].includes(a.priority)) updates.priority = a.priority
         if (!Object.keys(updates).length) { reject('empty_update'); continue }

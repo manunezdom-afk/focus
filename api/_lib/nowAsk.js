@@ -92,7 +92,9 @@ export function lapsedOffer(message, history = [], dateContext) {
   const named = [asked, sentence, text].map(part => daysSaid(part, today)).find(days => days.length) || []
   const near = ({ day, month }) => [-1, 0, 1].map(years => `${Number(today.slice(0, 4)) + years}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`)
     .sort((a, b) => Math.abs(Date.parse(a) - Date.parse(today)) - Math.abs(Date.parse(b) - Date.parse(today)))[0]
-  const days = named.length ? named.map(near) : [last.day || (Number.isFinite(last.at) ? buildDateContext(last.at, dateContext.tz).todayISO : today)]
+  // «¿Te pongo una alarma a las 6:15?», escrito en la tarde, es mañana.
+  const written = Number.isFinite(last.at) ? buildDateContext(last.at, dateContext.tz) : null, base = last.day || written?.todayISO || today
+  const days = named.length ? named.map(near) : [written && start <= at(written.currentTime24) ? addCivilDays(base, 1) : base]
   return days.every(day => day < today || day === today && start <= at(dateContext.currentTime24)) ? { text: text.slice(-300), start } : null
 }
 export function lapsedNote(message, body, dateContext, history = []) {

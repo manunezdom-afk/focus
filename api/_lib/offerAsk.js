@@ -30,6 +30,9 @@ export function offered(history = []) {
 /** El ofrecimiento que acaba de aceptar, o null. */
 export const acceptedOffer = (message, history = []) => saysYes(message) ? offered(history) : null
 
+/** Algo que ella le va a mandar a otra persona. */
+const letter = /\b(?:mensaj|salud[oa]|correo|mail|redact|invitaci|felicit|respuesta|whatsapp|carta|nota para)\w*/
+
 /** Un plan en mitad de una charla se arma con las reglas de los planes. */
 const planning = /\b(?:plan|organi[cz]|reparta|repart[oa]|orden[eo])\w*/
 
@@ -37,7 +40,7 @@ const planning = /\b(?:plan|organi[cz]|reparta|repart[oa]|orden[eo])\w*/
 export function offerNote(message, history = []) {
   const offer = acceptedOffer(message, history)
   if (!offer || offer.searches || !offer.makes || !offer.first && planning.test(norm(offer.asked))) return ''
-  return ` Está aceptando lo que TÚ le ofreciste («${offer.text}»): entrégalo AHORA, completo y listo para usar, en userConfirmationText con mode=chat_only. Va solo eso, sin consejos ni recomendaciones aparte; un mensaje para otra persona, como lo escribiría ella y con el día de cada cosa: si es mañana, dice «mañana». No le preguntes de nuevo si lo quiere ni cómo lo prefiere: elige tú lo más razonable con lo que sabes de ella y, al final, dile en media frase que lo puedes cambiar. Si era organizar una salida, propón ese día con horas (cuándo salir, qué hacer allá, cuándo volver) y termina con «¿Te lo agendo?».`
+  return ` Está aceptando lo que TÚ le ofreciste («${offer.text}»): entrégalo AHORA, completo y listo para usar, en userConfirmationText con mode=chat_only. Va solo eso, sin consejos ni recomendaciones aparte${letter.test(norm(offer.asked)) ? ', como lo escribiría ella y con el día de cada cosa: si es mañana, dice «mañana»' : ''}. No le preguntes de nuevo si lo quiere ni cómo lo prefiere: elige tú lo más razonable con lo que sabes de ella y, al final, dile en media frase que lo puedes cambiar. Si era organizar una salida, propón ese día con horas (cuándo salir, qué hacer allá, cuándo volver) y termina con «¿Te lo agendo?».`
 }
 
 /** El encargo que quedaría sin hacer, en palabras que se puedan leer en su lista: «Quieres correr 10 km. ¿Quieres que busque

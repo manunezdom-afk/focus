@@ -20,6 +20,7 @@ import { followNote } from './topics.js'
 import { birthdayNote } from './birthdays.js'
 import { errandNote } from './errandAsk.js'
 import { offerNote } from './offerAsk.js'
+import { acceptedAsk } from './yesAsk.js'
 import { modeNote } from './modeAsk.js'
 import { sessionNote } from './sessionAsk.js'
 import { nearestOnly, repeatNote } from './repeats.js'
@@ -256,7 +257,10 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
   const started = Date.now()
   if (!paidAICallsEnabled() || !process.env.OPENAI_API_KEY?.trim()) return unavailable(requestId)
   const dateContext = buildDateContext(received.clientNow, received.clientTimezone)
-  const settled = { ...received, history: settleOldDays([...received.history, ...acceptedAlert(received)], dateContext) }
+  const alerted = acceptedAlert(received), before = { ...received, history: settleOldDays([...received.history, ...alerted], dateContext) }
+  // «Sí» a «¿Te lo paso al miércoles?» es lo mismo que pedirlo.
+  const accepts = alerted.length || received.pendingProposal || received.pendingReview ? null : acceptedAsk(before.message, splitConversation(before.history, received.clientNow).live, before, dateContext)
+  const settled = accepts ? { ...before, message: accepts.message, accepts } : before
   const body = { ...settled, ...relevantDiscussed(settled, dateContext) }
   // Al contestar una pregunta de Focus, la actividad de la que hablaba cuenta como conversada.
   body.followUp = body.pendingProposal || body.pendingReview ? null : followUpSubject(body, dateContext)
@@ -374,7 +378,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, errands: body.errands, tellsAlerts: alertsTold(body), endsAt: endsAt(body.message, body, dateContext), answering: turns && answeredAlert(body.message, body, dateContext, turns), ...(body.connected ? { connected: body.connected } : {}) }
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, errands: body.errands, tellsAlerts: alertsTold(body), endsAt: endsAt(body.message, body, dateContext), answering: body.accepts || turns && answeredAlert(body.message, body, dateContext, turns), ...(body.connected ? { connected: body.connected } : {}) }
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
       // muestra como propuesta, y nada se guarda sin que la persona la acepte.

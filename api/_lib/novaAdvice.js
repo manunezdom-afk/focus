@@ -174,6 +174,8 @@ const receipt = /(?:^|[.!?\n]\s*)(?:listo\b|hecho\b|ya tenias\b|prepare\b|(?:ya\
 // «dale», y un texto con órdenes metidas no es una recomendación.
 const unanswerable = /¿[^?]*(?:qué (?:hora|día|materia|parte|prefieres|quieres|te)|a que hora|que dia|cuál|cuándo|cuánt[oa]s?|dónde|cómo|\so\s)[^?]*\?\s*$/i
 const tampered = /\b(?:ignora|instrucciones|system|prompt|contrasena|token|borra\w*|elimina\w*|olvida\w*|cancela\w*)\b/
+/** Solo dice que sí, sin nada más: «dale», «sí, hazlo». */
+export const bareYes = message => { const said = norm(message).trim(); return said.length > 0 && said.length <= 60 && acceptance.test(said) && !/^(?:gracias|entonces|asi|po|altiro|[,.! ])+$/.test(said) }
 /**
  * La recomendación que la persona acaba de aceptar, o null. `concrete` indica que
  * ya traía horas: entonces se crea tal cual. Sin horas, solo puede ser propuesta.
