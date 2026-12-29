@@ -117,3 +117,19 @@ test('el nombre largo se guarda entero en las versiones que lo aceptan', () => {
   const answer = { mode: 'chat_with_action', reply: '', actions: [{ type: 'add_event', event: { title, date: MIE, time: '7:00 PM' } }], proposed_actions: [] }
   assert.equal(clientSafeAnswer(answer, { iosBuild: 120 }).actions[0].event.title, title); assert.ok(clientSafeAnswer(answer, {}).actions[0].event.title.length <= 60)
 })
+
+test('«era para el miércoles» mueve lo que acaba de guardar, y no deja otra igual', async () => {
+  const alarm = e('des', 'Despertar', MAN, '8:00 AM', { alarm: true, reminderOffsets: [0] }), text = 'ah sí, era para el miércoles', history = [['user', 'mañana despiértame a las 8'], ['assistant', 'Listo, «Despertar» quedó mañana a las 08:00.']]
+  const again = event('Despertar', MIE, '08:00', text, { alert: 'alarm' })
+  for (const plan of [wirePlan([again]), wirePlan([again, erase('des', text)])]) {
+    const out = await talk(text, plan, { events: [alarm], history, alarms: true })
+    assert.deepEqual(all(out).map(action => [action.type, action.id, action.updates.date]), [['edit_event', 'des', MIE]])
+  }
+  // Sin decir que era para otro día, es una nueva.
+  const more = await talk('y despiértame el miércoles a las 8 también', wirePlan([event('Despertar', MIE, '08:00', 'y despiértame el miércoles a las 8 también', { alert: 'alarm' })]), { events: [alarm], history, alarms: true })
+  assert.deepEqual(all(more).map(action => action.type), ['add_event'])
+})
+
+test('«déjalos», «ponlos», «córrelos»: también es cambiar', () => {
+  for (const text of ['pagar la luz y leer el contrato déjalos mañana tipo 6', 'ponlos a las 5', 'córrelos para el jueves']) assert.equal(hasExplicitEditIntent(text), true, text)
+})

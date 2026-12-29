@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ask } from './helpers/novaPerfect.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
-import { MARKS_EVENTS, clearlyDone, doneEvent, stillThere, tellsDone } from '../api/_lib/doneAsk.js'
+import { MARKS_EVENTS, alsoDone, clearlyDone, doneEvent, doneNote, goingToDo, missedEvents, plainly, recalledEvents, recalledFor, stillThere, tellsDone, undoneEvents, withoutFalseDone } from '../api/_lib/doneAsk.js'
 import { draftsFromLabels } from '../api/_lib/novaPendingReview.js'
 import { nowNote } from '../api/_lib/nowAsk.js'
 import { acceptedAsk } from '../api/_lib/yesAsk.js'
@@ -95,6 +95,101 @@ test('de lo que se repite, un «sí» quita solo la de ese día', async () => {
   assert.equal(acceptedAsk('sí', said(offer(today)), { events: pill }, context).message, 'sí. Quita solo la de hoy para que no te avise: «Tomar la pastilla».')
 })
 
+const marks = out => out.actions.map(({ type, id, done }) => [type, id, done])
+const wasTrash = { id: 'basura', title: 'Sacar la basura', date: HOY, time: '8:00 PM' }, receipt = [['user', 'ya saqué la basura'], ['assistant', 'Completé «Sacar la basura».']]
+
+test('«al final no la saqué» la deja otra vez pendiente, diga lo que diga la IA', async () => {
+  for (const text of ['no, al final no la saqué', 'me equivoqué, todavía no', 'desmárcala', 'déjala pendiente', 'al final no saqué la basura', 'no la he sacado']) {
+    const again = wireAction({ type: 'create_task', title: 'Sacar la basura', sourceText: text })
+    for (const plan of [wirePlan([], { mode: 'chat_only', userConfirmationText: 'Entendido, la dejo pendiente.' }), wirePlan([again])]) {
+      assert.deepEqual(marks(await talk(text, plan, { doneEvents: [wasTrash], history: receipt })), [['complete_event', 'basura', false]], text)
+    }
+  }
+  // La tarea del mismo nombre también vuelve, y lo demás del mensaje se hace igual.
+  const task = { ...t('tb', 'Sacar la basura'), done: true }, bread = wireAction({ type: 'create_task', title: 'Comprar pan', sourceText: 'anota comprar pan' })
+  assert.deepEqual(marks(await talk('no, al final no la saqué', wirePlan([did('no la saqué', { targetTaskId: 'tb' }, { done: false })]), { doneEvents: [wasTrash], tasks: [task], history: receipt })), [['complete_task', 'tb', false], ['complete_event', 'basura', false]])
+  const more = await talk('al final no saqué la basura, y anota comprar pan', wirePlan([bread]), { doneEvents: [wasTrash], history: receipt })
+  assert.deepEqual(more.actions.map(action => [action.type, action.id || action.task.label]), [['complete_event', 'basura'], ['add_task', 'Comprar pan']])
+  // Una app anterior no manda lo hecho.
+  assert.deepEqual(all(await talk('no, al final no la saqué', wirePlan([], { mode: 'chat_only', userConfirmationText: 'Entendido.' }), { history: receipt, iosBuild: MARKS_EVENTS - 1 })), [])
+})
+
+test('qué vuelve a quedar pendiente, y qué no', () => {
+  const back = (message, { doneEvents = [wasTrash], events = [], history = receipt } = {}) => undoneEvents(message, { history: said(history), doneEvents, events, context }).map(event => event.id)
+  for (const text of ['no me sirve el lunes', 'no', 'gracias', '¿no la saqué?', 'al final no la saqué, avísame a las 10', 'no puede venir Ana', 'no fui al banco pero compré el pan ayer con mi hermana y después pasamos a ver una película']) assert.deepEqual(back(text), [], text)
+  const pills = [{ id: 'ayer', title: 'Tomar la pastilla', date: '2026-12-27', time: '9:00 PM' }], today = { ...pills[0], id: 'hoy', date: HOY }
+  // La de hoy sigue ahí: «todavía no» no reabre la de ayer.
+  assert.deepEqual(back('todavía no me tomo la pastilla', { doneEvents: pills, events: pill, history: [] }), [])
+  assert.deepEqual(back('ayer no me tomé la pastilla', { doneEvents: pills, events: pill, history: [] }), ['ayer'])
+  assert.deepEqual(back('al final no me la tomé', { doneEvents: [...pills, today], events: [pill[1]], history: [['assistant', 'Completé «Tomar la pastilla».']] }), ['hoy'])
+  // Completó dos: con «ninguna» vuelven las dos; con «no la hice» no se sabe cuál.
+  const two = { doneEvents: [wasTrash, today], history: [['assistant', 'Listo. Hice 2 cambios.\n\n• Completé «Sacar la basura».\n• Completé «Tomar la pastilla».']] }
+  assert.deepEqual(back('al final no hice ninguna', two).sort(), ['basura', 'hoy']); assert.deepEqual(back('al final no la hice', two), []); assert.deepEqual(back('al final no la saqué', two), ['basura'])
+})
+
+test('«no alcancé, déjalo para mañana»: lo ya marcado se mueve, no se crea otro', async () => {
+  const wasBank = { id: 'banco', title: 'Llamar al banco', date: HOY, time: '5:30 PM' }, called = [['user', 'listo, llamé al banco'], ['assistant', 'Completé «Llamar al banco».']]
+  const move = async (text, action, extra = {}) => { const out = await talk(text, wirePlan([wireAction({ sourceText: text, ...action })]), { doneEvents: [wasTrash, wasBank], history: called, ...extra }); return all(out).map(({ type, id, updates }) => [type, id, updates]) }
+  // La IA lo busca en las tareas, lo crea otra vez o ya lo reconoce.
+  for (const action of [{ type: 'edit_task', title: 'Llamar al banco', dateISO: MAN }, { type: 'create_reminder', title: 'Llamar al banco', dateISO: MAN }, { type: 'edit_event', title: '', targetEventId: 'banco', dateISO: MAN }]) {
+    assert.deepEqual(await move('no, al final no alcancé a llamar, déjalo para mañana', action), [['edit_event', 'banco', { date: MAN }]], action.type)
+  }
+  assert.deepEqual(await move('mentira, no pude llamar al banco. pásalo para mañana a las 11', { type: 'create_task', title: 'Llamar al banco', dateISO: MAN, time: '11:00' }), [['edit_event', 'banco', { time: '11:00 AM', date: MAN }]])
+  // A las 17:05, «a las 10» es a las 10 de la noche, aunque la IA lea mañana en la mañana. Y suena a esa hora, no antes.
+  assert.deepEqual(await move('al final no saqué la basura, avísame a las 10', { type: 'create_reminder', title: 'Sacar la basura', dateISO: MAN, time: '10:00' }), [['edit_event', 'basura', { time: '10:00 PM' }]])
+})
+
+test('para cuándo lo quiere, y qué de lo hecho vuelve a la vista', () => {
+  const to = (message, extra = {}) => { const { dateISO, time } = recalledFor(wasTrash, message, { context: { ...context, ...extra.at }, ...extra }); return [dateISO, time] }
+  assert.deepEqual(to('avísame a las 10', { time: '10:00', dateISO: MAN }), [HOY, '22:00']); assert.deepEqual(to('avísame a las 6'), [HOY, '18:00'])
+  assert.deepEqual(to('déjalo para mañana'), [MAN, null]); assert.deepEqual(to('mañana a las 11', { time: '11:00' }), [MAN, '11:00']); assert.deepEqual(to('mañana a las 9'), [MAN, '21:00']); assert.deepEqual(to('mañana a las 9 de la mañana'), [MAN, '09:00'])
+  // Ya no queda esa hora hoy.
+  assert.deepEqual(to('avísame a las 10', { at: { currentTime24: '23:10' }, time: '10:00' }), [MAN, '10:00'])
+  const back = (message, { doneEvents = [wasTrash], events = [], history = [] } = {}) => recalledEvents(message, { history: said(history), doneEvents, events, context }).map(event => event.id)
+  for (const text of ['al final no saqué la basura, avísame a las 10', 'no alcancé a sacar la basura, lo hago mañana', 'borra la basura de hoy', 'cambia la basura para mañana']) assert.deepEqual(back(text), ['basura'], text)
+  for (const text of ['recuérdame sacar la basura mañana a las 8', '¿ya saqué la basura?', 'ya saqué la basura', 'al final no saqué la basura', 'borra la reunión', 'mueve el dentista al jueves']) assert.deepEqual(back(text), [], text)
+  assert.deepEqual(back('bórrala', { history: receipt }), ['basura']); assert.deepEqual(back('no, bórrala', { history: [['assistant', 'Listo, «Cena» quedó hoy a las 21:00.']] }), [])
+  // Si le queda otra con ese nombre, se habla de esa, salvo que diga que no la hizo o nombre la de hoy.
+  const yoga = { id: 'y', title: 'Yoga', date: HOY, time: '7:00 AM' }
+  assert.deepEqual(back('mueve yoga al jueves', { doneEvents: [yoga], events: gym }), []); assert.deepEqual(back('al final no fui a yoga, pásalo para mañana', { doneEvents: [yoga], events: gym }), ['y']); assert.deepEqual(back('borra la yoga de hoy', { doneEvents: [yoga], events: gym }), ['y'])
+})
+
+test('contarlo dos veces no marca la de mañana', async () => {
+  const text = 'ya me tomé la pastilla', done = [{ id: 'pas1', title: 'Tomar la pastilla', date: HOY, time: '9:00 PM' }]
+  for (const plan of [wirePlan([did(text, { targetEventId: 'pas2' })]), wirePlan([], { mode: 'chat_only', userConfirmationText: '¡Bien hecho!' })]) {
+    const out = await talk(text, plan, { events: [pill[1]], doneEvents: done })
+    assert.deepEqual(all(out), []); assert.equal(told(out), '¡Bien! Ya habías completado «Tomar la pastilla».')
+  }
+  assert.deepEqual(marks(await talk('ya me tomé la pastilla de mañana', wirePlan([did('ya me tomé la pastilla de mañana', { targetEventId: 'pas2' })]), { events: [pill[1]], doneEvents: done })), [['complete_event', 'pas2', true]])
+})
+
+test('la tarea y su aviso son la misma cosa', async () => {
+  const text = 'listo ya llamé al banco', call = t('tarea', 'Llamar al banco'), plan = wirePlan([did(text, { targetTaskId: 'tarea' })])
+  assert.deepEqual(marks(await talk(text, plan, { events: [bank], tasks: [call] })), [['complete_task', 'tarea', true], ['complete_event', 'banco', true]])
+  // Una app anterior la deja sonando: se dice, y se ofrece quitarla.
+  const old = await talk(text, plan, { events: [bank], tasks: [call], iosBuild: MARKS_EVENTS - 1 })
+  assert.deepEqual(marks(old), [['complete_task', 'tarea', true]]); assert.equal(old.follow_up_question, '¡Bien! «Llamar al banco» sigue en tu agenda hoy a las 17:30. ¿Lo quito para que no te avise?')
+  const past = await talk(text, plan, { events: [{ ...bank, time: '4:00 PM' }], tasks: [call], iosBuild: MARKS_EVENTS - 1 })
+  assert.deepEqual(marks(past), [['complete_task', 'tarea', true]]); assert.doesNotMatch(past.follow_up_question || '', /sigue en tu agenda/)
+  // Sin nada con ese nombre en la agenda, solo la tarea.
+  assert.deepEqual(marks(await talk(text, plan, { events: [trash], tasks: [call] })), [['complete_task', 'tarea', true]])
+})
+
+test('lo ya hecho se le cuenta a la IA solo si el mensaje va de eso', () => {
+  const done = [wasTrash, { id: 'y', title: 'Yoga', date: HOY, time: '7:00 AM' }]
+  for (const text of ['¿ya saqué la basura?', 'borra la basura', 'ya saqué la basura']) assert.match(doneNote(text, done, context), /YA LO HIZO.*«Sacar la basura» \(hoy a las 20:00\)\. ¿Lo hizo\? Sí/, text)
+  for (const text of ['¿qué hice hoy?', '¿qué me falta para hoy?', '¿cómo voy hoy?', '¿cuántas cosas completé?']) assert.match(doneNote(text, done, context), /«Sacar la basura».*«Yoga» \(hoy a las 07:00\)/, text)
+  for (const text of ['agéndame yoga mañana a las 7', 'dentista el jueves a las 5', 'gracias', '¿qué tiempo hace?']) assert.equal(doneNote(text, done, context), '', text)
+  assert.equal(doneNote('¿qué hice hoy?', [], context), '')
+})
+
+test('«déjala como estaba» vuelve al día de antes, también si era de otro mes', async () => {
+  const dentist = e('den', 'Dentista', '2027-01-18', '10:00 AM'), text = 'no, déjala como estaba'
+  const out = await talk(text, wirePlan([wireAction({ type: 'edit_event', title: '', targetEventId: 'den', sourceText: text })]), { events: [dentist], discussedEventIds: ['den'],
+    history: [['user', 'mueve el dentista al 18'], ['assistant', 'Actualicé «Dentista»: el lunes 18 de enero a las 10:00 (antes, el lunes 11 de enero a las 10:00).']] })
+  assert.deepEqual(all(out).map(action => action.updates.date), ['2027-01-11'])
+})
+
 test('contestarle «listo» a su aviso también la marca, y una propuesta puede traerla', () => {
   const body = { events: [trash], tasks: [], alerts: { on: true, last: { id: 'basura', title: 'Sacar la basura', text: 'Es hora de sacar la basura.', minutesAgo: 2 } }, clientNow }
   const note = (text, title) => nowNote(text, title ? { ...body, events: [{ ...trash, title }], alerts: { on: true, last: { ...body.alerts.last, title } } } : body, { ...context, currentTime24: '20:02' }, [])
@@ -103,4 +198,119 @@ test('contestarle «listo» a su aviso también la marca, y una propuesta puede 
   // «Ya llegué» a una reunión es que empieza; a «Llegar al aeropuerto», que lo cumplió.
   assert.doesNotMatch(note('ya llegué', 'Reunión con Ana'), /complete_task/); assert.match(note('ya llegué', 'Llegar al aeropuerto'), /complete_task/)
   assert.deepEqual(draftsFromLabels(['Completar: Sacar la basura', 'Completar: Pagar la luz'], { events: [trash], tasks: [light], today: HOY }), [{ type: 'complete_event', id: 'basura', done: true }, { type: 'complete_task', id: 'luz', done: true }])
+})
+
+test('lo que cuenta se separa de lo que pregunta', () => {
+  for (const [text, want] of [['ya regué las plantas y lo del banco listo, ¿qué me falta hacer hoy?', true], ['¿qué hice hoy? ya fui a yoga', true], ['¿ya saqué la basura?', false], ['ya saqué la basura, ¿cierto?', false], ['ya la saqué, no?', false]]) assert.equal(tellsDone(plainly(text)), want, text)
+})
+
+test('si dio varias por hechas se marcan todas, y solo esas', () => {
+  const items = [e('plantas', 'Regar las plantas', HOY, '7:00 PM'), bank, e('cena', 'Cena con Leo', HOY, '9:30 PM'), t('tarea', 'Llamar al banco'), light, t('informe', 'Terminar el informe')]
+  const which = text => alsoDone(text, { items, context }).map(item => item.id)
+  for (const [text, want] of [['ya regué las plantas y lo del banco listo', ['plantas', 'banco', 'tarea']], ['listo, pagué la luz y regué las plantas', ['plantas', 'luz']], ['ya llamé al banco, la luz pagada', ['banco', 'tarea', 'luz']], ['ya terminé el informe', ['informe']],
+    ['ya fui a yoga, necesito el informe listo', []], ['ya regué las plantas, me falta el banco', ['plantas']], ['ya vi lo del banco', []], ['ya hablé con Leo de la cena', []], ['ya llamé al banco, recuérdame que pague la luz', ['banco', 'tarea']]]) assert.deepEqual(which(text), want, text)
+})
+
+test('la IA contesta sin marcar nada, o marca una de dos: se marcan igual, y contesta lo que le preguntaron', async () => {
+  const text = 'ya regué las plantas y lo del banco listo, ¿qué me falta hacer hoy?', events = [e('plantas', 'Regar las plantas', HOY, '7:00 PM'), bank], tasks = [t('tarea', 'Llamar al banco'), light], falta = 'Hoy te falta pagar la luz.'
+  for (const plan of [wirePlan([], { mode: 'chat_only', userConfirmationText: falta }), wirePlan([did('lo del banco listo', { targetTaskId: 'tarea' })], { userConfirmationText: falta })]) {
+    const out = await talk(text, plan, { events, tasks })
+    assert.deepEqual(marks(out).map(([, id]) => id).sort(), ['banco', 'plantas', 'tarea']); assert.equal(out.proposed_actions.length, 0); assert.match(told(out), /pagar la luz/)
+  }
+})
+
+test('«me la tomo a las 9» no la da por tomada, y lo que ya avisa a esa hora no obliga a confirmar lo demás', async () => {
+  const text = 'ya, la pastilla me la tomo a las 9', trashDone = { doneEvents: [wasTrash], history: [['user', 'La basura ya la saqué, la pastilla todavía no'], ['assistant', 'Completé «Sacar la basura».']] }
+  const later = await talk(text, wirePlan([wireAction({ type: 'edit_event', title: '', targetEventId: 'pas1', sourceText: text, time: '21:00', alert: 'notification' })]), { events: pill, ...trashDone })
+  assert.deepEqual(all(later), []); assert.match(told(later), /21:00/)
+  const both = 'La basura ya la saqué, la pastilla todavía no. Avísame a las 9 porfa'
+  for (const rest of [{ time: '21:00' }, { reminderOffsetMinutes: 0 }, { alert: 'notification' }, { time: '21:00', alert: 'notification' }]) {
+    const out = await talk(both, wirePlan([did('La basura ya la saqué', { targetEventId: 'basura' }), wireAction({ type: 'edit_event', title: '', targetEventId: 'pas1', sourceText: 'Avísame a las 9 porfa', ...rest })]), { events: [trash, ...pill] })
+    assert.deepEqual(out.actions.map(action => [action.type, action.id]), [['complete_event', 'basura']], JSON.stringify(rest)); assert.equal(out.proposed_actions.length, 0); assert.match(out.follow_up_question, /Te aviso .*a las 21:00/)
+  }
+})
+
+test('«todavía no me la tomo, avísame a las 9», y estaba marcada: vuelve a estar pendiente', async () => {
+  const done = [{ id: 'pas1', title: 'Tomar la pastilla', date: HOY, time: '9:00 PM' }], history = [['user', 'ya me tomé la pastilla'], ['assistant', 'Completé «Tomar la pastilla».']]
+  for (const text of ['pero todavía no me la tomo po, era a las 9 avísame nomás', 'ya bueno avísame a las 9 entonces, todavía no me la tomo']) {
+    const out = await talk(text, wirePlan([wireAction({ type: 'create_reminder', title: 'Tomar la pastilla', sourceText: text, dateISO: HOY, time: '21:00', alert: 'notification' })]), { events: [pill[1]], doneEvents: done, history })
+    assert.deepEqual(marks(out), [['complete_event', 'pas1', false]], text)
+  }
+})
+
+test('«quedó hecho el de hoy, y mañana mando el otro»: habla de lo que ya está así', async () => {
+  const mail = { events: [e('manana', 'Mandar el correo a Diego', MAN, '10:00 AM')], tasks: [t('tarea', 'Mandar el correo a Diego')], doneEvents: [{ id: 'hoy', title: 'Mandar el correo a Diego', date: HOY, time: '4:00 PM' }] }
+  const text = 'ah ya entonces quedó hecho el de hoy a las 4, y mañana mando el otro a las 10 po'
+  const again = wireAction({ type: 'create_event', title: 'Mandar el correo a Diego', sourceText: 'mañana mando el otro a las 10', dateISO: MAN, time: '10:00' })
+  for (const plan of [wirePlan([did('quedó hecho el de hoy a las 4', { targetTaskId: 'tarea' })]), wirePlan([again]), wirePlan([did('quedó hecho el de hoy a las 4', { targetTaskId: 'tarea' }), again])]) assert.deepEqual(all(await talk(text, plan, mail)), [])
+  // «Otra a las 9» sí suma una.
+  const more = await talk('agéndame otra pastilla mañana a las 9 de la noche', wirePlan([wireAction({ type: 'create_event', title: 'Tomar la pastilla', sourceText: 'agéndame otra pastilla mañana a las 9 de la noche', dateISO: MAN, time: '21:00' })]), { events: [pill[1]] })
+  assert.deepEqual(all(more).map(action => action.type), ['add_event'])
+})
+
+test('lo de esta mañana que no hizo, para mañana: es el mismo, con su hora', async () => {
+  const yoga = e('yoga', 'Yoga', HOY, '7:00 AM', { endTime: '8:00 AM' }), text = 'ah verdad, el yoga de la mañana no lo hice, déjalo pa mañana también?'
+  assert.deepEqual(missedEvents(text, { events: [yoga, trash], context }).map(event => event.id), ['yoga'])
+  for (const other of ['el yoga de la mañana estuvo bueno', 'agéndame yoga mañana a las 7', 'todavía no saco la basura']) assert.deepEqual(missedEvents(other, { events: [yoga, trash], context }), [], other)
+  const out = await talk(text, wirePlan([wireAction({ type: 'create_event', title: 'Yoga', sourceText: text, dateISO: MAN, time: null })]), { events: [yoga, trash] })
+  assert.deepEqual(all(out).map(action => [action.type, action.id, action.updates]), [['edit_event', 'yoga', { date: MAN }]])
+})
+
+test('lo que va a hacer, y ya está anotado, no se da por hecho ni se anota otra vez', async () => {
+  const yoga = e('yoga', 'Yoga', HOY, '9:00 PM'), plants = e('plantas', 'Regar las plantas', HOY, '7:00 PM'), dinner = e('cena', 'Hacer la cena', HOY, '9:00 PM')
+  for (const [text, item, want] of [['ya, saco la basura altiro y después me tomo la pastilla a las 9', trash, true], ['ya, saco la basura altiro y después me tomo la pastilla a las 9', pill[0], true], ['voy a yoga', yoga, true], ['voy a sacar la basura', trash, true], ['ahora pago la luz', light, true], ['riego las plantas y listo', plants, true], ['ahora hago la cena', dinner, true], ['sacaré la basura en un rato', trash, true],
+    // Otra hora, otro día, un pedido o algo que ya pasó: no es de aquí.
+    ['saco la basura a las 10', trash, false], ['mañana saco la basura', trash, false], ['ya saqué la basura', trash, false], ['no saco la basura hoy', trash, false], ['recuérdame que saco la basura', trash, false], ['me tomo la pastilla a las 8', pill[0], false], ['el yoga estuvo bueno', yoga, false]]) assert.equal(goingToDo(text, item, { context }), want, text)
+  const text = 'ya, saco la basura altiro y después me tomo la pastilla a las 9', act = (type, sourceText, rest) => wireAction({ type, title: '', sourceText, targetEventId: null, targetTaskId: null, ...rest })
+  for (const plan of [[did('saco la basura altiro', { targetEventId: 'basura' }), act('edit_event', 'me tomo la pastilla a las 9', { targetEventId: 'pas1', time: '21:00' })], [act('edit_event', 'saco la basura altiro', { targetEventId: 'basura', time: '20:12' })], [act('create_event', 'saco la basura altiro', { title: 'Sacar la basura', dateISO: HOY, time: '20:12' })], [act('create_task', 'saco la basura altiro', { title: 'Sacar la basura', dateISO: HOY })]]) {
+    const out = await talk(text, wirePlan(plan), { events: [trash, ...pill], clientNow: Date.parse('2026-12-28T20:12:00-03:00') })
+    assert.deepEqual(all(out), [], JSON.stringify(plan[0].type)); assert.equal(out.mode, 'chat_only'); assert.doesNotMatch(told(out), /No encontré|quedó hech/)
+  }
+  // La IA completó otra cosa: tampoco vale.
+  const two = await talk('voy a sacar la basura y pago la luz altiro', wirePlan([did('pago la luz altiro', { targetTaskId: 'luz' })]), { events: [trash], tasks: [light] })
+  assert.deepEqual(all(two), [])
+})
+
+test('no dice «hecha» si no lo está', () => {
+  const items = [trash, light], ready = [{ id: 'y', title: 'Yoga', date: HOY }]
+  assert.equal(withoutFalseDone('Basura marcada como hecha. Te aviso a las 21:00.', { items, ready }), 'Te aviso a las 21:00.')
+  for (const text of ['Yoga quedó hecho hoy.', 'Cuando la basura esté lista, dime.', '¿Marco la basura como hecha?', 'Te falta pagar la luz.', '']) assert.equal(withoutFalseDone(text, { items, ready }), text, text)
+})
+
+test('lo que ya está hoy en la agenda, o entre sus tareas, no se anota dos veces', async () => {
+  const again = source => wirePlan([wireAction({ type: 'create_task', title: 'Sacar la basura', sourceText: source, dateISO: HOY })])
+  assert.deepEqual(all(await talk('tengo que sacar la basura hoy', again('tengo que sacar la basura hoy'), { events: [trash] })), [])
+  assert.deepEqual(all(await talk('ya, aplícala no más', again('ya, aplícala no más'), { tasks: [t('basura', 'Sacar la basura', HOY)], history: [['user', 'saco la basura igual'], ['assistant', 'Tarea «Sacar la basura» agregada.']] })), [])
+  // Si la pide como tarea, va.
+  assert.deepEqual(all(await talk('anota sacar la basura como tarea hoy', again('anota sacar la basura como tarea hoy'), { events: [trash] })).map(action => action.type), ['add_task'])
+  // Sin nombre y apuntando a una que ya está: cambia esa.
+  const moved = await talk('deja pagar la luz para mañana', wirePlan([wireAction({ type: 'create_task', title: '', sourceText: 'deja pagar la luz para mañana', targetTaskId: 'luz', dateISO: MAN })]), { tasks: [light] })
+  assert.deepEqual(all(moved).map(action => [action.type, action.id, action.updates.date]), [['edit_task', 'luz', MAN]])
+})
+
+test('«avísame más ratito… a las 9 y media» corre la de hoy, y la de todos los días sigue igual', async () => {
+  const at = clock => ({ clientNow: Date.parse(`2026-12-28T${clock}:00-03:00`) }), text = 'a las 9 y media porfa'
+  const history = [['user', 'todavía no me tomo la pastilla, avísame más ratito porfa'], ['assistant', '¿A qué hora quieres que te avise para tomar la pastilla?']]
+  const again = wirePlan([wireAction({ type: 'create_reminder', title: 'Tomar la pastilla', sourceText: text, dateISO: MAN, time: '09:30' })])
+  const out = await talk(text, again, { events: pill, history, ...at('20:10') })
+  assert.deepEqual(all(out).map(action => [action.type, action.id, action.updates.time, action.scope]), [['edit_event', 'pas1', '9:30 PM', undefined]])
+  // Lo mismo si la IA lo escribe como un cambio de aviso.
+  for (const extra of [{ reminderOffsetMinutes: 30 }, { alert: 'notification' }]) {
+    const said = 'avísame a las 9 y media de la pastilla', edit = wirePlan([wireAction({ type: 'edit_event', title: '', sourceText: said, targetEventId: 'pas1', dateISO: null, time: null, ...extra })])
+    assert.deepEqual(all(await talk(said, edit, { events: pill, ...at('20:10') })).map(action => [action.updates.time, action.updates.reminderOffsets, action.scope]), [['9:30 PM', [0], undefined]])
+  }
+  // «Todos los días» sí es de todos los días.
+  const ever = 'la pastilla pásala a las 10 todos los días', daily = await talk(ever, wirePlan([wireAction({ type: 'edit_event', title: '', sourceText: ever, targetEventId: 'pas1', dateISO: null, time: '22:00' })]), { events: pill, ...at('20:10') })
+  assert.deepEqual(all(daily).map(action => [action.updates.time, action.scope]), [['10:00 PM', 'series']])
+  // Antes de la hora es un aviso, y una cita no se corre por pedir que le avisen.
+  const early = 'avísame a las 8 y media de la pastilla', soon = await talk(early, wirePlan([wireAction({ type: 'create_reminder', title: 'Tomar la pastilla', sourceText: early, dateISO: HOY, time: '20:30' })]), { events: pill, ...at('20:10') })
+  assert.deepEqual(all(soon).map(action => [action.type, action.updates.time, action.updates.reminderOffsets]), [['edit_event', undefined, [30]]])
+})
+
+test('la tarea y su actividad se completan una sola vez, aunque la IA lo escriba dos', async () => {
+  const text = 'ya regué las plantas y lo del banco listo, qué me falta hacer hoy?', bank = e('banco', 'Llamar al banco', HOY, '5:30 PM'), plants = e('plantas', 'Regar las plantas', HOY, '7:00 PM')
+  const twice = [did('lo del banco listo', { targetTaskId: 't-banco' }), did('lo del banco listo', { targetTaskId: 't-banco' })]
+  const out = await talk(text, wirePlan(twice, { userConfirmationText: 'Hoy te falta pagar la luz.' }), { events: [bank, plants], tasks: [light, t('t-banco', 'Llamar al banco', HOY)], clientNow: Date.parse('2026-12-28T20:05:00-03:00') })
+  assert.deepEqual(all(out).map(action => `${action.type} ${action.id}`).sort(), ['complete_event banco', 'complete_event plantas', 'complete_task t-banco'])
+  assert.match(out.follow_up_question, /pagar la luz/)
 })

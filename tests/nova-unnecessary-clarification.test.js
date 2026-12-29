@@ -28,6 +28,8 @@ test('explicit spoken, punctuated and 24h clocks are equivalent without erasing 
     assert.equal(out.actions[0].event.reminderOffsets, undefined)
   }
   assert.equal(explicitClockEvidence('fútbol a las nueve'), null)
+  // «A las 9 y media de la noche» también dice de cuál de las dos habla.
+  for (const [message, clock] of [['a las 9 y media de la noche', '21:30'], ['a las nueve y media de la mañana', '09:30'], ['como a las 7 y cuarto de la tarde', '19:15'], ['a las 9 y media', null], ['de 9 a 10 y media de la noche', null], ['de 4 y media a 5 y media pm', null], ['las 20 y media', null]]) assert.equal(explicitClockEvidence(message), clock, message)
 })
 
 test('a redundant provider paraphrase is rejected, never replaced with fake success', () => {

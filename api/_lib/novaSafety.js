@@ -82,6 +82,8 @@ export function sanitizeNovaRequest(raw) {
       id: text(t.id, 64), label: text(t.label, 120), done: t.done === true,
       date: text(t.date, 10), time: text(t.time, 20), priority: text(t.priority, 12), category: text(t.category, 20),
     })),
+    // Lo que ya dio por hecho, de ayer en adelante (build 121 en adelante): va aparte de la agenda.
+    doneEvents: list(raw.doneEvents, 12).filter(e => e && text(e.id, 64) && text(e.title, 120) && /^\d{4}-\d{2}-\d{2}$/.test(String(e.date))).map(e => ({ id: text(e.id, 64), title: text(e.title, 120), date: e.date, time: text(e.time, 20) })),
     userMemories: list(raw.userMemories, 30).map(m => text(m, 200)).filter(Boolean),
     memories: list(raw.memories, 20).filter(m => m && typeof m.content === 'string')
       .map(m => ({ key: text(m.key, 80), content: text(m.content, 200) })),

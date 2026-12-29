@@ -1,0 +1,95 @@
+// Pasada la medianoche y antes de dormir, «mañana» es el día que viene al despertar, que por calendario ya empezó. A las 00:40,
+// «mañana despiértame a las 8» quedaba para el día subsiguiente: la alarma no sonaba cuando la persona la esperaba.
+import { addCivilDays, buildDateContext } from './dateContext.js'
+import { names } from './doneAsk.js'
+
+const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const NAMES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
+const weekday = iso => NAMES[new Date(`${iso}T12:00:00Z`).getUTCDay()]
+const days = 'domingo|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado'
+const isLate = context => /^0[0-4]:/.test(context?.currentTime24 || '')
+// «En la mañana», «cada mañana», «a media mañana» y «hasta mañana» no son un día.
+const TOMORROW = new RegExp(`(?<![\\wáéíóúñ])(?<!(?:\\bla|\\buna|\\bcada|\\bmedia|\\bbuena|\\bhasta|\\bvemos|\\btoda) )(pasado )?ma[nñ]ana(?![\\wáéíóúñ])( +(?:mismo +)?(?:(?:el +)?(${days})(?: +(\\d{1,2})\\b)?|(?:el +)?(\\d{1,2})(?! *(?::|\\.\\d|[ap]\\.? ?m|hrs?\\b|horas?\\b|y (?:media|cuarto)|de la |\\d))))?`, 'gi')
+// «El martes a las 10», cuando el martes acaba de empezar. «Los martes», «el martes 5» o «el próximo martes» dicen otra cosa.
+const THIS_DAY = new RegExp(`(?<![\\wáéíóúñ])(?<!(?:pr[oó]ximo|otro|siguiente|cada) )(?:(para|pa) )?(?:el|este) (${days})(?![\\wáéíóúñ])(?! *(?:\\d|,? *(?:y|o|e|al?) +(?:el +)?(?:${days})|que viene|pr[oó]xim|siguiente|subsiguiente|de la (?:otra|pr[oó]xima|semana)))`, 'gi')
+
+/** Lo mismo que escribió, con el día de calendario del que habla. */
+function byCalendar(text, today, { keeps = () => false } = {}) {
+  let changed = false, tomorrow = false
+  const swap = (word) => { changed = true; return word }
+  const out = String(text).replace(TOMORROW, (whole, after, tail = '', name, dated, number, at, all) => {
+    const far = after ? 2 : 1, real = addCivilDays(today, far - 1), said = addCivilDays(today, far), day = Number(dated || number)
+    // «Mañana miércoles», «mañana 30»: dijo cuál es.
+    if (name ? norm(name) !== norm(weekday(real)) : number && day === Number(said.slice(8))) return whole
+    if (keeps(String(all).slice(0, at), said)) return whole
+    tomorrow = true
+    // «Pasado mañana» va con su nombre: «mañana» a esta hora es justo lo que se confunde.
+    return swap(after ? name || number ? tail.trim() : `el ${weekday(real)}` : `hoy${tail}`)
+  })
+  return { text: out.replace(THIS_DAY, (whole, to, name) => norm(name) === norm(weekday(today)) ? swap(`${to ? `${to} ` : ''}hoy`) : whole), changed, tomorrow }
+}
+/** «Quedó mañana a las 8:00», «mañana miércoles 30»: Focus habla del día siguiente del calendario. «Hablamos mañana» no dice cuál. */
+const meansNext = (text, { tomorrow }, isToday = () => false) => String(text || '').split(/(?<=[.!?])\s+|\n/).some(part => [...part.matchAll(TOMORROW)].some(([, after, , name, dated, number]) => {
+  if (after) return false
+  if (name || number) return name ? norm(name) === norm(weekday(tomorrow)) : Number(dated || number) === Number(tomorrow.slice(8))
+  const hours = [...part.matchAll(/\b(\d{1,2}):(\d{2})\b/g)].map(([, hour, minute]) => `${hour.padStart(2, '0')}:${minute}`)
+  return (hours.length > 0 || /«/.test(part)) && !(hours.length && hours.every(isToday))
+}))
+
+/** Lo que escribió otra noche, o hace un rato, leído igual que cuando lo escribió. */
+export function asSaidAtNight(history = [], tz) {
+  // Desde que esa noche Focus dice «mañana» por el día siguiente del calendario, los dos hablan de ese.
+  let agreed = null
+  return history.map((item, index) => {
+    if (!Number.isFinite(item?.at) || typeof item.content !== 'string') return item
+    const then = buildDateContext(item.at, tz)
+    if (!isLate(then)) return item
+    if (item.role !== 'user') { if (meansNext(item.content, then)) agreed = then.todayISO; return item }
+    const end = history.findIndex((other, at) => at > index && other?.role === 'user'), answer = history.slice(index + 1, end < 0 ? undefined : end)
+    if (agreed === then.todayISO || answer.some(other => other?.role === 'assistant' && meansNext(other.content, then))) return item
+    const { text, changed } = byCalendar(item.content, then.todayISO)
+    return changed ? { ...item, content: text } : item
+  })
+}
+
+/** El mensaje de ahora, si es de madrugada y habla de «mañana». `null`: se lee como está. */
+export function beforeSleeping({ message, history = [], events = [], tasks = [] }, context) {
+  if (!isLate(context)) return null
+  const today = context.todayISO, now = context.currentTime24
+  const at = item => { const [, hour, minute, half] = /^(\d{1,2}):(\d{2})\s*([AP]M)?/i.exec(String(item?.time || '').trim()) || []; return hour === undefined ? null : `${String(Number(hour) % 12 + (half ? /p/i.test(half) ? 12 : 0 : Number(hour) >= 12 ? 12 : 0)).padStart(2, '0')}:${minute}` }
+  // Ya sonó su despertador: ya durmió.
+  if (events.some(event => event?.date === today && at(event) !== null && at(event) <= now && (event.alarm || /^(?:despert|levant)/.test(norm(event.title))))) return null
+  const tonight = history.filter(item => Number.isFinite(item?.at) && buildDateContext(item.at, context.tz).todayISO === today)
+  // Esta misma noche Focus ya dijo «mañana» por el día siguiente: se habla de ese. «Mañana suena a las 8:00», y suena hoy, no.
+  const only = hour => [...events, ...tasks].some(item => item?.date === today && at(item) === hour) && ![...events, ...tasks].some(item => item?.date === context.tomorrow && at(item) === hour)
+  if (tonight.some(item => item.role === 'assistant' && meansNext(item.content, context, only))) return null
+  // «El almuerzo de mañana», y el único almuerzo es el del día siguiente: es ese.
+  const on = day => [...events, ...tasks].filter(item => item?.date === day && !item.done), said = norm(message), named = day => on(day).some(item => names(item.title || item.label, said))
+  // «El dentista pásalo para mañana», y ya es hoy: «mañana» es el día siguiente. Igual «no, para mañana», cuando Focus acaba de decir «quedó hoy».
+  const answered = tonight.slice(tonight.findLastIndex(item => item.role === 'user') + 1).map(item => norm(item.content)).join(' '), justToday = /\bhoy\b/.test(answered) && on(today).some(item => answered.includes(`«${norm(item.title || item.label)}»`))
+  const elsewhere = before => /\b(?:pas|muev|mov|corr|atras|posterg|aplaz|cambi)[a-z]*\b[^.;]*\b(?:para|pa|a|al) *(?:el )?$/.test(norm(before)) && named(today)
+    || justToday && /(?:\b(?:pas|muev|mov|corr|atras|posterg|aplaz|cambi|dej|pon)[a-z]*l[oa]s?\b|\b(?:mejor|era|eran|sino|en vez|no)\b)[^.;]*$/.test(norm(before))
+  const { text, changed, tomorrow } = byCalendar(message, today, { keeps: (before, day) => elsewhere(before) || /\bde +$/i.test(before) && (named(day) ? !named(today) : !named(today) && on(day).length > 0 && !on(today).length) })
+  return changed ? { message: text, saidTomorrow: tomorrow } : null
+}
+
+const named = iso => `${weekday(iso)} ${Number(iso.slice(8))}`
+export const nightNote = ({ todayISO, tomorrow, currentTime24 }, saidTomorrow = true) => ` Son las ${currentTime24} y ya empezó el ${named(todayISO)}${saidTomorrow ? ': la persona todavía no duerme y llamaba «mañana» al día que viene al despertar' : ''}. Su mensaje ya está corregido: «hoy» es ${named(todayISO)} (${todayISO}) y «el ${weekday(tomorrow)}», ${tomorrow}. Al contestar nombra el día («hoy ${named(todayISO)}»), sin explicarle esto.`
+
+/** Una alarma guardada de madrugada para «mañana» dice siempre qué día suena: si no era ese, todavía está a tiempo. */
+export function tellsAlarmDay(answer, context) {
+  if (!isLate(context)) return answer
+  const rings = [...(answer?.actions || []), ...(answer?.proposed_actions || [])].some(({ event, updates } = {}) => (event?.alarm || updates?.alarm) && (event?.date || updates?.date) === context.tomorrow)
+  const said = `Suena el ${named(context.tomorrow)}.`
+  return rings && !String(answer.follow_up_question || '').includes(named(context.tomorrow)) ? { ...answer, follow_up_question: [said, answer.follow_up_question].filter(Boolean).join(' ') } : answer
+}
+/** Al guardar algo así, le dice qué día quedó. Una vez basta. */
+export function tellsWhichDay(answer, { history = [] }, { todayISO, tomorrow }) {
+  const list = [...(answer?.actions || []), ...(answer?.proposed_actions || [])], lead = `Ya es ${named(todayISO)}`
+  const falls = day => list.some(({ event, updates, task, recurrence } = {}) => [event?.date, updates?.date, updates?.dueDate, task?.date, task?.dueDate, recurrence?.startDate].includes(day))
+  const now = falls(todayISO), next = falls(tomorrow)
+  if (!now && !next || history.some(item => item?.role === 'assistant' && String(item.content || '').includes(lead))) return answer
+  const said = !next ? `${lead}, así que ${answer.proposed_actions?.length ? 'va' : 'quedó'} para hoy. Si era para el ${weekday(tomorrow)}, dime.`
+    : now ? `${lead}: «hoy» es el ${weekday(todayISO)} y «mañana», el ${named(tomorrow)}.` : `${lead}, así que «mañana» es el ${named(tomorrow)}.`
+  return { ...answer, follow_up_question: [said, answer.follow_up_question].filter(Boolean).join(' ') }
+}

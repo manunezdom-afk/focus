@@ -52,7 +52,7 @@ const actionKey = (action, events, tasks) => {
  */
 export function coversReview(labels, actions, { events = [], tasks = [], message = '', kept = [] } = {}) {
   // `kept`: las tareas que Focus conserva solo, aunque la IA no las repita.
-  const wanted = labels.filter(label => !kept.some(task => label === `Añadir tarea: ${task}`)).map(labelKey), said = fold(message), left = actions.map(action => actionKey(action, events, tasks)).filter(Boolean)
+  const wanted = labels.filter(label => !kept.some(task => `${label} · `.startsWith(`Añadir tarea: ${task} · `))).map(labelKey), said = fold(message), left = actions.map(action => actionKey(action, events, tasks)).filter(Boolean)
   const removed = name => /\b(?:quita\w*|saca\w*|elimina\w*|borra\w*|sin|menos|excepto)\b/.test(said) && name.split(' ').some(word => word.length > 3 && said.includes(word))
   return wanted.length > 0 && wanted.every(item => {
     if (!item) return false
@@ -64,6 +64,8 @@ export function coversReview(labels, actions, { events = [], tasks = [], message
     return true
   })
 }
+/** El día que ya tenía una tarea de la propuesta (la app lo dice desde la 121): al ajustar otra cosa, se conserva. */
+export const reviewedTaskDay = (labels, name) => (labels || []).map(String).find(label => label.startsWith(`Añadir tarea: ${name} · `))?.slice(`Añadir tarea: ${name} · `.length).match(/^\d{4}-\d{2}-\d{2}/)?.[0] || null
 /** En qué parte de Tareas va, según su fecha. Sin fecha no es «de hoy»: así quedaba en Hoy todos los días, como si la persona la hubiera elegido. */
 export const taskShelf = (date, today) => !date ? 'algún día' : today && date > today ? 'semana' : 'hoy'
 export const inReview = (action, labels, events, tasks) => {

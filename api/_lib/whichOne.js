@@ -64,3 +64,22 @@ export function beforeTrip(action, title, events) {
   const ahead = events.filter(event => isLive(event) && event.date === action.dateISO && minutesOf(event.time) !== null && trip.test(norm(event.title)) && !leaving.test(norm(event.title)))
   return ahead.length === 1 && minutesOf(ahead[0].time) <= at && minutesOf(ahead[0].time) > at - 720 && minutesOf(ahead[0].time) - (at - 720) <= 300 ? clockOf(at - 720) : null
 }
+
+/**
+ * «Ah, era para el miércoles»: la IA a veces anota otra igual y borra la que estaba, o solo anota la otra y quedan dos, con dos
+ * alarmas. Eso es moverla. `receipt` es lo que Focus acaba de guardar.
+ */
+export function asMoved(actions, { message, events = [], same, receipt = '' }) {
+  const creates = action => /^create_(?:event|reminder)$/.test(action?.type || '') && action.title
+  const corrects = /^\W*(?:(?:ah|no|si|sip|perdon|uy|ay|pucha|oye|chuta|ya|pero|mejor|me equivoque)\W+)*(?:era|es|seria|la queria|lo queria) (?:para|pa|el|la|a las?)\b/.test(norm(message))
+  let list = actions
+  for (const event of events) {
+    // Con dos iguales, borrar una y dejar la otra es justo eso.
+    if (!event?.id || event.repeats || events.filter(other => same(other?.title || '', event.title)).length > 1) continue
+    const made = list.filter(action => creates(action) && same(action.title, event.title)), goes = list.find(action => action?.type === 'delete_event' && action.targetEventId === event.id)
+    if (made.length !== 1 || !goes && !(corrects && list.length === 1 && norm(receipt).includes(`«${norm(event.title)}»`))) continue
+    const [one] = made
+    list = list.filter(action => action !== goes).map(action => action !== one ? action : { ...one, type: 'edit_event', targetEventId: event.id, title: '', subtitle: null, place: null, dateISO: one.dateISO === event.date ? null : one.dateISO, durationMinutes: 0, category: null, alert: null, reminderOffsetMinutes: null })
+  }
+  return list
+}

@@ -6,6 +6,7 @@ import { ask } from './helpers/novaPerfect.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
 import { departureOf, isTheTrip, leavesWith } from '../api/_lib/whichOne.js'
 import { withoutFalseYes } from '../api/_lib/dayAsked.js'
+import { readyBy } from '../api/_lib/novaAdvice.js'
 import { asksWhatTheySaid } from '../api/_lib/novaRouter.js'
 import { endSaid, startSaid, unsaidHours } from '../api/_lib/repeats.js'
 
@@ -65,7 +66,9 @@ test('un «sí» que lo que sigue desmiente, no va', () => {
   const day = '¿la compro el 30, cierto?'
   assert.equal(withoutFalseYes('Sí, la tarea está anotada para el jueves 31. ¿Quieres que la pase al miércoles 30?', day, HOY), 'La tarea está anotada para el jueves 31. ¿Quieres que la pase al miércoles 30?')
   assert.equal(withoutFalseYes('Sí, la reunión es a las 16:00.', 'la reunión es a las 3, ¿cierto?', HOY), 'La reunión es a las 16:00.')
-  for (const [reply, message] of [['Sí, la tienes el miércoles 30.', day], ['Sí, la reunión es a las 15:00.', 'la reunión es a las 3, ¿cierto?'], ['Sí, y el jueves 31 cierran temprano.', day], ['La tienes el jueves 31.', day], ['Sí, el jueves 31.', 'la compro el 30 entonces'], ['Sí, puedes.', '¿puedo ir el 30?']]) assert.equal(withoutFalseYes(reply, message, HOY), reply)
+  // Con punto también, y aunque ofrezca el 30 más adelante en la misma frase.
+  assert.equal(withoutFalseYes('Sí. La tarea está anotada para el jueves 31, pero conviene hacerla el miércoles 30. ¿Te la paso?', day, HOY), 'La tarea está anotada para el jueves 31, pero conviene hacerla el miércoles 30. ¿Te la paso?')
+  for (const [reply, message] of [['Sí. La tienes el miércoles 30, pero el jueves 31 cierran temprano.', day], ['Sí, la tienes el miércoles 30.', day], ['Sí, la reunión es a las 15:00.', 'la reunión es a las 3, ¿cierto?'], ['Sí, y el jueves 31 cierran temprano.', day], ['La tienes el jueves 31.', day], ['Sí, el jueves 31.', 'la compro el 30 entonces'], ['Sí, puedes.', '¿puedo ir el 30?']]) assert.equal(withoutFalseYes(reply, message, HOY), reply)
 })
 
 test('cada día con su hora ya está dicho entero: no se pregunta de vuelta', async () => {
@@ -81,6 +84,32 @@ test('«lo otro después te digo» no se anota todavía', async () => {
   const history = [['user', 'quiero anotar regar las plantas todos los lunes y sacar la basura los martes y viernes'], ['assistant', '¿A qué hora te recuerdo «Regar las plantas» todos los lunes y «Sacar la basura» los martes y los viernes?']]
   const out = await talk(text, wirePlan([act('create_reminder', { title: 'Sacar la basura', dateISO: MAN, time: '21:00', sourceText: 'la basura a las 9 de la noche' }), act('create_task', { title: 'Regar las plantas', dateISO: MAN, sourceText: 'lo otro después te digo' })]), { history })
   assert.deepEqual(all(out).map(action => action.event?.title || action.task?.label), ['Sacar la basura'])
+})
+
+test('la hora que escribe aparte es de lo que recién anota, no de otra cosa', async () => {
+  const text = 'la basura a las 9 de la noche, lo otro después te digo'
+  const history = [['user', 'quiero dejar anotado regar las plantas todos los lunes y sacar la basura los martes y viernes'], ['assistant', '¿A qué hora te recuerdo «Regar las plantas» todos los lunes y «Sacar la basura» los martes y los viernes?']]
+  const task = dateISO => act('create_task', { title: 'Sacar la basura', sourceText: 'sacar la basura los martes y viernes', dateISO, time: null })
+  const out = await talk(text, wirePlan([task(MAN), task(VIE), act('edit_task', { title: 'Sacar la basura', sourceText: 'la basura a las 9 de la noche', time: '21:00' })]), { history })
+  assert.deepEqual(out.actions.map(action => [action.type, action.event.title, action.event.time, action.recurrence.weekdays]), [['add_recurring_event', 'Sacar la basura', '9:00 PM', [2, 5]]])
+  assert.equal(out.proposed_actions.length, 0)
+})
+
+test('lo que falta antes de un viaje tiene fecha, y no dice que queda sin ella', async () => {
+  const text = 'viajo el jueves y me falta hacer la maleta, pagar el hotel y dejarle las llaves a mi vecina', task = (title, sourceText, dateISO) => act('create_task', { title, sourceText, dateISO, time: null })
+  const plan = wirePlan([task('Pagar el hotel', 'pagar el hotel', MAN), task('Dejarle las llaves a mi vecina', 'dejarle las llaves a mi vecina', MIE), task('Hacer la maleta', 'hacer la maleta', null)],
+    { mode: 'proposal', userConfirmationText: 'Te propongo pagar el hotel el martes 29 y dejar las llaves el miércoles 30. Hacer la maleta queda sin fecha, porque puede esperar. ¿Agendo este plan?' })
+  const out = await talk(text, plan)
+  assert.deepEqual(out.proposed_actions.map(action => [action.task.label, action.task.date]), [['Pagar el hotel', MAN], ['Dejarle las llaves a mi vecina', MIE], ['Hacer la maleta', MIE]])
+  assert.equal(out.follow_up_question, 'Te propongo pagar el hotel el martes 29 y dejar las llaves el miércoles 30. ¿Agendo este plan?')
+  assert.equal(readyBy(text, HOY), MIE); assert.equal(readyBy('viajo el jueves y me falta hacer la maleta y pagar el hotel, puede esperar', HOY), null); assert.equal(readyBy('tengo que comprar pan y leche', HOY), null)
+})
+
+test('«déjala a las 9» se hace: no se explica cómo hacerlo a mano', async () => {
+  const text = 'ya y pa cambiar la hora de sacar la basura déjala a las 9 mejor martes y viernes', events = [e('b1', 'Sacar la basura', MAN, '8:00 PM', { repeats: 'los martes y viernes' }), e('b2', 'Sacar la basura', VIE, '8:00 PM', { repeats: 'los martes y viernes' })]
+  const tells = wirePlan([], { mode: 'chat_only', userConfirmationText: 'Para cambiarla, abre la agenda y busca «Sacar la basura». ¿Quieres mover la de los martes, la de los viernes o ambas?' })
+  const out = await talk(text, [tells, wirePlan([act('edit_event', { sourceText: text, targetEventId: 'b1', time: '21:00' })])], { events })
+  assert.equal(out.calls, 2); assert.deepEqual(out.actions.map(action => [action.id, action.updates.time, action.scope]), [['b1', '9:00 PM', 'series']])
 })
 
 test('«déjala como está» no cambia nada, aunque la IA repita su hora y su duración', async () => {

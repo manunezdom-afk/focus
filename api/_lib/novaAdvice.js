@@ -5,6 +5,7 @@ import { addCivilDays, buildDateContext } from './dateContext.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { dayHours } from './knowMe.js'
 import { daysSaid } from './birthdays.js'
+import { daysNamed } from './dayAsked.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const weekdays = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
@@ -259,6 +260,14 @@ export function preparesFor(text) {
   const things = [...list.matchAll(/\b([a-z]{3,}(?:ar|er|ir)(?:l[eoa]s?|me)?)\b(?=(.{0,24}))/g)].filter(([, verb, rest]) => !/^(?:poder|estar|tener|ayer|lugar|mujer|celular|militar|familiar|escolar|querer|deber)$/.test(verb)
     && !(/^(?:hacer|dejar|preparar|ordenar|organizar|planear|planificar)$/.test(verb) && !/^ (?:la|el|las|los|mi|mis|una?|unos|unas) /.test(rest)) && !bigDay.test(rest.split(/,| y /)[0]))
   return bigDay.test(value) && theDay.test(value) && !clockMentions(list).length && things.length >= 2 && !/[?¿].*\b(?:que|cuando|cual)\b/.test(value)
+}
+/** El último día para tener todo listo: la víspera de ese día, o hoy si es mañana mismo. `null` si no dijo un solo día. */
+export function readyBy(text, today) {
+  if (!today || !preparesFor(text) || /\b(?:pued\w* esperar|sin (?:apuro|fecha)|cuando (?:pueda|tenga tiempo)|algun dia|no (?:corre|es) (?:prisa|urgente))\b/.test(norm(text))) return null
+  const days = [...new Set(daysNamed(text, [], today))]
+  if (days.length !== 1 || days[0] <= today) return null
+  const eve = new Date(Date.parse(`${days[0]}T12:00:00Z`) - 864e5).toISOString().slice(0, 10)
+  return eve < today ? today : eve
 }
 export const NOVA_PREPARES = ' Lo que enumera es para llegar listo a ese día: va ANTES, no ese mismo día. Repártelo en los días que quedan hasta la víspera, primero lo que depende de otras personas (pedir, avisar, reservar, comprar), y deja sin fecha solo lo que dijo que puede esperar. mode=proposal, con un create_task por cosa y su dateISO.'
 /** «Hazme un plan con fechas», «¿me armas el plan?»: también un plan, aunque no nombre el día ni la semana. */

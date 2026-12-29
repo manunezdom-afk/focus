@@ -1,6 +1,7 @@
 import { isPhoto } from './photoNote.js'
 import { NOVA_DOUBTS, activeIntentText, relativeMotionMinutes } from './novaContract.js'
 import { competingEvents } from './novaPlanGuards.js'
+import { hasExplicitEditIntent } from './calendarIntent.js'
 import { beforeOffsets, relativeOffsets } from './novaTemporalEvidence.js'
 import { clockMentions } from './novaCaptureEvidence.js'
 import { looseTokens, novaInputTokenLimit, novaOutputTokenLimit } from './novaSafety.js'
@@ -260,6 +261,8 @@ export function shouldEscalateNova({ error, result, route, nextRoute, body, date
     if (made >= 3 && skippedClocks(body, result).length) return true
     // Hizo una parte y de lo otro no dijo nada, o preguntó por una hora que ya estaba dicha.
     if (made && (forgottenOne(body, result, dateContext) || asksToldHour(body?.message, result.follow_up_question))) return true
+    // «Déjala a las 9», y contesta cómo cambiarla a mano.
+    if (!made && saidTimes && hasExplicitEditIntent(body?.message) && /\b(?:abr[ei]\w*|toca\w*|entra|anda a|ve a)\b/.test(normalize(result.reply))) return true
     // «Entendí: el partido es a las 14:00 y sigues a las 12:00», y no lo anotó.
     if (!made && saidTimes >= 2) return true
     // «¿Quieres que anote comprar pan, leche y huevos?» a quien acaba de pedirlo.

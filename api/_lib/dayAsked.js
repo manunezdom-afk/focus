@@ -162,9 +162,10 @@ export const belongsTo = (span, item) => span.kind === 'tasks' || span.dates.inc
 
 /** «La compro el 30 entonces, ¿cierto?», y contesta «Sí, está anotada para el jueves 31»: ese «sí» dice lo contrario de lo que sigue. */
 export function withoutFalseYes(reply, message, today) {
-  const text = String(reply || ''), rest = text.replace(/^\s*s[ií],\s*/i, '')
+  const text = String(reply || ''), rest = text.replace(/^\s*s[ií](?:,\s*|\.\s+)/i, '')
   if (rest === text || !/[?¿]/.test(String(message || '')) || /^(?:y|pero|aunque|porque|ya que|salvo|solo que)\b/i.test(rest)) return text
-  const first = rest.match(/^[^!?\n]*?(?:[.!?](?!\d)|\n|$)/)?.[0] || rest, differs = (asked, told) => asked.length === 1 && told.length > 0 && !told.includes(asked[0])
+  // «Está para el jueves 31, pero conviene el 30»: vale lo que dice que hay, no lo que ofrece.
+  const first = rest.match(/^[^!?\n]*?(?:[.!?](?!\d)|\n|,? (?:pero|aunque) |$)/)?.[0] || rest, differs = (asked, told) => asked.length === 1 && told.length > 0 && !told.includes(asked[0])
   const half = list => [...new Set(list.map(clock => clock % 720))]
   return differs(daysNamed(message, [], today), daysNamed(first, [], today)) || differs(half(clockMentions(message)), half(clockMentions(first))) ? rest.charAt(0).toUpperCase() + rest.slice(1) : text
 }

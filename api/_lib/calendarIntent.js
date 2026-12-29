@@ -42,7 +42,7 @@ const EDIT_VERB_PATTERNS = [
   /\bmejor no\b/i,
   /\bno l[oa] (pongas|agendes|crees|guardes|anotes)\b/i,
   /\bmejor\s+(mañana|manana|hoy|m[aá]s tarde|m[aá]s temprano|otro d[ií]a|a las?\b|el\s)/i,
-  /\b(p[oó]nl[oa]|d[eé]jal[oa]|c[oó]rrel[oa])\b/i,
+  /\b(p[oó]nl[oa]s?|d[eé]jal[oa]s?|c[oó]rrel[oa]s?)\b/i,
   // Ediciones con clítico "le" sobre un evento existente (fix 2026-06-11):
   // "ponle subtítulo X al gym", "agrégale pierna", "añádele llevar la
   // pelota", "quítale el subtítulo". Sin esto, el filtro strippeaba el

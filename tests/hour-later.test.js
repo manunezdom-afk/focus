@@ -49,6 +49,10 @@ test('«con diez minutos antes me basta, también para el paquete»', async () =
   const events = [e('pelu', 'Peluquería', MAN, '5:15 PM', { reminderOffsets: [10] }), e('caja', 'Recoger el paquete', SAB, '11:00 AM')], message = 'Vale, perfecto, con diez minutos antes me apaño, también para el paquete entonces'
   const out = await talk(message, wirePlan([edit('caja', 'también para el paquete entonces', { reminderOffsetMinutes: 10 })]), { events, history: [['user', 'cuándo me avisas?'], ['assistant', 'Te aviso 10 minutos antes de la peluquería. El paquete tiene aviso a las 10:50 y a las 11:00.']] })
   assert.deepEqual(out.actions.map(action => [action.id, action.updates.reminderOffsets]), [['caja', [10]]])
+  // Si la IA cambia las dos, van las dos: de la peluquería venían hablando, aunque no la nombre otra vez.
+  const plain = [e('pelu', 'Peluquería', MAN, '5:15 PM'), e('caja', 'Recoger el paquete', SAB, '11:00 AM')], history = [['user', '¿cuándo me avisas de la peluquería?'], ['assistant', 'Te aviso 10 minutos antes, a las 17:05. El paquete tiene aviso a las 10:50 y a las 11:00.']]
+  const both = await talk(message, wirePlan([edit('pelu', 'con diez minutos antes', { reminderOffsetMinutes: 10 }), edit('caja', 'también para el paquete entonces', { reminderOffsetMinutes: 10 })]), { events: plain, history })
+  assert.deepEqual(both.actions.map(action => [action.id, action.updates.reminderOffsets]), [['pelu', [10]], ['caja', [10]]]); assert.equal(both.proposed_actions.length, 0)
 })
 
 test('«ya bacán, lo hago a las 9 entonces» toma la hora recomendada y se guarda sin pedir permiso', async () => {

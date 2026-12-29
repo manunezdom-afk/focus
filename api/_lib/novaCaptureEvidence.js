@@ -18,23 +18,25 @@ function withPeriod(hour, period) {
  */
 export function explicitClockEvidence(text, { clock24 = false } = {}) {
   const value = norm(text)
-  const pattern = new RegExp(`\\b((?:a las?|tipo|(?:cerca|alrededor|eso) de las?|pasad[oa]s las?|(?:sobre|como) las?)\\s+)?(${hourWord})(?::([0-5]\\d))?\\s*(am|pm|de la manana|de la madrugada|de la tarde|de la noche)?\\b`, 'g')
+  const pattern = new RegExp(`\\b((?:a las?|tipo|(?:cerca|alrededor|eso) de las?|pasad[oa]s las?|(?:sobre|como) las?)\\s+)?(${hourWord})(?::([0-5]\\d)|\\s+y\\s+(media|cuarto)(?=\\s*(?:am|pm|de la (?:manana|madrugada|tarde|noche)|en punto)?\\b))?\\s*(am|pm|de la manana|de la madrugada|de la tarde|de la noche)?\\b`, 'g')
   const clocks = []
   for (const match of value.matchAll(pattern)) {
-    if (!match[1] && !match[3] && !match[4]) continue
+    // «A las 9 y media de la noche» también lo dice entero.
+    const half = match[4] ? match[4] === 'media' ? '30' : '15' : null, minutes = match[3] || half || '00', period = match[5]
+    if (!match[1] && !match[3] && !period) continue
     const before = value.slice(0, match.index), after = value.slice(match.index + match[0].length)
     // «20 para las 9», «las 20 y media», «de 4 a 5 pm», «hasta las 11 pm»: esa
     // cifra no es por sí sola la hora de inicio, así que no puede contradecirla.
     if (/^\s*(?:horas?\s+|hrs?\s+)?(?:y\s+(?:media|cuarto|pico|\d{1,2}\b(?!\s*(?:horas?|minutos?|:)))|[0-5]\d\b|\.[0-5]\d\b|(?:minutos?\s+)?(?:para|pa)\s+las?\s+(?:\d|[a-z]+\b))/.test(after)
       || /\b(?:para|pa|hasta|antes de|despues de)\s+(?:las?\s+)?$/.test(before)
-      || new RegExp(`\\b(?:de|desde|entre)\\s+(?:las?\\s+)?${hourWord}(?::[0-5]\\d)?\\s*(?:am|pm)?\\s+(?:a|y|hasta)\\s+(?:las?\\s+)?$`).test(before + (match[1] || ''))) { clocks.push(null); continue }
+      || new RegExp(`\\b(?:de|desde|entre)\\s+(?:las?\\s+)?${hourWord}(?::[0-5]\\d|\\s+y\\s+(?:media|cuarto))?\\s*(?:am|pm)?\\s+(?:a|y|hasta)\\s+(?:las?\\s+)?$`).test(before + (match[1] || ''))) { clocks.push(null); continue }
     let hour = hourOf(match[2])
-    if (match[4]) {
+    if (period) {
       if (hour < 1 || hour > 12) continue
-      hour = withPeriod(hour, match[4])
+      hour = withPeriod(hour, period)
     } else if (hour <= 12 && (!match[3] || !clock24 && !/^0/.test(match[2]))) { clocks.push(null); continue } // Ambiguous starts must not turn a range end into the start.
     if (hour > 23) continue
-    clocks.push(`${String(hour).padStart(2, '0')}:${match[3] || '00'}`)
+    clocks.push(`${String(hour).padStart(2, '0')}:${minutes}`)
   }
   return clocks.length === 1 ? clocks[0] : null
 }

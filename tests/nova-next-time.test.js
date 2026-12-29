@@ -80,3 +80,18 @@ test('la IA recibe las dos opciones solo cuando de verdad hay duda', () => {
     ['mañana dentista a las 10:30', '21:04'], ['me junté con Ana a las 10:30', '21:04'], ['a las 10:30', '21:04', [{ role: 'user', content: 'el viernes tengo dentista' }]]])
     assert.equal(eitherHalf(message, history, context(clock)), null, `${message} · ${clock}`)
 })
+
+test('«recuérdame… a las 9 y media», dicho a las ocho de la noche, es esa noche', async () => {
+  const remind = (said, title, day, time, extra = {}) => ask(said, create(said, day, time, title, { type: 'create_reminder' }), { clientNow: at('20:05'), events: [], ...extra })
+  for (const day of [days.hoy, days.mañana]) {
+    const out = await remind('recuérdame sacar la ropa a las 9 y media', 'Sacar la ropa', day, '09:30')
+    assert.deepEqual(made(out), [[days.hoy, '9:30 PM']]); assert.equal(out.follow_up_question, 'Si es mañana a las 09:30, dímelo y lo cambio.')
+  }
+  // Un trámite a las 9 es de mañana en la mañana, y si dijo de cuál de las dos, no hay nada que aclarar.
+  assert.deepEqual(made(await remind('recuérdame llamar al banco a las 9', 'Llamar al banco', days.mañana, '09:00')), [[days.mañana, '9:00 AM']])
+  const morning = await remind('recuérdame sacar la ropa a las 9 y media de la mañana', 'Sacar la ropa', days.mañana, '09:30')
+  assert.deepEqual(made(morning), [[days.mañana, '9:30 AM']]); assert.equal(morning.follow_up_question, null)
+  // «Más ratito» ya dice que es hoy.
+  const soon = await remind('a las 9 y media porfa', 'Llamar a mi mamá', days.mañana, '09:30', { history: [{ role: 'user', content: 'avísame más ratito pa llamar a mi mamá' }, { role: 'assistant', content: '¿A qué hora quieres que te avise?' }] })
+  assert.deepEqual(made(soon), [[days.hoy, '9:30 PM']]); assert.equal(soon.follow_up_question, null)
+})

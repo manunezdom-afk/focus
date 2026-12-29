@@ -468,11 +468,13 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf }) {
 
   const stops = deleting && stopsForGood(own), whole = everyWord.test(said) || stops || days.length > 0 && !!current && equal(days, current) || !!pattern
     || group.length > 1 && group.length >= Math.min(mine.length, 3)
-  const single = !!offered || /\b(?:solo|solamente|unicamente|est[ea]|es[ea]|proxim[oa])\b/.test(said) || oneDay.test(said.replace(ofThose, ' ').replace(/\b(?:la|esta|por la|en la|de la) manana\b/g, ' '))
+  // «Todavía no me la tomo, avísame más ratito»: posterga la de hoy, y la rutina sigue igual.
+  const putOff = !deleting && !everyWord.test(said) && mine[0].date === today && (action.onlyToday || /\bmas (?:rat(?:o|ito)|tarde(?:cito)?)\b|\ben un rat(?:o|ito)\b|\b(?:todavia|aun) no\b|\bno alcanc[eo]\b|\b(?:posterg|pospon|aplaz)[a-z]*\b/.test(said)) ? mine[0] : null
+  const single = !!putOff || !!offered || /\b(?:solo|solamente|unicamente|est[ea]|es[ea]|proxim[oa])\b/.test(said) || oneDay.test(said.replace(ofThose, ' ').replace(/\b(?:la|esta|por la|en la|de la) manana\b/g, ' '))
   if (whole || fresh && (!single || moved)) return { ...found({}, { stops }), ...(moved ? { action: { ...action, targetEventId: target.id }, others: new Set(mine.filter(event => event !== target).map(event => event.id)) } : {}) }
   if (single) {
     // «El jueves no»: el próximo, aunque la IA haya apuntado a otro o haya varios jueves.
-    const day = offered || said, pick = item => namesDate(day, item.date, today) ? item : mine.find(event => namesDate(day, event.date, today)) || (/\bproxim[oa]\b/.test(said) ? mine[0] : item)
+    const day = offered || said, pick = item => putOff || namesDate(day, item.date, today) ? item : mine.find(event => namesDate(day, event.date, today)) || (/\bproxim[oa]\b/.test(said) ? mine[0] : item)
     return { singles: group.map(item => {
       const event = group.length > 1 ? item.target : pick(item.target)
       return { action: { ...item.action, targetEventId: event.id }, change: {}, others: new Set(mine.filter(other => other !== event).map(other => other.id)), fresh, stops: deleting && declines }

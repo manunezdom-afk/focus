@@ -2,6 +2,8 @@
 // tareas. La IA solo sabía completar tareas: decía «no encontré esa tarea», preguntaba la hora, o completaba otra.
 import { addCivilDays } from './dateContext.js'
 import { daysNamed } from './dayAsked.js'
+import { lastSaid } from './lastSaid.js'
+import { clockMentions, explicitClockEvidence } from './novaCaptureEvidence.js'
 import { dayWords } from './pointedAt.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -21,12 +23,18 @@ export const tellsDone = (message, title = '') => {
   return said.length <= 240 && !notYet.test(said) && isPast.test(said) && !(began && !(verb && began.startsWith(verb.slice(0, 3))))
 }
 
+/** Lo que cuenta, sin lo que pregunta: «ya regué las plantas, ¿qué me falta?» también lo da por hecho. «Ya la saqué, ¿cierto?» pregunta. */
+export const plainly = message => {
+  const text = String(message || ''), rest = text.replace(/[^,.;:!?\n]*\?+/g, asked => /^[\s¿]*(?:(?:o|y) )?(?:no|si|cierto|verdad|correcto|o que|te acuerdas|ya|eh|ok)[\s?]*$/i.test(norm(asked)) ? asked : ' ')
+  return /[?¿]/.test(rest) ? text : rest.replace(/\s+/g, ' ').trim()
+}
+const marking = /\b(?:marc|marq|complet|tach|termin(?!al)|hech[oa]|list[oa]s?\b|realiz|cumpl|ya (?:esta|quedo))/
 const SMALL = new Set(['con', 'del', 'los', 'las', 'una', 'uno', 'por', 'para', 'que', 'mis', 'sus'])
-/** «Sacar» en cualquier tiempo: sac-, saqu-. */
-const root = verb => { const base = verb.slice(0, -2), last = base.at(-1); return last === 'c' ? `${base.slice(0, -1)}(?:c|qu)` : last === 'z' ? `${base.slice(0, -1)}[zc]` : base }
+/** «Sacar» en cualquier tiempo: sac-, saqu-; «pagar»: pag-, pagu-. */
+const root = verb => { const base = verb.slice(0, -2), last = base.at(-1); return last === 'c' ? `${base.slice(0, -1)}(?:c|qu)` : last === 'z' ? `${base.slice(0, -1)}[zc]` : last === 'g' ? `${base}u?` : base }
 const isVerb = word => /^[a-z]{3,}(?:ar|er|ir)$/.test(word)
 /** 2: dice todo su nombre, aunque conjugue el verbo. 1: todo menos el verbo («hice la cama» por «Tender la cama»). */
-function names(title, said) {
+export function names(title, said) {
   const words = (norm(title).match(/[a-z0-9]{3,}/g) || []).filter(word => !SMALL.has(word))
   const has = word => new RegExp(`\\b${isVerb(word) && word.length > 4 ? root(word) : word.length > 5 ? word.slice(0, -2) : word}`).test(said)
   return !words.length ? 0 : words.every(has) ? 2 : words.length > 1 && isVerb(words[0]) && words.slice(1).every(has) ? 1 : 0
@@ -46,6 +54,8 @@ export function doneEvent(action, { message, history = [], events = [], context,
   const today = context?.todayISO
   if (!today) return null
   const said = norm(message).replace(/\s+/g, ' '), now = start({ time: context.currentTime24 }) ?? 0
+  // «La pastilla me la tomo a las 9» nombra una, y no la da por hecha.
+  if (clockMentions(message).length && !tellsDone(message) && !tellsDone(plainly(action?.sourceText)) && !marking.test(said)) return null
   const live = events.filter(event => event?.id && event.title && event.date >= today && !event.done && !event.completed && !event.cancelled)
   const inIt = text => new Map(live.map(event => [event, names(event.title, text)]).filter(([, level]) => level)), told1 = inIt(donePart(said))
   const how = told1.size ? told1 : inIt(said), best = Math.max(0, ...how.values())
@@ -56,7 +66,7 @@ export function doneEvent(action, { message, history = [], events = [], context,
   if (!one) return null
   const same = live.filter(event => plain(event.title) === plain(one.title)).sort((a, b) => a.date === b.date ? (start(a) ?? 0) - (start(b) ?? 0) : a.date < b.date ? -1 : 1)
   const days = daysNamed(message, history, today), there = same.filter(event => days.includes(event.date))
-  if (there.length) return own && there.includes(own) ? { event: own } : there.length === 1 ? { event: there[0] } : { event: there[0] }
+  if (there.length) return { event: own && there.includes(own) ? own : there[0] }
   const rang = same.find(event => event.id === heard)
   if (rang) return { event: rang }
   const todays = same.filter(event => event.date === today)
@@ -71,6 +81,162 @@ export function clearlyDone(message, event) {
   const said = norm(message).replace(/\s+/g, ' '), verb = (norm(event?.title).match(/[a-z]+/) || [''])[0]
   return tellsDone(message) && (new RegExp(`\\b${generic}\\b`).test(said) || isVerb(verb) && new RegExp(`\\b${root(verb)}(?:e|i|imos|amos)\\b`).test(said))
 }
+/** «Lo del banco listo», «la luz pagada»: también es contarlo. «Necesito el informe listo», no. */
+const closes = part => /\b(?!(?:la|las|el|los|una?|estoy|esta|este|mi|tu|su|de|en|todo) )[a-z]{3,} (?:ya )?(?:(?:esta|quedo) )?(?:list|hech|terminad|pagad|entregad|enviad|comprad)[oa]s?\W*$/.test(part) && !/\b(?:tengo|tener|necesito|quiero|debo|hay que|dejar|para|cuando|falta|sin|no)\b/.test(part)
+/**
+ * «Ya regué las plantas y lo del banco listo», y la IA trajo una sola o solo contestó: lo de hoy y las tareas que dio por
+ * hechas, con su verbo o con todo su nombre. `items` son actividades (`title`) y tareas (`label`).
+ */
+export function alsoDone(message, { items = [], context, taken = [] }) {
+  const today = context?.todayISO, told = tellsDone(message)
+  if (!today || !told) return []
+  const parts = norm(message).replace(/\s+/g, ' ').split(/[.,;:]+| y |\b(?:tambien|ademas|asi que|pero)\b/).map(part => part.trim()).filter(Boolean)
+  const open = items.filter(item => item?.id && !item.done && !item.completed && !item.cancelled && (item.label || item.date === today)), called = item => item.title || item.label
+  return open.filter(item => !taken.includes(item.id) && parts.some(part => {
+    const level = names(called(item), part)
+    // «Listo, pagué la luz y regué las plantas»: el «listo» vale para las dos. «Recuérdame que pague la luz» no empieza con el verbo.
+    const verb = (norm(called(item)).match(/[a-z]+/) || [''])[0], begins = isVerb(verb) && new RegExp(`^(?:(?:ya|lista?o?|tambien|recien|me|le|les|lo|la|los|las|nos) )*${root(verb)}(?:e|i|imos|amos)\\b`).test(part)
+    if (!(level === 2 && (begins || clearlyDone(part, { title: called(item) }))) && !(level && closes(part))) return false
+    // «Lo del banco», y hay dos cosas del banco con otro nombre: no dijo cuál.
+    return new Set(open.filter(other => names(called(other), part) >= level).map(other => plain(called(other)))).size === 1
+  }) && open.filter(other => !other.label === !item.label && plain(called(other)) === plain(called(item))).length === 1)
+}
+const IRREGULAR = { hacer: 'hag', poner: 'pong', salir: 'salg', traer: 'traig', ver: 've', recoger: 'recoj' }
+const orders = /\b(?:anot|agend|recuerd|acuerd|avis|pon(?!go\b|erme\b)|cre[ae]|dej|agreg|agrueg|program|guard|marc|marq|complet|cambi|muev|corr[ae]|borr|elimin|quit)[a-z]*\b|\balarma\b/
+/** Cuenta que va a hacer esto, a su hora o ahora: «saco la basura altiro», «a las 9 me tomo la pastilla», «voy a yoga». Con otra hora u otro día es un cambio, y no es de aquí. */
+export function goingToDo(message, item, { history = [], context }) {
+  const today = context?.todayISO, title = item?.title || item?.label, verb = (norm(title).match(/[a-z]+/) || [''])[0]
+  if (!today || !title || item.title && item.date !== today) return false
+  const base = verb.slice(0, -2), stem = IRREGULAR[verb] || base.replace(/e([^aeiou]*)$/, '(?:e|ie|i)$1').replace(/o([^aeiou]*)$/, '(?:o|ue)$1')
+  const says = isVerb(verb) ? new RegExp(`\\b${stem}o\\b|\\b(?:voy|vamos|ire|iremos|tengo que ir) a ${verb}[a-z]{0,4}\\b|\\b${verb}(?:e|emos)\\b`) : /\b(?:voy|vamos|parto|partimos|ire|iremos)\b/
+  return norm(message).replace(/\s+/g, ' ').split(/[.,;:?!¿¡]+| y |\b(?:pero|despues|luego|entonces)\b/).some(part => says.test(part) && names(title, part) >= (isVerb(verb) ? 1 : 2) && !orders.test(part) && !/\bno\b/.test(part)
+    && clockMentions(part).every(at => start(item) !== null && start(item) % 720 === at % 720) && daysSaid(part, history, today).every(day => day === today))
+}
+/** …y la IA lo marcó como hecho, lo anotó otra vez o lo pasó a esta misma hora: no hay nada que cambiar. */
+export function aboutToDo(action, { message, history = [], events = [], tasks = [], context }) {
+  if (!/^(?:complete_task|edit_event|edit_task|create_event|create_reminder|create_task)$/.test(action?.type || '') || action.done === false) return null
+  const today = context?.todayISO, called = item => plain(item.title || item.label), live = item => item?.id && !item.done && !item.completed && !item.cancelled
+  const item = /^create_/.test(action.type) ? [...events.filter(event => live(event) && event.date === today), ...tasks.filter(live)].find(other => called(other) === plain(action.title)) : tasks.find(task => live(task) && task.id === action.targetTaskId) || events.find(event => live(event) && event.id === action.targetEventId)
+  if (!item || !goingToDo(message, item, { history, context })) return null
+  if (action.type === 'complete_task') return item
+  const now = start({ time: context.currentTime24 }), at = action.time ? start(action) : null, asksNotice = /\b(?:avis|recuerd|acuerd)[a-z]*\b|\balarma\b/.test(norm(message))
+  if (at !== null && at !== start(item) && Math.abs(at - now) > 5 || action.dateISO && action.dateISO !== item.date || asksNotice && (action.alert || action.reminderOffsetMinutes != null)) return null
+  return /^edit_/.test(action.type) && action.title?.trim() && plain(action.title) !== called(item) || action.place || action.durationMinutes > 0 ? null : item
+}
+const yesterday = (text, today) => /\b(?:ayer|anoche)\b/.test(norm(text)) ? [addCivilDays(today, -1)] : []
+/** Ya la había marcado, y lo cuenta otra vez: sin esto se completaba la de mañana. */
+export function alreadyDone(message, { history = [], doneEvents = [], events = [], context }) {
+  const today = context?.todayISO, part = donePart(norm(message).replace(/\s+/g, ' '))
+  // «Ya hice yoga, y mañana a las 10 paso al correo»: el día es de lo otro.
+  if (!today || !doneEvents.length || !tellsDone(message) || daysSaid(part, history, today).some(day => day !== today)) return null
+  return doneEvents.find(event => event.date === today && names(event.title, part) && !events.some(other => other?.date === today && plain(other.title) === plain(event.title))) || null
+}
+const unfinished = /\b(?:todavia|aun) no\b|\bdesmarc[a-z]*\b|\b(?:dej|pon|vuelv|qued)[a-z]* .{0,40}\bpendientes?\b|\bno (?:esta|estaba|estan|estaban) (?:list|hech|pagad|terminad|completad)[oa]s?\b|\bsin (?:hacer|completar)\b/
+/** «No la saqué»: un verbo que sirve para todo, o el de esa actividad. «No me sirve» no la reabre. */
+const unmade = (event, said) => {
+  const verb = (norm(event.title).match(/[a-z]+/) || [''])[0], own = isVerb(verb) ? `|${root(verb)}(?:e|i|imos|amos|ado|ido|o)` : ''
+  return unfinished.test(said) || new RegExp(`\\bno (?:he |hemos )?${pronouns}(?:he |hemos )?(?:${generic}|alcance|alcanzamos|pude|pudimos|ido|hecho|podido|alcanzado${own})\\b`).test(said)
+}
+/** Lo que Focus acaba de completar, según su recibo. */
+const lastCompleted = (history, doneEvents) => { const receipt = norm(lastSaid(history)); return doneEvents.filter(event => receipt.includes(`complete «${norm(event.title)}»`)) }
+/** Los días que dice, también «ayer». */
+const daysSaid = (message, history, today) => [...daysNamed(message, history, today), ...yesterday(message, today)]
+/**
+ * «Al final no la saqué», «todavía no voy al banco», «desmárcala»: lo que ya había marcado vuelve a estar pendiente. Lo nombra, o
+ * es lo último que Focus completó. La IA no lo ve en la agenda: lo creaba de nuevo o decía que lo dejaba así, sin hacerlo.
+ */
+export function undoneEvents(message, { history = [], doneEvents = [], events = [], context }) {
+  const today = context?.todayISO, said = norm(message).replace(/\s+/g, ' ').trim()
+  // Con otra hora es otra cosa: que le avise más tarde. «Todavía no me la tomo, avísame a las 9», y es a las 21:00, la reabre.
+  const clocks = clockMentions(message), atThat = event => clocks.every(at => start(event) !== null && start(event) % 720 === at % 720)
+  if (!today || !doneEvents.length || said.length > 160 || /[?¿]/.test(String(message)) || clocks.length > 1) return []
+  const own = event => { const verb = (norm(event.title).match(/[a-z]+/) || [''])[0]; return isVerb(verb) && new RegExp(`\\b${root(verb)}[a-z]*\\b`).test(said) }
+  const recent = history.slice(-8).filter(item => item?.role === 'assistant').map(item => norm(item.content)).join('\n'), last = lastCompleted(history, doneEvents)
+  // «Todavía no me la tomo», dos mensajes después: la que completó hace un rato y se dice con ese verbo.
+  const marked = last.length ? last : doneEvents.filter(event => recent.includes(`complete «${norm(event.title)}»`) && own(event))
+  const named = doneEvents.filter(event => names(event.title, said)), pool = (named.length ? named : said.length <= 70 ? marked : []).filter(event => unmade(event, said) && atThat(event))
+  const titles = [...new Set(pool.map(event => plain(event.title)))], days = daysSaid(message, history, today)
+  // Completó varias y no dice cuál.
+  if (!titles.length || titles.length > 1 && !named.length && !/\b(?:las|los|ningun[oa]|nada)\b/.test(said)) return []
+  return titles.flatMap(name => {
+    const same = pool.filter(event => plain(event.title) === name).sort((a, b) => a.date < b.date ? 1 : -1)
+    const waiting = events.some(event => event?.date === today && plain(event.title) === name)
+    // «Todavía no me tomo la pastilla» es la de hoy, que sigue ahí; la de ayer no se toca. «Déjalo para mañana» la mueve.
+    const one = days.length ? same.find(event => days.includes(event.date)) : (waiting ? null : same.find(event => event.date === today) || (marked.some(event => plain(event.title) === name) ? same[0] : null))
+    return one ? [one] : []
+  })
+}
+const changing = '(?:(?:borr|elimin|quit|cancel|cambi|muev|mov|atras|adelant|posterg|edit|renombr)[a-z]*|(?:pas|corr)(?:a|as|e|en|o|emos|amos|ar|er)?(?:me)?l[oa]s?|(?:pas(?:a|ar|o|emos)|corr(?:e|er|emos|o)) (?:el|la|lo|los|las))'
+/**
+ * «No alcancé a llamar, déjalo para mañana», «al final no la saqué, avísame a las 10», «borra la de hoy»: algo que ya había
+ * marcado y ahora quiere para otra hora, otro día, o borrar. No viaja en la agenda, y la IA decía que no lo encontraba.
+ */
+export function recalledEvents(message, { history = [], doneEvents = [], events = [], context }) {
+  const today = context?.todayISO, said = norm(message).replace(/\s+/g, ' ').trim()
+  if (!today || !doneEvents?.length || said.length > 160) return []
+  const named = doneEvents.filter(event => names(event.title, said)), days = daysSaid(message, history, today)
+  const clocks = clockMentions(message).length > 0, change = !tellsDone(message) && new RegExp(`\\b${changing}\\b`).test(said), pronoun = new RegExp(`\\b(?:borr|elimin|quit|cancel|cambi|muev|mov|corr|pas|atras|adelant|posterg|edit|renombr)[a-z]*l[oa]s?\\b`).test(said)
+  const pool = (named.length ? named : said.length <= 90 ? lastCompleted(history, doneEvents) : []).filter(event => (clocks || days.some(day => day !== event.date)) && unmade(event, said) || change && (named.length > 0 || pronoun))
+  return [...new Set(pool.map(event => plain(event.title)))].flatMap(name => {
+    const same = pool.filter(event => plain(event.title) === name).sort((a, b) => a.date < b.date ? 1 : -1), one = same.find(event => days.includes(event.date)) || same.find(event => event.date === today) || same[0]
+    // Si le queda otra con ese nombre, «mueve yoga al jueves» es esa.
+    return events.some(event => plain(event?.title) === name) && !unmade(one, said) && !days.includes(one.date) ? [] : [one]
+  }).slice(0, 3)
+}
+/**
+ * «El yoga de la mañana no lo hice, déjalo para mañana»: ya pasó y sigue en la agenda. Es ese mismo que cambia de día; la IA
+ * lo anotaba de nuevo, y se le preguntaba una hora que ya tiene.
+ */
+export function missedEvents(message, { events = [], history = [], context }) {
+  const today = context?.todayISO, said = norm(message).replace(/\s+/g, ' ').trim(), now = start({ time: context?.currentTime24 })
+  if (!today || now === null || said.length > 200) return []
+  const past = events.filter(event => event?.id && event.date === today && !event.done && !event.completed && !event.cancelled && start(event) !== null && start(event) <= now && names(event.title, said) && unmade(event, said))
+  const days = daysSaid(message, history, today).filter(day => day !== today)
+  // Si ese día ya hay otra igual, no se mueve encima.
+  return past.length === 1 && (days.length === 1 || !days.length && clockMentions(message).length === 1) && !events.some(event => event !== past[0] && plain(event?.title) === plain(past[0].title) && days.includes(event.date)) ? past : []
+}
+export const recalledNote = (events, message, context) => !events?.length ? '' : ` ${events.map(event => `${title(event)}, ${moment(event, context)},`).join(' y ')} ya estaba marcado como hecho y sigue en su agenda: ${/\b(?:borr|elimin|quit|cancel)[a-z]*\b/.test(norm(message)) ? 'delete_event de ese mismo, sin preguntar si prefiere moverlo.' : 'lo quiere para otra hora o día→edit_event de ese mismo; no crees otro.'}`
+/**
+ * Para cuándo lo quiere ahora: el día que dijo, o hoy, y la hora que dijo, la próxima que venga («avísame a las 10», a las
+ * ocho de la noche, son las 22:00). `time` es la que entendió la IA. Sin hora dicha, conserva la suya.
+ */
+export function recalledFor(event, message, { history = [], context, time = null, dateISO = null }) {
+  const today = context.todayISO, now = start({ time: context.currentTime24 }) ?? 0, clocks = clockMentions(message), [day] = daysSaid(message, history, today)
+  if (clocks.length !== 1) return { dateISO: day || dateISO, time: clocks.length ? time : null }
+  const sure = explicitClockEvidence(message), options = sure ? [start({ time: sure })] : [clocks[0], clocks[0] + 720], theirs = start({ time }), fits = theirs !== null && theirs % 720 === clocks[0]
+  const next = options.find(at => at > now)
+  if ((day || today) === today && next !== undefined) return { dateISO: today, time: clock(fits && theirs > now ? theirs : next) }
+  return { dateISO: day || context.tomorrow, time: clock(fits ? theirs : options.find(at => at >= 720 === (start(event) ?? 0) >= 720) ?? options[0]) }
+}
+/** Lo que queda en la agenda con el nombre de una tarea que acaba de terminar: su aviso, o su rato. */
+export function twinOf(label, { events = [], doneEvents = [], ...rest }) {
+  // La de hoy ya la había marcado: la que queda es otra.
+  const ready = doneEvents.some(event => event?.date === rest.context?.todayISO && plain(event.title) === plain(label))
+  const same = events.filter(event => event?.title && plain(event.title) === plain(label) && !(ready && event.date !== rest.context?.todayISO))
+  return same.length ? doneEvent({ targetEventId: same[0].id, confidence: 'high' }, { ...rest, events: same })?.event || same.find(event => event.date === rest.context?.todayISO) || null : null
+}
+export const isAhead = (event, context) => event.date > context.todayISO || (start(event) ?? 1440) > (start({ time: context.currentTime24 }) ?? 0)
+const asksDone = /\bque (?:(?:mas|otras?|cosas|ya) )*(?:hice|he hecho|llevo|complete|termine|logre|alcance)\b|\bque (?:mas )?(?:me )?(?:falta|queda)n?\b|\bcuant[oa]s? .{0,24}\b(?:hice|complete|llevo|falta|queda)[a-z]*\b|\b(?:ya|hoy) (?:hice|termine|complete) todo\b|\bcomo (?:voy|estuvo (?:mi|el) dia)\b|\b(?:que|cual(?:es)?|algo) .{0,20}\b(?:marcad|complet|hech|list)[oa]s?\b|\b(?:quedo|quedaron|esta|estan|siguen?) (?:(?:marcad|como|bien|ya|todo)[oa]?s? )*(?:hech|complet|marcad|list)[oa]s?\b/
+/** Lo ya hecho no viaja en la agenda: se cuenta solo si el mensaje va de eso. */
+export function doneNote(message, doneEvents = [], context) {
+  if (!doneEvents?.length || !context?.todayISO) return ''
+  const said = norm(message), about = /[?¿]/.test(String(message)) || tellsDone(message) || unfinished.test(said) || /\b(?:borr|elimin|quit|cambi|muev|mov|edit|atras|adelant)[a-z]*\b/.test(said)
+  const named = about ? doneEvents.filter(event => names(event.title, said)) : [], list = asksDone.test(said) ? doneEvents : named
+  return list.length ? ` Esto YA LO HIZO y lo marcó como completado, por eso no está en events: ${list.slice(0, 8).map(event => `${title(event)} (${moment(event, context)})`).join(', ')}. ¿Lo hizo? Sí, dilo con seguridad. ¿Qué hizo? Cuenta solo eso; lo que falta va aparte y es lo de events y tasks. Si pide algo nuevo con ese nombre, hazlo como siempre.` : ''
+}
+/** «Entonces quedó hecho el de hoy»: habla de lo que ya está marcado. No se completa otra que se llame igual. */
+export const saysItStands = (message, label, { doneEvents = [], context }) => /\b(?:quedo|quedaron|sigue|siguen|estaba|estaban) (?:(?:ya|marcad[oa]s?|como|todo) )*(?:hech|marcad|list|complet)[oa]s?\b/.test(norm(message))
+  ? doneEvents.find(event => event?.date === context?.todayISO && plain(event.title) === plain(label)) || null : null
+const claimed = /\b(?:hech|marcad|completad|list)[oa]s?\b|\b(?:marque|complete)\b/
+/** «Basura marcada como hecha», y nadie la marcó: esa frase no va. `ready` es lo que sí está hecho o se completa ahora. */
+export function withoutFalseDone(text, { items = [], ready = [] }) {
+  const parts = String(text || '').match(/[^.!?\n]+(?:[.!?]+|\n|$)\s*/g) || []
+  const about = (part, list) => list.some(item => names(item.title || item.label, norm(part)))
+  const kept = parts.filter(part => !(claimed.test(norm(part)) && !/[?¿]|\b(?:cuando|apenas|si |no )/.test(norm(part)) && about(part, items) && !about(part, ready)))
+  return kept.length === parts.length ? String(text || '') : kept.join('').trim()
+}
+export const stillDone = event => `Sí, ${title(event)} ya está marcado como hecho.`
+export const wasDone = event => `¡Bien! Ya habías completado ${title(event)}.`
 const moment = (event, context) => `${dayWords(event.date, context)}${start(event) === null ? '' : ` a las ${clock(start(event))}`}`
 const title = event => `«${String(event.title).slice(0, 60)}»`
 export const nextOne = (event, context) => `¡Bien! ${title(event)} vuelve ${moment(event, context)}.`
@@ -78,7 +244,7 @@ export const asksWhich = (event, context) => `¡Bien! ¿Marco como hecha ${title
 const whichDay = (event, context) => dayWords(event.date, context).replace(/^(?=hoy|mañana)/, 'de ').replace(/^el /, 'del ')
 /** Para una app que todavía no sabe marcarla: la verdad, y lo que sí se puede hacer. De algo que se repite, solo esa vez. */
 export function stillThere(events, context, alerts = null) {
-  const now = start({ time: context?.currentTime24 }) ?? 0, ahead = events.filter(event => event.date > context.todayISO || (start(event) ?? 1440) > now)
+  const ahead = events.filter(event => isAhead(event, context))
   if (!ahead.length) return '¡Bien! Eso ya quedó atrás en tu agenda, así que no hay nada que cambiar.'
   const quiet = alerts?.on === false ? '' : ahead.length > 1 ? ' para que no te avisen' : ' para que no te avise'
   return ahead.length > 1 ? `¡Bien! Siguen en tu agenda ${ahead.slice(0, 4).map(event => `${title(event)}, ${moment(event, context)}`).join('; ')}. ¿${ahead.some(event => event.repeats) ? 'Quito solo esas' : 'Las quito'}${quiet}?`

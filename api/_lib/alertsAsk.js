@@ -58,12 +58,18 @@ export function taskAlert(task, { todayISO, currentTime24 } = {}) {
 // «Llamar a Ana», sin término: puede ser un recordatorio, que suena solo a su hora. Ante la duda no se promete el de antes.
 const ACTION = /^(?:\w+[aei]r)(?:me|te|se|le|les|lo|la|los|las|nos)?\b/
 const isReminder = (event, alerts) => alerts.reminders.includes(event.id) || !alerts.isKnown && !event.endTime && ACTION.test(norm(event.title))
+/** Con cuántos minutos de antelación avisa ahora; una lista vacía si no avisa. Lo mismo que `FocusEvent.alertOffsets` en la app. */
+const offsetsNow = (event, alerts) => { const own = minutes(event.reminderOffsets); return own.length ? own : event.alarm === true || isReminder(event, alerts) ? [0] : alerts.none.includes(event.id) ? [] : alerts.standard }
+/** Si ya avisa así. «Avísame a las 9» de algo de las 21:00 ya está con el aviso a su hora, aunque avise también antes, salvo que quiera solo ese. */
+export function alreadyAlerts(offsets, event, alerts, { only = false } = {}) {
+  const asked = [...new Set(offsets)], now = alerts ? alerts.outside.includes(event?.id) ? [] : offsetsNow(event, alerts) : event?.reminderOffsets || []
+  return asked.length > 0 && now.length > 0 && asked.every(offset => now.includes(offset)) && (now.length === asked.length || !only && asked.length === 1 && asked[0] === 0)
+}
 /** Lo que falta por sonar de una actividad: «10:50 y 11:00». */
 export function alertTimes(event, alerts, { todayISO, currentTime24 } = {}) {
   const start = at(event.time)
   if (start === null || alerts.outside.includes(event.id)) return null
-  const own = minutes(event.reminderOffsets)
-  const offsets = own.length ? own : event.alarm === true || isReminder(event, alerts) ? [0] : alerts.none.includes(event.id) ? [] : alerts.standard
+  const offsets = offsetsNow(event, alerts)
   const passed = event.date === todayISO ? at(currentTime24) ?? -1 : -1
   return [...new Set(offsets)].sort((a, b) => b - a).filter(value => value > start || start - value > passed).map(value => value > start ? lead(value) : clock(start - value))
 }

@@ -94,6 +94,15 @@ test('cada línea de la propuesta vuelve a ser el cambio que era', () => {
   for (const label of ['Editar Café con Leo: en la plaza', 'Guardar una preferencia', 'Editar Otra cosa: inicio 6:00 PM']) assert.equal(back(label), null, label)
 })
 
+test('al ajustar una cosa, la tarea de la propuesta conserva su día', async () => {
+  const actionLabels = ['Crear: Café con Leo · 2026-12-30 · 6:00 PM', 'Añadir tarea: Comprar pan · 2026-12-31'], message = 'el café mejor a las 7'
+  // La IA devuelve solo lo que cambió.
+  const plan = wirePlan([wireAction({ type: 'create_event', title: 'Café con Leo', dateISO: '2026-12-30', time: '19:00', sourceText: message })], { mode: 'proposal' })
+  const out = await open(message, plan, { events: [], pendingReview: { id: 'lote', originalRequest: 'Café con Leo el miércoles a las 6 y comprar pan el jueves', actionLabels } })
+  assert.deepEqual(out.proposed_actions.map(action => action.event ? [action.event.date, action.event.time] : [action.task.label, action.task.date]), [['2026-12-30', '7:00 PM'], ['Comprar pan', '2026-12-31']])
+  assert.equal(out.replacesProposalId, 'lote')
+})
+
 test('al sumar algo, lo que se repite en la propuesta sigue repitiéndose', () => {
   const body = { mode: 'chat_with_action', reply: 'Listo', actions: [{ type: 'add_event', event: { title: 'Dentista', date: '2026-12-31', time: '10:00 AM' } }], proposed_actions: [] }
   const out = clientSafeAnswer(body, { message: 'agrega dentista el jueves a las 10', events, pendingReview: { id: 'lote', originalRequest: 'x', actionLabels: ['Crear: Inglés · 2026-12-29 · 7:00 PM · los martes y jueves · desde 2026-12-29'] } })
@@ -107,4 +116,14 @@ test('«solo el café pero a las 7», y la IA lo vuelve a preguntar: queda a las
     assert.equal(out.mode, 'proposal'); assert.deepEqual(out.proposed_actions.map(action => [action.id, action.updates.date, action.updates.time]), [['cafe', '2026-12-30', time]], text)
   }
   assert.doesNotMatch((await open('solo el café pero a las 7', again)).follow_up_question, /\?/)
+})
+
+test('si dice que cambió la propuesta, la cambia: no basta con contarlo', async () => {
+  const says = wirePlan([], { mode: 'clarification', needsClarification: false, clarificationQuestion: null, userConfirmationText: 'Entendido: el café con Leo queda para el miércoles a las 19:00. ¿Confirmas todos los cambios?' })
+  const does = wirePlan([wireAction({ type: 'edit_event', title: '', sourceText: 'el café mejor a las 7', targetEventId: 'cafe', dateISO: '2026-12-30', time: '19:00' })], { mode: 'proposal' })
+  const out = await open('no, el café mejor a las 7', [says, does])
+  assert.equal(out.mode, 'proposal'); assert.ok(out.proposed_actions.some(action => action.id === 'cafe' && action.updates.time === '7:00 PM' && action.updates.date === '2026-12-30'))
+  // Y si vuelve a contarlo sin hacerlo, no lo da por cambiado.
+  const twice = await open('no, el café mejor a las 7', [says, says])
+  assert.doesNotMatch(`${twice.reply || ''} ${twice.follow_up_question || ''}`, /queda para el miércoles a las 19:00/)
 })
