@@ -1,9 +1,13 @@
 // Evidence for validation and repair, never a replacement for model actions.
 // Keep the original utterance intact: only the matching copy folds spelling.
-const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-  .replace(/\b([ap])\s*\.\s*m\.?/g, '$1m')
 const words = ['cero','una','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once','doce']
 const hourWord = `(?:\\d{1,2}|${words.slice(1).join('|')}|uno)`
+// «A las 5 y veinte», «a las 6 menos diez»: los minutos en palabras. Se leían las 5 en punto, y Focus dudaba de la hora que se le dijo.
+const minuteWord = { cinco: 5, diez: 10, quince: 15, veinte: 20, veinticinco: 25, treinta: 30, 'treinta y cinco': 35, cuarenta: 40, 'cuarenta y cinco': 45, cincuenta: 50, 'cincuenta y cinco': 55 }
+const pastHour = new RegExp(`\\b((?:las?|tipo)\\s+${hourWord})\\s+y\\s+(${Object.keys(minuteWord).sort((a, b) => b.length - a.length).join('|')})\\b(?!\\s*(?:[a-z]*mente|personas?|minutos?|mins?|horas?|mil|lucas?|pesos?|dias?|semanas?|de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|sept?iembre|octubre|noviembre|diciembre))\\b)`, 'g')
+const toHour = new RegExp(`\\b(?:las?|tipo)\\s+(${hourWord})\\s+menos\\s+(cuarto|cinco|diez|quince|veinte|veinticinco|5|10|15|20|25)\\b(?!\\s*(?:personas?|minutos?|mins?|horas?|pesos?|lucas?))`, 'g')
+const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/\b([ap])\s*\.\s*m\.?/g, '$1m').replace(pastHour, (_, hour, extra) => `${hour} y ${minuteWord[extra]}`).replace(toHour, '$2 para las $1')
 const hourOf = word => /^\d/.test(word) ? Number(word) : word === 'uno' ? 1 : words.indexOf(word)
 // «12 de la noche» es medianoche y «1 de la noche» es la madrugada, no las 13.
 function withPeriod(hour, period) {
@@ -61,9 +65,9 @@ export function explicitClockEvidence(text, { clock24 = false } = {}) {
  */
 export function clockMentions(text) {
   // «a las 20 para las 10» es 9:40: ese primer «las» no nombra las 20 horas.
-  const value = norm(text).replace(/\blas?\s+((?:cuarto|cinco|diez|veinte|veinticinco|5|10|20|25)\s+(?:minutos\s+)?(?:para|pa)\s+las?\s)/g, '$1'), found = []
+  const value = norm(text).replace(/\blas?\s+((?:cuarto|cinco|diez|quince|veinte|veinticinco|5|10|15|20|25)\s+(?:minutos\s+)?(?:para|pa)\s+las?\s)/g, '$1'), found = []
   const minutesOf = (mm, extra) => Number(mm || (extra === 'media' ? 30 : extra === 'cuarto' ? 15 : /^\d+$/.test(extra || '') ? extra : 0))
-  const pattern = new RegExp(`(?:\\b(cuarto|cinco|diez|veinte|veinticinco|5|10|20|25)\\s+(?:minutos\\s+)?(?:para|pa)\\s+)?(\\blas?\\s+|\\btipo\\s+)?\\b(${hourWord})(?:[:.]([0-5]\\d))?(?:\\s+y\\s+(media|cuarto|\\d{1,2}(?!\\s*(?:horas?|minutos?))))?\\s*(am\\b|pm\\b|hrs?\\b|de la (?:manana|madrugada|tarde|noche)\\b)?`, 'g')
+  const pattern = new RegExp(`(?:\\b(cuarto|cinco|diez|quince|veinte|veinticinco|5|10|15|20|25)\\s+(?:minutos\\s+)?(?:para|pa)\\s+)?(\\blas?\\s+|\\btipo\\s+)?\\b(${hourWord})(?:[:.]([0-5]\\d))?(?:\\s+y\\s+(media|cuarto|\\d{1,2}(?!\\s*(?:horas?|minutos?))))?\\s*(am\\b|pm\\b|hrs?\\b|de la (?:manana|madrugada|tarde|noche)\\b)?`, 'g')
   for (const match of value.matchAll(pattern)) {
     // «Guitarra 7 y media», «el lunes a primera hora, 8 y media»: también es una hora. «En 2 y media horas», «dura 1 y media» o «de 8 a 3 y media», no.
     const isBare = /^(?:media|cuarto)$/.test(match[5] || '') && !/(?:^|[^a-z])(?:de|desde|entre|a|hasta|en|por|durante|cada|unas?|unos|como|casi|dura|duran|dure|son|mas|menos|otras?|x|y)\s*$/.test(value.slice(0, match.index))
@@ -72,7 +76,7 @@ export function clockMentions(text) {
     if (/^hrs?$/.test(match[6] || '') && (/\b(?:en|por|durante|dentro de|unas?|como)\s+$/.test(value.slice(0, match.index)) || /^\s+mas\b/.test(value.slice(match.index + match[0].length)))) continue
     const hour = hourOf(match[3])
     if (hour > 24) continue
-    const early = { cuarto: 15, cinco: 5, diez: 10, veinte: 20, veinticinco: 25 }[match[1]] ?? Number(match[1] || 0)
+    const early = { cuarto: 15, cinco: 5, diez: 10, quince: 15, veinte: 20, veinticinco: 25 }[match[1]] ?? Number(match[1] || 0)
     found.push(((hour % 12) * 60 + minutesOf(match[4], match[5]) - early + 720) % 720)
   }
   for (const word of value.match(/\b(?:mediodia|medio dia|medianoche)\b/g) || []) if (word) found.push(0)

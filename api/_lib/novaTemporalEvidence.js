@@ -129,7 +129,7 @@ export function relativeTimeEvidence(text) {
 const joinPeriod = text => norm(text).replace(/\b([ap])\s*\.\s*m\b\.?/g, '$1m').replace(/(\d)([ap]m)\b/g, '$1 $2')
 // «y» separa actividades, salvo dentro de una cantidad («hora y media»,
 // «cuarenta y cinco») o de una hora («las 8 y cuarto», «las 9 y 20»).
-const separator = new RegExp(`[,;\\n]+|\\.(?=\\s|$)|(?<!\\bhor(?:a|ita)s?)\\s+y\\s+(?!(?:media(?!\\s+hora)|cuarto|pico|${small.slice(1, 10).join('|')}|\\d{1,2})\\b(?!\\s*(?:horas?|minutos?|mins?|hrs?)\\s+(?:mas|despues)))|(?<=\\bhor(?:a|ita)s?)\\s+y\\s+(?!media\\b|cuarto\\b|(?:${quantity})\\s*(?:minutos?|mins?|mas)\\b)|(?<!(?:horas?|minutos?|mins?|hrs?)\\s+)\\b(?:despues|desp|dsps?)\\b(?!\\s+del?\\b)|\\b(?:luego|tambien|ademas|pero)\\b`, 'g')
+const separator = new RegExp(`[,;\\n]+|\\.(?=\\s|$)|(?<!\\bhor(?:a|ita)s?)\\s+y\\s+(?!(?:media(?!\\s+hora)|cuarto|pico|${small.slice(1, 10).join('|')}|(?<=\\b(?:las?|tipo)\\s+\\S+\\s+y\\s+)(?:diez|quince|veinte|veinticinco|treinta|cuarenta|cincuenta)|\\d{1,2})\\b(?!\\s*(?:horas?|minutos?|mins?|hrs?)\\s+(?:mas|despues)))|(?<=\\bhor(?:a|ita)s?)\\s+y\\s+(?!media\\b|cuarto\\b|(?:${quantity})\\s*(?:minutos?|mins?|mas)\\b)|(?<!(?:horas?|minutos?|mins?|hrs?)\\s+)\\b(?:despues|desp|dsps?)\\b(?!\\s+del?\\b)|\\b(?:luego|tambien|ademas|pero)\\b`, 'g')
 export const temporalClauses = text => joinPeriod(text).split(separator).map(part => part.trim()).filter(Boolean)
 /** Cada «en N horas más» del mensaje, por separado: [{ phrase, minutes }]. */
 export function relativeOffsets(text) {

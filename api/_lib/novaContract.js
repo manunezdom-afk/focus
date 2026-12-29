@@ -15,6 +15,7 @@ import { daysOff, activePendingProposal, keepsExtras, leftOut, pendingChanges, p
 import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets, afterOffsets, lengthChange, shiftMinutes, noticeOffsets } from './novaTemporalEvidence.js'
 import { withoutCourtesy } from './courtesy.js'
 import { chosenFrom, offeredIn } from './chosen.js'
+import { fullAnswer } from './shortAnswer.js'
 import { saysDate } from './saidDay.js'
 import { addsNotice, alarmsNote, joinNotices, noticesBack, noticesFor, trueNotices, withoutUnsaidNotice } from './noticesAsked.js'
 import { bareYes, acceptedAdvice, adviceNamesDay, adviceSays, asksAdvice, asksBlocks, asksPlan, asksWhatWasDone, backedRecap, fixDayNames, readyBy, repeatsLast, talkingAbout } from './novaAdvice.js'
@@ -1175,9 +1176,10 @@ function clarificationThread(history = []) {
   const thread = []
   let index = history.findLastIndex(item => item?.role === 'user')
   while (index >= 0 && thread.length < 4) {
-    thread.unshift(String(history[index].content || ''))
     // El recibo y la pregunta llegan en dos mensajes: antes, con eso se perdía lo que había pedido.
     const asked = history[index - 1], before = answeredTo(history, index - 1)
+    // «¿A qué hora?» → «5»: a las 5.
+    thread.unshift(asked?.role === 'assistant' && openQuestion(asked.content) ? fullAnswer(history[index].content || '', asked.content) : String(history[index].content || ''))
     if (!bareAnswer(history[index].content) || asked?.role !== 'assistant' || !openQuestion(asked.content)
       || before < 0) break
     index = before
@@ -1269,7 +1271,7 @@ export function activeIntentText(message, history = []) {
     && String(message).length <= 120 && !/\b(?:hola|gracias|otra cosa|nuevo tema)\b/i.test(withoutCourtesy(message))
   if (!continuation) return String(message || '')
   const offer = confirmedPendingOffer(message, history)
-  return `${clarificationThread(history).join('\n')}\n${offer ? `${offer}\n` : ''}${message}`
+  return `${clarificationThread(history).join('\n')}\n${offer ? `${offer}\n` : ''}${fullAnswer(message, last.content)}`
 }
 
 const weekdayNames = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
@@ -1623,7 +1625,7 @@ function inHalves(review) {
     || review.pendingProposal || review.pendingReview || review.answering || review.trust || review.keepValid || review.inConversation || typeof review.userMessage !== 'string' || isPhoto(review.userMessage) || /[?¿]/.test(review.userMessage)) return null
   const message = withoutCourtesy(review.userMessage), items = [...events, ...tasks], before = [...clarificationThread(history), last.content].join(' ')
   const itemOf = action => items.find(item => item?.id && item.id === (action.targetEventId || action.targetTaskId))
-  const parts = answerApart(payload.actions, message, { before, today: dateContext?.todayISO, isOther: isNews(message, before, items, dateContext, true), nameOf: action => itemOf(action)?.title || itemOf(action)?.label || action.title || '', namesDay: (text, date) => namesDay(text, date, dateContext) })
+  const parts = answerApart(payload.actions, message, { before, today: dateContext?.todayISO, isOther: isNews(message, before, items, dateContext, true), nameOf: action => itemOf(action)?.title || itemOf(action)?.label || action.title || '', namesDay: (text, date) => namesDay(text, date, dateContext), saysDay: (text, date) => saysDate(text, date, { context: dateContext }) })
   if (!parts) return null
   const accepts = acceptedReading(parts.answer.message, history, { events, tasks }, dateContext) || acceptedAsk(parts.answer.message, history, { events, tasks }, dateContext)
   const check = (text, actions, rest) => validatePlan({ ...review, ...rest, userMessage: text, payload: { ...payload, userConfirmationText: 'Listo.', actions: actions.map(action => norm(action.sourceText).length > 2 && norm(text).includes(norm(action.sourceText)) ? action : { ...action, sourceText: text.slice(0, 300) }) } })
@@ -1636,10 +1638,14 @@ function inHalves(review) {
   const clash = clashNote(actions, events, dateContext, review.alerts?.reminders), notes = [...new Set([...both.map(out => out.follow_up_question), clash && `${clash} ${proposed ? 'Revísalo antes de aplicar.' : 'Los dejé igual; dime si muevo alguno.'}`].filter(Boolean))]
   return { ...(both.find(out => out.proposed_actions.length) || both[0]), actions: proposed ? [] : actions, proposed_actions: proposed ? actions : [], follow_up_question: notes.join(' ') || null, _dropped: [...new Set(both.flatMap(out => out._dropped))] }
 }
-/** «¿El yoga o la reunión con Ana?» → «la primera», «las dos», «la de las 3»: se lee con los nombres de lo que Focus acaba de ofrecer. */
-function spelledOut(review) {
-  const { payload, history = [], events = [], tasks = [], dateContext } = review || {}, last = history?.at?.(-1)
-  if (last?.role !== 'assistant' || !openQuestion(last.content) || typeof review.userMessage !== 'string' || review.pendingProposal || review.pendingReview || !Array.isArray(payload?.actions) || !payload.actions.some(action => action?.targetEventId || action?.targetTaskId)) return review
+/** Una respuesta corta, entera: «5» es «a las 5» si preguntó la hora, y «la primera» o «las dos» son los nombres de lo que Focus acaba de ofrecer. */
+function spelledOut(raw) {
+  const { history = [], events = [], tasks = [], dateContext } = raw || {}, last = history?.at?.(-1)
+  if (last?.role !== 'assistant' || !openQuestion(last.content) || typeof raw.userMessage !== 'string' || raw.pendingProposal || raw.pendingReview || !Array.isArray(raw.payload?.actions)) return raw
+  const entire = text => fullAnswer(withoutCourtesy(text), last.content), told = entire(raw.userMessage)
+  const review = told === withoutCourtesy(raw.userMessage) ? raw : { ...raw, userMessage: told, payload: { ...raw.payload, actions: raw.payload.actions.map(action => typeof action?.sourceText === 'string' ? { ...action, sourceText: entire(action.sourceText) } : action) } }
+  const { payload } = review
+  if (!payload.actions.some(action => action?.targetEventId || action?.targetTaskId)) return review
   const reads = { names: (item, text) => groundedTitle(item.title || item.label || '', text, []), onDay: (text, date) => !!dateContext && namesDay(text, date, dateContext) }
   const offered = offeredIn(last.content, [...events, ...tasks], reads), chosen = offered.length ? chosenFrom(withoutCourtesy(review.userMessage), offered, reads) : null
   return !chosen ? review : { ...review, userMessage: chosen.text, picked: chosen.ids, payload: { ...payload, actions: payload.actions.map(action => typeof action?.sourceText === 'string' ? { ...action, sourceText: chosenFrom(withoutCourtesy(action.sourceText), offered, reads)?.text || action.sourceText } : action) } }
@@ -2282,7 +2288,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
   const datesOf = a => incoming.filter(other => other?.type === a.type && other.time === a.time && validCivilDate(other.dateISO) && activityNorm(other.title || '') === activityNorm(a.title || '')).map(other => other.dateISO)
   /** «Del 9 al 16»: `how.answered`, si la hora la contestó aparte; `how.told`, solo si además dijo cada cuánto. */
   const spanOf = (text, a, rule, how = {}) => !dateContext?.todayISO || !validClockTime(a.time) || !rule && how.told ? null : eachDay(text, a, { today: dateContext.todayISO, now: dateContext.currentTime24, rule, dates: datesOf(a), answered: !!how.answered, whole: how.answered ? '' : scope })
-  /** Cómo se repite según lo que dijo, desde cuándo y hasta cuándo. `strict`: es una cosa entre varias. */
+  /** Cómo se repite según lo que dijo, desde cuándo y hasta cuándo. `strict`: es una cosa entre varias. `how.also`: donde dijo hasta cuándo, si lo contestó después. */
   const recurrenceFor = (text, a, strict = false, how = {}) => {
     const dated = validCivilDate(a.dateISO) && a.time !== undefined, plain = routine(text, a)
     // «Los martes y jueves», y a veces la IA cae un día corrida (el jueves 31 como viernes 1): si ya anotó lo mismo a esa
@@ -2294,7 +2300,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
     // «Inglés los martes y jueves» a horas distintas: cada día la suya.
     if (rule.weekdays?.length > 1 && incoming.some(other => /^create_/.test(other?.type || '') && other !== a && other.time && other.time !== a.time && validCivilDate(other.dateISO)
       && activityNorm(other.title || '') === activityNorm(a.title || '') && rule.weekdays.includes(weekdayNames.indexOf(weekdayName(other.dateISO))))) rule.weekdays = [weekdayNames.indexOf(weekdayName(a.dateISO))]
-    const startDate = span?.from || firstDay(rule, { date: a.dateISO, time: a.time, text, context: dateContext, whole: scope }), end = span ? { until: span.to } : endSaid(text, startDate, dateContext?.todayISO)
+    const startDate = span?.from || firstDay(rule, { date: a.dateISO, time: a.time, text, context: dateContext, whole: scope }), end = span ? { until: span.to } : endSaid(text, startDate, dateContext?.todayISO) || (how.also ? endSaid(how.also, startDate, dateContext?.todayISO) : null)
     if (end?.unclear && !a.targetEventId) openEnd = 'said'
     const { weekdays, ...rest } = rule
     return Object.defineProperties({ ...rest, ...(weekdays ? onDays(weekdays) : {}), startDate, ...(end?.until ? { until: end.until } : end?.count ? { count: end.count } : {}) }, { said: { value: saidRule(rule), enumerable: false }, span: { value: span, enumerable: false } })
@@ -3201,7 +3207,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
         // «El lunes siempre busco a los niños a las 4 y el miércoles a la 1»: lo cuenta como algo fijo, aunque pida ordenar la semana.
         const habit = forever && !pending ? [alwaysDays(a.sourceText || '').length ? a.sourceText : null, alwaysToo(a.sourceText, scope, weekdayNames.indexOf(weekdayName(a.dateISO)))].find(text => text && recurrenceFor(text, a, true)) || null : null
         // «De miércoles a viernes…», y la IA repite además el regalo que ya estaba en la propuesta: ese no se repite.
-        const recurrence = a.routine ? routineRecurrence(a.routine) : asOpen ? null : drawn || (habit ? recurrenceFor(habit, a, true) : planning ? (pending || !advice ? null : told(userMessage)) : stretch ? recurrenceFor(stretch, a) : before1 ? recurrenceFor(before1, a, false, { answered: true }) : spoken ? told(spoken) : null)
+        const recurrence = a.routine ? routineRecurrence(a.routine) : asOpen ? null : drawn || (habit ? recurrenceFor(habit, a, true) : planning ? (pending || !advice ? null : told(userMessage)) : stretch ? recurrenceFor(stretch, a, false, { also: a.sourceText }) : before1 ? recurrenceFor(before1, a, false, { answered: true, also: several ? a.sourceText : userMessage }) : spoken ? told(spoken) : null)
         repeating = recurrence ? habit || spoken : null
         if (recurrence && forever) { event.date = recurrence.startDate; event.title = withoutSpacing(event.title) }
         else if (recurrence?.span) event.date = recurrence.startDate

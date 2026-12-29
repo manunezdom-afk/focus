@@ -38,9 +38,9 @@ function spotOf(own, tokens) {
 /**
  * «A las 5, y tengo que pagar la luz el viernes»: contesta lo que Focus preguntó y pide otra cosa. Dónde se parte, `{ answer, more, isFirst }`,
  * o `null` si no se ve claro. `isOther(action)`: de eso no se venía hablando, y lo nombra aquí. Lo que contesta casi nunca se nombra.
- * `before`: lo que se dijo antes; lo que ya estaba ahí no tiene que decirse de nuevo.
+ * `before`: lo que se dijo antes; lo que ya estaba ahí no tiene que decirse de nuevo. `saysDay`: también vale «el 31» solo.
  */
-export function answerApart(actions, message, { isOther, nameOf, namesDay, before = '', today = null }) {
+export function answerApart(actions, message, { isOther, nameOf, namesDay, saysDay = namesDay, before = '', today = null }) {
   if (!Array.isArray(actions) || actions.length < 2 || actions.length > 30) return null
   const more = actions.filter(isOther), answer = actions.filter(action => !more.includes(action))
   if (!more.length || !answer.length) return null
@@ -51,7 +51,7 @@ export function answerApart(actions, message, { isOther, nameOf, namesDay, befor
   /** Lo que trae cada una y el mensaje dice tiene que quedar de su lado. */
   const keeps = (list, part) => list.every(action => (!isClock(action.time) || !saysTime(whole, action.time) || saysTime(part, action.time) || list === answer && saysTime(before, action.time))
     && (!(action.reminderOffsetMinutes > 0) || !beforeOffsets(whole).includes(action.reminderOffsetMinutes) || beforeOffsets(part).includes(action.reminderOffsetMinutes) || list === answer && beforeOffsets(before).includes(action.reminderOffsetMinutes))
-    && (!isDate(action.dateISO) || !namesDay(whole, action.dateISO) || namesDay(part, action.dateISO) || list === answer && (action.dateISO === today || namesDay(before, action.dateISO))))
+    && (!isDate(action.dateISO) || !namesDay(whole, action.dateISO) || namesDay(part, action.dateISO) || saysDay(part, action.dateISO) || list === answer && (action.dateISO === today || namesDay(before, action.dateISO))))
   /** Y ayuda a elegir de dónde salió su cita, y dónde se dice cuánto dura. */
   const points = (list, part) => list.reduce((sum, action) => {
     const quote = flat(Array.from(String(action.sourceText || '').trim())), at = quote.length > 2 && quote.length < value.trim().length && value.includes(quote)
