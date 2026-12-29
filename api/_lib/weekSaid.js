@@ -67,6 +67,17 @@ export function thisOne(message, events = [], today = null) {
   const [first, second, ...rest] = onThatDay(message, events, today)
   return first && (!second || second.date !== first.date && [second, ...rest].every(event => norm(event.title) === norm(first.title))) ? first : null
 }
+/**
+ * «Cancela la fiesta», sin decir el día: lo único que se llama así, o la primera que viene si se repite. Con dos cosas distintas, o
+ * una tarea que también calza, ninguna.
+ */
+export function onlyNamed(message, { events = [], tasks = [] }) {
+  const spoken = new Set(norm(message).match(/[a-z0-9]{4,}/g) || []), hits = title => (norm(title).match(/[a-z0-9]{4,}/g) || []).filter(word => spoken.has(word)).length
+  const live = events.filter(event => event?.id && event.date && !event.done && !event.completed && !event.cancelled), best = Math.max(0, ...live.map(event => hits(event.title)))
+  const there = best ? live.filter(event => hits(event.title) === best).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0) : []
+  if (!there.length || tasks.some(task => !task?.done && hits(task?.label))) return null
+  return there.every(event => norm(event.title) === norm(there[0].title)) && (there.length === 1 || there.every(event => event.repeats)) ? there[0] : null
+}
 /** «La clase de guitarra del jueves», y hay una todos los jueves: es la de este jueves. La IA preguntaba cuál de las tres. */
 export function thisOneNote(message, events = [], today = null) {
   const one = onThatDay(message, events, today).length > 1 ? thisOne(message, events, today) : null

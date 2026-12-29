@@ -27,7 +27,7 @@ import { nearestOnly, repeatNote } from './repeats.js'
 import { littleBeforeNote, missingNote, movedAlready, movedNote, noticeNote } from './pointedAt.js'
 import { otherDayNote, planFixNote } from './otherDay.js'
 import { belongsTo, dayNote, daysNamed, spanAsked } from './dayAsked.js'
-import { asSaidAtNight, beforeSleeping, nightNote, tellsAlarmDay, tellsWhichDay } from './lateNight.js'
+import { asSaidAtNight, beforeSleeping, lastNightNote, nightNote, tellsAlarmDay, tellsWhichDay } from './lateNight.js'
 import { MARKS_EVENTS, doneNote, recalledEvents, recalledNote } from './doneAsk.js'
 import { hourLaterNote } from './hourLater.js'
 import { shortIds, withLongIds, withShortIds } from './shortIds.js'
@@ -211,7 +211,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext) + noticeNote(intent, body.events) + littleBeforeNote(body.message) + weekNote(body.message, live, dateContext.todayISO) + dayNote(body.message, { ...body, history: live }, dateContext) + doneNote(body.message, body.doneEvents, dateContext) + recalledNote(body.recalled, body.message, dateContext) + thisOneNote(body.message, body.events, dateContext.todayISO) + (missingNote(body.message, body.events, body.tasks) || otherDayNote(body.message, body.events, body.tasks, dateContext)) + fixesPlan
         + (yesNote(body.accepts) || movedNote(movedAlready(body.message, live, body.events)) || lapsedNote(body.message, body, dateContext, live) || (following || acceptedAdvice(body.message, live) ? '' : offerNote(body.message, live) || nowNote(body.message, body, dateContext, live))))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
-      + (body.part ? partNote(body.part) : '') + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '')
+      + (body.part ? partNote(body.part) : '') + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '') + (photo ? '' : lastNightNote(body, dateContext))
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE + (takenHours(body.message, live) ? NOVA_TAKES : '') : '')
   // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.
@@ -420,6 +420,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, doneEvents: body.doneEvents || [], recalled: body.recalled || [], tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
         pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, errands: body.errands, tellsAlerts: alertsTold(body), alerts: body.alerts || null, build: body.iosBuild || null, fixesPlan: route.fixesPlan, endsAt: endsAt(body.message, body, dateContext), answering: body.accepts || turns && answeredAlert(body.message, body, dateContext, turns), ...(body.connected ? { connected: body.connected } : {}) }
+      review.saidTomorrow = !!body.saidTomorrow
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
       // muestra como propuesta, y nada se guarda sin que la persona la acepte.

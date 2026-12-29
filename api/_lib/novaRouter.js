@@ -220,6 +220,7 @@ const asksBack = (body, result) => {
 /** Al leerlo otra vez se le dice qué faltó: sin eso volvía a saltarse lo mismo. */
 export function missedNote(body, result, dateContext) {
   if (asksBack(body, result)) return ' Lo que ibas a preguntar («¿quieres que…?») es justo lo que está pidiendo: devuélvelo hecho, sin volver a preguntarlo.'
+  if (!body?.pendingReview && result?.validation?.issues?.includes('invalid_proposal_decision')) return ' No hay ninguna propuesta en pantalla que aplicar ni descartar: lo que pide («borra…», «cancela…», «ya no…») es un cambio de su agenda o de sus tareas. Devuélvelo como acción.'
   if (!((result?.actions?.length || 0) + (result?.proposed_actions?.length || 0))) return ''
   const missed = forgottenOne(body, result, dateContext)
   return missed ? ` También pide cambiar «${String(missed.title).slice(0, 60)}», que está guardado a esa hora, y faltó: devuélvelo junto con todo lo demás.`

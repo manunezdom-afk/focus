@@ -74,7 +74,26 @@ export function beforeSleeping({ message, history = [], events = [], tasks = [] 
 }
 
 const named = iso => `${weekday(iso)} ${Number(iso.slice(8))}`
-export const nightNote = ({ todayISO, tomorrow, currentTime24 }, saidTomorrow = true) => ` Son las ${currentTime24} y ya empezó el ${named(todayISO)}${saidTomorrow ? ': la persona todavía no duerme y llamaba «mañana» al día que viene al despertar' : ''}. Su mensaje ya está corregido: «hoy» es ${named(todayISO)} (${todayISO}) y «el ${weekday(tomorrow)}», ${tomorrow}. Al contestar nombra el día («hoy ${named(todayISO)}»), sin explicarle esto.`
+export const nightNote = ({ todayISO, tomorrow, currentTime24 }, saidTomorrow = true) => ` Son las ${currentTime24} y ya empezó el ${named(todayISO)}${saidTomorrow ? ': la persona todavía no duerme y llamaba «mañana» al día que viene al despertar' : ''}. Su mensaje ya está corregido: «hoy» es ${named(todayISO)} (${todayISO}) y «el ${weekday(tomorrow)}», ${tomorrow}.${saidTomorrow ? ' «A las 9», «a las 11», sin más, son de la mañana, salvo algo de noche como una cena.' : ''} Al contestar nombra el día («hoy ${named(todayISO)}»), sin explicarle esto.`
+
+const minutes = time => { const [, hour, minute, half] = /^(\d{1,2}):(\d{2})\s*([AP]M)?/i.exec(String(time || '').trim()) || []; return hour === undefined ? null : (Number(hour) % 12 + (half ? /p/i.test(half) ? 12 : 0 : Number(hour) >= 12 ? 12 : 0)) * 60 + Number(minute) }
+const clock = total => `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+/** Lo de anoche que ya no sigue. La app lo manda de madrugada desde la build 122. */
+export function lastNightEvents(events = [], context) {
+  if (!isLate(context)) return []
+  const day = addCivilDays(context.todayISO, -1), now = minutes(context.currentTime24)
+  return events.filter(event => {
+    if (event?.date !== day || event.done || event.completed || event.cancelled) return false
+    const from = minutes(event.time), to = minutes(event.endTime)
+    return from !== null && !(to !== null && to < from && now < to)
+  })
+}
+/** Quién no se ha acostado todavía habla de eso como de «hoy»: la IA tiene que saber que es de ayer, y qué quedó sin marcar. */
+export function lastNightNote({ message = '', events = [], tasks = [], alerts = null }, context) {
+  const list = lastNightEvents(events, context), day = isLate(context) ? addCivilDays(context.todayISO, -1) : null
+  const owed = list.length && /\b(?:ayer|anoche|pendient\w*|qued\w*|falt\w*)\b/.test(norm(message)) ? tasks.filter(task => task?.date === day && !task.done).slice(0, 6) : []
+  return list.length ? ` De anoche (ayer ${named(addCivilDays(context.todayISO, -1))}, no son de hoy): ${list.slice(0, 8).map(event => `«${String(event.title).slice(0, 60)}» ${clock(minutes(event.time))}, ${alerts?.reminders?.includes(event.id) ? 'un aviso que quedó pendiente, sin marcar como hecho' : 'ya pasó'}`).join('; ')}.${owed.length ? ` También quedaron sin hacer las tareas de ayer: ${owed.map(task => `«${String(task.label).slice(0, 60)}»`).join(', ')}.` : ''} Si cuenta que lo hizo, o lo quiere para otra hora, es eso. Si pide cambiar o borrar algo que se repite, es lo que viene.` : ''
+}
 
 /** Una alarma guardada de madrugada para «mañana» dice siempre qué día suena: si no era ese, todavía está a tiempo. */
 export function tellsAlarmDay(answer, context) {
