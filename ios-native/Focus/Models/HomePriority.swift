@@ -121,7 +121,7 @@ enum HomePriorityPlanner {
         let activeEvents = events.filter { $0.status != .done && $0.status != .cancelled }
         // Un aviso vencido sigue en Lo importante lo que queda del día; después se ve en su día, en Agenda.
         // Un bloque terminado ya salió de Hoy.
-        let todays = activeEvents.filter { calendar.isDate($0.startTime, inSameDayAs: now) }
+        let todays = activeEvents.filter { calendar.isDate($0.startTime, inSameDayAs: now) || $0.isStillOn(at: now, calendar: calendar) }
         let representedEventIDs = Set(todays.filter { $0.isReminder == true }.map(\.id))
             .union(agenda(todays.filter { $0.isReminder != true }, now: now).map(\.id))
 

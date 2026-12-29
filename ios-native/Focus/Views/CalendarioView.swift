@@ -661,10 +661,22 @@ struct NuevoEventoSheet: View {
                                 .accessibilityIdentifier("event.end")
                         }
                         if endTime <= startTime {
-                            Text("El término debe ser después del inicio.")
-                                .font(.footnote)
-                                .foregroundStyle(Theme.Colors.danger)
-                                .accessibilityIdentifier("event.dateError")
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text("El término debe ser después del inicio.")
+                                    .font(.footnote)
+                                    .foregroundStyle(Theme.Colors.danger)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("event.dateError")
+                                // De 10 de la noche a 4 de la mañana: hay que cambiarle también el día, y no se nota.
+                                if let next = Self.nextDay(endTime, after: startTime) {
+                                    Button { withAnimation(Theme.Motion.easeInOutStandard) { endTime = next } } label: {
+                                        Text("Que termine \(DateFormatters.dayWords(next))").font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                                            .fixedSize(horizontal: false, vertical: true).focusTapTarget()
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityIdentifier("event.endNextDay")
+                                }
+                            }
                         }
                     }
                 } header: {
@@ -738,6 +750,12 @@ struct NuevoEventoSheet: View {
     /// hora acaba y no hay una duración que conservar.
     static func end(_ end: Date, whenStartMovesFrom before: Date, to now: Date) -> Date {
         end > before ? end.addingTimeInterval(now.timeIntervalSince(before)) : end
+    }
+
+    /// Las 4:00 del mismo día en que empieza a las 22:00: son las del siguiente.
+    static func nextDay(_ end: Date, after start: Date, calendar: Calendar = .current) -> Date? {
+        guard end < start, calendar.isDate(end, inSameDayAs: start) else { return nil }
+        return calendar.date(byAdding: .day, value: 1, to: end)
     }
 
     private var canSave: Bool {

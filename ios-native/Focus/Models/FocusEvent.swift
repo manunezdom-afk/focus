@@ -239,6 +239,19 @@ struct FocusEvent: Identifiable, Codable, Hashable {
         return endTime
     }
 
+    /// Empezó anoche y sigue: a la 1 de la mañana, una fiesta de 22:00 a 4:00 también es de hoy. Un viaje de varios días, no.
+    func isStillOn(at now: Date, calendar: Calendar = .current) -> Bool {
+        guard isReminder != true, let end = knownEnd, end > now, startTime < calendar.startOfDay(for: now) else { return false }
+        return end.timeIntervalSince(startTime) <= 36 * 3600
+    }
+
+    /// Quien todavía no se acuesta habla de lo de anoche: a las 00:30, «ya me tomé la pastilla» o «al final no la llamé, pásalo a mañana».
+    func isFromLastNight(at now: Date, calendar: Calendar = .current) -> Bool {
+        let today = calendar.startOfDay(for: now)
+        guard calendar.component(.hour, from: now) < 5, startTime < today, let yesterday = calendar.date(byAdding: .day, value: -1, to: today) else { return false }
+        return calendar.isDate(startTime, inSameDayAs: yesterday) && calendar.component(.hour, from: startTime) >= 18
+    }
+
     init(
         id: UUID = UUID(),
         title: String,

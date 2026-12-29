@@ -210,6 +210,14 @@ struct WhatsNewView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.hidden)
+        // En un iPhone chico, o con la letra grande, el texto sigue por debajo del botón: se desvanece ahí, en vez de cortarse a media
+        // línea. El fondo es un degradado, y por eso no se puede tapar con un color. Los últimos 18 puntos de la página van vacíos.
+        .mask {
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
+            }
+        }
     }
 
     /// El ejemplo ocupa poco más de la mitad, y nunca menos de lo que necesita para verse entero.

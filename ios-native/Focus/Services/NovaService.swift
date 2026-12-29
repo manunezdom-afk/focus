@@ -1187,6 +1187,8 @@ struct BackendEventCreate {
     let subtitle: String?
     /// Que suene como alarma, no como un aviso más.
     var alarm: Bool? = nil
+    /// El término lo dijo la persona, o Focus al ofrecerlo: el servidor ya lo comprobó.
+    var endSaid: Bool? = nil
 }
 
 /// Recurrencia (matchea shape backend). Sin una cantidad ni un último día, sigue siempre.
@@ -1455,12 +1457,13 @@ private struct RawAction: Decodable {
         let location: String?
         let notes: String?
         let alarm: Bool?
+        let endSaid: Bool?
 
         enum CodingKeys: String, CodingKey {
             case title, subtitle, time, endTime, date, section, icon
             case reminderOffsets
             case reminderNotes
-            case location, notes, alarm
+            case location, notes, alarm, endSaid
         }
 
         func toModel() -> BackendEventCreate {
@@ -1476,7 +1479,8 @@ private struct RawAction: Decodable {
                 location: location,
                 notes: notes,
                 subtitle: subtitle,
-                alarm: alarm
+                alarm: alarm,
+                endSaid: endSaid
             )
         }
     }
@@ -1631,6 +1635,15 @@ enum NovaTimeFormatter {
         }
         guard let (hour, minute) = parseHourMinute(timeString) else { return nil }
         return civilDate(on: baseDay, hour: hour, minute: minute, calendar: cal)
+    }
+
+    /// Cuándo termina, contado desde que empieza: de 22:00 a 4:00 es al otro día. `nil` si es la misma hora o no se entiende.
+    static func resolveEnd(timeString: String?, after start: Date, timezone: TimeZone = .current) -> Date? {
+        let cal = calendar(timezone: timezone), day = cal.startOfDay(for: start)
+        guard let (hour, minute) = parseHourMinute(timeString), let next = cal.date(byAdding: .day, value: 1, to: day) else { return nil }
+        let same = civilDate(on: day, hour: hour, minute: minute, calendar: cal)
+        if let same, same >= start { return same == start ? nil : same }
+        return civilDate(on: next, hour: hour, minute: minute, calendar: cal)
     }
 
     /// "20:00" / "8:00 PM" / "8 PM" / "8am" → (hour, minute).

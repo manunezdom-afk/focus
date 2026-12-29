@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 122, features: [.overnight]),
         Release(build: 121, features: [.done],
                 note: "Si algo queda para otro mes, te digo cuál. Y al cambiar una tarea de día, te cuento para cuándo quedó."),
         Release(build: 120, note: "Cuando te ofrezca algo, dime que sí con un toque: en Hoy, en la conversación o desde el aviso."),
@@ -84,11 +85,12 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .overnight: return "Lo que termina de madrugada"
             case .done: return "Cuéntame lo que ya hiciste"
             case .simple: return "Una cosa a la vez"
             case .lockScreen: return "Cuánto falta para empezar"
@@ -119,6 +121,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .overnight: return "Una fiesta de 10 a 4, un turno de noche o un vuelo quedan enteros, hasta el otro día. Y pasada la medianoche siguen en Hoy, con cuánto les queda."
             case .done: return "Dime «ya llamé al banco» y lo marco en tu agenda: sale de Hoy y ya no te aviso de eso. También puedes deslizar la actividad hacia la derecha. Si fue sin querer, toca «Deshacer»."
             case .simple: return "Hoy muestra tu día y, abajo, una sola cosa mía: tócala si te interesa. En la pestaña Focus te pregunto de a una, y lo demás sigue ahí, cada cosa en su página."
             case .lockScreen: return Self.lockScreenDetail
@@ -157,6 +160,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .overnight: return "moon.stars"
             case .done: return "checkmark.circle"
             case .simple: return "1.circle"
             case .lockScreen: return "lock"
@@ -188,7 +192,7 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
-            case .done: return "Toca otra"
+            case .overnight, .done: return "Toca otra"
             case .simple: return "Toca la línea"
             case .lockScreen: return "Toca para adelantar la hora"
             case .copies: return "Toca para moverla"
@@ -225,7 +229,7 @@ enum WhatsNew {
             case .session: return .session
             case .late: return .lateDay
             case .settings: return .settings
-            case .done, .simple, .lockScreen, .today, .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
+            case .overnight, .done, .simple, .lockScreen, .today, .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
             }
         }
     }

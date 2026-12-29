@@ -96,9 +96,10 @@ enum NovaActionValidator {
         var end = event.endTimeString
         if let time = event.timeString, !time.isEmpty {
             guard let start = NovaTimeFormatter.resolveDate(dateString: event.dateString, timeString: time) else { return .rejected(unclearTime) }
-            // Un término ilegible o anterior al inicio no vale la pena perder el
-            // evento: se guarda con su hora de inicio.
-            if let written = end, NovaTimeFormatter.resolveDate(dateString: event.dateString, timeString: written).map({ $0 > start }) != true { end = nil }
+            // Un término ilegible o imposible («de 10:00 a 9:00») no vale la pena perder el evento: se guarda con su hora de
+            // inicio. De 22:00 a 4:00 sí: termina al otro día.
+            if let written = end, NovaTimeFormatter.resolveEnd(timeString: written, after: start)
+                .map({ event.endSaid == true || $0.timeIntervalSince(start) <= 16 * 3600 }) != true { end = nil }
         }
         // «Reunión» solo si la persona habló de una: el modelo a veces usa ese
         // ícono para cualquier plan con gente.
@@ -106,7 +107,7 @@ enum NovaActionValidator {
         return .safe(action(BackendEventCreate(
             title: title, timeString: event.timeString, endTimeString: end, dateString: event.dateString,
             section: event.section, icon: icon, reminderOffsets: event.reminderOffsets, reminderNotes: event.reminderNotes,
-            location: event.location, notes: event.notes, subtitle: event.subtitle, alarm: event.alarm)))
+            location: event.location, notes: event.notes, subtitle: event.subtitle, alarm: event.alarm, endSaid: event.endSaid)))
     }
 
     // MARK: - Títulos

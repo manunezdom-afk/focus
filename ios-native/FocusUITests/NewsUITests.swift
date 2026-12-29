@@ -438,6 +438,28 @@ final class NewsUITests: FocusUITestCase {
     }
 
     /// «Ya llamé al banco»: la actividad se tacha sola; las otras, al tocarlas.
+    func testTheOvernightExample() {
+        launch(["--whats-new=121", "--whats-new-until=122"])
+        XCTAssertTrue(element("news.overnight").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(app.buttons.matching(identifier: "news.try").count, 0, "Ya está puesto: no hay nada que probar")
+        let night = element("scene.overnight.night"), choices = app.buttons.matching(identifier: "scene.overnight")
+        func wait(_ words: String) {
+            let told = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@ AND value == 'Termina al otro día'", words), object: night)
+            XCTAssertEqual(XCTWaiter.wait(for: [told], timeout: 20), .completed, app.debugDescription)
+            Thread.sleep(forTimeInterval: 0.9)
+        }
+        // La primera cruza sola la medianoche.
+        wait("Fiesta")
+        shot("De madrugada: la fiesta")
+        choices.element(boundBy: 1).tap()
+        wait("Turno de noche")
+        XCTAssertTrue(choices.element(boundBy: 1).isSelected)
+        shot("De madrugada: el turno")
+        choices.element(boundBy: 2).tap()
+        wait("Vuelo")
+        shot("De madrugada: el vuelo")
+    }
+
     func testTheDoneExample() {
         launch(["--whats-new=120", "--whats-new-until=121"])
         XCTAssertTrue(element("news.done").waitForExistence(timeout: 30), app.debugDescription)

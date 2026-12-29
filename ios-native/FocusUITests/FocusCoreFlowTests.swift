@@ -1935,6 +1935,39 @@ final class FocusCoreFlowTests: FocusUITestCase {
             .waitForExistence(timeout: 20))
     }
 
+    /// De 9 a 4 de la mañana: con un toque termina al otro día. Antes solo decía que estaba mal, y «Guardar» seguía apagado.
+    func testAnEndAfterMidnightIsOneTap() {
+        tab("Agenda")
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!
+        element("agenda.day.\(Int(tomorrow.timeIntervalSince1970))").tap()
+        element("event.new").tap()
+        let title = element("event.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        title.tap(); title.typeText("Turno QA\n")
+        XCTAssertTrue(waitUntilGone(app.keyboards.firstMatch))
+        let end = app.datePickers["event.end"]
+        XCTAssertTrue(end.waitForExistence(timeout: 20))
+        end.buttons.element(boundBy: end.buttons.count - 1).tap()
+        let hour = app.pickerWheels.element(boundBy: 0)
+        XCTAssertTrue(hour.waitForExistence(timeout: 20), app.debugDescription)
+        hour.adjust(toPickerWheelValue: "4")
+        let start = app.datePickers["event.start"]
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.09, dy: start.frame.midY)).tap()
+        XCTAssertTrue(waitUntilGone(app.pickerWheels.firstMatch))
+        let fix = element("event.endNextDay")
+        XCTAssertTrue(fix.waitForExistence(timeout: 20))
+        XCTAssertFalse(element("event.save").isEnabled)
+        screenshot("Termina antes de empezar")
+        fix.tap()
+        XCTAssertTrue(waitUntilGone(element("event.dateError")))
+        XCTAssertTrue(element("event.save").isEnabled)
+        screenshot("Termina al otro día")
+        element("event.save").tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "event.edit.", "Turno QA")).firstMatch
+            .waitForExistence(timeout: 20))
+        screenshot("Turno que termina al otro día en Agenda")
+    }
+
     /// Con el dedo sobre el formulario. `app.swipeUp()` parte más abajo de la mitad de
     /// la pantalla: en un iPhone chico eso es el teclado, y no mueve nada.
     private func dragForm() {

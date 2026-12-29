@@ -132,7 +132,7 @@ enum HilanteInitiativePlanner {
         let ahead = commitments.filter { $0.startTime >= now }
         let nextDay = activeAgenda(events, from: tomorrow, to: dayAfter).filter { $0.isReminder != true && $0.startTime >= tomorrow }
         if let text = brief(hour: hour, greeting: PersonalGreeting.text(name: name, at: now, calendar: calendar) + ".",
-                            commitments: commitments, ahead: ahead, tomorrow: nextDay,
+                            commitments: commitments.filter { $0.startTime >= today }, ahead: ahead, tomorrow: nextDay,
                             dueToday: dueToday.count, overdue: overdue.count, calendar: calendar) {
             result.append(make("brief-\(day)", .morningBrief, text))
         }

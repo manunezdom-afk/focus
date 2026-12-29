@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .overnight: OvernightScene(isActive: isActive, onTouch: touch)
         case .done: DoneScene(isActive: isActive, onTouch: touch)
         case .simple: SimpleScene(isActive: isActive, onTouch: touch)
         case .lockScreen: LockScene(isActive: isActive, onTouch: touch)
@@ -103,6 +104,113 @@ private extension View {
             .offset(y: isHere || reduceMotion ? 0 : 18)
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
+    }
+}
+
+// MARK: - Lo que termina de madrugada
+
+/// Una noche de punta a punta, con la medianoche en su lugar: la actividad llega hasta ahí y sigue hasta la hora en que termina.
+/// Tocar otra la cambia por esa.
+private struct OvernightScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var shown = 0
+    /// Hasta la medianoche, y después hasta el final.
+    @State private var reaches = false
+    @State private var turn = 0
+
+    /// La línea va de las 6 de la tarde a las 9 de la mañana.
+    private static let opens = 18.0, lasts = 15.0
+    private static let nights = [("Fiesta", "Fiesta", 22.0, 28.0), ("Turno de noche", "Turno", 20, 32), ("Vuelo", "Vuelo", 23.5, 30.5)].map { title, short, from, to in
+        let day = Calendar.current.startOfDay(for: Date())
+        return (event: FocusEvent(title: title, startTime: day.addingTimeInterval(from * 3600), endTime: day.addingTimeInterval(to * 3600), section: title == "Fiesta" ? .personal : .reunion),
+                short: short, from: (from - opens) / lasts, to: (to - opens) / lasts)
+    }
+    private static let midnight = (24 - opens) / lasts
+
+    var body: some View {
+        let night = Self.nights[shown]
+        return VStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    ActivityArtView(art: night.event.art, tint: night.event.artColor, size: 24)
+                        .id(shown).transition(.page())
+                    VStack(alignment: .leading, spacing: 2) {
+                        TurningText(night.event.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                        TurningText(night.event.timeRangeLabel).font(.footnote.monospacedDigit()).foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    Spacer(minLength: 8)
+                    TurningText(night.event.durationLabel ?? "").font(.footnote.weight(.medium).monospacedDigit()).foregroundStyle(Theme.Colors.focusAccent)
+                }
+                .lineLimit(1).minimumScaleFactor(0.8)
+                line(night.event.artColor, from: night.from, to: reaches ? night.to : Self.midnight)
+            }
+            .padding(16)
+            .focusHighlight()
+            .arrives(isHere, reduceMotion: reduceMotion)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(night.event.title), \(NotificationCopy.fromTo(night.event.startTime, night.event.endTime ?? night.event.startTime))")
+            .accessibilityValue(reaches ? "Termina al otro día" : "Hasta la medianoche")
+            .accessibilityIdentifier("scene.overnight.night")
+            HStack(spacing: 8) {
+                ForEach(Array(Self.nights.enumerated()), id: \.offset) { index, item in choice(item.short, index) }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .task(id: isActive ? turn : -1) {
+            guard isActive else { return }
+            let isFirst = !isHere
+            isHere = true
+            try? await Task.sleep(for: .seconds(isFirst ? 1.2 : 0.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.88)) { reaches = true }
+        }
+    }
+
+    /// El tramo sobre la noche, con los dos días a cada lado de la medianoche.
+    private func line(_ tint: Color, from: Double, to: Double) -> some View {
+        VStack(spacing: 7) {
+            GeometryReader { space in
+                let width = space.size.width
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.Colors.border.opacity(0.55)).frame(height: 3)
+                    Capsule().fill(tint.opacity(0.9)).frame(width: max(10, width * (to - from)), height: 10).offset(x: width * from)
+                    Capsule().fill(Theme.Colors.textSecondary.opacity(0.7)).frame(width: 1.5, height: 26).offset(x: width * Self.midnight - 0.75)
+                }
+                .frame(height: 26)
+            }
+            .frame(height: 26)
+            GeometryReader { space in
+                let width = space.size.width
+                Text("Hoy").frame(width: width * Self.midnight)
+                Text("Mañana").frame(width: width * (1 - Self.midnight)).offset(x: width * Self.midnight)
+            }
+            .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+            .frame(height: 16)
+        }
+    }
+
+    private func choice(_ name: String, _ index: Int) -> some View {
+        let isOn = shown == index
+        return Button {
+            onTouch()
+            guard !isOn else { return }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86)) { shown = index; reaches = reduceMotion }
+            turn += 1
+        } label: {
+            Text(name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(isOn ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(isOn ? Theme.Colors.focusAccent.opacity(0.13) : Theme.Colors.surface.opacity(0.6)))
+                .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.Colors.focusAccent.opacity(isOn ? 0.45 : 0), lineWidth: 1) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("scene.overnight")
     }
 }
 

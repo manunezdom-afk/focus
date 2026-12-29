@@ -21,7 +21,8 @@ const BY_ITSELF = /^(?:hice|hicimos|fui|fuimos|fue|tuve|tuvimos|estuve|estuvo|pu
 const LITTLE = /^(?:ya|no|me|nos|te|se|le|les|lo|la|los|las|si|recien|tampoco|tambien|casi|solo|al|final|por|fin|igual|nunca|yo|el|mi|mis|un|una|unos|unas)$/
 const spokenDays = days.split('|').map(day => norm(day.replace(/\[(.).\]/g, '$1')))
 function justEnded(text, today) {
-  const source = String(text).normalize('NFC')
+  // «¿Cómo estuvo mi día?» también es del que terminó.
+  const source = String(text).normalize('NFC').replace(/(?<!\p{L})(?:(?:estuvo|fue|sali[oó]|result[oó]) (?:mi|el)|me fue en el) d[ií]a(?!\p{L}| (?:de|del|en|a|que)(?!\p{L}))/giu, '$& de ayer')
   return source.replace(/[^,.;:!?¿¡\n]+[?]?/g, clause => {
     const words = [...clause.matchAll(/[\p{L}\p{N}:]+/gu)], asks = /[?]$/.test(clause) || /^\W*(?:que|cuant[oa]s?|como|cual(?:es)?|donde|con quien|a que hora)\b/.test(norm(clause))
     const at = words.findIndex(({ 0: word }) => norm(word) === 'hoy')

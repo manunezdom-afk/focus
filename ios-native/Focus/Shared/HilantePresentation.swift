@@ -1099,8 +1099,8 @@ enum HilantePresentationFixture {
             let day = Calendar.current.startOfDay(for: Date())
             // `--home-hour=23`: la misma pantalla a otra hora.
             let hour = args.first { $0.hasPrefix("--home-hour=") }.flatMap { Double($0.dropFirst("--home-hour=".count)) }
-            NovaResponder.testReferenceDate = day.addingTimeInterval((hour ?? 10) * 3600)
             let mode = String(preview.split(separator: "=").last ?? "")
+            NovaResponder.testReferenceDate = day.addingTimeInterval((hour ?? (mode == "overnight" ? 40.0 / 60 : 10)) * 3600)
             previewSync(in: store)
             if isFirst, mode == "calendar-permission" {
                 // Presentation preference in the isolated QA store only. Never
@@ -1187,6 +1187,13 @@ enum HilantePresentationFixture {
                         let start = day.addingTimeInterval(hour * 3600)
                         _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(length * 3600), section: section))
                     }
+                }
+                // Son las 00:40: la fiesta de anoche sigue hasta las 4, y el aviso de anoche ya no es de hoy.
+                if mode == "overnight" {
+                    let last = Calendar.current.date(byAdding: .day, value: -1, to: day) ?? day
+                    _ = store.addEvent(FocusEvent(title: "Fiesta de fin de año", startTime: last.addingTimeInterval(22 * 3600), endTime: day.addingTimeInterval(4 * 3600), section: .personal))
+                    _ = store.addEvent(FocusEvent(title: "Regar las plantas", startTime: last.addingTimeInterval(20 * 3600), section: .personal, isReminder: true))
+                    _ = store.addEvent(FocusEvent(title: "Almuerzo con la Fran", startTime: day.addingTimeInterval(14 * 3600), endTime: day.addingTimeInterval(16 * 3600), section: .personal))
                 }
                 // Dos cosas que se cruzan, y una jornada entera que no cuenta.
                 if mode == "clash" {

@@ -32,7 +32,9 @@ struct PastQuestion: Equatable {
             if own.isEmpty, named == nil {
                 // «¿Qué hice hoy?» es de hoy; «¿cuándo fue la última vez?», de lo que venían hablando.
                 if text.range(of: #"\bhoy\b"#, options: .regularExpression) != nil {
-                    (words, range) = ([], DateInterval(start: calendar.startOfDay(for: now), end: now))
+                    // A las 00:30, el día que se cuenta es el que acaba de terminar.
+                    let today = calendar.startOfDay(for: now), isLate = calendar.component(.hour, from: now) < 5
+                    (words, range) = ([], DateInterval(start: isLate ? calendar.date(byAdding: .day, value: -1, to: today) ?? today : today, end: now))
                 } else { (words, range) = (earlier()?.words ?? [], nil) }
             } else { (words, range) = (own, named) }
         } else if text.range(of: #"^\W*(?:y|pero y|e)\b"#, options: .regularExpression) != nil, own.count <= 3, let earlier = earlier() {

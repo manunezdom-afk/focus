@@ -1300,7 +1300,9 @@ enum NovaActionNormalizer {
         return [
             // «de X a Y», «desde las X hasta las Y», «entre X y Y», «5 a 7»
             "\\b(?:de|desde|entre)\\s+(?:la?s?\\s+)?\(hour)\(period)\\s+(?:a|y|hasta)\\s+(?:la?s?\\s+)?\(hour)(?![\\w:])",
-            #"\b\d{1,2}(?::\d{2})?\s*(?:[ap]\.?\s*m\.?)?\s+a\s+(?:la?s?\s+)?\d{1,2}(?::\d{2})?(?![\w:])"#,
+            // «El viernes 1 a las 5» no es de 1 a 5: es una fecha y su hora.
+            #"(?<!\b(?:el|d[ií]a)\s)\b\d{1,2}(?::\d{2})?\s*(?:[ap]\.?\s*m\.?)?\s+a\s+\d{1,2}(?::\d{2})?(?![\w:])"#,
+            #"(?<!\b(?:el|d[ií]a|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\s)\b\d{1,2}(?::\d{2})?\s*(?:[ap]\.?\s*m\.?)?\s+a\s+la?s?\s+\d{1,2}(?::\d{2})?(?![\w:])"#,
             // «hasta las X»
             "\\bhasta\\s+(?:como\\s+)?(?:a\\s+)?(?:la?s?\\s+)?\(hour)(?![\\w:])",
             // «salgo a las X», «termina a las X», «se acaba a las X»

@@ -6893,11 +6893,12 @@ final class FocusDataStore: ObservableObject {
         // Si una actividad de Focus también está en el calendario del iPhone
         // (mismo título, inicio y fin), se muestra solo la de Focus, que es
         // la que se puede editar.
-        let focusEvents = events.filter { cal.isDate($0.startTime, inSameDayAs: target) }
+        // Pasada la medianoche, lo que empezó anoche y sigue también es de hoy.
+        let now = NovaResponder.referenceNow, isToday = cal.isDate(target, inSameDayAs: now)
+        func belongs(_ event: FocusEvent) -> Bool { cal.isDate(event.startTime, inSameDayAs: target) || isToday && event.isStillOn(at: now, calendar: cal) }
+        let focusEvents = events.filter(belongs)
         let focusKeys = Set(focusEvents.map(\.calendarDuplicateKey))
-        let iPhoneEvents = systemEvents.filter {
-            cal.isDate($0.startTime, inSameDayAs: target) && !focusKeys.contains($0.calendarDuplicateKey)
-        }
+        let iPhoneEvents = systemEvents.filter { belongs($0) && !focusKeys.contains($0.calendarDuplicateKey) }
         return (focusEvents + iPhoneEvents)
             .sorted { $0.startTime < $1.startTime }
     }
@@ -7367,6 +7368,31 @@ final class FocusDataStore: ObservableObject {
             found.removeAll { $0.source != .focus && hidden.contains("\($0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())|\(Int($0.start.timeIntervalSince1970 / 60))") }
         }
         return PastContext(question, in: found, since: since, apps: apps, unavailable: unavailable, now: now, calendar: calendar)
+    }
+
+    /// Lo que viaja con cada mensaje: lo que viene, lo que empezó anoche y sigue, lo que se venía conversando y, de madrugada, lo de
+    /// anoche que quedó pendiente.
+    nonisolated static func agendaToSend(_ events: [FocusEvent], discussed: Set<UUID>, now: Date, calendar: Calendar = .current) -> [FocusEvent] {
+        let today = calendar.startOfDay(for: now)
+        // Una serie semanal ocupa 12 semanas: va entera, para que «cámbialos a las 9» los cambie todos.
+        let horizon = calendar.date(byAdding: .day, value: 45, to: today) ?? today
+        let ownHorizon = calendar.date(byAdding: .day, value: 120, to: today) ?? horizon
+        let going = events.filter { event in
+            guard event.status != .done, event.status != .cancelled else { return false }
+            let isOwn = event.effectiveSource == .local
+            if event.startTime >= today, event.startTime <= (isOwn ? ownHorizon : horizon) { return true }
+            return discussed.contains(event.id) || event.isStillOn(at: now, calendar: calendar) || (isOwn && event.isFromLastNight(at: now, calendar: calendar))
+        }.sorted { $0.startTime < $1.startTime }
+        // Si no caben todos, los del calendario nunca dejan fuera a los de Focus.
+        // De algo de todos los días basta con las próximas: el servidor sabe que se repite. La de anoche no ocupa el lugar de una de ellas.
+        var turns: [UUID: Int] = [:]
+        let soon = today.addingTimeInterval(8 * 86_400), listed = going.filter { event in
+            guard event.effectiveSource == .local, let series = event.seriesID, !discussed.contains(event.id), event.startTime >= today else { return event.effectiveSource == .local }
+            turns[series, default: 0] += 1
+            return turns[series, default: 0] <= 14
+        }
+        let own = (listed.filter { $0.seriesID == nil || $0.startTime < soon } + listed.filter { $0.seriesID != nil && $0.startTime >= soon }).prefix(80)
+        return (own + going.filter { $0.effectiveSource != .local }.prefix(80 - own.count)).sorted { $0.startTime < $1.startTime }
     }
 
     private func assistantEvent(_ id: UUID?) -> FocusEvent? { assistantEvents.first { $0.id == id } }
@@ -10071,16 +10097,10 @@ final class FocusDataStore: ObservableObject {
         // alucinación: si el texto no contiene "de X a Y", "hasta las X",
         // "por N horas" o "durante N min", se ignora el endTime del backend
         // y el evento queda como punto en el tiempo (`inferredDuration=true`).
+        // El servidor conoce toda la conversación: si comprobó que alguien lo dijo, vale.
         var explicitEnd: Date? = nil
-        if reviewedTiming || NovaActionNormalizer.userMentionedExplicitEndTime(in: userText),
-           let endStr = payload.endTimeString,
-           !endStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           let end = NovaTimeFormatter.resolveDate(
-                dateString: payload.dateString,
-                timeString: endStr
-           ),
-           end > startTime {
-            explicitEnd = end
+        if reviewedTiming || payload.endSaid == true || NovaActionNormalizer.userMentionedExplicitEndTime(in: userText) {
+            explicitEnd = NovaTimeFormatter.resolveEnd(timeString: payload.endTimeString, after: startTime)
         }
 
         // The validated plan owns its civil date. Never move an explicit
@@ -10301,7 +10321,7 @@ final class FocusDataStore: ObservableObject {
             guard let newStart = NovaTimeFormatter.resolveDate(dateString: date, timeString: time) else { return false }
             let oldStart = event.startTime
             if let end = updates.endTimeString {
-                guard let newEnd = NovaTimeFormatter.resolveDate(dateString: date, timeString: end), newEnd > newStart else { return false }
+                guard let newEnd = NovaTimeFormatter.resolveEnd(timeString: end, after: newStart) else { return false }
                 event.endTime = newEnd
                 event.inferredDuration = false
             } else if let oldEnd = event.endTime, event.inferredDuration != true {
@@ -10354,7 +10374,7 @@ final class FocusDataStore: ObservableObject {
             endTimeString: payload.endTimeString, dateString: NovaTimeFormatter.formatISODate(from: usual),
             section: payload.section, icon: payload.icon, reminderOffsets: payload.reminderOffsets,
             reminderNotes: payload.reminderNotes, location: payload.location, notes: payload.notes, subtitle: payload.subtitle,
-            alarm: payload.alarm)
+            alarm: payload.alarm, endSaid: payload.endSaid)
         guard var model = makeEvent(from: single, userText: userText, isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming),
               let start = RepeatRule.moment(model.startTime, on: rule.model.startTime, calendar: calendar) else { return .failed }
         model.endTime = model.endTime.map { start.addingTimeInterval($0.timeIntervalSince(model.startTime)) }
@@ -10875,14 +10895,6 @@ final class FocusDataStore: ObservableObject {
         detectAndPromoteMentions(in: trimmed)
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
-        // Una serie semanal ocupa 12 semanas: va entera, para que «cámbialos a las 9» los cambie todos.
-        let horizon = calendar.date(byAdding: .day, value: 45, to: today) ?? today
-        let ownHorizon = calendar.date(byAdding: .day, value: 120, to: today) ?? horizon
-        let discussedIDs = Set(novaContext.freshDiscussedEvents.map(\.eventId))
-        let contextEvents = assistantEvents.filter {
-            $0.status != .done && $0.status != .cancelled &&
-            (($0.startTime >= today && $0.startTime <= ($0.effectiveSource == .local ? ownHorizon : horizon)) || discussedIDs.contains($0.id))
-        }.sorted { $0.startTime < $1.startTime }
         let discussedIds = novaContext.freshDiscussedEvents.map(\.eventId)
         let generation = accountGeneration
         guard let credentials = syncCredentials else { return }
@@ -10896,17 +10908,7 @@ final class FocusDataStore: ObservableObject {
         }
         // Ya salió: su borrador no puede reaparecer más tarde en ninguno de los dos campos.
         forgetDraft(trimmed)
-        // Si no caben todos, los del calendario nunca dejan fuera a los de Focus.
-        // De algo de todos los días basta con las próximas: el servidor sabe que se repite.
-        var turns: [UUID: Int] = [:]
-        let soon = today.addingTimeInterval(8 * 86_400), listed = contextEvents.filter { event in
-            guard event.effectiveSource == .local, let series = event.seriesID, !discussedIDs.contains(event.id) else { return event.effectiveSource == .local }
-            turns[series, default: 0] += 1
-            return turns[series, default: 0] <= 14
-        }
-        let own = (listed.filter { $0.seriesID == nil || $0.startTime < soon } + listed.filter { $0.seriesID != nil && $0.startTime >= soon }).prefix(80)
-        let sentEvents = (own + contextEvents.filter { $0.effectiveSource != .local }.prefix(80 - own.count))
-            .sorted { $0.startTime < $1.startTime }
+        let soon = today.addingTimeInterval(8 * 86_400), sentEvents = Self.agendaToSend(assistantEvents, discussed: Set(discussedIds), now: Date(), calendar: calendar)
         let taskQuery = (trimmed + " " + (novaMessages.suffix(3).map(\.content).joined(separator: " ")))
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_CL"))
         func taskRelevance(_ task: FocusTask) -> Int {
@@ -11250,7 +11252,7 @@ final class FocusDataStore: ObservableObject {
         }
         func created(_ payload: BackendEventCreate, _ recurrence: BackendRecurrence?, at index: Int) -> ProposalLine {
             let day = payload.dateString ?? recurrence?.startDate, start = moment(day, payload.timeString)
-            let end = payload.endTimeString.flatMap { moment(day, $0) }.flatMap { limit in start.map { limit > $0 } == true ? limit : nil }
+            let end = start.flatMap { NovaTimeFormatter.resolveEnd(timeString: payload.endTimeString, after: $0) }
             let isReminder = payload.icon?.lowercased() == "alarm"
             let section = isReminder ? .reminder : sectionFromIcon(payload.icon ?? "") ?? NovaResponder.guessSection(for: payload.title) ?? .personal
             let title = NovaResponder.normalizeForFuzzy(payload.title)
@@ -11270,7 +11272,7 @@ final class FocusDataStore: ObservableObject {
                 let moves = updates.dateString != nil || updates.timeString != nil
                 let day = updates.dateString ?? NovaTimeFormatter.formatISODate(from: event.startTime)
                 let start = moves ? moment(day, updates.timeString ?? NovaTimeFormatter.formatHourMinute(from: event.startTime)) ?? event.startTime : event.startTime
-                let end = updates.endTimeString.flatMap { moment(day, $0) }.flatMap { $0 > start ? $0 : nil }
+                let end = NovaTimeFormatter.resolveEnd(timeString: updates.endTimeString, after: start)
                 return ProposalLine(id: index, kind: .change, day: start, start: start, end: end, title: updates.title ?? event.title,
                     detail: detail(updates.title.map { _ in "Antes: «\(event.title)»" },
                                    start != event.startTime ? ProposalLine.before(event.startTime, now: now) : nil,

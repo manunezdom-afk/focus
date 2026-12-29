@@ -242,6 +242,30 @@ final class HomePriorityUITests: FocusUITestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 20), .completed, card.label)
     }
 
+    /// Son las 00:40 y la fiesta de anoche termina a las 4: sigue en Hoy con lo que le queda, y en Agenda. El aviso de anoche no.
+    func testLastNightIsStillOnAfterMidnight() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=overnight"]
+        app.launch()
+        openTab("Hoy")
+        func row(_ words: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'today.event.' AND label CONTAINS %@", words)).firstMatch
+        }
+        let party = row("Fiesta de fin de año")
+        XCTAssertTrue(party.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Quedan 3 h 20 min'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(row("Almuerzo con la Fran").exists)
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Regar las plantas'")).firstMatch.exists, "Es de ayer")
+        attachScreenshot("Pasada la medianoche: Hoy")
+        let uuid = String(party.identifier.dropFirst("today.event.".count))
+        openTab("Agenda")
+        XCTAssertTrue(app.buttons["event.edit.\(uuid)"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        attachScreenshot("Pasada la medianoche: Agenda")
+        openTab("Hoy")
+        XCTAssertTrue(party.waitForExistence(timeout: 20), app.debugDescription)
+        attachScreenshot("Pasada la medianoche: de vuelta")
+    }
+
     private func slide(from y: CGFloat, dx: CGFloat, dy: CGFloat) {
         let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX - dx / 2, dy: y))
         start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: .slow, thenHoldForDuration: 0.1)
