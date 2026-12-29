@@ -87,6 +87,12 @@ test('mueve, alarga o crea según lo que ofrecía, sin pedirle que lo nombre', a
   const up = await ask('a las 6', edit('a las 6', { targetEventId: 'siesta', dateISO: days.hoy, time: '18:00' }), { events: [nap], ...alert(nap, 'Dime a qué hora y te despierto.') })
   assert.equal(up.actions.length, 0)
 })
+test('lo que faltó se pone a una hora libre, sin mover lo que ya hizo', async () => {
+  const study = { id: 'x', title: 'Estudiar química', date: days.hoy, time: '10:05 AM', endTime: '12:30 PM' }, all = { events: [study], ...alert(study, 'Al terminar, dime qué faltó y te busco hora.') }
+  assert.match(note('faltó el capítulo 2', all), /créalo con create_event a las 12:30 de hoy, que tiene libre/)
+  const saved = await ask('faltó el capítulo 2', wirePlan([wireAction({ type: 'create_event', title: 'Capítulo 2 de química', dateISO: days.hoy, time: '12:30', sourceText: 'faltó el capítulo 2' })]), all)
+  assert.deepEqual(saved.actions.map(action => [action.type, action.event.time]), [['add_event', '12:30 PM']])
+})
 test('«40 minutos» corre lo que se atrasó y alarga lo que se alargó', async () => {
   const flight = { id: 'x', title: 'Vuelo a La Serena', date: days.hoy, time: '10:40 AM' }, talk = { id: 'x', title: 'Reunión de ventas', date: days.hoy, time: '9:00 AM', endTime: '10:05 AM' }
   const said = (event, text) => ask('40 minutos', wirePlan([wireAction({ type: 'edit_event', targetEventId: 'x', title: '', durationMinutes: 40, sourceText: '40 minutos' })]), { events: [event], ...alert(event, text) })

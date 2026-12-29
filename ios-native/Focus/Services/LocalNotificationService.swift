@@ -510,6 +510,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     @Published var pendingErrandTap: UUID?
     /// Toque en el aviso de una sesión de foco: la abre.
     @Published var pendingSessionTap: UUID?
+    /// El aviso que tocó sale del centro de notificaciones: se guarda aquí mientras Focus siga abierto.
+    private var touched: (alert: NovaService.HeardAlert, owner: String)?
 
     private override init() {
         super.init()
@@ -896,6 +898,26 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         return pending.filter { $0.identifier.hasPrefix(FocusAlerts.eventReminderPrefix) }.count
     }
 
+    // MARK: El último que sonó
+
+    /// El último aviso de una actividad o una tarea que le sonó a esta cuenta: lo tocó, o sigue en el centro de notificaciones.
+    func lastHeard(owner: String, now: Date = Date()) async -> NovaService.HeardAlert? {
+        let shown = await UNUserNotificationCenter.current().deliveredNotifications()
+            .compactMap { Self.heard($0.request.content.userInfo, saying: $0.request.content.body, at: $0.date) }
+        return Self.latest(shown + (touched.map { [$0] } ?? []), owner: owner, now: now)
+    }
+
+    nonisolated static func heard(_ info: [AnyHashable: Any], saying text: String, at date: Date) -> (alert: NovaService.HeardAlert, owner: String)? {
+        guard !text.isEmpty, let payload = AlertPayload(userInfo: SeriesDay.current(info, deliveredAt: date)) else { return nil }
+        return (.init(id: payload.id.uuidString, title: payload.title, text: text, at: Int(date.timeIntervalSince1970 * 1_000)), payload.owner)
+    }
+
+    /// Pasadas dos horas ya nadie le contesta a un aviso.
+    nonisolated static func latest(_ alerts: [(alert: NovaService.HeardAlert, owner: String)], owner: String, now: Date) -> NovaService.HeardAlert? {
+        let today = Int(now.timeIntervalSince1970 * 1_000)
+        return alerts.filter { $0.owner == owner && $0.alert.at <= today && today - $0.alert.at < 7_200_000 }.map(\.alert).max { $0.at < $1.at }
+    }
+
     // MARK: - UNUserNotificationCenterDelegate
 
     /// Con Focus abierto todo aviso llega igual que con la app cerrada: arriba, con
@@ -929,6 +951,9 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     ) {
         // Uno que el iPhone repite solo trae los datos del día en que se puso: aquí pasan a ser los de hoy.
         let info = SeriesDay.current(response.notification.request.content.userInfo, deliveredAt: response.notification.date)
+        if let heard = Self.heard(info, saying: response.notification.request.content.body, at: response.notification.date) {
+            Task { @MainActor in self.touched = heard }
+        }
         // Tocarla, detenerla, posponerla o quitarla: una alarma deja de repetirse.
         if let payload = AlertPayload(userInfo: info), payload.isAlarm {
             let again = FocusAlerts.snoozeMinutes(for: response.actionIdentifier).map {

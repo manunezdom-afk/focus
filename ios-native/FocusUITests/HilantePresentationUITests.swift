@@ -1354,6 +1354,8 @@ final class FocusTabUITests: FocusUITestCase {
         app.textFields["know.text"].tap()
         app.textFields["know.text"].typeText("Aprender a nadar")
         shot("Conocerte escribiendo")
+        // También en un iPhone chico, con el teclado abierto: la pregunta se lee entera sobre el campo.
+        XCTAssertLessThanOrEqual(app.staticTexts["Para proponerte pasos concretos, y no solo recordarte cosas."].frame.maxY, app.textFields["know.text"].frame.minY - 20)
         app.buttons["know.next"].tap()
         XCTAssertTrue(app.staticTexts["¿En qué momento del día rindes mejor?"].waitForExistence(timeout: 20))
         // Volver atrás muestra lo que ya contestó.
@@ -1371,7 +1373,11 @@ final class FocusTabUITests: FocusUITestCase {
         app.textFields["know.text"].tap()
         app.textFields["know.text"].typeText("Fran")
         app.buttons["know.addPerson"].tap()
-        XCTAssertTrue(app.staticTexts["Fran es tu hermana"].waitForExistence(timeout: 20))
+        let added = app.staticTexts["Fran es tu hermana"]
+        XCTAssertTrue(added.waitForExistence(timeout: 20))
+        // Se ve a quién agregó: antes, en un iPhone chico, lo tapaba el teclado.
+        let isSeen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !self.app.keyboards.firstMatch.exists && added.frame.maxY < self.app.textFields["know.text"].frame.minY }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [isSeen], timeout: 20), .completed)
         shot("Conocerte tu gente")
         app.buttons["know.next"].tap()
         XCTAssertTrue(app.staticTexts["¿Qué te gusta hacer en tu tiempo libre?"].waitForExistence(timeout: 20))

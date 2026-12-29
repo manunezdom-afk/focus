@@ -1060,7 +1060,8 @@ struct MiDiaView: View {
                 if let link = event.link { EventLinkButton(link: link) }
             }
             // El círculo mide la mitad de lo que se toca: ese aire, en un iPhone chico, le sirve al título.
-            if !featured { reminderCheck(event).padding(.horizontal, inList ? -9 : 0) }
+            // Con letra grande va debajo del título y parte donde él.
+            if !featured { reminderCheck(event).padding(inList ? .horizontal : .leading, inList ? -9 : -10) }
         }
     }
 
@@ -1181,27 +1182,56 @@ private struct StaysInSight: ViewModifier {
     let isOpened: Bool
     let edges: HomeEdges
     let proxy: ScrollViewProxy
-    @State private var height: CGFloat = 0
-    @State private var moving: Task<Void, Never>?
+    @State private var row = Row()
+
+    /// Lo que mide la fila. Cambiarlo no la redibuja: si se redibujaba justo cuando se le pedía moverse, la lista se lo saltaba.
+    private final class Row {
+        var frame = CGRect.zero
+        /// Ya se mostró abierta: lo que crezca después es lo que la persona acaba de tocar.
+        var wasShown = false
+        var added: CGFloat = 0
+        var moving: Task<Void, Never>?
+    }
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
-                let grew = new > height + 1
-                height = new
-                guard isOpened, grew else { return }
-                moving?.cancel()
-                moving = Task {
-                    // Primero termina de abrirse: con las dos cosas a la vez, la lista se saltaba una.
-                    guard (try? await Task.sleep(for: .milliseconds(380))) != nil else { return }
-                    // Si es más alta que la pantalla, se lee desde el comienzo.
-                    let fits = height < edges.height - edges.bar
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.32)) { proxy.scrollTo(id, anchor: fits ? nil : .top) }
-                }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { new in
+                let growth = new.height - row.frame.height
+                row.frame = new
+                guard isOpened, growth > 1 else { return }
+                row.added += growth
+                show()
+            }
+            // La fila puede medirse antes de saber que la abrieron.
+            .onChange(of: isOpened) { _, isOpened in
+                row.moving?.cancel()
+                (row.wasShown, row.added) = (false, 0)
+                if isOpened { show() }
             }
             .id(id)
             // Los de `steadyRow` no atraviesan este modificador: sin esto, la fila vacía ocupaba lugar.
             .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+    }
+
+    private func show() {
+        row.moving?.cancel()
+        row.moving = Task { @MainActor in
+            // Primero termina de abrirse: con las dos cosas a la vez, la lista se saltaba una.
+            guard (try? await Task.sleep(for: .milliseconds(380))) != nil else { return }
+            let room = edges.height - edges.bar, isTall = row.frame.height >= room, added = row.wasShown ? row.added : .infinity
+            (row.wasShown, row.added) = (true, 0)
+            // Si es más alta que la pantalla, se lee desde el comienzo. Lo que aparece después, abajo, es lo que se mira;
+            // un renglón que se acomoda no la mueve.
+            guard !isTall || added > 24 else { return }
+            // En un iPhone lento la lista todavía se acomoda y no hace caso: si nada se movió, se le pide otra vez.
+            for _ in 0..<3 {
+                let before = row.frame.minY
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.32)) {
+                    proxy.scrollTo(id, anchor: !isTall ? nil : added < room ? .bottom : .top)
+                }
+                guard (try? await Task.sleep(for: .milliseconds(450))) != nil, abs(row.frame.minY - before) < 1 else { return }
+            }
+        }
     }
 }
 

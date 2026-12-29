@@ -144,20 +144,16 @@ struct AppSettings: Codable, Hashable {
     var dailySummaryEnabled: Bool
     var smartSuggestionsEnabled: Bool
     var remindersEnabled: Bool
-    /// Consejos sobre su propio día, calculados en el iPhone. nil: encendidos; si la
+    /// Avisos sobre su propio día, calculados en el iPhone. nil: encendidos; si la
     /// persona los apaga, queda en false.
     var proactiveAdviceEnabled: Bool?
     var proactiveAdviceOn: Bool { proactiveAdviceEnabled != false }
     var adviceTopic: AdviceTopic?
-    var adviceInterest: EventSection?
     /// Hilante escribe primero y deja propuestas. Opcional para conservar las
     /// preferencias guardadas por versiones anteriores; nil equivale a activado.
     var hilanteInitiativeEnabled: Bool?
 
-    var adviceKinds: Set<ProactiveAdvice.Kind> {
-        let topics = (adviceTopic ?? .all).kinds
-        return adviceInterest == nil ? topics : topics.union([.interest])
-    }
+    var adviceKinds: Set<ProactiveAdvice.Kind> { (adviceTopic ?? .all).kinds }
     var appearance: AppearancePreference
     var novaPersonality: NovaPersonality
     var novaMemoryEnabled: Bool

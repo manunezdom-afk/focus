@@ -89,9 +89,9 @@ final class DayNotesTests: XCTestCase {
             DayNotePlanner.accept(drafts, moments: slots, events: [match], notes: [], now: date(10, 8), perDay: perDay, calendar: calendar)
         }
         // El de la actividad gana al que caía media hora antes.
-        XCTAssertEqual(accept([draft("m1", "idea"), draft("m2", "seguimiento", match.id), draft("m3", "dato")]).map(\.at), [date(10, 11, 15), date(10, 16)])
-        XCTAssertEqual(accept([draft("m2", "seguimiento", match.id), draft("m3", "dato")], perDay: 1).map(\.eventID), [match.id])
-        XCTAssertTrue(accept([draft("m9", "dato"), draft("m3", "dato", UUID()), draft("m4", "idea", nil, "Listo, agendé tu partido.")]).isEmpty)
+        XCTAssertEqual(accept([draft("m1", "idea"), draft("m2", "seguimiento", match.id), draft("m3", "oferta")]).map(\.at), [date(10, 11, 15), date(10, 16)])
+        XCTAssertEqual(accept([draft("m2", "seguimiento", match.id), draft("m3", "oferta")], perDay: 1).map(\.eventID), [match.id])
+        XCTAssertTrue(accept([draft("m9", "oferta"), draft("m3", "oferta", UUID()), draft("m4", "idea", nil, "Listo, agendé tu partido.")]).isEmpty)
 
         let note = try XCTUnwrap(accept([draft("m2", "seguimiento", match.id)]).first)
         XCTAssertTrue(note.stillApplies(to: [match]))
@@ -167,7 +167,7 @@ final class DayNotesTests: XCTestCase {
         for unsafe in ["http://sitio.cl/plan", "javascript:alert(1)", "focus://borrar", "https://localhost", ""] {
             XCTAssertTrue(accept([draft("m2", unsafe)]).isEmpty, unsafe)
         }
-        let answer = Data(#"{"moment":"m1","kind":"dato","text":"Hola","eventId":null}"#.utf8)
+        let answer = Data(#"{"moment":"m1","kind":"oferta","text":"Hola","eventId":null}"#.utf8)
         XCTAssertNil(try JSONDecoder().decode(DayNoteDraft.self, from: answer).source, "Un mensaje sin investigar sigue llegando")
 
         let store = makeStore()
@@ -238,7 +238,7 @@ final class DayNotesTests: XCTestCase {
         let store = makeStore()
         store.updateSettings { $0.dayNotesEnabled = true }
         let moment = DayNotePlanner.Moment(id: "m1", at: date(10, 11))
-        store.receiveDayNotes([DayNoteDraft(moment: "m1", kind: "dato", text: "La película análoga crea primero un negativo.", eventId: nil)],
+        store.receiveDayNotes([DayNoteDraft(moment: "m1", kind: "oferta", text: "La película análoga crea primero un negativo.", eventId: nil)],
                               moments: [moment], now: date(10, 8), calendar: calendar)
         store.novaMessages = [NovaMessage(role: .nova, content: "¿A qué hora es?", timestamp: date(10, 10, 58))]
         store.writeDueDayNotes(now: date(10, 11, 1))
@@ -248,10 +248,21 @@ final class DayNotesTests: XCTestCase {
         XCTAssertEqual(store.dayNotes.notes[0].status, .read)
     }
 
+    /// Los trucos que un build anterior dejó preparados no llegan al actualizar, y el que estaba en Hoy sale.
+    func testTheAdviceAnOlderBuildLeftReadyNeverArrives() {
+        func note(_ kind: String, _ at: Date, _ status: DayNote.Status) -> DayNote { DayNote(id: UUID(), at: at, text: "Uno de \(kind)", kind: kind, status: status) }
+        let old = note("dato", date(9, 11), .read), shown = note("dato", date(10, 11), .unread), cheer = note("animo", date(10, 16), .scheduled)
+        let offer = note("oferta", date(11, 11), .scheduled), tip = note("dato", date(11, 16), .scheduled), question = note("conocer", date(10, 12), .unread)
+        XCTAssertTrue(FocusLocalStore.saveSync(DayNoteBook(notes: [old, shown, question, cheer, offer, tip]), forKey: .dayNotes))
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
+        XCTAssertEqual(store.dayNotes.notes.map(\.id), [old.id, shown.id, question.id, offer.id])
+        XCTAssertEqual(store.dayNotes.notes.map(\.status), [.read, .read, .unread, .scheduled])
+    }
+
     private func storeWithAMessage(at time: Date) -> FocusDataStore {
         let store = makeStore()
         store.updateSettings { $0.dayNotesEnabled = true }
-        store.receiveDayNotes([DayNoteDraft(moment: "m1", kind: "dato", text: "La feria del libro abre a las 10:00.", eventId: nil)],
+        store.receiveDayNotes([DayNoteDraft(moment: "m1", kind: "oferta", text: "La feria del libro abre a las 10:00.", eventId: nil)],
                               moments: [.init(id: "m1", at: time)], now: date(10, 8), calendar: calendar)
         return store
     }
@@ -376,7 +387,7 @@ final class DayNotesTests: XCTestCase {
         let store = makeStore()
         store.updateSettings { $0.dayNotesEnabled = true }
         let note = try arrive(at: date(9, 11), in: store)
-        store.receiveDayNotes([draft("m1", "idea"), draft("m2", "dato", "Una frase distinta para la tarde de hoy.")],
+        store.receiveDayNotes([draft("m1", "idea"), draft("m2", "oferta", "Una frase distinta para la tarde de hoy.")],
                               moments: [.init(id: "m1", at: date(10, 11)), .init(id: "m2", at: date(10, 16))], now: date(9, 12), calendar: calendar)
         XCTAssertEqual(store.dayNotes.notes.filter { $0.status == .scheduled }.count, 2)
         store.judgeDayNote(note.id, liked: false, reason: .moment, now: date(9, 12, 5), calendar: calendar)
@@ -486,7 +497,7 @@ final class DayNotesTests: XCTestCase {
 
     /// Un mensaje que ya llegó y está en la conversación.
     private func arrive(at time: Date, in store: FocusDataStore) throws -> DayNote {
-        store.receiveDayNotes([DayNoteDraft(moment: "m1", kind: "dato", text: "Repite lento solo el cambio de acorde.", eventId: nil)],
+        store.receiveDayNotes([DayNoteDraft(moment: "m1", kind: "oferta", text: "Repite lento solo el cambio de acorde.", eventId: nil)],
                               moments: [.init(id: "m1", at: time)], now: time.addingTimeInterval(-3 * 3600), calendar: calendar)
         store.writeDueDayNotes(now: time.addingTimeInterval(60))
         return try XCTUnwrap(store.dayNotes.notes.first { $0.at == time })

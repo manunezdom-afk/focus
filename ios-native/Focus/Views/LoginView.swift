@@ -141,7 +141,7 @@ struct LoginView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Correo electrónico")
                 .font(.subheadline.weight(.medium))
-            TextField("", text: $email, prompt: Text("tu@correo.com").foregroundStyle(Theme.Colors.textSecondary))
+            TextField("", text: $email, prompt: Text(verbatim: "tu@correo.com").foregroundStyle(Theme.Colors.textSecondary))
                 .textContentType(.emailAddress)
                 .keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never)

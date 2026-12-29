@@ -81,7 +81,7 @@ private struct GoalSection: View {
                 }
                 .accessibilityIdentifier("goals.\(item.goal.id).session")
             }
-            Stepper(value: Binding(get: { item.goal.perWeek }, set: { store.setGoalTarget(item.goal, $0) }), in: Goals.range) {
+            Stepper(value: Binding(get: { store.goalBook.targets[item.goal.id] ?? item.goal.perWeek }, set: { store.setGoalTarget(item.goal, $0) }), in: Goals.range) {
                 Text(item.goal.perWeek == 1 ? "1 vez por semana" : "\(item.goal.perWeek) veces por semana")
             }
             .accessibilityIdentifier("goals.\(item.goal.id).target")

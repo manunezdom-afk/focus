@@ -6,6 +6,13 @@ import Foundation
 ///
 /// Una frase nueva es corta y en «tú», sin adjetivos con género (Focus no sabe cómo tratar a cada persona), y sigue
 /// siendo cierta si el título se entendió mal. Nada de datos curiosos ni de lo obvio. Un tema sin frases no compila.
+///
+/// **Nunca explica cómo hacer la actividad:** ni técnica, ni ejercicios, ni hábitos (pedido del dueño, 28-12-2026: a quien
+/// juega fútbol, «Calienta unos minutos antes de correr» le parece obvio). Confirma algo práctico, ofrece algo que Focus
+/// hace de verdad («dímelo y lo anoto») o acompaña. Si no hay nada así que decir, la lista queda vacía.
+///
+/// **Lo que ofrece se cumple:** la persona contesta corto («no contestan», «a las 6») y el asistente recibe el aviso
+/// (`HeardAlert`) y sabe de qué le habla. Una oferta nueva se prueba así antes de agregarla (`api/_lib/nowAsk.js`).
 enum AlertTheme: String, CaseIterable {
     // Con gente
     case visit, family, pickup, dropOff, catchUp, drinks, date, mealOut, birthday, myBirthday, party, graduation, lovedCall, talkWith, message
@@ -45,290 +52,284 @@ extension AlertTheme {
         case .visit: return Bank(
             before: ["Avisa a qué hora llegas.", "Mira cuánto demora el camino.", "Pregunta si hace falta llevar algo.", "Sal con un poco de margen."],
             beforeWarm: ["Seguro ya te esperan con ganas.", "Estos ratos son los que después se recuerdan.", "Algo rico para compartir siempre cae bien."],
-            now: ["Avisa que ya vas en camino.", "Deja el teléfono guardado un rato.", "Pregunta en qué puedes ayudar.", "Dejen fijada la próxima visita."],
+            now: ["Avisa que ya vas en camino.", "Dejen fijada la próxima visita."],
             nowWarm: ["Seguro te reciben con cariño.", "Llega con un abrazo grande.", "Una visita tuya alegra el día.", "Quédate un rato más si puedes.",
                       "Buen momento para ponerse al día.", "Disfruta la visita."])
         case .family: return Bank(
             before: ["Ve cerrando lo que tengas a medias.", "Deja listo lo pendiente para ir sin apuro."],
             beforeWarm: ["Se viene un buen rato.", "Estos ratos son los que después se recuerdan."],
-            now: ["Deja el teléfono guardado un rato.", "Haz una sola cosa: estar ahí.", "Pregunta cómo estuvo la semana."],
-            nowWarm: ["Este rato no se repite: disfrútalo.", "Lo demás puede esperar.", "Un abrazo grande y a disfrutar.", "Que no falten las risas."])
+            now: ["Si algo cambió, dímelo y lo muevo."],
+            nowWarm: ["Este rato no se repite: disfrútalo.", "Lo demás puede esperar.", "Un abrazo grande y a disfrutar.", "Que no falten las risas.", "Que lo pasen muy bien."])
         case .pickup: return Bank(
             before: ["Avisa a qué hora pasas.", "Confirma dónde se encuentran.", "Mira el tráfico antes de salir.", "Sal con unos minutos de sobra."],
             beforeWarm: ["Con margen, nadie espera de más.", "Qué bueno que puedas ir tú."],
-            now: ["Avisa que ya vas en camino.", "Escribe cuando estés por llegar.", "Confirma el punto de encuentro.", "Si manejas, deja el teléfono guardado."],
+            now: ["Avisa que ya vas en camino.", "Escribe cuando estés por llegar.", "Confirma el punto de encuentro."],
             nowWarm: ["Verte llegar alegra a cualquiera.", "El camino también es para conversar.", "Que el viaje sea corto y con buena música.",
                       "Se agradece que vayas tú."])
         case .dropOff: return Bank(
             before: ["Revisa que no falte nada antes de salir.", "Mira el tráfico antes de salir.", "Sal con unos minutos de sobra."],
             beforeWarm: ["Con margen, nadie va corriendo.", "Qué bueno que puedas ir tú."],
-            now: ["Avisa que ya van en camino.", "Si manejas, deja el teléfono guardado.", "Revisa que no se quede nada en el camino."],
+            now: ["Avisa que ya van en camino.", "Revisa que no se quede nada en el camino."],
             nowWarm: ["El camino también es para conversar.", "Una despedida con abrazo cambia el día.", "Que el viaje sea corto y con buena música.",
                       "Se agradece que vayas tú."])
         case .catchUp: return Bank(
             before: ["Confirma la hora y el lugar.", "Mira cuánto demora llegar.", "Avisa si vas con alguien más."],
             beforeWarm: ["Qué buen plan.", "Siempre hace bien juntarse.", "Se viene buena conversación."],
-            now: ["Avisa que ya vas en camino.", "Deja el teléfono guardado un rato.", "Dejen fijada la próxima."],
+            now: ["Avisa que ya vas en camino.", "Dejen fijada la próxima."],
             nowWarm: ["Que lo pasen muy bien.", "Disfruta la conversación.", "Que no falten las risas.", "Pónganse al día sin apuro."])
         case .drinks: return Bank(
-            before: ["Deja resuelta la vuelta a casa.", "Come algo antes de salir.", "Confirma la hora y el lugar."],
+            before: ["Deja resuelta la vuelta a casa.", "Confirma la hora y el lugar."],
             beforeWarm: ["Qué buen plan.", "Te toca pasarlo bien."],
-            now: ["Si vas a tomar, no manejes.", "Toma agua entre medio.", "Avisa cuando llegues a casa."],
+            now: ["Avisa si vas con unos minutos de retraso.", "Avisa cuando llegues a casa."],
             nowWarm: ["Que lo pasen muy bien.", "Que no falten las risas.", "Disfruta la conversación."])
         case .date: return Bank(
-            before: ["Confirma la hora y el lugar.", "Revisa si hay que reservar.", "Un detalle pequeño suma.", "Sal con margen para no llegar corriendo."],
-            beforeWarm: ["Ponte algo que te guste.", "Qué bien hace un rato así."],
-            now: ["Deja el teléfono guardado.", "Pregunta por su día antes de contar el tuyo.", "Avisa si vas con unos minutos de retraso."],
-            nowWarm: ["Este rato es de ustedes: disfrútenlo.", "Que lo pasen muy bien.", "Ojalá se rían mucho.", "Di eso que siempre piensas y no dices."])
+            before: ["Confirma la hora y el lugar.", "Revisa si hay que reservar.", "Sal con margen para no llegar corriendo."],
+            beforeWarm: ["Se viene un buen rato.", "Qué bien hace un rato así."],
+            now: ["Avisa si vas con unos minutos de retraso."],
+            nowWarm: ["Este rato es de ustedes: disfrútenlo.", "Que lo pasen muy bien.", "Ojalá se rían mucho.", "Disfruta la conversación."])
         case .mealOut: return Bank(
             before: ["Confirma la hora y cuántos van.", "Revisa si hay que reservar.", "Pregunta si hace falta llevar algo.", "Mira cuánto demora llegar."],
             beforeWarm: ["Llega con hambre.", "Qué buen plan."],
-            now: ["Avisa si vas con unos minutos de retraso.", "Deja el teléfono fuera de la mesa.", "Prueba algo que no hayas probado."],
+            now: ["Avisa si vas con unos minutos de retraso."],
             nowWarm: ["Buen provecho.", "Disfruta la mesa y la conversación.", "Que lo pasen muy bien.", "Guarda espacio para el postre."])
         case .birthday: return Bank(
-            before: ["Ten listo el regalo.", "Pregunta si hace falta llevar algo.", "Escribe una tarjeta corta.", "Confirma la hora y el lugar."],
-            beforeWarm: ["Los detalles se recuerdan.", "Un saludo tuyo le va a alegrar el día."],
-            now: ["Saluda antes de que termine el día.", "Un mensaje de voz vale más que un emoji.", "Que no falte la foto del grupo."],
-            nowWarm: ["Un abrazo grande y a celebrar.", "Dile algo que le guste escuchar.", "Que lo pasen muy bien.", "Canten fuerte."])
+            before: ["Ten listo el regalo.", "Pregunta si hace falta llevar algo.", "Confirma la hora y el lugar."],
+            beforeWarm: ["Un saludo tuyo le va a alegrar el día.", "Se viene una buena celebración."],
+            now: ["Saluda antes de que termine el día.", "Que no falte la foto del grupo."],
+            nowWarm: ["Un abrazo grande y a celebrar.", "Un saludo tuyo le va a alegrar el día.", "Que lo pasen muy bien.", "Canten fuerte."])
         case .myBirthday: return Bank(
             before: ["Decide qué te gustaría hacer ese día.", "Confirma quiénes van."],
             beforeWarm: ["Se viene tu día.", "Esta vez te toca que te celebren."],
             now: ["Deja que hoy otros se encarguen.", "Que no falte la foto del grupo."],
             nowWarm: ["Que sea un gran día.", "Hoy te toca que te celebren.", "Pide un deseo.", "Date un gusto: es tu día."])
         case .party: return Bank(
-            before: ["Deja resuelta la vuelta a casa.", "Confirma la hora y el lugar.", "Carga el teléfono antes de salir.", "Come algo antes de ir."],
+            before: ["Deja resuelta la vuelta a casa.", "Confirma la hora y el lugar.", "Carga el teléfono antes de salir."],
             beforeWarm: ["Se viene una buena celebración.", "Te toca pasarlo bien."],
-            now: ["Si vas a tomar, no manejes.", "Saca una foto y guarda el teléfono.", "Avisa cuando llegues a casa."],
+            now: ["Que no falte la foto del grupo.", "Avisa cuando llegues a casa."],
             nowWarm: ["A celebrar.", "Baila aunque sea una.", "Que lo pasen muy bien.", "Que no falten las risas."])
         case .graduation: return Bank(
             before: ["Llega con tiempo para encontrar lugar.", "Carga el teléfono para las fotos.", "Revisa cuántas personas pueden entrar."],
             beforeWarm: ["Se viene un gran día."],
-            now: ["Saca fotos, pero también mira.", "Reparte abrazos."],
-            nowWarm: ["Costó y llegó: a celebrar.", "Disfruta cada minuto."])
+            now: ["Que no falte la foto del grupo.", "Reparte abrazos."],
+            nowWarm: ["Costó y llegó: a celebrar.", "Disfruta cada minuto.", "Un abrazo grande y a celebrar."])
         case .lovedCall: return Bank(
-            before: ["Busca un rato sin interrupciones.", "Piensa en algo bueno para contar."],
+            before: ["Si a esa hora no puedes, dime y lo muevo."],
             beforeWarm: ["Una llamada tuya alegra el día.", "Llamar solo para saludar también vale."],
-            now: ["Pregunta cómo ha estado todo.", "Cuenta algo bueno de tu semana.", "Que no sea solo un minuto."],
-            nowWarm: ["Escucharte siempre alegra.", "Una llamada vale más que diez mensajes.", "Que no falte el abrazo al despedirse.", "Llamar solo para saludar también vale."])
-
+            now: ["Si no contesta, dime y te lo recuerdo más tarde."],
+            nowWarm: ["Escucharte siempre alegra.", "Una llamada vale más que diez mensajes.", "Un rato y le alegras el día.", "Llamar solo para saludar también vale.",
+                      "Que no falte el abrazo al despedirse."])
         case .talkWith: return Bank(
-            before: ["Piensa qué quieres que quede claro.", "Elige un buen lugar para hablar.", "Anota lo que no quieres olvidar decir."],
-            beforeWarm: ["Con cariño se dice mejor."],
-            now: ["Escucha primero y habla después.", "Di lo importante al principio.", "Deja el teléfono guardado."],
-            nowWarm: ["Hablar las cosas siempre ayuda.", "Que salga una buena conversación.", "Di lo que piensas, sin apuro."])
+            before: ["Confirma la hora y el lugar.", "Si quieres, te ayudo a ordenar lo que vas a decir."],
+            beforeWarm: ["Ojalá se entiendan."],
+            now: ["Si prefieres otro momento, dime y lo muevo."],
+            nowWarm: ["Que salga una buena conversación.", "Ojalá salga mejor de lo que esperas."])
         case .message: return Bank(
-            before: ["Piensa en una línea qué quieres decir."],
+            before: ["Si quieres, te ayudo a escribirlo."],
             beforeWarm: ["Con dos líneas basta."],
-            now: ["Di primero lo que necesitas.", "Si es largo, mejor llama.", "Revisa a quién se lo mandas."],
-            nowWarm: ["En un minuto queda enviado.", "No tiene que quedar perfecto: envíalo.", "Escríbelo como lo dirías.", "Una línea tuya alegra a cualquiera."])
+            now: ["Si quieres, te ayudo a escribirlo."],
+            nowWarm: ["En un minuto queda enviado.", "No tiene que quedar perfecto: envíalo.", "Una línea tuya alegra a cualquiera."])
 
         case .meeting: return Bank(
-            before: ["Repasa lo clave antes de entrar.", "Ten a mano lo que vas a mostrar.", "Anota dos preguntas que quieras hacer.",
-                     "Revisa qué quedó pendiente la vez pasada.", "Ten claro qué necesitas que se decida."],
-            beforeWarm: ["Una pasada rápida a lo importante y llegas con calma.", "Toma agua, respira y entra.", "Con dos ideas claras alcanza."],
-            now: ["Entra con lo clave en mente.", "Anota los acuerdos y quién hace qué.", "Antes de cerrar, confirma los próximos pasos.",
-                  "Empieza por lo que hay que decidir.", "Si se alarga, propón seguir otro día."],
-            nowWarm: ["Te va a ir bien.", "Tu opinión importa: dila.", "Confía en lo que preparaste.", "Escucha primero: ayuda más de lo que parece.",
-                      "Si algo no se entiende, pregunta sin miedo."])
+            before: ["Ten a mano lo que vas a mostrar.", "Revisa qué quedó pendiente la vez pasada.", "Si quieres, te ayudo a prepararla."],
+            beforeWarm: ["Te va a ir bien.", "Con dos ideas claras alcanza.", "Ojalá sea corta y sirva."],
+            now: ["Al salir, dime lo que quedó pendiente y lo anoto.", "Si se alarga, dime cuánto y lo ajusto."],
+            nowWarm: ["Te va a ir bien.", "Tu opinión importa.", "Confía en lo que preparaste.", "Ojalá sea corta y sirva.", "Que salga una buena conversación."])
         case .interview: return Bank(
-            before: ["Repasa lo que quieres contar.", "Ten lista una buena pregunta.", "Prueba la conexión o la ruta con tiempo.", "Ten un par de ejemplos concretos."],
-            beforeWarm: ["Respira hondo: sabes de lo que hablas.", "Llega unos minutos antes y toma agua."],
-            now: ["Escucha la pregunta completa antes de responder.", "Tómate un segundo antes de contestar.", "Cierra preguntando por los próximos pasos."],
-            nowWarm: ["Te va a ir bien.", "Muéstrate como eres: con eso alcanza.", "Confía en lo que preparaste."])
+            before: ["Mira cuánto demora llegar.", "Confirma si es en persona o por video.", "Si quieres, te hago preguntas para practicar."],
+            beforeWarm: ["Sabes de lo que hablas.", "Te va a ir bien."],
+            now: ["Cuando termine, cuéntame cómo te fue."],
+            nowWarm: ["Te va a ir bien.", "Muéstrate como eres: con eso alcanza.", "Confía en lo que preparaste.", "Mucho éxito."])
         case .call: return Bank(
-            before: ["Anota lo que no quieres olvidar decir.", "Ten a mano los datos que te puedan pedir.", "Busca un lugar sin ruido."],
-            beforeWarm: ["Con lo principal claro, sale rápido."],
-            now: ["Empieza por lo importante.", "Si no contestan, deja un mensaje corto.", "Anota lo que acuerden.", "Si no contestan, prueba en un rato."],
+            before: ["Ten a mano los datos que te puedan pedir.", "Si a esa hora no puedes, dime y lo muevo."],
+            beforeWarm: ["Unos minutos y queda conversado."],
+            now: ["Si no contestan, dime y te lo recuerdo más tarde.", "Lo que acuerden, dímelo y lo anoto."],
             nowWarm: ["Unos minutos y queda conversado.", "Marca ahora y queda resuelto.", "Hablando se arregla más rápido."])
         case .video: return Bank(
-            before: ["Prueba el micrófono y la cámara antes.", "Ten el enlace abierto.", "Cierra lo que no quieras mostrar en pantalla.", "Busca un lugar con buena señal."],
-            beforeWarm: ["Deja un vaso de agua cerca.", "Con dos minutos de margen entras sin apuro."],
-            now: ["Silencia el micrófono cuando no hables.", "Si falla el audio, sal y vuelve a entrar.", "Anota lo que quede acordado.", "Cierra las demás pestañas."],
-            nowWarm: ["Te va a ir bien.", "Mira a la cámara: se siente más cerca.", "Ojalá hoy no falle la conexión."])
+            before: ["Ten el enlace abierto.", "Prueba el micrófono y la cámara antes."],
+            beforeWarm: ["Con dos minutos de margen entras sin apuro.", "Te va a ir bien."],
+            now: ["Lo que quede acordado, dímelo y lo anoto.", "Si se alarga, dime cuánto y lo ajusto."],
+            nowWarm: ["Te va a ir bien.", "Ojalá hoy no falle la conexión.", "Ojalá sea corta y sirva."])
         case .present: return Bank(
-            before: ["Repasa el comienzo en voz alta.", "Prueba que tus archivos abran bien.", "Ten una copia por si algo falla.", "Ten claro con qué quieres cerrar."],
-            beforeWarm: ["Respira hondo: conoces tu tema.", "Los nervios son energía: úsalos."],
-            now: ["Habla más lento de lo que te sale natural.", "Mira a la gente, no a la pantalla.", "Una pausa a tiempo vale más que un «eh»."],
-            nowWarm: ["Te va a ir bien.", "Confía en lo que preparaste.", "Es tu momento: disfrútalo."])
+            before: ["Prueba que tus archivos abran bien.", "Ten una copia por si algo falla."],
+            beforeWarm: ["Conoces tu tema.", "Te va a ir bien."],
+            now: ["Cuando termines, cuéntame cómo te fue."],
+            nowWarm: ["Te va a ir bien.", "Confía en lo que preparaste.", "Es tu momento: disfrútalo.", "Mucho éxito."])
         case .work: return Bank(
-            before: ["Ten claro por dónde vas a empezar.", "Deja abierto solo lo que vas a usar.", "Decide qué quieres dejar terminado."],
-            beforeWarm: ["Con el primer paso decidido, lo demás fluye.", "Algo rico para tomar y a lo tuyo."],
-            now: ["Empieza por lo que más pesa.", "Termina una cosa antes de abrir otra.", "Silencia los avisos que no vengan al caso.", "Al terminar, anota dónde quedaste."],
-            nowWarm: ["Un borrador feo es mejor que nada.", "Lo que avances hoy ya suma.", "Dale media hora y mira cómo va.", "De a poco también se termina."])
+            before: ["Si te falta un dato, pídemelo y lo busco.", "Si algo cambió, dímelo y lo muevo."],
+            beforeWarm: ["Algo rico para tomar y a lo tuyo.", "Que te rinda el rato."],
+            now: ["Si te falta un dato, pídemelo y lo busco.", "Si necesitas más tiempo, dime cuánto y lo alargo."],
+            nowWarm: ["Lo que avances hoy ya suma.", "De a poco también se termina.", "Que te rinda el rato.", "Que fluya."])
         case .shift: return Bank(
             before: ["Revisa que lleves todo antes de salir.", "Mira cuánto demora el camino.", "Sal con un poco de margen."],
-            beforeWarm: ["Que te rinda la jornada."],
-            now: ["Empieza por lo que no puede esperar.", "Acuérdate de tomar tus pausas.", "Anota lo que quede para después."],
-            nowWarm: ["Que sea una buena jornada.", "Que se pase rápido.", "Una cosa a la vez."])
+            beforeWarm: ["Que te rinda la jornada.", "Ojalá se pase rápido."],
+            now: ["Lo que quede para después, dímelo y lo anoto."],
+            nowWarm: ["Que sea una buena jornada.", "Que se pase rápido.", "Que te rinda la jornada."])
         case .send: return Bank(
-            before: ["Relee una vez antes de enviar.", "Revisa que vaya el archivo adjunto.", "Confirma a quién va dirigido."],
-            beforeWarm: ["Corto y claro es mejor.", "Con dos líneas claras basta."],
-            now: ["Di primero lo que necesitas.", "Revisa el adjunto antes de enviar.", "Una lectura rápida y envía.", "Que el asunto diga de qué se trata."],
+            before: ["Revisa que vaya el archivo adjunto.", "Confirma a quién va dirigido."],
+            beforeWarm: ["Se envía y se olvida."],
+            now: ["Revisa el adjunto antes de enviar.", "Si quieres, te ayudo a escribirlo."],
             nowWarm: ["No tiene que quedar perfecto: envíalo.", "En cinco minutos queda enviado.", "Envíalo y olvídate."])
         case .paperwork: return Bank(
-            before: ["Lleva tu documento de identidad.", "Revisa hasta qué hora atienden.", "Junta los papeles en una sola carpeta.", "Averigua si hay que pedir cita."],
-            beforeWarm: ["Mejor ahora que a última hora.", "Lleva algo para la espera."],
-            now: ["Pide un comprobante y guárdalo.", "Lee todo antes de firmar.", "Saca una foto de cada documento.", "Pregunta cuánto demora la respuesta."],
+            before: ["Lleva tu documento de identidad.", "Revisa hasta qué hora atienden.", "Si quieres, averiguo qué papeles piden."],
+            beforeWarm: ["Mejor ahora que a última hora.", "Ojalá te toque poca fila."],
+            now: ["Guarda el comprobante.", "Si te dan un plazo, dímelo y lo anoto."],
             nowWarm: ["Hoy te lo quitas de encima.", "Con paciencia, sale.", "Después de esto, un pendiente menos."])
         case .review: return Bank(
             before: ["Ten a mano la última versión."],
             beforeWarm: ["Con la cabeza fresca se ve todo."],
-            now: ["Empieza por lo que más te preocupa.", "Anota lo que encuentres.", "Decide qué se cambia y qué se queda."],
+            now: ["Lo que haya que cambiar, dímelo y lo anoto."],
             nowWarm: ["Una mirada atenta y queda.", "Un pendiente menos en la cabeza."])
 
         case .study: return Bank(
-            before: ["Ten a mano tus apuntes.", "Elige un solo tema para empezar.", "Deja el teléfono lejos de la mesa.", "Decide hasta dónde quieres llegar."],
-            beforeWarm: ["Un rato bien hecho vale por tres.", "Algo rico para tomar y a estudiar."],
-            now: ["Sin distracciones.", "Empieza por lo que más te cuesta.", "Explícalo en voz alta: así se queda.", "Ponte a prueba sin mirar los apuntes.",
-                  "Haz una pausa corta cada media hora.", "Resuelve un ejercicio antes de leer más."],
-            nowWarm: ["Paso a paso.", "Lo que avances hoy lo agradeces mañana.", "Empieza por cinco minutos: lo demás sale solo.", "Tú puedes con esto."])
+            before: ["Ten a mano tus apuntes.", "Dime qué tema te toca y te hago preguntas."],
+            beforeWarm: ["Algo rico para tomar y a estudiar.", "Un rato bien hecho vale por tres."],
+            now: ["Si algo no te queda claro, pregúntame.", "Dime qué tema repasas y te hago preguntas.", "Si necesitas más tiempo, dime cuánto y lo alargo."],
+            nowWarm: ["Paso a paso.", "Lo que avances hoy lo agradeces mañana.", "Tú puedes con esto.", "Que te rinda el rato."])
         case .exam: return Bank(
-            before: ["Un último vistazo a lo principal y basta.", "Revisa la sala y la hora.", "Lleva lo que te permitan usar.", "Come algo antes de entrar."],
-            beforeWarm: ["Respira hondo: lo que estudiaste está ahí.", "Llega con tiempo para sentarte sin apuro."],
-            now: ["Lee todo antes de responder.", "Empieza por las que sabes.", "Si una te frena, sáltala y vuelve después.", "Deja unos minutos para revisar."],
-            nowWarm: ["Te va a ir bien.", "Confía en lo que estudiaste.", "Una pregunta a la vez."])
+            before: ["Revisa la sala y la hora.", "Lleva lo que te permitan usar."],
+            beforeWarm: ["Lo que estudiaste está ahí.", "Te va a ir bien."],
+            now: ["Cuando termine, cuéntame cómo te fue."],
+            nowWarm: ["Te va a ir bien.", "Confía en lo que estudiaste.", "Mucho éxito."])
         case .lesson: return Bank(
-            before: ["Repasa lo último que vieron.", "Revisa si había algo que entregar.", "Lleva dónde anotar.", "Anota lo que no te quedó claro la vez pasada."],
+            before: ["Revisa si había algo que entregar."],
             beforeWarm: ["Siempre queda algo que sirve.", "Ojalá hoy todo quede claro."],
-            now: ["Si algo no se entiende, pregunta ahí mismo.", "Guarda el teléfono y rinde más.", "Marca lo que tengas que repasar después."],
+            now: ["Si te dan tarea, dímela y la anoto.", "Si algo no queda claro, después pregúntame."],
             nowWarm: ["Que te sirva.", "Cada clase suma.", "Disfruta aprender algo nuevo."])
         case .language: return Bank(
-            before: ["Repasa cinco palabras antes de empezar.", "Escucha algo en ese idioma mientras tanto."],
-            beforeWarm: ["Poco a poco se suelta la lengua."],
-            now: ["Habla aunque te equivoques: así se aprende.", "Anota las palabras nuevas.", "Arma una frase con cada palabra nueva."],
+            before: ["Si quieres, practicamos unas frases antes."],
+            beforeWarm: ["Ojalá salga una buena conversación."],
+            now: ["Si te dan tarea, dímela y la anoto.", "Si quieres practicar más, escríbeme en ese idioma."],
             nowWarm: ["Cada día entiendes un poco más.", "Equivocarse también es avanzar.", "Que te sirva."])
         case .listen: return Bank(
-            before: ["Ten dónde anotar.", "Entra unos minutos antes.", "Piensa una pregunta que quieras hacer."],
+            before: ["Entra unos minutos antes."],
             beforeWarm: ["Ojalá salgas con una buena idea."],
-            now: ["Anota solo lo que vas a usar.", "Si algo no queda claro, pregunta.", "Quédate con una idea para esta semana."],
             nowWarm: ["Que te sirva.", "Disfruta aprender algo nuevo.", "Ojalá salgas con una buena idea."])
         case .reading: return Bank(
-            before: ["Deja el teléfono en otra parte.", "Busca un lugar con buena luz."],
+            before: ["Ten el libro a mano."],
             beforeWarm: ["Qué bien viene leer un rato."],
-            now: ["Diez páginas ya es avanzar.", "Marca lo que quieras recordar.", "Sin teléfono cerca se lee mejor."],
             nowWarm: ["Un rincón cómodo y a leer.", "Que te atrape.", "Disfruta la lectura."])
         case .handIn: return Bank(
             before: ["Revisa que esté completo antes de entregar.", "Mira hasta qué hora se puede.", "Guarda una copia."],
             beforeWarm: ["Entregado y a descansar."],
-            now: ["Relee el principio y el final, y entrega.", "Confirma que lo recibieron.", "Guarda una copia."],
-            nowWarm: ["Mejor entregado que perfecto.", "Entrégalo y suéltalo."])
+            now: ["Confirma que lo recibieron.", "Guarda una copia."],
+            nowWarm: ["Entrégalo y suéltalo.", "Ya queda poco."])
         case .practice: return Bank(
-            before: ["Ten a mano lo que vas a practicar.", "Busca un rato sin interrupciones."],
-            beforeWarm: ["Un poco cada vez y se nota."],
-            now: ["Empieza lento y después sube la velocidad.", "Repite lo difícil por partes.", "Grábate una vez y escúchate."],
-            nowWarm: ["Equivocarse es parte de practicar.", "Disfruta la música.", "Un poco cada vez y se nota."])
+            before: ["Ten a mano lo que vas a practicar."],
+            beforeWarm: ["Te toca un rato para ti.", "Que lo disfrutes."],
+            now: ["Si quieres repetirlo otro día, dime y lo agendo."],
+            nowWarm: ["Disfruta el rato.", "Que salga como te gusta."])
 
         case .match: return Bank(
-            before: ["Confirma cuántos van.", "Confirma la cancha y la hora.", "Come algo liviano antes de jugar.", "Lleva agua y ropa para cambiarte."],
-            beforeWarm: ["Ojalá sea un partidazo.", "Hoy se juega."],
-            now: ["Calienta unos minutos antes de correr.", "Toma agua en cada pausa.", "Habla en la cancha: ayuda a todos.", "Estira al terminar."],
-            nowWarm: ["Gane quien gane, disfrútalo.", "A disfrutar el partido.", "Que no falten las risas.", "Juega con ganas y cuídate."])
+            before: ["Confirma cuántos van.", "Confirma la cancha y la hora.", "Mira cuánto demora llegar."],
+            beforeWarm: ["Ojalá sea un partidazo.", "Hoy se juega.", "Se viene un buen rato."],
+            now: ["Avisa si vas con unos minutos de retraso.", "Cuando termine, cuéntame cómo salió."],
+            nowWarm: ["Gane quien gane, disfrútalo.", "A disfrutar el partido.", "Que no falten las risas.", "Ojalá sea un partidazo.", "Juega con ganas."])
         case .watchMatch: return Bank(
-            before: ["Revisa dónde lo dan.", "Prepara algo para picar."],
-            beforeWarm: ["Ojalá sea un partidazo."],
-            now: ["Apaga los avisos para que no te cuenten el gol.", "Ten algo rico a mano."],
+            before: ["Confirma a qué hora empieza."],
+            beforeWarm: ["Ojalá sea un partidazo.", "Algo rico para picar y a alentar."],
+            now: ["Cuando termine, cuéntame cómo salió."],
             nowWarm: ["Que gane tu equipo.", "A alentar.", "Disfruta el partido."])
         case .gym: return Bank(
-            before: ["Ropa y agua a mano.", "Come algo liviano antes.", "Decide qué vas a entrenar antes de llegar.", "Deja lista tu música."],
-            beforeWarm: ["Ve preparando tus cosas: te va a hacer bien.", "Lo más difícil es salir: después fluye."],
-            now: ["A moverte.", "Empieza suave y sube de a poco.", "Cuida la postura antes que el peso.", "Toma agua entre series.", "Deja unos minutos para estirar."],
+            before: ["Deja lista tu música.", "Si a esa hora no puedes, dime y te busco otra."],
+            beforeWarm: ["Ve preparando tus cosas.", "Ojalá te acompañe el clima."],
+            now: ["A moverte.", "Si hoy no alcanzas, dime y te busco otra hora."],
             nowWarm: ["Hoy también cuenta.", "Con que vayas, ya ganaste.", "Tu cuerpo te lo va a agradecer.", "Hazlo a tu ritmo.", "Disfruta moverte."])
         case .run: return Bank(
-            before: ["Mira el pronóstico antes de salir.", "Elige la ruta antes de salir.", "Toma agua un rato antes."],
+            before: ["Mira el pronóstico antes de salir.", "Si a esa hora no puedes, dime y te busco otra."],
             beforeWarm: ["Un rato de aire cambia el día."],
-            now: ["Empieza lento: el ritmo llega solo.", "Si te falta el aire, camina un minuto y sigue.", "Estira al terminar, aunque sea poco."],
-            nowWarm: ["No importa el tiempo: importa salir.", "Cada paso cuenta.", "Disfruta el aire."])
+            now: ["Si hoy no alcanzas, dime y te busco otra hora."],
+            nowWarm: ["No importa el tiempo: importa salir.", "Cada paso cuenta.", "Disfruta el aire.", "A tu ritmo."])
         case .walk: return Bank(
-            before: ["Elige por dónde quieres ir.", "Ponte zapatos cómodos."],
+            before: ["Mira el pronóstico antes de salir."],
             beforeWarm: ["Caminar un rato despeja la cabeza."],
-            now: ["Guarda el teléfono y mira alrededor.", "Toma un camino distinto esta vez.", "Lleva agua si vas lejos."],
-            nowWarm: ["Un rato afuera siempre hace bien.", "Camina a tu ritmo.", "Disfruta el aire."])
+            now: ["Si hoy no alcanzas, dime y te busco otra hora."],
+            nowWarm: ["Que sea un buen paseo.", "Camina a tu ritmo.", "Disfruta el aire."])
         case .bike: return Bank(
-            before: ["Revisa el aire de las ruedas.", "Lleva casco y luces.", "Elige la ruta antes de salir."],
+            before: ["Mira el pronóstico antes de salir.", "Revisa el aire de las ruedas."],
             beforeWarm: ["Un rato pedaleando despeja la cabeza."],
-            now: ["Ponte el casco, aunque sea cerca.", "Atención en los cruces.", "Lleva agua y algo para el camino."],
-            nowWarm: ["Pedalea a tu ritmo.", "Disfruta el camino."])
+            now: ["Si hoy no alcanzas, dime y te busco otra hora."],
+            nowWarm: ["Pedalea a tu ritmo.", "Disfruta el camino.", "Disfruta el aire."])
+        // En un cerro sin señal, estas sí cambian algo.
         case .hike: return Bank(
-            before: ["Mira el pronóstico antes de subir.", "Cuéntale a alguien qué ruta harás.", "Descarga el mapa: arriba puede no haber señal.", "Lleva agua de sobra."],
+            before: ["Mira el pronóstico antes de subir.", "Cuéntale a alguien qué ruta harás.", "Descarga el mapa: arriba puede no haber señal."],
             beforeWarm: ["Allá arriba todo se ve distinto."],
-            now: ["Guarda batería para la vuelta.", "Calcula volver con luz de día.", "Trae de vuelta tu basura."],
+            now: ["Guarda batería para la vuelta.", "Calcula volver con luz de día."],
             nowWarm: ["Disfruta la vista.", "Sin prisa: el camino también es parte."])
         case .swim: return Bank(
-            before: ["Lleva toalla y sandalias.", "Revisa el horario de la piscina."],
-            beforeWarm: ["El agua relaja más de lo que parece."],
-            now: ["Empieza con un par de largos suaves.", "Toma agua aunque no sientas sed."],
-            nowWarm: ["Disfruta el agua.", "Después se descansa mejor."])
+            before: ["Revisa el horario de la piscina."],
+            beforeWarm: ["Ojalá te toque una pista libre."],
+            now: ["Si hoy no alcanzas, dime y te busco otra hora."],
+            nowWarm: ["Disfruta el agua.", "Después se descansa mejor.", "A tu ritmo."])
         case .yoga: return Bank(
-            before: ["Ropa cómoda y teléfono en silencio.", "Busca un rincón tranquilo."],
+            before: ["Si a esa hora no puedes, dime y te busco otra."],
             beforeWarm: ["Un rato para bajar el ritmo."],
-            now: ["Llega hasta donde tu cuerpo quiera.", "Respira lento, sin apuro.", "Pon el teléfono en silencio."],
-            nowWarm: ["Este rato es para ti.", "Suelta los hombros y respira."])
+            now: ["Si hoy no alcanzas, dime y te busco otra hora."],
+            nowWarm: ["Este rato es para ti.", "A tu ritmo."])
         case .sport: return Bank(
-            before: ["Revisa que lleves todo el equipo.", "Confirma la hora y el lugar.", "Come algo liviano antes."],
-            beforeWarm: ["Qué buen plan."],
-            now: ["Calienta unos minutos primero.", "Toma agua en las pausas.", "Estira al terminar."],
+            before: ["Revisa que lleves todo el equipo.", "Confirma la hora y el lugar."],
+            beforeWarm: ["Qué buen plan.", "Se viene un buen rato."],
+            now: ["Cuando termines, cuéntame cómo te fue."],
             nowWarm: ["Que te diviertas.", "Hoy también cuenta.", "Disfruta moverte."])
 
         case .doctor: return Bank(
-            before: ["Lleva los exámenes anteriores.", "Anota lo que quieres preguntar.", "Lleva anotados los medicamentos.", "Revisa si hay que ir en ayunas.", "Ten a mano tu documento."],
+            before: ["Lleva los exámenes anteriores.", "Revisa si hay que ir en ayunas.", "Ten a mano tu documento."],
             beforeWarm: ["Cuidarte también es parte del día.", "Llega unos minutos antes y sin apuro."],
-            now: ["Pregunta todo lo que no entiendas.", "Pide las indicaciones por escrito.", "Si hay que volver, deja pedida la próxima cita."],
-            nowWarm: ["Que salga todo bien.", "Cuenta todo, aunque parezca menor.", "Qué bueno que te ocupes de esto."])
+            now: ["Si hay que volver, dime cuándo y lo agendo."],
+            nowWarm: ["Que salga todo bien.", "Qué bueno que te ocupes de esto."])
         case .dentist: return Bank(
-            before: ["Anota qué te molesta y desde cuándo.", "Cepíllate antes de salir.", "Llega unos minutos antes."],
+            before: ["Mira cuánto demora llegar.", "Llega unos minutos antes."],
             beforeWarm: ["Es un rato y pasa rápido."],
-            now: ["Si algo duele, levanta la mano.", "Pregunta cuándo toca volver."],
-            nowWarm: ["Respira lento: pasa rápido.", "Que salga todo bien."])
+            now: ["Si hay que volver, dime cuándo y lo agendo."],
+            nowWarm: ["Es un rato y pasa rápido.", "Que salga todo bien."])
         case .vaccine: return Bank(
-            before: ["Lleva el carné de vacunas.", "Usa una manga fácil de subir.", "Come algo antes."],
+            before: ["Lleva el carné de vacunas.", "Revisa hasta qué hora atienden."],
             beforeWarm: ["Un pinchazo y listo."],
-            now: ["Quédate unos minutos por si acaso.", "Pregunta si hay otra dosis y cuándo."],
-            nowWarm: ["Mira para otro lado y respira.", "Un segundo y listo."])
+            now: ["Si hay otra dosis, dime cuándo y lo agendo."],
+            nowWarm: ["Un segundo y listo.", "Un pinchazo y listo."])
         case .therapy: return Bank(
-            before: ["Anota lo que quieras hablar.", "Busca un lugar tranquilo si es en línea.", "Llega con unos minutos de sobra."],
+            before: ["Llega con unos minutos de sobra."],
             beforeWarm: ["Qué bueno que te des este espacio."],
-            now: ["Empieza por lo que más te dio vueltas.", "Después, anota lo que te haya quedado."],
+            now: ["Si algo cambió, dímelo y lo muevo."],
             nowWarm: ["Este espacio es tuyo.", "Ve a tu ritmo.", "No hay respuestas correctas."])
         case .vet: return Bank(
-            before: ["Lleva su carné de vacunas.", "Anota lo que le has notado.", "Llega unos minutos antes."],
-            beforeWarm: ["Lleva su juguete o su manta: ayuda."],
-            now: ["Pregunta todo lo que no entiendas.", "Pide las indicaciones por escrito."],
+            before: ["Lleva su carné de vacunas.", "Llega unos minutos antes."],
+            beforeWarm: ["Que salga todo bien."],
+            now: ["Si hay que volver, dime cuándo y lo agendo."],
             nowWarm: ["Que salga todo bien.", "Después, un premio."])
         case .medicine: return Bank(
-            before: ["Ten agua a mano.", "Mira si va con comida.", "Revisa cuántas dosis te quedan."],
+            before: ["Mira si va con comida.", "Revisa cuántas dosis te quedan."],
             beforeWarm: ["Te lo digo antes para que lo tengas presente."],
-            now: ["Con un vaso de agua y listo.", "Hazlo ahora que lo tienes presente.", "Si ya lo hiciste, no repitas la dosis.", "Revisa para cuántos días te queda."],
+            now: ["Hazlo ahora que lo tienes presente.", "Si ya lo hiciste, no repitas la dosis.", "Revisa para cuántos días te queda."],
             nowWarm: ["Un segundo y listo.", "Cuidarte también es esto.", "Que no se te pase."])
         case .water: return Bank(
-            before: ["Deja la botella a la vista."],
             beforeWarm: ["Llena la botella y queda lista."],
-            now: ["Un vaso completo, no un sorbo.", "Llena la botella de una vez.", "Deja la botella a la vista."],
+            now: ["Llena la botella de una vez."],
             nowWarm: ["Un vaso y sigues.", "Tu cabeza también lo agradece.", "Salud."])
 
         case .arrange: return Bank(
             before: ["Ten a mano los datos que te puedan pedir.", "Revisa hasta qué hora atienden."],
             beforeWarm: ["Es algo corto y queda resuelto."],
-            now: ["Te toma un par de minutos.", "Guarda la confirmación.", "Anota con quién hablaste.", "Si no contestan, prueba en un rato."],
+            now: ["Apenas tengas el día y la hora, dímelo y lo agendo.", "Si no contestan, dime y te lo recuerdo más tarde."],
             nowWarm: ["Dos minutos y te lo quitas de encima.", "Mejor ahora que a última hora.", "Un pendiente menos en la cabeza."])
         case .buy: return Bank(
-            before: ["Revisa si falta algo más y haces un solo viaje.", "Mira si lo tienen antes de ir.", "Anota la marca o la medida, si importa."],
+            before: ["Mira si lo tienen antes de ir.", "Si falta algo más, dímelo y lo anoto."],
             beforeWarm: ["Un solo viaje y queda listo."],
-            now: ["Guarda el comprobante por si hay que cambiarlo.", "Mira el total antes de pagar.", "Piensa si falta algo más."],
+            now: ["Si falta algo más, dímelo y lo anoto."],
             nowWarm: ["Un rato y queda resuelto.", "Cómpralo y sácalo de la cabeza.", "Un pendiente menos en la cabeza."])
         case .shopping: return Bank(
-            before: ["Haz la lista antes de salir.", "Revisa qué falta en la cocina.", "Lleva bolsas.", "Come algo antes: con hambre se compra de más."],
+            before: ["Dime qué falta y te armo la lista.", "Lleva bolsas."],
             beforeWarm: ["Con lista es la mitad del tiempo."],
-            now: ["Deja lo congelado para el final.", "Revisa las fechas de vencimiento.", "Sigue la lista y sales rápido.", "Compara el precio por kilo."],
+            now: ["Si falta algo, dímelo y lo anoto."],
             nowWarm: ["Date un gusto pequeño también.", "Que no se te olvide lo tuyo.", "Ojalá te toque la fila corta."])
         case .gift: return Bank(
-            before: ["Fija un monto antes de mirar.", "Averigua qué le hace falta.", "Mira si alcanza a llegar a tiempo."],
+            before: ["Mira si alcanza a llegar a tiempo.", "Si no sabes qué regalar, te propongo ideas."],
             beforeWarm: ["Se nota cuando se elige con cariño."],
-            now: ["Pide que se pueda cambiar.", "Quítale el precio antes de envolverlo.", "Súmale una tarjeta corta."],
-            nowWarm: ["Elige algo que diga «pensé en ti».", "Una tarjeta a mano vale tanto como el regalo."])
+            now: ["Si no sabes qué regalar, te propongo ideas."],
+            nowWarm: ["Se nota cuando se elige con cariño.", "Le va a gustar."])
         case .pay: return Bank(
-            before: ["Ten a mano los datos de la cuenta.", "Mira hasta qué hora se puede.", "Revisa el monto antes de pagar."],
+            before: ["Ten a mano los datos de la cuenta.", "Mira hasta qué hora se puede."],
             beforeWarm: ["Se paga y se olvida."],
-            now: ["Guarda el comprobante.", "Revisa el monto y a quién va.", "Hazlo ahora y evitas el recargo.", "Si se puede, déjalo en pago automático."],
+            now: ["Guarda el comprobante.", "Si falta otra cuenta, dímela y la anoto."],
             nowWarm: ["En dos minutos queda listo.", "Una cuenta menos en la cabeza.", "Págalo y respira."])
         case .bring: return Bank(
             before: ["Déjalo junto a la puerta para no olvidarlo.", "Revisa hasta qué hora atienden.", "Confirma que haya alguien para recibirte."],
@@ -341,188 +342,170 @@ extension AlertTheme {
             now: ["Revisa que esté completo antes de irte.", "Guarda el comprobante."],
             nowWarm: ["Una vuelta rápida y listo.", "Sales de eso y sigues con tu día."])
         case .moving: return Bank(
-            before: ["Rotula las cajas por habitación.", "Deja una caja con lo del primer día.", "Confirma la hora con quien ayuda."],
+            before: ["Confirma la hora con quien ayuda.", "Dime qué falta y te armo la lista."],
             beforeWarm: ["De a una caja también se avanza."],
-            now: ["Lo frágil, contigo y no en el camión.", "Saca fotos antes de entregar las llaves.", "Deja a mano agua y algo para comer."],
+            now: ["Saca fotos antes de entregar las llaves."],
             nowWarm: ["Que el lugar nuevo te reciba bien.", "De a una caja también se avanza."])
         case .repair: return Bank(
-            before: ["Saca una foto antes de tocar nada.", "Pregunta el precio antes de empezar.", "Despeja el lugar para trabajar bien."],
+            before: ["Si viene alguien, confirma la hora."],
             beforeWarm: ["Ojalá hoy quede funcionando."],
-            now: ["Corta la luz o el agua antes, si hace falta.", "Prueba que funcione antes de dar por terminado.", "Pide la garantía por escrito."],
+            now: ["Si falta un repuesto, dímelo y lo anoto."],
             nowWarm: ["Con paciencia, sale.", "Ojalá quede como nuevo."])
         case .cleaning: return Bank(
-            before: ["Elige un solo lugar para empezar.", "Ten una bolsa para lo que se va."],
-            beforeWarm: ["Quince minutos y ya se nota."],
-            now: ["Empieza por lo que más se ve.", "De arriba hacia abajo rinde más.", "Pon un temporizador de 20 minutos.", "Un lugar a la vez."],
-            nowWarm: ["Pon música y se hace corto.", "Con poco ya cambia el lugar.", "Después se disfruta."])
+            beforeWarm: ["Que quede como te gusta."],
+            nowWarm: ["Con poco ya cambia el lugar.", "Después se disfruta.", "Un rato y queda listo."])
         case .chore: return Bank(
-            before: ["Ten todo a mano y lo haces de una vez.", "Júntalo con otra cosa de la casa."],
             beforeWarm: ["Un rato y queda listo."],
-            now: ["Hazlo de una vez y no vuelvas a pensarlo.", "Pon un temporizador y termina antes.", "Deja todo guardado al terminar."],
-            nowWarm: ["Pon música y se hace corto.", "Un rato y queda listo.", "Un pendiente menos en la casa."])
+            now: ["Hazlo de una vez y no vuelvas a pensarlo."],
+            nowWarm: ["Un rato y queda listo.", "Un pendiente menos en la casa."])
         case .laundry: return Bank(
-            before: ["Junta todo de una vez."],
             beforeWarm: ["Ropa limpia, un pendiente menos."],
-            now: ["Revisa los bolsillos primero.", "Separa lo claro de lo oscuro.", "Pídeme que te avise cuando esté lista."],
-            nowWarm: ["Pon música y se hace corto.", "Ropa limpia, un pendiente menos."])
+            now: ["Dime cuánto demora y te aviso cuando esté lista."],
+            nowWarm: ["Ropa limpia, un pendiente menos."])
         case .trash: return Bank(
-            before: ["Junta la de toda la casa antes."],
             beforeWarm: ["Un minuto y listo."],
-            now: ["Saca también el reciclaje.", "Cierra bien la bolsa.", "Deja puesta una bolsa nueva."],
+            now: ["Saca también el reciclaje."],
             nowWarm: ["Mejor ahora que cuando pase el camión.", "Un minuto y te olvidas."])
         case .plants: return Bank(
-            before: ["Mira cuáles lo necesitan más."],
-            beforeWarm: ["Un rato verde hace bien."],
-            now: ["Toca la tierra: si está húmeda, espera.", "Moja la tierra, no las hojas.", "Quita las hojas secas de paso."],
-            nowWarm: ["Tus plantas te lo agradecen.", "Un rato con ellas también relaja."])
+            beforeWarm: ["Tus plantas ya te esperan."],
+            nowWarm: ["Tus plantas te lo agradecen.", "Un rato verde y listo."])
         case .pet: return Bank(
-            before: ["Revisa que quede alimento.", "Ten todo a mano antes de empezar."],
+            before: ["Revisa que quede alimento."],
             beforeWarm: ["Seguro ya te está mirando."],
-            now: ["Revisa que tenga agua fresca.", "Si salen, lleva bolsas y agua.", "Juega un rato: también le hace falta."],
+            now: ["Si queda poco alimento, dímelo y lo anoto."],
             nowWarm: ["Te lo agradece a su manera.", "Un rato juntos les hace bien."])
         case .baby: return Bank(
-            before: ["Revisa que el bolso esté completo.", "Lleva una muda extra.", "Ten los documentos a mano."],
+            before: ["Revisa que el bolso esté completo.", "Ten los documentos a mano."],
             beforeWarm: ["Lo haces bien."],
-            now: ["Tómate tu tiempo.", "Pide ayuda si la necesitas."],
+            now: ["Tómate tu tiempo."],
             nowWarm: ["Lo estás haciendo bien.", "Disfruta el momento: crecen rápido."])
         case .cooking: return Bank(
-            before: ["Revisa que tengas todos los ingredientes.", "Lee la receta completa antes de empezar.", "Saca lo que haya que descongelar."],
+            before: ["Revisa que tengas todos los ingredientes.", "Saca lo que haya que descongelar."],
             beforeWarm: ["Pon música y a cocinar."],
-            now: ["Deja todo picado antes de prender el fuego.", "Prueba la sal antes de servir.", "Ve lavando mientras se cocina."],
-            nowWarm: ["Que quede delicioso.", "Haz un poco más y guardas para mañana.", "Pon música y a cocinar."])
+            now: ["Si te falta un ingrediente, te digo con qué cambiarlo."],
+            nowWarm: ["Que quede delicioso.", "Pon música y a cocinar.", "Buen provecho."])
         case .prepare: return Bank(
-            before: ["Haz una lista corta de lo que falta.", "Junta todo en un solo lugar."],
+            before: ["Dime qué falta y te armo la lista."],
             beforeWarm: ["Hoy lo dejas listo y después lo agradeces."],
-            now: ["Empieza por lo que más tarda.", "Haz una lista y ve tachando.", "Deja a mano lo que vas a usar."],
-            nowWarm: ["Con esto resuelto, lo demás es fácil.", "Sin apuro: una cosa a la vez."])
+            now: ["Dime qué falta y te armo la lista."],
+            nowWarm: ["Con esto resuelto, lo demás es fácil.", "Sin apuro."])
 
         case .flight: return Bank(
             before: ["Lleva el documento y la tarjeta de embarque.", "Haz el check-in antes de salir.", "Revisa el peso del equipaje.", "Mira si cambió la puerta o la hora.",
                      "Sal con más margen del que crees."],
             beforeWarm: ["Documento, teléfono y cargador: lo demás se resuelve.", "Se viene un buen viaje."],
-            now: ["Revisa la puerta de embarque.", "Descarga algo para ver sin conexión.", "Avisa cuando aterrices."],
+            now: ["Revisa la puerta de embarque.", "Avisa cuando aterrices."],
             nowWarm: ["Buen viaje.", "Que tengas un vuelo tranquilo."])
         case .trip: return Bank(
-            before: ["Revisa que no quede nada enchufado.", "Deja las llaves con alguien de confianza.", "Mira el pronóstico del destino."],
+            before: ["Revisa que no quede nada enchufado.", "Mira el pronóstico del destino."],
             beforeWarm: ["Se viene un buen viaje."],
             now: ["Una última mirada antes de cerrar la puerta.", "Ten a mano documentos y reservas.", "Avisa cuando llegues."],
             nowWarm: ["Buen viaje.", "Disfruta el camino también.", "Desconéctate un poco."])
         case .luggage: return Bank(
-            before: ["Mira el pronóstico del destino.", "Haz una lista y ve tachando."],
+            before: ["Mira el pronóstico del destino.", "Dime a dónde vas y te armo la lista."],
             beforeWarm: ["Mejor ahora que a última hora."],
-            now: ["Documentos y cargadores primero.", "Deja espacio para la vuelta.", "Una muda en el bolso de mano, por si acaso."],
-            nowWarm: ["Menos es más: después la cargas tú.", "Pon música y se hace corto."])
+            now: ["Documentos y cargadores primero.", "Dime a dónde vas y te armo la lista."],
+            nowWarm: ["Lo que falte se compra allá.", "Ya empieza el viaje."])
         case .hotel: return Bank(
             before: ["Ten la reserva a mano.", "Pregunta a qué hora se entra y se sale."],
             beforeWarm: ["Que todo salga sin vueltas."],
             now: ["Ten tu documento y la reserva a mano.", "Revisa cajones y enchufes antes de irte."],
             nowWarm: ["Que todo salga sin vueltas.", "Buen viaje."])
         case .transit: return Bank(
-            before: ["Ten el pasaje a mano.", "Mira si hay retrasos.", "Llega unos minutos antes.", "Lleva algo para el camino."],
+            before: ["Ten el pasaje a mano.", "Mira si hay retrasos.", "Llega unos minutos antes."],
             beforeWarm: ["Con buena música el viaje pasa volando."],
-            now: ["Confirma que sea el correcto antes de subir.", "Que no se te quede nada en el asiento.", "Avisa cuando vayas llegando."],
-            nowWarm: ["Buen viaje.", "Aprovecha el trayecto para descansar."])
+            now: ["Que no se te quede nada en el asiento.", "Avisa cuando vayas llegando."],
+            nowWarm: ["Buen viaje.", "Que el viaje sea corto y con buena música."])
         case .car: return Bank(
-            before: ["Ten los documentos del vehículo a mano.", "Mira el tráfico antes de salir.", "Revisa combustible y luces."],
+            before: ["Ten los documentos del vehículo a mano.", "Mira el tráfico antes de salir."],
             beforeWarm: ["Con margen se maneja mejor."],
-            now: ["Guarda el teléfono mientras manejas.", "Que no quede nada a la vista al estacionar."],
+            now: ["Si te dan una fecha, dímela y la anoto."],
             nowWarm: ["Maneja sin apuro.", "Buen viaje."])
         case .fuel: return Bank(
             before: ["Mira qué estación te queda de camino."],
             beforeWarm: ["Un tanque lleno, una cosa menos."],
-            now: ["Revisa también el aire de las ruedas.", "Guarda el comprobante."],
+            now: ["Revisa también el aire de las ruedas."],
             nowWarm: ["Así no te quedas a mitad de camino.", "Un tanque lleno, una cosa menos."])
         case .outdoors: return Bank(
-            before: ["Mira el pronóstico antes de salir.", "Lleva protector solar, aunque esté nublado.", "Lleva agua y algo para la sombra."],
-            beforeWarm: ["Qué buen plan."],
-            now: ["Ponte protector de nuevo cada dos horas.", "Toma agua aunque no sientas sed.", "Trae de vuelta tu basura."],
+            before: ["Mira el pronóstico antes de salir."],
+            beforeWarm: ["Qué buen plan.", "Se viene un buen rato."],
             nowWarm: ["Disfruta el paisaje.", "Desconéctate un rato.", "Que descanses de verdad."])
 
         case .show: return Bank(
             before: ["Ten las entradas a mano.", "Llega con tiempo para encontrar buen lugar.", "Revisa la hora de la función."],
             beforeWarm: ["Qué buen plan."],
-            now: ["Pon el teléfono en silencio.", "Compra algo rico antes de entrar."],
-            nowWarm: ["Disfruta la función.", "Que valga la pena cada minuto."])
+            now: ["Ten las entradas a mano."],
+            nowWarm: ["Disfruta la función.", "Que valga la pena cada minuto.", "Que lo disfrutes."])
         case .concert: return Bank(
             before: ["Ten las entradas a mano.", "Carga el teléfono antes de salir.", "Acuerden dónde encontrarse, por si se separan."],
             beforeWarm: ["Ve calentando la voz."],
-            now: ["Graba una canción y disfruta el resto.", "Deja resuelta la vuelta a casa."],
+            now: ["Ten las entradas a mano.", "Deja resuelta la vuelta a casa."],
             nowWarm: ["Canta fuerte.", "Disfrútalo: se pasa volando."])
         case .museum: return Bank(
-            before: ["Revisa el horario y si hay que reservar.", "Elige qué quieres ver primero."],
+            before: ["Revisa el horario y si hay que reservar."],
             beforeWarm: ["Qué buen plan."],
-            now: ["Elige pocas salas y míralas sin apuro.", "Quédate con una obra favorita."],
+            now: ["Ten las entradas a mano."],
             nowWarm: ["Déjate sorprender.", "Disfruta el recorrido."])
         case .screen: return Bank(
-            before: ["Elige qué ver antes de sentarte.", "Prepara algo para picar."],
+            before: ["Si no sabes qué ver, te propongo algo."],
             beforeWarm: ["Te toca un rato para ti."],
-            now: ["Decide cuántos capítulos y cumple.", "Baja las luces y guarda el teléfono."],
+            now: ["Si no sabes qué ver, te propongo algo."],
             nowWarm: ["Que la disfrutes.", "Una manta, algo rico y a disfrutar."])
         case .game: return Bank(
-            before: ["Ponte una hora para parar."],
             beforeWarm: ["Te toca un rato para ti."],
-            now: ["Descansa la vista cada tanto.", "Ponte una hora para parar."],
-            nowWarm: ["Que te diviertas.", "Que ganes la última."])
+            nowWarm: ["Que te diviertas.", "Que ganes la última.", "Te toca un rato para ti."])
         case .photo: return Bank(
-            before: ["Carga la batería y libera espacio.", "Busca buena luz."],
+            before: ["Carga la batería y libera espacio."],
             beforeWarm: ["Ojalá salga una para enmarcar."],
-            now: ["Limpia el lente antes de empezar.", "Saca varias y elige después."],
             nowWarm: ["Ojalá salga una para enmarcar.", "Disfruta también sin la cámara."])
         case .record: return Bank(
-            before: ["Busca un lugar sin ruido.", "Carga la batería y libera espacio."],
+            before: ["Carga la batería y libera espacio."],
             beforeWarm: ["Con un par de notas, lo demás sale solo."],
-            now: ["Haz una prueba de diez segundos primero.", "Apaga lo que haga ruido.", "Pon el teléfono en silencio."],
-            nowWarm: ["Habla como si fuera una conversación.", "Que fluya."])
+            nowWarm: ["Que fluya.", "Ojalá salga a la primera."])
         case .paint: return Bank(
-            before: ["Ten todo a mano antes de empezar.", "Ponte ropa que se pueda ensuciar."],
-            beforeWarm: ["Un rato con las manos ocupadas hace bien."],
-            now: ["Empieza por lo grande y termina con los detalles.", "Aléjate un poco y míralo de lejos."],
+            before: ["Ten todo a mano antes de empezar."],
+            beforeWarm: ["Que lo disfrutes."],
             nowWarm: ["Que fluya.", "Disfruta el proceso.", "No tiene que quedar perfecto."])
         case .writing: return Bank(
-            before: ["Decide qué quieres decir en una frase.", "Cierra lo que no vas a usar."],
+            before: ["Si te trabas, te ayudo a empezar."],
             beforeWarm: ["Un párrafo ya es empezar."],
-            now: ["Escribe sin corregir los primeros diez minutos.", "Empieza por la parte que tengas más clara."],
-            nowWarm: ["Un borrador feo es mejor que nada.", "Que fluya."])
+            now: ["Si te trabas, te ayudo a seguir."],
+            nowWarm: ["Que fluya.", "No tiene que quedar perfecto."])
         case .haircut: return Bank(
-            before: ["Lleva una foto de lo que quieres.", "Confirma la hora.", "Llega unos minutos antes."],
-            beforeWarm: ["Un gusto de vez en cuando hace bien."],
-            now: ["Di claro cuánto quieres cortar.", "Si algo no te convence, dilo antes."],
-            nowWarm: ["Date el gusto.", "Relájate un rato."])
+            before: ["Confirma la hora.", "Llega unos minutos antes."],
+            beforeWarm: ["Te toca un rato para ti."],
+            nowWarm: ["Date el gusto.", "Relájate un rato.", "Que quede como quieres."])
         case .grooming: return Bank(
             before: ["Confirma la hora.", "Llega unos minutos antes."],
-            beforeWarm: ["Un gusto de vez en cuando hace bien."],
-            now: ["Di lo que te gusta y lo que no.", "Deja el teléfono guardado un rato."],
-            nowWarm: ["Date el gusto.", "Relájate un rato."])
+            beforeWarm: ["Te toca un rato para ti."],
+            nowWarm: ["Date el gusto.", "Relájate un rato.", "Te toca un rato para ti."])
 
         case .meal: return Bank(
-            before: ["Ve cerrando lo que estás haciendo.", "Decide ahora qué vas a comer.", "Saca lo que haya que descongelar."],
+            before: ["Ve cerrando lo que estás haciendo.", "Si no sabes qué comer, te propongo algo."],
             beforeWarm: ["Ya te toca parar un rato."],
-            now: ["Come sin pantalla, aunque sea un rato.", "Deja el trabajo fuera de la mesa.", "Siéntate a comer, no de pie."],
+            now: ["Si se te corrió la hora, dime y lo muevo."],
             nowWarm: ["Buen provecho.", "Come sin apuro.", "Que lo disfrutes.", "Te lo ganaste."])
         case .rest: return Bank(
-            before: ["Ve cerrando lo que estás haciendo.", "Deja anotado en qué quedaste.", "Avisa que no vas a contestar un rato."],
+            before: ["Ve cerrando lo que estás haciendo."],
             beforeWarm: ["Te lo ganaste.", "Ya te toca parar un rato."],
-            now: ["Te toca parar.", "Levántate de la silla un rato.", "Sin pantalla se descansa mejor.", "Estira el cuello y los hombros."],
+            now: ["Te toca parar."],
             nowWarm: ["Suelta todo un rato y respira.", "Descansar también es avanzar.", "Sin culpa: este rato es tuyo.", "Lo demás puede esperar."])
         case .meditate: return Bank(
-            before: ["Busca un rincón tranquilo.", "Deja el teléfono en silencio."],
             beforeWarm: ["Un rato para bajar el ritmo."],
-            now: ["Respira lento, sin apuro.", "Si la cabeza se va, vuelve a la respiración.", "Pon el teléfono en silencio."],
-            nowWarm: ["Este rato es para ti.", "Cinco minutos ya hacen la diferencia.", "Suelta los hombros y respira."])
+            nowWarm: ["Este rato es para ti.", "Lo demás espera."])
         case .shower: return Bank(
             before: ["Ve cerrando lo que estás haciendo."],
             beforeWarm: ["Te toca un rato para ti."],
-            now: ["Deja la ropa lista antes de entrar.", "Pon música y sin apuro."],
-            nowWarm: ["Unos minutos de agua y cambia el ánimo.", "Suelta los hombros y respira."])
+            nowWarm: ["Unos minutos solo para ti.", "Sin apuro."])
         case .nap: return Bank(
             before: ["Ve cerrando lo que estás haciendo."],
             beforeWarm: ["Te lo ganaste."],
-            now: ["Pon una alarma de 20 minutos.", "Teléfono lejos y menos luz."],
+            now: ["Dime a qué hora y te despierto."],
             nowWarm: ["Que descanses.", "Sin culpa: este rato es tuyo."])
         case .sleep: return Bank(
-            before: ["Ve bajando las luces.", "Deja listo lo de mañana y olvídate.", "Deja el teléfono fuera de la cama."],
+            before: ["Si mañana madrugas, dime y pongo la alarma."],
             beforeWarm: ["Mañana lo vas a agradecer.", "Ya te toca descansar."],
-            now: ["Teléfono lejos y luz apagada.", "Lo que quede, queda para mañana.", "Anota lo que te da vueltas y suéltalo."],
+            now: ["Lo que quede, queda para mañana."],
             nowWarm: ["Que descanses.", "Suelta el día.", "Hoy ya hiciste lo suficiente."])
         // A quien duerme se le dice la hora y nada más.
         case .wake: return Bank()
@@ -530,7 +513,7 @@ extension AlertTheme {
         case .faith: return Bank(
             before: ["Revisa el horario antes de salir.", "Llega unos minutos antes."],
             beforeWarm: ["Un momento de calma en el día."],
-            now: ["Pon el teléfono en silencio.", "Date ese rato completo."],
+            now: ["Date ese rato completo."],
             nowWarm: ["Que te haga bien.", "Que sea un buen momento."])
         case .farewell: return Bank(
             before: ["Confirma la hora y el lugar.", "Sal con tiempo."],
@@ -539,14 +522,14 @@ extension AlertTheme {
             nowWarm: ["Un abrazo dice más que cualquier frase.", "Tómate el tiempo que necesites."])
 
         case .focus: return Bank(
-            before: ["Deja a mano lo que vas a necesitar.", "Cierra las pestañas que no vas a usar.", "Avisa que no vas a contestar un rato."],
-            beforeWarm: ["Ve cerrando lo que tengas abierto.", "Un rato sin interrupciones rinde el doble."],
-            now: ["Silencia lo demás.", "Una sola cosa a la vez.", "Anota lo que te distraiga y sigue."],
+            before: ["Si algo cambió, dímelo y lo muevo."],
+            beforeWarm: ["Ve cerrando lo que tengas abierto.", "Este rato es tuyo."],
+            now: ["Si necesitas más tiempo, dime cuánto y lo alargo."],
             nowWarm: ["Este rato es para ti.", "Lo demás puede esperar.", "Con empezar ya tienes la mitad.", "Dale diez minutos y te enganchas."])
         case .personal: return Bank(
             before: ["Revisa que no te falte nada.", "Si hay que salir, mira cuánto demora el camino.", "Ve cerrando lo que tengas a medias.", "Si algo cambió, dímelo y lo muevo."],
             beforeWarm: ["Con un poco de margen todo sale mejor.", "Queda un rato para terminar lo que haces.", "Ve soltando lo demás.", "Ya casi: respira y sigue."],
-            now: ["Si algo cambió, dímelo y lo muevo.", "Deja lo demás para después.", "Una cosa a la vez: ahora esta."],
+            now: ["Si algo cambió, dímelo y lo muevo.", "Deja lo demás para después.", "Ahora le toca a esto."],
             nowWarm: ["Que te vaya bien.", "Lo demás puede esperar.", "Que salga todo bien.", "Respira, y a lo que vas.", "Aquí estoy si necesitas mover algo.",
                       "Hoy le toca a esto.", "Ojalá salga mejor de lo que esperas.", "Cuéntame después cómo te fue."])
         case .reminder: return Bank(
@@ -594,13 +577,13 @@ extension AlertTheme.Family {
         case (.desk, false): return ["Decide ahora qué vas a terminar.", "Nada de empezar tarde."]
         case (.desk, true): return ["Empieza ya. Lo demás espera.", "Una sola cosa, hasta el final.", "Sin mirar mensajes hasta terminar."]
         case (.study, false): return ["Apuntes listos y teléfono lejos.", "Nada de empezar tarde."]
-        case (.study, true): return ["Nada de cinco minutos más. A estudiar.", "Teléfono lejos hasta terminar.", "Primero lo difícil. Sin rodeos."]
+        case (.study, true): return ["Nada de cinco minutos más. A estudiar.", "Teléfono lejos hasta terminar.", "Hoy se estudia. Sin rodeos."]
         case (.learning, false): return ["Llega con todo preparado.", "Nada de última hora."]
         case (.learning, true): return ["Atención completa.", "Exígete un poco más que la última vez."]
         case (.body, false): return ["Ropa lista. Hoy no se falta.", "Nada de dejarlo para mañana."]
         case (.body, true): return ["Sin excusas. A entrenar.", "Hoy no se negocia.", "Un poco más que la última vez."]
         case (.health, false): return ["Esta hora no se mueve.", "No lo dejes para otro día."]
-        case (.health, true): return ["Ve, aunque no tengas ganas.", "Pregunta hasta que te quede claro."]
+        case (.health, true): return ["Ve, aunque no tengas ganas.", "No la muevas otra vez."]
         case (.errand, false): return ["No lo dejes pasar.", "Que no llegue a mañana."]
         case (.errand, true): return ["Hazlo ahora, no después.", "Termínalo y sigue.", "Sin vueltas: cinco minutos y fuera."]
         case (.trip, false): return ["Sal antes de lo que crees.", "Documentos primero. Después, lo demás."]
@@ -620,26 +603,26 @@ extension AlertTheme.Family {
         switch (self, go) {
         case (.people, false): return ["Cierra lo pendiente y ve con la cabeza libre.", "Sal con margen: llegar bien cambia todo."]
         case (.people, true): return ["Llegar a tiempo también es parte del plan.", "La gente que quieres también va en la agenda."]
-        case (.talks, false): return ["Entra con el punto decisivo ya pensado.", "Define qué tendría que quedar resuelto."]
-        case (.talks, true): return ["Abre con lo que necesitas resolver.", "Cierra con responsables y fechas."]
-        case (.desk, false): return ["Define qué quieres tener terminado al salir.", "Empieza por lo que destraba lo demás."]
-        case (.desk, true): return ["Una sola meta para este bloque: empieza por lo más difícil.", "Lo que destraba lo demás va primero.", "Protege este rato: vale más que el resto."]
-        case (.study, false): return ["Elige el tema que más te rinde hoy.", "Define qué quieres saber al terminar."]
-        case (.study, true): return ["Empieza por lo que más pesa.", "Más ejercicios y menos relectura.", "Cierra anotando qué te falta."]
-        case (.learning, false): return ["Ten claro qué quieres sacar de esto.", "Llega con una pregunta pensada."]
-        case (.learning, true): return ["Anota lo que vas a usar: el resto se olvida.", "Lo que repites seguido es lo que queda."]
-        case (.body, false): return ["Hidrátate y deja el equipo a mano.", "Protege este rato: sostiene lo demás."]
-        case (.body, true): return ["La constancia suma más que la intensidad.", "Lo que haces seguido pesa más que lo perfecto."]
-        case (.health, false): return ["Llega con tus preguntas anotadas.", "Prevenir cuesta menos que arreglar."]
-        case (.health, true): return ["Sal sabiendo cuál es el próximo paso.", "Pide todo por escrito."]
+        case (.talks, false): return ["Entra con el punto decisivo ya pensado.", "Sal con margen: llegar bien cambia todo."]
+        case (.talks, true): return ["Lo que quede decidido, dímelo y lo anoto.", "Si sale algo para después, dímelo y le pongo fecha."]
+        case (.desk, false): return ["Este rato ya está reservado: lo demás espera.", "Si te queda corto, dime cuánto más y lo alargo."]
+        case (.desk, true): return ["Protege este rato: vale más que el resto.", "Si no alcanzas a terminar, dime y te busco otro rato."]
+        case (.study, false): return ["Este rato ya está reservado: lo demás espera.", "Si te queda corto, dime cuánto más y lo alargo."]
+        case (.study, true): return ["Protege este rato: vale más que el resto.", "Al terminar, dime qué faltó y te busco hora."]
+        case (.learning, false): return ["Sal con margen: llegar bien cambia todo.", "Deja resuelto lo que venga después."]
+        case (.learning, true): return ["Protege este rato: vale más que el resto.", "Si queda algo para después, dímelo y le pongo fecha."]
+        case (.body, false): return ["Deja el equipo a mano y sales sin vueltas.", "Protege este rato: sostiene lo demás."]
+        case (.body, true): return ["Este rato sostiene el resto de la semana.", "Si hoy no alcanzas, dime y te busco otra hora."]
+        case (.health, false): return ["Llega con tus preguntas anotadas.", "Sal con margen: llegar bien cambia todo."]
+        case (.health, true): return ["Si hay que volver, dime cuándo y lo agendo.", "Si te dan indicaciones, dímelas y las anoto."]
         case (.errand, false): return ["Prepara lo necesario para resolverlo de una vez.", "Júntalo con otro pendiente y ganas tiempo."]
-        case (.errand, true): return ["Hazlo ahora y sácalo de tu lista.", "Lo corto, de inmediato: así no se acumula."]
+        case (.errand, true): return ["Hazlo ahora y sácalo de tu lista.", "Si ahora no puedes, dime y le busco hora."]
         case (.trip, false): return ["Suma media hora por si algo se atrasa.", "Resuelve antes lo que en el camino no tiene arreglo."]
-        case (.trip, true): return ["Lo importante, siempre contigo.", "Ten un plan B para el trayecto."]
+        case (.trip, true): return ["Lo importante, siempre contigo.", "Si se atrasa, dime cuánto y lo ajusto."]
         case (.leisure, false): return ["Cierra antes lo pendiente y disfruta de verdad.", "Deja resuelto lo que venga después."]
         case (.leisure, true): return ["Desconectarte ahora te rinde después.", "Lo que disfrutas también sostiene la semana."]
-        case (.pause, false): return ["Cierra el punto en que estás para descansar de verdad.", "Anota lo pendiente y sales con la cabeza libre."]
-        case (.pause, true): return ["Descansar ahora te rinde después.", "Una pausa a tiempo evita dos horas lentas."]
+        case (.pause, false): return ["Este rato también está en el plan.", "Lo que quede pendiente, dímelo y lo anoto."]
+        case (.pause, true): return ["Descansar ahora te rinde después.", "Este rato también está en el plan."]
         case (.respect, _): return []
         case (.open, false): return ["Cierra lo que tengas a medias y sal con margen.", "Decide qué puede esperar hasta la vuelta."]
         case (.open, true): return ["Llegar a tiempo también es parte del plan.", "Primero esto; lo demás después."]
@@ -682,7 +665,7 @@ extension AlertTheme {
             return told(["Empieza igual, aunque sea más corto.", "Todavía puedes rescatar una parte."],
                         ["Un rato corto también vale.", "Si hoy no se puede, dime y lo muevo."],
                         ["Aunque sea la mitad, pero hoy.", "Empieza ya. Nada de mañana."],
-                        ["Haz la parte que más pesa y deja el resto.", "Decide: lo haces ahora o le das otra hora."])
+                        ["Decide: lo haces ahora o le das otra hora.", "Si no alcanzas, dime y te busco otro rato."])
         case .flight, .trip, .hotel, .transit, .car:
             return ["Mira si todavía alcanzas.", "Si lo perdiste, busca el siguiente.", "Avisa si te esperan."]
         case .personal:
@@ -717,14 +700,13 @@ extension AlertTheme {
 
     /// Un aviso puede llegar un día antes. Estas solo tienen sentido cuando quedan minutos, o hablan de «hoy».
     static let onlyMinutesBefore: Set<String> = [
-        "Ve cerrando lo que tengas a medias.", "Toma agua, respira y entra.", "Deja un vaso de agua cerca.", "Ten el enlace abierto.", "Cierra lo que no quieras mostrar en pantalla.",
-        "Algo rico para tomar y a lo tuyo.", "Deja abierto solo lo que vas a usar.", "Algo rico para tomar y a estudiar.", "Deja el teléfono lejos de la mesa.", "Deja el teléfono en otra parte.",
-        "Hoy se juega.", "Ropa cómoda y teléfono en silencio.", "Ten agua a mano.", "Ojalá hoy quede funcionando.", "Seguro ya te está mirando.", "Pon música y a cocinar.",
-        "Hoy lo dejas listo y después lo agradeces.", "Ojalá hoy todo quede claro.", "Cierra lo que no vas a usar.", "Ya te toca parar un rato.", "Ve cerrando lo que estás haciendo.", "Te lo ganaste.",
-        "Deja anotado en qué quedaste.", "Avisa que no vas a contestar un rato.", "Deja el teléfono en silencio.", "Ve bajando las luces.", "Ya te toca descansar.",
-        "Deja el teléfono fuera de la cama.", "Ve cerrando lo que tengas abierto.", "Cierra las pestañas que no vas a usar.", "Queda un rato para terminar lo que haces.", "Ve soltando lo demás.",
-        "Ya casi: respira y sigue.", "Apuntes listos y teléfono lejos.", "Ropa lista. Hoy no se falta.", "Que no llegue a mañana.", "Elige el tema que más te rinde hoy.",
-        "Cierra el punto en que estás para descansar de verdad.", "Cierra lo que tengas a medias y sal con margen.", "Nada de dejarlo para mañana."
+        "Si mañana madrugas, dime y pongo la alarma.", "Algo rico para picar y a alentar.", "Ten el libro a mano.",
+        "Ve cerrando lo que tengas a medias.", "Ten el enlace abierto.", "Algo rico para tomar y a lo tuyo.", "Algo rico para tomar y a estudiar.", "Hoy se juega.",
+        "Ojalá hoy quede funcionando.", "Seguro ya te está mirando.", "Pon música y a cocinar.", "Hoy lo dejas listo y después lo agradeces.",
+        "Ojalá hoy todo quede claro.", "Ya te toca parar un rato.", "Ve cerrando lo que estás haciendo.", "Te lo ganaste.", "Ya te toca descansar.",
+        "Ve cerrando lo que tengas abierto.", "Queda un rato para terminar lo que haces.", "Ve soltando lo demás.", "Ya casi: respira y sigue.",
+        "Apuntes listos y teléfono lejos.", "Ropa lista. Hoy no se falta.", "Que no llegue a mañana.",
+        "Cierra lo que tengas a medias y sal con margen.", "Nada de dejarlo para mañana."
     ]
 
     /// Una tarea que está por vencer: cuánto queda, y lo que sirve para hacerla ahora si el título dice de qué se trata.
@@ -736,10 +718,9 @@ extension AlertTheme {
                                        "Un rato y te lo quitas de encima.", "Mejor ahora que corriendo al final."]
         case (.cercana, true): own = ["Si no alcanzaste, dale otra fecha sin culpa.", "Si ya está, márcalo como hecho.", "Dime y le busco otra hora.",
                                       "Si falta poco, termínalo y listo.", "Mejor tarde que nunca."]
-        case (.estrategica, false): own = ["Si no alcanzas, muévelo ahora y no después.", "Haz primero la parte que no puede faltar.", "Que llegue a tiempo vale más que perfecto.",
+        case (.estrategica, false): own = ["Si no alcanzas, muévelo ahora y no después.", "Si se complica, dime y le pongo otra fecha.", "Que llegue a tiempo vale más que perfecto.",
                                            "Deja lo demás en pausa hasta terminar."]
-        case (.estrategica, true): own = ["Decide: terminarlo ya o darle una nueva fecha.", "Dale una fecha que sí puedas cumplir.", "Si ya no importa, sácalo de tu lista.",
-                                          "Mira qué lo frenó antes de moverlo."]
+        case (.estrategica, true): own = ["Decide: terminarlo ya o darle una nueva fecha.", "Dale una fecha que sí puedas cumplir.", "Si ya no importa, sácalo de tu lista."]
         case (.exigente, false): own = ["Empieza ya: todavía llegas.", "Nada más hasta terminar esto.", "Sin vueltas: termínalo.", "Que no se te pase por minutos."]
         case (.exigente, true): own = ["Termínalo hoy o ponle fecha ahora mismo.", "Ciérralo antes de abrir otra cosa.", "Hazlo ya y deja de pensarlo.", "Nada de mañana: ahora."]
         }
@@ -752,18 +733,18 @@ extension AlertTheme {
     static func closings(ofDay style: NovaPersonality, isEmpty: Bool) -> [String] {
         switch (style, isEmpty) {
         case (.focus, _): return []
-        case (.cercana, false): return ["Que tengas un buen día.", "Aquí estoy si hay que mover algo.", "Que el día te rinda.", "Guarda un rato para ti.",
-                                        "Acuérdate de parar a comer.", "Lo que hoy no alcance, lo movemos.", "Ojalá hoy todo fluya.", "Una cosa a la vez."]
-        case (.cercana, true): return ["Un día para ir a tu ritmo.", "Buen día para algo que te guste.", "Un rato al aire libre caería bien.", "Descansar también cuenta.",
-                                       "Si se te ocurre algo, dímelo y lo anoto.", "Buen día para llamar a alguien que echas de menos.", "Disfruta el espacio."]
-        case (.estrategica, false): return ["Elige lo que no puede quedar para mañana.", "Protege una hora para lo importante.", "Haz primero lo que destraba lo demás.",
+        case (.cercana, false): return ["Que tengas un buen día.", "Aquí estoy si hay que mover algo.", "Que el día te rinda.", "Ojalá te quede un rato para ti.",
+                                        "Si algo cambia, dímelo y lo ordeno.", "Lo que hoy no alcance, lo movemos.", "Ojalá hoy todo fluya.", "Aquí estoy para lo que salga."]
+        case (.cercana, true): return ["Un día para ir a tu ritmo.", "Buen día para algo que te guste.", "Hoy nada te apura.", "Descansar también cuenta.",
+                                       "Si se te ocurre algo, dímelo y lo anoto.", "Disfruta el espacio.", "Tienes todo el día para ti."]
+        case (.estrategica, false): return ["Elige lo que no puede quedar para mañana.", "Protege una hora para lo importante.", "Si algo no cabe, dime y lo paso a otro día.",
                                             "Decide ahora qué puede esperar.", "Deja un margen entre una cosa y otra.", "Termina el día con algo cerrado."]
         case (.estrategica, true): return ["Buen día para adelantar lo que venías postergando.", "Elige una sola cosa y hazla bien.", "Buen día para pensar la semana.",
                                            "Avanza en algo importante que no sea urgente.", "Descansar hoy te rinde mañana."]
-        case (.exigente, false): return ["Parte por lo que menos ganas te da.", "Cumple con lo primero y lo demás se ordena.", "Hoy se termina lo que se empieza.",
-                                         "Nada de dejarlo para la noche.", "Una cosa a la vez, pero hasta el final.", "Que mañana no tengas que arrastrar nada."]
-        case (.exigente, true): return ["Día libre no es día perdido: elige una cosa y termínala.", "Aprovecha: saca eso que llevas semanas evitando.",
-                                        "Muévete, aunque sea media hora.", "Ordena algo hoy y mañana partes mejor.", "Descansa en serio o avanza en serio. A medias, no."]
+        case (.exigente, false): return ["Nada se hace solo: empieza.", "Cumple con lo primero y lo demás se ordena.", "Hoy se termina lo que se empieza.",
+                                         "Nada de dejarlo para la noche.", "Que mañana no tengas que arrastrar nada."]
+        case (.exigente, true): return ["Día libre no es día perdido.", "Aprovecha: saca eso que llevas semanas evitando.",
+                                        "Nadie te apura: apúrate tú.", "Descansa en serio o avanza en serio. A medias, no."]
         }
     }
 

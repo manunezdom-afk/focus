@@ -35,7 +35,7 @@ enum FocusStarterPlanner {
         guard !agenda.isEmpty || !pending.isEmpty else {
             return Array([
                 !onlyToday ? tellWeek : hour < 18 ? tellDay : nil, know(unknown),
-                FocusStarter(id: "help", title: "¿En qué me ayudas?", reason: "Planes, avisos, tareas y consejos.",
+                FocusStarter(id: "help", title: "¿En qué me ayudas?", reason: "Planes, avisos, tareas y encargos.",
                              symbol: "questionmark.circle", request: "¿En qué me puedes ayudar?")
             ].compactMap { $0 }.prefix(limit))
         }

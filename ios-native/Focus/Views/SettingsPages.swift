@@ -377,7 +377,7 @@ struct WritingSettings: View {
 
     private enum Wish { case pace(AssistantPace), notes }
 
-    /// Los mensajes escritos con IA piden una cuenta; sin ella queda el consejo diario del iPhone.
+    /// Los mensajes escritos con IA piden una cuenta; sin ella queda el aviso diario que calcula el iPhone.
     private var paces: [AssistantPace] { auth.isLoggedIn ? AssistantPace.allCases : [.quiet, .one] }
     private var writesNotes: Bool { store.dayNotesOn && aiConsentGranted }
 
@@ -441,7 +441,7 @@ struct WritingSettings: View {
         } footer: {
             Text(auth.isLoggedIn
                  ? "Cuenta lo que te escribe sin que se lo pidas. Tus recordatorios, tus alarmas y el resumen de la mañana llegan igual."
-                 : "Sin una cuenta te llega, a lo más, un consejo al día calculado en este iPhone. Tus recordatorios y tus alarmas llegan igual.")
+                 : "Sin una cuenta te llega, a lo más, un aviso al día sobre tu agenda, calculado en este iPhone. Tus recordatorios y tus alarmas llegan igual.")
         }
     }
 
@@ -468,7 +468,7 @@ struct WritingSettings: View {
                 get: { store.settings.proactiveAdviceOn },
                 set: { enabled in setAdvice(enabled) }
             )) {
-                SettingsLabel("Un consejo al día", OwnClock.show("Según tus tareas y tu agenda, entre las 9:00 y las 20:00", certain: true))
+                SettingsLabel("Un aviso sobre tu día", OwnClock.show("Un rato libre para algo de hoy, o dos cosas casi juntas, entre las 9:00 y las 20:00", certain: true))
             }
             .disabled(isBusy)
             .accessibilityIdentifier("settings.advice")
@@ -495,17 +495,11 @@ struct WritingSettings: View {
                     .accessibilityIdentifier("settings.daynotes.opinions")
             }
             if store.settings.proactiveAdviceOn {
-                ChoiceRow("Consejos sobre", AdviceTopic.allCases, selection: Binding(
+                ChoiceRow("Avisarte de", AdviceTopic.allCases, selection: Binding(
                     get: { store.settings.adviceTopic ?? .all },
                     set: { topic in store.updateSettings { $0.adviceTopic = topic } }
                 )) { $0.label }
                 .accessibilityIdentifier("settings.adviceTopic")
-                ChoiceRow("Prepararte para", detail: "Una idea 45 minutos antes de empezar",
-                          [nil, EventSection.estudio, .entrenamiento, .descanso, .foco], selection: Binding(
-                    get: { store.settings.adviceInterest },
-                    set: { interest in store.updateSettings { $0.adviceInterest = interest } }
-                )) { $0?.displayName ?? "Nada" }
-                .accessibilityIdentifier("settings.adviceInterest")
             }
         } header: {
             Text("Sobre qué")

@@ -331,7 +331,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertTrue(element("daynote.source").exists)
         screenshot("Mensaje con su fuente en Hoy")
         app.buttons["daynote.reply"].tap()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "prueben un 3-1")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "canchas de la costanera")).firstMatch.waitForExistence(timeout: 20))
         XCTAssertTrue(element("daynote.source").waitForExistence(timeout: 5))
         screenshot("Mensaje con su fuente en la conversación")
         app.tabBars.buttons["Hoy"].tap()
@@ -384,6 +384,19 @@ final class FocusCoreFlowTests: FocusUITestCase {
             XCTAssertTrue(isPlaced(), "\(line): desde el comienzo, o entera. Empieza en \(heading.frame.minY) y la barra termina en \(top)")
             Thread.sleep(forTimeInterval: 0.6)
             screenshot("A la vista, \(line) AccessibilityXL: abierto")
+            guard line == "daynote" else { continue }
+            // Y lo que aparece al tocar «Menos así», que va abajo, se ve entero: la pantalla volvía al comienzo y lo dejaba escondido.
+            let less = element("daynote.less"), bar = element("capture.input")
+            func isAbove(_ thing: XCUIElement) -> Bool { thing.exists && thing.frame.maxY < bar.frame.minY - 12 && thing.frame.minY > top }
+            for _ in 0..<8 where !isAbove(less) { scroll(app); Thread.sleep(forTimeInterval: 0.5) }
+            less.tap()
+            let last = element("daynote.reason.long")
+            XCTAssertTrue(last.waitForExistence(timeout: 20))
+            let shown = Date().addingTimeInterval(12)
+            while !isAbove(last), Date() < shown { Thread.sleep(forTimeInterval: 0.4) }
+            XCTAssertTrue(isAbove(last), "Las opciones quedan a la vista: \(last.frame), la barra parte en \(bar.frame.minY)")
+            Thread.sleep(forTimeInterval: 0.6)
+            screenshot("A la vista, daynote AccessibilityXL: creció")
         }
     }
 

@@ -13,9 +13,10 @@ struct NoteOpinionBar: View {
     var body: some View {
         let opinion = store.opinion(on: noteID)
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 20) {
-                thumb("Más así", "hand.thumbsup", isOn: opinion?.liked == true, id: "daynote.more") { say(liked: true, was: opinion) }
-                thumb("Menos así", "hand.thumbsdown", isOn: opinion?.liked == false, id: "daynote.less") { say(liked: false, was: opinion) }
+            // Con la letra muy grande no caben lado a lado sin partir «Menos».
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 20) { thumbs(opinion) }
+                VStack(alignment: .leading, spacing: 0) { thumbs(opinion) }.fixedSize(horizontal: false, vertical: true)
             }
             if let opinion, justSaid {
                 if asksWhy, !opinion.liked {
@@ -43,6 +44,11 @@ struct NoteOpinionBar: View {
         .buttonStyle(.plain)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: asksWhy)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: opinion)
+    }
+
+    @ViewBuilder private func thumbs(_ opinion: NoteOpinion?) -> some View {
+        thumb("Más así", "hand.thumbsup", isOn: opinion?.liked == true, id: "daynote.more") { say(liked: true, was: opinion) }
+        thumb("Menos así", "hand.thumbsdown", isOn: opinion?.liked == false, id: "daynote.less") { say(liked: false, was: opinion) }
     }
 
     private func thumb(_ title: String, _ symbol: String, isOn: Bool, id: String, action: @escaping () -> Void) -> some View {

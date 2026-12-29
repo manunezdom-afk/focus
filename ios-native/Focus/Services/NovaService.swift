@@ -189,6 +189,27 @@ enum NovaService {
         var past: PastContext? = nil
         var canLocate = false
         var repeats: [RepeatRule] = []
+        var alerts: AlertsContext? = nil
+    }
+
+    /// Cómo avisa este iPhone: sin esto, a «¿me vas a avisar de la reunión?» el asistente contestaba que no tenía aviso.
+    struct AlertsContext: Encodable, Equatable {
+        let on: Bool
+        /// Es el iPhone el que no deja: se arregla en sus Ajustes.
+        var denied = false
+        /// Minutos antes con que avisa lo que no lleva un aviso propio.
+        let standard: [Int]
+        var last: HeardAlert? = nil
+    }
+
+    /// El último aviso que sonó, con lo que decía. Se le contesta corto («no contestan», «a las 6»), y sin esto el asistente
+    /// preguntaba de qué le hablaban.
+    struct HeardAlert: Encodable, Equatable {
+        let id: String
+        let title: String
+        let text: String
+        /// En milisegundos, como `clientNow`.
+        let at: Int
     }
 
     static func send(_ request: Request) async throws -> Result {
@@ -197,13 +218,14 @@ enum NovaService {
                        personality: request.personality, surface: request.surface,
                        discussedEventIds: request.discussedEventIds, userMemories: request.userMemories,
                        requestID: request.requestID, pendingProposal: request.pendingProposal, pendingReview: request.pendingReview,
-                       connected: request.connected, past: request.past, canLocate: request.canLocate, repeats: request.repeats)
+                       connected: request.connected, past: request.past, canLocate: request.canLocate, repeats: request.repeats,
+                       alerts: request.alerts)
     }
 
     /// Prospective model text cannot act as an execution receipt. Reject an
     /// unsupported claim; never rewrite user text or existing conversation.
     static func claimsExecutedMutation(_ reply: String) -> Bool {
-        reply.range(of: #"(?im)(?:^|[.!?]\s+)(?:listo[,.!]?\s*|ya\s+|hecho[,.!]?\s*|te\s+|lo\s+|la\s+)*(?:he\s+)?(?:cre[eé]|guard[eé]|agend[eé]|program[eé]|borr[eé]|elimin[eé]|actualic[eé]|complet[eé]|marqu[eé]|mov[ií]|a[nñ]ad[ií]|anot[eé]|dej[eé]|creado|guardado|agendado|eliminado|actualizado)\b"#,
+        reply.range(of: #"(?im)(?:^|[.!?]\s+)(?:listo[,.!]?\s*|ya\s+|hecho[,.!]?\s*|te\s+|lo\s+|la\s+)*(?:he\s+)?(?:cre[eé]|guard[eé]|agend[eé]|program[eé]|borr[eé]|elimin[eé]|actualic[eé]|completé|marqu[eé]|mov[ií]|a[nñ]ad[ií]|anot[eé]|dej[eé]|creado|guardado|agendado|eliminado|actualizado)\b"#,
                     options: .regularExpression) != nil
     }
 
@@ -235,6 +257,7 @@ enum NovaService {
         past: PastContext? = nil,
         canLocate: Bool = false,
         repeats: [RepeatRule] = [],
+        alerts: AlertsContext? = nil,
         session: URLSession = .shared,
         runtimeCheck: RuntimeCheck = .shared
     ) async throws -> Result {
@@ -270,7 +293,7 @@ enum NovaService {
             clientTimezone: timezone.identifier,
             discussedEventIds: discussedEventIds.map { $0.uuidString },
             userMemories: userMemories.isEmpty ? nil : userMemories,
-            pendingProposal: pendingProposal, pendingReview: pendingReview, connected: connected, past: past, canLocate: canLocate
+            pendingProposal: pendingProposal, pendingReview: pendingReview, connected: connected, past: past, canLocate: canLocate, alerts: alerts
         )
 
         do {
@@ -866,6 +889,7 @@ private struct BackendRequestPayload: Encodable {
     let past: PastContext?
     /// No sabe dónde vive la persona y puede ofrecerle usar su ubicación.
     let canLocate: Bool
+    let alerts: NovaService.AlertsContext?
     /// Esta versión sabe poner alarmas (`AlarmService`): el asistente puede pedirlas.
     let alarms = true
     /// Y sabe seguir temas por la persona (`FollowedTopics`).
@@ -901,6 +925,7 @@ private struct BackendRequestPayload: Encodable {
         case connected
         case past
         case canLocate
+        case alerts
         case alarms
         case topics
         case birthdays
@@ -937,6 +962,10 @@ private struct BackendEventDTO: Encodable {
     let section: String
     let reminderOffsets: [Int]?
     let alarm: Bool?
+    /// Un recordatorio avisa justo a su hora, no diez minutos antes.
+    let reminder: Bool?
+    /// Viene del calendario del iPhone: la avisa él, no Focus.
+    let outside: Bool?
     let location: String?
     /// «todos los días», y hasta cuándo si lo dijo.
     let repeats: String?
@@ -950,6 +979,8 @@ private struct BackendEventDTO: Encodable {
         self.endTime = event.displayAsPointInTime ? nil : event.endTime.map(NovaTimeFormatter.formatHourMinute)
         self.reminderOffsets = event.reminderOffsets
         self.alarm = event.alarm == true ? true : nil
+        self.reminder = event.isReminder == true ? true : nil
+        self.outside = event.outsideName == nil ? nil : true
         self.location = event.placeLabel.map { String($0.prefix(160)) }
         self.date = NovaTimeFormatter.formatISODate(from: event.startTime)
         self.repeats = rule?.label

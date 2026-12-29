@@ -1853,7 +1853,7 @@ private struct OpinionScene: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 FocusOrbits(size: 24).accessibilityHidden(true)
-                Text("Mañana llueve justo cuando sales de clases. Lleva paraguas.")
+                Text("Tienes libre el jueves a las \(exampleClock(16)). ¿Te agendo renovar el pasaporte?")
                     .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }

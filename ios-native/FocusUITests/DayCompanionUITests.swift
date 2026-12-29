@@ -90,5 +90,10 @@ final class DayCompanionUITests: FocusUITestCase {
         let planned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '1 en tu agenda'"), object: element("goals.ejercicio"))
         XCTAssertEqual(XCTWaiter.wait(for: [planned], timeout: 20), .completed, element("goals.ejercicio").label)
         screenshot("Meta con un rato agendado")
+        _ = reveal("goals.ejercicio.target")
+        app.steppers.firstMatch.buttons.element(boundBy: 1).tap()
+        let more = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '0 de 4'"), object: element("goals.ejercicio"))
+        XCTAssertEqual(XCTWaiter.wait(for: [more], timeout: 20), .completed, element("goals.ejercicio").label)
+        screenshot("Meta con otra cuenta")
     }
 }

@@ -5415,7 +5415,7 @@ final class FocusDataStore: ObservableObject {
         // solo en la UI cuando no hay historial.
         self.novaMessages = FocusLocalStore.load([NovaMessage].self, forKey: .novaMessages) ?? []
         self.hilanteInitiatives = (FocusLocalStore.load([HilanteInitiative].self, forKey: .hilanteInitiatives) ?? []).map(\.reworded)
-        self.dayNotes = FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()
+        self.dayNotes = (FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()).withoutAdvice
         self.trips = FocusLocalStore.load([Trip].self, forKey: .trips) ?? []
         self.goalBook = FocusLocalStore.load(GoalBook.self, forKey: .goals) ?? GoalBook()
         self.birthdayBook = FocusLocalStore.load(BirthdayBook.self, forKey: .birthdays) ?? BirthdayBook()
@@ -6188,7 +6188,6 @@ final class FocusDataStore: ObservableObject {
         carried.morningSummaryMinutes = guest.morningSummaryMinutes
         carried.proactiveAdviceEnabled = guest.proactiveAdviceEnabled
         carried.adviceTopic = guest.adviceTopic
-        carried.adviceInterest = guest.adviceInterest
         carried.hilanteInitiativeEnabled = guest.hilanteInitiativeEnabled
         carried.habitProposalsEnabled = guest.habitProposalsEnabled
         guard carried != settings, FocusLocalStore.saveSync(carried, forKey: .settings) else { return }
@@ -6230,7 +6229,7 @@ final class FocusDataStore: ObservableObject {
         hilanteInitiatives = (FocusLocalStore.load([HilanteInitiative].self, forKey: .hilanteInitiatives) ?? []).map(\.reworded)
         dayNotesTask?.cancel()
         dayNotesTask = nil
-        dayNotes = FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()
+        dayNotes = (FocusLocalStore.load(DayNoteBook.self, forKey: .dayNotes) ?? DayNoteBook()).withoutAdvice
         tripsTask?.cancel()
         trips = FocusLocalStore.load([Trip].self, forKey: .trips) ?? []
         goalBook = FocusLocalStore.load(GoalBook.self, forKey: .goals) ?? GoalBook()
@@ -7191,17 +7190,17 @@ final class FocusDataStore: ObservableObject {
                 events: self.agendaWithSystemEvents, tasks: self.tasks, minutes: self.morningSummaryTime,
                 name: name, style: style, now: Date(), skippingEmptyDays: self.settings.morningSummaryEnabled == nil, mode: self.modeBook.mode
             ) : []
-            // Un consejo cuenta como uno de los mensajes que aceptó recibir ese día.
+            // El aviso sobre su día cuenta como uno de los mensajes que aceptó recibir.
             let messages = self.dayNotes.notes.map(\.at), limit = wantsNotes ? self.settings.dayNotesLimit : .max
             func fits(_ date: Date, beside extra: [Date] = []) -> Bool { ProactiveAdvice.fits(date, beside: messages + extra, limit: limit) }
             // El domingo, cómo le fue con lo que quiere lograr.
             let sunday = allowed && wantsAdvice ? [Goals.sundayTip(
                 Goals.all(in: self.aboutMe, book: self.goalBook), events: self.agendaWithWorkouts(.current), book: self.goalBook, now: Date()
             )].compactMap { $0 }.filter { fits($0.fireDate) && self.mode(on: $0.fireDate)?.silences(.goalRecap) != true } : []
-            // Los días con un modo puesto llevan solo los consejos que ese modo deja pasar.
+            // Los días con un modo puesto llevan solo los avisos que ese modo deja pasar.
             @MainActor func advice(_ kinds: Set<ProactiveAdvice.Kind>) -> [ProactiveAdvice] {
                 ProactiveAdvice.plan(
-                    events: self.events + self.systemEvents, tasks: self.tasksWithoutPlace, kinds: kinds, interest: self.settings.adviceInterest, standard: standard,
+                    events: self.events + self.systemEvents, tasks: self.tasksWithoutPlace, kinds: kinds, standard: standard,
                     others: summaries.map(\.fireDate) + notes.map(\.at) + sunday.map(\.fireDate), about: self.aboutMe
                 ).filter { fits($0.fireDate, beside: sunday.map(\.fireDate)) }
             }
@@ -7956,7 +7955,7 @@ final class FocusDataStore: ObservableObject {
         return true
     }
 
-    /// Cuánto escribe Focus sin que se lo pidan. Sin mensajes del día queda, a lo más, un consejo diario.
+    /// Cuánto escribe Focus sin que se lo pidan. Sin mensajes del día queda, a lo más, un aviso diario sobre su agenda.
     var assistantPace: AssistantPace {
         if dayNotesOn { return AssistantPace(rawValue: settings.dayNotesLimit) ?? .three }
         return settings.proactiveAdviceOn || hilanteInitiativeEnabled ? .one : .quiet
@@ -8189,8 +8188,8 @@ final class FocusDataStore: ObservableObject {
     func previewDayNote() {
         guard dayNotes.notes.isEmpty else { return }
         let note = DayNote(id: UUID(), at: NovaResponder.referenceNow.addingTimeInterval(-60),
-                           text: "Para el fútbol de hoy, prueben un 3-1: uno atrás, dos abiertos y uno arriba. Después de pasar, muévanse para ocupar otro espacio.", kind: "hallazgo",
-                           source: WebSource(title: "Escuela de fútbol sala", url: "https://example.com/rotaciones"))
+                           text: "Hoy las canchas de la costanera abren recién a las 19:00 por mantención. Si tu partido es antes, confirma que la tuya esté disponible.", kind: "hallazgo",
+                           source: WebSource(title: "Canchas de la costanera", url: "https://example.com/canchas"))
         previewDeskNote(note)
     }
 
@@ -10870,6 +10869,8 @@ final class FocusDataStore: ObservableObject {
                 for: trimmed, previous: said.first,
                 calendarShared: self.settings.systemCalendarOn && self.settings.assistantUsesCalendar == true, allDay: self.allDayItems())
             let past = await earlier
+            // A un aviso que acaba de sonar se le contesta sin nombrarlo.
+            let heard = self.schedulesNotifications ? await LocalNotificationService.shared.lastHeard(owner: self.widgetOwner) : nil
             guard !Task.isCancelled, self.accountGeneration == generation, self.novaRequestID == requestID else { return }
             do {
                 var request = NovaService.Request(
@@ -10882,7 +10883,9 @@ final class FocusDataStore: ObservableObject {
                         ? Birthdays.context(for: trimmed, in: self.birthdayBook, now: NovaResponder.referenceNow)
                             + NovaMemoryStore.shared.contextForRequest(trimmed) : []), requestID: requestID,
                     pendingProposal: pendingProposalContext, pendingReview: pendingReviewContext, connected: connected, past: past,
-                    canLocate: self.lacksCity, repeats: self.repeatRules ?? []
+                    canLocate: self.lacksCity, repeats: self.repeatRules ?? [],
+                    alerts: .init(on: self.settings.remindersEnabled && !self.notificationsDenied, denied: self.settings.remindersEnabled && self.notificationsDenied,
+                                  standard: self.settings.eventAlerts.offsets, last: heard)
                 )
                 let result: NovaService.Result
                 do {
@@ -12417,7 +12420,6 @@ final class FocusDataStore: ObservableObject {
             before.leaveAlertsEnabled != settings.leaveAlertsEnabled || before.travelMode != settings.travelMode { syncWidgetSnapshot() }
         if before.remindersEnabled != settings.remindersEnabled ||
             before.proactiveAdviceEnabled != settings.proactiveAdviceEnabled || before.adviceTopic != settings.adviceTopic ||
-            before.adviceInterest != settings.adviceInterest ||
             // El estilo y el nombre cambian el texto de los avisos ya programados.
             before.novaPersonality != settings.novaPersonality || before.preferredName != settings.preferredName ||
             before.morningSummaryEnabled != settings.morningSummaryEnabled || before.dayNotesEnabled != settings.dayNotesEnabled ||

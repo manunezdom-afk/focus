@@ -34,7 +34,7 @@ struct WebSource: Codable, Hashable {
 }
 
 /// Un mensaje que Focus le escribe a la persona en un momento del día, sin que
-/// ella haya preguntado: cómo le fue en algo, una idea o un truco para algo que hace.
+/// ella haya preguntado: cómo le fue en algo, una ayuda que le ofrece o un hecho que averiguó. Nunca un consejo.
 /// Llega como aviso y queda en la conversación con el mismo `id`.
 struct DayNote: Identifiable, Codable, Hashable {
     enum Status: String, Codable { case scheduled, unread, read }
@@ -53,6 +53,9 @@ struct DayNote: Identifiable, Codable, Hashable {
     var source: WebSource?
 
     static let identifierPrefix = "focus-note-"
+
+    /// Hasta el build 117 Focus también mandaba trucos («dato») y ánimos, y se leían obvios. Ya no los escribe.
+    static let advice: Set<String> = ["dato", "animo"]
 
     /// Habla de hoy: ni la actividad ni lo que averiguó son de otro día, y el texto tampoco nombra uno. Solo esos
     /// aparecen en Hoy; los demás esperan en la pestaña Focus, y su aviso llega igual.
@@ -133,6 +136,16 @@ struct DayNoteBook: Codable, Equatable {
     var topicsSeen: [String: Date]?
 
     func opinion(on id: UUID) -> NoteOpinion? { opinions?.last { $0.id == id } }
+
+    /// Los consejos que un build anterior dejó preparados no llegan, y el que estaba en Hoy se da por leído: queda en la conversación.
+    var withoutAdvice: Self {
+        var book = self
+        book.notes.removeAll { $0.status == .scheduled && DayNote.advice.contains($0.kind) }
+        for index in book.notes.indices where book.notes[index].status == .unread && DayNote.advice.contains(book.notes[index].kind) {
+            book.notes[index].status = .read
+        }
+        return book
+    }
 
     /// Una opinión por mensaje: la última que dio.
     mutating func judge(_ note: DayNote, liked: Bool, reason: NoteOpinion.Reason? = nil, now: Date) {

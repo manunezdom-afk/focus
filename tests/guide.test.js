@@ -8,13 +8,14 @@ import { prepareNovaRoute, selectNovaRoutes } from '../api/_lib/novaRuntime.js'
 import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 118
+const BUILD = 119
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
   '¿puedo compartir mi agenda con mi hermana?': /Copiar en/,
   '¿Cómo hago para que no me escribas tanto?': /Cuándo te escribe/,
   '¿Cómo apago los mensajes que me mandas durante el día?': /Durante el día/,
+  '¿por qué me mandas consejos tan obvios?': /Un aviso sobre tu día.*Ya no le mandas consejos/,
   '¿Dónde cambio el color de la app?': /Color e ícono/,
   '¿hay forma de poner la app en modo oscuro?': /Tema/,
   '¿Cómo pongo el widget en la pantalla de inicio?': /Agregar widget/,
@@ -69,6 +70,7 @@ test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una 
   assert.doesNotMatch(about(copying, 101), /Copiar en/)
   assert.match(about(copying, 101), /próxima actualización/)
   assert.doesNotMatch(about('la app me marea', 101), /una sola cosa/)
+  assert.match(about('¿Cómo apago los mensajes que me mandas?', 117), /Un consejo al día/)
 })
 test('los nombres entre «» son los que se leen en la app', () => {
   const files = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(new URL(`${entry.name}/`, directory)) : entry.name.endsWith('.swift') ? [new URL(entry.name, directory)] : [])

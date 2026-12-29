@@ -1346,6 +1346,8 @@ extension NovaExecutionTests {
         XCTAssertFalse(store.novaMessages.contains { $0.content == "Listo, creé la tarea." })
         XCTAssertFalse(NovaService.claimsExecutedMutation("Podemos pensar juntos cómo organizarlo."))
         XCTAssertFalse(NovaService.claimsExecutedMutation("El proyecto Nova sigue pendiente."))
+        XCTAssertFalse(NovaService.claimsExecutedMutation("Aquí van. Complete: I ___ (go) to school."), "Un ejercicio de inglés no dice que hizo algo")
+        XCTAssertTrue(NovaService.claimsExecutedMutation("Listo, completé la tarea."))
     }
 
     func testLegacyToggleReplayIsSkippedAfterRestartUsingAtomicReceipt() throws {
@@ -2665,6 +2667,8 @@ extension NovaExecutionTests {
                               until: NovaTimeFormatter.parseISODate("2027-03-31"), filled: Date())
         let english = FocusEvent(title: "Inglés", startTime: Date().addingTimeInterval(86_400), seriesID: rule.id)
         let once = FocusEvent(title: "Dentista", startTime: Date().addingTimeInterval(90_000))
+        let outside = FocusEvent(title: "Reunión de equipo", startTime: Date().addingTimeInterval(95_000), source: .apple)
+        let pill = FocusEvent(title: "Tomar la vitamina", startTime: Date().addingTimeInterval(97_000), isReminder: true)
         let actions = """
         [{"type":"add_recurring_event","event":{"title":"Regar","time":"8:00 AM","date":"2027-01-04"},"recurrence":{"pattern":"monthly","weekday":1,"nth":1,"startDate":"2027-01-04"}},
          {"type":"add_recurring_event","event":{"title":"Correr","time":"7:00 AM","date":"2027-01-05"},"recurrence":{"pattern":"weekly","weekdays":[2,4],"interval":2,"until":"2027-02-28"}},
@@ -2677,14 +2681,27 @@ extension NovaExecutionTests {
          {"type":"delete_event","id":"\(english.id.uuidString)"}]
         """
         NovaCapabilityURLProtocol.configure(.init(), chatBody: "{\"reply\":\"Listo.\",\"mode\":\"chat_with_action\",\"actions\":\(actions),\"proposed_actions\":[]}")
-        let result = try await NovaService.send(message: "los martes a las 9", events: [english, once], tasks: [], history: [],
-            accessToken: "synthetic-only", repeats: [rule], session: session, runtimeCheck: .init())
+        let result = try await NovaService.send(message: "los martes a las 9", events: [english, once, outside, pill], tasks: [], history: [],
+            accessToken: "synthetic-only", repeats: [rule],
+            alerts: .init(on: true, standard: [10, 0], last: .init(id: once.id.uuidString, title: once.title, text: "Si no contestan, dime.", at: 1_800_000_000_000)), session: session, runtimeCheck: .init())
         let body = try XCTUnwrap(NovaCapabilityURLProtocol.requests.last { $0.httpMethod == "POST" }?.httpBody)
         let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         XCTAssertEqual(sent["repeats"] as? Bool, true)
         let events = try XCTUnwrap(sent["events"] as? [[String: Any]])
-        XCTAssertEqual(events.map { $0["repeats"] as? String }, ["los martes y jueves", nil])
-        XCTAssertEqual(events.map { $0["until"] as? String }, ["2027-03-31", nil])
+        XCTAssertEqual(events.map { $0["repeats"] as? String }, ["los martes y jueves", nil, nil, nil])
+        XCTAssertEqual(events.map { $0["until"] as? String }, ["2027-03-31", nil, nil, nil])
+        // Con esto el asistente sabe a qué horas avisa cada cosa, y cuál no la avisa Focus.
+        let alerts = try XCTUnwrap(sent["alerts"] as? [String: Any])
+        XCTAssertEqual(alerts["on"] as? Bool, true)
+        XCTAssertEqual(alerts["denied"] as? Bool, false)
+        XCTAssertEqual(alerts["standard"] as? [Int], [10, 0])
+        // Y a qué aviso le está contestando, si acaba de sonar uno.
+        let last = try XCTUnwrap(alerts["last"] as? [String: Any])
+        XCTAssertEqual(last["id"] as? String, once.id.uuidString)
+        XCTAssertEqual(last["text"] as? String, "Si no contestan, dime.")
+        XCTAssertEqual(last["at"] as? Int, 1_800_000_000_000)
+        XCTAssertEqual(events.map { $0["outside"] as? Bool }, [nil, nil, true, nil])
+        XCTAssertEqual(events.map { $0["reminder"] as? Bool }, [nil, nil, nil, true])
 
         XCTAssertEqual(result.actions.count, 9)
         let first = try XCTUnwrap(NovaTimeFormatter.parseISODate("2027-01-04"))
@@ -2767,7 +2784,7 @@ extension NovaExecutionTests {
         configuration.protocolClasses = [NovaCapabilityURLProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        NovaCapabilityURLProtocol.configure(.init(), chatBody: #"{"requestId":"x","notes":[{"moment":"m1","kind":"dato","text":"Un dato.","eventId":null}],"actions":[],"proposed_actions":[]}"#)
+        NovaCapabilityURLProtocol.configure(.init(), chatBody: #"{"requestId":"x","notes":[{"moment":"m1","kind":"idea","text":"¿Te lo agendo?","eventId":null}],"actions":[],"proposed_actions":[]}"#)
         let zone = TimeZone(identifier: "America/Santiago")!
         let now = Date(timeIntervalSince1970: 1_798_026_000) // 2026-12-23 08:40 en Santiago
         let event = FocusEvent(title: "Entrevista", startTime: now.addingTimeInterval(3600), endTime: now.addingTimeInterval(7200))
@@ -2778,7 +2795,7 @@ extension NovaExecutionTests {
             opinions: [NoteOpinion(id: UUID(), text: "¿Cómo va todo?", kind: "conocer", at: now, saidAt: now, liked: false, reason: .known)],
             moments: [.init(id: "m1", at: now.addingTimeInterval(8100), afterEventID: event.id)], perDay: 2, name: "Ana",
             personality: .cercana, accessToken: "token", now: now), session: session, runtimeCheck: .init(), timezone: zone)
-        XCTAssertEqual(notes, [DayNoteDraft(moment: "m1", kind: "dato", text: "Un dato.", eventId: nil)])
+        XCTAssertEqual(notes, [DayNoteDraft(moment: "m1", kind: "idea", text: "¿Te lo agendo?", eventId: nil)])
 
         let calls = NovaCapabilityURLProtocol.requests
         XCTAssertEqual(calls.map { $0.url?.path }, ["/api/ai-capabilities", "/api/focus-assistant"])

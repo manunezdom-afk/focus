@@ -1,10 +1,11 @@
 import Foundation
 
-/// Un consejo al día sobre lo que hay en su agenda, calculado en el iPhone. Nombra la
-/// actividad, como los demás avisos: iOS ya oculta el texto si la persona lo pidió así.
+/// Un aviso al día sobre lo que hay en su agenda, calculado en el iPhone: un rato libre para algo de
+/// hoy, o dos cosas casi juntas. Nombra la actividad, como los demás avisos: iOS ya oculta el texto si
+/// la persona lo pidió así. Nunca le dice cómo hacer algo: «deja a mano el agua» le parecía obvio.
 struct ProactiveAdvice: Identifiable, Equatable {
     enum Destination: String { case today, tasks, desk }
-    enum Kind: String { case tightAgenda, taskWindow, interest, goals }
+    enum Kind: String { case tightAgenda, taskWindow, goals }
 
     static let identifierPrefix = "focus-advice-"
     let id: String
@@ -16,7 +17,7 @@ struct ProactiveAdvice: Identifiable, Equatable {
     let kind: Kind
     var taskID: UUID? = nil
 
-    /// Un consejo cuenta como uno de los mensajes que la persona aceptó recibir ese día.
+    /// Cuenta como uno de los mensajes que la persona aceptó recibir ese día.
     static func fits(_ date: Date, beside notes: [Date], limit: Int, calendar: Calendar = .current) -> Bool {
         notes.filter { calendar.isDate($0, inSameDayAs: date) }.count < limit
     }
@@ -24,7 +25,7 @@ struct ProactiveAdvice: Identifiable, Equatable {
     @MainActor
     static func plan(
         events: [FocusEvent], tasks: [FocusTask], now: Date = Date(), calendar: Calendar = .current,
-        kinds: Set<Kind> = [.taskWindow, .tightAgenda, .interest], interest: EventSection? = nil, standard: [Int] = [],
+        kinds: Set<Kind> = [.taskWindow, .tightAgenda], standard: [Int] = [],
         others: [Date] = [], about: AboutMe = AboutMe([])
     ) -> [Self] {
         guard !kinds.isEmpty else { return [] }
@@ -78,25 +79,7 @@ struct ProactiveAdvice: Identifiable, Equatable {
                                 + (crossed ? "¿Mueves una?" : "¿Alcanzas a llegar?"),
                             destination: .today, kind: .tightAgenda)
             }.first : nil
-            // An opted-in preparation tip fills an otherwise quiet day.
-            // EventKit uses a generic "personal" category and omits external alarms.
-            func agendaAdvice() -> Self? {
-                if let tightAgenda { return tightAgenda }
-                guard kinds.contains(.interest), let interest, let body = preparation(for: interest) else { return nil }
-                for event in commitments where event.section == interest && event.effectiveSource == .local {
-                    let fire = event.startTime.addingTimeInterval(-ahead)
-                    guard calendar.isDate(event.startTime, inSameDayAs: day),
-                          !(event.reminderOffsets ?? []).contains(where: { $0 >= 0 }),
-                          canNotify(at: fire),
-                          !agenda.contains(where: { occupies($0, from: fire, to: event.startTime) })
-                    else { continue }
-                    return Self(id: id, fireDate: fire, expiresAt: event.startTime,
-                                title: "Se acerca \(SpokenTitle(event.title).cited)", body: body,
-                                destination: .today, kind: .interest)
-                }
-                return nil
-            }
-            guard kinds.contains(.taskWindow), !about.keepsFree(day, calendar: calendar) else { return agendaAdvice() }
+            guard kinds.contains(.taskWindow), !about.keepsFree(day, calendar: calendar) else { return tightAgenda }
             let taken = agenda + about.busy(from: day, to: nextDay, calendar: calendar)
 
             let agendaIDs = Set(commitments.map(\.id))
@@ -115,7 +98,7 @@ struct ProactiveAdvice: Identifiable, Equatable {
                 if $0.task.priority != $1.task.priority { return $0.task.priority.rankForAdvice < $1.task.priority.rankForAdvice }
                 return $0.task.id.uuidString < $1.task.id.uuidString
             }
-            guard let latest = pending.last?.deadline else { return agendaAdvice() }
+            guard let latest = pending.last?.deadline else { return tightAgenda }
 
             // Fixed opportunities survive app launches. Reopening Focus never
             // pushes the same candidate forward by another N minutes.
@@ -127,24 +110,13 @@ struct ProactiveAdvice: Identifiable, Equatable {
                 let finish = start.addingTimeInterval(windowLength)
                 return canNotify(at: start) && finish <= cutoff
                     && !taken.contains { occupies($0, from: start, to: finish) }
-            }) else { return agendaAdvice() }
+            }) else { return tightAgenda }
             if let tightAgenda, tightAgenda.fireDate <= fire { return tightAgenda }
             let finish = fire.addingTimeInterval(windowLength)
-            guard let task = pending.first(where: { $0.deadline >= finish })?.task else { return agendaAdvice() }
+            guard let task = pending.first(where: { $0.deadline >= finish })?.task else { return tightAgenda }
             return Self(id: id, fireDate: fire, expiresAt: fire.addingTimeInterval(windowLength),
                         title: "Tienes un rato libre", body: "Buen momento para \(SpokenTitle(task.title).pursuit). Es para hoy.",
                         destination: .tasks, kind: .taskWindow, taskID: task.id)
-        }
-    }
-
-    private static func preparation(for interest: EventSection) -> String? {
-        switch interest {
-        case .estudio: return "Abre el material y elige la primera pregunta que quieres resolver."
-        case .entrenamiento: return "Deja a mano el agua y lo que vas a usar para entrenar."
-        case .descanso: return "Anota dónde te quedaste para retomar después de la pausa."
-        case .personal: return "Revisa si necesitas llevar algo a tu próximo compromiso."
-        case .foco: return "Elige qué quieres terminar en tu bloque de concentración y abre lo necesario."
-        case .reunion, .reminder: return nil
         }
     }
 

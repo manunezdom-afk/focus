@@ -61,7 +61,7 @@ final class ProactiveAdviceTests: XCTestCase {
         XCTAssertTrue(ProactiveAdvice.plan(events: cancelled, tasks: [], now: date(7, 8), calendar: calendar).isEmpty)
     }
 
-    /// Toda actividad avisa 10 minutos antes: el consejo no llega pegado a ese aviso.
+    /// Toda actividad avisa 10 minutos antes: esto no llega pegado a ese aviso.
     func testAdviceKeepsItsDistanceFromTheUsualAlerts() {
         let task = FocusTask(title: "Terminar el informe", dueDate: date(7))
         func plan(_ events: [FocusEvent]) -> ProactiveAdvice? {
@@ -133,74 +133,12 @@ final class ProactiveAdviceTests: XCTestCase {
         XCTAssertTrue(ProactiveAdvice.plan(events: [], tasks: [], now: date(7, 8), calendar: calendar).isEmpty)
     }
 
-    func testPreparationNeedsSelectedInterestAndARealMatchingCommitment() throws {
-        let sections: [EventSection] = [.estudio, .entrenamiento, .descanso, .personal, .foco]
-        var messages = Set<String>()
-        for section in sections {
-            let event = FocusEvent(title: "Nombre privado", startTime: date(7, 11),
-                                   section: section, location: "Lugar privado")
-            XCTAssertTrue(ProactiveAdvice.plan(events: [event], tasks: [], now: date(7, 8),
-                                                calendar: calendar).isEmpty)
-            let advice = try XCTUnwrap(ProactiveAdvice.plan(events: [event], tasks: [], now: date(7, 8),
-                                                            calendar: calendar, interest: section).first)
-            XCTAssertEqual(advice.kind, .interest)
-            XCTAssertEqual(advice.destination, .today)
-            XCTAssertEqual(advice.fireDate, date(7, 10, 15))
-            XCTAssertEqual(advice.expiresAt, event.startTime)
-            XCTAssertEqual(advice.title, "Se acerca «Nombre privado»")
-            XCTAssertFalse((advice.title + advice.body).contains("Lugar"))
-            messages.insert(advice.body)
+    /// «Deja a mano el agua y lo que vas a usar para entrenar»: nadie necesita que se lo digan.
+    func testFocusNeverSaysHowToPrepare() {
+        for section in EventSection.allCases {
+            let event = FocusEvent(title: "Lo de las once", startTime: date(7, 11), endTime: date(7, 12), section: section)
+            XCTAssertTrue(ProactiveAdvice.plan(events: [event], tasks: [], now: date(7, 8), calendar: calendar).isEmpty, section.rawValue)
         }
-        XCTAssertEqual(messages.count, sections.count)
-        for section in [EventSection.reunion, .reminder] {
-            let event = FocusEvent(title: "Otro", startTime: date(7, 11), section: section)
-            XCTAssertTrue(ProactiveAdvice.plan(events: [event], tasks: [], now: date(7, 8), calendar: calendar,
-                                                kinds: [.interest], interest: section).isEmpty)
-        }
-        XCTAssertTrue(ProactiveAdvice.plan(events: [], tasks: [], now: date(7, 8), calendar: calendar,
-                                            interest: .estudio).isEmpty)
-    }
-
-    func testPreparationHonorsAlarmsAvailabilityAndChoice() {
-        let event = FocusEvent(title: "Estudiar", startTime: date(7, 11), section: .estudio)
-        func plan(_ events: [FocusEvent], _ kinds: Set<ProactiveAdvice.Kind> = [.interest]) -> [ProactiveAdvice] {
-            ProactiveAdvice.plan(events: events, tasks: [], now: date(7, 8), calendar: calendar,
-                                 kinds: kinds, interest: .estudio)
-        }
-        var ownAlarm = event
-        ownAlarm.reminderOffsets = [120] // An existing alarm outside the quiet margin still counts.
-        var quietHours = event
-        quietHours.startTime = date(7, 9)
-        var external = event
-        external.source = .apple
-        var unrelated = event
-        unrelated.section = .entrenamiento
-        var cancelled = event
-        cancelled.status = .cancelled
-        var reminder = event
-        reminder.isReminder = true
-        for excluded in [ownAlarm, quietHours, external, unrelated, cancelled, reminder] {
-            XCTAssertTrue(plan([excluded]).isEmpty)
-        }
-        XCTAssertTrue(plan([event], [.taskWindow, .tightAgenda]).isEmpty)
-        let overlapping = FocusEvent(title: "Otro compromiso", startTime: date(7, 10, 50), endTime: date(7, 11))
-        let otherAlarm = FocusEvent(title: "Otro aviso", startTime: date(7, 10, 15), isReminder: true)
-        XCTAssertTrue(plan([event, overlapping]).isEmpty)
-        XCTAssertTrue(plan([event, otherAlarm]).isEmpty)
-    }
-
-    func testInterestYieldsToTaskWindowsAndTightAgendaWhenEnabled() {
-        let interest = FocusEvent(title: "Clase", startTime: date(7, 10), endTime: date(7, 11), section: .estudio)
-        let other = block(7, 11, 12)
-        let task = FocusTask(title: "Pendiente", dueDate: date(7))
-        func plan(_ kinds: Set<ProactiveAdvice.Kind>) -> [ProactiveAdvice.Kind] {
-            ProactiveAdvice.plan(events: [other, interest], tasks: [task], now: date(7, 8), calendar: calendar,
-                                 kinds: kinds, interest: .estudio).map(\.kind)
-        }
-        XCTAssertEqual(plan([.interest]), [.interest])
-        XCTAssertEqual(plan([.taskWindow, .interest]), [.taskWindow])
-        XCTAssertEqual(plan([.tightAgenda, .interest]), [.tightAgenda])
-        XCTAssertEqual(plan([.taskWindow, .tightAgenda, .interest]), [.taskWindow])
     }
 }
 
@@ -306,8 +244,11 @@ final class AdviceQueuePolicyTests: XCTestCase {
         let copy = try JSONDecoder().decode(AppSettings.self, from: json)
         XCTAssertNil(copy.proactiveAdviceEnabled)
         XCTAssertTrue(copy.proactiveAdviceOn)
-        XCTAssertNil(copy.adviceInterest)
         XCTAssertFalse(copy.remindersEnabled)
+        // Hasta el build 117 se elegía para qué prepararse: quien lo eligió conserva sus demás ajustes.
+        var older = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
+        older["adviceInterest"] = "estudio"
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: JSONSerialization.data(withJSONObject: older)), copy)
         settings.proactiveAdviceEnabled = false
         XCTAssertFalse(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)).proactiveAdviceOn)
     }

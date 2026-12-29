@@ -16,6 +16,9 @@ const CAN = /\b(?:se pued[ea]n?|puedo|podria|es posible|hay (?:alguna )?(?:forma
 /** Pregunta qué es, por qué o quién: solo para las líneas que lo contestan. */
 const WHAT = /\b(?:que (?:es|son|significan?|quiere decir)|para que (?:es|son|sirven?)|por que|quien(?:es)?|alguien|es segur[oa]|cuando (?:me )?(?:vas a avisar|avisas))\b|^\W*porque\b/
 
+/** El segundo interruptor cambió de nombre en la 119: Focus ya no da consejos cuando escribe primero. */
+const WRITES = daily => `Cuánto le escribes sin que te hable: Ajustes › «Cuándo te escribe» › «Cuánto», desde «Solo cuando le hablo» hasta «Hasta tres al día»; ahí también se apagan «Durante el día» y «${daily}». Ya no le mandas consejos: le preguntas algo, le ofreces ayuda o le cuentas un hecho que averiguaste. No es lo mismo que contestar más corto`
+
 // [cuándo viene al caso, qué hay, { how: solo si pregunta cómo o dónde, what: también si pregunta qué, por qué o quién, since: desde qué versión, before: lo que hay en las anteriores }]
 const LINES = [
   [/\bno se (?:usar|ocupar|como (?:usar|ocupar|funciona))|\b(?:como|que) (?:funciona|se usa|haces|puedes hacer|sabes hacer)\b(?! (?:el|la|los|las) )|\bno entiendo\b.{0,40}\b(?:app|aplicacion|focus|funciona|esto|nada)\b|\b(?:explica\w*|ensena\w*).{0,30}\b(?:app|aplicacion|focus|funciona|usar\w*|esto)\b|\bpara que sirve (?:esto|la app|esta app|focus)\b/,
@@ -34,7 +37,7 @@ const LINES = [
   [/\balarmas?\b|\bdespert\w*|\bdespiert\w*|\bsuene\b/,
     'Alarma, que suena aunque el iPhone esté en silencio (desde iOS 26): tocar la actividad › «Aviso» › «Que suene como alarma», o pedírtela: «despiértame a las 7»'],
   [/\bmensajes?\b|\bescrib(?:as|es|a|an|ir|irme)\b|\bmolest\w*|\bconsejos?\b|\bpropuestas?\b|\bsugerencias?\b|\bhables? tanto\b/,
-    'Cuánto le escribes sin que te hable: Ajustes › «Cuándo te escribe» › «Cuánto», desde «Solo cuando le hablo» hasta «Hasta tres al día»; ahí también se apagan «Durante el día» y «Un consejo al día». No es lo mismo que contestar más corto', { what: true }],
+    WRITES('Un aviso sobre tu día'), { what: true, since: 119, before: WRITES('Un consejo al día') }],
   [/\btono\b|\bcomo (?:me )?(?:hablas|respondes)\b|\b(?:hables|respondas|contestes)\b|\bmas (?:cercan|seri|formal|direct|carinos|firme)\w*/, 'Cómo hablas: Ajustes › «Cómo te habla»: «Directo», «Cercano», «Exigente» o «Estratégico»'],
   [/\bcolou?r(?:es)?\b|\bicono\b|\bapariencia\b|\bmorad[oa]\b/, 'Color de la app y su ícono: Ajustes › «Color e ícono»'],
   [/\b(?:oscur|noctur)\w*|\bmodo (?:clar|noche|dia)\w*|\bfondo (?:blanc|negr|clar)\w*|\btema (?:clar|oscur|de la app)\w*/, 'Claro u oscuro: Ajustes › «Tema»'],

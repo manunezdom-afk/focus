@@ -17,12 +17,10 @@ final class AdviceSettingsUITests: FocusUITestCase {
         reveal(picker)
         picker.tap()
         app.buttons["Días muy llenos"].tap()
-        let interest = app.buttons["settings.adviceInterest"].firstMatch
-        reveal(interest)
-        interest.tap()
-        app.buttons["Estudio"].tap()
+        // Cómo prepararse para lo que viene se lo decía Focus: era un consejo, y obvio.
+        XCTAssertFalse(app.buttons["settings.adviceInterest"].exists)
         let screen = XCTAttachment(screenshot: app.screenshot())
-        screen.name = "Ajustes de consejos con Estudio seleccionado"
+        screen.name = "El aviso sobre su día, solo de días muy llenos"
         screen.lifetime = .keepAlways
         add(screen)
         app.terminate()
@@ -31,13 +29,11 @@ final class AdviceSettingsUITests: FocusUITestCase {
         openAdviceSettings()
         reveal(picker)
         XCTAssertTrue([picker.label, picker.value as? String ?? ""].joined(separator: " ").contains("Días muy llenos"))
-        reveal(interest)
-        XCTAssertTrue([interest.label, interest.value as? String ?? ""].joined(separator: " ").contains("Estudio"))
         XCTAssertEqual(toggle.value as? String, "1")
     }
 
-    /// Los consejos llegan solos: Hoy no pide activarlos. Se apagan en Ajustes, sin
-    /// tocar los recordatorios, y siguen apagados al volver a abrir.
+    /// El aviso sobre su día llega solo: Hoy no pide activarlo. Se apaga en Ajustes, sin
+    /// tocar los recordatorios, y sigue apagado al volver a abrir.
     func testTheyTurnOffInSettingsOnTheirOwnAndStayOff() {
         launch("one")
         let pending = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "today.priority.task.open.")).firstMatch

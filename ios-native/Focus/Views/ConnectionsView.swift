@@ -144,10 +144,10 @@ struct ConnectorView: View {
         // El elegido sale siempre, aunque ya no esté en el iPhone.
         let gone = copies.target.map { target in calendars.contains { $0.id == target.id } ? [] : [target] } ?? []
         return Section {
-            ChoiceRow("Copiar en", [nil] + (calendars + gone).map(Optional.some), selection: Binding(get: { copies.target }, set: choose)) { $0?.name ?? "Ninguno" }
+            ChoiceRow("Copiar en", [nil] + (calendars + gone).map(Optional.some), selection: Binding(get: { store.calendarCopies.target }, set: choose)) { $0?.name ?? "Ninguno" }
                 .accessibilityIdentifier("calendar.copy.place")
             if copies.target != nil {
-                Toggle("Que solo se lea «Ocupado»", isOn: Binding(get: { copies.hidesDetails }, set: { store.hideDetailsInCalendar($0) }))
+                Toggle("Que solo se lea «Ocupado»", isOn: Binding(get: { store.calendarCopies.hidesDetails }, set: { store.hideDetailsInCalendar($0) }))
                     .accessibilityIdentifier("calendar.copy.busy")
                 if let problem = store.calendarCopyProblem {
                     Label(problem.text, systemImage: "exclamationmark.triangle")

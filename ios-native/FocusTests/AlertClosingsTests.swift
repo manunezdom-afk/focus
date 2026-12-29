@@ -18,8 +18,8 @@ final class AlertClosingsTests: XCTestCase {
 
     /// El dueño pidió al menos 100, según lo que haya que hacer.
     func testEveryStyleHasManyMoreThanAHundred() {
-        for style in NovaPersonality.allCases { XCTAssertGreaterThanOrEqual(lines(style).count, 400, "\(style)") }
-        XCTAssertGreaterThanOrEqual(lines(.cercana).count, 800)
+        for style in NovaPersonality.allCases { XCTAssertGreaterThanOrEqual(lines(style).count, 200, "\(style)") }
+        XCTAssertGreaterThanOrEqual(lines(.cercana).count, 400)
         XCTAssertFalse(NovaPersonality.allCases.contains { lines($0).contains("Ve con calma.") })
         // Lo que no se entiende por el título también tiene de dónde elegir.
         for moment in [NotificationCopy.Moment.near, .start] { XCTAssertGreaterThanOrEqual(AlertTheme.personal.closings(moment, style: .cercana).count, 8) }
@@ -38,6 +38,17 @@ final class AlertClosingsTests: XCTestCase {
             let said = Set(line.lowercased().components(separatedBy: CharacterSet.letters.inverted))
             XCTAssertTrue(said.isDisjoint(with: words), line)
         }
+    }
+
+    /// «Habla en la cancha: ayuda a todos», «Calienta unos minutos»: a quien lo hace le parece obvio (pedido del dueño, 28-12-2026).
+    func testNoAlertExplainsHowToDoTheActivity() {
+        let teaches = ["calienta", "estira", "hidrát", "toma agua", "come algo", "liviano", "postura", "en la cancha", "de a poco y", "en voz alta", "escucha primero", "habla más", "apuntes y",
+                       "temporizador", "pausa corta", "repite lo", "sin mirar los apuntes", "di primero", "ejercicios", "suelta los hombros", "borrador", "más difícil", "destraba", "te rinde hoy",
+                       "con responsables", "pregunta pensada", "por escrito", "a la vez", "pon música y se", "vez en cuando hace bien", "siempre ayuda", "rinde el doble"]
+        let said = NovaPersonality.allCases.flatMap { lines($0) + AlertTheme.closings(ofDay: $0, isEmpty: true) + AlertTheme.closings(ofDay: $0, isEmpty: false) }
+        for line in Set(said) { XCTAssertFalse(teaches.contains { line.lowercased().contains($0) }, line) }
+        // Lo que ofrece es algo que Focus hace: se le contesta y queda hecho.
+        XCTAssertEqual(AlertTheme.match.closings(.start, style: .focus), ["Avisa si vas con unos minutos de retraso.", "Cuando termine, cuéntame cómo salió."])
     }
 
     func testTheTitleSaysWhatItIsAbout() {
@@ -171,7 +182,7 @@ final class AlertClosingsTests: XCTestCase {
         XCTAssertGreaterThan(openings.count, 1, "No todos empiezan con las mismas palabras")
         XCTAssertTrue(openings.allSatisfy { ["Martín, recuerda que ", "Martín, no olvides que ", "Martín, acuérdate de que "].contains($0) }, "\(openings)")
         // Una que no viene al caso no se dice, y la nota de la persona va en su lugar.
-        XCTAssertTrue(body("Deja un vaso de agua cerca.").hasSuffix(" tía. Seguro te reciben con cariño."))
+        XCTAssertTrue(body("Ten el enlace abierto.").hasSuffix(" tía. Seguro te reciben con cariño."))
         XCTAssertFalse(body("Llega con un abrazo grande.", note: "Llevar pan").contains("abrazo"))
     }
 

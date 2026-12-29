@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 119, note: "Ya no te doy consejos, tampoco en los avisos. Y si le contestas corto a uno, como «no contestan», sé de qué me hablas."),
         Release(build: 117, note: "Si me cuentas lo que tienes que hacer, lo anoto y no repito lo que ya estaba. Y lo que abres en Hoy queda a la vista."),
         Release(build: 116, note: "Si dices que tienes que llegar antes, la actividad queda a su hora y la pantalla de bloqueo cuenta hasta que empieza."),
         Release(build: 115, features: [.simple, .lockScreen, .copies],

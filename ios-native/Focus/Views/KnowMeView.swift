@@ -108,31 +108,47 @@ struct KnowMeView: View {
     // MARK: - La pregunta
 
     private var question: some View {
+        ScrollViewReader { proxy in
+            questionPage
+                .onChange(of: about.known[.gente]?.last?.id) { _, new in
+                    guard page == .topic(.gente), let new else { return }
+                    // Cuando el teclado ya bajó: con él abierto, lo que se ve es otra medida.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(380))
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.32)) { proxy.scrollTo(new) }
+                    }
+                }
+        }
+    }
+
+    private var questionPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                if questions > 1 {
-                    HStack(spacing: 4) {
-                        if index > 0 {
-                            Button { if !hasChanges || save() { move(to: index - 1) } } label: {
-                                Image(systemName: "chevron.left").font(.body.weight(.semibold))
-                                    .frame(width: 44, height: 44, alignment: .leading).contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: 10) {
+                    if questions > 1 {
+                        HStack(spacing: 4) {
+                            if index > 0 {
+                                Button { if !hasChanges || save() { move(to: index - 1) } } label: {
+                                    Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                                        .frame(width: 44, height: 44, alignment: .leading).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain).tapsOnly().foregroundStyle(Theme.Colors.focusAccent)
+                                .accessibilityLabel("Pregunta anterior")
+                                .accessibilityIdentifier("know.back")
                             }
-                            .buttonStyle(.plain).tapsOnly().foregroundStyle(Theme.Colors.focusAccent)
-                            .accessibilityLabel("Pregunta anterior")
-                            .accessibilityIdentifier("know.back")
+                            ProgressView(value: Double(index), total: Double(questions))
+                                .tint(Theme.Colors.focusAccent).accessibilityHidden(true)
                         }
-                        ProgressView(value: Double(index), total: Double(questions))
-                            .tint(Theme.Colors.focusAccent).accessibilityHidden(true)
+                        .frame(minHeight: 44)
                     }
-                    .frame(minHeight: 44)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(title).font(.title2.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("know.question")
+                        Text(purpose).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(title).font(.title2.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("know.question")
-                    Text(purpose).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
                 answers
                 if index == 0, only == nil, let onAsk {
                     Button { dismiss(); onAsk(Self.chatRequest) } label: {
@@ -145,7 +161,7 @@ struct KnowMeView: View {
                     .font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 20)
+            .padding(.horizontal, 20).padding(.top, questions > 1 ? 4 : 12).padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .modifier(ReadableTitleBar())
@@ -251,6 +267,7 @@ struct KnowMeView: View {
                         Label(person.value, systemImage: "checkmark.circle.fill")
                             .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
                             .frame(minHeight: 40)
+                            .id(person.id)
                     }
                 }
                 .accessibilityElement(children: .contain)
@@ -349,7 +366,7 @@ struct KnowMeView: View {
             }
         }
         .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 10)
-        .background(Theme.Colors.background)
+        .focusBottomFade()
     }
 
     private func pick(_ option: String, in topic: AboutTopic) {
@@ -362,6 +379,8 @@ struct KnowMeView: View {
 
     private func addPerson() {
         guard attempt({ try memory.answerPerson(own, relation: relation) }) else { return }
+        // Baja el teclado: queda a la vista a quién agregó, y quién puede ser la siguiente.
+        writing = false
         own = ""
         relation = nil
         opened = draft
@@ -489,7 +508,7 @@ struct KnowMeView: View {
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 10)
-            .background(Theme.Colors.background)
+            .focusBottomFade()
         }
     }
 
