@@ -1311,7 +1311,7 @@ function spanFrom(time, text) {
 }
 /** Single, provider-independent gate. Returns a plan; persistence happens in Focus. */
 export function validateNovaPlan({ payload, userMessage = '', history = [], events = [], tasks = [],
-  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, errands = false, tellsAlerts = null, endsAt = null, connected = null } = {}) {
+  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, errands = false, tellsAlerts = null, endsAt = null, answering = null, connected = null } = {}) {
   const id = requestId || reqId || null
   const issues = []
   const doubts = new Set()
@@ -1908,7 +1908,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       if (rule?.asksEnd) { reject('competing_events'); guardQuestion = `¿Cuál sería el último día de «${String(events.find(event => event.id === targetId).title).slice(0, 60)}»?`; continue }
       if (rule?.asksPause) { reject('competing_events'); guardQuestion = `¿Hasta cuándo dejo en pausa «${String(events.find(event => event.id === targetId).title).slice(0, 60)}»?`; continue }
       if (rule?.asks) { reject('competing_events'); guardQuestion = seriesQuestion(targetId, [{ id: targetId }], events, dateContext, repeatVerb); continue }
-      const recent = !planning && !!series || !planning && (rule?.fresh || meansLastDiscussed(targetId, pool, own, recentEvents, incoming, a.type, dateContext))
+      // Le contesta a un aviso de esa actividad («no contestan», «una hora más»): no hace falta que la nombre ni que diga «cambia».
+      const answered = !!answering?.id && targetId === answering.id && a.type === 'edit_event' && !planning
+      const recent = answered || !planning && !!series || !planning && (rule?.fresh || meansLastDiscussed(targetId, pool, own, recentEvents, incoming, a.type, dateContext))
       const naming = groundedTarget(targetId, pool, own, discussedEventIds, dateContext) ? own : scope
       if (!groundedBulkDeletion && (!planning || a.type === 'delete_event') && !groundedTarget(targetId, pool, naming, discussedEventIds, dateContext)
         && !recent && !referencedCorrection && !undoing && !(incoming.length === 1 && (correctsLastDay(a, userMessage, events, discussedEventIds, dateContext)
@@ -1962,7 +1964,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
           && !/\b(?:empi\w*|part\w*|desde)\b/.test(norm(own)) ? to12h(a.time) : null
         if (ending) a = { ...a, time: null, durationMinutes: 0, dateISO: a.dateISO === original.date ? null : a.dateISO }
         // «Alárgala media hora» le suma a lo que ya dura; la IA a veces mandaba solo la media hora.
-        const change = planning || undoing || starts === null || a.time && clockMinutes(a.time) !== starts ? null : lengthChange(own)
+        const change = planning || undoing || starts === null || a.time && clockMinutes(a.time) !== starts ? null : lengthChange(answered && original.endTime && !/^\W*(?:en|dentro)\b/.test(norm(own)) && (answering.longer || /\b(?:mas|extra)\W*$/.test(norm(own))) ? `alarga ${own}` : own)
         const ends = clockMinutes(original.endTime || String(original.time || '').split(/\s+-\s+/)[1]), lasts = ends > starts ? ends - starts : 60
         if (change !== null && lasts + change > 0) a = { ...a, time: null, durationMinutes: lasts + change }
         // «Hazla de 2 horas» cambia cuánto dura, no cuándo empieza.
@@ -1983,7 +1985,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         // «Que sea todos los días»: algo que estaba una sola vez empieza a repetirse.
         const starts2 = forever && !planning && !undoing && !rule && !original.repeats ? recurrenceFor(norm(own).replace(ofThose, ' '), { ...a, dateISO: original.date, time: a.time || startOf24(original) }) : null
         const reaches = rule?.reaches || !!starts2
-        if (!planning && !undoing && !asks(hasExplicitEditIntent) && !reaches && !restated && !requestedReminder && !newLength && !borrowed && shift === null && doubt('missing_edit_intent')) continue
+        if (!planning && !undoing && !asks(hasExplicitEditIntent) && !reaches && !restated && !requestedReminder && !newLength && !borrowed && !answered && shift === null && doubt('missing_edit_intent')) continue
         const updates = {}
         if (renamed) updates.title = renamed
         if (a.time) updates.time = to12h(a.time)
@@ -2193,17 +2195,17 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         reject('invalid_title'); continue
       }
       const evidence = pending || revised ? `${scope}\n${pendingProposalSchedules(pending, events).map(event => event.title).join('\n')}\n${revised ? pendingReview.actionLabels.join('\n') : ''}`
-        : planning && a.type !== 'create_task' ? `${scope}\n${tasks.map(task => task.label).join('\n')}\n${advice?.thread || ''}${loan ? `\n${loan.whole}` : ''}` : advice ? `${scope}\n${advice.thread}` : scope
+        : planning && a.type !== 'create_task' ? `${scope}\n${tasks.map(task => task.label).join('\n')}\n${advice?.thread || ''}${loan ? `\n${loan.whole}` : ''}` : advice ? `${scope}\n${advice.thread}` : answering ? `${scope}\n${answering.evidence}` : scope
       if (!planning && !advice && !pending && scope === userMessage && onlyAsks(userMessage) && doubt('unrequested_creation')) continue
       // «Me cambio de casa el 30» y el plan dice «Mudanza»: en un plan largo que casi entero sale de sus palabras, ese
       // paso también. Va como propuesta: la persona lo ve antes de guardarlo.
       const named = action => groundedNewTitle(action.title, evidence, [])
       const step = planning && incoming.length >= 5 && incoming.filter(named).length * 4 >= incoming.length * 3
-      if (((!planning && (informational(scope) || conversational(scope))) || !step && !groundedNewTitle(a.title, evidence, planning ? [] : memories) && !sameRoot(a.title, own) && !wakesUp(a, scopeNorm) && !a.early) && doubt('unrequested_creation')) continue
+      if (((!planning && !answering?.creates && (informational(scope) || conversational(scope))) || !step && !groundedNewTitle(a.title, evidence, planning ? [] : memories) && !sameRoot(a.title, own) && !wakesUp(a, scopeNorm) && !a.early) && doubt('unrequested_creation')) continue
       if (a.type === 'create_task') {
         // Ya está entre sus pendientes ese día: no va dos veces.
         if (listed) { saved ||= listed; repeated++; continue }
-        if (!bigPlan && (informational(scope) || conversational(scope)) && doubt('unrequested_creation')) continue
+        if (!bigPlan && !answering?.creates && (informational(scope) || conversational(scope)) && doubt('unrequested_creation')) continue
         // A task would silently discard an explicit departure time. Ask the
         // reserved recovery model to interpret it; never fabricate an event.
         if (relative && doubt('timed_departure_as_task')) continue
@@ -2211,7 +2213,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         const everyTime = forever && !planning ? recurrenceFor(own, { ...a, dateISO: a.dateISO || dateContext?.todayISO }) : null
         if (everyTime) { reject('reminder_needs_time'); guardQuestion = `¿A qué hora te lo recuerdo ${everyTime.said}?`; continue }
         const datedFact = !!a.dateISO && !/[?¿]/.test(own) && mentionsDay(own)
-        if (!advice && !datedFact && !createIntent(scope) && !justNames(scope, incoming) && doubt('missing_create_intent')) continue
+        if (!advice && !datedFact && !answering?.creates && !createIntent(scope) && !justNames(scope, incoming) && doubt('missing_create_intent')) continue
         if (a.time && doubt('task_with_invented_time')) continue
         const reminderScope = incoming.length === 1 ? scopeNorm : source
         // «Hoy me avisaron que tengo que renovar la licencia» no pide un aviso.

@@ -25,7 +25,7 @@ import { sessionNote } from './sessionAsk.js'
 import { nearestOnly, repeatNote } from './repeats.js'
 import { placeNote } from './placeAsk.js'
 import { asksLate, lateForOneNote, lateNote } from './lateAsk.js'
-import { endsAt, keepsPromise, nowNote } from './nowAsk.js'
+import { acceptedAlert, answeredAlert, endsAt, keepsPromise, nowNote } from './nowAsk.js'
 import { arrivalNote } from './arrival.js'
 import { choresNote } from './choresAsk.js'
 import { guideNote } from './guideAsk.js'
@@ -256,7 +256,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
   const started = Date.now()
   if (!paidAICallsEnabled() || !process.env.OPENAI_API_KEY?.trim()) return unavailable(requestId)
   const dateContext = buildDateContext(received.clientNow, received.clientTimezone)
-  const settled = { ...received, history: settleOldDays(received.history, dateContext) }
+  const settled = { ...received, history: settleOldDays([...received.history, ...acceptedAlert(received)], dateContext) }
   const body = { ...settled, ...relevantDiscussed(settled, dateContext) }
   // Al contestar una pregunta de Focus, la actividad de la que hablaba cuenta como conversada.
   body.followUp = body.pendingProposal || body.pendingReview ? null : followUpSubject(body, dateContext)
@@ -369,11 +369,12 @@ export async function executeNovaRequest({ admin, userId, requestId, body: recei
         const added = payload.actions.filter(action => !waiting.has(normalize(action.title)) || !/^create_/.test(action.type))
         if (added.length) payload = { ...payload, actions: added }
       }
-      if (!body.pendingProposal && !body.pendingReview && !route.building) payload = keepsPromise(payload, body.message, body, dateContext, splitConversation(body.history, body.clientNow).live)
+      const turns = body.pendingProposal || body.pendingReview || route.building ? null : splitConversation(body.history, body.clientNow).live
+      if (turns) payload = keepsPromise(payload, body.message, body, dateContext, turns)
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, errands: body.errands, tellsAlerts: alertsTold(body), endsAt: endsAt(body.message, body, dateContext), ...(body.connected ? { connected: body.connected } : {}) }
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, errands: body.errands, tellsAlerts: alertsTold(body), endsAt: endsAt(body.message, body, dateContext), answering: turns && answeredAlert(body.message, body, dateContext, turns), ...(body.connected ? { connected: body.connected } : {}) }
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
       // muestra como propuesta, y nada se guarda sin que la persona la acepte.

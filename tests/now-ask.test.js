@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { sanitizeAlerts } from '../api/_lib/alertsAsk.js'
 import { buildDateContext } from '../api/_lib/dateContext.js'
-import { aroundNow, endsAt, nowNote } from '../api/_lib/nowAsk.js'
+import { acceptedAlert, aroundNow, endsAt, nowNote } from '../api/_lib/nowAsk.js'
 import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { NOW, ask, days, events } from './helpers/novaPerfect.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
@@ -63,6 +63,41 @@ test('el aviso que manda la app se revisa, y uno viejo no cuenta', () => {
   assert.equal(last({ text: `Recuerda\n${'a'.repeat(900)}` }).text.length, 320)
   for (const bad of [last({}, 121), last({}, -5), last({ text: ' ' }), last({ title: null }), last({ at: 'ayer' }), sanitizeAlerts({ clientNow: NOW, alerts: { on: true } }).last, sanitizeAlerts({}).last]) assert.equal(bad, null)
 })
+test('la hora a la que lo mueve la busca el servidor: libre, y nunca una que ya pasó', () => {
+  const gym = { id: 'gym', title: 'Gimnasio', date: days.hoy, time: '10:30 AM', endTime: '11:30 AM' }, at = (extra = []) => note('no alcanzo', { events: [gym, ...extra] }).match(/muévelo con edit_event (.*?), que tiene libre/)?.[1]
+  assert.equal(at(), 'a las 11:30 de hoy')
+  assert.equal(at([{ id: 'a', title: 'Almuerzo', date: days.hoy, time: '12:00 PM', endTime: '1:30 PM' }]), 'a las 13:30 de hoy')
+  assert.equal(at([{ id: 'a', title: 'Trabajo', date: days.hoy, time: '11:00 AM', endTime: '9:30 PM' }]), `a mañana ${days.mañana} a las 10:30`)
+  // Empezó a las 9:00 y son las 10:09: una hora después de empezar ya pasó.
+  assert.match(note('no alcancé', { events: [{ ...gym, time: '9:00 AM', endTime: '10:00 AM' }] }), /a las 11:00 de hoy, que tiene libre/)
+})
+test('mueve, alarga o crea según lo que ofrecía, sin pedirle que lo nombre', async () => {
+  const work = { id: 'informe', title: 'Trabajar en el informe', date: days.hoy, time: '9:00 AM', endTime: '10:05 AM' }, longer = alert(work, 'Si te queda corto, dime cuánto más y lo alargo.')
+  const edit = (message, extra) => wirePlan([wireAction({ type: 'edit_event', targetEventId: 'informe', title: '', sourceText: message, ...extra })])
+  // Lo que se suma lo cuenta el servidor, aunque la IA mande otra duración.
+  for (const [message, end] of [['media hora', '10:35 AM'], ['una hora más', '11:05 AM']]) assert.equal((await ask(message, edit(message, { durationMinutes: 30 }), { events: [work], ...longer })).actions[0].updates.endTime, end, message)
+  // «En una hora más» es cuándo, no cuánto dura.
+  const moved = await ask('en una hora más', edit('en una hora más', { time: '11:00' }), { events: [work], ...alert(work, 'Si hoy no se puede, dime y lo muevo.') })
+  assert.deepEqual([moved.actions[0].updates.time, moved.actions[0].updates.endTime], ['11:00 AM', undefined])
+  const dentist = { id: 'muela', title: 'Dentista', date: days.hoy, time: '9:00 AM', endTime: '10:00 AM' }
+  const back = await ask('hay que volver el 15 a las 10', wirePlan([wireAction({ type: 'create_event', title: 'Dentista', dateISO: '2027-01-15', time: '10:00', sourceText: 'hay que volver el 15 a las 10' })]), { events: [dentist], ...alert(dentist, 'Si hay que volver, dime cuándo y lo agendo.') })
+  assert.deepEqual(back.actions.map(action => [action.type, action.event.date]), [['add_event', '2027-01-15']])
+  // A la siesta no se la cambia de hora: a las 6 suena.
+  const nap = { id: 'siesta', title: 'Siesta', date: days.hoy, time: '10:05 AM' }
+  const up = await ask('a las 6', edit('a las 6', { targetEventId: 'siesta', dateISO: days.hoy, time: '18:00' }), { events: [nap], ...alert(nap, 'Dime a qué hora y te despierto.') })
+  assert.equal(up.actions.length, 0)
+})
+test('un «sí» acepta lo que ofreció el aviso, como si lo hubiera ofrecido en la conversación', () => {
+  const pass = { id: 'p', title: 'Renovar el pasaporte', date: days.hoy, time: '10:05 AM' }, said = (message, text, history = []) => acceptedAlert({ ...body({ message, events: [pass], ...alert(pass, text) }), history })
+  assert.deepEqual(said('sí', 'Recuerda que tienes que renovar el pasaporte. Si quieres, averiguo qué papeles piden.'),
+    [{ role: 'assistant', content: 'Renovar el pasaporte. ¿Quieres que averigüe qué papeles piden?', at: NOW - 240_000 }])
+  assert.equal(said('dale', 'Es hora. Si quieres, te ayudo a prepararla.')[0].content, 'Renovar el pasaporte. ¿Quieres que te ayude a prepararla?')
+  // Si no dice que sí, no ofrecía nada o ya siguieron conversando, no.
+  assert.deepEqual([said('no', 'Si quieres, averiguo qué papeles piden.'), said('sí', 'Lleva tu documento.'), said('sí', 'Si quieres, averiguo qué papeles piden.', [{ role: 'assistant', content: '¿A las 5?', at: NOW - 60_000 }])], [[], [], []])
+  // «Sí» a «dime y lo muevo» lo mueve; a un aviso que no ofrecía nada, sigue sin decir nada.
+  assert.match(note('sí', { events: [bank], ...alert(bank, 'Si hoy no se puede, dime y lo muevo.') }), /cumple ahora lo que ofreciste/)
+  assert.equal(note('sí', { events: [bank], ...alert(bank, 'Unos minutos y queda conversado.') }), '')
+})
 test('la lista que ofreció va escrita, y avisar a la hora no cambia lo que ya estaba', async () => {
   const bag = { id: 'maleta', title: 'Hacer la maleta', date: days.hoy, time: '10:05 AM' }, list = 'Para tres días en Valdivia lleva ropa abrigada, un impermeable, zapatos cómodos, cargadores y documentos. ¿La guardo?'
   const told = await ask('voy a Valdivia tres días', wirePlan([wireAction({ type: 'create_task', title: list.slice(0, 110), sourceText: 'voy a Valdivia tres días' }),
@@ -75,16 +110,16 @@ test('la lista que ofreció va escrita, y avisar a la hora no cambia lo que ya e
   assert.deepEqual([...ready.actions, ...ready.proposed_actions].map(action => action.event?.title), ['Sacar la ropa'])
   assert.doesNotMatch(ready.reply, /no lo encontré/)
 })
-test('«50 minutos» se guarda a la hora en que termina, y «no contestan» lo pasa a más tarde: se revisa antes', async () => {
+test('«50 minutos» se guarda a la hora en que termina, y «no contestan» lo pasa a más tarde', async () => {
   const wash = { id: 'ropa', title: 'Poner la lavadora', date: days.hoy, time: '10:05 AM', reminder: true }
   const offer = alert(wash, 'Recuerda que tienes que poner la lavadora. Dime cuánto demora y te aviso cuando esté lista.')
   assert.equal(endsAt('50 minutos', body({ events: [wash], ...offer }), when), '10:59')
   assert.equal(endsAt('50 minutos', body({ events: [wash] }), when), null)
   const ready = await ask('50 minutos', wirePlan([wireAction({ type: 'create_reminder', title: 'Sacar la ropa', dateISO: days.hoy, time: '10:59', sourceText: '50 minutos' })]), { events: [wash], ...offer })
-  assert.deepEqual(ready.proposed_actions.map(action => [action.event.title, action.event.time]), [['Sacar la ropa', '10:59 AM']])
+  assert.deepEqual(ready.actions.map(action => [action.event.title, action.event.time]), [['Sacar la ropa', '10:59 AM']])
   // Otra hora que nadie dijo no pasa.
   const invented = await ask('50 minutos', wirePlan([wireAction({ type: 'create_reminder', title: 'Sacar la ropa', dateISO: days.hoy, time: '13:30', sourceText: '50 minutos' })]), { events: [wash], ...offer })
   assert.equal([...invented.actions, ...invented.proposed_actions].length, 0)
   const later = await ask('no contestan', wirePlan([wireAction({ type: 'edit_event', targetEventId: 'banco', time: '11:00', sourceText: 'no contestan' })]), { events: [bank], ...alert(bank, 'Si no contestan, dime y te lo recuerdo más tarde.') })
-  assert.deepEqual(later.proposed_actions.map(action => [action.type, action.id, action.updates.time]), [['edit_event', 'banco', '11:00 AM']])
+  assert.deepEqual(later.actions.map(action => [action.type, action.id, action.updates.time]), [['edit_event', 'banco', '11:00 AM']])
 })

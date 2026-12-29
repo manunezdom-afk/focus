@@ -1,7 +1,9 @@
 // «No contestan», «no alcanzo», «se alargó media hora», «es el martes a las 4»: en el momento de una actividad se escribe sin
 // nombrarla, muchas veces contestándole al aviso que acaba de sonar. La IA veía la agenda, pero no qué estaba pasando, y
 // preguntaba de qué se trataba. Aquí se le dice, justo antes del mensaje y solo si es corto y la charla no venía de otra cosa.
+import { saysYes } from './offerAsk.js'
 import { lengthsSaid } from './sessionAsk.js'
+import { addCivilDays } from './dateContext.js'
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const at = value => {
   const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i)
@@ -15,6 +17,9 @@ const BEFORE = 45, AFTER = 90
 const LONGEST = 70
 /** Un saludo o un «gracias» no habla de nada. */
 const SMALL_TALK = /^\W*(?:hola|holi|hey|buen[oa]s?(?: (?:dias?|tardes?|noches?))?|gracias|muchas gracias|vale|ok(?:ay)?|ya|listo|perfecto|genial|chao|adios|jaj\w*|si|no|que tal|como estas)\W*$/
+
+/** Un aviso que termina ofreciendo algo. */
+const OFFERS = /\b(?:si quieres|dime|dimel[oa]|te propongo|te ayudo)\b/
 
 /** Lo de hoy que está pasando, acaba de pasar o empieza enseguida; lo más cercano primero, y no más de dos. */
 export function aroundNow(body, dateContext) {
@@ -39,16 +44,30 @@ function isTalking(live, clientNow, near, now, heard) {
 
 export function nowNote(message, body, dateContext, live = []) {
   const text = norm(message).trim()
-  if (!text || text.length > LONGEST || SMALL_TALK.test(text)) return ''
-  const heard = body.alerts?.last || null, near = aroundNow(body, dateContext).filter(item => !heard || item.id === heard.id), now = at(dateContext.currentTime24)
+  const heard = body.alerts?.last || null
+  // «Sí» a «Si quieres, te ayudo a prepararla» sí dice algo.
+  if (!text || text.length > LONGEST || SMALL_TALK.test(text) && !(heard && OFFERS.test(norm(heard.text)) && saysYes(message))) return ''
+  const near = aroundNow(body, dateContext).filter(item => !heard || item.id === heard.id), now = at(dateContext.currentTime24)
   if (!heard && !near.length || isTalking(live, body.clientNow, near, now, heard)) return ''
   const when = item => item.isOn ? `empezó a las ${clock(item.start)} y termina a las ${clock(item.end)}`
     : item.ago < 0 ? `empieza a las ${clock(item.start)}, en ${-item.ago} min` : item.end ? `terminó a las ${clock(item.end)}, hace ${item.ago} min` : `era a las ${clock(item.start)}, hace ${item.ago} min`
   const rows = near.map(item => `«${item.title}» (${item.isTask ? 'tarea, ' : ''}id=${item.id}; ${when(item)})`).join('; ')
   return (heard ? ` Hace ${heard.minutesAgo} min le sonó este aviso tuyo de «${heard.title}»: «${heard.text}».${rows ? ` En su agenda: ${rows}.` : ''} Si su mensaje no dice de qué habla, te está contestando a ese aviso: cumple ahora lo que ofreciste ahí, sin preguntar a qué se refiere.`
     : ` Ahora mismo en su agenda: ${rows}. Focus se lo acaba de avisar. Si su mensaje no dice de qué habla, habla de eso: entiéndelo así y no le preguntes a qué se refiere${near.length > 1 ? '; si puede ser de cualquiera de las dos, pregunta de cuál nombrándolas' : ''}.`)
-    + ' Si no puede, no alcanza o no le contestan, elige tú otra hora de hoy que tenga libre (si ya es de noche, mañana) y muévelo con edit_event, diciendo a qué hora quedó. Si no va a ir o se canceló, actions=[] y pregúntale si lo quitas o lo pasas a otro día. Si dice cuánto se alargó, cambia su término. Si da el día y la hora de lo que sigue (volver, la próxima dosis, la hora que pidió), crea una actividad nueva con el nombre de lo que es («Oculista», no «Volver» ni «Pedir hora»). Si nombra algo que falta o que quedó pendiente, anótalo con create_task; si dice que no quedó nada, no anotes nada. Si pide ideas o preguntas, dáselas ya sobre eso. Si se trabó o pide ayuda, haz tú una parte (escribe el comienzo) o pregúntale lo que te falta para hacerla; no le digas cómo hacerlo. Si solo cuenta algo («fue larga», «estuvo buena»), actions=[] y contesta a eso en una frase, sin consejos ni mencionar la agenda.'
+    + ` Si no puede, no alcanza o no le contestan, muévelo con edit_event ${free(near, body, dateContext)}, y dile a qué hora quedó.` + ' Si no va a ir o se canceló, actions=[] y pregúntale si lo quitas o lo pasas a otro día. Si dice cuánto se alargó, cambia su término. Si da el día y la hora de lo que sigue (volver, la próxima dosis, la hora que pidió), crea una actividad nueva con el nombre de lo que es («Oculista», no «Volver» ni «Pedir hora»). Si nombra algo que falta o que quedó pendiente, anótalo con create_task; si dice que no quedó nada, no anotes nada. Si pide ideas o preguntas, dáselas ya sobre eso. Si se trabó o pide ayuda, haz tú una parte (escribe el comienzo) o pregúntale lo que te falta para hacerla; no le digas cómo hacerlo. Si solo cuenta algo («fue larga», «estuvo buena»), actions=[] y contesta a eso en una frase, sin consejos ni mencionar la agenda.'
     + (heard || near[0] ? booking((near[0] || heard).title) : '') + promised(heard, endsAt(message, body, dateContext))
+}
+
+/** A qué hora moverlo. La IA elegía una que ya había pasado, o encima de otra cosa. */
+function free(near, body, dateContext) {
+  const [item] = near, now = at(dateContext.currentTime24), length = item?.end ? item.end - item.start : 30
+  if (near.length !== 1) return 'a otra hora de hoy que tenga libre (si ya es de noche, mañana)'
+  const fits = (day, start) => (body.events || []).filter(event => event.id !== item.id && event.date === day && at(event.time) !== null)
+    .every(event => start >= Math.max(at(event.endTime) ?? 0, at(event.time) + 30) || start + length <= at(event.time))
+  for (let start = Math.ceil(Math.max(now + 40, item.start + 60) / 30) * 30; start + length <= 1320 && start <= 1230; start += 30) if (fits(dateContext.todayISO, start)) return `a las ${clock(start)} de hoy, que tiene libre`
+  const tomorrow = addCivilDays(dateContext.todayISO, 1)
+  for (let start = item.start; start + length <= 1320; start += 30) if (fits(tomorrow, start)) return `a mañana ${tomorrow} a las ${clock(start)}, que tiene libre`
+  return 'a la hora libre más cercana de mañana'
 }
 
 /** «Pedir hora al oculista» no es ir al oculista: «es el martes a las 4» habla de la cita, no de cuándo pedirla. */
@@ -62,10 +81,27 @@ function promised(heard, ends) {
   return ends ? ` Termina a las ${ends}: crea un recordatorio nuevo con create_reminder a esa hora («Sacar la ropa»), y lo que ya tiene no se mueve.` : ''
 }
 
+/** El aviso al que contesta, si lo que escribió va con él; y si lo que ofrecía se cumple moviendo eso (`id`), alargándolo o creando algo nuevo. */
+export function answeredAlert(message, body, dateContext, live = []) {
+  const heard = body.alerts?.last
+  if (!heard || !nowNote(message, body, dateContext, live)) return null
+  const offer = norm(heard.text), rings = /te despierto|pongo la alarma|te aviso cuando/.test(offer)
+  return { heard, id: rings ? null : heard.id, longer: /\blo alargo\b/.test(offer), creates: rings || /\b(?:agendo|anoto|pongo fecha|armo la lista)\b/.test(offer), evidence: `${heard.title}\n${heard.text}${rings ? '\nDespertar\nSacar la ropa' : ''}` }
+}
+
+/** «Sí» a «Si quieres, te ayudo a prepararla»: el aviso es lo último que dijo Focus, y se cumple como un ofrecimiento hecho en la conversación (`offerAsk.js`). */
+const ASKED = [['te ayudo a', 'te ayude a'], ['te hago', 'te haga'], ['te preparo', 'te prepare'], ['averiguo', 'averigüe'], ['practicamos', 'practiquemos']]
+export function acceptedAlert(body) {
+  const heard = body.alerts?.last, offer = /Si quieres, ([^.]+)\.$/.exec(heard?.text || '')?.[1]
+  const last = body.history?.at(-1), said = body.clientNow - (heard?.minutesAgo || 0) * 60_000, change = ASKED.find(([told]) => offer?.startsWith(told))
+  if (!change || !saysYes(body.message) || last && !(last.at < said)) return []
+  return [{ role: 'assistant', content: `${heard.title}. ¿Quieres que ${offer.replace(...change)}?`, at: said }]
+}
+
 /** Lo que ofreció el aviso manda: la lista va escrita, no como una tarea de 160 letras; y «50 minutos» no alarga la lavadora además de avisar. */
 export function keepsPromise(payload, message, body, dateContext, live = []) {
-  const heard = body.alerts?.last, actions = payload?.actions || []
-  if (!heard || !actions.length || !nowNote(message, body, dateContext, live)) return payload
+  const heard = answeredAlert(message, body, dateContext, live)?.heard, actions = payload?.actions || []
+  if (!heard || !actions.length) return payload
   const offer = norm(heard.text)
   if (/a donde vas y te armo la lista/.test(offer) && String(payload.userConfirmationText || '').length > 60 && actions.every(action => ['create_task', 'save_memory'].includes(action.type) || action.type === 'edit_event' && action.targetEventId === heard.id)) return { ...payload, mode: 'chat_only', actions: [] }
   if (/te despierto|pongo la alarma|te aviso cuando/.test(offer) && actions.some(action => /^create_/.test(action.type))) return { ...payload, actions: actions.filter(action => action.targetEventId !== heard.id) }
