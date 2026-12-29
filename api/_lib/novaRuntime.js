@@ -25,7 +25,7 @@ import { sessionNote } from './sessionAsk.js'
 import { nearestOnly, repeatNote } from './repeats.js'
 import { placeNote } from './placeAsk.js'
 import { asksLate, lateForOneNote, lateNote } from './lateAsk.js'
-import { acceptedAlert, answeredAlert, endsAt, keepsPromise, nowNote } from './nowAsk.js'
+import { acceptedAlert, answeredAlert, endsAt, keepsPromise, lapsedNote, nowNote } from './nowAsk.js'
 import { arrivalNote } from './arrival.js'
 import { choresNote } from './choresAsk.js'
 import { guideNote } from './guideAsk.js'
@@ -187,7 +187,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (route.complex ? NOVA_COMPLEX : '')
       + (isLate ? lateNote(body.message, live) : photo || building || body.pendingProposal || body.pendingReview ? '' : lateForOneNote(body.message) + arrivalNote(body.message) + (planningNow || knowing ? '' : choresNote(body.message)))
       + (photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : guideNote(body.message, body.iosBuild) + alertsNote(body.message, body, dateContext)
-        + (following || acceptedAdvice(body.message, live) ? '' : offerNote(body.message, live) || nowNote(body.message, body, dateContext, live)))
+        + (lapsedNote(body.message, body, dateContext, live) || (following || acceptedAdvice(body.message, live) ? '' : offerNote(body.message, live) || nowNote(body.message, body, dateContext, live))))
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE : '')

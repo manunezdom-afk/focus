@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { sanitizeAlerts } from '../api/_lib/alertsAsk.js'
 import { buildDateContext } from '../api/_lib/dateContext.js'
-import { acceptedAlert, aroundNow, endsAt, nowNote } from '../api/_lib/nowAsk.js'
+import { acceptedAlert, aroundNow, endsAt, lapsedNote, lapsedOffer, nowNote } from '../api/_lib/nowAsk.js'
 import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { NOW, ask, days, events } from './helpers/novaPerfect.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
@@ -145,4 +145,24 @@ test('«50 minutos» se guarda a la hora en que termina, y «no contestan» lo p
   assert.equal([...invented.actions, ...invented.proposed_actions].length, 0)
   const later = await ask('no contestan', wirePlan([wireAction({ type: 'edit_event', targetEventId: 'banco', time: '11:00', sourceText: 'no contestan' })]), { events: [bank], ...alert(bank, 'Si no contestan, dime y te lo recuerdo más tarde.') })
   assert.deepEqual(later.actions.map(action => [action.type, action.id, action.updates.time]), [['edit_event', 'banco', '11:00 AM']])
+})
+test('dice que sí cuando la hora ofrecida ya pasó: se le pregunta por otra, y no queda a las 9:30 de la noche', async () => {
+  const wrote = (content, minutes = 60) => [{ role: 'assistant', content, at: NOW - minutes * 60_000 }], start = (message, text, minutes) => lapsedOffer(message, wrote(text, minutes), when)?.start ?? null
+  const PLANTS = 'Tienes pendiente regar las plantas. ¿Te lo agendo hoy a las 9:30?'
+  for (const text of [PLANTS, 'El jueves entregas la maqueta. Hay un hueco hoy a las 09:30 para avanzarla, ¿te lo agendo?', 'Hoy a las 9:30 puedo dejarte un rato para leer. ¿Te lo agendo?', 'Hay un hueco de 9:30 a 11:00. ¿Te lo reservo?']) assert.equal(start('Sí, hazlo', text), 570, text)
+  // La de ayer también pasó, aunque a esa hora hoy falte.
+  assert.equal(start('sí', 'Hay un hueco a las 19:30. ¿Te lo agendo?', 16 * 60), 1170)
+  for (const [message, text] of [['sí', PLANTS.replace('9:30', '19:30')], ['sí', 'Tienes libre el jueves a las 9:30 para nadar. ¿Te lo agendo?'], ['sí', 'El sábado hay feria del libro, de 9:00 a 20:00. ¿Te la agendo?'],
+    ['sí, a las 6', PLANTS], ['no', PLANTS], ['mejor mañana', PLANTS], ['sí', 'Hoy jugaste a las 9:30. ¿Te agendo el próximo?'], ['sí', 'Tu clase es hoy a las 9:30. ¿Te agendo otra el jueves?'], ['sí', '¿Te armo una lista de lo que faltaba para las 9:30?']]) assert.equal(start(message, text), null, `${message} ← ${text}`)
+  assert.match(lapsedNote('sí', body(), when, wrote(PLANTS)), /esa hora ya pasó.*propónselo a las 11:00 de hoy, que tiene libre, con mode=proposal/)
+  assert.equal(lapsedNote('sí', body(), when, wrote(PLANTS.replace('9:30', '19:30'))), '')
+  // Aunque la IA diga que ya quedó, es una pregunta: nada se guarda sin que la conteste.
+  const water = (dateISO, time) => wirePlan([wireAction({ type: 'create_event', title: 'Regar las plantas', dateISO, time, sourceText: 'Sí, hazlo' })], { userConfirmationText: 'Quedó agendado.' })
+  const later = await ask('Sí, hazlo', water(days.hoy, '11:00'), { history: wrote(PLANTS) })
+  assert.deepEqual([later.mode, later.actions.length, later.proposed_actions[0].event.time, later.follow_up_question], ['proposal', 0, '11:00 AM', 'Esa hora ya pasó. ¿Te lo dejo hoy a las 11:00?'])
+  const next = await ask('Sí, hazlo', water(days.mañana, '09:30'), { history: wrote(PLANTS) })
+  assert.deepEqual([next.mode, next.actions.length, next.follow_up_question], ['proposal', 0, 'Esa hora ya pasó. ¿Te lo dejo mañana a las 09:30?'])
+  // A tiempo, se agenda tal como lo ofreció.
+  const soon = await ask('Sí, hazlo', water(days.hoy, '19:30'), { history: wrote(PLANTS.replace('9:30', '19:30')) })
+  assert.deepEqual([soon.mode, soon.actions[0]?.event.time], ['chat_with_action', '7:30 PM'])
 })

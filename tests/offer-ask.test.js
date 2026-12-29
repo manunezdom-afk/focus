@@ -17,7 +17,8 @@ test('a yes is a yes, and «ya no» or «bueno, después» are not', () => {
 })
 
 test('what Focus offered is delivered when the person says yes, without asking again', () => {
-  assert.match(offerNote('sí', wrote(PRACTICE)), /entrégalo AHORA, completo/)
+  assert.match(offerNote('sí', wrote(PRACTICE)), /entrégalo AHORA, completo.*sin consejos ni recomendaciones aparte/)
+  assert.match(offerNote('Sí, hazlo', wrote(PRACTICE)), /entrégalo AHORA/)
   assert.match(offerNote('bueno', wrote('El viernes lo tienes libre. ¿Te ayudo a organizar una ida a Isla Negra?')), /propón ese día con horas/)
   // Lo que se busca en internet va como encargo; lo que se agenda, avisa o anota lo guarda la app; y sin un sí no hay nada que entregar.
   for (const [said, offer] of [['sí', RACES], ['sí', 'Hay un hueco hoy a las 11:30, ¿te lo agendo?'], ['sí', '¿Te aviso media hora antes?'], ['sí', '¿Te busco un hueco libre para el gimnasio?'],

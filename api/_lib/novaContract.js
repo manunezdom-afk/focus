@@ -2520,7 +2520,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     : lentNote ? lentNote
     // Lo que se repite no tiene una lista de fechas: nombrar cinco parecía que eran solo esas.
     : forever && actions.some(action => action.scope === 'series' || action.recurrence) && (said.match(/\b(?:lunes|martes|miércoles|jueves|viernes|sábado|domingo) \d{1,2}\b/gi) || []).length > 1 ? null
-    : nextDay && actions.length === 1 ? nextDay
+    // Una propuesta todavía no quedó en ninguna parte; y si ya pregunta por la hora nueva, basta con eso.
+    : nextDay && actions.length === 1 && !(proposed && /\?$/.test(said)) ? proposed ? nextDay.replace(/^Quedó para mañana porque (.+)\.$/, 'Es para mañana: $1.') : nextDay
     : said && !leaksInstructions(said) && !repeatsMemory(said, actions) && !contradictsPlan(said, actions) ? said
     : lentFrom.size && actions.length && !planning ? takenFrom(lentFrom) : null
   // Guardó y se quedó callada, o contestó sin preguntar: la charla sigue con lo que falta saber.

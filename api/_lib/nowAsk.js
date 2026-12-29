@@ -3,7 +3,10 @@
 // preguntaba de qué se trataba. Aquí se le dice, justo antes del mensaje y solo si es corto y la charla no venía de otra cosa.
 import { saysYes } from './offerAsk.js'
 import { lengthsSaid } from './sessionAsk.js'
-import { addCivilDays } from './dateContext.js'
+import { addCivilDays, buildDateContext } from './dateContext.js'
+import { daysSaid } from './birthdays.js'
+import { dayLabel } from './novaAdvice.js'
+import { clockMentions } from './novaCaptureEvidence.js'
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const at = value => {
   const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i)
@@ -73,6 +76,31 @@ function free(near, body, dateContext, isNew = false) {
   return 'a la hora libre más cercana de mañana'
 }
 
+/** «¿Te lo agendo hoy a las 11:30?», y dice que sí a las 17:05: la IA lo ponía a las 23:30. Lo que escribe Focus va en 24 horas. */
+const BOOKS = /\b(?:agend|program|reserv|guard|pong|anot|recuerd)\w*/, HOUR = '([01]?\\d|2[0-3]):([0-5]\\d)(?![\\d:])'
+export function lapsedOffer(message, history = [], dateContext) {
+  const last = history.at(-1), text = String(last?.content || '').replace(/\s+/g, ' ').trim(), asked = (text.match(/¿[^¿?]*\?/g) || []).at(-1)
+  if (last?.role !== 'assistant' || !asked || !text.endsWith(asked) || !BOOKS.test(norm(asked)) || !saysYes(message) || clockMentions(message).length) return null
+  // «de 11:00 a 20:00» parte a las 11:00.
+  const [hour] = [...text.matchAll(new RegExp(`(?<![\\d:])${HOUR}`, 'g'))].filter(found => !/\d a (?:las? )?$/.test(text.slice(0, found.index))).slice(-1)
+  if (!hour) return null
+  const today = dateContext.todayISO, start = Number(hour[1]) * 60 + Number(hour[2])
+  const from = Math.max(...['.', '?', '!', '…'].map(mark => text.lastIndexOf(mark, hour.index))) + 1, until = text.slice(hour.index).search(/[.?!…]/)
+  const sentence = text.slice(from, until < 0 ? undefined : hour.index + until)
+  // «Tu clase fue hoy a las 8:00. ¿Te agendo la próxima?»: esa hora no es la que ofrece.
+  if (/\b(?:fue|era|estuvo|termino|empezo|tuviste|jugaste|hiciste)\b/.test(norm(sentence))) return null
+  const named = [asked, sentence, text].map(part => daysSaid(part, today)).find(days => days.length) || []
+  const near = ({ day, month }) => [-1, 0, 1].map(years => `${Number(today.slice(0, 4)) + years}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`)
+    .sort((a, b) => Math.abs(Date.parse(a) - Date.parse(today)) - Math.abs(Date.parse(b) - Date.parse(today)))[0]
+  const days = named.length ? named.map(near) : [last.day || (Number.isFinite(last.at) ? buildDateContext(last.at, dateContext.tz).todayISO : today)]
+  return days.every(day => day < today || day === today && start <= at(dateContext.currentTime24)) ? { text: text.slice(-300), start } : null
+}
+export function lapsedNote(message, body, dateContext, history = []) {
+  const offer = lapsedOffer(message, history, dateContext)
+  if (!offer) return ''
+  return ` Acepta lo que TÚ le ofreciste («${offer.text}»), pero esa hora ya pasó. Si era un rato para algo suyo, propónselo ${free([{ start: offer.start }], body, dateContext, true)}, con mode=proposal y un solo create_event. Si era algo que pasa a esa hora, como un partido o una feria, actions=[] y dile que ya pasó.`
+}
+
 /** «Pedir hora al oculista» no es ir al oculista: «es el martes a las 4» habla de la cita, no de cuándo pedirla. */
 const booking = title => /^(?:pedir|sacar|tomar|reservar|agendar|conseguir|solicitar)\b/.test(norm(title)) ? ` «${title}» es conseguir algo: el día y la hora que diga son de lo que consiguió, que se crea aparte con create_event; «${title}» no se mueve.` : ''
 
@@ -107,6 +135,12 @@ export function acceptedAlert(body) {
 /** Lo que ofreció el aviso manda: la lista va escrita, no como una tarea de 160 letras; y «50 minutos» no alarga la lavadora además de avisar. */
 export function keepsPromise(payload, message, body, dateContext, live = []) {
   const heard = answeredAlert(message, body, dateContext, live)?.heard, actions = payload?.actions || []
+  // La hora que aceptó ya pasó: la nueva se pregunta. La IA a veces decía «quedó para mañana» sin haberlo guardado.
+  const [moved] = actions
+  if (actions.length === 1 && /^create_(?:event|reminder)$/.test(moved.type) && moved.time && lapsedOffer(message, live, dateContext)) {
+    const day = { [dateContext.todayISO]: 'hoy', [dateContext.tomorrow]: 'mañana' }[moved.dateISO] || `el ${dayLabel(moved.dateISO, {})}`
+    return { ...payload, mode: 'proposal', userConfirmationText: `Esa hora ya pasó. ¿Te lo dejo ${day} a las ${moved.time}?` }
+  }
   if (!heard || !actions.length) return payload
   const offer = norm(heard.text)
   if (/a donde vas y te armo la lista/.test(offer) && String(payload.userConfirmationText || '').length > 60 && actions.every(action => ['create_task', 'save_memory'].includes(action.type) || action.type === 'edit_event' && action.targetEventId === heard.id)) return { ...payload, mode: 'chat_only', actions: [] }
