@@ -128,7 +128,8 @@ function retimeOnly(lines, message) {
   const said = clockMentions(message), line = lines.length === 1 ? lines[0] : null, part = line?.updates || line?.event, was = minutesOf(part?.time)
   if (said.length !== 1 || was === null || was % 720 === said[0] % 720) return null
   const exact = minutesOf(explicitClockEvidence(message)), at = exact ?? [said[0] % 720, said[0] % 720 + 720].sort((a, b) => Math.abs(a - was) - Math.abs(b - was))[0]
-  const ends = minutesOf(part.endTime), changed = { ...part, time: clock12(at), ...(ends > was && at + ends - was < 1440 ? { endTime: clock12(at + ends - was) } : {}) }
+  // Conserva cuánto dura, también si termina al otro día.
+  const ends = minutesOf(part.endTime), changed = { ...part, time: clock12(at), ...(ends !== null && ends !== was ? { endTime: clock12((at + (ends - was + 1440) % 1440) % 1440) } : {}) }
   return [{ ...line, ...(line.updates ? { updates: changed } : { event: changed }) }]
 }
 /** La respuesta final: siempre una propuesta con lo que eligió, aunque la IA lo haya leído como aplicar o descartar todo. */

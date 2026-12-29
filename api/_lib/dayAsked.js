@@ -113,12 +113,14 @@ export function onDay(date, events = [], tasks = [], today = null) {
   return { events: [...there, ...later].sort((a, b) => (minutes(a.time) ?? 0) - (minutes(b.time) ?? 0)), tasks: tasks.filter(task => isOpen(task) && isDate(task.date) && (task.date === date || date === today && task.date < today)) }
 }
 const quoted = title => `«${String(title).slice(0, 60)}»`
-const at = event => `${minutes(event.time) === null ? '' : clock(minutes(event.time))}${minutes(event.endTime) === null ? '' : `–${clock(minutes(event.endTime))}`}`
+/** Cuándo termina, contado desde su día: de 22:00 a 4:00, a los 1.680 minutos. `null` si no se sabe. */
+const endOf = event => { const from = minutes(event.time), end = minutes(event.endTime); return from === null || end === null || end === from ? null : end > from ? end : end + 1440 }
+const at = event => `${minutes(event.time) === null ? '' : clock(minutes(event.time))}${minutes(event.endTime) === null ? '' : `–${clock(minutes(event.endTime))}${endOf(event) > 1440 ? ' del día siguiente' : ''}`}`
 const shown = event => `${at(event)} ${quoted(event.title)}`.trim()
 const lasts = total => total < 60 ? `${total} min` : `${Math.floor(total / 60)} h${total % 60 ? ` ${total % 60} min` : ''}`
 /** Cuánto hay entre una y otra: la IA restaba mal («terminan cuatro horas y media antes», y eran tres y media). */
 const gaps = list => list.filter(event => minutes(event.time) !== null).slice(0, 10).flatMap((event, index, all) => {
-  const next = all[index + 1], start = next && minutes(next.time), end = minutes(event.endTime)
+  const next = all[index + 1], start = next && minutes(next.time), end = endOf(event)
   if (!next) return []
   return end !== null && start < end ? [`${quoted(event.title)} y ${quoted(next.title)} se cruzan`] : [`de ${quoted(event.title)} (${end === null ? 'empieza' : 'termina'} ${clock(end ?? minutes(event.time))}) a ${quoted(next.title)} (${clock(start)}) hay ${lasts(start - (end ?? minutes(event.time)))}`]
 })
@@ -143,7 +145,9 @@ export function dayNote(message, { events = [], tasks = [], connected = null, hi
   const seen = span.dates.filter(date => date <= horizon), beyond = span.dates.length - seen.length, now = minutes(context.currentTime24) ?? 0
   const allDay = date => (connected?.items || []).filter(item => item?.date === date && /^(?:calendar|google)$/.test(item.source || '') && item.title).map(item => `${quoted(item.title)} (todo el día)`)
   const found = seen.map(date => ({ date, ...onDay(date, events, tasks, today) })), total = found.reduce((sum, day) => sum + day.events.length, 0), owed = found.reduce((sum, day) => sum + day.tasks.length, 0)
-  const isOver = (event, date) => date === today && minutes(event.time) !== null && (minutes(event.endTime) ?? minutes(event.time) + 15) <= now
+  const isOver = (event, date) => date === today && minutes(event.time) !== null && (endOf(event) ?? minutes(event.time) + 15) <= now
+  // Lo que empezó anoche y sigue: es de ayer, y está pasando ahora.
+  const still = events.filter(event => isOpen(event) && event.date === addCivilDays(today, -1) && endOf(event) > 1440 + now).map(event => `${quoted(event.title)}, desde anoche a las ${clock(minutes(event.time))} y hasta las ${clock(minutes(event.endTime))}`)
   const empty1 = [], parts = [], asksGaps = span.kind === 'days' && /\b(?:junt|choc|choq|cruz|topa|encima|entre|alcanz|rato|cuanto (?:tiempo|falta))/.test(norm(message))
   if (span.kind === 'month') {
     // En un mes, lo de siempre se dice una vez.
@@ -157,7 +161,7 @@ export function dayNote(message, { events = [], tasks = [], connected = null, hi
   } else for (const { date, events: list, tasks: owedThen } of found) {
     // En dos semanas, los días sin nada se dicen juntos, al final.
     if (seen.length > 8 && !list.length && !owedThen.length && !allDay(date).length) { empty1.push(named(date)); continue }
-    const over = list.filter(event => isOver(event, date)), left = [...allDay(date), ...list.filter(event => !over.includes(event)).map(shown)]
+    const over = list.filter(event => isOver(event, date)), left = [...allDay(date), ...(date === today ? still.map(text => `ahora mismo ${text}`) : []), ...list.filter(event => !over.includes(event)).map(shown)]
     parts.push(`${named(date)}: ${left.length ? cut(left, 14) : over.length ? 'ya no queda ninguna actividad' : 'ninguna actividad'}${over.length ? ` (ya pasó: ${cut(over.map(shown), 8)})` : ''}; ${owedThen.length ? `tareas: ${cut(owedThen.map(task => due(task, date)), 14)}` : 'ninguna tarea'}${asksGaps && gaps(list).length ? `; ${gaps(list).join(', ')}` : ''}`)
   }
   if (empty1.length) parts.push(`sin nada: ${empty1.join(', ')}`)

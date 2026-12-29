@@ -18,6 +18,7 @@
 //      explícita en el texto del usuario.
 //
 // Cambiar una duración de referencia = editar UNA línea acá.
+import { bareRanges } from './novaCaptureEvidence.js'
 
 /**
  * Tabla canónica: patrón (regex case-insensitive sobre el título o el
@@ -102,7 +103,8 @@ export function userMentionedExplicitDuration(text) {
     /\b\d{1,3}\s+(?:min|minutos?|horas?)\b/,
     /\b(?:un|una|dos|tres|cuatro|cinco|seis|siete|ocho|media)\s+(?:hora|horas|horitas?|min|minutos?)\b/,
   ]
-  return patterns.some(re => re.test(lower))
+  // «Clase 5 a 7», sin «de».
+  return patterns.some(re => re.test(lower)) || bareRanges(text).length > 0
 }
 
 /**

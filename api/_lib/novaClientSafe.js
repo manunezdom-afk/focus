@@ -54,13 +54,13 @@ function missingAlerts(event, message, alone) {
   if (alone && /\b(?:min\w*|h|hs|hrs?|horas?)\s+antes\b/.test(text)) return null
   return event.icon === 'alarm' || alone && /\b(?:recuerd|recorda|acuerd|acorda|avis|alarma|despiert|despert|olvid)/.test(text) ? [0] : [10, 0]
 }
-// La app no guarda un término al día siguiente: llega hasta las 23:59.
+// Hasta la build 121, y en la web, un término al día siguiente no se guarda: llega hasta las 23:59.
 const pastMidnight = (from, to) => from !== null && to !== null && to <= from
 const sameDayEnd = (from, endTime) => !pastMidnight(from, minutes(endTime)) ? endTime : from < 1439 ? '11:59 PM' : null
-function clientEvent(event, alertsFor, most) {
+function clientEvent(event, alertsFor, most, crosses) {
   const from = minutes(event.time)
   const alerts = alertsFor && from !== null && event.reminderOffsets == null ? alertsFor(event) : null
-  return { ...event, title: clientEventTitle(event.title, most), ...('endTime' in event ? { endTime: sameDayEnd(from, event.endTime) } : {}),
+  return { ...event, title: clientEventTitle(event.title, most), ...('endTime' in event ? { endTime: crosses ? event.endTime : sameDayEnd(from, event.endTime) } : {}),
     ...(alerts ? { reminderOffsets: alerts } : {}) }
 }
 /** Un cambio con un término de la madrugada: la app lo rechazaba entero. */
@@ -114,21 +114,21 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
   if (body.proposalDecision) return body
   const recap = body.mode === 'chat_only'
   const received = [...body.actions || [], ...body.proposed_actions || []]
-  const alone = received.filter(action => action.event).length === 1
+  const alone = received.filter(action => action.event).length === 1, crosses = iosBuild >= 122
   // «Dejar lista la opción vegetariana, marinar la carne y cortar las papas» perdía las papas: desde la 55 cabe entero.
   const most = iosBuild >= 55 ? 100 : 60
   const alertsFor = quietApp ? event => missingAlerts(event, message, alone) : null
   const startOf = action => minutes(action.event?.time ?? action.updates?.time ?? String(events.find(event => event?.id === action.id)?.time || '').split(/\s+-\s+/)[0])
   const actions = received.filter(action => action.type !== 'save_memory' || canRemember(action.memory, message)).map(action =>
-    ['add_event', 'add_recurring_event'].includes(action.type) ? { ...action, event: clientEvent(action.event, alertsFor, most) }
-      : action.type === 'edit_event' ? { ...action, updates: clientUpdates(action.updates, startOf(action)) }
+    ['add_event', 'add_recurring_event'].includes(action.type) ? { ...action, event: clientEvent(action.event, alertsFor, most, crosses) }
+      : action.type === 'edit_event' && !crosses ? { ...action, updates: clientUpdates(action.updates, startOf(action)) }
       : action.type === 'add_task' ? { ...action, task: { ...action.task, label: shorten(action.task.label, 80) } } : action)
   if (!received.length) {
     const reply = clientText(body.reply, message, recap)
     return reply === body.reply ? body : { ...body, reply: reply || 'Esto todavía no está en tu agenda. ¿Qué quieres que agende o anote?' }
   }
   // Verla cortada a las 23:59 sin explicación parece un error.
-  const cut = received.some(action => { const to = minutes(action.event?.endTime ?? action.updates?.endTime); return to > 30 && pastMidnight(startOf(action), to) })
+  const cut = !crosses && received.some(action => { const to = minutes(action.event?.endTime ?? action.updates?.endTime); return to > 30 && pastMidnight(startOf(action), to) })
   const told = clientText(body.follow_up_question, message), short = cut && !/23:59/.test(told || '') ? 'Por ahora una actividad llega hasta las 23:59 de su día.' : null
   // Con una pregunta al final, el aviso va antes: lo último que se lee es lo que hay que contestar.
   const followUp = (/\?\s*$/.test(told || '') ? [short, told] : [told, short]).filter(Boolean).join(' ') || null

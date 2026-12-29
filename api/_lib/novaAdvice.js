@@ -112,6 +112,11 @@ function spanOf(event) {
   const from = minutesOf(start), to = minutesOf(event.endTime || rangeEnd)
   return { from, to: to > from ? to : to !== null && to < from ? 1440 : from + 60 }
 }
+/** Hasta qué minuto de la mañana siguiente sigue, si pasa la medianoche; si no, 0. */
+function nextMorning(event) {
+  const [start, rangeEnd] = String(event?.time || '').split(/\s+-\s+/), from = minutesOf(start), to = minutesOf(event?.endTime || rangeEnd)
+  return from !== null && to !== null && to < from ? to : 0
+}
 /** «Planea mi semana», «¿qué me conviene hacer ahora?»: decide lo que viene, no lo de ayer. */
 export const looksAhead = text => asksPlan(text) || /\b(?:conviene|deberia|que hago|recomiend\w*|aprovech\w*|por donde (?:empiezo|parto))\b/.test(norm(text))
   && !/\b(?:ayer|anoche|anteayer|hice|hicimos|paso|pasad[ao]s?)\b/.test(norm(text))
@@ -119,7 +124,7 @@ export const looksAhead = text => asksPlan(text) || /\b(?:conviene|deberia|que h
 export const stillAhead = (events, { todayISO, currentTime24 } = {}) => events.filter(event => {
   if (!todayISO || !event.date || event.date > todayISO) return true
   const { from, to } = spanOf(event)
-  return event.date === todayISO && (from === null || to > minutesOf(currentTime24))
+  return event.date === todayISO && (from === null || to > minutesOf(currentTime24)) || event.date === addCivilDays(todayISO, -1) && nextMorning(event) > minutesOf(currentTime24)
 })
 /**
  * Hasta qué día llega lo que pide. «Ordena la próxima semana», dicho un viernes, necesita sus siete días, y un plan
@@ -149,7 +154,8 @@ export function freeSlots(events = [], context = {}, message = '', memories = []
   const week = [0, 1, 2, 3, 4, 5, 6].map(offset => addCivilDays(context.todayISO, offset))
   for (const date of [...week, ...later.filter(date => date > week[6])]) {
     const now = date > context.todayISO ? dayStart : Math.max(dayStart, Math.ceil(minutesOf(context.currentTime24) / 15) * 15)
-    const busy = events.filter(event => event?.date === date && !event.cancelled).map(spanOf).filter(item => item.from !== null).sort((a, b) => a.from - b.from)
+    const tail = events.filter(event => event?.date === addCivilDays(date, -1) && !event.cancelled && nextMorning(event)).map(event => ({ from: 0, to: nextMorning(event) }))
+    const busy = [...tail, ...events.filter(event => event?.date === date && !event.cancelled).map(spanOf).filter(item => item.from !== null)].sort((a, b) => a.from - b.from)
     const free = []
     let cursor = now, total = 0
     for (const { from, to } of [...busy, { from: dayEnd, to: dayEnd }]) {

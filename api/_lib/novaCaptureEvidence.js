@@ -11,6 +11,18 @@ function withPeriod(hour, period) {
   if (/noche/.test(period)) return base < 6 ? base : base + 12
   return base + (/pm|tarde/.test(period) ? 12 : 0)
 }
+// «Clase 5 a 7», «turno 8 a 20»: así se escribe a la rápida, y se contestaba «¿A qué hora?». «El viernes 1 a las 5» es una fecha y
+// una hora; «capítulos 5 a 7», «de 3 a 5 años» y «ganaron 3 a 1» no son horas.
+const notAnHour = /^(?:el|dia|los|del|de|desde|entre|las?|numero|nro|pisos?|piezas?|salas?|capitulos?|cap|paginas?|pag|ejercicios?|unidad(?:es)?|guias?|preguntas?|temas?|partes?|modulos?|grupos?|ruta|linea|(?:gan|perd|empat)\w*|vamos|iban?|van)$/
+const weekdayName = /^(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)$/
+const counted = /^\s*(?:%|°|(?:anos?|personas?|mil|lucas?|pesos?|km|kilometros?|cuadras?|metros?|mts?|minutos?|mins?|horas?|dias?|semanas?|mes(?:es)?|kilos?|kg|gramos?|gr|veces|vueltas?|puntos?|goles?|hojas?|paginas?|niveles|pisos?|pasos?|estaciones?|repeticiones|series|alumnos?|ninos?|invitados?|de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|sept?iembre|octubre|noviembre|diciembre))\b)/
+export function bareRanges(text) {
+  const value = norm(text), at = (hour, digits, word) => (Number(hour) % 12) * 60 + Number(digits || (word === 'media' ? 30 : word ? 15 : 0))
+  return [...value.matchAll(/(?<![\w:.,$#])(\d{1,2})(?:[:.]([0-5]\d)|\s+y\s+(media|cuarto))?(?:\s*(?:am|pm|hrs?))?\s+a\s+(las?\s+)?(\d{1,2})(?:[:.]([0-5]\d)|\s+y\s+(media|cuarto))?(?![\w:]|[.,]\d)/g)].filter(m => {
+    const word = value.slice(0, m.index).match(/([a-z]+)\s*$/)?.[1] || ''
+    return Number(m[1]) <= 24 && Number(m[5]) <= 24 && m[1] !== m[5] && !notAnHour.test(word) && !(m[4] && weekdayName.test(word)) && !counted.test(value.slice(m.index + m[0].length))
+  }).map(m => ({ index: m.index, end: m.index + m[0].length, from: at(m[1], m[2], m[3]), to: at(m[5], m[6], m[7]) }))
+}
 /**
  * La hora que quedó dicha sin lugar a dudas. «A las 4:30» puede ser de la mañana o de
  * la tarde igual que «a las 4»: el teléfono escribe así lo que se dicta. Solo «04:30»,
@@ -19,8 +31,10 @@ function withPeriod(hour, period) {
 export function explicitClockEvidence(text, { clock24 = false } = {}) {
   const value = norm(text)
   const pattern = new RegExp(`\\b((?:a las?|tipo|(?:cerca|alrededor|eso) de las?|pasad[oa]s las?|(?:sobre|como) las?)\\s+)?(${hourWord})(?::([0-5]\\d)|\\s+y\\s+(media|cuarto)(?=\\s*(?:am|pm|de la (?:manana|madrugada|tarde|noche)|en punto)?\\b))?\\s*(am|pm|de la manana|de la madrugada|de la tarde|de la noche)?\\b`, 'g')
-  const clocks = []
+  const clocks = [], bare = bareRanges(text)
   for (const match of value.matchAll(pattern)) {
+    // «7 a 9 pm»: las 9 de la noche es cuando termina.
+    if (bare.some(range => match.index > range.index && match.index < range.end)) { clocks.push(null); continue }
     // «A las 9 y media de la noche» también lo dice entero.
     const half = match[4] ? match[4] === 'media' ? '30' : '15' : null, minutes = match[3] || half || '00', period = match[5]
     if (!match[1] && !match[3] && !period) continue
@@ -72,7 +86,7 @@ export function clockRanges(text) {
   // «Reunión a las 16 a 18» también es un tramo; «a las 4 a dos cuadras», no.
   const range = new RegExp(`\\b(?:(?:de|desde|entre)\\s+(?:las?\\s+)?(${hourWord})${minuteWords}${period}\\s+(?:a|y|hasta)|a\\s+las?\\s+(${hourWord})${minuteWords}${period}\\s+a)\\s+(?:las?\\s+)?(${hourWord})${minuteWords}(?![\\w:]|\\s+(?:cuadras?|metros?|mts?|km|kilometros?|minutos?|mins?|horas?|pasos?|estaciones?)\\b)`, 'g')
   const at = (hour, digits, word) => (hourOf(hour) % 12) * 60 + Number(digits || (word === 'media' ? 30 : word ? 15 : 0))
-  return [...norm(text).matchAll(range)].map(m => ({ from: m[1] ? at(m[1], m[2], m[3]) : at(m[4], m[5], m[6]), to: at(m[7], m[8], m[9]) }))
+  return [...[...norm(text).matchAll(range)].map(m => ({ from: m[1] ? at(m[1], m[2], m[3]) : at(m[4], m[5], m[6]), to: at(m[7], m[8], m[9]) })), ...bareRanges(text).map(({ from, to }) => ({ from, to }))]
 }
 /** «De nueve a once estudio»: también dijo la hora en que empieza. */
 export const saysStart = (text, time) => {

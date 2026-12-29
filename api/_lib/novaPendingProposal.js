@@ -105,7 +105,7 @@ export function pendingProposalSchedules(pending, events = []) {
     const event = action.type === 'add_event' ? action.event : { ...events.find(item => item.id === action.id), ...action.updates }
     const start = pendingClockMinutes(event.time), end = pendingClockMinutes(event.endTime)
     return { ...event, id: action.type === 'edit_event' ? action.id : undefined,
-      duration: start !== null && end !== null && end > start ? end - start : 0 }
+      duration: start === null || end === null || end === start ? 0 : end > start ? end - start : end + 1440 - start }
   })
 }
 

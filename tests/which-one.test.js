@@ -93,6 +93,10 @@ test('«dejo el presupuesto para mañana» es una orden; «dejo a los niños en 
     assert.equal(hasExplicitEditIntent(text), asks, text)
   const out = await talk('ya, dejo el presupuesto para mañana después de la reunión con Ana', wirePlan([wireAction({ type: 'edit_task', title: '', targetTaskId: 'p', time: '18:00', sourceText: 'ya, dejo el presupuesto para mañana después de la reunión con Ana' })]), { events: [e('a', 'Reunión con Ana', MAN, '5:00 PM', { endTime: '6:00 PM' })], tasks: [{ id: 'p', label: 'Mandar el presupuesto', done: false, date: MAN }] })
   assert.deepEqual(out.actions.map(action => [action.type, action.updates.time]), [['edit_task', '18:00']])
+  // La IA a veces cambia la tarea sin escribir la hora: es cuando termina esa reunión. Sin una sola reunión así, queda como estaba.
+  const bare = events => talk('ya, dejo el presupuesto para mañana después de la reunión con Ana', wirePlan([wireAction({ type: 'edit_task', title: '', targetTaskId: 'p', sourceText: 'después de la reunión con Ana' })]), { events, tasks: [{ id: 'p', label: 'Mandar el presupuesto', done: false, date: MAN }] })
+  assert.deepEqual((await bare([e('a', 'Reunión con Ana', MAN, '5:00 PM', { endTime: '6:00 PM' })])).actions.map(action => action.updates), [{ time: '18:00' }])
+  assert.deepEqual((await bare([e('a', 'Reunión con Ana', MIE, '5:00 PM', { endTime: '6:00 PM' })])).actions, [])
 })
 
 test('una tarea que ya tiene ese día y esa hora no se repite como actividad, y se dice cuándo avisa', async () => {

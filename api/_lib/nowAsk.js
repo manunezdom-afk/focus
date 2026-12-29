@@ -34,8 +34,10 @@ export function aroundNow(body, dateContext) {
   const now = at(dateContext.currentTime24)
   if (now === null) return []
   const tasks = (body.tasks || []).filter(task => !task.done && task.time).map(task => ({ id: task.id, title: task.label, date: task.date || task.dueDate, time: task.time, isTask: true }))
-  return [...(body.events || []), ...tasks].filter(item => item.title && item.date === dateContext.todayISO && at(item.time) !== null).map(item => {
-    const start = at(item.time), end = Math.max(at(item.endTime) ?? start, start)
+  // De 22:00 a 4:00: pasada la medianoche es de ayer, y sigue.
+  const yesterday = addCivilDays(dateContext.todayISO, -1)
+  return [...(body.events || []), ...tasks].filter(item => item.title && at(item.time) !== null && (item.date === dateContext.todayISO || item.date === yesterday && at(item.endTime) !== null && at(item.endTime) < at(item.time) && at(item.endTime) > now)).map(item => {
+    const start = at(item.time) - (item.date === yesterday ? 1440 : 0), end = item.endTime && at(item.endTime) !== null ? at(item.endTime) + (at(item.endTime) < at(item.time) && item.date !== yesterday ? 1440 : 0) : start
     return { id: item.id, title: item.title, isTask: !!item.isTask, start, end: end > start ? end : null, isOn: end > start && now >= start && now < end, ago: now - (now >= end ? end : start) }
   }).filter(item => item.isOn || item.ago >= -BEFORE && item.ago <= AFTER)
     .sort((a, b) => Math.min(Math.abs(now - a.start), Math.abs(a.ago)) - Math.min(Math.abs(now - b.start), Math.abs(b.ago))).slice(0, 2)
@@ -72,7 +74,7 @@ function free(near, body, dateContext, isNew = false) {
   const [item] = near, now = at(dateContext.currentTime24), length = item?.end ? item.end - item.start : 30
   if (near.length !== 1) return 'a otra hora de hoy que tenga libre (si ya es de noche, mañana)'
   const fits = (day, start) => (body.events || []).filter(event => (isNew || event.id !== item.id) && event.date === day && at(event.time) !== null)
-    .every(event => start >= Math.max(at(event.endTime) ?? 0, at(event.time) + 30) || start + length <= at(event.time))
+    .every(event => start >= Math.max((at(event.endTime) ?? 0) + (at(event.endTime) < at(event.time) && at(event.endTime) !== null ? 1440 : 0), at(event.time) + 30) || start + length <= at(event.time))
   for (let start = Math.ceil(Math.max(now + 40, item.start + 60) / 30) * 30; start + length <= 1320 && start <= 1230; start += 30) if (fits(dateContext.todayISO, start)) return `a las ${clock(start)} de hoy, que tiene libre`
   const tomorrow = addCivilDays(dateContext.todayISO, 1)
   for (let start = item.start; start + length <= 1320; start += 30) if (fits(tomorrow, start)) return `a mañana ${tomorrow} a las ${clock(start)}, que tiene libre`
