@@ -1279,6 +1279,22 @@ function isNews(message, before, items, context, isApart = false) {
     return !borrows(action) && !!name.trim() && groundedTitle(name, String(message), []) && !groundedTitle(thing || name, before, [])
   }
 }
+/**
+ * «Corre el yoga una hora» → «¿Te muevo la cena al viernes?» → «sí»: lo que se acepta ya dice qué, cuándo y con qué aviso, y lo de antes era
+ * de otra cosa. Con la conversación entera, la cena quedaba una hora más tarde en vez del viernes, o con el aviso de otro recordatorio.
+ */
+function standsAlone(accepted, message, actions, items, context) {
+  if (!accepted?.offer || !Array.isArray(actions) || !actions.length) return false
+  return actions.every(action => {
+    const target = action?.targetEventId || action?.targetTaskId, item = target ? items.find(other => other?.id === target) : null, name = String(item ? item.title || item.label || '' : action?.title || '')
+    if (target && !item || !name.trim() || !groundedTitle(name, String(message), [])) return false
+    const isSaid = !action.dateISO || action.dateISO === context?.todayISO || action.dateISO === item?.date || namesDay(String(message), action.dateISO, context) || saysDate(String(message), action.dateISO, { context, from: item?.date })
+    // «Corre el yoga una hora»: la hora sale de la que tenía.
+    const moved = item?.time && action.time ? clockMinutes(action.time) - clockMinutes(item.time) : null, offset = action.reminderOffsetMinutes
+    return isSaid && (!action.time || saysClock(String(message), action.time) || saysStart(String(message), action.time) || moved === 0 || moved !== null && moved === shiftMinutes(String(message)))
+      && (!(offset > 0) || beforeOffsets(String(message)).includes(offset) || !!noticeOffsets(String(message), offset)?.includes(offset))
+  })
+}
 export function activeIntentText(message, history = []) {
   const last = history.at(-1)
   // A prior user request is relevant only while answering a clarification.
@@ -1734,7 +1750,15 @@ function besidesAside(review) {
   return isClear(whole) && !whole.proposed_actions.length === !out.proposed_actions.length && !swapped ? whole : out
 }
 const checkedPlan = review => { const read = asHeard(spelledOut(review)); return inHalves(read) || validatePlan(read) }
-export const validateNovaPlan = (review = {}) => besidesAside(review) || checkedPlan(review)
+export const validateNovaPlan = (review = {}) => {
+  const { answering, userMessage, payload, events = [], tasks = [], history = [], dateContext } = review
+  // Lo aceptado que se entiende solo no mira lo que se pidió antes: de la conversación queda la oferta.
+  const asks = answering?.asks || userMessage, plain = quote => typeof quote === 'string' && asks !== userMessage && norm(userMessage).startsWith(norm(quote).slice(0, 12)) && !norm(asks).includes(norm(quote)) ? asks : quote
+  // «Mañana hay un hueco a las 16:30. ¿Te agendo una hora para el informe?»: ahí el pedido entero lo dijo Focus.
+  const advised = !answering && history.at?.(-1)?.role === 'assistant' && acceptedAdvice(userMessage, history) && acceptedAdvice(userMessage, history.slice(-1)) && standsAlone({ offer: true }, history.at(-1).content, payload?.actions, [...events, ...tasks], dateContext)
+  const own = advised ? { ...review, history: history.slice(-1) } : standsAlone(answering, asks, payload?.actions, [...events, ...tasks], dateContext) ? { ...review, history: history.slice(-1), userMessage: asks, payload: { ...payload, actions: payload.actions.map(action => ({ ...action, sourceText: plain(action.sourceText) })) } } : review
+  return besidesAside(own) || checkedPlan(own)
+}
 function validatePlan({ payload, userMessage = '', history = [], events = [], doneEvents = [], recalled = [], tasks = [],
   memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, errands = false, tellsAlerts = null, alerts = null, build = null, saidTomorrow = false, fixesPlan = false, endsAt = null, answering = null, connected = null, picked = null } = {}) {
   const id = requestId || reqId || null

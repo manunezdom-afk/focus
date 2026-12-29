@@ -61,7 +61,9 @@ export function chosenFrom(answer, offered, { names, onDay }) {
     const [part, what] = match, clocks = clockMentions(/^l? (?:las?) /.test(what) ? `a${what.replace(/^l/, '')}` : what), at = minute => minute !== null && (/\bla manana\b/.test(what) ? minute < 720 : /\bla tarde\b/.test(what) ? minute >= 720 && minute < 1200 : /\bla noche\b/.test(what) && minute >= 1140)
     const bare = (what.match(/[a-z]+/g) || []).every(word => whenOnly.test(word))
     const fits = (bare ? [item => clocks.length > 0 && atClock(item, clocks), item => !!item.date && onDay(what, item.date), item => at(minutesOf(item))] : [item => names(item, what)]).map(fit => offered.filter(fit)).find(list => list.length)
-    if (fits?.length === 1) add(match.index, match.index + part.length, fits)
+    // «Lo del pan mañana»: el nombre llega hasta «pan», y «mañana» sigue siendo cuándo.
+    const own = (plain(fits?.[0]?.title || fits?.[0]?.label).match(/[a-z0-9ñ]{3,}/g) || []).map(word => word.slice(0, 5)), named = bare ? [] : [...part.matchAll(/[a-z0-9ñ]{3,}/g)].filter(({ 0: word }) => own.some(start => word.startsWith(start)))
+    if (fits?.length === 1) add(match.index, match.index + (named.length ? named.at(-1).index + named.at(-1)[0].length : part.length), fits)
   }
   // «¿Te refieres al yoga?» → «ese mismo»: había una sola.
   if (!spots.length && all === 1) for (const match of said.matchAll(/^(\W*(?:(?:si|sip|ya|claro|exacto|correcto|dale|eso)\W+)*)(?:es[aeo]|est[aeo])(?: mism[oa])?(?=\W*(?:porfa|por favor|gracias)?\W*$)/g)) add(match[1].length, match[0].length, offered)

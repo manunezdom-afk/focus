@@ -18,7 +18,7 @@ const BARE = new RegExp(`${LEAD}(?:(?:que(?: (?:cosas?|mas|otra cosa|otras cosas
 const TAGGED = /, ?(?:(?:es|no es) )?(?:cierto|verdad)\W*$/
 const plain = part => norm(part).replace(/[¿¡]/g, ' ').replace(/^[\s,.;:!-]+/, '').replace(/\s+/g, ' ').trim()
 /** ¿Esa frase solo pregunta? Con signo, con su «qué» o su «cuándo» acentuados, o con la forma de siempre. */
-const isAsking = part => {
+export const isAsking = part => {
   const said = plain(part), signed = /[?¿]/.test(part) || TAGGED.test(said), bare = BARE.test(said) && !NOT_JUST_TOLD.test(said)
   if (!signed && !bare && !starts.test(part)) return false
   // «¿O mejor a las 9?» todavía no decide.
@@ -31,7 +31,7 @@ const WHO = '(?:(?:yo|mi|mis|su|sus|el|la|los|las|un|una|con|nosotros|nuestr[oa]
 const TELLS = new RegExp(`${LEAD}(?:es que |porque |ya que |como |resulta que |fijate que )?${WHEN}${WHO}(?:(?:ya|no|me|se|nos|le|les|te|todavia|aun|recien|siempre|casi|igual) )*(?:voy|vamos|van|va|fui|fuimos|fue|viajo|viajamos|viaja|tengo|tenemos|tuve|tuvimos|tiene|estoy|estamos|estuve|estuvimos|estare|estaremos|esta|ando|andamos|anduve|dormi|trabajo|trabajamos|trabaje|salgo|salimos|sali|llego|llega|llegan|llegamos|vuelvo|volvemos|vuelve|vuelven|viene|vienen|juego|jugamos|junto|juntamos|toca|toco|quedo|quede|siento|duele|celebr[a-z]+|cumple|es|era|son|ha sido|hay|puedo|podemos|encant[a-z]+|gust[a-z]+|carg[a-z]+|cans[a-z]+)\\b`)
 const NOT_JUST_TOLD = /\b(?:tengo|tenemos|tiene|hay|habria|debo|deberia|necesito|necesitamos|quiero|queremos|quisiera|voy|vamos|falta|toca) (?:que |a )?(?!(?:lugar|mujer|celular|taller|familiar|hogar|bar|ayer)\b)[a-z]*(?:ar|er|ir)(?:l[eoa]s?|me|se|te|nos)?\b/
 /** Contar otra cosa no trae horas ni pide nada. «Con Leo», «es el jueves» o «no, mejor el viernes» siguen hablando del pedido. */
-const isTelling = part => {
+export const isTelling = part => {
   const said = plain(part).replace(/[.,;!]+$/, '')
   return !/[?¿]/.test(part) && said.split(' ').length > 1 && !clockMentions(said).length && !clockRanges(said).length && !relativeTimeEvidence(said) && !ASKS_FOR.test(said) && !NOT_JUST_TOLD.test(said)
     && !/^(?:(?:y|pero) )?(?:no,|mejor|perdon|digo|o|salvo|menos|excepto|si|aunque|que|es|son|era|solo|solamente|con|en|a|para|de|del|al|sin|cerca|desde|hasta|tambien|igual|lo|la)\b(?! (?:que|semana|proxima|otra) )/.test(said) && !/\b(?:mejor|en vez|en lugar|salvo|excepto|a menos|siempre que|tod[oa]s l[oa]s|cada|los (?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|dias|fines))\b/.test(said) && TELLS.test(said)

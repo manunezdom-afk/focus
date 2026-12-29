@@ -34,6 +34,7 @@ import { asSaidAtNight, beforeSleeping, lastNightNote, nightNote, tellsAlarmDay,
 import { MARKS_EVENTS, doneNote, recalledEvents, recalledNote } from './doneAsk.js'
 import { hourLaterNote } from './hourLater.js'
 import { asksForIt } from './askedToo.js'
+import { leftOutNote, leftOutOf, tellsLeftOut } from './leftOut.js'
 import { wholeDayNote } from './wholeDay.js'
 import { wholeHours } from './wholeHours.js'
 import { shortIds, withLongIds, withShortIds } from './shortIds.js'
@@ -366,7 +367,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
   const leaseId = admission.lease_id
   const waits = routes[0].complex ? NOVA_WAIT.deep : NOVA_WAIT.everyday
   const signal = AbortSignal.timeout(Math.max(1, waits - (Date.now() - started)))
-  let actualUSD = 0, written = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0, partial = null, trusted = null, talk = null
+  let actualUSD = 0, written = 0, trackingOK = true, response = unavailable(requestId), previousError = null, attempts = 0, partial = null, trusted = null, talk = null, cited = []
   const doubted = new Set()
   for (let index = 0; index < routes.length; index++) {
     if (signal.aborted || Date.now() - started >= waits - 3000 || !paidAICallsEnabled()) break
@@ -376,7 +377,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
     if (index > 0 && route.complex && waits - (Date.now() - started) < 24000) route = { ...route, reasoningEffort: 'none' }
     let attemptReserve = reserveAttemptCost(route)
     const skipped = index > 0 && response.httpStatus === 200 ? skippedClocks(body, response.body) : []
-    const missed = index > 0 && response.httpStatus === 200 ? missedNote(body, response.body, dateContext) : ''
+    const missed = index > 0 && response.httpStatus === 200 ? missedNote(body, response.body, dateContext) || leftOutNote(leftOutOf(body, response.body, cited, dateContext)) : ''
     // Con un mensaje largo el segundo intento cabe solo si el primero costó poco. Para
     // mirar otra vez algo que se saltó, pide el espacio que ocupó la primera respuesta.
     if (index > 0 && Math.round((actualUSD + attemptReserve) * 1e9) / 1e9 > reserveUSD) {
@@ -395,7 +396,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
       await settleNovaAttempt({ admin, userId, requestId, leaseId, attemptIndex: index, actualUSD: 0, outcome: 'failed' })
       break
     }
-    let data, result, error, understood = null
+    let data, result, error, understood = null, quotes = []
     const attemptStarted = Date.now(); attempts++
     try {
       data = await callProviders.openai({ model: route.model, apiKey: process.env.OPENAI_API_KEY.trim(), reqId: requestId,
@@ -434,6 +435,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
         const added = payload.actions.filter(action => !waiting.has(normalize(action.title)) || !/^create_/.test(action.type) || changed(action))
         if (added.length) payload = { ...payload, actions: added }
       }
+      quotes = (payload.actions || []).map(action => action?.sourceText)
       const turns = body.pendingProposal || body.pendingReview || route.building ? null : splitConversation(body.history, body.clientNow).live
       if (turns) payload = keepsPromise(payload, body.message, body, dateContext, turns)
       const review = { payload, userMessage: body.message,
@@ -451,11 +453,11 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
       if (!result.validation.ok) {
         if (!payload.actions?.length) talk = conversationReply(payload, dateContext) || talk
         const kept = validateNovaPlan({ ...review, keepValid: true })
-        if (kept.validation.ok && size(kept) > size(partial?.plan)) partial = { plan: kept, data, route, startedAt: attemptStarted }
+        if (kept.validation.ok && size(kept) > size(partial?.plan)) partial = { plan: kept, data, route, startedAt: attemptStarted, cited: quotes }
         // Lo que la IA entendió, sin exigirle a la persona palabras exactas. La
         // última lectura manda: ya sabía que la primera había dejado dudas.
         const plain = validateNovaPlan({ ...review, trust: true, keepValid: true })
-        if (plain.validation.ok && (size(plain) || !size(trusted?.plan))) trusted = { plan: plain, data, route, startedAt: attemptStarted }
+        if (plain.validation.ok && (size(plain) || !size(trusted?.plan))) trusted = { plan: plain, data, route, startedAt: attemptStarted, cited: quotes }
         if (plain.validation.ok) understood = plain
       }
       result.validation.issues.forEach(issue => doubted.add(issue))
@@ -498,12 +500,16 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
     // Se pensó otra vez una respuesta que ya servía: gana la que anota más.
     const before = response.httpStatus === 200 && response.body.validation?.ok !== false ? response.body : null
     if (before && result?.validation.ok === false && size(understood) > size(before)) result = understood
-    if (result && !(before && (result.validation.ok === false || size(result) < size(before)))) response = { httpStatus: 200, body: { ...result,
-      processing: { route: 'remote_ai', model: route.model, reason: route.routeReason,
-        provider: providerEvidence(data), durationMs: Date.now() - attemptStarted, estimatedCostUSD: estimate } } }
+    if (result && !(before && (result.validation.ok === false || size(result) < size(before)))) {
+      cited = quotes
+      response = { httpStatus: 200, body: { ...result,
+        processing: { route: 'remote_ai', model: route.model, reason: route.routeReason,
+          provider: providerEvidence(data), durationMs: Date.now() - attemptStarted, estimatedCostUSD: estimate } } }
+    }
     // Lo que entendió el modelo avanzado vale más que otra lectura del rápido: ese queda para cuando falla.
     const answered = response.httpStatus === 200 && response.body.validation?.ok !== false || partial || trusted || talk
     const again = route.complex && index === 0 ? !answered && routes.length > 1 : shouldEscalateNova({ error, result, route, nextRoute: routes[index+1], body, dateContext })
+      || !route.complex && !!routes[index+1] && !error && result?.validation.ok === true && !!leftOutOf(body, result, quotes, dateContext)
     if (again && admission.budget_level !== 'economy') continue
     break
   }
@@ -513,6 +519,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
   const unsaved = !!partial && response.httpStatus === 200 && response.body.mode === 'chat_only' && !size(response.body) && /\b(?:aun|todavia) no (?:esta|estan|queda|quedan|quedaron|l[oa]s? (?:he |tengo |deje |)?(?:agend|anot|guard|program))\w*/.test(normalize(response.body.reply || ''))
   if (trackingOK && (response.httpStatus !== 200 || response.body.validation?.ok === false || unsaved)) {
     const best = unsaved || size(partial?.plan) >= size(trusted?.plan) && partial ? partial : trusted
+    if (best) cited = best.cited
     if (best) response = { httpStatus: 200, body: { ...best.plan, processing: { route: 'remote_ai', model: best.route.model,
       reason: best.route.routeReason, provider: providerEvidence(best.data), durationMs: Date.now() - best.startedAt, estimatedCostUSD: actualUSD } } }
     // Ni cambio ni propuesta, pero sí una respuesta útil: se conversa.
@@ -522,7 +529,11 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
   }
   if (response.httpStatus === 200) response.body = clientSafeAnswer(response.body, body)
   // Lo que pidió por su nombre y ninguna lectura recogió: se pregunta, no se pierde callado.
-  if (response.httpStatus === 200 && !body.pendingProposal && !body.pendingReview && !body.part) response.body = asksForIt(response.body, body.message, body)
+  if (response.httpStatus === 200 && !body.pendingProposal && !body.pendingReview && !body.part) {
+    response.body = asksForIt(response.body, body.message, body)
+    const left = leftOutOf(body, response.body, cited, dateContext)
+    if (left) response.body = tellsLeftOut(response.body, left)
+  }
   if (response.httpStatus === 200 && body.repeats && !body.pendingProposal) response.body = withMonthOff(response.body, body, dateContext)
   if (response.httpStatus === 200 && (body.part || fresh)) response.body = body.part ? onlyPart(response.body, body, dateContext.todayISO) : onlyNew(response.body, openID)
   if (response.httpStatus === 200) response.body = tellsAlarmDay(body.saidTomorrow ? tellsWhichDay(response.body, body, dateContext) : response.body, dateContext)

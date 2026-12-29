@@ -79,6 +79,10 @@ export function acceptedAsk(message, history = [], { events = [], tasks = [] } =
   const last = history.at?.(-1), text = String(last?.content || '').normalize('NFC').replace(/\s+/g, ' ').trim(), asked = (text.match(/¿[^¿?]*\?/g) || []).at(-1)
   const plainYes = agrees(message), more = plainYes ? null : yesWith(message)
   if (last?.role !== 'assistant' || !asked || !text.endsWith(asked) || !plainYes && !more) return null
+  // «Me faltó esto: «anota comprar leche». ¿Lo hago?»: sus propias palabras son el pedido (`leftOut.js`).
+  const left = plainYes && text.match(/Me faltó esto: «([^»]+)»\. ¿Lo hago\?$/)
+  const asks = left && `${left[1].charAt(0).toUpperCase()}${left[1].slice(1)}.`
+  if (left) return { message: `${String(message).trim().replace(/[\s.!¡]+$/, '')}. ${asks}`, asks, said: String(message), id: null, creates: true, offer: text.slice(-300), evidence: text, vague: false }
   const plain = norm(asked)
   // «¿Hoy o mañana?» no se contesta con un sí, y lo que ya pasó se pregunta de nuevo. «¿Te lo agendo?», tras una recomendación,
   // tiene sus propias reglas (`acceptedAdvice`).
@@ -114,7 +118,8 @@ export function acceptedAsk(message, history = [], { events = [], tasks = [] } =
     }
     const base = [ask, it ? about ? `«${about.title}»` : 'eso' : '', parts.day, parts.rest, parts.hour].filter(Boolean).join(' '), words = detail ? `${base}${/^(?:y|con|en|donde|hasta|que|por|a|el|para|de)\b/i.test(detail) ? ' ' : ', '}${detail}` : base
     const yes = more ? more.yes : String(message).trim().replace(/[\s.!¡]+$/, '')
-    return { message: `${yes ? `${yes}. ` : ''}${words.charAt(0).toUpperCase()}${words.slice(1)}.`, said: String(message), id: about?.id || null, creates: true, offer: text.slice(-300), evidence: own ? `${own}\n${text}` : text,
+    const asks = `${words.charAt(0).toUpperCase()}${words.slice(1)}.`
+    return { message: `${yes ? `${yes}. ` : ''}${asks}`, asks, said: String(message), id: about?.id || null, creates: true, offer: text.slice(-300), evidence: own ? `${own}\n${text}` : text,
       // «¿Te bloqueo una hora mañana en la tarde?»: la hora la elige Focus y ella la ve antes de guardar.
       vague: !about && ['aparta', 'separa', 'bloquea', 'reserva'].includes(ask) && !words.match(HOUR) }
   }
