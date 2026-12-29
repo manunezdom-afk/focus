@@ -53,12 +53,15 @@ export function weekNote(message, history, today) {
   return day ? ` «El próximo ${day}» no es mañana: es ${addCivilDays(today, 8)}.` : ''
 }
 const DAY = `(hoy|manana|${WEEKDAYS.join('|')})`
+/** «Borra el de hoy a las 5… no, espera, solo el de mañana»: vale lo último que dijo. «El de hoy, no el de mañana» no es arrepentirse. */
+const RETRACTS = new RegExp(`(?<![a-z])(?:(?:no+|nah|uy)\\s*[,.…]+\\s*|(?:no+[\\s,.…]+)?(?:espera|perdon|mentira|digo|me equivoque|mejor)[\\s,.…]+)+(?=(?:(?:solo|solamente|mejor|era|borra|saca|quita|elimina|cancela) )*(?:el|la|los|las) (?:del? |de este )?${DAY}\\b)`, 'g')
+const lastWord = said => { const cut = [...said.matchAll(RETRACTS)].at(-1); return cut ? said.slice(cut.index + cut[0].length) : said }
 /** Las que nombra de ese día: «la clase de guitarra del jueves», «este jueves no voy a guitarra», «el dentista de mañana». */
 function onThatDay(message, events, today) {
-  const said = norm(message).replace(/\b(?:en|por|de) la manana\b/g, ' '), day = said.match(new RegExp(`\\b(?:del |de este |este |el |de )?${DAY}\\b(?! \\d)`))?.[1]
+  const whole = norm(message).replace(/\b(?:en|por|de) la manana\b/g, ' '), said = lastWord(whole), day = said.match(new RegExp(`\\b(?:del |de este |este |el |de )?${DAY}\\b(?! \\d)`))?.[1]
   if (!today || !day || NEXT.test(said) || new RegExp(`\\b(?:los|cada|todos) (?:los )?${day}s?\\b`).test(said) || daysIn(said).length > 1) return []
   const isDay = date => day === 'hoy' ? date === today : day === 'manana' ? date === addCivilDays(today, 1) : date > today && WEEKDAYS[weekdayOf(date)] === day
-  const spoken = new Set(said.match(/[a-z0-9]{4,}/g) || []), hits = title => (norm(title).match(/[a-z0-9]{4,}/g) || []).filter(word => spoken.has(word)).length
+  const spoken = new Set(whole.match(/[a-z0-9]{4,}/g) || []), hits = title => (norm(title).match(/[a-z0-9]{4,}/g) || []).filter(word => spoken.has(word)).length
   const there = events.filter(event => event?.id && event.date && !event.done && !event.completed && !event.cancelled && isDay(event.date)), best = Math.max(0, ...there.map(event => hits(event.title)))
   return best ? there.filter(event => hits(event.title) === best).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0) : []
 }

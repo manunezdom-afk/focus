@@ -7,7 +7,7 @@ import { NOVA_MAX_ACTIONS } from './novaPendingReview.js'
 import { isTopicKey } from './topics.js'
 import { isErrandKey } from './errandAsk.js'
 import { buildDateContext } from './dateContext.js'
-import { replacedBy, trims, wantedOut } from './novaPendingProposal.js'
+import { keepsExtras, replacedBy, trims, wantedOut } from './novaPendingProposal.js'
 const fold = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const orphan = new Set(['jugar', 'comer', 'cenar', 'almorzar', 'dormir', 'salir', 'volver', 'estudiar', 'trabajar', 'leer', 'escribir',
   'llamar', 'comprar', 'pagar', 'responder', 'preparar', 'revisar', 'limpiar'])
@@ -142,7 +142,9 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
   if (!open || body.replacesProposalId) return { ...body, follow_up_question: followUp, actions: proposed ? [] : actions, proposed_actions: proposed ? actions : [] }
   // Hay una propuesta en pantalla y la persona pidió otra cosa: se suma a ella.
   const days = new Set(actions.map(action => action.event?.date || action.task?.date).filter(Boolean)), date = days.size === 1 ? [...days][0] : null
-  const drafts = pendingReview ? draftsFromLabels(pendingReview.actionLabels, { events, tasks, date }) || pendingProposal?.actions : pendingProposal.actions
+  // Lo que se lee en pantalla no dice su aviso ni su lugar: si vino entera, vale la propuesta.
+  const isWhole = !!pendingProposal && !pendingProposal.tasks?.length && (!pendingReview || pendingProposal.actions.length === pendingReview.actionLabels.length)
+  const drafts = isWhole ? pendingProposal.actions : draftsFromLabels(pendingReview?.actionLabels, { events, tasks, date }) || pendingProposal?.actions
   if (!drafts) return { ...body, actions: [], proposed_actions: [], execution_pending: false, mode: 'clarification', shouldAskUser: true, follow_up_question: null,
     reply: 'Tienes una propuesta sin responder. Pulsa Aplicar o descártala, y seguimos con esto.' }
   const nameOf = action => action.event ? fold(action.event.title) : action.task ? `tarea ${fold(action.task.label)}` : action.id
@@ -156,7 +158,8 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
   const newer = draft => { const at = single(draft) ? by[blocks.indexOf(draft)] : null; return Number.isInteger(at) ? fresh[at] : null }
   const waiting = drafts.filter(action => !newer(action) && !out.has(action.event) && !(single(action) && !byName ? others : named).has(nameOf(action)))
     .map(action => action.event ? { ...action, event: { section: 'evening', icon: 'event', ...action.event } } : action)
-  // El bloque que se corre dura lo mismo que antes.
+  // El bloque que se corre conserva su aviso, su lugar y su detalle, y dura lo mismo que antes.
+  for (const draft of drafts) { const now = newer(draft); if (now) now.event = { ...now.event, ...keepsExtras(draft.event, now.event, message) } }
   const lasting = drafts.map(draft => [newer(draft), draft.event]).filter(([action, before]) => action && !action.event.endTime && before?.endTime && minutes(before.time) !== null && minutes(before.endTime) !== null)
   const until = action => { const before = lasting.find(([other]) => other === action)?.[1]; return before ? twelve(minutes(action.event.time) + (minutes(before.endTime) - minutes(before.time) + 1440) % 1440) : null }
   // «Agrega uno de inglés el lunes a las 17»: dura lo mismo que los demás, si todos duran igual.

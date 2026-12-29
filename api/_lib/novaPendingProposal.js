@@ -166,6 +166,10 @@ function pointedBlocks(blocks, message, context) {
   if (!called.length && !on) return []
   return blocks.filter(block => (!called.length || called.includes(norm(block.title))) && (!on || on(block.date)))
 }
+const LOSES = /\b(?:sin|quit\w*|saqu\w*|sac\w*|borr\w*|elimin\w*|ya no)\b[^.;,]{0,20}\b(?:avis\w*|recordatorio\w*|alarma\w*|lugar|direccion|nota\w*|detalle\w*)\b/
+/** Un bloque que se corre, o que la IA repite, conserva su aviso, su lugar y su detalle: al volver sin ellos se perdían. */
+export const keepsExtras = (before, now, message) => LOSES.test(norm(message)) ? {} : Object.fromEntries(['reminderOffsets', 'reminderNotes', 'location', 'subtitle', 'alarm']
+  .filter(key => before?.[key] != null && now?.[key] == null).map(key => [key, before[key]]))
 const adds = /\b(?:agreg\w*|anad\w*|sum\w*|pon(?:er|le|les|me|lo|la)?|anot\w*|inclu\w*|met\w*|tambien|ademas|avis\w*|recuerd\w*|recordator\w*|acuerd\w*|despiert\w*|alarma|agend\w*)\b/
 const ONLY = /\b(?:solo|solamente|unicamente|nomas|no mas|nada mas)\b/, DROPS = /\b(?:quit\w*|sac(?:a|as|o|ar|ame|alo|ala|alos|alas)|elimin\w*|borr\w*|sin|menos|excepto|salvo|ya no|tampoco|a?fuera|sobran?|no (?:va|van|puedo|podre|quiero|voy|necesito|alcanzo|tengo|corre|corresponde|cuenta|hay|habra|hace falta|se puede|me (?:sirve|acomoda|tinca|da|queda|conviene)|l[oa]s? (?:quiero|necesito|hagas?|pongas?|dejes?|voy)))\b/
 const CLAUSES = /[.,;:()\n]+|\b(?:pero|aunque)\b|\by (?=(?:no|sin|lo demas|el resto|l[oa]s demas|(?:quit|sac|saqu|elimin|borr|dej|pas|muev|mov|cambi|pon|agreg|sum|haz|corr|adelant|atras)[a-z]*)\b)/

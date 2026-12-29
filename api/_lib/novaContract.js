@@ -4,7 +4,10 @@ import { createHash } from 'node:crypto'
 import { hasExplicitEditIntent, hasExplicitDeleteIntent } from './calendarIntent.js'
 import { userMentionedExplicitDuration, userAskedToBlockTime } from './durations.js'
 import { addCivilDays, validTimezone, buildDateContext } from './dateContext.js'
-import { daysOff, activePendingProposal, leftOut, pendingChanges, pendingProposalSchedules, pendingReplacementIssues, readjusts, replacedBy, sanitizePendingProposal } from './novaPendingProposal.js'
+import { comesAfter, testsKnown } from './beforeTest.js'
+import { rightEnds, tellsElse } from './planText.js'
+import { inARow } from './inARow.js'
+import { daysOff, activePendingProposal, keepsExtras, leftOut, pendingChanges, pendingProposalSchedules, pendingReplacementIssues, readjusts, replacedBy, sanitizePendingProposal } from './novaPendingProposal.js'
 import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets, afterOffsets, lengthChange, shiftMinutes, noticeOffsets } from './novaTemporalEvidence.js'
 import { acceptedAdvice, adviceNamesDay, adviceSays, asksAdvice, asksBlocks, asksPlan, asksWhatWasDone, backedRecap, fixDayNames, readyBy, repeatsLast, talkingAbout } from './novaAdvice.js'
 import { asksForAgenda, memoryKeyFor, nextQuestion, tellsAboutLife, tellsHome, topicOf } from './knowMe.js'
@@ -18,7 +21,7 @@ import { birthdayMemory, isBirthdayKey, mentionsBirthday } from './birthdays.js'
 import { dropsErrand, errandMemory, isErrandKey, owedErrand } from './errandAsk.js'
 import { endsMode, isModeKey, modeMemory } from './modeAsk.js'
 import { isSessionKey, sessionMemory, withoutTwin } from './sessionAsk.js'
-import { stillNoHour } from './hourLater.js'
+import { hourLater, stillNoHour } from './hourLater.js'
 import { alwaysDays, alwaysToo, askHours, endSaid, firstDay, namesOneDay, ofThose, otherNames, onDays, ownStretches, repeatSaid, ruleChanges, unsaidEnd, saidRule, startsRepeating, unsaidHours } from './repeats.js'
 import { atToldMoments, dayWords, isGone, movedAlready, movesWith, namesSaved, pointsByDay, leavesAlone, noticesBefore, pointsByMoment, sameHalf, settleDates, settleNotices } from './pointedAt.js'
 import { clientText } from './novaClientSafe.js'
@@ -27,7 +30,7 @@ import { inWeekSaid, onlyNamed, thisOne } from './weekSaid.js'
 import { asUpcoming, lastNightEvents, speaksOfLastNight } from './lateNight.js'
 import { isPlaceKey, placeMemory, withoutPlaceTwins } from './placeAsk.js'
 import { asMoved, alreadyPlaced, beforeTrip, departureOf, isTheTrip, landsOn, leavesWith, namedByHour, leavesAsIs, onlyAsked } from './whichOne.js'
-import { alertTimes, alreadyAlerts, onlyThatNotice, taskAlert } from './alertsAsk.js'
+import { alertTimes, alreadyAlerts, anyBefore, besidesNotice, onlyThatNotice, taskAlert } from './alertsAsk.js'
 import { offersAgain } from './otherDay.js'
 import { asksLate, isLateKey, lateMemory, withoutLateMoves } from './lateAsk.js'
 import { settleArrival } from './arrival.js'
@@ -1644,6 +1647,13 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     const date = inWeekSaid(action.dateISO, phraseOf(action.sourceText, String(userMessage))?.phrase || action.sourceText, { message: String(userMessage), history, today: dateContext.todayISO })
     if (date !== action.dateISO) wanted[index] = { ...action, dateISO: date }
   }
+  // «No tengo claros los horarios, déjalo tentativo»: queda como tarea de ese día. La hora todavía no la sabe nadie.
+  if (hourLater(String(userMessage), history)) {
+    const later = action => /^create_(?:event|reminder)$/.test(action?.type || '') && !action.time && validCivilDate(action.dateISO)
+    // De lunes a viernes son cinco veces lo mismo por averiguar: con una basta.
+    const once2 = wanted.filter((action, index) => !later(action) || wanted.findIndex(other => later(other) && activityNorm(other.title || '') === activityNorm(action.title || '')) === index)
+    wanted.splice(0, wanted.length, ...once2.map(action => later(action) ? { ...action, type: 'create_task', durationMinutes: 0, alert: null, reminderOffsetMinutes: null, recurrence: 'none', noHourYet: true } : action))
+  }
   const unfinished = cut || listed.length > wanted.length
   // «Planea mi día», «prepara mañana»: el día del plan, para lo que vino con hora y sin fecha.
   const asked = String(userMessage), plan = building || adding || !isLate && asksPlan(asked)
@@ -1688,7 +1698,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const essence = title => norm(title).replace(/^(?:prepar|estudi|repas|ensay|practic)\w*/, ' ').match(/[a-z0-9ñ]{4,}/g)?.filter(word => !/^(?:para|prueba|examen|control|clase|reunion|entrega|trabajo|sobre|desde|hasta)$/.test(word)) || []
   const prepares = (action, event) => essence(action.title).some(word => essence(event.title).includes(word))
     || new RegExp(`\\b(?:prepar|estudi|repas|ensay|practic)\\w*\\b[^.;,\\n]{0,40}${norm(event.title).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(norm(asked))
-  const tooLate = action => action?.type === 'create_event' && !!action.time && /^(?:prepar|estudi|repas|ensay|practic)/.test(norm(action.title || ''))
+  // Cuándo es cada prueba, por lo que contó o por su agenda: estudiar después no sirve. Si dijo él la hora, va.
+  const exams = mode === 'proposal' || plan ? testsKnown({ message: asked, history, events }, dateContext) : []
+  const tooLate = action => action?.type === 'create_event' && !!action.time && !saysClock(asked, action.time) && !!comesAfter({ title: action.title, date: action.dateISO, time: action.time, duration: action.durationMinutes || 0 }, exams)
+    || action?.type === 'create_event' && !!action.time && /^(?:prepar|estudi|repas|ensay|practic)/.test(norm(action.title || ''))
     && named.some(event => prepares(action, event) && (action.dateISO > event.date || action.dateISO === event.date && clockMinutes(action.time) >= (clockMinutes(String(event.time || '').split(/\s+-\s+/)[0]) ?? 1440)))
   if (wanted.some(tooLate) && !unsure('planned_date_conflict') && !wanted.every(tooLate)) wanted.splice(0, wanted.length, ...wanted.filter(action => !tooLate(action)))
   // «Cada 8 horas por 3 días»: si la IA escribió cada hora, basta la primera; Focus calcula las demás.
@@ -1864,6 +1877,14 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     wanted.splice(0, wanted.length, { ...neutralAction, type: 'edit_event', targetEventId: onlyOne.id, reminderOffsetMinutes: onlyOne.offset, sourceText: String(userMessage), confidence: 'high' })
     mode = 'chat_with_action'; payload = { ...payload, mode, needsClarification: false, clarificationQuestion: null }
   }
+  // «Déjame los cortes uno tras otro»: a qué hora queda cada uno se cuenta aquí. Lo que además borra tiene que haberlo entendido la IA.
+  const row = pendingProposal || pendingReview || isPhoto(userMessage) || hasExplicitDeleteIntent(String(userMessage)) && !wanted.some(action => /^delete_/.test(action?.type || '')) ? null : inARow(String(userMessage), { events, actions: wanted, context: dateContext })
+  if (row) {
+    const inIt = new Set(row.items.map(item => item.id)), hhmm = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+    wanted.splice(0, wanted.length, ...wanted.filter(action => !['clarify', 'chat_only'].includes(action?.type) && !(action?.type === 'edit_event' && inIt.has(action.targetEventId))),
+      ...row.items.filter(item => item.moved).map(item => ({ ...neutralAction, type: 'edit_event', targetEventId: item.id, dateISO: row.date, time: hhmm(item.from), durationMinutes: item.to === null ? 0 : item.to - item.from, sourceText: String(userMessage).slice(0, 300), confidence: 'high', inRow: true })))
+    mode = 'proposal'; payload = { ...payload, mode, needsClarification: false, clarificationQuestion: null, userConfirmationText: row.text }
+  }
   // «Los feriados no hay ensayo»: qué fechas son lo cuenta el servidor, y lo que la IA escribió por eso sobra.
   const offDays = forever && !pendingProposal && !pendingReview ? offHolidays(String(userMessage), { talked: [lastSaid(history), ...history.filter(item => item?.role === 'user').slice(-3).map(item => item.content)].join(' '), told: lastSaid(history), events, known, context: dateContext }) : null
   if (offDays) {
@@ -1961,7 +1982,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const isOff = (date, days) => !!date && days.some(day => date === { hoy: dateContext?.todayISO, manana: dateContext?.tomorrow, 'pasado manana': dateContext?.dayAfter }[day] || weekdayName(date) === day)
   // «Planea mi día», con lo de Todoist adelante: las horas las propone Focus, no la persona.
   const linkedPlan = !!connected?.items.length && asksPlan(String(userMessage)) && incoming.some(a => plainObject(a) && lend(a))
-  const planning = !!pending || revised || !isLate && planningIntent(scope) || plans || linkedPlan || !!advice && !advice.concrete
+  const planning = !!pending || revised || !!row || !isLate && planningIntent(scope) || plans || linkedPlan || !!advice && !advice.concrete
   const previousUser = scope !== userMessage ? clarificationThread(history).join(' ') : null
   const captureText = previousUser ? confirmedPendingOffer(userMessage, history) ? previousUser : `${previousUser} ${userMessage}` : userMessage
   let capture = !planning ? personalCaptureEvidence(userMessage, dateContext) || personalCaptureEvidence(captureText, dateContext) : null
@@ -2035,6 +2056,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const lentFrom = new Set()
   let pastOrAmbiguousTime = false
   const openBlocks = pending ? pendingProposalSchedules(pending, events) : []
+  let ringing = null
   const standing = [], rhythms = [], advisedIDs = new Set(), once = justOnce(String(userMessage), events, dateContext)
   let onIt = null, onTop = null, noticeAt = null, fromThen = null
   const doing = []
@@ -2105,7 +2127,7 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     const reject = code => { issues.push(code); failed.push({ action: original, code }) }
     // Un bloque que ya está en la propuesta de la pantalla, y sigue igual, no necesita que el mensaje lo pida otra vez.
     const asOpen = a?.type === 'create_event' && openBlocks.some(block => !block.id && activityNorm(block.title) === activityNorm(a.title) && block.date === a.dateISO && clockMinutes(block.time) === clockMinutes(a.time))
-    const doubt = code => !asOpen && unsure(code, reject), doubted = new Set(doubts)
+    const doubt = code => !asOpen && !original?.inRow && unsure(code, reject), doubted = new Set(doubts)
     // Ya estaba así: se dice, y no hay que confirmar por eso lo demás que pidió.
     const stays = item => { saved ||= item; standing.push(item); repeated++; for (const code of [...doubts]) if (!doubted.has(code)) doubts.delete(code) }
     let birthday = null
@@ -2396,7 +2418,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
       if (a.time && explicitTime && a.time.padStart(5, '0') !== explicitTime && doubt('explicit_time_conflict')) continue
       if (capture && !closing && a.dateISO && a.dateISO !== (smallHours && capture.dateISO === dateContext.todayISO ? a.dateISO : capture.dateISO) && doubt('date_changed_intent')) continue
     }
-    if (!planning && !advice && !pending && !revised && a.dateISO && !expectedDate && !borrowed && !before && !offNow.length && !(a.time && a.time.padStart(5, '0') < '06:00')) a = { ...a, dateISO: weekdaySaid(own, a.dateISO, dateContext) || a.dateISO }
+    if (!planning && !advice && !pending && !revised && a.dateISO && !expectedDate && !borrowed && !before && !offNow.length && !(a.time && a.time.padStart(5, '0') < '06:00')
+      // «¿A qué hora el domingo?» → «a las 9, para llevarla el lunes»: el día es el de la pregunta.
+      && !(clockMentions(userMessage).length && /\?\s*$/.test(lastSaid(history)) && [lastSaid(history), history.findLast(item => item?.role === 'user')?.content].some(text => text && namesDay(text, a.dateISO, dateContext)))) a = { ...a, dateISO: weekdaySaid(own, a.dateISO, dateContext) || a.dateISO }
     const movedFrom = a.type === 'edit_event' && a.dateISO && !planning && !advice && !pending && !revised && !before && !borrowed && dateContext?.todayISO ? events.find(event => event?.id === a.targetEventId) : null
     if (movedFrom?.date && movedFrom.date !== a.dateISO && onlyItsOwnDay(own, movedFrom.date, a.dateISO, dateContext, [lastSaid(history), ...history.filter(item => item?.role === 'user').slice(-2).map(item => item.content)])) {
       reject('competing_events'); guardQuestion ||= `¿Para qué día ${/\badelant/.test(norm(own)) ? 'adelanto' : 'muevo'} «${String(movedFrom.title).slice(0, 60)}» ${movedFrom.date === dateContext.todayISO ? 'de hoy' : movedFrom.date === dateContext.tomorrow ? 'de mañana' : `del ${accented(weekdayName(movedFrom.date))} ${Number(movedFrom.date.slice(8))}`}?`; continue
@@ -2483,8 +2507,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         && (!groundedTitle(norm(target.title), own, []) || !norm(userMessage).includes(norm(a.sourceText).trim())) && !groundedTitle(norm(target.title), userMessage, [])) continue
       // «¿Entonces me avisas a las 3, cierto?», y así está: no hay nada que cambiar ni que preguntar.
       const rings = a.type === 'edit_event' && !planning && !ruled1 && (a.reminderOffsetMinutes != null || a.alert === 'notification' && !!a.time && saysClock(own, a.time)) && (!a.time || clockMinutes(a.time) === startMinutes(target)) && (!a.dateISO || a.dateISO === target.date) && !a.title?.trim() && !a.subtitle?.trim() && !a.place && !(a.durationMinutes > 0)
-        && ['notification', null, undefined].includes(a.alert) && alreadyAlerts([...noticesFor(a.reminderOffsetMinutes == null ? { ...a, reminderOffsetMinutes: 0 } : a, own), ...(a.alsoNotices || [])], target, alerts, { only: /\b(?:solo|solamente|nada mas|nomas)\b/.test(norm(own)) })
-      if (asIs || rings) { saved ||= target; standing.push(target); repeated++; continue }
+        && ['notification', null, undefined].includes(a.alert) && alreadyAlerts([...noticesFor(a.reminderOffsetMinutes == null ? { ...a, reminderOffsetMinutes: 0 } : a, own), ...(a.alsoNotices || [])], target, alerts, { only: /\b(?:solo|solamente|nada mas|nomas)\b/.test(norm(own)), loose: anyBefore(own) })
+      if (asIs || rings) { if (rings) ringing ||= target; saved ||= target; standing.push(target); repeated++; continue }
       // Lo que otra acción del mismo mensaje también cambia no está en duda.
       const taken = new Set(incoming.filter(other => other !== incoming[index]).map(other => other?.targetEventId))
       if (!groundedBulkDeletion && (!planning || a.type === 'delete_event') && !groundedTarget(targetId, pool, naming, discussedEventIds, dateContext)
@@ -2881,10 +2905,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         // reserved recovery model to interpret it; never fabricate an event.
         if (relative && doubt('timed_departure_as_task')) continue
         // «Todos los días regar las plantas»: sin hora no hay cuándo recordarlo cada vez.
-        const everyTime = forever && !planning ? recurrenceFor(own, { ...a, dateISO: a.dateISO || dateContext?.todayISO }) : null
+        const everyTime = forever && !planning && !a.noHourYet ? recurrenceFor(own, { ...a, dateISO: a.dateISO || dateContext?.todayISO }) : null
         if (everyTime) { reject('reminder_needs_time'); rhythms.push({ title: a.title, rule: everyTime }); guardQuestion = askHours(rhythms, incoming.some(other => /^create_/.test(other?.type || '') && activityNorm(other.title || '') !== activityNorm(a.title || ''))); continue }
         const datedFact = !!a.dateISO && !/[?¿]/.test(own) && mentionsDay(own)
-        if (!advice && !datedFact && !answering?.creates && !createIntent(scope) && !justNames(scope, incoming) && doubt('missing_create_intent')) continue
+        if (!advice && !datedFact && !a.noHourYet && !answering?.creates && !createIntent(scope) && !justNames(scope, incoming) && doubt('missing_create_intent')) continue
         if (a.time && doubt('task_with_invented_time')) continue
         const reminderScope = incoming.length === 1 ? scopeNorm : source
         // «Hoy me avisaron que tengo que renovar la licencia» no pide un aviso.
@@ -2945,7 +2969,8 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
         if (drawn && forever) { delete drawn.count; openEnd = 'photo' }
         // «El lunes siempre busco a los niños a las 4 y el miércoles a la 1»: lo cuenta como algo fijo, aunque pida ordenar la semana.
         const habit = forever && !pending ? [alwaysDays(a.sourceText || '').length ? a.sourceText : null, alwaysToo(a.sourceText, scope, weekdayNames.indexOf(weekdayName(a.dateISO)))].find(text => text && recurrenceFor(text, a, true)) || null : null
-        const recurrence = drawn || (habit ? recurrenceFor(habit, a, true) : planning ? (pending || !advice ? null : told(userMessage)) : stretch ? recurrenceFor(stretch, a) : spoken ? told(spoken) : null)
+        // «De miércoles a viernes…», y la IA repite además el regalo que ya estaba en la propuesta: ese no se repite.
+        const recurrence = asOpen ? null : drawn || (habit ? recurrenceFor(habit, a, true) : planning ? (pending || !advice ? null : told(userMessage)) : stretch ? recurrenceFor(stretch, a) : spoken ? told(spoken) : null)
         repeating = recurrence ? habit || spoken : null
         if (recurrence && forever) { event.date = recurrence.startDate; event.title = withoutSpacing(event.title) }
         else if (recurrence && !planning) recurrence.startDate = event.date = firstOfSeries(event, a.time, recurrence.pattern, spoken, dateContext)
@@ -3049,10 +3074,14 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   // Al aplicarla se perdían.
   if (pending && actions.length) {
     const blocks = pendingProposalSchedules(pending, events), by = replacedBy(blocks, plannedSchedules, String(userMessage), dateContext), opened = new Set(blocks.map(block => block.date))
-    if (!pendingChanges(userMessage).duration) by.forEach((at, index) => {
-      const item = at === null ? null : plannedSchedules[at], lasts = blocks[index].duration
-      const action = item && !(item.duration > 0) && lasts > 0 ? actions.find(({ event }) => event && !event.endTime && event.date === item.date && norm(event.title) === norm(item.title) && clockMinutes(event.time) === clockMinutes(item.time)) : null
-      if (action) { action.event = { ...action.event, endTime: endAt(item.time, lasts) }; item.duration = lasts }
+    const longer = pendingChanges(userMessage).duration
+    by.forEach((at, index) => {
+      const item = at === null ? null : plannedSchedules[at], lasts = blocks[index].duration, had = pending.actions[index].event || pending.actions[index].updates
+      const action = item && actions.find(({ event, id: own }) => blocks[index].id ? own === blocks[index].id : event && event.date === item.date && norm(event.title) === norm(item.title) && clockMinutes(event.time) === clockMinutes(item.time))
+      if (!action) return
+      const now = action.event || action.updates, kept = keepsExtras(had, now, String(userMessage)), ends = !longer && !!action.event && !now.endTime && !(item.duration > 0) && lasts > 0
+      if (now) action[action.event ? 'event' : 'updates'] = { ...now, ...kept, ...(ends ? { endTime: endAt(item.time, lasts) } : {}) }
+      if (ends) item.duration = lasts
     })
     const rest = leftOut(blocks, plannedSchedules, String(userMessage), dateContext, payload.userConfirmationText), trouble = list => planningIssues(list, events, scope, dateContext, opened)
     const now = trouble(plannedSchedules)
@@ -3104,6 +3133,15 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   }
   // Un plan se lee en orden: primero lo de hoy, aunque la IA lo haya escrito al final.
   if (planning && actions.every(action => action.type === 'add_event')) actions.sort((left, right) => eventInstant(left.event) - eventInstant(right.event))
+  // Lo que cuenta es lo que va en la tarjeta: «estudia el domingo a las 16:00», y en la propuesta iban solo las pruebas.
+  if (actions.length && mode === 'proposal' && !isPhoto(userMessage) && bounded(payload.userConfirmationText, 1200)) {
+    const linked = (connected?.items || []).filter(item => item?.date && item.time).map((item, index) => ({ id: `c${index}`, title: item.title, date: item.date, time: item.time }))
+    payload = { ...payload, userConfirmationText: rightEnds(payload.userConfirmationText, { events, actions, context: dateContext }) }
+    if (tellsElse(payload.userConfirmationText, { events: [...events, ...linked], actions, said: [userMessage, ...history.filter(item => item?.role === 'user').slice(-6).map(item => item.content)].join('\n'), context: dateContext })) {
+      if (unsure('mode_action_conflict')) return empty()
+      payload = { ...payload, userConfirmationText: '' }
+    }
+  }
   if (pending?.tasks && actions.length) {
     const day = new Set(actions.map(action => action.event?.date || action.updates?.date).filter(Boolean))
     for (const label of pending.tasks) {
@@ -3134,7 +3172,9 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
     // «Quiero cambiar el almuerzo de mañana», sin decir para cuándo: está en la agenda, lo que falta es eso.
     const blank = missing.find(({ action, code }) => code === 'empty_update' && /^edit_/.test(action?.type)), item = blank && [...events, ...tasks].find(other => other?.id === (blank.action.targetEventId || blank.action.targetTaskId))
     return !missing.length ? null : item ? `¿Para cuándo cambio «${String(item.title || item.label).slice(0, 60)}»?`
-      : /^(?:edit|delete|complete)_/.test(missing[0].action?.type) ? 'Lo otro no lo encontré en tu agenda. ¿Con qué nombre está guardado?' : missingItemQuestion(missing, scope, bigPlan)
+      : /^(?:edit|delete|complete)_/.test(missing[0].action?.type) ? 'Lo otro no lo encontré en tu agenda. ¿Con qué nombre está guardado?'
+      // El nombre también vale si lo dijo hace un rato o si es un bloque de la propuesta abierta: «¿Cuáles eran?» suena a que no escuchó.
+      : missingItemQuestion(missing, [scope, ...history.filter(item => item?.role === 'user').slice(-4).map(item => item.content), ...(pendingReview?.actionLabels || [])].join('\n'), bigPlan)
   }
   if (keepValid && onlyCreates && actions.length && failed.length && failed.every(item => recoverableItem.has(item.code))) {
     return keep(rhythms.length && missing.every(item => item.code === 'reminder_needs_time' || rhythms.some(rhythm => activityNorm(rhythm.title) === activityNorm(item.action?.title || ''))) ? guardQuestion : whatIsLeft())
@@ -3259,7 +3299,10 @@ export function validateNovaPlan({ payload, userMessage = '', history = [], even
   const alreadySaved = !saved ? '' : atItsHour && !actions.length && new Set(standing).size < 2 ? `Sí, te aviso ${dayWords(saved.date, dateContext)} a las ${dueTimes[0]}: «${String(saved.title).slice(0, 60)}».` : onIt && !actions.length ? `Dale. Cuando termines, dime y marco «${String(onIt).slice(0, 60)}».` : !actions.length && new Set(standing).size > 1
     ? `Ya está así: ${[...new Set(standing)].slice(0, 6).map(item => `«${String(item.title || item.label).slice(0, 60)}»${savedMoment(item, dateContext)}`).join(', ').replace(/, (?=[^,]*$)/, ' y ')}.`
     : `«${String(saved.title || saved.label).slice(0, 60)}» ya está ${saved.title ? 'en tu agenda' : 'entre tus tareas'}${savedMoment(saved, dateContext)}.${dueSaid}`
-  if (saved && !actions.length && !needsClarification) {
+  // «¿Cómo cambio los avisos? Quiero que me avise antes de la clase», y ya avisa antes: cómo se cambia y a qué hora avisa, sin «la dejé con aviso…».
+  const without = ringing && ringing === saved && !actions.length && !needsClarification && new Set(standing).size < 2 && dueTimes.length ? besidesNotice(reply) : reply
+  if (without !== reply) reply = [/«[^»]+»|\b(?:toca|tocala|ajustes)\b/.test(norm(without)) && !claimsDone(without) ? without : null, dueTimes.some(time => without.includes(time)) ? null : `«${String(saved.title || saved.label).slice(0, 60)}» ya te avisa ${dayWords(saved.date, dateContext)} a las ${dueTimes.join(' y a las ')}.`].filter(Boolean).join(' ')
+  else if (saved && !actions.length && !needsClarification) {
     // «Dejé «Embalar» para el viernes. Aunque es feriado, puedes hacerlo»: la primera frase no se muestra, y la otra sola no se entiende.
     const rest = clientText(besidesReceipt(reply), userMessage), whole = rest && rest.length >= reply.length - 3
     reply = atItsHour && rest && !whole && groundedTitle(saved.title, rest, []) && !clockMentions(rest).length ? alreadySaved : whole || rest && groundedTitle(saved.title || saved.label, rest, []) ? rest : [alreadySaved, rest].filter(Boolean).join(' ')

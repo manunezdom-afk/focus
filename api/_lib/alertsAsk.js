@@ -61,10 +61,12 @@ const isReminder = (event, alerts) => alerts.reminders.includes(event.id) || !al
 /** Con cuántos minutos de antelación avisa ahora; una lista vacía si no avisa. Lo mismo que `FocusEvent.alertOffsets` en la app. */
 const offsetsNow = (event, alerts) => { const own = minutes(event.reminderOffsets); return own.length ? own : event.alarm === true || isReminder(event, alerts) ? [0] : alerts.none.includes(event.id) ? [] : alerts.standard }
 /** Si ya avisa así. «Avísame a las 9» de algo de las 21:00 ya está con el aviso a su hora, aunque avise también antes, salvo que quiera solo ese. */
-export function alreadyAlerts(offsets, event, alerts, { only = false } = {}) {
+export function alreadyAlerts(offsets, event, alerts, { only = false, loose = false } = {}) {
   const asked = [...new Set(offsets)], now = alerts ? alerts.outside.includes(event?.id) ? [] : offsetsNow(event, alerts) : event?.reminderOffsets || []
-  return asked.length > 0 && now.length > 0 && asked.every(offset => now.includes(offset)) && (now.length === asked.length || !only && asked.length === 1 && asked[0] === 0)
+  return asked.length > 0 && now.length > 0 && asked.every(offset => now.includes(offset)) && (now.length === asked.length || !only && (loose || asked.length === 1 && asked[0] === 0))
 }
+/** «Quiero que me avise antes de la clase», sin decir cuánto: si ya avisa antes, está hecho, y no hay que quitarle el de la hora. */
+export const anyBefore = text => /\bantes\b/.test(norm(text)) && !/\d|\b(?:minutos?|min|horas?|dias?|rat\w+|poco|poquito|cuarto|media|harto|bien|mucho|noche|vispera)\b/.test(norm(text)) && !clockMentions(text).length
 /**
  * «Te aviso a las 18:50 y a las 19:00» → «no, con el de las 18:50 estoy bien»: se queda solo con ese aviso. La IA lo entendía, y
  * se le contestaba «no me quedó claro qué quieres que anote». `null`: no habla de eso, o no se sabe de cuál.
@@ -115,7 +117,8 @@ export function alertsNote(message, body, dateContext) {
     : [taskAlert(item, dateContext)].filter(Boolean)
   const row = item => {
     const times = timesOf(item)
-    return `«${item.title}» (${item.isTask ? 'tarea, ' : ''}${dayLabel(item.date, dateContext)} ${item.date}, ${clock(at(item.time))}): ${times === null ? 'está en su calendario del iPhone; Focus no la avisa' : times.length ? `${item.alarm ? 'suena como alarma a las ' : ''}${times.join(' y ')}` : 'sin aviso'}`
+    const start = clock(at(item.time)), isAll = !item.isTask && !item.alarm && times?.length && !times.includes(start) && alerts.standard.includes(0)
+    return `«${item.title}» (${item.isTask ? 'tarea, ' : ''}${dayLabel(item.date, dateContext)} ${item.date}, ${clock(at(item.time))}): ${times === null ? 'está en su calendario del iPhone; Focus no la avisa' : times.length ? `${item.alarm ? 'suena como alarma a las ' : ''}${times.join(' y ')}${isAll ? `, y nada a las ${start}` : ''}` : 'sin aviso'}`
   }
   const wants = wantsKnown(message, ahead)
   const named = ahead.filter(item => (wants ? namesIt : names)(message, item.title)), asked = wants || REQUEST.test(norm(message)) ? named : []
@@ -125,7 +128,7 @@ export function alertsNote(message, body, dateContext) {
   }
   const usual = alerts.standard.map(value => value ? `${value} minutos antes` : 'a la hora').join(' y ')
   const rows = [...named, ...ahead.filter(item => !named.includes(item))].slice(0, 6).map(row)
-  const facts = ` Avisos de verdad, uno por uno: ${rows.length ? `${rows.join('; ')}. ` : ''}${usual ? `Lo que se anota en Focus con hora avisa solo ${usual}, si no se le quitó el aviso` : 'Eligió que las actividades avisen solo si lo pide'}; una tarea con hora, 30 minutos antes; una sin hora no avisa.`
+  const facts = ` Avisos de verdad, uno por uno: ${rows.length ? `${rows.join('; ')}. ` : ''}${usual ? `Lo que se anota con hora sin elegirle otro aviso avisa solo ${usual}` : 'Eligió que las actividades avisen solo si lo pide'}; una tarea con hora, 30 minutos antes; una sin hora no avisa.`
   const silent = asked.length === 1 && !timesOf(asked[0])?.length ? asked[0] : null
   if (silent) return `${facts} Te pide un aviso para «${silent.title}», que no tiene: pónselo ahora con edit_event, targetEventId=${silent.id}, reminderOffsetMinutes=${silent.date === todayISO && at(silent.time) - now <= 10 ? 0 : 10}, sin preguntar cuándo.`
   if (asked.length && asked.every(item => timesOf(item)?.length)) return `${facts} Te pide un aviso que ya tiene: actions=[], no le preguntes cuándo; dile a qué hora le avisas y que puede pedirte otra anticipación.`
@@ -134,3 +137,8 @@ export function alertsNote(message, body, dateContext) {
 
 /** Lo que puede afirmar sin hacer un cambio: «te avisaré a las 10:50» si avisa, «no te avisaré» si no. */
 export const alertsTold = body => !body.alerts || !asksHere(body) ? null : body.alerts.on ? 'on' : 'off'
+
+const LEAVES = /(?:^|[\s,«])(?:(?:la|lo|le|las|los|te|se) )?(?:dej(?:e|are|o)|pus\w*|pondre|pongo|agregu?e\w*|configur(?:e|are)|program(?:e|are)|active|queda(?:ra)?|quedo|puedo (?:tambien )?(?:dejar|poner|agregar|configurar|programar)(?:le|la|lo)?|(?:he|ha|queda) (?:dejad|puest|agregad|configurad|programad)[oa])\b[^.;!?\n]*\b(?:avis\w*|recordatorios?|anticipacion|minutos|min)\b/
+/** «La dejé con aviso 10 minutos antes», y ya avisaba: lo que contestó, sin esa parte. */
+export const besidesNotice = text => (String(text || '').match(/[^.;!?\n]+(?:[.;!?]+(?!\d)|\n|$)\s*/g) || []).filter(part => !LEAVES.test(norm(part))).join('').trim()
+  .replace(/[;,]$/, '.').replace(/([.!?]\s+)(\p{Ll})/gu, (_, end, letter) => end + letter.toUpperCase())
