@@ -45,7 +45,10 @@ export function names(title, said) {
   return !words.length ? 0 : words.every(has) ? 2 : words.length > 1 && isVerb(words[0]) && words.slice(1).every(has) ? 1 : 0
 }
 /** Lo que da por hecho, sin lo que le queda: «ya fui a yoga, así que hoy me queda la cena nomás». */
-const donePart = said => said.split(/[.,;:]+|\b(?:asi que|pero|entonces|ahora|y (?:hoy |ahora )?(?:solo )?me (?:queda|falta)n?|solo me (?:queda|falta)n?)\b/).filter(part => isPast.test(part)).join(' , ')
+const aDay = '(?:hoy|manana|pasado manana|(?:el |este )?(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)(?: \\d{1,2})?)'
+// «Ya me tomé la pastilla y mañana almuerzo donde mi mamá»: ese día es del almuerzo. Marcaba la pastilla de mañana.
+const another = new RegExp(`\\s+y\\s+(?=${aDay}\\s+[a-z])|\\s+(?=${aDay}\\s+(?:tengo|tenemos|hay|voy|vamos|toca|almuerzo|almorzamos|ceno|cenamos|debo|quiero|necesito|viene|vienen|es|hago|salgo|me|te|nos|despiert|avis|recuerd|acuerd|anot|agend|pon)[a-z]*\\b)`)
+const donePart = said => said.split(another).flatMap(part => part.split(/[.,;:]+|\b(?:asi que|pero|entonces|ahora|y (?:hoy |ahora )?(?:solo )?me (?:queda|falta)n?|solo me (?:queda|falta)n?)\b/)).filter(part => isPast.test(part)).join(' , ')
 const start = event => { const [, hour, minute, half] = /(\d{1,2}):(\d{2})\s*([AP]M)?/i.exec(event?.time || '') || []; return hour === undefined ? null : (Number(hour) % 12 + (half ? /p/i.test(half) ? 12 : 0 : Number(hour) >= 12 ? 12 : 0)) * 60 + Number(minute) }
 const clock = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 const plain = title => norm(title).replace(/\s+/g, ' ').trim()
@@ -161,6 +164,10 @@ const wasBefore = /^\W*(?:(?:ah|no|perdon|oye|si|ya|es que)[, ]+)*(?:(?:era|fue|
 /** «Sí» o «ayer», a «si hablabas de la de ayer, dime». */
 const saysBefore = (said, history) => wasBefore.test(said) || /\bsi hablabas de la de ayer, dime\b/.test(norm(lastSaid(history)))
   && /^\W*(?:(?:si|sip|sii+|ah|no|ya|claro|exacto|eso|correcto|perdon|esa|era|es|la|el|lo|de|porfa|gracias|ayer|anoche)\W*)+$/.test(said) && (/\b(?:ayer|anoche)\b/.test(said) || /^\W*(?:si|sip|sii+|ya|claro|exacto|eso|correcto)\b/.test(said))
+/** «La de ayer nomás, y despiértame a la 1»: contesta eso, y después pide otra cosa. */
+const firstPart = said => said.split(/[,.;]+\s*(?:(?:y|pero) )?|\s+y\s+/)[0].trim()
+/** Era la de ayer: la de hoy vuelve a estar pendiente y, si la de anoche sigue ahí, es la que se hizo. */
+export const meantBefore = (message, history) => { const said = norm(message).replace(/\s+/g, ' ').trim(); return saysBefore(said, history) || saysBefore(firstPart(said), history) }
 /** Lo que Focus acaba de completar, según su recibo. */
 const lastCompleted = (history, doneEvents) => { const receipt = norm(lastSaid(history)); return doneEvents.filter(event => receipt.includes(`complete «${norm(event.title)}»`)) }
 /** Los días que dice, también «ayer». */
@@ -173,12 +180,12 @@ export function undoneEvents(message, { history = [], doneEvents = [], events = 
   const today = context?.todayISO, said = norm(message).replace(/\s+/g, ' ').trim()
   // Con otra hora es otra cosa: que le avise más tarde. «Todavía no me la tomo, avísame a las 9», y es a las 21:00, la reabre.
   const clocks = clockMentions(message), atThat = event => clocks.every(at => start(event) !== null && start(event) % 720 === at % 720)
+  if (today && doneEvents.length && meantBefore(message, history)) return lastCompleted(history, doneEvents).filter(event => event.date === today)
   if (!today || !doneEvents.length || said.length > 160 || /[?¿]/.test(String(message)) || clocks.length > 1) return []
   const own = event => { const verb = (norm(event.title).match(/[a-z]+/) || [''])[0]; return isVerb(verb) && new RegExp(`\\b${root(verb)}[a-z]*\\b`).test(said) }
   const recent = history.slice(-8).filter(item => item?.role === 'assistant').map(item => norm(item.content)).join('\n'), last = lastCompleted(history, doneEvents)
   // «Todavía no me la tomo», dos mensajes después: la que completó hace un rato y se dice con ese verbo.
   const marked = last.length ? last : doneEvents.filter(event => recent.includes(`complete «${norm(event.title)}»`) && own(event))
-  if (saysBefore(said, history)) return last.filter(event => event.date === today)
   const named = doneEvents.filter(event => names(event.title, said)), pool = (named.length ? named : said.length <= 70 ? marked : []).filter(event => unmade(event, said) && atThat(event))
   const titles = [...new Set(pool.map(event => plain(event.title)))], days = daysSaid(message, history, today)
   // Completó varias y no dice cuál.

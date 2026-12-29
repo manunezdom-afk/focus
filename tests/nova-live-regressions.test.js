@@ -227,8 +227,11 @@ test('a closed clock correction targets exactly the single discussed live event 
 test('visible event names remain grounded independently of the discussed correction shortcut',()=>{
  const named=correctEvent('mueve Gym a las 11 AM',{discussedEventIds:[]})
  assert.equal(named.validation.ok,true);assert.equal(named.actions[0].id,'event-gym')
+ // La IA apunta a otra y escribe «Gym», que es la que dijo la persona: vale el nombre.
  const other=correctEvent('mueve Gym a las 11 AM',{action:{targetEventId:'event-football'}})
- assert.ok(other.validation.issues.includes('ambiguous_event'));assert.equal(other.actions.length,0)
+ assert.equal(other.validation.ok,true);assert.equal(other.actions[0].id,'event-gym')
+ const unnamed=correctEvent('mueve Gym a las 11 AM',{action:{targetEventId:'event-football',title:''}})
+ assert.ok(unnamed.validation.issues.includes('ambiguous_event'));assert.equal(unnamed.actions.length,0)
 })
 
 test('clock corrections never choose among absent, multiple, stale or mismatched discussed IDs',()=>{

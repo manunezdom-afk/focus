@@ -23,7 +23,7 @@ export function clientEventTitle(raw, most = 60) {
     .replace(/\s*(?:[,(–-]\s*)?(?:\ba\s+las?\s+)?\b\d{1,2}:\d{2}(?:\s*(?:hrs?|[ap]\.?\s?m\.?))?\)?/gi, ' ')
     .replace(/\s*\ba\s+las?\s+\d{1,2}\b(?:\s*(?:hrs?|[ap]\.?\s?m\.?))?/gi, ' ')
     .replace(/\s*\ben\s+\d{1,3}\s*(?:min|hora)\w*(?:\s+más)?/gi, ' ')
-    .replace(/^(?:no\s+(?:me\s+)?olvidar(?:me)?|recordar(?:me)?|acordar(?:me|se)?|tengo\s+que|hay\s+que)\s+(?:de\s+)?(?=\S{3})/i, '')
+    .replace(/^(?:no\s+(?:me\s+)?olvidar(?:me)?|recordar(?:me)?|acordar(?:me|se)?|tengo\s+que|hay\s+que)\s+(?:(?:del|de(?:\s+(?:la|el|los|las|lo))?)\s+)?(?=\S{3})/i, '')
     .replace(/\s+/g, ' ').replace(/[\s,;:–-]+$/, '').trim() || original
   const words = title.split(' ')
   for (let i = 1; i < words.length; i++) {

@@ -310,15 +310,16 @@ export function saidRule(rule) {
   return rule.interval > 1 ? `los ${all}, ${rule.interval === 2 ? 'semana por medio' : `cada ${rule.interval} semanas`}` : names.length > 1 ? `los ${all}` : `todos los ${all}`
 }
 /** «¿A qué hora te recuerdo «Regar las plantas» todos los lunes y «Sacar la basura» los martes y los viernes?»: todo lo que quedó sin hora, no solo lo primero. */
-export function askHours(waiting) {
+export function askHours(waiting, named = false) {
   const each = []
   for (const { title, rule } of waiting) {
     const same = each.find(item => norm(item.title).trim() === norm(title).trim())
     if (!same) each.push({ title: title.trim(), rule: { ...rule } })
     else if (same.rule.weekdays && rule.weekdays && same.rule.interval === rule.interval) same.rule.weekdays = [...new Set([...same.rule.weekdays, ...rule.weekdays])]
   }
-  if (each.length === 1) return `¿A qué hora te lo recuerdo ${saidRule(each[0].rule)}?`
+  if (each.length === 1 && !named) return `¿A qué hora te lo recuerdo ${saidRule(each[0].rule)}?`
   const names = each.slice(0, 5).map(({ title, rule }) => `«${title.slice(0, 60)}» ${saidRule(rule)}`)
+  if (names.length === 1) return `¿A qué hora te recuerdo ${names[0]}?`
   return `¿A qué hora te recuerdo ${names.slice(0, -1).join(', ')} y ${names.at(-1)}?`
 }
 /** «De los jueves a los viernes», «los viernes en vez de los jueves»: unos días por otros, y los demás siguen. */

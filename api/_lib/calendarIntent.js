@@ -31,6 +31,8 @@ const EDIT_VERB_PATTERNS = [
   /\bquit[a-záéíóú]*\b/i,
   /\breagrup[a-záéíóú]*\b/i,
   /\bdesplaz[a-záéíóú]*\b/i,
+  // «La cena es de 9 a 3, corrígela»: sin este verbo, el cambio se perdía sin decir nada.
+  /\bcorr[ií][gj][a-záéíóú]*\b/i,
   /\bdesag[eé]nd[a-záéíóú]*\b/i,
   // Correcciones conversacionales post-creación (QA-closure 2026-06-10).
   // El usuario corrige lo que Nova acaba de crear sin usar un verbo de

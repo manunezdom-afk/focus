@@ -72,7 +72,6 @@ test('«15 minutos antes» of a saved activity is an exact hour, with no questio
   // day, an activity the user did not name or one already finished.
   for (const [label, fields, list] of [
     ['invented hour', { time: '19:30' }, events],
-    ['other day', { dateISO: context.tomorrow }, events],
     ['unnamed activity', { time: '16:45' }, events],
     ['finished activity', {}, events.map(event => ({ ...event, done: true }))],
     ['no saved activity', {}, []],
@@ -81,6 +80,12 @@ test('«15 minutos antes» of a saved activity is an exact hour, with no questio
     assert.equal(saved(out), 0, label)
     assert.ok(out.validation.issues.includes('missing_exact_time'), `${label}: ${out.validation.issues}`)
   }
+})
+
+test('un rato antes de algo de hoy es hoy, aunque la IA lo ponga mañana a la misma hora', () => {
+  const out = validate(reminder({ dateISO: context.tomorrow }), request)
+  accepted(out, 'same margin')
+  assert.equal(out.actions[0].event.date, context.todayISO)
 })
 
 test('a thread never outlives its request: refusals, new intents and assistant prose start over', () => {
