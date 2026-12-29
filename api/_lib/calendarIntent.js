@@ -22,7 +22,7 @@ const EDIT_VERB_PATTERNS = [
   /\bmodif[ií][a-záéíóú]*\b/i,
   /\breag[eé]nd[a-záéíóú]*\b/i,
   /\bp[aá]sal[a-záéíóú]*\b/i,
-  /\bcorr[ea-záéíóú]*\s+(?:lo|la|el|al|para|a las|a la|de|de\s+las|hasta|desde|m[aá]s)/i, // "corre las 3 a las 4", "corre el evento", evita "corre" verbo
+  /\bcorr[ea-záéíóú]*\s+(?:l[oa]s?|el|es[aeo]s?|al|para|a las|a la|de|de\s+las|hasta|desde|m[aá]s)/i, // "corre las 3 a las 4", "corre el evento", evita "corre" verbo
   /\badel[aá]nt[a-záéíóú]*\b/i,
   /\batr[aá]s[a-záéíóú]*\b/i,
   /\bb[oó]rr[a-záéíóú]*\b/i,
@@ -30,6 +30,7 @@ const EDIT_VERB_PATTERNS = [
   /\bcanc[eé]l[a-záéíóú]*\b/i,
   /\bquit[a-záéíóú]*\b/i,
   /\breagrup[a-záéíóú]*\b/i,
+  /\b(?:reprogram|posterg|aplaz|retras|retr[aá]s|pospon|posp[oó]n|pospus)[a-záéíóúñ]*\b/i,
   /\bdesplaz[a-záéíóú]*\b/i,
   // «La cena es de 9 a 3, corrígela»: sin este verbo, el cambio se perdía sin decir nada.
   /\bcorr[ií][gj][a-záéíóú]*\b/i,
@@ -80,9 +81,10 @@ const EDIT_VERB_PATTERNS = [
   /\bera\s+(a las?\s|mañana|manana|hoy|el\s|para\s)/i,
   /\bera\s+\S+\s+no\s+\S+/i, // "era pierna no espalda"
   // «Ya, dejo el presupuesto para mañana después de la reunión», «paso el dentista al jueves»: así se decide un cambio.
-  /\bdej(?:o|amos|emos|ar[eé])\b[^.,;!?\n]{1,60}?\b(?:para|pa)\s+(?:(?:el|la|las?)\s+)?(?:pr[oó]xim[oa]\s+|otr[oa]\s+)?(?:hoy|ma[nñ]ana|pasado|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|semana|finde|fin\s+de\s+semana|mes|tarde|noche|\d{1,2}|despu[eé]s|antes|m[aá]s\s+(?:tarde|rato|adelante))/i,
+  // «Deja eso para el viernes», «pasa el yoga al jueves». «Deja una tarea para el viernes» es otra cosa: la crea.
+  /\b(?:dej(?:o|amos|emos|ar[eé])|deja(?!\s+(?:una?|tareas?|notas?|avisos?|recordatorios?|de|que)\b)(?![^.,;!?\n]{0,60}\bcomo\s+(?:tarea|pendiente|recordatorio|evento|actividad)\b))\b[^.,;!?\n]{1,60}?\b(?:para|pa)\s+(?:(?:el|la|las?)\s+)?(?:pr[oó]xim[oa]\s+|otr[oa]\s+)?(?:hoy|ma[nñ]ana|pasado|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|semana|finde|fin\s+de\s+semana|mes|tarde|noche|\d{1,2}|despu[eé]s|antes|m[aá]s\s+(?:tarde|rato|adelante))/i,
   /\b(?:l[oa]s?)\s+dej(?:o|amos|emos|ar[eé])\s+(?:para|pa)\b/i,
-  /\bpas(?:o|amos|emos)\s+(?!a\b)[^.,;!?\n]{1,60}?\b(?:al|(?:para|pa)\s+(?:el|la)|(?:para|pa))\s+(?:pr[oó]ximo\s+|otro\s+)?(?:hoy|ma[nñ]ana|pasado|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|pr[oó]xima\s+semana|otra\s+semana)/i,
+  /\b(?:pas(?:o|amos|emos|ar?)|p[aá]same)\s+(?!a\b)[^.,;!?\n]{1,60}?\b(?:al|(?:para|pa)\s+(?:el|la)|(?:para|pa))\s+(?:pr[oó]ximo\s+|otro\s+)?(?:hoy|ma[nñ]ana|pasado|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|pr[oó]xima\s+semana|otra\s+semana)/i,
 ];
 
 // Verbos/locuciones que expresan intención de BORRAR (no solo editar). Un

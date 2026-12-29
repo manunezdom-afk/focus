@@ -65,7 +65,10 @@ export function clockMentions(text) {
   const minutesOf = (mm, extra) => Number(mm || (extra === 'media' ? 30 : extra === 'cuarto' ? 15 : /^\d+$/.test(extra || '') ? extra : 0))
   const pattern = new RegExp(`(?:\\b(cuarto|cinco|diez|veinte|veinticinco|5|10|20|25)\\s+(?:minutos\\s+)?(?:para|pa)\\s+)?(\\blas?\\s+|\\btipo\\s+)?\\b(${hourWord})(?:[:.]([0-5]\\d))?(?:\\s+y\\s+(media|cuarto|\\d{1,2}(?!\\s*(?:horas?|minutos?))))?\\s*(am\\b|pm\\b|hrs?\\b|de la (?:manana|madrugada|tarde|noche)\\b)?`, 'g')
   for (const match of value.matchAll(pattern)) {
-    if (!match[2] && !match[4] && !match[6]) continue
+    // «Guitarra 7 y media», «el lunes a primera hora, 8 y media»: también es una hora. «En 2 y media horas», «dura 1 y media» o «de 8 a 3 y media», no.
+    const isBare = /^(?:media|cuarto)$/.test(match[5] || '') && !/(?:^|[^a-z])(?:de|desde|entre|a|hasta|en|por|durante|cada|unas?|unos|como|casi|dura|duran|dure|son|mas|menos|otras?|x|y)\s*$/.test(value.slice(0, match.index))
+      && !/^\s*(?:horas?|hrs?|h|minutos?|mins?|kilos?|kg|gramos?|litros?|metros?|mts?|km|kilometros?|cuadras?|vueltas?|paginas?|anos?|meses|semanas?|dias?|tazas?|docenas?|mil|millones|veces|puntos?|porciones|pastillas?|cucharad[a-z]*)\b/.test(value.slice(match.index + match[0].length))
+    if (!match[2] && !match[4] && !match[6] && !isBare) continue
     if (/^hrs?$/.test(match[6] || '') && (/\b(?:en|por|durante|dentro de|unas?|como)\s+$/.test(value.slice(0, match.index)) || /^\s+mas\b/.test(value.slice(match.index + match[0].length)))) continue
     const hour = hourOf(match[3])
     if (hour > 24) continue

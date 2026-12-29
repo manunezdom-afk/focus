@@ -3,7 +3,8 @@
 // trozo le falta algo que esa cosa sí trae, la cita queda como vino. No cambia lo que decidió la IA: solo de qué frase salió.
 import { hasExplicitDeleteIntent, hasExplicitEditIntent } from './calendarIntent.js'
 import { tellsDone } from './doneAsk.js'
-import { saysClock, saysStart } from './novaCaptureEvidence.js'
+import { userMentionedExplicitDuration } from './durations.js'
+import { clockRanges, saysClock, saysStart } from './novaCaptureEvidence.js'
 import { COUNTED, nameWords } from './novaPlanGuards.js'
 import { beforeOffsets } from './novaTemporalEvidence.js'
 
@@ -12,6 +13,7 @@ const flat = chars => chars.map(char => char.normalize('NFD').replace(/[\u0300-\
 const joint = '(?:[,;\\n](?!\\d)|\\.(?=\\s|$)|(?<![a-z])(?:y|e|pero|ademas|tambien|luego|despues(?!\\s+del?(?![a-z])))(?![a-z])(?!\\s+(?:media|cuarto|pico|\\d{1,2})(?![a-z\\d:])(?!\\s*(?:horas?|minutos?|mins?|dias?)(?![a-z]))))'
 const separator = new RegExp(`(?:\\s*${joint}\\s*)+`, 'g')
 const saysTime = (text, time) => saysClock(text, time) || saysStart(text, time)
+const saysLength = text => userMentionedExplicitDuration(text) || clockRanges(text).length > 0
 const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value || ''), isClock = value => /^\d{1,2}:\d{2}$/.test(value || '')
 /** ¿Esta palabra del mensaje es esa del nombre? «Compré» y «Comprar», «quími» y «Química», «Nico» y «Nicolás». */
 const isWord = (said, word) => said === word || said === `${word}s` || word.length >= 5 && said.length >= 4 && (said.slice(0, 5) === word.slice(0, 5) || word.startsWith(said))
@@ -31,6 +33,35 @@ function spotOf(own, tokens) {
   }
   const best = Math.max(...found.map(spot => spot.points)), same = found.filter(spot => spot.points === best)
   return { ...same[0], last: same.at(-1), isWhole: kinds.length === own.length }
+}
+
+/**
+ * «A las 5, y tengo que pagar la luz el viernes»: contesta lo que Focus preguntó y pide otra cosa. Dónde se parte, `{ answer, more, isFirst }`,
+ * o `null` si no se ve claro. `isOther(action)`: de eso no se venía hablando, y lo nombra aquí. Lo que contesta casi nunca se nombra.
+ * `before`: lo que se dijo antes; lo que ya estaba ahí no tiene que decirse de nuevo.
+ */
+export function answerApart(actions, message, { isOther, nameOf, namesDay, before = '', today = null }) {
+  if (!Array.isArray(actions) || actions.length < 2 || actions.length > 30) return null
+  const more = actions.filter(isOther), answer = actions.filter(action => !more.includes(action))
+  if (!more.length || !answer.length) return null
+  const chars = Array.from(String(message || '')), value = flat(chars), tokens = [...value.matchAll(/[a-z0-9]{3,}/g)].map(match => ({ word: match[0], from: match.index, to: match.index + match[0].length }))
+  const spots = more.map(action => spotOf(nameWords(nameOf(action)), tokens))
+  if (spots.some(spot => !spot)) return null
+  const start = Math.min(...spots.map(spot => spot.start)), end = Math.max(...spots.map(spot => Math.max(spot.end, spot.last.end))), text = (from, to) => chars.slice(from, to).join('').trim(), whole = text(0, chars.length)
+  /** Lo que trae cada una y el mensaje dice tiene que quedar de su lado. */
+  const keeps = (list, part) => list.every(action => (!isClock(action.time) || !saysTime(whole, action.time) || saysTime(part, action.time) || list === answer && saysTime(before, action.time))
+    && (!(action.reminderOffsetMinutes > 0) || !beforeOffsets(whole).includes(action.reminderOffsetMinutes) || beforeOffsets(part).includes(action.reminderOffsetMinutes) || list === answer && beforeOffsets(before).includes(action.reminderOffsetMinutes))
+    && (!isDate(action.dateISO) || !namesDay(whole, action.dateISO) || namesDay(part, action.dateISO) || list === answer && (action.dateISO === today || namesDay(before, action.dateISO))))
+  /** Y ayuda a elegir de dónde salió su cita, y dónde se dice cuánto dura. */
+  const points = (list, part) => list.reduce((sum, action) => {
+    const quote = flat(Array.from(String(action.sourceText || '').trim())), at = quote.length > 2 && quote.length < value.trim().length && value.includes(quote)
+    return sum + (at ? flat(Array.from(part)).includes(quote) ? 2 : -2 : 0) + (action.durationMinutes > 0 && saysLength(whole) ? saysLength(part) ? 1 : -1 : 0)
+  }, 0)
+  const cuts = [...value.matchAll(separator)].slice(0, 40).map(match => [match.index, match.index + match[0].length]).filter(([from, to]) => from > 0 && to < chars.length)
+    .flatMap(([from, to]) => to <= start ? [{ isFirst: true, answer: text(0, from), more: text(to, chars.length), near: start - to }] : from >= end ? [{ isFirst: false, answer: text(to, chars.length), more: text(0, from), near: from - end }] : [])
+    .filter(cut => cut.answer && cut.more && keeps(answer, cut.answer) && keeps(more, cut.more))
+    .map(cut => ({ ...cut, points: points(answer, cut.answer) + points(more, cut.more) })).sort((a, b) => b.points - a.points || b.isFirst - a.isFirst || a.near - b.near)
+  return cuts.length ? { isFirst: cuts[0].isFirst, answer: { message: cuts[0].answer, actions: answer }, more: { message: cuts[0].more, actions: more } } : null
 }
 
 /** `nameOf(action)`: cómo se llama lo que toca; `dateOf(action)`, el día que ya tenía; `namesDay(text, date)`: si el texto dice ese día; `moves(text)`: si corre algo («una hora más»); `today`, el día que vale sin decirlo; `others`: nombres de lo que está en la agenda y el plan no toca. */

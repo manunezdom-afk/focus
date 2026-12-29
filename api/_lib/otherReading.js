@@ -49,5 +49,5 @@ export function acceptedReading(message, history = [], { events = [], tasks = []
     return date && `Cambia ${item.label ? 'la tarea ' : ''}«${item.title || item.label}» al ${weekday(date)} ${Number(date.slice(8))}${time === null ? '' : ` a las ${clock(time)}`}.`
   }
   const lines = items.map(line)
-  return lines.every(Boolean) ? { message: lines.join(' '), id: items.length === 1 ? items[0].id : null, reading: true } : null
+  return lines.every(Boolean) ? { message: lines.join(' '), said: String(message), id: items.length === 1 ? items[0].id : null, reading: true } : null
 }

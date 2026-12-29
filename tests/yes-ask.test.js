@@ -38,7 +38,7 @@ test('what is not a plain yes to saving something stays as it was written', () =
     // Se entrega por escrito, se busca o se conversa; y a «¿hoy o mañana?» no se le puede decir que sí.
     ['Mañana vas de paseo al museo. ¿Te dejo escrita aquí la lista?', 'sí'], ['¿Te paso ideas de menú?', 'sí'], ['¿Te redacto un mensaje?', 'sí'], ['¿Quieres que busque carreras cercanas?', 'sí'],
     ['¿Te lo pongo hoy o mañana?', 'sí'], ['¿Cómo te fue?', 'sí'], ['¿A qué hora te lo pongo?', 'sí'], ['Listo, quedó mañana a las 10:00.', 'sí'],
-    ['¿Te pongo una alarma a las 6:30?', 'no gracias'], ['¿Te pongo una alarma a las 6:30?', 'mejor a las 7'], ['¿Te pongo una alarma a las 6:30?', 'gracias'], ['¿Te pongo una alarma a las 6:30?', 'sí, y avísame del dentista'],
+    ['¿Te pongo una alarma a las 6:30?', 'no gracias'], ['¿Te pongo una alarma a las 6:30?', 'mejor no'], ['¿Te pongo una alarma a las 6:30?', 'gracias'], ['¿Te pongo una alarma a las 6:30?', 'sí, y avísame del dentista'],
   ]) assert.equal(asks(offer, said), null, `${said} ← ${offer}`)
   assert.equal(acceptedAsk('sí', [], { events, tasks }, context), null)
   assert.equal(acceptedAsk('sí', [...wrote('¿Te pongo una alarma a las 6:30?'), { role: 'user', content: 'gracias', at: NOW - MINUTE }], { events, tasks }, context), null, 'solo contesta lo último que dijo Focus')

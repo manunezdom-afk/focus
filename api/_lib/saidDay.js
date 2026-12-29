@@ -48,6 +48,8 @@ export function saysDate(text, dateISO, { context = {}, events = [], history = [
     if (/\b(?:dura|por|cada|durante) (?:unos |unas )?$/.test(before)) continue
     if (bases.filter(isDate).some(base => [days, -days].some(step => Math.abs(gap(base, dateISO) - step) <= loose && (step > 0 || base === from)))) return true
   }
+  // «Al otro día», de lo que se acaba de anotar.
+  if (from && dateISO === addCivilDays(from, 1) && /\b(?:al otro dia|al dia siguiente|un dia despues|el dia despues)\b(?! (?:de|del|que)\b)/.test(value)) return true
   // «Pagar la luz antes del 5»: el 4, o un poco antes.
   const [, limit] = value.match(/\bantes del (?:dia )?(\d{1,2})\b(?! ?(?::|hrs?\b|horas?\b|am\b|pm\b))/) || []
   if (limit && gap(today, dateISO) >= 0 && [1, 2, 3].some(days => Number(addCivilDays(dateISO, days).slice(8)) === Number(limit))) return true
