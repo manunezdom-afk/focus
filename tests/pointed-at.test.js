@@ -203,3 +203,22 @@ test('una tarea que queda como estaba se dice, sin preguntar ni negar que existe
   const dated = await talk('lo del gásfiter déjamelo pa después', [wirePlan([change('gasfiter', 'lo del gásfiter déjamelo pa después')]), wirePlan([], { mode: 'clarification', needsClarification: true, clarificationQuestion: '¿Para qué día dejo «Llamar al gásfiter»?' })], { tasks: [{ ...plumber, date: MAN }] })
   assert.equal(dated.calls, 2); assert.equal(dated.reply, '¿Para qué día dejo «Llamar al gásfiter»?')
 })
+
+test('la hora del aviso, puesta por la IA en el día de la actividad, sigue siendo un aviso', async () => {
+  const bus = e('bus', 'Salir al terminal', JUE, '7:00 AM'), text = 'lo de salir al terminal avísame el miércoles a las 6 de la tarde'
+  const saved = await talk(text, wirePlan([reminder('Salir al terminal', JUE, '18:00', 'avísame el miércoles a las 6 de la tarde')]), { events: [bus] })
+  assert.deepEqual(all(saved).map(action => [action.type, action.id, action.updates]), [['edit_event', 'bus', { reminderOffsets: [780] }]])
+  const both = 'el jueves a las 7 de la mañana salgo al terminal, avísame el miércoles a las 6 de la tarde'
+  const fresh = await talk(both, wirePlan([event('Salir al terminal', JUE, '07:00', 'el jueves a las 7 de la mañana salgo al terminal'), reminder('Salir al terminal', JUE, '18:00', 'avísame el miércoles a las 6 de la tarde')]))
+  assert.deepEqual(all(fresh).map(action => [action.type, action.event.time, action.event.reminderOffsets]), [['add_event', '7:00 AM', [780]]])
+})
+
+test('«quiero estar una hora antes ahí»: la hora sale de lo único que hay a esa distancia', async () => {
+  const history = [['user', 'avísame cuándo salir al terminal'], ['assistant', '¿Desde dónde saldrás y con cuánta anticipación quieres llegar?']], text = 'salgo desde mi depa y quiero estar una hora antes ahi'
+  const plan = wirePlan([event('Estar en el terminal', JUE, '07:00', text, { place: 'Terminal de buses' })])
+  const one = await talk(text, plan, { events: [e('bus', 'Viaje a Valdivia', JUE, '8:00 AM')], history })
+  assert.deepEqual([one.calls, all(one).map(action => action.event.time)], [1, ['7:00 AM']])
+  // Si a esa distancia no hay nada, la hora la puso la IA: se pregunta.
+  const none = await talk(text, plan, { events: [e('bus', 'Viaje a Valdivia', JUE, '9:30 AM')], history })
+  assert.equal(all(none).length, 0)
+})

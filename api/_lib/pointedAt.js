@@ -49,6 +49,64 @@ export function pointsByMoment(target, text, events, context) {
   })
 }
 
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+const saysFar = /\b(?:(?:proximo|otro) ano|ano (?:que viene|siguiente|proximo|entrante|subsiguiente)|(?:en|dentro de|por|cada|son|faltan?) (?:un|una|dos|tres|cuatro|cinco|seis|diez|\d{1,2}) (?:anos?|meses)|anos? (?:mas|despues))\b/
+/** La próxima vez que llega ese día del año. */
+const nextTime = (date, today) => Array.from({ length: 9 }, (_, index) => `${Number(today.slice(0, 4)) + index}${date.slice(4)}`)
+  .find(day => day >= today && new Date(`${day}T12:00:00Z`).toISOString().slice(0, 10) === day) || date
+/**
+ * «El lunes» es el que viene, y la IA a veces lo escribe con otro año: «2029-01-04», o enero del año que termina. El recibo
+ * dice «el lunes 4» y nadie lo nota. Sin un año dicho, es la próxima vez que llega ese día.
+ */
+export function nearestYear(date, today, said = '') {
+  const text = norm(said), away = daysBetween(today, date)
+  if (away >= -180 && away <= 330 || (text.match(/\b(?:19|20)\d{2}\b/g) || []).includes(date.slice(0, 4)) || away > 0 && saysFar.test(text)) return date
+  return nextTime(date, today)
+}
+/** El 2 de enero, «el 20» es el de enero: la IA a veces escribe el de diciembre, que ya pasó. */
+function comingDay(date, text, today) {
+  const said = norm(text), number = Number(date.slice(8))
+  if (new RegExp(`\\b${MONTHS[Number(date.slice(5, 7)) - 1]}\\b`).test(said)) return nextTime(date, today)
+  if (!new RegExp(`(?<![a-z])(?:el|dia|del|al) (?:dia )?${number}(?![\\d:]| ?(?:am|pm|hrs?|horas?|minutos?)\\b)`).test(said)) return date
+  const year = Number(today.slice(0, 4)), month = Number(today.slice(5, 7)) - 1
+  return Array.from({ length: 13 }, (_, index) => new Date(Date.UTC(year, month + index, number, 12))).filter(day => day.getUTCDate() === number)
+    .map(day => day.toISOString().slice(0, 10)).find(day => day >= today) || date
+}
+/** Contó algo de un día que ya pasó: esa fecha está bien donde está. */
+const saysGone = text => /\b(?:ayer|anteayer|antier|antes de ayer|anoche|pasad[oa]s?(?! manana))\b/.test(norm(text))
+/** Las fechas que escribió la IA, en el año y el mes que corresponden. `past`: esa frase habla de algo que ya hizo. */
+export function settleDates(actions, { text, history = [], events = [], tasks = [], context, past }) {
+  const today = context?.todayISO, said = [text, ...history.slice(-6).map(item => item?.content || '')].join('\n')
+  if (!isDate(today)) return actions
+  return actions.map(action => {
+    if (!isDate(action?.dateISO) || Number.isNaN(Date.parse(action.dateISO))) return action
+    const id = action.targetEventId || action.targetTaskId, own = `${action.sourceText || ''}\n${text}`
+    if (id && [...events, ...tasks].some(item => item?.id === id && item.date === action.dateISO)) return action
+    const near = nearestYear(action.dateISO, today, said)
+    let dateISO = near < today && !past(own) && !saysGone(own) ? comingDay(near, own, today) : near
+    if (dateISO === action.dateISO) return action
+    // Con la fecha perdida manda el día que dijo: «el jueves» es el que viene, aunque ese número caiga otro día.
+    const named = WEEKDAYS.filter(day => new RegExp(`\\b${day}s?\\b`).test(norm(own)))
+    if (named.length && !named.includes(weekdayOf(dateISO))) {
+      const day = named.includes(weekdayOf(action.dateISO)) ? weekdayOf(action.dateISO) : named[0]
+      dateISO = [1, 2, 3, 4, 5, 6, 7].map(days => addCivilDays(today, days)).find(date => weekdayOf(date) === day)
+    }
+    return { ...action, dateISO }
+  })
+}
+/** Quedó en un día que ya pasó, y nadie habló de algo que ya hizo. */
+export const isGone = (action, text, context, past) => isDate(action?.dateISO) && action.dateISO < context?.todayISO && ![action.sourceText || '', text].some(part => past(part) || saysGone(part))
+
+/** «Hoy», «mañana», «el viernes 1»; más lejos, también el mes, y el año si no es el que viene: «el lunes 15 de marzo». */
+export function dayWords(date, context) {
+  const today = context?.todayISO, name = { miercoles: 'miércoles', sabado: 'sábado' }[weekdayOf(date)] || weekdayOf(date)
+  if (date === today) return 'hoy'
+  if (today && date === addCivilDays(today, 1)) return 'mañana'
+  const away = today ? daysBetween(today, date) : 0, plain = `el ${name} ${Number(date.slice(8))}`
+  if (away >= -6 && away <= 6) return plain
+  return `${plain} de ${MONTHS[Number(date.slice(5, 7)) - 1]}${away > 330 || away < -180 ? ` de ${date.slice(0, 4)}` : ''}`
+}
+
 /** «El de hoy me choca, muévelo»: ese día queda una sola cosa, o una sola de las que venían hablando (`among`). */
 export function pointsByDay(target, text, events, context, among = []) {
   const today = context?.todayISO, now = minutesOf(context?.currentTime24)
@@ -134,15 +192,25 @@ export function settleNotices(actions, { text, events = [], context, same }) {
   const later = (action, item) => { const gap = instant(item) - instant(action); return gap > 0 && gap <= 10080 }
   const extra = new Set(), warned = new Map()
   const warn = (item, offset) => warned.set(item, [...(warned.get(item) || []), offset])
+  const asWarning = (action, saved, offsets) => ({ ...action, type: 'edit_event', targetEventId: saved.id, title: '', subtitle: null, place: null, dateISO: null, time: null, durationMinutes: 0, category: null, alert: null, reminderOffsetMinutes: offsets[0], ...(offsets.length > 1 ? { alsoNotices: offsets.slice(1) } : {}) })
+  // «Recuérdame el lunes a las 9 llamar a Juan» es otra vez; «lo de llamar a Juan, avísame el lunes a las 9», un aviso de la que está.
+  const ofSaved = (action, fits) => /^(?:me |nos )?(?:avis|notifi)/.test(asked.verb) || /\b(?:lo|la|el|eso) del? /.test(asked.rest) || !asked.phrase.includes(norm(action.title).split(' ').at(-1))
+    ? events.find(event => isLive(event) && isDate(event.date) && minutesOf(event.time) !== null && same(event.title, action.title) && fits(event) && !actions.some(other => other?.targetEventId === event.id)) : null
   let settled = actions.map(action => {
-    if (!isNotice(action)) return action
+    if (!isNotice(action)) {
+      // La IA puso la hora del aviso en el día de la actividad: «el miércoles a las 6» quedaba el jueves a las 6.
+      if (!timed(action) || !asked.said.some(({ day, clock }) => day && minutesOf(action.time) % 720 === clock % 720)) return action
+      const beside = item => (item.dateISO || item.date) === action.dateISO && minutesOf(item.time) % 720 !== minutesOf(action.time) % 720
+      const main = actions.find(other => other !== action && timed(other) && same(other.title, action.title) && beside(other)), item = main || ofSaved(action, beside)
+      const offsets = item && noticeOffsetsFor(asked, action.dateISO, minutesOf(item.time), today)
+      if (!offsets) return action
+      if (main) { extra.add(action); offsets.forEach(offset => warn(main, offset)); return action }
+      return asWarning(action, item, offsets)
+    }
     const main = actions.find(other => other !== action && timed(other) && !isNotice(other) && same(other.title, action.title) && later(action, other))
     if (main) { extra.add(action); warn(main, instant(main) - instant(action)); return action }
-    // «Recuérdame el lunes a las 9 llamar a Juan» es otra vez; «lo de llamar a Juan, avísame el lunes a las 9», un aviso de la que está.
-    const saved = /^(?:me |nos )?(?:avis|notifi)/.test(asked.verb) || /\b(?:lo|la|el|eso) del? /.test(asked.rest) || !asked.phrase.includes(norm(action.title).split(' ').at(-1))
-      ? events.find(event => isLive(event) && isDate(event.date) && minutesOf(event.time) !== null && same(event.title, action.title) && later(action, event)) : null
-    if (!saved || actions.some(other => other?.targetEventId === saved.id)) return action
-    return { ...action, type: 'edit_event', targetEventId: saved.id, title: '', subtitle: null, place: null, dateISO: null, time: null, durationMinutes: 0, category: null, alert: null, reminderOffsetMinutes: instant(saved) - instant(action) }
+    const saved = ofSaved(action, event => later(action, event))
+    return saved ? asWarning(action, saved, [instant(saved) - instant(action)]) : action
   }).filter(action => !extra.has(action))
   settled = settled.map(action => {
     const offsets = warned.get(action)

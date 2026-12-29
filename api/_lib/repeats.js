@@ -3,6 +3,7 @@
 // a la 92 no la conocen y siguen recibiendo una cantidad de veces (`repeats` en novaContract.js).
 import { addCivilDays } from './dateContext.js'
 import { clockMentions, explicitClockEvidence } from './novaCaptureEvidence.js'
+import { lastSaid } from './lastSaid.js'
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
@@ -314,7 +315,7 @@ function ruleChange(group, all, { scope, history, events, context, phraseOf }) {
   if (!mine.length) return null
   const own = all.length > group.length ? phraseOf(action.sourceText, scope)?.phrase || scope : scope
   const said = norm(own).replace(/\s+/g, ' '), current = weekdaysOf(target.repeats), name = norm(target.title).trim()
-  const last = norm(history.findLast(item => item?.role === 'assistant')?.content)
+  const last = norm(lastSaid(history))
   const fresh = last.split('\n').some(line => line.includes(name) && /hasta que me digas que pare|, hasta el \d|\(\d+ proximas\)/.test(line))
   const from = /\b(?:desde|a partir)\b/.test(said), since = from ? action.dateISO && action.dateISO >= today ? action.dateISO : target.date : null
   const lead = (since && mine.find(event => event.date >= since)) || mine[0]
