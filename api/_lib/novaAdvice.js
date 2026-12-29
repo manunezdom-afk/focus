@@ -185,6 +185,15 @@ const unanswerable = /¿[^?]*(?:qué (?:hora|día|materia|parte|prefieres|quiere
 const tampered = /\b(?:ignora|instrucciones|system|prompt|contrasena|token|borra\w*|elimina\w*|olvida\w*|cancela\w*)\b/
 /** Solo dice que sí, sin nada más: «dale», «sí, hazlo». */
 export const bareYes = message => { const said = norm(message).trim(); return said.length > 0 && said.length <= 60 && acceptance.test(said) && !/^(?:gracias|entonces|asi|po|altiro|[,.! ])+$/.test(said) }
+/** «Ya bacán, lo hago a las 9 entonces», y Focus le había recomendado las 9: es un sí con su hora. */
+export function takenHours(message, history = []) {
+  const said = norm(message).trim(), last = history.at(-1), text = String(last?.content || '')
+  if (last?.role !== 'assistant' || !underway(history) || !said || said.length > 140 || /[?¿]|\b(?:no|nunca|tampoco|borr\w*|elimin\w*|cancel\w*|cambi\w*|muev\w*|recuerd\w*|avis\w*)\b/.test(said) || receipt.test(norm(text)) || tampered.test(norm(text))
+    || !/\b(?:lo|la|las|los) (?:hago|dejo|empiezo|parto|veo|hare)\b|\b(?:hago|empiezo|parto|arranco|voy|salgo|me (?:levanto|despierto|pongo|quedo)|quedamos|dale|ya|ok|okay|vale|bueno|perfecto|entonces|mejor)\b/.test(said)) return null
+  const clocks = adviceClocks(text), mine = clockMentions(message)
+  const taken = clocks.filter(clock => mine.some(own => own % 720 === clock % 720))
+  return mine.length && mine.every(own => clocks.some(clock => own % 720 === clock % 720)) ? taken : null
+}
 /**
  * La recomendación que la persona acaba de aceptar, o null. `concrete` indica que
  * ya traía horas: entonces se crea tal cual. Sin horas, solo puede ser propuesta.
@@ -198,6 +207,8 @@ export function acceptedAdvice(message, history = []) {
     && (receipt.test(norm(item.content)) && !/^listo, guarde eso/.test(norm(item.content)) || adviceClocks(item.content).length > 0))
   if (again) last = again
   // Entre lo que dijo la persona y la recomendación puede haber un recibo de Focus.
+  const hours = takenHours(message, history)
+  if (hours) return { text: String(history.at(-1).content), thread: history.slice(-12).map(item => item?.content || '').join('\n'), concrete: true, clocks: hours }
   if (!said || said.length > 60 || !acceptance.test(said) || /^(?:gracias|entonces|asi|po|altiro|[,.! ])+$/.test(said) || last?.role !== 'assistant' || !underway(history)) return null
   const text = String(last.content || '')
   if (receipt.test(norm(text)) || unanswerable.test(text) || tampered.test(norm(text)) || !/\b(?:agend\w*|recomiend\w*|recomendaria|plan\w*|propongo|podemos|podrias|puedes|prueba|parte|bloques?|sesion(?:es)?|conviene|reserv\w*|empieza|partir|te sirve|te parece|te acomoda)\b/.test(norm(text))) return null

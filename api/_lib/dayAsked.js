@@ -103,6 +103,13 @@ export function onDay(date, events = [], tasks = [], today = null) {
 const quoted = title => `«${String(title).slice(0, 60)}»`
 const at = event => `${minutes(event.time) === null ? '' : clock(minutes(event.time))}${minutes(event.endTime) === null ? '' : `–${clock(minutes(event.endTime))}`}`
 const shown = event => `${at(event)} ${quoted(event.title)}`.trim()
+const lasts = total => total < 60 ? `${total} min` : `${Math.floor(total / 60)} h${total % 60 ? ` ${total % 60} min` : ''}`
+/** Cuánto hay entre una y otra: la IA restaba mal («terminan cuatro horas y media antes», y eran tres y media). */
+const gaps = list => list.filter(event => minutes(event.time) !== null).slice(0, 10).flatMap((event, index, all) => {
+  const next = all[index + 1], start = next && minutes(next.time), end = minutes(event.endTime)
+  if (!next) return []
+  return end !== null && start < end ? [`${quoted(event.title)} y ${quoted(next.title)} se cruzan`] : [`de ${quoted(event.title)} (${end === null ? 'empieza' : 'termina'} ${clock(end ?? minutes(event.time))}) a ${quoted(next.title)} (${clock(start)}) hay ${lasts(start - (end ?? minutes(event.time)))}`]
+})
 const cut = (items, most) => items.length > most ? `${items.slice(0, most).join('; ')} y ${items.length - most} más` : items.join('; ')
 const spokenDays = dates => { const days = [...new Set(dates.map(weekdayOf))].sort((a, b) => (a || 7) - (b || 7)); return days.length === 7 ? 'todos los días' : days.join() === '1,2,3,4,5' ? 'de lunes a viernes' : `los ${days.map(day => `${LABELS[day]}${day % 6 ? '' : 's'}`).join(' y ')}` }
 
@@ -125,7 +132,7 @@ export function dayNote(message, { events = [], tasks = [], connected = null, hi
   const allDay = date => (connected?.items || []).filter(item => item?.date === date && /^(?:calendar|google)$/.test(item.source || '') && item.title).map(item => `${quoted(item.title)} (todo el día)`)
   const found = seen.map(date => ({ date, ...onDay(date, events, tasks, today) })), total = found.reduce((sum, day) => sum + day.events.length, 0), owed = found.reduce((sum, day) => sum + day.tasks.length, 0)
   const isOver = (event, date) => date === today && minutes(event.time) !== null && (minutes(event.endTime) ?? minutes(event.time) + 15) <= now
-  const parts = []
+  const parts = [], asksGaps = span.kind === 'days' && /\b(?:junt|choc|choq|cruz|topa|encima|entre|alcanz|rato|cuanto (?:tiempo|falta))/.test(norm(message))
   if (span.kind === 'month') {
     // En un mes, lo de siempre se dice una vez.
     const groups = new Map()
@@ -137,7 +144,7 @@ export function dayNote(message, { events = [], tasks = [], connected = null, hi
     if (!parts.length) parts.push('nada en esas fechas')
   } else for (const { date, events: list, tasks: owedThen } of found) {
     const over = list.filter(event => isOver(event, date)), left = [...allDay(date), ...list.filter(event => !over.includes(event)).map(shown)]
-    parts.push(`${named(date)}: ${left.length ? cut(left, 14) : over.length ? 'ya no queda ninguna actividad' : 'ninguna actividad'}${over.length ? ` (ya pasó: ${cut(over.map(shown), 8)})` : ''}; ${owedThen.length ? `tareas: ${cut(owedThen.map(task => due(task, date)), 14)}` : 'ninguna tarea'}`)
+    parts.push(`${named(date)}: ${left.length ? cut(left, 14) : over.length ? 'ya no queda ninguna actividad' : 'ninguna actividad'}${over.length ? ` (ya pasó: ${cut(over.map(shown), 8)})` : ''}; ${owedThen.length ? `tareas: ${cut(owedThen.map(task => due(task, date)), 14)}` : 'ninguna tarea'}${asksGaps && gaps(list).length ? `; ${gaps(list).join(', ')}` : ''}`)
   }
   if (beyond) parts.push(seen.length ? `después del ${horizon} puede haber más, que aquí no llega` : 'aquí no llega tu agenda hasta esa fecha: no sabes qué hay; dile que lo mire en Agenda')
   const noun = norm(message).match(/\bcuant[oa]s (?:mas )?([a-zñ]{4,})/)?.[1], root = noun && !new RegExp(`^${things}$`).test(noun) || /^reunion/.test(noun || '') ? noun.slice(0, Math.max(4, noun.length - 3)) : null

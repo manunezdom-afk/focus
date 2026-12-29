@@ -161,6 +161,11 @@ export function movesWith(target, time, text, events) {
 // Avisar a un día y una hora: «avísame el miércoles a las 6 de la tarde», «recuérdamelo el día antes a las 8».
 const notice = '(?:(?:me |nos )?(?:avis|recuerd|recorda|acuerd|acorda|notifi)[a-z]*|(?:un |el |ponme un |ponle un )?(?:aviso|recordatorio))'
 const before = '(?:(?:el|un) dia (?:antes|anterior|previo)|la vispera|la (?:noche|tarde|manana) (?:antes|anterior)|(?:dos|tres|\\d) dias antes)'
+// Otra cosa que dice después de pedir el aviso: «a las 3 me avisas y la junta queda a las 4».
+const elsewhere = new RegExp(`[.;!?\\n]| que | para (?!las? \\d)|, (?!y |el |a las )| y (?!el (?:dia|mismo|${weekday}|\\d)|(?:a )?la (?:noche|tarde|manana|vispera|una\\b)|a las |media\\b|cuarto\\b|\\d|un |una |otra? )`)
+const filler = new RegExp(`\\b(?:ya|bacan|entonces|ok|okay|vale|dale|oye|si|mejor|solo|solamente|pero|bueno|listo|hola|perfect[oa]|genial|ahi|tu|igual|eso|asi|y|po|porfa|por favor|en punto|${weekday}|hoy|pasado|manana|el|este|dia|de la (?:manana|tarde|noche|madrugada))\\b|\\b(?:a|tipo|como a|cerca de|a eso de)? ?(?:las? )?(?:\\d{1,2}(?::\\d{2})?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?: y (?:media|cuarto))?(?: ?(?:am|pm|hrs?))?\\b`, 'g')
+/** «Mañana a las 3 me avisas»: la hora va antes y es solo eso. «Tengo dentista a las 5 me avisas» habla de la hora del dentista. */
+const hourFirst = lead => { const part = lead.split(/[.;,!?¿¡\n]| que | pero /).at(-1); return clockMentions(part).length === 1 && !/[a-z]{3}/.test(part.replace(filler, ' ')) ? part : null }
 /** Cada aviso con su día (`null`: el de la actividad) y su hora, y la frase en que lo pide. */
 function noticesSaid(text) {
   const value = norm(text)
@@ -168,10 +173,12 @@ function noticesSaid(text) {
     // «No me avises a las 8» no pide ninguno.
     if (/\b(?:no|sin|ni) $/.test(value.slice(0, match.index))) continue
     // Lo que viene después de «que» o de otra orden es otra cosa: «avísame el miércoles a las 6 que el jueves salgo a las 7».
-    const rest = value.slice(match.index + match[0].length).split(/[.;!?\n]| que | para (?!las? \d)|, (?!y |el |a las )| y (?!el |la |a las |media\b|cuarto\b|\d|un |otra? )/)[0].slice(0, 110)
+    const rest = value.slice(match.index + match[0].length).split(elsewhere)[0].slice(0, 110)
     // «Avísame tempranito»: a las 8, y se le dice, para que lo cambie si quiere otra.
     const parts = rest.split(/,? y (?!media\b|cuarto\b)|, /).map(part => clockMentions(part).length || !/\b(?:tempranito|temprano|a primera hora)\b/.test(part) ? { clocks: clockMentions(part), part } : { clocks: [480], part: `${part} a las 8 de la manana`, isSoft: true })
       .filter(({ clocks }) => clocks.length)
+    const lead = parts.length || !/^(?:me |nos )?(?:avis|recuerd|acuerd|notifi)/.test(match[0]) ? null : hourFirst(value.slice(0, match.index))
+    if (lead) parts.push({ clocks: clockMentions(lead), part: lead })
     if (!parts.length || parts.some(({ clocks }) => clocks.length > 1)) continue
     let day = null
     const said = parts.map(({ part, clocks, isSoft }) => {

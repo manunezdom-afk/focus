@@ -35,6 +35,8 @@ export const NOVA_HOLIDAY = ' dates trae los feriados, ya calculados. Si anota u
 export const closedNote = days => ` Con las tiendas y oficinas cerradas por feriado: ${days.join(' y ')}. Para comprar algo o hacer un trámite no ofrezcas ${days.length > 1 ? 'esos días' : 'ese día'}: propón uno solo de los demás, hoy incluido, y siempre antes de la fecha para la que lo necesita.`
 /** Aceptó: el evento lleva el lugar que Focus recomendó. */
 export const NOVA_PLACE = ' Si tu recomendación nombraba un lugar, el title lo lleva («Playa en Valparaíso»).'
+/** «Lo hago a las 9 entonces»: tomó la hora que le recomendó. A veces la IA solo le decía que sí. */
+export const NOVA_TAKES = ' Tomó la hora que le recomendaste: anótalo (create_event con ese día y esa hora); no contestes solo que sí.'
 /** Contó dónde vive cuando Focus le estaba recomendando algo. */
 export const NOVA_HOME = ' Si te cuenta dónde vive→save_memory lugar_ciudad y, si venían hablando de algo que quiere hacer, en userConfirmationText la recomendación nueva cerca de esa ciudad, con día, hora y «¿Te lo agendo?».'
 /** Tocó «Usar mi ubicación»: la app ya guardó la ciudad y sigue la conversación por ella. */
