@@ -62,6 +62,10 @@ El rediseño visual de septiembre usa tipografía del sistema con Dynamic Type, 
 
 **Avisar para salir, y temporizadores (diciembre).** «Avísame cuando tenga que salir al dentista, me demoro media hora» deja un recordatorio a la hora de partir; si no dice cuánto se demora, Focus lo pregunta, y con «todos los días» se repite. Para un vuelo cuenta además dos horas en el aeropuerto, y lo dice. «Pon un temporizador de 10 minutos» suena como alarma al cumplirse, y «el arroz se demora 20 minutos, avísame» se cuenta desde ahora. «Recuérdame comprar pan a las 6», si esa tarea ya está en la lista, suena a las 6 en punto y queda unido a ella.
 
+**Alarmas (diciembre).** Lo que se pide como alarma («despiértame a las 7», «ponme una alarma») suena como alarma aunque la IA olvide marcarlo, y solo eso. «Mejor a las 6 y media» corre la que ya estaba; «otra a las 6 y media» agrega una, y Focus cuenta la que ya sonaba. Con dos el mismo día, «quita la alarma» pregunta cuál (se contesta «la de las 7 y cuarto» o «la segunda») y «ya no me despiertes» quita las dos.
+
+**Avisos con texto (diciembre).** «Yoga a las 7, avísame a las 6 y media que lleve la toalla»: el aviso del yoga dice también «Llevar la toalla», y Focus lo confirma. Si es otra cosa («recuérdame a las 6 comprar pan»), queda como un recordatorio con su nombre. «Avísame a las 7» de una cena a las 9 de la noche es a las 7 de la tarde.
+
 **Avisar cuando algo termina (diciembre).** «Avísame cuando termine el dentista» es un recordatorio aparte, a la hora en que termina. Si nadie dijo a qué hora termina, Focus lo pregunta y guarda las dos cosas con la respuesta. «Cuando salga del trabajo» es cuando termina; «cuando salga al trabajo», un rato antes de que empiece.
 
 **Arrepentirse de borrar algo (diciembre, build 124).** «Devuélvelo», «no, déjala» o «me arrepentí», justo después de que Focus borra algo, lo trae de vuelta: con sus notas, su lugar y sus avisos si la app sigue abierta, y con el día y la hora que dice el recibo si no. Si había borrado la que no era («no, era el yoga»), propone borrar esa y devolver la primera. De algo que se repetía vuelven todas las que venían.
