@@ -38,7 +38,7 @@ import { hourLater, stillNoHour } from './hourLater.js'
 import { baseName, wholeDayText, wholeDays, withUntil } from './wholeDay.js'
 import { itsNumbers, meansAnother, onlyNewNumber, saidNumber, withoutOthers } from './numbered.js'
 import { anotherLike, mentions, readsAsBefore, sameFor, sameWhen, undoes, wrongOne, WHAT } from './afterSaved.js'
-import { fromOther } from './fromOther.js'
+import { asksNotice, endAnswered, fromOther, tellsItEnds, unknownEnd } from './fromOther.js'
 import { eachDay } from './eachDay.js'
 import { allInRange, spanSaid } from './inRange.js'
 import { WORKDAYS, alwaysDays, alwaysToo, askHours, endSaid, firstDay, namesOneDay, ofThose, otherNames, onDays, ownStretches, repeatSaid, ruleChanges, unsaidEnd, saidRule, startsRepeating, unsaidHours, weekdaysOf, otherDays } from './repeats.js'
@@ -1415,6 +1415,7 @@ function isUnderway(action, text, context) {
   return [...value.matchAll(/\b(?:de|desde|entre)(?: las?)? (\d{1,2})(?::([0-5]\d))? (?:a|y|hasta)(?: las?)? (1[3-9]|2[0-3])(?::([0-5]\d))?\b/g)].some(([, hour, minute, until, rest]) => Number(hour) * 60 + Number(minute || 0) === at && Number(until) * 60 + Number(rest || 0) === end)
     || saysClock(value, action.time) && /\b(?:turnos?|trabaj\w*|clases?|colegio|oficina|jornada|universidad)\b/.test(`${norm(action.title)} ${value}`) && at >= 360
 }
+const MOVE_IT = /\b(?:muev[ea]|mover|pas[ae]|pasar|cambi[ae]|cambiar|corr[ea]|correr|adelant[ae]|atras[ae]|posterg[ae]|dej[ae]|pon)(?:l[oa]s?|mel[oa]s?)\b/
 const TILL = /\b(?:vuelv\w*|volvemos|volver|regres\w*|termin(?!al(?:es)?\b)\w*|acab\w*|finaliz\w*|hasta|salgo|sale|salimos|salir|sali)\b/
 const STARTS = '(?:pas[aeo]|muev|mov|cambi|pon|dej|corr|atras|adelant|posterg|empi|empez|part|comien|entr|lleg)'
 /**
@@ -1426,7 +1427,9 @@ function saysItsEnd(text, time) {
   let isEnd = null
   for (const part of norm(text).split(new RegExp(`[,;.](?!\\d)|\\s(?:y|pero|asi que|entonces|mejor)\\s(?=(?:(?:que|me|lo|la|se|al?) )*(?:${STARTS}|termin|acab|finaliz|salgo|sale|salimos|vuelv|es\\b|son\\b)[a-z]*)`))) {
     if (!clockMentions(part).includes(clock)) continue
-    const at = part.search(TILL), after = at < 0 ? [] : clockMentions(part.slice(at))
+    const at = part.search(TILL), after = at < 0 ? [] : clockMentions(part.slice(at)), order = part.search(MOVE_IT)
+    // «Avísame cuando termine el dentista» y, después, «muévelo a las 10»: a las 10 queda.
+    if (at >= 0 && order > at && clockMentions(part.slice(order)).includes(clock)) { isEnd = false; continue }
     if (after[0] === clock) return true
     if (after.length || at < 0 && new RegExp(`\\b(?:${STARTS}\\w*|es|son|qued\\w*)\\b`).test(part)) isEnd = false
   }
@@ -1956,7 +1959,50 @@ function besideOther(review) {
   const read = typeof userMessage === 'string' && Array.isArray(payload?.actions) && !isPhoto(userMessage) ? fromOther({ message: userMessage, actions: payload.actions, history, items: agendaOf(review), context: dateContext }) : null
   return !read ? review : { ...review, userMessage: read.change(userMessage), history: history.map(item => item?.role === 'user' ? { ...item, content: read.change(item.content) } : item), payload: { ...payload, ...(read.doubts && payload.mode === 'chat_with_action' ? { mode: 'proposal' } : {}), actions: read.actions } }
 }
+/** «Agenda pilates mañana a las 5 y avísame cuando termine», y no se sabe a qué hora termina: lo demás se guarda, y eso se pregunta. */
+function asksItsEnd(review) {
+  const { userMessage, payload, history = [], dateContext, requestId, reqId } = review
+  if (review.endAsked || typeof userMessage !== 'string' || isPhoto(userMessage) || review.pendingProposal || review.pendingReview || payload?.needsClarification || !isNovaWirePlan(payload)) return null
+  const missing = unknownEnd({ message: userMessage, actions: payload.actions, history, items: agendaOf(review), context: dateContext })
+  if (!missing) return null
+  const question = `¿A qué hora termina «${missing.title}»?`, rest = payload.actions.map((action, index) => index === missing.own ? { ...action, reminderOffsetMinutes: null, alert: null } : action).filter((_, index) => !missing.waiting.includes(index))
+  if (!rest.length) return { reply: question, actions: [], proposed_actions: [], confidence: 1, mode: 'chat_only', shouldAskUser: false, requestId: requestId || reqId || null, smart_actions_blocked: false, smart_actions_message: null, follow_up_question: null, execution_pending: false, validation: { ok: true, issues: [] }, _dropped: [] }
+  const out = validateNovaPlan({ ...review, endAsked: true, payload: { ...payload, actions: rest } })
+  return !out.validation.ok || !out.actions.length && !out.proposed_actions.length ? out : { ...out, follow_up_question: [out.follow_up_question, question].filter(Boolean).join(' ') }
+}
+/** «A las 12», a «¿A qué hora termina «Dentista»?»: el término y el aviso que lo esperaba, juntos. */
+function tellsItsEnd(review) {
+  const { userMessage, payload, history = [], dateContext } = review, last = history?.at?.(-1)
+  if (review.endAsked || typeof userMessage !== 'string' || last?.role !== 'assistant' || !openQuestion(last.content) || review.pendingProposal || review.pendingReview || !isNovaWirePlan(payload)) return null
+  const from = answeredTo(history), message = withoutCourtesy(userMessage), items = agendaOf(review), read = text => endAnswered({ message: text, asked: last.content, request: history[from]?.content, actions: payload.actions, items, context: dateContext })
+  const check = more => { const out = validateNovaPlan({ ...review, endAsked: true, ...more }); return out.validation.ok && (out.actions.length || out.proposed_actions.length) ? out : null }
+  const settle = told => check({ userMessage: told.message, history: [], payload: { ...payload, mode: 'chat_with_action', needsClarification: false, clarificationQuestion: null, userConfirmationText: '', actions: told.actions } })
+  const whole = read(message)
+  if (!whole) return null
+  if (whole.message) return settle(whole)
+  const idOf = action => action?.targetEventId || action?.targetTaskId, { item } = whole
+  // «A las 12, y anota comprar leche»: la respuesta, y otro pedido. «A las 12 y media» no se corta.
+  const cuts = [...message.matchAll(/\s*[,.;\n]+\s*(?:(?:y|pero|e)\s+)?|\s+(?:y|pero|e)\s+/g)].map(cut => [message.slice(0, cut.index), message.slice(cut.index + cut[0].length)]).filter(([before, after]) => norm(before).length >= 2 && norm(after).length >= 4)
+  // «Anota comprar leche, y termina a las 12»: también al revés.
+  for (const [answer, after] of [...cuts.reverse(), ...cuts.filter(([before, after]) => /^(?:es|son|sera|termin|acab|dur|salgo|sale)/.test(norm(after)) && !MOVE_IT.test(norm(before))).map(([before, after]) => [after, before])]) {
+    const told = read(answer)
+    if (!told?.message) continue
+    const rest = payload.actions.filter(action => idOf(action) !== item.id && !told.actions.some(own => norm(own.title) === norm(action?.title || '')) && !tellsItEnds(action?.title || '', item)), first = settle(told)
+    const second = first && rest.length ? check({ userMessage: after, history: history.slice(0, from), payload: { ...payload, mode: 'chat_with_action', actions: rest.map(action => norm(after).includes(norm(action.sourceText || '\n')) ? action : { ...action, sourceText: after }) } }) : null
+    // Lo que la IA dejó fuera se le vuelve a pedir después.
+    return !first || rest.length && !second ? null : second ? joinBoth([first, second], review) : first
+  }
+  // «Muévelo a las 10», a esa pregunta: se mueve. El aviso era para cuando termine, y eso sigue sin saberse.
+  if (asksNotice(message) || !payload.actions.some(action => idOf(action) === item.id && (action.time || action.dateISO))) return null
+  const moved = check({}), own = moved && [...moved.actions, ...moved.proposed_actions].find(action => action.type === 'edit_event' && action.id === item.id)
+  if (!own || own.updates.endTime && own.updates.time) return moved
+  delete own.updates.reminderOffsets
+  return { ...moved, follow_up_question: [moved.follow_up_question, `¿Y a qué hora termina «${titleText(item)}»?`].filter(Boolean).join(' ') }
+}
+const titleText = item => String(item.title || item.label || '').replace(/[«»]/g, '').slice(0, 80)
 export const validateNovaPlan = (raw = {}) => {
+  const ends = tellsItsEnd(raw) || asksItsEnd(raw)
+  if (ends) return ends
   const review = besideOther(raw), { answering, userMessage, payload, events = [], tasks = [], history = [], dateContext } = review
   // Lo aceptado que se entiende solo no mira lo que se pidió antes: de la conversación queda la oferta.
   const asks = answering?.asks || userMessage, plain = quote => typeof quote === 'string' && asks !== userMessage && norm(userMessage).startsWith(norm(quote).slice(0, 12)) && !norm(asks).includes(norm(quote)) ? asks : quote
@@ -2893,7 +2939,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
       }
     }
     // «Ahora entro a cerámica», y la clase de hoy ya está, a esa hora o empezada: quedaba otra igual, ahora mismo o mañana.
-    const now1 = creating && !planning && a.dateISO === dateContext?.todayISO && validClockTime(a.time) && !oneMore.test(norm(own)) ? events.find(event => event?.id && event.date === a.dateISO && sameActivity(event.title, a.title || '')
+    const now1 = creating && !planning && a.dateISO === dateContext?.todayISO && validClockTime(a.time) && !oneMore.test(norm(own)) ? events.find(event => event?.id && event.date === a.dateISO && sameActivity(event.title, a.title || '') && !tellsItEnds(a.title, event)
       && (startMinutes(event) === clockMinutes(a.time) ? a.time.padStart(5, '0') < dateContext.currentTime24 : isOn(event, dateContext.currentTime24) && Math.abs(clockMinutes(a.time) - clockMinutes(dateContext.currentTime24)) <= 15)) : null
     if (now1) { saved ||= now1; standing.push(now1); repeated++; continue }
     // «Definir las vacaciones con Ana a las 10:30», dicho a las nueve de la noche, quedaba
