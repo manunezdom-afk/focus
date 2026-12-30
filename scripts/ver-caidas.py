@@ -2,8 +2,8 @@
 """Por qué se cerró Focus sola: resume cada informe de caída (.ips) de una carpeta.
 
 Uso: python3 scripts/ver-caidas.py ~/Library/Logs/DiagnosticReports
-     python3 scripts/ver-caidas.py --ajenas <carpeta>   0: todas son de la herramienta de
-     pruebas · 1: alguna es de Focus · 2: no hay informes
+     python3 scripts/ver-caidas.py --ajenas <carpeta>   0: todas son del simulador o de la
+     herramienta de pruebas · 1: alguna es de Focus · 2: no hay informes
 """
 import json
 import pathlib
@@ -19,8 +19,17 @@ def marcos(lista, imagenes):
         yield f"    {imagen}  {marco.get('symbol') or hex(marco.get('imageOffset', 0))}{lugar}"
 
 
+def sin_pantalla(informe):
+    """Se murió la pieza del Mac que dibuja por el simulador (visto en iOS 17.5, 30-12-2026)."""
+    termino = informe.get("termination") or {}
+    return termino.get("namespace") == "METAL" and "SimMetalHost" in json.dumps(termino)
+
+
 def es_ajena(informe):
-    """Cayó dentro de XCTAutomationSupport: Xcode la mete en la app para probarla y en un iPhone no existe."""
+    """Cayó por algo que en un iPhone no existe: XCTAutomationSupport, que Xcode mete en la app para probarla, o lo que dibuja
+    por el simulador."""
+    if sin_pantalla(informe):
+        return True
     hilos, culpable = informe.get("threads", []), informe.get("faultingThread", 0)
     imagenes = informe.get("usedImages", [])
     for marco in hilos[culpable].get("frames", []) if culpable < len(hilos) else []:
@@ -43,7 +52,8 @@ for archivo in sorted(pathlib.Path(sys.argv[-1]).expanduser().rglob("*.ips")):
     ajenas.append(es_ajena(informe))
     print(f"\nCAÍDA {archivo.name} · {informe.get('captureTime', cabeza.get('timestamp'))}")
     if ajenas[-1]:
-        print("  Es la herramienta de pruebas de Apple (XCTAutomationSupport), no Focus: en un iPhone no existe.")
+        pieza = "lo que dibuja por el simulador (SimMetalHost)" if sin_pantalla(informe) else "la herramienta de pruebas de Apple (XCTAutomationSupport)"
+        print(f"  Es {pieza}, no Focus: en un iPhone no existe.")
         if solo_ajenas:
             continue
     print("  excepción:", json.dumps(informe.get("exception", {}), ensure_ascii=False))

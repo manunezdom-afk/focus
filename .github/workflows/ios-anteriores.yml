@@ -109,8 +109,8 @@ jobs:
             local ocupada=0 vistas=0 pid cpu quieta
             while sleep 5; do
               # Un Mac no encendió la pantalla del iPhone y la prueba esperó dos horas y media sin correr nada.
-              if [ -f pasos.txt ] && [ $(( $(date +%s) - $(stat -f %m pasos.txt) )) -ge 900 ]; then
-                echo "CORTADA: 15 minutos sin avanzar"; pkill -x xcodebuild; sleep 60; continue
+              if [ -f pasos.txt ] && [ ! -f cortada ] && [ $(( $(date +%s) - $(stat -f %m pasos.txt) )) -ge 900 ]; then
+                echo "CORTADA: 15 minutos sin avanzar"; touch cortada; pkill -x xcodebuild; sleep 60; continue
               fi
               pid=$(pgrep -x Focus | head -1); [ -n "$pid" ] || { ocupada=0; continue; }
               cpu=$(ps -o %cpu= -p "$pid" | cut -d. -f1 | tr -d ' ')
@@ -130,24 +130,26 @@ jobs:
             done
           }
           vigilar_pegadas & vigia=$!; trap 'kill $vigia 2>/dev/null || true' EXIT
+          omitir=()
           probar() { # carpeta del resultado, pruebas…
             local destino=$1 elegidas=() prueba; shift
             for prueba in "$@"; do elegidas+=("-only-testing:$prueba"); done
-            rm -rf "$destino"
+            : > pasos.txt; rm -rf "$destino" cortada
             xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
               -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-ios -resultBundlePath "$destino" \
-              -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" test-without-building 2>&1 | tee pasos.txt \
+              -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" "${omitir[@]}" test-without-building 2>&1 | tee pasos.txt \
               | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE|identifier: '"
           }
           # El simulador no llegó a arrancar las pruebas: no corrió ninguna (visto en iOS 26.2, 26-12-2026). Si no respondió ni la
           # pantalla de inicio, Xcode termina diciendo «SUCCEEDED» con cero pruebas (iOS 17.5, 30-12-2026): eso no es pasar.
           sin_empezar() { ! grep -q "^Test Case" pasos.txt && grep -qE "failed to initialize for UI testing|Executed 0 tests" pasos.txt; }
           # Falló por algo que no es de Focus: este Mac no alcanzó a abrirla, o se cayó la pieza que
-          # Xcode mete en la app para probarla (visto en iOS 17.5, 23-12-2026). En un iPhone no existe.
+          # Xcode mete en la app para probarla (visto en iOS 17.5, 23-12-2026), o la que dibuja por el simulador (30-12-2026). En
+          # un iPhone no existen.
           ajeno() {
             grep -qE "error: .*(background assertion|Failed to (launch|terminate))" pasos.txt && return 0
             sin_empezar && return 0
-            grep -q "crash reports corresponding to unexpected termination" pasos.txt || return 1
+            [ -f cortada ] || grep -q "crash reports corresponding to unexpected termination" pasos.txt || return 1
             local espera codigo
             for espera in $(seq 1 30); do # el informe puede tardar varios minutos
               codigo=0; python3 scripts/ver-caidas.py --ajenas "$informes" || codigo=$?
@@ -157,21 +159,33 @@ jobs:
             [ "$codigo" = 0 ] || return 1
             mkdir -p caidas-ajenas; mv "$informes"/Focus*.ips caidas-ajenas/
           }
+          reiniciar() { xcrun simctl shutdown "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null; }
+          # Las que terminaron así (passed, failed), una por línea.
+          terminaron() { sed -nE "s/^Test Case '-\[([A-Za-z]+)\.([A-Za-z0-9]+) ([A-Za-z0-9_]+)\]' $1.*/\1\/\2\/\3/p" pasos.txt | sort -u; }
           for vez in $(seq 1 "$VECES"); do
             [ "$VECES" = 1 ] || echo "VEZ $vez de $VECES"
             # Recién instalada, el iPhone vuelve a preguntar los permisos.
             [ "$vez" = 1 ] || { xcrun simctl bootstatus "$UDID" -b > /dev/null; xcrun simctl uninstall "$UDID" me.usefocus.app; }
+            omitir=()
             probar resultado.xcresult $PRUEBAS && ! sin_empezar && continue
+            # Se murió lo que dibuja por el simulador y la prueba quedó esperando. Si nada había fallado, sigue con lo que faltaba.
+            if [ -f cortada ] && [ -z "$(terminaron failed)" ] && ajeno; then
+              for prueba in $(terminaron passed); do omitir+=("-skip-testing:$prueba"); done
+              echo "SIGUE DONDE SE CORTÓ: ${#omitir[@]} ya pasaron"
+              reiniciar; mv resultado.xcresult hasta-el-corte.xcresult 2> /dev/null || true
+              probar resultado.xcresult $PRUEBAS && ! sin_empezar && continue
+            fi
+            [ ! -f cortada ] || exit 1 # quedaron pruebas sin correr
             ajeno || exit 1
             if sin_empezar; then
               echo "EL SIMULADOR NO ARRANCÓ: se reinicia y se prueba de nuevo"
-              xcrun simctl shutdown "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
+              reiniciar
               probar resultado.xcresult $PRUEBAS && ! sin_empezar && continue
               ajeno && ! sin_empezar || exit 1
             fi
             [ "$VECES" = 1 ] || continue
             # Se repite solo lo que falló, y ahora tiene que pasar.
-            fallidas=$(sed -nE "s/^Test Case '-\[([A-Za-z]+)\.([A-Za-z0-9]+) ([A-Za-z0-9_]+)\]' failed.*/\1\/\2\/\3/p" pasos.txt | sort -u)
+            fallidas=$(terminaron failed)
             [ -n "$fallidas" ] || exit 1
             echo "SE REPITE:" $fallidas
             probar repeticion.xcresult $fallidas || { rm -rf resultado.xcresult; mv repeticion.xcresult resultado.xcresult; exit 1; }
