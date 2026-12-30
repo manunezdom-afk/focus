@@ -18,6 +18,8 @@ const number = `(?:\\d{1,3}|${Object.keys(numbers).join('|')})`, valueOf = word 
 const day = '(?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)'
 const list = `${day}(?:(?:\\s*,\\s*|\\s+(?:y|e)\\s+)?(?:\\s*(?:los|el)\\s+)?\\s*${day})*`
 const daysIn = text => [...new Set([...text.matchAll(new RegExp(day, 'g'))].map(([name]) => WEEKDAYS.indexOf(name.replace(/^(sabado|domingo)s$/, '$1'))))].sort((a, b) => a - b)
+/** «Los días de semana», «cada día hábil»: todos. «El primer día hábil», «un día de semana» o «en dos días hábiles» es uno, y no se repite. */
+export const WORKDAYS = /\b(?<!\b(?:un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|quince|veinte|\d{1,2}|primeros|ultimos) )dias (?:de semana|habiles|laborales)\b|\b(?:cada|todo|por) dia (?:de semana|habil|laboral)\b/
 export const weekdayOf = dateISO => new Date(`${dateISO}T12:00:00Z`).getUTCDay()
 const lastOf = (year, index) => new Date(Date.UTC(year, index + 1, 0)).toISOString().slice(0, 10)
 const iso = (year, index, date) => `${year}-${String(index + 1).padStart(2, '0')}-${String(date).padStart(2, '0')}`
@@ -238,7 +240,7 @@ export function repeatSaid(text, dateISO, { strict = false, plain = false } = {}
   if (weeks) return weekly(named || [], Math.min(weeks, 26))
   if (every?.[2] === 'dia' && step >= 1 && step <= 90) return step === 1 ? { pattern: 'daily' } : { pattern: 'days', interval: step }
   // Los días de la semana
-  if (/(?<!\b(?:el|del|al|este) )\blunes a viernes\b|\bdias? (?:de semana|habil(?:es)?|laboral(?:es)?)\b|\bentre semana\b/.test(value)) return strict && [0, 6].includes(own) ? null : { pattern: 'weekdays' }
+  if (/(?<!\b(?:el|del|al|este) )\blunes a viernes\b|\bentre semana\b/.test(value) || WORKDAYS.test(value)) return strict && [0, 6].includes(own) ? null : { pattern: 'weekdays' }
   if (range) return weekly(between(daysIn(range[1])[0], daysIn(range[2])[0]))
   if (/\b(?:los|todos los|cada) (?:fin(?:es)? de semana|findes?)\b/.test(value)) return weekly([0, 6])
   if (named) return weekly(named)
@@ -540,7 +542,7 @@ function daysListed(said, today) {
   return text && !/^\d/.test(text) ? daysNamed(text.replace(/\bpasado\b(?! manana)/g, 'pasado manana'), [], today).filter(date => date >= today) : []
 }
 /** «Los días de semana», «entre semana»: de lunes a viernes. */
-const asWeekdays = said => said.replace(/\b(?:(?:de |en |para |durante )?(?:los |el |cada )?dias? (?:de semana|habil(?:es)?|laboral(?:es)?|de trabajo)|(?:de )?entre semana|(?:en|durante) la semana(?= (?:a|es|pon|mejor|dej|pas)\b|\W*$))\b/g, 'de lunes a viernes')
+const asWeekdays = said => said.replace(/\b(?:(?:de |en |para |durante )?(?:(?:los )?(?<!\b(?:un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|quince|veinte|\d{1,2}|primeros|ultimos) )dias (?:de semana|habiles|laborales|de trabajo)|cada dia (?:de semana|habil|laboral|de trabajo))|(?:de )?entre semana|(?:en|durante) la semana(?= (?:a|es|pon|mejor|dej|pas)\b|\W*$))\b/g, 'de lunes a viernes')
 /** ¿Focus acaba de dejarlo repitiéndose? «Listo. Te dejé «Yoga» todos los martes…», y no «Listo. «Yoga» queda…», que cambia uno de antes. */
 const justCreated = (last, title) => { const name = norm(title).trim(); return !!name && last.split('\n').some(line => line.includes(name) && /hasta que me digas que pare|, hasta el \d/.test(line) && (/\bte deje «/.test(line) || /^\s*•/.test(line) && !/«[^»]+» (?:queda|ya no)\b/.test(line))) }
 const reading = { namesDate: (...said) => namesDate(...said), weekdayOf, daysIn: text => inSome(text), addDays: addCivilDays }

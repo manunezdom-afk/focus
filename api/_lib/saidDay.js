@@ -31,6 +31,20 @@ function beside(text) {
   return found
 }
 
+/** «Cuando vuelva del trabajo», «al llegar a la casa»: una hora de ese mismo día, y no otro. */
+const BACK_HOME = /\b(?:para |pa )?(?:cuando|al|a la|apenas|despues de|antes de) (?:(?:ya|me|nos) )?(?:vuelv\w*|volv\w*|regres\w*|vuelta|lleg\w*|salg\w*|salir) (?:del? (?:la |el |mi )?(?:trabajo|pega|oficina|u|universidad|colegio|escuela|gimnasio|gym|clases?|instituto|super|taller)|a (?:la |mi )?casa)\b/g
+const OTHER_DAY = new RegExp([
+  '\\b(?:para|pa) cuando(?: (?:ya |me |nos |se )*\\w+)?\\b', '\\bcuando (?:pueda|podamos|vuelva|volvamos|regres\\w+|(?:tenga|tengamos|este|estemos|haya) (?:mas |un |algun )?(?:libre|tranquil|desocupad|tiempo|hueco|espacio)\\w*)\\b',
+  '\\b(?:a|para|pa|de) (?:la|mi|nuestra) (?:vuelta|regreso|venida)\\b', '\\bal (?:volver|regresar|regreso)\\b', '\\bvispera\\b', '\\bmas adelante\\b', '\\b(?:cuanto antes|lo (?:antes|mas pronto) posible)\\b', '\\bquincena\\b',
+  '\\b(?:comienzos?|principios?|inicios?|mediados|fin(?:es|al(?:es)?)?) del? (?:proximo )?ano\\b', '\\b(?:para|pa) (?:el|la) (?:siguiente|proxim[oa]|que viene|otr[oa])\\b',
+  '\\b(?:antes|despues) del? (?:que )?(?:(?:las|los|la|el|mi|mis|me|nos) )*(?:vacaciones|fiestas|viajes?|paseo|irme|irnos|viajar|partir|vaya|vayamos|ano nuevo|navidad|feriado|fin de (?:ano|semana)|finde)\\b',
+  '\\b(?:primer|proximo|siguiente|algun|un) (?:hueco|espacio)\\b', '(?<!\\bel )\\botro dia\\b', '\\b(?:para|pa|a|en) (?:algun|cualquier) dia\\b', '\\b(?:el|este|proximo|al|del) feriado\\b',
+  '\\bdia (?:mas )?(?:libre|tranquilo|liviano|relajado|suave|desocupado|vacio|habil|laboral|de semana|con menos|menos)\\b', '\\bdia (?:en )?que (?:no )?(?:(?:me|nos|te) )?(?:tenga|tengamos|quede|este|estemos|haya|pueda|podamos|acomode|sirva)\\b',
+].join('|'))
+/** Dice que otro día sin decir cuál: «para cuando vuelva», «a la vuelta del viaje», «más adelante», «otro día». Cuál, lo elige la IA. */
+export const saysOtherDay = text => OTHER_DAY.test(norm(text).replace(BACK_HOME, ' '))
+export const withoutOtherDay = text => norm(text).replace(BACK_HOME, ' ').replace(OTHER_DAY, ' ')
+
 /**
  * ¿Esa fecha está dicha en la frase? `from`: la que tenía antes, para «córrelo una semana». Con un día exacto dicho («el 21»), solo vale
  * ese: «para la otra semana, el 6» no justifica el 7.
@@ -49,12 +63,13 @@ export function saysDate(text, dateISO, { context = {}, events = [], history = [
     if (bases.filter(isDate).some(base => [days, -days].some(step => Math.abs(gap(base, dateISO) - step) <= loose && (step > 0 || base === from)))) return true
   }
   // «Al otro día», de lo que se acaba de anotar.
-  if (from && dateISO === addCivilDays(from, 1) && /\b(?:al otro dia|al dia siguiente|un dia despues|el dia despues)\b(?! (?:de|del|que)\b)/.test(value)) return true
+  if (from && dateISO === addCivilDays(from, 1) && /\b(?:al otro dia|(?:al|el) dia siguiente|(?:al|el) siguiente dia|un dia (?:despues|mas tarde)|el dia despues)\b(?! (?:de|del|que)\b)/.test(value)) return true
+  if (from && dateISO === addCivilDays(from, -1) && /\b(?:(?:al|el) dia (?:anterior|previo)|(?:un|el) dia antes|la vispera)\b(?! (?:de|del|al?|que)\b)/.test(value)) return true
   // «Pagar la luz antes del 5»: el 4, o un poco antes.
   const [, limit] = value.match(/\bantes del (?:dia )?(\d{1,2})\b(?! ?(?::|hrs?\b|horas?\b|am\b|pm\b))/) || []
   if (limit && gap(today, dateISO) >= 0 && [1, 2, 3].some(days => Number(addCivilDays(dateISO, days).slice(8)) === Number(limit))) return true
   // «Para año nuevo», «en navidad». «Por año nuevo» es el motivo, y no para cuándo.
-  const feast = { '01-01': 'ano nuevo', '12-24': 'noche ?buena', '12-25': 'navidad', '12-31': 'noche ?vieja|fin de ano|(?:vispera|noche) de ano nuevo|ultimo dia del ano' }[dateISO.slice(5)]
+  const feast = { '01-01': 'ano nuevo|(?:proximo )?feriado', '12-24': 'noche ?buena', '12-25': 'navidad|(?:proximo )?feriado', '12-31': 'noche ?vieja|fin de ano|(?:vispera|noche) de ano nuevo|ultimo dia del ano' }[dateISO.slice(5)]
   if (feast && new RegExp(`\\b(?:para|pa|en|a|al|el|la|dia de) (?:${feast})\\b`).test(value)) return true
   if (named.length) return false
   const day = Number(dateISO.slice(8)), month = Number(dateISO.slice(5, 7)), thisMonth = Number(today.slice(5, 7)), next = thisMonth % 12 + 1, soon = month === thisMonth || month === next
