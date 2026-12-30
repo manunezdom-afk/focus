@@ -6,6 +6,7 @@ import { draftsFromLabels, labelKey, proposalFromReview } from './novaPendingRev
 import { daysMeant, sanitizePendingProposal } from './novaPendingProposal.js'
 import { dayWords } from './pointedAt.js'
 import { answeredTo } from './lastSaid.js'
+import { stems } from './leftOut.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
 const common = new Set(['para', 'con', 'por', 'del', 'las', 'los', 'una', 'uno', 'que', 'mis', 'tus', 'sus', 'este', 'esta', 'cada', 'como', 'desde', 'hasta'])
@@ -42,6 +43,17 @@ export function startsOver(message, history = []) {
 
 const choosing = /\b(?:(?:primer|segund|tercer|cuart|ultim)[oa]?s?|dos|tres|2|3|el|la|lo|las|los|un[oa]?|es[aeo]|est[aeo]|y|de|a|con|si|ya|ok|dale|bueno|mejor|quiero|prefiero|me quedo|qued\w*|aplic\w*|agend\w*|guard\w*|confirm\w*|anot\w*|agreg\w*|haz|nomas|no mas|nada mas|por ?favor|porfa|gracias|opcion|parte|line\w*|propuesta|cambios?)\b|\W+/g
 const ordinals = [/\b(?:el|la|lo) primer[oa]?\b/, /\b(?:el|la|lo) segund[oa]\b/, /\b(?:el|la|lo) tercer[oa]?\b/, /\b(?:el|la|lo) cuart[oa]\b/]
+const picks = new RegExp(`^(?:${verb}|qued[a-z]*|prefier[a-z]*|quier[a-z]*|sobr[a-z]*|van?|sirven?|gust[a-z]*|agend[a-z]*|total|perfecto|genial|ambos|ambas)$`)
+const skips = /^(?:al?|el|la|l[oa]s?|de|del|con|en|para|pa|por|mis?|un|una)$/, isWhen = /^(?:hoy|manana|pasado|lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|tarde|noche|mediodia|medianoche|finde|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)$/
+/** «Comprar leche», con «Comprar pilas» en pantalla: comparten el verbo y son cosas distintas. También «almuerzo con Pía» y «Cena con Pía». */
+function isAnother(clause, { at, end, item }) {
+  const words = wordsOf(item.name), said = words.length > 1 && /^[a-z]{2,}(?:ar|er|ir)$/.test(words[0]) ? words.slice(1) : words
+  if (said.every(word => spoken(word).test(clause))) return false
+  // «Sin la cena», «descarta la reunión»: lo que está al lado elige, y no nombra otra cosa.
+  const beside = list => { const next = list.find(word => !skips.test(word) && !isWhen.test(word)) || ''; return !refuses.test(next) && !picks.test(next) && stems(next).some(stem => !words.some(word => word.slice(0, 4) === stem.slice(0, 4))) }
+  const list = text => text.split(/[^a-z0-9ñ]+/).filter(Boolean)
+  return beside(list(clause.slice(end))) || beside(list(clause.slice(0, at)).reverse())
+}
 /** Qué líneas nombra este trozo, y dónde. */
 function namedIn(clause, items) {
   const many = clause.match(/\bl[oa]s (?:primer[oa]s )?(dos|tres|2|3)(?: primer[oa]s)?\b/), first = many && /primer/.test(many[0]) ? { dos: 2, tres: 3 }[many[1]] || Number(many[1]) : 0
@@ -49,7 +61,7 @@ function namedIn(clause, items) {
     if (first ? index < first : ordinals[index]?.test(clause) || index === items.length - 1 && /\b(?:el|la|lo) ultim[oa]\b/.test(clause)) return [{ index, at: 0, end: 0, item, ordinal: true }]
     const hits = item.own.map(word => clause.match(spoken(word))).filter(Boolean)
     return hits.length ? [{ index, at: Math.min(...hits.map(hit => hit.index)), end: Math.max(...hits.map(hit => hit.index + hit[0].length)), item }] : []
-  }).sort((a, b) => a.at - b.at)
+  }).filter(hit => hit.ordinal || !isAnother(clause, hit)).sort((a, b) => a.at - b.at)
 }
 const single = /\b(?:el|la|ese|esa|un|una)(?: (?!los\b|las\b)[a-z]+)?(?: (?:de|del|con))?(?: (?:el|la))?\s*$/
 /**
@@ -68,9 +80,12 @@ function whichOnes(hits, clause, context) {
   }
   return hits.filter(hit => !gone.has(hit))
 }
+/** «El ensayo déjalo igual», de un bloque nuevo: sigue en la propuesta tal como está. De algo ya guardado, es no tocarlo. */
+const asItIs = /^\W*(?:[a-z0-9ñ]+ ){0,2}?dej[a-z]*l[oa]s?(?: ahi)? (?:como|igual|asi|ahi|tranquil)/
 /** Lo que rodea al nombre lo deja fuera: «sin el pan», «no borres la clase», «el pan no», «la clase déjala como está». */
 function leaves(clause, { at, end, item }) {
   const before = clause.slice(0, at)
+  if (item.kind === 'crear' && asItIs.test(clause.slice(end))) return false
   return denied.test(before) || dropped.test(before) || item.kind === 'crear' && erased.test(before) || afterwards.test(clause.slice(end))
 }
 const clocks = text => clockMentions(text.replace(/\bl[oa]s (?:dos|tres|2|3) primer[oa]s\b|\bl[oa]s primer[oa]s (?:dos|tres|2|3)\b/g, ' ')).map(clock => clock % 720)
@@ -121,6 +136,13 @@ export function partOfReview(message, labels = [], context = {}) {
   const keep = (chooses && (!retimes || over || left.size) || restOut) && kept.size ? [...kept] : !over && left.size ? all.filter(index => !left.has(index)) : null
   if (!keep || !keep.length || keep.length === labels.length) return null
   return { keep: keep.sort((a, b) => a - b), left: all.filter(index => !keep.includes(index)) }
+}
+/** Cómo se dice que un bloque sigue ahí, y cómo sacarlo. */
+export const stillThere = title => `Lo sumé, y «${title}» sigue en la propuesta. Si ya no va, dime «saca ${title}».`
+/** «Sácalo», «ya no va», justo después: es ese. `null` si contesta otra cosa. */
+export function dropsIt(message, history = []) {
+  const last = history.findLast(item => item?.role === 'assistant')?.content || '', offer = last.match(/ sigue en la propuesta\. Si ya no va, dime «(saca [^»]+)»\./)?.[1]
+  return offer && /^(?:(?:si|ya|no|dale|ok|okay|bueno|mejor|entonces|pucha|ese|eso|porfa|por favor) )*(?:(?:sac|quit|borr|elimin)[a-z]*l[oa]|(?:ya )?no (?:va|l[oa] quiero|quiero(?: eso)?|l[oa] necesito)|ya no)(?: (?:ya|porfa|por favor|gracias|nomas|no mas))*$/.test(norm(message).replace(/[^a-z0-9ñ]+/g, ' ').trim()) ? offer : null
 }
 const nameOf = label => String(label).match(/^(?:Crear|Crear tarea|Añadir tarea|Eliminar|Eliminar tarea|Completar|Volver a pendiente|Reabrir): (.+?)(?: · |$)|^Editar (.+?): |^Actualizar(?: tarea)?: (.+?)(?: · |$)/)?.slice(1).find(Boolean) || String(label)
 /** El pedido como si en pantalla estuviera solo lo que eligió. */
@@ -183,9 +205,4 @@ export function onlyPart(answer, body, today) {
   if (!actions.length) return { ...answer, proposalDecision: undefined, actions: [], proposed_actions: [], execution_pending: false, mode: 'clarification', shouldAskUser: true, follow_up_question: null, reply: `No alcanzo a separar ${quoted(part.kept)} de lo demás. Descarta la propuesta y pídeme solo eso.` }
   const added = whole.filter(action => !lines.some(line => same(line, action))).map(action => action.event?.title || action.task?.label).filter(name => name && !part.kept.some(kept => norm(kept) === norm(name)))
   return proposes(answer, pendingReview.id, actions, [partText(part, added), question].filter(Boolean).join(' '))
-}
-/** Descartó lo que había y pidió otra cosa: la app solo cambia una propuesta abierta por otra, así que lo nuevo va como propuesta. */
-export function onlyNew(answer, id) {
-  const actions = [...answer.actions || [], ...answer.proposed_actions || []]
-  return actions.length && !answer.proposalDecision ? proposes(answer, id, actions, ['Lo anterior queda fuera.', newQuestion(answer)].filter(Boolean).join(' ')) : answer
 }

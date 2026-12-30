@@ -8,6 +8,9 @@ import { isTopicKey } from './topics.js'
 import { isErrandKey } from './errandAsk.js'
 import { buildDateContext } from './dateContext.js'
 import { keepsExtras, replacedBy, trims, wantedOut } from './novaPendingProposal.js'
+import { dayWords } from './pointedAt.js'
+import { aboutPlan } from './aboutPlan.js'
+import { stillThere } from './partOfReview.js'
 const fold = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const orphan = new Set(['jugar', 'comer', 'cenar', 'almorzar', 'dormir', 'salir', 'volver', 'estudiar', 'trabajar', 'leer', 'escribir',
   'llamar', 'comprar', 'pagar', 'responder', 'preparar', 'revisar', 'limpiar'])
@@ -113,7 +116,7 @@ export function clientText(raw, message, recap = false) {
  * Última parada antes de contestar. `pending` es la propuesta que la persona tiene
  * abierta: la app solo acepta cambios nuevos si vienen junto con ella.
  */
-export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null, events = [], tasks = [], quietApp = false, iosBuild = null, clientNow = null, clientTimezone = null } = {}) {
+export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null, events = [], tasks = [], quietApp = false, iosBuild = null, clientNow = null, clientTimezone = null, movedBlocks = null } = {}) {
   if (body.proposalDecision) return body
   const recap = body.mode === 'chat_only'
   const received = [...body.actions || [], ...body.proposed_actions || []]
@@ -144,7 +147,12 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
   const days = new Set(actions.map(action => action.event?.date || action.task?.date).filter(Boolean)), date = days.size === 1 ? [...days][0] : null
   // Lo que se lee en pantalla no dice su aviso ni su lugar: si vino entera, vale la propuesta.
   const isWhole = !!pendingProposal && !pendingProposal.tasks?.length && (!pendingReview || pendingProposal.actions.length === pendingReview.actionLabels.length)
-  const drafts = isWhole ? pendingProposal.actions : draftsFromLabels(pendingReview?.actionLabels, { events, tasks, date }) || pendingProposal?.actions
+  const before1 = isWhole ? pendingProposal.actions : draftsFromLabels(pendingReview?.actionLabels, { events, tasks, date }) || pendingProposal?.actions
+  // El bloque que la IA corrió porque a esa hora hay otra cosa: queda en su lugar nuevo, con su misma duración.
+  const slots = before1 && movedBlocks?.length ? before1.filter(action => action.type === 'add_event') : [], to = slots.length ? replacedBy(slots.map(action => action.event), movedBlocks, message, clientNow ? buildDateContext(clientNow, clientTimezone) : {}) : []
+  const placed = slots.map((action, index) => { const now = movedBlocks?.[to[index]], from = minutes(action.event.time), end = minutes(action.event.endTime), start = now ? minutes(now.time) : null
+    return now && start !== null ? { was: action, now: { ...action, event: { ...action.event, date: now.date, time: twelve(start), ...(from !== null && end !== null ? { endTime: twelve((start + (end - from + 1440) % 1440) % 1440) } : {}) } } } : null }).filter(Boolean)
+  const drafts = before1 && before1.map(action => placed.find(({ was }) => was === action)?.now || action)
   if (!drafts) return { ...body, actions: [], proposed_actions: [], execution_pending: false, mode: 'clarification', shouldAskUser: true, follow_up_question: null,
     reply: 'Tienes una propuesta sin responder. Pulsa Aplicar o descártala, y seguimos con esto.' }
   const nameOf = action => action.event ? fold(action.event.title) : action.task ? `tarea ${fold(action.task.label)}` : action.id
@@ -152,14 +160,26 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
   // Los bloques sueltos se comparan uno por uno: «el de mate del jueves a las 18» corre ese, y los otros dos de mate se
   // iban con él. Lo que se repite, las tareas y los cambios, por su nombre.
   const single = action => action.type === 'add_event', fresh = actions.filter(single), blocks = drafts.filter(single), context = clientNow ? buildDateContext(clientNow, clientTimezone) : {}
-  const out = wantedOut(blocks.map(action => action.event), message, context), byName = !out.size && trims.test(fold(message))
-  const by = byName ? [] : replacedBy(blocks.map(action => action.event), fresh.map(action => action.event), message, context)
-  const others = new Set(actions.filter(action => !single(action) && (action.event || action.task || action.id)).map(nameOf))
+  const saved = [...events, ...tasks].map(item => ({ id: item?.id, title: item?.title || item?.label, done: item?.done || item?.completed || item?.cancelled })), titleOf = action => action.event?.title || action.task?.label || saved.find(item => item.id === action.id)?.title, others = saved.map(item => item.title).concat(actions.map(action => action.event?.title || action.task?.label || action.updates?.title))
+  // «Estudiar mejor a las 8 y quita el yoga de hoy»: ese «quita» no es de la propuesta.
+  const about = aboutPlan(message, drafts.map(titleOf), saved).own
+  const out = wantedOut(blocks.map(action => action.event), about, context, others), byName = !out.size && trims.test(fold(about))
+  const by = byName ? [] : replacedBy(blocks.map(action => action.event), fresh.map(action => action.event), about, context)
+  const loose = new Set(actions.filter(action => !single(action) && (action.event || action.task || action.id)).map(nameOf))
   const newer = draft => { const at = single(draft) ? by[blocks.indexOf(draft)] : null; return Number.isInteger(at) ? fresh[at] : null }
-  const waiting = drafts.filter(action => !newer(action) && !out.has(action.event) && !(single(action) && !byName ? others : named).has(nameOf(action)))
+  const waiting = drafts.filter(action => !newer(action) && !out.has(action.event) && !(single(action) && !byName ? loose : named).has(nameOf(action)))
     .map(action => action.event ? { ...action, event: { section: 'evening', icon: 'event', ...action.event } } : action)
+  // «No, el jueves tengo médico a las 6»: lo que contó ocupa la hora del bloque que no quería. No quedan los dos.
+  const spanOf = event => { const from = minutes(event.time), to = minutes(event.endTime); return from === null ? null : [from, to === null || to === from ? from + 1 : to > from ? to : to + 1440] }
+  const meets = (a, b) => { const mine = spanOf(a), other = spanOf(b); return a.date === b.date && !!mine && !!other && mine[0] < other[1] && other[0] < mine[1] }
+  const crossed = /^\W*(?:no|nop|nah)(?:\s*[,.;!]|\s+(?=(?:el|la|hoy|ma[ñn]ana|pasado|tengo|tenemos|hay|es|ese|esa|a|porque|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)(?![\p{L}])))/iu.test(message)
+    ? waiting.filter(action => single(action) && fresh.some(({ event }) => event.icon !== 'alarm' && meets(event, action.event))) : []
+  for (const action of crossed) waiting.splice(waiting.indexOf(action), 1)
+  const clock = value => { const at = minutes(value); return `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}` }
+  const shifted = placed.map(({ was, now }) => { const by1 = fresh.find(({ event }) => meets(event, was.event)); return `«${was.event.title}» queda ${dayWords(now.event.date, context)} a las ${clock(now.event.time)}${by1 ? `, porque ${now.event.date === was.event.date ? '' : `${dayWords(was.event.date, context)} `}a las ${clock(was.event.time)} tienes «${by1.event.title}»` : ''}.` }).slice(0, 3).join(' ') || null
+  const leaves = shifted || crossed.length ? [shifted, crossed.length ? `«${crossed[0].event.title}» queda fuera: a esa hora tienes «${fresh.find(({ event }) => meets(event, crossed[0].event)).event.title}».` : null].filter(Boolean).join(' ') : null
   // El bloque que se corre conserva su aviso, su lugar y su detalle, y dura lo mismo que antes.
-  for (const draft of drafts) { const now = newer(draft); if (now) now.event = { ...now.event, ...keepsExtras(draft.event, now.event, message) } }
+  for (const draft of drafts) { const now = newer(draft); if (now) now.event = { ...now.event, ...keepsExtras(draft.event, now.event, about) } }
   const lasting = drafts.map(draft => [newer(draft), draft.event]).filter(([action, before]) => action && !action.event.endTime && before?.endTime && minutes(before.time) !== null && minutes(before.endTime) !== null)
   const until = action => { const before = lasting.find(([other]) => other === action)?.[1]; return before ? twelve(minutes(action.event.time) + (minutes(before.endTime) - minutes(before.time) + 1440) % 1440) : null }
   // «Agrega uno de inglés el lunes a las 17»: dura lo mismo que los demás, si todos duran igual.
@@ -175,9 +195,11 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
   const together = [...waiting, ...adjusted].slice(0, NOVA_MAX_ACTIONS), moved = drafts.some(newer)
   if (moved && together.every(when)) together.sort((a, b) => when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0)
   const outside = waiting.length + actions.length - together.length
+  // «No. Tengo médico mañana a las 9»: ese «no» puede ser un rechazo o solo el motivo. Lo anterior sigue, y se dice cómo sacarlo.
+  const kept = !moved && !leaves && /^\W*(?:no|nop|nah)\s*[,.;!]/i.test(message) && waiting.length === 1 && waiting[0].event ? stillThere(titleOf(waiting[0])) : null
   const id = String(received.find(action => action.actionId)?.actionId || '').split(':')[0]
   return { ...body, reply: 'Revisa estos cambios antes de aplicarlos.', mode: 'proposal', actions: [], execution_pending: true, replacesProposalId: open,
     proposed_actions: together.map((action, index) => id ? { ...action, actionId: `${id}:${index}` } : action),
     follow_up_question: outside ? `Lo sumé a la propuesta que tenías abierta, pero ${outside === 1 ? 'quedó 1 cambio' : `quedaron ${outside} cambios`} fuera. Aplícala y repíteme lo que falta.`
-      : followUp || (moved && waiting.length ? `Ajusté eso${actions.length > drafts.filter(newer).length ? ' y sumé lo nuevo' : ''} en la propuesta; lo demás sigue igual.` : waiting.length ? 'Lo sumé a la propuesta que tenías abierta.' : null) }
+      : leaves || kept ? [leaves || kept, followUp].filter(Boolean).join(' ') : followUp || (moved && waiting.length ? `Ajusté eso${actions.length > drafts.filter(newer).length ? ' y sumé lo nuevo' : ''} en la propuesta; lo demás sigue igual.` : waiting.length ? 'Lo sumé a la propuesta que tenías abierta.' : null) }
 }

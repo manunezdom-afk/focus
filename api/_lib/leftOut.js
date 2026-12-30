@@ -1,6 +1,7 @@
 // «La reunión es a las 4 y anota comprar leche», y la IA devolvió solo lo primero: se guardaba eso, y de lo otro nadie decía nada.
 // Se busca la parte del mensaje que pide algo y que no salió en nada: ni en lo que la IA citó, ni en lo que hizo, ni en lo que contesta.
 // Ante cualquier duda, no falta: sirve para leerlo otra vez y, si tampoco así, para preguntar con las palabras de la persona.
+import { openDrafts } from './novaPendingReview.js'
 import { isAsking, isTelling } from './askedApart.js'
 import { clockMentions, clockRanges } from './novaCaptureEvidence.js'
 import { daysNamed } from './dayAsked.js'
@@ -14,7 +15,7 @@ const WHEN = `(?:(?:${DAY}|a las? \\w+(?::\\d{2})?(?: y (?:media|cuarto))?|(?:en
 /** Pide algo nuevo: «anota…», «recuérdame…», «que no se me olvide…», «tarea: …». «Avísame si se cruza» o «recuérdame qué tengo» consultan, y «agéndalo» es lo de antes. */
 const NEW = new RegExp(`^${FILLER}${WHEN}(?:(?:que )?no (?:se me|me) (?:olvide|olvides|dejes olvidar)|(?:nueva |nuevo )?(?:tarea|recordatorio|evento|pendiente|nota) ?:|(?:agenda|agendar|anota|anotar|apunta|apuntar|agrega|agregar|anade|anadir|crea|crear|programa|programar|pon|recuerda|recordar|acuerda|avisa|avisar|despierta)(?:me|nos)?\\b(?! (?:que|si|cuant[oa]s?|cual(?:es)?|como|donde|quien|cuando|a que|con (?:tiempo|anticipacion|calma))\\b(?! (?:tengo que|tenemos que|hay que|debo|debemos|[a-z]+[ae] (?:a|al|el|la|los|las|un|una|mi|mis)\\b))))`)
 /** «Tengo que pagar la luz», «comprar leche»: algo por hacer, si no es el motivo de otra cosa. */
-const MUST = new RegExp(`^${FILLER}${WHEN}(?:(?:tengo|tenemos|hay) que |(?:me falta|debo|necesito) )?(?!(?:ayer|mujer|lugar|celular|taller|familiar|hogar|bar|mar|descartar|aplicar|guardar)\\b)[a-z]{2,}(?:ar|er|ir)(?:l[eoa]s?|me|se)?\\b`)
+const MUST = new RegExp(`^${FILLER}${WHEN}(?:(?:tengo|tenemos|hay) que |(?:me falta|debo|necesito) )?(?!(?:ayer|mujer|lugar|celular|taller|familiar|hogar|bar|mar|descartar|aplicar|guardar)\\b)(?:[a-z]{2,}(?:ar|er|ir)(?:l[eoa]s?|me|se)?|ir)\\b`)
 const VERB = '(?:muev[ae]|mover|pas[ae]|pasar|cambi[ae]|cambiar|corr[ea]|correr|atras[ae]|adelant[ae]|posterg(?:a|ue)|reagend[ae]|borr[ae]|borrar|elimin[ae]|eliminar|cancel[ae]|cancelar|quit[ae]|quitar|sac(?:a|ar)|dej[ae]|dejar|pon)'
 /** De algo guardado: «mueve el yoga», «el yoga muévelo al jueves», «se canceló la reunión», «me cambiaron el dentista», «la cena es en Valparaíso», «ya no voy a yoga». */
 const CHANGE = new RegExp(`^${FILLER}(?:mejor )?(?:me )?${VERB}(?:me)?(?:l[oa]s?)?\\b|\\b(?:mueve|muev|pasa|cambia|corre|atrasa|adelanta|posterga|borra|elimina|cancela|quita|saca|deja|pon)(?:me)?l[oae]s?\\b|\\b(?:se|me|nos)(?: l[oa]s?)? (?:cancel|suspend|corri|atras|adelant|cambi|pas|movi|poster)[a-z]*(?:o|aron|eron)\\b|\\b(?:es|era|sera|va a ser|queda|quedo) (?:tambien |ahora |mejor )?(?:con|en|por (?:zoom|meet|teams|telefono|video)|para|a las?|el|hoy|manana|pasado|urgente|importante)\\b|\\b(?:dura|que dure|que sea|termina)\\b|\\bya no (?:voy|vamos|va|hay|tengo|puedo)\\b|\\bno me avis`)
@@ -35,10 +36,10 @@ const didIt = (part, title) => {
 const STOP = new Set(('hola oye focus porfa porfis favor gracias dale bueno mejor entonces tambien ademas despues antes para pero como cuando donde porque quiero quisiera necesito tengo tenemos tiene tener hacer hago haga que con del los las una uno unos unas por mis sus tus esta este esto estos estas ese esa eso esos esas aquel algo nada solo otra otro otras otros misma mismo mucho poco bien igual listo lista cosa cosas nomas asi poh pos tipo ahi aqui alla cada todo toda todos todas siempre dia dias semana semanas mes meses ano finde hora horas hrs media cuarto minuto minutos min mins rato ratito hoy manana ayer pasado lunes martes miercoles jueves viernes sabado sabados domingo domingos proximo proxima tarde noche madrugada mediodia medianoche temprano tempranito primero segundo dos tres cuatro cinco seis siete ocho nueve diez once doce quince veinte treinta enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre aviso avisos alarma alarmas recordatorio recordatorios evento eventos tarea tareas nota agenda calendario prioridad pendiente pendientes olvide olvides olvidar dejes hay desde hasta entre sobre mas menos dentro ir voy vamos sea son fue era ser estar estoy puedes podrias tiempo').split(' '))
 const VERBS = /^(?:agend|anot|apunt|agreg|anad|recuerd|record|acuerd|avis|despiert|despert|pon(?:er|me|le|lo|la|ga|gas)?$|crea|program|guard|muev|mov|pas(?:a|ar|al[oa]|e)$|cambi|corr(?:e|er|el[oa])$|atras|adelant|posterg|reagend|borr|elimin|cancel|quit|sac(?:a|ar|al[oa])$|dej|marc|complet)/
 /** Lo que nombra: «llamar a mi hermana» → «llama», «herma». */
-const stems = text => [...new Set((norm(text).match(/[a-z0-9ñ]{3,}/g) || []).filter(word => !STOP.has(word) && !VERBS.test(word) && !/^\d+$/.test(word)).map(word => word.slice(0, 5)))]
+export const stems = text => [...new Set((norm(text).match(/[a-z0-9ñ]{3,}/g) || []).filter(word => !STOP.has(word) && !VERBS.test(word) && !/^\d+$/.test(word)).map(word => word.slice(0, 5)))]
 const JOINT = /([.;!?\n]+(?!\d)|,(?!\d)|\s+(?:y|e|pero|además|ademas)\s+(?!(?:media|cuarto|pico|\d{1,2}|un|una|dos|tres|cinco|diez|quince|veinte)\b))/iu
 /** Las partes, cada una con el signo que la cierra: «¿cierto?» pregunta. `from` y `to`: dónde está en el mensaje. */
-const parts = message => {
+export const partsOf = message => {
   const cut = String(message).split(JOINT), found = []
   for (let i = 0, at = 0; i < cut.length; i += 2) {
     if (/[\p{L}\d]/u.test(cut[i])) found.push({ text: cut[i].trim(), ends: cut[i + 1] || '', from: at + cut[i].length - cut[i].trimStart().length, to: at + cut[i].trimEnd().length })
@@ -53,14 +54,15 @@ const REASON = /\b(?:despiert|avis|recuerd|acuerd|antes (?!del? \d)|desde|hasta|
 
 /**
  * Lo primero que pide y no salió en nada, con sus palabras, o `null`. `cited`: lo que la IA citó de cada cosa. `made`: los nombres de lo que
- * hizo. `told`: lo que contesta. `items`: lo que ya está guardado; `isSo(item, texto)`: ya está como lo pide.
+ * hizo. `told`: lo que contesta. `items`: lo que ya está guardado; `isSo(item, texto)`: ya está como lo pide. `least`: cuántas partes hacen falta
+ * para mirarlo; con una basta para saber si un texto pide algo.
  */
-export function leftOut(message, { cited = [], made = [], told = '', items = [], isSo = () => false } = {}) {
+export function leftOut(message, { cited = [], made = [], told = '', items = [], isSo = () => false, least = 2 } = {}) {
   const text = String(message || '')
   if (text.length > 1500 || RETRACTED.test(norm(text))) return null
   // «Mañana tengo ensayo a las 8, ¿cierto?»: ese «cierto» es de lo que va antes.
-  const all = parts(text).reduce((list, part) => /^¿?(?:es |no es )?(?:cierto|verdad|no|o no|si|ya|ok)$/.test(norm(part.text)) && list.length ? [...list.slice(0, -1), { ...list.at(-1), ends: '?' }] : [...list, part], [])
-  if (all.length < 2) return null
+  const all = partsOf(text).reduce((list, part) => /^¿?(?:es |no es )?(?:cierto|verdad|no|o no|si|ya|ok)$/.test(norm(part.text)) && list.length ? [...list.slice(0, -1), { ...list.at(-1), ends: '?' }] : [...list, part], [])
+  if (all.length < least) return null
   const quotes = cited.map(norm).filter(Boolean), seen = new Set(stems([...made, told].join(' . ')))
   const kindOf = ({ text: part, ends }) => {
     // «Después del veterinario» dice cuándo, no qué; «avísame antes de la cena» sí.
@@ -91,18 +93,31 @@ export function leftOut(message, { cited = [], made = [], told = '', items = [],
 }
 
 const minutes = time => { const [, hour, minute, half] = /(\d{1,2}):(\d{2})\s*([AP]M)?/i.exec(time || '') || []; return hour === undefined ? null : (Number(hour) % 12 + (half && /p/i.test(half) ? 12 : !half && Number(hour) >= 12 ? 12 : 0)) * 60 + Number(minute) }
-/** Lo que faltó en esta respuesta, o `null`. `cited`: las citas del plan de donde salió. Con una propuesta abierta manda la propuesta. */
+/** «Ese», «el otro», «más corto»: habla de la propuesta en pantalla, aunque no la nombre. */
+const OF_IT = /\b(?:otr[oa]s?|mism[oa]s?|es[aeo]s?|solo|solamente|bloques?|propuesta|plan|horario|resto|demas|mas (?:cort|larg)[oa]s?|mas (?:tarde|temprano))\b/
+const LIMITS = /\b(?:descans|dorm|par|relaj|respir|sal|termin|acab|lleg|est|ten|hac|pod|empez|part|almorz|com|cen|desayun|levant|acost|estudi|repas|entren|trabaj|viaj|volv)(?:ar|er|ir)(?:me|se|l[oa]s?)?\b/
+/**
+ * Lo que faltó en esta respuesta, o `null`. `cited`: las citas del plan de donde salió. Con una propuesta en pantalla, `result` es lo que se entendió ahora,
+ * antes de juntarlo con ella: «estudiar mejor a las 8 y anota comprar leche», y vuelve solo una de las dos.
+ */
 export function leftOutOf(body, result, cited = [], { todayISO = null } = {}) {
-  const done = [...(result?.actions || []), ...(result?.proposed_actions || [])]
-  if (!done.length || body.pendingProposal || body.pendingReview || body.part || result.shouldAskUser) return null
-  const saved = [...(body.events || []), ...(body.tasks || [])], nameOf = id => saved.filter(item => item.id === id).map(item => item.title || item.label)
-  const made = done.flatMap(({ id, event, task, updates, ...rest }) => [...nameOf(id), ...nameOf(event?.linkedEventId), JSON.stringify([event, task, updates, rest.memory, rest.content])])
+  const done = [...(result?.actions || []), ...(result?.proposed_actions || [])], isOpen = !!(body.pendingProposal || body.pendingReview)
+  if (!done.length || body.part || result.shouldAskUser) return null
+  const drafts = isOpen ? openDrafts(body, { today: todayISO }) : []
+  if (!drafts) return null
+  const blocks = drafts.filter(action => action.event).map((action, index) => ({ id: `propuesta-${index}`, ...action.event }))
+  // El bloque que vuelve tal como estaba no cuenta como hecho: «muévelo a las 5 y anota comprar leche», y sigue a las 6.
+  const stands = ({ event }) => !!event && blocks.some(block => norm(block.title) === norm(event.title) && block.date === event.date && minutes(block.time) === minutes(event.time) && (!event.endTime || minutes(block.endTime) === minutes(event.endTime)))
+  const saved = [...(body.events || []).map(event => { const change = drafts.find(action => action.id === event.id)?.updates; return change ? { ...event, ...change, title: change.title || event.title } : event }), ...blocks, ...(body.tasks || [])], nameOf = id => saved.filter(item => item.id === id).map(item => item.title || item.label)
+  const made = done.filter(action => !stands(action)).flatMap(({ id, event, task, updates, ...rest }) => [...nameOf(id), ...nameOf(event?.linkedEventId), JSON.stringify([event, task, updates, rest.memory, rest.content])])
   const marks = !body.iosBuild || body.iosBuild >= MARKS_EVENTS, items = saved.map(item => ({ title: item.title || item.label, date: item.date, time: item.time, done: item.done || item.completed || item.cancelled, isEvent: !!item.title }))
   const isSo = (item, part) => {
     const clocks = clockMentions(part).map(clock => clock % 720), days = daysNamed(part, [], todayISO)
     return clocks.length + days.length > 0 && (!clocks.length || clocks.includes(minutes(item.time) % 720)) && (!days.length || days.includes(item.date))
   }
   const found = leftOut(body.message, { cited, made, told: result.follow_up_question || '', items, isSo })
+  // Lo que cuenta mientras ajusta un plan («necesito descansar el sábado») es para armarlo, y no algo que anotar.
+  if (isOpen && found && (OF_IT.test(norm(found.text)) || !NEW.test(norm(found.text)) && !['timed', 'change', 'done'].includes(found.kind) && LIMITS.test(norm(found.text)))) return null
   return found?.kind === 'done' && !marks && !items.some(item => item.title === found.title && !item.isEvent) ? null : found
 }
 /** Para leerlo otra vez. */
@@ -111,8 +126,8 @@ export const leftOutNote = left => left ? ` También pide esto, y faltó: «${le
  * Si tampoco así, se dice con sus palabras. Con un «sí» se hace (`acceptedAsk`). Con otra pregunta o una propuesta en pantalla, ese «sí» ya
  * tiene dueño: solo se avisa, y la pregunta queda al final.
  */
-export function tellsLeftOut(out, left) {
-  const asked = out.follow_up_question || '', isOpen = /\?/.test(asked) || out.proposed_actions?.length > 0, quote = left.text.replace(/[«»]/g, '').slice(0, 200)
+export function tellsLeftOut(out, left, hasProposal = false) {
+  const asked = out.follow_up_question || '', isOpen = hasProposal || /\?/.test(asked) || out.proposed_actions?.length > 0, quote = left.text.replace(/[«»]/g, '').slice(0, 200)
   if (isOpen) return { ...out, follow_up_question: [`Me faltó esto: «${quote}». Dímelo de nuevo y lo hago.`, asked].filter(Boolean).join(' ') }
   return { ...out, follow_up_question: [asked, left.kind === 'done' ? `¿Marco también «${left.title}» como hecho?` : `Me faltó esto: «${quote}». ¿Lo hago?`].filter(Boolean).join(' ') }
 }

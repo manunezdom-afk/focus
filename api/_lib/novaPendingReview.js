@@ -141,3 +141,11 @@ export function proposalFromReview(review) {
   return actions.length && drafts.every(action => action.event || action.task) ? { id: review.id, originalRequest: review.originalRequest,
     actions, tasks: drafts.filter(action => action.task).map(action => action.task.label) } : null
 }
+
+/** Los cambios de la propuesta abierta, listos para mandarlos de nuevo. `null` si alguno no se puede leer. */
+export function openDrafts({ pendingProposal, pendingReview, events = [], tasks = [] }, { today = null, date = null } = {}) {
+  // Lo que se lee en pantalla no dice su aviso ni su lugar: si vino entera, vale la propuesta.
+  const isWhole = !!pendingProposal && !pendingProposal.tasks?.length && (!pendingReview || pendingProposal.actions.length === pendingReview.actionLabels.length)
+  const drafts = isWhole ? pendingProposal.actions : draftsFromLabels(pendingReview?.actionLabels || [], { events, tasks, date, today }) || pendingProposal?.actions || null
+  return drafts?.length ? drafts.map(action => action.event ? { ...action, event: { section: 'evening', icon: 'event', ...action.event } } : action) : null
+}

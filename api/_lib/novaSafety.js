@@ -68,6 +68,8 @@ export function sanitizeNovaRequest(raw) {
     places: raw.places === true,
     // Sabe ordenar lo que queda del día cuando se atrasó, y lo muestra antes de cambiarlo (build 94 en adelante).
     late: raw.late === true,
+    // Con una propuesta en pantalla, sabe aplicarla o descartarla y recibir en la misma respuesta lo otro que se pidió (build 123 en adelante).
+    decidesAndMore: raw.decidesAndMore === true,
     history: historyLimits(list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
       .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
       .map(h => ({ role: h.role, content: tidy(h.content), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),

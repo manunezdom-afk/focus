@@ -35,10 +35,12 @@ import { MARKS_EVENTS, doneNote, recalledEvents, recalledNote } from './doneAsk.
 import { hourLaterNote } from './hourLater.js'
 import { asksForIt } from './askedToo.js'
 import { leftOutNote, leftOutOf, tellsLeftOut } from './leftOut.js'
+import { aboutPlan } from './aboutPlan.js'
 import { wholeDayNote } from './wholeDay.js'
 import { wholeHours } from './wholeHours.js'
 import { shortIds, withLongIds, withShortIds } from './shortIds.js'
-import { keepsPart, onlyNew, onlyPart, partActions, partNote, partOfReview, startsOver } from './partOfReview.js'
+import { decidedNote, decidesAnd, decidesNow, joinsDecision, withoutDecision, withoutRepeats } from './decidesAnd.js'
+import { dropsIt, keepsPart, onlyPart, partActions, partNote, partOfReview } from './partOfReview.js'
 import { thisOneNote, weekNote, weekSaid } from './weekSaid.js'
 import { placeNote } from './placeAsk.js'
 import { asksLate, lateForOneNote, lateNote } from './lateAsk.js'
@@ -221,7 +223,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
       + (building || planningNow || body.pendingProposal || body.pendingReview || asksBlocks(body.message) ? testsNote(testsKnown({ message: body.message, history: live, events: body.events }, dateContext)) : '')
       + (body.repeats && !photo && !knowing && !body.part ? routineNote(body.message, live, dateContext) + monthOffNote(body.message, body.events, dateContext, body.history) : '')
-      + (body.part ? partNote(body.part) : body.pendingProposal ? laterNote(body.message) : '') + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '') + (photo ? '' : lastNightNote(body, dateContext))
+      + (body.part ? partNote(body.part) : body.pendingProposal ? laterNote(body.message) : decidedNote(body.also)) + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '') + (photo ? '' : lastNightNote(body, dateContext))
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE + (takenHours(body.message, live) ? NOVA_TAKES : '') : '')
   // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.
@@ -297,8 +299,10 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
   // «Dale, pero solo lo del café»: lo que eligió es desde ahora la propuesta en pantalla. «Descarta eso y agéndame el
   // dentista» empieza de nuevo. La web solo acepta cambios en una propuesta que puede ajustar.
   const openID = arrived.pendingReview?.id || arrived.pendingProposal?.id || null, replaceable = !!openID && !!(arrived.iosBuild || arrived.pendingProposal)
-  const choice = replaceable && arrived.pendingReview ? partOfReview(arrived.message, arrived.pendingReview.actionLabels, dateContext) : null, fresh = replaceable && !choice ? startsOver(arrived.message, arrived.history) : null
-  const received = choice ? { ...arrived, ...keepsPart(arrived, choice, dateContext) } : fresh ? { ...arrived, message: fresh, pendingReview: null, pendingProposal: null } : arrived
+  // «Aplícala y anota comprar leche»: la IA lee lo nuevo como un mensaje cualquiera, y al final se junta con la propuesta.
+  const drops = replaceable && arrived.pendingReview ? dropsIt(arrived.message, arrived.history) : null
+  const choice = replaceable && arrived.pendingReview ? partOfReview(drops || arrived.message, arrived.pendingReview.actionLabels, dateContext) : null, also = replaceable && !choice ? decidesAnd(arrived, dateContext.todayISO) : null
+  const received = choice ? { ...arrived, ...(drops ? { message: drops } : {}), ...keepsPart(arrived, choice, dateContext) } : withoutDecision(arrived, also, dateContext.todayISO)
   const alerted = acceptedAlert(received), before = { ...received, history: settleOldDays(asSaidAtNight([...received.history, ...alerted], dateContext.tz), dateContext) }
   // «Sí» a «¿Te lo paso al miércoles?» es lo mismo que pedirlo.
   // «Mañana» a «si es mañana a las 09:30, dímelo y lo cambio», también: se lee el mensaje como lo escribió, antes de pasar «mañana» a «hoy».
@@ -415,25 +419,37 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
         if (!payload) throw failure
         cut = true
       }
-      payload = withLongIds(payload, route.ids)
+      payload = withoutRepeats(withLongIds(payload, route.ids), arrived, body.also, dateContext.todayISO); body.movedBlocks = null
       // Ya se sabe con qué se queda: si la IA solo dice «aplicar» o «descartar», no hay que preguntarle de nuevo.
       if (body.part && !payload.actions?.length && ['confirmation', 'proposal_discard'].includes(payload.mode) && partActions(body, dateContext.todayISO)) payload = { ...payload, mode: 'chat_only', needsClarification: false, clarificationQuestion: null, userConfirmationText: 'De acuerdo.' }
       // Lo que devuelve reemplaza a la propuesta: vale el día que ya tenía, aunque el mensaje no lo repita.
       else if (body.part && payload.actions?.length && payload.mode === 'chat_with_action') payload = { ...payload, mode: 'proposal' }
+      const openTitles = (body.pendingProposal?.actions || []).map(action => action.event?.title || body.events.find(event => event.id === action.id)?.title).filter(Boolean)
+      // «Pasa estudiar al viernes», con estudiar en pantalla, y la IA lo manda como algo nuevo: se preguntaba la hora, que ya estaba ahí.
+      if (body.pendingProposal && !body.part && payload.mode === 'chat_with_action' && payload.actions?.length && !payload.needsClarification && payload.actions.every(action => action.type === 'create_event' && openTitles.some(title => normalize(title) === normalize(action.title))
+        || action.type === 'edit_event' && body.pendingProposal.actions.some(open => open.id && open.id === action.targetEventId))) payload = { ...payload, mode: 'proposal' }
       // Los bloques que ya están en la propuesta abierta no se piden de nuevo: al
       // contestar se juntan con lo que esta persona acaba de agregar.
       if (body.pendingProposal && payload.actions?.length > 1 && !activePendingProposal(body.message, body.pendingProposal, body.events, body.tasks) && !readjusts(body.message, body.pendingProposal, payload, body.events)) {
         const waiting = new Set([...body.pendingProposal.actions.map(action => action.event?.title), ...(body.pendingProposal.tasks || [])].filter(Boolean).map(normalize))
+        const blocks = pendingProposalSchedules(body.pendingProposal, body.events), isIt = (block, other) => normalize(other.title) === normalize(block.title) && other.dateISO === block.date && pendingClockMinutes(other.time) === pendingClockMinutes(block.time)
+        // «No, el jueves tengo médico a las 6», y la IA corre el estudio de las 6 a las 8: se botaba, y volvía el de las 6 junto con el médico. Esa hora la
+        // propone Focus, no la dijo la persona: se junta al contestar, sin buscarla en el mensaje.
+        const taken = block => { const from = pendingClockMinutes(block.time); return payload.actions.some(other => { const at = other.type === 'create_event' && !waiting.has(normalize(other.title)) && other.dateISO === block.date ? pendingClockMinutes(other.time) : null
+          return from !== null && at !== null && at < from + Math.max(block.duration || 0, 1) && from < at + Math.max(other.durationMinutes || 0, 1) }) }
         // «Aplica los bloques, con el de mate del jueves a las 18»: ese cambió, y es lo que pidió. Se botaba con los demás.
         const changed = action => {
-          const own = pendingProposalSchedules(body.pendingProposal, body.events).filter(block => normalize(block.title) === normalize(action.title)), there = own.filter(block => block.date === action.dateISO)
+          const own = blocks.filter(block => normalize(block.title) === normalize(action.title)), there = own.filter(block => block.date === action.dateISO)
           if (!own.length || !action.dateISO || !action.time) return false
           const same = there.find(block => pendingClockMinutes(block.time) === pendingClockMinutes(action.time))
           return same ? action.durationMinutes > 0 && same.duration > 0 && action.durationMinutes !== same.duration && pendingChanges(body.message).duration
             : saysClock(body.message, action.time) || !there.length && namesDay(body.message, action.dateISO, dateContext)
         }
-        const added = payload.actions.filter(action => !waiting.has(normalize(action.title)) || !/^create_/.test(action.type) || changed(action))
-        if (added.length) payload = { ...payload, actions: added }
+        const isMoved = action => action.type === 'create_event' && !!action.dateISO && !!action.time && !blocks.some(block => isIt(block, action)) && blocks.some(block => normalize(block.title) === normalize(action.title) && taken(block) && !payload.actions.some(other => isIt(block, other)))
+        // «Estudiar mejor a las 8 y anota comprar leche»: cada parte se revisa sola, con los bloques tal como vinieron.
+        const spoken = aboutPlan(body.message, openTitles, [...body.events, ...body.tasks].map(item => ({ title: item.title || item.label, done: item.done || item.completed || item.cancelled }))), isApart = !!spoken.own && !!spoken.rest && !payload.actions.some(isMoved)
+        const added = isApart ? [] : payload.actions.filter(action => !waiting.has(normalize(action.title)) || !/^create_/.test(action.type) || !isMoved(action) && changed(action))
+        if (added.length) { body.movedBlocks = payload.actions.filter(isMoved).map(({ title, dateISO, time }) => ({ title, date: dateISO, time })); payload = { ...payload, actions: added } }
       }
       quotes = (payload.actions || []).map(action => action?.sourceText)
       const turns = body.pendingProposal || body.pendingReview || route.building ? null : splitConversation(body.history, body.clientNow).live
@@ -441,7 +457,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, doneEvents: body.doneEvents || [], recalled: body.recalled || [], tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, errands: body.errands, tellsAlerts: alertsTold(body), alerts: body.alerts || null, build: body.iosBuild || null, fixesPlan: route.fixesPlan, endsAt: endsAt(body.message, body, dateContext), answering: body.accepts || turns && answeredAlert(body.message, body, dateContext, turns), ...(body.connected ? { connected: body.connected } : {}) }
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, errands: body.errands, tellsAlerts: alertsTold(body), alerts: body.alerts || null, also: body.also || null, build: body.iosBuild || null, fixesPlan: route.fixesPlan, endsAt: endsAt(body.message, body, dateContext), answering: body.accepts || turns && answeredAlert(body.message, body, dateContext, turns), ...(body.connected ? { connected: body.connected } : {}) }
       review.saidTomorrow = !!body.saidTomorrow
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
@@ -527,15 +543,18 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
       response.body = { ...response.body, mode: 'chat_only', reply: talk, shouldAskUser: false, confidence: 0.9, validation: { ok: true, issues: [] } }
     }
   }
+  // Con una propuesta en pantalla, lo que faltó se mira antes de juntar lo nuevo con ella.
+  const lacks = response.httpStatus === 200 && (body.pendingProposal || body.pendingReview) ? leftOutOf(body, response.body, cited, dateContext) : null
   if (response.httpStatus === 200) response.body = clientSafeAnswer(response.body, body)
+  if (lacks && response.body.proposed_actions?.length) response.body = tellsLeftOut(response.body, lacks, true)
   // Lo que pidió por su nombre y ninguna lectura recogió: se pregunta, no se pierde callado.
   if (response.httpStatus === 200 && !body.pendingProposal && !body.pendingReview && !body.part) {
     response.body = asksForIt(response.body, body.message, body)
     const left = leftOutOf(body, response.body, cited, dateContext)
-    if (left) response.body = tellsLeftOut(response.body, left)
+    if (left) response.body = tellsLeftOut(response.body, left, !!also && !decidesNow(arrived, also))
   }
   if (response.httpStatus === 200 && body.repeats && !body.pendingProposal) response.body = withMonthOff(response.body, body, dateContext)
-  if (response.httpStatus === 200 && (body.part || fresh)) response.body = body.part ? onlyPart(response.body, body, dateContext.todayISO) : onlyNew(response.body, openID)
+  if (response.httpStatus === 200 && (body.part || also)) response.body = body.part ? onlyPart(response.body, body, dateContext.todayISO) : joinsDecision(response.body, arrived, also, dateContext)
   if (response.httpStatus === 200) response.body = tellsAlarmDay(body.saidTomorrow ? tellsWhichDay(response.body, body, dateContext) : response.body, dateContext)
   if (response.httpStatus === 200 && routes[0].wantsCity && ['chat_only', 'clarification'].includes(response.body.mode)) response.body.wants_city = true
   if (trackingOK && response.httpStatus === 200 && (response.body.actions.length || response.body.proposed_actions.length)) {
