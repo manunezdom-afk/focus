@@ -163,6 +163,19 @@ const undone = text => String(text || '').normalize('NFC').replace(/(?<!\p{L})(?
 const offers = text => String(text || '').replace(/¿[^?]*\?/g, ' ').replace(/\b(?:que|para que|y)\s+(?:(?:te|me|se|lo|la|los|las)\s+)*(?:guarde|agende|cree|borre|elimine|actualice|registre|complete)\b/gi, ' ')
 // «Complete: I have lived here…» es un ejercicio de inglés: ese verbo solo cuenta con su tilde.
 export const claimsDone = text => pastClaim.test(norm(offers(undone(text)))) || saysDone.test(offers(undone(text))) || doneNow.test(norm(String(text || '').replace(/¿[^?]*\?/g, '¿'))) || /\bcompleté(?!\p{L})/iu.test(offers(text))
+// «Claro, te lo recuerdo», «Anotado», «Te aviso mañana a las 9»: de algo que se acaba de pedir y no vino, tampoco quedó.
+const promises = /(?:^|[.!\n]\s*)(?:(?:listo|perfecto|dale|ok|ya|bueno|genial|hecho|si|claro|por supuesto|obvio)[,.!]* )*(?:(?:yo )?te l[oa]s? (?:recuerdo|aviso)\b(?! *:)(?![^.!\n]*\b(?:si|apenas|en cuanto)\b)|(?:(?:ya )?(?:te )?(?:l[oa]s? )?(?:qued[oa]n?|esta|dejo|deje) )?(?:anotad|agendad|guardad|apuntad|programad|hech)[oa]s? *(?=[.!,;]|$))/
+const alerts1 = /(?:^|[.!\n]\s*)(?:(?:listo|perfecto|dale|ok|ya|bueno|genial|hecho|si|claro|por supuesto|obvio)[,.!]* )*(?:yo )?te aviso\b(?! *:)(?![^.!\n]*\b(?:si|apenas|en cuanto)\b)/
+const asksToKeep = /(?:^|[,.;:!¿]\s*|\by )(?:(?:oye|focus|hola|ya|porfa|por favor|porfavor|y|tambien|ah|ok|dale|bueno)[, ]+)*(?:recuerdame|recordame|acuerdame|hazme acordar|avisame|anot(?:a|ame|alo|ala)|apunt(?:a|ame)|agend(?:a|ame|alo|ala)|agreg(?:a|ame)|pon(?:me|le)?|program(?:a|ame)|guard(?:a|ame)|despiertame|que no se me olvide|no me dejes olvidar|necesito que me (?:recuerdes|avises)|me (?:puedes|podrias) (?:recordar|avisar|anotar|agendar)|me (?:recuerdas|avisas|anotas|agendas))\b/
+/** Pide guardar algo que no está, y contesta como si ya hubiera quedado. De lo que ya tiene, o si pregunta por eso, puede ser verdad:
+ *  «Te aviso a las 10:30», de una salida guardada, lo es. */
+const onlyPromises = (reply, message, items) => {
+  const said = norm(message).trim(), plain = norm(String(reply || '').replace(/¿[^?]*\?/g, '¿'))
+  if (!asksToKeep.test(said)) return false
+  if (alerts1.test(plain) && !items.some(item => norm(item.title || item.label || '').match(/[a-z0-9ñ]{4,}/g)?.some(word => said.includes(word.slice(0, 5))))) return true
+  return promises.test(plain)
+    && (/\d|\b(?:una|media|hora|minutos|antes|manana|hoy|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(said) || !items.some(item => groundedTitle(item.title || item.label, message, [])))
+}
 /** «Te avisaré a las 10:50», de algo que ya está en la agenda, no promete un cambio: eso avisa solo. Con los avisos apagados, solo «no te avisaré». */
 const besidesAlerts = (text, told) => norm(text).replace(new RegExp(`${told === 'on' || /apagad|activ|encend|enciend|permit/.test(norm(text)) ? '' : 'no '}\\b(?:te (?:l[oa] )?(?:avisare|recordare)|voy a (?:avisar|recordar)te(?:l[oa])?|te (?:l[oa] )?(?:voy a )?(?:avisar|recordar))\\b`, 'g'), ' ')
 const sentences = text => String(text || '').match(/[^.!?\n]+(?:[.!?]+|\n|$)\s*/g) || []
@@ -4311,10 +4324,12 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
   else if (unsaved) reply = besidesReceipt(reply) || 'Eso ya lo tengo presente.'
   else if (tellsAlerts && reply && (events.length || tasks.length) && !claimsDone(besidesAlerts(reply, tellsAlerts))) { /* Dice a qué horas avisa lo que ya tiene. */ }
   else if (asksWhatWasDone(userMessage) && reply && backedRecap(reply, { history, events, tasks, memories: known })) { /* Cuenta lo que ya consta. */ }
-  else if (!reply || claimsDone(reply) || /^listo[.!]?$/i.test(reply)) {
+  else if (!reply || claimsDone(reply) || /^listo[.!]?$/i.test(reply) || onlyPromises(reply, String(userMessage), [...events, ...tasks])) {
     // Dice que guardó algo y no trae el cambio: se reintenta; si insiste, queda
-    // solo lo que no afirma nada falso.
-    reject('unbacked_claim'); return empty(besidesReceipt(reply) || 'Esto todavía no está en tu agenda. ¿Qué quieres que agende o anote?')
+    // solo lo que no afirma nada falso, o sus propias palabras: con un «sí» se hace (`acceptedAsk`).
+    const asked1 = String(userMessage).replace(/[«»]/g, '').replace(/\s+/g, ' ').trim(), quoted = asksToKeep.test(norm(asked1)) && asked1.length <= 200 ? `Me faltó esto: «${asked1}». ${pendingProposal ? 'Dímelo de nuevo y lo hago.' : '¿Lo hago?'}` : ''
+    const beside = sentences(besidesReceipt(reply)).filter(part => !promises.test(norm(part)) && !alerts1.test(norm(part))).join('').trim()
+    reject('unbacked_claim'); return empty(beside || quoted || 'Esto todavía no está en tu agenda. ¿Qué quieres que agende o anote?')
   }
   if (!actions.length) reply = withoutFalseYes(tidy(reply, dateContext), String(userMessage), dateContext?.todayISO)
   // «¿Me borraste la de mañana?», y sigue ahí.
