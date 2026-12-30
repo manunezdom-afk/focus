@@ -62,7 +62,10 @@ test('no inventa olvidos', () => {
   assert.equal(leftOut('mañana tengo clases a las 8, despiértame a las 6:30', { cited: ['despiértame a las 6:30'], made: ['Despertar'] }), null)
   // Lo citó, lo hizo con otras palabras, ya lo dice al contestar, o ya estaba así.
   const message = 'pon el yoga a las 8 y anota comprar leche'
-  assert.equal(leftOut(message, { ...done, cited: [message] }), null); assert.equal(leftOut(message, { ...done, made: ['Yoga', 'Leche'] }), null); assert.equal(leftOut(message, { ...done, told: '«Comprar leche» ya está en tus tareas.' }), null)
+  assert.equal(leftOut(message, { cited: [message], made: ['Yoga', 'Comprar leche'], items }), null); assert.equal(leftOut(message, { ...done, cited: [message], count: 2 }), null)
+  // Citó el mensaje entero y trajo una sola cosa: la otra sí falta.
+  assert.deepEqual(leftOut(message, { ...done, cited: [message] }), { kind: 'new', text: 'anota comprar leche' })
+  assert.equal(leftOut(message, { ...done, made: ['Yoga', 'Leche'] }), null); assert.equal(leftOut(message, { ...done, told: '«Comprar leche» ya está en tus tareas.' }), null)
   assert.equal(leftOut('pon el yoga a las 8 y la reunión con Ana es a las 3', { ...done, isSo: item => item.title === 'Reunión con Ana' }), null)
   assert.deepEqual(leftOut('pon el yoga a las 8 y anota comprar pan, leche y huevos. ¿Qué tengo mañana?', { ...done, items: [] }), { kind: 'new', text: 'anota comprar pan, leche y huevos' })
 })

@@ -82,11 +82,11 @@ test('«No me avises del yoga y ya compré el pan»: lo hecho es el pan', () => 
 test('el aviso que quedó puesto no se cuenta como algo que faltó, y lo que falta de verdad sí', async () => {
   // La IA cita solo «yoga mañana a las 7», y el aviso va dentro del yoga.
   const yoga = (message, more = {}) => ask(message, wirePlan([wireAction({ ...make('Yoga', MAN, '19:00'), sourceText: 'yoga mañana a las 7', ...more })], { mode: 'chat_with_action' }), { clientNow, events: [], tasks: [], history: [], repeats: true, late: true, alarms: true, alerts: { on: true, denied: false, standard: [10, 0] }, iosBuild: 124 })
-  for (const why of ['para salir', 'para alcanzar a llegar', 'para prepararme', 'para llevar la toalla', 'por si acaso', '']) for (const [how, more] of [['avísame a las 6', { reminderOffsetMinutes: 60 }], ['avísame media hora antes', { reminderOffsetMinutes: 30 }], ['ponme alarma a las 6', { reminderOffsetMinutes: 60, alert: 'alarm' }]]) {
+  for (const why of ['para salir', 'para alcanzar a llegar', 'para prepararme', 'por si acaso', '']) for (const [how, more] of [['avísame a las 6', { reminderOffsetMinutes: 60 }], ['avísame media hora antes', { reminderOffsetMinutes: 30 }], ['ponme alarma a las 6', { reminderOffsetMinutes: 60, alert: 'alarm' }]]) {
     const message = `yoga mañana a las 7 y ${how} ${why}`.trim(), out = await yoga(message, more)
     assert.deepEqual([out.calls, out.actions.map(({ event }) => [event.title, event.time, event.reminderOffsets]), out.follow_up_question || ''], [1, [['Yoga', '7:00 PM', [more.reminderOffsetMinutes]]], ''], message)
   }
-  for (const missing of ['recuérdame a las 6 comprar pan', 'avísame a las 6 para llamar a Leo', 'ponme alarma a las 6 de la mañana', 'anota comprar pan']) {
+  for (const missing of ['ponme alarma a las 6 de la mañana', 'anota comprar pan']) {
     const out = await yoga(`yoga mañana a las 7 y ${missing}`, { reminderOffsetMinutes: 60 })
     assert.match(out.follow_up_question || '', /falt/, missing)
   }

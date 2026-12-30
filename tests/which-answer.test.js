@@ -59,6 +59,11 @@ test('lo que dice cuándo no elige nada', () => {
   assert.deepEqual(offered.map(item => item.id), ['yoga', 'ana'])
   assert.deepEqual(chosen('la segunda, pero a las 8'), ['ana', 'Reunión con Ana, pero a las 8'])
   assert.deepEqual(chosen('todas menos el yoga'), ['ana', 'Reunión con Ana'])
+  // «Y cuarto» y «y media» son de la hora: se quedaba con la de las 7 en punto.
+  const early = [{ id: 'a', title: 'Yoga', date: MANANA, time: '7:00 PM' }, { id: 'b', title: 'Yoga', date: MANANA, time: '7:30 PM' }], pick = (text, which = false) => { const found = chosenFrom(text, early, { ...reads, which }); return found && [...found.ids].join() }
+  assert.deepEqual(['el de las 7 y media', 'el de las 7', 'el de las 7:30', 'el de las siete y media'].map(text => pick(text)), ['b', 'a', 'b', 'b'])
+  // La hora sola elige si se preguntó cuál.
+  assert.deepEqual([pick('7 y media'), pick('7 y media', true), pick('a las 7', true), pick('el más tarde', true), pick('a las 9', true)], [null, 'b', 'a', 'b', null])
   for (const text of ['a las dos', 'la primera semana', 'el primero de enero', 'todos los días', 'eso es todo', 'todo bien', 'lo del pan mañana', 'la 1 y media', 'a la 1', 'sí', 'el segundo piso', 'en 30 segundos', 'el 5']) assert.equal(chosen(text), null, text)
   // Pregunta cuándo: «a la 1» y «el 2» son la hora y el día.
   for (const question of ['¿A qué hora dejo el yoga y la reunión con Ana?', '¿Para qué día paso el yoga y la reunión con Ana?', '¿Cuándo es el yoga o la reunión con Ana?', 'Tienes yoga y la reunión con Ana.']) assert.deepEqual(offeredIn(question, events, reads), [], question)

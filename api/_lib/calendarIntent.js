@@ -100,6 +100,8 @@ const DELETE_VERB_PATTERNS = [
   /\bdesag[eé]nd[a-záéíóú]*\b/i,
   /\bqu[ií]ta(l[oa]|me|los|las)?\b/i, // quita / quítalo / quítala / quítame — NO "quítale"
   /\bmejor no\b/i,
+  // «Ya no me despiertes mañana»: quita esa alarma. «No me despiertes a las 7 sino a las 8» la cambia.
+  /\bno (?:me|nos) despiert[ae]n?s?\b(?!.*\b(?:sino|mejor|hasta)\b)/i,
   /\bno l[oa] (pongas|agendes|crees|guardes|anotes)\b/i,
   /\bolvida\s+(eso|lo anterior|lo [uú]ltimo)\b/i,
 ];

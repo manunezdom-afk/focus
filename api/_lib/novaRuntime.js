@@ -14,6 +14,7 @@ import { isPhoto, PHOTO_NOTE } from './photoNote.js'
 import { asksWeather, placeNamed, weatherContext } from './weather.js'
 import { DEFAULT_NOVA_PERSONALITY, buildPersonalityBlock, normalizeNovaPersonality } from './personality.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
+import { withErrandNote } from './noticeErrand.js'
 import { aboutThenNote, onceNote } from './trueText.js'
 import { monthOffNote, routineNote, withMonthOff } from './routine.js'
 import { connectedContext, connectedNote } from './novaConnected.js'
@@ -529,7 +530,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
     // Lo que entendió el modelo avanzado vale más que otra lectura del rápido: ese queda para cuando falla.
     const answered = response.httpStatus === 200 && response.body.validation?.ok !== false || partial || trusted || talk
     const again = route.complex && index === 0 ? !answered && routes.length > 1 : shouldEscalateNova({ error, result, route, nextRoute: routes[index+1], body, dateContext })
-      || !route.complex && !!routes[index+1] && !error && result?.validation.ok === true && !!leftOutOf(body, result, quotes, dateContext)
+      || !route.complex && !!routes[index+1] && !error && result?.validation.ok === true && !!leftOutOf(body, withErrandNote(result, body), quotes, dateContext)
     if (again && admission.budget_level !== 'economy') continue
     break
   }
@@ -549,7 +550,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
   }
   // Con una propuesta en pantalla, lo que faltó se mira antes de juntar lo nuevo con ella.
   const lacks = response.httpStatus === 200 && (body.pendingProposal || body.pendingReview) ? leftOutOf(body, response.body, cited, dateContext) : null
-  if (response.httpStatus === 200) response.body = clientSafeAnswer(response.body, body)
+  if (response.httpStatus === 200) response.body = withErrandNote(clientSafeAnswer(response.body, body), body)
   if (lacks && response.body.proposed_actions?.length) response.body = tellsLeftOut(response.body, lacks, true)
   // Lo que pidió por su nombre y ninguna lectura recogió: se pregunta, no se pierde callado.
   if (response.httpStatus === 200 && !body.pendingProposal && !body.pendingReview && !body.part) {

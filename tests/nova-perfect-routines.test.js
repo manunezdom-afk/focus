@@ -32,7 +32,8 @@ const L = [
   ['el sábado a mediodía asado en la casa de mi tío', [E('Asado en la casa de mi tío', 'sábado', '12:00')]], ['hoy a medianoche vence el plazo del proyecto', [E('Vence el plazo del proyecto', 'mañana', '00:00')]],
   ['en dos horas más tengo que estar en el aeropuerto', [E('Estar en el aeropuerto', 'hoy', '12:09')]], ['en una hora y media más salgo al aeropuerto', [E('Salir al aeropuerto', 'hoy', '11:39')]],
   ['recuérdame en 10 minutos apagar el horno', [R('Apagar el horno', 'hoy', '10:19')]], ['avísame en media hora que tengo que salir', [R('Salir', 'hoy', '10:39')]],
-  ['mañana despiértame a las 7', [R('Despertar', 'mañana', '07:00')]], ['ponme una alarma mañana a las 6:30', [R('Alarma', 'mañana', '06:30')]],
+  // La IA no marcó la alarma, y suena igual: a su hora.
+  ['mañana despiértame a las 7', [R('Despertar', 'mañana', '07:00')], ['event Despertar 2026-12-23 07:00 -0']], ['ponme una alarma mañana a las 6:30', [R('Alarma', 'mañana', '06:30')], ['event Alarma 2026-12-23 06:30 -0']],
   // pedirlo como pregunta
   ['¿puedes anotar que mañana a las 4 tengo dentista?', [E('Dentista', 'mañana', '16:00')]], ['¿me recuerdas mañana a las 9 llamar al doctor?', [R('Llamar al doctor', 'mañana', '09:00')]],
   ['podrías agendarme una reunión el jueves a las 11 con Pablo', [E('Reunión con Pablo', 'jueves', '11:00')]], ['¿me ayudas a anotar unas cosas? pagar el agua, pagar la luz y llamar a mi abuela', [T('Pagar el agua', null, 'pagar el agua'), T('Pagar la luz', null, 'pagar la luz'), T('Llamar a mi abuela', null, 'llamar a mi abuela')]],

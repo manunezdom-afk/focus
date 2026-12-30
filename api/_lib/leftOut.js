@@ -52,7 +52,7 @@ export const partsOf = message => {
 /** «Mañana médico a las 9», «cena con Pía el sábado a las 8»: con su hora, y sin verbo que lo pida. «Mañana entro a las 9» solo cuenta. */
 const TIMED = new RegExp(`^${FILLER}${WHEN}(?:(?:tengo|tenemos|hay|el|la|los|las|un|una|mi|proximo|proxima)\\s+)*(?:veo a|vemos a|me junto con|nos juntamos con|quedamos con|medico|doctora?|dentista|oculista|psicolog[oa]|kine|terapia|peluqueria|veterinari[oa]|reunion|junta|entrevista|clases?|taller|curso|ensayo|control|cita|hora (?:con|al|en|de)|partido|almuerzo|cena|desayuno|cumpleanos|cumple|matrimonio|fiesta|concierto|vuelo|prueba|examen|certamen|yoga|pilates|natacion|entrenamiento|asado|visita|charla|seminario|presentacion)\\b`)
 /** Lo que dice de un aviso, y no de qué es. «Para salir» y «para preparar el bolso» van con la actividad; «para llamar a Leo» es otra cosa. */
-const OF_NOTICE = /^(?:alarm|aviso|avise|recor|notif|media|cuart|horas?$|minut|rato|ratit|tiemp|antic|calma|punto|manan|noche|tarde|celul|telef|sonar|suene|dia|dias)/
+const OF_NOTICE = /^(?:empie|empez|comie|parta|parti|inici|termi|acabe|alarm|aviso|avise|recor|notif|media|cuart|horas?$|minut|rato|ratit|tiemp|antic|calma|punto|manan|noche|tarde|celul|telef|sonar|suene|dia|dias)/
 const ERRAND = /^ (?:para|por si) (?:ir a |pasar a )?(?:llam|compr|pag|mand|envi|escrib|ped|retir|busc|recog|pas|confirm|termin|estudi|le|tom|reg|sac|lav|cocin|dej|entreg|contest|respond|agend|reserv|imprim)(?:ar|er|ir)\b/
 /** Con «despiértame» o «avísame» al lado, lo demás puede ser solo el motivo. */
 const REASON = /\b(?:despiert|avis|recuerd|acuerd|antes (?!del? \d)|desde|hasta|asi que|por eso|porque|para (?:llegar|salir|estar))/
@@ -62,25 +62,30 @@ const REASON = /\b(?:despiert|avis|recuerd|acuerd|antes (?!del? \d)|desde|hasta|
  * hizo. `told`: lo que contesta. `items`: lo que ya está guardado; `isSo(item, texto)`: ya está como lo pide. `least`: cuántas partes hacen falta
  * para mirarlo; con una basta para saber si un texto pide algo.
  */
-export function leftOut(message, { cited = [], made = [], told = '', items = [], isSo = () => false, isRung = () => false, least = 2 } = {}) {
+export function leftOut(message, { cited = [], made = [], told = '', items = [], isSo = () => false, isRung = null, ringsThen = () => false, isMade = () => false, isNotice = false, count = made.length, least = 2 } = {}) {
   const text = String(message || '')
   if (text.length > 1500 || RETRACTED.test(norm(text))) return null
   // «Mañana tengo ensayo a las 8, ¿cierto?»: ese «cierto» es de lo que va antes.
   const all = partsOf(text).reduce((list, part) => /^¿?(?:es |no es )?(?:cierto|verdad|no|o no|si|ya|ok)$/.test(norm(part.text)) && list.length ? [...list.slice(0, -1), { ...list.at(-1), ends: '?' }] : [...list, part], [])
   if (all.length < least) return null
-  const quotes = cited.map(norm).filter(Boolean), seen = new Set(stems([...made, told].join(' . ')))
+  // Citar el mensaje entero para una sola cosa no dice de cuál habla: así quedaba callado lo que la IA olvidó. Ahí falta solo lo que se pide
+  // con todas sus letras («recuérdame a las 9…») y a una hora en que no quedó nada.
+  const every = cited.map(norm).filter(Boolean), isWide = quote => all.filter(part => quote.includes(norm(part.text))).length > 1, quotes = every.filter(quote => !isWide(quote)), wide = every.filter(isWide), seen = new Set(stems([...made, told].join(' . ')))
   // «Terminé la guía 1 y la guía 2», y marcó la 1: comparten el nombre, y la que falta es la 2.
   const counted = labelsOf([...cited, ...made, told].join(' . '))
   const kindOf = ({ text: part, ends }) => {
-    // «Después del veterinario» dice cuándo, no qué; «avísame antes de la cena» sí.
-    const plain = norm(part), said = /\b(?:avis|recuerd|alarma)/.test(plain) ? plain : plain.replace(/\b(?:antes|despues|durante|cerca) del? .*$/, '').trim(), own = stems(said)
+    // «Después del veterinario» dice cuándo, no qué; «avísame antes de la cena» sí. «Avísame para sacarlo» es de lo que ya nombró.
+    const plain = norm(part), said = /\b(?:avis|recuerd|alarma)/.test(plain) ? plain : plain.replace(/\b(?:antes|despues|durante|cerca) del? .*$/, '').trim(), own = stems(said.replace(/\b[a-z]{2,}(?:ar|er|ir)l[oae]s?\b/g, ' '))
+    // «Yoga a las 7, avísame a las 9 de la noche», y no quedó ningún aviso a esa hora: también faltó, aunque no nombre nada.
+    if (own.every(stem => OF_NOTICE.test(stem)) && /\b(?:avis|recuerd|acuerd|notifi|alarma)/.test(said) && !DROPS.test(said) && !NOT_ASKED.test(said) && !isAsking(`${part}${ends}`) && (clockMentions(part).length === 1 || beforeOffsets(said).length === 1) && all.length === 2 && isRung && !isNotice && !isRung(part, seen) && !isMade(part)) return { kind: 'new' }
     if (!own.length || said.length > 160 || NOT_ASKED.test(said) || isAsking(`${part}${ends}`)) return null
     const itself = labelsOf(part), isOther = itself.some(({ noun }) => counted.some(label => label.noun === noun)) && !itself.some(({ noun, n }) => counted.some(label => label.noun === noun && label.n === n))
     if (quotes.some(quote => quote.includes(plain)) || !isOther && (own.some(stem => seen.has(stem)) || quotes.some(quote => plain.includes(quote) || stems(quote).some(stem => own.includes(stem))))) return null
+    if (wide.some(quote => quote.includes(plain)) && (count >= all.length || !NEW.test(said) || isMade(part) || ringsThen(part))) return null
     const asks = NEW.test(said), hours = clockMentions(part).length + clockRanges(part).length, named = items.filter(item => item.title && !item.done && names(item.title, said))
     if (/\?/.test(ends) && !asks || !DROPS.test(said) && named.some(item => isSo(item, part))) return null
     if (named.length && didIt(part, named[0].title)) return { kind: 'done', title: named[0].title }
-    if (asks && isRung(part, seen)) return null
+    if (asks && isRung?.(part, seen)) return null
     if (asks) return { kind: 'new' }
     if (named.length) return CHANGE.test(said) || !PLACES.test(said) && (hours || new RegExp(`\\b${DAY}\\b`).test(said)) ? { kind: 'change', title: named[0].title } : null
     if (isTelling(part) || REASON.test(norm(text))) return null
@@ -136,14 +141,20 @@ export function leftOutOf(body, result, cited = [], { todayISO = null } = {}) {
     const item = event || { ...(body.events || []).find(other => other.id === id), ...updates }, at = minutes(item.time)
     return at === null ? [] : [{ at, offsets: Array.isArray(item.reminderOffsets) ? item.reminderOffsets : item.alarm ? [0] : body.alerts?.standard || [10, 0] }]
   })
+  // La app pone sola «dos horas antes» cuando viene una sola actividad sin avisos.
+  const itself = done.length === 1 && !!done[0].event && !Array.isArray(done[0].event.reminderOffsets) ? beforeOffsets(norm(body.message)).slice(0, 1) : []
+  const ringsThen = part => {
+    const plain = norm(part), exact = minutes(explicitClockEvidence(part)), around = exact === null ? 720 : 1440, clocks = clockMentions(part).map(clock => exact ?? clock % 720), leads = beforeOffsets(plain)
+    return alerts.some(({ at, offsets }) => clocks.length ? clocks.every(clock => offsets.some(offset => ((at - offset) % around + around) % around === clock))
+      : leads.length ? leads.every(lead => offsets.includes(lead) || itself.includes(lead)) : offsets.length > 0 && /\b(?:antes|a la hora|a esa hora|con (?:tiempo|anticipacion|calma)|en punto)\b/.test(plain))
+  }
+  // «Que me duche» quedó en el aviso como «Ducharme».
+  const saysWhat = done.some(({ event, updates }) => (event || updates)?.reminderNotes?.some(Boolean))
   const isRung = (part, seen) => {
     const plain = norm(part), about = plain.replace(/ (?:para|por si)\b(?! las? \d).*$/, why => ERRAND.test(why) ? why : '')
-    if (!/\b(?:avis|recuerd|acuerd|notifi|alarma|recordatorio)/.test(plain) || stems(about).some(stem => !seen.has(stem) && !OF_NOTICE.test(stem))) return false
-    const exact = minutes(explicitClockEvidence(part)), around = exact === null ? 720 : 1440, clocks = clockMentions(part).map(clock => exact ?? clock % 720), leads = beforeOffsets(plain)
-    return alerts.some(({ at, offsets }) => clocks.length ? clocks.every(clock => offsets.some(offset => ((at - offset) % around + around) % around === clock))
-      : leads.length ? leads.every(lead => offsets.includes(lead)) : offsets.length > 0 && /\b(?:antes|a la hora|a esa hora|con (?:tiempo|anticipacion|calma)|en punto)\b/.test(plain))
+    return /\b(?:avis|recuerd|acuerd|notifi|alarma|recordatorio)/.test(plain) && (saysWhat || !stems(about).some(stem => !seen.has(stem) && !OF_NOTICE.test(stem))) && ringsThen(part)
   }
-  const found = leftOut(body.message, { cited, made, told: result.follow_up_question || '', items, isSo, isRung })
+  const found = leftOut(body.message, { cited, made, told: result.follow_up_question || '', items, isSo, isRung, ringsThen, count: done.length, isNotice: done.some(({ event }) => event && (event.alarm || event.icon === 'alarm')), isMade: part => { const clocks = clockMentions(part).map(clock => clock % 720); return clocks.length > 0 && clocks.every(clock => alerts.some(({ at }) => at % 720 === clock)) } })
   // Lo que cuenta mientras ajusta un plan («necesito descansar el sábado») es para armarlo, y no algo que anotar.
   if (isOpen && found && (OF_IT.test(norm(found.text)) || !NEW.test(norm(found.text)) && !['timed', 'change', 'done'].includes(found.kind) && LIMITS.test(norm(found.text)))) return null
   return found?.kind === 'done' && !marks && !items.some(item => item.title === found.title && !item.isEvent) ? null : found
@@ -155,7 +166,8 @@ export const leftOutNote = left => left ? ` También pide esto, y faltó: «${le
  * tiene dueño: solo se avisa, y la pregunta queda al final.
  */
 export function tellsLeftOut(out, left, hasProposal = false) {
-  const asked = out.follow_up_question || '', isOpen = hasProposal || /\?/.test(asked) || out.proposed_actions?.length > 0, quote = left.text.replace(/[«»]/g, '').slice(0, 200)
+  // «Creo que me faltó una de las actividades. ¿Cuál era?»: es esta, y se dice con sus palabras.
+  const asked = (out.follow_up_question || '').replace(/(?:Creo que m|M)e falt(?:ó una|aron algunas) de las actividades\. ¿[^?]*\?\s*/, '').trim(), isOpen = hasProposal || /\?/.test(asked) || out.proposed_actions?.length > 0, quote = left.text.replace(/[«»]/g, '').slice(0, 200)
   if (isOpen) return { ...out, follow_up_question: [`Me faltó esto: «${quote}». Dímelo de nuevo y lo hago.`, asked].filter(Boolean).join(' ') }
   return { ...out, follow_up_question: [asked, left.kind === 'done' ? `¿Marco también «${left.title}» como hecho?` : `Me faltó esto: «${quote}». ¿Lo hago?`].filter(Boolean).join(' ') }
 }

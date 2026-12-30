@@ -16,7 +16,9 @@ export function offeredIn(question, items, { names, onDay }) {
   const text = String(question || ''), asks = plain(text.slice(Math.max(text.lastIndexOf('¿'), 0)))
   // «¿A qué hora muevo el yoga y la reunión?»: ahí «a la 1» y «el 2» dicen cuándo.
   if (text.length > 1200 || !/\?\s*$/.test(text) || /\b(?:que (?:hora|dia|fecha|tan)|cuando|cuant[oa]s?|donde|como|por que|con quien)\b/.test(asks)) return []
-  return inOrder(text, items, { names, onDay })
+  // «Mañana tienes alarmas a las 07:00 y a las 07:15. ¿Cuál quito?»: se nombran por su hora.
+  const alarms = /\balarmas a las? \d/.test(plain(text)) ? items.filter(item => item?.alarm) : []
+  return inOrder(text, alarms.length ? alarms : items, { names: alarms.length ? (item, part) => atClock(item, clockMentions(part)) : names, onDay })
 }
 /** «Listo. Te dejé 2 eventos: • Dentista… • Almuerzo…» → «el segundo es a las 2»: los de ese recibo. */
 export const savedIn = (receipt, items, reads) => /^listo\b[^\n]{0,80}\n/.test(plain(receipt)) && String(receipt).length <= 4000 ? inOrder(receipt, items, reads) : []
@@ -27,7 +29,7 @@ function inOrder(text, items, { names, onDay }) {
     let here = items.filter(item => item?.id && names(item, part.replace(/\u00a0/g, ' ')))
     // «Prueba 1 de química» el martes 5 y «Prueba 2 de química» el martes 12, a la misma hora: el nombre entero, y después el número del día.
     const said = plain(part.replace(/\u00a0/g, ' '))
-    for (const only of [item => said.includes(`«${plain(item.title || item.label).trim()}»`), item => item.date && onDay(part, item.date), item => item.date && new RegExp(`(?<![\\d:])${Number(item.date.slice(8))}(?![\\d:])`).test(said), item => atClock(item, clockMentions(part))])
+    for (const only of [item => said.includes(`«${plain(item.title || item.label).trim()}»`), item => item.date && onDay(part, item.date), item => item.date && new RegExp(`(?<![\\d:])${Number(item.date.slice(8))}(?![\\d:])`).test(said), item => atClock(item, clockMentions(part)), item => item.date && item.date === found[0]?.date])
       if (here.length > 1 && here.some(only)) here = here.filter(only)
     if (here.length > 1) return []
     if (here.length && !found.includes(here[0])) found.push(here[0])
@@ -42,7 +44,7 @@ const ORDER = [['primer', 0], ['segund', 1], ['tercer', 2], ['cuart', 3], ['quin
 // Después de «la primera» no viene otra cosa: «la primera semana» y «el primero de enero» no eligen.
 const ends = '(?=\\s*(?:$|[.,;:!\\n]|(?:y|e|pero|porfa|por favor|gracias|nomas|no mas|solamente|solo|si|a las?|para|pa|al|de (?:las|los|esas|esos)|que|es|era|va|queda|sea|mejor|tambien|dura)(?![a-z])))'
 /** Lo que eligió con esa respuesta: `{ ids, text }`, y `text` es la respuesta con los nombres puestos. `null` si no dice cuál. */
-export function chosenFrom(answer, offered, { names, onDay }) {
+export function chosenFrom(answer, offered, { names, onDay, which = false }) {
   const whole = String(answer || ''), said = plain(whole), all = offered.length
   // Entre «Guía 2» y «Guía 3», «la 2» es la Guía 2 y no la segunda que se nombró.
   const numbered = offered.some(item => labelOf(item.title || item.label)), byNumber = n => offered.filter(item => numbersIn(item.title || item.label).has(n))
@@ -69,13 +71,21 @@ export function chosenFrom(answer, offered, { names, onDay }) {
     if (item) add(match.index, match.index + match[0].length, [item])
   }
   // «La de las 3», «el de hoy», «la que tengo con Ana».
-  for (const match of said.matchAll(/(?<![a-z])(?:la|el|lo|es[ao]|est[ae]) (?:que (?:es|era|tengo|tenia|hay|esta|queda|cae)|de(?=l?\s))(l? [^,.;\n]*?)(?=[,.;\n]|\s(?:y|pero)\s|$)/g)) {
+  for (const match of said.matchAll(/(?<![a-z])(?:la|el|lo|es[ao]|est[ae]) (?:que (?:es|era|tengo|tenia|hay|esta|queda|cae)|de(?=l?\s))(l? [^,.;\n]*?)(?=[,.;\n]|\s(?:y(?! (?:media|cuarto|pico|diez|cinco|quince|veinte|veinticinco|treinta|cuarenta|cincuenta|0?5|[1-5]\d)(?![a-z\d]))|pero)\s|$)/g)) {
     const [part, what] = match, clocks = clockMentions(/^l? (?:las?) /.test(what) ? `a${what.replace(/^l/, '')}` : what), at = minute => minute !== null && (/\bla manana\b/.test(what) ? minute < 720 : /\bla tarde\b/.test(what) ? minute >= 720 && minute < 1200 : /\bla noche\b/.test(what) && minute >= 1140)
     const bare = (what.match(/[a-z]+/g) || []).every(word => whenOnly.test(word))
     const fits = (bare ? [item => clocks.length > 0 && atClock(item, clocks), item => !!item.date && onDay(what, item.date), item => at(minutesOf(item))] : [item => names(item, what)]).map(fit => offered.filter(fit)).find(list => list.length)
     // «Lo del pan mañana»: el nombre llega hasta «pan», y «mañana» sigue siendo cuándo.
     const own = (plain(fits?.[0]?.title || fits?.[0]?.label).match(/[a-z0-9ñ]{3,}/g) || []).map(word => word.slice(0, 5)), named = bare ? [] : [...part.matchAll(/[a-z0-9ñ]{3,}/g)].filter(({ 0: word }) => own.some(start => word.startsWith(start)))
     if (fits?.length === 1) add(match.index, match.index + (named.length ? named.at(-1).index + named.at(-1)[0].length : part.length), fits)
+  }
+  // «¿Cuál quito?» → «7 y cuarto», «la más tarde»: ahí la hora dice cuál, y no cuándo.
+  if (!spots.length && which && all > 1) {
+    const bare = said.replace(/\b(?:porfa|por favor|gracias|nomas|si|ya|ok|mejor|solo|en punto)\b/g, ' ').replace(/[^a-z0-9:. ]/g, ' ').trim(), when = item => `${item.date || ''} ${String(minutesOf(item) ?? 0).padStart(4, '0')}`, sorted = [...offered].sort((one, other) => when(one) < when(other) ? -1 : 1)
+    const clocks = /^(?:(?:l?a|l?as|l|el|de|y|e|media|cuarto|quince|diez|cinco|veinte|treinta|am|pm|manana|tarde|noche|una|dos|tres|cuatro|seis|siete|ocho|nueve|once|doce|[\d:.]+)\s*)+$/.test(bare) ? clockMentions(/\b(?:a )?las? \d|\blas? [a-z]+/.test(bare) ? bare.replace(/\bde las?\b/g, 'a las') : `a las ${bare.replace(/^(?:(?:la|el|de) )+/, '')}`) : []
+    const hit = clocks.map(clock => offered.filter(item => atClock(item, [clock]))), items = clocks.length && hit.every(list => list.length === 1) ? [...new Set(hit.flat())]
+      : /^(?:la|el)(?: de| que (?:es|suena|va|esta))? (?:mas (?:tarde|tardia|tardio)|al final|ultim[ao])$/.test(bare) ? [sorted.at(-1)] : /^(?:la|el)(?: de| que (?:es|suena|va|esta))? (?:mas (?:tempran[oa]|pronto)|primero|antes)$/.test(bare) ? [sorted[0]] : []
+    if (items.length) add(0, said.length, items)
   }
   // «¿Te refieres al yoga?» → «ese mismo»: había una sola.
   if (!spots.length && all === 1) for (const match of said.matchAll(/^(\W*(?:(?:si|sip|ya|claro|exacto|correcto|dale|eso)\W+)*)(?:es[aeo]|est[aeo])(?: mism[oa])?(?=\W*(?:porfa|por favor|gracias)?\W*$)/g)) add(match[1].length, match[0].length, offered)
