@@ -64,7 +64,7 @@ El rediseño visual de septiembre usa tipografía del sistema con Dynamic Type, 
 
 **Alarmas (diciembre).** Lo que se pide como alarma («despiértame a las 7», «ponme una alarma») suena como alarma aunque la IA olvide marcarlo, y solo eso. «Mejor a las 6 y media» corre la que ya estaba; «otra a las 6 y media» agrega una, y Focus cuenta la que ya sonaba. Con dos el mismo día, «quita la alarma» pregunta cuál (se contesta «la de las 7 y cuarto» o «la segunda») y «ya no me despiertes» quita las dos.
 
-**Avisos con texto (diciembre).** «Yoga a las 7, avísame a las 6 y media que lleve la toalla»: el aviso del yoga dice también «Llevar la toalla», y Focus lo confirma. Si es otra cosa («recuérdame a las 6 comprar pan»), queda como un recordatorio con su nombre. «Avísame a las 7» de una cena a las 9 de la noche es a las 7 de la tarde.
+**Avisos con texto (diciembre).** «Yoga a las 7, avísame a las 6 y media que lleve la toalla»: el aviso del yoga dice también «Llevar la toalla», y Focus lo confirma. Si es otra cosa («recuérdame a las 6 comprar pan»), queda como un recordatorio con su nombre. «Avísame a las 7» de una cena a las 9 de la noche es a las 7 de la tarde. Ese texto se lee en Hoy y en Agenda, se cambia al abrir la actividad (build 125) y se le pide a Focus: «en el aviso del yoga agrega llevar agua», «ya no hace falta la toalla», «cambia la toalla por el mat».
 
 **Avisar cuando algo termina (diciembre).** «Avísame cuando termine el dentista» es un recordatorio aparte, a la hora en que termina. Si nadie dijo a qué hora termina, Focus lo pregunta y guarda las dos cosas con la respuesta. «Cuando salga del trabajo» es cuando termina; «cuando salga al trabajo», un rato antes de que empiece.
 
