@@ -1,6 +1,7 @@
 // Focus da a elegir («¿el yoga o la reunión con Ana?») y la persona contesta «la primera», «la de las 3», «las dos». Qué eligió se lee de
 // lo que Focus acaba de ofrecer. Antes eso no contaba: pedía «Aplicar» sin necesidad, preguntaba otra vez cuál, o leía «las 3» como la hora nueva.
 import { clockMentions } from './novaCaptureEvidence.js'
+import { labelOf, numbersIn } from './numbered.js'
 
 // Mismo largo que lo que escribió: así se sabe qué palabras cambiar por el nombre.
 const plain = text => [...String(text || '')].map(letter => { const bare = letter.normalize('NFD')[0].toLowerCase(); return bare.length === letter.length ? bare : letter }).join('')
@@ -24,7 +25,10 @@ function inOrder(text, items, { names, onDay }) {
   // Los nombres entre comillas no se parten: «Cena con Pía y Leo».
   for (const part of text.replace(/«[^«»]{1,120}»/g, name => name.replace(/\s/g, '\u00a0')).split(/[;•\n?¿]|,(?!\d)| (?:o|u|y|e|ni) |(?<=\p{L}{2,})[.:](?=\s)/u)) {
     let here = items.filter(item => item?.id && names(item, part.replace(/\u00a0/g, ' ')))
-    for (const only of [item => item.date && onDay(part, item.date), item => atClock(item, clockMentions(part))]) if (here.length > 1 && here.some(only)) here = here.filter(only)
+    // «Prueba 1 de química» el martes 5 y «Prueba 2 de química» el martes 12, a la misma hora: el nombre entero, y después el número del día.
+    const said = plain(part.replace(/\u00a0/g, ' '))
+    for (const only of [item => said.includes(`«${plain(item.title || item.label).trim()}»`), item => item.date && onDay(part, item.date), item => item.date && new RegExp(`(?<![\\d:])${Number(item.date.slice(8))}(?![\\d:])`).test(said), item => atClock(item, clockMentions(part))])
+      if (here.length > 1 && here.some(only)) here = here.filter(only)
     if (here.length > 1) return []
     if (here.length && !found.includes(here[0])) found.push(here[0])
   }
@@ -32,13 +36,16 @@ function inOrder(text, items, { names, onDay }) {
 }
 
 // «El de hoy», «la de las 3»: solo dice cuándo. «Lo del pan mañana» habla del pan.
-const whenOnly = /^(?:l|la|las|los|el|de|del|en|por|a|al|que|y|hoy|manana|pasado|tarde|noche|mediodia|medio|dia|media|cuarto|am|pm|hrs?|horas?|lunes|martes|miercoles|jueves|viernes|sabado|domingo|enero|febrero|marzo|abril|mayo|junio|julio|agosto|sep?tiembre|octubre|noviembre|diciembre|proxim[oa]|siguiente|viene|un[ao]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|porfa|gracias|nomas)$/
+export const whenOnly = /^(?:l|la|las|los|el|de|del|en|por|a|al|que|y|hoy|manana|pasado|tarde|noche|mediodia|medio|dia|media|cuarto|am|pm|hrs?|horas?|lunes|martes|miercoles|jueves|viernes|sabado|domingo|enero|febrero|marzo|abril|mayo|junio|julio|agosto|sep?tiembre|octubre|noviembre|diciembre|proxim[oa]|siguiente|viene|un[ao]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|porfa|gracias|nomas)$/
+const COUNT = ['uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez']
 const ORDER = [['primer', 0], ['segund', 1], ['tercer', 2], ['cuart', 3], ['quint', 4], ['ultim', -1]]
 // Después de «la primera» no viene otra cosa: «la primera semana» y «el primero de enero» no eligen.
 const ends = '(?=\\s*(?:$|[.,;:!\\n]|(?:y|e|pero|porfa|por favor|gracias|nomas|no mas|solamente|solo|si|a las?|para|pa|al|de (?:las|los|esas|esos)|que|es|era|va|queda|sea|mejor|tambien|dura)(?![a-z])))'
 /** Lo que eligió con esa respuesta: `{ ids, text }`, y `text` es la respuesta con los nombres puestos. `null` si no dice cuál. */
 export function chosenFrom(answer, offered, { names, onDay }) {
   const whole = String(answer || ''), said = plain(whole), all = offered.length
+  // Entre «Guía 2» y «Guía 3», «la 2» es la Guía 2 y no la segunda que se nombró.
+  const numbered = offered.some(item => labelOf(item.title || item.label)), byNumber = n => offered.filter(item => numbersIn(item.title || item.label).has(n))
   if (!all || !said.trim() || said.length > 160) return null
   // `spots`: qué pedazo de la respuesta señala qué.
   const spots = [], add = (from, to, items, of = '') => { if (!spots.some(spot => from < spot.to && to > spot.from)) spots.push({ from, to, items, of }) }
@@ -50,12 +57,17 @@ export function chosenFrom(answer, offered, { names, onDay }) {
     if (pattern) for (const match of said.matchAll(pattern)) if (match.index < but) add(match.index, match.index + match[0].length, offered)
   if (all > 1) for (const [root, at] of ORDER) for (const match of said.matchAll(new RegExp(`(?<![a-z])(?:(?:la|el|lo|es[ao]|las|los|del|al) |^\\W*)${root}[oa]?${ends}`, 'g'))) {
     const item = offered[at < 0 ? all - 1 : at], no = /\bno $/.test(said.slice(0, match.index)) || /^\s+no\b/.test(said.slice(match.index + match[0].length))
+    // «La segunda», entre «Dosis 2» y «Dosis 3»: puede ser cualquiera de las dos.
+    if (numbered && at > 0 && byNumber(at + 1).length === 1 && byNumber(at + 1)[0] !== item) continue
     // «Avísame al segundo», «al primero», es de esas cosas; «pásalo al primero», el 1 del mes.
     if (/^al /.test(match[0]) && !/^\W*$|\b[a-z]{2,}(?:me|le|melo|mele)\b[^.;,]*$/.test(said.slice(0, match.index))) continue
     if (item) add(match.index, match.index + match[0].length, no ? [] : [item], /^del /.test(match[0]) ? 'de ' : /^al /.test(match[0]) ? 'a ' : '')
   }
   // «El 2», y no «a la 1», «el 2, dentista a las 9» ni «la 1 y media».
-  if (all > 1 && said.trim().length < 25) for (const match of said.matchAll(new RegExp(`(?<![a-z])(?<!\\b(?:a|de|desde|hasta|para|pa|tipo|como|son|antes|despues) )(?:(?:la opcion|el numero|la|el|opcion|numero) |^\\W*)([1-9])${ends}(?! y (?:media|cuarto|\\d))(?! (?:a|para|pa|al|de|que)\\b)`, 'g'))) if (offered[match[1] - 1]) add(match.index, match.index + match[0].length, [offered[match[1] - 1]])
+  if (all > 1 && said.trim().length < 25) for (const match of said.matchAll(new RegExp(`(?<![a-z])(?<!\\b(?:a|de|desde|hasta|para|pa|tipo|como|son|antes|despues) )(?:(?:la opcion|el numero|la|el|opcion|numero) |^\\W*)(\\d{1,2}|${COUNT.join('|')})${ends}(?! y (?:media|cuarto|\\d))(?! (?:a|para|pa|al|de|que)\\b)`, 'g'))) {
+    const n = /^\d/.test(match[1]) ? Number(match[1]) : COUNT.indexOf(match[1]) + 1, own = byNumber(n), item = own.length === 1 && numbered ? own[0] : numbered ? null : offered[n - 1]
+    if (item) add(match.index, match.index + match[0].length, [item])
+  }
   // «La de las 3», «el de hoy», «la que tengo con Ana».
   for (const match of said.matchAll(/(?<![a-z])(?:la|el|lo|es[ao]|est[ae]) (?:que (?:es|era|tengo|tenia|hay|esta|queda|cae)|de(?=l?\s))(l? [^,.;\n]*?)(?=[,.;\n]|\s(?:y|pero)\s|$)/g)) {
     const [part, what] = match, clocks = clockMentions(/^l? (?:las?) /.test(what) ? `a${what.replace(/^l/, '')}` : what), at = minute => minute !== null && (/\bla manana\b/.test(what) ? minute < 720 : /\bla tarde\b/.test(what) ? minute >= 720 && minute < 1200 : /\bla noche\b/.test(what) && minute >= 1140)

@@ -3,6 +3,7 @@
 // dijo la persona es imposible, contradictorio o ambiguo, para preguntar o
 // dejar el cambio como propuesta en vez de guardarlo en silencio.
 import { baseName } from './lastingName.js'
+import { itsNumbers, labelOf, withoutOthers } from './numbered.js'
 import { withoutDayOf } from './saidDay.js'
 
 const norm = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
@@ -99,7 +100,8 @@ const minutes = value => { const at = String(value || '').match(/^(\d{1,2}):(\d{
 /** Evento vigente del mismo día con el mismo título que el plan quiere crear. */
 export function sameDayTwin(event, events) {
   const title = words(event.title).join(' ')
-  return title ? events.find(other => isLive(other) && other.date === event.date && words(other.title).join(' ') === title) || null : null
+  // «Clase 3» a las 10 y «Clase 4» a las 12 son dos.
+  return title ? events.find(other => isLive(other) && other.date === event.date && words(other.title).join(' ') === title && labelOf(other.title) === labelOf(event.title)) || null : null
 }
 
 // La gente dice «Nico» y el evento guardado dice «Nicolás», o al revés.
@@ -149,7 +151,12 @@ export function competingEvents(targetId, events, scope, { todayISO, tomorrow, c
     && (!recent && (exact(event) >= best || exact(target) < best) || sooner(event))
   const upcoming = event => isLive(event) && event.title && (!event.date || event.date >= todayISO)
   if (!upcoming(target)) return []
-  const rivals = events.filter(event => upcoming(event) && (event === target || competes(event)))
+  const alike = events.filter(event => upcoming(event) && (event === target || competes(event)))
+  if (alike.length < 2) return []
+  // «La prueba 2» dice cuál, aunque también estén «Prueba 1» y «Prueba de química».
+  // «Cancela las clases 3 y 4»: son las dos, y ninguna le quita el lugar a la otra.
+  const own = itsNumbers(target.title, scope), rivals = withoutOthers(alike, scope).filter(event => event === target || !own.length || itsNumbers(event.title, scope).some(n => own.includes(n)))
+  if (!rivals.includes(target)) return alike
   if (rivals.length < 2) return []
   // «La de la próxima semana», «la primera»: eso ya lo resolvió quien leyó la agenda.
   if (/\bde (?:esta|la) (?:(?:proxima|otra|siguiente) )?semana\b|\b(?:la|el) (?:proxim[oa]|primer[oa]?|ultim[oa]|segund[oa]|siguiente|otr[oa]|mas (?:cercan|tempran|proxim)[oa])\b(?! (?:semana|dia|mes|vez|hora))/.test(text)) return []

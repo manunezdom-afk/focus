@@ -2,7 +2,8 @@ import { answerApart, ownParts } from './ownPart.js'
 import { acceptedAsk } from './yesAsk.js'
 import { acceptedReading } from './otherReading.js'
 import { isPhoto, photoActions, weeklyInPhoto } from './photoNote.js'
-import { NOVA_MAX_ACTIONS, asksToApply, coversReview, inReview, permitsProposalDecision, reviewedTaskDay, sanitizePendingReview, taskShelf, openDrafts } from './novaPendingReview.js'
+import { NOVA_MAX_ACTIONS, asksToApply, coversReview, draftsFromLabels, inReview, permitsProposalDecision, reviewedTaskDay, sanitizePendingReview, taskShelf, openDrafts } from './novaPendingReview.js'
+import { nameOf } from './partOfReview.js'
 import { aboutPlan } from './aboutPlan.js'
 import { createHash } from 'node:crypto'
 import { hasExplicitEditIntent, hasExplicitDeleteIntent } from './calendarIntent.js'
@@ -35,6 +36,8 @@ import { endsMode, isModeKey, modeMemory } from './modeAsk.js'
 import { isSessionKey, sessionMemory, withoutTwin } from './sessionAsk.js'
 import { hourLater, stillNoHour } from './hourLater.js'
 import { baseName, wholeDayText, wholeDays, withUntil } from './wholeDay.js'
+import { itsNumbers, meansAnother, onlyNewNumber, saidNumber, withoutOthers } from './numbered.js'
+import { anotherLike, mentions, readsAsBefore, sameFor, sameWhen, undoes, wrongOne, WHAT } from './afterSaved.js'
 import { eachDay } from './eachDay.js'
 import { allInRange, spanSaid } from './inRange.js'
 import { alwaysDays, alwaysToo, askHours, endSaid, firstDay, namesOneDay, ofThose, otherNames, onDays, ownStretches, repeatSaid, ruleChanges, unsaidEnd, saidRule, startsRepeating, unsaidHours, weekdaysOf, otherDays } from './repeats.js'
@@ -867,6 +870,8 @@ function newTitle(action, original, own) {
   const title = String(action.title || '').trim(), wordsOf = text => norm(text).match(/[a-z0-9]{3,}/g) || []
   if (!bounded(title, 120) || activityNorm(title) === activityNorm(original.title)) return null
   const said = norm(own), was = wordsOf(original.title), now = wordsOf(title), added = now.filter(word => !was.includes(word))
+  // «La reserva ahora es para 8 personas».
+  if (onlyNewNumber(title, original.title, own)) return title
   if (!added.length || !added.every(word => said.includes(word.slice(0, 5)))) return null
   if (/\b(?:nombre|titulo|renombr\w*|llam\w*|ponle|que diga|en vez de|en lugar de|no es|cambial[oa] (?:a|por)(?! las?\b))\b/.test(said)) return title
   // «El almuerzo es con Fran, no con Leo», «mejor con Fran»: cambia con quién.
@@ -949,6 +954,9 @@ function groundedTarget(id, items, scope, discussed, dateContext = null) {
   const sameName = items.filter(candidate => activityNorm(candidate.title || candidate.label) === activityNorm(title))
   if (sameName.length > 1 && !onlyOneThatDay(item, items, scope, dateContext) && !scope.includes(id) && !(item.date && scope.includes(item.date))
     && !(dateContext && isSingledOut(id, items, scope, dateContext))) return false
+  // «La prueba 2» no es «Prueba 1 de química», y «la 1 a 1» sí es «Reunión 1 a 1 con Nico».
+  const number = saidNumber(item.title || item.label, scope)
+  if (number) return number > 0
   if (groundedTitle(title, scope, []) || saysNickname(item.title || item.label, scope) || onlyOneThatDay(item, items, scope, dateContext) || onlyMeeting(item, items, scope, dateContext)) return true
   return /\b(?:eso|esa|ese|este|esta|anterior|ultimo|muevelo|cambialo|borralo|eliminalo|completalo)\b/.test(norm(scope))
     && (items.length === 1 || discussed.length === 1 && discussed[0] === id)
@@ -1081,9 +1089,12 @@ function matchingTasks(tasks, scope, reopening) {
   const root = (word, words) => words.length === 1 && /^[a-z]{4,}(?:ar|er|ir)$/.test(word) ? word.slice(0, -2) : null
   // «Pásalo a mañana» es la orden, y no el «pasar» de «Pasar por el pan».
   const spoken = (norm(scope).match(/[a-z0-9]{3,}/g) || []).filter(word => !/^(?:pas|mov|muev|cambi|pon|dej|corr|sac|quit|borr|elimin|cancel|adelant|atras|agend|anot)[a-z]*l[oa]s?$/.test(word)), isVerb = word => /^[a-z]{3,}(?:ar|er|ir)(?:se|me|lo|la|le)?$/.test(word), stem = word => word.replace(/(?:ar|er|ir)(?:se|me|lo|la|le)?$/, '')
-  return tasks.filter(task => reopening || !task.done).map(task => {
+  // «Ya leí el capítulo 4»: es esa, y no «Leer el capítulo 5».
+  const open = tasks.filter(task => reopening || !task.done), numbered = new Set(withoutOthers(open, scope))
+  return open.map(task => {
+    if (!numbered.has(task)) return { id: task.id, words: [], whole: false, count: 0 }
     const own = tokens(task.label), things = own.filter(word => !isVerb(word))
-    const words = [...own.filter((word, _, words) => source.some(term => term === word || oneTypoApart(term, word) || !!root(word, words) && term.startsWith(root(word, words)))), ...(saysNickname(task.label, scope) ? ['apodo'] : [])]
+    const words = [...own.filter((word, _, words) => source.some(term => term === word || oneTypoApart(term, word) || !!root(word, words) && term.startsWith(root(word, words)))), ...(saysNickname(task.label, scope) ? ['apodo'] : []), ...itsNumbers(task.label, scope).map(n => `n.º ${n}`)]
     const verbs = (norm(task.label).match(/[a-z0-9]{3,}/g) || []).filter(word => isVerb(word) && spoken.some(term => term.startsWith(stem(word))))
     // `whole`: dijo todo lo que nombra la tarea, sin contar el verbo. `count`: cuánto de ella dijo, con su verbo.
     return { id: task.id, words, whole: things.length > 0 && things.every(word => words.includes(word)), count: new Set([...words, ...verbs]).size }
@@ -1678,9 +1689,46 @@ function inHalves(review) {
   if (both.some(out => !out.validation.ok || out.shouldAskUser || !all(out).length) || all(answer).length + all(more).length > NOVA_MAX_ACTIONS) return null
   // «Mañana médico a las 9 y almuerzo a la 1»: si al partirla algo quedó en otro día, la frase no era de dos partes.
   if ([[parts.answer, answer], [parts.more, more]].some(([part, out]) => part.actions.some(action => /^create_/.test(action.type) && action.dateISO && !all(out).some(made => (made.event || made.task)?.date === action.dateISO || made.type === 'edit_event' || made.type === 'edit_task')))) return null
-  const actions = both.flatMap((out, index) => all(out).map(action => index && action.actionId ? { ...action, actionId: action.actionId.replace(/:([^:]*)$/, ':m$1') } : action)), proposed = both.some(out => out.proposed_actions.length)
-  const clash = clashNote(actions, events, dateContext, review.alerts?.reminders), notes = [...new Set([...both.map(out => out.follow_up_question), clash && `${clash} ${proposed ? 'Revísalo antes de aplicar.' : 'Los dejé igual; dime si muevo alguno.'}`].filter(Boolean))]
+  return joinBoth(both, review)
+}
+/** Dos partes de un mensaje, revisadas cada una por su lado, en una sola respuesta. */
+function joinBoth(both, { events = [], dateContext, alerts = null }) {
+  const actions = both.flatMap((out, index) => [...out.actions, ...out.proposed_actions].map(action => index && action.actionId ? { ...action, actionId: action.actionId.replace(/:([^:]*)$/, ':m$1') } : action)), proposed = both.some(out => out.proposed_actions.length)
+  const clash = clashNote(actions, events, dateContext, alerts?.reminders), notes = [...new Set([...both.map(out => out.follow_up_question), clash && `${clash} ${proposed ? 'Revísalo antes de aplicar.' : 'Los dejé igual; dime si muevo alguno.'}`].filter(Boolean))]
   return { ...(both.find(out => out.proposed_actions.length) || both[0]), actions: proposed ? [] : actions, proposed_actions: proposed ? actions : [], follow_up_question: notes.join(' ') || null, _dropped: [...new Set(both.flatMap(out => out._dropped))] }
+}
+/** Todo lo que se puede nombrar: la agenda, las tareas y las actividades ya hechas, que llegan aparte y sin decir que lo están. */
+const agendaOf = ({ events = [], tasks = [], doneEvents = [], recalled = [] }) => { const done = new Set([...doneEvents, ...recalled].map(event => event.id)); return [...events, ...tasks, ...doneEvents].map(item => done.has(item.id) ? { ...item, done: true } : item) }
+/** «El yoga también, y anota comprar pan», «no, déjala como estaba y recuérdame llamar a Leo a las 5»: sigue de lo que acaba de quedar, y pide otra cosa. */
+function followsAndMore(review) {
+  const { userMessage, history = [], payload, dateContext } = review || {}
+  if (typeof userMessage !== 'string' || userMessage.length > 600 || review.pendingProposal || review.pendingReview || review.answering || review.inConversation || !Array.isArray(payload?.actions) || !payload.actions.length || !payload.actions.every(plainObject) || payload.needsClarification
+    || !['chat_with_action', 'proposal'].includes(payload.mode) || isPhoto(userMessage) || history.at?.(-1)?.role !== 'assistant' || !lastReceipt(history)) return null
+  const message = withoutCourtesy(userMessage), items = agendaOf(review), idOf = action => action.targetEventId || action.targetTaskId, titleOf = id => { const item = items.find(other => other.id === id); return item?.title || item?.label || '' }
+  for (const cut of [...message.matchAll(/\s*[,.;\n]+\s*(?:(?:y|pero|e)\s+)?|\s+(?:y|pero|e)\s+/g)].slice(0, 12)) {
+    const before = message.slice(0, cut.index), after = message.slice(cut.index + cut[0].length)
+    for (const [own, rest, isFirst] of [[before, after, true], [after, before, false]]) {
+      if (norm(own).length < 4 || norm(rest).length < 4) continue
+      const undo = undoes(own, history, items, dateContext), swap = undo ? null : wrongOne(own, history, items, dateContext), same = undo || swap || sameFor(own, history, items, { context: dateContext })
+      if (!same) continue
+      // «Era el yoga, y la cena se corrió al domingo»: lo que se vuelve a cambiar en la otra parte es de esa parte.
+      const ours = new Set(undo ? undo.back.map(action => action.id) : swap ? [...swap.all, swap.was] : [...same.all]), isMore = action => !ours.has(idOf(action)) || !same.all?.has(idOf(action)) && mentions(titleOf(idOf(action)), rest)
+      const mine = payload.actions.filter(action => !isMore(action)), others = payload.actions.filter(isMore), again = new Set(others.map(idOf).filter(Boolean))
+      if (!others.length || !undo && !mine.length) continue
+      const cite = (text, list) => list.map(action => norm(action.sourceText).length > 2 && norm(text).includes(norm(action.sourceText)) ? action : { ...action, sourceText: text.slice(0, 300) }), part = (text, actions, more = {}) => checkedPlan({ ...review, ...more, userMessage: text, payload: { ...payload, userConfirmationText: 'Listo.', actions: cite(text, actions) } })
+      const first = part(own, mine), second = part(rest, others, { history: [], endsAt: null, building: false, adding: false, knowing: null }), all = out => [...out.actions, ...out.proposed_actions]
+      // «Era el yoga, y la cena es en Valparaíso»: vuelve a su día y además lleva el lugar. Si la otra parte le da otro día u otra hora, manda esa.
+      for (const list of ['actions', 'proposed_actions']) first[list] = first[list].filter(action => {
+        if (!again.has(action.id) || !swap?.back || swap.back.id !== action.id) return true
+        const other = all(second).find(item => item.id === action.id)
+        if (other?.type === action.type && !other.updates?.date && !other.updates?.time) other.updates = { ...action.updates, ...other.updates }
+        return false
+      })
+      const both = isFirst ? [first, second] : [second, first]
+      if (both.every(out => out.validation.ok && !out.shouldAskUser && all(out).length && !out._dropped.length) && all(first).length + all(second).length <= NOVA_MAX_ACTIONS) return joinBoth(both, review)
+    }
+  }
+  return null
 }
 /** «Estudiar mejor a las 8 y anota comprar leche», con estudiar en pantalla: el ajuste y lo otro se revisan cada uno con su parte del mensaje, como si fueran dos. */
 function adjustsApart(review) {
@@ -1709,7 +1757,25 @@ function adjustsApart(review) {
     _dropped: [...new Set([...(change?._dropped || []), ...(more._dropped || [])])] }
 }
 /** Una respuesta corta, entera: «5» es «a las 5» si preguntó la hora, y «la primera» o «las dos» son los nombres de lo que Focus acaba de ofrecer. */
+/** «El yoga también», después de «pasa la natación al jueves»: es el mismo pedido, para otra cosa. «Y el yoga» puede ser una pregunta: se muestra antes. */
+function alsoFor(review) {
+  const { history = [], events = [], tasks = [], payload, userMessage } = review || {}
+  if (typeof userMessage !== 'string' || review.pendingProposal || review.pendingReview || !Array.isArray(payload?.actions) || !payload.actions.length) return null
+  const items = [...events, ...tasks], same = sameFor(userMessage, history, items, { context: review.dateContext })
+  if (!same) {
+    // «Y el agua», después de «recuérdame mañana a las 9 pagar la luz»; «el dentista a la misma hora», después de mover otra cosa a las 6.
+    const like = anotherLike(userMessage, history, items, payload.actions), when = like ? null : sameWhen(userMessage, history, items, payload.actions, review.dateContext)
+    if (!like && !when) return null
+    return { ...review, userMessage: (like || when).text, payload: { ...payload, actions: payload.actions.map(action => ({ ...action, sourceText: like ? like.text : when.change(action.sourceText || userMessage) })) } }
+  }
+  // «Las dos»: la que ya quedó puede venir otra vez, tal como está.
+  const mine = payload.actions.filter(action => same.all.has(action?.targetEventId || action?.targetTaskId))
+  if (!mine.length || payload.actions.some(action => !mine.includes(action) && (!same.own || (action?.targetEventId || action?.targetTaskId) !== same.own))) return null
+  return { ...review, userMessage: same.text, picked: same.ids, payload: { ...payload, ...(same.isSure || payload.actions.every(action => /^complete_/.test(action.type)) ? {} : { mode: 'proposal' }), actions: mine.map(action => ({ ...action, sourceText: same.text })) } }
+}
 function spelledOut(raw) {
+  const again = alsoFor(raw)
+  if (again) return again
   const { history = [], events = [], tasks = [], dateContext } = raw || {}, last = history?.at?.(-1)
   if (last?.role !== 'assistant' || typeof raw.userMessage !== 'string' || raw.pendingProposal || raw.pendingReview || !Array.isArray(raw.payload?.actions)) return raw
   const asks = openQuestion(last.content), receipt = asks ? '' : lastReceipt(history), only = raw.payload.actions.length === 1 ? raw.payload.actions[0] : null
@@ -1723,7 +1789,7 @@ function spelledOut(raw) {
   const reads = { names: (item, text) => groundedTitle(item.title || item.label || '', text, []), onDay: (text, date) => !!dateContext && namesDay(text, date, dateContext) }
   const offered = asks ? offeredIn(last.content, [...events, ...tasks], reads) : savedIn(receipt, [...events, ...tasks], reads), chosen = offered.length > (asks ? 0 : 1) ? chosenFrom(withoutCourtesy(review.userMessage), offered, reads) : null
   // «Pásalo al primero» puede ser el 1: después de un recibo, solo si la IA leyó lo mismo.
-  return !chosen || !asks && !payload.actions.every(action => !action?.targetEventId && !action?.targetTaskId || chosen.ids.has(action.targetEventId || action.targetTaskId)) ? review : { ...review, userMessage: chosen.text, picked: chosen.ids, payload: { ...payload, actions: payload.actions.map(action => typeof action?.sourceText === 'string' ? { ...action, sourceText: chosenFrom(withoutCourtesy(action.sourceText), offered, reads)?.text || action.sourceText } : action) } }
+  return !chosen || !asks && !payload.actions.every(action => !action?.targetEventId && !action?.targetTaskId || chosen.ids.has(action.targetEventId || action.targetTaskId)) ? review : { ...review, userMessage: chosen.text, picked: chosen.ids, passedOver: payload.actions.some(action => chosen.ids.has(action?.targetEventId || action?.targetTaskId)) ? null : new Set(offered.map(item => item.id).filter(id => !chosen.ids.has(id))), payload: { ...payload, actions: payload.actions.map(action => typeof action?.sourceText === 'string' ? { ...action, sourceText: chosenFrom(withoutCourtesy(action.sourceText), offered, reads)?.text || action.sourceText } : action) } }
 }
 /** El mensaje, lo que se dijo antes y cada cita, leídos con `change`. Solo para comprobar. */
 const reread = (review, change) => ({ ...review, userMessage: change(review.userMessage), history: review.history?.map(item => item?.role === 'user' ? { ...item, content: change(item.content) } : item), payload: { ...review.payload, actions: review.payload.actions.map(action => typeof action?.sourceText === 'string' ? { ...action, sourceText: change(action.sourceText) } : action) } })
@@ -1778,7 +1844,61 @@ function besidesAside(review) {
   const swapped = lacking(own, full).some(value => planned.includes(value)) && lacking(full, own).length > 0 || all(out).filter(action => action.recurrence).length > all(whole).filter(action => action.recurrence).length
   return isClear(whole) && !whole.proposed_actions.length === !out.proposed_actions.length && !swapped ? whole : out
 }
-const checkedPlan = review => { const read = asHeard(spelledOut(review)); return inHalves(read) || validatePlan(read) }
+/** «No, déjala como estaba», «deshaz eso», justo después de un cambio: vuelve a lo que decía el recibo, diga lo que diga la IA. */
+function asBefore(review) {
+  const { userMessage, history = [], payload, dateContext } = review || {}
+  if (typeof userMessage !== 'string' || review.pendingProposal || review.pendingReview || !plainObject(payload) || !Array.isArray(payload.actions)) return null
+  const items = agendaOf(review), undo = undoes(userMessage, history, items, dateContext) || readsAsBefore(userMessage, payload.actions, history, items, dateContext), id = review.requestId || review.reqId || 'nova'
+  // Lo borrado no se sabe cómo era: si la IA lo trae de la conversación, se revisa como siempre.
+  if (!undo || !undo.back.length && (undo.gone.length || undo.same.length) && payload.actions.length || !review.repeats && undo.back.some(action => action.scope)) return null
+  const quote = titles => titles.map(title => `«${title}»`).join(' y '), some = list => list.length > 1
+  const notes = [undo.gone.length && `${quote(undo.gone)} ya no ${some(undo.gone) ? 'están guardados. Dime qué día y a qué hora eran, y los anoto' : 'está guardado. Dime qué día y a qué hora era, y lo anoto'} de nuevo.`,
+    undo.lost.length && `No sé cómo ${some(undo.lost) ? 'estaban' : 'estaba'} ${quote(undo.lost)} antes de ese cambio. Dime qué ${some(undo.lost) ? 'les dejo y los' : 'le dejo y lo'} cambio.`, undo.same.length && `${quote(undo.same)} ya ${some(undo.same) ? 'están' : 'está'} como antes.`, undo.isWrong && (undo.back.length || undo.same.length) && WHAT].filter(Boolean).join(' ')
+  const base = { requestId: review.requestId || review.reqId || null, actions: [], proposed_actions: [], confidence: 1, shouldAskUser: false, smart_actions_blocked: false, smart_actions_message: null, follow_up_question: null, execution_pending: false, validation: { ok: true, issues: [] }, _dropped: [] }
+  if (!undo.back.length) return { ...base, mode: 'chat_only', reply: notes }
+  // Lo que acaba de crear se borra, y borrar siempre pide confirmar.
+  const back = undo.back.map((action, index) => ({ ...action, actionId: `${id}:${index}` })), asks = back.some(action => /^delete_/.test(action.type))
+  return { ...base, mode: asks ? 'proposal' : 'chat_with_action', reply: asks ? 'Revisa estos cambios antes de aplicarlos.' : 'Preparé estos cambios para guardarlos en Focus.', follow_up_question: notes || null, execution_pending: true, actions: asks ? [] : back, proposed_actions: asks ? back : [] }
+}
+/**
+ * «No, el yoga», después de mover la natación: el cambio era para la otra. La que se movió sin querer vuelve a como estaba, que lo dice
+ * el recibo. Contestaba «¿Con qué nombre y qué día está en tu agenda?», o la dejaba corrida sin decirlo.
+ */
+function wasForOther(review) {
+  const { userMessage, history = [], payload, dateContext } = review || {}
+  if (typeof userMessage !== 'string' || review.pendingProposal || review.pendingReview || !Array.isArray(payload?.actions) || !payload.actions.length) return null
+  const swap = wrongOne(userMessage, history, agendaOf(review), dateContext), idOf = action => action?.targetEventId || action?.targetTaskId, mine = swap ? payload.actions.filter(action => swap.all.has(idOf(action))) : []
+  if (!mine.length || !payload.actions.every(action => mine.includes(action) || idOf(action) === swap.was)) return null
+  const out = validatePlan({ ...review, userMessage: swap.text, picked: swap.ids, payload: { ...payload, needsClarification: false, mode: ['chat_with_action', 'proposal'].includes(payload.mode) ? payload.mode : 'chat_with_action', actions: mine.map(action => ({ ...action, sourceText: swap.text })) } }), list = out.actions.length ? out.actions : out.proposed_actions
+  if (!out.validation.ok || out.shouldAskUser || out._dropped.length || !list.length || out.actions.length && out.proposed_actions.length) return null
+  if (swap.back) list.push({ ...swap.back, actionId: `${review.requestId || review.reqId || 'nova'}:b0` })
+  // La que acababa de crear sale, y borrar siempre pide confirmar.
+  if (/^delete_/.test(swap.back?.type)) return { ...out, mode: 'proposal', reply: 'Revisa estos cambios antes de aplicarlos.', actions: [], proposed_actions: list }
+  return swap.back || swap.isBack ? out : { ...out, follow_up_question: out.follow_up_question || (swap.isGone ? `«${swap.title}» ya no está guardado. Dime qué día y a qué hora era, y lo anoto de nuevo.` : `En «${swap.title}» sigue ese cambio. Si no va, dime cómo lo dejo.`) }
+}
+/** Con «Eliminar: Natación» en pantalla, «el yoga también» suma esa y «no, el yoga» la cambia por esa: quedaban las dos para borrar. */
+function forOpen(review) {
+  const { userMessage, history = [], events = [], tasks = [], payload, pendingReview, pendingProposal, dateContext } = review || {}
+  if (typeof userMessage !== 'string' || !pendingReview?.actionLabels?.length || !Array.isArray(payload?.actions) || !payload.actions.length || payload.needsClarification) return null
+  const items = [...events, ...tasks], swap = wrongOne(userMessage, history, items, dateContext, { ...pendingReview, actions: pendingProposal?.actions }), same = swap || sameFor(userMessage, history, items, { open: { ...pendingReview, actions: pendingProposal?.actions }, context: dateContext }), idOf = action => action?.targetEventId || action?.targetTaskId
+  const names = pendingReview.actionLabels.map(nameOf).map(norm), inLot = new Set(items.filter(item => names.includes(norm(item.title || item.label))).map(item => item.id)), mine = same ? payload.actions.filter(action => same.all.has(idOf(action))) : []
+  if (!mine.length || !payload.actions.every(action => mine.includes(action) || inLot.has(idOf(action)))) return null
+  const out = validatePlan({ ...review, pendingProposal: null, pendingReview: null, userMessage: same.text, picked: same.ids, payload: { ...payload, mode: 'chat_with_action', actions: mine.map(action => ({ ...action, sourceText: same.text })) } }), list = [...out.actions, ...out.proposed_actions]
+  if (!out.validation.ok || out.shouldAskUser || out._dropped.length || !list.length) return null
+  const base = { ...out, mode: 'proposal', reply: 'Revisa estos cambios antes de aplicarlos.', actions: [], execution_pending: true }
+  // Lo nuevo se suma a la propuesta al armar la respuesta.
+  if (!swap) return { ...base, proposed_actions: list }
+  const stay = pendingReview.actionLabels.map((_, index) => index).filter(index => index !== swap.at), rest = !stay.length ? [] : pendingProposal?.actions.length === names.length ? stay.map(index => pendingProposal.actions[index]) : draftsFromLabels(stay.map(index => pendingReview.actionLabels[index]), { events, tasks, today: dateContext?.todayISO })
+  if (!rest) return null
+  const id = review.requestId || review.reqId || 'nova'
+  return { ...base, proposed_actions: [...rest.map((action, index) => ({ ...action, ...(action.event ? { event: { section: 'evening', icon: 'event', ...action.event } } : {}), actionId: `${id}:o${index}` })), ...list], replacesProposalId: pendingReview.id, follow_up_question: [swap.isSister ? null : `«${swap.title}» queda como está.`, out.follow_up_question].filter(Boolean).join(' ') }
+}
+const checkedPlan = review => {
+  const known = asBefore(review) || wasForOther(review) || forOpen(review)
+  if (known) return known
+  const read = asHeard(spelledOut(review))
+  return inHalves(read) || validatePlan(read)
+}
 export const validateNovaPlan = (review = {}) => {
   const { answering, userMessage, payload, events = [], tasks = [], history = [], dateContext } = review
   // Lo aceptado que se entiende solo no mira lo que se pidió antes: de la conversación queda la oferta.
@@ -1786,10 +1906,10 @@ export const validateNovaPlan = (review = {}) => {
   // «Mañana hay un hueco a las 16:30. ¿Te agendo una hora para el informe?»: ahí el pedido entero lo dijo Focus.
   const advised = !answering && history.at?.(-1)?.role === 'assistant' && acceptedAdvice(userMessage, history) && acceptedAdvice(userMessage, history.slice(-1)) && standsAlone({ offer: true }, history.at(-1).content, payload?.actions, [...events, ...tasks], dateContext)
   const own = advised ? { ...review, history: history.slice(-1) } : standsAlone(answering, asks, payload?.actions, [...events, ...tasks], dateContext) ? { ...review, history: history.slice(-1), userMessage: asks, payload: { ...payload, actions: payload.actions.map(action => ({ ...action, sourceText: plain(action.sourceText) })) } } : review
-  return besidesAside(own) || adjustsApart(own) || checkedPlan(own)
+  return followsAndMore(own) || besidesAside(own) || adjustsApart(own) || checkedPlan(own)
 }
 function validatePlan({ payload, userMessage = '', history = [], events = [], doneEvents = [], recalled = [], tasks = [],
-  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, errands = false, tellsAlerts = null, alerts = null, also = null, build = null, saidTomorrow = false, fixesPlan = false, endsAt = null, answering = null, connected = null, picked = null } = {}) {
+  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, errands = false, tellsAlerts = null, alerts = null, also = null, build = null, saidTomorrow = false, fixesPlan = false, endsAt = null, answering = null, connected = null, picked = null, passedOver = null } = {}) {
   const id = requestId || reqId || null
   userMessage = typeof userMessage === 'string' ? withoutCourtesy(userMessage) : userMessage
   if (Array.isArray(payload?.actions)) payload = { ...payload, actions: payload.actions.map(action => typeof action?.sourceText === 'string' ? { ...action, sourceText: withoutCourtesy(action.sourceText) } : action) }
@@ -2873,6 +2993,8 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
       const rings = a.type === 'edit_event' && !planning && !ruled1 && (a.reminderOffsetMinutes != null || a.alert === 'notification' && !!a.time && saysClock(own, a.time)) && (!a.time || clockMinutes(a.time) === startMinutes(target)) && (!a.dateISO || a.dateISO === target.date) && !a.title?.trim() && !a.subtitle?.trim() && !a.place && !(a.durationMinutes > 0)
         && ['notification', null, undefined].includes(a.alert) && alreadyAlerts([...noticesFor(a.reminderOffsetMinutes == null ? { ...a, reminderOffsetMinutes: 0 } : a, own, target, dateContext), ...(a.alsoNotices || [])], target, alerts, { only: onlyOne?.id === targetId || /\b(?:solo|solamente|nada mas|nomas)\b/.test(norm(own)), loose: anyBefore(own) })
       if (asIs || rings) { if (rings) ringing ||= target; saved ||= target; standing.push(target); repeated++; continue }
+      // «La prueba 2 es a las 11», y la IA movió «Prueba 1»; o contestó «la segunda», y eligió la primera: no es esa.
+      if (!planning && !picked?.has(targetId) && (passedOver?.has(targetId) || !a.inRange && meansAnother(target.title, events.map(event => event.title), own) && !(a.title && saidNumber(a.title, own) > 0))) { reject('ambiguous_event'); continue }
       // Lo que otra acción del mismo mensaje también cambia no está en duda.
       const taken = new Set(incoming.filter(other => other !== incoming[index]).map(other => other?.targetEventId))
       if (!groundedBulkDeletion && (!planning || a.type === 'delete_event') && !groundedTarget(targetId, pool, naming, discussedEventIds, dateContext)
@@ -3050,6 +3172,9 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
       const answered = !!answering?.id && targetTask === answering.id && a.type !== 'delete_task' && !planning
       if (a.type === 'delete_task' && everything && !bulkTaskIds.has(targetTask)
         && (kept(tasks.find(task => task.id === targetTask).label) || !groundedTaskTarget(targetTask, tasks, own, [], false))) continue
+      const called1 = tasks.find(task => task.id === targetTask).label
+      // «Ya leí el capítulo 4», y la IA marcó «Leer el capítulo 5».
+      if (!placed && !picked?.has(targetTask) && (passedOver?.has(targetTask) || !!called1 && meansAnother(called1, tasks.map(task => task.label), own) && !(a.title && saidNumber(a.title, own) > 0))) { reject('ambiguous_task'); continue }
       if (!placed && !answered && !picked?.has(targetTask) && !(a.type === 'delete_task' && bulkTaskIds.has(targetTask)) && !groundedTaskTarget(targetTask, tasks, own, discussedTasks, reopening) && !groundedTaskTarget(targetTask, tasks, scope, discussedTasks, reopening)
         && !meansLastDiscussed(targetTask, tasks, own, recentTasks, incoming, a.type, dateContext)
         && !(tasks.every(task => !task.label) && groundedTarget(targetTask, tasks, scope, []))) {
@@ -3097,6 +3222,8 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
         // «El pan que sea integral»: nombró la tarea y le suma un detalle con sus palabras.
         const named2 = tasks.find(task => task.id === targetTask)?.label || '', grows = !!a.title && !!named2 && groundedTitle(named2, own, []) && (() => { const wordsOf = text => norm(text).match(/[a-z0-9]{3,}/g) || [], was = wordsOf(named2), now = wordsOf(a.title), added = now.filter(word => !was.includes(word)); return added.length > 0 && was.every(word => now.includes(word)) && added.every(word => norm(own).includes(word.slice(0, 5))) })()
         const original = tasks.find(task => task.id === targetTask)
+        // «Son 3 kilos de papas, no 2».
+        const recounts = !!a.title && onlyNewNumber(a.title, original.label, own)
         // «Lo dejo para otro día»: ya no es de ese día. Sin fecha queda en Tareas, y no «Atrasada».
         if (a.someDay) {
           if (!validCivilDate(original.date)) { saved ||= original; standing.push(original); repeated++; continue }
@@ -3124,7 +3251,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
         // «Pagar el arriendo el 5» → «todos los meses»: se anotan los que siguen.
         const later = !a.time && !a.priority ? spacedDates(own, original.date) : null
         if (later) { repeatOn(later, newTask(original.label, original.priority)); continue }
-        if (!a.lasts && !placed && !borrowed && !answered && !asks(hasExplicitEditIntent) && !explicitTaskTimeEdit && !saysDay && !saysHour && !saysWeight && !grows && !((a.time || a.title) && discussedTasks.includes(targetTask)) && doubt('missing_edit_intent')) continue
+        if (!a.lasts && !placed && !borrowed && !answered && !asks(hasExplicitEditIntent) && !explicitTaskTimeEdit && !saysDay && !saysHour && !saysWeight && !grows && !recounts && !((a.time || a.title) && discussedTasks.includes(targetTask)) && doubt('missing_edit_intent')) continue
         if (a.time && !expectedDate && !saysDay && !validCivilDate(original.date)) { reject('missing_task_date'); continue }
         if (a.dateISO && !a.lasts && !placed && !borrowed && !answered && !expectedDate && !saysDay && a.dateISO !== original.date && doubt('task_date_changed_without_request')) continue
         const updates = {}
@@ -3135,7 +3262,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
           const detail = was.every(word => now.includes(word)) ? now.filter(word => !was.includes(word)) : []
           const detailed = (discussedTasks.includes(targetTask) || groundedTitle(original.label, own, [])) && detail.length > 0 && detail.every(word => /^(?:llev|para|traer|con|del|las|los|una?)/.test(word) || scopeNorm.includes(word.slice(0, 5)))
           const renames = /\b(?:titulo|nombre|renombra\w*|(?:se|le|lo|la) llam[ae]\w*|llamal[oa]s?|se llame)\b/.test(scopeNorm)
-          if (!a.lasts && !detailed && !renames && doubt('unrequested_task_title')) continue
+          if (!a.lasts && !detailed && !renames && !recounts && doubt('unrequested_task_title')) continue
           updates.label = a.title.trim()
         }
         if (a.dateISO) updates.date = a.dateISO

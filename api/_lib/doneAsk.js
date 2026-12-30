@@ -3,6 +3,7 @@
 import { addCivilDays } from './dateContext.js'
 import { daysNamed } from './dayAsked.js'
 import { baseName } from './lastingName.js'
+import { saidNumber } from './numbered.js'
 import { lastSaid } from './lastSaid.js'
 import { clockMentions, explicitClockEvidence } from './novaCaptureEvidence.js'
 import { dayWords } from './pointedAt.js'
@@ -53,8 +54,12 @@ const root = verb => { const base = verb.slice(0, -2), last = base.at(-1); retur
 const isVerb = word => /^[a-z]{3,}(?:ar|er|ir)$/.test(word)
 /** 2: dice todo su nombre, aunque conjugue el verbo. 1: todo menos el verbo («hice la cama» por «Tender la cama»). */
 export function names(title, said) {
+  // «Terminé la guía 1» no nombra «Guía 2 de mate», y a «Guía 1 de mate», sí.
+  const number = saidNumber(title, said)
+  if (number < 0) return 0
   const words = (norm(baseName(title)).match(/[a-z0-9]{3,}/g) || []).filter(word => !SMALL.has(word))
   const has = word => new RegExp(`\\b${isVerb(word) && word.length > 4 ? root(word) : word.length > 5 ? word.slice(0, -2) : word}`).test(said)
+  if (number > 0) return words.length && isVerb(words[0]) && !has(words[0]) ? 1 : 2
   return !words.length ? 0 : words.every(has) ? 2 : words.length > 1 && isVerb(words[0]) && words.slice(1).every(has) ? 1 : 0
 }
 /** Lo que da por hecho, sin lo que le queda: «ya fui a yoga, así que hoy me queda la cena nomás». */

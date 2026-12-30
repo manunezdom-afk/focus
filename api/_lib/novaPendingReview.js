@@ -33,7 +33,7 @@ export function permitsProposalDecision(message, decision) {
   return decision === 'confirm'
     ? text.length <= 60 && accepts.test(text)
     // Descartar no cambia nada guardado: basta con que diga que no, sin pedir otra cosa.
-    : text.length <= 80 && /^(?:(?:no|nah|mejor|ya no|pucha|uy|perdon|espera) ?)*(?:no|nada|dej\w+|cancel\w+|descart\w+|olvid\w+|borr\w+ la propuesta)\b/.test(text)
+    : text.length <= 80 && /^(?:(?:no|nah|mejor|ya no|pucha|uy|perdon|espera) ?)*(?:ya no|no|nada|dej\w+|cancel\w+|descart\w+|olvid\w+|borr\w+ la propuesta)\b/.test(text)
       && !/\d|\b(?:pero|solo|excepto|menos|salvo|cambia\w*|pon\w*|mueve\w*|agrega\w*|agenda\w*|hoy|manana|tarde|noche|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(text)
 }
 

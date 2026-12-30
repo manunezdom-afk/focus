@@ -6,6 +6,7 @@ import { isAsking, isTelling } from './askedApart.js'
 import { clockMentions, clockRanges } from './novaCaptureEvidence.js'
 import { daysNamed } from './dayAsked.js'
 import { MARKS_EVENTS, names, tellsDone } from './doneAsk.js'
+import { labelsOf } from './numbered.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
 const FILLER = '(?:(?:oye|hola|y|e|pero|ah|eh|ya|ok|okay|bueno|dale|listo|focus|ademas|tambien|porfa|porfis|por favor|por fa|de paso|entonces|ahora|luego|despues|igual|al final|por ultimo|gracias|te pido que|quiero que|necesito que|me puedes|puedes|podrias|me podrias)[\\s,.:]+)*'
@@ -64,11 +65,14 @@ export function leftOut(message, { cited = [], made = [], told = '', items = [],
   const all = partsOf(text).reduce((list, part) => /^¿?(?:es |no es )?(?:cierto|verdad|no|o no|si|ya|ok)$/.test(norm(part.text)) && list.length ? [...list.slice(0, -1), { ...list.at(-1), ends: '?' }] : [...list, part], [])
   if (all.length < least) return null
   const quotes = cited.map(norm).filter(Boolean), seen = new Set(stems([...made, told].join(' . ')))
+  // «Terminé la guía 1 y la guía 2», y marcó la 1: comparten el nombre, y la que falta es la 2.
+  const counted = labelsOf([...cited, ...made, told].join(' . '))
   const kindOf = ({ text: part, ends }) => {
     // «Después del veterinario» dice cuándo, no qué; «avísame antes de la cena» sí.
     const plain = norm(part), said = /\b(?:avis|recuerd|alarma)/.test(plain) ? plain : plain.replace(/\b(?:antes|despues|durante|cerca) del? .*$/, '').trim(), own = stems(said)
     if (!own.length || said.length > 160 || NOT_ASKED.test(said) || isAsking(`${part}${ends}`)) return null
-    if (own.some(stem => seen.has(stem)) || quotes.some(quote => quote.includes(plain) || plain.includes(quote) || stems(quote).some(stem => own.includes(stem)))) return null
+    const itself = labelsOf(part), isOther = itself.some(({ noun }) => counted.some(label => label.noun === noun)) && !itself.some(({ noun, n }) => counted.some(label => label.noun === noun && label.n === n))
+    if (quotes.some(quote => quote.includes(plain)) || !isOther && (own.some(stem => seen.has(stem)) || quotes.some(quote => plain.includes(quote) || stems(quote).some(stem => own.includes(stem))))) return null
     const asks = NEW.test(said), hours = clockMentions(part).length + clockRanges(part).length, named = items.filter(item => item.title && !item.done && names(item.title, said))
     if (/\?/.test(ends) && !asks || !DROPS.test(said) && named.some(item => isSo(item, part))) return null
     if (named.length && didIt(part, named[0].title)) return { kind: 'done', title: named[0].title }
@@ -77,8 +81,15 @@ export function leftOut(message, { cited = [], made = [], told = '', items = [],
     if (isTelling(part) || REASON.test(norm(text))) return null
     return MUST.test(said) ? { kind: 'new' } : hours === 1 && TIMED.test(said) ? { kind: 'timed' } : null
   }
-  for (const [index, part] of all.entries()) {
-    const found = kindOf(part)
+  // «Terminé la guía 1 y la guía 2», «anota leer el capítulo 7, el capítulo 8 y el 9»: a las otras les falta el verbo, que es el de la primera.
+  // «La prueba 1 es el 5 y la 2 el 12»: le falta el nombre.
+  let lead = null
+  for (const [index, said] of all.entries()) {
+    const [, number] = /(?:^|\s)(\d{1,3})\W*$/.exec(said.text) || [], [same] = labelsOf(said.text), theirs = lead && labelsOf(lead)[0]
+    const whole = theirs && number && /\d{1,3}\W*$/.test(lead) && (/^(?:la|el) \d{1,3}$/.test(norm(said.text)) || /^(?:(?:la|el|los|las|mi) )?[a-zñ]{3,} \d{1,3}$/.test(norm(said.text)) && same?.noun === theirs.noun) ? lead.replace(/\d{1,3}(?=\W*$)/, number)
+      : theirs && !same && /^la \d{1,3} /.test(norm(said.text)) ? said.text.replace(/^(\s*la)\s+(?=\d)/i, `$1 ${lead.match(/(\p{L}{3,})\s+\d{1,3}/u)?.[1]} `) : null
+    const part = whole ? { ...said, text: whole } : said, found = kindOf(part)
+    if (!whole && same) lead = said.text
     if (!found) continue
     // «Anota comprar pan y leche»: la leche va con el pan.
     let to = part.to
@@ -87,7 +98,7 @@ export function leftOut(message, { cited = [], made = [], told = '', items = [],
       if (kindOf(more) || !stems(more.text).length || said.split(' ').length > 3 || CHANGE.test(said) || NEW.test(said) || clockMentions(more.text).length || stems(more.text).some(stem => seen.has(stem))) break
       to = more.to
     }
-    return { ...found, text: text.slice(part.from, to) }
+    return { ...found, text: part === said ? text.slice(part.from, to) : part.text }
   }
   return null
 }

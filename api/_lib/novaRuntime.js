@@ -41,6 +41,7 @@ import { wholeHours } from './wholeHours.js'
 import { shortIds, withLongIds, withShortIds } from './shortIds.js'
 import { decidedNote, decidesAnd, decidesNow, joinsDecision, withoutDecision, withoutRepeats } from './decidesAnd.js'
 import { dropsIt, keepsPart, onlyPart, partActions, partNote, partOfReview } from './partOfReview.js'
+import { wrongOne } from './afterSaved.js'
 import { thisOneNote, weekNote, weekSaid } from './weekSaid.js'
 import { placeNote } from './placeAsk.js'
 import { asksLate, lateForOneNote, lateNote } from './lateAsk.js'
@@ -301,7 +302,9 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
   const openID = arrived.pendingReview?.id || arrived.pendingProposal?.id || null, replaceable = !!openID && !!(arrived.iosBuild || arrived.pendingProposal)
   // «Aplícala y anota comprar leche»: la IA lee lo nuevo como un mensaje cualquiera, y al final se junta con la propuesta.
   const drops = replaceable && arrived.pendingReview ? dropsIt(arrived.message, arrived.history) : null
-  const choice = replaceable && arrived.pendingReview ? partOfReview(drops || arrived.message, arrived.pendingReview.actionLabels, dateContext) : null, also = replaceable && !choice ? decidesAnd(arrived, dateContext.todayISO) : null
+  // «No la natación, el yoga», con varias cosas en la propuesta: cambia una por otra, y no solo saca la que nombra.
+  const swaps = replaceable && arrived.pendingReview && !drops ? wrongOne(arrived.message, arrived.history, [...arrived.events || [], ...arrived.tasks || []], dateContext, { ...arrived.pendingReview, actions: arrived.pendingProposal?.actions }) : null
+  const choice = replaceable && arrived.pendingReview && !swaps ? partOfReview(drops || arrived.message, arrived.pendingReview.actionLabels, dateContext) : null, also = replaceable && !choice && !swaps ? decidesAnd(arrived, dateContext.todayISO) : null
   const received = choice ? { ...arrived, ...(drops ? { message: drops } : {}), ...keepsPart(arrived, choice, dateContext) } : withoutDecision(arrived, also, dateContext.todayISO)
   const alerted = acceptedAlert(received), before = { ...received, history: settleOldDays(asSaidAtNight([...received.history, ...alerted], dateContext.tz), dateContext) }
   // «Sí» a «¿Te lo paso al miércoles?» es lo mismo que pedirlo.

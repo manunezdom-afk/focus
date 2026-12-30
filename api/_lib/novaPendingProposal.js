@@ -1,6 +1,7 @@
 import { namedIn } from './novaPlanGuards.js'
 import { NOVA_MAX_ACTIONS, REQUEST_LENGTH } from './novaPendingReview.js'
 import { clockMentions, clockRanges } from './novaCaptureEvidence.js'
+import { numberedIn } from './numbered.js'
 // Draft calendar blocks are data awaiting review. They are never merged into
 // saved events and cannot supply authority for execution or destructive work.
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -167,6 +168,10 @@ const wordsOf = title => norm(title).match(/[a-z0-9ñ]{4,}/g) || []
 function pointedBlocks(blocks, message, context) {
   const said = wordsOf(message), titles = [...new Set(blocks.map(block => norm(block.title)))]
   const own = title => { const rest = new Set(titles.filter(other => other !== title).flatMap(wordsOf)), words = wordsOf(title).filter(word => !rest.has(word)); return words.length ? words : wordsOf(title) }
+  // «Saca la unidad 2», entre tres unidades: es esa.
+  const counted = numberedIn(message, blocks.map(block => block.title), blocks.map(block => Number(block.date?.slice(8))))
+  if (counted?.hits.length) return counted.hits.map(hit => blocks[hit.index])
+  if (counted?.others.length) blocks = blocks.filter((_, index) => !counted.others.includes(index))
   const called = titles.length < 2 ? [] : titles.filter(title => own(title).some(word => said.some(other => word.startsWith(other) || other.startsWith(word.slice(0, Math.max(4, word.length - 2)))))), on = daysMeant(message, context)
   if (!called.length && !on) return []
   return blocks.filter(block => (!called.length || called.includes(norm(block.title))) && (!on || on(block.date)))
@@ -177,7 +182,9 @@ export const keepsExtras = (before, now, message) => LOSES.test(norm(message)) ?
   .filter(key => before?.[key] != null && now?.[key] == null).map(key => [key, before[key]]))
 const adds = /\b(?:agreg\w*|anad\w*|sum\w*|pon(?:er|le|les|me|lo|la)?|anot\w*|inclu\w*|met\w*|tambien|ademas|avis\w*|recuerd\w*|recordator\w*|acuerd\w*|despiert\w*|alarma|agend\w*)\b/
 const ONLY = /\b(?:solo|solamente|unicamente|nomas|no mas|nada mas)\b/, DROPS = /\b(?:quit\w*|sac(?:a|as|o|ar|ame|alo|ala|alos|alas)|elimin\w*|borr\w*|sin|menos|excepto|salvo|ya no|tampoco|a?fuera|sobran?|no (?:va|van|puedo|podre|quiero|voy|necesito|alcanzo|tengo|corre|corresponde|cuenta|hay|habra|hace falta|se puede|me (?:sirve|acomoda|tinca|da|queda|conviene)|l[oa]s? (?:quiero|necesito|hagas?|pongas?|dejes?|voy)))\b/
-const CLAUSES = /[.,;:()\n]+|\b(?:pero|aunque)\b|\by (?=(?:no|sin|lo demas|el resto|l[oa]s demas|(?:quit|sac|saqu|elimin|borr|dej|pas|muev|mov|cambi|pon|agreg|sum|haz|corr|adelant|atras)[a-z]*)\b)/
+// «La unidad 2 no»: esa se va. «El ensayo sí y estudiar no» no dice de cuál con tanta claridad, y lo lee la IA.
+const REFUSED = /^(?!.*\b(?:y|e|o|si)\b).*\bno$/
+const CLAUSES = /[.,;:()\n]+|\b(?:pero|aunque)\b|(?<=\bno )y\b|\by (?=(?:no|sin|lo demas|el resto|l[oa]s demas|(?:quit|sac|saqu|elimin|borr|dej|pas|muev|mov|cambi|pon|agreg|sum|haz|corr|adelant|atras)[a-z]*)\b)/
 const MOVES = /\b(?:pas[ae]|muev|mov|cambi|corr|adelant|atras|dej|pon|reparte)\w*|\bmas (?:tarde|temprano|cort|larg)|\b(?:antes|despues|mejor|hora|igual)\b|[?¿]/
 /**
  * Los bloques que la persona pidió sacar, leídos frase por frase. «El viernes descanso» tampoco los pide de otra forma: habla de
@@ -187,8 +194,8 @@ const MOVES = /\b(?:pas[ae]|muev|mov|cambi|corr|adelant|atras|dej|pon|reparte)\w
 export function wantedOut(blocks, message, context, others = []) {
   const wanted = new Set(), titles = blocks.map(block => block.title || ''), apart = others.filter(title => title && !titles.some(own => norm(own) === norm(title)))
   const isElse = text => !titles.some(title => namedIn(title, text)) && apart.some(title => namedIn(title, text))
-  for (const clause of norm(message).split(CLAUSES).filter(Boolean)) {
-    const drops = DROPS.test(clause), named = (drops || ONLY.test(clause)) && !isElse(clause) ? pointedBlocks(blocks, clause, context) : []
+  for (const clause of norm(message).split(CLAUSES).map(part => part.trim()).filter(Boolean)) {
+    const drops = DROPS.test(clause) || REFUSED.test(clause) && !daysMeant(clause, context), named = (drops || ONLY.test(clause)) && !isElse(clause) ? pointedBlocks(blocks, clause, context) : []
     if (named.length) for (const block of blocks) if (named.includes(block) === drops) wanted.add(block)
   }
   const said = norm(message)

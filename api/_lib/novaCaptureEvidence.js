@@ -6,7 +6,8 @@ const hourWord = `(?:\\d{1,2}|${words.slice(1).join('|')}|uno)`
 const minuteWord = { cinco: 5, diez: 10, quince: 15, veinte: 20, veinticinco: 25, treinta: 30, 'treinta y cinco': 35, cuarenta: 40, 'cuarenta y cinco': 45, cincuenta: 50, 'cincuenta y cinco': 55 }
 const pastHour = new RegExp(`\\b((?:las?|tipo)\\s+${hourWord})\\s+y\\s+(${Object.keys(minuteWord).sort((a, b) => b.length - a.length).join('|')})\\b(?!\\s*(?:[a-z]*mente|personas?|minutos?|mins?|horas?|mil|lucas?|pesos?|dias?|semanas?|de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|sept?iembre|octubre|noviembre|diciembre))\\b)`, 'g')
 const toHour = new RegExp(`\\b(?:las?|tipo)\\s+(${hourWord})\\s+menos\\s+(cuarto|cinco|diez|quince|veinte|veinticinco|5|10|15|20|25)\\b(?!\\s*(?:personas?|minutos?|mins?|horas?|pesos?|lucas?))`, 'g')
-const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+// «Atrasa la once media hora»: la once es la comida. La hora es «las once».
+const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\b(la|mi|tu|su|una|esa|esta|otra|nuestra) once\b/g, '$1 merienda')
   .replace(/\b([ap])\s*\.\s*m\.?/g, '$1m').replace(pastHour, (_, hour, extra) => `${hour} y ${minuteWord[extra]}`).replace(toHour, '$2 para las $1')
 const hourOf = word => /^\d/.test(word) ? Number(word) : word === 'uno' ? 1 : words.indexOf(word)
 // «12 de la noche» es medianoche y «1 de la noche» es la madrugada, no las 13.
@@ -19,12 +20,14 @@ function withPeriod(hour, period) {
 // una hora; «capítulos 5 a 7», «de 3 a 5 años» y «ganaron 3 a 1» no son horas.
 const notAnHour = /^(?:el|dia|los|del|de|desde|entre|las?|numero|nro|pisos?|piezas?|salas?|capitulos?|cap|paginas?|pag|ejercicios?|unidad(?:es)?|guias?|preguntas?|temas?|partes?|modulos?|grupos?|ruta|linea|(?:gan|perd|empat)\w*|vamos|iban?|van)$/
 const weekdayName = /^(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)$/
+// «Clase 3 a las 5», «ensayo 2 a las 12»: el 3 es su número. «Clase 5 a 7» sí es un tramo.
+const serial = /^(?:clases?|sesion|ensayo|pruebas?|control|examen|certamen|solemne|taller|reunion|junta|partido|leccion|ayudantia|semana|ronda|fecha|etapa|fase|dosis|entrega|tarea|episodio|terapia|practica|laboratorio|charla|entrevista|cita|visita|vuelta|cuota)$/
 const counted = /^\s*(?:%|°|(?:anos?|personas?|mil|lucas?|pesos?|km|kilometros?|cuadras?|metros?|mts?|minutos?|mins?|horas?|dias?|semanas?|mes(?:es)?|kilos?|kg|gramos?|gr|veces|vueltas?|puntos?|goles?|hojas?|paginas?|niveles|pisos?|pasos?|estaciones?|repeticiones|series|alumnos?|ninos?|invitados?|de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|sept?iembre|octubre|noviembre|diciembre))\b)/
 export function bareRanges(text) {
   const value = norm(text), at = (hour, digits, word) => (Number(hour) % 12) * 60 + Number(digits || (word === 'media' ? 30 : word ? 15 : 0))
   return [...value.matchAll(/(?<![\w:.,$#])(\d{1,2})(?:[:.]([0-5]\d)|\s+y\s+(media|cuarto))?(?:\s*(?:am|pm|hrs?))?\s+a\s+(las?\s+)?(\d{1,2})(?:[:.]([0-5]\d)|\s+y\s+(media|cuarto))?(?![\w:]|[.,]\d)/g)].filter(m => {
     const word = value.slice(0, m.index).match(/([a-z]+)\s*$/)?.[1] || ''
-    return Number(m[1]) <= 24 && Number(m[5]) <= 24 && m[1] !== m[5] && !notAnHour.test(word) && !(m[4] && weekdayName.test(word)) && !counted.test(value.slice(m.index + m[0].length))
+    return Number(m[1]) <= 24 && Number(m[5]) <= 24 && m[1] !== m[5] && !notAnHour.test(word) && !(m[4] && (weekdayName.test(word) || serial.test(word))) && !counted.test(value.slice(m.index + m[0].length))
   }).map(m => ({ index: m.index, end: m.index + m[0].length, from: at(m[1], m[2], m[3]), to: at(m[5], m[6], m[7]) }))
 }
 /**

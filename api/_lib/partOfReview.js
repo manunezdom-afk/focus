@@ -7,6 +7,7 @@ import { daysMeant, sanitizePendingProposal } from './novaPendingProposal.js'
 import { dayWords } from './pointedAt.js'
 import { answeredTo } from './lastSaid.js'
 import { stems } from './leftOut.js'
+import { numberedIn, plain } from './numbered.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
 const common = new Set(['para', 'con', 'por', 'del', 'las', 'los', 'una', 'uno', 'que', 'mis', 'tus', 'sus', 'este', 'esta', 'cada', 'como', 'desde', 'hasta'])
@@ -41,7 +42,7 @@ export function startsOver(message, history = []) {
   return index >= 0 && restarts(history[index].content) ? String(message) : null
 }
 
-const choosing = /\b(?:(?:primer|segund|tercer|cuart|ultim)[oa]?s?|dos|tres|2|3|el|la|lo|las|los|un[oa]?|es[aeo]|est[aeo]|y|de|a|con|si|ya|ok|dale|bueno|mejor|quiero|prefiero|me quedo|qued\w*|aplic\w*|agend\w*|guard\w*|confirm\w*|anot\w*|agreg\w*|haz|nomas|no mas|nada mas|por ?favor|porfa|gracias|opcion|parte|line\w*|propuesta|cambios?)\b|\W+/g
+const choosing = /\b(?:deja(?:me|r)?|dejemos|(?:primer|segund|tercer|cuart|ultim)[oa]?s?|dos|tres|2|3|el|la|lo|las|los|un[oa]?|es[aeo]|est[aeo]|y|de|a|con|si|ya|ok|dale|bueno|mejor|quiero|prefiero|me quedo|qued\w*|aplic\w*|agend\w*|guard\w*|confirm\w*|anot\w*|agreg\w*|haz|nomas|no mas|nada mas|por ?favor|porfa|gracias|opcion|parte|line\w*|propuesta|cambios?)\b|\W+/g
 const ordinals = [/\b(?:el|la|lo) primer[oa]?\b/, /\b(?:el|la|lo) segund[oa]\b/, /\b(?:el|la|lo) tercer[oa]?\b/, /\b(?:el|la|lo) cuart[oa]\b/]
 const picks = new RegExp(`^(?:${verb}|qued[a-z]*|prefier[a-z]*|quier[a-z]*|sobr[a-z]*|van?|sirven?|gust[a-z]*|agend[a-z]*|total|perfecto|genial|ambos|ambas)$`)
 const skips = /^(?:al?|el|la|l[oa]s?|de|del|con|en|para|pa|por|mis?|un|una)$/, isWhen = /^(?:hoy|manana|pasado|lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|tarde|noche|mediodia|medianoche|finde|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)$/
@@ -56,12 +57,17 @@ function isAnother(clause, { at, end, item }) {
 }
 /** Qué líneas nombra este trozo, y dónde. */
 function namedIn(clause, items) {
+  const counted = numberedIn(clause, items.map(item => item.title), items.map(item => Number(item.date?.slice(8))))
   const many = clause.match(/\bl[oa]s (?:primer[oa]s )?(dos|tres|2|3)(?: primer[oa]s)?\b/), first = many && /primer/.test(many[0]) ? { dos: 2, tres: 3 }[many[1]] || Number(many[1]) : 0
   return items.flatMap((item, index) => {
     if (first ? index < first : ordinals[index]?.test(clause) || index === items.length - 1 && /\b(?:el|la|lo) ultim[oa]\b/.test(clause)) return [{ index, at: 0, end: 0, item, ordinal: true }]
+    // «La unidad 2 no», entre tres unidades: es esa.
+    const number = counted?.hits.find(hit => hit.index === index)
+    if (number) return [{ index, at: number.at, end: number.end, item, number: true }]
+    if (counted?.others.includes(index)) return []
     const hits = item.own.map(word => clause.match(spoken(word))).filter(Boolean)
     return hits.length ? [{ index, at: Math.min(...hits.map(hit => hit.index)), end: Math.max(...hits.map(hit => hit.index + hit[0].length)), item }] : []
-  }).filter(hit => hit.ordinal || !isAnother(clause, hit)).sort((a, b) => a.at - b.at)
+  }).filter(hit => hit.ordinal || hit.number || !isAnother(clause, hit)).sort((a, b) => a.at - b.at)
 }
 const single = /\b(?:el|la|ese|esa|un|una)(?: (?!los\b|las\b)[a-z]+)?(?: (?:de|del|con))?(?: (?:el|la))?\s*$/
 /**
@@ -69,7 +75,7 @@ const single = /\b(?:el|la|ese|esa|un|una)(?: (?!los\b|las\b)[a-z]+)?(?: (?:de|d
  * día no hay ninguno, devuelve null y lo lee la IA.
  */
 function whichOnes(hits, clause, context) {
-  const byName = hits.filter(hit => !hit.ordinal), gone = new Set()
+  const byName = hits.filter(hit => !hit.ordinal && !hit.number), gone = new Set()
   const groups = [...new Set(byName.map(hit => hit.item.name))].map(name => byName.filter(hit => hit.item.name === name)).sort((a, b) => a[0].at - b[0].at)
   for (const [index, group] of groups.entries()) {
     if (group.length < 2) continue
@@ -95,7 +101,7 @@ const retimed = (clause, label) => { const had = clocksOf(label).slice(0, 1); re
 
 /** Con qué líneas se queda y cuáles deja fuera, o null si no está eligiendo una parte: ahí la lee la IA, como siempre. */
 export function partOfReview(message, labels = [], context = {}) {
-  const over = restarts(message), said = norm(over || message).replace(/\bno (?:te |se te )?olvid\w+(?: de)?\b/g, ' ')
+  const over = restarts(message), said = plain(over || message).replace(/\bno (?:te |se te )?olvid\w+(?: de)?\b/g, ' ')
   // «Descarta. Deja natación todos los lunes hasta el 30 de junio»: es otro pedido, y no una parte de la propuesta.
   const often = said.match(/\b(?:los|cada|todos los) (?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)\b|\btodos los dias\b|\bde lunes a\b|\bdia por medio\b/)?.[0]
   if (often && !labels.some(label => norm(label).includes(often.split(' ').at(-1).slice(0, 5)))) return null
@@ -107,14 +113,16 @@ export function partOfReview(message, labels = [], context = {}) {
   const keys = labels.map(label => labelKey(label) || { kind: 'otro', name: norm(String(label).replace(/^[^:]{1,24}: /, '').split(' · ')[0]).replace(/[^a-z0-9ñ ]+/g, ' ') })
   const items = keys.map((key, index) => {
     const words = wordsOf(key.name), rest = new Set(keys.flatMap((other, place) => other.name === key.name ? [] : wordsOf(other.name))), own = words.filter(word => !rest.has(word))
-    return { ...key, own: own.length ? own : words, date: String(labels[index]).match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0] || null, clocks: clocksOf(labels[index]).slice(0, 1) }
+    return { ...key, title: nameOf(labels[index]), own: own.length ? own : words, date: String(labels[index]).match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0] || null, clocks: clocksOf(labels[index]).slice(0, 1) }
   })
-  const clauses = said.split(new RegExp(`[.,;:!()\\n]+|\\b(?:pero|aunque)\\b|\\b(?:y|ni) (?=(?:no|sin|lo demas|el resto|lo otro|l[oa]s demas|l[oa]s otr[oa]s|despues|luego|solo|tambien|${verb})\\b)`)).map(part => part.trim()).filter(Boolean)
+  const clauses = said.split(new RegExp(`[.,;:!()\\n]+|\\b(?:pero|aunque)\\b|(?<=\\bno )y\\b|\\b(?:y|ni) (?=(?:no|sin|lo demas|el resto|lo otro|l[oa]s demas|l[oa]s otr[oa]s|despues|luego|solo|tambien|${verb})\\b)`)).map(part => part.trim()).filter(Boolean)
   const kept = new Set(), left = new Set()
   let chooses = !!over, restOut = !!over, retimes = false, last = null
   for (const clause of clauses) {
     const named = whichOnes(namedIn(clause, items), clause, context)
     if (!named) return null
+    // «La 1 a las 8»: la 1 es la unidad, y no la hora.
+    const besides = named.reduce((text, hit) => hit.number ? text.slice(0, hit.at) + ' '.repeat(hit.end - hit.at) + text.slice(hit.end) : text, clause)
     let previous = null
     for (const hit of named) {
       // «Sin yoga ni pan», «el café y el pan no», «saca el de historia del sábado y el de química del jueves»: van juntos.
@@ -126,7 +134,7 @@ export function partOfReview(message, labels = [], context = {}) {
     // «El café no me sirve a esa hora, pásalo a las 7», «yoga no, mejor pilates»: lo cambia, no lo saca.
     if (!named.length && last?.out && (clocks(clause).length || day.test(clause) && !others.test(clause) || /^(?:mejor|sino|prefiero|en vez|cambi\w*|que sea)\b/.test(clause))) return null
     // «La primera», «aplica las dos primeras»: también es elegir. «Que el primero sea a las 18» cambia ese, y no bota los demás.
-    if ((only.test(clause) || named.some(hit => hit.ordinal) && !clause.replace(choosing, ' ').trim()) && named.some(hit => kept.has(hit.index))) { chooses = true; retimes ||= named.some(hit => retimed(clause, labels[hit.index])) }
+    if ((only.test(clause) || named.some(hit => hit.ordinal || hit.number) && !besides.replace(choosing, ' ').trim()) && named.some(hit => kept.has(hit.index))) { chooses = true; retimes ||= named.some(hit => retimed(besides, labels[hit.index])) }
     if (others.test(clause) && refuses.test(clause) && !/\b(?:igual|tal cual|esta(?:n)? bien)\b/.test(clause)) restOut = true
     // «No borres nada todavía»: los borrados quedan fuera.
     if (!named.length && !others.test(clause) && /\bno (?:borr|elimin)\w*\b/.test(clause)) items.forEach((item, index) => { if (item.kind === 'eliminar') left.add(index) })
@@ -144,7 +152,7 @@ export function dropsIt(message, history = []) {
   const last = history.findLast(item => item?.role === 'assistant')?.content || '', offer = last.match(/ sigue en la propuesta\. Si ya no va, dime «(saca [^»]+)»\./)?.[1]
   return offer && /^(?:(?:si|ya|no|dale|ok|okay|bueno|mejor|entonces|pucha|ese|eso|porfa|por favor) )*(?:(?:sac|quit|borr|elimin)[a-z]*l[oa]|(?:ya )?no (?:va|l[oa] quiero|quiero(?: eso)?|l[oa] necesito)|ya no)(?: (?:ya|porfa|por favor|gracias|nomas|no mas))*$/.test(norm(message).replace(/[^a-z0-9ñ]+/g, ' ').trim()) ? offer : null
 }
-const nameOf = label => String(label).match(/^(?:Crear|Crear tarea|Añadir tarea|Eliminar|Eliminar tarea|Completar|Volver a pendiente|Reabrir): (.+?)(?: · |$)|^Editar (.+?): |^Actualizar(?: tarea)?: (.+?)(?: · |$)/)?.slice(1).find(Boolean) || String(label)
+export const nameOf = label => String(label).match(/^(?:Crear|Crear tarea|Añadir tarea|Eliminar|Eliminar tarea|Completar|Volver a pendiente|Reabrir): (.+?)(?: · |$)|^Editar (.+?): |^Actualizar(?: tarea)?: (.+?)(?: · |$)/)?.slice(1).find(Boolean) || String(label)
 /** El pedido como si en pantalla estuviera solo lo que eligió. */
 export function keepsPart(body, part, context = {}) {
   const { pendingReview, pendingProposal, events } = body, pick = list => list.filter((_, index) => part.keep.includes(index)), names = indexes => indexes.map(index => pendingReview.actionLabels[index])

@@ -42,8 +42,8 @@ test('si Focus da a elegir, valen «la primera», «la de las 3» y «las dos»'
   // «Las 3» dice cuál, y no a qué hora queda.
   await same(['atrasa una hora algo', question, 'la de las 3'], [cambia('ana', { time: '16:00' })], [{ id: 'ana', time: '4:00 PM' }])
   await same(['pasa algo al viernes', '¿Comprar pan o terminar el informe?', 'las dos'], [tarea('pan', { dateISO: VIERNES }), tarea('informe', { dateISO: VIERNES })], [{ id: 'pan', date: VIERNES }, { id: 'informe', date: VIERNES }])
-  // Lo que la IA eligió no es lo que dijo: no se cambia sin preguntar.
-  assert.equal((await answers(['pasa algo al viernes', question, 'la segunda'], [move('yoga')])).asksToApply, true)
+  // Lo que la IA eligió no es lo que dijo: no se cambia ni se propone esa; se piensa otra vez y, si insiste, se pregunta.
+  assert.deepEqual((await answers(['pasa algo al viernes', question, 'la segunda'], [move('yoga')])).all, [])
 })
 
 test('entre tres con el mismo nombre, el orden, el día o la hora dicen cuál', async () => {
