@@ -36,6 +36,7 @@ import { MARKS_EVENTS, doneNote, recalledEvents, recalledNote } from './doneAsk.
 import { hourLaterNote } from './hourLater.js'
 import { asksForIt } from './askedToo.js'
 import { leftOutNote, leftOutOf, tellsLeftOut } from './leftOut.js'
+import { onlySaid } from './onlySaid.js'
 import { aboutPlan } from './aboutPlan.js'
 import { wholeDayNote } from './wholeDay.js'
 import { wholeHours } from './wholeHours.js'
@@ -462,7 +463,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, doneEvents: body.doneEvents || [], recalled: body.recalled || [], tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
-        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, errands: body.errands, tellsAlerts: alertsTold(body), alerts: body.alerts || null, also: body.also || null, build: body.iosBuild || null, fixesPlan: route.fixesPlan, endsAt: endsAt(body.message, body, dateContext), answering: body.accepts || turns && answeredAlert(body.message, body, dateContext, turns), ...(body.connected ? { connected: body.connected } : {}) }
+        pendingProposal: body.pendingProposal, pendingReview: body.pendingReview, dateContext, requestId, cut, building: route.building, adding: route.adding, knowing: route.knowing, modes: body.modes, sessions: body.sessions, repeats: body.repeats, places: body.places, late: body.late, errands: body.errands, tellsAlerts: alertsTold(body), alerts: body.alerts || null, also: body.also || null, build: body.iosBuild || null, part: !!body.part, fixesPlan: route.fixesPlan, endsAt: endsAt(body.message, body, dateContext), answering: body.accepts || turns && answeredAlert(body.message, body, dateContext, turns), ...(body.connected ? { connected: body.connected } : {}) }
       review.saidTomorrow = !!body.saidTomorrow
       result = validateNovaPlan(review)
       // El mensaje suelto no prueba lo que pide, pero la conversación sí: se
@@ -472,7 +473,9 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
         if (proposed.validation.ok && proposed.proposed_actions.length) result = proposed
       }
       if (!result.validation.ok) {
-        if (!payload.actions?.length) talk = conversationReply(payload, dateContext) || talk
+        // «Entendido, lo saco de tu agenda», y no trajo ningún cambio: eso no se contesta.
+        const chat = payload.actions?.length ? null : conversationReply(payload, dateContext)
+        if (chat && !(!body.part && onlySaid(chat, String(body.message), { events: body.events, tasks: body.tasks, history: body.history, alerts: body.alerts || null, today: dateContext?.todayISO || '' }))) talk = chat
         const kept = validateNovaPlan({ ...review, keepValid: true })
         if (kept.validation.ok && size(kept) > size(partial?.plan)) partial = { plan: kept, data, route, startedAt: attemptStarted, cited: quotes }
         // Lo que la IA entendió, sin exigirle a la persona palabras exactas. La

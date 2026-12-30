@@ -27,7 +27,7 @@ const HOUR = /\b(?:(?:de|desde|entre)(?: las?)? \d{1,2}(?::\d{2})? (?:a|y|hasta)
 const DAY = /\b(?:pasado mañana|hoy|esta (?:tarde|noche)|(?<!la |esta )mañana|el (?:pr[oó]ximo )?(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)(?: \d{1,2}(?: de \p{L}+)?)?|el \d{1,2} de \p{L}+)(?!\p{L})/giu
 // «Sí, y avísame una hora antes», «sí, con Leo», «dale, pero a las 8», «mejor el jueves»: acepta y completa. Solo con palabras que dicen
 // cuándo, cuánto, con qué aviso, con quién o dónde: «sí, pero no sé a qué hora» o «ya, después lo veo» no aceptan nada.
-const OPENS = /^(?:(?:si+|sip|sipo|ya|dale|ok|okay|vale|claro|obvio|bueno|perfecto|genial|buena|de una|hazlo|(?:agend[ae]|anot[ae]|pon|pas[ae]|muev[ae]|dej[ae]|cambi[ae]|guard[ae]|cre[ae]|corr[ae]|quit[ae]|borr[ae]|elimin[ae]|sac[ae]|cancel[ae])(?:me)?l[oa])(?=[\s,.;:!]|$)[\s,.;:!]*(?:(?:po|porfa|porfis|por favor|gracias|entonces)(?=[\s,.;:!]|$)[\s,.;:!]*)*)+/
+const OPENS = /^(?:(?:si+|sip|sipo|ya|dale|ok|okay|vale|claro|obvio|bueno|perfecto|genial|buena|de una|hazlo|(?:agend[ae]|anot[ae]|pon|pas[ae]|muev[ae]|dej[ae]|cambi[ae]|guard[ae]|cre[ae]|corr[ae]|quit[ae]|borr[ae]|elimin[ae]|sac[ae]|cancel[ae]|marc[ae]|complet[ae])(?:me)?l[oa])(?=[\s,.;:!]|$)[\s,.;:!]*(?:(?:po|porfa|porfis|por favor|gracias|entonces)(?=[\s,.;:!]|$)[\s,.;:!]*)*)+/
 const REPLACES = /^(?:no[\s,.;]+)?(?:(?:y|o|pero) )?mejor /
 const TELLS = /^(?:y|o|pero|mejor|aunque|que|sea|sean|dure|duren|por|durante|para|pa|de|del|desde|hasta|a|al|las?|el|los|una?|unos|unas|medi[oa]|cuarto|horas?|hrs?|minutos?|mins?|dias?|semanas?|antes|tambien|otr[oa]|avis[ae](?:me|s)?|recuerd[ae]me|aviso|alarma|pon(?:l[eo]|me)?|hoy|manana|pasado|lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|tod[oa]s|cada|tarde|noche|temprano|solo|nomas|porfa|favor|porfis|gracias|entonces|como|tipo|eso|ya|am|pm|mas|menos|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|treinta|cuarenta|\d{1,2}(?::\d{2})?)$/
 const WHO = /\b(?:con|en|donde) (?!un rato|otr[oa]|general|serio|realidad|verdad|caso|cuanto|todo caso|dos |tres |un[ao]? |la (?:manana|tarde|noche)|(?:mis?|las?|el) (?:tareas?|agenda|calendario|listas?|pendientes)\b)(?:(?!(?:y|o|a|pero|mejor|hoy|manana|avisame|recuerdame|por|para|que|no|si|ya|despues|luego|[a-z]{3,}(?<!^bar|mar|lugar|hogar|taller)(?:ar|er|ir))\b)[a-zñ]+ ?){1,5}(?:y (?!avis|recuerd|pon|el |la |las |a |en |con |hoy|manana|despues|luego|que|tambien|otr)[a-zñ]+ ?)?/g
@@ -36,7 +36,17 @@ const LENGTH = /\b(?:(?:\d{1,3}|una?|dos|tres|cuatro|cinco|quince|veinte|treinta
 const DAYS = /\b(?:pasado manana|hoy|manana|(?:(?:al?|para|el|este) )*(?:proximo )?(?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)(?: \d{1,2}(?: de [a-z]+)?)?|(?:el|al) \d{1,2} de [a-z]+|(?:el|al) \d{1,2}(?!:| ?(?:hrs?|horas?|minutos?|mins?|am|pm)\b))\b/g
 const CLOCK = /\b(?:(?:a|para|de|desde|hasta|tipo|como a|entre|y|a eso de) )*(?:las? )?(?:\d{1,2}(?::\d{2})?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce) (?:y|a|hasta) (?:las? )?(?:media|cuarto|\d{1,2}(?::\d{2})?)\b|\blas? (?:\d{1,2}(?::\d{2})?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\b|\b\d{1,2}(?::\d{2}| ?(?:hrs?|am|pm)\b)/g
 /** «Sí», «dale, pásalo», «ya, quítalo»: nada más. */
-const agrees = message => { const said = norm(message).trim(); return bareYes(message) || said.length <= 60 && /l[oa][\s.!]*$/.test(said) && said.match(OPENS)?.[0].length === said.length }
+export const agrees = message => { const said = norm(message).trim(); return bareYes(message) || said.length <= 60 && /l[oa][\s.!]*$/.test(said) && said.match(OPENS)?.[0].length === said.length }
+/** «Bórralo» no acepta «¿lo muevo?», y «déjalo», a «¿lo quito?», es que no: cada verbo, con lo suyo. «Déjalo a las 8» sí es ponerlo. */
+const REMOVES = /\b(?:quit|borr|elimin|sac|saqu|cancel|descart|suspend|olvid)[a-z]*\b/, MARKS = /\b(?:marc|marqu|complet)[a-z]*\b/, ALERTS = /\b(?:avis|recuerd|recordar|despiert)[a-z]*\b/
+export const fitsOffer = (message, offer) => {
+  const [, verb, more] = norm(message).match(/\b(agend|anot|pon|pas|muev|dej|cambi|guard|cre|corr|quit|borr|elimin|sac|cancel|program|marc|complet)[ae]?(?:me)?l[oa]s?\b( (?:para|al?|el|en|hasta|desde|con|sin|de)\b)?/) || [], text = norm(offer)
+  if (!verb) return true
+  if (verb === 'dej' && !more) return /\bdej[a-z]*\b/.test(text)
+  if (/^(?:marc|complet)$/.test(verb)) return MARKS.test(text)
+  if (/^(?:quit|borr|elimin|sac|cancel)$/.test(verb)) return REMOVES.test(text)
+  return !REMOVES.test(text) && !MARKS.test(text) && !(/^(?:muev|pas|cambi|corr)$/.test(verb) && ALERTS.test(text))
+}
 /** Lo que agrega o cambia ese «sí», o null: `{ yes, detail, isMore, hour, day, length, lead }`, con lo que reemplaza de la oferta. */
 export function yesWith(message) {
   const text = String(message || '').normalize('NFC').replace(/\s+/g, ' ').trim(), plain = norm(text)
@@ -78,7 +88,7 @@ export const yesNote = accepts => accepts?.vague ? ` Está aceptando el rato que
 export function acceptedAsk(message, history = [], { events = [], tasks = [] } = {}, dateContext = {}) {
   const last = history.at?.(-1), text = String(last?.content || '').normalize('NFC').replace(/\s+/g, ' ').trim(), asked = (text.match(/¿[^¿?]*\?/g) || []).at(-1)
   const plainYes = agrees(message), more = plainYes ? null : yesWith(message)
-  if (last?.role !== 'assistant' || !asked || !text.endsWith(asked) || !plainYes && !more) return null
+  if (last?.role !== 'assistant' || !asked || !text.endsWith(asked) || !plainYes && !more || !fitsOffer(message, text.match(/Me faltó esto: «([^»]+)»\. ¿Lo hago\?$/)?.[1] || asked)) return null
   // «Me faltó esto: «anota comprar leche». ¿Lo hago?»: sus propias palabras son el pedido (`leftOut.js`).
   const left = plainYes && text.match(/Me faltó esto: «([^»]+)»\. ¿Lo hago\?$/)
   const asks = left && `${left[1].charAt(0).toUpperCase()}${left[1].slice(1)}.`

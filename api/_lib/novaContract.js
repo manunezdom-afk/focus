@@ -1,5 +1,5 @@
 import { answerApart, ownParts } from './ownPart.js'
-import { acceptedAsk } from './yesAsk.js'
+import { acceptedAsk, agrees } from './yesAsk.js'
 import { acceptedReading } from './otherReading.js'
 import { isPhoto, photoActions, weeklyInPhoto } from './photoNote.js'
 import { NOVA_MAX_ACTIONS, asksToApply, coversReview, draftsFromLabels, inReview, permitsProposalDecision, reviewedTaskDay, sanitizePendingReview, taskShelf, openDrafts } from './novaPendingReview.js'
@@ -52,7 +52,7 @@ import { inWeekSaid, onlyNamed, thisOne } from './weekSaid.js'
 import { asUpcoming, lastNightEvents, speaksOfLastNight } from './lateNight.js'
 import { isPlaceKey, placeMemory, withoutPlaceTwins } from './placeAsk.js'
 import { asMoved, alreadyPlaced, beforeTrip, departureOf, isTheTrip, landsOn, leavesWith, namedByHour, leavesAsIs, onlyAsked } from './whichOne.js'
-import { addsToNotice, dropsFromNotice, noticeOf } from './noticeNotes.js'
+import { addsToNotice, dropsFromNotice, noticeOf, savedReminded } from './noticeNotes.js'
 import { partsOf, stems } from './leftOut.js'
 import { alertTimes, alreadyAlerts, anyBefore, besidesNotice, offsetsNow, onlyThatNotice, taskTimes } from './alertsAsk.js'
 import { offersAgain } from './otherDay.js'
@@ -62,6 +62,7 @@ import { appKeepsEnd } from './saidEnd.js'
 import { isDayOff, turnsOf } from './shiftCycle.js'
 import { newOffHolidays, offHolidays, questionBesides, withoutFalseHoliday } from './holidayAsk.js'
 import { daysNamed, withoutFalseYes } from './dayAsked.js'
+import { asksChange, besidesDone, didIt, doneOnly, isMoved, isOff, leavesIt, neverSo, onlySaid, orders, saysWhat, spokenOf, wantsInfo } from './onlySaid.js'
 import { MARKS_EVENTS, aboutToDo, alreadyDone, alsoDone, asksBesides, asksWhich, clearlyDone, confirmsWhich, doneEarly, doneElsewhere, doneEvent, goingToDo, isAhead, meantBefore, missedEvents, names as saysName, nextOne, plainly, recalledFor, saysItStands, stillDone, stillThere, tellsDone, twinOf, undoneEvents, wasDone, withoutFalseDone, withoutTonight } from './doneAsk.js'
 import { impossibleDate, weekdayMismatch, usesSupersededClock, sameDayTwin, competingEvents, isSingledOut, saysNickname, whichEventQuestion, whichTaskQuestion, leaksInstructions, telling, withoutSpans } from './novaPlanGuards.js'
 export const NOVA_ACTION_TYPES = Object.freeze(['create_event', 'create_reminder', 'create_task',
@@ -164,17 +165,46 @@ const offers = text => String(text || '').replace(/¿[^?]*\?/g, ' ').replace(/\b
 // «Complete: I have lived here…» es un ejercicio de inglés: ese verbo solo cuenta con su tilde.
 export const claimsDone = text => pastClaim.test(norm(offers(undone(text)))) || saysDone.test(offers(undone(text))) || doneNow.test(norm(String(text || '').replace(/¿[^?]*\?/g, '¿'))) || /\bcompleté(?!\p{L})/iu.test(offers(text))
 // «Claro, te lo recuerdo», «Anotado», «Te aviso mañana a las 9»: de algo que se acaba de pedir y no vino, tampoco quedó.
-const promises = /(?:^|[.!\n]\s*)(?:(?:listo|perfecto|dale|ok|ya|bueno|genial|hecho|si|claro|por supuesto|obvio)[,.!]* )*(?:(?:yo )?te l[oa]s? (?:recuerdo|aviso)\b(?! *:)(?![^.!\n]*\b(?:si|apenas|en cuanto)\b)|(?:(?:ya )?(?:te )?(?:l[oa]s? )?(?:qued[oa]n?|esta|dejo|deje) )?(?:anotad|agendad|guardad|apuntad|programad|hech)[oa]s? *(?=[.!,;]|$))/
-const alerts1 = /(?:^|[.!\n]\s*)(?:(?:listo|perfecto|dale|ok|ya|bueno|genial|hecho|si|claro|por supuesto|obvio)[,.!]* )*(?:yo )?te aviso\b(?! *:)(?![^.!\n]*\b(?:si|apenas|en cuanto)\b)/
-const asksToKeep = /(?:^|[,.;:!¿]\s*|\by )(?:(?:oye|focus|hola|ya|porfa|por favor|porfavor|y|tambien|ah|ok|dale|bueno)[, ]+)*(?:recuerdame|recordame|acuerdame|hazme acordar|avisame|anot(?:a|ame|alo|ala)|apunt(?:a|ame)|agend(?:a|ame|alo|ala)|agreg(?:a|ame)|pon(?:me|le)?|program(?:a|ame)|guard(?:a|ame)|despiertame|que no se me olvide|no me dejes olvidar|necesito que me (?:recuerdes|avises)|me (?:puedes|podrias) (?:recordar|avisar|anotar|agendar)|me (?:recuerdas|avisas|anotas|agendas))\b/
+const promises = /(?:^|[.!\n]\s*)(?:(?:listo|perfecto|dale|ok|ya|bueno|genial|hecho|si|claro|por supuesto|obvio)[,.!]* )*(?:(?:yo )?te l[oa]s? (?:recuerdo|aviso)\b(?! *:)(?![^.!\n]*\b(?:si|apenas|en cuanto|cuando (?:(?:ya |l[oa]s? )*(?:este|esten|termin|acab|teng|encuentr)\w*))\b)|(?:(?:ya )?(?:te )?(?:l[oa]s? )?(?:qued[oa]n?|esta|dejo|deje) )?(?:anotad|agendad|guardad|apuntad|programad|hech)[oa]s? *(?=[.!,;]|$))/
+const alerts1 = /(?:^|[.!\n]\s*)(?:(?:listo|perfecto|dale|ok|ya|bueno|genial|hecho|si|claro|por supuesto|obvio)[,.!]* )*(?:yo )?te aviso\b(?! *:)(?![^.!\n]*\b(?:si|apenas|en cuanto|cuando (?:(?:ya |l[oa]s? )*(?:este|esten|termin|acab|teng|encuentr)\w*))\b)/
+const asksToKeep = /(?:^|[,.;:!¿]\s*|\by )(?:(?:oye|focus|hola|ya|porfa|por favor|porfavor|y|tambien|ah|ok|dale|bueno)[, ]+)*(?:recuerdame|recordame|acuerdame|hazme acordar|avisame|anot(?:a|ame|alo|ala)|apunt(?:a|ame)|agend(?:a|ame|alo|ala)|agreg(?:a|ame)|pon(?:me|le)?|program(?:a|ame)|guard(?:a|ame)|despiertame|que no se me olvide|no me dejes olvidar|necesito que me (?:recuerdes|avises)|me (?:puedes|podrias) (?:recordar|avisar|anotar|agendar)|me (?:recuerdas|avisas|anotas|agendas))\b|(?<!\b(?:dij[oe]|dijeron|dice[ns]?|escribi[oe]|puso|pidio|pide)[,:]? (?:que )?)\b(?:recuerdame|recordame|acuerdame|avisame|despiertame|hazme acordar)\b/
 /** Pide guardar algo que no está, y contesta como si ya hubiera quedado. De lo que ya tiene, o si pregunta por eso, puede ser verdad:
  *  «Te aviso a las 10:30», de una salida guardada, lo es. */
 const onlyPromises = (reply, message, items) => {
   const said = norm(message).trim(), plain = norm(String(reply || '').replace(/¿[^?]*\?/g, '¿'))
   if (!asksToKeep.test(said)) return false
   if (alerts1.test(plain) && !items.some(item => norm(item.title || item.label || '').match(/[a-z0-9ñ]{4,}/g)?.some(word => said.includes(word.slice(0, 5))))) return true
+  // «Recuérdame el regalo del cumpleaños», «avísame la noche antes»: si ya fuera a sonar, lo habría dicho `remindsSaved` con su hora.
+  if (/\b(?:recuerd|recordar|acuerd|acordar|avis|olvid)/.test(said) && (promises.test(plain) || alerts1.test(plain)) && !clockMentions(plain).length) return true
   return promises.test(plain)
     && (/\d|\b(?:una|media|hora|minutos|antes|manana|hoy|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(said) || !items.some(item => groundedTitle(item.title || item.label, message, [])))
+}
+/** Lo que se dice cuando no quedó nada: sus palabras, lo que Focus le había ofrecido, o qué hacer con lo que nombró. Con un «sí» se hace. */
+const nothingDone = (message, { events, tasks, history, context, ...rest }, isOpen, isSure = false) => {
+  const asked = String(message).replace(/[«»]/g, '').replace(/\s+/g, ' ').replace(/[\s.]+$/, '').trim(), last = history.at(-1)
+  const wants = asksChange(String(message), { events, tasks, history, ...rest }) || (asksToKeep.test(norm(asked)) || isSure && orders(message) ? 'order' : isSure && (isOff(message) || isMoved(message)) ? 'tells' : null)
+  // «Dale», a «¿Muevo el yoga a las 20:00?», llega ya como «Dale. Mueve el yoga a las 20:00».
+  const offered = wants === 'yes' || last?.role === 'assistant' && /\?\s*$/.test(last.content || '') && (/^(?:si+|dale|ya|ok|okay|claro|vale|bueno|perfecto|obvio|hazlo|de acuerdo|por favor|porfa)\b[^.]{0,24}\. \S/.test(norm(asked)) || agrees(asked.match(/^([^.]{1,40})\. \S/)?.[1] || '')) ? (String(last?.content || '').match(/¿[^¿?]*\?/g) || []).at(-1) : null
+  // Ya se lo dijo una vez y volvió a fallar: preguntar lo mismo no lleva a nada.
+  if (offered && /^(?:me falto esto|eso todavia no quedo|todavia no cambie nada)/.test(norm(last?.content))) return 'No me está resultando, y no cambié nada. Puedes hacerlo tocándolo en tu agenda, o dímelo con otras palabras.'
+  if (offered) return `Eso todavía no quedó. ${offered}`
+  if (wants === 'tells') {
+    // «Ya mandé el informe»: lo que falta es marcarlo.
+    const did = tasks.filter(task => !task.done && didIt(String(message), task)); if (did.length === 1) return `Todavía no lo marqué. ¿Marco «${String(did[0].label).slice(0, 60)}» como hecho?`
+    const open = spokenOf(String(message), [...events, ...tasks].filter(item => !item.done && !item.completed && (!item.title || item.date >= (rest.today || '')))), about = [...new Set(open.map(item => item.title || item.label))]
+    if (about.length > 1 && (isOff(message) || saysWhat(message)) && asked.length <= 200 && !isOpen) return `Me faltó esto: «${asked}». ¿Lo hago?`
+    if (about.length !== 1) return 'Todavía no cambié nada. ¿Qué cambio?'
+    // «Me cancelaron la cena»: quitarla es lo que falta, y con un «sí» se hace.
+    const days = daysNamed(String(message), history, rest.today), [it] = (days.length && open.some(item => days.includes(item.date)) ? open.filter(item => days.includes(item.date)) : open).sort((one, other) => String(one.date).localeCompare(String(other.date))), name = `«${about[0].slice(0, 60)}»`
+    // «Ya no voy más al yoga», y es todos los martes: son todos.
+    if (isOff(message) && it.repeats && /\b(?:mas|nunca|jamas|definitivamente|para siempre)\b/.test(norm(message))) return `Todavía no cambié nada. ¿Quito ${name} de ${String(it.repeats).split(', hasta')[0]}?`
+    if (isOff(message)) return `Todavía no cambié nada. ¿Quito ${name}${it.title && context ? `,${savedMoment(it, context)}` : it.title ? ' de tu agenda' : ' de tus tareas'}?`
+    if (isMoved(message)) return `Todavía no cambié nada. ¿Para cuándo quedó ${name}?`
+    if (saysWhat(message) && asked.length <= 200 && !isOpen) return `Me faltó esto: «${asked}». ¿Lo hago?`
+    return `Todavía no cambié nada. ¿Qué hago con ${name}?`
+  }
+  if (wants !== 'order') return ''
+  return asked.length <= 200 ? `Me faltó esto: «${asked}». ${isOpen ? 'Dímelo de nuevo y lo hago.' : '¿Lo hago?'}` : 'No alcancé a hacerlo: todavía no cambió nada. ¿Me lo dices de nuevo, una cosa a la vez?'
 }
 /** «Te avisaré a las 10:50», de algo que ya está en la agenda, no promete un cambio: eso avisa solo. Con los avisos apagados, solo «no te avisaré». */
 const besidesAlerts = (text, told) => norm(text).replace(new RegExp(`${told === 'on' || /apagad|activ|encend|enciend|permit/.test(norm(text)) ? '' : 'no '}\\b(?:te (?:l[oa] )?(?:avisare|recordare)|voy a (?:avisar|recordar)te(?:l[oa])?|te (?:l[oa] )?(?:voy a )?(?:avisar|recordar))\\b`, 'g'), ' ')
@@ -2152,12 +2182,48 @@ function notesNotice(review) {
   const target = owners ? owners.includes(chosen) ? chosen : new Set(owners.map(event => activityNorm(event.title))).size === 1 ? owners[0] : null : chosen && (!named.length || named.includes(chosen)) ? chosen : new Set(named.map(event => activityNorm(event.title))).size === 1 ? named[0] : named.length ? null : live.find(event => turn.includes(`«${norm(event.title)}»`)) || null
   // Lo que contestó la IA dice cómo lo entendió: si pregunta, no se adivina; si promete recordarlo, se cumple.
   const answer = action ? '' : String(payload.userConfirmationText || payload.clarificationQuestion || ''), isDoubt = !action && (payload.needsClarification || payload.mode === 'clarification' || /[?¿]/.test(answer)), promises = !action && !isDoubt && /\b(?:te l[oa]s? (?:recuerdo|recordare|anoto|agrego|sumo|digo)|(?:l[oa]s? )?(?:agrego|sumo|anoto))\b/.test(norm(answer))
-  const added = target && !(days.length && !days.includes(target.date)) && addsToNotice({ message: userMessage, target, alerts, history, build, context: dateContext, time: review.time, title: /^create_/.test(action?.type || '') ? action.title : '' })
+  const read1 = target && !(days.length && !days.includes(target.date)) && addsToNotice({ message: userMessage, target, alerts, history, build, context: dateContext, time: review.time, title: /^create_/.test(action?.type || '') ? action.title : '' })
+  // «A la hora del yoga recuérdame…», «cuando salga al dentista…», y la IA lo dejó sin hora: así no suena nunca.
+  const isMade1 = /^create_/.test(action?.type || ''), added = read1 && (read1.isStart || read1.isTrip) && isMade1 && !action.time ? { ...read1, isHere: true } : read1
+  // «Cuando salga al dentista recuérdame llevar…», y la IA le puso una hora antes de ese aviso: ahí alcanza a tomarlo.
+  if (added && added.isTrip && !added.isEvery && isMade1 && action.time && (!action.dateISO || action.dateISO === target.date) && clockMinutes(action.time) < startMinutes(target) - Math.max(...added.offsets)) return null
   // Lo que la IA anotó aparte con su nombre ya está bien, salvo que pida que lo diga ese aviso. Si no trajo nada, vale solo si no hay duda.
   if (!added || review.whole && (!added.isHere || added.isThing) || added.isThing && (!action ? isDoubt : action.type !== 'edit_event' && !/^\S+(?:ar|er|ir)(?:me|l[oa]s?)? /i.test(action.title || ''))) return null
   if ((!action ? !added.isAlone && !promises || isDoubt && !added.isHere : action.type !== 'edit_event' && (!added.isHere || !stems(String(action.title || '').replace(/^\S+(?:ar|er|ir)(?:me|l[oa]s?)? /i, '')).every(stem => stems(`${added.note} ${target.title}`).includes(stem))))) return null
   if (action?.type === 'edit_event' && (action.dateISO && action.dateISO !== target.date || action.time && clockMinutes(action.time) !== startMinutes(target) || action.durationMinutes || action.done !== null && action.done !== undefined)) return null
+  // «Recuérdame confirmar el dentista» es otra cosa, y tiene su hora: 10 minutos antes no sirve.
+  if (added.isElse && !(added.isAgain && action)) return action && action.type !== 'edit_event' && (action.time || !added.isTrip) ? null : says(review, `¿A qué hora te recuerdo «${added.note}»?`)
   return done(target, added.offsets, added.notes, added.told)
+}
+/**
+ * «Recuérdame el yoga», «no me dejes olvidar lo del pan», y ya está guardado: se dice a qué hora suena, o se pregunta si no tiene. Con el cambio vacío
+ * que a veces trae la IA se contestaba «no me quedó claro», y un «claro, te lo recuerdo» quedaba así aunque nada fuera a sonar.
+ */
+function remindsSaved(review) {
+  const { userMessage, payload, events = [], tasks = [], history = [], alerts = null, dateContext } = review
+  if (review.settled || typeof userMessage !== 'string' || isPhoto(userMessage) || review.pendingProposal || review.pendingReview || !alerts || !dateContext?.todayISO || !isNovaWirePlan(payload) || payload.actions.length > 1) return null
+  const ahead = events.filter(event => alive1(event) && event.date && startMinutes(event) !== null && isAhead(event, dateContext)).sort((one, other) => one.date.localeCompare(other.date) || startMinutes(one) - startMinutes(other))
+  const { items: found, lead, isAt, isBefore, isStart } = savedReminded({ message: userMessage, events: ahead, tasks: tasks.filter(task => task?.id && !task.done), history, today: dateContext.todayISO, chosen: payload.actions[0]?.targetEventId }), [action] = payload.actions
+  if (!found.length || found.some(item => item.alarm || alerts.outside.includes(item.id))) return null
+  // Vale si la IA no trajo nada que cambie eso: el cambio vacío, o solo una promesa o la pregunta de cuándo.
+  const target = action && found.find(item => item.id === (action.targetEventId || action.targetTaskId)), answer = String(payload.userConfirmationText || payload.clarificationQuestion || ''), plain = norm(answer)
+  const isSame = target && /^edit_(?:event|task)$/.test(action.type) && !action.place && !action.subtitle?.trim() && !action.alert && !action.priority && !action.someDay && action.reminderOffsetMinutes == null && !(action.durationMinutes > 0) && (!action.title?.trim() || norm(action.title) === norm(target.title || target.label)) && (!action.dateISO || action.dateISO === target.date) && (!action.time || clockMinutes(action.time) === startMinutes(target))
+  if (action ? !isSame : clockMentions(answer).length || answer && !promises.test(plain) && !alerts1.test(plain) && !claimsDone(answer) && !/\b(?:cuando|a que hora|cuanto antes|con cuant[oa])\b[^.]*[?]/.test(plain)) return null
+  // «Recuérdame el yoga una hora antes»: el aviso que olvidó la IA.
+  if (lead != null || isAt) return partOf(review, { payload: { ...payload, mode: 'chat_with_action', needsClarification: false, clarificationQuestion: null, userConfirmationText: '', actions: [{ ...BLANK, type: 'edit_event', title: '', targetEventId: found[0].id, reminderOffsetMinutes: lead ?? null, sourceText: userMessage.slice(0, 300) }] } })
+  const timesOf = item => item.title ? alertTimes(item, alerts, dateContext) || [] : taskTimes(item, { events, alerts, context: dateContext }), quiet = alerts.on === false ? [] : found.filter(item => item.title && !timesOf(item).length)
+  if (isBefore && found.some(item => item.title && offsetsNow(item, alerts).every(offset => !offset)) || isStart && found.some(item => !item.title || !offsetsNow(item, alerts).includes(0))) return null
+  // Una tarea atrasada, o que ya no alcanza a avisar, tampoco suena: se pregunta la hora.
+  const open = found.filter(item => !item.title && (!item.time || alerts.on !== false && !timesOf(item).length)), name = item => `«${titleText(item)}»`, told = found.filter(item => !quiet.includes(item) && !open.includes(item)).map(item => {
+    const times = alerts.on === false ? [] : timesOf(item).filter(time => /^\d+:/.test(time)), start = clock24(startMinutes(item))
+    return `${name(item)} ya está ${item.title ? 'en tu agenda' : 'entre tus tareas'}${savedMoment(item, dateContext)}.${times.length ? times.length === 1 && times[0] === start ? ' Te aviso a esa hora.' : ` Te aviso a las ${times.join(' y a las ')}.` : ''}`
+  })
+  const off = alerts.on === false ? alerts.denied ? 'Tus avisos están apagados: se permiten en Ajustes del iPhone › Notificaciones › Focus.' : 'Tus avisos están apagados: se encienden en Ajustes › «Avisos» › «Avisarme de lo que tengo».' : ''
+  const text = [...told, off || (open.length ? `¿A qué hora te recuerdo ${open.map(name).join(' y ')}?` : '')].filter(Boolean).join(' ')
+  if (!quiet.length) return says(review, text)
+  // No tenía aviso, y lo pide: se le ponen los de siempre que alcancen a sonar.
+  const now = clockMinutes(dateContext.currentTime24) ?? 0, offsets = event => { const usual = alerts.standard.filter(offset => event.date > dateContext.todayISO || startMinutes(event) - offset > now); return usual.length ? usual : [0] }
+  return { ...says(review, 'Preparé estos cambios para guardarlos en Focus.'), mode: 'chat_with_action', actions: quiet.map((event, index) => ({ type: 'edit_event', id: event.id, updates: { reminderOffsets: offsets(event) }, ...(event.repeats && !namesOneDay(userMessage) ? { scope: 'series' } : {}), actionId: `${review.requestId || review.reqId || 'nova'}:${index}` })), follow_up_question: text || null }
 }
 /** Le pide a Focus que avise: «recuérdame», «avísame», «un aviso». «Avisarle al conserje» y «si me acuerdo» son otra cosa. */
 const wantsNotice = text => /\b(?:recuerd|avis|acuerd|notific|alert|despiert)[ae]n?(?:me|nos)(?:l[oa]s?)?\b|\b(?:record|avis|notific|alert|despert)ar(?:me|nos)(?:l[oa]s?)?\b|\b(?:me|nos) (?:l[oa]s? )?(?:(?:recuerd|avis|acuerd|notifi(?:c|qu)|alert)(?:as?|u?es?)|(?:record|avis|acord|notific|alert)(?:ai|aras?|arias?))\b|\b(?:me|nos) (?:l[oa]s? )?(?:puedes|podrias|vas a|tienes que) (?:record|avis|notific|alert)ar\b|\bacuerdate\b|(?<!\b(?:les?|te|me|nos|yo|ya) )\baviso\b|\b(?:recordatorio|alarma|alerta|notificacion)\b/.test(norm(text))
@@ -2314,7 +2380,7 @@ export const validateNovaPlan = (given = {}) => {
   // «Un temporizador de 30 segundos»: queda de un minuto, y se dice.
   const inWhole = typeof given.userMessage === 'string' && !given.counted ? wholeMinutes(given.userMessage) : ''
   if (inWhole) { const out = validateNovaPlan({ ...given, counted: true }); return out.validation.ok && [...out.actions, ...out.proposed_actions].some(action => action.event) ? { ...out, follow_up_question: [out.follow_up_question, inWhole].filter(Boolean).join(' ') } : out }
-  const raw = withAlarm(withTimer(given)), ends = leavesOnTime(raw) || tellsItsEnd(raw) || asksItsEnd(raw) || remindsTasks(raw) || notesNotice(raw) || notesAndMore(raw) || hasNoAlarm(raw) || whichAlarm(raw) || fitsBetter(raw)
+  const raw = withAlarm(withTimer(given)), ends = leavesOnTime(raw) || tellsItsEnd(raw) || asksItsEnd(raw) || remindsSaved(raw) || remindsTasks(raw) || notesNotice(raw) || notesAndMore(raw) || hasNoAlarm(raw) || whichAlarm(raw) || fitsBetter(raw)
   if (ends) return ends
   const review = besideOther(raw), { answering, userMessage, payload, events = [], tasks = [], history = [], dateContext } = review
   // Lo aceptado que se entiende solo no mira lo que se pidió antes: de la conversación queda la oferta.
@@ -2325,7 +2391,7 @@ export const validateNovaPlan = (given = {}) => {
   return followsAndMore(own) || besidesAside(own) || adjustsApart(own) || checkedPlan(own)
 }
 function validatePlan({ payload, userMessage = '', history = [], events = [], doneEvents = [], recalled = [], tasks = [],
-  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, errands = false, tellsAlerts = null, alerts = null, also = null, build = null, saidTomorrow = false, fixesPlan = false, endsAt = null, answering = null, connected = null, picked = null, passedOver = null } = {}) {
+  memories = [], known = memories, discussedEventIds = [], pendingProposal = null, pendingReview = null, requestId, reqId, dateContext, strict = true, keepValid = false, inConversation = false, trust = false, cut = false, part = false, building = false, adding = false, knowing = null, modes = false, sessions = false, repeats: forever = false, places = false, late = false, errands = false, tellsAlerts = null, alerts = null, also = null, build = null, saidTomorrow = false, fixesPlan = false, endsAt = null, answering = null, connected = null, picked = null, passedOver = null } = {}) {
   const id = requestId || reqId || null
   userMessage = typeof userMessage === 'string' ? withoutCourtesy(userMessage) : userMessage
   if (Array.isArray(payload?.actions)) payload = { ...payload, actions: payload.actions.map(action => typeof action?.sourceText === 'string' ? { ...action, sourceText: withoutCourtesy(action.sourceText) } : action) }
@@ -3695,6 +3761,8 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
         const asItIs = !planning && !advice && !answered && !borrowed && !postpones.test(norm(own)) && (puts || !!expectedDate || /\b(?:dej[ae]\w*|manten\w*|qued\w*|asi|igual|sin (?:hora|fecha))\b/.test(norm(own)) || groundedTitle(original.label, own, [])) && (!a.title || norm(a.title) === norm(original.label)) && (!a.dateISO || a.dateISO === original.date) && (!a.time || a.time.padStart(5, '0') === original.time)
           && (!a.priority || a.priority === (original.priority || 'Media')) && (!expectedDate || expectedDate === original.date) && (hour === undefined || !!original.time && saysClock(a.sourceText || own, original.time))
           && !(puts && original.date) && !spacedDates(own, original.date)
+          // «Ponle prioridad alta al informe», y la IA lo señaló sin nada: eso no está así.
+          && !(!a.title && !a.dateISO && !a.time && !a.priority && /\b(?:priorid|urgent|importan|nombre|titulo|renombr|repit|repet)/.test(norm(own)))
         if (asItIs) { saved ||= original; standing.push(original); repeated++; continue }
         // «Pagar el arriendo el 5» → «todos los meses»: se anotan los que siguen.
         const later = !a.time && !a.priority ? spacedDates(own, original.date) : null
@@ -4202,6 +4270,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
     return empty(own && /\?\s*$/.test(own) ? own : asksWhen ? when : '¿A qué hora más o menos?')
   }
   // «Lo del gásfiter déjamelo para después», y era para mañana: lo que falta es para qué día, y de qué se habla ya se sabe.
+  const around = { events, tasks, history, alerts, today: dateContext?.todayISO || '', context: dateContext }
   const emptied = () => {
     const action = failed.find(item => item.code === 'empty_update')?.action || wanted.find(item => /^edit_/.test(item?.type || '')), item = [...events, ...tasks].find(other => other?.id && other.id === (action?.targetEventId || action?.targetTaskId))
     const name = item ? `«${String(item.title || item.label).slice(0, 60)}»` : null
@@ -4219,6 +4288,8 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
       : issues.some(issue => ['invalid_forget_intent', 'missing_forget_all_intent'].includes(issue)) ? '¿Qué quieres que olvide exactamente?'
       : issues.includes('unsafe_memory') ? 'Eso no lo puedo guardar en mi memoria. ¿Te ayudo con tu agenda?'
       : issues.includes('planned_fixed_event') ? 'Para que calce tendría que mover algo que me pediste dejar fijo. ¿Qué otra cosa puedo mover?'
+      // «Borra el yoga», y la IA lo señaló sin cambiarle nada: qué cambiarle ya lo dijo.
+      : (issues.includes('empty_update') ? saysWhat(String(userMessage)) && !saysOtherDay(scope) && asksChange(String(userMessage), around) : issues.some(issue => ['missing_edit_intent', 'missing_delete_intent', 'missing_completion_intent'].includes(issue)) && !saysOtherDay(scope)) && nothingDone(userMessage, around, !!pending) ? nothingDone(userMessage, around, !!pending)
       : issues.includes('empty_update') || issues.includes('missing_edit_intent') && saysOtherDay(scope) ? emptied()
       : issues.includes('invalid_title') ? '¿Qué nombre le pongo?'
       : defaultQuestion
@@ -4231,17 +4302,17 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
   const anchoredHour = !actions.length && needsClarification && !planning && !pending && (captureRequest(userMessage) || /\b(?:avis|recuerd|acuerd)[a-z]*\b/.test(norm(userMessage)))
     && /\bhora\b/.test(norm(payload.clarificationQuestion || questions[0] || implicitQuestion)) && [...anchoredSchedules(userMessage, events, dateContext), ...afterSchedules(userMessage, events, dateContext)].length === 1
   if ((anchoredHour || !actions.length && capture && !capture.elapsed) && unsure('redundant_capture_clarification')) {
-    return empty('No pude preparar una acción verificable. Inténtalo de nuevo; no se guardó ningún evento.')
+    return empty(nothingDone(userMessage, around, !!pending) || 'No pude preparar una acción verificable. Inténtalo de nuevo; no se guardó ningún evento.')
   }
   if (capture && !capture.elapsed && !lent && incoming.length === 1 && incoming[0].type === 'create_event'
     && (needsClarification || ['proposal', 'confirmation'].includes(mode))
     && !(actions.length && asksAboutAnother(payload.clarificationQuestion || questions[0], actions, userMessage)) && unsure('redundant_capture_clarification')) {
-    return empty('No pude preparar una acción verificable. Inténtalo de nuevo; no se guardó ningún evento.')
+    return empty(nothingDone(userMessage, around, !!pending) || 'No pude preparar una acción verificable. Inténtalo de nuevo; no se guardó ningún evento.')
   }
   if (!actions.length && !needsClarification && motionCaptureIntent(userMessage) && unsure('capture_without_action')) return empty()
   // «Acuérdame la maleta y la comida del gato antes de salir», y contesta que las dejó anotadas, sin ponerles aviso.
-  if (!incoming.length && !needsClarification && !pending && !pendingReview && !/[?¿]/.test(String(userMessage)) && /\b(?:recuerda|acuerda|avisa)(?:me|nos)\b/.test(norm(userMessage)) && !/\bno (?:me |nos )?(?:lo |la )?(?:recuerd|acuerd|avis)/.test(norm(userMessage))
-    && !/\b(?:avis|record|recuerd|acuerd|alarma|notific)|\bno (?:puedo|alcanc|tengo)\b|\?/.test(norm(payload.userConfirmationText)) && unsure('capture_without_action')) return empty()
+  if (!incoming.length && !needsClarification && !pending && !pendingReview && !wantsInfo(String(userMessage)) && !/[?¿]/.test(String(userMessage)) && /\b(?:recuerda|acuerda|avisa)(?:me|nos)\b/.test(norm(userMessage)) && !/\bno (?:me |nos )?(?:lo |la )?(?:recuerd|acuerd|avis)/.test(norm(userMessage))
+    && !/\b(?:avis|record|recuerd|acuerd|alarma|notific)|\bno (?:puedo|alcanc|tengo)\b|\?/.test(norm(payload.userConfirmationText)) && unsure('capture_without_action')) return empty(nothingDone(userMessage, around, false) || undefined)
   // «No, el café mejor a las 7», con una propuesta abierta: contesta que quedó a las 19:00 y no la cambia. En pantalla seguía la hora de antes.
   // Si esa hora ya es la de la propuesta, contarlo es verdad.
   const lotClocks = [...(pendingReview?.actionLabels || []), ...(pending?.actions || []).map(action => `a las ${action?.event?.time || action?.updates?.time || ''}`)].flatMap(clockMentions)
@@ -4249,7 +4320,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
     if (!trust) { reject('mode_action_conflict'); return empty() }
     return { ...empty('No alcancé a cambiar la propuesta. ¿Me repites qué cambio y a qué hora?'), confidence: 1, validation: { ok: true, issues: [] } }
   }
-  if (!incoming.length && !needsClarification && !pending && !pendingReview && toldButUnsaved(userMessage, events, dateContext) && unsure('capture_without_action')) return empty()
+  if (!incoming.length && !needsClarification && !pending && !pendingReview && toldButUnsaved(userMessage, events, dateContext) && unsure('capture_without_action')) return empty(nothingDone(userMessage, around, false) || undefined)
   const question = payload.clarificationQuestion || questions[0] || implicitQuestion || null
   const endKnown = actions.length > 0 && actions.every(action => action.updates?.endTime && !action.updates.time) && /\btermin(?!al(?:es)?\b)|\bde la (?:manana|tarde|noche|madrugada) o\b|\bo (?:de |por )?(?:la |en la )?(?:manana|tarde|noche|madrugada)\b/.test(norm(question))
   // «Todavía sin hora», y pregunta a qué hora.
@@ -4286,6 +4357,8 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
   const finalMode = actions.length ? (proposed ? 'proposal' : 'chat_with_action') : (needsClarification ? 'clarification' : 'chat_only')
   // Dice que algo quedó hecho, y no lo está ni se completa ahora.
   const finishing = actions.filter(action => /^complete_/.test(action.type) && action.done !== false).map(action => tasks.find(task => task.id === action.id) || events.find(event => event.id === action.id)).filter(Boolean)
+  // «¿Qué tengo hoy?» → «Listo: yoga a las 19:00»: contestó, no dice que haya guardado algo.
+  if (!actions.length && !needsClarification && /^\W*(?:listo|hecho|perfecto)[!.,:;]+\s+\S/i.test(payload.userConfirmationText || '') && wantsInfo(String(userMessage)) && (clockMentions(payload.userConfirmationText).length || [...events, ...tasks].some(item => saysName(item.title || item.label, payload.userConfirmationText) > 0))) payload = { ...payload, userConfirmationText: payload.userConfirmationText.replace(/^\W*(?:listo|hecho|perfecto)[!.,:;]+\s+([«"]?.)/i, (all, first) => first.toUpperCase()) }
   payload = { ...payload, userConfirmationText: withoutFalseDone(payload.userConfirmationText, { items: [...events.filter(event => event?.date === dateContext?.todayISO), ...tasks].filter(item => !item.done && !item.completed), ready: [...doneEvents, ...tasks.filter(task => task.done), ...finishing] }) }
   // «La maleta queda sin fecha», y quedó para la víspera.
   if (actions.length && actions.every(action => (action.task || action.event || {}).date) && readyBy(userMessage, dateContext?.todayISO)) payload = { ...payload, userConfirmationText: String(payload.userConfirmationText || '').replace(/[^.!?\n]*\bsin fecha\b[^.!?\n]*[.!?]\s*/gi, ' ').replace(/ {2,}/g, ' ').trim() }
@@ -4299,7 +4372,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
   // «A las 9 me tomo la pastilla»: todavía no es la hora, así que basta con decirle a qué hora está.
   if (only) { saved = only; if (only.label || build >= MARKS_EVENTS && !isAhead(only, dateContext)) onIt ||= only.label || only.title }
   // Pidió un aviso de algo que ya avisa solo: se le dice a qué hora.
-  const asksNotice = saved?.date && saved.time && alerts?.on !== false && /\b(?:avis\w*|recuerd\w*|acuerd\w*|recordatorio)\b/.test(norm(`${scope} ${history.findLast(item => item?.role === 'user')?.content || ''}`))
+  const asksNotice = saved?.date && saved.time && alerts?.on !== false && /\b(?:avis\w*|recuerd\w*|acuerd\w*|recordatorio|no (?:(?:me|se|te|nos|dejes|que) )*olvid(?:ar|es?))\b/.test(norm(`${scope} ${history.findLast(item => item?.role === 'user')?.content || ''}`))
   const dueTimes = !asksNotice ? [] : saved.label ? taskTimes(saved, { events, alerts, context: dateContext }) : alerts ? (alertTimes(saved, alerts, dateContext) || []).filter(time => /^\d/.test(time) && time.includes(':')) : []
   const dueSaid = dueTimes.length ? ` Te aviso a las ${dueTimes.join(' y a las ')}.` : ''
   // «Avísame a las 9 entonces», y es a esa hora: contesta por el aviso, que es lo que preguntó.
@@ -4315,6 +4388,8 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
     const rest = clientText(besidesReceipt(reply), userMessage), whole = rest && rest.length >= reply.length - 3
     reply = atItsHour && rest && !whole && groundedTitle(saved.title, rest, []) && !clockMentions(rest).length ? alreadySaved : whole || rest && groundedTitle(saved.title || saved.label, rest, []) ? rest : [alreadySaved, rest].filter(Boolean).join(' ')
   }
+  // «Hecho», «te pongo la alarma», «lo saco de tu agenda», y no trajo ningún cambio.
+  const saidOnly = !actions.length && !needsClarification && !unsaved && !part && (neverSo(String(userMessage)) ? onlySaid(payload.userConfirmationText, String(userMessage), around) : !saved && !standing.length && onlySaid(reply, String(userMessage), around))
   if (actions.length) reply = showsFirst && !revised && actions.some(action => /event/.test(action.type)) ? 'Te propongo este horario. Revisa los bloques y sus duraciones antes de guardarlo.'
     : twin ? `Ya tienes «${String(twin.title).slice(0, 60)}» ese día${twin.time ? ` a las ${String(twin.time).split(/\s+-\s+/)[0]}` : ''}. Revisa antes de guardar otro.`
     : midnight ? `Entendí que es cuando termina el ${accented(midnight.said)}: ${accented(midnight.day)} ${Number(midnight.date.slice(8))} a las 00:00. Revisa antes de guardarlo.`
@@ -4322,14 +4397,18 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
   // «Parte con 20 minutos… ¿Te lo agendo hoy a las 18:00?»: el consejo va con su pregunta.
   else if (needsClarification) reply = question === implicitQuestion && !claimsDone(reply) ? reply : question
   else if (unsaved) reply = besidesReceipt(reply) || 'Eso ya lo tengo presente.'
-  else if (tellsAlerts && reply && (events.length || tasks.length) && !claimsDone(besidesAlerts(reply, tellsAlerts))) { /* Dice a qué horas avisa lo que ya tiene. */ }
+  else if (tellsAlerts && reply && (events.length || tasks.length) && !saidOnly && !claimsDone(besidesAlerts(reply, tellsAlerts)) && !onlyPromises(reply, String(userMessage), [...events, ...tasks])) { /* Dice a qué horas avisa lo que ya tiene. */ }
   else if (asksWhatWasDone(userMessage) && reply && backedRecap(reply, { history, events, tasks, memories: known })) { /* Cuenta lo que ya consta. */ }
-  else if (!reply || claimsDone(reply) || /^listo[.!]?$/i.test(reply) || onlyPromises(reply, String(userMessage), [...events, ...tasks])) {
-    // Dice que guardó algo y no trae el cambio: se reintenta; si insiste, queda
-    // solo lo que no afirma nada falso, o sus propias palabras: con un «sí» se hace (`acceptedAsk`).
-    const asked1 = String(userMessage).replace(/[«»]/g, '').replace(/\s+/g, ' ').trim(), quoted = asksToKeep.test(norm(asked1)) && asked1.length <= 200 ? `Me faltó esto: «${asked1}». ${pendingProposal ? 'Dímelo de nuevo y lo hago.' : '¿Lo hago?'}` : ''
-    const beside = sentences(besidesReceipt(reply)).filter(part => !promises.test(norm(part)) && !alerts1.test(norm(part))).join('').trim()
-    reject('unbacked_claim'); return empty(beside || quoted || 'Esto todavía no está en tu agenda. ¿Qué quieres que agende o anote?')
+  else if (!reply || claimsDone(reply) || /^listo[.!]?$/i.test(reply) || doneOnly(reply) && leavesIt(String(userMessage), history) || saidOnly && (reply = neverSo(String(userMessage)) ? String(payload.userConfirmationText || '').trim() : reply, true) || onlyPromises(reply, String(userMessage), [...events, ...tasks])) {
+    // «¿Quito el yoga?», «déjalo»: no había nada que hacer.
+    if (!pendingProposal && !pendingReview && leavesIt(String(userMessage), history)) reply = 'Dale, lo dejo así.'
+    else {
+      // Dice que guardó algo y no trae el cambio: se reintenta; si insiste, queda
+      // solo lo que no afirma nada falso, o sus propias palabras: con un «sí» se hace (`acceptedAsk`).
+      const quoted = nothingDone(userMessage, around, !!pendingProposal, saidOnly)
+      const beside = besidesDone(sentences(besidesReceipt(reply)).filter(part => !promises.test(norm(part)) && !alerts1.test(norm(part))).join(''))
+      reject('unbacked_claim'); return empty([beside, quoted].filter(Boolean).join(' ') || 'Esto todavía no está en tu agenda. ¿Qué quieres que agende o anote?')
+    }
   }
   if (!actions.length) reply = withoutFalseYes(tidy(reply, dateContext), String(userMessage), dateContext?.todayISO)
   // «¿Me borraste la de mañana?», y sigue ahí.

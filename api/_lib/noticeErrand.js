@@ -8,16 +8,23 @@ import { clockMentions, explicitClockEvidence } from './novaCaptureEvidence.js'
 
 const ASKS = /\b(?:avis(?:a|e|ar)(?:me|nos)|(?:me|nos) avis(?:as|es)|recuerd(?:a|e)(?:me|nos)|recordar(?:me|nos)|(?:me|nos) recuerd(?:as|es)|acuerd(?:a|e)(?:me|nos)|pon(?:me|nos|le|les) (?:un |una )?(?:aviso|alarma|recordatorio)|notifica(?:me|nos))\b/
 const N = '(?:una?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|veinticinco|treinta|cuarenta|cuarenta y cinco|media|\\d{1,3})'
+const DAY = '(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)', LEAD = `(?:unos |unas |como |con )?${N} (?:minutos?|min|horas?|hrs?|hs|h)(?: y (?:media|cuarto))?`
 /** Cuándo suena: nada de eso es lo que hay que recordar. */
-const WHEN = new RegExp(`(?:^|\\s)(?:(?:tipo |como |a eso de |desde |para |pa )?(?:a )?las? ${N}(?::\\d{2})?(?: y (?:media|cuarto|${N}))?(?: (?:de|en|por) la (?:manana|tarde|noche|madrugada)| ?[ap]\\.? ?m\\b\\.?| en punto)?`
-  + `|(?:unos |unas |como |con )?${N} (?:minutos?|min|horas?|hrs?|hs|h)(?: y (?:media|cuarto))?(?: de anticipacion| antes(?: de (?:eso|esa hora|que (?:empiece|empieze|comience|parta)))?)|(?:un |el )?(?:dia|rato|ratito) (?:antes|anterior)|la noche (?:antes|anterior)|(?:ese|el) mismo dia|antes|hoy|pasado manana|manana|(?:el |este )?(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)|(?:en|por) la (?:manana|tarde|noche))(?=[\\s,.;:!]|$)`, 'g')
+export const WHEN = new RegExp(`(?:^|\\s)(?:(?:tipo |como |a eso de |antes de |desde |para |pa )?(?:a )?las? ${N}(?::\\d{2})?(?: y (?:media|cuarto|${N}))?(?: (?:de|en|por) la (?:manana|tarde|noche|madrugada)| ?[ap]\\.? ?m\\b\\.?| en punto)?(?: del? (?:hoy|pasado manana|manana|${DAY}))?`
+  + `|${LEAD}(?: de anticipacion| antes(?: de (?:eso|esa hora|que (?:empiece|empieze|comience|parta)))?)|(?:un |el )?(?:dia|rato|ratito) (?:antes|anterior)|la noche (?:antes|anterior)|(?:ese|el) mismo dia|antes(?! de )|(?:(?:de|para|pa|hasta) )?(?:hoy|pasado manana|manana)|(?:el |este )?${DAY}|(?:en|por) la (?:manana|tarde|noche)(?: del? (?:hoy|manana|${DAY}))?)(?=[\\s,.;:!]|$)`, 'g')
+/** «La reunión del lunes», «el bus de las 7»: ahí el día y la hora dicen cuál, y sin ellos el texto quedaba cortado («Preparar la reunión del»). */
+const OF_IT = /(?:^|\s)(del?|para|pal?|hasta)$/, HOUR = /^\s*(?:a )?las? /
+/** «Llevar agua y», «la torta para»: lo que queda colgando al sacar el cuándo. */
+const HANGS = /(?:[\s,]+(?:del?|para|pal?|al?|en|con|y|e|o|por|la|el|los|las|cuando|si|desde|hasta))+$/i
+/** «Llevar la toalla media hora antes de salir», «antes de salir llevar la toalla»: salir dice cuándo. «15 minutos antes de echar la toalla», qué. */
+const BEFORE = new RegExp(`(?:^|\\s)((?:${LEAD} |(?:un |el )?(?:dia|rato|ratito) |justo )?antes)( de (?:[a-z]{2,}(?:ar|er|ir)|ir)(?:me|nos|se)?)(?![a-z])`)
 /** «Media hora antes del yoga llevar la toalla»: ahí termina el nombre. «La cena familiar» y «la hora de comer» siguen. */
-const DOES = '(?<! (?:de|del|a|al|para|pa|por|sin|con|y|o|la|el|mi)) (?!(?:familiar|escolar|particular|popular|regular|muscular|militar|similar|auxiliar|celular|taller|lugar|hogar|alquiler|mujer|collar|primer|tercer|super|ayer)\\b)[a-z]{2,}(?:ar|er|ir)(?:me|te|se|nos|l[oa]s?|les?)?(?= |$)'
-const INF = /^(?:[a-z]{2,}(?:ar|er|ir)|ir|oir|reir)(?:me|te|se|nos|l[oa]s?|les?|mel[oa]s?|sel[oa]s?)?(?![a-z])/, NOUN = /^(?:taller|bar|lugar|hogar|alquiler|mujer|celular|collar|ajedrez)\b/
+const DOES = '(?<! (?:de|del|a|al|para|pa|por|sin|con|y|o|la|el|mi)) (?!(?:familiar|escolar|particular|popular|regular|muscular|militar|similar|auxiliar|celular|taller|lugar|hogar|alquiler|mujer|collar|primer|tercer|super|ayer)\\b)(?:[a-z]{2,}(?:ar|er|ir)|ver|dar)(?:me|te|se|nos|l[oa]s?|les?)?(?= |$)'
+const INF = /^(?:[a-z]{2,}(?:ar|er|ir)|ir|oir|reir|ver|dar)(?:me|te|se|nos|l[oa]s?|les?|mel[oa]s?|sel[oa]s?)?(?![a-z])/, NOUN = /^(?:taller|bar|lugar|hogar|alquiler|mujer|celular|collar|ajedrez)\b/
 const OF_WHICH = new RegExp(`(\\bantes) (?:del|de(?: la| los| las| el| mi| mis| cada)?) (?!(?:que|eso|esa|salir|[a-z]{2,}(?:ar|er|ir)(?:me|te|se|nos|l[oa]s?|les?)?)\\b)[a-z0-9 ]{2,50}?(?= (?:para|pa|que) |${DOES}|\\s*[,.;:!]|\\s*$)`)
 /** Lo que hace el aviso de la actividad por sí solo. */
 const GOING = /^(?:no )?(?:sal|part|lleg|alcanz|est|prepar|alist|arregl|and|corr|apur|sab|acord|olvid|levant|despert)(?:ar|er|ir)(?:me|nos|se)?\b(?: (?:a tiempo|temprano|listo|lista|con (?:tiempo|calma)|de (?:la )?casa|a (?:la|el|las|los|llegar)|al)\b.*)?$|^(?:tener|contar con|darme|hacerme) (?:el |mas |algo de )?(?:tiempo|rato|animo)\b|^ir(?:me|nos|se)?\b(?!(?:me|nos)? a [a-z]{2,}(?:ar|er|ir)\b)/
-const IRREGULAR = { ponga: 'poner', pida: 'pedir', haga: 'hacer', vaya: 'ir', recoja: 'recoger', traiga: 'traer', diga: 'decir', lea: 'leer', coma: 'comer', beba: 'beber', escriba: 'escribir', imprima: 'imprimir', riegue: 'regar', caliente: 'calentar', devuelva: 'devolver', prenda: 'prender', envuelva: 'envolver', meta: 'meter', almuerce: 'almorzar', cuelgue: 'colgar', cuente: 'contar', este: null }
+const IRREGULAR = { ponga: 'poner', pida: 'pedir', haga: 'hacer', vaya: 'ir', recoja: 'recoger', traiga: 'traer', diga: 'decir', lea: 'leer', coma: 'comer', beba: 'beber', escriba: 'escribir', imprima: 'imprimir', riegue: 'regar', caliente: 'calentar', devuelva: 'devolver', prenda: 'prender', envuelva: 'envolver', meta: 'meter', almuerce: 'almorzar', cuelgue: 'colgar', cuente: 'contar', vea: 'ver', de: 'dar', este: null }
 /** «Media hora antes que llegue Leo»: eso dice cuándo. */
 const HAPPENS = /^(?:llegue|empiece|comience|termine|acabe|cierre|abra|salga|parta|venga|vuelva|pase|se vaya|anochezca|amanezca|oscurezca)\b/
 /** «Que me duche», y no «que me pase a buscar Leo». */
@@ -38,8 +45,18 @@ export function errandIn(part, isMore = false) {
   const whose = plain.match(OF_WHICH)
   if (whose) { const from = whose.index + whose[1].length, to = whose.index + whose[0].length; rest = `${rest.slice(0, from)} ${rest.slice(to)}`; plain = `${plain.slice(0, from)} ${plain.slice(to)}` }
   // Se quita cuándo, en los dos textos a la vez.
-  for (const found of [...plain.matchAll(WHEN)].reverse()) { rest = rest.slice(0, found.index) + ' ' + rest.slice(found.index + found[0].length); plain = plain.slice(0, found.index) + ' ' + plain.slice(found.index + found[0].length) }
-  const tidy = () => { rest = rest.replace(/\s+/g, ' ').replace(/^[\s,.;:–-]+|[\s,.;:!–-]+$/g, '').replace(/[\s,]+(?:porfa|porfis|por favor|gracias|tambi[eé]n|igual)$/i, '').replace(/^(?:tambi[eé]n|igual|adem[aá]s)[\s,]+/i, ''); plain = flat(rest) }, drop = length => { rest = rest.slice(length); tidy() }
+  const cut = (from, to) => { rest = `${rest.slice(0, from)} ${rest.slice(to)}`; plain = `${plain.slice(0, from)} ${plain.slice(to)}` }, says = until => /[a-z]/.test(plain.slice(0, until).replace(WHEN, ' ').replace(/\b(?:que|de|a|para|pa|tambien|igual|porfa|entonces)\b/g, ''))
+  const before = plain.match(BEFORE)
+  if (before) {
+    const verb = before.index + before[0].length, next = plain.slice(verb).match(new RegExp(`${DOES}|\\bque |[,;]`))
+    if (!says(before.index)) cut(before.index, next ? verb + next.index : verb - before[2].length)
+    else if (!/^\s*(?:justo )?antes$/.test(before[1])) cut(before.index, verb + (plain.slice(verb).match(/[,.;:!]|$/).index))
+  }
+  for (const found of [...plain.matchAll(WHEN)].reverse()) {
+    const link = plain.slice(0, found.index).match(OF_IT), isWhich = new RegExp(`${DAY}$`).test(found[0]) ? /^(?:del?|para|pal?|hasta)$/ : HOUR.test(found[0]) ? /^de$/ : null
+    if (link && isWhich?.test(link[1])) { if (says(link.index)) continue; cut(link.index, found.index + found[0].length) } else cut(found.index, found.index + found[0].length)
+  }
+  const tidy = () => { rest = rest.replace(/\s+/g, ' ').replace(/^[\s,.;:–-]+|[\s,.;:!–-]+$/g, '').replace(/[\s,]+(?:porfa|porfis|por favor|gracias|tambi[eé]n|igual)$/i, '').replace(/^(?:tambi[eé]n|igual|adem[aá]s)[\s,]+/i, '').replace(HANGS, ''); plain = flat(rest) }, drop = length => { rest = rest.slice(length); tidy() }
   tidy()
   // «Ponle un aviso al yoga media hora antes para llevar la toalla».
   const target = /^pon/.test(asks[0]) && plain.match(/^(?:al?|para el|para la)(?: la| los| las| mi| mis| ese| esa)? (?!que )[a-z0-9 ]{2,40}? (?=(?:para|pa|que) )/)
@@ -88,7 +105,7 @@ export function noticeErrand(message, isMade = () => false) {
   return { title: whole.length <= 80 ? whole : title, lead: leads[0] ?? null, clock: clocks.length && !exact ? clocks[0] % 720 : null, at: exact ? minutes(exact) : null, sourceText: part.text }
 }
 const minutes = value => { const found = String(value || '').match(/^(\d{1,2}):(\d{2})(?:\s*([AP])M)?/i); return found ? (found[3] ? Number(found[1]) % 12 + (/p/i.test(found[3]) ? 12 : 0) : Number(found[1])) * 60 + Number(found[2]) : null }
-export const verbIn = text => flat(text).match(/^[a-z]{2,}(?:ar|er|ir)(?:me|te|se|nos|l[oa]s?|les?)?(?= )/)?.[0] || ''
+export const verbIn = text => flat(text).match(/^(?:[a-z]{2,}(?:ar|er|ir)|ver|dar)(?:me|te|se|nos|l[oa]s?|les?)?(?= )/)?.[0] || ''
 export const TOLD = /En (?:el aviso de las (\d{1,2}):(\d{2})|ese aviso) (ya no )?te recuerdo «([^»]+)»/
 /** Qué dice cada aviso según lo que Focus contó en la conversación: hasta la build 124 la app no lo manda. */
 function toldIn(history, title) {
@@ -131,9 +148,29 @@ export function notesFor(offsets, kept, [at, note] = []) {
 }
 export const saidOf = (event, offset, note, isGone = false) => { const start = minutes(event.time), at = start === null ? -1 : start - offset
   return `En ${at >= 0 ? `el aviso de las ${clock24(at)}` : 'ese aviso'} ${isGone ? 'ya no ' : ''}te recuerdo «${note}».` }
+/** «Cuando vaya al yoga», «antes de salir al dentista», «cada vez que tenga clase»; y «a la hora del yoga», «cuando empiece la clase». */
+const GOES = /(?:^|[\s,])(?:(?:para |pa )?cuando|cada vez que|siempre que|apenas|antes de(?: que)?|si|al) (?:me |yo |ya |nos )?(?:vaya(?:mos)?(?: saliendo| a salir)?|voy|vamos|salga(?:mos)?|salgo|parta|parto|tenga(?:mos)?(?: que (?:ir(?:me)?|salir|partir))?|tengo|toque|haya|ir(?:me)?|salir|partir)(?= )|(?:^|[\s,])(?:para )?(?:el|ese) dia(?= del? )/g
+const STARTS = /(?:^|[\s,])(?:(?:para |pa )?a la hora|(?:para |pa )?(?:cuando|apenas) (?:ya )?(?:empiece|empieza|comience|comienza|sea|parta|vaya a empezar)|al (?:empezar|comenzar|iniciar|inicio|comienzo))(?= )/g
+const TO_IT = /^ (?:(?:al?|para|pa|en|con|de|del|el|la|los|las|mis?) )*/, CLOSES = new RegExp(`^(?:\\s*$|\\s*[,.;:!]| (?:que|me|nos|recuerd|avis|acuerd|no) ?|${DOES})`)
+/**
+ * Ir a la actividad es la actividad, y no algo que recordar: «llevar los exámenes cuando salga al dentista» quedaba «Llevar los exámenes cuando
+ * salga». `isStart`: lo pide para cuando empieza.
+ */
+export function withoutTrip(text, title) {
+  const own = stems(title), plain = flat(text)
+  for (const [rule, isStart] of [[GOES, false], [STARTS, true]]) for (const found of own.length ? plain.matchAll(rule) : []) {
+    let from = found.index + found[0].length, to = null
+    // «Cuando salga del yoga» es después.
+    if (!isStart && !/dia$/.test(found[0]) && /^ del? /.test(plain.slice(from))) continue
+    from += plain.slice(from).match(TO_IT)?.[0].length || 0
+    for (const word of plain.slice(from).matchAll(/(?:^| )([a-z0-9ñ]+)/g)) { const [stem] = stems(word[1]); if (stem && !own.includes(stem)) break; if (stem) to = from + word.index + word[0].length }
+    if (to !== null && CLOSES.test(plain.slice(to))) return { text: `${text.slice(0, found.index)} ${text.slice(to)}`.replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, ''), isStart, isCut: true }
+  }
+  return { text, isStart: false, isCut: false }
+}
 /** «Llevar agua al yoga»: el yoga ya es el aviso. «Entrar a la natación» es la natación misma: no queda nada que recordar. */
-export function withoutItsName(text, title) {
-  const own = stems(title), found = flat(text).match(/\s+(?:al?|para(?: el| la)?|en(?: el| la)?|del?)(?: la| los| las| el| mi)? ([a-z0-9ñ ]{3,40})$/)
+export function withoutItsName(whole, title) {
+  const { text } = withoutTrip(whole, title), own = stems(title), found = flat(text).match(/\s+(?:al?|para(?: el| la)?|en(?: el| la)?|del?)(?: la| los| las| el| mi)? ([a-z0-9ñ ]{3,40})$/)
   if (!own.length || !found || !stems(found[1]).length || !stems(found[1]).every(stem => own.includes(stem))) return text
   const rest = text.slice(0, found.index)
   return / /.test(rest.trim()) || /^\s+para/.test(found[0]) ? rest : ''
@@ -176,6 +213,6 @@ export function withErrandNote(result, body) {
   return swap([{ ...owner, [key]: { ...owner[key], reminderOffsets: offsets, reminderNotes: notes } }], saidOf({ time: clockOf(startOf(owner)) }, which, notes[offsets.indexOf(which)]))
 }
 /** Se hace aparte de la actividad: a esa hora es un recordatorio con su nombre. */
-const ELSE = /^(?:ir a |pasar a |salir a )?(?:llam|compr|pag|mand|envi|escrib|contest|respond|busc|recog|retir|entreg|reserv|agend|confirm|reg|pase|bot|deposit|transfer|cobr|renov|cancel)(?:ar|er|ir)|^pasar (?:por|al?) |^sacar (?:la basura|al? )|^tomar (?:el |la |los |las |mis? )?(?:pastilla|remedio|vitamina|antibiotico|jarabe|medicamento)/
+export const ELSE = /^(?:ir a |pasar a |salir a )?(?:llam|compr|pag|mand|envi|escrib|contest|respond|busc|recog|retir|entreg|reserv|agend|confirm|reg|pase|bot|deposit|transfer|cobr|renov|cancel)(?:ar|er|ir)|^pasar (?:por|al?) |^sacar (?:la basura|al? )|^tomar (?:el |la |los |las |mis? )?(?:pastilla|remedio|vitamina|antibiotico|jarabe|medicamento)/
 const clock24 = at => `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`
 const clockOf = at => `${Math.floor(at / 60) % 12 || 12}:${String(at % 60).padStart(2, '0')} ${at < 720 ? 'AM' : 'PM'}`

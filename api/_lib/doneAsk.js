@@ -52,8 +52,12 @@ const SMALL = new Set(['con', 'del', 'los', 'las', 'una', 'uno', 'por', 'para', 
 /** «Sacar» en cualquier tiempo: sac-, saqu-; «pagar»: pag-, pagu-. */
 const root = verb => { const base = verb.slice(0, -2), last = base.at(-1); return last === 'c' ? `${base.slice(0, -1)}(?:c|qu)` : last === 'z' ? `${base.slice(0, -1)}[zc]` : last === 'g' ? `${base}u?` : base }
 const isVerb = word => /^[a-z]{3,}(?:ar|er|ir)$/.test(word)
+// Quien pregunta a veces trae el mensaje como se escribió: «Médico» no se encontraba en «cuando vaya al médico».
+let heard1 = null, plain1 = ''
+const normed = said => said === heard1 ? plain1 : (heard1 = said, plain1 = norm(said))
 /** 2: dice todo su nombre, aunque conjugue el verbo. 1: todo menos el verbo («hice la cama» por «Tender la cama»). */
-export function names(title, said) {
+export function names(title, message) {
+  const said = normed(message)
   // «Terminé la guía 1» no nombra «Guía 2 de mate», y a «Guía 1 de mate», sí.
   const number = saidNumber(title, said)
   if (number < 0) return 0

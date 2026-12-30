@@ -12,6 +12,7 @@ import { asksAdvice, asksBlocks, buildingPlan, wantsPlan } from './novaAdvice.js
 import { asksErrand } from './errandAsk.js'
 import { pointsByMoment } from './pointedAt.js'
 import { askedToo } from './askedToo.js'
+import { saysWhat } from './onlySaid.js'
 
 // The complexity labels (luna, terra, sol) are for analytics and context room. The
 // advanced model is chosen apart, in `needsDeepModel`.
@@ -224,6 +225,9 @@ const asksBack = (body, result) => {
 export function missedNote(body, result, dateContext) {
   if (asksBack(body, result)) return ' Lo que ibas a preguntar («¿quieres que…?») es justo lo que está pidiendo: devuélvelo hecho, sin volver a preguntarlo.'
   if (!body?.pendingReview && result?.validation?.issues?.includes('invalid_proposal_decision')) return ' No hay ninguna propuesta en pantalla que aplicar ni descartar: lo que pide («borra…», «cancela…», «ya no…») es un cambio de su agenda o de sus tareas. Devuélvelo como acción.'
+  if (!body?.pendingReview && result?.validation?.issues?.includes('unbacked_claim')) return ' Contestaste como si ya estuviera hecho y no devolviste ningún cambio: en su agenda no cambió nada. Devuélvelo como acción; si no se puede, di por qué, sin decir «listo».'
+  // «Borra el yoga», y volvió «edita el yoga» sin nada que editar.
+  if (!body?.pendingReview && result?.validation?.issues?.includes('empty_update') && saysWhat(body?.message)) return ' Señalaste lo que hay que cambiar, pero sin ningún dato nuevo, así que no cambia nada. Lo que pide ya viene en el mensaje: si es borrarlo o marcarlo hecho, usa esa acción; si es otro dato, escríbelo en la acción.'
   if (!((result?.actions?.length || 0) + (result?.proposed_actions?.length || 0))) return result?.shouldAskUser && bareRanges(body?.message).length && asksToldHour(body.message, result.reply)
     ? ' La hora que ibas a preguntar ya viene en el mensaje («5 a 7» es desde las 5 hasta las 7): devuélvelo hecho, con su hora y su término.' : ''
   const missed = forgottenOne(body, result, dateContext), named = missed ? null : askedToo(body.message, body, result)
@@ -237,7 +241,7 @@ export function shouldEscalateNova({ error, result, route, nextRoute, body, date
   if ((error?.status >= 400 && error.status < 500) || error?.code === 'provider_refusal') return false
   const saidTimes = clockMentions(body?.message).length + relativeOffsets(body?.message).length + bareRanges(body?.message).length
   // «Cancela la reunión de hoy» leído como «descarta la propuesta», sin ninguna propuesta: se lee otra vez.
-  const misread = issue => issue === 'invalid_proposal_decision' && !body?.pendingReview
+  const misread = issue => issue === 'invalid_proposal_decision' && !body?.pendingReview || issue === 'empty_update' && !body?.pendingReview && saysWhat(body?.message)
   if (result?.validation?.ok === false) return result.validation.issues.length > 0
     && result.validation.issues.every(issue => (saidTimes >= 2 ? listRepairable : repairable).has(issue) || misread(issue))
   if (result?.shouldAskUser) {
