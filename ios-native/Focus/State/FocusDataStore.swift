@@ -7068,7 +7068,9 @@ final class FocusDataStore: ObservableObject {
         return tasks.first { task in
             // Un aviso del miércoles sobre lo que vence el viernes solo lo adelanta: completarlo no puede cerrar la tarea.
             let comesLater = event.isReminder == true && (task.dueAt() ?? task.dueDate ?? .distantPast) > event.startTime
-            return !task.done && !comesLater && task.parentTaskId == nil && NovaResponder.normalizeForFuzzy(task.title) == title
+            // «La excursión es de 9 a 18», y estaba «Excursión, todo el día»: es la misma, ahora con su hora.
+            let whole = task.nameOfWholeDay.flatMap { name in task.dueDate.map { Calendar.current.isDate($0, inSameDayAs: event.startTime) } == true ? name : nil }
+            return !task.done && !comesLater && task.parentTaskId == nil && NovaResponder.normalizeForFuzzy(whole ?? task.title) == title
                 && !events.contains { $0.id == task.linkedEventId && $0.startTime > now && $0.status != .cancelled }
         }
     }
@@ -7078,6 +7080,7 @@ final class FocusDataStore: ObservableObject {
     private func give(_ task: FocusTask, itsPlaceIn event: FocusEvent) {
         var task = task
         task.linkedEventId = event.id
+        if event.isReminder != true, let name = task.nameOfWholeDay { task.title = name }
         if task.dueDate == nil { task.dueDate = Calendar.current.startOfDay(for: event.startTime) }
         _ = updateTask(task)
     }
@@ -9868,9 +9871,13 @@ final class FocusDataStore: ObservableObject {
         }
         // «Se me atrasó todo, el gimnasio a las 8»: esa hora ya la eligió.
         if lateDayAsked != nil { lateDayAsked?.keeps = Set(outcome.alerting.map(\.id)) }
+        summarize(&outcome)
+        return outcome
+    }
+
+    private func summarize(_ outcome: inout NovaApplyOutcome) {
         if outcome.changes.count == 1 { outcome.summary = Self.receiptSentence(outcome.changes[0], moment: momentLabel) }
         else if outcome.changes.count > 1 { (outcome.summary, outcome.details) = Self.receiptList(outcome.changes) }
-        return outcome
     }
 
     // MARK: - Recibos
@@ -10749,7 +10756,29 @@ final class FocusDataStore: ObservableObject {
         appendNovaReply("De acuerdo. No apliqué la propuesta.")
     }
 
-    func confirmNovaProposal() {
+    /// «Aplícala y anota comprar leche», «no, gracias. ¿Qué tengo mañana?»: primero la propuesta, y después lo demás como
+    /// si lo hubiera dicho aparte. Si las dos cosas quedan guardadas, es un solo recibo.
+    private func decideNovaProposal(_ decision: NovaService.ProposalDecision.Decision, then rest: NovaService.Result?, userText: String) {
+        switch decision {
+        case .confirm: confirmNovaProposal(holdsReceipt: rest != nil)
+        case .discard: cancelNovaProposal()
+        }
+        guard var rest else { return }
+        rest.proposalDecision = nil
+        receiveNovaResult(rest, userText: userText)
+        tellHeldReceipt()
+    }
+
+    /// Lo que ya se aplicó de la propuesta y espera a lo demás para contarse junto.
+    private var heldReceipt: (outcome: NovaApplyOutcome, userText: String)?
+
+    private func tellHeldReceipt() {
+        guard let held = heldReceipt else { return }
+        heldReceipt = nil
+        tellNovaOutcome(held.outcome, userText: held.userText)
+    }
+
+    func confirmNovaProposal(holdsReceipt: Bool = false) {
         guard !isNovaTyping, let proposal = novaPendingProposal else { return }
         novaPendingProposal = nil
         FocusLocalStore.clear(.novaOffer)
@@ -10765,7 +10794,12 @@ final class FocusDataStore: ObservableObject {
             return
         }
         if proposal.localIntents.isEmpty {
-            executeNovaActions(proposal.actions, userText: proposal.userText, actionIDs: proposal.actionIDs, reviewedTiming: true)
+            let outcome = applyBackendActions(proposal.actions, userText: proposal.userText, actionIDs: proposal.actionIDs, reviewedTiming: true)
+            if holdsReceipt, outcome.didMutate, !outcome.ignored.contains(where: { $0.contains("persistence_failed") }) {
+                heldReceipt = (outcome, proposal.userText)
+            } else {
+                tellNovaOutcome(outcome, userText: proposal.userText)
+            }
         } else {
             executeLocalNovaIntents(proposal.localIntents, userText: proposal.userText, confirmed: true,
                                    frozenDeletions: proposal.localDeletionActions)
@@ -10774,6 +10808,8 @@ final class FocusDataStore: ObservableObject {
     }
 
     func appendNovaReply(_ reply: String, actionLabels: [String] = [], failed: Bool? = nil, isShownInHoy: Bool = true) {
+        // Lo demás terminó en una pregunta o en otra propuesta: antes va el recibo de lo que aplicó.
+        tellHeldReceipt()
         let message = NovaMessage(role: .nova, content: reply, actionLabels: actionLabels, failed: failed)
         if !isShownInHoy { replyToAButton = message.id }
         novaMessages.append(message)
@@ -10991,19 +11027,17 @@ final class FocusDataStore: ObservableObject {
                     return
                 }
                 if let decision = result.proposalDecision {
+                    // «Aplícala y anota comprar leche»: además de contestarla, trae lo demás.
+                    let saysMore = !result.actions.isEmpty || !result.proposedActions.isEmpty || !result.reply.isEmpty
                     guard let sent = pendingReviewContext,
                           decision.id.lowercased() == sent.id.lowercased(),
                           self.novaPendingProposal?.id.uuidString.lowercased() == sent.id.lowercased(),
-                          result.actions.isEmpty, result.proposedActions.isEmpty,
-                          !result.smartActionsBlocked, !result.shouldAskUser, result.confidence >= 0.8 else {
+                          !result.smartActionsBlocked, saysMore || (!result.shouldAskUser && result.confidence >= 0.8) else {
                         self.failNova("La propuesta cambió. Revisa la versión actual antes de aplicarla.", input: trimmed)
                         return
                     }
                     self.isNovaTyping = false
-                    switch decision.decision {
-                    case .confirm: self.confirmNovaProposal()
-                    case .discard: self.cancelNovaProposal()
-                    }
+                    self.decideNovaProposal(decision.decision, then: saysMore ? result : nil, userText: trimmed)
                 } else {
                     self.receiveNovaResult(result, userText: trimmed)
                 }
@@ -11366,7 +11400,29 @@ final class FocusDataStore: ObservableObject {
 
     private func executeNovaActions(_ actions: [BackendAction], userText: String, actionIDs: [String] = [],
                                     reviewedTiming: Bool = false, leftOut: String? = nil) {
-        let outcome = applyBackendActions(actions, userText: userText, actionIDs: actionIDs, reviewedTiming: reviewedTiming)
+        var outcome = applyBackendActions(actions, userText: userText, actionIDs: actionIDs, reviewedTiming: reviewedTiming)
+        if outcome.didMutate, let held = heldReceipt {
+            heldReceipt = nil
+            outcome = joined(held.outcome, outcome)
+        }
+        tellNovaOutcome(outcome, userText: userText, leftOut: leftOut)
+    }
+
+    /// Dos tandas de una misma respuesta, contadas como una.
+    private func joined(_ first: NovaApplyOutcome, _ second: NovaApplyOutcome) -> NovaApplyOutcome {
+        var all = second
+        all.changes = first.changes + second.changes
+        all.repeated = first.repeated + second.repeated
+        all.leftOut = first.leftOut + second.leftOut
+        all.errands = first.errands + second.errands
+        all.alerting = first.alerting.filter { event in !second.alerting.contains { $0.id == event.id } } + second.alerting
+        all.createdEvents = first.createdEvents + second.createdEvents
+        all.createdTasks = first.createdTasks + second.createdTasks
+        summarize(&all)
+        return all
+    }
+
+    private func tellNovaOutcome(_ outcome: NovaApplyOutcome, userText: String, leftOut: String? = nil) {
         let receipt = [outcome.summary, outcome.details].compactMap { $0 }.joined(separator: "\n")
         // Lo repetido y lo que quedó fuera se cuentan siempre: nadie debería
         // descubrir días después que algo no se guardó.

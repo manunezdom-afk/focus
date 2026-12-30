@@ -151,7 +151,7 @@ extension FocusDataStore {
             add(item.goal.block.replacingOccurrences(of: "Avanzar: ", with: ""), .free)
         }
         let calendar = Calendar.current
-        let mine = tasks.filter { !$0.done && $0.parentTaskId == nil && ($0.dueDate == nil || $0.isForToday(now, calendar: calendar)) }
+        let mine = tasks.filter { !$0.done && $0.parentTaskId == nil && ($0.dueDate == nil || $0.isForToday(now, calendar: calendar)) && $0.lastDay(calendar: calendar) == nil }
             .sorted { ($0.dueDate ?? .distantFuture, $0.priority == .alta ? 0 : 1) < ($1.dueDate ?? .distantFuture, $1.priority == .alta ? 0 : 1) }
         for task in mine.prefix(3) { add(task.title, .task(task.id)) }
         return Array(ideas.prefix(5))

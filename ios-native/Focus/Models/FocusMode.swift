@@ -273,7 +273,7 @@ struct ModeBook: Codable, Equatable {
               (1...4).contains(calendar.days(from: last, to: now)) else { return 0 }
         return tasks.filter { task in
             guard !task.done, task.parentTaskId == nil else { return false }
-            return task.dueDate.map { calendar.startOfDay(for: $0) <= now } ?? false
+            return task.isForToday(now, calendar: calendar)
         }.count
     }
 }

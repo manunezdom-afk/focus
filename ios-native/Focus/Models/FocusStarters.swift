@@ -74,7 +74,7 @@ enum FocusStarterPlanner {
                 reason: current.map { "Estás en \(short($0.title))." } ?? next.map { NotificationCopy.closed("Tienes libre hasta \(at($0.startTime).dropFirst(2))") } ?? (isFree ? "Según lo que tienes pendiente y la hora." : "No tienes nada más agendado hoy."),
                 symbol: "location.north", request: "¿Qué me conviene hacer ahora?"))
         case _ where onlyToday:
-            let left = pending.filter { ($0.dueDate ?? .distantFuture) < day(1) }.count
+            let left = pending.filter { ($0.dueDate ?? .distantFuture) < day(1) && ($0.lastDay(calendar: calendar) == nil || $0.isLate(now, calendar: calendar)) }.count
             if left > 0 {
                 found.append(FocusStarter(
                     id: "close", title: "Cerrar mi día", reason: left == 1 ? "Te queda una tarea." : "Te quedan \(left) tareas.",
@@ -88,7 +88,7 @@ enum FocusStarterPlanner {
                 symbol: "sunrise", request: "Ayúdame a preparar mañana: \(bare ? findTimes : "qué tengo, qué dejo listo hoy y cuándo hago mis tareas.")"))
         }
 
-        let late = pending.filter { ($0.dueDate ?? .distantFuture) < today }.count, undated = pending.filter { $0.dueDate == nil }.count
+        let late = pending.filter { $0.isLate(now, calendar: calendar) }.count, undated = pending.filter { $0.dueDate == nil }.count
         if late + undated >= 2 {
             let parts = [late > 0 ? "\(late) \(late == 1 ? "atrasada" : "atrasadas")" : nil, undated > 0 ? "\(undated) sin fecha" : nil]
             found.append(FocusStarter(
@@ -97,7 +97,7 @@ enum FocusStarterPlanner {
         }
 
         // El pendiente con fecha más cercana que aún no tiene un rato en la agenda.
-        if !onlyToday, let task = pending.filter({ $0.dueDate.map { $0 >= day(1) && $0 < day(8) } == true }).min(by: { $0.dueDate! < $1.dueDate! }) {
+        if !onlyToday, let task = pending.filter({ $0.dueDate.map { $0 >= day(1) && $0 < day(8) } == true && $0.lastDay(calendar: calendar) == nil }).min(by: { $0.dueDate! < $1.dueDate! }) {
             let when = dayName(task.dueDate!, now: now, calendar: calendar)
             found.append(FocusStarter(
                 id: "slot", title: "Buscar un rato para \(short(task.title, starting: true))", reason: "Es para \(when).",

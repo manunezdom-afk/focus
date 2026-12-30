@@ -2,6 +2,7 @@
 // No interpretan la intención ni corrigen el plan: solo detectan cuándo lo que
 // dijo la persona es imposible, contradictorio o ambiguo, para preguntar o
 // dejar el cambio como propuesta en vez de guardarlo en silencio.
+import { baseName } from './lastingName.js'
 import { withoutDayOf } from './saidDay.js'
 
 const norm = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
@@ -87,9 +88,9 @@ const ORDERS = new Set(['mover', 'cambiar', 'cambio', 'cambios', 'pasar', 'poner
   'mejor', 'todo', 'toda', 'todos', 'todas', 'otra', 'otro', 'otras', 'otros', 'listo', 'lista', 'nuevo', 'nueva', 'antes', 'despues', 'primera', 'primer', 'primero', 'segunda', 'segundo', 'ultima', 'ultimo', 'mas', 'muy', 'sin', 'solo', 'este', 'esta', 'ese', 'esa', 'eso', 'como', 'cuando', 'donde', 'hasta', 'desde', 'sobre', 'cada', 'algo', 'nada', 'vez', 'cosa', 'cosas', 'aviso', 'avisos', 'alarma', 'recordatorio', 'tarea', 'evento'])
 /** Las palabras de un nombre que de verdad lo dicen. */
 export const telling = list => { const strong = list.filter(word => !ORDERS.has(word)); return strong.length ? strong : list }
-export const nameWords = title => telling(words(title))
+export const nameWords = title => telling(words(baseName(title)))
 /** ¿La frase nombra esto? */
-export const namedIn = (title, text) => { const said = new Set(words(withoutSpans(text))); return telling(words(title)).some(word => said.has(word)) }
+export const namedIn = (title, text) => { const said = new Set(words(withoutSpans(text))); return telling(words(baseName(title))).some(word => said.has(word)) }
 const isLive = event => event?.id && !event.done && !event.completed && !event.cancelled
 const startOf = event => String(event.time || '').split(/\s+-\s+/)[0]
 /** «5:00 PM» o «17:00», en minutos desde medianoche. */

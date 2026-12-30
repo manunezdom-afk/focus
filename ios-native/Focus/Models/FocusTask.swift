@@ -106,7 +106,51 @@ struct FocusTask: Identifiable, Codable, Hashable {
     /// De hoy es lo que tiene fecha de hoy o de antes. Lo que nadie fechó vive en Tareas: antes quedaba en Hoy todos los días,
     /// como si la persona lo hubiera elegido.
     func isForToday(_ now: Date, calendar: Calendar = .current) -> Bool {
-        dueDate.map { calendar.startOfDay(for: $0) <= now } ?? false
+        dueDate.map { calendar.startOfDay(for: $0) <= now } == true && !isOver(now, calendar: calendar)
+    }
+
+    private static let weekdays = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"]
+    private static let months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+
+    /// «Excursión», si se llama «Excursión, todo el día».
+    var nameOfWholeDay: String? {
+        title.range(of: ", todo el día", options: [.backwards, .anchored, .caseInsensitive, .diacriticInsensitive]).map { String(title[..<$0.lowerBound]) }
+    }
+
+    /// «Hotel en La Serena, hasta el sábado 16», «Excursión, todo el día»: así lo deja el asistente (`wholeDay.js`), porque una actividad
+    /// necesita hora. Es su último día; `nil` en una tarea como cualquiera. Mientras dura no está atrasada, y Focus no le busca un rato
+    /// ni ofrece pasarla a mañana.
+    func lastDay(calendar: Calendar = .current) -> Date? {
+        guard dueTime == nil, let first = dueDate.map(calendar.startOfDay(for:)) else { return nil }
+        if nameOfWholeDay != nil { return first }
+        guard let comma = title.range(of: ", ", options: .backwards) else { return nil }
+        let words = title[comma.upperBound...].folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es"))
+            .split(separator: " ").map(String.init)
+        guard words.count == 4 || words.count == 6 && words[4] == "de", words[0] == "hasta", words[1] == "el",
+              let weekday = Self.weekdays.firstIndex(of: words[2]), let number = Int(words[3]) else { return nil }
+        // Sin el mes, termina en el mismo en que empieza.
+        let start = calendar.dateComponents([.year, .month], from: first)
+        guard let year = start.year, let month = words.count == 6 ? Self.months.firstIndex(of: words[5]).map({ $0 + 1 }) : start.month else { return nil }
+        for year in [year, year + 1] {
+            guard let day = calendar.date(from: DateComponents(year: year, month: month, day: number)), day >= first else { continue }
+            let found = calendar.dateComponents([.month, .day, .weekday], from: day)
+            return found.month == month && found.day == number && found.weekday == weekday + 1 ? day : nil
+        }
+        return nil
+    }
+
+    /// Un viaje que terminó no queda atrasado: deja Hoy solo, como una actividad. Lo que había que hacer («Estudiar, hasta el viernes 8»), sí.
+    func isOver(_ now: Date, calendar: Calendar = .current) -> Bool {
+        guard let last = lastDay(calendar: calendar), last < calendar.startOfDay(for: now) else { return false }
+        if case .action = SpokenTitle(title) { return false }
+        return true
+    }
+
+    /// Era para un día anterior y sigue sin hacer.
+    func isLate(_ now: Date, calendar: Calendar = .current) -> Bool {
+        guard let dueDate, dueDate < calendar.startOfDay(for: now) else { return false }
+        guard let last = lastDay(calendar: calendar) else { return true }
+        return last < calendar.startOfDay(for: now) && !isOver(now, calendar: calendar)
     }
 
     /// Su hora, puesta en su día.
@@ -123,11 +167,12 @@ struct FocusTask: Identifiable, Codable, Hashable {
         category = calendar.isDateInToday(day) ? .hoy : .semana
     }
 
-    /// "Hoy", "Mañana 09:00", o nil si no tiene fecha.
+    /// "Hoy", "Mañana 09:00", "Desde el 9 ene" si dura varios días y ya empezó, o nil si no tiene fecha.
     func dueLabel(today: Date) -> String? {
         guard let dueDate else { return nil }
         let dayPart: String
         switch Calendar.current.days(from: today, to: dueDate) {
+        case ..<0 where lastDay().map { $0 >= today } == true: dayPart = "Desde el \(DateFormatters.shortDayMonth.string(from: dueDate))"
         case 0: dayPart = "Hoy"
         case 1: dayPart = "Mañana"
         default: dayPart = DateFormatters.shortDayMonth.string(from: dueDate)

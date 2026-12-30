@@ -1075,6 +1075,8 @@ function matchingTasks(tasks, scope, reopening) {
   const ignored = new Set(['comprar','hacer','tarea','para','con','los','las','una','del'])
   const tokens = text => norm(text).match(/[a-z0-9]{3,}/g)?.filter(word => !ignored.has(word)) || []
   const source = tokens(scope)
+  // «Excursión, todo el día» se llama «Excursión»: «hoy trabajé todo el día» no la nombra.
+  tasks = tasks.map(task => ({ ...task, label: baseName(task.label) }))
   // «Embalo el jueves», «el embalaje»: la tarea «Embalar». Solo si el nombre es ese verbo y nada más: «llamé a Juan» no es «Llamar al banco».
   const root = (word, words) => words.length === 1 && /^[a-z]{4,}(?:ar|er|ir)$/.test(word) ? word.slice(0, -2) : null
   // «Pásalo a mañana» es la orden, y no el «pasar» de «Pasar por el pan».
@@ -2367,7 +2369,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
       for (const action of actions) if (action.event?.endTime) action.event = { ...action.event, endSaid: true }
   }
   // Lo que dura días y quedó como tarea: dónde está, y por qué no en la agenda.
-  const wholeText = proposed => wholeDayText((lasted?.made || []).filter(item => actions.some(action => action.type === 'add_task' && action.task.label === withUntil(item.title, item.from, item.to))), { proposed, message: String(userMessage), history, context: dateContext })
+  const wholeText = proposed => wholeDayText((lasted?.made || []).filter(item => actions.some(action => action.type === 'add_task' && action.task.label === withUntil(item.title, item.from, item.to, item.whole))), { proposed, message: String(userMessage), history, context: dateContext })
   // Guarda lo que quedó claro y pregunta solo por lo que falta.
   const keep = question => {
     const proposed = pastOrAmbiguousTime || beyondAdvice || lent || !!twin || !!midnight || showsFirst || destructive || losesEnd() || doubts.size > 0
@@ -3462,6 +3464,12 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
       main.event.reminderOffsets = [...new Set([...(main.event.reminderOffsets || []), lead])].sort((left, right) => right - left)
       actions.splice(actions.indexOf(extra), 1)
     }
+  }
+  // «La excursión es de 9 a 18», y estaba «Excursión, todo el día»: es la misma, ahora con su hora. La app las une por el nombre; desde la
+  // 123 lo ve sola.
+  if (build && build < 123) for (const { event } of actions.filter(action => action.type === 'add_event' && action.event.icon !== 'alarm')) {
+    const task = tasks.find(item => !item.done && item.date === event.date && /, todo el dia$/.test(norm(item.label)) && activityNorm(baseName(item.label)) === activityNorm(event.title))
+    if (task && !actions.some(action => action.id === task.id)) actions.unshift({ type: 'edit_task', id: task.id, updates: { label: baseName(task.label) }, ...(id ? { actionId: `${id}:t${actions.length}` } : {}) })
   }
   // «Déjala para hoy a las 10 y recuérdame»: la tarea y su aviso son una sola cosa, y la app (desde la 121) los une y le da su día.
   if (build >= 121) for (const { event } of actions.filter(action => action.type === 'add_event')) {

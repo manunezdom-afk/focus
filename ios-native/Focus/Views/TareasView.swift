@@ -101,6 +101,7 @@ struct TareasView: View {
                     taskSection("Hoy", items: items.filter { group($0) == 1 })
                     taskSection("Próximamente", items: items.filter { group($0) == 2 })
                     taskSection("Sin fecha", items: items.filter { group($0) == 3 })
+                    taskSection("Ya pasó", items: items.filter { group($0) == 4 })
                 }
             }
             .labelStyle(WholeLabel())
@@ -327,7 +328,9 @@ struct TareasView: View {
             return task.category == .semana ? 2 : 3
         }
         let calendar = Calendar.current
-        if calendar.startOfDay(for: due) < clock.today { return 0 }
+        // Un viaje dura hasta su último día: mientras tanto es de hoy, y cuando termina no queda atrasado.
+        if task.isOver(clock.today) { return 4 }
+        if calendar.startOfDay(for: due) < clock.today { return task.isLate(clock.today) ? 0 : 1 }
         if task.dueTime != nil, let dueAt = deadline(task), dueAt < Date() { return 0 }
         if calendar.isDate(due, inSameDayAs: clock.today) { return 1 }
         return 2

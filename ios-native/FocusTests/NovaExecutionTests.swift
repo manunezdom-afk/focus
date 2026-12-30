@@ -2687,6 +2687,7 @@ extension NovaExecutionTests {
         let body = try XCTUnwrap(NovaCapabilityURLProtocol.requests.last { $0.httpMethod == "POST" }?.httpBody)
         let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         XCTAssertEqual(sent["repeats"] as? Bool, true)
+        XCTAssertEqual(sent["decidesAndMore"] as? Bool, true)
         let events = try XCTUnwrap(sent["events"] as? [[String: Any]])
         XCTAssertEqual(events.map { $0["repeats"] as? String }, ["los martes y jueves", nil, nil, nil])
         XCTAssertEqual(events.map { $0["until"] as? String }, ["2027-03-31", nil, nil, nil])
@@ -3450,10 +3451,62 @@ extension NovaExecutionTests {
         XCTAssertEqual(FocusDataStore(restoreAccount: false, schedulesNotifications: false).events.map(\.id), [saved.id])
     }
 
+    /// «Aplícala y anota comprar leche», «no, gracias. ¿Qué tengo mañana?»: contesta la propuesta y hace lo demás.
+    func testAnsweringAProposalAndAskingForMoreDoesBoth() async throws {
+        let milk = BackendAction.addTask(BackendTaskCreate(label: "Comprar leche", priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil))
+        /// `open`: cuántas cosas quedaron por revisar al terminar el turno. Al salir de la cuenta se borran.
+        var open: Int?
+        func talk(_ decision: NovaService.ProposalDecision.Decision, _ rest: NovaService.Result) async throws -> (FocusDataStore, [NovaMessage]) {
+            let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
+                var result = rest
+                result.proposalDecision = .init(id: try XCTUnwrap(request.pendingReview?.id), decision: decision)
+                return result
+            })
+            store.events = []; store.tasks = []; store.novaMessages = []
+            store.receiveNovaResult(response([], mode: .proposal, proposed: [event("Ensayo")], requestID: UUID().uuidString), userText: "Organiza un ensayo mañana a las 11")
+            store.syncCredentials = .init(accessToken: "synthetic-only", userId: UUID())
+            NovaAIConsent.grant()
+            defer { store.syncCredentials = nil; store.cancelNovaRequest(); NovaAIConsent.revoke() }
+            store.sendNovaMessage("contesta la propuesta y pide algo más")
+            for _ in 0..<200 where store.isNovaTyping { await Task.yield() }
+            open = store.novaPendingProposal?.actionLabels.count
+            let sent = try XCTUnwrap(store.novaMessages.lastIndex { $0.role == .user })
+            return (store, Array(store.novaMessages[(sent + 1)...]))
+        }
+        let id = { UUID().uuidString }
+        // Las dos cosas quedan, y se cuentan en un solo recibo.
+        let (both, told) = try await talk(.confirm, response([milk], requestID: id()))
+        XCTAssertEqual(both.events.map(\.title), ["Ensayo"]); XCTAssertEqual(both.tasks.map(\.title), ["Comprar leche"])
+        XCTAssertNil(open); XCTAssertNil(both.novaErrorMessage)
+        XCTAssertEqual(told.count, 1); XCTAssertEqual(told.first?.actionLabels.count, 2)
+        XCTAssertTrue(told.first?.content.hasPrefix("Listo.") == true && told.first?.content.contains("• Ensayo") == true && told.first?.content.contains("• Comprar leche") == true, told.first?.content ?? "")
+        XCTAssertEqual(both.homeReply?.id, told.first?.id, "También se ve en la barra")
+        // Lo rechazado no vuelve.
+        let (left, leftTold) = try await talk(.discard, response([milk], requestID: id()))
+        XCTAssertTrue(left.events.isEmpty); XCTAssertEqual(left.tasks.map(\.title), ["Comprar leche"]); XCTAssertNil(open)
+        XCTAssertEqual(leftTold.map(\.content), ["De acuerdo. No apliqué la propuesta.", "Tarea «Comprar leche» agregada."])
+        // Falta un dato de lo nuevo, o solo preguntó algo: primero el recibo de lo aplicado y después la respuesta.
+        for rest in [response([], mode: .clarification, ask: true, reply: "¿A qué hora es «Dentista»?", requestID: id()),
+                     response([], mode: .chatOnly, reply: "Mañana tienes el ensayo a las 11:00.", requestID: id())] {
+            let (asked, answers) = try await talk(.confirm, rest)
+            XCTAssertEqual(asked.events.map(\.title), ["Ensayo"]); XCTAssertEqual(answers.count, 2)
+            XCTAssertTrue(answers.first?.content.hasPrefix("Listo, «Ensayo»") == true, answers.first?.content ?? ""); XCTAssertEqual(answers.last?.content, rest.reply)
+        }
+        // Lo nuevo también puede pedir revisión.
+        let (again, shown) = try await talk(.confirm, response([], mode: .proposal, proposed: [event("Dentista")], requestID: id()))
+        XCTAssertEqual(again.events.map(\.title), ["Ensayo"]); XCTAssertEqual(open, 1)
+        XCTAssertTrue(shown.first?.content.hasPrefix("Listo, «Ensayo»") == true && shown.last?.content.contains("Preparé una propuesta") == true)
+        // Si lo nuevo ya existía, se dice, y lo aplicado se cuenta igual.
+        let (twice, repeated) = try await talk(.confirm, response([event("Ensayo")], requestID: id()))
+        XCTAssertEqual(twice.events.count, 1); XCTAssertEqual(repeated.count, 2)
+        XCTAssertTrue(repeated.first?.content.hasPrefix("Listo, «Ensayo»") == true && repeated.last?.content.contains("no lo repetí") == true, repeated.map(\.content).joined(separator: " | "))
+    }
+
     func testModelCannotConfirmAReplacedProposal() async throws {
         let store = FocusDataStore(syncTransport: noNetwork, restoreAccount: false, schedulesNotifications: false, novaTransport: { request in
-            var result = NovaService.Result(reply: "", actions: [], smartActionsBlocked: false, smartActionsMessage: nil,
-                confidence: 1, shouldAskUser: false, mode: .chatOnly, proposedActions: [], requestId: request.requestID.uuidString)
+            // Ni la propuesta, que ya no es esa, ni lo que venía con ella.
+            var result = NovaService.Result(reply: "Listo.", actions: [.addTask(BackendTaskCreate(label: "Comprar leche", priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil))], smartActionsBlocked: false, smartActionsMessage: nil,
+                confidence: 1, shouldAskUser: false, mode: .chatWithAction, proposedActions: [], requestId: request.requestID.uuidString)
             result.proposalDecision = .init(id: UUID().uuidString, decision: .confirm)
             return result
         })
@@ -3466,7 +3519,7 @@ extension NovaExecutionTests {
         store.sendNovaMessage("sí")
         for _ in 0..<200 where store.isNovaTyping { await Task.yield() }
         XCTAssertEqual(store.novaPendingProposal?.id, pending)
-        XCTAssertTrue(store.events.isEmpty)
+        XCTAssertTrue(store.events.isEmpty); XCTAssertTrue(store.tasks.isEmpty)
         XCTAssertEqual(store.novaLastFailedInput, "sí")
     }
 

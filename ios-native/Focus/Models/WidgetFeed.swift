@@ -39,16 +39,18 @@ enum WidgetFeed {
 
         struct Ranked { let task: WidgetSnapshot.Task; let group: Int; let date: Date }
         let pending: [Ranked] = tasks.compactMap { task in
-            guard !task.done, task.parentTaskId == nil else { return nil }
+            guard !task.done, task.parentTaskId == nil, !task.isOver(now, calendar: calendar) else { return nil }
             if let due = task.dueDate {
                 guard due < horizon else { return nil }
             } else if task.priority != .alta, !placed.contains(task.id) {
                 return nil
             }
             let dueAt = task.dueDate.flatMap { day in task.dueTime.flatMap { moment(of: $0, on: day, calendar) } }
+            let last = task.lastDay(calendar: calendar)
             let item = WidgetSnapshot.Task(
                 id: task.id, title: task.title, due: task.dueDate, dueAt: dueAt, priority: rank(task.priority),
-                today: task.dueDate == nil && placed.contains(task.id), linkedEvent: task.linkedEventId
+                today: task.dueDate == nil && placed.contains(task.id), linkedEvent: task.linkedEventId,
+                until: last, ends: last.map { task.isOver($0.addingTimeInterval(2 * 86_400), calendar: calendar) }
             )
             // Si hubiera que recortar, primero se queda lo que ya cuenta hoy.
             let group = task.dueDate.map { $0 < tomorrow ? 0 : 2 } ?? 1

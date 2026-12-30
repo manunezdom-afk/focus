@@ -650,6 +650,12 @@ struct MiDiaView: View {
     @MainActor
     private func refreshFirstSteps(retiringIfComplete: Bool) async {
         guard firstStepsActive, !firstStepsHidden else { return }
+        // Recién encendido, el iPhone puede tardar en contestar: la lista no lo espera más de un par de segundos.
+        let patience = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled, notificationStatus == nil { notificationStatus = .notDetermined }
+        }
+        defer { patience.cancel() }
         notificationStatus = await LocalNotificationService.shared.currentStatus()
         if retiringIfComplete, firstSteps.isComplete { firstStepsHidden = true }
     }

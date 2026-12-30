@@ -84,7 +84,8 @@ enum LighterDay {
     /// Lo de hoy que no es urgente ni tiene hora. Decide la persona; lo de la agenda no se toca.
     static func canWait(_ tasks: [FocusTask], on day: Date, calendar: Calendar) -> [FocusTask] {
         tasks.filter { task in
-            guard !task.done, task.parentTaskId == nil, task.linkedEventId == nil, task.dueTime == nil, task.priority != .alta, let due = task.dueDate else { return false }
+            guard !task.done, task.parentTaskId == nil, task.linkedEventId == nil, task.dueTime == nil, task.priority != .alta, let due = task.dueDate,
+                  task.lastDay(calendar: calendar) == nil else { return false }
             return calendar.isDate(due, inSameDayAs: day)
         }
     }

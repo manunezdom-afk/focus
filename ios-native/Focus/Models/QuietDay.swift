@@ -49,7 +49,7 @@ enum QuietDay {
         guard ideas.filter({ $0.createdAt >= today }).count < ideaLimit else { return nil }
         let settled = ideas.filter { $0.status == .dismissed || $0.createdAt >= today }
         let open = tasks.filter { task in
-            !task.done && task.parentTaskId == nil && task.dueDate.map { calendar.startOfDay(for: $0) > today } != false
+            !task.done && task.parentTaskId == nil && task.dueDate.map { calendar.startOfDay(for: $0) > today } != false && task.lastDay(calendar: calendar) == nil
                 && !settled.contains { $0.id.hasPrefix(ideaPrefix + task.id.uuidString) }
         }
         guard !open.isEmpty,

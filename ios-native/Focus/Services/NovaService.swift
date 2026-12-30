@@ -913,6 +913,8 @@ private struct BackendRequestPayload: Encodable {
     let places = true
     /// Y ordenar lo que queda del día cuando se atrasó (`LateDay`).
     let late = true
+    /// Y contestar una propuesta y hacer otra cosa en la misma respuesta (`decideNovaProposal`).
+    let decidesAndMore = true
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -941,6 +943,7 @@ private struct BackendRequestPayload: Encodable {
         case repeats
         case places
         case late
+        case decidesAndMore
     }
 }
 

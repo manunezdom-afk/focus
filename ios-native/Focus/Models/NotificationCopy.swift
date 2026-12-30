@@ -806,7 +806,7 @@ struct MorningSummary: Equatable, Identifiable {
             guard let due = task.dueDate, due >= day, due < nextDay else { return false }
             return !scheduled.contains(task.id) && task.linkedEventId.map(shown.contains) != true
         }.count
-        overview.overdue = roots.filter { $0.dueDate.map { $0 < day } == true }.count
+        overview.overdue = roots.filter { $0.isLate(day, calendar: calendar) }.count
         if let first = agenda.first(where: { $0.startTime >= moment }) {
             overview.firstTitle = first.title
             overview.firstStart = first.startTime

@@ -118,7 +118,7 @@ enum HilanteInitiativePlanner {
         let commitments = agenda.filter { $0.isReminder != true }
         let roots = tasks.filter { !$0.done && $0.parentTaskId == nil }
         let dueToday = roots.filter { $0.dueDate.map { calendar.isDate($0, inSameDayAs: now) } == true }
-        let overdue = roots.filter { $0.dueDate.map { $0 < today } == true }
+        let overdue = roots.filter { $0.isLate(now, calendar: calendar) }
             .sorted { ($0.dueDate ?? today, $0.id.uuidString) < ($1.dueDate ?? today, $1.id.uuidString) }
         func make(_ id: String, _ kind: HilanteInitiative.Kind, _ message: String,
                   proposal: HilanteInitiative.Proposal? = nil, action: String? = nil) -> HilanteInitiative {
@@ -160,7 +160,8 @@ enum HilanteInitiativePlanner {
         let todays = events.filter { $0.status != .cancelled && calendar.isDate($0.startTime, inSameDayAs: now) }
         let unplanned = dueToday.filter { task in
             let isSame = StudyPlan.sameStudy(as: task.title)
-            return !todays.contains { isSame($0.title) }
+            // Un viaje o algo de todo el día no se hace en un rato libre.
+            return task.lastDay(calendar: calendar) == nil && !todays.contains { isSame($0.title) }
         }
         let isNoted = study.map { dueToday.map(\.title).contains(where: StudyPlan.sameStudy(as: $0.block.title)) } == true
         if let study, !isNoted {
@@ -233,8 +234,9 @@ enum HilanteInitiativePlanner {
         }
 
         // Si mañana lo quiere dejar libre, no se le llena con lo de hoy; y al revés con lo atrasado.
-        if hour >= eveningHour, !dueToday.isEmpty, !about.keepsFree(tomorrow, calendar: calendar) {
-            let ordered = dueToday.sorted { $0.id.uuidString < $1.id.uuidString }
+        let undone = dueToday.filter { $0.lastDay(calendar: calendar) == nil }
+        if hour >= eveningHour, !undone.isEmpty, !about.keepsFree(tomorrow, calendar: calendar) {
+            let ordered = undone.sorted { $0.id.uuidString < $1.id.uuidString }
             let lead = ordered.count == 1 ? "Quedó 1 tarea de hoy" : "Quedaron \(ordered.count) tareas de hoy"
             let ask = ordered.count == 1 ? "¿La paso a mañana?" : "¿Las paso a mañana?"
             result.append(make(

@@ -143,7 +143,17 @@ enum HomePriorityPlanner {
 
             let priority = priorityRank(task.priority)
             if let dueDate = task.dueDate {
-                guard dueDate < startOfTomorrow else { return nil }
+                guard dueDate < startOfTomorrow, !task.isOver(now, calendar: calendar) else { return nil }
+                if dueDate < startOfToday, !task.isLate(now, calendar: calendar) {
+                    // Dura varios días y va en uno de ellos.
+                    return RankedItem(
+                        item: .init(content: .task(task), reason: "En curso", tone: .today),
+                        tier: 1,
+                        date: startOfTomorrow,
+                        priority: priority,
+                        title: task.title
+                    )
+                }
                 if dueDate < startOfToday {
                     return RankedItem(
                         item: .init(content: .task(task), reason: "Atrasada", tone: .urgent),

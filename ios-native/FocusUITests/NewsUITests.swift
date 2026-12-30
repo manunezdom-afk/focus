@@ -437,7 +437,39 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.navigationBars["Encargos"].waitForExistence(timeout: 20), app.debugDescription)
     }
 
-    /// «Ya llamé al banco»: la actividad se tacha sola; las otras, al tocarlas.
+    /// «Aplícala y anota comprar leche»: la primera respuesta se da sola; las otras, al tocarlas.
+    func testTheTogetherExample() {
+        launch(["--whats-new=122", "--whats-new-until=123"])
+        XCTAssertTrue(element("news.together").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(app.buttons.matching(identifier: "news.try").count, 0, "Ya está puesto: no hay nada que probar")
+        let card = element("scene.together.card"), choices = app.buttons.matching(identifier: "scene.together")
+        func wait(_ words: String, _ isOn: Int) {
+            let told = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", words), object: card)
+            XCTAssertEqual(XCTWaiter.wait(for: [told], timeout: 20), .completed, app.debugDescription)
+            XCTAssertTrue(choices.element(boundBy: isOn).isSelected)
+            Thread.sleep(forTimeInterval: 0.9)
+        }
+        wait("Listo: Estudiar", 0)
+        XCTAssertTrue(card.label.hasSuffix("comprar leche"), card.label)
+        shot("Todo junto: aceptar y pedir")
+        choices.element(boundBy: 1).tap()
+        wait("Te propongo: Estudiar", 1)
+        XCTAssertTrue(card.label.hasSuffix("una hora antes"), card.label)
+        shot("Todo junto: corregir")
+        choices.element(boundBy: 2).tap()
+        wait("Mañana: Dentista", 2)
+        shot("Todo junto: preguntar")
+        choices.element(boundBy: 0).tap()
+        wait("Listo: Estudiar", 0)
+        shot("Todo junto: de vuelta")
+        // Lo que se corrigió va en «Y además».
+        turnNews(to: "news.more", in: app)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Un viaje de varios días'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        Thread.sleep(forTimeInterval: 0.9)
+        shot("Todo junto: y además")
+    }
+
+    /// La fiesta cruza sola la medianoche; las otras, al tocarlas.
     func testTheOvernightExample() {
         launch(["--whats-new=121", "--whats-new-until=122"])
         XCTAssertTrue(element("news.overnight").waitForExistence(timeout: 30), app.debugDescription)
@@ -460,6 +492,7 @@ final class NewsUITests: FocusUITestCase {
         shot("De madrugada: el vuelo")
     }
 
+    /// «Ya llamé al banco»: la actividad se tacha sola; las otras, al tocarlas.
     func testTheDoneExample() {
         launch(["--whats-new=120", "--whats-new-until=121"])
         XCTAssertTrue(element("news.done").waitForExistence(timeout: 30), app.debugDescription)

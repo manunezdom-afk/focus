@@ -266,6 +266,30 @@ final class HomePriorityUITests: FocusUITestCase {
         attachScreenshot("Pasada la medianoche: de vuelta")
     }
 
+    /// Va en la mitad de un viaje: es de hoy y no está atrasado. El que terminó ayer ya no sale en Hoy, y en Tareas queda aparte.
+    func testATripStaysUntilItEnds() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=trip"]
+        app.launch()
+        openTab("Hoy")
+        func shown(_ words: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        let trip = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'today.priority.task.open.' AND label CONTAINS 'Viaje a La Serena'")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(trip.label.contains("En curso"), trip.label)
+        XCTAssertTrue(shown("Regar las plantas").exists)
+        XCTAssertFalse(shown("Hotel en Valdivia").exists, "Terminó ayer"); XCTAssertFalse(shown("Excursión").exists, "Es de mañana")
+        attachScreenshot("En la mitad de un viaje: Hoy")
+        openTab("Tareas")
+        XCTAssertTrue(app.staticTexts["1 para hoy · 1 atrasada"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(shown("Desde el ").exists, "Dice desde cuándo, y no una fecha en rojo")
+        attachScreenshot("En la mitad de un viaje: Tareas")
+        for _ in 0..<4 where !shown("Hotel en Valdivia").exists || !shown("Hotel en Valdivia").isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["Ya pasó"].firstMatch.exists, app.debugDescription)
+        attachScreenshot("En la mitad de un viaje: lo que ya pasó")
+        openTab("Hoy")
+        XCTAssertTrue(trip.waitForExistence(timeout: 20), app.debugDescription)
+    }
+
     private func slide(from y: CGFloat, dx: CGFloat, dy: CGFloat) {
         let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX - dx / 2, dy: y))
         start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: .slow, thenHoldForDuration: 0.1)

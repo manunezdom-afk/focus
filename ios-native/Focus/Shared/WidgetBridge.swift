@@ -158,6 +158,10 @@ struct WidgetSnapshot: Codable, Equatable {
         var today: Bool
         /// Actividad de la agenda que ya lo representa.
         var linkedEvent: UUID?
+        /// Dura varios días («Hotel, hasta el sábado 16»): su último día. Mientras tanto no está atrasada.
+        var until: Date? = nil
+        /// Cuando termina no queda nada por hacer: un viaje, no «Estudiar, hasta el viernes».
+        var ends: Bool? = nil
     }
 
     /// Cuenta a la que pertenece: un pendiente marcado en el widget solo se
@@ -333,6 +337,10 @@ enum WidgetPlanner {
             }
             if let due = task.due {
                 guard due < dayEnd else { return nil }
+                if due < dayStart, let until = task.until {
+                    if until >= dayStart { return ranked(.today(nil), tier: 1, date: dayEnd) }
+                    if task.ends == true { return nil }
+                }
                 if due < dayStart { return ranked(.overdue, tier: 0, date: due) }
                 if let dueAt = task.dueAt, dueAt < now { return ranked(.overdueSince(dueAt), tier: 0, date: dueAt) }
                 // La fecha sin hora da margen hasta el fin del día.

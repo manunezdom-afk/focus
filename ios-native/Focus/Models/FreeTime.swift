@@ -66,7 +66,7 @@ enum FreeTime {
                               now: Date, calendar: Calendar) {
         let ids = Set(events.map(\.id)), scheduled = Set(events.flatMap(\.linkedTaskIds))
         let waiting = tasks.filter {
-            !$0.done && $0.parentTaskId == nil && !scheduled.contains($0.id) && $0.linkedEventId.map(ids.contains) != true
+            !$0.done && $0.parentTaskId == nil && !scheduled.contains($0.id) && $0.linkedEventId.map(ids.contains) != true && $0.lastDay(calendar: calendar) == nil
         }.sorted {
             let (one, other) = ($0.dueDate ?? .distantFuture, $1.dueDate ?? .distantFuture)
             if one != other { return one < other }

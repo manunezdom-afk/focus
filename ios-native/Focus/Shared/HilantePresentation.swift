@@ -432,8 +432,11 @@ struct HilanteTextInput: UIViewRepresentable {
         private func placeAwaitedCaret() {
             guard let point = awaitedCaret else { return }
             awaitedCaret = nil
+            // Un toque apenas debajo de la última línea es de esa línea: iOS 27 lo entiende como el final del texto.
+            let lines = (caretRect(for: beginningOfDocument).midY, caretRect(for: endOfDocument).midY)
+            let touched = CGPoint(x: point.x, y: max(lines.0, min(point.y, lines.1)))
             guard isFirstResponder, markedTextRange == nil, selectedRange == writtenSelection,
-                  let place = closestPosition(to: point) else { return }
+                  let place = closestPosition(to: touched.y.isFinite ? touched : point) else { return }
             selectedRange = NSRange(location: offset(from: beginningOfDocument, to: place), length: 0)
         }
 
@@ -1194,6 +1197,21 @@ enum HilantePresentationFixture {
                     _ = store.addEvent(FocusEvent(title: "Fiesta de fin de año", startTime: last.addingTimeInterval(22 * 3600), endTime: day.addingTimeInterval(4 * 3600), section: .personal))
                     _ = store.addEvent(FocusEvent(title: "Regar las plantas", startTime: last.addingTimeInterval(20 * 3600), section: .personal, isReminder: true))
                     _ = store.addEvent(FocusEvent(title: "Almuerzo con la Fran", startTime: day.addingTimeInterval(14 * 3600), endTime: day.addingTimeInterval(16 * 3600), section: .personal))
+                }
+                // Va en la mitad de un viaje, otro terminó ayer y mañana hay algo de todo el día. Quedan como tareas, con hasta cuándo en el nombre.
+                if mode == "trip" {
+                    func after(_ days: Int) -> Date { Calendar.current.date(byAdding: .day, value: days, to: day) ?? day }
+                    func until(_ last: Date, from first: Date) -> String {
+                        let words = DateFormatter()
+                        words.locale = Locale(identifier: "es_CL")
+                        words.dateFormat = Calendar.current.isDate(first, equalTo: last, toGranularity: .month) ? "EEEE d" : "EEEE d 'de' MMMM"
+                        return "hasta el \(words.string(from: last))"
+                    }
+                    for (title, from, to) in [("Viaje a La Serena", -2, 3), ("Hotel en Valdivia", -6, -1)] {
+                        _ = store.addTask(FocusTask(title: "\(title), \(until(after(to), from: after(from)))", dueDate: after(from)))
+                    }
+                    _ = store.addTask(FocusTask(title: "Excursión, todo el día", dueDate: after(1)))
+                    _ = store.addTask(FocusTask(title: "Regar las plantas", dueDate: after(-1)))
                 }
                 // Dos cosas que se cruzan, y una jornada entera que no cuenta.
                 if mode == "clash" {

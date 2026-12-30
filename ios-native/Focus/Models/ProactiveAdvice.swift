@@ -87,7 +87,7 @@ struct ProactiveAdvice: Identifiable, Equatable {
             let pending = tasks.compactMap { task -> (task: FocusTask, deadline: Date)? in
                 guard !task.done, task.parentTaskId == nil, !scheduledTasks.contains(task.id),
                       task.linkedEventId.map(agendaIDs.contains) != true,
-                      let due = task.dueDate, calendar.isDate(due, inSameDayAs: day) else { return nil }
+                      let due = task.dueDate, calendar.isDate(due, inSameDayAs: day), task.lastDay(calendar: calendar) == nil else { return nil }
                 guard let time = task.dueTime else { return (task, closing) }
                 let clock = calendar.dateComponents([.hour, .minute], from: time)
                 guard let hour = clock.hour, let minute = clock.minute,

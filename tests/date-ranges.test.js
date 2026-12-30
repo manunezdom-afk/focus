@@ -52,10 +52,28 @@ test('«hotel del 9 al 16, todo el día» queda desde su primer día y hasta cu�
 
 test('«una excursión todo el día, avísame un día antes»: la excursión y su aviso de la noche anterior', async () => {
   const out = await talk('el 12 tengo una excursión todo el día, avísame un día antes', [act('create_event', 'Excursión', jan(12), null, 'el 12 tengo una excursión todo el día, avísame un día antes', { reminderOffsetMinutes: 1440 })])
-  assert.deepEqual(made(out), [`tarea Excursión ${jan(12)}`, `Excursión mañana ${jan(11)}`]); assert.equal(all(out)[1].event.time, '8:00 PM')
+  assert.deepEqual(made(out), [`tarea Excursión, todo el día ${jan(12)}`, `Excursión mañana ${jan(11)}`]); assert.equal(all(out)[1].event.time, '8:00 PM')
   // Con su hora, o con algo que tiene horario, sigue siendo una actividad.
   assert.deepEqual(made(await talk('mañana trabajo todo el día de 9 a 18', [act('create_event', 'Trabajo', plus(1), '09:00', 'mañana trabajo todo el día de 9 a 18', { durationMinutes: 540 })])), [`Trabajo ${plus(1)}`])
   assert.match(told(await talk('el 12 tengo dentista', [act('create_event', 'Dentista', jan(12), null, 'el 12 tengo dentista')])), /¿/)
+})
+
+test('«Excursión, todo el día» y «Hotel, hasta el sábado 16» se nombran sin eso, y se cambian por su nombre', async () => {
+  const tasks = [{ id: 'exc', label: 'Excursión, todo el día', date: HOY, done: false, priority: 'Media' }, { id: 'hot', label: 'Hotel en La Serena, hasta el sábado 16', date: jan(9), done: false, priority: 'Media' }]
+  const task = (type, id, sourceText, rest = {}) => wireAction({ type, targetTaskId: id, sourceText, title: '', ...rest })
+  const did = async (message, actions, extra = {}) => all(await talk(message, actions, { tasks, ...extra })).map(item => [item.type, item.id, item.updates ? Object.values(item.updates).join(' ') : item.event?.title || item.task?.label].filter(Boolean).join(' '))
+  assert.deepEqual(await did('ya fui a la excursión', [task('complete_task', 'exc', 'ya fui a la excursión', { done: true })]), ['complete_task exc'])
+  assert.deepEqual(await did('hoy trabajé todo el día, estoy muerto', []), [])
+  // Solo dice hasta cuándo; y si se mueve más allá, dura lo mismo.
+  for (const [message, dateISO, result] of [['el hotel es hasta el viernes 15', null, `hasta el viernes 15 ${jan(9)}`], ['el hotel lo alargamos hasta el lunes 18', null, `hasta el lunes 18 ${jan(9)}`], ['pasa el hotel para el 20', jan(20), `hasta el miércoles 27 ${jan(20)}`]])
+    assert.deepEqual(await did(message, [task('edit_task', 'hot', message, { dateISO })]), [`edit_task hot Hotel en La Serena, ${result}`], message)
+  assert.deepEqual(await did('el hotel parte el 10', [task('edit_task', 'hot', 'el hotel parte el 10', { dateISO: jan(10) })]), [`edit_task hot ${jan(10)}`])
+  // Ahora tiene su hora: es la misma. La app las une por el nombre, y desde la 123 lo ve sola.
+  const hours = [act('create_event', 'Excursión', HOY, '14:00', 'la excursión es de 14 a 18', { durationMinutes: 240 })]
+  assert.deepEqual(await did('la excursión es de 14 a 18', hours), ['edit_task exc Excursión', 'add_event Excursión'])
+  assert.deepEqual(await did('la excursión es de 14 a 18', hours, { iosBuild: 123 }), ['add_event Excursión'])
+  // «Sin hora» no es todo el día.
+  assert.deepEqual(await did('el sábado tengo un paseo, sin hora todavía', [act('create_event', 'Paseo', jan(2), null, 'el sábado tengo un paseo, sin hora todavía')]), ['add_task Paseo'])
 })
 
 test('«curso del 4 al 8 a las 9» son todos esos días, y no solo el primero', async () => {

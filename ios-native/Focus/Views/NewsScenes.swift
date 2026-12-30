@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .together: TogetherScene(isActive: isActive, onTouch: touch)
         case .overnight: OvernightScene(isActive: isActive, onTouch: touch)
         case .done: DoneScene(isActive: isActive, onTouch: touch)
         case .simple: SimpleScene(isActive: isActive, onTouch: touch)
@@ -107,6 +108,143 @@ private extension View {
     }
 }
 
+// MARK: - Dilo todo junto
+
+/// Una propuesta de Focus y tres respuestas que además piden algo. La frase aparece arriba, y la tarjeta hace las dos cosas.
+private struct TogetherScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    /// Lo que se dijo, y lo que la tarjeta ya hizo: primero se lee la frase.
+    @State private var said: Int?
+    @State private var answered: Int?
+    @State private var turn = 0
+
+    private static let answers = [("Aceptar", "Aplícala y anota comprar leche"), ("Corregir", "A las 7, y avísame una hora antes"), ("Preguntar", "No, gracias. ¿Qué tengo mañana?")]
+    private static func plan(_ title: String, _ hour: Double, _ section: EventSection) -> FocusEvent {
+        FocusEvent(title: title, startTime: Calendar.current.startOfDay(for: Date()).addingTimeInterval(hour * 3600), section: section)
+    }
+    private static let study = plan("Estudiar", 18, .estudio), later = plan("Estudiar", 19, .estudio)
+    private static let dentist = plan("Dentista", 10, .personal), lunch = plan("Almuerzo con Ana", 13.5, .personal)
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ZStack(alignment: .trailing) {
+                if let said {
+                    Text(Self.answers[said].1)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.75)
+                        .padding(.horizontal, 16).frame(height: 42)
+                        .background(Theme.Colors.actionGradient, in: Capsule())
+                        .id(said).transition(.page())
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 42, maxHeight: 42, alignment: .trailing)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                TurningText(answered == 0 ? "Listo" : answered == 2 ? "Mañana" : "Te propongo")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                    .frame(height: 26, alignment: .bottomLeading)
+                Turning(answered == 2) {
+                    if answered == 2 { row(Self.dentist) } else { row(answered == 1 ? Self.later : Self.study, note: answered == 1 ? "Te aviso 1 hora antes" : nil, isDone: answered == 0) }
+                }
+                FocusDivider()
+                Turning(answered == 0 || answered == 2 ? answered : nil) {
+                    switch answered {
+                    case 0: task
+                    case 2: row(Self.lunch)
+                    default: buttons
+                    }
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            .focusHighlight()
+            .arrives(isHere, reduceMotion: reduceMotion)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(told)
+            .accessibilityIdentifier("scene.together.card")
+            HStack(spacing: 8) {
+                ForEach(Array(Self.answers.enumerated()), id: \.offset) { index, answer in
+                    SceneChoice(name: answer.0, isOn: said == index) {
+                        onTouch()
+                        guard said != index else { return }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { said = index }
+                        turn += 1
+                    }
+                    .accessibilityHint(answer.1)
+                    .accessibilityIdentifier("scene.together")
+                }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .task(id: isActive ? turn : -1) {
+            guard isActive else { return }
+            isHere = true
+            if said == nil {
+                try? await Task.sleep(for: .seconds(1.4))
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { said = 0 }
+            }
+            guard answered != said else { return }
+            try? await Task.sleep(for: .seconds(0.7))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86)) { answered = said }
+        }
+    }
+
+    /// Lo que muestra la tarjeta, dicho de corrido.
+    private var told: String {
+        func at(_ event: FocusEvent) -> String { "\(event.title) \(NotificationCopy.atClock(event.startTime))" }
+        switch answered {
+        case 0: return "Listo: \(at(Self.study)) y comprar leche"
+        case 1: return "Te propongo: \(at(Self.later)), con aviso una hora antes"
+        case 2: return "Mañana: \(at(Self.dentist)) y \(at(Self.lunch))"
+        default: return "Te propongo: \(at(Self.study))"
+        }
+    }
+
+    private func row(_ event: FocusEvent, note: String? = nil, isDone: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            ActivityArtView(art: event.art, tint: event.artColor, size: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(event.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                if let note { Text(note).font(.caption).foregroundStyle(Theme.Colors.textSecondary).transition(.page()) }
+            }
+            Spacer(minLength: 8)
+            Text(FocusSession.clock(event.startTime)).font(.subheadline.monospacedDigit()).contentTransition(.numericText())
+                .foregroundStyle(note == nil ? Theme.Colors.textSecondary : Theme.Colors.focusAccent)
+            if isDone { mark.transition(.scale(scale: 0.4).combined(with: .opacity)) }
+        }
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .frame(height: 50)
+    }
+
+    private var mark: some View { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Theme.Colors.focusAccent) }
+
+    private var task: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checklist").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary).frame(width: 22)
+            Text("Comprar leche").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+            Spacer(minLength: 8)
+            mark
+        }
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .frame(height: 50)
+    }
+
+    /// Los botones de la propuesta: con lo que se dice no hace falta tocarlos.
+    private var buttons: some View {
+        HStack(spacing: 18) {
+            Text("Aplicar").foregroundStyle(Theme.Colors.focusAccent)
+            Text("Descartar").foregroundStyle(Theme.Colors.textSecondary)
+            Spacer(minLength: 0)
+        }
+        .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+        .frame(height: 50)
+    }
+}
+
 // MARK: - Lo que termina de madrugada
 
 /// Una noche de punta a punta, con la medianoche en su lugar: la actividad llega hasta ahí y sigue hasta la hora en que termina.
@@ -155,7 +293,15 @@ private struct OvernightScene: View {
             .accessibilityValue(reaches ? "Termina al otro día" : "Hasta la medianoche")
             .accessibilityIdentifier("scene.overnight.night")
             HStack(spacing: 8) {
-                ForEach(Array(Self.nights.enumerated()), id: \.offset) { index, item in choice(item.short, index) }
+                ForEach(Array(Self.nights.enumerated()), id: \.offset) { index, item in
+                    SceneChoice(name: item.short, isOn: shown == index) {
+                        onTouch()
+                        guard shown != index else { return }
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86)) { shown = index; reaches = reduceMotion }
+                        turn += 1
+                    }
+                    .accessibilityIdentifier("scene.overnight")
+                }
             }
             .arrives(isHere, 1, reduceMotion: reduceMotion)
         }
@@ -193,14 +339,16 @@ private struct OvernightScene: View {
         }
     }
 
-    private func choice(_ name: String, _ index: Int) -> some View {
-        let isOn = shown == index
-        return Button {
-            onTouch()
-            guard !isOn else { return }
-            withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86)) { shown = index; reaches = reduceMotion }
-            turn += 1
-        } label: {
+}
+
+/// Una de las opciones que van debajo de un ejemplo.
+private struct SceneChoice: View {
+    let name: String
+    let isOn: Bool
+    let choose: () -> Void
+
+    var body: some View {
+        Button(action: choose) {
             Text(name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 .foregroundStyle(isOn ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
                 .frame(maxWidth: .infinity, minHeight: 40)
@@ -210,7 +358,6 @@ private struct OvernightScene: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])
-        .accessibilityIdentifier("scene.overnight")
     }
 }
 
