@@ -126,8 +126,10 @@ export function lengthChange(text) {
   return shorter || longer ? (shorter ? -1 : 1) * minutesIn(found[0]) : null
 }
 
+/** «En 10 y en 20 minutos», «uno de 10 y otro de 20 minutos»: los dos son minutos. */
+export const sameUnit = text => String(text || '').replace(/\b(en|de|a los) (\d{1,3})(?=(?:,| y| e)+ (?:(?:en|de|a los|otr[oa]|despu[eé]s|luego|de nuevo) )*\d{1,3} ?(min(?:uto)?s?|horas?|hrs?)\b)/gi, '$1 $2 $3')
 export function relativeTimeEvidence(text) {
-  const value = spelled(text)
+  const value = spelled(sameUnit(text))
   // A different civil day/reference is not an offset from now. Nor is a
   // question, negation or tentative thought authority to schedule something.
   if (/[?¿]|\b(?:no|nunca|jamas|quizas|tal vez|podriamos|a lo mejor|manana|ayer|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b|\d{4}-\d{2}-\d{2}/.test(value)) return null
@@ -162,7 +164,7 @@ const joinPeriod = text => norm(text).replace(/\b([ap])\s*\.\s*m\b\.?/g, '$1m').
 // «y» separa actividades, salvo dentro de una cantidad («hora y media»,
 // «cuarenta y cinco») o de una hora («las 8 y cuarto», «las 9 y 20»).
 const separator = new RegExp(`[,;\\n]+|\\.(?=\\s|$)|(?<!\\bhor(?:a|ita)s?)\\s+y\\s+(?!(?:media(?!\\s+hora)|cuarto|pico|${small.slice(1, 10).join('|')}|(?<=\\b(?:las?|tipo)\\s+\\S+\\s+y\\s+)(?:diez|quince|veinte|veinticinco|treinta|cuarenta|cincuenta)|\\d{1,2})\\b(?!\\s*(?:horas?|minutos?|mins?|hrs?)\\s+(?:mas|despues)))|(?<=\\bhor(?:a|ita)s?)\\s+y\\s+(?!media\\b|cuarto\\b|(?:${quantity})\\s*(?:minutos?|mins?|mas)\\b)|(?<!(?:horas?|minutos?|mins?|hrs?)\\s+)\\b(?:despues|desp|dsps?)\\b(?!\\s+del?\\b)|\\b(?:luego|tambien|ademas|pero)\\b`, 'g')
-export const temporalClauses = text => joinPeriod(text).split(separator).map(part => part.trim()).filter(Boolean)
+export const temporalClauses = text => joinPeriod(sameUnit(text)).split(separator).map(part => part.trim()).filter(Boolean)
 /** Cada «en N horas más» del mensaje, por separado: [{ phrase, minutes }]. */
 export function relativeOffsets(text) {
   return temporalClauses(text).flatMap(clause => {

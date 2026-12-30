@@ -77,6 +77,7 @@ const LINES = [
   [/\bsiri\b|\bboton de accion\b|\bcentro de control\b|\batajos?\b/,
     'Con Siri: «Oye Siri, dile a Focus», «Oye Siri, qué tengo hoy en Focus» u «Oye Siri, hablar con Focus». El botón de acción se explica en Ajustes › «Siri y botón de acción»'],
   [/\bdict\w*|\bmicrofono\b|\bpor voz\b|\bfotos?\b|\bcamara\b|\bimagen(?:es)?\b/, 'En la barra de abajo: el micrófono para dictarte, y la cámara para que leas una foto de un horario, una invitación o una lista'],
+  [/\btemporizador\w*|\btimers?\b|\bcuenta (?:regresiva|atras)\b/, 'Temporizador: pedírtelo («pon un temporizador de 10 minutos»); al cumplirse suena como una alarma, también con el iPhone en silencio desde iOS 26', { what: true }],
   [/\bconcentr\w*|\bsesion(?:es)? de foco\b|\bpomodoro\b|\btemporizador\b|\bcronometro\b/, 'Un rato para concentrarse, con reloj: Hoy › «+» › «Sesión de foco»'],
   [/\bvacacion\w*|\bmodo (?:pruebas|examen\w*|calma|vacaciones)\b|\b(?:los|unos|esos|que) modos\b/, 'Modos, para que escribas distinto por unos días: Ajustes › «Vacaciones, pruebas o calma»', { what: true }],
   [/\bprivacidad\b|\bprivad[oa]\b|\bmis datos\b|\binteligencia artificial\b|\bes segur[oa]\b|\b(?:quien(?:es)?|alguien|otros|otras personas) (?:mas )?(?:pued\w* (?:ver|leer|mirar|saber|entrar)|ven?|leen?|miran?)\b/,

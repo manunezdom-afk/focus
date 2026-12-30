@@ -74,6 +74,7 @@ const QUESTIONS = {
   '¿cómo activo el resumen de la mañana?': /Resumen de la mañana/,
   '¿cómo empiezo una sesión de foco?': /Sesión de foco/,
   '¿qué son los modos?': /Vacaciones, pruebas o calma/,
+  '¿puedo poner un temporizador?': /pon un temporizador de 10 minutos/, '¿cómo pongo un temporizador?': /suena como una alarma/,
   '¿por qué no me escucha el micrófono?': /Abrir Ajustes del iPhone/,
   '¿cómo veo mis ratos libres?': /«Libre»/,
   '¿cómo invito a alguien a una reunión?': /no manda invitaciones/,
@@ -117,7 +118,7 @@ test('los nombres entre «» son los que se leen en la app', () => {
   const files = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(new URL(`${entry.name}/`, directory)) : entry.name.endsWith('.swift') ? [new URL(entry.name, directory)] : [])
   const app = files(new URL('../ios-native/Focus/', import.meta.url)).map(file => readFileSync(file, 'utf8')).join('\n')
   // Del propio iPhone, o ejemplos de lo que la persona puede decir.
-  const others = new Set(['+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'ya llamé al banco', 'yoga todos los martes a las 7', 'quita el yoga de los martes', 'de 10 de la noche a 4 de la mañana', 'me pides algo, lo busco y te aviso', '¿cuándo fue la última vez que…?'])
+  const others = new Set(['+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'ya llamé al banco', 'yoga todos los martes a las 7', 'quita el yoga de los martes', 'de 10 de la noche a 4 de la mañana', 'me pides algo, lo busco y te aviso', '¿cuándo fue la última vez que…?', 'pon un temporizador de 10 minutos'])
   const names = new Set(Object.keys(QUESTIONS).concat('¿cuándo es el cumpleaños de Ana y dónde lo veo?', '¿cómo te digo un lugar?', '¿cómo te pido vacaciones?', '¿cómo hago una sesión de foco?', '¿dónde veo la privacidad?', '¿dónde veo las novedades?', '¿dónde veo la agenda?', '¿cómo hago para que hables más formal?')
     .flatMap(message => guideFor(message, BUILD)).flatMap(line => [...line.matchAll(/«([^»]+)»/g)].map(match => match[1])))
   assert.ok(names.size > 40, String(names.size))

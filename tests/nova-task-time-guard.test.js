@@ -6,9 +6,9 @@ import { wireAction, wirePlan } from './helpers/novaFixtures.js'
 
 const task = { id: 'qa-task', label: 'Comprar regalo Agustina', date: '2026-09-12' }
 const message = 'Pon la tarea Comprar regalo Agustina a las 17:00'
-const validate = (tasks, userMessage = message, type = 'edit_task') => validateNovaPlan({
+const validate = (tasks, userMessage = message, type = 'edit_task', time = '17:00') => validateNovaPlan({
   userMessage, tasks, dateContext: buildDateContext(Date.parse('2026-09-10T18:00:00Z'), 'America/Santiago'),
-  payload: wirePlan([wireAction({ type, title: task.label, targetTaskId: task.id, sourceText: userMessage, time: '17:00' })]),
+  payload: wirePlan([wireAction({ type, title: task.label, targetTaskId: task.id, sourceText: userMessage, time })]),
 })
 test('a model time edit with plain pon preserves the known task date', () => {
   const out = validate([task])
@@ -16,11 +16,12 @@ test('a model time edit with plain pon preserves the known task date', () => {
   assert.equal(out.actions[0].id, task.id)
   assert.deepEqual(out.actions[0].updates, { time: '17:00' })
 })
-test('a task without a date asks only the missing day', () => {
+test('an hour alone, for a task without a date, is the next time it is that hour', () => {
   const out = validate([{ ...task, date: '' }])
-  assert.deepEqual(out.validation.issues, ['missing_task_date'])
-  assert.equal(out.actions.length, 0)
-  assert.match(out.reply, /día/)
+  assert.equal(out.validation.ok, true, JSON.stringify(out.validation))
+  assert.deepEqual(out.actions[0].updates, { date: '2026-09-10', time: '17:00' })
+  const early = validate([{ ...task, date: '' }], 'Pon la tarea Comprar regalo Agustina a las 10 de la mañana', 'edit_task', '10:00')
+  assert.deepEqual(early.actions[0].updates, { date: '2026-09-11', time: '10:00' })
 })
 test('plain pon cannot bypass target ambiguity, negation, doubt, or deletion authority', () => {
   for (const out of [

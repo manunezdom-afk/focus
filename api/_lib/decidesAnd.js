@@ -89,7 +89,8 @@ export function decidesAnd({ message, history = [], pendingReview = null, pendin
   if (ABOUT_IT.test(said) || /^mejor\b/.test(said) && !isNamed || ours.some(name => name && names(name, said))) return null
   // «Despiértame mañana a las 7», «yoga los lunes a las 7 hasta marzo»: dice qué y a qué hora. «Con Leo a las 6» le agrega algo a la propuesta.
   const timed = !/^(?:con|en|al?|del?|para|pa|desde|hasta|por|durante|junto|como|tipo)\b/.test(said) && (stems(said).length > 0 || /\b(?:despiert|alarma)/.test(said)) && clockMentions(rest).length + clockRanges(rest).length > 0 && (decision === 'discard' || !TELLS.test(said)) && !/[?¿]/.test(rest)
-  const wanted = leftOut(rest, { items, least: 1 }) || timed, sentences = rest.match(/¿[^?]*\??|[^.!?\n]+[.!?\n]*/g) || []
+  // «Aplícala y avísame cuando tenga que salir al dentista»: el dentista ya estaba en la agenda, no en la propuesta.
+  const wanted = leftOut(rest, { items, least: 1 }) || timed || isNamed && ORDERED.test(bare(rest)), sentences = rest.match(/¿[^?]*\??|[^.!?\n]+[.!?\n]*/g) || []
   if (decision === 'discard' && HAS_DATE.test(said) && !CLEAR_NO.test(bare(head)) && !(ORDERED.test(bare(rest)) && (stems(said).length > 0 || /\bdespiert/.test(said)))
     && !orders(rest, items) && sameDay(rest, { pendingReview, pendingProposal, events, tasks }, today)) return null
   const changes = !isNamed && CHANGES.test(said)

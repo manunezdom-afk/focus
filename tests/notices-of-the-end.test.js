@@ -42,7 +42,7 @@ test('si la IA se lo pone a la actividad, es un recordatorio aparte y ella no ca
 
 test('antes de que empiece sigue siendo de la actividad', async () => {
   for (const message of ['avísame media hora antes de la natación', 'avísame media hora antes de que empiece la natación', 'avísame cuando falte media hora para la natación']) await does(message, cambia('nat', { reminderOffsetMinutes: 30 }), [['nat', { reminderOffsets: [30] }]])
-  await does('avísame 20 minutos antes de salir a la natación', cambia('nat', { reminderOffsetMinutes: 20 }), [['nat', { reminderOffsets: [20] }]])
+  await does('avísame 20 minutos antes de entrar a la natación', cambia('nat', { reminderOffsetMinutes: 20 }), [['nat', { reminderOffsets: [20] }]])
   const out = await say('avísame cuando empiece la natación', nueva('Empieza la natación', JUEVES, '17:00'))
   assert.deepEqual(out.does, []); assert.match(out.reply, /«Natación» ya está en tu agenda.*Te aviso a las 16:50 y a las 17:00\./)
 })

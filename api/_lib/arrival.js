@@ -46,7 +46,7 @@ function destination(text, message) {
 const she = /^(?:reunion|clase|cita|prueba|entrevista|charla|cena|comida|fiesta|misa|junta|hora|consulta|terapia|sesion|funcion|presentacion|capacitacion|conferencia|ceremonia|graduacion|licenciatura|boda|pelicula|obra|feria|exposicion|ayudantia|evaluacion|defensa|audiencia|asamblea|carrera|competencia|inauguracion|universidad|oficina|clinica|doctora|psicologa|kinesiologa|peluqueria)\b/
 const he = /^(?:dentista|doctor|medico|kinesiologo|psicologo|oculista|gimnasio|partido|examen|control|concierto|ensayo|taller|curso|cumpleanos|almuerzo|desayuno|asado|matrimonio|turno|trabajo|colegio|vuelo|bus|tren|evento|torneo|campeonato|entrenamiento|congreso|seminario|show|recital|funeral|bautizo|certamen|cine|teatro|viaje|banco|hospital|aeropuerto|terminal)\b/
 /** «Llegar a la reunión de ventas», «Salir al dentista»: cuando la IA no le puso nombre. */
-function titleFor({ verb, where, ready }, title, message) {
+export function titleFor({ verb, where, ready }, title, message) {
   if (ready) return `Estar ${ready}`
   const own = String(title).trim(), key = norm(own), going = own.match(/^(?:Ir|Hora) (al? .+)/i)?.[1]
   if (going) return `${verb} ${going}`

@@ -34,6 +34,8 @@ export function clientEventTitle(raw, most = 60) {
   const words = title.split(' ')
   for (let i = 1; i < words.length; i++) {
     const word = bare(words[i]), before = bare(words[i - 1])
+    // «Termina estudiar», el aviso de que se acabó: «Terminar de estudiar».
+    if (/[aei]r(?:me|se)?$/.test(word) && /^termin(?:a|ar|o)$/.test(before)) { words.splice(i, 0, 'de'); words[i - 1] = words[i - 1].replace(/termin(?:a|ar|o|ó)$/i, found => `${found.slice(0, 6)}ar`); continue }
     // «Ordenar comer», «hermano jugar»: la app los lee como dos cosas pegadas.
     if (orphan.has(word) && !links.has(before) && !/[:;,.–-]$/.test(words[i - 1]) || ['que', 'luego', 'despues'].includes(before) && /^(?:llevar|volver|comer|cenar|almorzar|salir|ir|hacer|tomar|traer|estudiar|trabajar|jugar|leer)$/.test(word)) {
       if (['que', 'luego', 'despues'].includes(before)) words[i - 1] = 'y'

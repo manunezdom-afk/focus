@@ -192,7 +192,7 @@ function allNoticesSaid(text, events = []) {
     // Lo que viene después de «que» o de otra orden es otra cosa: «avísame el miércoles a las 6 que el jueves salgo a las 7».
     const rest = value.slice(match.index + match[0].length).split(elsewhere)[0].slice(0, 110)
     // «Avísame tempranito»: a las 8, y se le dice, para que lo cambie si quiere otra.
-    const parts = rest.split(/,? y (?!media\b|cuarto\b)|, /).map(part => clockMentions(part).length || !/\b(?:tempranito|temprano|a primera hora)\b/.test(part) ? { clocks: clockMentions(part), part } : { clocks: [480], part: `${part} a las 8 de la manana`, isSoft: true })
+    const parts = rest.split(/,? y (?!media\b|cuarto\b)|, /).map(part => clockMentions(part).length || !/(?<!\b(?:llegar|salir|partir|irme|irnos|volver|acostarme|levantarme|dormir|entrar) (?:(?:muy|bien|mas) )?)\b(?:tempranito|temprano|a primera hora)\b/.test(part) ? { clocks: clockMentions(part), part } : { clocks: [480], part: `${part} a las 8 de la manana`, isSoft: true })
       .filter(({ clocks }) => clocks.length)
     const lead = parts.length || isRelative(rest) || !/^(?:me |nos )?(?:avis|recuerd|acuerd|notifi)/.test(match[0]) ? null : hourFirst(value.slice(0, match.index))
     if (lead) parts.push({ clocks: clockMentions(lead), part: lead })
@@ -297,7 +297,8 @@ function settleNotice(actions, asked, { text, events = [], context, same }) {
     if (about.length && !about.some(word => norm(title).includes(word.slice(0, 5))) && actions.some(other => other !== action && about.some(word => norm(other?.title || events.find(item => item?.id === other?.targetEventId)?.title).includes(word.slice(0, 5))))) return null
     // La IA también lo escribe como «30 minutos antes».
     if (!title || action.type === 'edit_event' && !(action.time ? minutesOf(action.time) % 720 === hint.clock % 720 : (action.reminderOffsetMinutes != null || action.alert === 'notification') && !action.dateISO)) return null
-    const event = events.find(item => isLive(item) && item.date === today && minutesOf(item.time) !== null && same(item.title, title)), next = (hint.exact ? [minutesOf(hint.exact)] : [hint.clock % 720, hint.clock % 720 + 720]).find(half => half > now)
+    // «Recuérdame salir al yoga a las 18:30»: el yoga queda con sus avisos, y la salida es otra cosa.
+    const leaves = value => /^(?:salir|partir|irse)\b/.test(norm(value)), event = events.find(item => isLive(item) && item.date === today && minutesOf(item.time) !== null && same(item.title, title) && (leaves(item.title) || !leaves(title))), next = (hint.exact ? [minutesOf(hint.exact)] : [hint.clock % 720, hint.clock % 720 + 720]).find(half => half > now)
     if (!event || next === undefined) return null
     const at = minutesOf(event.time)
     if (next < at) return action.type === 'edit_event' && action.time ? null : asWarning(action, event, [at - next])

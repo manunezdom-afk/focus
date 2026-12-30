@@ -13,7 +13,7 @@ import { dayWords } from './pointedAt.js'
 import { lastsUntil } from './wholeDay.js'
 
 /** Sin tildes y en minúsculas, igual de largo que el original: se corta en el mismo lugar. */
-const flat = text => text.replace(/[^\x00-\x7f]|[A-Z\n\t]/g, letter => letter.normalize('NFD')[0].toLowerCase()[0].replace(/\s/, ' '))
+export const flat = text => text.replace(/[^\x00-\x7f]|[A-Z\n\t]/g, letter => letter.normalize('NFD')[0].toLowerCase()[0].replace(/\s/, ' '))
 const NUMBERS = { un: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, diez: 10, quince: 15, veinte: 20, treinta: 30, cuarenta: 40 }
 const amount = `(\\d{1,3}|${Object.keys(NUMBERS).join('|')}|media)`
 const DE = 'de(?:l| (?:la|los|las|el|mis?|es[ea]|nuestr[oa]))? ', THE = '(?:(?:el|la|los|las|mis?|es[ea]|nuestr[oa]) )?'
@@ -49,23 +49,23 @@ const SIGNS = [
 const HINT = /\b(?:antes|despues|luego|tras|previo|terminando|acabando|saliendo|volviendo|salida|hora|dia|dias|noche|tarde|manana|semana|tiempo|horario|momento)\b|\b(?:cuando|apenas|al|cuanto|vez que|hasta)\b.{1,12}\b(?:termin|acab|finaliz|sal|vol|vuelv|desocup|vay|ir(?:me|nos)|empez|empiec|empiez|comenz|comienc|comienz|part|inicio|falt|qued|lleg|regres)|\b(?:llegando|regresando|empezando|vuelta|regreso|hasta|entre)\b/
 
 const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '')
-const minutesOf = time => { const at = String(time || '').match(/^(\d{1,2}):(\d{2})\s*([ap])?/i); return at ? (at[3] ? Number(at[1]) % 12 + (/p/i.test(at[3]) ? 12 : 0) : Number(at[1])) * 60 + Number(at[2]) : null }
+export const minutesOf = time => { const at = String(time || '').match(/^(\d{1,2}):(\d{2})\s*([ap])?/i); return at ? (at[3] ? Number(at[1]) % 12 + (/p/i.test(at[3]) ? 12 : 0) : Number(at[1])) * 60 + Number(at[2]) : null }
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']
 const monday = date => addCivilDays(date, -((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7))
 const gap = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 864e5)
-const titleOf = item => item?.title || item?.label || ''
+export const titleOf = item => item?.title || item?.label || ''
 /** Cuándo empieza y cuándo termina. De madrugada, al día siguiente. */
-function spanOf(item) {
+export function spanOf(item) {
   const [from, until] = String(item.time || '').split(/\s+-\s+/), start = minutesOf(from), end = minutesOf(item.endTime || until)
   return { start, end: start === null || end === null || end === start ? null : end < start ? end + 1440 : end }
 }
 
-const SMALL = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'con', 'al', 'a', 'en', 'mi', 'mis', 'por', 'para', 'su'])
+export const SMALL = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'con', 'al', 'a', 'en', 'mi', 'mis', 'por', 'para', 'su'])
 // «Almorzar» y «almuerzo», «cenar» y «cena», «clases» y «clase».
 const root = word => word.replace(/ue/g, 'o').replace(/ie/g, 'e')
 const isLike = (a, b) => a === b || Math.min(a.length, b.length) >= 4 && [[a, b], [root(a), root(b)]].some(([one, two]) => one.startsWith(two.slice(0, Math.max(4, two.length - 2))) || two.startsWith(one.slice(0, Math.max(4, one.length - 2))))
 /** Cuántas letras de lo que sigue nombran a esa cosa: en «cena con pia y me avisas», las de «cena con pia». 0, si no la nombra. */
-function named(rest, title) {
+export function named(rest, title) {
   const own = flat(title.normalize('NFC')).match(/[a-z0-9]+/g) || []
   let end = 0, last = 0, tells = false
   for (const match of [...rest.matchAll(/[a-z0-9]+/g)].slice(0, 9)) {
@@ -87,17 +87,25 @@ function endAfter(start, clocks, lengths, heard) {
   if (!isLate && !isEarly) return start + ((clock - start % 720 + 720) % 720 || 720)
   return start + ((clock + (isLate && !(clock === 0 && /\bnoche\b/.test(heard)) ? 720 : 0) - start + 1440) % 1440)
 }
+/** «Me demoro una hora», «son como 40 minutos ahí»: cuánto, y nada más. */
+const ITS_LENGTH = /^(?:(?:que|porque|yo|creo que|supongo que|me|nos|se|va a|voy a|vamos a|deberia|puede) )*(?:dur[a-z]*|demor[a-z]*|tard[a-z]*|toma|son|es|sera|seran|estar|estare|estoy)(?: (?:de|como|unos|unas|un|una|uno|dos|tres|cuatro|media|casi|mas o menos|par|por|\d{1,3}|min(?:uto)?s?|horas?|hrs?|y|cuartos?|ahi|alla|adentro|creo|total|en total|mas|menos|aprox[a-z]*|quince|veinte|treinta|cuarenta|cincuenta|cinco|diez))+$/
 /** «El dentista dura una hora», «mañana salgo del trabajo a las 6», «la reunión es hasta las 5»: el término que dijo de algo que no lo tenía. */
 function endSaidOf(text, item, context) {
   const { start, end } = spanOf(item)
   if (start === null || end !== null) return null
-  for (const part of text.split(/[,;.]\s|\s(?:y|e|pero)\s(?!(?:media|cuarto)\b)/i)) {
+  const parts = text.split(/[,;.]\s|\s(?:y|e|pero)\s(?!(?:media|cuarto)\b)/i)
+  for (const [index, part] of parts.entries()) {
     const heard = flat(part), days = daysNamed(part, [], context.todayISO)
     // «Salgo de la casa a las 10 al dentista», «me demoro una hora al dentista»: eso es el camino.
-    if (days.length && !days.includes(item.date) || ![...heard.matchAll(/[a-z0-9]+/g)].some(match => !SMALL.has(match[0]) && named(heard.slice(match.index), titleOf(item)) > 0 && !/\b(?:al?|para|pa|hacia) (?:(?:el|la|los|las|mis?) )?$/.test(heard.slice(0, match.index)))) continue
-    const isAway = /\b(?:antes|despues|luego|cada|casa)\b|\b(?:en|dentro de|faltan?|quedan?) (?:un|una|\d)/.test(heard), lengths = !isAway && /\b(?:dur[a-z]*|demora|tarda|son|es|sera|por)\b/.test(heard) ? lengthsSaid(part) : [], clocks = isAway ? [] : new RegExp(`\\bhasta\\b|\\b(?:${CLOSE}|sal(?:go|e|imos|dre)|desocup[a-z]*)\\b`).test(heard) || clockRanges(part).length ? [...new Set([...clockRanges(part).map(range => range.to % 720), ...clockMentions(part)])].filter(clock => clock !== start % 720 && !clockRanges(part).some(range => range.from === clock)) : []
+    const heads = [...heard.matchAll(/[a-z0-9]+/g)].filter(match => !SMALL.has(match[0]) && named(heard.slice(match.index), titleOf(item)) > 0).map(match => heard.slice(0, match.index)).filter(head => !/\b(?:al?|para|pa|hacia) (?:(?:el|la|los|las|mis?) )?$/.test(head))
+    // «Avísame cuando termine el dentista, me demoro una hora»: de lo que se acaba de nombrar.
+    const beside = !heads.length && ITS_LENGTH.test(heard.trim().replace(/[.!]+$/, '')) && [parts[index - 1], parts[index + 1]].some(other => { const near = flat(other || ''); return new RegExp(`\\b(?:${CLOSE}|sal(?:g[a-z]*|ir))\\b`).test(near) && [...near.matchAll(/[a-z0-9]+/g)].some(match => !SMALL.has(match[0]) && named(near.slice(match.index), titleOf(item)) > 0) })
+    if (days.length && !days.includes(item.date) || !heads.length && !beside) continue
+    // «Me demoro una hora en el dentista», «el dentista me toma una hora»: eso dura.
+    const there = beside ? heard.match(/\b(?:(?:me|nos|uno|yo) )*(?:demor|tard)[a-z]*\b|\b(?:voy a )?(?:estar|estare|estoy)\b|\b(?:son|es|sera|seran|toma)\b/)?.[0] : heads.some(head => /\ben (?:(?:el|la|los|las|mis?) )?$/.test(head)) && heard.match(/\b(?:(?:me|nos|uno|yo) )*(?:(?:demor|tard)[a-z]*|(?:(?:voy|vamos|tengo que|hay que) (?:a )?)?(?:estar|estare|estaremos|estoy|estamos|pasar|paso))\b/)?.[0] || heard.match(/\b(?:me|nos) (?:toma|lleva|ocupa|quita)\b/)?.[0]
+    const isAway = /\b(?:antes|despues|luego|cada|casa)\b|\b(?:en|dentro de|faltan?|quedan?) (?:un|una|\d)/.test(heard), lengths = !isAway && (beside || there || /\b(?:dur[a-z]*|demora|tarda|son|es|sera|por)\b/.test(heard)) ? lengthsSaid(part) : [], clocks = isAway ? [] : new RegExp(`\\bhasta\\b|\\b(?:${CLOSE}|sal(?:go|e|imos|dre)|desocup[a-z]*)\\b`).test(heard) || clockRanges(part).length ? [...new Set([...clockRanges(part).map(range => range.to % 720), ...clockMentions(part)])].filter(clock => clock !== start % 720 && !clockRanges(part).some(range => range.from === clock)) : []
     const until = endAfter(start, clocks, lengths, heard)
-    if (until !== null && until - start <= 960) return { until, said: part.trim() }
+    if (until !== null && until - start <= 960) return { until, said: part.trim(), there: lengths.length ? there : null }
   }
   return null
 }
@@ -167,7 +175,7 @@ const LEAVE = '(?:salg|desocup)[a-z]*'
 const BARE = new RegExp(`(?<![a-z0-9])(?:${much}${nearly}(antes) (?:de )?que (?:(?:me|nos|se) )?(?:${CLOSE}|${LEAVE})|${much}${nearly}(?:(?:despues|luego) de que|cuando|apenas|en cuanto|una vez que|a la hora (?:en )?que) (?:(?:me|nos|se|ya) )*(?:${CLOSE}|${LEAVE})|(?:al (?:terminar|acabar|finalizar|salir|desocuparme)|a la salida))(?=\\s*(?:$|[,.;!?)]|(?:y|e|pero|por favor|porfa|tambien|(?:me )?(?:recuerd|acuerd|avis|pon|anot|agend|tengo|voy)[a-z]*)\\b))`, 'g')
 /** «El dentista termina a las 12, recuérdame llamar a Leo después», «media hora después». */
 const LATER = new RegExp(`(?<![a-z0-9])${much}(?:despues|luego)(?=\\s*(?:$|[,.;!?)]))`, 'g')
-const SAYS_NOTICE = /\b(?:avis|recuerd|acuerd|recordator|notific|alarma|alerta|despiert|suen|sonar)/
+export const SAYS_NOTICE = /\b(?:avis|recuerd|acuerd|recordator|notific|alarma|alerta|despiert|suen|sonar)/
 /**
  * «Avísame 10 minutos antes de que termine la natación». La IA se lo pone a la natación, y ese aviso suena antes de que empiece, o cuenta los
  * 10 minutos desde el inicio. Es un recordatorio aparte, 10 minutos antes del término. Si en la misma acción venía algo más («dura hasta las 7,
@@ -182,7 +190,7 @@ function endNotice(action, index, { signsOf, texts, plain, idOf, isSelf, clock, 
     if (!isEnd) continue
     // «Agenda pilates por una hora y avísame 10 minutos antes de que termine»: el aviso venía en la misma actividad nueva.
     const isOwn = item => isMark ? item.id === idOf(action) : item.id === `plan:${index}` && hasNotice && action.durationMinutes > 0
-    const found = sign.items.filter(item => spanOf(item).end !== null && item.date >= context.todayISO && (isOwn(item) || isNew && item.id !== `plan:${index}` && (!action.dateISO || action.dateISO === item.date || action.dateISO === addCivilDays(item.date, 1))))
+    const found = sign.items.filter(item => spanOf(item).end !== null && item.date >= context.todayISO && (isOwn(item) || isNew && item.id !== `plan:${index}` && (!action.dateISO || action.dateISO === item.date || action.dateISO === addCivilDays(item.date, 1) || tellsItEnds(action.title, item) && !daysNamed(texts[0], [], context.todayISO).includes(action.dateISO))))
     const item = (found.some(isOwn) ? found.filter(isOwn) : isMark ? [] : found).sort((left, right) => left.date.localeCompare(right.date))[0]
     if (!item) continue
     const { start, end } = spanOf(item), time = minutesOf(action.time), own = isOwn(item), isIts = own || namesEnd(action.title, item), late = time !== null && end > 1440 && time < start ? 1440 : 0
@@ -202,18 +210,26 @@ function endNotice(action, index, { signsOf, texts, plain, idOf, isSelf, clock, 
 
 /** Los pedidos de un mensaje: «anota comprar leche» · «avísame cuando termine el dentista». */
 const partsOf = text => text.split(/(?:\s*[,;.]\s*(?:y |e )?|\s+(?:y|e)\s+)(?:tambi[eé]n\s+)?(?=(?:an[oó]ta|ag[eé]nda|agr[eé]ga|gu[aá]rda|cr[eé]a|pon|m[uú]eve|p[aá]sa|c[aá]mbia|b[oó]rra|elim[ií]na|qu[ií]ta|canc[eé]la|m[aá]rca|av[ií]s|recu[eé]rd|acu[eé]rd)[a-z]*\b)/iu)
+/** «Avísame cuando termine el dentista», y de eso nada más: lo que se pide es ese aviso. */
+const isBare = (text, sign) => {
+  const phrase = flat(text).slice(sign.at, sign.end), parts = partsOf(text), at = parts.findIndex(part => flat(part).includes(phrase))
+  if (at < 0) return false
+  const own = flat(SAYS_NOTICE.test(flat(parts[at])) ? parts[at] : parts.slice(at, at + 2).join(' ')).replace(phrase, ' ').split(/[,.;]+/).map(piece => piece.trim())
+  return ONLY_NOTICE.test(own.filter(piece => !ITS_LENGTH.test(piece)).join(' ').replace(/\s+/g, ' ').trim())
+}
 // «No me avises cuando termine», «avísame todos los días cuando salga del trabajo»: no se arregla con preguntar una hora.
-const NOT_THIS = /\b(?:no|ya no|deja de|sin) (?:(?:me|nos|quiero que|hace falta que|necesito que) )*(?:avis|recuerd|acuerd|notific|alert)|\b(?:todos los|todas las|cada|siempre|diari[oa]|los (?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?))\b/
+export const NOT_THIS = /\b(?:no|ya no|deja de|sin) (?:(?:me|nos|quiero que|hace falta que|necesito que) )*(?:avis|recuerd|acuerd|notific|alert)|\b(?:todos los|todas las|cada|siempre|diari[oa]|los (?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?))\b/
 const tellsEnd = phrase => new RegExp(`\\b(?:${CLOSE}|sal(?:g[a-z]*|ir|iendo|ida))\\b`).test(phrase)
+export const hasNotice = action => action?.reminderOffsetMinutes != null || !!action?.alert && action.alert !== 'none'
 /** ¿Trae algo distinto de lo que ya estaba? La IA repite el día, la hora y el nombre. */
-const changes = (action, item) => !!action.dateISO && action.dateISO !== item.date || !!action.time && minutesOf(action.time) !== spanOf(item).start || !!action.title && flat(action.title).trim() !== flat(titleOf(item)).trim() && !namesEnd(action.title, item) || !!action.place
+export const changes = (action, item) => !!action.dateISO && action.dateISO !== item.date || !!action.time && minutesOf(action.time) !== spanOf(item).start || !!action.title && flat(action.title).trim() !== flat(titleOf(item)).trim() && !namesEnd(action.title, item) || !!action.place
 /**
  * «Avísame cuando termine el dentista», «cuando salga del trabajo recuérdame comprar pan», y de eso solo se sabe a qué hora empieza. La IA ponía el
  * aviso a la hora en que empieza, o se la inventaba. Devuelve de qué falta saber el término y cuáles acciones esperan esa hora; `null`, si ya se
  * sabe, si lo dijo, o si la IA eligió una hora posible para otra cosa.
  */
 export function unknownEnd({ message, actions = [], history = [], items = [], context }) {
-  if (typeof message !== 'string' || !actions.length || !context?.todayISO || !SAYS_NOTICE.test(flat(message)) || NOT_THIS.test(flat(message))) return null
+  if (typeof message !== 'string' || !context?.todayISO || !SAYS_NOTICE.test(flat(message)) || NOT_THIS.test(flat(message))) return null
   const plain = text => spelledTimes(String(text || '').normalize('NFC')), text = plain(message), idOf = action => action?.targetEventId || action?.targetTaskId
   const made = actions.flatMap((action, index) => /^create_event$/.test(action?.type || '') && isDate(action.dateISO) && action.time && action.title ? [{ id: `plan:${index}`, title: action.title, date: action.dateISO, time: action.time, endTime: null, isLong: action.durationMinutes > 0 }] : [])
   const live = items.filter(item => item?.id && titleOf(item) && isDate(item.date) && item.date >= context.todayISO && !item.cancelled && !item.done && !item.completed)
@@ -235,7 +251,7 @@ export function unknownEnd({ message, actions = [], history = [], items = [], co
     if (history.filter(turn => turn?.role === 'user').slice(-3).some(turn => { const said = plain(turn.content), other = flat(said); return named(other.slice(Math.max(0, other.search(new RegExp(`\\b${(flat(titleOf(item)).match(/[a-z0-9]{4,}/) || ['\\n'])[0]}`)))), titleOf(item)) > 0 && (lengthsSaid(said).length > 0 || clockMentions(said).length > 1 || new RegExp(`\\bhasta\\b|\\b${CLOSE}`).test(other)) })) continue
     // «Anota comprar leche y avísame cuando termine el dentista»: la leche no espera nada.
     const parts = partsOf(text), at = parts.findIndex(part => flat(part).includes(phrase)), own1 = at < 0 ? text : SAYS_NOTICE.test(flat(parts[at])) ? parts[at] : parts.slice(at, at + 2).join(' '), heard = flat(own1).match(/[a-z0-9]{3,}/g) || [], isIn = title => { const words = (flat(String(title || '').normalize('NFC')).match(/[a-z0-9]{3,}/g) || []).filter(word => !SMALL.has(word)); return !words.length || words.some(word => heard.some(other => isLike(other, word))) }
-    const { start } = spanOf(item), hasNotice = action => action?.reminderOffsetMinutes != null || !!action?.alert && action.alert !== 'none', waits = action => {
+    const { start } = spanOf(item), waits = action => {
       const time = minutesOf(action?.time)
       // «Muévelo a las 10 y avísame cuando termine»: lo que cambia queda.
       if (idOf(action) === item.id) return /^edit_/.test(action.type) && hasNotice(action) && !changes(action, item)
@@ -246,18 +262,18 @@ export function unknownEnd({ message, actions = [], history = [], items = [], co
     const waiting = actions.flatMap((action, index) => `plan:${index}` !== item.id && waits(action) ? [index] : [])
     // «Agenda pilates mañana a las 5 y avísame cuando termine»: el aviso venía en la misma actividad, nueva o cambiada.
     const own = actions.findIndex((action, index) => hasNotice(action) && (isNew ? `plan:${index}` === item.id : idOf(action) === item.id && /^edit_/.test(action.type) && changes(action, item)))
-    if (waiting.length || own >= 0) return { title: titleOf(item), waiting, own, phrase: text.slice(sign.at, sign.end) }
+    if (waiting.length || own >= 0 || !actions.length && isBare(text, sign)) return { title: titleOf(item), waiting, own, phrase: text.slice(sign.at, sign.end) }
   }
   return null
 }
 
-const BLANK = { subtitle: null, dateText: '', dateISO: null, time: null, durationMinutes: 0, category: 'otro', reminderOffsetMinutes: null, linkedToPreviousEvent: false, confidence: 'high', targetEventId: null, targetTaskId: null, done: null, priority: null, memoryKey: null, memoryValue: null, memoryCategory: null }
-const clockText = minutes => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+export const BLANK = { subtitle: null, dateText: '', dateISO: null, time: null, durationMinutes: 0, category: 'otro', reminderOffsetMinutes: null, linkedToPreviousEvent: false, confidence: 'high', targetEventId: null, targetTaskId: null, done: null, priority: null, memoryKey: null, memoryValue: null, memoryCategory: null }
+export const clockText = minutes => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 /** «Ponme un aviso», «avísame», «quiero que me avises»: pide el aviso, y no dice de qué más. */
 const NOTICE_VERB = /\b(?:(?:pon(?:me|er|ga|le)?|deja(?:me|le)?|crea(?:me)?|quiero|necesito) )?(?:(?:un|una|el|la) )?(?:avis|recuerd|recuerd|acuerd|recordator|notif|alarma|alerta|despiert)/
 const ONLY_NOTICE = /^(?:(?:y|e|ok|oye|hola|porfa|por favor|quiero|necesito|puedes|me|que|tambien|para|pa|un|una|el|la|con)[ ,]+)*(?:(?:pon|deja|crea|agenda|agrega|manda)[a-z]* (?:un |una |el |la )?)?(?:avis|recuerd|acuerd|recordator|notific|alarma|alerta|despiert|suen|sonar)[a-z]*(?:[ ,]+(?:para|pa|por favor|porfa|gracias))*[ .,!?]*$/
 /** «Como a las 12, creo», «dura una hora», «de 11 a 12», «en media hora»: la hora y nada más. «Muévelo a las 10» es otra cosa. */
-const ONLY_END = /^(?:(?:\d{1,4}(?:[:.]\d{2})?|a|al|de|del|desde|hasta|en|dentro|el|la|las|lo|los|y|por|para|como|tipo|creo|supongo|quizas?|que|es|son|seria|sera|mas|menos|o|cerca|casi|ahi|aprox[a-z]*|unos|unas|un|una|uno|par|media|medio|cuartos?|tres|dos|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|treinta|cuarenta|cincuenta|horas?|hrs?|hs|h|min|mins|minutos?|punto|am|pm|m|p|manana|tarde|noche|madrugada|mediodia|medianoche|dia|hoy|dur[a-z]*|demor[a-z]*|qued[a-z]*|falt[a-z]*|termin[a-z]*|acab[a-z]*|finaliz[a-z]*|cierr[a-z]*|sal(?:go|e|es|en|imos|dria)|m+h*|eh+|ah+|ok|ya|dale|bueno|si|se|me|va|ser|gracias|porfa|favor)[^a-z0-9]*)+$/
+export const ONLY_END = /^(?:(?:\d{1,4}(?:[:.]\d{2})?|a|al|de|del|desde|hasta|en|dentro|el|la|las|lo|los|y|por|para|como|tipo|creo|supongo|quizas?|que|es|son|seria|sera|mas|menos|o|cerca|casi|ahi|aprox[a-z]*|unos|unas|un|una|uno|par|media|medio|cuartos?|tres|dos|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|treinta|cuarenta|cincuenta|horas?|hrs?|hs|h|min|mins|minutos?|punto|am|pm|m|p|manana|tarde|noche|madrugada|mediodia|medianoche|dia|hoy|dur[a-z]*|demor[a-z]*|qued[a-z]*|falt[a-z]*|termin[a-z]*|acab[a-z]*|finaliz[a-z]*|cierr[a-z]*|sal(?:go|e|es|en|imos|dria)|m+h*|eh+|ah+|ok|ya|dale|bueno|si|se|me|va|ser|gracias|porfa|favor)[^a-z0-9]*)+$/
 const EARLY = new RegExp(`^(.*?)[ ,.;]+(?:(?:y|pero|e) )?(?:(?:me )?(?:avis|recuerd|acuerd)[a-z]* )?(?:como )?${some}antes[ .!]*$`)
 /** Donde empieza otro pedido, en lo que dijo. */
 const OTHER_ASK = /(?:\s*[,;.]\s*(?:y |e )?|\s+(?:y|e)\s+)(?:tambien\s+)?(?=(?:an[oó]ta|ag[eé]nda|agr[eé]ga|gu[aá]rda|cr[eé]a|pon|m[uú]eve|p[aá]sa|c[aá]mbia|b[oó]rra|elim[ií]na|qu[ií]ta|canc[eé]la|m[aá]rca|desc[aá]rta)[a-z]*\b)/iu
@@ -307,7 +323,7 @@ export function endAnswered({ message, asked, request, actions = [], items = [],
  * muestra antes de guardarlo. `null`: no hay nada de eso, o lo que trajo la IA es otra cosa.
  */
 export function fromOther({ message, actions = [], history = [], items = [], context }) {
-  if (typeof message !== 'string' || !actions.length || !context?.todayISO) return null
+  if (typeof message !== 'string' || !actions.length && !SAYS_NOTICE.test(flat(message)) || !context?.todayISO) return null
   const plain = text => spelledTimes(String(text || '').normalize('NFC'))
   const texts = [message, ...history.filter(item => item?.role === 'user').slice(-3).map(item => item.content), ...actions.map(action => action?.sourceText)].filter(text => typeof text === 'string').map(plain)
   if (!texts.some(text => HINT.test(flat(text)))) return null
@@ -316,7 +332,7 @@ export function fromOther({ message, actions = [], history = [], items = [], con
   // Lo que se mueve o se crea en el mismo mensaje también sirve de referencia, donde queda.
   const moved = item => { const other = actions.find(action => /^edit_/.test(action?.type || '') && idOf(action) === item.id && (action.dateISO || action.time || action.durationMinutes > 0)), was = spanOf(item), from = minutesOf(other?.time) ?? was.start, lasts = other?.durationMinutes > 0 ? other.durationMinutes : was.end === null ? 0 : was.end - was.start
     const told = !other && item.date >= context.todayISO ? endSaidOf(texts[0], item, context) : null
-    return told ? { ...item, endTime: clock(told.until % 1440), isSaid: told.said } : !other ? item : { ...item, date: other.dateISO || item.date, ...(from === null ? {} : { time: clock(from), endTime: lasts > 0 ? clock(from + lasts) : null }) } }
+    return told ? { ...item, endTime: clock(told.until % 1440), isSaid: told.said, there: told.there } : !other ? item : { ...item, date: other.dateISO || item.date, ...(from === null ? {} : { time: clock(from), endTime: lasts > 0 ? clock(from + lasts) : null }) } }
   const made = actions.map((action, index) => /^create_/.test(action?.type || '') && isDate(action.dateISO) && action.title ? { id: `plan:${index}`, title: action.title, date: action.dateISO, time: action.time, endTime: action.time && action.durationMinutes ? clock(minutesOf(action.time) + action.durationMinutes) : null } : null).filter(Boolean)
   const anchors = [...items.filter(item => item?.id && titleOf(item) && isDate(item.date) && !item.cancelled).map(moved), ...made]
   const isSelf = (anchor, action, index) => namesStart(action.title, anchor) || anchor.id === idOf(action) || anchor.id === `plan:${index}` || /^create_/.test(action.type) && flat(titleOf(anchor)).trim() === flat(String(action.title || '')).trim()
@@ -348,6 +364,16 @@ export function fromOther({ message, actions = [], history = [], items = [], con
     return read?.action || action
   })
   extra.forEach(action => { ends.add(actions.length); actions.push(action) })
+  // «El dentista dura una hora, avísame cuando termine», y la IA trae solo cuánto dura: el aviso se perdía sin decirlo.
+  for (const sign of NOT_THIS.test(flat(texts[0])) || !SAYS_NOTICE.test(flat(texts[0])) ? [] : signsOf(texts[0])) {
+    if (!(sign.kind === 'ending' || sign.kind === 'within' || sign.kind === 'after' && tellsEnd(flat(texts[0]).slice(sign.at, sign.end))) || !isBare(texts[0], sign)) continue
+    const days = daysNamed(texts[0], [], context.todayISO), live = sign.items.filter(item => spanOf(item).end !== null && item.date >= context.todayISO).map(item => { const { end } = spanOf(item), at = sign.kind === 'after' ? end + sign.off : sign.kind === 'within' ? end - 10 : end - sign.off; return { item, dateISO: addCivilDays(item.date, Math.floor(at / 1440)), time: clock(at % 1440) } }).filter(({ dateISO, time }) => dateISO > context.todayISO || dateISO === context.todayISO && minutesOf(time) > (minutesOf(context.currentTime24) ?? 0))
+    const [due] = [live.filter(({ item }) => days.includes(item.date)), live].find(list => list.length)?.sort((left, right) => left.dateISO.localeCompare(right.dateISO) || left.time.localeCompare(right.time)) || []
+    if (!due || actions.some(action => /^create_/.test(action?.type || '') && action.dateISO === due.dateISO && action.time === due.time)) continue
+    // Un «Aviso» a secas, a otra hora, es ese mismo.
+    const name = titleOf(due.item), vague = actions.findIndex((action, index) => action?.type === 'create_reminder' && !ends.has(index) && (flat(String(action.title || '').normalize('NFC')).match(/[a-z0-9]{3,}/g) || []).every(word => SMALL.has(word) || /^(?:termin|acab|finaliz|fin$|avis|alarma|record|hora$)/.test(word))), at = vague < 0 ? actions.length : vague
+    ends.add(at); actions[at] = { ...BLANK, ...(vague < 0 ? {} : { alert: actions[at].alert ?? null }), type: 'create_reminder', title: `Termina ${name[0].toLowerCase()}${name.slice(1)}`.slice(0, 120), dateISO: due.dateISO, time: due.time, sourceText: message.slice(0, 200) }
+  }
   let doubts = false
   for (const text of new Set(texts)) for (const sign of signsOf(text)) {
     const phrase = flat(text).slice(sign.at, sign.end), part = `${text.slice(0, sign.at)} ${text.slice(sign.end)}`
@@ -379,6 +405,7 @@ export function fromOther({ message, actions = [], history = [], items = [], con
     const isTold = action => sign.kind === 'week' && new RegExp(`\\b${WEEKDAYS[new Date(`${action.dateISO}T12:00:00Z`).getUTCDay()]}\\b`).test(flat(part))
     for (const { index, date, isOff, action } of list) { if (date) dates.set(index, date); doubts ||= !!isOff && !isTold(action) }
   }
+  for (const { there } of saidEnds.values()) if (there) written.set(there, 'dura')
   if (!written.size && !dates.size) return null
   const change = text => {
     if (typeof text !== 'string') return text
@@ -386,6 +413,6 @@ export function fromOther({ message, actions = [], history = [], items = [], con
     for (const [phrase, words] of written) { const at = flat(value).indexOf(phrase); if (at >= 0) value = `${value.slice(0, at)}${words}${value.slice(at + phrase.length)}` }
     return value
   }
-  const known = [...saidEnds.values()].map(item => ({ ...BLANK, type: 'edit_event', title: titleOf(item), targetEventId: item.id, durationMinutes: spanOf(item).end - spanOf(item).start, sourceText: item.isSaid }))
+  const known = [...saidEnds.values()].map(item => ({ ...BLANK, type: 'edit_event', title: titleOf(item), targetEventId: item.id, durationMinutes: spanOf(item).end - spanOf(item).start, sourceText: item.there ? change(item.isSaid) : item.isSaid }))
   return { change, doubts, actions: [...known, ...actions].map((action, place) => ({ action, index: place - known.length })).map(({ action, index }) => ({ ...action, ...(dates.has(index) ? { dateISO: dates.get(index) } : {}), ...(typeof action?.sourceText === 'string' ? { sourceText: change(action.sourceText) } : {}) })) }
 }
