@@ -139,8 +139,9 @@ jobs:
               -parallel-testing-enabled NO -testLanguage es -testRegion CL "${elegidas[@]}" test-without-building 2>&1 | tee pasos.txt \
               | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|BARRA|Executed|TEST EXECUTE|identifier: '"
           }
-          # El simulador no llegó a arrancar las pruebas: no corrió ninguna (visto en iOS 26.2, 26-12-2026).
-          sin_empezar() { grep -q "failed to initialize for UI testing" pasos.txt && ! grep -q "^Test Case" pasos.txt; }
+          # El simulador no llegó a arrancar las pruebas: no corrió ninguna (visto en iOS 26.2, 26-12-2026). Si no respondió ni la
+          # pantalla de inicio, Xcode termina diciendo «SUCCEEDED» con cero pruebas (iOS 17.5, 30-12-2026): eso no es pasar.
+          sin_empezar() { ! grep -q "^Test Case" pasos.txt && grep -qE "failed to initialize for UI testing|Executed 0 tests" pasos.txt; }
           # Falló por algo que no es de Focus: este Mac no alcanzó a abrirla, o se cayó la pieza que
           # Xcode mete en la app para probarla (visto en iOS 17.5, 23-12-2026). En un iPhone no existe.
           ajeno() {
@@ -160,12 +161,12 @@ jobs:
             [ "$VECES" = 1 ] || echo "VEZ $vez de $VECES"
             # Recién instalada, el iPhone vuelve a preguntar los permisos.
             [ "$vez" = 1 ] || { xcrun simctl bootstatus "$UDID" -b > /dev/null; xcrun simctl uninstall "$UDID" me.usefocus.app; }
-            probar resultado.xcresult $PRUEBAS && continue
+            probar resultado.xcresult $PRUEBAS && ! sin_empezar && continue
             ajeno || exit 1
             if sin_empezar; then
               echo "EL SIMULADOR NO ARRANCÓ: se reinicia y se prueba de nuevo"
               xcrun simctl shutdown "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
-              probar resultado.xcresult $PRUEBAS && continue
+              probar resultado.xcresult $PRUEBAS && ! sin_empezar && continue
               ajeno && ! sin_empezar || exit 1
             fi
             [ "$VECES" = 1 ] || continue
