@@ -17,6 +17,7 @@ struct CaptureDock: View {
     @EnvironmentObject private var toast: ToastManager
     @EnvironmentObject private var bar: CaptureBar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     let tab: MainTab
     /// «tasks» o «agenda».
     let surface: String
@@ -36,6 +37,9 @@ struct CaptureDock: View {
     private var needsAttention: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil || store.novaAccountGateText != nil
     }
+
+    /// Cuenta que algo quedó guardado: se va solo, así que no lleva equis.
+    private var isPassing: Bool { !needsAttention && store.homeReply.map(store.isPassing) == true }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -58,16 +62,21 @@ struct CaptureDock: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: showsAnswer)
     }
 
+    /// Lo más alto que puede ser la respuesta: deja ver la pestaña.
+    private var limit: CGFloat { writing ? 140 : max(200, height * 0.5) }
+
     private var answer: some View {
         ScrollView {
             NovaFeedbackView(showLatestReply: true, tab: tab)
                 .overlay(alignment: .topTrailing) {
-                    if !needsAttention, let reply = store.homeReply { closeButton(reply.id) }
+                    if !needsAttention, !isPassing || voiceOver || PassingNotice.stays, let reply = store.homeReply { closeButton(reply.id) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { answerHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(answerHeight, writing ? 140 : max(200, height * 0.5)))
+        // Se va hacia el lado hasta salir de la pantalla: cortado en el borde de la barra parecía meterse detrás de algo.
+        .scrollClipDisabled(isPassing && answerHeight <= limit)
+        .frame(height: min(answerHeight, limit))
     }
 
     private func closeButton(_ id: UUID) -> some View {

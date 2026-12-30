@@ -164,23 +164,78 @@ struct Toast: Identifiable, Equatable {
     }
 }
 
+/// Un aviso que ya se leyó se va deslizándose hacia el lado (pedido del dueño, 30-12-2026). Con Reducir movimiento se desvanece.
+struct SlidesAway: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isLeaving: Bool
+
+    /// Lo que tarda en salir de la pantalla.
+    static let time = 0.42
+
+    func body(content: Content) -> some View {
+        let slides = isLeaving && !reduceMotion
+        content
+            .visualEffect { card, proxy in card.offset(x: slides ? proxy.size.width + 60 : 0) }
+            .opacity(isLeaving ? (reduceMotion ? 0 : 0.3) : 1)
+            .animation(reduceMotion ? .easeOut(duration: 0.2) : .easeIn(duration: Self.time), value: isLeaving)
+    }
+}
+
+/// Lo que se lee de una mirada: se queda un par de segundos y se va solo. El tiempo corre mientras está a la vista, así que
+/// a quien cambió de pestaña, o tiene encima un permiso del iPhone, lo espera.
+struct PassingNotice: ViewModifier {
+    let seconds: Double
+    let isInSight: Bool
+    let onGone: () -> Void
+    @State private var isLeaving = false
+
+    #if DEBUG
+    /// `--notices-stay` y `--notice-seconds=8`: las pruebas que miran el aviso con calma.
+    static let stays = CommandLine.arguments.contains("--notices-stay")
+    private static let asked = CommandLine.arguments.first { $0.hasPrefix("--notice-seconds=") }?.split(separator: "=").last.flatMap { Double($0) }
+    #else
+    static let stays = false
+    private static let asked: Double? = nil
+    #endif
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(SlidesAway(isLeaving: isLeaving))
+            .task(id: isInSight) {
+                guard isInSight, !Self.stays else { return }
+                if !isLeaving {
+                    guard (try? await Task.sleep(for: .seconds(Self.asked ?? seconds))) != nil else { return }
+                    isLeaving = true
+                }
+                guard (try? await Task.sleep(for: .seconds(SlidesAway.time))) != nil else { return }
+                onGone()
+            }
+    }
+}
+
 @MainActor
 final class ToastManager: ObservableObject {
     @Published var current: Toast?
+    /// El de ahora ya se leyó y va saliendo.
+    @Published private(set) var isLeaving = false
 
     /// Muestra un toast el tiempo que toma leerlo: uno de dos frases se iba a la mitad. Si ya hay uno, lo reemplaza.
     func show(_ toast: Toast) {
         let duration = max(2.4, 1.2 + Double(toast.message.count) * 0.055)
         current = toast
+        isLeaving = false
         // Dura un par de segundos: con VoiceOver no se alcanzaba a encontrar.
         UIAccessibility.post(notification: .announcement, argument: toast.message)
         HapticManager.shared.tick()
         let id = toast.id
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
-            await MainActor.run {
-                if self?.current?.id == id { self?.current = nil }
-            }
+            guard let self, self.current?.id == id else { return }
+            self.isLeaving = true
+            try? await Task.sleep(for: .seconds(SlidesAway.time))
+            guard self.current?.id == id else { return }
+            self.current = nil
+            self.isLeaving = false
         }
     }
 

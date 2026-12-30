@@ -3789,6 +3789,92 @@ extension NovaExecutionTests {
         XCTAssertEqual(store.alertingEvents.count, 2)
     }
 
+    /// El aviso de lo guardado dice qué hizo Focus (pedido del dueño, 30-12-2026).
+    func testTheNoticeSaysWhatFocusDid() throws {
+        AlarmService.testAccess = .authorized
+        defer { AlarmService.testAccess = nil }
+        let store = store()
+        store.settings.novaMemoryEnabled = true
+        defer { NovaMemoryStore.shared.clearAll() }
+        func task(_ title: String) -> BackendAction { .addTask(BackendTaskCreate(label: title, priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil)) }
+        func said(_ actions: [BackendAction], line: UInt = #line) -> String? {
+            store.receiveNovaResult(response(actions, requestID: UUID().uuidString), userText: "hazlo")
+            // Quitar algo se confirma antes.
+            if store.novaPendingProposal != nil { store.confirmNovaProposal() }
+            XCTAssertTrue(store.novaMessages.last?.isBrief == true, store.novaMessages.last?.content ?? "", line: line)
+            return store.novaMessages.last?.savedTitle
+        }
+        func id(_ title: String) throws -> String {
+            try XCTUnwrap(store.events.first { $0.title == title }?.id ?? store.tasks.first { $0.title == title }?.id, title).uuidString
+        }
+        XCTAssertEqual(said([soon("Dentista", in: 300)]), "Focus te lo agendó")
+        XCTAssertEqual(said([soon("Yoga", in: 400), soon("Cena", in: 500)]), "Focus te agendó 2 cosas")
+        XCTAssertEqual(said([task("Comprar pan")]), "Focus te lo anotó")
+        XCTAssertEqual(said([task("Regar"), task("Barrer"), task("Lavar")]), "Focus te anotó 3 tareas")
+        XCTAssertEqual(said([soon("Ensayo", in: 600), task("Llevar las partituras")]), "Focus te guardó 2 cosas")
+        XCTAssertEqual(said([soon("Tomar agua", in: 200, icon: "alarm")]), "Focus te lo va a recordar")
+        XCTAssertEqual(said([soon("Despertar", in: 700, icon: "alarm", offsets: [0], alarm: true)]), "Focus te puso la alarma")
+        XCTAssertEqual(said([.saveMemory(key: "bebida", value: "Prefiere el té", category: "preference")]), "Focus lo va a recordar")
+        XCTAssertEqual(said([.editEvent(id: try id("Dentista"), updates: BackendEventUpdates(title: "Dentista de Leo", timeString: nil, endTimeString: nil, dateString: nil,
+            location: nil, reminderOffsets: nil, reminderNotes: nil))]), "Focus te lo cambió")
+        XCTAssertEqual(said([.completeTask(id: try id("Comprar pan"), done: true)]), "Focus lo marcó como hecho")
+        XCTAssertEqual(said([.deleteEvent(id: try id("Cena"))]), "Focus te lo quitó")
+        XCTAssertEqual(said([.deleteEvent(id: try id("Yoga")), task("Llamar a Ana")]), "Focus hizo 2 cambios")
+        // Un recibo de antes de esta build no trae qué hizo.
+        XCTAssertEqual(NovaMessage(role: .nova, content: "", actionLabels: ["Yoga"]).savedTitle, "Guardado en Focus")
+    }
+
+    /// Se va solo si no trae nada más que leer: lo que quedó fuera o lo que no va a sonar se queda en la pantalla.
+    func testWhatHasToBeReadStaysOnScreen() throws {
+        AlarmService.testAccess = .authorized
+        defer { AlarmService.testAccess = nil }
+        let store = store()
+        func answer(_ actions: [BackendAction]) throws -> NovaMessage {
+            store.receiveNovaResult(response(actions, requestID: UUID().uuidString), userText: "hazlo")
+            return try XCTUnwrap(store.novaMessages.last)
+        }
+        let saved = try answer([soon("Dentista", in: 300)])
+        XCTAssertEqual(saved.receiptNotes, "Te aviso 10 minutos antes y a la hora.")
+        XCTAssertTrue(store.isPassing(saved))
+        // Lo segundo ya estaba: se guardó una sola y se dice cuál no.
+        let partly = try answer([soon("Yoga", in: 400), soon("Dentista", in: 300)])
+        XCTAssertEqual(partly.actionLabels.count, 1)
+        XCTAssertTrue(partly.receiptNotes?.contains("no lo repetí") == true, partly.content)
+        XCTAssertFalse(store.isPassing(partly))
+        // Una respuesta sin nada guardado se lee con calma.
+        store.appendNovaReply("El dentista es a las 10.")
+        XCTAssertFalse(store.isPassing(try XCTUnwrap(store.novaMessages.last)))
+
+        // Sin permiso de notificaciones, lo que pidió que le recordaran se queda y no promete nada en el título. Lo demás ya lo
+        // cuenta la barra de arriba cada vez.
+        AlarmService.testAccess = .denied
+        store.testNotificationsDenied = true
+        let meeting = try answer([soon("Reunión", in: 800)])
+        XCTAssertEqual(meeting.savedTitle, "Focus te lo agendó")
+        XCTAssertTrue(store.isPassing(meeting))
+        for action in [soon("Sacar la ropa", in: 100, icon: "alarm"), soon("Despertar", in: 900, icon: "alarm", offsets: [0], alarm: true), soon("Clase", in: 950, offsets: [30, 0])] {
+            let unheard = try answer([action])
+            XCTAssertEqual(unheard.savedTitle, "Focus te lo agendó")
+            XCTAssertFalse(store.isPassing(unheard), unheard.content)
+        }
+    }
+
+    /// El aviso deja la pantalla y no vuelve; lo que dijo sigue en la conversación.
+    func testTheNoticeGoesAwayAndStaysInTheConversation() throws {
+        let store = store()
+        store.receiveNovaResult(response([soon("Dentista", in: 300)], requestID: UUID().uuidString), userText: "dentista en 5 horas")
+        let notice = try XCTUnwrap(store.homeReply)
+        store.setHomeReplyReading(notice.id, reading: true)
+        store.retireNotice(UUID())
+        XCTAssertEqual(store.homeReply?.id, notice.id, "Otro aviso que se va no se lleva este")
+        store.retireNotice(notice.id)
+        XCTAssertNil(store.homeReply)
+        store.refreshHomeReply()
+        XCTAssertNil(store.homeReply)
+        XCTAssertEqual(store.novaMessages.last?.id, notice.id)
+        XCTAssertEqual(store.events.map(\.title), ["Dentista"])
+    }
+
     /// Sin permiso de notificaciones no llega nada, y Focus no puede prometerlo.
     func testWithoutPermissionToNotifyFocusDoesNotPromiseAnAlert() {
         defer { AlarmService.testAccess = nil }
@@ -3873,6 +3959,8 @@ extension NovaExecutionTests {
         try await settle()
         XCTAssertEqual(store.novaMessages.last?.receiptNotes, "Te llegará una notificación. Para que suene como alarma, permite las alarmas de Focus en Ajustes del iPhone.")
         XCTAssertEqual(store.novaMessages.count, 1, "No escribe otro mensaje para decir lo mismo")
+        XCTAssertEqual(store.novaMessages.last?.savedTitle, "Focus te lo agendó", "El título tampoco promete la alarma")
+        XCTAssertEqual(store.novaMessages.last?.isBrief, false, "Hay que alcanzar a leerlo")
         store.events = []
         store.bootstrapLocalNotifications()
         try await settle()

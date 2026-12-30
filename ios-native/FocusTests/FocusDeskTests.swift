@@ -321,4 +321,29 @@ final class FocusDeskTests: XCTestCase {
         nav.openNova()
         XCTAssertTrue(nav.conversing, "«Ver la conversación» y los avisos llegan directo a ella")
     }
+
+    /// Quien vuelve a Agenda la encuentra en hoy (pedido del dueño, 30-12-2026), salvo que la lleven a un día.
+    func testLeavingAgendaSendsItBackToToday() {
+        for tab in [MainTab.miDia, .tareas, .nova] {
+            let nav = NavigationCoordinator()
+            nav.selectedTab = .calendario
+            XCTAssertNil(nav.agendaReturn, "Llegar no la mueve")
+            nav.selectedTab = tab
+            XCTAssertEqual(nav.agendaReturn, .left)
+        }
+        let nav = NavigationCoordinator()
+        nav.selectedTab = .calendario
+        nav.selectedTab = .calendario
+        XCTAssertEqual(nav.agendaReturn, .tapped, "Tocar la pestaña abierta también vuelve a hoy")
+        nav.agendaReturn = nil
+        nav.selectedTab = .ajustes
+        XCTAssertNil(nav.agendaReturn, "Los Ajustes se abren encima: no se fue")
+        // Desde otra pestaña, o estando ahí, un aviso lleva a su día.
+        for tab in [MainTab.miDia, .calendario] {
+            nav.selectedTab = tab
+            nav.openCalendar(on: Date().addingTimeInterval(3 * 86_400))
+            XCTAssertNil(nav.agendaReturn)
+            XCTAssertEqual(nav.pendingCalendarDate, Calendar.current.startOfDay(for: Date().addingTimeInterval(3 * 86_400)))
+        }
+    }
 }

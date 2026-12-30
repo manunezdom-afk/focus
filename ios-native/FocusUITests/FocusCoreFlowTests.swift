@@ -1434,7 +1434,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
     private func openForRealAlerts(_ extra: [String] = [], minutes: Int? = nil, answersIn seconds: Int = 1) throws -> XCUIApplication {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["FOCUS_REAL_ALERTS"] == "1", "Tarda unos minutos: TEST_RUNNER_FOCUS_REAL_ALERTS=1")
         app.terminate()
-        app.launchArguments = ["--ui-testing", "--reset-fixture", "--real-alerts", "--nova-preview-flow", "--nova-preview-delay=\(seconds)", "--nova-preview-soon=\(minutes ?? minutesToAlert)"] + extra
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--real-alerts", "--notices-stay", "--nova-preview-flow", "--nova-preview-delay=\(seconds)", "--nova-preview-soon=\(minutes ?? minutesToAlert)"] + extra
         app.launch()
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 40))
         return XCUIApplication(bundleIdentifier: "com.apple.springboard")

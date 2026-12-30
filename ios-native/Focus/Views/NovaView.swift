@@ -1087,6 +1087,28 @@ struct NovaCaptureField: View {
     }
 }
 
+/// Lo que se puede hacer con una respuesta dejándola apretada, o con VoiceOver.
+private struct ReplyActions: ViewModifier {
+    @Environment(\.openURL) private var openURL
+    let reply: NovaMessage
+    let onHide: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityAction(named: "Ocultar", onHide)
+            .accessibilityAction(named: HilanteReport.actionTitle) { openURL(HilanteReport.mailURL(for: reply.content)) }
+            .contextMenu {
+                Group {
+                    Button("Ocultar", systemImage: "eye.slash", action: onHide)
+                    Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
+                        openURL(HilanteReport.mailURL(for: reply.content))
+                    }
+                }
+                .labelStyle(.automatic)
+            }
+    }
+}
+
 /// Mismo estado de progreso, propuesta y recuperación en ambas superficies.
 struct NovaFeedbackView: View {
     @EnvironmentObject private var store: FocusDataStore
@@ -1095,6 +1117,7 @@ struct NovaFeedbackView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @EnvironmentObject private var nav: NavigationCoordinator
     @EnvironmentObject private var toast: ToastManager
     @Environment(\.openURL) private var openURL
@@ -1118,9 +1141,22 @@ struct NovaFeedbackView: View {
                 progress.transition(.givesItsPlace)
             } else if showLatestReply, store.novaPendingProposal == nil, store.novaErrorMessage == nil,
                       let reply = store.homeReply {
-                replyCard(reply)
-                    .id(reply.id)
-                    .transition(.givesItsPlace)
+                Group {
+                    if store.isPassing(reply) {
+                        notice(reply)
+                            .modifier(PassingNotice(seconds: secondsToRead(reply), isInSight: isSurfaceActive && !voiceOver) {
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.26)) { store.retireNotice(reply.id) }
+                            })
+                    } else {
+                        replyCard(reply)
+                    }
+                }
+                // Lo que se está leyendo no se va por una sincronización ni porque venció.
+                .onAppear { store.setHomeReplyReading(reply.id, reading: isSurfaceActive, on: surface) }
+                .onDisappear { store.setHomeReplyReading(reply.id, reading: false, on: surface) }
+                .onChange(of: isSurfaceActive) { _, active in store.setHomeReplyReading(reply.id, reading: active, on: surface) }
+                .id(reply.id)
+                .transition(.givesItsPlace)
             }
             if let offer = store.cityOffer, !store.isNovaTyping, store.novaPendingProposal == nil, store.novaErrorMessage == nil,
                !showLatestReply || store.homeReply != nil {
@@ -1197,6 +1233,54 @@ struct NovaFeedbackView: View {
         }
     }
 
+    /// Entre dos y tres segundos (pedido del dueño, 30-12-2026). Con las letras más grandes ocupa varios renglones.
+    private func secondsToRead(_ reply: NovaMessage) -> Double {
+        if dynamicTypeSize.isAccessibilitySize { return 5 }
+        return (reply.actionLabels + [reply.receiptNotes ?? ""]).joined().count > 45 ? 3 : 2.5
+    }
+
+    /// Lo que quedó guardado, de una mirada: lo completo está en la conversación, y se abre al tocarlo.
+    private func notice(_ reply: NovaMessage) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            HilanteLivingMark(phase: .ready, size: 32).leavesRoomForWords()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(reply.savedTitle)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityIdentifier("capture.done")
+                savedLines(reply, font: .subheadline)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .focusPanel()
+        .contentShape(Rectangle())
+        .onTapGesture { nav.openNova() }
+        .modifier(ReplyActions(reply: reply, onHide: { dismissReply(reply.id) }))
+        .accessibilityAction(named: "Ver la conversación") { nav.openNova() }
+    }
+
+    /// Qué quedó guardado y cuándo va a avisar.
+    @ViewBuilder private func savedLines(_ reply: NovaMessage, font: Font) -> some View {
+        ForEach(Array(reply.actionLabels.prefix(2).enumerated()), id: \.offset) { index, label in
+            Text(OwnClock.label(label))
+                .font(font).foregroundStyle(Theme.Colors.textPrimary)
+                // Una edición dice la hora nueva y la anterior: se lee entera, también con letra muy grande.
+                .lineLimit(dynamicTypeSize >= .xLarge ? nil : 5)
+                .accessibilityIdentifier(index == 0 ? "capture.result" : "capture.result.additional")
+        }
+        if reply.actionLabels.count > 2 {
+            Text("Y \(reply.actionLabels.count - 2) más")
+                .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+        }
+        if let notes = reply.receiptNotes {
+            // Dice si va a sonar de verdad: con cuatro líneas, en un iPhone chico se cortaba.
+            Text(notes.ownClock).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                .lineLimit(dynamicTypeSize >= .xLarge ? nil : 6)
+                .accessibilityIdentifier("capture.result.notes")
+        }
+    }
+
     private func replyCard(_ reply: NovaMessage) -> some View {
         HStack(alignment: .top, spacing: 10) {
             // Con las dos letras más grandes, la marca y la flecha dejan el ancho a las palabras: «conversación» se partía.
@@ -1215,25 +1299,10 @@ struct NovaFeedbackView: View {
                         .lineSpacing(2).lineLimit(store.homeReplyPhase == .compact ? 3 : 4)
                         .accessibilityIdentifier("capture.result")
                 } else {
-                    Text(reply.actionLabels.count == 1 ? "Guardado en Focus" : "Guardados en Focus")
+                    Text(reply.savedTitle)
                         .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-                    ForEach(Array(reply.actionLabels.prefix(2).enumerated()), id: \.offset) { index, label in
-                        Text(OwnClock.label(label))
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                            // Una edición dice la hora nueva y la anterior: se lee entera, también con letra muy grande.
-                            .lineLimit(dynamicTypeSize >= .xLarge ? nil : 5)
-                            .accessibilityIdentifier(index == 0 ? "capture.result" : "capture.result.additional")
-                    }
-                    if reply.actionLabels.count > 2 {
-                        Text("Y \(reply.actionLabels.count - 2) más")
-                            .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-                    }
-                    if let notes = reply.receiptNotes {
-                        // Dice si va a sonar de verdad: con cuatro líneas, en un iPhone chico se cortaba.
-                        Text(notes.ownClock).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-                            .lineLimit(dynamicTypeSize >= .xLarge ? nil : 6)
-                            .accessibilityIdentifier("capture.result.notes")
-                    }
+                        .accessibilityIdentifier("capture.done")
+                    savedLines(reply, font: .subheadline.weight(.semibold))
                 }
                 let isErrand = store.isErrand(reply.id)
                 Button { if isErrand { nav.openErrands() } else { nav.openNova() } } label: {
@@ -1250,20 +1319,7 @@ struct NovaFeedbackView: View {
         // El botón ya trae su propio aire abajo.
         .padding([.top, .horizontal], 16).padding(.bottom, 6)
         .focusPanel()
-        .accessibilityAction(named: "Ocultar") { dismissReply(reply.id) }
-        .accessibilityAction(named: HilanteReport.actionTitle) { openURL(HilanteReport.mailURL(for: reply.content)) }
-        .contextMenu {
-            Group {
-                Button("Ocultar", systemImage: "eye.slash") { dismissReply(reply.id) }
-                Button(HilanteReport.actionTitle, systemImage: "flag", role: .destructive) {
-                    openURL(HilanteReport.mailURL(for: reply.content))
-                }
-            }
-            .labelStyle(.automatic)
-        }
-        .onAppear { store.setHomeReplyReading(reply.id, reading: isSurfaceActive, on: surface) }
-        .onDisappear { store.setHomeReplyReading(reply.id, reading: false, on: surface) }
-        .onChange(of: isSurfaceActive) { _, active in store.setHomeReplyReading(reply.id, reading: active, on: surface) }
+        .modifier(ReplyActions(reply: reply, onHide: { dismissReply(reply.id) }))
     }
 
     private var progress: some View {

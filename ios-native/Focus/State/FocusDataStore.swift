@@ -6376,6 +6376,15 @@ final class FocusDataStore: ObservableObject {
         return saved
     }
 
+    /// Cuenta que algo quedó guardado y no trae nada que decidir: está un par de segundos y se va.
+    func isPassing(_ reply: NovaMessage) -> Bool { reply.isBrief && cityOffer == nil && placeAwaiting == nil }
+
+    /// El aviso de lo guardado ya se leyó: deja la pantalla y queda en la conversación.
+    func retireNotice(_ messageID: UUID) {
+        guard homeReplyState?.messageID == messageID else { return }
+        hideHomeReply(reason: .expired)
+    }
+
     @discardableResult
     func dismissHomeReply(_ messageID: UUID) -> Bool {
         guard homeReplyState?.messageID == messageID else { return false }
@@ -7308,6 +7317,13 @@ final class FocusDataStore: ObservableObject {
             novaMessages[index].content = novaMessages[index].content.replacingOccurrences(of: promise.text, with: now)
             if notificationsDenied {
                 novaMessages[index].actionLabels = novaMessages[index].actionLabels.map { $0.components(separatedBy: " · aviso ")[0] }
+            }
+            // «Focus te puso la alarma» o «te lo va a recordar» ya no es cierto, y eso hay que alcanzar a leerlo.
+            if !Self.ringsAsHoped(now), novaMessages[index].done != nil {
+                if ahead.contains(where: { $0.alarm == true || $0.isReminder == true }), ahead.count == novaMessages[index].actionLabels.count {
+                    novaMessages[index].done = Self.doneTitle(ahead.map { .event($0) }, rings: false)
+                }
+                if worriesAboutAlerts(ahead, now) { novaMessages[index].mustBeRead = true }
             }
             alertPromise = (promise.message, now, promise.events)
             persistNovaMessages()
@@ -9082,11 +9098,11 @@ final class FocusDataStore: ObservableObject {
     func acceptHilanteInitiative(_ id: String, at slot: DateInterval? = nil, written: Bool = false, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> Bool {
         guard let index = hilanteInitiatives.firstIndex(where: { $0.id == id && $0.status == .pending }),
               var proposal = hilanteInitiatives[index].proposal else { return false }
-        func finish(_ status: HilanteInitiative.Status, reply: String, labels: [String] = []) {
+        func finish(_ status: HilanteInitiative.Status, reply: String, labels: [String] = [], done: String? = nil) {
             hilanteInitiatives[index].status = status
             hilanteInitiatives[index].resolvedAt = now
             persistHilanteInitiatives()
-            appendNovaReply(reply, actionLabels: labels, isShownInHoy: written)
+            appendNovaReply(reply, actionLabels: labels, isShownInHoy: written, done: done.map { "\(AssistantBrand.displayName) \($0)" })
         }
         func offerUndo(_ text: String, _ change: AcceptedProposal) { keepUndo(text, fromAssistant: true, accepted: change) }
         if let slot {
@@ -9113,7 +9129,7 @@ final class FocusDataStore: ObservableObject {
             guard let task = schedule(taskID, from: start, to: end) else { return false }
             let from = HilanteInitiativePlanner.clock(start, calendar), to = HilanteInitiativePlanner.clock(end, calendar)
             let day = FocusStarterPlanner.dayName(start, now: now, calendar: calendar)
-            finish(.accepted, reply: "Listo. «\(task.title)» quedó \(day) de \(from) a \(to).", labels: ["\(task.title) · \(day) \(from)"])
+            finish(.accepted, reply: "Listo. «\(task.title)» quedó \(day) de \(from) a \(to).", labels: ["\(task.title) · \(day) \(from)"], done: "te lo agendó")
             offerUndo("Agendé «\(task.title)»", AcceptedProposal(id: id, createdEvents: [task.linkedEventId].compactMap { $0 }, tasks: before))
         case .moveTasks(let taskIDs, let day):
             var moved: [String] = [], before: [FocusTask] = []
@@ -9127,7 +9143,7 @@ final class FocusDataStore: ObservableObject {
             let target = calendar.isDate(day, inSameDayAs: now) ? "hoy" : "mañana"
             finish(.accepted,
                    reply: moved.count == 1 ? "Listo. Pasé 1 tarea a \(target)." : "Listo. Pasé \(moved.count) tareas a \(target).",
-                   labels: moved.map { "\($0) · \(target)" })
+                   labels: moved.map { "\($0) · \(target)" }, done: moved.count == 1 ? "te la pasó a \(target)" : "te las pasó a \(target)")
             offerUndo(moved.count == 1 ? "Pasé «\(moved[0])» a \(target)" : "Pasé \(moved.count) tareas a \(target)", AcceptedProposal(id: id, tasks: before))
         case .remind(let eventID, let minutes), .remindAlways(let eventID, let minutes):
             guard let original = events.first(where: { $0.id == eventID }) else { return false }
@@ -9145,7 +9161,7 @@ final class FocusDataStore: ObservableObject {
             finish(.accepted,
                    reply: canRemind ? "Listo. Te aviso a las \(at), \(HilanteInitiativePlanner.span(minutes)) antes de «\(event.title)»\(always == nil ? "" : ", y lo mismo cada vez que se repita")."
                        : alertSentence(for: [event], now: now) ?? Self.cannotAlert,
-                   labels: canRemind ? ["\(event.title) · aviso \(at)"] : [])
+                   labels: canRemind ? ["\(event.title) · aviso \(at)"] : [], done: canRemind ? "te va a avisar" : nil)
             if canRemind { alertPromise = novaMessages.last.map { ($0.id, $0.content, [event.id]) } }
             keepUndo("Aviso puesto para «\(event.title)»", series: always, fromAssistant: true, accepted: AcceptedProposal(id: id, events: always == nil ? [original] : []))
         case .addHabit(let title, let start, let end, let section, let isReminder, let offsets):
@@ -9158,13 +9174,13 @@ final class FocusDataStore: ObservableObject {
             guard addEvent(event) else { return false }
             let day = FocusStarterPlanner.dayName(start, now: now, calendar: calendar)
             let at = HilanteInitiativePlanner.clock(start, calendar)
-            finish(.accepted, reply: "Listo. «\(title)» quedó \(day) a las \(at).", labels: ["\(title) · \(day) \(at)"])
+            finish(.accepted, reply: "Listo. «\(title)» quedó \(day) a las \(at).", labels: ["\(title) · \(day) \(at)"], done: "te lo agendó")
             offerUndo("Agendé «\(title)»", AcceptedProposal(id: id, createdEvents: [event.id]))
         case .addConnected(let title, let day, let time):
             let task = FocusTask(title: title, dueDate: calendar.startOfDay(for: day), dueTime: time)
             guard addTask(task) else { return false }
             let when = time.map { "hoy a las \(HilanteInitiativePlanner.clock($0, calendar))" } ?? "hoy"
-            finish(.accepted, reply: "Listo. «\(title)» quedó en tus tareas para \(when).", labels: ["\(title) · \(when)"])
+            finish(.accepted, reply: "Listo. «\(title)» quedó en tus tareas para \(when).", labels: ["\(title) · \(when)"], done: "te lo anotó")
             offerUndo("Sumé «\(title)» a tus tareas", AcceptedProposal(id: id, createdTasks: [task.id]))
         case .extendSeries(let lastID):
             guard let series = DailySeries.ending(in: events, now: now, calendar: calendar).first(where: { $0.last.id == lastID }),
@@ -9222,8 +9238,9 @@ final class FocusDataStore: ObservableObject {
             case series(first: FocusEvent, rule: RepeatRule)
             case task(FocusTask)
             case memory(String)
-            /// Algo que ya existía: editado, completado o borrado.
-            case other(String)
+            /// Algo que ya existía, y qué se le hizo.
+            case other(String, How = .other)
+            enum How { case changed, removed, marked, other }
         }
         /// Todo lo guardado en esta tanda, en el orden en que se pidió.
         var changes: [Change] = []
@@ -9484,7 +9501,7 @@ final class FocusDataStore: ObservableObject {
                 // Con la hora nueva y la anterior en el recibo, «¿para cuándo quedó?»
                 // y «déjala como estaba» se entienden en el mensaje siguiente.
                 outcome.changes.append(.other(event.startTime == previousStart ? "Actualicé «\(event.title)»."
-                    : "Actualicé «\(event.title)»: \(momentLabel(event.startTime)) (antes, \(momentLabel(previousStart)))."))
+                    : "Actualicé «\(event.title)»: \(momentLabel(event.startTime)) (antes, \(momentLabel(previousStart))).", .changed))
                 if event.startTime != previousStart || updates.reminderOffsets != nil || updates.alarm != nil { outcome.alerting.append(event) }
                 let note = outside.map { "El cambio queda en Focus: en \($0) sigue como estaba." }
                 if let note, !outcome.leftOut.contains(note) { outcome.leftOut.append(note) }
@@ -9520,7 +9537,7 @@ final class FocusDataStore: ObservableObject {
                     series = series?.followed(by: done) ?? done
                     outcome.didMutate = true
                     let saved = (repeatRules ?? []).first { $0.key == DailySeries.key(event) } ?? rule, first = nextInSeries(saved) ?? event
-                    outcome.changes.append(.other(seriesReceipt(saved, first: first)))
+                    outcome.changes.append(.other(seriesReceipt(saved, first: first), .changed))
                     changedSeries.append(first.title)
                     outcome.alerting.append(first)
                     outcome.primaryEventId = first.id
@@ -9546,7 +9563,7 @@ final class FocusDataStore: ObservableObject {
                 let from = Calendar.current.startOfDay(for: max(Date(), event.startTime))
                 let saved = (repeatRules ?? []).first { $0.key == DailySeries.key(event) && $0.until.map { $0 >= from } ?? true } ?? rule
                 let first = nextInSeries(saved) ?? event
-                outcome.changes.append(.other(seriesReceipt(saved, first: first)))
+                outcome.changes.append(.other(seriesReceipt(saved, first: first), .changed))
                 changedSeries.append(saved.model.title)
                 if first.startTime != previous || updates.reminderOffsets != nil || updates.alarm != nil { outcome.alerting.append(first) }
                 outcome.primaryEventId = first.id
@@ -9566,10 +9583,10 @@ final class FocusDataStore: ObservableObject {
                 series = series?.followed(by: done) ?? done
                 outcome.didMutate = true
                 if let left = (repeatRules ?? []).first(where: { $0.id == rule.id }), left.comesAgain(after: Date()) {
-                    outcome.changes.append(.other("Listo. «\(rule.model.title)» queda \(left.fullLabel)."))
+                    outcome.changes.append(.other("Listo. «\(rule.model.title)» queda \(left.fullLabel).", .changed))
                     changedSeries.append(rule.model.title)
                 } else {
-                    outcome.changes.append(.other(Self.removalReceipt(rule, gone: done.before)))
+                    outcome.changes.append(.other(Self.removalReceipt(rule, gone: done.before), .removed))
                     takenOut.series = (takenOut.series + [(rule, done)]).suffix(5)
                     endedSeries.append(rule.model.title)
                     clearNovaContext()
@@ -9587,7 +9604,7 @@ final class FocusDataStore: ObservableObject {
                     break actionLoop
                 }
                 outcome.didMutate = true
-                outcome.changes.append(.other(Self.removalReceipt(event)))
+                outcome.changes.append(.other(Self.removalReceipt(event), .removed))
                 removed.append(event)
                 takenOut.events = (takenOut.events + [event]).suffix(20)
                 deletedNames.append(title)
@@ -9601,7 +9618,7 @@ final class FocusDataStore: ObservableObject {
                 outcome.didMutate = true
                 // Su tarea ya la había nombrado: es la misma cosa.
                 if !(done ? completedNames : reopenedNames).contains(event.title) {
-                    outcome.changes.append(.other(done ? "Completé «\(event.title)»." : "«\(event.title)» vuelve a estar pendiente."))
+                    outcome.changes.append(.other(done ? "Completé «\(event.title)»." : "«\(event.title)» vuelve a estar pendiente.", done ? .marked : .changed))
                 }
                 if done {
                     removed += before.events
@@ -9655,7 +9672,7 @@ final class FocusDataStore: ObservableObject {
                 guard let before = setDone(done, tasks: [id]) else { outcome.ignored.append("persistence_failed"); break actionLoop }
                 outcome.didMutate = true
                 if !(done ? completedNames : reopenedNames).contains(task.title) {
-                    outcome.changes.append(.other(done ? "Completé «\(task.title)»." : "«\(task.title)» vuelve a estar pendiente."))
+                    outcome.changes.append(.other(done ? "Completé «\(task.title)»." : "«\(task.title)» vuelve a estar pendiente.", done ? .marked : .changed))
                 }
                 if done {
                     removed += before.events
@@ -9670,7 +9687,7 @@ final class FocusDataStore: ObservableObject {
                 guard applyTaskUpdates(updates, to: &task) else { continue }
                 guard updateTask(task) else { outcome.ignored.append("persistence_failed"); break actionLoop }
                 outcome.didMutate = true
-                outcome.changes.append(.other(taskReceipt(task, was: before)))
+                outcome.changes.append(.other(taskReceipt(task, was: before), .changed))
                 outcome.primaryTaskId = id
                 updateNovaContext(from: userText, title: task.title, date: task.dueDate, kind: .task, taskId: id)
 
@@ -9685,7 +9702,7 @@ final class FocusDataStore: ObservableObject {
                     break actionLoop
                 }
                 outcome.didMutate = true
-                outcome.changes.append(.other(task.done ? "«\(task.title)» vuelve a estar pendiente." : "Completé «\(task.title)»."))
+                outcome.changes.append(.other(task.done ? "«\(task.title)» vuelve a estar pendiente." : "Completé «\(task.title)».", task.done ? .changed : .marked))
                 if !task.done { removed += before.events; changedTasks += before.tasks; completedNames.append(task.title) }
                 outcome.primaryTaskId = id
 
@@ -9702,7 +9719,7 @@ final class FocusDataStore: ObservableObject {
                     break actionLoop
                 }
                 outcome.didMutate = true
-                outcome.changes.append(.other(Self.removalReceipt(task)))
+                outcome.changes.append(.other(Self.removalReceipt(task), .removed))
                 changedTasks.append(task)
                 takenOut.tasks = (takenOut.tasks + [task]).suffix(20)
                 deletedNames.append(title)
@@ -9817,7 +9834,7 @@ final class FocusDataStore: ObservableObject {
                     let people = Birthdays.people(for: key, in: birthdayBook)
                     if people.count == 1, let person = removeBirthday(people[0].id) {
                         outcome.didMutate = true
-                        outcome.changes.append(.other("Quité el cumpleaños de \(person.who)."))
+                        outcome.changes.append(.other("Quité el cumpleaños de \(person.who).", .removed))
                         keepUndo("Quité el cumpleaños de \(person.who)", birthday: person, fromAssistant: true)
                     } else if people.isEmpty { outcome.repeated.append("No tenía anotado ese cumpleaños.") }
                     else { outcome.leftOut.append("Tengo \(people.count) cumpleaños de \(people[0].name). Quita el que no va en Ajustes › Cumpleaños.") }
@@ -9900,8 +9917,31 @@ final class FocusDataStore: ObservableObject {
             return "Listo. Te dejé «\(first.title)» \(rule.label) a las \(DateFormatters.hourMinute.string(from: first.startTime)), \(rule.end)."
         case .task(let task): return "Tarea «\(task.title)» agregada."
         case .memory(let value): return "Recordaré esto: «\(value)»."
-        case .other(let text): return text
+        case .other(let text, _): return text
         }
+    }
+
+    /// Lo que encabeza el aviso de lo guardado: «Focus te lo agendó» (pedido del dueño, 30-12-2026). `rings`: lo que tenía
+    /// que sonar va a sonar. Si no, tampoco se promete aquí.
+    private static func doneTitle(_ changes: [NovaApplyOutcome.Change], rings: Bool) -> String {
+        let count = changes.count
+        let said = changes.map { change -> (one: String, many: String) in
+            switch change {
+            case .event(let event) where rings && event.alarm == true: return ("te puso la alarma", "te puso \(count) alarmas")
+            case .event(let event) where rings && event.isReminder == true: return ("te lo va a recordar", "te va a recordar \(count) cosas")
+            case .event, .series: return ("te lo agendó", "te agendó \(count) cosas")
+            case .task: return ("te lo anotó", "te anotó \(count) tareas")
+            case .memory: return ("lo va a recordar", "va a recordar esto")
+            case .other(_, .changed): return ("te lo cambió", "te cambió \(count) cosas")
+            case .other(_, .removed): return ("te lo quitó", "te quitó \(count) cosas")
+            case .other(_, .marked): return ("lo marcó como hecho", "marcó \(count) cosas como hechas")
+            case .other(_, .other): return ("ya lo hizo", "hizo \(count) cambios")
+            }
+        }
+        guard let first = said.first else { return AssistantBrand.displayName }
+        let isNew = changes.allSatisfy { if case .other = $0 { return false } else if case .memory = $0 { return false } else { return true } }
+        let words = count == 1 ? first.one : said.allSatisfy { $0.many == first.many } ? first.many : isNew ? "te guardó \(count) cosas" : "hizo \(count) cambios"
+        return "\(AssistantBrand.displayName) \(words)"
     }
 
     /// Varios cambios: un encabezado y una línea por cada uno, sin saltarse
@@ -9945,7 +9985,7 @@ final class FocusDataStore: ObservableObject {
                 return "\(first.title) — \(rule.label) \(eventHours(first)), \(rule.end)"
             case .task(let task): return task.title + (showsDay ? task.dueDate.map { " — \(dayName($0))" } ?? "" : "")
             case .memory(let value): return value
-            case .other(let text): return text.hasSuffix(".") ? String(text.dropLast()) : text
+            case .other(let text, _): return text.hasSuffix(".") ? String(text.dropLast()) : text
             }
         }
         return (header, lines.map { "• " + $0 }.joined(separator: "\n"))
@@ -9960,7 +10000,7 @@ final class FocusDataStore: ObservableObject {
         // Sin fecha no sale en Hoy: se dice, para que nadie la busque ahí.
         case .task(let task): return task.title + " · " + (task.dueDate.map(DateFormatters.shortDayMonth.string(from:)) ?? "sin fecha")
         case .memory(let value): return "Recordaré esto: «\(value)»."
-        case .other(let text): return text
+        case .other(let text, _): return text
         }
     }
 
@@ -9983,6 +10023,11 @@ final class FocusDataStore: ObservableObject {
     }
 
     private static let cannotAlert = "No podré avisarte: Focus no tiene permiso de notificaciones en este iPhone."
+    private static let ringsAloud = "Suena como alarma, aunque el iPhone esté en silencio."
+    /// Todo va a sonar como se espera. Lo demás que dice `alertSentence` hay que alcanzar a leerlo.
+    private static func ringsAsHoped(_ sentence: String?) -> Bool {
+        sentence.map { $0 == ringsAloud || $0 == "No te avisaré." || $0.hasPrefix("Te aviso ") } ?? true
+    }
 
     /// «Te aviso 10 minutos antes y a la hora.» Dice lo que de verdad va a
     /// sonar, también cuando falta un permiso. `nil` si cada uno avisa distinto.
@@ -9998,7 +10043,7 @@ final class FocusDataStore: ObservableObject {
             if notificationsDenied, access == .denied || access == .unavailable { return Self.cannotAlert }
             switch access {
             case .authorized, .notDetermined:
-                return ahead.allSatisfy { $0.alarm == true } ? "Suena como alarma, aunque el iPhone esté en silencio." : nil
+                return ahead.allSatisfy { $0.alarm == true } ? Self.ringsAloud : nil
             case .denied: return "Te llegará una notificación. Para que suene como alarma, permite las alarmas de Focus en Ajustes del iPhone."
             case .unavailable: return AlarmService.onlyNotifies + " Pon también la alarma en el Reloj; desde iOS 26 la pone Focus."
             }
@@ -10878,10 +10923,11 @@ final class FocusDataStore: ObservableObject {
         if novaErrorMessage == nil { FocusLocalStore.clear(.novaPendingRequest) }
     }
 
-    func appendNovaReply(_ reply: String, actionLabels: [String] = [], failed: Bool? = nil, isShownInHoy: Bool = true) {
+    func appendNovaReply(_ reply: String, actionLabels: [String] = [], failed: Bool? = nil, isShownInHoy: Bool = true,
+                         done: String? = nil, mustBeRead: Bool = false) {
         // Lo demás terminó en una pregunta o en otra propuesta: antes va el recibo de lo que aplicó.
         tellHeldReceipt()
-        let message = NovaMessage(role: .nova, content: reply, actionLabels: actionLabels, failed: failed)
+        let message = NovaMessage(role: .nova, content: reply, actionLabels: actionLabels, failed: failed, done: done, mustBeRead: mustBeRead ? true : nil)
         if !isShownInHoy { replyToAButton = message.id }
         novaMessages.append(message)
         persistNovaMessages()
@@ -11505,14 +11551,23 @@ final class FocusDataStore: ObservableObject {
                 : "No pude guardar los cambios en este iPhone. Inténtalo de nuevo.", input: userText, savedSome: outcome.didMutate)
         } else if outcome.didMutate {
             FocusTelemetry.record(.novaActionSuccess)
+            let rings = Self.ringsAsHoped(promise)
             appendNovaReply(([receipt] + notes).joined(separator: notes.isEmpty ? "" : "\n\n"),
-                            actionLabels: outcome.changes.map(Self.receiptLabel))
+                            actionLabels: outcome.changes.map(Self.receiptLabel),
+                            done: Self.doneTitle(outcome.changes, rings: rings),
+                            mustBeRead: notes.count > (promise == nil ? 0 : 1) || !rings && worriesAboutAlerts(outcome.alerting, promise))
             alertPromise = promise.flatMap { text in novaMessages.last.map { ($0.id, text, Set(outcome.alerting.map(\.id))) } }
         } else if !outcome.ignored.contains("invalid_batch"), !(receipt.isEmpty && notes.isEmpty) {
             appendNovaReply(([receipt].filter { !$0.isEmpty } + notes).joined(separator: "\n\n"))
         } else {
             failNova(notes.first ?? "No pude aplicar los cambios. Revisa los datos e inténtalo de nuevo.", input: userText)
         }
+    }
+
+    /// Lo que no va a sonar se alcanza a leer. Que falta el permiso ya lo dice la barra de arriba: solo se queda si iba a
+    /// sonar porque la persona lo pidió.
+    private func worriesAboutAlerts(_ events: [FocusEvent], _ sentence: String?) -> Bool {
+        sentence != Self.cannotAlert || events.contains { $0.alarm == true || $0.isReminder == true || $0.reminderOffsets?.isEmpty == false }
     }
 
     /// Derived only from the persisted execution receipt. Keep the date explicit

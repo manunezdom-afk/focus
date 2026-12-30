@@ -52,6 +52,8 @@ final class NavigationCoordinator: ObservableObject {
                 novaOpenings += 1
             } else if oldValue == .nova { leftFocusAt = Date() }
             if [.miDia, .tareas, .calendario].contains(selectedTab) { barTab = selectedTab }
+            // Los Ajustes se abren encima: no es haberse ido.
+            if oldValue == .calendario, selectedTab != .ajustes { agendaReturn = selectedTab == .calendario ? .tapped : .left }
         }
     }
     /// El texto de la barra que comparten Hoy, Tareas y Agenda. Va aparte: con cada letra
@@ -70,6 +72,10 @@ final class NavigationCoordinator: ObservableObject {
     @Published var pendingNovaPrompt: String?
     @Published var pendingAdviceTaskID: UUID?
     @Published var pendingCalendarDate: Date?
+    /// Agenda tiene que volver a hoy: la persona se fue a otra pestaña, o tocó la de Agenda estando ahí. Al volver se
+    /// encontraba con el día que había mirado antes (pedido del dueño, 30-12-2026).
+    @Published var agendaReturn: AgendaReturn?
+    enum AgendaReturn { case left, tapped }
     @Published var showSettings = false
     /// La parte de Ajustes con que se abre; nada: la primera página.
     private(set) var settingsPage: SettingsPage?
@@ -167,8 +173,10 @@ final class NavigationCoordinator: ObservableObject {
     }
 
     func openCalendar(on date: Date) {
-        pendingCalendarDate = Calendar.current.startOfDay(for: date)
         selectedTab = .calendario
+        // Va a un día: eso manda sobre volver a hoy.
+        agendaReturn = nil
+        pendingCalendarDate = Calendar.current.startOfDay(for: date)
     }
 
     func openAdvice(_ tap: LocalNotificationService.AdviceTap, tasks: [FocusTask], now: Date = Date()) {
@@ -496,6 +504,7 @@ struct MainTabView: View {
                 if let current = toast.current {
                     ToastBanner(toast: current)
                         .padding(.top, 8)
+                        .modifier(SlidesAway(isLeaving: toast.isLeaving))
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("feedback.toast")
                         .id(current.id)

@@ -34,6 +34,13 @@ const LINES = [
   [/\bpestanas?\b|\bparte de focus\b|\bseccion(?:es)?\b/, 'Pestaña Focus: arriba, lo que le propones para que decida; debajo, Encargos, Cumpleaños, Metas y Temas; y la conversación entera contigo. Las otras: Hoy (lo de hoy), Tareas (lo pendiente) y Agenda (los demás días)', { what: true }],
   [/\blo importante\b/, '«Lo importante», en Hoy: sus tareas con fecha de hoy o atrasadas, y las de prioridad alta', { what: true }],
   [/\blo que te (?:digo|dije|cuento|escrib\w*|anot\w*|pid\w*)\b|\b(?:queda|quedo|guarda\w*) lo que\b/, 'Lo que anota queda a la vista: con hora, en Hoy o en Agenda; sin hora, en Tareas. Lo conversado, en la pestaña Focus', { how: true }],
+  // Desde la 126 el aviso de lo guardado se va solo: quien no alcanzó a leerlo pregunta dónde quedó.
+  [/\bno alcanc\w* (?:a )?(?:leer|ver)\w* (?:lo que|el aviso|el mensaje|tu)\b|\b(?:avis|mensaj|cartel|cuadr|recib|respuest)\w*\b.*\b(?:se (?:me )?(?:va|van|fue|cierra|borra|quita|pierde|esconde)|desaparec\w*|dur[ae]n?)\b|\b(?:desaparec\w*|dur[ae]n?|se (?:me )?(?:va|van|fue))\b.*\b(?:avis|mensaj|cartel|cuadr|recib|respuest)\w*/,
+    'Al anotar o cambiar algo, tu aviso («Focus te lo agendó») dura dos o tres segundos y se va solo, para no llenar la pantalla; al tocarlo se abre la conversación. Todo queda escrito ahí, en la pestaña Focus. Lo que hay que leer o contestar no se va. No hay una opción para que dure más',
+    { what: true, since: 126, before: 'Lo que anotas o cambias queda escrito en la conversación, en la pestaña Focus, aunque se cierre en Hoy' }],
+  [/\bagenda\b.*\b(?:vuelv\w*|volvi\w*|regres\w*|salt\w*|parte|empieza|se (?:me )?(?:cambi\w*|muev\w*|mov\w*|va|fue))\b.*\b(?:hoy|sol[ao])\b|\b(?:vuelv\w*|volvi\w*|regres\w*|salt\w*|se (?:me )?(?:cambi\w*|muev\w*|mov\w*|va|fue))\b.*\bhoy\b.*\bagenda\b/,
+    'Agenda parte en hoy cada vez que se vuelve a ella desde otra pestaña, o al tocar «Agenda» estando ahí. Para ver otro día, tocarlo en la tira de días o en «Mes»',
+    { what: true, since: 126, before: 'Agenda se queda en el día que estaba mirando; para volver, tocar el de hoy en la tira de días. La próxima actualización de la app vuelve sola a hoy' }],
   [/\bavis(?!al[eo]s?\b)\w*|\bnotific\w*|\balert\w*|\brecordatorios?\b/,
     'De fábrica, toda actividad con hora avisa 10 minutos antes y a la hora, y una tarea con hora, 30 minutos antes: no digas que no tiene avisos. Se cambia para todo en Ajustes › «Avisos» › «Cuándo» («10 minutos antes y a la hora», «A la hora» o «Solo si lo pido»; para todo no hay otra). Otro aviso en una sola actividad: tocarla › «Aviso», o pedírtelo al anotarla. En «Avisos» están también «Resumen de la mañana» y «Avisarme cuándo salir»', { what: true }],
   // «¿Cómo hago que el aviso me diga qué llevar?»

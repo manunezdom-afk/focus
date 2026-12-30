@@ -529,6 +529,31 @@ extension View {
     }
 }
 
+/// Una pantalla que se abre ya está en su lugar. Mientras se arma cambian cosas (llegan los datos, se mide lo que sobra) y las
+/// animaciones de esos cambios se llevaban también el tamaño: al abrir Focus, todo crecía desde la esquina.
+private struct ArrivesInPlace: ViewModifier {
+    @State private var isHere = false
+
+    func body(content: Content) -> some View {
+        content
+            .transaction { change in
+                guard !isHere else { return }
+                change.animation = nil
+                change.disablesAnimations = true
+            }
+            .task {
+                guard !isHere else { return }
+                try? await Task.sleep(for: .milliseconds(400))
+                isHere = true
+            }
+    }
+}
+
+extension View {
+    /// Nada de adentro se mueve hasta que la pantalla terminó de abrirse, la primera vez.
+    func arrivesInPlace() -> some View { modifier(ArrivesInPlace()) }
+}
+
 /// Lo que cambia por otra cosa en el mismo lugar, cada vez que cambia `id`: lo que estaba se va primero y lo nuevo llega
 /// después. Lo primero que se ve no se anima: llega con su pantalla. Al volver a la app tampoco: se escribe en la misma
 /// página. Con una nueva, iOS dejaba la vieja encima hasta terminar de abrirse.

@@ -367,6 +367,46 @@ final class QuietDayUITests: FocusUITestCase {
         landsOnToday("Desde los ratos libres")
     }
 
+    /// Al cambiar de pestaña y volver, Agenda está en hoy: en otro día, en otro mes, y también al tocar la pestaña estando ahí.
+    func testComingBackToAgendaIsAlwaysToday() {
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=activities"]
+        app.launch()
+        let calendar = Calendar.current, start = calendar.startOfDay(for: Date()), mode = element("agenda.mode")
+        func day(_ days: Int) -> XCUIElement { element("agenda.day.\(Int(calendar.date(byAdding: .day, value: days, to: start)!.timeIntervalSince1970))") }
+        func isToday(_ moment: String, line: UInt = #line) {
+            let today = day(0)
+            let arrived = NSPredicate { _, _ in today.exists && today.isSelected && self.app.windows.firstMatch.frame.contains(today.frame) }
+            let wait = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: arrived, object: nil)], timeout: 12)
+            shot(moment)
+            XCTAssertTrue(wait == .completed || arrived.evaluate(with: nil), "\(moment): hoy quedó en \(today.exists ? today.frame : .zero)", line: line)
+        }
+        openTab("Agenda", in: app)
+        for (days, other) in [(3, "Hoy"), (11, "Tareas"), (4, "Focus")] {
+            openDay(days, in: app)
+            XCTAssertTrue(day(days).isSelected)
+            openTab(other, in: app)
+            openTab("Agenda", in: app)
+            isToday("De \(other) a Agenda")
+        }
+        // Tocar la pestaña abierta, desde el final de la tira.
+        openDay(11, in: app)
+        app.tabBars.buttons["Agenda"].tap()
+        isToday("Tocar Agenda estando ahí")
+        // Otro mes: vuelve al de hoy, y sigue en «Mes».
+        mode.buttons["Mes"].tap()
+        let next = element("agenda.nextMonth"), title = element("agenda.monthTitle")
+        XCTAssertTrue(next.waitForExistence(timeout: 20))
+        let month = title.label
+        next.tap()
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", month), object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 12), .completed)
+        openTab("Hoy", in: app)
+        openTab("Agenda", in: app)
+        let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", month), object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 12), .completed, title.label)
+        shot("Otro mes, de vuelta")
+    }
+
     func testItReadsWellInDarkAndWithLargeText() {
         for (name, arguments) in [("oscuro", ["--appearance=dark"]), ("letra grande", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])] {
             app.terminate()

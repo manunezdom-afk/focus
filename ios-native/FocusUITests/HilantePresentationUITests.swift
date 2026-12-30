@@ -122,7 +122,8 @@ final class HomeCommitmentUITests: FocusUITestCase {
     private let app = XCUIApplication()
     override func setUpWithError() throws { continueAfterFailure = false }
     private func launch(_ mode: String, reset: Bool = true) {
-        app.launchArguments = ["--ui-testing", "--home-preview=\(mode)", "--nova-preview-flow", "--nova-preview-delay=0.3"]
+        // El aviso de lo guardado se va solo: aquí se mira con calma.
+        app.launchArguments = ["--ui-testing", "--home-preview=\(mode)", "--nova-preview-flow", "--nova-preview-delay=0.3", "--notices-stay"]
         if reset { app.launchArguments.append("--reset-fixture") }
         if mode == "recommendation" { app.launchArguments.append("--hilante-preview=compact") }
         app.launch()
@@ -197,7 +198,7 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
     private let app = XCUIApplication()
     override func setUpWithError() throws { continueAfterFailure = false }
     private func launch(_ args: [String] = [], reset: Bool = true) {
-        app.launchArguments = ["--ui-testing", "--home-preview=empty"] + args
+        app.launchArguments = ["--ui-testing", "--home-preview=empty", "--notices-stay"] + args
         if reset { app.launchArguments.append("--reset-fixture") }
         app.launch()
         if !app.textViews["capture.input"].waitForExistence(timeout: 5) { app.swipeUp() }
@@ -441,7 +442,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
     private let app = XCUIApplication()
     override func setUpWithError() throws { continueAfterFailure = false }
     private func launch(_ flags: [String] = [], reset: Bool = true) {
-        app.launchArguments = ["--ui-testing", "--nova-preview-flow"]
+        app.launchArguments = ["--ui-testing", "--nova-preview-flow", "--notices-stay"]
             + (flags.contains(where: { $0.hasPrefix("--home-preview=") }) ? [] : ["--home-preview=empty"]) + flags
         if reset { app.launchArguments.append("--reset-fixture") }
         app.launch()

@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .notice: NoticeScene(isActive: isActive, onTouch: touch)
         case .noted: NotedScene(isActive: isActive, onTouch: touch)
         case .together: TogetherScene(isActive: isActive, onTouch: touch)
         case .overnight: OvernightScene(isActive: isActive, onTouch: touch)
@@ -106,6 +107,122 @@ private extension View {
             .offset(y: isHere || reduceMotion ? 0 : 18)
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
+    }
+}
+
+// MARK: - El aviso que se hace a un lado
+
+/// Se agenda algo: sale el aviso y en un par de segundos se va hacia el lado, igual que el de verdad. La hora queda puesta en
+/// el día. Al tocar otra, se agenda esa.
+private struct NoticeScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    /// La que se está avisando, y si ya va saliendo.
+    @State private var told: Int?
+    @State private var isLeaving = false
+    @State private var saved: Set<Int> = []
+    @State private var turn = 0
+
+    private static let plans = [("Yoga", 19.0, EventSection.entrenamiento), ("Cena con Ana", 21, .personal), ("Llamar al banco", 12, .personal)]
+        .map { FocusEvent(title: $0.0, startTime: Calendar.current.startOfDay(for: Date()).addingTimeInterval($0.1 * 3600), section: $0.2) }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ZStack {
+                if let told {
+                    notice(Self.plans[told])
+                        .modifier(SlidesAway(isLeaving: isLeaving))
+                        .id(turn)
+                        .transition(.page(from: .offset(y: 14).combined(with: .scale(scale: 0.96))))
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 64, maxHeight: 64)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(told.map { "\(Self.title). \(Self.plans[$0].title), hoy a las \(FocusSession.clock(Self.plans[$0].startTime))" } ?? "El aviso ya se fue")
+            .accessibilityIdentifier("scene.notice.card")
+            VStack(spacing: 0) {
+                ForEach(Array(Self.plans.enumerated()), id: \.offset) { index, event in
+                    if index > 0 { FocusDivider() }
+                    row(event, index)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 4)
+            .focusHighlight()
+            .arrives(isHere, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .task(id: isActive ? turn : -1) {
+            guard isActive else { return }
+            isHere = true
+            guard turn > 0 else {
+                try? await Task.sleep(for: .seconds(1.1))
+                guard !Task.isCancelled else { return }
+                return tell(0)
+            }
+            guard told != nil else { return }
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            isLeaving = true
+            try? await Task.sleep(for: .seconds(SlidesAway.time))
+            guard !Task.isCancelled else { return }
+            told = nil
+            isLeaving = false
+        }
+    }
+
+    private static var title: String { "\(AssistantBrand.displayName) te lo agendó" }
+
+    private func tell(_ index: Int) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.46, dampingFraction: 0.84)) {
+            isLeaving = false
+            told = index
+            turn += 1
+            saved.insert(index)
+        }
+    }
+
+    private func notice(_ event: FocusEvent) -> some View {
+        HStack(spacing: 12) {
+            FocusMark(size: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                Text("\(event.title) · hoy, \(FocusSession.clock(event.startTime))").font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
+    }
+
+    private func row(_ event: FocusEvent, _ index: Int) -> some View {
+        let isSaved = saved.contains(index)
+        return Button {
+            onTouch()
+            tell(index)
+        } label: {
+            HStack(spacing: 12) {
+                ActivityArtView(art: event.art, tint: event.artColor, size: 22).opacity(isSaved ? 1 : 0.5)
+                Text(event.title).font(.subheadline.weight(.medium)).foregroundStyle(isSaved ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+                Spacer(minLength: 8)
+                ZStack(alignment: .trailing) {
+                    Text(FocusSession.clock(event.startTime)).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary).opacity(isSaved ? 1 : 0)
+                    Image(systemName: "plus").foregroundStyle(Theme.Colors.focusAccent).opacity(isSaved ? 0 : 1)
+                }
+                .font(.subheadline)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .frame(height: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(event.title)
+        .accessibilityValue(isSaved ? "Hoy a las \(FocusSession.clock(event.startTime))" : "Sin agendar")
+        .accessibilityIdentifier("scene.notice")
     }
 }
 

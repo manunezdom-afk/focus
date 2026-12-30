@@ -531,6 +531,7 @@ struct MiDiaView: View {
             }
             }
             }
+            .arrivesInPlace()
             .redrawn(for: look)
         }
     }

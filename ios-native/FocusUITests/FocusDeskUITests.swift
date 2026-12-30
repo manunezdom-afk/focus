@@ -137,7 +137,7 @@ final class FocusDeskUITests: FocusUITestCase {
     }
 
     func testAnAnswerThatArrivesOnTheDeskIsShownThere() {
-        launch(["--desk-preview", "--nova-preview-flow", "--nova-preview-delay=20"])
+        launch(["--desk-preview", "--nova-preview-flow", "--nova-preview-delay=20", "--notices-stay"])
         let input = app.textViews["nova.input"]
         input.tap(); input.typeText("hoy tengo fútbol a las 9 de la noche")
         app.buttons["nova.send"].tap()
@@ -147,7 +147,8 @@ final class FocusDeskUITests: FocusUITestCase {
         shot("Portada mientras responde")
         XCTAssertTrue(app.staticTexts["capture.result"].waitForExistence(timeout: 60))
         shot("Portada con la respuesta")
-        app.buttons["capture.history"].tap()
+        // Lo guardado se toca para verlo en la conversación.
+        app.staticTexts["capture.result"].tap()
         XCTAssertTrue(app.buttons["nova.back"].waitForExistence(timeout: 20))
     }
 

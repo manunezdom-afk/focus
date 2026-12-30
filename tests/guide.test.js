@@ -9,7 +9,7 @@ import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 125
+const BUILD = 126
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
@@ -88,11 +88,15 @@ const QUESTIONS = {
   '¿cómo cambio el idioma?': /solo en español/,
   '¿cómo hago que un aviso me diga qué llevar?': /«Qué recordar en el aviso»/, '¿puedo ponerle un texto a un aviso?': /en el aviso del yoga agrega llevar agua/, '¿cómo le agrego una nota al aviso?': /«Qué recordar en el aviso»/,
   '¿cómo reporto un error?': /usefocus\.me\/soporte/,
+  'el aviso de lo que anotaste se va muy rápido, ¿dónde lo veo?': /dos o tres segundos.*en la pestaña Focus/, 'no alcancé a leer lo que me dijiste, ¿dónde está?': /en la pestaña Focus/,
+  '¿por qué desaparece tan rápido el mensaje?': /para no llenar la pantalla/, '¿cómo hago para que el aviso dure más?': /No hay una opción para que dure más/,
+  '¿por qué la agenda siempre vuelve a hoy?': /parte en hoy/, 'estaba mirando el viernes en la agenda y se cambió a hoy, ¿por qué?': /parte en hoy/,
 }
 
 test('cada pregunta sobre la app trae lo que hay de verdad', () => {
   for (const [message, expected] of Object.entries(QUESTIONS)) assert.match(about(message), expected, message)
   assert.doesNotMatch(about('¿Cómo saco la cuenta regresiva de la pantalla de bloqueo?'), /Eliminar cuenta/)
+  assert.doesNotMatch(about('¿cómo cambio lo de hoy en la agenda?'), /parte en hoy/)
 })
 test('lo demás sigue como estaba: ni la vida ni los pedidos preguntan por la app', () => {
   for (const message of ['¿puedo mover la reunión a las 5?', '¿puedes recordarme comprar pan?', '¿cómo hago una tortilla?', '¿dónde queda el teatro?', '¿cómo va mi semana?', 'avísame media hora antes',
@@ -101,7 +105,8 @@ test('lo demás sigue como estaba: ni la vida ni los pedidos preguntan por la ap
     'cuando llegue a la casa avísame que saque la ropa', 'me satura el trabajo', '¿alguien cumple años mañana?', 'no puedo ir porque tengo reunión, avísale a Ana', '¿quién viene a la reunión?', 'tengo demasiadas cosas que hacer',
     '¿por qué me siento cansado?', 'quiero una vida más simple', '¿qué hay de nuevo en el cine?', '¿cuántas cosas me quedan para hoy?', '¿cómo invito a Ana a la cena?', '¿dónde pago la cuenta del agua?',
     '¿cómo hago el resumen para mañana?', '¿dónde pongo la reunión con Ana, el martes o el jueves?', '¿cómo pongo límites en el trabajo?', '¿cuál es la fecha límite del informe?', '¿qué versión de la canción es mejor?',
-    '¿es gratis el museo?', '¿cómo reporto un robo?', '¿cuántas reuniones tengo mañana?', '¿puedo imprimir el certificado en la casa?', 'no me escucha mi jefe en la reunión', '¿cómo empiezo el informe?']) assert.equal(guideNote(message, BUILD), '', message)
+    '¿es gratis el museo?', '¿cómo reporto un robo?', '¿cuántas reuniones tengo mañana?', '¿puedo imprimir el certificado en la casa?', 'no me escucha mi jefe en la reunión', '¿cómo empiezo el informe?',
+    'no alcancé a leer el capítulo, ¿cómo lo resumo?', 'mi agenda está llena, ¿qué muevo para mañana?', '¿por qué dura tanto la reunión?']) assert.equal(guideNote(message, BUILD), '', message)
 })
 test('los números del límite son los de la cuenta gratis', () => {
   const { nova_message, photo_analysis, errand } = __test__.LIMITS.free
@@ -115,6 +120,8 @@ test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una 
   assert.doesNotMatch(about('la app me marea', 101), /una sola cosa/)
   assert.match(about('¿Cómo apago los mensajes que me mandas?', 117), /Un consejo al día/)
   assert.doesNotMatch(about('¿cómo hago que un aviso me diga qué llevar?', 124), /Qué recordar en el aviso/)
+  assert.doesNotMatch(about('¿por qué desaparece el mensaje?', 125), /segundos/)
+  assert.match(about('¿por qué la agenda no vuelve a hoy?', 125), /próxima actualización/)
 })
 test('los nombres entre «» son los que se leen en la app', () => {
   const files = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(new URL(`${entry.name}/`, directory)) : entry.name.endsWith('.swift') ? [new URL(entry.name, directory)] : [])

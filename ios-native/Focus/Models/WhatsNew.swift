@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 126, features: [.notice], note: "Cada vez que vuelves a Agenda, partes en hoy. También si tocas «Agenda» estando ahí."),
         Release(build: 125, features: [.noted], note: "Si dices «mejor despiértame a las 6 y media», muevo la alarma que ya tenías. Y si hay dos ese día, te pregunto cuál."),
         Release(build: 124, note: "Si Focus borra algo que no era, dile «devuélvelo» y vuelve con su día y su hora. Y al dictar, el cursor queda donde tocas."),
         Release(build: 123, features: [.together], note: "Un viaje de varios días sigue en Hoy hasta que termina: ya no queda como atrasado ni te ofrezco agendarlo a una hora."),
@@ -88,11 +89,12 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .notice: return "Te lo digo y me hago a un lado"
             case .noted: return "Avisos que dicen qué llevar"
             case .together: return "Dilo todo junto"
             case .overnight: return "Lo que termina de madrugada"
@@ -126,6 +128,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .notice: return "Cuando agendo, anoto o cambio algo, el aviso se queda un par de segundos y se va deslizándose. Si trae algo que tienes que leer, como que no podré avisarte, se queda. Y todo sigue en la conversación."
             case .noted: return "Pídeme «avísame media hora antes que lleve la toalla» y ese aviso te lo recuerda. Lo ves en Hoy y en Agenda, y lo cambias al abrir la actividad."
             case .together: return "Contesta lo que te propongo y pide algo más en el mismo mensaje: «aplícala y anota comprar leche». Si algo se me queda fuera, te digo qué faltó."
             case .overnight: return "Una fiesta de 10 a 4, un turno de noche o un vuelo quedan enteros, hasta el otro día. Y pasada la medianoche siguen en Hoy, con cuánto les queda."
@@ -167,6 +170,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .notice: return "wind"
             case .noted: return "text.bubble"
             case .together: return "bubble.left.and.bubble.right"
             case .overnight: return "moon.stars"
@@ -202,7 +206,7 @@ enum WhatsNew {
         var hint: String {
             switch self {
             case .together: return "Toca otra respuesta"
-            case .noted, .overnight, .done: return "Toca otra"
+            case .notice, .noted, .overnight, .done: return "Toca otra"
             case .simple: return "Toca la línea"
             case .lockScreen: return "Toca para adelantar la hora"
             case .copies: return "Toca para moverla"
@@ -239,7 +243,7 @@ enum WhatsNew {
             case .session: return .session
             case .late: return .lateDay
             case .settings: return .settings
-            case .noted, .together, .overnight, .done, .simple, .lockScreen, .today, .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
+            case .notice, .noted, .together, .overnight, .done, .simple, .lockScreen, .today, .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
             }
         }
     }

@@ -32,6 +32,8 @@ struct CalendarioView: View {
     @State private var height: CGFloat = 600
     /// La agenda al enviar algo desde la barra: con lo que cambie se sabe qué día mostrar.
     @State private var agendaBefore: [UUID: Date]?
+    /// Cuántas veces volvió a hoy: la tira de días y el mes también vuelven, aunque el día elegido ya fuera hoy.
+    @State private var returns = 0
 
     private struct NewEvent: Identifiable {
         let id = UUID()
@@ -130,6 +132,17 @@ struct CalendarioView: View {
                 seenToday = clock.today
                 nav.pendingCalendarDate = nil
             }
+            // Quien vuelve a Agenda la encuentra en hoy. Se arregla al salir, así que al volver ya está puesta.
+            .onChange(of: nav.agendaReturn, initial: true) { _, way in
+                guard let way else { return }
+                nav.agendaReturn = nil
+                seenToday = clock.today
+                withAnimation(way == .tapped && !reduceMotion ? .easeInOut(duration: 0.22) : nil) {
+                    selectedDate = clock.today
+                    returns += 1
+                    proxy.scrollTo(Self.top, anchor: .bottom)
+                }
+            }
             // Con Focus en pausa desde ayer, la agenda seguía en el día de ayer.
             .onChange(of: clock.today) { _, today in
                 guard seenToday != today else { return }
@@ -217,6 +230,7 @@ struct CalendarioView: View {
             MonthGridView(
                 today: clock.today,
                 anchorDate: selectedDate,
+                returns: returns,
                 eventsCount: { eventsCount(for: $0) },
                 isSelected: { Calendar.current.isDate($0, inSameDayAs: selectedDate) },
                 onTapDay: { date in
@@ -413,6 +427,7 @@ struct CalendarioView: View {
                 guard dayOffsets.contains(away) else { return }
                 withAnimation(.easeInOut(duration: 0.22)) { proxy.scrollTo(away) }
             }
+            .onChange(of: returns) { proxy.scrollTo(0, anchor: .leading) }
         }
     }
 
@@ -933,6 +948,8 @@ struct NuevoEventoSheet: View {
 private struct MonthGridView: View {
     let today: Date
     let anchorDate: Date
+    /// Cambia cuando Agenda vuelve a hoy: deja de mirar otro mes.
+    let returns: Int
     let eventsCount: (Date) -> Int
     let isSelected: (Date) -> Bool
     let onTapDay: (Date) -> Void
@@ -983,6 +1000,7 @@ private struct MonthGridView: View {
                 Text(monthYearLabel)
                     .font(Theme.Typography.bodyBold)
                     .foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityIdentifier("agenda.monthTitle")
                 Spacer()
                 Button {
                     HapticManager.shared.tick()
@@ -1039,6 +1057,7 @@ private struct MonthGridView: View {
         .focusPanel()
         // El día también cambia desde fuera: al guardar un evento de otro mes.
         .onChange(of: anchorDate) { monthOffset = 0 }
+        .onChange(of: returns) { monthOffset = 0 }
         .onChange(of: displayedMonth, initial: true) { _, month in onShowMonth(month) }
     }
 

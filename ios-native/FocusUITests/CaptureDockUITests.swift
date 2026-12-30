@@ -7,8 +7,9 @@ final class CaptureDockUITests: FocusUITestCase {
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    private func launch(_ arguments: [String]) {
-        app.launchArguments = ["--ui-testing", "--reset-fixture", "--nova-preview-flow", "--nova-preview-delay=0.3"] + arguments
+    /// El aviso de lo guardado se va solo: `notice` lo deja puesto para mirarlo con calma, o dice cuánto dura.
+    private func launch(_ arguments: [String], notice: String = "--notices-stay") {
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--nova-preview-flow", "--nova-preview-delay=0.3", notice] + arguments
         app.launch()
     }
 
@@ -74,6 +75,77 @@ final class CaptureDockUITests: FocusUITestCase {
         element("capture.answer.close").tap()
         XCTAssertTrue(isGone(result))
         screenshot("Agenda, respuesta cerrada")
+    }
+
+    /// El aviso de lo guardado se va solo en cada lugar donde Focus responde, y deja la pestaña como estaba. Lo que dijo sigue en
+    /// la conversación.
+    func testTheNoticeLeavesByItself() {
+        for (index, title) in ["Agenda", "Tareas", "Hoy"].enumerated() {
+            app.terminate()
+            launch(["--home-preview=activities"], notice: "--notice-seconds=8")
+            tab(title)
+            XCTAssertTrue(input.waitForExistence(timeout: 20), app.debugDescription)
+            input.tap()
+            input.typeText("Hoy tengo fútbol a las 21:00")
+            element("capture.send").tap()
+            let result = element("capture.result")
+            XCTAssertTrue(result.waitForExistence(timeout: 30), app.debugDescription)
+            XCTAssertEqual(element("capture.done").label, "Focus te lo agendó")
+            XCTAssertTrue(result.label.contains("Fútbol"), result.label)
+            XCTAssertFalse(app.buttons["capture.answer.close"].exists, "Se va solo: no lleva equis")
+            XCTAssertFalse(app.buttons["capture.history"].exists)
+            screenshot("\(title), aviso")
+            XCTAssertTrue(isGone(result), "El aviso sigue en \(title)")
+            screenshot("\(title), aviso que se fue")
+            // No vuelve al cambiar de pestaña.
+            for other in ["Tareas", "Hoy", "Agenda"] where other != title { tab(other) }
+            tab(title)
+            XCTAssertFalse(result.exists)
+            guard index == 0 else { continue }
+            openConversation(in: app)
+            XCTAssertTrue(app.staticTexts["Guardado en Focus"].waitForExistence(timeout: 20), app.debugDescription)
+        }
+    }
+
+    /// Con la letra más grande se lee qué quedó guardado, y se va igual.
+    func testTheNoticeWithTheBiggestLetters() {
+        for title in ["Agenda", "Hoy"] {
+            app.terminate()
+            launch(["--home-preview=activities", "--appearance=dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"],
+                   notice: "--notice-seconds=8")
+            tab(title)
+            XCTAssertTrue(input.waitForExistence(timeout: 20), app.debugDescription)
+            input.tap()
+            input.typeText("Hoy tengo fútbol a las 21:00")
+            element("capture.send").tap()
+            let result = element("capture.result")
+            XCTAssertTrue(result.waitForExistence(timeout: 30), app.debugDescription)
+            XCTAssertTrue(element("capture.done").isHittable, "No se alcanza a leer en \(title)")
+            screenshot("\(title), aviso con la letra más grande")
+            XCTAssertTrue(isGone(result), "El aviso sigue en \(title)")
+            screenshot("\(title), sin el aviso, con la letra más grande")
+        }
+    }
+
+    /// Con lo que dura de verdad: a los pocos segundos ya no está. Tocarlo antes abre la conversación.
+    func testTheNoticeIsShortAndOpensTheConversation() {
+        launch(["--home-preview=activities"], notice: "--reduce-nothing")
+        tab("Agenda")
+        input.tap()
+        input.typeText("Hoy tengo fútbol a las 21:00")
+        element("capture.send").tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'event.edit.' AND label CONTAINS 'Fútbol'")).firstMatch
+            .waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(isGone(element("capture.result")))
+        app.terminate()
+        launch(["--home-preview=activities"])
+        tab("Tareas")
+        input.tap()
+        input.typeText("Hoy tengo fútbol a las 21:00")
+        element("capture.send").tap()
+        XCTAssertTrue(element("capture.done").waitForExistence(timeout: 30))
+        element("capture.done").tap()
+        XCTAssertTrue(app.buttons["nova.back"].waitForExistence(timeout: 20), app.debugDescription)
     }
 
     /// Lo mismo desde un día del final de la tira: además de decir «Hoy», el día elegido queda a la vista.

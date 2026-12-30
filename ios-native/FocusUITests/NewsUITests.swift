@@ -437,6 +437,28 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.navigationBars["Encargos"].waitForExistence(timeout: 20), app.debugDescription)
     }
 
+    /// El aviso llega, se queda un par de segundos y se va hacia el lado; al tocar otra, sale el suyo.
+    func testTheNoticeExample() {
+        launch(["--whats-new=125", "--whats-new-until=126"])
+        XCTAssertTrue(element("news.notice").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(app.buttons.matching(identifier: "news.try").count, 0, "Ya está puesto: no hay nada que probar")
+        let card = element("scene.notice.card"), choices = app.buttons.matching(identifier: "scene.notice")
+        func wait(_ format: String, _ words: String, line: UInt = #line) {
+            let told = XCTNSPredicateExpectation(predicate: NSPredicate(format: format, words), object: card)
+            XCTAssertEqual(XCTWaiter.wait(for: [told], timeout: 20), .completed, app.debugDescription, line: line)
+        }
+        for (index, title) in ["Yoga", "Cena con Ana", "Llamar al banco"].enumerated() {
+            if index > 0 { choices.element(boundBy: index).tap() }
+            wait("label BEGINSWITH %@", "Focus te lo agendó. \(title), hoy a las ")
+            shot("Me hago a un lado: \(title)")
+            wait("label == %@", "El aviso ya se fue")
+            XCTAssertTrue((choices.element(boundBy: index).value as? String)?.hasPrefix("Hoy a las ") == true)
+        }
+        shot("Me hago a un lado: ya se fueron")
+        turnNews(to: "news.more", in: app)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'partes en hoy'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+    }
+
     /// El primer aviso llega solo con lo que hay que llevar; los otros, al tocarlos.
     func testTheNotedExample() {
         launch(["--whats-new=124", "--whats-new-until=125"])
