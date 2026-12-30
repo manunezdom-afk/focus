@@ -1287,6 +1287,8 @@ struct BackendTaskCreate {
     let linkedEventId: String?
     let parentTaskId: String?
     var dateString: String? = nil
+    /// Solo al devolver una borrada que tenía hora: «6:00 PM».
+    var time: String? = nil
 }
 
 /// Explicit null date/time removes that field; omitted fields remain unchanged.
@@ -1544,6 +1546,7 @@ private struct RawAction: Decodable {
         let linkedEventId: String?
         let parentTaskId: String?
         let date: String?
+        let time: String?
 
         func toModel() -> BackendTaskCreate {
             BackendTaskCreate(
@@ -1552,7 +1555,8 @@ private struct RawAction: Decodable {
                 category: category,
                 linkedEventId: linkedEventId,
                 parentTaskId: parentTaskId,
-                dateString: date
+                dateString: date,
+                time: time
             )
         }
     }

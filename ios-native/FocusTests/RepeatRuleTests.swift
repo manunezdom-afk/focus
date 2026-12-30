@@ -612,6 +612,40 @@ final class RepeatRuleTests: XCTestCase {
         }
     }
 
+    /// «Devuélvelas», aunque ya se haya ido el «Deshacer»: vuelve la misma, con lo que se había cambiado a mano en una de sus fechas.
+    func testAWholeSeriesComesBackAsItWas() throws {
+        let store = makeStore(), pill = yoga(1, hour: 9)
+        _ = try started(.everyDay, pill, in: store, now: at(0).addingTimeInterval(-60))
+        // La próxima, movida solo ese día: el recibo dice la hora de siempre.
+        var special = store.events[0]
+        special.notes = "Llevar la manta"; special.startTime = at(11, 30, 1); special.endTime = nil
+        XCTAssertTrue(store.updateEvent(special))
+        let was = store.events, rules = store.repeatRules
+        func say(_ action: BackendAction, _ text: String) { store.receiveNovaResult(answer([action]), userText: text); if store.novaPendingProposal != nil { store.confirmNovaProposal() } }
+        func again(_ every: String = "daily", _ time: String = "9:00 AM", weekday: Int? = nil) -> BackendAction {
+            .addRecurringEvent(BackendEventCreate(title: "Clase de yoga", timeString: time, endTimeString: nil, dateString: NovaTimeFormatter.formatISODate(from: was[0].startTime), section: nil, icon: nil,
+                                                  reminderOffsets: nil, reminderNotes: nil, location: nil, notes: nil, subtitle: nil),
+                               BackendRecurrence(pattern: every, weekday: weekday, count: nil, startDate: NovaTimeFormatter.formatISODate(from: was[0].startTime)))
+        }
+        say(.deleteSeries(id: was[0].id.uuidString), "ya no me recuerdes la clase")
+        XCTAssertTrue(store.events.isEmpty)
+        let said = store.novaMessages.last?.content ?? ""
+        XCTAssertTrue(said.contains("ya no se repite: borré las que venían (todos los días "), said)
+        XCTAssertTrue(said.contains("09:00"), said)
+        XCTAssertTrue(said.contains(", desde \(DateFormatters.dayWords(was[0].startTime)))"), said)
+        // Otra cosa entre medio, que no se pierde.
+        XCTAssertTrue(store.addEvent(FocusEvent(title: "Cena", startTime: at(21, 0, 2), section: .personal)))
+        say(again(), "no, devuélvelas")
+        XCTAssertEqual(store.events.filter { $0.title != "Cena" }, was)
+        XCTAssertEqual(store.events.count, was.count + 1)
+        XCTAssertEqual(store.repeatRules, rules)
+        // Otra hora ya no es la misma: empieza una nueva, sin lo de la anterior.
+        say(.deleteSeries(id: was[0].id.uuidString), "bórrala de nuevo")
+        say(again("daily", "8:00 PM"), "agéndala a las 8 de la noche")
+        XCTAssertEqual(Set(store.events.filter { $0.title != "Cena" }.map { calendar.component(.hour, from: $0.startTime) }), [20])
+        XCTAssertFalse(store.events.contains { $0.notes == "Llevar la manta" })
+    }
+
     func testTheAssistantMakesSomethingRepeat() {
         let store = makeStore(), once = pill()
         XCTAssertTrue(store.addEvent(once))

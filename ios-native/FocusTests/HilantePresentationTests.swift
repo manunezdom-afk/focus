@@ -433,6 +433,38 @@ final class HilantePresentationTests: XCTestCase {
         screen.close()
     }
 
+    /// Donde se vería el cursor es donde queda, en cualquier renglón y con letras de más de un signo.
+    @MainActor func testThePlaceNearATouchIsWhereTheCaretWouldBe() async throws {
+        let long = "Comprar 🥖 y 👨‍👩‍👧 café, después llamar a Ana para confirmar la hora del ensayo y avisarle a Leo que lleve las partituras"
+        // La última no cabe en el campo: queda más texto arriba o abajo de lo que se ve.
+        for text in ["Mañana tengo clase", long, "Pan\nLeche\n\nCafé", "", Array(repeating: long, count: 12).joined(separator: ". ")] {
+            let screen = try await Screen(text)
+            let input = try XCTUnwrap(screen.input), whole = text as NSString
+            func caret(_ place: Int) throws -> CGRect { input.caretRect(for: try XCTUnwrap(input.position(from: input.beginningOfDocument, offset: place))) }
+            func isSeen(_ caret: CGRect) -> Bool { caret.maxY > input.textContainerInset.top }
+            // Recién puesto, el campo todavía mide un renglón y lo de abajo no tiene lugar; después ya creció.
+            for hasGrown in [false, true] {
+                if hasGrown { await screen.wait("Crece el campo") { (try? caret(whole.length)).map(isSeen) == true } }
+                var place = 0, last = 0
+                while place <= whole.length {
+                    let here = try caret(place)
+                    guard isSeen(here) else { XCTAssertFalse(hasGrown); break }
+                    last = place
+                    let found = try XCTUnwrap(input.caretPlace(near: CGPoint(x: here.midX, y: here.midY)))
+                    XCTAssertEqual(try caret(found), here, "\(text.prefix(12)) en \(place)")
+                    XCTAssertTrue(found == whole.length || whole.rangeOfComposedCharacterSequence(at: found).location == found, "Parte una letra en \(found)")
+                    guard place < whole.length else { break }
+                    place = NSMaxRange(whole.rangeOfComposedCharacterSequence(at: place))
+                }
+                // Arriba del primer renglón y debajo del último que se ve, al comienzo y al final.
+                XCTAssertEqual(input.caretPlace(near: CGPoint(x: -20, y: -20)), 0)
+                XCTAssertEqual(input.caretPlace(near: CGPoint(x: 9_999, y: 9_999)), last)
+                if hasGrown { XCTAssertEqual(last, whole.length) }
+            }
+            screen.close()
+        }
+    }
+
     /// iOS a veces avisa de un cambio que no cambió nada, y con eso se dejaba de escuchar.
     @MainActor func testANoticeWithoutChangesKeepsListening() async throws {
         for keyboard in [false, true] {

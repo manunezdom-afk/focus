@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 124, note: "Si Focus borra algo que no era, dile «devuélvelo» y vuelve con su día y su hora. Y al dictar, el cursor queda donde tocas."),
         Release(build: 123, features: [.together], note: "Un viaje de varios días sigue en Hoy hasta que termina: ya no queda como atrasado ni te ofrezco agendarlo a una hora."),
         Release(build: 122, features: [.overnight]),
         Release(build: 121, features: [.done],

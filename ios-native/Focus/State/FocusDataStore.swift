@@ -5123,6 +5123,8 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var pendingEventDeletion: EventDeletionReceipt?
     @Published private(set) var pendingTaskDeletion: TaskDeletionReceipt?
     @Published private(set) var pendingChange: ChangeReceipt?
+    /// Lo que borró el asistente desde que se abrió la app, tal como estaba.
+    private var takenOut: (events: [FocusEvent], tasks: [FocusTask], series: [(rule: RepeatRule, change: SeriesChange)]) = ([], [], [])
     /// Pidió conversando que se le ordene el día: la app abre la hoja y lo apaga.
     @Published var lateDayAsked: LateDayStart?
     #if DEBUG
@@ -5270,6 +5272,7 @@ final class FocusDataStore: ObservableObject {
             pendingEventDeletion = nil
             pendingTaskDeletion = nil
             pendingChange = nil
+            takenOut = ([], [], [])
             cityOffer = nil
             placeOffer = nil
             askedForAlarms = false
@@ -9391,8 +9394,8 @@ final class FocusDataStore: ObservableObject {
                         outcome.ignored.append("add_event(no_time_to_task_invalid)")
                     }
                 } else if var event = makeEvent(from: payload, userText: userText, isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming) {
-                    let task = pendingTask(for: event)
-                    event.linkedTaskIds = task.map { [$0.id] } ?? []
+                    let back = asItWas(event), task = back == nil ? pendingTask(for: event) : nil
+                    if let back { event = back } else { event.linkedTaskIds = task.map { [$0.id] } ?? [] }
                     // Anti-duplicado en el path del backend. El local path
                     // ya tenía esta defensa; ahora la centralizamos también
                     // acá para casos donde el backend genere la acción
@@ -9405,7 +9408,8 @@ final class FocusDataStore: ObservableObject {
                         outcome.repeated.append("Ya tenías «\(event.title)» \(momentLabel(event.startTime)): no lo repetí.")
                         outcome.ignored.append("add_event(duplicate)")
                     } else {
-                        guard addEvent(event) else {
+                        // Uno del calendario del iPhone solo se había dejado de mostrar.
+                        guard event.effectiveSource == .local ? addEvent(event) : restoreSystemEvent(event) else {
                             outcome.ignored.append("persistence_failed")
                             break actionLoop
                         }
@@ -9432,7 +9436,8 @@ final class FocusDataStore: ObservableObject {
                 }
 
             case .addRecurringEvent(let payload, let recurrence):
-                let series = startRecurringEvent(payload: payload, recurrence: recurrence, userText: userText, isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming)
+                let series = seriesAsItWas(payload, recurrence)
+                    ?? startRecurringEvent(payload: payload, recurrence: recurrence, userText: userText, isMultiEventBatch: isMultiEventBatch, reviewedTiming: reviewedTiming)
                 if case .failed = series {
                     guard localSaveError == nil else {
                         outcome.ignored.append("persistence_failed")
@@ -9564,7 +9569,8 @@ final class FocusDataStore: ObservableObject {
                     outcome.changes.append(.other("Listo. «\(rule.model.title)» queda \(left.fullLabel)."))
                     changedSeries.append(rule.model.title)
                 } else {
-                    outcome.changes.append(.other("«\(rule.model.title)» ya no se repite: borré las que venían."))
+                    outcome.changes.append(.other(Self.removalReceipt(rule, gone: done.before)))
+                    takenOut.series = (takenOut.series + [(rule, done)]).suffix(5)
                     endedSeries.append(rule.model.title)
                     clearNovaContext()
                 }
@@ -9581,8 +9587,9 @@ final class FocusDataStore: ObservableObject {
                     break actionLoop
                 }
                 outcome.didMutate = true
-                outcome.changes.append(.other("Eliminé «\(title)»."))
+                outcome.changes.append(.other(Self.removalReceipt(event)))
                 removed.append(event)
+                takenOut.events = (takenOut.events + [event]).suffix(20)
                 deletedNames.append(title)
                 let note = event.outsideName.map { "Lo quité de Focus: en \($0) sigue." }
                 if let note, !outcome.leftOut.contains(note) { outcome.leftOut.append(note) }
@@ -9616,7 +9623,8 @@ final class FocusDataStore: ObservableObject {
                     outcome.ignored.append("add_task(tasks_disabled)")
                     continue
                 }
-                if let task = makeTask(from: payload) {
+                if let made = makeTask(from: payload) {
+                    let task = asItWas(made) ?? made
                     if tasks.contains(where: { !$0.done && NovaResponder.normalizeForFuzzy($0.title) == NovaResponder.normalizeForFuzzy(task.title) && $0.dueDate == task.dueDate }) {
                         outcome.repeated.append("Ya tenías «\(task.title)» en tus tareas.")
                         outcome.ignored.append("add_task(duplicate)")
@@ -9694,8 +9702,9 @@ final class FocusDataStore: ObservableObject {
                     break actionLoop
                 }
                 outcome.didMutate = true
-                outcome.changes.append(.other("Eliminé la tarea «\(title)»."))
+                outcome.changes.append(.other(Self.removalReceipt(task)))
                 changedTasks.append(task)
+                takenOut.tasks = (takenOut.tasks + [task]).suffix(20)
                 deletedNames.append(title)
                 clearNovaContext()
 
@@ -10032,6 +10041,71 @@ final class FocusDataStore: ObservableObject {
         return now == then ? "Actualicé «\(task.title)»." : "Actualicé «\(task.title)»: \(now) (antes, \(then))."
     }
 
+    /// «Eliminé «Natación» del jueves 31 a las 17:00.» Dice cuál fue si hay dos iguales, y «devuélvela» tiene de dónde salir: el
+    /// servidor lo lee para ponerla de nuevo (`remadeOf` en `api/_lib/afterSaved.js`).
+    static func removalReceipt(_ event: FocusEvent, today: Date = Date()) -> String {
+        "Eliminé «\(event.title)» \(ofDay(event.startTime, today: today)) \(atHours(event))\(event.alarm == true ? ", con su alarma" : "")."
+    }
+    /// ««Yoga» ya no se repite: borré las que venían (todos los lunes a las 19:00, desde el lunes 4).»
+    static func removalReceipt(_ rule: RepeatRule, gone: [FocusEvent], today: Date = Date()) -> String {
+        // La hora es la de siempre, aunque la próxima se hubiera movido.
+        let which = gone.map(\.startTime).min().map { " (\(rule.label) \(atHours(rule.model)), desde \(DateFormatters.dayWords($0, today: today))\(rule.until == nil ? "" : " " + rule.end)\(rule.model.alarm == true ? ", con su alarma" : ""))" }
+        return "«\(rule.model.title)» ya no se repite: borré las que venían\(which ?? "")."
+    }
+    private static func atHours(_ event: FocusEvent) -> String {
+        let hours = eventHours(event)
+        return hours.contains("–") ? "de " + hours.replacingOccurrences(of: "–", with: " a ") : "a las " + hours
+    }
+    static func removalReceipt(_ task: FocusTask, today: Date = Date()) -> String {
+        let day = (task.dueAt() ?? task.dueDate).map { " " + ofDay($0, today: today) } ?? "", hour = task.dueAt().map { " a las " + DateFormatters.hourMinute.string(from: $0) } ?? ""
+        return "Eliminé la tarea «\(task.title)»\(day)\(hour)."
+    }
+    /// «de hoy», «de mañana», «del jueves 31».
+    private static func ofDay(_ date: Date, today: Date) -> String {
+        let words = DateFormatters.dayWords(date, today: today)
+        return words.hasPrefix("el ") ? "d" + words : "de " + words
+    }
+
+    /// «Devuélvela» llega como algo nuevo con el mismo nombre y la misma hora: vuelve lo que se borró, con sus notas, su enlace, sus
+    /// avisos y su alarma. Si pidió otro aviso, con ese.
+    private func asItWas(_ event: FocusEvent) -> FocusEvent? {
+        let name = NovaResponder.normalizeForFuzzy(event.title)
+        guard var gone = takenOut.events.last(where: { gone in
+            Calendar.current.isDate(gone.startTime, equalTo: event.startTime, toGranularity: .minute) && NovaResponder.normalizeForFuzzy(gone.title) == name
+                && !assistantEvents.contains { $0.id == gone.id }
+        }) else { return nil }
+        if let asked = event.reminderOffsets, !(asked == [0] && gone.alarm == true) { (gone.reminderOffsets, gone.reminderNotes) = (asked, event.reminderNotes) }
+        return gone
+    }
+    private func asItWas(_ task: FocusTask) -> FocusTask? {
+        let name = NovaResponder.normalizeForFuzzy(task.title), calendar = Calendar.current
+        return takenOut.tasks.last { gone in
+            NovaResponder.normalizeForFuzzy(gone.title) == name && gone.dueDate.map(calendar.startOfDay) == task.dueDate.map(calendar.startOfDay) && !tasks.contains { $0.id == gone.id }
+        }
+    }
+
+    /// Lo mismo con algo que se repetía: vuelven sus fechas, también las que se habían cambiado a mano. Con otros días, otra hora u otro
+    /// aviso es una nueva.
+    private func seriesAsItWas(_ payload: BackendEventCreate, _ recurrence: BackendRecurrence) -> SeriesStart? {
+        let calendar = Calendar.current, name = NovaResponder.normalizeForFuzzy(payload.title)
+        func clock(_ date: Date) -> DateComponents { calendar.dateComponents([.hour, .minute], from: date) }
+        guard let day = NovaTimeFormatter.resolveDate(dateString: recurrence.startDate ?? payload.dateString, timeString: payload.timeString),
+              let asked = recurrence.rule(from: day, calendar: calendar),
+              let index = takenOut.series.lastIndex(where: { gone in
+                  let model = gone.rule.model
+                  return NovaResponder.normalizeForFuzzy(model.title) == name && gone.rule.every == asked.every && clock(model.startTime) == clock(asked.model.startTime)
+                      && gone.rule.until.map(calendar.startOfDay) == asked.until.map(calendar.startOfDay)
+                      && (payload.reminderOffsets.map { $0 == model.reminderOffsets || $0 == [0] && model.alarm == true } ?? true)
+              }) else { return nil }
+        let gone = takenOut.series[index], rules = repeatRules ?? [], present = Set(events.map(\.id))
+        // Mientras tanto la anotó de nuevo: esa se queda.
+        guard !rules.contains(where: { $0.id != gone.rule.id && $0.key == gone.rule.key && $0.comesAgain(after: Date()) }) else { return nil }
+        let back = gone.change.before.filter { !present.contains($0.id) }
+        guard let done = changeSeries(rules.filter { $0.id != gone.rule.id } + [gone.rule], adding: back) else { return .failed }
+        takenOut.series.remove(at: index)
+        return .started(gone.rule, added: back, change: done)
+    }
+
     /// La próxima de esa serie que todavía no se hace.
     private func nextInSeries(_ rule: RepeatRule, on days: [Int]? = nil, now: Date = Date()) -> FocusEvent? {
         events.first { $0.seriesID == rule.id && $0.startTime > now && $0.status == .scheduled && days?.contains(Calendar.current.component(.weekday, from: $0.startTime)) != false }
@@ -10271,7 +10345,7 @@ final class FocusDataStore: ObservableObject {
             priority: priority,
             category: category,
             dueDate: dueDate,
-            dueTime: nil,
+            dueTime: payload.time.flatMap { dueDate == nil ? nil : NovaTimeFormatter.resolveDate(dateString: payload.dateString, timeString: $0) },
             linkedEventId: linkedEventId,
             parentTaskId: parentTaskId
         )

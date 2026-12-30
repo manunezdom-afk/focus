@@ -432,12 +432,45 @@ struct HilanteTextInput: UIViewRepresentable {
         private func placeAwaitedCaret() {
             guard let point = awaitedCaret else { return }
             awaitedCaret = nil
-            // Un toque apenas debajo de la última línea es de esa línea: iOS 27 lo entiende como el final del texto.
-            let lines = (caretRect(for: beginningOfDocument).midY, caretRect(for: endOfDocument).midY)
-            let touched = CGPoint(x: point.x, y: max(lines.0, min(point.y, lines.1)))
-            guard isFirstResponder, markedTextRange == nil, selectedRange == writtenSelection,
-                  let place = closestPosition(to: touched.y.isFinite ? touched : point) else { return }
-            selectedRange = NSRange(location: offset(from: beginningOfDocument, to: place), length: 0)
+            guard isFirstResponder, markedTextRange == nil, selectedRange == writtenSelection, let place = caretPlace(near: point) else { return }
+            selectedRange = NSRange(location: place, length: 0)
+        }
+
+        /// El lugar del texto más cerca de un punto, según dónde se vería el cursor. En iOS 27, `closestPosition`
+        /// responde a veces el final del texto aunque se haya tocado al comienzo.
+        func caretPlace(near point: CGPoint) -> Int? {
+            let text = textStorage.string as NSString
+            func caret(_ place: Int) -> CGRect? {
+                guard let position = position(from: beginningOfDocument, offset: place) else { return nil }
+                let caret = caretRect(for: position)
+                // Lo que todavía no cabe en el campo no tiene lugar: iOS responde uno arriba del texto.
+                return caret.midX.isFinite && caret.maxY > textContainerInset.top ? caret : nil
+            }
+            var last = text.length
+            /// El primer lugar que ya no queda antes: el cursor avanza de izquierda a derecha y de arriba abajo.
+            func first(_ isBefore: (CGRect) -> Bool) -> Int {
+                var low = 0, high = last
+                while low < high {
+                    let middle = (low + high) / 2
+                    if let caret = caret(middle), isBefore(caret) { low = middle + 1 } else { high = middle }
+                }
+                return low
+            }
+            last = first { _ in true }
+            if last > 0, caret(last) == nil { last -= 1 }
+            // El renglón: un toque debajo del último que se ve es de ese.
+            guard let line = caret(first { $0.maxY < point.y })?.midY else { return nil }
+            var next = first { $0.maxY < line || $0.minY <= line && $0.midX < point.x }
+            // Una letra compuesta o un emoji no se parten.
+            if next > 0, next < text.length {
+                let whole = text.rangeOfComposedCharacterSequence(at: next)
+                if whole.location < next { next = min(NSMaxRange(whole), last) }
+            }
+            guard next > 0 else { return 0 }
+            let previous = text.rangeOfComposedCharacterSequence(at: next - 1).location
+            guard let before = caret(previous), before.maxY >= line else { return next }
+            guard let after = caret(next), after.minY <= line else { return previous }
+            return point.x - before.midX <= after.midX - point.x ? previous : next
         }
 
         // MARK: Dictado

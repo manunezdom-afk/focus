@@ -7,7 +7,7 @@ import { withoutCourtesy } from './courtesy.js'
 import { daysNamed } from './dayAsked.js'
 import { answeredTo, lastReceipt, lastTurn } from './lastSaid.js'
 import { clockMentions } from './novaCaptureEvidence.js'
-import { asksToApply } from './novaPendingReview.js'
+import { asksToApply, draftsFromLabels, taskShelf } from './novaPendingReview.js'
 import { withoutOthers } from './numbered.js'
 import { nameOf } from './partOfReview.js'
 import { dayWords } from './pointedAt.js'
@@ -69,7 +69,7 @@ function rowsOf(receipt) {
     const said = plain(line), title = line.match(/«([^»]+)»/)?.[1]
     // Lo que creó, en una lista, va sin comillas: «• Dentista — mañana 10:00», «• Comprar pan».
     if (!title) return list.length ? { title: line.split(/ — | {2}🔔/)[0].trim(), kind: / — .*, hasta /.test(said) ? 'series' : 'new', line, when: said.split(' — ')[1] || plain(lines[0]).replace(/^.*\bpara\b/, '') } : null
-    const kind = /^actualice «/.test(said) ? 'edit' : /^complete «/.test(said) ? 'done' : /» vuelve a estar pendiente/.test(said) ? 'undone' : /^elimine «|» ya no se repite/.test(said) ? 'gone' : /^(?:listo, |tarea )«/.test(said) ? 'new' : /^listo\. te deje «/.test(said) ? 'series' : 'other'
+    const kind = /^actualice «/.test(said) ? 'edit' : /^complete «/.test(said) ? 'done' : /» vuelve a estar pendiente/.test(said) ? 'undone' : /^elimine (?:la tarea )?«|» ya no se repite/.test(said) ? 'gone' : /^(?:listo, |tarea )«/.test(said) ? 'new' : /^listo\. te deje «/.test(said) ? 'series' : 'other'
     return { title, kind, line, when: said.match(/»:? (?:quedo |queda )?(.+?)(?: \(antes,|[.\n]|$)/)?.[1] || '' }
   }).filter(Boolean)
 }
@@ -95,8 +95,29 @@ function shownOf(label, title, items, action) {
   if (list.length < 2) return list[0] || null
   return only(action?.id ? list.filter(item => item.id === action.id) : day ? list.filter(item => item.date && Number(item.date.slice(8)) === Number(day) && months[Number(item.date.slice(5, 7)) - 1] === month && (!hour || minutesOf(item.time) === Number(hour) * 60 + Number(minute))) : [])
 }
+const hourOf = clock => `${Math.floor(clock / 60) % 12 || 12}:${String(clock % 60).padStart(2, '0')} ${clock >= 720 ? 'PM' : 'AM'}`
+/**
+ * Lo borrado, de nuevo: «Eliminé «Natación» del jueves 31 a las 17:00.» dice cómo era desde la build 124 (`removalReceipt` en
+ * `FocusDataStore.swift`). Antes solo decía el nombre; de una tarea con eso alcanza, y si tenía fecha se pregunta (`undated`).
+ */
+function remadeOf({ title, line, when }, context) {
+  // «…, con su alarma»: tiene que volver a sonar como alarma.
+  const alarm = /, con su alarma\)?\.?$/.test(plain(line)) ? { reminderOffsets: [0], alarm: true } : {}
+  // ««Yoga» ya no se repite: borré las que venían (todos los lunes a las 19:00, desde el lunes 4 hasta el 31 de enero).»
+  const [, rule, from, to, first, last] = plain(line).match(/ borre las que venian \((.+?) (?:a las|de) (\d{1,2}:\d{2})(?: a (\d{1,2}:\d{2}))?, desde (.+?)(?: (hasta [^,)]+))?(?:, con su alarma)?\)\.?$/) || []
+  if (rule) {
+    const day = momentOf(first, context).date, hour = text => hourOf(momentOf(text, context).clock)
+    const [series] = day && draftsFromLabels([`Crear: ${title} · ${day} · ${hour(from)}${to ? `–${hour(to)}` : ''} · ${rule}${last ? `, ${last}` : ''} · desde ${day}`], { today: context.todayISO }) || []
+    return series ? { ...series, event: { ...series.event, ...(to ? { endSaid: true } : {}), ...alarm } } : null
+  }
+  const { date, clock } = momentOf(when, context)
+  if (/^elimine la tarea «/.test(plain(line))) return { type: 'add_task', task: { label: title, priority: 'Media', category: taskShelf(date, context.todayISO), linkedEventId: null, parentTaskId: null, date, ...(clock === null ? {} : { time: hourOf(clock) }) } }
+  const until = momentOf(plain(line).match(/\bde \d{1,2}:\d{2} a (\d{1,2}:\d{2})(?:, con su alarma)?\.?$/)?.[1] || '', context).clock
+  return date && clock !== null ? { type: 'add_event', event: { title, date, time: hourOf(clock), endTime: until === null ? null : hourOf(until), ...(until === null ? {} : { endSaid: true }), ...alarm } } : null
+}
 /** Lo que devuelve esa línea a como estaba; `false` si ya volvió. «(antes, hoy a las 17:00)» trae el día y la hora; de los avisos o el lugar no dice nada: `null`. */
-function backOf({ kind, line, own }, context) {
+function backOf({ kind, line, own, title, when }, context) {
+  if (kind === 'gone') return remadeOf({ title, line, when }, context)
   if (!own?.id) return null
   const isTask = !own.title
   if (kind === 'done' || kind === 'undone') return isLive(own) === (kind === 'done') ? false : { type: isTask ? 'complete_task' : 'complete_event', id: own.id, done: kind === 'undone' }
@@ -108,7 +129,7 @@ function backOf({ kind, line, own }, context) {
   const unset = isTask && clock === null && !!own.time
   if (!none && !date) return null
   if (none ? !own.date : date === own.date && !unset && (clock === null || clock === minutesOf(own.time))) return false
-  return { type: isTask ? 'edit_task' : 'edit_event', id: own.id, updates: none ? { date: null } : { date, ...(unset ? { time: null } : clock === null ? {} : { time: `${Math.floor(clock / 60) % 12 || 12}:${String(clock % 60).padStart(2, '0')} ${clock >= 720 ? 'PM' : 'AM'}` }) } }
+  return { type: isTask ? 'edit_task' : 'edit_event', id: own.id, updates: none ? { date: null } : { date, ...(unset ? { time: null } : clock === null ? {} : { time: hourOf(clock) }) } }
 }
 
 const onlyYes = text => /^(?:si|sip|ya|dale|ok|okay|bueno|claro|vale|hazlo|perfecto)\b.{0,12}$/.test(plain(text))
@@ -272,9 +293,9 @@ export function anotherLike(message, history = [], items = [], actions = []) {
   return text ? { text } : null
 }
 
-const REGRETS = new RegExp(`^(?:no era (?:eso|asi)|olvida (?:eso|lo que (?:te )?(?:dije|pedi))|olvidalo|sabes que|la verdad(?: que)?|al final|pensandolo (?:bien|mejor)|eso no|asi no|mejor|me arrep(?:enti|iento)|cambie de (?:opinion|idea|parecer)|espera(?:te)?|nada|filo|${NOT_THAT})[,. ]+`), POLITE = /(?:[, ]+(?:por ?fa(?:vor|vorcito)?|porfis|gracias|po|entonces|no mas|nomas))+$/
+const REGRETS = new RegExp(`^(?:no era (?:eso|asi)|era (?:una )?broma|me equivoque|fue (?:un )?error|fue sin querer|olvida (?:eso|lo que (?:te )?(?:dije|pedi))|olvidalo|sabes que|la verdad(?: que)?|al final|pensandolo (?:bien|mejor)|eso no|asi no|mejor|me arrep(?:enti|iento)|cambie de (?:opinion|idea|parecer)|espera(?:te)?|nada|filo|${NOT_THAT})[,. ]+`), POLITE = /(?:[, ]+(?:por ?fa(?:vor|vorcito)?|porfis|gracias|po|entonces|no mas|nomas))+$/
 // «Puedes deshacerlo», «quiero que vuelva a como estaba», «¿me la dejas como estaba?».
-const WISH = /^(?:(?:me |lo |la )?(?:puedes|podrias|puede|podemos)|quiero|quisiera|prefiero|necesito|hay que|tienes que) (?:que )?(?:me |te |se )?/
+const WISH = /^(?:(?:me |l[oa]s? )?(?:puedes|podrias|puede|podemos)|quiero|quisiera|prefiero|necesito|hay que|tienes que) (?:que )?(?:me |te |se )?/
 // «Los dos», «los cambios»: también lo de justo antes.
 const MANY = /\b(?:l[oa]s (?:dos|2)|amb[oa]s|estaban|eran|iban|los (?:dos )?cambios)\b|\b(?:dej|pon|devuelv|devolv|vuelv|volv)[a-z]*l[oa]s\b/
 const AS_IT_WAS = '(?:asi )?(?:tal (?:y )?)?(?:como|igual(?: que| a como)?|donde) (?:estaban?|eran?|antes|iban?|tenias?|al principio)(?: antes)?', LEAVE = '(?:(?:que )?(?:me |te |se )?(?:l[oa]s? )?(?:dej|pon|volv|vuelv|devuelv|devolv|regres|manten|qued|sig)[a-z]*(?: a (?:poner|dejar)[a-z]*| a)? )?'
@@ -291,7 +312,16 @@ const UNDOES = [
 const JUST = /^(?:(?:era|es|queria|digo|pero) )?(?:solo|solamente|unicamente|nada mas) (.{3,40})$/
 const STILL = [/^(?:(?:sigue|dejal[oa]s?|queda|ponl[oa]s?|vuelvel[oa]s? a poner|marcal[oa]s?)(?: como)? )?(?:pendiente|no hech[oa])$/, /^desmarc[a-z]*$/, /^no l[oa]s? marques$/, /^(?:todavia |aun )?me falta(?: (?:todavia|aun))?$/]
 // «No lo agendes», «eso no», de algo que acaba de crear; «no la borres», «vuelve a ponerla», de algo que acaba de borrar.
-const UNMAKES = [/^no (?:me )?l[oa]s? (?:agend|anot|guard|cre|agreg|pon)[a-z]*$/, /^eso no$/, /^(?:borr|elimin|quit|sac|cancel)[a-z]*(?:l[oa]s?| eso)$/, /^(?:borra|elimina|quita|saca|cancela) ((?:el|la|los|las) .{3,40})$/], REMAKES = [/^no (?:me )?l[oa]s? (?:borr|elimin|cancel|quit|sac)[a-z]*$/, /^(?:vuelve a (?:poner|agendar|anotar|crear|agregar)|repon|recupera|restaura|devuelve)(?:l[oa]s?|me(?:l[oa]s?)?)?$/, /^dejal[oa]s?$/]
+const UNMAKES = [/^no (?:me )?l[oa]s? (?:agend|anot|guard|cre|agreg|pon)[a-z]*$/, /^eso no$/, /^(?:borr|elimin|quit|sac|cancel)[a-z]*(?:l[oa]s?| eso)$/, /^(?:borra|elimina|quita|saca|cancela) ((?:el|la|los|las) .{3,40})$/], REMAKES = [
+  /^no (?:me )?l[oa]s? (?:borr|elimin|cancel|quit|sac)[a-z]*$/, /^no (?:me )?(?:borr|elimin|cancel|quit|sac)[a-z]* ((?:el|la|los|las) .{3,40})$/, /^dejal[oa]s?$/,
+  // «Vuelve a ponerla», «vuélvela a agendar», «quiero que la vuelvas a poner», «vuelve a poner la natación».
+  /^(?:que )?(?:me )?(?:l[oa]s? )?(?:vuelv|volv)[a-z]* a (?:pon|agend|anot|cre|agreg|guard|dej)[a-z]*(?: ((?:el|la|los|las) .{3,40}))?$/,
+  // «Ponla de nuevo», «agrega la natación otra vez».
+  /^(?:me )?(?:l[oa]s? )?(?:pon|agend|anot|cre|agreg|guard)[a-z]*(?: ((?:el|la|los|las) .{3,40}?))? (?:de nuevo|otra vez|nuevamente|de vuelta)$/,
+  /^(?:me )?(?:l[oa]s? )?(?:repon|recuper|restaur|devuelv|devolv)[a-z]*(?: ((?:el|la|los|las) .{3,40}))?$/, /^l[oa]s? (?:quiero|necesito) (?:de vuelta|de nuevo|otra vez)$/,
+  // «No quería borrarla», «no era para borrarla», «me equivoqué».
+  /^no (?:l[oa]s? )?(?:queria|quise|quiero|era|debia|debias|tenias?|habia)(?: (?:para|que))*(?: l[oa]s?)? (?:borr|elimin|cancel|quit|sac)[a-z]*(?: ((?:el|la|los|las) .{3,40}))?$/, /^(?:me equivoque|fue (?:un )?error|(?:fue )?sin querer|era (?:una )?broma)$/,
+]
 /** «Todavía no», «no la he hecho», «aún no lo mando»: habla de hacer eso. «Todavía no llego», «no he comido», no. */
 const notYet = (form, titles) => {
   const [all, , still, word, after] = form.match(/^((todavia|aun) )?no(?: l[oa]s?)?(?: (?:he|esta|estan))?(?: ([a-z]+))?( (?:todavia|aun))?$/) || []
@@ -307,7 +337,7 @@ const NOT_ASKED = [/^(?:yo )?no (?:te )?(?:pedi|dije|queria) (?:eso|esto|asi)$/,
 export function undoes(message, history = [], items = [], context = {}) {
   const heard = plain(withoutCourtesy(message)).replace(/[.!]+$/, '').replace(POLITE, ''), asked = heard.replace(/^¿+|\?+$/g, '').trim(), wish = asked.replace(WISH, '')
   // «¿Me la dejas como estaba?» lo pide; «¿mejor no?» pregunta.
-  const said = /[?¿]/.test(heard) && wish === asked && !/^me l[oa]s? (?:dejas|pones|devuelves)\b/.test(asked) ? '' : wish
+  const said = /[?¿]/.test(heard) && wish === asked && !/^me (?:l[oa]s? )?(?:dejas|pones|devuelves|vuelves)\b/.test(asked) ? '' : wish
   if (!said || said.length > 70 || /[?¿\d]/.test(said.replace(/\bl[oa]s 2\b/g, ''))) return null
   const done = justDone(history, items, { context }), has = kind => done.rows.some(row => row.kind === kind), forms = [said]
   if (!done) return null
@@ -319,7 +349,7 @@ export function undoes(message, history = [], items = [], context = {}) {
   const prior = done.rows.length === 1 && done.isMore && MANY.test(said) ? justDone(history.slice(0, done.index), items, { context }) : null, rows = [...(prior?.rows || []), ...done.rows]
   // Cuáles, si lo dice: «el yoga y la natación», «el segundo». `null` si nombra otra cosa.
   const which = name => {
-    const found = partsOf(name).map(part => { const at = ['primer', 'segund', 'tercer', 'ultim'].findIndex(root => rows.length > 1 && new RegExp(`^${root}[oa]$`).test(part)); return at < 0 ? only(rows.filter(row => namedOnly(part, [{ id: '', title: row.title }]))) : at === 3 ? rows.at(-1) : rows[at] })
+    const found = partsOf(name).map(part => { const at = ['primer', 'segund', 'tercer', 'ultim'].findIndex(root => rows.length > 1 && new RegExp(`^${root}[oa]$`).test(part)); return at < 0 ? only(rows.filter(row => namedOnly(part.replace(/^(?:la |mi |esa )?tarea (?:del? |de la |que dec?ia |que dice )?/, ''), [{ id: '', title: row.title }]))) : at === 3 ? rows.at(-1) : rows[at] })
     return found.length && found.every(Boolean) ? found : null
   }
   const patterns = [...UNDOES, ...(has('done') ? STILL : []), ...(has('new') || has('series') ? UNMAKES : []), ...(has('gone') ? REMAKES : [])]
@@ -330,7 +360,7 @@ export function undoes(message, history = [], items = [], context = {}) {
     for (const pattern of those ? [] : patterns) { const match = form.match(pattern); if (match) those ||= !match[1] || /^(?:l[oa]s (?:dos|2)|amb[oa]s)$/.test(match[1]) ? rows : which(match[1]) }
   }
   if (!those) return null
-  const titled = list => list.map(row => row.title), back = those.map(row => row.back).filter(Boolean), same = titled(those.filter(row => row.isBack)), gone = titled(those.filter(row => !row.isBack && row.kind === 'gone')), lost = titled(those.filter(row => !row.back && !row.isBack && ['edit', 'other'].includes(row.kind) && items.some(item => isOf(titleOf(item), [row.title]))))
+  const titled = list => list.map(row => row.title), back = those.map(row => row.back).filter(Boolean), same = titled(those.filter(row => row.isBack)), gone = titled(those.filter(row => !row.isBack && !row.back && row.kind === 'gone')), lost = titled(those.filter(row => !row.back && !row.isBack && ['edit', 'other'].includes(row.kind) && items.some(item => isOf(titleOf(item), [row.title]))))
   return back.length || gone.length || lost.length || same.length ? { back, gone, lost, same, isWrong } : null
 }
 /**

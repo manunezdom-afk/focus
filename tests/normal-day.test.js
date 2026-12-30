@@ -169,7 +169,11 @@ test('«sin repetición» no quita el aviso, y de algo que está una sola vez se
 test('«¿me borraste la de mañana?», y sigue ahí', async () => {
   const events = [e('lavar', 'Lavar las cortinas', MIE, '10:00 AM'), e('yoga', 'Yoga', JUE, '7:00 PM')], tasks = [{ id: 'pan', label: 'Comprar pan' }], here = (message, history = []) => stillHere(message, { events, tasks, history, context })
   assert.equal(here('¿me borraste lavar las cortinas de mañana también?'), 'No: «Lavar las cortinas» sigue en tu agenda mañana a las 10:00.')
-  assert.equal(here('¿la borraste?', [{ role: 'assistant', content: 'Eliminé «Lavar las cortinas».' }]), 'No: «Lavar las cortinas» sigue en tu agenda mañana a las 10:00.')
+  // Recién borró una con ese nombre: pregunta por esa, y la que queda es otra. Si se deshizo, sigue ahí.
+  const gone = [{ role: 'assistant', content: 'Eliminé «Lavar las cortinas».' }]
+  assert.equal(here('¿la borraste?', gone), 'Sí. Queda otra: «Lavar las cortinas» mañana a las 10:00.')
+  assert.equal(here('¿la borraste?', [...gone, { role: 'assistant', content: 'Listo, lo dejé como estaba.' }]), 'No: «Lavar las cortinas» sigue en tu agenda mañana a las 10:00.')
+  assert.equal(here('¿borraste el yoga?', gone), 'No: «Yoga» sigue en tu agenda el jueves 31 a las 19:00.')
   assert.equal(here('¿me borraste lo de comprar pan?'), 'No: «Comprar pan» sigue entre tus tareas.')
   // Otro día, otra cosa, o cómo se hace: contesta la IA.
   for (const message of ['¿me borraste el yoga del martes?', '¿me borraste la reunión con Pía?', '¿me quitaste la alarma del yoga?', '¿y si algo se repite cómo lo borro?', 'borra el yoga', '¿sacaste la basura?']) assert.equal(here(message), null, message)

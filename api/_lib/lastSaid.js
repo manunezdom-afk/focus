@@ -19,4 +19,4 @@ export function answeredTo(history = [], end = history.length - 1) {
   return history[from - 1]?.role === 'user' ? from - 1 : -1
 }
 /** El recibo de lo que acaba de guardar, si lo último que hizo fue guardar algo. */
-export const lastReceipt = history => lastTurn(history).find(text => /^(?:listo[,.]|(?:actualice|tarea|complete|elimine) «)/.test(norm(text))) || ''
+export const lastReceipt = history => lastTurn(history).find(text => /^(?:listo[,.]|(?:actualice|tarea|complete|elimine|elimine la tarea) «)/.test(norm(text))) || ''

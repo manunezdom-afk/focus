@@ -3266,6 +3266,66 @@ final class FocusExperienceRefinementTests: XCTestCase {
         let snapshot = try XCTUnwrap(FocusLocalStore.load(FocusSyncSnapshot.self, forKey: .syncSnapshot))
         XCTAssertTrue(snapshot.outbox.mutations.isEmpty, "Guest writes persist locally without a cloud owner")
     }
+    /// «Eliminé «Natación» del jueves 31 a las 17:00.»: dice cuál fue, y «devuélvela» tiene de dónde salir.
+    func testTheReceiptOfWhatWasDeletedSaysWhenItWas() throws {
+        let calendar = Calendar.current
+        func at(_ day: Int, _ hour: Int = 0, _ minute: Int = 0) throws -> Date { try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))) }
+        let today = try at(29, 9)
+        var swim = FocusEvent(title: "Natación", startTime: try at(31, 17))
+        XCTAssertEqual(FocusDataStore.removalReceipt(swim, today: today), "Eliminé «Natación» del jueves 31 a las 17:00.")
+        swim.startTime = try at(30, 17); swim.endTime = try at(30, 18, 30); swim.inferredDuration = false
+        XCTAssertEqual(FocusDataStore.removalReceipt(swim, today: today), "Eliminé «Natación» de mañana de 17:00 a 18:30.")
+        swim.startTime = try at(29, 20); swim.endTime = nil
+        XCTAssertEqual(FocusDataStore.removalReceipt(swim, today: today), "Eliminé «Natación» de hoy a las 20:00.")
+        swim.alarm = true
+        XCTAssertEqual(FocusDataStore.removalReceipt(swim, today: today), "Eliminé «Natación» de hoy a las 20:00, con su alarma.")
+        var task = FocusTask(title: "Comprar flores")
+        XCTAssertEqual(FocusDataStore.removalReceipt(task, today: today), "Eliminé la tarea «Comprar flores».")
+        task.dueDate = try at(31)
+        XCTAssertEqual(FocusDataStore.removalReceipt(task, today: today), "Eliminé la tarea «Comprar flores» del jueves 31.")
+        task.dueTime = try at(31, 18)
+        XCTAssertEqual(FocusDataStore.removalReceipt(task, today: today), "Eliminé la tarea «Comprar flores» del jueves 31 a las 18:00.")
+        // En la conversación queda escrito así.
+        let store = FocusDataStore(), pottery = FocusEvent(title: "Cerámica", startTime: try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date()))).addingTimeInterval(17 * 3_600))
+        store.addEvent(pottery)
+        XCTAssertEqual(store.applyBackendActions([.deleteEvent(id: pottery.id.uuidString)], userText: "borra la cerámica").summary, FocusDataStore.removalReceipt(pottery))
+    }
+    /// «Devuélvela»: el servidor manda el nombre, el día y la hora del recibo, y vuelve lo que era, con todo lo suyo.
+    func testWhatWasDeletedComesBackAsItWas() throws {
+        let store = FocusDataStore(), calendar = Calendar.current
+        let day = try XCTUnwrap(calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: Date()))), iso = NovaTimeFormatter.formatISODate(from: day)
+        func hour(_ hour: Int) throws -> Date { try XCTUnwrap(calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day)) }
+        func coming(_ title: String, _ time: String, alerts: [Int]? = nil, alarm: Bool? = nil) -> BackendAction {
+            .addEvent(BackendEventCreate(title: title, timeString: time, endTimeString: nil, dateString: iso, section: nil, icon: nil, reminderOffsets: alerts, reminderNotes: nil,
+                                         location: nil, notes: nil, subtitle: nil, alarm: alarm))
+        }
+        func task(_ title: String, _ time: String? = nil) -> BackendAction {
+            .addTask(BackendTaskCreate(label: title, priority: "Media", category: "semana", linkedEventId: nil, parentTaskId: nil, dateString: iso, time: time))
+        }
+        let swim = FocusEvent(title: "Natación", notes: "Llevar la gorra", startTime: try hour(17), endTime: try hour(18), section: .personal, location: "Piscina", inferredDuration: false,
+                              reminderOffsets: [60, 0], alarm: true)
+        let flowers = FocusTask(title: "Comprar flores", notes: "Blancas", priority: .alta, dueDate: day, dueTime: try hour(18))
+        XCTAssertTrue(store.addEvent(swim)); XCTAssertTrue(store.addTask(flowers))
+        func erase() {
+            let gone = store.applyBackendActions([.deleteEvent(id: swim.id.uuidString), .deleteTask(id: flowers.id.uuidString)], userText: "borra las dos cosas")
+            XCTAssertTrue(gone.didMutate); XCTAssertTrue(store.events.isEmpty); XCTAssertTrue(store.tasks.isEmpty)
+        }
+        erase()
+        XCTAssertTrue(store.applyBackendActions([coming("Natación", "5:00 PM", alerts: [0], alarm: true), task("Comprar flores", "6:00 PM")], userText: "no, devuélvelas").didMutate)
+        XCTAssertEqual(store.events, [swim]); XCTAssertEqual(store.tasks, [flowers])
+        // Otra vez, y con otro aviso: el que pidió.
+        erase()
+        _ = store.applyBackendActions([coming("Natación", "5:00 PM", alerts: [30])], userText: "devuélvela y avísame media hora antes")
+        XCTAssertEqual(store.events.map(\.notes), ["Llevar la gorra"]); XCTAssertEqual(store.events.first?.reminderOffsets, [30, 0])
+        // Una nueva a otra hora no se lleva nada de la borrada.
+        XCTAssertTrue(store.deleteEvent(swim.id))
+        _ = store.applyBackendActions([coming("Natación", "8:00 PM")], userText: "agenda natación a las 8 de la noche")
+        XCTAssertEqual(store.events.map(\.notes), [nil]); XCTAssertNotEqual(store.events.first?.id, swim.id)
+        // Con la app recién abierta ya no se acuerda: la tarea vuelve al menos con su hora.
+        let fresh = FocusDataStore()
+        _ = fresh.applyBackendActions([task("Comprar velas", "6:00 PM")], userText: "devuélvela")
+        XCTAssertEqual(fresh.tasks.first { $0.title == "Comprar velas" }?.dueAt(), try hour(18))
+    }
     /// Lo que borra o completa el asistente se deshace de una vez, igual que hecho a mano.
     func testWhatTheAssistantDeletedOrCompletedComesBack() throws {
         let store = FocusDataStore()

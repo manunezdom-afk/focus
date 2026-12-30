@@ -1905,9 +1905,11 @@ function asBefore(review) {
     undo.lost.length && `No sé cómo ${some(undo.lost) ? 'estaban' : 'estaba'} ${quote(undo.lost)} antes de ese cambio. Dime qué ${some(undo.lost) ? 'les dejo y los' : 'le dejo y lo'} cambio.`, undo.same.length && `${quote(undo.same)} ya ${some(undo.same) ? 'están' : 'está'} como antes.`, undo.isWrong && (undo.back.length || undo.same.length) && WHAT].filter(Boolean).join(' ')
   const base = { requestId: review.requestId || review.reqId || null, actions: [], proposed_actions: [], confidence: 1, shouldAskUser: false, smart_actions_blocked: false, smart_actions_message: null, follow_up_question: null, execution_pending: false, validation: { ok: true, issues: [] }, _dropped: [] }
   if (!undo.back.length) return { ...base, mode: 'chat_only', reply: notes }
+  // Hasta la 123, el recibo de una tarea borrada no decía su fecha.
+  const undated = review.build < 124 ? undo.back.filter(action => action.type === 'add_task' && !action.task.date) : []
   // Lo que acaba de crear se borra, y borrar siempre pide confirmar.
   const back = undo.back.map((action, index) => ({ ...action, actionId: `${id}:${index}` })), asks = back.some(action => /^delete_/.test(action.type))
-  return { ...base, mode: asks ? 'proposal' : 'chat_with_action', reply: asks ? 'Revisa estos cambios antes de aplicarlos.' : 'Preparé estos cambios para guardarlos en Focus.', follow_up_question: notes || null, execution_pending: true, actions: asks ? [] : back, proposed_actions: asks ? back : [] }
+  return { ...base, mode: asks ? 'proposal' : 'chat_with_action', reply: asks ? 'Revisa estos cambios antes de aplicarlos.' : 'Preparé estos cambios para guardarlos en Focus.', follow_up_question: [notes, undated.length && (undated.length > 1 ? 'Si tenían fecha, dímela y se la pongo.' : 'Si tenía fecha, dímela y se la pongo.')].filter(Boolean).join(' ') || null, execution_pending: true, actions: asks ? [] : back, proposed_actions: asks ? back : [] }
 }
 /**
  * «No, el yoga», después de mover la natación: el cambio era para la otra. La que se movió sin querer vuelve a como estaba, que lo dice

@@ -45,7 +45,7 @@ enum NovaActionValidator {
                     let validDay = task.dateString == nil || NovaTimeFormatter.parseISODate(task.dateString) != nil
                     outcome = validDay ? .safe(.addTask(BackendTaskCreate(
                         label: title, priority: task.priority, category: task.category, linkedEventId: task.linkedEventId,
-                        parentTaskId: task.parentTaskId, dateString: task.dateString))) : .rejected(unclearDay)
+                        parentTaskId: task.parentTaskId, dateString: task.dateString, time: task.time))) : .rejected(unclearDay)
                 } else { outcome = .rejected(unnamed) }
             case .saveMemory(let key, let value, _):
                 outcome = NovaMemoryPrivacy.canRemember(key: key, value: value, userText: userText) ? .safe(action)

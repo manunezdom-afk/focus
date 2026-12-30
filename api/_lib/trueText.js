@@ -1,6 +1,7 @@
 // Lo que la IA cuenta se compara con lo que hay: una hora en la otra mitad del día, algo «borrado» que sigue en la agenda, o
 // una repetición que no existe. Vale lo que hay.
 import { alertTimes } from './alertsAsk.js'
+import { lastReceipt, lastSaid } from './lastSaid.js'
 import { dayWords } from './pointedAt.js'
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const at = value => {
@@ -40,16 +41,25 @@ export function rightHalf(text, known, message = '') {
 const LOST = /\b(?:(?:(?:me|nos) )?(?:(?:la|lo|las|los) )?(?:borraste|eliminaste|perdiste)|(?:(?:me|nos) )(?:(?:la|lo|las|los) )?(?:quitaste|sacaste|botaste)|se (?:(?:me|nos) )?(?:borro|borraron|elimino|eliminaron|perdio|perdieron)|desaparecio|desaparecieron)\b/
 /** «¿Me quitaste la alarma de la clase?», «¿cómo lo borro?»: no preguntan si la clase sigue ahí. */
 const PART = /\b(?:avis|alarm|alert|recordator|notific|repetici|lugar|ubicaci|nota|link|enlace|duraci|minut)\w*|\b(?:la|el) (?:hora|termino)\b|\bcomo (?:lo|la|los|las|se|puedo|hago)\b/
+/** «¿Cuál borraste?» no se contesta con sí o no. */
+const WHICH = /^\W*(?:(?:y|pero|oye)[, ]+)?(?:cual(?:es)?|que|cuando|cuant[oa]s?)\b/
 const NAMES_DAY = /\b(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b|\b(?:del?|el) \d{1,2}\b/
 /**
  * «¿Me borraste la de mañana también?», y sigue ahí: la IA veía «Eliminé «X»» en la conversación y contestaba que sí. Si no la
  * nombra, es la que Focus acaba de nombrar. Si el día que dice no la tiene, contesta la IA: puede que de verdad ya no esté.
  */
 export function stillHere(message, { events = [], tasks = [], history = [], once = null, context }) {
-  const asked = String(message || '').match(/[^.!?¿\n]*\?/g)?.find(part => LOST.test(norm(part)) && !PART.test(norm(part)))
+  const asked = String(message || '').match(/[^.!?¿\n]*\?/g)?.find(part => LOST.test(norm(part)) && !PART.test(norm(part)) && !WHICH.test(norm(part)))
   if (!asked || !context?.todayISO) return null
+  const ahead = events.filter(event => isAhead(event, context))
+  // Justo después de «Eliminé «Natación»», «¿la borraste?» es esa: si queda una con ese nombre, es otra. Contestaba que no.
+  const gone = NAMES_DAY.test(norm(asked)) || /lo dej[eé] como estaba/.test(lastSaid(history)) ? [] : [...lastReceipt(history).matchAll(/Eliminé (?:la tarea )?«([^«»]+)»/g)].map(match => match[1])
+  if (gone.length && (gone.some(title => names(message, title)) || !ahead.some(event => names(message, event.title)))) {
+    const others = ahead.filter(event => gone.some(title => norm(title).trim() === norm(event.title).trim()))
+    return !others.length || others.length > 3 ? null : `Sí. ${others.length === 1 ? 'Queda otra' : 'Quedan otras'}: ${others.map(event => `«${String(event.title).slice(0, 60)}» ${place(event, context)}`).join(', ').replace(/, (?=[^,]*$)/, ' y ')}.`
+  }
   const spoken = history.filter(item => item?.role === 'assistant').slice(-2).flatMap(item => [...String(item.content || '').matchAll(/«([^«»]{2,120})»/g)].map(match => norm(match[1]).trim()))
-  const ahead = events.filter(event => isAhead(event, context)), said = ahead.filter(event => names(message, event.title)), named = said.length ? said : ahead.filter(event => spoken.includes(norm(event.title).trim()))
+  const said = ahead.filter(event => names(message, event.title)), named = said.length ? said : ahead.filter(event => spoken.includes(norm(event.title).trim()))
   const day = named.filter(event => new RegExp(`\\b(?:${norm(dayWords(event.date, context)).replace(/^el /, '').replace(/ \d+.*$/, '')}|(?:del?|el) ${Number(event.date.slice(8))})\\b`).test(norm(asked)))
   if (!day.length && named.length && NAMES_DAY.test(norm(asked))) return null
   const found = day.length ? day : named, listed = found.length ? [] : tasks.filter(task => alive(task) && names(message, task.label))
