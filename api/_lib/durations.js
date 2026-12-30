@@ -82,16 +82,20 @@ export function userMentionedExplicitDuration(text) {
     new RegExp(`\\ba\\s+las?\\s+${hour}${period}\\s+a\\s+(?:la?s?\\s+)?${hour}(?![\\w:]|\\s+(?:cuadras?|metros?|mts?|km|kil[oó]metros?|pasos?|estaciones?)\\b)`),
     // "hasta las X"
     new RegExp(`\\bhasta\\s+(?:como\\s+)?(?:a\\s+)?(?:la?s?\\s+)?${hour}(?![\\w:])`),
-    // "salgo a las X" / "termina a las X" / "se acaba a las X"
-    new RegExp(`\\b(?:salgo|sale|salimos|termin(?!al(?:es)?\\b)\\w*|acab\\w*)\\s+(?:como\\s+)?a\\s+las?\\s+${hour}(?![\\w:])`),
+    // "salgo a las X" / "termina a las X" / "se acaba a las X" / "salgo del trabajo a las X"
+    new RegExp(`\\b(?:salgo|sale|salimos|termin(?!al(?:es)?\\b)\\w*|acab\\w*)\\s+(?:del?\\s+(?:(?:la|el|las|los|mi|mis)\\s+)?[\\wáéíóúñ]+\\s+)?(?:como\\s+)?a\\s+las?\\s+${hour}(?![\\w:])`),
     // "por/durante N min|horas"
     /\b(?:por|durante)\s+\d{1,3}\s*(?:h|hs|hrs?|horas?|min|minutos?)\b/,
     // "por una hora" / "por media hora" / "durante dos horas"
     /\b(?:por|durante)\s+(?:un|una|dos|tres|cuatro|cinco|seis|media|medio)\s+(?:hora|horas|min|minutos?)\b/,
     // "media hora" suelto como complemento de evento ("almuerzo media hora")
     /\bmedia\s+hora\b/,
+    // "dura 45", sin decir minutos
+    /\bdur[aeo][nr]?\s+(?:(?:como|unos|unas|casi)\s+)*\d{1,3}(?![\d:])/,
     // "hora y media" / "una hora y media" ("gimnasio hora y media")
-    /\b(?:una\s+)?hora\s+y\s+media\b/,
+    /\b(?:una\s+)?hora\s+y\s+(?:media|cuarto)\b/,
+    // "tres cuartos de hora" / "un par de horas"
+    /\b(?:cuartos?\s+de\s+hora|par\s+de\s+hor(?:as|itas))\b/,
     // "siesta de 20 minutos" / "clase de 2 horas" — duración con "de"
     /\bde\s+\d{1,3}\s*(?:min|minutos?|h|hs|hrs?|horas?)\b/,
     // "1h" / "2 hrs" / "90 min" / "2 horas" como sufijo suelto.

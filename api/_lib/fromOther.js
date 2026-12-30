@@ -5,6 +5,7 @@
 import { addCivilDays } from './dateContext.js'
 import { daysNamed } from './dayAsked.js'
 import { clockMentions } from './novaCaptureEvidence.js'
+import { spelledTimes } from './novaTemporalEvidence.js'
 import { saidNumber } from './numbered.js'
 import { dayWords } from './pointedAt.js'
 import { lastsUntil } from './wholeDay.js'
@@ -70,7 +71,7 @@ function fits(anchor, { kind, off, step }, action, own, context) {
   // Lo que no tiene hora, o dura varios días: el día de después o el de antes.
   if (start === null) { const days = !date ? 0 : kind === 'after' ? gap(lastsUntil(anchor) || anchor.date, date) : gap(date, anchor.date); return { day: days >= 1 && days <= 3, hour: false } }
   const lasts = action.durationMinutes || (own && spanOf(own).end !== null ? spanOf(own).end - spanOf(own).start : 0)
-  const near = time === null ? false : off ? (kind === 'after' ? [base + off, start + off] : [start - off]).includes(time) : kind === 'after' ? time >= base && time > start && time - base <= (end === null ? 90 : 60) : time < start && time + lasts <= start && start - time - lasts <= (lasts ? 60 : 90)
+  const near = time === null ? false : off ? (kind === 'after' ? [base + off, start + off] : [start - off, start - off - lasts]).includes(time) : kind === 'after' ? time >= base && time > start && time - base <= (end === null ? 90 : 60) : time < start && time + lasts <= start && start - time - lasts <= (lasts ? 60 : 90)
   // «Para después del dentista», a una hora que es antes: el día está bien y la hora no. Se muestra, y no se guarda sola.
   const then = time ?? at, isRight = then === null || (kind === 'after' ? then >= base : then < start), on = date || own?.date || null, isGone = anchor.date === context.todayISO && time !== null && time < minutesOf(context.currentTime24)
   // «Pon el yoga después de la natación», y la IA trae la hora sin el día: es el de la natación.
@@ -98,7 +99,8 @@ function signsIn(text, anchors) {
  */
 export function fromOther({ message, actions = [], history = [], items = [], context }) {
   if (typeof message !== 'string' || !actions.length || !context?.todayISO) return null
-  const texts = [message, ...history.filter(item => item?.role === 'user').slice(-3).map(item => item.content), ...actions.map(action => action?.sourceText)].filter(text => typeof text === 'string').map(text => text.normalize('NFC'))
+  const plain = text => spelledTimes(String(text || '').normalize('NFC'))
+  const texts = [message, ...history.filter(item => item?.role === 'user').slice(-3).map(item => item.content), ...actions.map(action => action?.sourceText)].filter(text => typeof text === 'string').map(plain)
   if (!texts.some(text => HINT.test(flat(text)))) return null
   const idOf = action => action?.targetEventId || action?.targetTaskId, ownOf = action => items.find(item => item?.id && item.id === idOf(action)) || null
   const clock = minutes => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
@@ -116,12 +118,12 @@ export function fromOther({ message, actions = [], history = [], items = [], con
     const isAsked = action => /^(?:create|edit)_(?:event|reminder|task)$/.test(action?.type || '') && (!!action.time || /^edit/.test(action.type))
     const all1 = actions.flatMap((action, index) => !isAsked(action) ? [] : sign.items.filter(item => !isSelf(item, action, index)).map(item => ({ action, index, ...fits(item, sign, action, ownOf(action), context) })).filter(({ day, hour }) => day || hour))
     // «Voy al súper a las 11, y avísame una hora antes de la cena»: ese «antes» es del aviso de la cena.
-    if (actions.some((action, index) => (action?.reminderOffsetMinutes != null || action?.alert) && sign.items.some(item => isSelf(item, action, index)) && (flat(String(action.sourceText || '').normalize('NFC')).includes(phrase) || !all1.some(({ action: other }) => flat(String(other.sourceText || '').normalize('NFC')).includes(phrase))))) continue
+    if (actions.some((action, index) => (action?.reminderOffsetMinutes != null || action?.alert) && sign.items.some(item => isSelf(item, action, index)) && (flat(plain(action.sourceText)).includes(phrase) || !all1.some(({ action: other }) => flat(plain(other.sourceText)).includes(phrase))))) continue
     // De algo que se repite, el de ese mismo día; el día solo se completa si la hora no la dijo aparte.
     const options = all1.filter(option => option.date ? !all1.some(other => other.index === option.index && !other.date) && !clockMentions(part).length : true)
-    const quoted = options.filter(({ action }) => flat(String(action.sourceText || '').normalize('NFC')).includes(phrase)), list = quoted.length ? quoted : options
+    const quoted = options.filter(({ action }) => flat(plain(action.sourceText)).includes(phrase)), list = quoted.length ? quoted : options
     const says = ({ action, day, hour, date }) => {
-      const near = typeof action.sourceText === 'string' && flat(action.sourceText.normalize('NFC')).includes(phrase) ? flat(action.sourceText.normalize('NFC')).replace(phrase, ' ') : part, time = minutesOf(action.time), start = ownOf(action) ? spanOf(ownOf(action)).start : null
+      const near = typeof action.sourceText === 'string' && flat(plain(action.sourceText)).includes(phrase) ? flat(plain(action.sourceText)).replace(phrase, ' ') : part, time = minutesOf(action.time), start = ownOf(action) ? spanOf(ownOf(action)).start : null
       const on = date || (day ? action.dateISO : null), hours = clockMentions(near).filter(value => start === null || value !== start % 720 || value === time % 720)
       return [on && !daysNamed(near, [], context.todayISO).includes(on) ? dayWords(on, context) : '', hour && !hours.length ? `a las ${Math.floor(time / 60)}:${String(time % 60).padStart(2, '0')}` : ''].filter(Boolean).join(' ')
     }
@@ -138,7 +140,7 @@ export function fromOther({ message, actions = [], history = [], items = [], con
   if (!written.size && !dates.size) return null
   const change = text => {
     if (typeof text !== 'string') return text
-    let value = text.normalize('NFC')
+    let value = plain(text)
     for (const [phrase, words] of written) { const at = flat(value).indexOf(phrase); if (at >= 0) value = `${value.slice(0, at)}${words}${value.slice(at + phrase.length)}` }
     return value
   }

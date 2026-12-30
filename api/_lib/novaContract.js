@@ -14,10 +14,10 @@ import { rightEnds, tellsElse } from './planText.js'
 import { inARow } from './inARow.js'
 import { forgotten, monthOff, routineActions, routineEdits, routineRecurrence, withOpenRoutine, wordsOf } from './routine.js'
 import { daysOff, activePendingProposal, keepsExtras, leftOut, pendingChanges, pendingProposalSchedules, pendingReplacementIssues, readjusts, replacedBy, sanitizePendingProposal } from './novaPendingProposal.js'
-import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets, afterOffsets, lengthChange, shiftMinutes, noticeOffsets } from './novaTemporalEvidence.js'
+import { relativeTimeEvidence, relativeOffsets, temporalClauses, beforeOffsets, afterOffsets, endShift, lengthChange, lengthsSaid, shiftMinutes, noticeOffsets } from './novaTemporalEvidence.js'
 import { withoutCourtesy } from './courtesy.js'
 import { chosenFrom, offeredIn, savedIn } from './chosen.js'
-import { fullAnswer } from './shortAnswer.js'
+import { asEnd, fullAnswer } from './shortAnswer.js'
 import { saysDate, saysOtherDay, withFirst, withoutOtherDay } from './saidDay.js'
 import { wholeHours } from './wholeHours.js'
 import { askedApart } from './askedApart.js'
@@ -866,6 +866,23 @@ function seriesQuestion(id, options, events, context, verb) {
   const day = event.date === context?.todayISO ? 'de hoy' : event.date === context?.tomorrow ? 'de mañana' : dayWords(event.date, context).replace(/^el /, 'del ')
   return `«${String(event.title).slice(0, 60)}» se repite. ¿${verb} solo el ${day} o todos los que vienen?`
 }
+/**
+ * «No es pan, es leche», «el regalo es para Leo», «mejor leche» recién anotado: el nombre de una tarea con otra palabra en un lugar. Lo que entra lo
+ * dijo la persona; lo que sale también, o ella dijo el resto, o acaba de anotarlo y lo corrige. Nunca con la hora o el día adentro.
+ */
+function swapsWord(title, label, own, fresh) {
+  const small = /^(?:con|del?|el|la|l[oa]s|un[oa]?s?|y|e|o|al?|en|para|por)$/, words = text => norm(text).match(/[a-z0-9]+/g) || [], was = words(label), now = words(title), said = norm(own)
+  if (!bounded(title, 120) || /[?¿]/.test(own) || clockMentions(title).length || mentionsDay(title)) return false
+  let head = 0, tail = 0
+  while (head < was.length && was[head] === now[head]) head++
+  while (tail < was.length - head && tail < now.length - head && was.at(-1 - tail) === now.at(-1 - tail)) tail++
+  const gone = was.slice(head, was.length - tail).filter(word => !small.test(word)), came = now.slice(head, now.length - tail).filter(word => !small.test(word)), isSaid = word => said.includes(word.slice(0, 5))
+  if (!came.length || !came.every(isSaid)) return false
+  if (!gone.length) return fresh && words(own).length <= 4
+  const rest = [...was.slice(0, head), ...was.slice(was.length - tail)].filter(word => !small.test(word))
+  const inPlace = gone.length === 1 && was.length - head - tail === 1 && now.length - head - tail === came.length
+  return gone.every(isSaid) || inPlace && (fresh && /^\W*(?:no|era|es|son|mejor|perdon|digo|sino)\b/.test(said) || rest.length > 0 && rest.slice(-1).every(isSaid) && /\b(?:es|son|era|sea|sean)\b/.test(said))
+}
 /** Un nombre nuevo para lo guardado: el que dictó, o el mismo con algo que agregó («es con Tomás»). */
 function newTitle(action, original, own) {
   const title = String(action.title || '').trim(), wordsOf = text => norm(text).match(/[a-z0-9]{3,}/g) || []
@@ -873,11 +890,17 @@ function newTitle(action, original, own) {
   const said = norm(own), was = wordsOf(original.title), now = wordsOf(title), added = now.filter(word => !was.includes(word))
   // «La reserva ahora es para 8 personas».
   if (onlyNewNumber(title, original.title, own)) return title
-  if (!added.length || !added.every(word => said.includes(word.slice(0, 5)))) return null
+  // «A la natación va también Pía», «invité a Pía al yoga»: con esa persona, aunque nadie diga «con».
+  const joins = /\b(?:va|van|voy|vamos|viene|vienen|vendra|vendran|ira|iran|se (?:suma|suman|une|unen)|invit\w*|acompan\w*)\b/.test(said) && !/[?¿]/.test(own) && !/\bno (?:va|van|viene|vienen|vendra|vendran|ira|iran|puede|pueden)\b/.test(said)
+  const [head, whom] = activityNorm(title).split(' con '), [wasHead, wasWhom] = activityNorm(original.title).split(' con '), left = was.filter(word => word !== 'con' && !now.includes(word))
+  // «Pía ya no va a la natación», «saca a Leo de la reunión», «voy solo», «es solo con Ana»: el mismo nombre, sin esa persona.
+  if (!added.length) return left.length && now.length && !/[?¿]/.test(own) && (left.every(word => said.includes(word)) && /\b(?:ya no|no (?:va|van|viene|vienen|vendra|vendran|ira|iran|puede|pueden|es|era)|sin|sac(?:a|o|ar|alo|ala)|quit\w*|borr\w*|elimin\w*|cancel\w*|se (?:baj|sali|sale)\w*)\b/.test(said)
+    || !!wasWhom && !whom && head === wasHead && /\b(?:voy|vamos|ire|iremos|ir|es|sera|seria|ser) (?:yo )?sol[oa]s?\b(?! con\b)/.test(said)
+    || !!wasWhom && !!whom && head === wasHead && /\b(?:solo|solamente|unicamente|nomas|no mas|sola)\b/.test(said) && wordsOf(whom).every(word => said.includes(word))) ? title : null
+  if (!added.some(word => word !== 'con') || !added.every(word => said.includes(word.slice(0, 5)) || word === 'con' && joins)) return null
   if (/\b(?:nombre|titulo|renombr\w*|llam\w*|ponle|que diga|en vez de|en lugar de|no es|cambial[oa] (?:a|por)(?! las?\b))\b/.test(said)) return title
   // «El almuerzo es con Fran, no con Leo», «mejor con Fran»: cambia con quién.
-  const [head, whom] = activityNorm(title).split(' con '), [wasHead, wasWhom] = activityNorm(original.title).split(' con ')
-  if (whom && wasWhom && head === wasHead && /\b(?:es|era|sera|seria|sea|mejor|no|sino|ahora) con\b|\bcon [a-z ]{2,40} mejor\b/.test(said)) return title
+  if (whom && wasWhom && head === wasHead && (/\b(?:es|era|sera|seria|sea|mejor|no|sino|ahora) con\b|\bcon [a-z ]{2,40} mejor\b/.test(said) || /\b(?:cambi|reempla)\w*\b/.test(said) && left.every(word => said.includes(word)))) return title
   // Sin pedirlo así, solo puede crecer, y nunca con la hora o el día adentro.
   return was.every(word => now.includes(word)) && !clockMentions(title).length && !mentionsDay(title) ? title : null
 }
@@ -1392,6 +1415,23 @@ function isUnderway(action, text, context) {
   return [...value.matchAll(/\b(?:de|desde|entre)(?: las?)? (\d{1,2})(?::([0-5]\d))? (?:a|y|hasta)(?: las?)? (1[3-9]|2[0-3])(?::([0-5]\d))?\b/g)].some(([, hour, minute, until, rest]) => Number(hour) * 60 + Number(minute || 0) === at && Number(until) * 60 + Number(rest || 0) === end)
     || saysClock(value, action.time) && /\b(?:turnos?|trabaj\w*|clases?|colegio|oficina|jornada|universidad)\b/.test(`${norm(action.title)} ${value}`) && at >= 360
 }
+const TILL = /\b(?:vuelv\w*|volvemos|volver|regres\w*|termin(?!al(?:es)?\b)\w*|acab\w*|finaliz\w*|hasta|salgo|sale|salimos|salir|sali)\b/
+const STARTS = '(?:pas[aeo]|muev|mov|cambi|pon|dej|corr|atras|adelant|posterg|empi|empez|part|comien|entr|lleg)'
+/**
+ * De las horas de una frase, si esa es la que sigue a «termina», «hasta» o «salgo». «Entro a las 10 y salgo a las 7»: las 10, no (`false`).
+ * `null`: no se sabe.
+ */
+function saysItsEnd(text, time) {
+  const clock = clockMinutes(time) % 720
+  let isEnd = null
+  for (const part of norm(text).split(new RegExp(`[,;.](?!\\d)|\\s(?:y|pero|asi que|entonces|mejor)\\s(?=(?:(?:que|me|lo|la|se|al?) )*(?:${STARTS}|termin|acab|finaliz|salgo|sale|salimos|vuelv|es\\b|son\\b)[a-z]*)`))) {
+    if (!clockMentions(part).includes(clock)) continue
+    const at = part.search(TILL), after = at < 0 ? [] : clockMentions(part.slice(at))
+    if (after[0] === clock) return true
+    if (after.length || at < 0 && new RegExp(`\\b(?:${STARTS}\\w*|es|son|qued\\w*)\\b`).test(part)) isEnd = false
+  }
+  return isEnd
+}
 /** Cuánto dura, también si termina al otro día; `null` si no se sabe. */
 function lengthOf(event) {
   const from = startMinutes(event), end = clockMinutes(event?.endTime || String(event?.time || '').split(/\s+-\s+/)[1])
@@ -1787,7 +1827,11 @@ function spelledOut(raw) {
   if (!asks && !receipt) return raw
   // «Mejor 6», recién guardado: a las 6, si lo que cambia es la hora, y el 6, si es el día.
   const about = asks ? last.content : raw.userMessage.trim().length > 25 || !only?.targetEventId && !only?.targetTaskId ? '' : only.time && !only.dateISO ? '¿A qué hora?' : only.dateISO && !only.time ? '¿Para qué día?' : ''
-  const entire = text => fullAnswer(withoutCourtesy(text), about), told = entire(raw.userMessage)
+  // «¿A qué hora termina?» → «a las 7»: cuándo termina, si eso leyó la IA. Si era para avisarle a esa hora, no.
+  const asked = asks ? norm(last.content.slice(Math.max(last.content.lastIndexOf('¿'), 0))) : '', from = !only ? null : only.time ? clockMinutes(only.time) : startMinutes(events.find(event => event?.id === only.targetEventId) || {})
+  const tillThen = /\bque hora\b[^?]{0,30}\b(?:termin|acab|finaliz)/.test(asked) && !/\b(?:part|empie|empez|comien)/.test(asked) && only?.durationMinutes > 0 && from !== null
+    && (clockMentions(asEnd(withoutCourtesy(raw.userMessage)))[0] === (from + only.durationMinutes) % 720 || lengthsSaid(asEnd(withoutCourtesy(raw.userMessage))).includes(only.durationMinutes))
+  const entire = text => tillThen ? asEnd(withoutCourtesy(text)) : fullAnswer(withoutCourtesy(text), about), told = entire(raw.userMessage)
   const review = told === withoutCourtesy(raw.userMessage) ? raw : { ...raw, userMessage: told, payload: { ...raw.payload, actions: raw.payload.actions.map(action => typeof action?.sourceText === 'string' ? { ...action, sourceText: entire(action.sourceText) } : action) } }
   const { payload } = review
   if (!payload.actions.some(action => action?.targetEventId || action?.targetTaskId)) return review
@@ -2696,6 +2740,9 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
     // «Ambos una hora más tarde», «córrelos media hora»: cada uno desde su propia hora.
     const allMoved = several && incoming.every(other => other?.type === 'edit_event' && !other.dateISO) && (picked?.size > 1 || /\b(?:amb[oa]s|l[oa]s (?:dos|tres|cuatro|cinco)|tod[oa]s?|[a-z]{3,}l[oa]s)\b/.test(norm(String(userMessage))))
     const shift = a.type === 'edit_event' && !notice && (!several || allMoved) && !planning && !clockMentions(scope).length ? shiftMinutes(answering?.later && a.targetEventId === answering.id ? `se atraso ${scope}` : scope) : null
+    // La IA repite la hora que ya tenía cuando cambia cuánto dura: no es una hora nueva, y nadie la dijo.
+    const sameHour = a.type === 'edit_event' && a.time && a.durationMinutes > 0 && !planning && shift === null && clockMinutes(a.time) === startMinutes(events.find(event => event?.id === a.targetEventId) || {})
+    if (sameHour && (!saysStart(scope, a.time) || a.durationMinutes > 0 && saysEnd(scope, a.time, a.durationMinutes))) a = { ...a, time: null }
     if (shift !== null) {
       const from = clockMinutes(String(events.find(event => event?.id === a.targetEventId)?.time || '').split(/\s+-\s+/)[0]), to = from + shift
       if (from !== null && to >= 0 && to < 1440) a = { ...a, dateISO: null, time: `${String(Math.floor(to / 60)).padStart(2, '0')}:${String(to % 60).padStart(2, '0')}`, durationMinutes: 0 }
@@ -3027,7 +3074,11 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
       // «Sí, agéndalo así», y el orden que propuso Focus también mueve algo que ya estaba.
       if (isAdvised) advisedIDs.add(targetId)
       const compete = text => competingEvents(targetId, pool.filter(event => event.id === targetId || !taken.has(event.id)), text, { ...dateContext, soleId: soleEvent, recent, time: a.time, before: asksAbout })
-      const found1 = series || planning || groundedBulkDeletion || referencedCorrection || undoing || askedWhich || byMoment || picked?.has(targetId) ? [] : compete(naming), part1 = found1.length ? phraseOf(a.sourceText, scope)?.phrase : null
+      const alike1 = series || planning || groundedBulkDeletion || referencedCorrection || undoing || askedWhich || byMoment || picked?.has(targetId) ? [] : compete(naming)
+      // «El yoga es con Pía», y hay otra cosa con Pía: el nombre entero es el del yoga; de la otra solo dijo con quién es.
+      const saysAll = text => { const words = norm(text).match(/[a-z0-9]{3,}/g) || []; return words.length > 0 && words.every(word => new RegExp(`\\b${word}\\b`).test(norm(naming))) }, saysAny = text => (norm(text).match(/[a-z0-9]{4,}/g) || []).some(word => norm(naming).includes(word.slice(0, 5)))
+      const onlyWhom = event => { const [what, who] = activityNorm(event.title || '').split(' con '); return !!who && !saysAny(what) }
+      const found1 = alike1.length && saysAll(target.title) && alike1.every(event => event.id === targetId || onlyWhom(event)) ? [] : alike1, part1 = found1.length ? phraseOf(a.sourceText, scope)?.phrase : null
       // «La reunión con Ana queda igual y mueve el yoga a las 8»: en su frase nombra el yoga y su hora, y la otra ahí no está.
       const rivals = part1 && groundedTarget(targetId, pool, part1, discussedEventIds, dateContext) && (a.time ? saysStart(part1, a.time) : a.dateISO ? namesDay(part1, a.dateISO, dateContext) : a.reminderOffsetMinutes != null || a.type === 'delete_event' && hasExplicitDeleteIntent(part1)) && !compete(part1).length ? [] : found1
       if (rivals.length) { reject('competing_events'); guardQuestion = seriesQuestion(targetId, rivals, events, dateContext, repeatVerb) || whichEventQuestion(rivals, dateContext || {}); continue }
@@ -3083,12 +3134,15 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
         const offWork = /\b(?:salgo|sale|salimos|salir|sali)\b/.test(norm(own)) && /\b(?:trabaj\w*|clases?|turno|guardia|pega|colegio|universidad|oficina|escuela|prueba)\b/.test(norm(original.title)) && !/^(?:salir|salida|ir|irme|llegar|entrar|partir)\b/.test(norm(original.title))
         const isLate = time => starts >= 1080 && clockMinutes(time) <= 360
         // De un turno que parte a las 22:00, «al final salgo a las 5» es de madrugada. La IA leía las 17:00 y ahí quedaba el inicio.
-        if (!planning && !undoing && a.time && starts !== null && !begins1 && !isLate(a.time) && clockMinutes(a.time) <= starts && (tillThen || offWork && starts >= 1200) && saysClock(own, a.time) && !explicitClockEvidence(own)) {
+        if (!planning && !undoing && a.time && starts !== null && !begins1 && !isLate(a.time) && clockMinutes(a.time) <= starts && (tillThen || offWork && starts >= 1200) && saysClock(own, a.time) && !explicitClockEvidence(own) && saysItsEnd(own, a.time) !== false) {
           const other = clock24((clockMinutes(a.time) + 720) % 1440)
           if (isLate(other) || clockMinutes(other) > starts) a = { ...a, time: other }
         }
         const late = !!a.time && isLate(a.time)
-        const ending = !planning && !undoing && !!a.time && starts !== null && (late || clockMinutes(a.time) > starts) && saysClock(own, a.time)
+        // «Pásala a las 6 hasta las 8»: las 6 es cuándo empieza. Se leía como el término, y se decía que ya estaba así.
+        const movesStart = (tillThen || offWork) && !!a.time && saysItsEnd(own, a.time) === false && saysStart(own, a.time), endClock = movesStart ? clockMentions(own).find(at => saysItsEnd(own, clock24(at)) === true) : undefined
+        if (endClock !== undefined && !planning && !undoing && !(a.durationMinutes > 0)) a = { ...a, durationMinutes: (endClock - clockMinutes(a.time) % 720 + 720) % 720 }
+        const ending = !planning && !undoing && !movesStart && !!a.time && starts !== null && (late || clockMinutes(a.time) > starts) && saysClock(own, a.time)
           && (tillThen || (!late || starts >= 1200) && offWork) && !begins1 ? to12h(a.time) : null
         if (ending) a = { ...a, time: null, durationMinutes: 0, dateISO: a.dateISO === original.date ? null : a.dateISO }
         // «La fiesta termina a las 5», y la IA la nombra sin decir qué cambia: la hora está en la frase.
@@ -3098,12 +3152,20 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
           if (until > 0 && until <= 960) a = { ...a, durationMinutes: until }
         }
         // «Alárgala media hora» le suma a lo que ya dura; la IA a veces mandaba solo la media hora.
-        const change = planning || undoing || starts === null || a.time && clockMinutes(a.time) !== starts ? null : lengthChange(answered && original.endTime && !/^\W*(?:en|dentro)\b/.test(norm(own)) && (answering.longer || /\b(?:mas|extra)\W*$/.test(norm(own))) ? `alarga ${own}` : own)
+        // «La natación termina a las 7 y el yoga a las 9»: el «termina» también es del yoga. «Salgo una hora antes del trabajo» es cuándo termina.
+        const alsoEnds = several && !new RegExp(`\\b(?:${STARTS}\\w*|es|son|dur\\w*|alarg\\w*|acort\\w*)\\b`).test(norm(own)) && !TILL.test(norm(own)) && /\b(?:termin(?!al(?:es)?\b)|acab|finaliz)\w*[^.;]*$/.test(norm(String(userMessage)).split(norm(own).trim())[0])
+        const itsShift = clockMentions(own).length ? null : endShift(alsoEnds ? `termina ${own}` : offWork ? norm(own).replace(/\b(?:salgo|sale|salimos|salir|sali)\b/, 'termina').replace(/ del? (?:(?:el|la|las|los|mi) )?(?:trabaj\w*|clases?|turno|guardia|pega|colegio|universidad|oficina|escuela|prueba)\b/, '') : own)
+        const change = planning || undoing || starts === null ? null : itsShift !== null ? itsShift : a.time && clockMinutes(a.time) !== starts ? null : lengthChange(answered && original.endTime && !/^\W*(?:en|dentro)\b/.test(norm(own)) && (answering.longer || /\b(?:mas|extra)\W*$/.test(norm(own))) ? `alarga ${own}` : own)
         const lasts = lengthOf(original) || 60
         if (change !== null && lasts + change > 0) a = { ...a, time: null, durationMinutes: lasts + change }
+        // «Empieza media hora antes y termina a la misma hora»: el término queda donde estaba.
+        const holds = !planning && !undoing && starts !== null && !!a.time && clockMinutes(a.time) !== starts && !!lengthOf(original) && /\b(?:termin\w*|acab\w*|finaliz\w*|hasta|salgo|salimos)\b[^,;.]{0,8}\b(?:la misma hora|igual|como (?:siempre|antes|estaba))\b(?! (?:que|del?)\b)/.test(norm(own)) ? starts + lengthOf(original) - clockMinutes(a.time) : 0
+        if (holds > 0) a = { ...a, durationMinutes: holds }
         // «Hazla de 2 horas» y «la fiesta termina a las 5» cambian cuánto dura, no cuándo empieza.
         const newLength = a.durationMinutes > 0 && (change !== null || userMentionedExplicitDuration(scope) && /\b(?:haz\w*|dur\w*|alarg\w*|acort\w*|extiend\w*)\b/.test(scopeNorm)
-          || !a.time && starts !== null && (spans || /\b(?:termin(?!al(?:es)?\b)\w*|acab\w*|hasta|salgo|salimos|sale|vuelv\w*|volvemos)\b/.test(norm(own))) && saysEnd(own, startOf24(original), a.durationMinutes)
+          || !a.time && starts !== null && (spans || alsoEnds || /\b(?:termin(?!al(?:es)?\b)\w*|acab\w*|hasta|salgo|salimos|sale|vuelv\w*|volvemos)\b/.test(norm(own))) && saysEnd(own, startOf24(original), a.durationMinutes)
+          // «Pásala a mañana por dos horas», «dura 45»: el día cambiaba y las dos horas se perdían sin decirlo.
+          || !a.time && !a.title && a.reminderOffsetMinutes == null && lengthsSaid(own).includes(a.durationMinutes)
           // «Son dos horas», «que sea de una hora»: si solo cambia cuánto dura, y no habla de avisos ni de correrlo.
           || !a.time && !a.dateISO && !a.title && a.reminderOffsetMinutes == null && userMentionedExplicitDuration(own) && !/\b(?:en|dentro de|cada|hace|tras|faltan?|quedan?) (?:(?:unos?|unas?|como|menos de|mas de) )*(?:media|\d|un[ao]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|quince|veinte|treinta|cuarenta)\b/.test(norm(own)) && !/\b(?:antes|despues|tarde|temprano|avis\w*|recuerd\w*|recorda\w*|alarm\w*|corr\w*|atras\w*|adelant\w*)\b/.test(norm(own)))
         // «El dentista al final es a las 7» nombra el evento y la hora: basta. Solo se
@@ -3151,7 +3213,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
         if (a.alert === 'none') Object.assign(updates, { alarm: false, reminderOffsets: [] })
         else if (a.alert && (a.alert === 'alarm' || original.alarm || !Object.keys(updates).length)) Object.assign(updates, { alarm: a.alert === 'alarm',
           reminderOffsets: updates.reminderOffsets || (original.reminderOffsets?.length ? original.reminderOffsets : [0]) })
-        if (a.time && a.durationMinutes > 0 && durationAllowed) updates.endTime = endAt(a.time, a.durationMinutes)
+        if (a.time && a.durationMinutes > 0 && (durationAllowed || holds > 0)) updates.endTime = endAt(a.time, a.durationMinutes)
         const savedStart = clockMinutes(String(original.time || '').split(/\s+-\s+/)[0])
         if (!a.time && newLength && savedStart !== null) {
           updates.endTime = endAt(`${Math.floor(savedStart / 60)}:${String(savedStart % 60).padStart(2, '0')}`, a.durationMinutes)
@@ -3275,7 +3337,8 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
         // «Pagar el arriendo el 5» → «todos los meses»: se anotan los que siguen.
         const later = !a.time && !a.priority ? spacedDates(own, original.date) : null
         if (later) { repeatOn(later, newTask(original.label, original.priority)); continue }
-        if (!a.lasts && !placed && !borrowed && !answered && !asks(hasExplicitEditIntent) && !explicitTaskTimeEdit && !saysDay && !saysHour && !saysWeight && !grows && !recounts && !((a.time || a.title) && discussedTasks.includes(targetTask)) && doubt('missing_edit_intent')) continue
+        const swaps = !!a.title && a.title !== original.label && swapsWord(a.title, original.label, own, norm(lastReceipt(history) || '').includes(norm(original.label)))
+        if (!a.lasts && !placed && !borrowed && !answered && !asks(hasExplicitEditIntent) && !explicitTaskTimeEdit && !saysDay && !saysHour && !saysWeight && !grows && !recounts && !swaps && !((a.time || a.title) && discussedTasks.includes(targetTask)) && doubt('missing_edit_intent')) continue
         if (a.time && !expectedDate && !saysDay && !validCivilDate(original.date)) { reject('missing_task_date'); continue }
         if (a.dateISO && !a.lasts && !placed && !borrowed && !answered && !expectedDate && !saysDay && a.dateISO !== original.date && doubt('task_date_changed_without_request')) continue
         const updates = {}
@@ -3286,7 +3349,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
           const detail = was.every(word => now.includes(word)) ? now.filter(word => !was.includes(word)) : []
           const detailed = (discussedTasks.includes(targetTask) || groundedTitle(original.label, own, [])) && detail.length > 0 && detail.every(word => /^(?:llev|para|traer|con|del|las|los|una?)/.test(word) || scopeNorm.includes(word.slice(0, 5)))
           const renames = /\b(?:titulo|nombre|renombra\w*|(?:se|le|lo|la) llam[ae]\w*|llamal[oa]s?|se llame)\b/.test(scopeNorm)
-          if (!a.lasts && !detailed && !renames && !recounts && doubt('unrequested_task_title')) continue
+          if (!a.lasts && !detailed && !renames && !recounts && !swaps && doubt('unrequested_task_title')) continue
           updates.label = a.title.trim()
         }
         if (a.dateISO) updates.date = a.dateISO

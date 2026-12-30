@@ -49,7 +49,7 @@ test('sin recomendación vigente, «dale» no autoriza nada', () => {
   assert.equal(out.actions.length + out.proposed_actions.length, 0)
 })
 test('«se atrasó 20 minutos»: la cuenta la hace el servidor', () => {
-  for (const [text, minutes] of [['el dentista se atrasó 20 minutos', 20], ['ahora es media hora más tarde', 30], ['adelanta el dentista una hora', -60], ['córrelo hora y media', null],
+  for (const [text, minutes] of [['el dentista se atrasó 20 minutos', 20], ['ahora es media hora más tarde', 30], ['adelanta el dentista una hora', -60], ['córrelo hora y media', 90], ['no, una hora después', 60], ['termina una hora después', null],
     ['corre el dentista una hora y media', 90], ['el dentista 15 minutos antes', -15], ['avísame 10 minutos antes', null], ['ponme gym 1 hora antes del dentista', null], ['¿se atrasó 20 minutos?', null], ['no se atrasó 20 minutos', null]]) {
     assert.equal(shiftMinutes(text), minutes, text)
   }

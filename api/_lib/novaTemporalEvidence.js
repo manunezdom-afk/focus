@@ -13,8 +13,14 @@ function amount(value) {
   return value.split(/\s+y\s+/).reduce((sum, part) => sum + numbers[part], 0)
 }
 
-/** «Con 20 minutos de anticipación» es 20 minutos antes, y «un cuarto de hora», 15 minutos. */
-const ahead = text => norm(text).replace(/\bde (?:anticipacion|antelacion)\b/g, 'antes').replace(/\btres cuartos de hora\b/g, '45 minutos').replace(/\b(?:un )?cuarto de hora\b/g, '15 minutos')
+/** «Hora y media», «tres cuartos de hora», «un par de horas»: con el número escrito, que es como se buscan aquí. «A la misma hora y media hora antes», no. */
+export const spelledTimes = text => text.replace(/\btres cuartos de hora\b/gi, '45 minutos').replace(/\b(?:un )?cuarto de hora\b/gi, '15 minutos').replace(/\b(?:un )?par de hor(?:as|itas)\b/gi, 'dos horas')
+  .replace(/(?<!(?<![\wáéíóúñ])(?:\d{1,3}|un[ao]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|medi[ao]|la|las|es[ao]s?|est[ao]s?|misma|otra|cada|qu[eé]|cualquier|primera|[uú]ltima|buena|mala|mi|tu|su) )\b(hora|horita) y (media|cuarto)\b/gi, 'una $1 y $2')
+const spelled = text => spelledTimes(norm(text))
+/** «No, una hora después»: ese «no» corrige, y no niega. */
+const corrected = text => spelled(text).replace(/^\W*(?:no\s*[,.;:]\s*)+/, '')
+/** «Con 20 minutos de anticipación» es 20 minutos antes. */
+const ahead = text => spelled(text).replace(/\bde (?:anticipacion|antelacion)\b/g, 'antes')
 /**
  * Margins said as «15 minutos antes»: minutes before an anchor that only the
  * caller can supply (a saved activity). They are never offsets from now.
@@ -53,10 +59,13 @@ export function noticeOffsets(text, offset) {
 
 /** «1 hora después de la clase»: minutos después de una actividad guardada. */
 export function afterOffsets(text) {
-  return [...norm(text).matchAll(new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\s+despues\\b`, 'g'))].map(minutesIn)
+  return [...spelled(text).matchAll(new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\s+despues\\b`, 'g'))].map(minutesIn)
     .filter(minutes => Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1440)
 }
 const minutesIn = match => amount(match[1]) * (/^(?:h|hora|hr)/.test(match[2]) ? 60 : 1) + (match[3] === 'media' ? 30 : match[3] === 'cuarto' ? 15 : 0)
+
+/** Habla de cuándo termina: «termina una hora después» no corre la actividad. «Cuando termine el yoga…», tampoco es su término. */
+const itsEnd = /(?<!\b(?:cuando|apenas|cuanto|de que|vez que) (?:(?:ya|me|nos|se|la|lo) )*)\b(?:termin(?!al(?:es)?\b)|acab|finaliz)\w*(?![^,;.]*\b(?:termin|acab|finaliz|muev|mov|pas[aeo]|corr|atras|retras|adelant|posterg|aplaz|empi|empez|part))[^,;.]*$/
 
 /**
  * «Se atrasó 20 minutos», «ahora es media hora más tarde»: cuánto se corre un
@@ -64,12 +73,12 @@ const minutesIn = match => amount(match[1]) * (/^(?:h|hora|hr)/.test(match[2]) ?
  * («avísame 10 minutos antes») o un margen respecto de otra cosa no corre nada.
  */
 export function shiftMinutes(text) {
-  const value = norm(text)
+  const value = corrected(text)
   if (/[?¿]|\b(?:no|nunca|jamas|quizas|tal vez|a lo mejor)\b/.test(value)) return null
   const shifts = temporalClauses(value).filter(clause => !/\b(?:avis|recuerd|acuerd)\w*/.test(clause)).flatMap(clause =>
     [...clause.matchAll(new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\b`, 'g'))].flatMap(match => {
       const before = clause.slice(0, match.index), after = clause.slice(match.index + match[0].length)
-      if (/\b(?:en|dentro de|dura\w*|por|durante)\s*$/.test(before) || /^\s+(?:antes|despues)\s+del?\b/.test(after)) return []
+      if (/\b(?:en|dentro de|dura\w*|por|durante)\s*$/.test(before) || /^\s+(?:antes|despues)\s+del?\b/.test(after) || itsEnd.test(before)) return []
       const later = /^\s+(?:mas\s+tarde|despues)\b/.test(after), sooner = /^\s+(?:mas\s+temprano|antes)\b/.test(after)
       const sign = later ? 1 : sooner ? -1 : /\b(?:atras|retras|corr|posterg|aplaz|pospon|pospus)\w*/.test(before) ? 1 : /\badelant\w*/.test(before) ? -1 : 0
       return sign ? [sign * minutesIn(match)] : []
@@ -77,17 +86,40 @@ export function shiftMinutes(text) {
   return shifts.length === 1 && Number.isSafeInteger(shifts[0]) && Math.abs(shifts[0]) <= 720 ? shifts[0] : null
 }
 
+/** «Termina una hora después», «que acabe 15 minutos antes»: cuánto se corre el término, con signo. */
+export function endShift(text) {
+  const value = corrected(text).replace(/\b(?:empi|part|comien)\w* (?:a|en) la misma hora\b/g, ' ')
+  if (/[?¿]|\b(?:no|nunca|jamas|quizas|tal vez|a lo mejor|empi\w*|part\w*|comien\w*|desde)\b/.test(value)) return null
+  const found = [...value.matchAll(new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\b`, 'g'))]
+  if (found.length !== 1) return null
+  const before = value.slice(0, found[0].index), after = value.slice(found[0].index + found[0][0].length)
+  if (!itsEnd.test(before) || /^\s+(?:antes|despues|mas tarde|mas temprano)\s+(?:del?|que)\b/.test(after)) return null
+  const sign = /^\s+(?:mas\s+temprano|menos|antes)\b/.test(after) ? -1 : /^\s+(?:mas|despues)\b/.test(after) ? 1 : 0
+  return sign ? sign * minutesIn(found[0]) : null
+}
+
+/** «Por dos horas», «de hora y media», «dura 45»: lo que dura, en minutos. Ni un aviso, ni lo que falta, ni cuánto se corre. */
+export function lengthsSaid(text) {
+  const value = spelled(text)
+  const units = [...value.matchAll(new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\b`, 'g'))].filter(match => !/\b(?:en|dentro de|cada|hace|tras|faltan?|quedan?|corr\w*|atras\w*|adelant\w*|posterg\w*)(?: (?:unos|unas|como|casi))*\s*$/.test(value.slice(0, match.index)) && !/^\s+(?:antes|despues|mas|menos)\b/.test(value.slice(match.index + match[0].length))).map(minutesIn)
+  // «Dura 45» son minutos, y «dura 2», horas.
+  const bare = [...value.matchAll(/\bdur\w* (?:(?:unos|unas|como|casi) )*(\d{1,3})(?![\d:.,]|\s*(?:h|hr|m|min|y|dia|sem|mes|ano|vuel|vec)\w*)/g)].map(([, number]) => Number(number) <= 8 ? Number(number) * 60 : Number(number))
+  return [...units, ...bare]
+}
+
 /**
  * «Alárgala media hora», «que dure 20 minutos más», «acórtala una hora»: cuánto cambia
  * lo que dura, con signo. «Hazla de 2 horas» o «alárgala a 2 horas» dicen el total.
  */
 export function lengthChange(text) {
-  const value = norm(text)
+  const value = corrected(text)
   if (/[?¿]|\b(?:no|nunca|quizas|tal vez|a lo mejor)\b/.test(value)) return null
   const found = [...value.matchAll(new RegExp(`\\b(${quantity})\\s*(${unit})(?:\\s+y\\s+(media|cuarto))?\\b`, 'g'))]
   if (found.length !== 1) return null
   const before = value.slice(0, found[0].index), after = value.slice(found[0].index + found[0][0].length)
   if (/\b(?:a|de|hasta)\s*$/.test(before)) return null
+  // «Alárgala, que dure dos horas»: el total. «Que dure 20 minutos más», no.
+  if (/\bdur\w*(?:\s+(?:en total|como|unas?|unos?))*\s*$/.test(before) && !/^\s+(?:mas|menos|extra)\b/.test(after)) return null
   const shorter = /\b(?:acort|recort|reduc|achic)\w*/.test(before) || /^\s+(?:menos|mas\s+cort\w*)\b/.test(after)
   const longer = /\b(?:alarg|extiend|extend|agrand|prolong|agreg|sum)\w*/.test(before) || /^\s+mas\s+larg/.test(after)
     || /\bdur\w*/.test(before) && /^\s+mas\b(?!\s+(?:tarde|temprano))/.test(after)
@@ -95,7 +127,7 @@ export function lengthChange(text) {
 }
 
 export function relativeTimeEvidence(text) {
-  const value = norm(text)
+  const value = spelled(text)
   // A different civil day/reference is not an offset from now. Nor is a
   // question, negation or tentative thought authority to schedule something.
   if (/[?¿]|\b(?:no|nunca|jamas|quizas|tal vez|podriamos|a lo mejor|manana|ayer|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b|\d{4}-\d{2}-\d{2}/.test(value)) return null
