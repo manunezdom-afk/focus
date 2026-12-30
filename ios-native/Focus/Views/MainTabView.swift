@@ -52,8 +52,10 @@ final class NavigationCoordinator: ObservableObject {
                 novaOpenings += 1
             } else if oldValue == .nova { leftFocusAt = Date() }
             if [.miDia, .tareas, .calendario].contains(selectedTab) { barTab = selectedTab }
-            // Los Ajustes se abren encima: no es haberse ido.
-            if oldValue == .calendario, selectedTab != .ajustes { agendaReturn = selectedTab == .calendario ? .tapped : .left }
+            if oldValue == .calendario {
+                // Los Ajustes se abren encima: no es haberse ido.
+                if selectedTab == .calendario { agendaReturn = .tapped } else if selectedTab != .ajustes { leaveAgenda() }
+            } else if selectedTab == .calendario { settleAgenda() }
         }
     }
     /// El texto de la barra que comparten Hoy, Tareas y Agenda. Va aparte: con cada letra
@@ -76,6 +78,8 @@ final class NavigationCoordinator: ObservableObject {
     /// encontraba con el día que había mirado antes (pedido del dueño, 30-12-2026).
     @Published var agendaReturn: AgendaReturn?
     enum AgendaReturn { case left, tapped }
+    /// Se fue de Agenda hace un instante: la pestaña todavía se ve.
+    private var leavingAgenda: Task<Void, Never>?
     @Published var showSettings = false
     /// La parte de Ajustes con que se abre; nada: la primera página.
     private(set) var settingsPage: SettingsPage?
@@ -170,6 +174,23 @@ final class NavigationCoordinator: ObservableObject {
     func openErrands() {
         openDesk()
         deskPath = [.errands]
+    }
+
+    /// Vuelve a hoy cuando la pestaña terminó de irse: hacerlo al tocar la otra dejaba ver el salto.
+    private func leaveAgenda() {
+        leavingAgenda?.cancel()
+        leavingAgenda = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(450))) != nil else { return }
+            self?.settleAgenda()
+        }
+    }
+
+    /// Ya no se ve, o la persona volvió antes de que terminara de irse.
+    private func settleAgenda() {
+        guard let leaving = leavingAgenda else { return }
+        leaving.cancel()
+        leavingAgenda = nil
+        agendaReturn = .left
     }
 
     func openCalendar(on date: Date) {

@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 127, note: "Al volver a Agenda la ves desde arriba, aunque antes hubieras bajado en la lista."),
         Release(build: 126, features: [.notice], note: "Cada vez que vuelves a Agenda, partes en hoy. También si tocas «Agenda» estando ahí."),
         Release(build: 125, features: [.noted], note: "Si dices «mejor despiértame a las 6 y media», muevo la alarma que ya tenías. Y si hay dos ese día, te pregunto cuál."),
         Release(build: 124, note: "Si Focus borra algo que no era, dile «devuélvelo» y vuelve con su día y su hora. Y al dictar, el cursor queda donde tocas."),

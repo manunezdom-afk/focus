@@ -323,14 +323,25 @@ final class FocusDeskTests: XCTestCase {
     }
 
     /// Quien vuelve a Agenda la encuentra en hoy (pedido del dueño, 30-12-2026), salvo que la lleven a un día.
-    func testLeavingAgendaSendsItBackToToday() {
+    func testLeavingAgendaSendsItBackToToday() async throws {
         for tab in [MainTab.miDia, .tareas, .nova] {
             let nav = NavigationCoordinator()
             nav.selectedTab = .calendario
             XCTAssertNil(nav.agendaReturn, "Llegar no la mueve")
             nav.selectedTab = tab
+            XCTAssertNil(nav.agendaReturn, "Mientras se va, no se la ve saltar")
+            for _ in 0..<100 where nav.agendaReturn == nil { try await Task.sleep(for: .milliseconds(50)) }
             XCTAssertEqual(nav.agendaReturn, .left)
         }
+        // Quien vuelve antes también la encuentra en hoy, y no se le mueve cuando ya la está mirando.
+        let quick = NavigationCoordinator()
+        quick.selectedTab = .calendario
+        quick.selectedTab = .miDia
+        quick.selectedTab = .calendario
+        XCTAssertEqual(quick.agendaReturn, .left)
+        quick.agendaReturn = nil
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertNil(quick.agendaReturn)
         let nav = NavigationCoordinator()
         nav.selectedTab = .calendario
         nav.selectedTab = .calendario

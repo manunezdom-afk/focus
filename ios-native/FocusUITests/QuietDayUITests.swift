@@ -260,6 +260,22 @@ final class QuietDayUITests: FocusUITestCase {
         shot("Conversación, leyendo lo de antes")
     }
 
+    /// Desde el margen y sobre la barra: en un iPhone chico con letra grande, `swipeUp()` partía encima de ella.
+    private func goDown() {
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.58))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.18)))
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    /// La fila del título deja de existir cuando queda lejos.
+    private func isAway(_ title: XCUIElement, from place: CGFloat) -> Bool { !title.exists || title.frame.minY < place - 60 }
+
+    private func rests(_ title: XCUIElement, at place: CGFloat) -> Bool {
+        let there = NSPredicate { _, _ in title.exists && abs(title.frame.minY - place) < 2 }
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: there, object: nil)], timeout: 15) == .completed || there.evaluate(with: nil)
+    }
+
     /// Quien bajó en la noche encuentra cada pestaña desde arriba en la mañana. Al volver el mismo día, como la dejó.
     func testANewDayStartsOnTop() {
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--desk-preview", "--home-preview=three", "--since-yesterday",
@@ -273,19 +289,6 @@ final class QuietDayUITests: FocusUITestCase {
             let title = element(tabs.first { $0.0 == tab }?.1 ?? "")
             Thread.sleep(forTimeInterval: 1)
             return title
-        }
-        /// Desde el margen y sobre la barra: en un iPhone chico con letra grande, `swipeUp()` partía encima de ella.
-        func goDown() {
-            let window = app.windows.firstMatch
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.58))
-                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.18)))
-            Thread.sleep(forTimeInterval: 1)
-        }
-        /// La fila del título deja de existir cuando queda lejos.
-        func isAway(_ title: XCUIElement, from place: CGFloat) -> Bool { !title.exists || title.frame.minY < place - 60 }
-        func rests(_ title: XCUIElement, at place: CGFloat) -> Bool {
-            let there = NSPredicate { _, _ in title.exists && abs(title.frame.minY - place) < 2 }
-            return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: there, object: nil)], timeout: 15) == .completed || there.evaluate(with: nil)
         }
         func sleepAndWakeUp() {
             XCUIDevice.shared.press(.home)
@@ -365,6 +368,48 @@ final class QuietDayUITests: FocusUITestCase {
         mode.buttons["Libre"].tap()
         XCTAssertTrue(element("agenda.free.summary").waitForExistence(timeout: 20))
         landsOnToday("Desde los ratos libres")
+    }
+
+    /// Quien bajó en Agenda y se fue la encuentra desde arriba al volver, en Semana y en Mes. Tareas queda como la dejó.
+    /// En iOS 17 la agenda seguía a media lista: el día era hoy, pero no se veía.
+    func testComingBackToAgendaStartsOnTop() {
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=three",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+        app.launch()
+        let title = element("page.title")
+        openTab("Agenda", in: app)
+        XCTAssertTrue(title.waitForExistence(timeout: 20), app.debugDescription)
+        Thread.sleep(forTimeInterval: 1)
+        let place = title.frame.minY
+        func comesBack(from other: String, _ moment: String, line: UInt = #line) {
+            goDown()
+            XCTAssertTrue(isAway(title, from: place), "\(moment): no bajó", line: line)
+            openTab(other, in: app)
+            openTab("Agenda", in: app)
+            let isOnTop = rests(title, at: place)
+            shot(moment)
+            XCTAssertTrue(isOnTop, "\(moment): el título quedó en \(title.exists ? title.frame.minY : -1), no en \(place)", line: line)
+        }
+        comesBack(from: "Hoy", "Agenda, de vuelta de Hoy")
+        comesBack(from: "Focus", "Agenda, de vuelta de Focus")
+        element("agenda.mode").buttons["Mes"].tap()
+        XCTAssertTrue(element("agenda.monthTitle").waitForExistence(timeout: 20))
+        comesBack(from: "Tareas", "Agenda en Mes, de vuelta de Tareas")
+        XCTAssertTrue(element("agenda.monthTitle").exists, "Sigue en Mes")
+        // Tocar la pestaña abierta también la sube.
+        goDown()
+        app.tabBars.buttons["Agenda"].tap()
+        XCTAssertTrue(rests(title, at: place), "Tocar Agenda: el título quedó en \(title.exists ? title.frame.minY : -1)")
+        openTab("Tareas", in: app)
+        let tasks = element("page.title")
+        Thread.sleep(forTimeInterval: 1)
+        let top = tasks.frame.minY
+        goDown()
+        XCTAssertTrue(isAway(tasks, from: top), "Tareas no bajó")
+        openTab("Agenda", in: app)
+        openTab("Tareas", in: app)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(isAway(tasks, from: top), "Tareas subió sola")
     }
 
     /// Al cambiar de pestaña y volver, Agenda está en hoy: en otro día, en otro mes, y también al tocar la pestaña estando ahí.

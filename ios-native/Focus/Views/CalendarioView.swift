@@ -32,8 +32,10 @@ struct CalendarioView: View {
     @State private var height: CGFloat = 600
     /// La agenda al enviar algo desde la barra: con lo que cambie se sabe qué día mostrar.
     @State private var agendaBefore: [UUID: Date]?
-    /// Cuántas veces volvió a hoy: la tira de días y el mes también vuelven, aunque el día elegido ya fuera hoy.
+    /// Cuántas veces tocó «Agenda» estando ahí: la tira de días y el mes también vuelven, aunque el día elegido ya fuera hoy.
     @State private var returns = 0
+    /// Cuántas veces se fue a otra pestaña.
+    @State private var visit = 0
 
     private struct NewEvent: Identifiable {
         let id = UUID()
@@ -92,6 +94,9 @@ struct CalendarioView: View {
                         Spacer(minLength: Theme.Spacing.bottomBarSafety)
                     }
                 }
+                // Al irse, la lista se arma de nuevo: desde arriba, con la tira y el mes en hoy. Subirla con `scrollTo` no
+                // servía en iOS 17: pedido al irse, se quedaba donde estaba, y tampoco partía arriba al día siguiente.
+                .id(visit)
             }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -132,15 +137,21 @@ struct CalendarioView: View {
                 seenToday = clock.today
                 nav.pendingCalendarDate = nil
             }
-            // Quien vuelve a Agenda la encuentra en hoy. Se arregla al salir, así que al volver ya está puesta.
+            // Quien vuelve a Agenda la encuentra en hoy. Se arregla cuando ya no se ve, así que al volver está puesta.
             .onChange(of: nav.agendaReturn, initial: true) { _, way in
                 guard let way else { return }
                 nav.agendaReturn = nil
                 seenToday = clock.today
-                withAnimation(way == .tapped && !reduceMotion ? .easeInOut(duration: 0.22) : nil) {
+                switch way {
+                case .left:
                     selectedDate = clock.today
-                    returns += 1
-                    proxy.scrollTo(Self.top, anchor: .bottom)
+                    visit += 1
+                case .tapped:
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                        selectedDate = clock.today
+                        returns += 1
+                        proxy.scrollTo(Self.top, anchor: .bottom)
+                    }
                 }
             }
             // Con Focus en pausa desde ayer, la agenda seguía en el día de ayer.
@@ -948,7 +959,7 @@ struct NuevoEventoSheet: View {
 private struct MonthGridView: View {
     let today: Date
     let anchorDate: Date
-    /// Cambia cuando Agenda vuelve a hoy: deja de mirar otro mes.
+    /// Cambia cuando toca «Agenda» estando ahí: deja de mirar otro mes.
     let returns: Int
     let eventsCount: (Date) -> Int
     let isSelected: (Date) -> Bool
