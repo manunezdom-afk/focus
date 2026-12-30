@@ -24,3 +24,9 @@ export async function ask(message, plan, extra = {}) {
     return { ...out.body, calls, sent }
   } finally { saved === undefined ? delete process.env.OPENAI_API_KEY : process.env.OPENAI_API_KEY = saved }
 }
+
+/**
+ * Lo nuevo con los avisos de siempre escritos es lo mismo que sin ellos: el servidor los escribe cuando el mensaje dice «una hora antes» por otra
+ * cosa, para que la app no se lo ponga también a esta.
+ */
+export const asUsual = action => action.event && JSON.stringify(action.event.reminderOffsets) === (action.event.icon === 'alarm' ? '[0]' : '[10,0]') ? { ...action, event: { ...action.event, reminderOffsets: undefined } } : action

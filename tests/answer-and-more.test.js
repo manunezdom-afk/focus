@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { acceptedAsk, yesWith } from '../api/_lib/yesAsk.js'
 import { buildDateContext } from '../api/_lib/dateContext.js'
-import { ask } from './helpers/novaPerfect.js'
+import { ask, asUsual } from './helpers/novaPerfect.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
 
 const clientNow = Date.parse('2026-12-29T10:30:00-03:00'), context = buildDateContext(clientNow, 'America/Santiago'), HOY = '2026-12-29', MAN = '2026-12-30', JUE = '2026-12-31', VIE = '2027-01-01', SAB = '2027-01-02', DOM = '2027-01-03'
@@ -13,7 +13,7 @@ const event = (id, rest) => ({ type: 'edit_event', targetEventId: id, title: '',
 const make = (title, dateISO, time, rest = {}) => ({ type: 'create_event', title, dateISO, time, durationMinutes: 0, category: 'otro', ...rest }), remind = (title, dateISO, time, rest = {}) => make(title, dateISO, time, { type: 'create_reminder', alert: 'notification', ...rest }), todo = (title, dateISO = null) => ({ type: 'create_task', title, dateISO })
 const said = lines => lines.filter(([, content]) => content).map(([role, content], index, all) => ({ role, content, at: clientNow - (all.length - index) * 40_000 }))
 const send = (message, plan, history = [], build = 122) => ask(message, wirePlan(plan.map(wireAction), { userConfirmationText: 'Listo.' }), { clientNow, events, tasks, history, repeats: true, late: true, alarms: true, alerts: { on: true, denied: false, standard: [10, 0] }, iosBuild: build })
-const plain = out => [...out.actions, ...out.proposed_actions].map(({ actionId, ...rest }) => JSON.stringify(rest)).sort()
+const plain = out => [...out.actions, ...out.proposed_actions].map(({ actionId, ...rest }) => JSON.stringify(asUsual(rest))).sort()
 
 const others = [
   ['la reunión con Ana es el jueves', event('ana', { dateISO: JUE })], ['me cambiaron la reunión con Ana, ahora es a las 5', event('ana', { time: '17:00' })], ['avísame una hora antes de la cena con Pía', event('cen', { reminderOffsetMinutes: 60 })], ['cancela la cena con Pía', drop('cen')],

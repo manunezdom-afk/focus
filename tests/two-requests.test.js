@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { doneElsewhere } from '../api/_lib/doneAsk.js'
 import { ownParts } from '../api/_lib/ownPart.js'
-import { ask } from './helpers/novaPerfect.js'
+import { ask, asUsual } from './helpers/novaPerfect.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
 
 const clientNow = Date.parse('2026-12-29T10:30:00-03:00'), HOY = '2026-12-29', MAN = '2026-12-30', JUE = '2026-12-31', VIE = '2027-01-01', SAB = '2027-01-02', DOM = '2027-01-03', LUN = '2027-01-04'
@@ -12,7 +12,7 @@ const tasks = [{ id: 'pan', label: 'Comprar pan', date: HOY, done: false, priori
 const event = (id, rest) => ({ type: 'edit_event', targetEventId: id, title: '', ...rest }), task = (id, rest) => ({ type: 'edit_task', targetTaskId: id, title: '', ...rest }), done = id => ({ type: 'complete_task', targetTaskId: id, title: '', done: true }), drop = id => ({ type: 'delete_event', targetEventId: id, title: '' })
 const make = (title, dateISO, time, rest = {}) => ({ type: 'create_event', title, dateISO, time, durationMinutes: 0, category: 'otro', ...rest }), remind = (title, dateISO, time) => make(title, dateISO, time, { type: 'create_reminder', alert: 'notification' }), todo = (title, dateISO = null) => ({ type: 'create_task', title, dateISO })
 const send = (message, plan) => ask(message, wirePlan(plan.map(wireAction), { userConfirmationText: 'Listo.' }), { clientNow, events, tasks, history: [], repeats: true, late: true, alarms: true, alerts: { on: true, denied: false, standard: [10, 0] }, iosBuild: 122 })
-const plain = list => list.map(({ actionId, ...rest }) => JSON.stringify(rest)).sort()
+const plain = list => list.map(({ actionId, ...rest }) => JSON.stringify(asUsual(rest))).sort()
 
 const phrases = [
   ['corre el yoga una hora', event('yog', { time: '20:00' })], ['no me avises del yoga', event('yog', { alert: 'none' })], ['yoga a las 8 mejor', event('yog', { time: '20:00' })], ['la reunión con Ana mejor a las 4 y media', event('ana', { time: '16:30' })], ['la reunión con Ana quedó para el jueves', event('ana', { dateISO: JUE })],

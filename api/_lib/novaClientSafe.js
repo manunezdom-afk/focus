@@ -11,6 +11,7 @@ import { keepsExtras, replacedBy, trims, wantedOut } from './novaPendingProposal
 import { dayWords } from './pointedAt.js'
 import { aboutPlan } from './aboutPlan.js'
 import { stillThere } from './partOfReview.js'
+import { countedLead } from './noticesAsked.js'
 const fold = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const orphan = new Set(['jugar', 'comer', 'cenar', 'almorzar', 'dormir', 'salir', 'volver', 'estudiar', 'trabajar', 'leer', 'escribir',
   'llamar', 'comprar', 'pagar', 'responder', 'preparar', 'revisar', 'limpiar'])
@@ -116,14 +117,16 @@ export function clientText(raw, message, recap = false) {
  * Última parada antes de contestar. `pending` es la propuesta que la persona tiene
  * abierta: la app solo acepta cambios nuevos si vienen junto con ella.
  */
-export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null, events = [], tasks = [], quietApp = false, iosBuild = null, clientNow = null, clientTimezone = null, movedBlocks = null } = {}) {
+export function clientSafeAnswer(body, { message = '', pendingProposal = null, pendingReview = null, events = [], tasks = [], quietApp = false, iosBuild = null, clientNow = null, clientTimezone = null, movedBlocks = null, history = [], alerts = null } = {}) {
   if (body.proposalDecision) return body
   const recap = body.mode === 'chat_only'
   const received = [...body.actions || [], ...body.proposed_actions || []]
   const alone = received.filter(action => action.event).length === 1, crosses = iosBuild >= 122
   // «Dejar lista la opción vegetariana, marinar la carne y cortar las papas» perdía las papas: desde la 55 cabe entero.
   const most = iosBuild >= 55 ? 100 : 60
-  const alertsFor = quietApp ? event => missingAlerts(event, message, alone) : null
+  // Una sola cosa nueva sin avisos: la app lee «una hora antes» del mensaje, también cuando ya se usó para calcular su hora.
+  const counted = event => alone ? countedLead(event, { message, history, items: [...events, ...tasks], alerts, others: received }) : null
+  const alertsFor = event => counted(event) || (quietApp ? missingAlerts(event, message, alone) : null)
   const startOf = action => minutes(action.event?.time ?? action.updates?.time ?? String(events.find(event => event?.id === action.id)?.time || '').split(/\s+-\s+/)[0])
   const actions = received.filter(action => action.type !== 'save_memory' || canRemember(action.memory, message)).map(action =>
     ['add_event', 'add_recurring_event'].includes(action.type) ? { ...action, event: clientEvent(action.event, alertsFor, most, crosses) }

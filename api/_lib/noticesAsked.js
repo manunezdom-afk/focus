@@ -124,8 +124,33 @@ export function withoutUnsaidNotice(actions, { message, history = [], memories =
     const saved = events.find(event => event?.id === action.targetEventId), start = minutesOf(action.time || saved?.time)
     // Otra hora dicha puede ser la del aviso: «a las 4 me avisas de la junta de las 5».
     if (saved?.reminderOffsets?.includes(action.reminderOffsetMinutes) || start === null || clockMentions(message).some(clock => clock !== start % 720)) return action
-    return { ...action, reminderOffsetMinutes: null }
+    // «Avísame del yoga» no pide nada más: que le avise. Si ya lo hace, se le dice a qué horas; terminaba en «No me quedó claro».
+    const isAll = !!saved && !action.time && !action.dateISO && !(action.durationMinutes > 0) && !action.subtitle && !action.place && action.alert !== 'alarm' && (!action.title || norm(action.title).trim() === norm(saved.title).trim()) && new RegExp(`\\b${NOTICE}`).test(norm(message))
+    return { ...action, reminderOffsetMinutes: isAll ? saved.reminderOffsets?.[0] ?? 0 : null }
   })
+}
+
+const NUMBERS = { un: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, quince: 15, veinte: 20, treinta: 30 }
+/** «Una hora antes», como lo lee la app en el mensaje cuando una sola cosa nueva llega sin avisos (`NovaActionNormalizer.extractReminderOffset`). */
+const APP_LEAD = [/(\d{1,3}) (min|minutos?|h|hs|hrs?|horas?) antes\b/, new RegExp(`\\b(${Object.keys(NUMBERS).join('|')}|media|medio) (min|minutos?|h|hs|hrs?|horas?) antes\\b`)]
+/**
+ * «Recuérdame llevar la toalla una hora antes de la natación» queda a las 16:00: esa hora antes ya está contada. La app la leía otra vez,
+ * como aviso, y sonaba también a las 15:00. Con qué avisos mandarla entonces; `null` si esa antelación sí es de un aviso, o no hay ninguna.
+ */
+export function countedLead(event, { message, history = [], items = [], alerts = null, others = [] }) {
+  const said = norm(message), match = said.match(APP_LEAD[0]) || said.match(APP_LEAD[1]), start = minutesOf(event?.time)
+  if (!match || start === null || !isDate(event.date) || event.reminderOffsets != null) return null
+  const lead = /^medi/.test(match[1]) ? 30 : (NUMBERS[match[1]] ?? Number(match[1])) * (match[2][0] === 'h' ? 60 : 1), then = start + lead
+  const date = addCivilDays(event.date, Math.floor(then / 1440)), clock = then % 1440, rest = said.slice(match.index + match[0].length)
+  const isThen = item => item?.date === date && [String(item.time || '').split(/\s+-\s+/)[0], item.endTime].some(time => minutesOf(time) === clock), named = (item, text) => (norm(item.title || item.label).match(/[a-z0-9]{3,}/g) || []).filter(word => !/^(?:con|del|los|las|una|uno|por|para|que|sin)$/.test(word) && new RegExp(`(?<![a-z0-9])${word.slice(0, 5)}`).test(text)).length, names = (item, text) => named(item, text) > 0
+  // «Antes de la natación», «antes de las 5»; o solo «una hora antes», y de lo que se habla es de la natación.
+  // «Avísame una hora antes de la reunión», y la reunión es la nueva: es un aviso, aunque haya otra a esa hora. «Una hora antes de la reunión con Ana» sí
+  // habla de la otra, y «Termina natación» también.
+  const near = rest.slice(0, 80).split(/[,.;:?!]|\b(?:recuerd|acuerd|avis|agend|anot|pon)/)[0], isEnd = /^(?:termina|acaba|finaliza|fin|final|salida|salir)\b/.test(norm(event.title))
+  // «A las 3 con Fran, y avísame una hora antes de la cena»: ese aviso ya va en la cena.
+  const isCounted = others.some(action => action?.updates?.reminderOffsets?.includes(lead)) || (/^ (?:del?|que)\b/.test(rest) ? clockMentions(rest.slice(0, 24)).includes(clock % 720) || items.some(item => isThen(item) && (isEnd ? names(item, `${near} ${norm(event.title)}`) : named(item, near) > named(event, near)))
+    : !clockMentions(message).includes(start % 720) && items.some(item => isThen(item) && names(item, [said, ...history.slice(-4).map(item => norm(item?.content))].join(' '))))
+  return !isCounted ? null : event.icon === 'alarm' ? [0] : alerts?.standard || null
 }
 
 /**
