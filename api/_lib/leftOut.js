@@ -3,10 +3,11 @@
 // Ante cualquier duda, no falta: sirve para leerlo otra vez y, si tampoco así, para preguntar con las palabras de la persona.
 import { openDrafts } from './novaPendingReview.js'
 import { isAsking, isTelling } from './askedApart.js'
-import { clockMentions, clockRanges } from './novaCaptureEvidence.js'
+import { clockMentions, clockRanges, explicitClockEvidence } from './novaCaptureEvidence.js'
 import { daysNamed } from './dayAsked.js'
 import { MARKS_EVENTS, names, tellsDone } from './doneAsk.js'
 import { labelsOf } from './numbered.js'
+import { beforeOffsets } from './novaTemporalEvidence.js'
 
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
 const FILLER = '(?:(?:oye|hola|y|e|pero|ah|eh|ya|ok|okay|bueno|dale|listo|focus|ademas|tambien|porfa|porfis|por favor|por fa|de paso|entonces|ahora|luego|despues|igual|al final|por ultimo|gracias|te pido que|quiero que|necesito que|me puedes|puedes|podrias|me podrias)[\\s,.:]+)*'
@@ -50,6 +51,9 @@ export const partsOf = message => {
 }
 /** «Mañana médico a las 9», «cena con Pía el sábado a las 8»: con su hora, y sin verbo que lo pida. «Mañana entro a las 9» solo cuenta. */
 const TIMED = new RegExp(`^${FILLER}${WHEN}(?:(?:tengo|tenemos|hay|el|la|los|las|un|una|mi|proximo|proxima)\\s+)*(?:veo a|vemos a|me junto con|nos juntamos con|quedamos con|medico|doctora?|dentista|oculista|psicolog[oa]|kine|terapia|peluqueria|veterinari[oa]|reunion|junta|entrevista|clases?|taller|curso|ensayo|control|cita|hora (?:con|al|en|de)|partido|almuerzo|cena|desayuno|cumpleanos|cumple|matrimonio|fiesta|concierto|vuelo|prueba|examen|certamen|yoga|pilates|natacion|entrenamiento|asado|visita|charla|seminario|presentacion)\\b`)
+/** Lo que dice de un aviso, y no de qué es. «Para salir» y «para preparar el bolso» van con la actividad; «para llamar a Leo» es otra cosa. */
+const OF_NOTICE = /^(?:alarm|aviso|avise|recor|notif|media|cuart|horas?$|minut|rato|ratit|tiemp|antic|calma|punto|manan|noche|tarde|celul|telef|sonar|suene|dia|dias)/
+const ERRAND = /^ (?:para|por si) (?:ir a |pasar a )?(?:llam|compr|pag|mand|envi|escrib|ped|retir|busc|recog|pas|confirm|termin|estudi|le|tom|reg|sac|lav|cocin|dej|entreg|contest|respond|agend|reserv|imprim)(?:ar|er|ir)\b/
 /** Con «despiértame» o «avísame» al lado, lo demás puede ser solo el motivo. */
 const REASON = /\b(?:despiert|avis|recuerd|acuerd|antes (?!del? \d)|desde|hasta|asi que|por eso|porque|para (?:llegar|salir|estar))/
 
@@ -58,7 +62,7 @@ const REASON = /\b(?:despiert|avis|recuerd|acuerd|antes (?!del? \d)|desde|hasta|
  * hizo. `told`: lo que contesta. `items`: lo que ya está guardado; `isSo(item, texto)`: ya está como lo pide. `least`: cuántas partes hacen falta
  * para mirarlo; con una basta para saber si un texto pide algo.
  */
-export function leftOut(message, { cited = [], made = [], told = '', items = [], isSo = () => false, least = 2 } = {}) {
+export function leftOut(message, { cited = [], made = [], told = '', items = [], isSo = () => false, isRung = () => false, least = 2 } = {}) {
   const text = String(message || '')
   if (text.length > 1500 || RETRACTED.test(norm(text))) return null
   // «Mañana tengo ensayo a las 8, ¿cierto?»: ese «cierto» es de lo que va antes.
@@ -76,6 +80,7 @@ export function leftOut(message, { cited = [], made = [], told = '', items = [],
     const asks = NEW.test(said), hours = clockMentions(part).length + clockRanges(part).length, named = items.filter(item => item.title && !item.done && names(item.title, said))
     if (/\?/.test(ends) && !asks || !DROPS.test(said) && named.some(item => isSo(item, part))) return null
     if (named.length && didIt(part, named[0].title)) return { kind: 'done', title: named[0].title }
+    if (asks && isRung(part, seen)) return null
     if (asks) return { kind: 'new' }
     if (named.length) return CHANGE.test(said) || !PLACES.test(said) && (hours || new RegExp(`\\b${DAY}\\b`).test(said)) ? { kind: 'change', title: named[0].title } : null
     if (isTelling(part) || REASON.test(norm(text))) return null
@@ -126,7 +131,19 @@ export function leftOutOf(body, result, cited = [], { todayISO = null } = {}) {
     const clocks = clockMentions(part).map(clock => clock % 720), days = daysNamed(part, [], todayISO)
     return clocks.length + days.length > 0 && (!clocks.length || clocks.includes(minutes(item.time) % 720)) && (!days.length || days.includes(item.date))
   }
-  const found = leftOut(body.message, { cited, made, told: result.follow_up_question || '', items, isSo })
+  /** «Avísame a las 6 para salir», y el yoga de las 7 quedó avisando a las 6: ya está, aunque la IA no lo haya citado. Se decía «Me faltó esto…». */
+  const alerts = done.filter(action => !stands(action)).flatMap(({ id, event, updates }) => {
+    const item = event || { ...(body.events || []).find(other => other.id === id), ...updates }, at = minutes(item.time)
+    return at === null ? [] : [{ at, offsets: Array.isArray(item.reminderOffsets) ? item.reminderOffsets : item.alarm ? [0] : body.alerts?.standard || [10, 0] }]
+  })
+  const isRung = (part, seen) => {
+    const plain = norm(part), about = plain.replace(/ (?:para|por si)\b(?! las? \d).*$/, why => ERRAND.test(why) ? why : '')
+    if (!/\b(?:avis|recuerd|acuerd|notifi|alarma|recordatorio)/.test(plain) || stems(about).some(stem => !seen.has(stem) && !OF_NOTICE.test(stem))) return false
+    const exact = minutes(explicitClockEvidence(part)), around = exact === null ? 720 : 1440, clocks = clockMentions(part).map(clock => exact ?? clock % 720), leads = beforeOffsets(plain)
+    return alerts.some(({ at, offsets }) => clocks.length ? clocks.every(clock => offsets.some(offset => ((at - offset) % around + around) % around === clock))
+      : leads.length ? leads.every(lead => offsets.includes(lead)) : offsets.length > 0 && /\b(?:antes|a la hora|a esa hora|con (?:tiempo|anticipacion|calma)|en punto)\b/.test(plain))
+  }
+  const found = leftOut(body.message, { cited, made, told: result.follow_up_question || '', items, isSo, isRung })
   // Lo que cuenta mientras ajusta un plan («necesito descansar el sábado») es para armarlo, y no algo que anotar.
   if (isOpen && found && (OF_IT.test(norm(found.text)) || !NEW.test(norm(found.text)) && !['timed', 'change', 'done'].includes(found.kind) && LIMITS.test(norm(found.text)))) return null
   return found?.kind === 'done' && !marks && !items.some(item => item.title === found.title && !item.isEvent) ? null : found

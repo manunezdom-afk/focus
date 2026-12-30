@@ -3937,8 +3937,10 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
   // En una foto hay cosas que no pidió: decide ella, en pantalla.
   const onlyCreates = !isPhoto(userMessage) && !planning && !pending && !unfinished && incoming.length > 0
     && incoming.every(a => ['create_event', 'create_reminder', 'create_task'].includes(a?.type))
+  // «Yoga a las 7 y ponme alarma a las 6»: el yoga quedó sonando a las 6, y no falta otra cosa.
+  const rung = !/\balarmas?\b/.test(norm(userMessage)) ? 0 : temporalClauses(userMessage).filter(clause => { const [clock, more] = clockMentions(clause), exact = explicitClockEvidence(clause), around = exact ? 1440 : 720; return /\balarma\b/.test(clause) && clock !== undefined && more === undefined && actions.some(({ event }) => event && (event.reminderOffsets || []).some(offset => offset > 0 && ((startMinutes(event) - offset) % around + around) % around === (exact ? clockMinutes(exact) : clock % 720))) }).length
   if (onlyCreates && !issues.length && !payload.needsClarification && !questions.length
-    && actions.length + repeated + incoming.filter(a => a.time && a.durationMinutes > 0 && saysEnd(scope, a.time, a.durationMinutes)).length < timedActivities(userMessage)) {
+    && actions.length + repeated + rung + incoming.filter(a => a.time && a.durationMinutes > 0 && saysEnd(scope, a.time, a.durationMinutes)).length < timedActivities(userMessage)) {
     reject('incomplete_batch')
     if (keepValid) return keep('Creo que me faltó una de las actividades. ¿Cuál era y a qué hora?')
   }
