@@ -9,7 +9,7 @@ import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 121
+const BUILD = 125
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
@@ -86,6 +86,7 @@ const QUESTIONS = {
   'no me llega el código': /mirar en spam/,
   '¿cómo paso mis cosas a otro iPhone?': /la misma cuenta/,
   '¿cómo cambio el idioma?': /solo en español/,
+  '¿cómo hago que un aviso me diga qué llevar?': /«Qué recordar en el aviso»/, '¿puedo ponerle un texto a un aviso?': /en el aviso del yoga agrega llevar agua/, '¿cómo le agrego una nota al aviso?': /«Qué recordar en el aviso»/,
   '¿cómo reporto un error?': /usefocus\.me\/soporte/,
 }
 
@@ -113,12 +114,13 @@ test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una 
   assert.match(about(copying, 101), /próxima actualización/)
   assert.doesNotMatch(about('la app me marea', 101), /una sola cosa/)
   assert.match(about('¿Cómo apago los mensajes que me mandas?', 117), /Un consejo al día/)
+  assert.doesNotMatch(about('¿cómo hago que un aviso me diga qué llevar?', 124), /Qué recordar en el aviso/)
 })
 test('los nombres entre «» son los que se leen en la app', () => {
   const files = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(new URL(`${entry.name}/`, directory)) : entry.name.endsWith('.swift') ? [new URL(entry.name, directory)] : [])
   const app = files(new URL('../ios-native/Focus/', import.meta.url)).map(file => readFileSync(file, 'utf8')).join('\n')
   // Del propio iPhone, o ejemplos de lo que la persona puede decir.
-  const others = new Set(['+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'ya llamé al banco', 'yoga todos los martes a las 7', 'quita el yoga de los martes', 'de 10 de la noche a 4 de la mañana', 'me pides algo, lo busco y te aviso', '¿cuándo fue la última vez que…?', 'pon un temporizador de 10 minutos'])
+  const others = new Set(['avísame media hora antes que lleve la toalla', 'en el aviso del yoga agrega llevar agua', '+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'ya llamé al banco', 'yoga todos los martes a las 7', 'quita el yoga de los martes', 'de 10 de la noche a 4 de la mañana', 'me pides algo, lo busco y te aviso', '¿cuándo fue la última vez que…?', 'pon un temporizador de 10 minutos'])
   const names = new Set(Object.keys(QUESTIONS).concat('¿cuándo es el cumpleaños de Ana y dónde lo veo?', '¿cómo te digo un lugar?', '¿cómo te pido vacaciones?', '¿cómo hago una sesión de foco?', '¿dónde veo la privacidad?', '¿dónde veo las novedades?', '¿dónde veo la agenda?', '¿cómo hago para que hables más formal?')
     .flatMap(message => guideFor(message, BUILD)).flatMap(line => [...line.matchAll(/«([^»]+)»/g)].map(match => match[1])))
   assert.ok(names.size > 40, String(names.size))

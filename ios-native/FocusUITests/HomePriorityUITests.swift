@@ -290,6 +290,47 @@ final class HomePriorityUITests: FocusUITestCase {
         XCTAssertTrue(trip.waitForExistence(timeout: 20), app.debugDescription)
     }
 
+    /// «Avísame media hora antes que lleve la toalla»: se lee en Hoy y en Agenda, se cambia en la ficha y sigue ahí con otro aviso.
+    func testWhatAnAlertRemindsIsSeenAndChanged() {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=noted"]
+        app.launch()
+        openTab("Hoy")
+        func shown(_ words: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssertTrue(shown("Llevar la toalla").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(shown("30 minutos antes y a la hora").exists)
+        XCTAssertFalse(shown("Aviso configurado").exists)
+        attachScreenshot("Avisos con texto: Hoy")
+        shown("Llevar la toalla").tap()
+        let text = element("event.alertText")
+        for _ in 0..<4 where !text.exists || !text.isHittable { scroll(app) }
+        XCTAssertTrue(text.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(text.value as? String, "Llevar la toalla")
+        attachScreenshot("Avisos con texto: la ficha")
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        text.typeText(" y agua")
+        // En un Mac lento, lo escrito tarda en leerse.
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Llevar la toalla y agua"), object: text)
+        XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: 40), .completed, text.value as? String ?? "sin texto")
+        element("event.save").tap()
+        XCTAssertTrue(shown("Llevar la toalla y agua").waitForExistence(timeout: 20), app.debugDescription)
+        // Con otro aviso, lo que había que recordar pasa a ese.
+        shown("Llevar la toalla y agua").tap()
+        let alert = element("event.reminder")
+        for _ in 0..<4 where !alert.exists || !alert.isHittable { scroll(app) }
+        alert.tap()
+        let hour = app.buttons["1 hora antes y a la hora"]
+        XCTAssertTrue(hour.waitForExistence(timeout: 20), app.debugDescription)
+        hour.tap()
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
+        element("event.save").tap()
+        XCTAssertTrue(shown("1 hora antes y a la hora").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(shown("Llevar la toalla y agua").exists, app.debugDescription)
+        openTab("Agenda")
+        XCTAssertTrue(shown("Llevar la toalla y agua").waitForExistence(timeout: 20), app.debugDescription)
+        attachScreenshot("Avisos con texto: Agenda")
+    }
+
     private func slide(from y: CGFloat, dx: CGFloat, dy: CGFloat) {
         let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX - dx / 2, dy: y))
         start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: .slow, thenHoldForDuration: 0.1)

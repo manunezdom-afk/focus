@@ -3326,6 +3326,36 @@ final class FocusExperienceRefinementTests: XCTestCase {
         _ = fresh.applyBackendActions([task("Comprar velas", "6:00 PM")], userText: "devuélvela")
         XCTAssertEqual(fresh.tasks.first { $0.title == "Comprar velas" }?.dueAt(), try hour(18))
     }
+    /// «Llevar la toalla» sigue en su aviso aunque se cambien los avisos, y se suma lo que diga otro.
+    func testWhatAnAlertRemindsStaysWithIt() throws {
+        let store = FocusDataStore(), calendar = Calendar.current
+        let start = try XCTUnwrap(calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: Date()))).addingTimeInterval(19 * 3_600)
+        func yoga(_ offsets: [Int]?, _ notes: [String]?) -> FocusEvent { FocusEvent(title: "Yoga", startTime: start, section: .entrenamiento, reminderOffsets: offsets, reminderNotes: notes) }
+        // Lo que se lee en Hoy y en Agenda.
+        XCTAssertEqual(yoga([30, 0], ["Llevar la toalla", ""]).alertNotes, ["Llevar la toalla"])
+        XCTAssertEqual(yoga([60, 30, 0], ["Llevar agua", " Llevar la toalla ", "Llevar agua"]).alertNotes, ["Llevar agua", "Llevar la toalla"])
+        for silent in [yoga(nil, nil), yoga([30, 0], nil), yoga([30, 0], ["", " "]), yoga([], ["Llevar la toalla"]), yoga(nil, ["Llevar la toalla"])] { XCTAssertEqual(silent.alertNotes, []) }
+        // Con otros avisos.
+        let bring = yoga([30, 0], ["Llevar la toalla", ""])
+        XCTAssertEqual(bring.alertNotes(in: [60, 0]), ["Llevar la toalla", ""], "Ese aviso ya no está: lo dice el de más antes")
+        XCTAssertEqual(bring.alertNotes(in: [60, 30, 0]), ["", "Llevar la toalla", ""], "Sigue a la media hora")
+        XCTAssertEqual(bring.alertNotes(in: [0]), ["Llevar la toalla"])
+        XCTAssertNil(bring.alertNotes(in: [])); XCTAssertNil(yoga([30, 0], nil).alertNotes(in: [60, 0]))
+        XCTAssertEqual(yoga([60, 30], ["Llevar agua", "Llevar la toalla"]).alertNotes(in: [30, 0]), ["Llevar la toalla. Llevar agua", ""])
+        // Escrito en la ficha.
+        XCTAssertEqual(bring.alertNotes(saying: " Llevar la toalla y agua "), ["Llevar la toalla y agua", ""]); XCTAssertNil(bring.alertNotes(saying: "  "))
+        XCTAssertNil(yoga([30, 0], nil).alertNotes(saying: "Llevar agua"))
+        // Lo que manda el asistente.
+        func change(_ offsets: [Int], _ notes: [String]? = nil) -> FocusEvent? {
+            _ = store.applyBackendActions([.editEvent(id: bring.id.uuidString, updates: BackendEventUpdates(title: nil, timeString: nil, endTimeString: nil, dateString: nil, location: nil,
+                                                                                                           reminderOffsets: offsets, reminderNotes: notes))], userText: "avísame antes")
+            return store.events.first
+        }
+        XCTAssertTrue(store.addEvent(bring))
+        XCTAssertEqual(change([60])?.reminderOffsets, [60, 0]); XCTAssertEqual(store.events.first?.reminderNotes, ["Llevar la toalla", ""])
+        XCTAssertEqual(change([60, 30, 0], ["Llevar la toalla", "Llevar agua", ""])?.alertNotes, ["Llevar la toalla", "Llevar agua"])
+        XCTAssertEqual(change([])?.alertNotes, []); XCTAssertNil(store.events.first?.reminderNotes)
+    }
     /// Lo que borra o completa el asistente se deshace de una vez, igual que hecho a mano.
     func testWhatTheAssistantDeletedOrCompletedComesBack() throws {
         let store = FocusDataStore()

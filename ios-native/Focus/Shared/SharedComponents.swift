@@ -1698,6 +1698,16 @@ struct ActivityNote: View {
     }
 }
 
+/// Cuándo avisa y qué recuerda ese aviso: «30 minutos antes y a la hora», «Llevar la toalla».
+struct AlertNotes: View {
+    let event: FocusEvent
+
+    var body: some View {
+        if let alert = event.alertLabel { ActivityNote(alert, event.alertSymbol) }
+        ForEach(event.alertNotes, id: \.self) { ActivityNote($0, "text.bubble") }
+    }
+}
+
 /// Lo que dura todo el día: una línea, sin tarjeta. `isShort` (en Hoy): si hay más de una, cuántas más.
 struct AllDayLine: View {
     let events: [FocusEvent]

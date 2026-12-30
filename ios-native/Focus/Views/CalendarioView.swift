@@ -528,7 +528,7 @@ private struct CalendarEventCard: View {
                 if let place = event.shownPlace { ActivityNote(place, "mappin") }
                 if event.awaitsReply == true { ActivityNote("Invitación sin responder", "envelope") }
                 if event.status == .done { ActivityNote("Completado", "checkmark.circle") }
-                if let alert = event.alertLabel { ActivityNote(alert, event.alertSymbol) }
+                AlertNotes(event: event)
                 if let note = store.alarmNote(for: event) {
                     Text(note).font(.caption).foregroundStyle(Theme.Colors.warning)
                 }
@@ -568,6 +568,8 @@ struct NuevoEventoSheet: View {
     /// nil: la persona no ha tocado el aviso.
     @State private var reminder: Int?
     @State private var alarm: Bool
+    /// Lo que recuerda su aviso: «Llevar la toalla».
+    @State private var alertText: String
     @State private var completed: Bool
     @State private var repeats: RepeatChoice
     @State private var isAskingWhich = false
@@ -605,6 +607,7 @@ struct NuevoEventoSheet: View {
         _hasEndTime = State(initialValue: original.map { $0.endTime != nil && !$0.displayAsPointInTime } ?? true)
         _section = State(initialValue: original?.section ?? .personal)
         _alarm = State(initialValue: original?.alarm == true)
+        _alertText = State(initialValue: original?.alertNotes.first ?? "")
         _completed = State(initialValue: original?.status == .done)
         _repeats = State(initialValue: savedRepeats)
     }
@@ -694,6 +697,15 @@ struct NuevoEventoSheet: View {
                 Section {
                     ChoiceRow("Aviso", reminderChoices, selection: reminderBinding, label: reminderLabel)
                         .accessibilityIdentifier("event.reminder")
+                    if original?.alertNotes.count == 1, reminderSelection != Self.noAlert, !alarm {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Image(systemName: "text.bubble").font(.footnote).foregroundStyle(Theme.Colors.textSecondary).accessibilityHidden(true)
+                            TextField("Qué recordar en el aviso", text: $alertText, axis: .vertical)
+                                .lineLimit(1...3)
+                                .accessibilityLabel("Qué recordar en el aviso")
+                                .accessibilityIdentifier("event.alertText")
+                        }
+                    }
                     if reminderSelection != Self.noAlert {
                         Toggle("Que suene como alarma", isOn: alarmBinding)
                             .accessibilityIdentifier("event.alarm")
@@ -744,6 +756,7 @@ struct NuevoEventoSheet: View {
             return [title, notes, location].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         }
         return draft != original || reminder != nil || alarm != (original.alarm == true) || repeats != savedRepeats
+            || alertText != (original.alertNotes.first ?? "")
     }
 
     /// Si el término estaba antes del inicio, la persona lo puso primero: ya dijo a qué
@@ -866,9 +879,12 @@ struct NuevoEventoSheet: View {
         var event = draft
         // Preserve every untouched field, including completion, links,
         // custom reminder notes, subtitle and external calendar metadata.
+        event.reminderNotes = event.alertNotes(saying: alertText)
         if let reminder, reminder != savedReminder {
-            event.reminderOffsets = reminder == Self.noAlert ? [] : reminder == 0 ? [0] : [reminder, 0]
-            event.reminderNotes = nil
+            let offsets = reminder == Self.noAlert ? [] : reminder == 0 ? [0] : [reminder, 0]
+            // Lo que había que recordar pasa al aviso nuevo.
+            event.reminderNotes = event.alertNotes(in: offsets)
+            event.reminderOffsets = offsets
             if reminder == Self.noAlert { event.isReminder = false }
         }
         if alarm != (original?.alarm == true) { event.alarm = alarm ? true : nil }

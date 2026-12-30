@@ -1192,6 +1192,14 @@ enum HilantePresentationFixture {
                     _ = store.addEvent(FocusEvent(title: "Dentista", startTime: start, endTime: start.addingTimeInterval(3600), section: .personal,
                                                   location: "Clínica Santa María"))
                 }
+                // Avisos que dicen qué llevar, uno corto y uno largo.
+                if mode == "noted" {
+                    for (title, hour, section, note) in [("Yoga", 12.0, EventSection.entrenamiento, "Llevar la toalla"), ("Clase de inglés", 17, .estudio, "Llevar el libro nuevo y los apuntes de la última clase")] {
+                        let start = day.addingTimeInterval(hour * 3600)
+                        _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(3600), section: section,
+                                                      reminderOffsets: [30, 0], reminderNotes: [note, ""]))
+                    }
+                }
                 // Nada hoy: dos tareas sin apuro, tres cosas en la semana y una de todos los días.
                 if mode == "free" {
                     func at(_ days: Int, _ hour: Double) -> Date { (Calendar.current.date(byAdding: .day, value: days, to: day) ?? day).addingTimeInterval(hour * 3600) }

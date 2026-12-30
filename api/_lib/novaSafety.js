@@ -77,6 +77,8 @@ export function sanitizeNovaRequest(raw) {
       id: text(e.id, 64), title: text(e.title, 120), subtitle: text(e.subtitle, 160), ...(text(e.location, 160) ? { location: text(e.location, 160) } : {}),
       time: text(e.time, 20), endTime: text(e.endTime, 20), date: text(e.date, 10), section: text(e.section, 20),
       reminderOffsets: list(e.reminderOffsets, 5).filter(n => Number.isInteger(n) && n >= 0 && n <= 10080),
+      // Lo que recuerda cada uno, en el mismo orden (build 125 en adelante).
+      ...(list(e.reminderNotes, 5).some(note => text(note, 120)) ? { reminderNotes: list(e.reminderNotes, 5).map(note => text(note, 120)) } : {}),
       ...(e.alarm === true ? { alarm: true } : {}),
       ...(raw.repeats === true && text(e.repeats, 80) ? { repeats: text(e.repeats, 80), ...(/^\d{4}-\d{2}-\d{2}$/.test(String(e.until || '')) ? { until: e.until } : {}) } : {}),
     })),

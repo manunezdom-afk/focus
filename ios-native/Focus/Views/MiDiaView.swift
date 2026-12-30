@@ -1000,7 +1000,11 @@ struct MiDiaView: View {
             }
             // En la tarjeta grande usa todo el ancho: al lado del dibujo se partía en dos líneas. En la lista con
             // letra grande va debajo del nombre, no del dibujo.
-            if let countdown { EventCountdownView(countdown: countdown).padding(.leading, inList || featured || huge ? 0 : 42) }
+            // Con el aviso, su texto o el lugar encima, queda separada igual que ellos.
+            if let countdown {
+                EventCountdownView(countdown: countdown).padding(.leading, inList || featured || huge ? 0 : 42)
+                    .padding(.top, event.alertLabel == nil && event.shownPlace == nil ? 0 : 5)
+            }
             if featured { reminderCheck(event).padding(.leading, -10) }
         }.fixedSize(horizontal: false, vertical: true)
         return ZStack(alignment: .topLeading) {
@@ -1063,7 +1067,7 @@ struct MiDiaView: View {
                         }
                         if let place = event.shownPlace { ActivityNote(place, "mappin") }
                         if event.awaitsReply == true { ActivityNote("Invitación sin responder", "envelope") }
-                        if event.alertLabel != nil { reminderDetails(event, offsets: event.reminderOffsets ?? []) }
+                        if event.alertLabel != nil { alerts(of: event) }
                     }
                     // El de la fila no alcanza: el lugar y el aviso ya vienen enteros, y al repartir el alto el que cedía era el nombre.
                     .fixedSize(horizontal: false, vertical: true)
@@ -1093,39 +1097,8 @@ struct MiDiaView: View {
         }
     }
 
-    @ViewBuilder private func reminderDetails(_ event: FocusEvent, offsets: [Int]) -> some View {
-        let hasCustomNotes = offsets.indices.contains { event.reminderNote(at: $0) != nil }
-        if hasCustomNotes {
-            VStack(alignment: .leading, spacing: 9) {
-                ForEach(Array(offsets.enumerated()), id: \.offset) { index, minutes in
-                    if minutes >= 0 {
-                        let date = event.startTime.addingTimeInterval(-Double(minutes) * 60)
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "bell")
-                                .font(.caption)
-                                .foregroundStyle(event.accentColor)
-                                .padding(.top, 2)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 3) {
-                                if let note = event.reminderNote(at: index) {
-                                    Text(note)
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(Theme.Colors.textPrimary)
-                                }
-                                // Offsets describe the saved configuration. They
-                                // are not a receipt from UNUserNotificationCenter.
-                                Text("Aviso configurado · \(date.formatted(.dateTime.hour().minute()))")
-                                    .font(.caption)
-                                    .foregroundStyle(Theme.Colors.textSecondary)
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(.top, 7)
-        } else if let alert = event.alertLabel {
-            ActivityNote(alert, event.alertSymbol)
-        }
+    @ViewBuilder private func alerts(of event: FocusEvent) -> some View {
+        AlertNotes(event: event)
         if event.alarm == true {
             if let note = store.alarmNote(for: event) {
                 Text(note)

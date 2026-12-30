@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .noted: NotedScene(isActive: isActive, onTouch: touch)
         case .together: TogetherScene(isActive: isActive, onTouch: touch)
         case .overnight: OvernightScene(isActive: isActive, onTouch: touch)
         case .done: DoneScene(isActive: isActive, onTouch: touch)
@@ -105,6 +106,109 @@ private extension View {
             .offset(y: isHere || reduceMotion ? 0 : 18)
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
+    }
+}
+
+// MARK: - Avisos que dicen qué llevar
+
+/// Lo que se pide arriba y, debajo, el aviso que llega media hora antes con eso escrito. Lo escribe lo mismo que escribe los de
+/// verdad. Al tocar otra actividad se pide para esa y llega el suyo.
+private struct NotedScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    /// Lo que se pidió, y el aviso que ya llegó: primero se lee la frase.
+    @State private var asked: Int?
+    @State private var rung: Int?
+    @State private var turn = 0
+
+    private struct Plan {
+        let name: String, title: String, hour: Double, section: EventSection
+        let brings: String
+        var request: String { "Avísame media hora antes que lleve \(brings)" }
+        var note: String { "Llevar \(brings)" }
+        var text: NotificationCopy.Text {
+            let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(hour * 3_600)
+            return NotificationCopy.event(title: title, section: section, isReminder: false, fireDate: start.addingTimeInterval(-1_800), start: start, style: .focus)
+        }
+    }
+    private static let plans = [
+        Plan(name: "Yoga", title: "Yoga", hour: 19, section: .entrenamiento, brings: "la toalla"),
+        Plan(name: "Inglés", title: "Clase de inglés", hour: 17, section: .estudio, brings: "el libro"),
+        Plan(name: "Cena", title: "Cena con Ana", hour: 21, section: .personal, brings: "el postre"),
+    ]
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ZStack(alignment: .trailing) {
+                if let asked {
+                    Text(Self.plans[asked].request)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.white).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .frame(maxWidth: 236)
+                        .background(Theme.Colors.actionGradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .id(asked).transition(.page())
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 62, maxHeight: 62, alignment: .trailing)
+            .accessibilityHidden(true)
+            ZStack {
+                if let rung { notice(Self.plans[rung]).id(rung).transition(.page(from: .offset(y: 22).combined(with: .scale(scale: 0.95)))) }
+            }
+            .frame(maxWidth: .infinity, minHeight: 104)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(rung.map { told(Self.plans[$0]) } ?? "Todavía no llega el aviso")
+            .accessibilityIdentifier("scene.noted.card")
+            HStack(spacing: 8) {
+                ForEach(Array(Self.plans.enumerated()), id: \.offset) { index, plan in
+                    SceneChoice(name: plan.name, isOn: asked == index) {
+                        onTouch()
+                        guard asked != index else { return }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { asked = index }
+                        turn += 1
+                    }
+                    .accessibilityHint(plan.request)
+                    .accessibilityIdentifier("scene.noted")
+                }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .task(id: isActive ? turn : -1) {
+            guard isActive else { return }
+            isHere = true
+            if asked == nil {
+                try? await Task.sleep(for: .seconds(0.6))
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { asked = 0 }
+            }
+            guard rung != asked else { return }
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86)) { rung = asked }
+        }
+    }
+
+    private func told(_ plan: Plan) -> String { "\(plan.text.title). \(plan.text.body) \(plan.note)" }
+
+    private func notice(_ plan: Plan) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            FocusMark(size: 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(plan.text.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                Text(plan.text.body).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                Text("Tu nota: \(plan.note)").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
     }
 }
 

@@ -10419,15 +10419,12 @@ final class FocusDataStore: ObservableObject {
         }
         if let alarm = updates.alarm { event.alarm = alarm ? true : nil }
         if let newOffsets = updates.reminderOffsets {
-            event.reminderOffsets = reachableAlerts(newOffsets, start: event.startTime, alarm: event.alarm == true)
+            let offsets = reachableAlerts(newOffsets, start: event.startTime, alarm: event.alarm == true)
+            // Si no trae textos nuevos, los que tenía siguen en su aviso.
+            event.reminderNotes = updates.reminderNotes ?? event.alertNotes(in: offsets)
+            event.reminderOffsets = offsets
             // «No me avises de eso»: tampoco a la hora.
             if newOffsets.isEmpty { event.isReminder = nil; event.alarm = nil }
-            // Si el update trae notes paralelas, las preservamos. Si no, dejamos
-            // las viejas (puede que el backend solo actualice offsets sin tocar
-            // las notas existentes).
-            if let newNotes = updates.reminderNotes {
-                event.reminderNotes = newNotes
-            }
         }
         // Subtitle editable: nil = no tocar; "" explícito = quitar el actual
         // ("quítale el subtítulo al gym").

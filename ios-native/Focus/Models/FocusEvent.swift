@@ -309,6 +309,29 @@ struct FocusEvent: Identifiable, Codable, Hashable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    /// Lo que la persona pidió recordar en sus avisos: «Llevar la toalla».
+    var alertNotes: [String] {
+        (reminderOffsets ?? []).indices.compactMap(reminderNote(at:)).reduce(into: []) { notes, note in
+            if !notes.contains(note) { notes.append(note) }
+        }
+    }
+
+    /// Sus textos, con ese en vez del primero.
+    func alertNotes(saying text: String) -> [String]? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let notes = reminderNotes, let said = alertNotes.first, said != text else { return reminderNotes }
+        let new = notes.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) == said ? text : $0 }
+        return new.allSatisfy(\.isEmpty) ? nil : new
+    }
+
+    /// Sus textos con otros avisos: cada uno sigue en el suyo, y lo que decía uno que ya no está lo dice el de más antes.
+    func alertNotes(in offsets: [Int]) -> [String]? {
+        guard !alertNotes.isEmpty, let first = offsets.indices.max(by: { offsets[$0] < offsets[$1] }) else { return nil }
+        var notes = offsets.map { offset in reminderOffsets?.firstIndex(of: offset).flatMap(reminderNote(at:)) ?? "" }
+        notes[first] = ([notes[first]] + alertNotes.filter { !notes.contains($0) }).filter { !$0.isEmpty }.joined(separator: ". ")
+        return notes
+    }
+
     var timeRangeLabel: String {
         // Con el reloj del iPhone, de 12 o de 24 horas, como en Hoy.
         let start = startTime.formatted(date: .omitted, time: .shortened)

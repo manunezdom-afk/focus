@@ -983,6 +983,8 @@ private struct BackendEventDTO: Encodable {
     let date: String?
     let section: String
     let reminderOffsets: [Int]?
+    /// Lo que dice cada uno: «Llevar la toalla».
+    let reminderNotes: [String]?
     let alarm: Bool?
     /// Un recordatorio avisa justo a su hora, no diez minutos antes.
     let reminder: Bool?
@@ -1000,6 +1002,7 @@ private struct BackendEventDTO: Encodable {
         self.time = NovaTimeFormatter.formatHourMinute(from: event.startTime)
         self.endTime = event.displayAsPointInTime ? nil : event.endTime.map(NovaTimeFormatter.formatHourMinute)
         self.reminderOffsets = event.reminderOffsets
+        self.reminderNotes = event.alertNotes.isEmpty ? nil : event.reminderNotes
         self.alarm = event.alarm == true ? true : nil
         self.reminder = event.isReminder == true ? true : nil
         self.outside = event.outsideName == nil ? nil : true

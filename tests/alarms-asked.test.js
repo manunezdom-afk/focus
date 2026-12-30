@@ -22,7 +22,7 @@ test('«despiértame» y «ponme una alarma» suenan aunque la IA no lo marque',
 test('la alarma va solo en lo que se pidió', async () => {
   const both = (message, one, other) => send(message, [one, other]).then(out => saved(out).map(([title, , , alarm]) => [title, alarm]))
   assert.deepEqual(await both('yoga mañana a las 9 y despiértame a las 7', make('create_event', 'Yoga', '09:00'), make('create_reminder', 'Despertar', '07:00')), [['Yoga', false], ['Despertar', true]])
-  assert.deepEqual(await both('despiértame mañana a las 7 y recuérdame la pastilla a las 9', make('create_reminder', 'Despertar', '07:00'), make('create_reminder', 'Tomar la pastilla', '09:00')), [['Despertar', true], ['Tomar la pastilla', false]])
+  assert.deepEqual(await both('despiértame mañana a las 7 y recuérdame la vitamina a las 9', make('create_reminder', 'Despertar', '07:00'), make('create_reminder', 'Tomar la vitamina', '09:00')), [['Despertar', true], ['Tomar la vitamina', false]])
   assert.deepEqual(await both('ponme alarmas mañana a las 7 y a las 7 y cuarto', make('create_reminder', 'Alarma', '07:00'), make('create_reminder', 'Alarma', '07:15')), [['Alarma', true], ['Alarma', true]])
   for (const [message, title] of [['recuérdame mañana a las 7 comprar una alarma', 'Comprar una alarma'], ['avísame mañana a las 7 sin alarma del dentista', 'Dentista'], ['acuérdame de poner la alarma mañana a las 7', 'Poner la alarma']])
     assert.equal((await send(message, make('create_reminder', title, '07:00'))).actions.some(({ event }) => event?.alarm), false, message)

@@ -52,6 +52,8 @@ import { inWeekSaid, onlyNamed, thisOne } from './weekSaid.js'
 import { asUpcoming, lastNightEvents, speaksOfLastNight } from './lateNight.js'
 import { isPlaceKey, placeMemory, withoutPlaceTwins } from './placeAsk.js'
 import { asMoved, alreadyPlaced, beforeTrip, departureOf, isTheTrip, landsOn, leavesWith, namedByHour, leavesAsIs, onlyAsked } from './whichOne.js'
+import { addsToNotice, dropsFromNotice, noticeOf } from './noticeNotes.js'
+import { partsOf, stems } from './leftOut.js'
 import { alertTimes, alreadyAlerts, anyBefore, besidesNotice, offsetsNow, onlyThatNotice, taskTimes } from './alertsAsk.js'
 import { offersAgain } from './otherDay.js'
 import { asksLate, isLateKey, lateMemory, withoutLateMoves } from './lateAsk.js'
@@ -2093,6 +2095,57 @@ function leavesOnTime(review) {
 const eachPart = (actions, message, { events = [], tasks = [], dateContext }) => ownParts(actions, message, { today: dateContext?.todayISO, others: [...events.filter(event => event?.id && !event.done && !event.completed && !event.cancelled).map(event => event.title), ...tasks.filter(task => task?.id && !task.done).map(task => task.label)], namesDay: (text, date) => namesDay(text, date, dateContext), moves: text => shiftMinutes(text) !== null || relativeOffsets(text).length > 0,
   dateOf: action => events.find(event => event?.id === action?.targetEventId)?.date || tasks.find(task => task?.id === action?.targetTaskId)?.date || null,
   nameOf: action => events.find(event => event?.id === action?.targetEventId)?.title || tasks.find(task => task?.id === action?.targetTaskId)?.label || action?.title || '' })
+/** «Mueve el yoga a las 8 y en el aviso recuérdame llevar agua»: lo del aviso se lee aparte, y lo demás como siempre. */
+function notesAndMore(review) {
+  const { userMessage, payload, events = [] } = review
+  if (review.settled || typeof userMessage !== 'string' || isPhoto(userMessage) || review.pendingProposal || review.pendingReview || !review.build || !isNovaWirePlan(payload)) return null
+  const parts = partsOf(userMessage), none = { ...payload, mode: 'chat_only', needsClarification: false, clarificationQuestion: null, userConfirmationText: '', actions: [] }
+  if (parts.length < 2 || parts.length > 4 || !parts.some(part => /\baviso\b|\bno\b|\b(?:quit|sac|borr|elimin|olvid)/.test(norm(part.text)))) return null
+  for (const part of parts) {
+    const own = notesNotice({ ...review, userMessage: part.text, payload: none, whole: userMessage }), [change] = own?.actions || []
+    if (!change) continue
+    const message = [userMessage.slice(0, part.from), userMessage.slice(part.to)].map(text => text.replace(/^[\s,.;]+(?:y |e )?|[\s,.;]+(?:y|e)?[\s,.;]*$/giu, '').trim()).filter(Boolean).join(', '), mine = stems(part.text), target = events.find(event => event.id === change.id)
+    // Lo que la IA trajo para eso ya está hecho: el cambio vacío y el recordatorio con ese nombre.
+    const rest = payload.actions.filter(action => action.targetEventId === change.id && action.type === 'edit_event' ? action.dateISO || action.time || action.durationMinutes || activityNorm(action.title || '') !== activityNorm(target?.title || '') : !(/^create_/.test(action.type) && stems(action.title || '').length > 0 && stems(action.title).every(stem => mine.includes(stem))))
+    const more = rest.length ? partOf(review, { userMessage: message, payload: { ...payload, needsClarification: false, clarificationQuestion: null, userConfirmationText: '', actions: quoting(rest, message) } }) : null
+    if (rest.length && !more) return null
+    if (!more) return own
+    const same = [...more.actions, ...more.proposed_actions].find(action => action.type === 'edit_event' && action.id === change.id)
+    if (!same) return joinBoth([more, own], review)
+    // La misma actividad: un solo cambio, con el aviso a su hora nueva.
+    if (same.updates.reminderOffsets || !!same.scope !== !!change.scope) return null
+    const moved = same.updates.time ? notesNotice({ ...review, userMessage: part.text, payload: none, whole: userMessage, time: same.updates.time }) || own : own, both = action => action === same ? { ...action, updates: { ...action.updates, ...change.updates } } : action
+    return { ...more, actions: more.actions.map(both), proposed_actions: more.proposed_actions.map(both), follow_up_question: [more.follow_up_question, moved.follow_up_question].filter(Boolean).join(' ') }
+  }
+  return null
+}
+/** «En el aviso del yoga recuérdame llevar agua», «ya no hace falta la toalla»: el aviso queda igual, y cambia lo que dice. `whole`: es una parte de ese mensaje. */
+function notesNotice(review) {
+  const { userMessage, payload, events = [], tasks = [], history = [], alerts = null, build = null, dateContext } = review, said = norm(userMessage)
+  if (review.settled || typeof userMessage !== 'string' || isPhoto(userMessage) || review.pendingProposal || review.pendingReview || !build || !alerts || !dateContext?.todayISO || !isNovaWirePlan(payload) || payload.actions.length > 1) return null
+  const now = clockMinutes(dateContext.currentTime24) ?? 0, live = events.filter(event => event?.id && !event.done && !event.completed && !event.cancelled && (event.date > dateContext.todayISO || event.date === dateContext.todayISO && startMinutes(event) > now)).sort((one, other) => one.date.localeCompare(other.date) || startMinutes(one) - startMinutes(other))
+  // Lo que se repite cambia entero, salvo que diga un solo día. «Los martes no» y «hasta marzo» los lee la regla de lo que se repite.
+  const [action] = payload.actions, weekdaysIn = text => [...new Set(norm(text).match(/\b(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)/g))].sort().join()
+  const isPart = event => event.repeats && (/\b(?:menos|excepto|salvo|hasta|desde|a partir)\b/.test(said) || /\b(?:los|cada) (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)/.test(said) && weekdaysIn(said) !== weekdaysIn(event.repeats))
+  const done = (event, offsets, notes, told) => isPart(event) ? null : { ...says(review, 'Preparé estos cambios para guardarlos en Focus.'), mode: 'chat_with_action', actions: [{ type: 'edit_event', id: event.id, updates: { reminderOffsets: offsets, reminderNotes: notes }, ...(event.repeats && !namesOneDay(userMessage) ? { scope: 'series' } : {}), actionId: `${review.requestId || review.reqId || 'nova'}:0` }], follow_up_question: told }
+  const gone = dropsFromNotice({ message: userMessage, events: live, others: [...live.map(event => event.title), ...tasks.filter(task => !task.done).map(task => task.label)], alerts, history, build })
+  if (gone) return done(gone.event, gone.offsets, gone.notes, gone.told)
+  if (action && !/^(?:edit_event|create_reminder|create_event|create_task)$/.test(action.type) || action?.type === 'edit_event' && (action.alert === 'none' || action.alert === 'alarm')) return null
+  // «En el aviso del yoga del jueves…», y hay varios: el de ese día.
+  const days = daysNamed(userMessage, history, dateContext.todayISO), ofDay = list => days.length && list.some(event => days.includes(event.date)) ? list.filter(event => days.includes(event.date)) : list
+  const chosen = live.find(event => event.id === action?.targetEventId), namedIn = text => ofDay(live.filter(event => saysName(event.title, text) > 0)), here = namedIn(userMessage), named = here.length || !review.whole ? here : namedIn(review.whole), turn = norm(lastSaid(history))
+  // «El aviso de la clase» es el de «Clase de inglés», aunque se venga hablando del yoga.
+  const owner = stems(noticeOf(userMessage)), owners = owner.length ? ofDay(live.filter(event => owner.every(stem => stems(event.title).includes(stem)))) : null
+  const target = owners ? owners.includes(chosen) ? chosen : new Set(owners.map(event => activityNorm(event.title))).size === 1 ? owners[0] : null : chosen && (!named.length || named.includes(chosen)) ? chosen : new Set(named.map(event => activityNorm(event.title))).size === 1 ? named[0] : named.length ? null : live.find(event => turn.includes(`«${norm(event.title)}»`)) || null
+  // Lo que contestó la IA dice cómo lo entendió: si pregunta, no se adivina; si promete recordarlo, se cumple.
+  const answer = action ? '' : String(payload.userConfirmationText || payload.clarificationQuestion || ''), isDoubt = !action && (payload.needsClarification || payload.mode === 'clarification' || /[?¿]/.test(answer)), promises = !action && !isDoubt && /\b(?:te l[oa]s? (?:recuerdo|recordare|anoto|agrego|sumo|digo)|(?:l[oa]s? )?(?:agrego|sumo|anoto))\b/.test(norm(answer))
+  const added = target && !(days.length && !days.includes(target.date)) && addsToNotice({ message: userMessage, target, alerts, history, build, context: dateContext, time: review.time, title: /^create_/.test(action?.type || '') ? action.title : '' })
+  // Lo que la IA anotó aparte con su nombre ya está bien, salvo que pida que lo diga ese aviso. Si no trajo nada, vale solo si no hay duda.
+  if (!added || review.whole && (!added.isHere || added.isThing) || added.isThing && (!action ? isDoubt : action.type !== 'edit_event' && !/^\S+(?:ar|er|ir)(?:me|l[oa]s?)? /i.test(action.title || ''))) return null
+  if ((!action ? !added.isAlone && !promises || isDoubt && !added.isHere : action.type !== 'edit_event' && (!added.isHere || !stems(String(action.title || '').replace(/^\S+(?:ar|er|ir)(?:me|l[oa]s?)? /i, '')).every(stem => stems(`${added.note} ${target.title}`).includes(stem))))) return null
+  if (action?.type === 'edit_event' && (action.dateISO && action.dateISO !== target.date || action.time && clockMinutes(action.time) !== startMinutes(target) || action.durationMinutes || action.done !== null && action.done !== undefined)) return null
+  return done(target, added.offsets, added.notes, added.told)
+}
 /** Le pide a Focus que avise: «recuérdame», «avísame», «un aviso». «Avisarle al conserje» y «si me acuerdo» son otra cosa. */
 const wantsNotice = text => /\b(?:recuerd|avis|acuerd|notific|alert|despiert)[ae]n?(?:me|nos)(?:l[oa]s?)?\b|\b(?:record|avis|notific|alert|despert)ar(?:me|nos)(?:l[oa]s?)?\b|\b(?:me|nos) (?:l[oa]s? )?(?:(?:recuerd|avis|acuerd|notifi(?:c|qu)|alert)(?:as?|u?es?)|(?:record|avis|acord|notific|alert)(?:ai|aras?|arias?))\b|\b(?:me|nos) (?:l[oa]s? )?(?:puedes|podrias|vas a|tienes que) (?:record|avis|notific|alert)ar\b|\bacuerdate\b|(?<!\b(?:les?|te|me|nos|yo|ya) )\baviso\b|\b(?:recordatorio|alarma|alerta|notificacion)\b/.test(norm(text))
 const RETIMES = /\b(?:dej[ae]\w*|pas[ae]\w*|muev\w*|cambi\w*|corr[ae]\w*|reagend\w*|posterg\w*|aplaz\w*|adelant\w*|atras\w*)\b|\bpon(?:la|lo|las|los|\s+(?:la|las|el|los|lo|esa|ese|eso))\b/
@@ -2248,7 +2301,7 @@ export const validateNovaPlan = (given = {}) => {
   // «Un temporizador de 30 segundos»: queda de un minuto, y se dice.
   const inWhole = typeof given.userMessage === 'string' && !given.counted ? wholeMinutes(given.userMessage) : ''
   if (inWhole) { const out = validateNovaPlan({ ...given, counted: true }); return out.validation.ok && [...out.actions, ...out.proposed_actions].some(action => action.event) ? { ...out, follow_up_question: [out.follow_up_question, inWhole].filter(Boolean).join(' ') } : out }
-  const raw = withAlarm(withTimer(given)), ends = leavesOnTime(raw) || tellsItsEnd(raw) || asksItsEnd(raw) || remindsTasks(raw) || hasNoAlarm(raw) || whichAlarm(raw) || fitsBetter(raw)
+  const raw = withAlarm(withTimer(given)), ends = leavesOnTime(raw) || tellsItsEnd(raw) || asksItsEnd(raw) || remindsTasks(raw) || notesNotice(raw) || notesAndMore(raw) || hasNoAlarm(raw) || whichAlarm(raw) || fitsBetter(raw)
   if (ends) return ends
   const review = besideOther(raw), { answering, userMessage, payload, events = [], tasks = [], history = [], dateContext } = review
   // Lo aceptado que se entiende solo no mira lo que se pidió antes: de la conversación queda la oferta.

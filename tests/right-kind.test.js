@@ -46,7 +46,7 @@ test('lo que hay por hacer, sin hora, es una tarea; una cita sin hora la pregunt
 })
 
 test('el aviso de otra cosa no se pega a la actividad, y si la IA la olvidó se dice', async () => {
-  for (const [message, rest] of [['yoga mañana a las 7 y recuérdame mandar la carta a las 9', 'recuérdame mandar la carta a las 9'], ['yoga mañana a las 7 y avísame de la pastilla a las 9', 'avísame de la pastilla a las 9'], ['yoga mañana a las 7, avísame a las 9 que tengo que llamar a Leo', 'avísame a las 9 que tengo que llamar a Leo']]) for (const sourceText of [message, 'yoga mañana a las 7']) {
+  for (const [message, rest] of [['yoga mañana a las 7 y recuérdame mandar la carta a las 9', 'recuérdame mandar la carta a las 9'], ['yoga mañana a las 7 y avísame de la vitamina a las 9', 'avísame de la vitamina a las 9'], ['yoga mañana a las 7, avísame a las 9 que tengo que llamar a Leo', 'avísame a las 9 que tengo que llamar a Leo']]) for (const sourceText of [message, 'yoga mañana a las 7']) {
     const out = await send(message, make('create_event', 'Yoga', MAN, '19:00', { sourceText }), { events: [], tasks: [] })
     assert.deepEqual([out.actions.map(({ event }) => [event.title, event.reminderOffsets || null]), out.follow_up_question], [[['Yoga', null]], `Me faltó esto: «${rest}». ¿Lo hago?`], message)
   }

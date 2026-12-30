@@ -72,7 +72,7 @@ export function withAlarms(actions, { message, history = [], planning = false, i
     homes.push((onlyRings(index) ? free(timed.filter(i => wants[i])) ?? free(clauses.flatMap((_, i) => wants[i] ? [i] : [])) : both.length ? free(both) : named.length ? free(named) : free(timed)) ?? -1)
   }
   const everyone = clauses.some((clause, i) => wants[i] && /\b(?:ponles|l[oa]s dos|l[oa]s tres|amb[oa]s|tod[oa]s (?:ell[oa]s|esas|esos)|cada un[oa])\b/.test(clause)), earlier = actions.length === 1 && !/\b(?:anot|agend|agreg|tengo|hay|muev|cambi|pas[ae]|corr|borr|quit|cancel|atras|adelant|posterg)/.test(said) ? askedBefore(said, history) : ''
-  // «Ponme una alarma» → «¿Para qué hora?» → «corre el yoga una hora» o «mañana a las 9 médico»: es otra cosa. «A las 9 para la pastilla» sí contesta.
+  // «Ponme una alarma» → «¿Para qué hora?» → «corre el yoga una hora» o «mañana a las 9 médico»: es otra cosa. «A las 9 para la vitamina» sí contesta.
   const before = earlier && (wordsOf(names[0]).some(word => flat(earlier).includes(word)) || /^create_/.test(actions[0].type) && (onlyRings(0) || isBare(said) || /\bpara (?!las? \d|el \w+ a las?)/.test(said))) ? earlier : ''
   /** «Ponme alarma», sin nada propio: habla de lo que se dijo antes, o de lo primero que viene. Con otra hora es otra cosa que la IA olvidó. */
   const loose = (i, action) => wants[i] && !wakes[i] && !homes.includes(i) && (!clockMentions(clauses[i]).length || saysClock(clauses[i], action.time))

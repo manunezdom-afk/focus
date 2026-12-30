@@ -36,6 +36,10 @@ const LINES = [
   [/\blo que te (?:digo|dije|cuento|escrib\w*|anot\w*|pid\w*)\b|\b(?:queda|quedo|guarda\w*) lo que\b/, 'Lo que anota queda a la vista: con hora, en Hoy o en Agenda; sin hora, en Tareas. Lo conversado, en la pestaña Focus', { how: true }],
   [/\bavis(?!al[eo]s?\b)\w*|\bnotific\w*|\balert\w*|\brecordatorios?\b/,
     'De fábrica, toda actividad con hora avisa 10 minutos antes y a la hora, y una tarea con hora, 30 minutos antes: no digas que no tiene avisos. Se cambia para todo en Ajustes › «Avisos» › «Cuándo» («10 minutos antes y a la hora», «A la hora» o «Solo si lo pido»; para todo no hay otra). Otro aviso en una sola actividad: tocarla › «Aviso», o pedírtelo al anotarla. En «Avisos» están también «Resumen de la mañana» y «Avisarme cuándo salir»', { what: true }],
+  // «¿Cómo hago que el aviso me diga qué llevar?»
+  [/\b(?:avis|notific|recordatori)\w*.*\b(?:dig[ao]|dice|diga|texto|escrib\w*|recuerde|nota|mensaje|llevar)\b|\b(?:texto|nota|mensaje|dig[ao]|dice)\b.*\b(?:avis|notific|recordatori)\w*/,
+    'Un aviso puede decir también qué recordar: te lo pide al anotarlo («avísame media hora antes que lleve la toalla») o después («en el aviso del yoga agrega llevar agua»). Se lee en Hoy y en Agenda, y se cambia al tocar la actividad, en «Qué recordar en el aviso»; ahí solo está si ese aviso ya dice algo',
+    { since: 125, before: 'Un aviso puede decir también qué recordar: te lo pide al anotarlo («avísame media hora antes que lleve la toalla») o después («en el aviso del yoga agrega llevar agua»). Sale en la notificación' }],
   [/\bno (?:me |te |se )?(?:lleg|suen|aparec|sal[eg]|avis|funcion)\w*(?=.*\b(?:avis|notific|alert|recordatori|alarma))|\b(?:avis|notific|alert|recordatori|alarma)\w*.*\bno (?:me |te |se )?(?:lleg|suen|aparec|sal[eg]|funcion)\w*/,
     'Si no llegan: Ajustes del iPhone › Notificaciones › Focus › «Permitir notificaciones», revisar que no esté en No molestar ni en un modo de concentración, y en Focus, Ajustes › «Avisos» › «Avisarme de lo que tengo»'],
   [/\balarmas?\b|\bdespert\w*|\bdespiert\w*|\bsuene\b/,
