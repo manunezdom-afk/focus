@@ -85,6 +85,20 @@ Lo hace el dueño, con su cuenta de Google:
 
 Límites de Google: sin verificar, muestra una pantalla de advertencia y admite 100 personas en total. Para el público general hay que pasar su verificación y una auditoría de seguridad que se renueva cada año y suele costar dinero. Google además pide que, desde el 1 de febrero de 2027, los asistentes de IA externos lean Gmail con su servidor MCP.
 
+## Apps que Focus abre
+
+No son conexiones: Focus no entra a ellas ni recibe nada, solo las abre con algo ya puesto. No piden cuenta, clave ni registro. `RouteApp` arma los enlaces y `tests` (`RouteAppTests`) los cuida.
+
+| App | Enlace | Fuente oficial |
+|---|---|---|
+| Mapas | `https://maps.apple.com/?daddr=…&dirflg=d\|r\|w` | Apple, Map Links |
+| Google Maps | `comgooglemaps://?daddr=…&directionsmode=driving\|transit\|walking` | [iOS URL scheme](https://developers.google.com/maps/documentation/urls/ios-urlscheme) |
+| Waze | `https://waze.com/ul?q=…`, o `?ll=lat,lon&navigate=yes` si se sabe el punto | [Deep links](https://developers.google.com/waze/deeplinks) |
+| Uber | `uber://?action=setPickup&pickup=my_location&dropoff[latitude]=…&dropoff[longitude]=…&dropoff[nickname]=…&dropoff[formatted_address]=…` | [Deep links](https://developer.uber.com/docs/riders/ride-requests/tutorials/deep-links/introduction) |
+| Moovit | `moovit://directions?dest_lat=…&dest_lon=…&dest_name=…&auto_run=true&partner_id=Focus` | [Deep linking](https://moovit.com/developers/deeplinking/) |
+
+Cabify no publica un enlace así. En el simulador no están estas apps: se prueban en un iPhone.
+
 ## Fuera por ahora
 
 - **Outlook.com** directo: necesita registrar la app en Azure. El calendario de Outlook ya entra por el iPhone.
