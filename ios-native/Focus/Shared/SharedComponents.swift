@@ -167,24 +167,28 @@ struct Toast: Identifiable, Equatable {
     }
 }
 
-/// Un aviso que ya se leyó se va deslizándose hacia el lado (pedido del dueño, 30-12-2026). Con Reducir movimiento se desvanece.
+/// Un aviso que ya se leyó se va hacia el lado (pedidos del dueño, 30 y 31-12-2026): parte despacio, y en el camino se ablanda y se
+/// apaga, así que no se ve cortado en el borde. Con Reducir movimiento se desvanece.
 struct SlidesAway: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isLeaving: Bool
 
-    /// Lo que tarda en salir de la pantalla.
-    static let time = 0.42
+    /// Lo que tarda en dejar de verse. Ahí mismo lo de abajo ocupa su lugar.
+    static let time = 0.58
 
     func body(content: Content) -> some View {
         let slides = isLeaving && !reduceMotion
         content
-            .visualEffect { card, proxy in card.offset(x: slides ? proxy.size.width + 60 : 0) }
-            .opacity(isLeaving ? (reduceMotion ? 0 : 0.3) : 1)
-            .animation(reduceMotion ? .easeOut(duration: 0.2) : .easeIn(duration: Self.time), value: isLeaving)
+            .blur(radius: slides ? 8 : 0)
+            .opacity(isLeaving ? 0 : 1)
+            .animation(reduceMotion ? .easeOut(duration: 0.25) : .easeIn(duration: 0.42).delay(0.18), value: isLeaving)
+            .scaleEffect(slides ? 0.94 : 1, anchor: .trailing)
+            .visualEffect { card, proxy in card.offset(x: slides ? proxy.size.width * 0.75 : 0) }
+            .animation(reduceMotion ? nil : .timingCurve(0.5, 0, 0.2, 1, duration: 0.7), value: isLeaving)
     }
 }
 
-/// Lo que se lee de una mirada: se queda un par de segundos y se va solo. El tiempo corre mientras está a la vista, así que
+/// Lo que se lee de una mirada: se queda unos segundos y se va solo. El tiempo corre mientras está a la vista, así que
 /// a quien cambió de pestaña, o tiene encima un permiso del iPhone, lo espera.
 struct PassingNotice: ViewModifier {
     let seconds: Double

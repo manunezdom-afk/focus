@@ -556,16 +556,24 @@ final class FocusCoreFlowTests: FocusUITestCase {
 
         openSettings("settings.birthdays", in: app)
         XCTAssertTrue(element("birthdays.row.Ana").waitForExistence(timeout: 20))
-        // De los contactos del iPhone, sin pedir permiso.
+        // De los contactos del iPhone, sin pedir permiso. Se puede elegir a cualquiera: al que no tiene fecha, se le pone ahí mismo.
         element("birthdays.contacts").tap()
-        let kate = app.cells.staticTexts["Kate Bell"]
+        let kate = app.cells.staticTexts["Kate Bell"], daniel = app.cells.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Daniel'")).firstMatch
         XCTAssertTrue(kate.waitForExistence(timeout: 30), app.debugDescription)
         screenshot("Cumpleaños 2: contactos del iPhone")
         kate.tap()
+        daniel.tap()
         let done = app.navigationBars.buttons.matching(NSPredicate(format: "label IN {'Done', 'OK', 'Listo', 'Aceptar'}")).firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 10), app.debugDescription)
         done.tap()
-        XCTAssertTrue(element("birthdays.row.Kate Bell").waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["¿Cuándo cumple?"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue((app.textFields["birthday.name"].value as? String)?.hasPrefix("Daniel") == true)
+        app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "9")
+        app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "abril")
+        screenshot("Cumpleaños 2b: le falta la fecha")
+        element("birthday.save").tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'birthdays.row.Daniel'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(element("birthdays.row.Kate Bell").exists)
 
         element("birthdays.add").tap()
         let name = app.textFields["birthday.name"]
@@ -590,6 +598,50 @@ final class FocusCoreFlowTests: FocusUITestCase {
         XCTAssertFalse(mom.exists)
         element("birthdays.undo").tap()
         XCTAssertTrue(mom.waitForExistence(timeout: 20))
+    }
+
+    /// Con acceso a los contactos, trae los que ya tienen fecha; si dijo que no, lleva a los permisos del iPhone.
+    func testBirthdaysFromAllTheContacts() {
+        func open(_ access: String, _ extra: [String] = []) -> XCUIElement {
+            app.terminate()
+            app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=one", "--birthday-preview=7", "--contacts-preview=\(access)"] + extra
+            app.launch()
+            XCTAssertTrue(element("capture.input").waitForExistence(timeout: 30))
+            openSettings("settings.birthdays", in: app)
+            let row = element("birthdays.access")
+            XCTAssertTrue(row.waitForExistence(timeout: 20), app.debugDescription)
+            return row
+        }
+        let row = open("unasked")
+        XCTAssertTrue(row.label.hasPrefix("Dar acceso a tus contactos"), row.label)
+        screenshot("Contactos 1: dar acceso")
+        row.tap()
+        let marta = element("birthdays.found.Marta Ríos")
+        XCTAssertTrue(marta.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(waitUntilStill(marta))
+        element("birthdays.found.Diego Paz").tap()
+        screenshot("Contactos 2: los que encontró")
+        XCTAssertEqual(element("birthdays.found.add").label, "Agregar 3")
+        element("birthdays.found.add").tap()
+        XCTAssertTrue(element("birthdays.row.Marta Ríos").waitForExistence(timeout: 20))
+        XCTAssertFalse(element("birthdays.row.Diego Paz").exists)
+        XCTAssertEqual(element("birthdays.notice").label, "Agregué 3 cumpleaños.")
+        screenshot("Contactos 3: agregados")
+
+        open("none", ["--appearance=dark"]).tap()
+        XCTAssertTrue(element("birthdays.notice").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("birthdays.notice").label.hasPrefix("Revisé tus 214 contactos y ninguno"), element("birthdays.notice").label)
+        screenshot("Contactos 4: ninguno tiene fecha")
+
+        for access in ["some", "denied"] {
+            let row = open(access, ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+            XCTAssertTrue(row.label.contains("Te llevo a los permisos del iPhone"), row.label)
+            screenshot("Contactos 5: \(access)")
+            settled("birthdays.access", in: app).tap()
+            let phone = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+            XCTAssertTrue(phone.wait(for: .runningForeground, timeout: 20), "No llevó a los Ajustes del iPhone")
+            phone.terminate()
+        }
     }
 
     func testTheBirthdayAsksForGiftIdeas() {

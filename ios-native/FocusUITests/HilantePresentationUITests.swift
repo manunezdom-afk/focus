@@ -4,7 +4,8 @@ final class HilantePresentationUITests: FocusUITestCase {
     private let app = XCUIApplication()
     override func setUpWithError() throws { continueAfterFailure = false }
     private func launch(_ mode: String? = nil) {
-        app.launchArguments = ["--ui-testing", "--reset-fixture"]
+        // Una respuesta corta se va sola: aquí se queda, para mirarla con calma.
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--notices-stay"]
         if let mode { app.launchArguments.append("--hilante-preview=\(mode)") }
         app.launch()
         XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
@@ -271,7 +272,7 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
     func testVisualHomeMatrixInBothAppearances() {
         for appearance in ["light", "dark"] {
             for mode in ["empty", "reply", "agenda", "activities", "three"] {
-                app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=\(mode)", "--appearance=\(appearance)"]
+                app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=\(mode)", "--appearance=\(appearance)", "--notices-stay"]
                 if mode == "reply" { app.launchArguments.append("--hilante-preview=short") }
                 app.launch()
                 XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
@@ -1094,7 +1095,7 @@ final class FocusTabUITests: FocusUITestCase {
     private let app = XCUIApplication()
     override func setUpWithError() throws { continueAfterFailure = false }
     private func launch(_ mode: String? = nil, extra: [String] = ["--nova-preview-flow", "--nova-preview-delay=0.3"], reset: Bool = true) {
-        app.launchArguments = ["--ui-testing"] + extra
+        app.launchArguments = ["--ui-testing", "--notices-stay"] + extra
         if reset { app.launchArguments.append("--reset-fixture") }
         if let mode { app.launchArguments.append("--hilante-preview=\(mode)") }
         app.launch()

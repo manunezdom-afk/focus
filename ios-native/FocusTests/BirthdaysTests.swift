@@ -163,6 +163,25 @@ final class BirthdaysTests: XCTestCase {
         XCTAssertNil(contact("", "", DateComponents(month: 5, day: 5)))
     }
 
+    /// Casi ningún contacto tiene su cumpleaños guardado: igual se puede elegir, y se pregunta la fecha.
+    func testAContactWithoutItsDateIsStillSomeone() {
+        let contact = CNMutableContact()
+        contact.givenName = "Ana"; contact.familyName = "Soto"
+        XCTAssertNil(Birthdays.from(contact))
+        let ana = Birthdays.undated(contact)
+        XCTAssertEqual([ana?.name], ["Ana Soto"]); XCTAssertEqual([ana?.month, ana?.day], [0, 0])
+        contact.givenName = "Mamá"; contact.familyName = ""
+        XCTAssertEqual(Birthdays.undated(contact)?.relation, "mamá")
+        XCTAssertNil(Birthdays.undated(CNMutableContact()), "Una empresa o un número sin nombre")
+    }
+
+    /// Al buscar en todos los contactos se ofrecen los que faltan: ni los que ya están ni el que está dos veces.
+    func testOnlyTheOnesThatAreMissingAreOffered() {
+        let book = BirthdayBook(people: [person("Ana Soto", 12, 1), person("Mamá", 5, relation: "mamá")])
+        let found = [person("Ana Soto", 12, 1), person("Ana", 12, 1), person("Mamá", 6, relation: "mamá"), person("Leo", 20, 6), person("Leo", 20, 6), person("Diego", 1, 9)]
+        XCTAssertEqual(Birthdays.fresh(found, for: book).map(\.name), ["Leo", "Diego"], "Lo que ella anotó manda sobre el contacto")
+    }
+
     func testTheyHaveTheirPlaceAmongTheAlerts() {
         let now = date(1, 12)
         let people = (1...9).map { person("Persona \($0)", 10 + $0) }

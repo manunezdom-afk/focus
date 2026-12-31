@@ -809,7 +809,7 @@ enum HilantePresentationFixture {
             if PhotoNote.parse(text) != nil { return store.receiveNovaResult(invitation, userText: text) }
             if let mode = mode(text) { return store.receiveNovaResult(mode, userText: text) }
             if let session = session(text) { return store.receiveNovaResult(session, userText: text) }
-            if let arrival = arrival(text) ?? late(text) { return store.receiveNovaResult(arrival, userText: text) }
+            if let arrival = arrival(text) ?? late(text) ?? noted(text) { return store.receiveNovaResult(arrival, userText: text) }
             if text == DayNote.yes { return store.receiveNovaResult(accepted, userText: text) }
             if args.contains("--nova-preview-city") { return store.receiveNovaResult(place(in: store), userText: text) }
             store.receiveNovaResult(result(mode: .chatWithAction, soon: soon), userText: soon == nil ? "Hoy tengo fútbol a las 21:00" : text)
@@ -838,6 +838,13 @@ enum HilantePresentationFixture {
         let value = asked.contains("estudiar 45") ? "45 | Estudiar" : asked == "pausa" ? "pausa" : asked == "sigue" ? "sigue" : asked.contains("minutos mas") ? "+10" : asked == "ya termine" ? "termina" : nil
         return value.map { NovaService.Result(reply: "", actions: [.saveMemory(key: "sesion_foco", value: $0, category: "preference")], smartActionsBlocked: false, smartActionsMessage: nil,
                                               confidence: 1, shouldAskUser: false, mode: .chatWithAction, proposedActions: [], requestId: UUID().uuidString) }
+    }
+
+    /// Lo que contesta el servidor a «en el aviso recuérdame llevar las toallas»: una frase, sin nada que decidir.
+    private static func noted(_ text: String) -> NovaService.Result? {
+        guard AboutMe.fold(text).contains("en el aviso") else { return nil }
+        return NovaService.Result(reply: "En el aviso de las 8:08 te recuerdo «Llevar las toallas».", actions: [], smartActionsBlocked: false, smartActionsMessage: nil,
+                                  confidence: 1, shouldAskUser: false, mode: .chatOnly, proposedActions: [], requestId: UUID().uuidString)
     }
 
     /// Lo que contesta el servidor a «cuando llegue a la casa…» y «cuando salga del trabajo…».

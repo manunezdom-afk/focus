@@ -244,14 +244,25 @@ enum Birthdays {
 
     /// Lo elegido en los contactos. Un contacto guardado como «Mamá» ya dice quién es.
     static func from(_ contact: CNContact) -> Birthday? {
-        guard let birthday = contact.birthday, let month = birthday.month, let day = birthday.day, isValid(month: month, day: day) else { return nil }
+        guard var person = undated(contact), let birthday = contact.birthday, let month = birthday.month, let day = birthday.day, isValid(month: month, day: day) else { return nil }
+        // Sin año, iOS no trae ninguno o trae 1604.
+        (person.month, person.day, person.year) = (month, day, birthday.year.flatMap { $0 > 1900 ? $0 : nil })
+        return person
+    }
+
+    /// La mayoría de los contactos no tiene su cumpleaños guardado: se sabe quién es y falta la fecha (mes 0).
+    static func undated(_ contact: CNContact) -> Birthday? {
         let full = [contact.givenName, contact.familyName].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
         let name = String((full.isEmpty ? contact.nickname : full).prefix(60))
         guard !name.isEmpty else { return nil }
-        // Sin año, iOS no trae ninguno o trae 1604.
-        let year = birthday.year.flatMap { $0 > 1900 ? $0 : nil }
-        return Birthday(name: name, month: month, day: day, year: year,
-                        relation: Relation.allCases.first { AboutMe.fold($0.rawValue) == AboutMe.fold(name) }?.rawValue)
+        return Birthday(name: name, month: 0, day: 0, relation: Relation.allCases.first { AboutMe.fold($0.rawValue) == AboutMe.fold(name) }?.rawValue)
+    }
+
+    /// De los que se encontraron, los que todavía no están: ni con ese nombre ni dos veces en los contactos.
+    static func fresh(_ found: [Birthday], for book: BirthdayBook) -> [Birthday] {
+        found.reduce(into: []) { fresh, person in
+            if !(book.people + fresh).contains(where: { isSame($0, person) }) { fresh.append(person) }
+        }
     }
 
     // MARK: - Agregar

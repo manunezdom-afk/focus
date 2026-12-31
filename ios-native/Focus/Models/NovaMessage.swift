@@ -51,8 +51,24 @@ extension NovaMessage {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Solo cuenta que quedó guardado: se lee en un par de segundos y se va solo (pedido del dueño, 30-12-2026).
-    var isBrief: Bool { role == .nova && !actionLabels.isEmpty && mustBeRead != true }
+    /// Se lee de una mirada y se va solo: lo que quedó guardado, o una respuesta corta (pedidos del dueño, 30 y 31-12-2026). Se queda lo
+    /// que espera una respuesta, lo que sigue en la conversación y lo que hay que leer sí o sí.
+    var isBrief: Bool {
+        guard role == .nova, failed != true, mustBeRead != true else { return false }
+        return !actionLabels.isEmpty || !asksSomething && content.count <= Self.atAGlance && content.split(whereSeparator: \.isNewline).count <= 2
+    }
+
+    /// Lo que cabe entero en la tarjeta.
+    private static let atAGlance = 150
+
+    /// Pregunta u ofrece algo. Lo que va entre «» lo escribió la persona: «Llamar a Ana?» no es una pregunta de Focus.
+    var asksSomething: Bool { content.replacingOccurrences(of: "«[^»]*»", with: "", options: .regularExpression).contains("?") }
+
+    /// Lo guardado, entre dos y tres segundos; una respuesta, unos cuatro, y un poco más si pasa de dos renglones.
+    var secondsOnScreen: Double {
+        guard actionLabels.isEmpty else { return (actionLabels + [receiptNotes ?? ""]).joined().count > 45 ? 3 : 2.5 }
+        return 4 + Double(max(0, content.count - 80)) * 0.045
+    }
 
     /// El encabezado de lo guardado. Los recibos de antes de la build 126 no lo traen.
     var savedTitle: String { done ?? (actionLabels.count == 1 ? "Guardado en Focus" : "Guardados en Focus") }

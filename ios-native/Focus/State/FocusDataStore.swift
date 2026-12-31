@@ -6376,10 +6376,10 @@ final class FocusDataStore: ObservableObject {
         return saved
     }
 
-    /// Cuenta que algo quedó guardado y no trae nada que decidir: está un par de segundos y se va.
-    func isPassing(_ reply: NovaMessage) -> Bool { reply.isBrief && cityOffer == nil && placeAwaiting == nil }
+    /// No trae nada que decidir: está unos segundos y se va. Lo que un encargo encontró se queda: llega cuando la persona ya está en otra cosa.
+    func isPassing(_ reply: NovaMessage) -> Bool { reply.isBrief && !isErrand(reply.id) && cityOffer == nil && placeAwaiting == nil }
 
-    /// El aviso de lo guardado ya se leyó: deja la pantalla y queda en la conversación.
+    /// El aviso ya se leyó: deja la pantalla y queda en la conversación.
     func retireNotice(_ messageID: UUID) {
         guard homeReplyState?.messageID == messageID else { return }
         hideHomeReply(reason: .expired)

@@ -54,6 +54,7 @@
 		FA0000000000000000000089 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000079 /* LoginView.swift */; };
 		FA0000000000000000000090 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA000000000000000000007A /* OnboardingView.swift */; };
 		FA0000000000000000000091 /* SupabaseSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA000000000000000000007B /* SupabaseSyncService.swift */; };
+		D0A7697500000000000000A1 /* ContactBirthdays.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7697500000000000000A2 /* ContactBirthdays.swift */; };
 		D0A7691200000000000000A1 /* HealthReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691200000000000000A2 /* HealthReader.swift */; };
 		D0A763F400000000000000A1 /* ErrandCourier.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F400000000000000A2 /* ErrandCourier.swift */; };
 		FA0000000000000000000092 /* NovaService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA000000000000000000007C /* NovaService.swift */; };
@@ -313,6 +314,7 @@
 		FA0000000000000000000079 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 		FA000000000000000000007A /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		FA000000000000000000007B /* SupabaseSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseSyncService.swift; sourceTree = "<group>"; };
+		D0A7697500000000000000A2 /* ContactBirthdays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactBirthdays.swift; sourceTree = "<group>"; };
 		D0A7691200000000000000A2 /* HealthReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthReader.swift; sourceTree = "<group>"; };
 		D0A763F400000000000000A2 /* ErrandCourier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrandCourier.swift; sourceTree = "<group>"; };
 		FA000000000000000000007C /* NovaService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaService.swift; sourceTree = "<group>"; };
@@ -769,6 +771,7 @@
 				FA000000000000000000007B /* SupabaseSyncService.swift */,
 				FAA000000000000000000101 /* NovaLocalRoutingPolicy.swift */,
 				D0A7691200000000000000A2 /* HealthReader.swift */,
+				D0A7697500000000000000A2 /* ContactBirthdays.swift */,
 				D0A763F400000000000000A2 /* ErrandCourier.swift */,
 				FA000000000000000000007C /* NovaService.swift */,
 				D0A763D200000000000000A2 /* PhotoReader.swift */,
@@ -1146,6 +1149,7 @@
 				FA0000000000000000000091 /* SupabaseSyncService.swift in Sources */,
 				FAA000000000000000000102 /* NovaLocalRoutingPolicy.swift in Sources */,
 				D0A7691200000000000000A1 /* HealthReader.swift in Sources */,
+				D0A7697500000000000000A1 /* ContactBirthdays.swift in Sources */,
 				D0A763F400000000000000A1 /* ErrandCourier.swift in Sources */,
 				FA0000000000000000000092 /* NovaService.swift in Sources */,
 				D0A763D200000000000000A1 /* PhotoReader.swift in Sources */,
@@ -1440,7 +1444,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 128;
+				CURRENT_PROJECT_VERSION = 129;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1472,7 +1476,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 128;
+				CURRENT_PROJECT_VERSION = 129;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1501,7 +1505,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 128;
+				CURRENT_PROJECT_VERSION = 129;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1527,7 +1531,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 128;
+				CURRENT_PROJECT_VERSION = 129;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

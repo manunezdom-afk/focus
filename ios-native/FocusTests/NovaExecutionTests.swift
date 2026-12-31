@@ -3841,9 +3841,23 @@ extension NovaExecutionTests {
         XCTAssertEqual(partly.actionLabels.count, 1)
         XCTAssertTrue(partly.receiptNotes?.contains("no lo repetí") == true, partly.content)
         XCTAssertFalse(store.isPassing(partly))
-        // Una respuesta sin nada guardado se lee con calma.
-        store.appendNovaReply("El dentista es a las 10.")
-        XCTAssertFalse(store.isPassing(try XCTUnwrap(store.novaMessages.last)))
+        // Una respuesta corta también se va, y con unos segundos más que lo guardado. Lo que pregunta algo, no cabe entero o falló, se queda.
+        func reply(_ text: String, failed: Bool? = nil) throws -> NovaMessage {
+            store.appendNovaReply(text, failed: failed)
+            return try XCTUnwrap(store.novaMessages.last)
+        }
+        let short = try reply("En el aviso de las 8:08 te recuerdo «Llevar las toallas».")
+        XCTAssertTrue(store.isPassing(short))
+        XCTAssertEqual([saved.secondsOnScreen, short.secondsOnScreen], [3, 4])
+        XCTAssertTrue(store.isPassing(try reply("Anoté «¿Llamar a Ana?» para mañana.")), "La pregunta es de la persona, no de Focus")
+        let longer = try reply("El dentista es a las 10. Después tienes libre hasta la clase de inglés, que hoy empieza a las 18:00 y dura una hora.")
+        XCTAssertTrue(store.isPassing(longer))
+        XCTAssertGreaterThan(longer.secondsOnScreen, 5); XCTAssertLessThan(longer.secondsOnScreen, 7.5)
+        for text in ["¿A qué hora te lo recuerdo?", "Hoy tienes libre la tarde. ¿Te agendo la compra a las 17:00?", String(repeating: "Primero lo más corto. ", count: 9),
+                     "Tu día:\n- Dentista\n- Clase de inglés\n- Yoga"] {
+            XCTAssertFalse(store.isPassing(try reply(text)), text)
+        }
+        XCTAssertFalse(store.isPassing(try reply("No pude responder.", failed: true)))
 
         // Sin permiso de notificaciones, lo que pidió que le recordaran se queda y no promete nada en el título. Lo demás ya lo
         // cuenta la barra de arriba cada vez.

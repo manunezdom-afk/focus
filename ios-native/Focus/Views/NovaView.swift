@@ -1144,9 +1144,9 @@ struct NovaFeedbackView: View {
                       let reply = store.homeReply {
                 Group {
                     if store.isPassing(reply) {
-                        notice(reply)
+                        Group { if reply.actionLabels.isEmpty { replyCard(reply) } else { notice(reply) } }
                             .modifier(PassingNotice(seconds: secondsToRead(reply), isInSight: isSurfaceActive && !voiceOver) {
-                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.26)) { store.retireNotice(reply.id) }
+                                withAnimation(reduceMotion ? nil : .smooth(duration: 0.38)) { store.retireNotice(reply.id) }
                             })
                     } else {
                         replyCard(reply)
@@ -1234,11 +1234,8 @@ struct NovaFeedbackView: View {
         }
     }
 
-    /// Entre dos y tres segundos (pedido del dueño, 30-12-2026). Con las letras más grandes ocupa varios renglones.
-    private func secondsToRead(_ reply: NovaMessage) -> Double {
-        if dynamicTypeSize.isAccessibilitySize { return 5 }
-        return (reply.actionLabels + [reply.receiptNotes ?? ""]).joined().count > 45 ? 3 : 2.5
-    }
+    /// Con las letras más grandes ocupa varios renglones.
+    private func secondsToRead(_ reply: NovaMessage) -> Double { reply.secondsOnScreen * (dynamicTypeSize.isAccessibilitySize ? 1.7 : 1) }
 
     /// Lo que quedó guardado, de una mirada: lo completo está en la conversación, y se abre al tocarlo.
     private func notice(_ reply: NovaMessage) -> some View {

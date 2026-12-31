@@ -107,6 +107,39 @@ final class CaptureDockUITests: FocusUITestCase {
         }
     }
 
+    /// Una respuesta corta se va sola, igual que lo guardado; lo que pregunta algo espera, con su equis.
+    func testAShortAnswerLeavesByItself() {
+        for (title, look) in [("Agenda", []), ("Hoy", ["--appearance=dark"]), ("Hoy", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])] {
+            app.terminate()
+            launch(["--home-preview=activities"] + look, notice: "--notice-seconds=8")
+            tab(title)
+            XCTAssertTrue(input.waitForExistence(timeout: 20), app.debugDescription)
+            input.tap()
+            input.typeText("En el aviso recuérdame llevar las toallas")
+            element("capture.send").tap()
+            let result = element("capture.result")
+            XCTAssertTrue(result.waitForExistence(timeout: 30), app.debugDescription)
+            XCTAssertTrue(result.label.contains("Llevar las toallas"), result.label)
+            XCTAssertTrue(app.buttons["capture.history"].isHittable)
+            XCTAssertFalse(app.buttons["capture.answer.close"].exists, "Se va sola: no lleva equis")
+            screenshot("\(title), respuesta corta \(look.last ?? "en claro")")
+            XCTAssertTrue(isGone(result), "La respuesta sigue en \(title)")
+            screenshot("\(title), respuesta que se fue \(look.last ?? "en claro")")
+        }
+        app.terminate()
+        launch(["--home-preview=activities", "--nova-preview-city"], notice: "--notice-seconds=1")
+        tab("Tareas")
+        input.tap()
+        input.typeText("Quiero ir a la playa")
+        element("capture.send").tap()
+        let question = element("capture.result")
+        XCTAssertTrue(question.waitForExistence(timeout: 30), app.debugDescription)
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertTrue(question.exists, "Una pregunta espera su respuesta")
+        element("capture.answer.close").tap()
+        XCTAssertTrue(isGone(question))
+    }
+
     /// Con la letra más grande se lee qué quedó guardado, y se va igual.
     func testTheNoticeWithTheBiggestLetters() {
         for title in ["Agenda", "Hoy"] {
