@@ -96,11 +96,13 @@ No son conexiones: Focus no entra a ellas ni recibe nada, solo las abre con algo
 | Waze | `https://waze.com/ul?q=…`, o `?ll=lat,lon&navigate=yes` si se sabe el punto | [Deep links](https://developers.google.com/waze/deeplinks) |
 | Uber | `uber://?action=setPickup&pickup=my_location&dropoff[latitude]=…&dropoff[longitude]=…&dropoff[nickname]=…&dropoff[formatted_address]=…` | [Deep links](https://developer.uber.com/docs/riders/ride-requests/tutorials/deep-links/introduction) |
 | Moovit | `moovit://directions?dest_lat=…&dest_lon=…&dest_name=…&auto_run=true&partner_id=Focus` | [Deep linking](https://moovit.com/developers/deeplinking/) |
+| WhatsApp | `https://wa.me/<número con código de país>?text=…`, o `https://wa.me/?text=…` para elegir la conversación allá | [Click to chat](https://faq.whatsapp.com/5913398998672934) |
+| Teléfono, FaceTime, Mensajes | `tel:`, `facetime:`, `sms:<número>&body=…` | Apple, URL Scheme Reference |
 
-Cabify no publica un enlace así. En el simulador no están estas apps: se prueban en un iPhone.
+Cabify no publica un enlace así. En el simulador no están estas apps: se prueban en un iPhone. WhatsApp solo deja el mensaje escrito: lo manda la persona, y ninguna app puede leer sus conversaciones. Un asistente de uso general dentro de WhatsApp no está permitido desde el 15-01-2026.
 
 ## Fuera por ahora
 
 - **Outlook.com** directo: necesita registrar la app en Azure. El calendario de Outlook ya entra por el iPhone.
-- **WhatsApp, Telegram, Slack, Spotify, Strava**: no permiten este uso o no dejan leer lo personal.
+- **Leer WhatsApp, Telegram, Slack, Spotify o Strava**: no permiten este uso o no dejan leer lo personal. WhatsApp solo se abre con algo escrito.
 - **Salud**: sus datos no se envían a la IA.
