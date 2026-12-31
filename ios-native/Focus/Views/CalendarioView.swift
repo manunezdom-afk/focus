@@ -278,7 +278,9 @@ struct CalendarioView: View {
         guard let month = Calendar.current.dateInterval(of: .month, for: shownMonth) else { return monthYearLabel }
         let timed = store.agendaWithSystemEvents.filter { $0.status != .cancelled && $0.startTime >= month.start && $0.startTime < month.end }
         let whole = store.allDayEvents.filter { $0.startTime < month.end && ($0.endTime ?? $0.startTime) > month.start }
-        return "\(Self.tally(timed.count + whole.count)) en \(DateFormatters.month.string(from: month.start))"
+        let tally = Self.tally(timed.count + whole.count)
+        // Con letra muy grande ocupaba dos líneas y, en un iPhone chico, la grilla quedaba fuera de la pantalla.
+        return typeSize.isAccessibilitySize ? tally : "\(tally) en \(DateFormatters.month.string(from: month.start))"
     }
 
     // MARK: - Day detail

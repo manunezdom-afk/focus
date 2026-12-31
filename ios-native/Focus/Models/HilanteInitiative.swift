@@ -11,7 +11,8 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
     /// `connected` trae algo que vence hoy en otra app conectada y no está en Focus.
     /// `study` propone un rato para estudiar una prueba que viene.
     /// `rest` ofrece un día más liviano después de dormir poco.
-    enum Kind: String, Codable { case morningBrief, scheduleTask, eveningWrap, moveOverdue, tightAgenda, eventReminder, habit, series, connected, goal, goalRecap, study, rest }
+    /// `dayPlan` trae el día armado entero.
+    enum Kind: String, Codable { case morningBrief, scheduleTask, eveningWrap, moveOverdue, tightAgenda, eventReminder, habit, series, connected, goal, goalRecap, study, rest, dayPlan }
 
     /// `delivered` es un mensaje sin decisión pendiente. Los demás estados
     /// describen el ciclo de una propuesta.
@@ -29,6 +30,8 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
         case extendSeries(lastID: UUID)
         /// Sumar a las tareas algo que la persona tiene en otra app. Allá no cambia nada.
         case addConnected(title: String, day: Date, time: Date?)
+        /// Dejar el día armado, con cada cosa a su hora. `considered`: los nombres de todo lo que se miró al armarlo.
+        case arrange(blocks: [PlannedBlock], considered: Set<String>)
     }
 
     /// La propuesta que ya estaba en la pantalla, con las palabras de ahora.
@@ -48,6 +51,7 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
         switch proposal {
         case .scheduleTask(_, let start, _), .addHabit(_, let start, _, _, _, _): return calendar.isDate(start, inSameDayAs: today)
         case .addConnected(_, let day, _): return calendar.isDate(day, inSameDayAs: today)
+        case .arrange(let blocks, _): return blocks.allSatisfy { calendar.isDate($0.start, inSameDayAs: today) }
         case .extendSeries(let last):
             return events.first { $0.id == last }.map { $0.startTime < today || calendar.isDate($0.startTime, inSameDayAs: today) } ?? false
         case .moveTasks, .remind, .remindAlways, nil: return true
@@ -78,7 +82,6 @@ struct HilanteInitiative: Identifiable, Codable, Hashable {
 }
 
 enum HilanteInitiativePlanner {
-    static let windowLength: TimeInterval = 30 * 60
     static let proposalSpacing: TimeInterval = 30 * 60
     static let dailyProposalLimit = 4
     static let connectedPrefix = "connected-"
@@ -215,11 +218,11 @@ enum HilanteInitiativePlanner {
             ))
         }
 
-        // Un candidato por pendiente: si se descarta uno, el siguiente puede proponerse más tarde.
+        // Un candidato por pendiente: si se descarta uno, el siguiente puede proponerse más tarde. Cada uno con el rato que tendría
+        // en el día armado: lo que toma de verdad, a una hora en que se puede y sin que dos pidan la misma.
         let waiting = lighter == nil ? [] : Set(LighterDay.canWait(tasks, on: now, calendar: calendar).map(\.id))
         for slot in scheduleSlots(dueToday: about.keepsFree(today, calendar: calendar) ? [] : unplanned.filter { !waiting.contains($0.id) },
-                                  agenda: agenda + about.busy(from: today, to: tomorrow, calendar: calendar), now: now,
-                                  opening: hours.open, closing: closing, calendar: calendar) {
+                                  events: events, about: about, now: now, closing: closing, calendar: calendar) {
             let from = clock(slot.start, calendar), to = clock(slot.end, calendar)
             let deadline = slot.task.dueTime.flatMap { time -> String? in
                 guard let due = moment(of: time, on: today, calendar), due > now else { return nil }
@@ -365,6 +368,13 @@ enum HilanteInitiativePlanner {
             return endingSeries.contains { $0.last.id == lastID }
         case .addConnected(let title, _, let time):
             return time.map { $0 > now } ?? true && !isInFocus(title, tasks: tasks, events: events)
+        case .arrange(let blocks, _):
+            // Aunque ya haya pasado la hora de alguna: al decir que sí, esa busca otra. Deja de valer cuando no queda ninguna por hacer.
+            let scheduled = Set(events.filter { $0.status != .cancelled }.flatMap(\.linkedTaskIds))
+            return blocks.contains { block in
+                guard let id = block.task else { return !events.contains { calendar.isDate($0.startTime, inSameDayAs: block.start) && PersonalHabits.normalized($0.title) == PersonalHabits.normalized(block.title) } }
+                return !scheduled.contains(id) && tasks.contains { $0.id == id && !$0.done }
+            }
         }
     }
 
@@ -412,12 +422,14 @@ enum HilanteInitiativePlanner {
 
     /// Respuesta corta a una propuesta: `true` acepta, `false` la descarta y
     /// `nil` significa que el texto es otra cosa y sigue su camino normal.
-    static func decision(in text: String) -> Bool? {
+    static func decision(in text: String, to proposal: HilanteInitiative.Proposal? = nil) -> Bool? {
         let normalized = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es"))
             .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
         if ["si", "si por favor", "si gracias", "dale", "ok", "okay", "vale", "bueno", "claro", "perfecto", "de acuerdo",
             "hazlo", "agendalo", "agendala", "pasalos", "pasalo", "avisame", "si avisame", "adelante", "listo", "ya"]
             .contains(normalized) { return true }
+        // «¿Lo dejo así?» «Déjalo así» es un sí. A «¿lo paso a mañana?», es un no.
+        if case .arrange = proposal, ["dejalo", "dejalo asi", "dejalo asi no mas", "si dejalo asi", "asi esta bien", "asi", "si asi", "me gusta", "esta bien", "esta bien asi", "quedo bien"].contains(normalized) { return true }
         if ["no", "no gracias", "ahora no", "mejor no", "despues", "mas tarde", "dejalo", "dejalo asi", "descartalo",
             "cancela", "cancelalo"].contains(normalized) { return false }
         return nil
@@ -475,35 +487,21 @@ enum HilanteInitiativePlanner {
     }
 
     private static func scheduleSlots(
-        dueToday: [FocusTask], agenda: [FocusEvent], now: Date, opening openingMinute: Int, closing: Date, calendar: Calendar
+        dueToday: [FocusTask], events: [FocusEvent], about: AboutMe, now: Date, closing: Date, calendar: Calendar
     ) -> [(task: FocusTask, start: Date, end: Date)] {
-        let today = calendar.startOfDay(for: now)
-        guard let opening = calendar.date(bySettingHour: openingMinute / 60, minute: openingMinute % 60, second: 0, of: today) else { return [] }
-        let agendaIDs = Set(agenda.map(\.id))
-        let scheduled = Set(agenda.flatMap(\.linkedTaskIds))
-        let pending = dueToday.filter { $0.linkedEventId.map(agendaIDs.contains) != true && !scheduled.contains($0.id) }
-            .map { task -> (task: FocusTask, deadline: Date) in
-                // Un plazo que ya pasó no impide avanzar el pendiente antes del cierre del día.
-                let due = task.dueTime.flatMap { moment(of: $0, on: today, calendar) }
-                return (task, due.map { $0 > now ? min($0, closing) : closing } ?? closing)
-            }
-            .sorted {
-                if $0.deadline != $1.deadline { return $0.deadline < $1.deadline }
-                if $0.task.priority != $1.task.priority { return rank($0.task.priority) < rank($1.task.priority) }
-                return $0.task.id.uuidString < $1.task.id.uuidString
-            }
-        guard !pending.isEmpty else { return [] }
-        let earliest = roundedUp(max(now.addingTimeInterval(10 * 60), opening), toMinutes: 15, calendar)
-        let ends = agenda.compactMap { $0.displayAsPointInTime ? nil : $0.endTime }.filter { $0 >= earliest }
-        let starts = ([earliest] + ends).sorted()
-        return pending.prefix(5).compactMap { item in
-            for start in starts {
-                let end = start.addingTimeInterval(windowLength)
-                guard end <= item.deadline else { break }
-                if !agenda.contains(where: { occupies($0, from: start, to: end) }) { return (item.task, start, end) }
-            }
-            return nil
+        guard !dueToday.isEmpty else { return [] }
+        let today = calendar.startOfDay(for: now), plan = DayPlanner(.today, from: DayPlan.Sources(events: events, tasks: dueToday, about: about), now: now, calendar: calendar).plan()
+        let order = dueToday.map { task -> (task: FocusTask, deadline: Date) in
+            // Un plazo que ya pasó no impide avanzar el pendiente antes del cierre del día.
+            (task, task.dueTime.flatMap { moment(of: $0, on: today, calendar) }.flatMap { $0 > now ? $0 : nil } ?? closing)
+        }.sorted {
+            if $0.deadline != $1.deadline { return $0.deadline < $1.deadline }
+            if $0.task.priority != $1.task.priority { return rank($0.task.priority) < rank($1.task.priority) }
+            return $0.task.id.uuidString < $1.task.id.uuidString
         }
+        return order.compactMap { item in
+            plan.added.first { $0.task?.id == item.task.id && $0.slot.end <= closing }.map { (item.task, $0.slot.start, $0.slot.end) }
+        }.prefix(5).map { $0 }
     }
 
     private static func activeAgenda(_ events: [FocusEvent], from day: Date, to nextDay: Date) -> [FocusEvent] {
@@ -527,13 +525,6 @@ enum HilanteInitiativePlanner {
         let parts = calendar.dateComponents([.hour, .minute], from: time)
         guard let hour = parts.hour, let minute = parts.minute else { return nil }
         return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day)
-    }
-
-    private static func roundedUp(_ date: Date, toMinutes step: Int, _ calendar: Calendar) -> Date {
-        let start = calendar.startOfDay(for: date)
-        let minutes = Int((date.timeIntervalSince(start) / 60).rounded(.up))
-        let rounded = ((minutes + step - 1) / step) * step
-        return start.addingTimeInterval(TimeInterval(rounded * 60))
     }
 
     static func clock(_ date: Date, _ calendar: Calendar) -> String {

@@ -32,6 +32,10 @@ const LINES = [
     { since: 123, before: 'Algo de todo el día o de varios días (un viaje, un hotel): una actividad de Focus necesita hora, así que te dice las fechas («hotel del 9 al 16») y tú lo dejas en Tareas, con hasta cuándo en el nombre. En Agenda no hay una opción de todo el día; lo que ya dura todo el día en el calendario del iPhone sí se ve' }],
   [/\bencargos?\b/, 'Encargos, en la pestaña Focus: lo que tú buscas o comparas por ella en internet (precios, lugares, trámites) cuando te lo pide; le avisas cuando está («me pides algo, lo busco y te aviso»). No son sus tareas', { what: true }],
   [/\bpestanas?\b|\bparte de focus\b|\bseccion(?:es)?\b/, 'Pestaña Focus: arriba, lo que le propones para que decida; debajo, Encargos, Cumpleaños, Metas y Temas; y la conversación entera contigo. Las otras: Hoy (lo de hoy), Tareas (lo pendiente) y Agenda (los demás días)', { what: true }],
+  // «¿Cómo hago que me organices el día?», «¿dónde veo el plan de mañana?».
+  [/\b(?:arm|organi[zc]|orden|planific|planea|acomod)\w*\b.{0,24}\b(?:dia|semana|manana|horario|tareas)\b|\bplan (?:del dia|de (?:la|mi) semana|de manana|para (?:hoy|manana|la semana))\b/,
+    'Ordenar el día entero: con dos o más cosas por acomodar se lo ofreces tú, en Hoy y en la pestaña Focus, y elige «Dejarlo así» o «Ajustar». Cuando quiera: Hoy › botón «+» › «Armar mi día», o te dice «organízame la semana». Ve cada cosa con su hora y cuánto toma, la cambia o la saca, y nada se agenda hasta que lo acepta',
+    { since: 132, before: 'Ordenar el día entero: te lo pide aquí («organízame la semana») y le propones a qué hora hacer cada cosa' }],
   [/\blo importante\b/, '«Lo importante», en Hoy: sus tareas con fecha de hoy o atrasadas, y las de prioridad alta', { what: true }],
   [/\blo que te (?:digo|dije|cuento|escrib\w*|anot\w*|pid\w*)\b|\b(?:queda|quedo|guarda\w*) lo que\b/, 'Lo que anota queda a la vista: con hora, en Hoy o en Agenda; sin hora, en Tareas. Lo conversado, en la pestaña Focus', { how: true }],
   // Desde la 126 el aviso de lo guardado se va solo: quien no alcanzó a leerlo pregunta dónde quedó.

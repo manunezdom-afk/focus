@@ -6,7 +6,7 @@ import { buildDateContext } from '../api/_lib/dateContext.js'
 import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { selectNovaRoutes } from '../api/_lib/novaRouter.js'
 import { prepareNovaRoute } from '../api/_lib/novaRuntime.js'
-import { adviceSays, acceptedAdvice, dayLabel, freeSlots, wishes } from '../api/_lib/novaAdvice.js'
+import { adviceSays, acceptedAdvice, asksWhatNow, dayLabel, freeSlots, wishes } from '../api/_lib/novaAdvice.js'
 import { NOVA_CONTEXT_MARKER } from '../api/_lib/novaPrompt.js'
 import { buildDayNotesPrompt, sanitizeDayNotes } from '../api/_lib/dayNotes.js'
 import { memoryKeyFor, missingTopics, tellsHome } from '../api/_lib/knowMe.js'
@@ -95,6 +95,19 @@ test('un mensaje cualquiera no carga con esto', () => {
   for (const text of ['quiero ir a la playa', 'tengo ganas de salir a comer', 'me dieron ganas de nadar', '¿qué puedo hacer el sábado?', 'me gustaría subir un cerro', 'vamos a la playa']) assert.ok(wishes(text), text)
   // Con la hora dicha hay que anotarlo, no recomendar.
   assert.doesNotMatch(route('quiero ir a la playa el sábado a las 11').reminder, /recomiéndaselo/)
+})
+
+test('un rato libre es para algo suyo, no para un paseo', () => {
+  const tasks = [{ id: 'a', label: 'Escribir el informe', done: false }]
+  for (const text of ['Tengo dos horas libres ahora, ¿qué hago?', '¿Qué hago ahora?', 'tengo la tarde libre, ¿qué me recomiendas?', 'tengo libre hasta las 5, en qué lo aprovecho', 'me queda media hora libre, qué adelanto', 'estoy desocupada, por dónde parto']) {
+    const { reminder } = route(text, { tasks })
+    assert.ok(asksWhatNow(text), text); assert.match(reminder, /algo SUYO de tasks/, text); assert.doesNotMatch(reminder, /LUGAR:/, text)
+  }
+  // La hora que ofrece todavía no llega cuando conteste que sí.
+  assert.match(route('¿Qué hago ahora?', { tasks }).reminder, /«¿Te lo agendo hoy a las 10:20\?»/)
+  // Sin nada por hacer, se le recomienda algo; otro día sigue siendo un panorama.
+  assert.match(route('¿Qué hago ahora?').reminder, /LUGAR:/); assert.match(route('¿qué hago el sábado?', { tasks }).reminder, /LUGAR:/)
+  for (const text of ['quiero ir a la playa', '¿qué hago el sábado?', 'tengo libre el sábado, qué puedo hacer', 'recuérdame en un rato sacar la ropa', '¿qué puedo hacer con la app?', 'ahora tengo clase', 'qué hago si no suena la alarma']) assert.ok(!asksWhatNow(text), text)
 })
 
 test('si habla de un día que es feriado, Focus lo sabe', () => {

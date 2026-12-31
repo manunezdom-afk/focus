@@ -177,10 +177,14 @@ enum FocusStarterPlanner {
         let days = calendar.days(from: now, to: date)
         if days == 0 { return "hoy" }
         if days == 1 { return "mañana" }
-        let names = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
-        if (2...6).contains(days) { return "el \(names[calendar.component(.weekday, from: date) - 1])" }
+        if (2...6).contains(days) { return "el \(weekday(date, calendar: calendar))" }
         let months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
         return "el \(calendar.component(.day, from: date)) de \(months[calendar.component(.month, from: date) - 1])"
+    }
+
+    /// «viernes».
+    static func weekday(_ date: Date, calendar: Calendar) -> String {
+        ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][calendar.component(.weekday, from: date) - 1]
     }
 
     /// «de mañana», «del viernes».

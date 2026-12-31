@@ -20,6 +20,9 @@ enum OwnClock {
             times[index].isHour = time.isSpoken || !time.isLength && (time.isPlaced || (follows.map(list.matches) == true && times[index - 1].isHour))
             times[index].isSure = certain || time.isExact
         }
+        // Una lista con la hora al comienzo de cada renglón: si una está en 24 horas («08:30»), «10:15» también, y se ven iguales.
+        let listed = times.indices.filter { times[$0].startsLine }
+        if listed.contains(where: { times[$0].isExact }) { for index in listed { times[index].isSure = true } }
         // De una hora a otra: las dos lo son, y «de 9:00 a 13:00» no deja duda de que empieza en la mañana.
         for index in times.indices.dropFirst() {
             let first = times[index - 1], last = times[index]
@@ -90,6 +93,8 @@ enum OwnClock {
         let isLength: Bool
         /// Lo que hay antes dice que es una hora: un día, un guion, el comienzo del renglón…
         let isPlaced: Bool
+        /// Es lo primero de su renglón en una lista: «- 10:15 Informe», «- **martes** 10:15 Informe».
+        let startsLine: Bool
         var isSpoken: Bool { article != nil }
         var isHour = false, isSure = false
         /// Es la segunda de un rato, y cómo se une a la primera.
@@ -115,7 +120,8 @@ enum OwnClock {
             self.closing = closing.map { NSRange(location: $0.location + end, length: $0.length) }
             isOpen = OwnClock.opening.matches(before)
             isLength = lasts
-            isPlaced = !OwnClock.taking.matches(before) && (OwnClock.placed.matches(before) || (hour > 12 && (closing != nil || before.hasSuffix("("))))
+            startsLine = !lasts && OwnClock.starting.matches(before)
+            isPlaced = !OwnClock.taking.matches(before) && (startsLine || OwnClock.placed.matches(before) || (hour > 12 && (closing != nil || before.hasSuffix("("))))
         }
     }
 
@@ -146,6 +152,7 @@ enum OwnClock {
         + #"|desde|hasta|tipo|aviso|inicio|t[ée]rmino|hora|antes de|despu[ée]s de|cerca de|a eso de)\.?,?\s+|(?<!\d)\d{1,2},?\s+|\d{4},?\s+)[*_]{0,2}$"#)
     private static let days = #"hoy|mañana|ayer|anoche|noche|tarde|lunes|martes|mi[ée]rcoles|jueves|viernes|s[áa]bados?|domingos?|d[íi]as?|semanas?|mes(?:es)?|años?|"#
         + #"ene(?:ro)?|feb(?:rero)?|mar(?:zo)?|abr(?:il)?|mayo?|jun(?:io)?|jul(?:io)?|ago(?:sto)?|sept?(?:iembre)?|oct(?:ubre)?|nov(?:iembre)?|dic(?:iembre)?"#
+    private static let starting = pattern(#"^\s*(?:[-*•+]|\d{1,2}[.)])\s+[*_]{0,2}(?:(?:el\s+)?(?:hoy|mañana|lunes|martes|mi[ée]rcoles|jueves|viernes|s[áa]bado|domingo)(?:\s+\d{1,2})?[*_]{0,2}[:,]?\s+)?[*_]{0,2}$"#)
     private static let list = pattern(#"^[*_]{0,2}\s*(?:,|/|(?:,\s*)?(?:y|e|o|u)(?!\p{L}))\s*(?:a\s+)?(?:las?\s+)?[*_]{0,2}$"#)
     private static let joined = pattern(#"^[*_]{0,2}\s*(–|—|-|a|hasta|y)\s*(?:las?\s+)?[*_]{0,2}$"#)
     /// El punto que cierra la frase, también detrás de una negrita.

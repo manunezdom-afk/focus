@@ -5,6 +5,8 @@ struct TodayBoard: Equatable {
     var choice: FocusDeskView.Choice?
     var mode: ModeHint?
     var clash: TodayClash?
+    /// Lo que falta de hoy, armado. De noche se arma mañana, y eso se decide en la pestaña Focus.
+    var plan: DayPlan?
     var looksLate = false
 
     /// Con algo en la agenda, para decidir va lo que Focus ya propuso para hoy. Sin nada, también una tarea para avanzar.
@@ -14,7 +16,9 @@ struct TodayBoard: Equatable {
         clash = store.clashToday(now: now)
         looksLate = LateDay.looksLate(events: store.events, now: now)
         guard !store.isNovaTyping else { return }
-        let found = isFree ? store.quietDayProposals(now: now).filter { !QuietDay.repeats($0, listed: listed) } : [store.initiativeForToday(now: now)].compactMap { $0 }
+        plan = store.offeredDayPlan(now: now).flatMap { $0.scope == .today ? $0 : nil }
+        let found = (isFree ? store.quietDayProposals(besides: plan, now: now).filter { !QuietDay.repeats($0, listed: listed) } : [store.initiativeForToday(besides: plan, now: now)].compactMap { $0 })
+            .filter { $0.kind != .dayPlan && plan.map($0.isPart) != true }
         guard !found.isEmpty else { return }
         let agenda = store.events + store.systemEvents, goals = store.goalProgress()
         choice = found.lazy.compactMap { initiative in
@@ -60,6 +64,7 @@ struct TodayOfferView: View {
     let now: Date
     let onMove: (FocusDeskView.Choice) -> Void
     let onResolve: (FocusDeskView.Choice, Bool) -> Void
+    let onSettle: (DayPlan, Bool) -> Void
     /// Lo dice la persona, con un toque: la respuesta sale ahí mismo.
     let onSay: (String) -> Void
 
@@ -77,6 +82,8 @@ struct TodayOfferView: View {
                     }
                 }
             }
+        case .plan:
+            if let plan = board.plan { DayPlanCard(plan: plan, surface: "today", fold: fold, onAdjust: { nav.openDayPlan(.today, isOffer: true) }) { onSettle(plan, $0) } }
         case .note: if let note = store.noteForToday(now: now) { NoteCard(note: note, fold: fold, onSay: onSay) }
         case .decision:
             if let choice = board.choice { DecisionCard(choice: choice, surface: "today", fold: fold, onMove: { onMove(choice) }) { onResolve(choice, $0) } }

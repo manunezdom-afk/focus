@@ -789,6 +789,8 @@ enum HilantePresentationFixture {
     static func submitIfNeeded(in store: FocusDataStore, text: String) -> Bool {
         let args = CommandLine.arguments
         guard args.contains("--ui-testing"), args.contains("--nova-preview-flow") else { return false }
+        // «Organízame el día» se arma en el iPhone: aquí también sigue su camino de verdad.
+        guard DayAsk(text) == nil else { return false }
         guard !store.isNovaTyping else { return true }
         let message = NovaMessage(role: .user, content: text)
         store.novaMessages.append(message)
@@ -954,18 +956,28 @@ enum HilantePresentationFixture {
         }
     }
 
+    /// Un martes cualquiera, desde hoy: en un fin de semana o en un feriado Focus propone otras cosas, y las pruebas corren cualquier día.
+    private static var usualDay: Date {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: Date())
+        return (0..<21).lazy.compactMap { calendar.date(byAdding: .day, value: $0, to: today) }.first { day in
+            calendar.component(.weekday, from: day) == 3 && !(-1...7).contains { DayOff.isFeast(calendar.date(byAdding: .day, value: $0, to: day) ?? day, calendar) }
+        } ?? today
+    }
+
     /// `--desk-preview`: algo para decidir, algo averiguado y algo que seguir de cerca. Todo inventado.
     private static func previewDesk(in store: FocusDataStore) {
-        let day = Calendar.current.startOfDay(for: Date())
+        let day = usualDay
         NovaResponder.testReferenceDate = day.addingTimeInterval(10 * 3600)
         func at(_ days: Int, _ hour: Double) -> Date { (Calendar.current.date(byAdding: .day, value: days, to: day) ?? day).addingTimeInterval(hour * 3600) }
-        for (title, due) in [("Estudiar para la prueba de historia", at(0, 0)), ("Comprar pan", at(-1, 0))] {
+        // `--desk-one`: una sola cosa por acomodar, que se decide sin armar el día.
+        let isOne = CommandLine.arguments.contains("--desk-one")
+        for (title, due) in [("Estudiar para la prueba de historia", at(0, 0)), ("Comprar pan", at(-1, 0))].prefix(isOne ? 1 : 2) {
             _ = store.addTask(FocusTask(title: title, priority: .alta, dueDate: due))
         }
         _ = store.addEvent(FocusEvent(title: "Reunión de equipo", startTime: at(0, 11), endTime: at(0, 12), section: .reunion))
         _ = store.addEvent(FocusEvent(title: "Prueba de historia", startTime: at(2, 8.5), endTime: at(2, 10)))
         let memory = NovaMemoryStore.shared
-        try? memory.answer(.metas, options: ["ejercicio"], own: "")
+        if !isOne { try? memory.answer(.metas, options: ["ejercicio"], own: "") }
         _ = try? memory.follow("Selección femenina", kind: .equipo)
         store.previewDeskNote(DayNote(id: UUID(), at: at(0, 9), text: "La selección femenina juega el sábado a las 18:00 en Rancagua. Las entradas ya están a la venta.",
                                       kind: "tema", source: WebSource(title: "Federación de Fútbol", url: "https://example.com/partidos",
@@ -1139,10 +1151,10 @@ enum HilantePresentationFixture {
             }
         }
         if args.contains("--ui-testing"), let preview = args.first(where: { $0.hasPrefix("--home-preview=") }) {
-            let day = Calendar.current.startOfDay(for: Date())
+            let mode = String(preview.split(separator: "=").last ?? "")
+            let day = mode == "plan" ? usualDay : Calendar.current.startOfDay(for: Date())
             // `--home-hour=23`: la misma pantalla a otra hora.
             let hour = args.first { $0.hasPrefix("--home-hour=") }.flatMap { Double($0.dropFirst("--home-hour=".count)) }
-            let mode = String(preview.split(separator: "=").last ?? "")
             NovaResponder.testReferenceDate = day.addingTimeInterval((hour ?? (mode == "overnight" ? 40.0 / 60 : 10)) * 3600)
             previewSync(in: store)
             if isFirst, mode == "calendar-permission" {
@@ -1237,6 +1249,17 @@ enum HilantePresentationFixture {
                     for (title, hour, length, section) in plans {
                         let start = day.addingTimeInterval(hour * 3600)
                         _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(length * 3600), section: section))
+                    }
+                }
+                // Son las 10:00, con cosas por hacer y ninguna con su hora: Focus arma el día completo. Con `--home-hour=20`, el de mañana.
+                if mode == "plan" {
+                    func at(_ days: Int, _ hour: Double) -> Date { (Calendar.current.date(byAdding: .day, value: days, to: day) ?? day).addingTimeInterval(hour * 3600) }
+                    for (title, due, priority) in [("Escribir el informe", 0, TaskPriority.alta), ("Llamar al banco", 0, .media), ("Comprar pan", 0, .media), ("Pagar la luz", -1, .media), ("Peluquería", 0, .baja),
+                                                   ("Preparar la presentación", 1, .alta), ("Comprar el regalo de Ana", 1, .media), ("Retirar el paquete", 3, .media)] {
+                        _ = store.addTask(FocusTask(title: title, priority: priority, dueDate: at(due, 0)))
+                    }
+                    for (title, days, hour, length, section) in [("Reunión de equipo", 0, 11.0, 1.0, EventSection.reunion), ("Almuerzo con Diego", 0, 13, 1, .personal), ("Clase de inglés", 0, 18, 1, .estudio), ("Dentista", 1, 16, 1, .personal)] {
+                        _ = store.addEvent(FocusEvent(title: title, startTime: at(days, hour), endTime: at(days, hour + length), section: section))
                     }
                 }
                 // Son las 00:40: la fiesta de anoche sigue hasta las 4, y el aviso de anoche ya no es de hoy.

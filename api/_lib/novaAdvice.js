@@ -183,6 +183,18 @@ export const asksAdvice = text => /[?¿]|\b(?:consej\w*|recomiend\w*|recomendaci
 /** «Quiero ir a la playa», «tengo ganas de salir a comer»: ganas de algo, sin plan todavía. Solo suma datos para recomendar. */
 export const wishes = text => /\b(?:(?:quiero|queremos|quisiera|quisieramos) (?!que\b|saber|ver (?:mi|la agenda)|agend|anot|guard|cambi|borr|elimin|cancel|mov|compr|pag|contarte|decirte)|(?:me|nos) (?:gustaria|encantaria|tinca|dieron ganas)|(?:tengo|tenemos|con) (?:muchas )?ganas|se me antoja|antojo|podriamos|(?:vamos|vayamos|salgamos) (?:a|al|de)|que (?:puedo |podemos |se puede )?(?:hacer|hago|hacemos)|panoramas?|adonde|a donde|donde (?:puedo|podemos|voy|vamos))\b/.test(norm(text))
 
+const idleTime = /\b(?:ahora|(?:en |con )?(?:este|un|el) (?:rato|ratito|momento|hueco|huequito|tiempo|tiempito)|(?:una?|dos|tres|cuatro|media|\d{1,2}) (?:horas?|horitas?|minutos?|min)(?: y media)? libres?|(?:tarde|manana|noche) libre|libre hasta|tiempo libre|desocupad[oa]|aburrid[oa])\b/
+const whatNow = /\b(?:que (?:puedo |podria )?(?:hacer|hago|adelanto|avanzo)|(?:en que|como) (?:l[oa]s? )?(?:aprovech|us|ocup|gast)\w+|que me (?:recomiendas|conviene|sugieres|propones)|por donde (?:empiezo|parto)|con que (?:empiezo|parto|sigo))\b/
+const anotherDay = /\b(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|finde|fin de semana|feriado|vacaciones|(?:pasado |para |de )manana|proxima semana)\b/
+/** «Tengo dos horas libres, ¿qué hago?»: con cosas por hacer se le recomienda una de las suyas, no un paseo. */
+export const asksWhatNow = text => { const said = norm(text); return idleTime.test(said) && whatNow.test(said) && !anotherDay.test(said) }
+/** La hora que le ofrece todavía no puede haber llegado cuando conteste: con «a las 10:00» a las 10:00, el «sí» pedía confirmar de nuevo. Y de dos cosas con una sola hora, el «dale» guardaba una. */
+export function whatNowNote(currentTime24) {
+  const start = Math.ceil((minutesOf(currentTime24) + 8) / 5) * 5, [from, turn, until] = [start, start + 15, start + 60].map(clock)
+  return ' Tiene un rato y pregunta en qué usarlo. Recomiéndale algo SUYO de tasks: lo que vence antes y cabe en ese rato, con cuánto toma y por qué conviene ahora. Ni paseos ni lugares ni ideas generales. mode=chat_only, dos frases, sin negritas, y termina con '
+    + (start + 60 > 1439 ? '«¿Te lo agendo para mañana?».' : `«¿Te lo agendo hoy a las ${from}?»: esa hora o, si freeSlots no la tiene libre, la primera que sí. Si sobra bastante tiempo, agrega una segunda, también suya, con la hora de las dos, así: «Paga la luz de ${from} a ${turn} y sigue con el informe de ${turn} a ${until}. ¿Te las agendo hoy?».`)
+}
+
 const acceptance = /^(?:(?:si|sip|sipo|ya|dale|ok|okay|vale|claro|bueno|perfecto|perfecta|genial|buena|buenisimo|excelente|me (?:gusta|tinca|sirve|acomoda|parece(?: bien)?))[,.! ]*)*(?:(?:(?:agenda|anota|pon|guarda|crea|programa|deja)(?:me)?l[oa]s?|agenda(?:me)?|anota(?:me)?|hazlo|hagamoslo|agendemos(?:l[oa]s?)?)(?: (?:eso|todo|todos|todas|ambos|ambas|(?:los|las) (?:dos|tres|cuatro))?)?)?(?:[, ]*(?:po|por ?fa|porfis|por favor|gracias|entonces|asi|altiro|tal cual))*[.! ]*$/
 // Un recibo («Listo. Te dejé…», «Agendado: …», «Preparé una propuesta») ya se hizo:
 // no ofrece nada, y un segundo «sí» no puede crear lo mismo otra vez.

@@ -46,7 +46,7 @@ enum QuietDay {
     /// A lo que la persona dijo que no, no se vuelve.
     static func idea(tasks: [FocusTask], events: [FocusEvent], about: AboutMe, seen: [HilanteInitiative], now: Date, calendar: Calendar = .current) -> HilanteInitiative? {
         let ideas = seen.filter { $0.id.hasPrefix(ideaPrefix) }, today = calendar.startOfDay(for: now)
-        guard ideas.filter({ $0.createdAt >= today }).count < ideaLimit else { return nil }
+        guard ideas.filter({ $0.createdAt >= today }).count < ideaLimit, !DayOff.isFeast(now, calendar) else { return nil }
         let settled = ideas.filter { $0.status == .dismissed || $0.createdAt >= today }
         let open = tasks.filter { task in
             !task.done && task.parentTaskId == nil && task.dueDate.map { calendar.startOfDay(for: $0) > today } != false && task.lastDay(calendar: calendar) == nil

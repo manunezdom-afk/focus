@@ -676,15 +676,18 @@ struct SlotSheet: View {
     let heading: String
     let duration: TimeInterval
     let options: [DateInterval]
+    /// Qué pasa al tocar uno: se agenda ahí mismo o solo se elige, si todavía falta aceptar el resto.
+    let action: String
     let onPick: (DateInterval) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var chosen: Date
 
-    init(title: String, heading: String, start: Date, duration: TimeInterval, options: [DateInterval], onPick: @escaping (DateInterval) -> Void) {
+    init(title: String, heading: String, start: Date, duration: TimeInterval, options: [DateInterval], action: String = "Agendar", onPick: @escaping (DateInterval) -> Void) {
         self.title = title
         self.heading = heading
         self.duration = duration
         self.options = options
+        self.action = action
         self.onPick = onPick
         _chosen = State(initialValue: start)
     }
@@ -701,7 +704,7 @@ struct SlotSheet: View {
                                     Text(FocusDesk.span(slot.start, duration > 0 ? slot.end : nil, now: NovaResponder.referenceNow, calendar: .current))
                                         .foregroundStyle(Theme.Colors.textPrimary)
                                     Spacer(minLength: 8)
-                                    Text("Agendar").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                                    Text(action).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
                                 }
                                 .contentShape(Rectangle())
                             }
@@ -716,7 +719,7 @@ struct SlotSheet: View {
                         DatePicker("Día y hora", selection: $chosen, in: NovaResponder.referenceNow..., displayedComponents: [.date, .hourAndMinute])
                             .accessibilityIdentifier("desk.picker")
                     }
-                    Button("Agendar a esa hora") { onPick(DateInterval(start: chosen, duration: duration)) }
+                    Button(action == "Agendar" ? "Agendar a esa hora" : "Elegir esa hora") { onPick(DateInterval(start: chosen, duration: duration)) }
                         .disabled(chosen <= NovaResponder.referenceNow)
                         .accessibilityIdentifier("desk.pick")
                 }

@@ -7,6 +7,8 @@ enum TodayOffer: String, CaseIterable {
     case lateDay
     /// Dos cosas de hoy se cruzan.
     case clash
+    /// Lo que falta de hoy, armado entero.
+    case plan
     /// Un mensaje que Focus le escribió.
     case note
     /// Algo para decidir hoy.
@@ -19,13 +21,13 @@ enum TodayOffer: String, CaseIterable {
     case idea
 
     /// Trata de la agenda que viene: va pegado a lo que toca ahora. Lo demás espera al final del día.
-    var changesTheDay: Bool { self == .lateDay || self == .clash }
+    var changesTheDay: Bool { [.lateDay, .clash, .plan].contains(self) }
 
     /// Lo primero de lo que está esperando. A quien recién empieza, los primeros pasos le van antes: si no, al dar el primero
     /// perdería de vista los que siguen.
     static func next(stepsLead: Bool, isWaiting: (TodayOffer) -> Bool) -> TodayOffer? {
         let order = allCases.filter { $0 != .firstSteps || !stepsLead }
-        guard stepsLead, let place = order.firstIndex(of: .note) else { return order.first(where: isWaiting) }
+        guard stepsLead, let place = order.firstIndex(of: .plan) else { return order.first(where: isWaiting) }
         return (order[..<place] + [.firstSteps] + order[place...]).first(where: isWaiting)
     }
 }

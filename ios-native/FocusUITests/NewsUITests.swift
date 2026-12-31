@@ -437,6 +437,33 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.navigationBars["Encargos"].waitForExistence(timeout: 20), app.debugDescription)
     }
 
+    /// Las tres sin hora llegan solas a su lugar. Al tocar una sale y vuelve, y «Probar» abre la hoja de verdad.
+    func testTheDayPlanExample() {
+        launch(["--home-preview=plan", "--whats-new=131", "--whats-new-until=132"])
+        XCTAssertTrue(element("news.dayPlan").waitForExistence(timeout: 30), app.debugDescription)
+        let tally = element("scene.plan.tally"), rows = app.buttons.matching(identifier: "scene.plan")
+        func wait(_ words: String, line: UInt = #line) {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", words), object: tally)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, tally.label, line: line)
+        }
+        wait("3 cosas · 1 h 45 min")
+        XCTAssertEqual(rows.count, 3)
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Día armado: todo en su lugar")
+        let first = rows.firstMatch.label
+        rows.firstMatch.tap()
+        wait("1 sin hora")
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Día armado: una afuera")
+        XCTAssertEqual(rows.count, 2)
+        element("scene.plan.add").tap()
+        wait("3 cosas")
+        XCTAssertEqual(rows.firstMatch.label, first, "Vuelve a la misma hora")
+        element("news.try").tap()
+        XCTAssertTrue(element("plan.headline").waitForExistence(timeout: 20), app.debugDescription)
+        shot("Día armado: probar")
+    }
+
     /// El aviso llega, se queda un par de segundos y se va hacia el lado; al tocar otra, sale el suyo.
     func testTheNoticeExample() {
         launch(["--whats-new=125", "--whats-new-until=126"])

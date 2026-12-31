@@ -249,7 +249,7 @@ final class KnowMeTests: XCTestCase {
         guard case .scheduleTask(_, let start, _)? = proposal(late, day: 10, hour: 7)?.proposal else { return XCTFail("Falta la propuesta") }
         XCTAssertEqual(start, date(10, 11, 30))
         guard case .scheduleTask(_, let usual, _)? = proposal(AboutMe([]), day: 10, hour: 7)?.proposal else { return XCTFail("Falta la propuesta") }
-        XCTAssertEqual(usual, date(10, 8))
+        XCTAssertEqual(usual, date(10, 9), "A las 8 todavía no hay dónde")
 
         let sundays = AboutMe([fact("libre_domingos", "Prefieres dejar libres los domingos", .schedulingRule)])
         XCTAssertNil(proposal(sundays, day: 15, hour: 9), "El domingo se cuida")

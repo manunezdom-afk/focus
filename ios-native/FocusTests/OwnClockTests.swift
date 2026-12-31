@@ -31,6 +31,9 @@ final class OwnClockTests: XCTestCase {
             ("Es a las 18:30 hrs. y dura poco.", "Es a las 6:30 p. m. y dura poco."),
             ("Toma la pastilla a las 08:00, 14:00 y 20:00.", "Toma la pastilla a las 8:00 a. m., 2:00 p. m. y 8:00 p. m."),
             ("- 09:00 Desayuno\n- 13:00 Almuerzo\n- 20:30: Cena", "- 9:00 a. m. Desayuno\n- 1:00 p. m. Almuerzo\n- 8:30 p. m.: Cena"),
+            // En una lista en 24 horas, «10:15» también lo está: se leen todas igual.
+            ("- 08:30 Pagar la luz\n- 10:15 Escribir el informe", "- 8:30 a. m. Pagar la luz\n- 10:15 a. m. Escribir el informe"),
+            ("1. **martes** 10:15 Informe\n2. **jueves** 16:00 Dentista", "1. **martes** 10:15 a. m. Informe\n2. **jueves** 4:00 p. m. Dentista"),
             ("Sal a las 17:20: hay 25 min en auto.", "Sal a las 5:20 p. m.: hay 25 min en auto."),
             ("Es a las 21:00 de la noche, no a las 09:00 de la mañana.", "Es a las 9:00 de la noche, no a las 9:00 de la mañana."),
             ("• Dentista — jueves 31 09:30\n• Fútbol — hoy 21:00", "• Dentista — jueves 31 9:30 a. m.\n• Fútbol — hoy 9:00 p. m.")
@@ -57,7 +60,7 @@ final class OwnClockTests: XCTestCase {
     func testWhatItLeavesAlone() {
         let same = ["Moví la reunión a las 4:30.", "Almuerzo a las 12:00.", "Libre de 10:00 a 12:00.", "Es a las 6:00 p. m. en la plaza.", "Es a las 6:30 PM.",
                     "Corriste 5 km en 22:45.", "Ritmo medio: 05:30", "- Tiempo total: 22:45", "Dura 1:30 h.", "Faltan 2:30 horas de estudio.",
-                    "Lee Juan 3:16 y Mateo 18:20.", "Reunión 1:1 con Ana", "Abre a las 24:00", "Moví «Vuelo 14:30» y «Cena a las 21:00» para mañana.",
+                    "Lee Juan 3:16 y Mateo 18:20.", "Reunión 1:1 con Ana", "- 10:15 Informe\n- 11:00 Dentista", "Abre a las 24:00", "Moví «Vuelo 14:30» y «Cena a las 21:00» para mañana.",
                     "Mira https://example.com/a/18:00?x=1", "El marcador va 21:18."]
         check(same.map { ($0, $0) }, { OwnClock.show($0, locale: $1) })
     }

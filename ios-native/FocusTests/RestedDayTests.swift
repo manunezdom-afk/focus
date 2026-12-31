@@ -109,6 +109,18 @@ final class RestedDayTests: XCTestCase {
         XCTAssertEqual(LighterDay.canWait([other, urgent], on: at(8), calendar: calendar).map(\.title), ["Entregar el informe"])
     }
 
+    func testTheDayStaysLightUnlessTheySayNo() throws {
+        let rest = RestedDay(slept: 4.5, usual: 7.5)
+        var offer = try XCTUnwrap(LighterDay.proposal(rest, tasks: [FocusTask(title: "Ordenar el escritorio", dueDate: at(0))], now: at(8), calendar: calendar))
+        func isOn(_ status: HilanteInitiative.Status) -> Bool { offer.status = status; return LighterDay.isOn(rest, answers: [offer], now: at(9)) }
+        XCTAssertTrue(LighterDay.isOn(rest, answers: [], now: at(9)))
+        XCTAssertTrue(isOn(.pending), "Al deshacer su respuesta se le ofrecía el día entero")
+        XCTAssertTrue(isOn(.accepted), "Lo quiso liviano: no se le llena con otras cosas")
+        XCTAssertFalse(isOn(.dismissed))
+        XCTAssertFalse(LighterDay.isOn(RestedDay(slept: 7.5, usual: 7.5), answers: [], now: at(9)))
+        XCTAssertFalse(LighterDay.isOn(nil, answers: [], now: at(9)))
+    }
+
     func testWhatCanWaitIsNotScheduledToday() {
         let tasks = [FocusTask(title: "Ordenar el escritorio", dueDate: at(0)), FocusTask(title: "Entregar el informe", priority: .alta, dueDate: at(0))]
         func offered(_ rest: RestedDay?) -> [HilanteInitiative.Kind] {

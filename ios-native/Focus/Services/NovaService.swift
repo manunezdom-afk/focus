@@ -1173,6 +1173,17 @@ enum BackendAction {
     case unsupported(typeName: String)
 }
 
+extension BackendAction {
+    /// El evento o la tarea que cambia, si ya estaba.
+    var target: UUID? {
+        switch self {
+        case .editEvent(let id, _), .deleteEvent(let id), .editSeries(let id, _, _), .deleteSeries(let id, _), .completeEvent(let id, _),
+             .editTask(let id, _), .deleteTask(let id), .completeTask(let id, _), .toggleTask(let id): return UUID(uuidString: id)
+        case .addEvent, .addRecurringEvent, .addTask, .remember, .saveMemory, .forgetMemory, .unsupported: return nil
+        }
+    }
+}
+
 /// Datos para crear un evento (matchea `event` del backend).
 struct BackendEventCreate {
     let title: String

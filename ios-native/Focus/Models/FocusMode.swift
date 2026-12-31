@@ -126,7 +126,7 @@ struct FocusMode: Codable, Equatable {
     /// Lo que no se propone ni se cuenta mientras dure.
     func silences(_ initiative: HilanteInitiative.Kind) -> Bool {
         switch kind {
-        case .vacation: return [.scheduleTask, .eveningWrap, .moveOverdue, .habit, .connected, .goal, .goalRecap, .study].contains(initiative)
+        case .vacation: return [.scheduleTask, .eveningWrap, .moveOverdue, .habit, .connected, .goal, .goalRecap, .study, .dayPlan].contains(initiative)
         case .exams: return [.habit, .connected, .goal, .goalRecap].contains(initiative)
         case .calm: return true
         }

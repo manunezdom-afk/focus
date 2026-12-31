@@ -842,6 +842,11 @@ extension AlertTheme {
     ]
     private static let papers: Set<String> = ["licencia", "pasaporte", "carnet", "carne", "cedula", "visa", "permiso", "patente", "beca", "certificado"]
     private static let schoolwork: Set<String> = ["tarea", "tareas", "trabajo", "trabajos", "informe", "proyecto", "ensayo", "guia", "tesis"]
+    private static let homework: Set<String> = ["tarea", "tareas", "guia", "guias", "ensayo", "ensayos", "ejercicios", "cuestionario"]
+    static let subjects: Set<String> = [
+        "historia", "lenguaje", "matematicas", "matematica", "ciencias", "biologia", "quimica", "fisica", "filosofia", "geografia", "literatura", "economia", "derecho", "estadistica",
+        "contabilidad", "algebra", "calculo", "ingles", "frances", "aleman", "arte", "artes", "musica", "religion", "tecnologia", "grupal", "colegio", "universidad", "liceo",
+    ]
     private static let projects: Set<String> = ["informe", "informes", "reporte", "planilla", "propuesta", "presupuesto", "proyecto", "programar", "codigo", "deep"]
     private static let gifts: Set<String> = ["regalo", "regalos"]
     private static let tickets: Set<String> = ["entrada", "entradas", "pasaje", "pasajes", "boleto", "boletos", "ticket", "tickets"]
@@ -909,6 +914,9 @@ extension AlertTheme {
             return verb == "preparar" && [.meal, .cooking, .coffee].contains(art) ? .cooking : .prepare
         case "hacer", "dar":
             if rest.has(animals) { return .pet }
+            // La tarea y el curso se hacen; una clase o una charla se da.
+            if verb == "hacer", rest.has(homework) { return .study }
+            if verb == "hacer", rest.has(["curso", "cursos", "modulo", "modulos"]) { return .lesson }
             if [.talk, .lesson, .language].contains(art) { return .present }
             return verb == "hacer" && [.meal, .cooking].contains(art) && !rest.has(outing) ? .cooking : nil
         case "revisar", "corregir", "chequear", "verificar": return .review
@@ -993,7 +1001,10 @@ extension AlertTheme {
         case .family: return said.has(["ir", "visita", "visitar", "donde", "casa"]) ? .visit : .family
         case .home: return said.has(company) || followed(said, "casa", by: "de") ? .visit : nil
         case .date: return .date
-        case .work: return said.has(projects) ? .work : .shift
+        case .work:
+            // «Trabajo de historia» se hace para una clase; «trabajo de 9 a 18» es un turno.
+            if said.has(["trabajo", "trabajos"]), said.has(subjects) { return .study }
+            return said.has(projects) ? .work : .shift
         case .mail: return .send
         case .paperwork: return .paperwork
         case .talk:

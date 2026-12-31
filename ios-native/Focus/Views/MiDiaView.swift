@@ -232,6 +232,7 @@ struct MiDiaView: View {
             switch offer {
             case .lateDay: return today.looksLate && store.focusSession == nil && !Calendar.current.isDate(Date(timeIntervalSinceReferenceDate: lateDayClosedOn), inSameDayAs: homeNow)
             case .clash: return today.clash != nil
+            case .plan: return today.plan != nil
             case .note: return store.noteForToday(now: homeNow) != nil
             case .decision: return today.choice != nil
             case .firstSteps: return showsFirstSteps
@@ -284,9 +285,9 @@ struct MiDiaView: View {
                     }
                     .transition(.givesItsPlace)
                 } else if let offer {
-                    let id = id(of: offer), isCard = quietDay && isFree && offer == .decision
+                    let id = id(of: offer), isCard = quietDay && isFree && [.decision, .plan].contains(offer)
                     TodayOfferView(offer: offer, board: today, idea: priorityPlan.recommendation, fold: isCard ? nil : fold(id, isOpen: quietDay && offer == .idea), now: homeNow,
-                                   onMove: { quiet.choice = $0 }, onResolve: resolve, onSay: { store.markDayNotesRead(); quickSend = $0 })
+                                   onMove: { quiet.choice = $0 }, onResolve: resolve, onSettle: settle, onSay: { store.markDayNotesRead(); quickSend = $0 })
                         .id(isCard ? id : id + ".line")
                         .transition(.givesItsPlace)
                 }
@@ -294,9 +295,13 @@ struct MiDiaView: View {
         }
     }
 
-    private func resolve(_ choice: FocusDeskView.Choice, accepting: Bool) {
+    private func resolve(_ choice: FocusDeskView.Choice, accepting: Bool) { answer { store.decide(choice.initiative, accepting: accepting, now: homeNow) } }
+
+    private func settle(_ plan: DayPlan, accepting: Bool) { answer { store.settleDayPlan(plan, accepting: accepting) } }
+
+    private func answer(_ act: () -> Bool) {
         withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.88)) {
-            if !store.decide(choice.initiative, accepting: accepting, now: homeNow) { toast.show(.warning("Eso ya cambió. Te dejo lo que hay ahora.")) }
+            if !act() { toast.show(.warning("Eso ya cambió. Te dejo lo que hay ahora.")) }
             board = makeBoard()
         }
     }
@@ -470,6 +475,7 @@ struct MiDiaView: View {
                         Button("Nueva tarea", systemImage: "checkmark.circle") { showNewTask = true }
                         Button("Nuevo evento", systemImage: "calendar.badge.plus") { showNewEvent = true }
                         Button(store.focusSession == nil ? "Sesión de foco" : "Ver tu sesión de foco", systemImage: "timer") { nav.openSession() }
+                        Button("Armar mi día", systemImage: "calendar.day.timeline.left") { nav.openDayPlan() }
                         if LateDay.isUseful(events: store.events, now: homeNow) { Button("Se me atrasó todo", systemImage: "clock.arrow.circlepath") { nav.openLateDay() } }
                         Divider()
                         Button(store.mode == nil ? "Vacaciones, pruebas o calma" : "Cambiar de modo", systemImage: store.mode?.kind.symbol ?? "beach.umbrella") { nav.openModes(store.mode) }
@@ -585,7 +591,7 @@ struct MiDiaView: View {
     }
 
     private var isCovered: Bool {
-        nav.showSettings || nav.showNews || nav.modeSheet != nil || nav.sessionDraft != nil || nav.lateDay != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil || quiet.isOpen
+        nav.showSettings || nav.showNews || nav.modeSheet != nil || nav.sessionDraft != nil || nav.lateDay != nil || nav.dayPlan != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil || quiet.isOpen
     }
 
     /// Algo de la conversación espera respuesta arriba: una sola decisión a la vez.
@@ -619,7 +625,7 @@ struct MiDiaView: View {
             guard Errands.hasRoom(store.errands) else { return toast.show(.warning("Ya tienes \(Errands.limit) encargos. Quita uno para dejarme otro.")) }
             quiet.errand = ErrandDraft(text: starter.request, isComplete: store.aboutMe.city != nil)
         case FocusStarterPlanner.knowID: showQuestions = true
-        default: nav.answer(.say(starter.request))
+        default: if let scope = store.planScope(for: starter) { nav.openDayPlan(scope) } else { nav.answer(.say(starter.request)) }
         }
     }
 

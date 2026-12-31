@@ -4,7 +4,7 @@ import { buildOpenAISystemPrompt, NOVA_OPENAI_SCHEMA, callOpenAINova, extractRes
 import { NOVA_DOUBTS, activeIntentText, clockMinutes, conversationReply, eitherHalf, expandNovaPlan, namesDay, tellsPast, validateNovaPlan, relativeDepartureSchedule, relativeSchedules, afterSchedules, anchoredSchedules, repeatedStart, recentlyEditedTaskIds, deadlineNote } from './novaContract.js'
 import { boundNovaInput, looseTokens, novaInputUpperBound, paidAICallsEnabled } from './novaSafety.js'
 import { temporalClauses, relativeOffsets } from './novaTemporalEvidence.js'
-import { NOVA_BLOCKS, NOVA_PREPARES, preparesFor, acceptedAdvice, takenHours, addsToPlan, asksBlocks, daysAhead, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
+import { NOVA_BLOCKS, NOVA_PREPARES, asksWhatNow, whatNowNote, preparesFor, acceptedAdvice, takenHours, addsToPlan, asksBlocks, daysAhead, asksAdvice, asksPlan, buildingPlan, freeSlots, hourPreferences, isAdvising, plansWhatItSays, relevantDiscussed, looksAhead, settleOldDays, splitConversation, stillAhead, thatIsAll, wishes, dayLabel, namesDate, roomy } from './novaAdvice.js'
 import { NOVA_ADDS_TO_PLAN, NOVA_AHEAD, NOVA_BUILDING_PLAN, NOVA_COMPLEX, NOVA_EMPTY_PLAN, NOVA_PLAN, NOVA_REMINDER, NOVA_HOLIDAY, NOVA_HOME, NOVA_LOCATED, NOVA_PLACE, NOVA_TAKES, NOVA_WEATHER, NOVA_WHERE, NOVA_THAT_IS_ALL, NOVA_TOLD, closedNote, betweenNote, eitherHalfNote, skippedHoursNote, wishNote } from './novaPrompt.js'
 import { clockMentions, saysClock } from './novaCaptureEvidence.js'
 import { gettingToKnow, knowMeNote, tellsHome } from './knowMe.js'
@@ -167,7 +167,9 @@ export function prepareNovaRoute(body, dateContext, route) {
   const wish = lives ? live.findLast(item => item.role === 'user')?.content || '' : body.message
   // «Reordena lo que me queda»: lo acomoda el iPhone; no es un plan que haya que armar aquí.
   const isLate = body.late && !photo && !building && !body.pendingProposal && !body.pendingReview && asksLate(body.message, live)
-  const wishing = !photo && !times && !planning && !isLate && !asksPlan(wish) && wishes(wish)
+  // Con cosas por hacer, un rato libre es para una de ellas: le recomendaba un paseo.
+  const idle = !photo && !building && !knowing && !isLate && !body.pendingProposal && !body.pendingReview && body.tasks.some(task => !task.done) && asksWhatNow(body.message)
+  const wishing = !photo && !times && !planning && !isLate && !idle && !asksPlan(wish) && wishes(wish)
   const knownHome = homeAmong(known)
   const home = lives ? `Vives ${place}` : knownHome, saved = lives && !!knownHome && normalize(knownHome).startsWith(normalize(home).split(/[.,;!]/)[0])
   // Con su ubicación acertaría mejor: la app se la ofrece debajo de la respuesta.
@@ -212,7 +214,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (planningNow ? (pendingElsewhere || body.tasks.some(task => !task.done) ? NOVA_PLAN : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : ''))
       + (planningNow || knowing || photo ? '' : asksBlocks(body.message) ? NOVA_BLOCKS : preparesFor(body.message) ? NOVA_PREPARES : '') + (either ? eitherHalfNote(either) : '') + (building || planningNow || knowing || photo ? '' : betweenNote(body.message)) + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')
       + (prefers.length ? ` Una hora sin AM/PM de eso mismo va como prefiere: ${prefers.map(text => `«${text}»`).join(' ')}.` : '')
-      + (following ? followUpNote(following, dateContext) : '')
+      + (following ? followUpNote(following, dateContext) : '') + (idle ? whatNowNote(dateContext.currentTime24) : '')
       + (onHoliday.length && !wishing ? NOVA_HOLIDAY : '') + (closed.length ? closedNote(closed.map(item => `${dayLabel(item.date, dateContext)} ${item.date}`)) : '')
       + (wishing ? wishNote({ home, canLocate: body.canLocate, forecast: !!weather, saturdays: saturdays(dateContext.todayISO), special: open.filter(item => roomy(slots?.[slotOf(item.date)])).map(item => `${slotOf(item.date)} (${item.name})`) }) : '')
       + (wantsCity && !wishing ? NOVA_WHERE : weathering && weather && !wishing ? NOVA_WEATHER : '')

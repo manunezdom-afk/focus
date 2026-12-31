@@ -84,6 +84,8 @@ enum FocusDesk {
             let place = initiative.message.components(separatedBy: " tienes «").first.map { $0.prefix(1).lowercased() + $0.dropFirst() }
             return Decision(id: initiative.id, title: title, brief: "Sumar «\(title)» a tus tareas", when: time.map { span($0, nil, now: now, calendar: calendar) } ?? "Para hoy",
                             why: place.map { "Lo tienes \($0) y no en Focus." }, action: initiative.actionLabel ?? "Sumar a mis tareas")
+        // El día armado tiene su propia tarjeta (`DayPlanCard`).
+        case .arrange: return nil
         }
     }
 

@@ -9,7 +9,7 @@ import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 126
+const BUILD = 132
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
@@ -18,6 +18,7 @@ const QUESTIONS = {
   '¿Cómo apago los mensajes que me mandas durante el día?': /Durante el día/,
   '¿cómo acepto lo que me propones?': /«Sí, hazlo»/,
   '¿para qué es el botón Sí, hazlo?': /«Sí, hazlo»/,
+  '¿cómo hago que me organices el día?': /«Armar mi día»/, '¿dónde veo el plan de mañana?': /«Dejarlo así» o «Ajustar»/, '¿puedo ordenar mi semana con la app?': /organízame la semana/,
   'me ofreciste agendar algo y no me salió el botón, ¿por qué?': /Si la hora ya pasó/,
   '¿por qué me mandas consejos tan obvios?': /Un aviso sobre tu día.*Ya no le mandas consejos/,
   '¿Dónde cambio el color de la app?': /Color e ícono/,
@@ -122,6 +123,7 @@ test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una 
   assert.doesNotMatch(about('¿cómo hago que un aviso me diga qué llevar?', 124), /Qué recordar en el aviso/)
   assert.doesNotMatch(about('¿por qué desaparece el mensaje?', 125), /segundos/)
   assert.match(about('¿por qué la agenda no vuelve a hoy?', 125), /próxima actualización/)
+  assert.doesNotMatch(about('¿cómo hago que me organices el día?', 128), /Armar mi día/)
 })
 test('los nombres entre «» son los que se leen en la app', () => {
   const files = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(new URL(`${entry.name}/`, directory)) : entry.name.endsWith('.swift') ? [new URL(entry.name, directory)] : [])

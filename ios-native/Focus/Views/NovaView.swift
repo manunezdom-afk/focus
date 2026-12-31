@@ -111,6 +111,9 @@ struct NovaView: View {
         }
     }
 
+    /// Con un día armado por decidir, lo demás que se puede pedir lo corría hacia arriba y le quitaba la vista.
+    private var hasPlanWaiting: Bool { store.pendingHilanteInitiative?.kind == .dayPlan }
+
     private func conversation(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -135,7 +138,7 @@ struct NovaView: View {
                 if store.sessionEnded && !store.novaMessages.isEmpty && store.novaAccountGateText == nil { AccountInvitation() }
                 else if store.asksAboutCalendarUse && !store.isNovaTyping { CalendarUseQuestion() }
                 // Sin conversación de hoy, el día parte con algo que pedir.
-                if !talkedToday && !isBusy && canAsk {
+                if !talkedToday && !isBusy && canAsk && !hasPlanWaiting {
                     if !store.novaMessages.isEmpty { newDay }
                     FocusStartersView(style: .cards, onPick: pick)
                 }
@@ -182,7 +185,7 @@ struct NovaView: View {
                 LastChangeBanner(surface: "nova").padding(.horizontal, 20).transition(.page())
             } else if !writing && !dictating && draft.isEmpty {
                 if nav.conversing {
-                    if talkedToday && !isBusy && canAsk { FocusStartersView(style: .chips, onPick: pick).transition(.page()) }
+                    if talkedToday && !isBusy && canAsk && !hasPlanWaiting { FocusStartersView(style: .chips, onPick: pick).transition(.page()) }
                 } else {
                     // Sin cuenta se ofrece lo que no la necesita: conocerte.
                     FocusStartersView(style: .chips, onlyKnow: !canAsk, hidesStarters: isBusy || (canAsk ? !deskIsQuiet : store.sessionEnded),
@@ -254,7 +257,9 @@ struct NovaView: View {
     }
 
     private func pick(_ starter: FocusStarter) {
-        if starter.id == FocusStarterPlanner.knowID { showQuestions = true } else { quickSend = starter.request }
+        if starter.id == FocusStarterPlanner.knowID { showQuestions = true }
+        else if let scope = store.planScope(for: starter) { nav.openDayPlan(scope) }
+        else { quickSend = starter.request }
     }
 
     /// Las preguntas se cierran y la conversación sigue: el campo no envía nada mientras está tapado.
@@ -629,6 +634,10 @@ private struct ProposalPlanView: View {
     static let quiet = Theme.Colors.textPrimary.opacity(0.9)
     let days: [ProposalDay]
     let today: Date
+    /// Las que la persona sacó.
+    var leftOut: Set<Int> = []
+    /// Con varias, cada una se saca o se vuelve a sumar.
+    var onToggle: ((Int) -> Void)?
     /// Las horas van en una columna tan ancha como la más larga: «10:00 p. m.» ocupa el doble que «16:00».
     private var widestHour: String? {
         days.flatMap(\.lines).flatMap { [$0.start, $0.end].compactMap { $0 } }.map { NotificationCopy.clock($0) }.max { $0.count < $1.count }
@@ -643,7 +652,27 @@ private struct ProposalPlanView: View {
                             .font(.footnote.weight(.semibold)).foregroundStyle(Self.quiet)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    ForEach(day.lines) { ProposalLineRow(line: $0, widestHour: widestHour) }
+                    ForEach(day.lines) { line in
+                        let isIn = !leftOut.contains(line.id)
+                        HStack(alignment: .top, spacing: 12) {
+                            ProposalLineRow(line: line, widestHour: widestHour).opacity(isIn ? 1 : 0.42)
+                            if let onToggle {
+                                Button { onToggle(line.id) } label: {
+                                    Image(systemName: isIn ? "checkmark.circle.fill" : "circle").font(.body)
+                                        .foregroundStyle(isIn ? Theme.Colors.focusAccent : Self.quiet.opacity(0.7))
+                                        .contentTransition(.symbolEffect(.replace))
+                                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                                        // Se ve chico y se toca con holgura, sin separar las filas.
+                                        .contentShape(Rectangle().inset(by: -12))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(line.title)
+                                .accessibilityValue(isIn ? "Va" : "No va")
+                                .accessibilityHint(isIn ? "Lo saca de la propuesta" : "Lo suma otra vez")
+                                .accessibilityIdentifier("nova.line.\(line.id)")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1182,9 +1211,12 @@ struct NovaFeedbackView: View {
                             }
                         }
                     } else {
-                        ProposalPlanView(days: ProposalDay.group(proposal.lines), today: clock.today)
+                        ProposalPlanView(days: ProposalDay.group(proposal.lines), today: clock.today, leftOut: proposal.leftOut, onToggle: !proposal.canLeaveOut ? nil : { id in
+                            HapticManager.shared.tick()
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { store.toggleProposalLine(id) }
+                        })
                     }
-                    proposalControls
+                    proposalControls(proposal)
                 }
                 .padding(16)
                 // Lisa: el degradado de la pantalla no pasa por detrás de las letras.
@@ -1376,17 +1408,24 @@ struct NovaFeedbackView: View {
                 Text("\(AssistantBrand.displayName) te propone")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.novaAccent)
             }
-            layout {
-                Button(initiative.actionLabel.map { OwnClock.show($0, certain: true) } ?? "Aceptar") { store.acceptHilanteInitiative(initiative.id) }
-                    .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("hilante.initiative.accept")
-                    // En una línea, «Agendar mañana a las 20:00» se cortaba justo en la hora.
-                    .lineLimit(dynamicTypeSize >= .xxLarge ? nil : 3).minimumScaleFactor(0.8)
-                // La acción ocupa el ancho; descartar queda compacto a su lado.
-                Button { store.dismissHilanteInitiative(initiative.id) } label: {
-                    Text("Ahora no").focusQuietPill(wide: dynamicTypeSize.isAccessibilitySize)
+            if case .arrange(let blocks, _) = initiative.proposal {
+                DecisionButtons(action: initiative.actionLabel ?? "Dejarlo así", surface: "hilante.initiative",
+                                other: .init(title: "Ajustar", identifier: "hilante.initiative.adjust") { nav.openDayPlan(.covering(blocks, now: NovaResponder.referenceNow), isOffer: true) }) { accepting in
+                    if accepting { store.acceptHilanteInitiative(initiative.id) } else { store.dismissHilanteInitiative(initiative.id) }
                 }
-                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-                .accessibilityIdentifier("hilante.initiative.dismiss")
+            } else {
+                layout {
+                    Button(initiative.actionLabel.map { OwnClock.show($0, certain: true) } ?? "Aceptar") { store.acceptHilanteInitiative(initiative.id) }
+                        .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("hilante.initiative.accept")
+                        // En una línea, «Agendar mañana a las 20:00» se cortaba justo en la hora.
+                        .lineLimit(dynamicTypeSize >= .xxLarge ? nil : 3).minimumScaleFactor(0.8)
+                    // La acción ocupa el ancho; descartar queda compacto a su lado.
+                    Button { store.dismissHilanteInitiative(initiative.id) } label: {
+                        Text("Ahora no").focusQuietPill(wide: dynamicTypeSize.isAccessibilitySize)
+                    }
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                    .accessibilityIdentifier("hilante.initiative.dismiss")
+                }
             }
         }
         .padding(16)
@@ -1397,13 +1436,14 @@ struct NovaFeedbackView: View {
         .accessibilityIdentifier("hilante.initiative")
     }
 
-    private var proposalControls: some View {
+    private func proposalControls(_ proposal: FocusDataStore.NovaPendingProposal) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        let all = proposal.lines.count, going = all - proposal.leftOut.count
         return layout {
-            Button("Aplicar") { store.confirmNovaProposal() }
+            Button { store.confirmNovaProposal() } label: { TurningText(proposal.leftOut.isEmpty ? "Aplicar" : "Aplicar \(going) de \(all)") }
                 .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("nova.confirm")
-                .disabled(store.isNovaTyping)
+                .disabled(store.isNovaTyping || !proposal.leftOut.isEmpty && going == 0)
             Button { store.cancelNovaProposal() } label: {
                 Text("Descartar").focusQuietPill(fill: Theme.Colors.surface, wide: true)
             }

@@ -81,6 +81,12 @@ struct RestedDay: Equatable {
 enum LighterDay {
     static func id(_ now: Date) -> String { "rest-" + NovaTimeFormatter.formatISODate(from: now) }
 
+    /// Durmió poco y no ha dicho que no a un día más liviano: a ese día solo se le pone lo importante. Si no, al aceptarlo o al
+    /// deshacer su respuesta, se le ofrecía el día entero.
+    static func isOn(_ rest: RestedDay?, answers: [HilanteInitiative], now: Date) -> Bool {
+        rest?.isShort == true && !answers.contains { $0.id == id(now) && $0.status == .dismissed }
+    }
+
     /// Lo de hoy que no es urgente ni tiene hora. Decide la persona; lo de la agenda no se toca.
     static func canWait(_ tasks: [FocusTask], on day: Date, calendar: Calendar) -> [FocusTask] {
         tasks.filter { task in

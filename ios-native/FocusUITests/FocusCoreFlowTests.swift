@@ -46,6 +46,15 @@ class FocusUITestCase: XCTestCase {
         at(down ? 0.52 : 0.24).press(forDuration: 0.05, thenDragTo: at(down ? 0.24 : 0.52), withVelocity: .default, thenHoldForDuration: 0.1)
     }
 
+    /// La portada de la pestaña Focus se ve entera, sin bajar. En un iPhone chico hay que bajar un poco; uno de 852 puntos tiene 19
+    /// menos de lugar que el de 874.
+    func assertTheDeskFits(in app: XCUIApplication, line: UInt = #line) {
+        let height = app.windows.firstMatch.frame.height, last = app.buttons["desk.door.topics"].firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 20), line: line)
+        guard height > 800 else { return }
+        XCTAssertLessThanOrEqual(last.frame.maxY + min(max(height - 852, 0), 19), app.buttons["desk.conversation"].frame.minY, "La portada no cabe en la pantalla", line: line)
+    }
+
     /// El interruptor mismo, no el medio de su fila. Hasta iOS 18 el de Focus es propio y el de adentro no tiene posición:
     /// se toca donde se ve.
     func tapSwitch(_ toggle: XCUIElement) {
@@ -1597,7 +1606,8 @@ final class FocusCoreFlowTests: FocusUITestCase {
         guard let tip = waitForBanner("Tienes un rato libre", in: system, "Con Focus abierto") else { return }
         tip.tap()
         waitForTab("Tareas")
-        XCTAssertTrue(app.staticTexts["Preparar la reunión QA"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(element("task.title").waitForExistence(timeout: 20))
+        XCTAssertEqual(element("task.title").value as? String, "Preparar la reunión QA")
         screenshotOfThePhone("Consejo tocado")
     }
 
@@ -1607,7 +1617,8 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--tip-soon=0"]
         app.launch()
         waitForTab("Tareas")
-        XCTAssertTrue(app.staticTexts["Preparar la reunión QA"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(element("task.title").waitForExistence(timeout: 20))
+        XCTAssertEqual(element("task.title").value as? String, "Preparar la reunión QA")
         screenshot("Consejo tocado")
     }
 
@@ -1803,7 +1814,9 @@ final class FocusCoreFlowTests: FocusUITestCase {
         formatter.dateFormat = "MMMM"
         let days = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", " de " + formatter.string(from: Date())))
         let chosen = days.matching(NSPredicate(format: "selected == true")).firstMatch, other = days.matching(NSPredicate(format: "selected == false")).firstMatch
-        XCTAssertTrue(chosen.waitForExistence(timeout: 20))
+        // En un iPhone chico, con esa letra la grilla empieza más abajo de lo que se ve.
+        for _ in 1...5 where !chosen.waitForExistence(timeout: 3) { dragForm() }
+        XCTAssertTrue(chosen.exists)
         XCTAssertEqual(chosen.frame.height, other.frame.height, accuracy: 4, "\(chosen.label) y \(other.label)")
         screenshot("Mes con letra muy grande")
     }

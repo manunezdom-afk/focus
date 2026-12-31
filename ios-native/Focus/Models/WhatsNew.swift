@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 132, features: [.dayPlan], note: "Si te propongo varias cosas en la conversación, toca la que no quieras y aplico el resto."),
         Release(build: 131, note: "Si dictas «entre una y dos», queda de 1 a 2. Antes se podía anotar a la 1:02. También si escribes con el micrófono del teclado."),
         Release(build: 130, note: "Los avisos se van hacia el lado de forma fluida, sin saltos, aunque Focus esté guardando algo en ese momento."),
         Release(build: 129, note: "Las respuestas cortas se van solas a los 4 segundos. Y en Cumpleaños eliges a cualquier contacto: si no tiene fecha, se la pones."),
@@ -94,11 +95,12 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case dayPlan, notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .dayPlan: return "Te armo el día completo"
             case .notice: return "Te lo digo y me hago a un lado"
             case .noted: return "Avisos que dicen qué llevar"
             case .together: return "Dilo todo junto"
@@ -133,6 +135,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .dayPlan: return "Junto todo lo que tienes por hacer y le pongo su hora, según lo que toma y lo que ya tienes. Lo ves en Hoy o en la pestaña Focus, cambias lo que quieras y lo dejas así de un toque. También mañana y la semana: dime «organízame la semana»."
             case .notice: return "Cuando agendo, anoto o cambio algo, el aviso se queda un par de segundos y se va deslizándose. Si trae algo que tienes que leer, como que no podré avisarte, se queda. Y todo sigue en la conversación."
             case .noted: return "Pídeme «avísame media hora antes que lleve la toalla» y ese aviso te lo recuerda. Lo ves en Hoy y en Agenda, y lo cambias al abrir la actividad."
             case .together: return "Contesta lo que te propongo y pide algo más en el mismo mensaje: «aplícala y anota comprar leche». Si algo se me queda fuera, te digo qué faltó."
@@ -175,6 +178,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .dayPlan: return "calendar.day.timeline.left"
             case .notice: return "wind"
             case .noted: return "text.bubble"
             case .together: return "bubble.left.and.bubble.right"
@@ -210,6 +214,7 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .dayPlan: return "Toca una para sacarla"
             case .together: return "Toca otra respuesta"
             case .notice, .noted, .overnight, .done: return "Toca otra"
             case .simple: return "Toca la línea"
@@ -240,13 +245,14 @@ enum WhatsNew {
         }
 
         /// Dónde se prueba de verdad. Lo demás ya está a la vista en las pestañas.
-        enum Place { case page, focusTab, session, lateDay, settings }
+        enum Place { case page, focusTab, session, lateDay, dayPlan, settings }
         var place: Place? {
             switch self {
             case .copies, .phrases, .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
             case .report, .errands, .desk: return .focusTab
             case .session: return .session
             case .late: return .lateDay
+            case .dayPlan: return .dayPlan
             case .settings: return .settings
             case .notice, .noted, .together, .overnight, .done, .simple, .lockScreen, .today, .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
             }

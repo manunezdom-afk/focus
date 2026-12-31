@@ -5127,6 +5127,8 @@ final class FocusDataStore: ObservableObject {
     private var takenOut: (events: [FocusEvent], tasks: [FocusTask], series: [(rule: RepeatRule, change: SeriesChange)]) = ([], [], [])
     /// Pidió conversando que se le ordene el día: la app abre la hoja y lo apaga.
     @Published var lateDayAsked: LateDayStart?
+    /// Pidió conversando que le armen el día: igual que con el atrasado.
+    @Published var dayPlanAsked: DayPlanStart?
     #if DEBUG
     private var systemEventsFixture: [FocusEvent]?
     private var allDayFixture: [FocusEvent] = []
@@ -5149,6 +5151,8 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var birthdayBook = BirthdayBook()
     /// Vacaciones, semana de pruebas o con calma: el modo puesto y lo que ya se ofreció.
     @Published private(set) var modeBook = ModeBook()
+    /// Lo que ya decidió de los días que Focus le armó. Solo en este iPhone.
+    @Published private(set) var planBook = PlanBook()
     /// Qué tareas avisan en un lugar y dónde queda cada uno. Solo en este iPhone (`PlaceAlerts.swift`).
     @Published private(set) var placeBook = PlaceBook()
     /// Lo que falta para que el último aviso por lugar llegue, debajo de la respuesta.
@@ -5423,6 +5427,7 @@ final class FocusDataStore: ObservableObject {
         self.goalBook = FocusLocalStore.load(GoalBook.self, forKey: .goals) ?? GoalBook()
         self.birthdayBook = FocusLocalStore.load(BirthdayBook.self, forKey: .birthdays) ?? BirthdayBook()
         self.modeBook = FocusLocalStore.load(ModeBook.self, forKey: .mode) ?? ModeBook()
+        self.planBook = FocusLocalStore.load(PlanBook.self, forKey: .plans) ?? PlanBook()
         self.placeBook = Self.storedPlaces()
         self.errands = FocusLocalStore.load([Errand].self, forKey: .errands) ?? []
         self.calendarCopies = FocusLocalStore.load(CalendarCopies.self, forKey: .calendarCopies) ?? CalendarCopies()
@@ -6238,6 +6243,7 @@ final class FocusDataStore: ObservableObject {
         goalBook = FocusLocalStore.load(GoalBook.self, forKey: .goals) ?? GoalBook()
         birthdayBook = FocusLocalStore.load(BirthdayBook.self, forKey: .birthdays) ?? BirthdayBook()
         modeBook = FocusLocalStore.load(ModeBook.self, forKey: .mode) ?? ModeBook()
+        planBook = FocusLocalStore.load(PlanBook.self, forKey: .plans) ?? PlanBook()
         placeBook = Self.storedPlaces()
         stopErrandTask()
         withdrawErrandAlerts(errands)
@@ -7532,6 +7538,8 @@ final class FocusDataStore: ObservableObject {
         let errand: Errand?
         /// Los modos, como estaban antes.
         let modes: ModeBook?
+        /// Lo que tenía decidido de sus planes, como estaba antes.
+        let plans: PlanBook?
         /// Lo que se repetía y sus fechas, como estaban antes.
         var series: SeriesChange?
         /// Lo hizo el asistente: al deshacerlo, la conversación también lo dice.
@@ -7553,10 +7561,10 @@ final class FocusDataStore: ObservableObject {
 
     /// Hay un solo «Deshacer» a la vez, el de lo último, y se ve en todas las pestañas.
     func keepUndo(_ text: String, events: [FocusEvent] = [], tasks: [FocusTask] = [], birthday: Birthday? = nil, errand: Errand? = nil,
-                          modes: ModeBook? = nil, series: SeriesChange? = nil, fromAssistant: Bool = false, seconds: TimeInterval = 10, accepted: AcceptedProposal? = nil) {
+                          modes: ModeBook? = nil, plans: PlanBook? = nil, series: SeriesChange? = nil, fromAssistant: Bool = false, seconds: TimeInterval = 10, accepted: AcceptedProposal? = nil) {
         // En el chat primero se lee el recibo: dura un poco más.
         let seconds = fromAssistant ? max(seconds, 20) : seconds
-        let receipt = ChangeReceipt(text: text, events: events, tasks: tasks, birthday: birthday, errand: errand, modes: modes, series: series, fromAssistant: fromAssistant,
+        let receipt = ChangeReceipt(text: text, events: events, tasks: tasks, birthday: birthday, errand: errand, modes: modes, plans: plans, series: series, fromAssistant: fromAssistant,
                                     generation: accountGeneration, expiresAt: Date().addingTimeInterval(seconds), accepted: accepted)
         pendingEventDeletion = nil
         pendingTaskDeletion = nil
@@ -7608,6 +7616,7 @@ final class FocusDataStore: ObservableObject {
         }
         if let birthday = receipt.birthday { restoreBirthday(birthday) }
         if let modes = receipt.modes { saveModes(modes) }
+        if let plans = receipt.plans { savePlans(plans) }
         if let errand = receipt.errand, !restoreErrand(errand) {
             pendingChange = receipt
             return false
@@ -7951,9 +7960,11 @@ final class FocusDataStore: ObservableObject {
         return hilanteInitiatives.first { $0.status == .pending }
     }
 
-    /// La que se ve en Hoy. Una para otro día se decide en la pestaña Focus o en la conversación.
-    func initiativeForToday(now: Date = NovaResponder.referenceNow) -> HilanteInitiative? {
-        pendingHilanteInitiative.flatMap { $0.isAbout(now, events: events) ? $0 : nil }
+    /// La que se ve en Hoy. Una para otro día se decide en la pestaña Focus o en la conversación. Si ahí espera el día de mañana
+    /// armado, en Hoy va lo que quedó de hoy.
+    func initiativeForToday(besides plan: DayPlan? = nil, now: Date = NovaResponder.referenceNow) -> HilanteInitiative? {
+        guard let pending = pendingHilanteInitiative, !pending.isAbout(now, events: events) else { return pendingHilanteInitiative }
+        return pending.kind == .dayPlan ? deskProposals(besides: plan, now: now).first { $0.isAbout(now, events: events) } : nil
     }
 
     /// Un «sí» responde a la propuesta de Hilante solo si es lo último que quedó
@@ -8354,6 +8365,106 @@ final class FocusDataStore: ObservableObject {
         return task
     }
 
+    // MARK: - El día armado
+
+    /// Deja el día así. Todo vuelve atrás con un solo «Deshacer».
+    @discardableResult
+    func applyDayPlan(_ plan: DayPlan, calendar: Calendar = .current) -> Bool {
+        let before = planBook, offer = offerInChat(of: plan, calendar: calendar)
+        guard let change = arrange(plan, answering: offer?.id ?? "", calendar: calendar) else { return false }
+        settle(plan, calendar: calendar)
+        if let offer { closeOffer(offer.id, as: .accepted, now: plan.now) }
+        keepUndo(plan.done(calendar), plans: before, seconds: 20, accepted: change)
+        HapticManager.shared.success()
+        return true
+    }
+
+    /// «Ahora no» al plan entero: ese día no se le ofrece otra vez, tampoco cosa por cosa. Armarlo ella misma sigue igual.
+    func declineDayPlan(_ plan: DayPlan, calendar: Calendar = .current) {
+        let before = planBook, offer = offerInChat(of: plan, calendar: calendar)
+        settle(plan, isDeclined: true, calendar: calendar)
+        if let offer { closeOffer(offer.id, as: .dismissed, now: plan.now) }
+        keepUndo("Plan descartado", plans: before, accepted: AcceptedProposal(id: offer?.id ?? ""))
+        HapticManager.shared.tick()
+    }
+
+    /// El mismo plan, si además está ofrecido en la conversación: se contesta en los dos lados a la vez.
+    private func offerInChat(of plan: DayPlan, calendar: Calendar) -> HilanteInitiative? {
+        let days = Set(plan.days.map { FocusMode.day($0.date, calendar) })
+        return hilanteInitiatives.first { offer in
+            guard offer.status == .pending, case .arrange(let blocks, _) = offer.proposal else { return false }
+            return blocks.contains { days.contains(FocusMode.day($0.start, calendar)) }
+        }
+    }
+
+    private func closeOffer(_ id: String, as status: HilanteInitiative.Status, now: Date) {
+        guard let index = hilanteInitiatives.firstIndex(where: { $0.id == id }) else { return }
+        hilanteInitiatives[index].status = status
+        hilanteInitiatives[index].resolvedAt = now
+        persistHilanteInitiatives()
+        if let message = hilanteInitiatives[index].messageID, homeReplyState?.messageID == message { dismissHomeReply(message) }
+    }
+
+    /// Guarda el plan de una vez: agenda lo nuevo, une cada tarea con su rato y marca las que ya estaban hechas. `nil` si no quedó
+    /// nada por guardar o no se pudo.
+    private func arrange(_ plan: DayPlan, answering offer: String, calendar: Calendar) -> AcceptedProposal? {
+        var change = AcceptedProposal(id: offer), added: [FocusEvent] = [], changed: [UUID: FocusTask] = [:]
+        // Mientras se miraba, alguna pudo completarse o borrarse en otro lado.
+        func open(_ id: UUID) -> FocusTask? { changed[id] == nil ? tasks.first { $0.id == id && !$0.done } : nil }
+        for item in plan.added {
+            let event = item.event
+            if let planned = item.task {
+                guard var task = open(planned.id) else { continue }
+                change.tasks.append(task)
+                task.linkedEventId = event.id
+                // Sin fecha, o atrasada: ahora es para ese día.
+                let day = calendar.startOfDay(for: event.startTime)
+                if (task.dueDate ?? .distantPast) < day { (task.dueDate, task.dueTime) = (day, nil) }
+                changed[task.id] = task
+            }
+            added.append(event)
+        }
+        for id in plan.aside.compactMap({ $0.reason == .done ? $0.task : nil }) {
+            guard var task = open(id) else { continue }
+            change.tasks.append(task)
+            (task.done, task.doneAt) = (true, plan.now)
+            changed[id] = task
+            FocusTelemetry.record(.taskCompleted)
+        }
+        guard !added.isEmpty || !changed.isEmpty, commitLocalMutation({
+            events = (events + added).sorted { $0.startTime < $1.startTime }
+            tasks = tasks.map { changed[$0.id] ?? $0 }
+            for event in added { enqueueSync(.event, id: event.id, operation: .upsert) }
+            for id in changed.keys { enqueueSync(.task, id: id, operation: .upsert) }
+        }) else { return nil }
+        if !added.isEmpty { FocusTelemetry.recordFirstItem() }
+        requestSync()
+        resyncAllLocalNotifications()
+        change.createdEvents = added.map(\.id)
+        return change
+    }
+
+    private func settle(_ plan: DayPlan, considered: Set<String>? = nil, isDeclined: Bool = false, calendar: Calendar) {
+        var book = planBook
+        book.settle(plan, considered: considered, isDeclined: isDeclined, calendar: calendar)
+        savePlans(book)
+    }
+
+    private func savePlans(_ book: PlanBook) {
+        guard book != planBook else { return }
+        planBook = book
+        FocusLocalStore.save(book, forKey: .plans)
+    }
+
+    /// El plan, como se escribe en la conversación: uno por día. El de la víspera lleva otro identificador, y si nadie lo contestó
+    /// se vuelve a ofrecer en la mañana.
+    private func planInitiative(_ plan: DayPlan, now: Date, calendar: Calendar) -> HilanteInitiative {
+        let day = plan.added.first?.slot.start ?? now, isEve = plan.scope == .tomorrow
+        return HilanteInitiative(id: "plan-\(FocusMode.day(day, calendar))\(isEve ? HilanteInitiativePlanner.eveSuffix : "")", kind: .dayPlan, message: plan.message(calendar),
+                                 proposal: .arrange(blocks: plan.added.map { PlannedBlock(item: $0.id, title: $0.title, start: $0.slot.start, end: $0.slot.end, task: $0.task?.id) }, considered: plan.names),
+                                 actionLabel: isEve ? "Dejar mañana así" : "Dejarlo así", createdAt: now, status: .pending)
+    }
+
     func freeDays(about: AboutMe) -> [FreeTime.Day] {
         FreeTime.days(events: events + systemEvents, tasks: tasks, about: about, now: NovaResponder.referenceNow, calendar: .current)
     }
@@ -8392,7 +8503,7 @@ final class FocusDataStore: ObservableObject {
         Goals.progress(Goals.all(in: about ?? aboutMe, book: goalBook), events: agendaWithWorkouts(calendar), book: goalBook, now: now, calendar: calendar)
     }
 
-    private func agendaWithWorkouts(_ calendar: Calendar) -> [FocusEvent] {
+    func agendaWithWorkouts(_ calendar: Calendar) -> [FocusEvent] {
         let agenda = agendaWithSystemEvents
         return agenda + RecordedWorkout.missing(rest?.workouts ?? [], from: agenda, calendar: calendar)
     }
@@ -8404,7 +8515,7 @@ final class FocusDataStore: ObservableObject {
     }
 
     private func nextGoalStep(about: AboutMe, now: Date, calendar: Calendar) -> Goals.Step? {
-        let progress = goalProgress(about: about, now: now, calendar: calendar)
+        let progress = goalProgress(about: about, now: now, calendar: calendar).filter { !planBook.tiring.contains(PersonalHabits.normalized($0.goal.block)) }
         guard !progress.isEmpty else { return nil }
         let days = FreeTime.days(events: agendaWithSystemEvents, tasks: [], about: about, now: now, calendar: calendar)
         var step = Goals.step(progress, days: days, best: about.bestPart?.hours, initiatives: hilanteInitiatives, now: now, calendar: calendar)
@@ -8973,21 +9084,23 @@ final class FocusDataStore: ObservableObject {
     }
 
     /// Lo que hay para decidir en la pestaña Focus: lo que ya propuso y lo demás que ve ahora. Mirarlo no
-    /// escribe nada en la conversación.
-    func deskProposals(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> [HilanteInitiative] {
+    /// escribe nada en la conversación. Lo que ya va en `plan`, el día armado que se ofrece al lado, no se pregunta aparte.
+    func deskProposals(besides plan: DayPlan? = nil, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> [HilanteInitiative] {
         guard hilanteInitiativeEnabled, novaPendingProposal == nil else { return [] }
         let endingSeries = DailySeries.ending(in: events, now: now, calendar: calendar).filter { !unwantedSeries.contains($0.last.id) }
         let found = initiativeCandidates(events: eventsOfTwoDays(from: now, calendar: calendar), endingSeries: endingSeries, about: aboutMe, now: now, calendar: calendar)
         let mode = mode(on: now, calendar: calendar)
         let waiting = hilanteInitiatives.filter { $0.status == .pending && mode?.silences($0.kind) != true }
-        return Array((waiting + found.filter { $0.proposal != nil }).prefix(FocusDesk.decisionLimit))
+        let loose = (waiting + found.filter { $0.proposal != nil }).filter { $0.kind != .dayPlan && plan.map($0.isPart) != true && !isSettled($0, calendar: calendar) }
+        return Array(loose.prefix(FocusDesk.decisionLimit))
     }
 
     /// Lo que Hoy ofrece en un día sin agenda: lo primero que haya para decidir o, si no hay nada, una tarea para avanzar.
-    func quietDayProposals(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> [HilanteInitiative] {
-        let waiting = deskProposals(now: now, calendar: calendar).filter { $0.isAbout(now, events: events, calendar: calendar) }
+    func quietDayProposals(besides plan: DayPlan? = nil, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> [HilanteInitiative] {
+        let waiting = deskProposals(besides: plan, now: now, calendar: calendar).filter { $0.isAbout(now, events: events, calendar: calendar) }
         guard waiting.isEmpty, hilanteInitiativeEnabled, novaPendingProposal == nil, mode(on: now, calendar: calendar) == nil else { return waiting }
-        return [QuietDay.idea(tasks: tasksWithoutPlace, events: agendaWithSystemEvents, about: aboutMe, seen: hilanteInitiatives, now: now, calendar: calendar)].compactMap { $0 }
+        return [QuietDay.idea(tasks: tasksWithoutPlace, events: agendaWithSystemEvents, about: aboutMe, seen: hilanteInitiatives, now: now, calendar: calendar)]
+            .compactMap { $0 }.filter { !isSettled($0, calendar: calendar) }
     }
 
     /// Acepta o descarta una de esas, también si aún no estaba en la conversación.
@@ -9035,8 +9148,11 @@ final class FocusDataStore: ObservableObject {
             let proposalsToday = hilanteInitiatives.filter {
                 $0.proposal != nil && calendar.isDate($0.createdAt, inSameDayAs: now)
             }.count
-            // Primero la que es de hoy: también se ve en Hoy. Una para mañana dejaría a Hoy sin la suya.
-            let proposals = candidates.filter { $0.proposal != nil }
+            // El día armado va antes que las sueltas, que son partes suyas. Después, la que es de hoy: también se ve en Hoy. Una
+            // para mañana dejaría a Hoy sin la suya.
+            let plan = offeredDayPlan(now: now, calendar: calendar), whole = plan.map { planInitiative($0, now: now, calendar: calendar) }
+            let proposals = [whole].compactMap { $0 }.filter { whole in !hilanteInitiatives.contains { $0.id == whole.id } }
+                + candidates.filter { $0.proposal != nil && plan.map($0.isPart) != true && !isSettled($0, calendar: calendar) }
             if !hilanteInitiatives.contains(where: { $0.status == .pending }),
                proposalsToday < HilanteInitiativePlanner.dailyProposalLimit,
                let proposal = proposals.first(where: { $0.isAbout(now, events: events, calendar: calendar) }) ?? proposals.first {
@@ -9182,6 +9298,18 @@ final class FocusDataStore: ObservableObject {
             let when = time.map { "hoy a las \(HilanteInitiativePlanner.clock($0, calendar))" } ?? "hoy"
             finish(.accepted, reply: "Listo. «\(title)» quedó en tus tareas para \(when).", labels: ["\(title) · \(when)"], done: "te lo anotó")
             offerUndo("Sumé «\(title)» a tus tareas", AcceptedProposal(id: id, createdTasks: [task.id]))
+        case .arrange(let blocks, let considered):
+            let plan = revised(blocks, now: now, calendar: calendar), before = planBook
+            guard !plan.added.isEmpty else {
+                finish(.expired, reply: "Ya no me caben esas horas: tu día cambió. Si quieres, dime y lo armo de nuevo.")
+                return false
+            }
+            guard let change = arrange(plan, answering: id, calendar: calendar) else { return false }
+            settle(plan, considered: considered, calendar: calendar)
+            finish(.accepted, reply: planReceipt(plan, offered: blocks, calendar: calendar), labels: plan.added.map { item in
+                "\(item.title) · \(FocusStarterPlanner.dayName(item.slot.start, now: now, calendar: calendar)) \(HilanteInitiativePlanner.clock(item.slot.start, calendar))"
+            }, done: "te armó \(plan.stretch(calendar))")
+            keepUndo(plan.done(calendar), plans: before, fromAssistant: true, accepted: change)
         case .extendSeries(let lastID):
             guard let series = DailySeries.ending(in: events, now: now, calendar: calendar).first(where: { $0.last.id == lastID }),
                   let change = continueSeries(series, now: now) else { return false }
@@ -9193,8 +9321,23 @@ final class FocusDataStore: ObservableObject {
         return true
     }
 
+    /// Qué quedó y, si algo no quedó como se ofreció, cuál y por qué.
+    private func planReceipt(_ plan: DayPlan, offered blocks: [PlannedBlock], calendar: Calendar) -> String {
+        let placed = Dictionary(plan.added.map { ($0.id, $0.slot.start) }, uniquingKeysWith: { first, _ in first })
+        let moved = blocks.filter { block in placed[block.item].map { $0 != block.start } ?? false }, left = blocks.filter { placed[$0.item] == nil }
+        func names(_ list: [PlannedBlock]) -> String { ListFormatter.localizedString(byJoining: list.map { "«\($0.title)»" }) }
+        var text = "Listo. \(plan.done(calendar))."
+        if !moved.isEmpty { text += " Cambié de hora \(names(moved)): \(moved.count == 1 ? "la suya ya no estaba libre" : "las suyas ya no estaban libres")." }
+        if !left.isEmpty { text += " No puse \(names(left)): ya no \(left.count == 1 ? "cabía o ya la habías resuelto" : "cabían o ya las habías resuelto")." }
+        return text
+    }
+
     func dismissHilanteInitiative(_ id: String, reply: String? = nil, now: Date = NovaResponder.referenceNow) {
         guard let index = hilanteInitiatives.firstIndex(where: { $0.id == id && $0.status == .pending }) else { return }
+        // «No» al plan entero, dicho en la conversación: lo mismo que en su tarjeta.
+        if case .arrange(let blocks, let considered) = hilanteInitiatives[index].proposal {
+            settle(revised(blocks, now: now, calendar: .current), considered: considered, isDeclined: true, calendar: .current)
+        }
         hilanteInitiatives[index].status = .dismissed
         hilanteInitiatives[index].resolvedAt = now
         persistHilanteInitiatives()
@@ -10586,6 +10729,8 @@ final class FocusDataStore: ObservableObject {
         let actionLabels: [String]
         /// Lo que lee la persona, por día. Vacío cuando bastan las etiquetas.
         var lines: [ProposalLine] = []
+        /// Las líneas que la persona sacó: lo demás se aplica igual.
+        fileprivate(set) var leftOut: Set<Int> = []
         fileprivate let actions: [BackendAction]
         fileprivate let localIntents: [NovaIntent]
         /// Con el plan a la vista, el título ya dice qué revisar; al eliminar o sin plan hay que explicarlo.
@@ -10598,6 +10743,12 @@ final class FocusDataStore: ObservableObject {
         fileprivate var actionIDs: [String] = []
         fileprivate var reviewedMemories: [NovaMemory]? = nil
         fileprivate var reviewedPlan: [ProposedTaskAction]? = nil
+
+        /// Con varias cosas, cada una se puede sacar sin descartar el resto.
+        var canLeaveOut: Bool { localIntents.isEmpty && actions.count > 1 && lines.count == actions.count }
+        /// Las que siguen en pie, por su lugar.
+        fileprivate var kept: [Int] { actions.indices.filter { !leftOut.contains($0) } }
+        fileprivate func keptOnly<Value>(_ values: [Value]) -> [Value] { values.count == actions.count ? kept.map { values[$0] } : values }
     }
 
     private struct PendingNovaRequest: Codable {
@@ -10865,6 +11016,12 @@ final class FocusDataStore: ObservableObject {
         lastNovaSubmission = nil
     }
 
+    /// Saca una línea de la propuesta, o la vuelve a sumar.
+    func toggleProposalLine(_ id: Int) {
+        guard !isNovaTyping, let proposal = novaPendingProposal, proposal.canLeaveOut, proposal.actions.indices.contains(id) else { return }
+        novaPendingProposal?.leftOut.formSymmetricDifference([id])
+    }
+
     func cancelNovaProposal() {
         guard novaPendingProposal != nil else { return }
         novaPendingProposal = nil
@@ -10897,21 +11054,26 @@ final class FocusDataStore: ObservableObject {
 
     func confirmNovaProposal(holdsReceipt: Bool = false) {
         guard !isNovaTyping, let proposal = novaPendingProposal else { return }
+        // Sacó todo: no queda nada que aplicar.
+        guard proposal.actions.isEmpty || !proposal.kept.isEmpty else { return cancelNovaProposal() }
         novaPendingProposal = nil
         FocusLocalStore.clear(.novaOffer)
         guard proposal.generation == accountGeneration else { return }
+        let actions = proposal.keptOnly(proposal.actions), targets = Set(actions.compactMap(\.target))
+        /// Lo que sacó ya no importa si cambió.
+        func matters(_ id: UUID) -> Bool { proposal.leftOut.isEmpty || targets.contains(id) }
         if let memories = proposal.reviewedMemories, memories != NovaMemoryStore.shared.activeMemories {
             failNova("La memoria cambió desde que revisaste la propuesta. Vuelve a pedir el cambio para revisarlo.", input: proposal.userText)
             return
         }
         if let plan = proposal.reviewedPlan { novaContext.pendingActionPlan = plan }
-        guard proposal.reviewedEvents.allSatisfy(isStillTheSame), proposal.reviewedTasks.allSatisfy(isStillTheSame) else {
+        guard proposal.reviewedEvents.filter({ matters($0.id) }).allSatisfy(isStillTheSame), proposal.reviewedTasks.filter({ matters($0.id) }).allSatisfy(isStillTheSame) else {
             failNova("Los elementos cambiaron desde que revisaste la propuesta. Vuelve a pedir el cambio para confirmar la versión actual.", input: proposal.userText)
             FocusLocalStore.clear(.novaPendingRequest)
             return
         }
         if proposal.localIntents.isEmpty {
-            let outcome = applyBackendActions(proposal.actions, userText: proposal.userText, actionIDs: proposal.actionIDs, reviewedTiming: true)
+            let outcome = applyBackendActions(actions, userText: proposal.userText, actionIDs: proposal.keptOnly(proposal.actionIDs), reviewedTiming: true)
             if holdsReceipt, outcome.didMutate, !outcome.ignored.contains(where: { $0.contains("persistence_failed") }) {
                 heldReceipt = (outcome, proposal.userText)
             } else {
@@ -10978,7 +11140,7 @@ final class FocusDataStore: ObservableObject {
         }
         // Una respuesta corta a una propuesta de Hilante se resuelve en el iPhone.
         if !retrying, novaPendingProposal == nil, let initiative = pendingHilanteInitiative,
-           answersInitiative(initiative), let accepts = HilanteInitiativePlanner.decision(in: trimmed) {
+           answersInitiative(initiative), let accepts = HilanteInitiativePlanner.decision(in: trimmed, to: initiative.proposal) {
             novaErrorMessage = nil
             novaLastFailedInput = nil
             novaMessages.append(NovaMessage(role: .user, content: trimmed))
@@ -10987,13 +11149,23 @@ final class FocusDataStore: ObservableObject {
             else { dismissHilanteInitiative(initiative.id, reply: "De acuerdo, lo dejo como está.") }
             return
         }
+        // «Organízame el día», sin más: lo arma el iPhone, al instante y sin gastar un mensaje. Sin nada que acomodar, se conversa.
+        if !retrying, novaPendingProposal == nil, let ask = DayAsk(trimmed), let reply = takeDayPlan(ask) {
+            novaErrorMessage = nil
+            novaLastFailedInput = nil
+            forgetDraft(trimmed)
+            novaMessages.append(NovaMessage(role: .user, content: trimmed))
+            persistNovaMessages()
+            appendNovaReply(reply, isShownInHoy: false)
+            return
+        }
         let pendingProposalContext = novaPendingProposal.flatMap { proposal in
             proposal.localIntents.isEmpty
-                ? NovaService.PendingProposal(id: proposal.id.uuidString, originalRequest: proposal.userText, actions: proposal.actions)
+                ? NovaService.PendingProposal(id: proposal.id.uuidString, originalRequest: proposal.userText, actions: proposal.keptOnly(proposal.actions))
                 : nil
         }
         let pendingReviewContext = novaPendingProposal.map {
-            NovaService.PendingReview(id: $0.id.uuidString, originalRequest: $0.userText, actionLabels: $0.actionLabels)
+            NovaService.PendingReview(id: $0.id.uuidString, originalRequest: $0.userText, actionLabels: $0.keptOnly($0.actionLabels))
         }
         if !retrying, let last = lastNovaSubmission, last.text == trimmed,
            Date().timeIntervalSince(last.timestamp) < 0.8 { return }
@@ -12761,6 +12933,7 @@ final class FocusDataStore: ObservableObject {
         goalBook = GoalBook()
         birthdayBook = BirthdayBook()
         modeBook = ModeBook()
+        planBook = PlanBook()
         placeBook = PlaceBook()
         placeOffer = nil
         stopErrandTask()

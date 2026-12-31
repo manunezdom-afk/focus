@@ -41,10 +41,11 @@ final class HilanteInitiativeTests: XCTestCase {
         let busy = block("Clase", date(10, 10), date(10, 11))
         let proposal = try XCTUnwrap(plan([task], [busy], at: date(10, 10)).first { $0.kind == .scheduleTask })
 
-        XCTAssertEqual(proposal.proposal, .scheduleTask(taskID: task.id, start: date(10, 11), end: date(10, 11, 30)))
-        XCTAssertEqual(proposal.actionLabel, "Agendar a las 11:00")
+        // De la clase hay que volver.
+        XCTAssertEqual(proposal.proposal, .scheduleTask(taskID: task.id, start: date(10, 11, 15), end: date(10, 11, 45)))
+        XCTAssertEqual(proposal.actionLabel, "Agendar a las 11:15")
         XCTAssertEqual(proposal.message,
-                       "Tienes libre de 11:00 a 11:30. ¿Agendo «Entregar informe» en ese espacio? Vence hoy a las 18:00.")
+                       "Tienes libre de 11:15 a 11:45. ¿Agendo «Entregar informe» en ese espacio? Vence hoy a las 18:00.")
         XCTAssertEqual(proposal.status, .pending)
     }
 
@@ -406,7 +407,6 @@ final class HilanteInitiativeTests: XCTestCase {
     func testDismissSpacingAndSettingKeepHilanteQuiet() throws {
         let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)
         XCTAssertTrue(store.addTask(FocusTask(title: "Primero", priority: .alta, dueDate: local(0))))
-        XCTAssertTrue(store.addTask(FocusTask(title: "Segundo", priority: .baja, dueDate: local(0))))
         let now = local(14)
 
         store.refreshHilanteInitiatives(now: now)
@@ -415,6 +415,7 @@ final class HilanteInitiativeTests: XCTestCase {
         store.dismissHilanteInitiative(first.id, now: now)
         XCTAssertNil(store.pendingHilanteInitiative)
         let written = store.novaMessages.count
+        XCTAssertTrue(store.addTask(FocusTask(title: "Segundo", priority: .baja, dueDate: local(0))))
 
         store.refreshHilanteInitiatives(now: now.addingTimeInterval(10 * 60))
         XCTAssertEqual(store.novaMessages.count, written, "Tras un «ahora no» espera antes de volver a escribir")

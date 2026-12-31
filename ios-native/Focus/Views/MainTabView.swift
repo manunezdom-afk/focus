@@ -93,6 +93,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published var sessionDraft: SessionDraft?
     /// La hoja «Se me atrasó todo».
     @Published var lateDay: LateDayStart?
+    /// La hoja «Armar mi día».
+    @Published var dayPlan: DayPlanStart?
     /// Entró por un aviso, un widget o un enlace, o ya está escribiendo: no se le interrumpe.
     private(set) var cameForSomething = false
     /// Sube cada vez que se abre la pestaña Focus, aunque ya estuviera a la vista.
@@ -114,6 +116,7 @@ final class NavigationCoordinator: ObservableObject {
         modeSheet = nil
         sessionDraft = nil
         lateDay = nil
+        dayPlan = nil
     }
 
     /// Todo lo que hace Focus, con sus ejemplos.
@@ -131,12 +134,26 @@ final class NavigationCoordinator: ObservableObject {
     func openLateDay(fromOutside: Bool = false) {
         guard lateDay == nil else { return }
         guard fromOutside else { return lateDay = LateDayStart() }
+        overWhateverIsOpen { [weak self] in if self?.lateDay == nil { self?.lateDay = LateDayStart() } }
+    }
+
+    /// «Armar mi día». `isOffer`: viene de una tarjeta que ya lo mostraba.
+    func openDayPlan(_ scope: DayPlan.Scope? = nil, isOffer: Bool = false, fromOutside: Bool = false) {
+        let start = DayPlanStart(scope: scope ?? .usual(at: NovaResponder.referenceNow), isOffer: isOffer)
+        guard dayPlan == nil else { return }
+        guard fromOutside else { return dayPlan = start }
+        overWhateverIsOpen { [weak self] in if self?.dayPlan == nil { self?.dayPlan = start } }
+    }
+
+    /// Una hoja pedida desde fuera cierra lo que hubiera encima, y espera: no se abre mientras otra se está cerrando.
+    private func overWhateverIsOpen(_ open: @escaping () -> Void) {
+        let isCovered = showSettings || showNews || modeSheet != nil || sessionDraft != nil || lateDay != nil || dayPlan != nil
         clearTheWay()
         selectedTab = .miDia
-        // Una hoja no se abre mientras otra se está cerrando.
+        guard isCovered else { return open() }
         Task {
             try? await Task.sleep(for: .milliseconds(650))
-            if lateDay == nil { lateDay = LateDayStart() }
+            open()
         }
     }
 
@@ -145,14 +162,7 @@ final class NavigationCoordinator: ObservableObject {
     func openSession(_ draft: SessionDraft = SessionDraft(), fromOutside: Bool = false) {
         guard sessionDraft == nil else { return }
         guard fromOutside else { return sessionDraft = draft }
-        let isCovered = showSettings || showNews || modeSheet != nil || lateDay != nil
-        clearTheWay()
-        selectedTab = .miDia
-        guard isCovered else { return sessionDraft = draft }
-        Task {
-            try? await Task.sleep(for: .milliseconds(650))
-            if sessionDraft == nil { sessionDraft = draft }
-        }
+        overWhateverIsOpen { [weak self] in if self?.sessionDraft == nil { self?.sessionDraft = draft } }
     }
 
     func openNova(prompt: String? = nil, segment: NovaSegment? = nil) {
@@ -450,11 +460,17 @@ struct MainTabView: View {
         }
         .sheet(item: $nav.sessionDraft) { SessionSheet(draft: $0) }
         .sheet(item: $nav.lateDay) { LateDayView(start: $0).environmentObject(toast) }
+        .sheet(item: $nav.dayPlan) { DayPlanView(start: $0).environmentObject(toast) }
         // Lo pidió conversando: primero se lee la respuesta.
         .onChange(of: store.lateDayAsked) { _, asked in
             guard let asked else { return }
             store.lateDayAsked = nil
             nav.lateDay = asked
+        }
+        .onChange(of: store.dayPlanAsked) { _, asked in
+            guard let asked else { return }
+            store.dayPlanAsked = nil
+            nav.dayPlan = asked
         }
         // Terminó a su hora, o la cambió desde la pantalla de bloqueo.
         .onChange(of: sessions.session) { _, _ in store.settleSession() }

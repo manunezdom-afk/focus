@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .dayPlan: DayPlanScene(isActive: isActive, onTouch: touch)
         case .notice: NoticeScene(isActive: isActive, onTouch: touch)
         case .noted: NotedScene(isActive: isActive, onTouch: touch)
         case .together: TogetherScene(isActive: isActive, onTouch: touch)
@@ -107,6 +108,127 @@ private extension View {
             .offset(y: isHere || reduceMotion ? 0 : 18)
             .opacity(isHere ? 1 : 0)
             .animation(reduceMotion ? nil : .arrival(index), value: isHere)
+    }
+}
+
+// MARK: - El día armado
+
+/// Tres cosas sin hora que se van a su lugar entre lo que ya estaba. Las ubica lo mismo que arma el día de verdad: al tocar una
+/// sale, y al tocarla arriba vuelve.
+private struct DayPlanScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    /// Cuántas ya llegaron a su lugar.
+    @State private var placed = 0
+    @State private var out: Set<String> = []
+    @Namespace private var space
+
+    private static let day = Calendar.current.startOfDay(for: Date()), now = day.addingTimeInterval(9 * 3600)
+    private static let events = [("Reunión de equipo", 11.0, EventSection.reunion), ("Almuerzo con Ana", 13, .personal)].map {
+        FocusEvent(title: $0.0, startTime: day.addingTimeInterval($0.1 * 3600), endTime: day.addingTimeInterval(($0.1 + 1) * 3600), section: $0.2)
+    }
+    private static let tasks = ["Escribir el informe", "Llamar al banco", "Comprar pan"].map { FocusTask(title: $0, dueDate: day) }
+
+    private func plan(_ out: Set<String>) -> DayPlan {
+        DayPlanner(.today, from: DayPlan.Sources(events: Self.events, tasks: Self.tasks), choices: Dictionary(uniqueKeysWithValues: out.map { ($0, DayPlan.Choice(fate: .out)) }), now: Self.now).plan()
+    }
+
+    var body: some View {
+        let whole = plan([]).added, here = Set(whole.prefix(placed).map(\.id)).subtracting(out), plan = plan(out)
+        let rows = (plan.days.first?.rows ?? []).filter { if case .added(let item) = $0 { return here.contains(item.id) } else { return true } }
+        VStack(alignment: .leading, spacing: 14) {
+            tray(whole.filter { !here.contains($0.id) }, all: whole.count, plan: plan)
+            VStack(spacing: 0) {
+                ForEach(rows) { row in
+                    line(row).transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.3).delay(reduceMotion ? 0 : 0.12)), removal: .opacity.animation(.easeOut(duration: 0.12))))
+                }
+            }
+            .background(Theme.Colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .frame(maxWidth: 320, maxHeight: .infinity, alignment: .top)
+        .padding(.top, 6)
+        .arrives(isHere, reduceMotion: reduceMotion)
+        .onChange(of: isActive, initial: true) { _, active in if active { isHere = true } }
+        .task(id: isActive) {
+            guard isActive, placed == 0 else { return }
+            guard !reduceMotion else { placed = whole.count; return }
+            try? await Task.sleep(for: .seconds(1))
+            for _ in whole {
+                guard !Task.isCancelled else { return }
+                withAnimation(.spring(response: 0.6, dampingFraction: 0.84)) { placed += 1 }
+                try? await Task.sleep(for: .seconds(0.42))
+            }
+        }
+    }
+
+    /// Lo que todavía no tiene hora. Con todo puesto, cuánto suma.
+    private func tray(_ waiting: [DayPlan.Item], all: Int, plan: DayPlan) -> some View {
+        HStack(spacing: 8) {
+            TurningText(waiting.count == all ? "\(all) cosas sin hora" : waiting.isEmpty ? plan.tally : waiting.count == 1 ? "1 sin hora" : "\(waiting.count) sin hora")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                .accessibilityIdentifier("scene.plan.tally")
+            Spacer(minLength: 8)
+            ForEach(waiting) { item in
+                Button { move(item.id, isGoing: false) } label: {
+                    drawing(item).frame(width: 40, height: 40).background(Theme.Colors.surface.opacity(0.75), in: Circle()).focusTapTarget(minWidth: 40)
+                }
+                .buttonStyle(.plain)
+                .transition(.opacity)
+                .accessibilityLabel("Sumar \(item.title)")
+                .accessibilityIdentifier("scene.plan.add")
+            }
+        }
+        .frame(height: 44)
+        .padding(.horizontal, 4)
+    }
+
+    @ViewBuilder private func line(_ row: DayPlan.Day.Row) -> some View {
+        switch row {
+        case .fixed(let event):
+            HStack(spacing: 12) {
+                ActivityArtView(art: event.art, tint: event.artColor, size: 20).opacity(0.7)
+                words(event.title, hour: event.startTime, isNew: false)
+            }
+            .frame(minHeight: 44).padding(.horizontal, 14)
+            .accessibilityElement(children: .combine)
+        case .added(let item):
+            Button { move(item.id, isGoing: true) } label: {
+                HStack(spacing: 12) {
+                    drawing(item)
+                    words(item.title, hour: item.slot.start, isNew: true)
+                }
+                .frame(minHeight: 44).padding(.horizontal, 14).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("La saca de este día")
+            .accessibilityIdentifier("scene.plan")
+        }
+    }
+
+    /// El dibujo viaja de arriba a su línea, y de vuelta.
+    private func drawing(_ item: DayPlan.Item) -> some View {
+        ActivityArtView(art: item.event.art, tint: item.event.artColor, size: 20).matchedGeometryEffect(id: item.id, in: space)
+    }
+
+    private func words(_ title: String, hour: Date, isNew: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.subheadline.weight(isNew ? .medium : .regular)).foregroundStyle(isNew ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+            Spacer(minLength: 8)
+            Text(hour.formatted(.dateTime.hour().minute())).font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(isNew ? Theme.Colors.focusAccent : Theme.Colors.textSecondary).contentTransition(.numericText())
+        }
+    }
+
+    private func move(_ id: String, isGoing: Bool) {
+        onTouch()
+        withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86)) {
+            // Tocar una que todavía no llega las deja a todas en su lugar.
+            placed = Self.tasks.count
+            if isGoing { out.insert(id) } else { out.remove(id) }
+        }
     }
 }
 

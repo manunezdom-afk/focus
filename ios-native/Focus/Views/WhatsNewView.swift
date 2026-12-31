@@ -391,6 +391,7 @@ struct WhatsNewView: View {
                 case .page: path = [.feature(feature)]
                 case .session: nav.openSession(fromOutside: true)
                 case .lateDay: nav.openLateDay(fromOutside: true)
+                case .dayPlan: nav.openDayPlan(fromOutside: true)
                 case .settings: nav.openSettings(fromOutside: true)
                 case .focusTab: if feature == .errands { nav.openErrands() } else { nav.openDesk() }
                 }

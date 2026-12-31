@@ -6,6 +6,8 @@ import XCTest
 final class QuietDayTests: XCTestCase {
     private var directory: URL!
     private let calendar = Calendar.current
+    /// Un martes cualquiera: en un feriado no se ofrece nada.
+    private lazy var today = calendar.startOfDay(for: calendar.date(from: DateComponents(year: 2027, month: 1, day: 12)) ?? Date())
 
     override func setUp() async throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("Quiet-" + UUID().uuidString)
@@ -22,7 +24,7 @@ final class QuietDayTests: XCTestCase {
 
     /// Hoy a esa hora, o dentro de `days` días.
     private func at(_ hour: Double, _ days: Int = 0) -> Date {
-        (calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: Date())) ?? Date()).addingTimeInterval(hour * 3600)
+        (calendar.date(byAdding: .day, value: days, to: today) ?? today).addingTimeInterval(hour * 3600)
     }
 
     private func makeStore() -> FocusDataStore {
@@ -47,7 +49,7 @@ final class QuietDayTests: XCTestCase {
         guard case .scheduleTask(_, let start, let end) = idea.proposal else { return XCTFail("\(idea)") }
         XCTAssertTrue(calendar.isDate(start, inSameDayAs: at(0)))
         XCTAssertGreaterThan(start, at(10))
-        XCTAssertEqual(end.timeIntervalSince(start), 3600)
+        XCTAssertEqual(end.timeIntervalSince(start), 45 * 60, "Lo que suele tomar ordenar")
         let decision = try XCTUnwrap(FocusDesk.decision(idea, tasks: store.tasks, events: [], goals: [], now: at(10)))
         XCTAssertEqual(decision.title, "Ordenar las fotos")
         XCTAssertEqual(decision.why, "No tiene fecha y ese rato lo tienes libre.")

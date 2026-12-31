@@ -30,7 +30,7 @@ final class FocusDeskUITests: FocusUITestCase {
     }
 
     func testDecidingWithOneTapAndUndoingIt() {
-        launch(Self.full)
+        launch(Self.full + ["--desk-one"])
         XCTAssertEqual(element("desk.title").label, "Esto tengo para ti")
         shot("Portada")
         let first = element("desk.decision").label
@@ -59,21 +59,17 @@ final class FocusDeskUITests: FocusUITestCase {
     /// Todo lo que tiene para la persona se ve de una vez, y lo que hay para decidir pasa de a una.
     func testEverythingFitsAndOneThingIsAskedAtATime() {
         launch(Self.full)
-        let chat = app.buttons["desk.conversation"], doors = ["errands", "findings", "birthdays", "goals", "topics"]
+        let doors = ["errands", "findings", "birthdays", "goals", "topics"]
         XCTAssertTrue(element("desk.door.topics").waitForExistence(timeout: 20), app.debugDescription)
         for page in doors { XCTAssertEqual(app.buttons.matching(identifier: "desk.door.\(page)").count, 1, page) }
-        // En un iPhone chico hay que bajar un poco. Uno de 852 puntos tiene 19 menos de lugar que el de 874.
-        let height = app.windows.firstMatch.frame.height
-        if height > 800 {
-            XCTAssertLessThanOrEqual(element("desk.door.topics").frame.maxY + min(max(height - 852, 0), 19), chat.frame.minY, "La portada no cabe en la pantalla")
-        }
+        assertTheDeskFits(in: app)
         shot("Portada: de un vistazo")
         let next = element("desk.next"), count = Int(next.label.components(separatedBy: " ").last ?? "") ?? 0
         XCTAssertGreaterThan(count, 1, next.label)
         var seen: Set<String> = []
         for index in 1...count {
             XCTAssertTrue(wait(next, says: "Propuesta \(index) de \(count)"), next.label)
-            let cards = ["desk.decision", "desk.birthday", "desk.mode.offer", "desk.daynotes"].filter { element($0).exists }
+            let cards = ["desk.plan", "desk.decision", "desk.birthday", "desk.mode.offer", "desk.daynotes"].filter { element($0).exists }
             XCTAssertEqual(cards.count, 1, "Una a la vez: \(cards)")
             seen.insert(cards.first.map { $0 == "desk.decision" ? element($0).label : $0 } ?? "")
             next.tap()
@@ -81,7 +77,7 @@ final class FocusDeskUITests: FocusUITestCase {
             Thread.sleep(forTimeInterval: 0.8)
         }
         XCTAssertEqual(seen.count, count, "\(seen)")
-        XCTAssertTrue(seen.contains("desk.birthday"), "\(seen)")
+        XCTAssertTrue(seen.contains("desk.birthday") && seen.contains("desk.plan"), "\(seen)")
         XCTAssertTrue(wait(next, says: "Propuesta 1 de \(count)"), "Después de la última vuelve la primera")
     }
 

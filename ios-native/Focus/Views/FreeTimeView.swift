@@ -100,7 +100,7 @@ struct FreeTimeView: View {
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
                 row {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Cabe \(NotificationCopy.atClock(slot.start))").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                        Text("Cabe \(NotificationCopy.atClock(slot.start)) · \(FreeTime.length(Int(slot.duration / 60)))").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                         Text(task.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                     }
                     .fixedSize(horizontal: false, vertical: true)

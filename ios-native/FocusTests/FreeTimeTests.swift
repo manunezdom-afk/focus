@@ -106,7 +106,7 @@ final class FreeTimeTests: XCTestCase {
         let found = days(events, [whenever, urgent, done, placed, overdue], [("energia_manana", "Rindes mejor en la mañana")])
         let slots = found.flatMap(\.gaps).compactMap { gap in gap.task.map { ($0.title, gap.slot!) } }
         XCTAssertEqual(slots.map(\.0), ["Pagar la luz", "Ordenar fotos", "Informe"])
-        XCTAssertEqual(slots[0].1, DateInterval(start: date(10, 10), end: date(10, 11)))
+        XCTAssertEqual(slots[0].1, DateInterval(start: date(10, 10), end: date(10, 10, 15)), "Pagar una cuenta no toma una hora")
         // Lo importante, mañana en la mañana: antes de su plazo y cuando rinde mejor.
         XCTAssertEqual(slots[2].1, DateInterval(start: date(11, 8), end: date(11, 9)))
         XCTAssertTrue(found.allSatisfy { day in day.gaps.allSatisfy { gap in gap.slot.map { $0.start >= gap.start && $0.end <= gap.end } ?? true } })
@@ -143,7 +143,7 @@ final class FreeTimeTests: XCTestCase {
         }
         let work = [("horario_completo", "Tienes ocupado de lunes a viernes, todo el día")], sundays = [("libre_domingos", "Prefieres dejar libres los domingos")]
         guard case .scheduleTask(_, let start, _)? = found(work, [task], date(10, 10)).first(where: { $0.kind == .scheduleTask })?.proposal else { return XCTFail("Falta la propuesta") }
-        XCTAssertEqual(start, date(10, 18))
+        XCTAssertEqual(start, date(10, 18, 15), "Con un respiro después de lo ocupado")
         XCTAssertNotNil(found([], [late], date(15, 10)).first { $0.kind == .moveOverdue })
         XCTAssertNil(found(sundays, [late], date(15, 10)).first { $0.kind == .moveOverdue })
         XCTAssertNotNil(found([], [late], date(14, 21)).first { $0.kind == .eveningWrap })

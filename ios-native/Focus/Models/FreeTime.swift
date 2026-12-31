@@ -76,12 +76,14 @@ enum FreeTime {
         for task in waiting {
             // Con el plazo vencido, cualquier rato sirve.
             let due = task.dueDate.flatMap { deadline($0, task.dueTime, calendar) }.flatMap { $0 > now ? $0 : nil } ?? .distantFuture
+            // Lo que toma de verdad: llamar al banco no ocupa una hora.
+            let length = TimeInterval(task.usualMinutes * 60), least = min(length, TimeInterval(shortest * 60))
             var options: [(day: Int, gap: Int, slot: DateInterval)] = []
             for (index, day) in days.enumerated() where !day.isKeptFree && day.gaps.filter({ $0.task != nil }).count < 2 {
                 for (position, gap) in day.gaps.enumerated() where gap.task == nil {
                     let end = min(gap.end, due)
-                    guard end.timeIntervalSince(gap.start) >= TimeInterval(shortest * 60) else { continue }
-                    options.append((index, position, DateInterval(start: gap.start, end: min(end, gap.start.addingTimeInterval(3600)))))
+                    guard end.timeIntervalSince(gap.start) >= least else { continue }
+                    options.append((index, position, DateInterval(start: gap.start, end: min(end, gap.start.addingTimeInterval(length)))))
                 }
             }
             guard let first = options.first else { continue }
@@ -92,8 +94,8 @@ enum FreeTime {
                     let day = days[option.day], gap = day.gaps[option.gap]
                     guard let from = calendar.date(byAdding: .minute, value: best.lowerBound, to: day.date),
                           let to = calendar.date(byAdding: .minute, value: best.upperBound, to: day.date) else { continue }
-                    let start = max(gap.start, from), end = min(gap.end, to, due, start.addingTimeInterval(3600))
-                    if end.timeIntervalSince(start) >= TimeInterval(shortest * 60) {
+                    let start = max(gap.start, from), end = min(gap.end, to, due, start.addingTimeInterval(length))
+                    if end.timeIntervalSince(start) >= least {
                         chosen = (option.day, option.gap, DateInterval(start: start, end: end))
                         break
                     }
@@ -131,6 +133,32 @@ enum FreeTime {
 
 private extension FocusTask {
     var createdOrder: String { id.uuidString }
+}
+
+/// Un día en que casi nadie atiende ni parte temprano: el fin de semana y los feriados.
+enum DayOff {
+    /// Año Nuevo y Navidad. Esos días Focus no propone sumar nada, salvo que se lo pidan.
+    static func isFeast(_ date: Date, _ calendar: Calendar) -> Bool {
+        let parts = calendar.dateComponents([.month, .day], from: date)
+        return parts.month == 1 && parts.day == 1 || parts.month == 12 && parts.day == 25
+    }
+
+    /// Los demás se leen de su calendario del iPhone, si lo conectó: ahí vienen como algo de todo el día. Una víspera no es feriado.
+    static func isHoliday(_ date: Date, wholeDays: [FocusEvent], _ calendar: Calendar) -> Bool {
+        let start = calendar.startOfDay(for: date), next = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+        return isFeast(date, calendar) || wholeDays.contains { event in
+            guard event.startTime < next, event.startTime >= start || (event.endTime ?? event.startTime) > start else { return false }
+            let name = AboutMe.fold(event.title)
+            return name.range(of: names, options: .regularExpression) != nil && !name.contains("vispera")
+        }
+    }
+
+    private static let names = #"\b(?:feriado|festivo|ano nuevo|navidad|(?:jueves|viernes|sabado) santo|lunes de pascua|dia (?:internacional )?(?:del trabajo|del trabajador|de los trabajadores)|"#
+        + #"fiestas? (?:patrias?|nacional)|independencia|glorias (?:navales|del ejercito)|pueblos (?:indigenas|originarios)|san pedro y san pablo|virgen del carmen|asuncion de|"#
+        + #"encuentro de dos mundos|iglesias evangelicas|todos los santos|inmaculada|dia de (?:los )?reyes|epifania|carnaval|dia de la (?:constitucion|raza|hispanidad))\b"#
+
+    /// Desde cuándo tiene sentido partir algo. El 1 de enero, después de almuerzo.
+    static func opening(_ date: Date, _ calendar: Calendar) -> Int { calendar.component(.month, from: date) == 1 && isFeast(date, calendar) ? 14 * 60 : 10 * 60 }
 }
 
 extension AboutMe {

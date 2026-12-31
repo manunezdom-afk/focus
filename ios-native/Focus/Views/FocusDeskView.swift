@@ -32,11 +32,12 @@ struct FocusDeskView: View {
 
     /// Lo que espera una respuesta de la persona.
     private enum Card: Identifiable, Equatable {
-        case mode(ModeHint), choice(Choice), birthday(Birthdays.Next), dayNotes
+        case mode(ModeHint), plan(DayPlan), choice(Choice), birthday(Birthdays.Next), dayNotes
 
         var id: String {
             switch self {
             case .mode(let hint): return "mode." + hint.id
+            case .plan(let plan): return "plan." + plan.scope.id
             case .choice(let choice): return choice.id
             case .birthday(let next): return "birthday.\(next.person.id)"
             case .dayNotes: return "dayNotes"
@@ -70,7 +71,7 @@ struct FocusDeskView: View {
                 heading(content, count: leads ? content.cards.count : 0).id(Self.top)
                 if let session = store.focusSession { SessionCard(session: session) { nav.openSession() } }
                 if showsFeedback { NovaFeedbackView(showLatestReply: showsReply, tab: .nova) }
-                if !content.cards.isEmpty { deck(content.cards, isHeaded: !leads) }
+                if !content.cards.isEmpty { deck(content.cards, isHeaded: !leads, rows: Self.rows(over: content.doors.count)) }
                 if !canAsk, store.novaAccountGateText == nil { AccountInvitation() }
                 doors(content.doors)
                 #if DEBUG
@@ -111,12 +112,14 @@ struct FocusDeskView: View {
         let coming = Array(store.birthdaysDue(now: now).filter { $0.days > 0 }.prefix(2)), people = Birthdays.upcoming(store.birthdayBook.people, now: now)
         let topics = store.settings.novaMemoryEnabled ? FollowedTopics.all(memory.activeMemories).map(\.name) : []
         let hint = ModeHint.current(store, now: now)
-        let choices = store.isNovaTyping ? [] : store.deskProposals(now: now).compactMap { initiative in
+        // El día entero va antes que lo suelto, que sin él se preguntaría de a una.
+        let plan = store.isNovaTyping ? nil : store.offeredDayPlan(now: now)
+        let choices = store.isNovaTyping ? [] : store.deskProposals(besides: plan, now: now).compactMap { initiative in
             FocusDesk.decision(initiative, tasks: store.tasks, events: agenda, goals: goals, rest: store.rest, standardAlerts: store.settings.eventAlerts.offsets, now: now)
                 .map { Choice(initiative: initiative, decision: $0) }
         }
         let asksToWrite = notes.isEmpty && canAsk && store.offersDayNotes
-        let cards = [hint.map(Card.mode)].compactMap { $0 } + choices.map(Card.choice) + coming.map(Card.birthday) + (asksToWrite ? [.dayNotes] : [])
+        let cards = [hint.map(Card.mode), plan.map(Card.plan)].compactMap { $0 } + choices.map(Card.choice) + coming.map(Card.birthday) + (asksToWrite ? [.dayNotes] : [])
         let text = FocusDesk.summary(cards: cards.count, errands: store.errands, notes: notes, follows: !people.isEmpty || !goals.isEmpty || !topics.isEmpty)
         return Content(title: text.title, detail: text.detail, cards: cards,
                        doors: FocusDesk.doors(errands: store.errands, canAsk: canAsk, notes: notes, isUnread: store.newDayNote != nil, birthdays: people, shown: Set(coming.map(\.person.id)),
@@ -145,7 +148,7 @@ struct FocusDeskView: View {
     // MARK: Decide
 
     /// Una a la vez: con todas a la vista, la página era una lista de pendientes.
-    private func deck(_ cards: [Card], isHeaded: Bool) -> some View {
+    private func deck(_ cards: [Card], isHeaded: Bool, rows: Int) -> some View {
         let card = cards[turn % cards.count]
         return VStack(alignment: .leading, spacing: cards.count > 1 ? 4 : 12) {
             if isHeaded {
@@ -157,7 +160,7 @@ struct FocusDeskView: View {
                     if cards.count > 1 { counter(cards.count) }
                 }
             }
-            self.card(card)
+            self.card(card, rows: rows)
                 .id(card.id)
                 .transition(reduceMotion ? .opacity : .page(from: .offset(x: 40)))
         }
@@ -181,9 +184,19 @@ struct FocusDeskView: View {
         .accessibilityIdentifier("desk.next")
     }
 
-    @ViewBuilder private func card(_ card: Card) -> some View {
+    /// Lo que se alcanza a ver de un plan sin sacar de la pantalla lo que va debajo. Con todas las puertas, solo por dónde empieza.
+    private static func rows(over doors: Int) -> Int { doors > 4 ? 1 : doors > 3 ? 2 : 4 }
+
+    @ViewBuilder private func card(_ card: Card, rows: Int) -> some View {
         switch card {
         case .choice(let choice): DecisionCard(choice: choice, surface: "desk", onMove: { movingHour = choice }) { resolve(choice, accepting: $0) }
+        case .plan(let plan):
+            DayPlanCard(plan: plan, surface: "desk", rows: rows, onAdjust: { nav.openDayPlan(plan.scope, isOffer: true) }) { accepting in
+                withAnimation(change) {
+                    if !store.settleDayPlan(plan, accepting: accepting) { toast.show(.warning("Eso ya cambió. Abajo te dejo lo que hay ahora.")) }
+                    content = make()
+                }
+            }
         case .mode(let hint): ModeCard(hint: hint, surface: "desk", isFramed: false).padding(.bottom, -8).deskCard()
         case .birthday(let next):
             BirthdayCard(next: next, surface: "desk", isFramed: false) { onAsk(Birthdays.question(next)) } onDone: {
@@ -347,7 +360,6 @@ struct FindingsPage: View {
 
 /// Una propuesta para decidir de un vistazo, en la pestaña Focus y en Hoy si el día está libre.
 struct DecisionCard: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
     let choice: FocusDeskView.Choice
     /// «desk» o «today».
@@ -393,37 +405,7 @@ struct DecisionCard: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("\(surface).decision")
-            // En una fila mientras las palabras quepan enteras. Con la letra grande, «Agendar» se partía en dos.
-            if dynamicTypeSize.isAccessibilitySize { buttons(decision, stacked: true) } else {
-                ViewThatFits(in: .horizontal) {
-                    buttons(decision, stacked: false)
-                    buttons(decision, stacked: true)
-                }
-            }
-        }
-    }
-
-    private func buttons(_ decision: FocusDesk.Decision, stacked: Bool) -> some View {
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
-            Button(decision.action) { onResolve(true) }
-                .buttonStyle(FocusPrimaryButtonStyle())
-                .lineLimit(stacked ? nil : 1)
-                .accessibilityIdentifier("\(surface).accept")
-            if decision.slot != nil {
-                Button { onMove() } label: { Text("Otra hora").focusQuietPill(wide: stacked) }
-                    .buttonStyle(.plain)
-                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityIdentifier("\(surface).otherTime")
-            }
-            Button { onResolve(false) } label: {
-                if stacked { Text("Ahora no").focusQuietPill(wide: true) }
-                else { Image(systemName: "xmark").font(.footnote.weight(.semibold)).focusQuietPill(wide: false) }
-            }
-            .buttonStyle(.plain)
-            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
-            .accessibilityLabel("Ahora no")
-            .accessibilityIdentifier("\(surface).dismiss")
+            DecisionButtons(action: decision.action, surface: surface, other: decision.slot == nil ? nil : .init(title: "Otra hora", identifier: "\(surface).otherTime", act: onMove), onResolve: onResolve)
         }
     }
 }
@@ -454,12 +436,12 @@ struct OtherTimeSheet: ViewModifier {
 /// Todo lo que cambia lo que Focus tiene para decidir o contar.
 struct DeskKey: Equatable {
     let tasks: [FocusTask], events: [FocusEvent], phone: [FocusEvent], initiatives: [HilanteInitiative]
-    let notes: DayNoteBook, goals: GoalBook, birthdays: BirthdayBook, modes: ModeBook, memories: [NovaMemory], settings: AppSettings
+    let notes: DayNoteBook, goals: GoalBook, birthdays: BirthdayBook, modes: ModeBook, plans: PlanBook, memories: [NovaMemory], settings: AppSettings
     let isBusy: Bool, minute: Int
 
     @MainActor init(_ store: FocusDataStore, memories: [NovaMemory], minute: Int) {
         (tasks, events, phone, initiatives) = (store.tasks, store.events, store.systemEvents, store.hilanteInitiatives)
-        (notes, goals, birthdays, modes) = (store.dayNotes, store.goalBook, store.birthdayBook, store.modeBook)
+        (notes, goals, birthdays, modes, plans) = (store.dayNotes, store.goalBook, store.birthdayBook, store.modeBook, store.planBook)
         (self.memories, settings, self.minute) = (memories, store.settings, minute)
         isBusy = store.isNovaTyping || store.novaPendingProposal != nil
     }

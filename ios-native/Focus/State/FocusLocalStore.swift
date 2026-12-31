@@ -32,6 +32,7 @@ enum FocusLocalStore {
         case goals = "focus.v2.goals"
         case birthdays = "focus.v2.birthdays"
         case mode = "focus.v2.mode"
+        case plans = "focus.v2.plans"
         case errands = "focus.v2.errands"
         case places = "focus.v2.places"
         case alertClosings = "focus.v2.alertClosings"

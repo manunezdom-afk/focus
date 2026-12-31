@@ -142,7 +142,7 @@ enum Goals {
             item.missing > 0 && proposed.filter { $0.status == .dismissed && $0.id.hasPrefix(proposalPrefix + item.goal.id + "|") }.count < 2
         }.sorted { Double($0.done.count + $0.planned.count) / Double($0.goal.perWeek) < Double($1.done.count + $1.planned.count) / Double($1.goal.perWeek) }
         for item in behind {
-            if let slot = slot(for: item, in: days.prefix(2).filter { $0.date < week.end }, best: best, now: now, calendar: calendar) { return Step(progress: item, slot: slot) }
+            if let slot = slot(for: item, in: days.prefix(2).filter { $0.date < week.end && !DayOff.isFeast($0.date, calendar) }, best: best, now: now, calendar: calendar) { return Step(progress: item, slot: slot) }
         }
         return nil
     }
