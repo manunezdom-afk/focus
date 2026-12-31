@@ -1,6 +1,16 @@
-# Conexiones con otras apps (builds 63, 68 y 136)
+# Conexiones con otras apps (builds 63, 68, 136 y 139)
 
-Ajustes → Conexiones. Focus **lee**: nunca cambia ni borra lo que la persona tiene en la otra app. Solo en el calendario del iPhone puede agregar algo, y solo si la persona elige uno: [sus actividades de Focus](#lo-de-focus-en-otro-calendario).
+## Dónde se encuentran
+
+**A la vista y con sus pasos (31-12-2026, build 139, pedido del dueño: «está muy escondido, es difícil de entender»).** Ajustes tiene el grupo «Tus otras apps», con Conexiones, «Spotify y tu música» y Salud por su nombre. En Conexiones están todas, en dos partes: las que Focus lee y las que abre. Cada una lleva a **una página que se explica sola** (`Views/HowToViews.swift`): qué se gana en una frase, pasos numerados, el botón de cada paso al lado y «Ver un ejemplo», el mismo de Novedades.
+
+- **También se pide escribiendo:** «conecta Spotify», «¿cómo uso lo de Salud?», «pon mi música», «¿cuánto dormí?», «conecta mi calendario» abren su página en el acto, sin IA (`AppDoor.page`). Solo si el mensaje es eso y nada más: los casos engañosos están en `ReachTests.testAskingForAnAppOpensItsPage`.
+- **Una app nueva va en los tres lugares:** su fila en Conexiones, su página con pasos y su frase en `AppDoor`.
+- «Conecta Google Calendar», mientras no se puede directo, abre el calendario del iPhone, que también trae el de Google.
+
+## Las que Focus lee
+
+Focus **lee**: nunca cambia ni borra lo que la persona tiene en la otra app. Solo en el calendario del iPhone puede agregar algo, y solo si la persona elige uno: [sus actividades de Focus](#lo-de-focus-en-otro-calendario).
 
 | Conexión | Cómo entra | Qué lee | Estado |
 |---|---|---|---|
@@ -132,4 +142,4 @@ Cabify no publica un enlace así. En el simulador no están estas apps: se prueb
 - **Poner música desde Focus:** [Spotify no permite](https://developer.spotify.com/policy) que otra app la controle con la voz ni que una IA use su catálogo. Focus solo abre la lista.
 - **Leer WhatsApp, Telegram, Slack, Spotify o Strava**: no permiten este uso o no dejan leer lo personal. WhatsApp solo se abre con algo escrito.
 
-**Salud** no es una conexión: sus datos se leen y se usan solo en el iPhone, y no se envían a la IA. Ver [sueño y ejercicio](SALUD.md).
+**Salud** está en la misma lista, pero sus datos se leen y se usan solo en el iPhone, y no se envían a la IA. Ver [Salud](SALUD.md).
